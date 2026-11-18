@@ -55,10 +55,10 @@ jobs:
           echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
           echo "Version suffix \`$suffix\` for \`$BRANCH\`." >> "$GITHUB_STEP_SUMMARY"
 
+      # Keeps the read-only token: on a push the filter fetches the base branch from this
+      # private repository. The job uploads nothing, so the token never leaves it.
       - if: steps.covered.outputs.run == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       # The integration tests run the CLI binary, so a CLI change checks both.
       - id: changes
         if: steps.covered.outputs.run == 'true'
