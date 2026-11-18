@@ -1,0 +1,97 @@
+package cmd
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+
+	"github.com/delfimarime/hecate/cli/internal/engine/language"
+	"github.com/delfimarime/hecate/cli/internal/usecase"
+	validatecase "github.com/delfimarime/hecate/cli/internal/usecase/validate"
+)
+
+// TestNewValidateCmd drives the command from its flags to its output, through the real
+// graph on the operating system's filesystem.
+func TestNewValidateCmd(t *testing.T) {
+	w := newWorkspace(t)
+	tests := []struct {
+		name    string
+		args    []string
+		want    string
+		wantErr string
+	}{
+		{name: "reports a valid book", args: []string{"--config", w.cfg, "--set", "log.level=error", w.book}, want: "book smoke (" + w.book + "): valid"},
+		{name: "needs a path", wantErr: "requires at least 1 arg(s)"},
+		{name: "a bad override fails by its own error", args: []string{"--set", "no-equals", w.book}, wantErr: `config: override "no-equals" is not key=value`},
+		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.book}, wantErr: "config: read /absent.yaml"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			c := NewValidateCmd(build)
+
+			// Act
+			out, err := execute(t, c, tt.args...)
+
+			// Assert
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			assert.NoError(t, err)
+			assert.Contains(t, out, tt.want)
+		})
+	}
+}
+
+func TestValidateWith(t *testing.T) {
+	src := language.Source{Path: "books/smoke/a.feature"}
+	valid := &validatecase.Result{Units: []validatecase.UnitReport{{Unit: book, Features: []validatecase.FeatureReport{
+		{Source: src, Scenarios: 2},
+	}}}}
+	tests := []struct {
+		name     string
+		result   *validatecase.Result
+		err      error
+		writeErr error
+		want     []string
+		wantErr  error
+	}{
+		{
+			name:   "every unit valid",
+			result: valid,
+			want:   []string{"book smoke (books/smoke): valid\n", "  ok       books/smoke/a.feature (2 scenarios)\n"},
+		},
+		{
+			name: "an invalid feature makes its unit and the command invalid",
+			result: &validatecase.Result{Units: []validatecase.UnitReport{{Unit: feature, Features: []validatecase.FeatureReport{
+				{Source: src, Err: errors.New("parser errors")},
+			}}}},
+			want:    []string{"feature single.feature: invalid\n", "  invalid  books/smoke/a.feature: parser errors\n"},
+			wantErr: errInvalidFeatures,
+		},
+		{name: "use case error", err: errBoom, wantErr: errBoom},
+		{name: "an output that cannot be written", result: valid, writeErr: errWrite, wantErr: errors.New("print report: broken pipe")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			req := validatecase.Request{Paths: []string{"books/smoke"}}
+			uc := &usecase.MockBasedUseCase[validatecase.Request, *validatecase.Result]{}
+			uc.On("Execute", mock.Anything, req).Return(tt.result, tt.err).Once()
+			out, written := newWriter(t, tt.writeErr)
+
+			// Act
+			err := validateWith(t.Context(), out, uc, req)
+
+			// Assert
+			uc.AssertExpectations(t)
+			assertErr(t, tt.wantErr, err)
+			for _, w := range tt.want {
+				assert.Contains(t, written.String(), w)
+			}
+		})
+	}
+}

@@ -7,11 +7,9 @@ import (
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/fx"
 
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
-	"github.com/delfimarime/hecate/cli/internal/usecase"
 )
 
 // assertUnitReport checks a unit's report against want; an expected feature error is
@@ -83,45 +81,4 @@ func TestUseCaseExecute(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestResultValid(t *testing.T) {
-	valid := UnitReport{Features: []FeatureReport{{Scenarios: 1}}}
-	invalid := UnitReport{Features: []FeatureReport{{Err: errors.New("parser errors")}}}
-	tests := []struct {
-		name   string
-		result *Result
-		want   bool
-	}{
-		{name: "no unit", result: &Result{}, want: true},
-		{name: "every unit valid", result: &Result{Units: []UnitReport{valid, valid}}, want: true},
-		{name: "one invalid feature makes its unit and the result invalid", result: &Result{Units: []UnitReport{valid, invalid}}, want: false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Act
-			got := tt.result.Valid()
-
-			// Assert
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}
-
-func TestNewFxOptions(t *testing.T) {
-	// Arrange
-	var uc usecase.UseCase[Request, *Result]
-	app := fx.New(
-		fx.NopLogger,
-		fx.Provide(afero.NewMemMapFs, func() orchestrator.Discovery { return &orchestrator.MockBasedDiscovery{} }),
-		NewFxOptions(),
-		fx.Populate(&uc),
-	)
-
-	// Act
-	err := app.Err()
-
-	// Assert
-	require.NoError(t, err)
-	assert.NotNil(t, uc)
 }

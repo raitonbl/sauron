@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/fx"
 
 	"github.com/delfimarime/hecate/cli/internal/config"
 	"github.com/delfimarime/hecate/cli/internal/engine/executor"
@@ -118,50 +117,4 @@ func TestRun(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestResultPassed(t *testing.T) {
-	ok := UnitResult{Scenarios: []executor.ScenarioResult{{Outcome: executor.OutcomePassed}}}
-	failed := UnitResult{Scenarios: []executor.ScenarioResult{{Outcome: executor.OutcomePassed}, {Outcome: executor.OutcomeErrored}}}
-	tests := []struct {
-		name   string
-		result *Result
-		want   bool
-	}{
-		{name: "no unit", result: &Result{}, want: true},
-		{name: "every unit passed", result: &Result{Units: []UnitResult{{}, ok}}, want: true},
-		{name: "one failed scenario fails its unit and the result", result: &Result{Units: []UnitResult{ok, failed}}, want: false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Act
-			got := tt.result.Passed()
-
-			// Assert
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}
-
-func TestNewFxOptions(t *testing.T) {
-	// Arrange
-	var (
-		orch      Orchestrator
-		discovery Discovery
-	)
-	app := fx.New(
-		fx.NopLogger,
-		fx.Provide(afero.NewMemMapFs, func() executor.Executor { return &executor.MockBasedExecutor{} }),
-		fx.Supply(config.Configuration{}),
-		NewFxOptions(),
-		fx.Populate(&orch, &discovery),
-	)
-
-	// Act
-	err := app.Err()
-
-	// Assert
-	require.NoError(t, err)
-	assert.NotNil(t, orch)
-	assert.NotNil(t, discovery)
 }
