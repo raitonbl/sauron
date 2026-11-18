@@ -15,8 +15,12 @@ import (
 
 // ErrNotImplemented is the error of a step that no sentence of the vocabulary matches
 // yet. Until the vocabulary exists every step is one.
+//
+// ErrNoSteps is the error of a scenario without a step: it checks nothing, so it never
+// passes.
 var (
 	ErrNotImplemented = errors.New("executor: step not implemented")
+	ErrNoSteps        = errors.New("executor: scenario has no steps")
 )
 
 // Executor runs one execution and reports the outcome of each of its scenarios.

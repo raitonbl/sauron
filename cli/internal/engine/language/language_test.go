@@ -3,61 +3,73 @@ package language
 import (
 	"testing"
 
+	messages "github.com/cucumber/messages/go/v34"
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-const outline = `Feature: Deploy
-  Scenario Outline: Deploy on <service>
-    Given the project "group/x" on service "<service>"
-    When a merge request is opened from "develop" to "main"
-    Then a workflow should be triggered
-
-    Examples:
-      | service         |
-      | internal-gitlab |
-      | github-org      |
-`
-
-func newSuite(t *testing.T, files map[string]string) afero.Fs {
-	t.Helper()
-	fs := afero.NewMemMapFs()
-	for path, content := range files {
-		require.NoError(t, afero.WriteFile(fs, path, []byte(content), 0o600))
-	}
-	return fs
-}
-
 func TestParse(t *testing.T) {
-	fs := newSuite(t, map[string]string{
-		"deploy.feature": outline,
+	fs := afero.NewMemMapFs()
+	for path, content := range map[string]string{
+		"deploy.feature": "Feature: Deploy\n  Scenario Outline: Deploy on <service>\n    Given service \"<service>\"\n\n    Examples:\n      | service         |\n      | internal-gitlab |\n      | github-org      |\n",
 		"empty.feature":  "",
 		"broken.feature": "Feature: x\n  Scenario: y\n    Given a\n    this line is not a step\n",
-	})
+	} {
+		require.NoError(t, afero.WriteFile(fs, path, []byte(content), 0o600))
+	}
+	tests := []struct {
+		name      string
+		path      string
+		wantNames []string
+		wantErr   string
+	}{
+		{name: "an outline compiles one scenario per row", path: "deploy.feature", wantNames: []string{"Deploy on internal-gitlab", "Deploy on github-org"}},
+		{name: "an empty file has no scenario", path: "empty.feature"},
+		{name: "a syntax error names the file", path: "broken.feature", wantErr: "language: broken.feature"},
+		{name: "a missing file", path: "absent.feature", wantErr: "language: open absent.feature"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			src := Source{Path: tt.path, Rel: tt.path}
 
-	t.Run("outline compiles one scenario per row", func(t *testing.T) {
-		src := Source{Path: "deploy.feature", Rel: "deploy.feature"}
-		got, err := Parse(fs, src)
-		require.NoError(t, err)
-		assert.Equal(t, src, got.Source)
-		assert.NotEmpty(t, got.Contents)
-		require.Len(t, got.Pickles, 2)
-		assert.Equal(t, "Deploy on internal-gitlab", got.Pickles[0].Name)
-		require.Len(t, got.Pickles[1].Steps, 3)
-		assert.Equal(t, `the project "group/x" on service "github-org"`, got.Pickles[1].Steps[0].Text)
-		assert.Positive(t, Scenario{Source: src, Pickle: got.Pickles[1]}.Line())
-	})
+			// Act
+			got, err := Parse(fs, src)
 
-	t.Run("empty file has no scenarios", func(t *testing.T) {
-		got, err := Parse(fs, Source{Path: "empty.feature"})
-		require.NoError(t, err)
-		assert.Empty(t, got.Pickles)
-	})
+			// Assert
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, src, got.Source)
+			var names []string
+			for _, p := range got.Pickles {
+				names = append(names, p.Name)
+			}
+			assert.Equal(t, tt.wantNames, names)
+		})
+	}
+}
 
-	t.Run("syntax error names the file", func(t *testing.T) {
-		_, err := Parse(fs, Source{Path: "broken.feature"})
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "broken.feature")
-	})
+func TestScenarioLine(t *testing.T) {
+	tests := []struct {
+		name     string
+		scenario Scenario
+		want     int64
+	}{
+		{name: "no pickle", scenario: Scenario{}, want: 0},
+		{name: "no location", scenario: Scenario{Pickle: &messages.Pickle{}}, want: 0},
+		{name: "its location's line", scenario: Scenario{Pickle: &messages.Pickle{Location: &messages.Location{Line: 7}}}, want: 7},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got := tt.scenario.Line()
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }

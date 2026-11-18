@@ -12,42 +12,62 @@ import (
 
 type greeter struct{ name string }
 
+var (
+	errBuild = errors.New("cannot build the greeter")
+	errHook  = errors.New("hook failed")
+	errCall  = errors.New("cannot greet")
+)
+
+// newGraph provides a greeter built by build, whose lifecycle hooks answer onStart and
+// onStop and record themselves in events.
+func newGraph(events *[]string, build func() (*greeter, error), onStart, onStop error) fx.Option {
+	return fx.Options(fx.NopLogger, fx.Provide(func(lc fx.Lifecycle) (*greeter, error) {
+		lc.Append(fx.Hook{
+			OnStart: func(context.Context) error { *events = append(*events, "start"); return onStart },
+			OnStop:  func(context.Context) error { *events = append(*events, "stop"); return onStop },
+		})
+		return build()
+	}))
+}
+
+func newGreeter() (*greeter, error) { return &greeter{name: "hecate"}, nil }
+
 func TestInvoke(t *testing.T) {
-	errBuild := errors.New("cannot build the greeter")
-	errCall := errors.New("cannot greet")
 	tests := []struct {
-		name    string
-		provide any
-		fn      func(context.Context, *greeter) (string, error)
-		want    string
-		wantErr error
+		name       string
+		build      func() (*greeter, error)
+		onStart    error
+		onStop     error
+		callErr    error
+		want       string
+		wantEvents []string
+		wantErr    string
 	}{
-		{
-			name:    "returns the response of the use case",
-			provide: func() *greeter { return &greeter{name: "hecate"} },
-			fn:      func(_ context.Context, g *greeter) (string, error) { return "hello " + g.name, nil },
-			want:    "hello hecate",
-		},
-		{
-			name:    "reports a failing constructor by its own error",
-			provide: func() (*greeter, error) { return nil, errBuild },
-			fn:      func(context.Context, *greeter) (string, error) { return "unreachable", nil },
-			wantErr: errBuild,
-		},
-		{
-			name:    "returns the use case's error",
-			provide: func() *greeter { return &greeter{} },
-			fn:      func(context.Context, *greeter) (string, error) { return "", errCall },
-			wantErr: errCall,
-		},
+		{name: "returns the use case's response", build: newGreeter, want: "hello hecate", wantEvents: []string{"start", "call", "stop"}},
+		{name: "reports a failing constructor by its own error", build: func() (*greeter, error) { return nil, errBuild }, wantErr: errBuild.Error()},
+		{name: "stops the application when the use case fails", build: newGreeter, callErr: errCall, wantEvents: []string{"start", "call", "stop"}, wantErr: errCall.Error()},
+		{name: "a failing start never calls the use case", build: newGreeter, onStart: errHook, wantEvents: []string{"start"}, wantErr: "start: hook failed"},
+		{name: "a failing stop is reported", build: newGreeter, onStop: errHook, wantEvents: []string{"start", "call", "stop"}, wantErr: "stop: hook failed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := Invoke(t.Context(), fx.Options(fx.NopLogger, fx.Provide(tt.provide)), tt.fn)
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-				if errors.Is(tt.wantErr, errBuild) {
-					assert.Equal(t, errBuild.Error(), err.Error())
+			// Arrange
+			var events []string
+			opts := newGraph(&events, tt.build, tt.onStart, tt.onStop)
+			call := func(_ context.Context, g *greeter) (string, error) {
+				events = append(events, "call")
+				return "hello " + g.name, tt.callErr
+			}
+
+			// Act
+			got, err := Invoke(t.Context(), opts, call)
+
+			// Assert
+			assert.Equal(t, tt.wantEvents, events)
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				if errors.Is(err, errBuild) {
+					assert.Equal(t, errBuild.Error(), err.Error(), "without fx's trace")
 				}
 				return
 			}
@@ -57,27 +77,30 @@ func TestInvoke(t *testing.T) {
 	}
 }
 
-func TestExecuteStartsAndStopsTheApplication(t *testing.T) {
-	errCall := errors.New("cannot greet")
-	for _, fnErr := range []error{nil, errCall} {
-		var events []string
-		opts := fx.Options(
-			fx.NopLogger,
-			fx.Provide(func(lc fx.Lifecycle) *greeter {
-				lc.Append(fx.StartStopHook(
-					func() { events = append(events, "start") },
-					func() { events = append(events, "stop") },
-				))
-				return &greeter{}
-			}),
-		)
+func TestExecute(t *testing.T) {
+	tests := []struct {
+		name    string
+		callErr error
+	}{
+		{name: "runs the use case between start and stop"},
+		{name: "returns the use case's error after stopping", callErr: errCall},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			var events []string
+			opts := newGraph(&events, newGreeter, nil, nil)
+			call := func(context.Context, *greeter) error {
+				events = append(events, "call")
+				return tt.callErr
+			}
 
-		err := Execute(t.Context(), opts, func(context.Context, *greeter) error {
-			events = append(events, "execute")
-			return fnErr
+			// Act
+			err := Execute(t.Context(), opts, call)
+
+			// Assert
+			assert.ErrorIs(t, err, tt.callErr)
+			assert.Equal(t, []string{"start", "call", "stop"}, events)
 		})
-
-		assert.ErrorIs(t, err, fnErr)
-		assert.Equal(t, []string{"start", "execute", "stop"}, events)
 	}
 }

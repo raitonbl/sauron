@@ -1,49 +1,67 @@
 package run
 
 import (
-	"context"
 	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/fx"
 
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
+	"github.com/delfimarime/hecate/cli/internal/usecase"
 )
 
-// fakeOrchestrator records the plan it was given and answers with result and err.
-type fakeOrchestrator struct {
-	plan   orchestrator.Plan
-	result *orchestrator.Result
-	err    error
-}
-
-func (f *fakeOrchestrator) Run(_ context.Context, plan orchestrator.Plan) (*orchestrator.Result, error) {
-	f.plan = plan
-	return f.result, f.err
-}
-
-func TestUseCaseRun(t *testing.T) {
+func TestUseCaseExecute(t *testing.T) {
 	errBoom := errors.New("boom")
+	plan := orchestrator.Plan{Paths: []string{"books/smoke"}, LogDir: "out"}
+	result := &orchestrator.Result{Units: []orchestrator.UnitResult{{Unit: orchestrator.Unit{Path: "books/smoke"}}}}
 	tests := []struct {
 		name    string
-		orch    *fakeOrchestrator
+		result  *orchestrator.Result
+		err     error
+		want    *Result
 		wantErr error
 	}{
-		{name: "hands the request to the orchestrator", orch: &fakeOrchestrator{result: &orchestrator.Result{}}},
-		{name: "wraps the orchestrator's error", orch: &fakeOrchestrator{err: errBoom}, wantErr: errBoom},
+		{name: "hands the request to the orchestrator", result: result, want: result},
+		{name: "returns the orchestrator's error", err: errBoom, wantErr: errBoom},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := NewUseCase(tt.orch).Execute(t.Context(), Request{Paths: []string{"books/smoke"}, LogDir: "out"})
+			// Arrange
+			orch := &orchestrator.MockBasedOrchestrator{}
+			orch.On("Run", mock.Anything, plan).Return(tt.result, tt.err).Once()
 
-			assert.Equal(t, orchestrator.Plan{Paths: []string{"books/smoke"}, LogDir: "out"}, tt.orch.plan)
+			// Act
+			got, err := NewUseCase(orch).Execute(t.Context(), Request{Paths: plan.Paths, LogDir: plan.LogDir})
+
+			// Assert
+			orch.AssertExpectations(t)
 			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
+				assert.ErrorIs(t, err, tt.wantErr)
 				return
 			}
 			require.NoError(t, err)
-			assert.Same(t, tt.orch.result, got)
+			assert.Same(t, tt.want, got)
 		})
 	}
+}
+
+func TestNewFxOptions(t *testing.T) {
+	// Arrange
+	var uc usecase.UseCase[Request, *Result]
+	app := fx.New(
+		fx.NopLogger,
+		fx.Provide(func() orchestrator.Orchestrator { return &orchestrator.MockBasedOrchestrator{} }),
+		NewFxOptions(),
+		fx.Populate(&uc),
+	)
+
+	// Act
+	err := app.Err()
+
+	// Assert
+	require.NoError(t, err)
+	assert.NotNil(t, uc)
 }

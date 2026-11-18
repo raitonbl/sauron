@@ -30,8 +30,11 @@ func New(logger *zap.Logger) Executor {
 
 func (e *executor) Execute(ctx context.Context, execution Execution) (*Report, error) {
 	run := newRun(execution)
+	for _, scenario := range run.stepless {
+		run.recordStepless(scenario)
+	}
 	if run.expected == 0 {
-		return &Report{}, nil
+		return run.report(), nil
 	}
 	suite := godog.TestSuite{
 		Name:                "hecate",
@@ -50,8 +53,8 @@ func (e *executor) Execute(ctx context.Context, execution Execution) (*Report, e
 	status := suite.Run()
 	e.logger.Debug("execution finished",
 		zap.Int("features", len(run.features)), zap.Int("scenarios", len(run.results)), zap.Int("godog.status", status))
-	if len(run.results) != run.expected {
-		return nil, fmt.Errorf("executor: godog ran %d of %d scenarios (status %d)", len(run.results), run.expected, status)
+	if ran := len(run.results) - len(run.stepless); ran != run.expected {
+		return nil, fmt.Errorf("executor: godog ran %d of %d scenarios (status %d)", ran, run.expected, status)
 	}
 	return run.report(), nil
 }
@@ -64,7 +67,11 @@ type run struct {
 	features  []godog.Feature
 	sources   map[string]language.Source
 	order     map[string]int
-	expected  int
+	// expected counts the scenarios godog runs: those with at least one step.
+	expected int
+	// stepless are the scenarios without a step, which godog fails before any hook
+	// runs; the run records them itself.
+	stepless []language.Scenario
 
 	mu      sync.Mutex
 	results []ScenarioResult
@@ -85,7 +92,13 @@ func newRun(execution Execution) *run {
 		r.features = append(r.features, godog.Feature{Name: feature.Source.Path, Contents: feature.Contents})
 		r.sources[feature.Source.Path] = feature.Source
 		r.order[feature.Source.Path] = i
-		r.expected += len(feature.Pickles)
+		for _, pickle := range feature.Pickles {
+			if len(pickle.Steps) == 0 {
+				r.stepless = append(r.stepless, language.Scenario{Source: feature.Source, Pickle: pickle})
+				continue
+			}
+			r.expected++
+		}
 	}
 	return r
 }
@@ -94,6 +107,17 @@ func newRun(execution Execution) *run {
 type scenarioState struct {
 	undefined string
 	log       io.WriteCloser
+	// errs are the errors the run's own hooks raised, which godog merges with the
+	// undefined step's error; record keeps them when it reports the undefined step.
+	errs []error
+}
+
+// fail remembers err on the state of the scenario ctx belongs to and returns it.
+func fail(ctx context.Context, err error) error {
+	if state, ok := ctx.Value(stateKey{}).(*scenarioState); ok {
+		state.errs = append(state.errs, err)
+	}
+	return err
 }
 
 type stateKey struct{}
@@ -142,12 +166,12 @@ func (r *run) afterStep(ctx context.Context, st *godog.Step, status godog.StepRe
 		state.undefined = st.Text
 	}
 	if logErr := writeLog(ctx, "  %s\n", status); logErr != nil {
-		return ctx, logErr
+		return ctx, fail(ctx, logErr)
 	}
 	var hookErr error
 	for _, hook := range r.execution.Hooks.AfterStep {
 		if ctx, hookErr = hook(ctx, st, err); hookErr != nil {
-			return ctx, hookErr
+			return ctx, fail(ctx, hookErr)
 		}
 	}
 	return ctx, nil
@@ -160,13 +184,13 @@ func (r *run) afterScenario(ctx context.Context, p *godog.Scenario, err error) (
 	var hookErr error
 	for _, hook := range r.execution.Hooks.AfterScenario {
 		if ctx, hookErr = hook(ctx, scenario, err); hookErr != nil {
-			err = errors.Join(err, hookErr)
+			err = errors.Join(err, fail(ctx, hookErr))
 		}
 	}
 	state, _ := ctx.Value(stateKey{}).(*scenarioState)
 	if state != nil {
 		if closeErr := state.log.Close(); closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("%w: close log: %w", errSetup, closeErr))
+			err = errors.Join(err, fail(ctx, fmt.Errorf("%w: close log: %w", errSetup, closeErr)))
 		}
 	}
 	r.record(scenario, state, err)
@@ -196,7 +220,8 @@ func (r *run) record(scenario language.Scenario, state *scenarioState, err error
 	switch {
 	case err == nil:
 	case errors.Is(err, godog.ErrUndefined) && state != nil:
-		result.Outcome, result.Err = OutcomeErrored, fmt.Errorf("%w: %q", ErrNotImplemented, state.undefined)
+		undefined := fmt.Errorf("%w: %q", ErrNotImplemented, state.undefined)
+		result.Outcome, result.Err = OutcomeErrored, errors.Join(append([]error{undefined}, state.errs...)...)
 	case errors.Is(err, godog.ErrUndefined), errors.Is(err, godog.ErrPending), errors.Is(err, errSetup):
 		result.Outcome, result.Err = OutcomeErrored, err
 	default:
@@ -205,6 +230,26 @@ func (r *run) record(scenario language.Scenario, state *scenarioState, err error
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.results = append(r.results, result)
+}
+
+// recordStepless writes the log of a scenario without a step and records it as
+// errored with ErrNoSteps: a scenario that checks nothing never passes.
+func (r *run) recordStepless(scenario language.Scenario) {
+	errs := []error{fmt.Errorf("%w: %q", ErrNoSteps, scenario.Name)}
+	log, err := r.logs.Open(scenario)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("%w: %w", errSetup, err))
+	} else {
+		if _, err := io.WriteString(log, "no steps\n"); err != nil {
+			errs = append(errs, fmt.Errorf("%w: write log: %w", errSetup, err))
+		}
+		if err := log.Close(); err != nil {
+			errs = append(errs, fmt.Errorf("%w: close log: %w", errSetup, err))
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.results = append(r.results, ScenarioResult{Scenario: scenario, Outcome: OutcomeErrored, Err: errors.Join(errs...)})
 }
 
 func (r *run) scenario(p *godog.Scenario) language.Scenario {

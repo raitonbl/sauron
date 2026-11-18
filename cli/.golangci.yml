@@ -67,17 +67,16 @@ linters:
           deny:
             - pkg: github.com/spf13/viper
               desc: only internal/config uses viper; take a decoded config.Configuration
-        # Test doubles and testify stay out of the binary: only tests may import them.
+        # testify is for tests and the mocks beside the interfaces they mock
+        # (mock_based_<interface>.go), never for the code itself.
         testonly:
           files:
             - "$all"
             - "!$test"
-            - "!**/internal/usecase/usecasetest/**"
+            - "!**/mock_based_*.go"
           deny:
             - pkg: github.com/stretchr/testify
-              desc: testify is for tests only; it must not be linked into the binary
-            - pkg: github.com/delfimarime/hecate/cli/internal/usecase/usecasetest
-              desc: test doubles are for tests only
+              desc: testify is for tests and mock_based_*.go only
   exclusions:
     rules:
       - path: _test\.go

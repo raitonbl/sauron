@@ -1,6 +1,4 @@
-// Package usecasetest holds the test doubles of the usecase contract. Only tests import
-// it, so testify never reaches the binary; depguard enforces this.
-package usecasetest
+package usecase
 
 import (
 	"context"

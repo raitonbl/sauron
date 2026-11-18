@@ -41,8 +41,10 @@ lint:
 test:
 	go test -race ./...
 
+# The mocks (mock_based_*.go) are test code: they are left out of the coverage total.
 cover:
 	go test -race -coverprofile=coverage.out ./...
+	@grep -v '/mock_based_' coverage.out > coverage.tmp && mv coverage.tmp coverage.out
 	go tool cover -func=coverage.out | tail -1
 
 # make -s print-<VARIABLE> prints a variable, so CI reads tool versions from here.

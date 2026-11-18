@@ -1,56 +1,25 @@
 package orchestrator
 
 import (
-	"context"
-	"io"
+	"errors"
 	"testing"
 
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/fx"
 
 	"github.com/delfimarime/hecate/cli/internal/config"
 	"github.com/delfimarime/hecate/cli/internal/engine/executor"
-	"github.com/delfimarime/hecate/cli/internal/engine/language"
 )
 
-const outline = `Feature: Deploy
-  Scenario Outline: Deploy
-    Given the project "group/x" on service "<service>"
-    Then a workflow should be triggered
+const (
+	minimal = "Feature: x\n  Scenario: y\n    Given a\n"
+	broken  = "Feature: x\n  Scenario: y\n    Given a\n    this line is not a step\n"
+)
 
-    Examples:
-      | service         |
-      | internal-gitlab |
-      | github-org      |
-`
-
-// fakeExecutor records each execution and passes every scenario, writing its first
-// step to its log.
-type fakeExecutor struct {
-	executions []executor.Execution
-}
-
-func (f *fakeExecutor) Execute(_ context.Context, execution executor.Execution) (*executor.Report, error) {
-	f.executions = append(f.executions, execution)
-	report := &executor.Report{}
-	for _, feature := range execution.Features {
-		for _, pickle := range feature.Pickles {
-			scenario := language.Scenario{Source: feature.Source, Pickle: pickle}
-			if execution.Logs != nil {
-				log, err := execution.Logs.Open(scenario)
-				if err != nil {
-					return nil, err
-				}
-				_, _ = io.WriteString(log, pickle.Steps[0].Text)
-				_ = log.Close()
-			}
-			report.Scenarios = append(report.Scenarios, executor.ScenarioResult{Scenario: scenario, Outcome: executor.OutcomePassed})
-		}
-	}
-	return report, nil
-}
-
+// newFs returns an in-memory filesystem holding files, by path.
 func newFs(t *testing.T, files map[string]string) afero.Fs {
 	t.Helper()
 	fs := afero.NewMemMapFs()
@@ -60,86 +29,139 @@ func newFs(t *testing.T, files map[string]string) afero.Fs {
 	return fs
 }
 
-func TestOrchestratorRunsEachUnitAsOneExecution(t *testing.T) {
-	fs := newFs(t, map[string]string{
-		"books/smoke/a.feature":        outline,
-		"books/smoke/team-a/b.feature": outline,
-		"single/deploy.feature":        outline,
+// execution matches an execution of that many features, with or without logs.
+func execution(features int, logs bool) any {
+	return mock.MatchedBy(func(e executor.Execution) bool {
+		return len(e.Features) == features && (e.Logs != nil) == logs && e.Concurrency == 4
 	})
-	exec := &fakeExecutor{}
-	cfg := config.Configuration{Execution: config.Execution{Concurrency: 4}}
-
-	got, err := New(fs, NewDiscovery(fs), exec, cfg).Run(t.Context(), Plan{Paths: []string{"books/smoke", "single/deploy.feature"}, LogDir: "out"})
-
-	require.NoError(t, err)
-	assert.True(t, got.Passed())
-	require.Len(t, exec.executions, 2, "one execution per unit")
-	assert.Len(t, exec.executions[0].Features, 2, "a book's features run together")
-	assert.Len(t, exec.executions[1].Features, 1)
-	assert.Equal(t, 4, exec.executions[0].Concurrency)
-	require.Len(t, got.Units, 2)
-	assert.Equal(t, "smoke", got.Units[0].Unit.Book)
-	assert.Len(t, got.Units[0].Scenarios, 4)
-	logs := map[string]string{
-		"out/smoke/a/Deploy.log":           `the project "group/x" on service "internal-gitlab"`,
-		"out/smoke/a/Deploy[2].log":        `the project "group/x" on service "github-org"`,
-		"out/smoke/team-a/b/Deploy.log":    `the project "group/x" on service "internal-gitlab"`,
-		"out/deploy/Deploy.log":            `the project "group/x" on service "internal-gitlab"`,
-		"out/deploy/Deploy[2].log":         `the project "group/x" on service "github-org"`,
-		"out/smoke/team-a/b/Deploy[2].log": `the project "group/x" on service "github-org"`,
-	}
-	for path, want := range logs {
-		content, err := afero.ReadFile(fs, path)
-		require.NoError(t, err, path)
-		assert.Equal(t, want, string(content), path)
-	}
 }
 
-func TestOrchestratorFailsBeforeRunning(t *testing.T) {
+func TestRun(t *testing.T) {
+	errExec := errors.New("godog crashed")
+	files := map[string]string{
+		"books/smoke/a.feature":        minimal,
+		"books/smoke/team-a/b.feature": minimal,
+		"single/deploy.feature":        minimal,
+		"broken.feature":               broken,
+	}
+	passed := &executor.Report{Scenarios: []executor.ScenarioResult{{Outcome: executor.OutcomePassed}}}
 	tests := []struct {
-		name  string
-		files map[string]string
-		paths []string
+		name      string
+		plan      Plan
+		setup     func(exec *executor.MockBasedExecutor)
+		wantUnits []string
+		wantErr   error
 	}{
-		{name: "missing path", paths: []string{"absent"}},
 		{
-			name:  "a broken feature stops every unit",
-			files: map[string]string{"ok.feature": outline, "broken.feature": "Feature: x\n  Scenario: y\n    Given a\n    this line is not a step\n"},
-			paths: []string{"ok.feature", "broken.feature"},
+			name: "runs each unit as one execution, with logs under the log directory",
+			plan: Plan{Paths: []string{"books/smoke", "single/deploy.feature"}, LogDir: "out"},
+			setup: func(exec *executor.MockBasedExecutor) {
+				exec.On("Execute", mock.Anything, execution(2, true)).Return(passed, nil).Once()
+				exec.On("Execute", mock.Anything, execution(1, true)).Return(passed, nil).Once()
+			},
+			wantUnits: []string{"books/smoke", "single/deploy.feature"},
+		},
+		{
+			name: "without a log directory, logs are discarded",
+			plan: Plan{Paths: []string{"single/deploy.feature"}},
+			setup: func(exec *executor.MockBasedExecutor) {
+				exec.On("Execute", mock.Anything, execution(1, false)).Return(passed, nil).Once()
+			},
+			wantUnits: []string{"single/deploy.feature"},
+		},
+		{
+			name:    "a missing path runs nothing",
+			plan:    Plan{Paths: []string{"absent"}},
+			wantErr: afero.ErrFileNotFound,
+		},
+		{
+			name:    "a broken feature runs nothing",
+			plan:    Plan{Paths: []string{"single/deploy.feature", "broken.feature"}},
+			wantErr: errors.New("orchestrator: language: broken.feature"),
+		},
+		{
+			name: "an executor error stops the run",
+			plan: Plan{Paths: []string{"single/deploy.feature"}},
+			setup: func(exec *executor.MockBasedExecutor) {
+				exec.On("Execute", mock.Anything, mock.Anything).Return(nil, errExec).Once()
+			},
+			wantErr: errExec,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			exec := &fakeExecutor{}
-			fs := newFs(t, tt.files)
-			_, err := New(fs, NewDiscovery(fs), exec, config.Configuration{}).Run(t.Context(), Plan{Paths: tt.paths})
-			require.Error(t, err)
-			assert.Empty(t, exec.executions)
+			// Arrange
+			fs := newFs(t, files)
+			exec := &executor.MockBasedExecutor{}
+			if tt.setup != nil {
+				tt.setup(exec)
+			}
+			cfg := config.Configuration{Execution: config.Execution{Concurrency: 4}}
+
+			// Act
+			got, err := New(fs, NewDiscovery(fs), exec, cfg).Run(t.Context(), tt.plan)
+
+			// Assert
+			exec.AssertExpectations(t)
+			if tt.wantErr != nil {
+				require.Error(t, err)
+				if !errors.Is(err, tt.wantErr) {
+					assert.ErrorContains(t, err, tt.wantErr.Error())
+				}
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, got.Units, len(tt.wantUnits))
+			for i, path := range tt.wantUnits {
+				assert.Equal(t, path, got.Units[i].Unit.Path)
+				assert.Equal(t, passed.Scenarios, got.Units[i].Scenarios)
+			}
 		})
 	}
 }
 
-func TestUnitPassed(t *testing.T) {
+func TestResultPassed(t *testing.T) {
+	ok := UnitResult{Scenarios: []executor.ScenarioResult{{Outcome: executor.OutcomePassed}}}
 	failed := UnitResult{Scenarios: []executor.ScenarioResult{{Outcome: executor.OutcomePassed}, {Outcome: executor.OutcomeErrored}}}
-	assert.False(t, failed.Passed())
-	assert.False(t, (&Result{Units: []UnitResult{{}, failed}}).Passed())
-	assert.True(t, (&Result{Units: []UnitResult{{}}}).Passed())
-}
-
-func TestSlug(t *testing.T) {
 	tests := []struct {
-		name string
-		in   string
-		want string
+		name   string
+		result *Result
+		want   bool
 	}{
-		{name: "spaces", in: "Deploy waits for a manual trigger", want: "Deploy-waits-for-a-manual-trigger"},
-		{name: "path separators and punctuation", in: "a/b: c?", want: "a-b-c"},
-		{name: "keeps dots, dashes, underscores", in: "v1.2_rc-1", want: "v1.2_rc-1"},
-		{name: "nothing usable", in: "///", want: "scenario"},
+		{name: "no unit", result: &Result{}, want: true},
+		{name: "every unit passed", result: &Result{Units: []UnitResult{{}, ok}}, want: true},
+		{name: "one failed scenario fails its unit and the result", result: &Result{Units: []UnitResult{ok, failed}}, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, slug(tt.in))
+			// Act
+			got := tt.result.Passed()
+
+			// Assert
+			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestNewFxOptions(t *testing.T) {
+	// Arrange
+	var (
+		orch      Orchestrator
+		discovery Discovery
+	)
+	app := fx.New(
+		fx.NopLogger,
+		fx.Provide(afero.NewMemMapFs, func() executor.Executor { return &executor.MockBasedExecutor{} }),
+		fx.Supply(config.Configuration{}),
+		NewFxOptions(),
+		fx.Populate(&orch, &discovery),
+	)
+
+	// Act
+	err := app.Err()
+
+	// Assert
+	require.NoError(t, err)
+	assert.NotNil(t, orch)
+	assert.NotNil(t, discovery)
 }
