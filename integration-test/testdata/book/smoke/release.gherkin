@@ -1,0 +1,8 @@
+Feature: Release
+
+  Scenario: Release publishes the version from the commit
+    Given the project "{{ .Parameters.project }}" on service "internal-gitlab"
+    And the npm package version is changed to "{{ .Parameters.version }}"
+    When a commit is pushed to a new branch matching "release/*" based on "main"
+    Then the log of job "publish" should contain "{{ .Parameters.version }}"
+    And the log of job "publish" should contain "{{ .Git.Commit.ShortSHA | upper }}"

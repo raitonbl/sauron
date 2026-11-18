@@ -1,0 +1,116 @@
+# The CLI's checks: lint, unit tests, the build and the binary's SBOM. ci.yaml calls it when cli/ changes; it
+# also runs on its own from the Actions tab. Every job is one Make target, so a failure
+# reproduces with `make cli/<target>`.
+name: cli
+
+on:
+  workflow_call:
+    inputs:
+      version-suffix:
+        description: RELEASE, PRE-RELEASE.<n> or SNAPSHOT.<n>; ci.yaml derives it from the branch.
+        type: string
+        default: SNAPSHOT
+  workflow_dispatch:
+    inputs:
+      version-suffix:
+        description: RELEASE, PRE-RELEASE.<n> or SNAPSHOT.<n>.
+        type: string
+        default: SNAPSHOT
+
+permissions:
+  contents: read
+
+env:
+  VERSION_SUFFIX: ${{ inputs.version-suffix }}
+
+defaults:
+  run:
+    working-directory: cli
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+      - id: tools
+        run: echo "golangci-lint=v$(make -s print-GOLANGCI_LINT_VERSION)" >> "$GITHUB_OUTPUT"
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: ${{ steps.tools.outputs.golangci-lint }}
+          install-only: true
+      - run: make lint
+      # go.mod and go.sum must already be tidy.
+      - run: |
+          go mod tidy
+          git diff --exit-code go.mod go.sum
+
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+      - run: make cover
+      - run: echo "Coverage \`$(go tool cover -func=coverage.out | tail -1 | awk '{print $NF}')\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # Only code that passed lint and test is built.
+  build:
+    needs: [lint, test]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+      - run: make build-linux
+      - run: echo "Built \`$(bin/linux_"$(go env GOARCH)"/hecate version)\`" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-binary
+          path: cli/bin/
+          retention-days: 1
+
+  # The bill of materials of the binary the build job made, which lint and test checked.
+  sbom:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-binary
+          path: cli/bin
+      # Artifacts drop file modes; the architecture is the one the build job compiled for.
+      - run: |
+          chmod +x bin/linux_*/hecate
+          echo "GOARCH=$(basename bin/linux_* | sed 's/^linux_//')" >> "$GITHUB_ENV"
+      - id: tools
+        run: echo "trivy=v$(make -s print-TRIVY_VERSION)" >> "$GITHUB_OUTPUT"
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: ${{ steps.tools.outputs.trivy }}
+          cache: true
+      # -o build-linux tells Make the binary exists, so nothing is compiled again.
+      - run: make -o build-linux sbom
+      - run: echo "SBOM \`$(ls sbom/)\`" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-sbom
+          path: cli/sbom/
+          if-no-files-found: error
+          retention-days: 1

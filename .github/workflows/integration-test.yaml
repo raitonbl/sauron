@@ -1,0 +1,40 @@
+# Runs the integration tests against a hecate binary built from this commit. ci.yaml calls
+# it when integration-test/ or cli/ changes; it also runs on its own from the Actions tab.
+# A failure reproduces with `make cli/build integration-test/test`.
+name: integration-test
+
+on:
+  workflow_call:
+    inputs:
+      version-suffix:
+        description: RELEASE, PRE-RELEASE.<n> or SNAPSHOT.<n>; ci.yaml derives it from the branch.
+        type: string
+        default: SNAPSHOT
+  workflow_dispatch:
+    inputs:
+      version-suffix:
+        description: RELEASE, PRE-RELEASE.<n> or SNAPSHOT.<n>.
+        type: string
+        default: SNAPSHOT
+
+permissions:
+  contents: read
+
+env:
+  VERSION_SUFFIX: ${{ inputs.version-suffix }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: integration-test/go.mod
+          cache-dependency-path: |
+            cli/go.sum
+            integration-test/go.sum
+      - run: make cli/build
+      - run: make integration-test/test
