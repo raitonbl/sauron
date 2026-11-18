@@ -1,0 +1,96 @@
+# The one workflow changes trigger. It runs each commit once, as its pull request when one is
+# open and as a push otherwise, and checks only the components that changed.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.covered.outputs.run }}
+      version-suffix: ${{ steps.version.outputs.suffix }}
+      cli: ${{ steps.changes.outputs.cli }}
+      integration-test: ${{ steps.changes.outputs.integration-test }}
+    steps:
+      # A push to a branch with an open pull request stops here: the pull request's run
+      # checks the same commit merged into its target. main always runs.
+      - id: covered
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          run=true
+          if [ "$EVENT" = push ] && [ "$BRANCH" != main ]; then
+            pr="$(gh pr list --repo "$REPOSITORY" --head "$BRANCH" --state open --json number --jq '.[0].number')"
+            if [ -n "$pr" ]; then
+              run=false
+              echo "Covered by the run of pull request #$pr." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      # <kind>[.<build>] from the branch: a pull request takes its source branch's kind.
+      - id: version
+        if: steps.covered.outputs.run == 'true'
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          case "$BRANCH" in
+            main) suffix=RELEASE ;;
+            develop | release/* | hotfix/*) suffix="PRE-RELEASE.$BUILD" ;;
+            *) suffix="SNAPSHOT.$BUILD" ;;
+          esac
+          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
+          echo "Version suffix \`$suffix\` for \`$BRANCH\`." >> "$GITHUB_STEP_SUMMARY"
+
+      # Keeps the read-only token: on a push the filter fetches the base branch from this
+      # private repository. The job uploads nothing, so the token never leaves it.
+      - if: steps.covered.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The integration tests run the CLI binary, so a CLI change checks both.
+      - id: changes
+        if: steps.covered.outputs.run == 'true'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            cli:
+              - 'cli/**'
+              - '.github/**'
+            integration-test:
+              - 'integration-test/**'
+              - 'cli/**'
+              - '.github/**'
+
+  # Each component's concurrency group holds one run per branch: a newer push cancels the
+  # older run, except on main, where every run has its own group and finishes.
+  cli:
+    needs: guard
+    if: needs.guard.outputs.run == 'true' && needs.guard.outputs.cli == 'true'
+    concurrency:
+      group: ci-cli-${{ github.ref_name == 'main' && github.run_id || github.head_ref || github.ref_name }}
+      cancel-in-progress: ${{ github.ref_name != 'main' }}
+    uses: ./.github/workflows/cli.yaml
+    with:
+      version-suffix: ${{ needs.guard.outputs.version-suffix }}
+
+  integration-test:
+    needs: guard
+    if: needs.guard.outputs.run == 'true' && needs.guard.outputs.integration-test == 'true'
+    concurrency:
+      group: ci-integration-test-${{ github.ref_name == 'main' && github.run_id || github.head_ref || github.ref_name }}
+      cancel-in-progress: ${{ github.ref_name != 'main' }}
+    uses: ./.github/workflows/integration-test.yaml
+    with:
+      version-suffix: ${{ needs.guard.outputs.version-suffix }}
