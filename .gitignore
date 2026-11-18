@@ -238,7 +238,16 @@ $RECYCLE.BIN/
 
 # Windows shortcuts
 *.lnk
-
+cli/bin/
+cli/dist/
+.idea/
 # End of https://www.toptal.com/developers/gitignore/api/goland+iml,windows,macos,linux,visualstudiocode,intellij+all
 
-
+### Hecate ###
+# Build output and coverage of every Go module.
+bin/
+coverage.out
+# Go workspaces are personal: each module builds on its own.
+go.work
+go.work.sum
+sbom/
