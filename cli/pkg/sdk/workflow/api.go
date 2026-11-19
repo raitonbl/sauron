@@ -8,7 +8,7 @@ import (
 
 // GitAPI holds the sentences that act on the Git side of a project: its merge requests,
 // its staged changes and the Git events (pushes, merge requests) that trigger a workflow.
-// Only a service whose Capabilities report GitEvents implements it.
+// Only a service driven by Git events implements it.
 type GitAPI interface {
 
 	// MergeRequestIsOpen implements `And the merge request {{.id}} is open`.
@@ -71,7 +71,7 @@ type WorkflowAPI interface {
 	UserTriggersJob(ctx context.Context, job string, params *godog.Table) (context.Context, error)
 	// NewWorkflowIsRequestedForMergeRequest implements
 	// `When a new workflow is requested for the merge request`. A service that cannot
-	// start a workflow for a merge request returns ErrUnsupported.
+	// start a workflow for a merge request fails the sentence with an error saying so.
 	NewWorkflowIsRequestedForMergeRequest(ctx context.Context, params *godog.Table) (context.Context, error)
 
 	// WorkflowShouldBeTriggered implements `Then a workflow should be triggered`.
@@ -126,4 +126,9 @@ type NegatedWorkflowAPI interface {
 	JobLogShouldContain(ctx context.Context, job, text string) error
 	// JobLogShouldMatch implements `Then job {{.job}} log should not match {{.regex}}`.
 	JobLogShouldMatch(ctx context.Context, job, regex string) error
+}
+
+type GitProvider interface {
+	GitAPI
+	WorkflowAPI
 }
