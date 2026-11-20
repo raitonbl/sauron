@@ -85,6 +85,7 @@ func TestGitlabAPINot(t *testing.T) {
 			require.True(t, ok, "Not returned %T", got)
 			assert.True(t, n.isDenyStatementDefined)
 			assert.Same(t, api.client, n.client)
+			assert.Same(t, api.state, n.state)
 			assert.Equal(t, tt.wantSelf, api == n)
 		})
 	}
@@ -99,4 +100,28 @@ func TestGitlabAPINotLeavesThePositiveForm(t *testing.T) {
 
 	// Assert
 	assert.False(t, api.isDenyStatementDefined)
+}
+
+func TestNewGivesEachValueItsOwnState(t *testing.T) {
+	// Arrange
+	client := gltest.NewTestClient(t).Client
+
+	// Act
+	a, b := New(client), New(client)
+
+	// Assert
+	require.NotNil(t, a.state)
+	assert.NotSame(t, a.state, b.state)
+}
+
+func TestGitlabAPINotSharesWhatTheStateRecords(t *testing.T) {
+	// Arrange
+	api := New(gltest.NewTestClient(t).Client)
+	negated := api.Not().(*GitlabAPI)
+
+	// Act
+	negated.state.withResource(branch)
+
+	// Assert
+	assert.Equal(t, []Resource{branch}, api.state.Resources())
 }

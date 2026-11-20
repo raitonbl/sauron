@@ -20,22 +20,25 @@ var ErrNotImplemented = errors.New("gitlab: not implemented")
 // context returns the one it was given, since godog refuses a nil one.
 type GitlabAPI struct {
 	isDenyStatementDefined bool
+	state                  *State
 	client                 *gl.Client
 }
 
-// New returns a GitlabAPI that reaches GitLab through client.
+// New returns a GitlabAPI that reaches GitLab through client, with an empty State.
+// A scenario gets a new value, so scenarios never share state.
 func New(client *gl.Client) *GitlabAPI {
-	return &GitlabAPI{client: client}
+	return &GitlabAPI{client: client, state: &State{}}
 }
 
 // Not returns the negated form of the expectations that have one: a GitlabAPI with the
-// negated flag set, sharing the client. A value that is already negated is returned
+// negated flag set, sharing the client and the state, so a negated expectation reads
+// the same workflow as the positive ones. A value that is already negated is returned
 // as it is.
 func (a *GitlabAPI) Not() workflow.NegatedWorkflowAPI {
 	if a.isDenyStatementDefined {
 		return a
 	}
-	return &GitlabAPI{client: a.client, isDenyStatementDefined: true}
+	return &GitlabAPI{client: a.client, state: a.state, isDenyStatementDefined: true}
 }
 
 // MergeRequestIsOpen is a stub.
