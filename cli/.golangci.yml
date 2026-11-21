@@ -45,6 +45,20 @@ linters:
               desc: the engine serves the use cases
             - pkg: github.com/delfimarime/hecate/cli/internal/usecase
               desc: the engine serves the use cases
+        # Providers implement the workflow contract; the engine and the commands sit
+        # above them.
+        provider:
+          files:
+            - "**/internal/provider/**"
+          deny:
+            - pkg: github.com/spf13/cobra
+              desc: providers know nothing of the command line
+            - pkg: github.com/delfimarime/hecate/cli/internal/cmd
+              desc: providers serve the engine, never the commands
+            - pkg: github.com/delfimarime/hecate/cli/internal/usecase
+              desc: providers serve the engine, never the use cases
+            - pkg: github.com/delfimarime/hecate/cli/internal/engine
+              desc: providers implement pkg/workflow; the engine depends on them, not the reverse
         language:
           files:
             - "**/internal/engine/language/**"
