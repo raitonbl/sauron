@@ -4,7 +4,12 @@ import (
 	"context"
 
 	"github.com/cucumber/godog"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
+
+type RepositoryFactory interface {
+	New(plugin.State) (Repository, error)
+}
 
 // Repository is the one Git host every scenario works on, GitLab or GitHub: the
 // project, the branch the scenario works on, its merge request, its staged changes and
