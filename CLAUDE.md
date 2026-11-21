@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Hecate is a CLI that tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary. The product specification is the claude.ai doc "Hecate: product specification" (https://claude.ai/artifact/UENjj4ZPWKSWyMqBXUKQyJ). The code is a skeleton: the engine and the GitLab adapter answer "not implemented".
+Hecate is a CLI that tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary. The product specification is the claude.ai doc "Hecate: product specification" (https://claude.ai/artifact/UENjj4ZPWKSWyMqBXUKQyJ). The engine is a skeleton that answers "not implemented"; the GitLab adapter implements every sentence but is not yet wired into the engine.
 
 ## Layout
 
@@ -23,7 +23,7 @@ A monorepo of two independent Go 1.27 modules (no `go.work`; it is git-ignored, 
     - a handler (`run`, `validate`) that receives the graph as an `fx.Option` and calls `Execute` with the sub-function;
     - a sub-function (`runWith`, `validateWith`) that receives the use case and prints its result. Tests drive the sub-function with `usecase.MockBasedUseCase`.
   - Test doubles are testify mocks, `MockBased<Interface>` in a regular `mock_based_<interface>.go` file beside the interface they mock (`usecase.MockBasedUseCase`, `executor.MockBased{Executor,Logs,Hooks}`, `orchestrator.MockBased{Orchestrator,Discovery}`), so tests of any package can use them. A mock of a foreign interface lives in a `mock_based_<interface>_test.go` file of the one package that needs it (`orchestrator.MockBasedFs`, `executor.MockBasedWriteCloser`, `cmd.MockBasedWriter`). depguard allows testify only in tests and `mock_based_*.go`; testify is therefore linked into the binary and listed in the SBOM. `make cover` leaves the `mock_based_*` files out of the total.
-  - One exception: the GitLab adapter (`pkg/builtin/workflow/gitlab`) holds the client-go `*gl.Client`, whose services are interfaces, and its tests use client-go's own gomock mocks (`gltest.NewTestClient(t)` from `gitlab.com/gitlab-org/api/client-go/testing`, expectations on `tc.Mock<Service>`). They are generated upstream and follow client-go's signatures; only tests import them, so gomock is not linked into the binary.
+  - One exception: the GitLab adapter (`pkg/builtin/workflow/gitlab`) holds the client-go `*gl.Client`, whose services are interfaces, and its tests use client-go's own gomock mocks (`gltest.NewTestClient(t)` from `gitlab.com/gitlab-org/api/client-go/testing`, expectations on `tc.Mock<Service>`). They are generated upstream and follow client-go's signatures; only tests import them, so gomock (`go.uber.org/mock`, a direct dependency in `go.mod`) is not linked into the binary.
   - Tests live in the package they test (no `<pkg>_test` packages), so unexported functions can be tested directly.
   - Tests are file-based: `<file>_test.go` holds the tests of what `<file>.go` defines (`run.go` ⇒ `run_test.go`, `fx.go` ⇒ `fx_test.go`), and nothing else.
   - Tests are table-driven, one `Test<Unit>` per behaviour, with `// Arrange`, `// Act`, `// Assert` in each case and per-case mock expectations (`setup func(...)`).
@@ -38,6 +38,7 @@ A monorepo of two independent Go 1.27 modules (no `go.work`; it is git-ignored, 
     - A book is a directory. Its feature files at the root and directly inside each immediate subdirectory form one unit; deeper directories are ignored. A book passes or fails as a whole, and its logs go to `<dir>/<book>/[<subdir>/]<feature>/<scenario>.log`.
     - A feature file given directly is a unit on its own, logged to `<dir>/<feature>/<scenario>.log`.
   - `pkg/sdk/{workflow,extension,plugin,scenario}` holds the public contracts: the common workflow service definition, the extension contract (`Describe` returns each Gherkin expression and its operation), the go-plugin handshake, and the vocabulary. `scenario.Scenario` has one method per sentence of the language reference, registered with godog by method value (`s.JobLogShouldContain`), a new value per scenario; `Not()` returns the `Negation` of the sentences that have a negated form. Patterns are godog regular expressions.
+  - `pkg/sdk/plugin/{watch,table,manifest}` holds helpers for any adapter: `watch.Until` polls until a condition or the ctx deadline; `table.Read` reads a sentence table by its header; `manifest` edits the version in a package.json, a pom.xml or a go.mod and leaves the rest of the file unchanged.
   - `pkg/builtin/{workflow,extension}` holds the built-ins, compiled in and run in process. External adapters and extensions run over HashiCorp go-plugin.
   - Every filesystem access goes through `afero.Fs`.
 - `integration-test/` (`github.com/delfimarime/hecate/integration-test`) runs the built binary against its fixtures: `testdata/book/<name>/` holds books (a book is a folder of many feature files) and `testdata/singleton/` holds single feature files such as `broken.feature`. It will run against the public GitHub service; that setup is still to do.

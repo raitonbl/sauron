@@ -1,8 +1,9 @@
 Feature: Merge request pipeline
 
   Scenario: Deploy waits for a manual trigger
-    Given the project "group/x" on service "internal-gitlab"
-    When a merge request is opened from "develop" into "main"
+    Given the project "group/x" on "internal-gitlab"
+    And the branch "develop"
+    When a merge request is opened into "main"
     Then a workflow should be triggered
     And the jobs should be, within 20m:
       | name      | runs after      | start  | status    |

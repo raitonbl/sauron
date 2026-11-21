@@ -12,11 +12,46 @@ type State struct {
 	plugin.State
 	resources []Resource
 	commits   []*gl.CommitActionOptions
+	// project is the project the Project sentence named; nil until it runs.
+	project *gl.Project
+	// pipeline is the ID of the workflow the expectations refer to: the one caused by
+	// the last action that created one. Zero until such an action runs, or while the
+	// workflow trigger names has not been found yet.
+	pipeline int64
+	// trigger says how to find the workflow the last Git action caused, since a push or
+	// a merge request does not return it. Nil when the action returned it.
+	trigger *trigger
+	// mergeRequest is "the merge request": the one the context named or the scenario
+	// opened. Nil until one of them runs.
+	mergeRequest *gl.MergeRequest
+	// workflowName is the pattern `using workflow` names: only pipelines whose name
+	// matches it are the workflow. Empty when the scenario names none.
+	workflowName string
+	// branch is the branch the context named; nil when it named none.
+	branch *workBranch
+	// committed is set once the scenario made its commit: it makes at most one.
+	committed bool
 }
 
-// withCommit adds a file change to the next commit.
+// withCommit adds a file change to the next commit, in place of an earlier change to
+// the same file.
 func (s *State) withCommit(action *gl.CommitActionOptions) {
-	s.commits = append(s.commits, action)
+	i := slices.IndexFunc(s.commits, func(c *gl.CommitActionOptions) bool { return *c.FilePath == *action.FilePath })
+	if i < 0 {
+		s.commits = append(s.commits, action)
+		return
+	}
+	s.commits[i] = action
+}
+
+// staged returns a copy of the change staged for path, or nil.
+func (s *State) staged(path string) *gl.CommitActionOptions {
+	i := slices.IndexFunc(s.commits, func(c *gl.CommitActionOptions) bool { return *c.FilePath == path })
+	if i < 0 {
+		return nil
+	}
+	c := *s.commits[i]
+	return &c
 }
 
 // withResource notes an object the scenario created.

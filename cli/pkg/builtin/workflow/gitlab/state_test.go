@@ -42,6 +42,7 @@ func TestResourceRemovable(t *testing.T) {
 func TestStateStaged(t *testing.T) {
 	readme := &gl.CommitActionOptions{Action: gl.Ptr(gl.FileCreate), FilePath: gl.Ptr("README.md")}
 	pkg := &gl.CommitActionOptions{Action: gl.Ptr(gl.FileUpdate), FilePath: gl.Ptr("package.json")}
+	readme2 := &gl.CommitActionOptions{Action: gl.Ptr(gl.FileCreate), FilePath: gl.Ptr("README.md"), Content: gl.Ptr("v2")}
 	tests := []struct {
 		name  string
 		setup func(*State)
@@ -51,6 +52,7 @@ func TestStateStaged(t *testing.T) {
 		{"changes keep their order", func(s *State) { s.withCommit(readme); s.withCommit(pkg) }, []*gl.CommitActionOptions{readme, pkg}},
 		{"clearing forgets them", func(s *State) { s.withCommit(readme); s.Clear() }, nil},
 		{"staging after clearing starts again", func(s *State) { s.withCommit(readme); s.Clear(); s.withCommit(pkg) }, []*gl.CommitActionOptions{pkg}},
+		{"a change to a staged file replaces it in place", func(s *State) { s.withCommit(readme); s.withCommit(pkg); s.withCommit(readme2) }, []*gl.CommitActionOptions{readme2, pkg}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -101,6 +103,34 @@ func TestStateCreated(t *testing.T) {
 
 			// Assert
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestStateStagedFile(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		want *gl.CommitActionOptions
+	}{
+		{"a staged file", "README.md", &gl.CommitActionOptions{FilePath: gl.Ptr("README.md"), Content: gl.Ptr("hi")}},
+		{"a file not staged", "VERSION", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			s := &State{}
+			s.withCommit(&gl.CommitActionOptions{FilePath: gl.Ptr("README.md"), Content: gl.Ptr("hi")})
+
+			// Act
+			got := s.staged(tt.path)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+			if got != nil {
+				got.Content = gl.Ptr("changed")
+				assert.Equal(t, "hi", *s.Commits()[0].Content, "staged returns a copy")
+			}
 		})
 	}
 }
