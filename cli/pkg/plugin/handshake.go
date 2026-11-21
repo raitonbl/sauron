@@ -1,6 +1,3 @@
-// Package plugin holds what an external plugin and Hecate share over HashiCorp
-// go-plugin: the handshake, the plugin kinds and, to come, the gRPC services and their
-// clients and servers for pkg/workflow and pkg/extension.
 package plugin
 
 import goplugin "github.com/hashicorp/go-plugin"
