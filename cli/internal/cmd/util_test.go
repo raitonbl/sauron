@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/config"
+	"github.com/delfimarime/hecate/cli/internal/app/config"
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
 )
 

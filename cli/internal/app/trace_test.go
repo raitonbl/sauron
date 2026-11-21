@@ -1,4 +1,4 @@
-package cmd
+package app
 
 import (
 	"errors"
@@ -27,7 +27,7 @@ func TestCommandOf(t *testing.T) {
 			// Arrange
 			ctx := t.Context()
 			if tt.set {
-				ctx = withCommand(ctx, tt.path)
+				ctx = WithCommand(ctx, tt.path)
 			}
 
 			// Act
@@ -53,7 +53,7 @@ func TestStartCommand(t *testing.T) {
 			// Arrange
 			recorder := tracetest.NewSpanRecorder()
 			tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
-			ctx := withCommand(t.Context(), "hecate run")
+			ctx := WithCommand(t.Context(), "hecate run")
 
 			// Act
 			spanCtx, span := startCommand(ctx, tp)

@@ -1,4 +1,4 @@
-package cmd
+package app
 
 import (
 	"context"
@@ -7,16 +7,16 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-const tracerName = "github.com/delfimarime/hecate/cli/internal/cmd"
+const tracerName = "github.com/delfimarime/hecate/cli/internal/app"
 
 type commandKey struct{}
 
-// withCommand records the command path ("hecate run") the root span is named after.
-func withCommand(ctx context.Context, path string) context.Context {
+// WithCommand records the command path ("hecate run") the root span is named after.
+func WithCommand(ctx context.Context, path string) context.Context {
 	return context.WithValue(ctx, commandKey{}, path)
 }
 
-// commandOf is the command path withCommand recorded, "hecate" without one.
+// commandOf is the command path WithCommand recorded, "hecate" without one.
 func commandOf(ctx context.Context) string {
 	if path, ok := ctx.Value(commandKey{}).(string); ok && path != "" {
 		return path

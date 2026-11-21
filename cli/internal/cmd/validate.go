@@ -10,7 +10,9 @@ import (
 	"github.com/spf13/cobra"
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/hecate/cli/internal/config"
+	"github.com/delfimarime/hecate/cli/internal/app"
+	"github.com/delfimarime/hecate/cli/internal/app/config"
+	"github.com/delfimarime/hecate/cli/internal/engine"
 	"github.com/delfimarime/hecate/cli/internal/usecase"
 	validatecase "github.com/delfimarime/hecate/cli/internal/usecase/validate"
 )
@@ -30,18 +32,20 @@ func NewValidateCmd(build config.BuildInfo) *cobra.Command {
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			req := validatecase.Request{Paths: args}
-			return validate(c.Context(), c.OutOrStdout(), newFxOptions(build, flags.options()...), req)
+			return validate(c.Context(), c.OutOrStdout(), build, req, config.WithSources(flags.options()...))
 		},
 	}
 	flags.bind(c.Flags(), build)
 	return c
 }
 
-// validate executes the validate use case of the fx application through validateWith.
-func validate(ctx context.Context, out io.Writer, opts fx.Option, req validatecase.Request) error {
-	return Execute(ctx, opts, func(ctx context.Context, uc usecase.UseCase[validatecase.Request, *validatecase.Result]) error {
+// validate executes the validate use case of the fx application, the base graph with the
+// engine, the use case and opts, through validateWith.
+func validate(ctx context.Context, out io.Writer, build config.BuildInfo, req validatecase.Request, opts ...fx.Option) error {
+	opts = append(opts, engine.NewFxOptions(), validatecase.NewFxOptions())
+	return app.Execute(ctx, build, func(ctx context.Context, uc usecase.UseCase[validatecase.Request, *validatecase.Result]) error {
 		return validateWith(ctx, out, uc, req)
-	})
+	}, opts...)
 }
 
 // validateWith executes the injected validate use case and prints the report of every

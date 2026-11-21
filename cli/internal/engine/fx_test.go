@@ -12,7 +12,7 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 
-	"github.com/delfimarime/hecate/cli/internal/config"
+	"github.com/delfimarime/hecate/cli/internal/app/config"
 	"github.com/delfimarime/hecate/cli/internal/engine/executor"
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
 )

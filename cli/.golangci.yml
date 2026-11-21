@@ -63,6 +63,31 @@ linters:
               desc: integrations serve the engine, never the use cases
             - pkg: github.com/delfimarime/hecate/cli/internal/engine
               desc: the engine relies on integrations, not the reverse
+        # The application's core (lifecycle, configuration, telemetry, HTTP client) is the
+        # bottom of the stack: it knows nothing of what runs on it.
+        app:
+          files:
+            - "**/internal/app/**"
+          deny:
+            - pkg: github.com/spf13/cobra
+              desc: the application's core knows nothing of the command line
+            - pkg: github.com/delfimarime/hecate/cli/internal/cmd
+              desc: commands run the application, never the reverse
+            - pkg: github.com/delfimarime/hecate/cli/internal/usecase
+              desc: use cases are added to the application by the commands
+            - pkg: github.com/delfimarime/hecate/cli/internal/engine
+              desc: the engine is added to the application by the commands
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration
+              desc: integrations take what the application provides by injection
+        # Only commands run the application; everything else takes its values by injection.
+        apprun:
+          files:
+            - "$all"
+            - "!**/internal/cmd/**"
+            - "!**/internal/app/**"
+          deny:
+            - pkg: github.com/delfimarime/hecate/cli/internal/app$
+              desc: only commands run the application (app.Execute/Invoke)
         language:
           files:
             - "**/internal/engine/language/**"
@@ -76,15 +101,15 @@ linters:
           deny:
             - pkg: github.com/delfimarime/hecate/cli/internal
               desc: pkg/ is public and never imports internal/
-        # Viper is an implementation detail of internal/config; everyone else takes a
+        # Viper is an implementation detail of internal/app/config; everyone else takes a
         # decoded config.Configuration.
         viper:
           files:
             - "$all"
-            - "!**/internal/config/**"
+            - "!**/internal/app/config/**"
           deny:
             - pkg: github.com/spf13/viper
-              desc: only internal/config uses viper; take a decoded config.Configuration
+              desc: only internal/app/config uses viper; take a decoded config.Configuration
         # testify is for tests and the mocks beside the interfaces they mock
         # (mock_based_<interface>.go), never for the code itself.
         testonly:

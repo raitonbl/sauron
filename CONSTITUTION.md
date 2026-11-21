@@ -6,7 +6,8 @@ The rules Hecate's code follows. A change that breaks one is wrong, unless it ch
 
 depguard enforces these:
 
-- **viper** lives only in `internal/config`; no other package imports it.
+- **viper** lives only in `internal/app/config`; no other package imports it.
+- **The application's core** (`internal/app/...`) never imports cobra, `internal/cmd`, `internal/usecase`, `internal/engine` or `internal/integration`. Only `internal/cmd` imports `internal/app` itself; everything else takes what it provides by injection.
 - **Use cases** (`internal/usecase/...`) never import cobra, pflag, viper or `internal/cmd`.
 - **Integration:** nothing under `internal/integration` imports cobra, `internal/cmd`, `internal/usecase` or `internal/engine`.
 - **`pkg/`** never imports `internal/`.
@@ -21,9 +22,9 @@ These are not enforced by a tool, but are rules all the same:
 
 ## Wiring
 
-- **One fx option per scope.** Every scope package exposes `NewFxOptions(...) fx.Option` (`config`, `telemetry`, `engine` and its `orchestrator`/`executor`, each use case, `integration` and its `builtin`/`plugin`).
-- **Only per-invocation input enters the graph from outside:** `config.BuildInfo` and the `config.Option`s that the flags name. fx builds everything else.
-- **One transport.** Every outbound HTTP client is built on the graph's `http.RoundTripper`, from `internal/telemetry`, so every request is traced and logged. `internal/telemetry` provides no `*http.Client`; its consumers build it (`builtin.newHTTPClient`). The client has no timeout; the request's ctx bounds it.
+- **One fx option per scope.** Every scope package exposes `NewFxOptions(...) fx.Option` (`app/config`, `app/telemetry`, `engine` and its `orchestrator`/`executor`, each use case, `integration` and its `builtin`/`plugin`). `internal/app` has none: it is the base graph, run with `app.Execute`/`app.Invoke`.
+- **Only per-invocation input enters the graph from outside:** `config.BuildInfo`, and the `config.Option`s that the flags name, through `config.WithSources`. The other extra options of `app.Execute`/`app.Invoke` are scopes (`engine`, a use case) or test decorations, never values. fx builds everything else.
+- **One transport.** The graph's one `*http.Client` (`internal/app`) is built on the graph's `http.RoundTripper`, from `internal/app/telemetry`, so every request is traced and logged. Every outbound call uses it; `internal/app/telemetry` provides no client of its own. The client has no timeout; the request's ctx bounds it.
 - **No global tracer in Hecate.** Spans come from the graph's `trace.TracerProvider`, passed to whatever records them; nothing calls `otel.Tracer` or sets OpenTelemetry's globals. Only a plugin process, which has no graph, uses the globals.
 - **Anonymous fx structs.** `fx.In`/`fx.Out` parameter and result types are anonymous structs, never named types.
 - **Graph-level tests** swap dependencies with `fx.Decorate`: the filesystem, and the logger's `zapcore.WriteSyncer`.
@@ -32,7 +33,7 @@ These are not enforced by a tool, but are rules all the same:
 
 - **One cobra file per command:** `[command].go` or `[command]_[subcommand].go`, with a builder named `New<Command>Cmd`.
 - **A handler and a sub-function per command:**
-  - the handler (`run`, `validate`) receives the graph as an `fx.Option` and calls `Execute`/`Invoke` with the sub-function;
+  - the handler (`run`, `validate`) receives the build and the extra `fx.Option`s (the configuration's sources), and calls `app.Execute`/`app.Invoke` with the sub-function, adding the engine and its use case;
   - the sub-function (`runWith`, `validateWith`) receives the use case and prints its result.
 - **One use-case contract:** `usecase.UseCase[R, O any]` with `Execute(ctx, R) (O, error)`. Each `internal/usecase/<name>` has its `Request`/`Result` types and a `NewUseCase` returning `usecase.UseCase[Request, *Result]`.
 

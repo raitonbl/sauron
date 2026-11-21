@@ -10,7 +10,9 @@ import (
 	"github.com/spf13/cobra"
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/hecate/cli/internal/config"
+	"github.com/delfimarime/hecate/cli/internal/app"
+	"github.com/delfimarime/hecate/cli/internal/app/config"
+	"github.com/delfimarime/hecate/cli/internal/engine"
 	"github.com/delfimarime/hecate/cli/internal/usecase"
 	runcase "github.com/delfimarime/hecate/cli/internal/usecase/run"
 )
@@ -32,7 +34,7 @@ func NewRunCmd(build config.BuildInfo) *cobra.Command {
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			req := runcase.Request{Paths: args, LogDir: outputDir}
-			return run(c.Context(), c.OutOrStdout(), newFxOptions(build, flags.options()...), req)
+			return run(c.Context(), c.OutOrStdout(), build, req, config.WithSources(flags.options()...))
 		},
 	}
 	flags.bind(c.Flags(), build)
@@ -40,11 +42,13 @@ func NewRunCmd(build config.BuildInfo) *cobra.Command {
 	return c
 }
 
-// run executes the run use case of the fx application through runWith.
-func run(ctx context.Context, out io.Writer, opts fx.Option, req runcase.Request) error {
-	return Execute(ctx, opts, func(ctx context.Context, uc usecase.UseCase[runcase.Request, *runcase.Result]) error {
+// run executes the run use case of the fx application, the base graph with the
+// engine, the use case and opts, through runWith.
+func run(ctx context.Context, out io.Writer, build config.BuildInfo, req runcase.Request, opts ...fx.Option) error {
+	opts = append(opts, engine.NewFxOptions(), runcase.NewFxOptions())
+	return app.Execute(ctx, build, func(ctx context.Context, uc usecase.UseCase[runcase.Request, *runcase.Result]) error {
 		return runWith(ctx, out, uc, req)
-	})
+	}, opts...)
 }
 
 // runWith executes the injected run use case and prints the result of every unit.

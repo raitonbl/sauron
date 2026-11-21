@@ -14,8 +14,8 @@ import (
 	"github.com/spf13/afero"
 	"go.uber.org/zap"
 
+	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
-	"github.com/delfimarime/hecate/cli/internal/telemetry"
 )
 
 // executor runs executions on godog. Its vocabulary is still empty, so every step is

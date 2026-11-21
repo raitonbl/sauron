@@ -1,4 +1,4 @@
-package cmd
+package app
 
 import (
 	"context"
@@ -8,9 +8,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
+
+	"github.com/delfimarime/hecate/cli/internal/app/config"
 )
 
 type greeter struct{ name string }
+
+var build = config.BuildInfo{Name: "hecate", Version: "0.0.1-SNAPSHOT"}
 
 var (
 	errBuild = errors.New("cannot build the greeter")
@@ -60,7 +64,7 @@ func TestInvoke(t *testing.T) {
 			}
 
 			// Act
-			got, err := Invoke(t.Context(), opts, call)
+			got, err := invoke(t.Context(), opts, call)
 
 			// Assert
 			assert.Equal(t, tt.wantEvents, events)
@@ -82,12 +86,13 @@ func TestExecute(t *testing.T) {
 		name    string
 		callErr error
 	}{
-		{name: "runs the use case between start and stop"},
+		{name: "runs the use case between start and stop, on the base graph"},
 		{name: "returns the use case's error after stopping", callErr: errCall},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
+			t.Setenv("HECATE_LOG_LEVEL", "error")
 			var events []string
 			opts := newGraph(&events, newGreeter, nil, nil)
 			call := func(context.Context, *greeter) error {
@@ -96,7 +101,7 @@ func TestExecute(t *testing.T) {
 			}
 
 			// Act
-			err := Execute(t.Context(), opts, call)
+			err := Execute(t.Context(), build, call, opts)
 
 			// Assert
 			assert.ErrorIs(t, err, tt.callErr)

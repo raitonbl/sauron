@@ -7,7 +7,6 @@ import (
 func NewFxOptions() fx.Option {
 	return fx.Options(
 		fx.Provide(
-			newHTTPClient,
 			newArgoClient,
 			newGitlabClient,
 			newGithubClient,

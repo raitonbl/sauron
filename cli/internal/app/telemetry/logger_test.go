@@ -11,7 +11,7 @@ import (
 	"go.uber.org/fx/fxevent"
 	"go.uber.org/zap/zapcore"
 
-	"github.com/delfimarime/hecate/cli/internal/config"
+	"github.com/delfimarime/hecate/cli/internal/app/config"
 )
 
 var build = config.BuildInfo{Name: "hecate", Version: "0.0.1-SNAPSHOT"}
