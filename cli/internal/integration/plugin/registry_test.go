@@ -1,0 +1,296 @@
+package plugin
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/hashicorp/go-hclog"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/fx/fxtest"
+
+	"github.com/delfimarime/hecate/cli/internal/config"
+	"github.com/delfimarime/hecate/cli/pkg/extension"
+)
+
+func TestNewGrpcRegistry(t *testing.T) {
+	tests := []struct {
+		name    string
+		setup   func(t *testing.T, home, elsewhere string) map[string]config.Plugin
+		want    func(home, elsewhere string) map[string]string // name ⇒ path
+		wantErr string
+	}{
+		{
+			name:  "none declared",
+			setup: func(*testing.T, string, string) map[string]config.Plugin { return nil },
+			want:  func(string, string) map[string]string { return map[string]string{} },
+		},
+		{
+			name: "relative to the plugin home, or absolute",
+			setup: func(t *testing.T, home, elsewhere string) map[string]config.Plugin {
+				write(t, filepath.Join(home, "plugin", "registry.plugin"), 0o755)
+				write(t, filepath.Join(home, "plugin", "acme", "nexus"), 0o755)
+				write(t, filepath.Join(elsewhere, "argo"), 0o755)
+				return map[string]config.Plugin{
+					"registry": {File: "registry.plugin", Settings: map[string]any{"url": "https://nexus.local"}},
+					"nexus":    {File: "acme/nexus"},
+					"argo":     {File: filepath.Join(elsewhere, "argo")},
+				}
+			},
+			want: func(home, elsewhere string) map[string]string {
+				return map[string]string{
+					"registry": filepath.Join(home, "plugin", "registry.plugin"),
+					"nexus":    filepath.Join(home, "plugin", "acme", "nexus"),
+					"argo":     filepath.Join(elsewhere, "argo"),
+				}
+			},
+		},
+		{
+			name: "a symlink to a plugin",
+			setup: func(t *testing.T, home, elsewhere string) map[string]config.Plugin {
+				write(t, filepath.Join(elsewhere, "registry"), 0o755)
+				require.NoError(t, os.MkdirAll(filepath.Join(home, "plugin"), 0o755))
+				require.NoError(t, os.Symlink(filepath.Join(elsewhere, "registry"), filepath.Join(home, "plugin", "registry.plugin")))
+				return map[string]config.Plugin{"registry": {File: "registry.plugin"}}
+			},
+			want: func(home, _ string) map[string]string {
+				return map[string]string{"registry": filepath.Join(home, "plugin", "registry.plugin")}
+			},
+		},
+		{
+			name: "a missing file",
+			setup: func(*testing.T, string, string) map[string]config.Plugin {
+				return map[string]config.Plugin{"registry": {File: "registry.plugin"}}
+			},
+			wantErr: `plugin "registry": file: stat`,
+		},
+		{
+			name: "a directory",
+			setup: func(t *testing.T, home, _ string) map[string]config.Plugin {
+				require.NoError(t, os.MkdirAll(filepath.Join(home, "plugin", "registry.plugin"), 0o755))
+				return map[string]config.Plugin{"registry": {File: "registry.plugin"}}
+			},
+			wantErr: "registry.plugin is a directory, not a file",
+		},
+		{
+			name: "a file that cannot be executed",
+			setup: func(t *testing.T, home, _ string) map[string]config.Plugin {
+				write(t, filepath.Join(home, "plugin", "registry.plugin"), 0o644)
+				return map[string]config.Plugin{"registry": {File: "registry.plugin"}}
+			},
+			wantErr: "registry.plugin is not executable",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			home, elsewhere := t.TempDir(), t.TempDir()
+			cfg := config.Configuration{Home: home, Plugins: tt.setup(t, home, elsewhere)}
+
+			// Act
+			lc := fxtest.NewLifecycle(t)
+			registry, err := newGrpcRegistry(lc, hclog.NewNullLogger(), nil, cfg)
+
+			// Assert
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			r, ok := registry.(*GrpcRegistry)
+			require.True(t, ok, "got %T", registry)
+			got := make(map[string]string, len(r.plugins))
+			for name, p := range r.plugins {
+				f, ok := p.factory.(*GrpcBasedExtensionFactory)
+				require.True(t, ok, "got %T", p.factory)
+				got[name] = f.path
+				assert.Equal(t, extension.Configuration{Settings: cfg.Plugins[name].Settings}, p.settings, name)
+			}
+			assert.Equal(t, tt.want(home, elsewhere), got)
+		})
+	}
+}
+
+// started returns a registry whose plugins, by name, start as exts, but those newErr
+// fails.
+func started(t *testing.T, exts map[string]*MockBasedExtension, newErr map[string]error) *GrpcRegistry {
+	t.Helper()
+	r := &GrpcRegistry{plugins: map[string]declaredPlugin{}}
+	for name, ext := range exts {
+		f := &MockBasedExtensionFactory{}
+		settings := extension.Configuration{Settings: map[string]any{"name": name}}
+		f.On("New", mock.Anything, settings).Return(ext, newErr[name])
+		r.plugins[name] = declaredPlugin{factory: f, settings: settings}
+	}
+	return r
+}
+
+func capable(patterns ...string) *MockBasedExtension {
+	ext := &MockBasedExtension{}
+	exprs := make([]extension.Expression, 0, len(patterns))
+	for _, p := range patterns {
+		exprs = append(exprs, extension.Expression{Pattern: p, Operation: "/acme.v1.Service/" + p})
+	}
+	ext.On("Capabilities", mock.Anything).Return(exprs, nil)
+	ext.On("Close").Return(nil)
+	return ext
+}
+
+func TestGrpcRegistryStart(t *testing.T) {
+	errBoom := errors.New("boom")
+	tests := []struct {
+		name         string
+		exts         func() map[string]*MockBasedExtension
+		newErr       map[string]error
+		wantPatterns []string
+		wantErr      string
+		wantClosed   []string
+	}{
+		{
+			name: "every plugin's sentences, plugins in name order",
+			exts: func() map[string]*MockBasedExtension {
+				return map[string]*MockBasedExtension{"registry": capable(`^the image "([^"]*)" should exist$`), "nexus": capable(`^the package "([^"]*)" should have version "([^"]*)"$`)}
+			},
+			wantPatterns: []string{`^the package "([^"]*)" should have version "([^"]*)"$`, `^the image "([^"]*)" should exist$`},
+		},
+		{
+			name: "a sentence claimed twice stops the started plugins",
+			exts: func() map[string]*MockBasedExtension {
+				return map[string]*MockBasedExtension{"a": capable(`^x$`), "b": capable(`^x$`)}
+			},
+			wantErr:    `plugin "b": sentence "^x$" is already claimed by plugin "a"`,
+			wantClosed: []string{"a", "b"},
+		},
+		{
+			name: "a pattern that does not compile",
+			exts: func() map[string]*MockBasedExtension {
+				return map[string]*MockBasedExtension{"a": capable(`^(x$`)}
+			},
+			wantErr:    `plugin "a": sentence "^(x$": error parsing regexp`,
+			wantClosed: []string{"a"},
+		},
+		{
+			name: "a plugin that does not start",
+			exts: func() map[string]*MockBasedExtension {
+				return map[string]*MockBasedExtension{"a": capable(`^x$`), "b": nil}
+			},
+			newErr:     map[string]error{"b": errBoom},
+			wantErr:    `plugin "b": boom`,
+			wantClosed: []string{"a"},
+		},
+		{
+			name: "a plugin without capabilities",
+			exts: func() map[string]*MockBasedExtension {
+				ext := &MockBasedExtension{}
+				ext.On("Capabilities", mock.Anything).Return(nil, errBoom)
+				ext.On("Close").Return(nil)
+				return map[string]*MockBasedExtension{"a": ext}
+			},
+			wantErr:    `plugin "a": boom`,
+			wantClosed: []string{"a"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			exts := tt.exts()
+			r := started(t, exts, tt.newErr)
+
+			// Act
+			err := r.start(t.Context())
+
+			// Assert
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				for _, name := range tt.wantClosed {
+					exts[name].AssertCalled(t, "Close")
+				}
+				assert.Empty(t, r.expressions)
+				return
+			}
+			require.NoError(t, err)
+			var patterns []string
+			for _, e := range r.expressions {
+				patterns = append(patterns, e.Pattern)
+			}
+			assert.Equal(t, tt.wantPatterns, patterns)
+		})
+	}
+}
+
+func TestGrpcRegistryStop(t *testing.T) {
+	// Arrange
+	errBoom := errors.New("boom")
+	a, b := &MockBasedExtension{}, &MockBasedExtension{}
+	a.On("Close").Return(errBoom).Once()
+	b.On("Close").Return(nil).Once()
+	r := &GrpcRegistry{extensions: []Extension{a, b}, expressions: []expression{{}}}
+
+	// Act
+	err := r.stop(t.Context())
+
+	// Assert
+	assert.ErrorIs(t, err, errBoom)
+	mock.AssertExpectationsForObjects(t, a, b)
+	assert.Empty(t, r.extensions)
+	assert.Empty(t, r.expressions)
+}
+
+// steps is a step registry that keeps the step function of every pattern.
+type steps map[string]any
+
+func (s steps) Step(expr, stepFunc any) {
+	s[expr.(string)] = stepFunc //nolint:forcetypeassert // the registry passes strings
+}
+
+func TestGrpcRegistryBindTo(t *testing.T) {
+	errBoom, errFailed := errors.New("boom"), errors.New("the image does not exist")
+	const pattern = `^the image "([^"]*)" should exist in registry "([^"]*)"$`
+	tests := []struct {
+		name    string
+		resp    extension.Response
+		err     error
+		wantErr error
+	}{
+		{name: "the sentence holds"},
+		{name: "the sentence fails", resp: extension.Response{Error: errFailed}, wantErr: errFailed},
+		{name: "the plugin cannot check it", err: errBoom, wantErr: errBoom},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			ext := &MockBasedExtension{}
+			ext.On("Execute", mock.Anything, extension.Request{Method: "/acme.v1.Registry/ImageShouldExist", Arguments: []any{"x:1", "internal"}}).Return(tt.resp, tt.err).Once()
+			r := &GrpcRegistry{expressions: []expression{{
+				Pattern: pattern, Operation: "/acme.v1.Registry/ImageShouldExist",
+				plugin: "registry", ext: ext, args: 2,
+			}}}
+			bound := steps{}
+
+			// Act
+			r.bind(bound)
+			stepFunc, ok := bound[pattern].(func(context.Context, string, string) (context.Context, error))
+			require.True(t, ok, "got %T", bound[pattern])
+			ctx, err := stepFunc(t.Context(), "x:1", "internal")
+
+			// Assert
+			assert.Equal(t, t.Context(), ctx)
+			if tt.wantErr != nil {
+				assert.ErrorIs(t, err, tt.wantErr)
+			} else {
+				assert.NoError(t, err)
+			}
+			ext.AssertExpectations(t)
+		})
+	}
+}
+
+func write(t *testing.T, path string, perm os.FileMode) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"), perm))
+}
