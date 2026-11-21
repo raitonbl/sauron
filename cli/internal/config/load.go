@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/afero"
@@ -26,6 +28,7 @@ func load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) 
 	for key, value := range defaults {
 		v.SetDefault(key, value)
 	}
+	v.SetDefault("home", "~/."+strings.ToLower(envPrefix))
 	if o.file != "" {
 		v.SetConfigFile(o.file)
 		if err := v.ReadInConfig(); err != nil {
@@ -43,6 +46,11 @@ func load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) 
 	if err := v.Unmarshal(&cfg); err != nil {
 		return Configuration{}, fmt.Errorf("config: decode: %w", err)
 	}
+	home, err := expandHome(cfg.Home)
+	if err != nil {
+		return Configuration{}, err
+	}
+	cfg.Home = home
 	if err := cfg.validate(); err != nil {
 		return Configuration{}, err
 	}
@@ -52,4 +60,16 @@ func load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) 
 	}
 	cfg.EngineName = name
 	return cfg, nil
+}
+
+// expandHome replaces a leading ~ with the user's home directory.
+func expandHome(path string) (string, error) {
+	if path != "~" && !strings.HasPrefix(path, "~/") {
+		return path, nil
+	}
+	user, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("config: home %q: %w", path, err)
+	}
+	return filepath.Join(user, strings.TrimPrefix(path, "~")), nil
 }

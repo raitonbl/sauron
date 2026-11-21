@@ -41,7 +41,11 @@ const (
 type ConfigureRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The extensions.<name>.settings of the CLI configuration.
-	Settings      *structpb.Struct `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
+	Settings *structpb.Struct `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
+	// The go-plugin broker ID where Hecate serves the OTLP TraceService
+	// (opentelemetry.proto.collector.trace.v1): the plugin exports its spans there, and
+	// Hecate sends them on with its own. 0 when Hecate records no traces.
+	TraceBrokerId uint32 `protobuf:"varint,2,opt,name=trace_broker_id,json=traceBrokerId,proto3" json:"trace_broker_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -81,6 +85,13 @@ func (x *ConfigureRequest) GetSettings() *structpb.Struct {
 		return x.Settings
 	}
 	return nil
+}
+
+func (x *ConfigureRequest) GetTraceBrokerId() uint32 {
+	if x != nil {
+		return x.TraceBrokerId
+	}
+	return 0
 }
 
 type ConfigureResponse struct {
@@ -567,9 +578,10 @@ var File_hecate_extension_v1_extension_proto protoreflect.FileDescriptor
 
 const file_hecate_extension_v1_extension_proto_rawDesc = "" +
 	"\n" +
-	"#hecate/extension/v1/extension.proto\x12\x13hecate.extension.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"G\n" +
+	"#hecate/extension/v1/extension.proto\x12\x13hecate.extension.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"o\n" +
 	"\x10ConfigureRequest\x123\n" +
-	"\bsettings\x18\x01 \x01(\v2\x17.google.protobuf.StructR\bsettings\"V\n" +
+	"\bsettings\x18\x01 \x01(\v2\x17.google.protobuf.StructR\bsettings\x12&\n" +
+	"\x0ftrace_broker_id\x18\x02 \x01(\rR\rtraceBrokerId\"V\n" +
 	"\x11ConfigureResponse\x12A\n" +
 	"\vdiagnostics\x18\x01 \x03(\v2\x1f.hecate.extension.v1.DiagnosticR\vdiagnostics\"8\n" +
 	"\n" +

@@ -32,6 +32,10 @@ service ExtensionService {
 message ConfigureRequest {
   // The extensions.<name>.settings of the CLI configuration.
   google.protobuf.Struct settings = 1;
+  // The go-plugin broker ID where Hecate serves the OTLP TraceService
+  // (opentelemetry.proto.collector.trace.v1): the plugin exports its spans there, and
+  // Hecate sends them on with its own. 0 when Hecate records no traces.
+  uint32 trace_broker_id = 2;
 }
 
 message ConfigureResponse {

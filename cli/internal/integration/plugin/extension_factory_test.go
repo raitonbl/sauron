@@ -5,7 +5,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/go-hclog"
 	"github.com/stretchr/testify/assert"
@@ -19,8 +22,9 @@ import (
 // secretEnv is set in the tests' environment; the plugin process must not see it.
 const secretEnv = "HECATE_TEST_SECRET"
 
-// otelEnv is an OTEL_* variable set in the tests' environment; the plugin must see it.
-const otelEnv = "OTEL_RESOURCE_ATTRIBUTES"
+// otelEnv is an OTEL_* variable set in the tests' environment; the plugin must not see
+// it either: its spans go to Hecate's relay.
+const otelEnv = "OTEL_EXPORTER_OTLP_HEADERS"
 
 // TestMain makes the test binary its own plugin: started by GrpcBasedExtensionFactory, it finds
 // go-plugin's magic cookie and serves servedFactory instead of running the tests.
@@ -66,8 +70,9 @@ func TestGrpcBasedExtensionFactoryNew(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			t.Setenv(secretEnv, "token")
-			t.Setenv(otelEnv, "deployment.environment=test")
-			f := NewGrpcBasedExtensionFactory(tt.path, hclog.NewNullLogger())
+			t.Setenv(otelEnv, "authorization=secret")
+			relayed := &relayedSpans{}
+			f := NewGrpcBasedExtensionFactory(tt.path, hclog.NewNullLogger(), relayed.relay)
 
 			// Act
 			ext, err := f.New(t.Context(), tt.cfg)
@@ -88,7 +93,10 @@ func TestGrpcBasedExtensionFactoryNew(t *testing.T) {
 			assert.Equal(t, []extension.Expression{{Pattern: `^the image "([^"]*)" should exist$`, Operation: imagePath}}, expressions)
 			resp, err := ext.Execute(t.Context(), extension.Request{Method: imagePath})
 			require.NoError(t, err)
-			assert.Equal(t, map[string]any{"secret": "", "seen": false, "otel": "deployment.environment=test"}, resp.Values, "the plugin inherits only the OTEL_* variables of Hecate's environment")
+			assert.Equal(t, map[string]any{"secret": "", "seen": false, "otel": ""}, resp.Values, "the plugin inherits nothing of Hecate's environment")
+			// otelgrpc ends the plugin's server span after the response is sent.
+			assert.Eventually(t, func() bool { return slices.Contains(relayed.names(), strings.TrimPrefix(imagePath, "/")) },
+				5*time.Second, 10*time.Millisecond, "the plugin's spans reach Hecate's relay")
 		})
 	}
 }

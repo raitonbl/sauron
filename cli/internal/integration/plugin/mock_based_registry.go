@@ -10,6 +10,6 @@ type MockBasedRegistry struct {
 	mock.Mock
 }
 
-func (m *MockBasedRegistry) BindTo(sc *godog.ScenarioContext) error {
-	return m.Called(sc).Error(0)
+func (m *MockBasedRegistry) BindTo(sc *godog.ScenarioContext) {
+	m.Called(sc)
 }

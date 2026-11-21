@@ -32,7 +32,6 @@ type simpleDriverImplementation struct {
 }
 
 func newDriverFactory(
-	hc *http.Client,
 	cfg config.Configuration,
 	clients struct {
 		fx.In

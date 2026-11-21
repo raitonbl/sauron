@@ -83,6 +83,7 @@ func (c Configuration) validate() error {
 	if len(defaults) > 1 {
 		errs = append(errs, fmt.Errorf("engines %s are all default: mark at most one default: true", strings.Join(defaults, ", ")))
 	}
+	errs = append(errs, c.validatePlugins())
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}

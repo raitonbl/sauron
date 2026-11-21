@@ -30,6 +30,7 @@ func TestNewDriverFactory(t *testing.T) {
 		cfg     config.Configuration
 		gitlab  *gl.Client
 		github  *gh.Client
+		argo    argo.Client
 		want    func(t *testing.T, d Driver)
 		wantErr string
 	}{
@@ -53,6 +54,7 @@ func TestNewDriverFactory(t *testing.T) {
 			name:   "GitHub and Argo Workflows",
 			cfg:    config.Configuration{Repository: config.Repository{Kind: config.KindGitHub}, Engines: onArgo, EngineName: "argo"},
 			github: ghc,
+			argo:   &argo.MockBasedClient{},
 			want: func(t *testing.T, d Driver) {
 				p, ok := d.(simpleDriverImplementation)
 				require.True(t, ok, "got %T", d)
@@ -67,16 +69,6 @@ func TestNewDriverFactory(t *testing.T) {
 			cfg:     config.Configuration{Repository: config.Repository{Kind: config.KindGitLab}},
 			github:  ghc,
 			wantErr: "builtin: the repository is gitlab but there is no gitlab client",
-		},
-		{
-			name: "an Argo url that does not parse",
-			cfg: config.Configuration{
-				Repository: config.Repository{Kind: config.KindGitLab},
-				Engines:    map[string]config.Engine{"argo": {Kind: config.KindArgoWorkflows, URL: "://argo"}},
-				EngineName: "argo",
-			},
-			gitlab:  glc,
-			wantErr: `builtin: engine "argo": argo: url "://argo"`,
 		},
 		{
 			name: "an unknown kind",
@@ -97,10 +89,10 @@ func TestNewDriverFactory(t *testing.T) {
 				Argo   argo.Client `optional:"true"`
 				GitHub *gh.Client  `optional:"true"`
 				GitLab *gl.Client  `optional:"true"`
-			}{GitHub: tt.github, GitLab: tt.gitlab}
+			}{Argo: tt.argo, GitHub: tt.github, GitLab: tt.gitlab}
 
 			// Act
-			factory, err := newDriverFactory(&http.Client{}, tt.cfg, clients)
+			factory, err := newDriverFactory(tt.cfg, clients)
 
 			// Assert
 			if tt.wantErr != "" {
@@ -111,6 +103,49 @@ func TestNewDriverFactory(t *testing.T) {
 			d, err := factory(workflow.NewState())
 			require.NoError(t, err)
 			tt.want(t, d)
+		})
+	}
+}
+
+func TestNewArgoClient(t *testing.T) {
+	tests := []struct {
+		name       string
+		cfg        config.Configuration
+		wantClient bool
+		wantErr    string
+	}{
+		{name: "no engine selected, no client"},
+		{
+			name: "the repository's CI, no client",
+			cfg:  config.Configuration{Engines: map[string]config.Engine{"ci": {Ref: config.RefRepository}}, EngineName: "ci"},
+		},
+		{
+			name:       "Argo Workflows",
+			cfg:        config.Configuration{Engines: map[string]config.Engine{"argo": argoEngine}, EngineName: "argo"},
+			wantClient: true,
+		},
+		{
+			name:    "an Argo url that does not parse",
+			cfg:     config.Configuration{Engines: map[string]config.Engine{"argo": {Kind: config.KindArgoWorkflows, URL: "://argo"}}, EngineName: "argo"},
+			wantErr: `builtin: engine "argo": argo: url "://argo"`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			out, err := newArgoClient(&http.Client{}, tt.cfg)
+
+			// Assert
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			if tt.wantClient {
+				assert.IsType(t, &argo.HTTPClient{}, out.Client)
+			} else {
+				assert.Nil(t, out.Client)
+			}
 		})
 	}
 }

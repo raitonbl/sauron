@@ -8,12 +8,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/delfimarime/hecate/cli/pkg/extension/extensionpb"
+	"github.com/delfimarime/hecate/cli/pkg/kit/tracing"
 )
 
 const imagePath = "/acme.registry.v1.RegistryService/ImageShouldExist"
@@ -22,11 +25,14 @@ func TestGrpcServerConfigure(t *testing.T) {
 	settings, err := structpb.NewStruct(map[string]any{"url": "https://nexus.local"})
 	require.NoError(t, err)
 	tests := []struct {
-		name     string
-		setup    func(*MockBasedFactory)
-		existing Extension
-		want     []*extensionpb.Diagnostic
-		wantCode codes.Code
+		name      string
+		setup     func(*MockBasedFactory)
+		existing  Extension
+		brokerID  uint32
+		broker    dialer
+		want      []*extensionpb.Diagnostic
+		wantCode  codes.Code
+		wantRelay bool
 	}{
 		{
 			name: "accepted settings",
@@ -59,6 +65,29 @@ func TestGrpcServerConfigure(t *testing.T) {
 			want: []*extensionpb.Diagnostic{{Message: "extension: *extension.MockBasedExtension has no operation ImageShouldExist of service acme.registry.v1.RegistryService"}},
 		},
 		{
+			name: "traces relayed to Hecate's broker",
+			setup: func(f *MockBasedFactory) {
+				f.On("New", mock.Anything, mock.Anything).Return(&registry{}, nil)
+			},
+			brokerID:  3,
+			broker:    fakeDialer{},
+			want:      []*extensionpb.Diagnostic{},
+			wantRelay: true,
+		},
+		{
+			name:     "a broker ID without a broker",
+			setup:    func(*MockBasedFactory) {},
+			brokerID: 3,
+			wantCode: codes.Unavailable,
+		},
+		{
+			name:     "a broker that cannot dial",
+			setup:    func(*MockBasedFactory) {},
+			brokerID: 3,
+			broker:   fakeDialer{err: errBoom},
+			wantCode: codes.Unavailable,
+		},
+		{
 			name:     "configured twice",
 			setup:    func(*MockBasedFactory) {},
 			existing: &registry{},
@@ -70,10 +99,12 @@ func TestGrpcServerConfigure(t *testing.T) {
 			// Arrange
 			factory := &MockBasedFactory{}
 			tt.setup(factory)
-			s := &grpcServer{factory: factory, services: []service{registryService(t)}, ext: tt.existing}
+			previous := otel.GetTracerProvider()
+			t.Cleanup(func() { otel.SetTracerProvider(previous) })
+			s := &grpcServer{factory: factory, services: []service{registryService(t)}, ext: tt.existing, broker: tt.broker, name: "acme-plugin"}
 
 			// Act
-			resp, err := s.Configure(t.Context(), &extensionpb.ConfigureRequest{Settings: settings})
+			resp, err := s.Configure(t.Context(), &extensionpb.ConfigureRequest{Settings: settings, TraceBrokerId: tt.brokerID})
 
 			// Assert
 			if tt.wantCode != codes.OK {
@@ -86,6 +117,7 @@ func TestGrpcServerConfigure(t *testing.T) {
 				assert.Equal(t, d.GetKey(), resp.GetDiagnostics()[i].GetKey())
 				assert.Equal(t, d.GetMessage(), resp.GetDiagnostics()[i].GetMessage())
 			}
+			assert.Equal(t, tt.wantRelay, s.stopTracing != nil)
 			factory.AssertExpectations(t)
 		})
 	}
@@ -261,27 +293,29 @@ func TestGrpcServerHandler(t *testing.T) {
 
 func TestGrpcServerClose(t *testing.T) {
 	tests := []struct {
-		name       string
-		configured bool
-		setup      func(*MockBasedExtension)
-		wantErr    error
+		name        string
+		configured  bool
+		setup       func(*MockBasedExtension)
+		stopTracing tracing.Shutdown
+		wantErr     error
 	}{
 		{name: "closes the extension", configured: true, setup: func(e *MockBasedExtension) { e.On("Close").Return(nil) }},
 		{name: "the extension's error", configured: true, setup: func(e *MockBasedExtension) { e.On("Close").Return(errBoom) }, wantErr: errBoom},
 		{name: "nothing to close", setup: func(*MockBasedExtension) {}},
+		{name: "stops relaying traces", setup: func(*MockBasedExtension) {}, stopTracing: func(context.Context) error { return errBoom }, wantErr: errBoom},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			ext := &MockBasedExtension{}
 			tt.setup(ext)
-			s := &grpcServer{}
+			s := &grpcServer{stopTracing: tt.stopTracing}
 			if tt.configured {
 				s.ext = ext
 			}
 
 			// Act
-			err := s.close()
+			err := s.close(t.Context())
 
 			// Assert
 			assert.ErrorIs(t, err, tt.wantErr)
@@ -291,3 +325,13 @@ func TestGrpcServerClose(t *testing.T) {
 }
 
 var errBoom = errors.New("boom")
+
+// fakeDialer dials a connection to nowhere, which gRPC opens lazily, or fails with err.
+type fakeDialer struct{ err error }
+
+func (d fakeDialer) Dial(uint32) (*grpc.ClientConn, error) {
+	if d.err != nil {
+		return nil, d.err
+	}
+	return grpc.NewClient("passthrough:///nowhere", grpc.WithTransportCredentials(insecure.NewCredentials()))
+}

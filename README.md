@@ -73,6 +73,22 @@ A path given to a command is either a **book** or a **feature file**.
 
 **`log.level`:** default `info`; env `HECATE_LOG_LEVEL`.
 
+**`home`:** Hecate's own directory; default `~/.hecate`; env `HECATE_HOME` (the binary's name, upper case, then `_HOME`). A leading `~` is expanded.
+
+**`plugins`:** every plugin must be declared, by name:
+
+```yaml
+plugins:
+  registry:
+    file: registry.plugin   # absolute, or relative to <home>/plugin/
+    settings:               # optional; passed to the plugin's Factory
+      url: https://nexus.local
+```
+
+- `file` is required. It must exist and be executable, or every command fails, naming the plugin.
+- viper lowercases map keys, so plugin names and setting keys reach the plugin in lower case (`authToken` arrives as `authtoken`).
+- `--set plugins.<name>.settings.<key>=<value>` works; the environment cannot declare plugins or settings.
+
 ### The language
 
 **Engines and timing**
@@ -106,7 +122,7 @@ A path given to a command is either a **book** or a **feature file**.
 - every HTTP request;
 - every gRPC call to a plugin.
 
-Plugins receive only the `OTEL_*` variables and continue the trace from the call's `traceparent`.
+Plugins receive none of Hecate's environment, `OTEL_*` included. They continue the trace from each call's `traceparent` and send their spans back to Hecate, which exports them with its own (see [Extensions and plugins](#extensions-and-plugins)).
 
 ## Architecture
 
@@ -208,7 +224,7 @@ Helpers for any provider, built-in or plugin, so they stay public.
   - `table.Read` reads a sentence table by its header.
   - `pattern` checks and matches the language's globs, and names branches from them.
   - `watch.Until` polls until a condition holds or the ctx deadline passes.
-  - `tracing` sets up OpenTelemetry from the `OTEL_*` environment (`Setup`, `Environ`) and instruments HTTP clients (`HTTPClient`), for Hecate and plugins alike.
+  - `tracing` sets up OpenTelemetry: Hecate's from the `OTEL_*` environment (`Setup`, which also returns the `Relay` for plugin spans), a plugin's through Hecate (`Relayed`). It also instruments HTTP clients (`HTTPClient`) and gRPC (`GRPCServerHandler`/`GRPCClientHandler`).
 - **`expect.Expectations`** implements every workflow and job expectation: status, duration, the jobs table, existence, logs, negation.
   - It works on an `expect.Source` that the provider implements (`Require`, `Run`, `Jobs`, `Log`, `Match`), in the neutral `expect.Run`/`expect.Job` model, so providers differ only in how they read.
   - A provider declares what it lacks with `expect.WithoutStatuses`/`expect.WithoutStages`.
@@ -239,6 +255,15 @@ An external extension is configured the way Terraform configures a provider.
   - An `Expression` names an operation by its full gRPC path, so Hecate invokes that path and gRPC routes it.
   - `WithService` serves a Go type's operation methods by reflection.
 - **`internal/integration/plugin`** is Hecate's side. `GrpcBasedExtensionFactory.New` starts the binary, with none of Hecate's environment, then calls its `Configure` RPC (which calls the plugin's Factory). It returns an `Extension` whose `Execute` invokes `Request.Method`.
+- **`GrpcRegistry`** (`registry.go`) is the `plugin.Registry`, built from the declared `plugins`:
+  - It resolves each plugin's file when the graph is built.
+  - On fx start, it starts every plugin in name order and reads its sentences (`Capabilities`). A sentence claimed twice, a pattern that doesn't compile or a plugin that doesn't start fails the start, after closing the plugins already started. On fx stop, it closes them.
+  - `BindTo` binds each sentence in every scenario. Its step function takes one `string` per capture group (built with `reflect.MakeFunc`, since godog has no variadic steps) and calls `Execute` with the operation and the arguments. The response's `Error` fails the step.
+- **Plugin traces are relayed through Hecate:**
+  - When Hecate records traces, its telemetry provides a `tracing.Relay`. Before `Configure`, the client serves the OTLP `TraceService` on a go-plugin broker ID (`trace_relay.go`) and sends that ID in `ConfigureRequest.trace_broker_id` (0 means traces are off).
+  - On the plugin side, `Configure` dials that ID and installs `tracing.Relayed`. Its exporter sends each span as it ends, with no retries, because go-plugin closes the broker before the plugin exits.
+  - Hecate converts the received OTLP spans and hands them to its own batch processor, so they are exported, flushed and formatted together with its own spans, on the console too.
+  - Neither side traces go-plugin's own services (`tracing.GRPCServerHandler`/`GRPCClientHandler`).
 - **`api/`** holds the protobuf contracts: one buf module (`buf.yaml`, STANDARD lint), laid out by package (`api/hecate/extension/v1`). The code is generated where each `go_package` says (`pkg/extension/extensionpb`).
 
 ## CI

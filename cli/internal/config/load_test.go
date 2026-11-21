@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -9,9 +11,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const file = "/etc/hecate.yaml"
+const (
+	file        = "/etc/hecate.yaml"
+	pluginsFile = "/etc/plugins.yaml"
+)
 
-// newFs returns an in-memory filesystem holding the configuration file.
+// newFs returns an in-memory filesystem holding the configuration files.
 func newFs(t *testing.T) afero.Fs {
 	t.Helper()
 	fs := afero.NewMemMapFs()
@@ -31,6 +36,16 @@ engines:
     namespace: ci
 execution:
   scenario_timeout: 20m
+`), 0o600))
+	require.NoError(t, afero.WriteFile(fs, pluginsFile, []byte(`
+plugins:
+  Registry:
+    file: registry.plugin
+    settings:
+      url: https://nexus.local
+      authToken: t
+  nexus:
+    file: /opt/nexus.plugin
 `), 0o600))
 	return fs
 }
@@ -103,6 +118,31 @@ func TestLoad(t *testing.T) {
 		},
 		{name: "--engine names no engine", opts: []Option{WithFile(file), WithEngine("jenkins")}, wantErr: `config: invalid: engine "jenkins" is not configured; the engines are: argo-prod, gitlab-ci`},
 		{name: "two defaults", opts: []Option{WithFile(file), WithOverrides("engines.argo-prod.default=true")}, wantErr: "config: invalid: engines argo-prod, gitlab-ci are all default"},
+		{
+			name: "home defaults under the user's home",
+			want: func(t *testing.T, cfg Configuration) {
+				user, err := os.UserHomeDir()
+				require.NoError(t, err)
+				assert.Equal(t, filepath.Join(user, ".hecate"), cfg.Home)
+				assert.Equal(t, filepath.Join(user, ".hecate", "plugin"), cfg.PluginHome())
+			},
+		},
+		{
+			name: "home from the environment",
+			env:  map[string]string{"HECATE_HOME": "/opt/hecate"},
+			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, "/opt/hecate", cfg.Home) },
+		},
+		{
+			name: "declared plugins, keys in lower case",
+			opts: []Option{WithFile(pluginsFile), WithOverrides("plugins.nexus.settings.timeout=5s")},
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Equal(t, map[string]Plugin{
+					"registry": {File: "registry.plugin", Settings: map[string]any{"url": "https://nexus.local", "authtoken": "t"}},
+					"nexus":    {File: "/opt/nexus.plugin", Settings: map[string]any{"timeout": "5s"}},
+				}, cfg.Plugins)
+			},
+		},
+		{name: "a plugin without a file", opts: []Option{WithOverrides("plugins.registry.settings.url=x")}, wantErr: `config: invalid: plugin "registry": file is required`},
 		{name: "missing file", opts: []Option{WithFile("/absent.yaml")}, wantErr: "config: read /absent.yaml"},
 		{name: "override without '='", opts: []Option{WithOverrides("execution.scenario_timeout")}, wantErr: `config: override "execution.scenario_timeout" is not key=value`},
 		{name: "override without key", opts: []Option{WithOverrides("=5m")}, wantErr: `config: override "=5m" is not key=value`},

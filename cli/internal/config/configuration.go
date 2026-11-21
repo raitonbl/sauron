@@ -9,8 +9,11 @@ type Configuration struct {
 	Engines    map[string]Engine `mapstructure:"engines"`
 	EngineName string            `mapstructure:"-"`
 	Execution  Execution         `mapstructure:"execution"`
-	Plugins    Plugins           `mapstructure:"plugins"`
-	Log        Log               `mapstructure:"log"`
+	// Home is Hecate's own directory, from <APPNAME>_HOME, ~/.<appname> by default; its
+	// plugin/ subdirectory is where relative plugin files are.
+	Home    string            `mapstructure:"home"`
+	Plugins map[string]Plugin `mapstructure:"plugins"`
+	Log     Log               `mapstructure:"log"`
 }
 
 // Execution is how every scenario is executed: how long it may run and what it leaves
@@ -29,11 +32,6 @@ type Execution struct {
 // it opened on existing branches. Branches created for a test are always removed.
 type Cleanup struct {
 	Enabled bool `mapstructure:"enabled"`
-}
-
-// Plugins locates the external plugin binaries.
-type Plugins struct {
-	Dir string `mapstructure:"dir"`
 }
 
 // Log configures the ECS logger, which writes to stderr.

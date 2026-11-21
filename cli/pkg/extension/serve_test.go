@@ -78,7 +78,7 @@ func TestGRPCPluginClose(t *testing.T) {
 			}
 
 			// Act
-			err := p.close()
+			err := p.close(t.Context())
 
 			// Assert
 			require.NoError(t, err)

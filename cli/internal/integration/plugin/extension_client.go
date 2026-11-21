@@ -6,17 +6,20 @@ import (
 	"fmt"
 
 	goplugin "github.com/hashicorp/go-plugin"
+	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/delfimarime/hecate/cli/pkg/extension"
 	"github.com/delfimarime/hecate/cli/pkg/extension/extensionpb"
+	"github.com/delfimarime/hecate/cli/pkg/kit/tracing"
 )
 
 // extensionPlugin is Hecate's go-plugin glue: it dispenses the ExtensionService client.
 // The plugin side serves with extension.GRPCPlugin.
 type extensionPlugin struct {
 	goplugin.NetRPCUnsupportedPlugin
+	relay tracing.Relay
 }
 
 // GRPCServer is the plugin's side; Hecate only dispenses.
@@ -25,8 +28,8 @@ func (extensionPlugin) GRPCServer(*goplugin.GRPCBroker, *grpc.Server) error {
 }
 
 // GRPCClient returns the extension client, not configured yet.
-func (extensionPlugin) GRPCClient(_ context.Context, _ *goplugin.GRPCBroker, conn *grpc.ClientConn) (any, error) {
-	return &extensionClient{rpc: extensionpb.NewExtensionServiceClient(conn), conn: conn}, nil
+func (p extensionPlugin) GRPCClient(_ context.Context, broker *goplugin.GRPCBroker, conn *grpc.ClientConn) (any, error) {
+	return &extensionClient{rpc: extensionpb.NewExtensionServiceClient(conn), conn: conn, broker: broker, relay: p.relay}, nil
 }
 
 // Extension is an extension as Hecate holds it: what the plugin's Extension offers,
@@ -41,9 +44,17 @@ type Extension interface {
 // extensionClient is the Extension Hecate holds: every call goes to the plugin process,
 // and Close stops it.
 type extensionClient struct {
-	rpc  extensionpb.ExtensionServiceClient
-	conn grpc.ClientConnInterface
-	kill func()
+	rpc    extensionpb.ExtensionServiceClient
+	conn   grpc.ClientConnInterface
+	kill   func()
+	broker acceptor
+	relay  tracing.Relay
+}
+
+// acceptor is the part of go-plugin's broker the client uses.
+type acceptor interface {
+	NextId() uint32
+	AcceptAndServe(id uint32, newServer func([]grpc.ServerOption) *grpc.Server)
 }
 
 // configure sends the Configuration; the settings the plugin rejects come back as the
@@ -53,11 +64,27 @@ func (c *extensionClient) configure(ctx context.Context, cfg extension.Configura
 	if err != nil {
 		return fmt.Errorf("plugin: encode settings: %w", err)
 	}
-	resp, err := c.rpc.Configure(ctx, &extensionpb.ConfigureRequest{Settings: settings})
+	resp, err := c.rpc.Configure(ctx, &extensionpb.ConfigureRequest{Settings: settings, TraceBrokerId: c.serveTraceRelay()})
 	if err != nil {
 		return fmt.Errorf("plugin: configure: %w", err)
 	}
 	return fromDiagnostics(resp.GetDiagnostics())
+}
+
+// serveTraceRelay serves the OTLP TraceService on a new broker ID, for the plugin to
+// export its spans to, and returns the ID; 0 when Hecate records no traces. It serves
+// until the plugin stops.
+func (c *extensionClient) serveTraceRelay() uint32 {
+	if c.relay == nil || c.broker == nil {
+		return 0
+	}
+	id := c.broker.NextId()
+	go c.broker.AcceptAndServe(id, func(opts []grpc.ServerOption) *grpc.Server {
+		s := grpc.NewServer(opts...)
+		coltracepb.RegisterTraceServiceServer(s, traceRelay{relay: c.relay})
+		return s
+	})
+	return id
 }
 
 func (c *extensionClient) Capabilities(ctx context.Context) ([]extension.Expression, error) {

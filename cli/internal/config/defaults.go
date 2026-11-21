@@ -8,7 +8,6 @@ var defaults = map[string]any{
 	"repository.kind":                          "",
 	"repository.url":                           "",
 	"repository.token":                         "",
-	"plugins.dir":                              "",
 	"execution.scenario_timeout":               "30m",
 	"execution.post_execution_cleanup.enabled": true,
 	"execution.concurrency":                    1,

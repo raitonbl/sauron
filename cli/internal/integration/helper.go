@@ -30,9 +30,7 @@ func newInitializer(logger *zap.Logger, registry plugin.Registry, driver builtin
 			bindToEngine(sc, d)
 			bindToRepository(sc, d)
 		}
-		if err := registry.BindTo(sc); err != nil {
-			problems = append(problems, fmt.Errorf("integration: plugins: %w", err))
-		}
+		registry.BindTo(sc)
 		if err := errors.Join(problems...); err != nil {
 			logger.Error("the scenario could not be bound", zap.Error(err))
 			sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) { return ctx, err })

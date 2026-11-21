@@ -14,7 +14,7 @@ depguard enforces these:
 
 These are not enforced by a tool, but are rules all the same:
 
-- **Every filesystem access goes through `afero.Fs`.**
+- **Every filesystem access goes through `afero.Fs`**, except resolving plugin files: it reads the OS filesystem because the plugin factory executes the binaries it finds there.
 - **The public contracts stay apart.** `pkg/workflow` exposes `Repository` and `Engine` separately, for providers. Only `internal/integration` combines them (`builtin.Driver`).
 - **The grammar stays internal.** Only Hecate binds sentences (`internal/integration/grammar.go`); `pkg/` holds no grammar.
 - **`pkg/kit` holds what any provider, built-in or plugin, may reuse**, so it stays public.
@@ -61,7 +61,7 @@ These are not enforced by a tool, but are rules all the same:
   - `orchestrator.MockBased{Orchestrator,Discovery}`;
   - `argo.MockBasedClient`;
   - `workflow.MockBased{Repository,Engine,GitEngine,NegatedEngine,NegatedGitEngine}` and their factories;
-  - `plugin.MockBasedRegistry`.
+  - `plugin.MockBased{Registry,ExtensionFactory,Extension}`.
 - **Mocks of foreign interfaces** go in a `mock_based_<interface>_test.go` file of the one package that needs them (`orchestrator.MockBasedFs`, `executor.MockBasedWriteCloser`, `cmd.MockBasedWriter`).
 - **Commands** are tested through their sub-function, with `usecase.MockBasedUseCase`.
 - **Clients without interfaces of our own:**

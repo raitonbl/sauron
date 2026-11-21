@@ -10,11 +10,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/delfimarime/hecate/cli/pkg/extension"
+	"github.com/delfimarime/hecate/cli/pkg/kit/tracing"
 	pluginapi "github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
@@ -59,10 +61,16 @@ func (b *bothSides) GRPCClient(ctx context.Context, broker *goplugin.GRPCBroker,
 // would, and returns the client Hecate would dispense.
 func connect(t *testing.T, factory extension.Factory) *extensionClient {
 	t.Helper()
+	return connectRelaying(t, factory, nil)
+}
+
+// connectRelaying is connect with Hecate relaying the plugin's spans to relay.
+func connectRelaying(t *testing.T, factory extension.Factory, relay tracing.Relay) *extensionClient {
+	t.Helper()
 	server, err := extension.NewGRPCPlugin(factory, extension.WithService(registryService, (*registry)(nil)))
 	require.NoError(t, err)
 	client, _ := goplugin.TestPluginGRPCConn(t, false, map[string]goplugin.Plugin{
-		string(pluginapi.KindExtension): &bothSides{server: server},
+		string(pluginapi.KindExtension): &bothSides{server: server, client: extensionPlugin{relay: relay}},
 	})
 	// Close asks the server to shut down (go-plugin's Shutdown RPC), which stops it.
 	t.Cleanup(func() { _ = client.Close() })
@@ -134,6 +142,30 @@ func TestExtensionClientConfigure(t *testing.T) {
 			assert.Equal(t, tt.wantKey, settingKeys(err))
 		})
 	}
+}
+
+func TestExtensionClientConfigureRelaysTraces(t *testing.T) {
+	// Arrange
+	previous := otel.GetTracerProvider()
+	t.Cleanup(func() { otel.SetTracerProvider(previous) })
+	ext := &registry{}
+	ext.On("ImageShouldExist", mock.Anything, mock.Anything).Return(func(extension.Request) extension.Response {
+		_, span := otel.Tracer("acme").Start(context.Background(), "lookup") // as a plugin author would
+		span.End()
+		return extension.Response{}
+	}, nil)
+	factory := &extension.MockBasedFactory{}
+	factory.On("New", mock.Anything, mock.Anything).Return(ext, nil)
+	relayed := &relayedSpans{}
+	c := connectRelaying(t, factory, relayed.relay)
+
+	// Act
+	require.NoError(t, c.configure(t.Context(), extension.Configuration{}))
+	_, err := c.Execute(t.Context(), extension.Request{Method: imagePath})
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, []string{"lookup"}, relayed.names(), "the plugin's span reached Hecate's relay as it ended")
 }
 
 // settingKeys returns the keys of the SettingErrors joined in err.

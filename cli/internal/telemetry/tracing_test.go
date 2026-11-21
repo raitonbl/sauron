@@ -11,18 +11,21 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/delfimarime/hecate/cli/pkg/kit/tracing"
 )
 
-func TestStartTracing(t *testing.T) {
+func TestNewTracing(t *testing.T) {
 	tests := []struct {
-		name     string
-		exporter string
-		wantSDK  bool
-		wantErr  bool
+		name      string
+		exporter  string
+		wantSDK   bool
+		wantRelay bool
+		wantErr   bool
 	}{
-		{name: "off by default", exporter: ""},
-		{name: "on with an exporter, flushed on stop", exporter: "console", wantSDK: true},
-		{name: "an unknown exporter fails the start", exporter: "carrier-pigeon", wantErr: true},
+		{name: "off by default, no relay", exporter: ""},
+		{name: "on with an exporter, flushed on stop", exporter: "console", wantSDK: true, wantRelay: true},
+		{name: "an unknown exporter fails the start", exporter: "carrier-pigeon", wantRelay: true, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -30,8 +33,15 @@ func TestStartTracing(t *testing.T) {
 			t.Setenv("OTEL_TRACES_EXPORTER", tt.exporter)
 			previous := otel.GetTracerProvider()
 			t.Cleanup(func() { otel.SetTracerProvider(previous) })
-			app := fx.New(fx.NopLogger, fx.Supply(build), fx.Invoke(startTracing))
+			var relay tracing.Relay
+			app := fx.New(fx.NopLogger, fx.Supply(build), fx.Provide(newTracing), fx.Populate(&relay))
 			require.NoError(t, app.Err())
+			if tt.wantRelay {
+				require.NotNil(t, relay)
+				assert.ErrorIs(t, relay(t.Context(), nil), errNotStarted)
+			} else {
+				assert.Nil(t, relay)
+			}
 
 			// Act
 			err := app.Start(t.Context())
@@ -44,6 +54,9 @@ func TestStartTracing(t *testing.T) {
 			require.NoError(t, err)
 			_, isSDK := otel.GetTracerProvider().(*sdktrace.TracerProvider)
 			assert.Equal(t, tt.wantSDK, isSDK)
+			if relay != nil {
+				assert.NoError(t, relay(t.Context(), nil), "started: the relay forwards")
+			}
 			require.NoError(t, app.Stop(t.Context()))
 		})
 	}
