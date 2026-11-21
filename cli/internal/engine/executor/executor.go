@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
+	"github.com/delfimarime/hecate/cli/internal/telemetry"
 )
 
 // executor runs executions on godog. Its vocabulary is still empty, so every step is
@@ -51,7 +52,7 @@ func (e *executor) Execute(ctx context.Context, execution Execution) (*Report, e
 		},
 	}
 	status := suite.Run()
-	e.logger.Debug("execution finished",
+	telemetry.WithTrace(ctx, e.logger).Debug("execution finished",
 		zap.Int("features", len(run.features)), zap.Int("scenarios", len(run.results)), zap.Int("godog.status", status))
 	if ran := len(run.results) - len(run.stepless); ran != run.expected {
 		return nil, fmt.Errorf("executor: godog ran %d of %d scenarios (status %d)", ran, run.expected, status)

@@ -2,15 +2,22 @@ package orchestrator
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 
 	"github.com/spf13/afero"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
 )
+
+const tracerName = "github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
 
 var (
 	// ErrNotFeature marks a file given directly whose extension is not a feature file's.
@@ -39,7 +46,7 @@ func (u Unit) IsBook() bool {
 // Discovery resolves the paths a user gives into units of test. The orchestrator runs
 // what it finds; a use case that only reads the units, such as validate, calls it too.
 type Discovery interface {
-	Discover(paths []string) ([]Unit, error)
+	Discover(ctx context.Context, paths []string) ([]Unit, error)
 }
 
 type discovery struct {
@@ -58,10 +65,19 @@ func NewDiscovery(fs afero.Fs) Discovery {
 // each immediate subdirectory form one unit. Deeper directories are not searched.
 //
 // A file reached twice, as when a book and one of its features are both given, is
-// kept in the first unit only.
-func (d *discovery) Discover(paths []string) ([]Unit, error) {
+// kept in the first unit only. It records one span under ctx's.
+func (d *discovery) Discover(ctx context.Context, paths []string) (units []Unit, err error) {
+	_, span := otel.Tracer(tracerName).Start(ctx, "discover", trace.WithAttributes(attribute.StringSlice("hecate.paths", paths)))
+	defer func() {
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+		span.SetAttributes(attribute.Int("hecate.units", len(units)))
+		span.End()
+	}()
 	seen := map[string]bool{}
-	units := make([]Unit, 0, len(paths))
+	units = make([]Unit, 0, len(paths))
 	for _, p := range paths {
 		unit, err := d.discover(filepath.Clean(p))
 		if err != nil {

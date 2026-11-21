@@ -1,7 +1,17 @@
 // The gRPC contract between Hecate and an external extension, served over HashiCorp
 // go-plugin. Hecate starts the plugin, calls Configure once with the extension's
-// settings, and only then Capabilities and Execute: the same order as Terraform's
-// ConfigureProvider.
+// settings, and only then Capabilities and the operations: the same order as
+// Terraform's ConfigureProvider.
+//
+// An operation is any RPC a plugin serves with the signature
+//
+//   rpc Name(hecate.extension.v1.OperationRequest) returns (hecate.extension.v1.OperationResponse);
+//
+// in any service of its own. An Expression names it by its full path
+// ("/acme.registry.v1.RegistryService/ImageShouldExist"), and Hecate invokes that path.
+// A plugin's own .proto declaring operations breaks buf's RPC_REQUEST_STANDARD_NAME,
+// RPC_RESPONSE_STANDARD_NAME and RPC_REQUEST_RESPONSE_UNIQUE by design: every operation
+// shares these two messages.
 syntax = "proto3";
 
 package hecate.extension.v1;
@@ -17,8 +27,6 @@ service ExtensionService {
   rpc Configure(ConfigureRequest) returns (ConfigureResponse);
   // Capabilities returns the sentences the extension adds to the vocabulary.
   rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
-  // Execute evaluates one sentence once.
-  rpc Execute(ExecuteRequest) returns (ExecuteResponse);
 }
 
 message ConfigureRequest {
@@ -48,16 +56,20 @@ message CapabilitiesResponse {
 message Expression {
   // The godog regular expression of the sentence.
   string pattern = 1;
-  // The operation Execute receives as its method.
+  // The full path of the operation that checks the sentence, such as
+  // "/acme.registry.v1.RegistryService/ImageShouldExist".
   string operation = 2;
 }
 
-message ExecuteRequest {
-  string method = 1;
-  Input input = 2;
+// OperationRequest is what every operation receives: one evaluation of a sentence.
+message OperationRequest {
+  Input input = 1;
+  // The sentence's arguments, its capture groups in order.
+  google.protobuf.ListValue arguments = 2;
 }
 
-message ExecuteResponse {
+// OperationResponse is what every operation returns.
+message OperationResponse {
   Input input = 1;
   // Why the check failed; empty when it held.
   string error = 2;

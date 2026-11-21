@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
@@ -63,7 +64,7 @@ func TestUseCaseExecute(t *testing.T) {
 			// Arrange
 			paths := []string{"smoke"}
 			discovery := &orchestrator.MockBasedDiscovery{}
-			discovery.On("Discover", paths).Return(tt.units, tt.err).Once()
+			discovery.On("Discover", mock.Anything, paths).Return(tt.units, tt.err).Once()
 
 			// Act
 			got, err := NewUseCase(fs, discovery).Execute(t.Context(), Request{Paths: paths})

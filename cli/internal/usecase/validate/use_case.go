@@ -27,8 +27,8 @@ func NewUseCase(fs afero.Fs, discovery orchestrator.Discovery) usecase.UseCase[R
 
 // Execute fails only when the paths cannot be resolved; an invalid feature file is
 // reported in the Result.
-func (u *useCase) Execute(_ context.Context, req Request) (*Result, error) {
-	units, err := u.discovery.Discover(req.Paths)
+func (u *useCase) Execute(ctx context.Context, req Request) (*Result, error) {
+	units, err := u.discovery.Discover(ctx, req.Paths)
 	if err != nil {
 		return nil, fmt.Errorf("validate: %w", err)
 	}
@@ -36,7 +36,7 @@ func (u *useCase) Execute(_ context.Context, req Request) (*Result, error) {
 	for _, unit := range units {
 		report := UnitReport{Unit: unit, Features: make([]FeatureReport, 0, len(unit.Sources))}
 		for _, src := range unit.Sources {
-			feature, err := language.Parse(u.fs, src)
+			feature, err := language.Parse(ctx, u.fs, src)
 			report.Features = append(report.Features, FeatureReport{
 				Source:    src,
 				Scenarios: len(feature.Pickles),

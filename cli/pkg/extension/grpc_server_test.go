@@ -1,18 +1,22 @@
 package extension
 
 import (
+	"context"
 	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/delfimarime/hecate/cli/pkg/extension/extensionpb"
 )
+
+const imagePath = "/acme.registry.v1.RegistryService/ImageShouldExist"
 
 func TestGrpcServerConfigure(t *testing.T) {
 	settings, err := structpb.NewStruct(map[string]any{"url": "https://nexus.local"})
@@ -27,7 +31,7 @@ func TestGrpcServerConfigure(t *testing.T) {
 		{
 			name: "accepted settings",
 			setup: func(f *MockBasedFactory) {
-				f.On("New", mock.Anything, Configuration{Settings: map[string]any{"url": "https://nexus.local"}}).Return(&MockBasedExtension{}, nil)
+				f.On("New", mock.Anything, Configuration{Settings: map[string]any{"url": "https://nexus.local"}}).Return(&registry{}, nil)
 			},
 			want: []*extensionpb.Diagnostic{},
 		},
@@ -46,9 +50,18 @@ func TestGrpcServerConfigure(t *testing.T) {
 			want: []*extensionpb.Diagnostic{{Key: "url", Message: "not a URL"}, {Message: "unreachable"}},
 		},
 		{
+			name: "an extension without the service's operations, closed",
+			setup: func(f *MockBasedFactory) {
+				ext := &MockBasedExtension{}
+				ext.On("Close").Return(nil)
+				f.On("New", mock.Anything, mock.Anything).Return(ext, nil)
+			},
+			want: []*extensionpb.Diagnostic{{Message: "extension: *extension.MockBasedExtension has no operation ImageShouldExist of service acme.registry.v1.RegistryService"}},
+		},
+		{
 			name:     "configured twice",
 			setup:    func(*MockBasedFactory) {},
-			existing: &MockBasedExtension{},
+			existing: &registry{},
 			wantCode: codes.FailedPrecondition,
 		},
 	}
@@ -57,7 +70,7 @@ func TestGrpcServerConfigure(t *testing.T) {
 			// Arrange
 			factory := &MockBasedFactory{}
 			tt.setup(factory)
-			s := &grpcServer{factory: factory, ext: tt.existing}
+			s := &grpcServer{factory: factory, services: []service{registryService(t)}, ext: tt.existing}
 
 			// Act
 			resp, err := s.Configure(t.Context(), &extensionpb.ConfigureRequest{Settings: settings})
@@ -82,30 +95,30 @@ func TestGrpcServerCapabilities(t *testing.T) {
 	tests := []struct {
 		name       string
 		configured bool
-		setup      func(*MockBasedExtension)
+		setup      func(*registry)
 		want       []string
 		wantCode   codes.Code
 	}{
 		{
 			name:       "the extension's expressions",
 			configured: true,
-			setup: func(e *MockBasedExtension) {
-				e.On("Capabilities", mock.Anything).Return([]Expression{{Pattern: `^the image "([^"]*)" should exist$`, Operation: "image"}}, nil)
+			setup: func(e *registry) {
+				e.On("Capabilities", mock.Anything).Return([]Expression{{Pattern: `^the image "([^"]*)" should exist$`, Operation: imagePath}}, nil)
 			},
-			want: []string{"image"},
+			want: []string{imagePath},
 		},
 		{
 			name:       "the extension fails",
 			configured: true,
-			setup:      func(e *MockBasedExtension) { e.On("Capabilities", mock.Anything).Return(nil, errors.New("boom")) },
+			setup:      func(e *registry) { e.On("Capabilities", mock.Anything).Return(nil, errors.New("boom")) },
 			wantCode:   codes.Unknown,
 		},
-		{name: "not configured", setup: func(*MockBasedExtension) {}, wantCode: codes.FailedPrecondition},
+		{name: "not configured", setup: func(*registry) {}, wantCode: codes.FailedPrecondition},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			ext := &MockBasedExtension{}
+			ext := &registry{}
 			tt.setup(ext)
 			s := &grpcServer{}
 			if tt.configured {
@@ -130,55 +143,52 @@ func TestGrpcServerCapabilities(t *testing.T) {
 	}
 }
 
-func TestGrpcServerExecute(t *testing.T) {
+func TestGrpcServerOperate(t *testing.T) {
 	tests := []struct {
 		name       string
 		configured bool
-		setup      func(*MockBasedExtension)
-		want       *extensionpb.ExecuteResponse
+		setup      func(*registry)
+		wantErr    string
 		wantCode   codes.Code
 	}{
 		{
-			name:       "a check that holds",
+			name:       "a check that holds, with its arguments and path",
 			configured: true,
-			setup: func(e *MockBasedExtension) {
-				e.On("Execute", mock.Anything, mock.MatchedBy(func(r Request) bool { return r.Method == "image" && r.Values["tag"] == "1.0" })).
-					Return(Response{Values: map[string]any{"digest": "sha256:1"}}, nil)
+			setup: func(e *registry) {
+				e.On("ImageShouldExist", mock.Anything, Request{Method: imagePath, Arguments: []any{"x:1.0"}, Input: Input{Values: map[string]any{}, Configuration: map[string]any{}}}).
+					Return(Response{Input: Input{Values: map[string]any{"digest": "sha256:1"}}}, nil)
 			},
-			want: &extensionpb.ExecuteResponse{},
 		},
 		{
 			name:       "a check that fails",
 			configured: true,
-			setup: func(e *MockBasedExtension) {
-				e.On("Execute", mock.Anything, mock.Anything).Return(Response{Error: errors.New("no such image")}, nil)
+			setup: func(e *registry) {
+				e.On("ImageShouldExist", mock.Anything, mock.Anything).Return(Response{Error: errors.New("no such image")}, nil)
 			},
-			want: &extensionpb.ExecuteResponse{Error: "no such image"},
+			wantErr: "no such image",
 		},
 		{
-			name:       "the extension errs",
+			name:       "the operation errs",
 			configured: true,
-			setup: func(e *MockBasedExtension) {
-				e.On("Execute", mock.Anything, mock.Anything).Return(Response{}, errors.New("boom"))
-			},
-			wantCode: codes.Unknown,
+			setup:      func(e *registry) { e.On("ImageShouldExist", mock.Anything, mock.Anything).Return(Response{}, errBoom) },
+			wantCode:   codes.Unknown,
 		},
 		{
 			name:       "a response that cannot be encoded",
 			configured: true,
-			setup: func(e *MockBasedExtension) {
-				e.On("Execute", mock.Anything, mock.Anything).Return(Response{Values: map[string]any{"ch": make(chan int)}}, nil)
+			setup: func(e *registry) {
+				e.On("ImageShouldExist", mock.Anything, mock.Anything).Return(Response{Input: Input{Values: map[string]any{"ch": make(chan int)}}}, nil)
 			},
 			wantCode: codes.Internal,
 		},
-		{name: "not configured", setup: func(*MockBasedExtension) {}, wantCode: codes.FailedPrecondition},
+		{name: "not configured", setup: func(*registry) {}, wantCode: codes.FailedPrecondition},
 	}
-	values, err := structpb.NewStruct(map[string]any{"tag": "1.0"})
+	arguments, err := structpb.NewList([]any{"x:1.0"})
 	require.NoError(t, err)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			ext := &MockBasedExtension{}
+			ext := &registry{}
 			tt.setup(ext)
 			s := &grpcServer{}
 			if tt.configured {
@@ -186,7 +196,7 @@ func TestGrpcServerExecute(t *testing.T) {
 			}
 
 			// Act
-			resp, err := s.Execute(t.Context(), &extensionpb.ExecuteRequest{Method: "image", Input: &extensionpb.Input{Values: values}})
+			resp, err := s.operate(t.Context(), imagePath, "ImageShouldExist", &extensionpb.OperationRequest{Arguments: arguments})
 
 			// Assert
 			if tt.wantCode != codes.OK {
@@ -194,8 +204,57 @@ func TestGrpcServerExecute(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.want.GetError(), resp.GetError())
+			assert.Equal(t, tt.wantErr, resp.GetError())
 			ext.AssertExpectations(t)
+		})
+	}
+}
+
+func TestGrpcServerHandler(t *testing.T) {
+	tests := []struct {
+		name        string
+		dec         func(any) error
+		interceptor grpc.UnaryServerInterceptor
+		wantPath    string
+		wantErr     bool
+	}{
+		{name: "calls the operation", dec: func(any) error { return nil }},
+		{
+			name: "through the interceptor, with the path",
+			dec:  func(any) error { return nil },
+			interceptor: func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+				return handler(ctx, req)
+			},
+			wantPath: imagePath,
+		},
+		{name: "a request that cannot be decoded", dec: func(any) error { return errBoom }, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			ext := &registry{}
+			ext.On("ImageShouldExist", mock.Anything, mock.Anything).Return(Response{}, nil)
+			s := &grpcServer{ext: ext}
+			var path string
+			interceptor := tt.interceptor
+			if interceptor != nil {
+				interceptor = func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+					path = info.FullMethod
+					return tt.interceptor(ctx, req, info, handler)
+				}
+			}
+
+			// Act
+			resp, err := s.handler(imagePath, "ImageShouldExist")(s, t.Context(), tt.dec, interceptor)
+
+			// Assert
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.IsType(t, &extensionpb.OperationResponse{}, resp)
+			assert.Equal(t, tt.wantPath, path)
 		})
 	}
 }

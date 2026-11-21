@@ -7,6 +7,11 @@ import (
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
 )
@@ -73,7 +78,7 @@ func TestDiscover(t *testing.T) {
 			}
 
 			// Act
-			got, err := NewDiscovery(fs).Discover(tt.paths)
+			got, err := NewDiscovery(fs).Discover(t.Context(), tt.paths)
 
 			// Assert
 			if tt.wantErr != nil {
@@ -102,6 +107,40 @@ func TestUnitIsBook(t *testing.T) {
 
 			// Assert
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestDiscoverSpan(t *testing.T) {
+	tests := []struct {
+		name       string
+		paths      []string
+		wantUnits  int
+		wantStatus codes.Code
+	}{
+		{name: "the paths and the units found", paths: []string{"a.feature"}, wantUnits: 1, wantStatus: codes.Unset},
+		{name: "a path that does not exist", paths: []string{"missing.feature"}, wantStatus: codes.Error},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			recorder := tracetest.NewSpanRecorder()
+			previous := otel.GetTracerProvider()
+			otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+			t.Cleanup(func() { otel.SetTracerProvider(previous) })
+			fs := afero.NewMemMapFs()
+			require.NoError(t, afero.WriteFile(fs, "a.feature", []byte("Feature: f\n"), 0o644))
+
+			// Act
+			_, _ = NewDiscovery(fs).Discover(t.Context(), tt.paths)
+
+			// Assert
+			spans := recorder.Ended()
+			require.Len(t, spans, 1)
+			assert.Equal(t, "discover", spans[0].Name())
+			assert.Equal(t, tt.wantStatus, spans[0].Status().Code)
+			assert.Contains(t, spans[0].Attributes(), attribute.StringSlice("hecate.paths", tt.paths))
+			assert.Contains(t, spans[0].Attributes(), attribute.Int("hecate.units", tt.wantUnits))
 		})
 	}
 }

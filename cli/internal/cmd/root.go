@@ -15,6 +15,10 @@ func New(appName, appVersion, appHash string) *cobra.Command {
 		Use:          appName,
 		Short:        "Test CI/CD workflows with scenarios written in a closed Gherkin vocabulary",
 		SilenceUsage: true,
+		// The command path names the root span of the invocation's trace.
+		PersistentPreRun: func(c *cobra.Command, _ []string) {
+			c.SetContext(withCommand(c.Context(), c.CommandPath()))
+		},
 	}
 	c.AddCommand(
 		NewRunCmd(build), NewValidateCmd(build), NewVersionCmd(build),

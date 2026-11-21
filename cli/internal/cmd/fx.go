@@ -57,7 +57,9 @@ func Invoke[T, R any](ctx context.Context, opts fx.Option, fn func(context.Conte
 	if err := app.Start(ctx); err != nil {
 		return zero, fmt.Errorf("start: %w", err)
 	}
-	r, err := fn(ctx, t)
+	spanCtx, span := startCommand(ctx)
+	r, err := fn(spanCtx, t)
+	endCommand(span, err)
 	if stopErr := app.Stop(context.WithoutCancel(ctx)); stopErr != nil {
 		err = errors.Join(err, fmt.Errorf("stop: %w", stopErr))
 	}

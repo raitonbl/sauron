@@ -26,7 +26,7 @@ func New(fs afero.Fs, discovery Discovery, exec executor.Executor, cfg config.Co
 }
 
 func (o *orchestrator) Run(ctx context.Context, plan Plan) (*Result, error) {
-	units, err := o.discovery.Discover(plan.Paths)
+	units, err := o.discovery.Discover(ctx, plan.Paths)
 	if err != nil {
 		return nil, fmt.Errorf("orchestrator: %w", err)
 	}
@@ -34,7 +34,7 @@ func (o *orchestrator) Run(ctx context.Context, plan Plan) (*Result, error) {
 	features := make([][]language.Feature, len(units))
 	for i, unit := range units {
 		for _, src := range unit.Sources {
-			feature, err := language.Parse(o.fs, src)
+			feature, err := language.Parse(ctx, o.fs, src)
 			if err != nil {
 				return nil, fmt.Errorf("orchestrator: %w", err)
 			}

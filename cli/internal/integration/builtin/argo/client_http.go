@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/delfimarime/hecate/cli/pkg/kit/tracing"
 )
 
 // ErrAPI is returned when the Argo Server answers a call with an error.
@@ -25,13 +27,14 @@ type HTTPClient struct {
 }
 
 // NewHTTPClient returns the Client of the Argo Server at baseURL, in namespace. A
-// token, when not empty, is sent as a bearer token; hc is the HTTP client to use.
+// token, when not empty, is sent as a bearer token; hc is the HTTP client to use, nil
+// for the default one. Every request records a span and carries the trace context.
 func NewHTTPClient(baseURL, namespace, token string, hc *http.Client) (*HTTPClient, error) {
 	u, err := url.Parse(strings.TrimSuffix(baseURL, "/"))
 	if err != nil {
 		return nil, fmt.Errorf("argo: url %q: %w", baseURL, err)
 	}
-	return &HTTPClient{base: u, namespace: namespace, token: token, http: hc}, nil
+	return &HTTPClient{base: u, namespace: namespace, token: token, http: tracing.HTTPClient(hc)}, nil
 }
 
 // Templates implements Client.

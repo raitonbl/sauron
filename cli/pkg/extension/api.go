@@ -20,14 +20,23 @@ type Configuration struct {
 	Settings map[string]any
 }
 
+// Extension is what a Factory builds. Besides these methods it has its operations:
+// methods of the Operation signature, served as RPCs by the services WithService
+// declares.
 type Extension interface {
 	io.Closer
-	Execute(context.Context, Request) (Response, error)
+	// Capabilities returns the sentences the extension checks, each naming the full
+	// path of the operation that checks it.
 	Capabilities(ctx context.Context) ([]Expression, error)
 }
 
+// Operation is the signature of every operation: one evaluation of a sentence.
+type Operation func(context.Context, Request) (Response, error)
+
 type Expression struct {
-	Pattern   string
+	Pattern string
+	// Operation is the operation's full gRPC path, such as
+	// "/acme.registry.v1.RegistryService/ImageShouldExist".
 	Operation string
 }
 
@@ -39,7 +48,11 @@ type Input struct {
 
 type Request struct {
 	Input
+	// Method is the operation's full gRPC path.
 	Method string
+	// Arguments are the sentence's arguments, its capture groups in order; JSON values
+	// only.
+	Arguments []any
 }
 
 type Response struct {

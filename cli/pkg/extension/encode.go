@@ -11,8 +11,49 @@ import (
 	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
-// EncodeInput is in's wire form. Its values and configuration must be JSON values.
-func EncodeInput(in Input) (*extensionpb.Input, error) {
+// EncodeRequest is req's wire form; Method is not part of it, it is the path the
+// request is sent to. Its values, configuration and arguments must be JSON values.
+func EncodeRequest(req Request) (*extensionpb.OperationRequest, error) {
+	input, err := encodeInput(req.Input)
+	if err != nil {
+		return nil, err
+	}
+	arguments, err := structpb.NewList(req.Arguments)
+	if err != nil {
+		return nil, fmt.Errorf("extension: encode arguments: %w", err)
+	}
+	return &extensionpb.OperationRequest{Input: input, Arguments: arguments}, nil
+}
+
+// DecodeRequest is the Request that req, sent to method, carries. Its values come back
+// as JSON values (numbers as float64); maps are never nil.
+func DecodeRequest(method string, req *extensionpb.OperationRequest) Request {
+	return Request{Input: decodeInput(req.GetInput()), Method: method, Arguments: req.GetArguments().AsSlice()}
+}
+
+// EncodeResponse is resp's wire form. Its values and configuration must be JSON values.
+func EncodeResponse(resp Response) (*extensionpb.OperationResponse, error) {
+	input, err := encodeInput(resp.Input)
+	if err != nil {
+		return nil, err
+	}
+	out := &extensionpb.OperationResponse{Input: input}
+	if resp.Error != nil {
+		out.Error = resp.Error.Error()
+	}
+	return out, nil
+}
+
+// DecodeResponse is the Response resp carries.
+func DecodeResponse(resp *extensionpb.OperationResponse) Response {
+	out := Response{Input: decodeInput(resp.GetInput())}
+	if resp.GetError() != "" {
+		out.Error = errors.New(resp.GetError())
+	}
+	return out
+}
+
+func encodeInput(in Input) (*extensionpb.Input, error) {
 	values, err := structpb.NewStruct(in.Values)
 	if err != nil {
 		return nil, fmt.Errorf("extension: encode values: %w", err)
@@ -24,9 +65,7 @@ func EncodeInput(in Input) (*extensionpb.Input, error) {
 	return &extensionpb.Input{Values: values, Configuration: configuration, GitRef: encodeGitRef(in.GitRef)}, nil
 }
 
-// DecodeInput is the Input of in's wire form. Values and configuration come back as
-// JSON values (numbers as float64), never nil.
-func DecodeInput(in *extensionpb.Input) Input {
+func decodeInput(in *extensionpb.Input) Input {
 	return Input{
 		Values:        in.GetValues().AsMap(),
 		Configuration: in.GetConfiguration().AsMap(),
@@ -65,7 +104,8 @@ func toDiagnostics(err error) []*extensionpb.Diagnostic {
 	}
 	out := make([]*extensionpb.Diagnostic, 0, len(errs))
 	for _, e := range errs {
-		if setting, ok := errors.AsType[*SettingError](e); ok {
+		var setting *SettingError
+		if errors.As(e, &setting) {
 			out = append(out, &extensionpb.Diagnostic{Key: setting.Key, Message: setting.Err.Error()})
 			continue
 		}

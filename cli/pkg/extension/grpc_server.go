@@ -2,9 +2,11 @@ package extension
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -12,12 +14,13 @@ import (
 )
 
 // grpcServer serves a plugin author's Factory: Configure builds the Extension once,
-// and Capabilities and Execute call it.
+// Capabilities asks it, and each operation's RPC calls its method.
 type grpcServer struct {
 	extensionpb.UnimplementedExtensionServiceServer
-	factory Factory
-	ext     Extension
-	mu      sync.Mutex
+	factory  Factory
+	services []service
+	ext      Extension
+	mu       sync.Mutex
 }
 
 func (s *grpcServer) Configure(ctx context.Context, req *extensionpb.ConfigureRequest) (*extensionpb.ConfigureResponse, error) {
@@ -30,8 +33,21 @@ func (s *grpcServer) Configure(ctx context.Context, req *extensionpb.ConfigureRe
 	if err != nil {
 		return &extensionpb.ConfigureResponse{Diagnostics: toDiagnostics(err)}, nil
 	}
+	if err := s.check(ext); err != nil {
+		return &extensionpb.ConfigureResponse{Diagnostics: toDiagnostics(errors.Join(err, ext.Close()))}, nil
+	}
 	s.ext = ext
 	return &extensionpb.ConfigureResponse{}, nil
+}
+
+// check tells whether ext has the operations of every service.
+func (s *grpcServer) check(ext Extension) error {
+	for _, svc := range s.services {
+		if err := svc.check(ext); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *grpcServer) Capabilities(ctx context.Context, _ *extensionpb.CapabilitiesRequest) (*extensionpb.CapabilitiesResponse, error) {
@@ -50,22 +66,37 @@ func (s *grpcServer) Capabilities(ctx context.Context, _ *extensionpb.Capabiliti
 	return &extensionpb.CapabilitiesResponse{Expressions: out}, nil
 }
 
-func (s *grpcServer) Execute(ctx context.Context, req *extensionpb.ExecuteRequest) (*extensionpb.ExecuteResponse, error) {
+// handler is the gRPC handler of the operation name, served at path.
+func (s *grpcServer) handler(path, name string) grpc.MethodHandler {
+	return func(srv any, ctx context.Context, dec func(any) error, interceptor grpc.UnaryServerInterceptor) (any, error) {
+		in := &extensionpb.OperationRequest{}
+		if err := dec(in); err != nil {
+			return nil, err
+		}
+		call := func(ctx context.Context, req any) (any, error) {
+			in, _ := req.(*extensionpb.OperationRequest)
+			return s.operate(ctx, path, name, in)
+		}
+		if interceptor == nil {
+			return call(ctx, in)
+		}
+		return interceptor(ctx, in, &grpc.UnaryServerInfo{Server: srv, FullMethod: path}, call)
+	}
+}
+
+// operate calls the operation name of the configured Extension with in, sent to path.
+func (s *grpcServer) operate(ctx context.Context, path, name string, in *extensionpb.OperationRequest) (*extensionpb.OperationResponse, error) {
 	ext, err := s.configured()
 	if err != nil {
 		return nil, err
 	}
-	resp, err := ext.Execute(ctx, Request{Input: DecodeInput(req.GetInput()), Method: req.GetMethod()})
+	resp, err := operation(ctx, ext, name, DecodeRequest(path, in))
 	if err != nil {
 		return nil, status.Error(codes.Unknown, err.Error())
 	}
-	input, err := EncodeInput(resp.Input)
+	out, err := EncodeResponse(resp)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
-	}
-	out := &extensionpb.ExecuteResponse{Input: input}
-	if resp.Error != nil {
-		out.Error = resp.Error.Error()
 	}
 	return out, nil
 }

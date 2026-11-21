@@ -12,6 +12,7 @@ import (
 func NewFxOptions() fx.Option {
 	return fx.Options(
 		fx.Provide(newStderr, NewLogger),
+		fx.Invoke(startTracing),
 		fx.WithLogger(NewFxEventLogger),
 	)
 }

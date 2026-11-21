@@ -1,6 +1,7 @@
 package extension
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -10,34 +11,36 @@ import (
 	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
-func TestEncodeInput(t *testing.T) {
+func TestEncodeRequest(t *testing.T) {
 	at := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
+	const path = "/acme.registry.v1.RegistryService/ImageShouldExist"
 	tests := []struct {
 		name    string
-		in      Input
-		want    Input
+		req     Request
+		want    Request
 		wantErr bool
 	}{
 		{
-			name: "values, configuration and the Git ref round-trip",
-			in:   Input{Values: map[string]any{"tag": "1.0", "n": 3}, Configuration: map[string]any{"registry": "nexus"}, GitRef: &plugin.GitRef{Branch: "main", SHA: "abc", MergeRequest: 7, Event: plugin.EventPush, At: at}},
-			want: Input{Values: map[string]any{"tag": "1.0", "n": float64(3)}, Configuration: map[string]any{"registry": "nexus"}, GitRef: &plugin.GitRef{Branch: "main", SHA: "abc", MergeRequest: 7, Event: plugin.EventPush, At: at}},
+			name: "input and arguments round-trip; the method is the path",
+			req:  Request{Method: "ignored", Arguments: []any{"x:1.0", 3}, Input: Input{Values: map[string]any{"tag": "1.0"}, Configuration: map[string]any{"registry": "nexus"}, GitRef: &plugin.GitRef{Branch: "main", SHA: "abc", MergeRequest: 7, Event: plugin.EventPush, At: at}}},
+			want: Request{Method: path, Arguments: []any{"x:1.0", float64(3)}, Input: Input{Values: map[string]any{"tag": "1.0"}, Configuration: map[string]any{"registry": "nexus"}, GitRef: &plugin.GitRef{Branch: "main", SHA: "abc", MergeRequest: 7, Event: plugin.EventPush, At: at}}},
 		},
 		{
 			name: "nothing yet",
-			in:   Input{GitRef: &plugin.GitRef{Branch: "main"}},
-			want: Input{Values: map[string]any{}, Configuration: map[string]any{}, GitRef: &plugin.GitRef{Branch: "main"}},
+			req:  Request{},
+			want: Request{Method: path, Arguments: []any{}, Input: Input{Values: map[string]any{}, Configuration: map[string]any{}}},
 		},
-		{name: "values that are not JSON", in: Input{Values: map[string]any{"ch": make(chan int)}}, wantErr: true},
-		{name: "configuration that is not JSON", in: Input{Configuration: map[string]any{"ch": make(chan int)}}, wantErr: true},
+		{name: "arguments that are not JSON", req: Request{Arguments: []any{make(chan int)}}, wantErr: true},
+		{name: "values that are not JSON", req: Request{Input: Input{Values: map[string]any{"ch": make(chan int)}}}, wantErr: true},
+		{name: "configuration that is not JSON", req: Request{Input: Input{Configuration: map[string]any{"ch": make(chan int)}}}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			in := tt.in
+			req := tt.req
 
 			// Act
-			got, err := EncodeInput(in)
+			got, err := EncodeRequest(req)
 
 			// Assert
 			if tt.wantErr {
@@ -45,7 +48,45 @@ func TestEncodeInput(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, DecodeInput(got))
+			assert.Equal(t, tt.want, DecodeRequest(path, got))
+		})
+	}
+}
+
+func TestEncodeResponse(t *testing.T) {
+	tests := []struct {
+		name    string
+		resp    Response
+		want    Response
+		wantErr bool
+	}{
+		{
+			name: "a check that holds",
+			resp: Response{Input: Input{Values: map[string]any{"digest": "sha256:1"}}},
+			want: Response{Input: Input{Values: map[string]any{"digest": "sha256:1"}, Configuration: map[string]any{}}},
+		},
+		{
+			name: "a check that fails",
+			resp: Response{Error: errors.New("no such image")},
+			want: Response{Input: Input{Values: map[string]any{}, Configuration: map[string]any{}}, Error: errors.New("no such image")},
+		},
+		{name: "values that are not JSON", resp: Response{Input: Input{Values: map[string]any{"ch": make(chan int)}}}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			resp := tt.resp
+
+			// Act
+			got, err := EncodeResponse(resp)
+
+			// Assert
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, DecodeResponse(got))
 		})
 	}
 }

@@ -26,13 +26,23 @@ func (extensionPlugin) GRPCServer(*goplugin.GRPCBroker, *grpc.Server) error {
 
 // GRPCClient returns the extension client, not configured yet.
 func (extensionPlugin) GRPCClient(_ context.Context, _ *goplugin.GRPCBroker, conn *grpc.ClientConn) (any, error) {
-	return &extensionClient{rpc: extensionpb.NewExtensionServiceClient(conn)}, nil
+	return &extensionClient{rpc: extensionpb.NewExtensionServiceClient(conn), conn: conn}, nil
 }
 
-// extensionClient is the extension.Extension Hecate holds: every call goes to the
-// plugin process, and Close stops it.
+// Extension is an extension as Hecate holds it: what the plugin's Extension offers,
+// plus Execute, which invokes the operation a Request names.
+type Extension interface {
+	extension.Extension
+	// Execute invokes the operation at req.Method, the full gRPC path an Expression
+	// names; gRPC routes it to the plugin's method.
+	Execute(ctx context.Context, req extension.Request) (extension.Response, error)
+}
+
+// extensionClient is the Extension Hecate holds: every call goes to the plugin process,
+// and Close stops it.
 type extensionClient struct {
 	rpc  extensionpb.ExtensionServiceClient
+	conn grpc.ClientConnInterface
 	kill func()
 }
 
@@ -63,19 +73,15 @@ func (c *extensionClient) Capabilities(ctx context.Context) ([]extension.Express
 }
 
 func (c *extensionClient) Execute(ctx context.Context, req extension.Request) (extension.Response, error) {
-	input, err := extension.EncodeInput(req.Input)
+	in, err := extension.EncodeRequest(req)
 	if err != nil {
 		return extension.Response{}, err
 	}
-	resp, err := c.rpc.Execute(ctx, &extensionpb.ExecuteRequest{Method: req.Method, Input: input})
-	if err != nil {
-		return extension.Response{}, fmt.Errorf("plugin: execute %s: %w", req.Method, err)
+	out := &extensionpb.OperationResponse{}
+	if err := c.conn.Invoke(ctx, req.Method, in, out); err != nil {
+		return extension.Response{}, fmt.Errorf("plugin: %s: %w", req.Method, err)
 	}
-	out := extension.Response{Input: extension.DecodeInput(resp.GetInput())}
-	if resp.GetError() != "" {
-		out.Error = errors.New(resp.GetError())
-	}
-	return out, nil
+	return extension.DecodeResponse(out), nil
 }
 
 // Close stops the plugin process.
