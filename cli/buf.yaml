@@ -1,0 +1,7 @@
+# The protobuf contracts of the plugins, linted by make proto before generating.
+version: v2
+modules:
+  - path: api
+lint:
+  use:
+    - STANDARD

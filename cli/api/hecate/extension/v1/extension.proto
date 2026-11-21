@@ -1,0 +1,79 @@
+// The gRPC contract between Hecate and an external extension, served over HashiCorp
+// go-plugin. Hecate starts the plugin, calls Configure once with the extension's
+// settings, and only then Capabilities and Execute: the same order as Terraform's
+// ConfigureProvider.
+syntax = "proto3";
+
+package hecate.extension.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/delfimarime/hecate/cli/pkg/extension/extensionpb";
+
+service ExtensionService {
+  // Configure receives the extension's settings before anything else. Settings the
+  // extension rejects come back as diagnostics, not as an RPC error.
+  rpc Configure(ConfigureRequest) returns (ConfigureResponse);
+  // Capabilities returns the sentences the extension adds to the vocabulary.
+  rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
+  // Execute evaluates one sentence once.
+  rpc Execute(ExecuteRequest) returns (ExecuteResponse);
+}
+
+message ConfigureRequest {
+  // The extensions.<name>.settings of the CLI configuration.
+  google.protobuf.Struct settings = 1;
+}
+
+message ConfigureResponse {
+  // Empty when the settings are accepted.
+  repeated Diagnostic diagnostics = 1;
+}
+
+// Diagnostic is one reason the settings were rejected.
+message Diagnostic {
+  // The setting at fault, a dotted path such as "auth.token"; empty when the fault is
+  // not one setting's.
+  string key = 1;
+  string message = 2;
+}
+
+message CapabilitiesRequest {}
+
+message CapabilitiesResponse {
+  repeated Expression expressions = 1;
+}
+
+message Expression {
+  // The godog regular expression of the sentence.
+  string pattern = 1;
+  // The operation Execute receives as its method.
+  string operation = 2;
+}
+
+message ExecuteRequest {
+  string method = 1;
+  Input input = 2;
+}
+
+message ExecuteResponse {
+  Input input = 1;
+  // Why the check failed; empty when it held.
+  string error = 2;
+}
+
+message Input {
+  google.protobuf.Struct values = 1;
+  google.protobuf.Struct configuration = 2;
+  // Unset before the repository recorded any.
+  GitRef git_ref = 3;
+}
+
+message GitRef {
+  string branch = 1;
+  string sha = 2;
+  int64 merge_request = 3;
+  string event = 4;
+  google.protobuf.Timestamp at = 5;
+}

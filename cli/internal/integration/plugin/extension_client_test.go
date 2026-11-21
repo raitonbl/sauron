@@ -1,0 +1,280 @@
+package plugin
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	goplugin "github.com/hashicorp/go-plugin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+
+	"github.com/delfimarime/hecate/cli/pkg/extension"
+	pluginapi "github.com/delfimarime/hecate/cli/pkg/plugin"
+)
+
+// bothSides is the plugin's server glue and Hecate's client glue in one, for go-plugin's
+// in-process connection, which serves and dispenses from the same plugin.
+type bothSides struct {
+	goplugin.NetRPCUnsupportedPlugin
+
+	server extension.GRPCPlugin
+	client extensionPlugin
+}
+
+func (b *bothSides) GRPCServer(broker *goplugin.GRPCBroker, s *grpc.Server) error {
+	return b.server.GRPCServer(broker, s) //nolint:wrapcheck // the glue's own
+}
+
+func (b *bothSides) GRPCClient(ctx context.Context, broker *goplugin.GRPCBroker, conn *grpc.ClientConn) (any, error) {
+	return b.client.GRPCClient(ctx, broker, conn)
+}
+
+// connect serves factory in process, as a plugin binary would, and returns the client
+// Hecate would dispense.
+func connect(t *testing.T, factory extension.Factory) *extensionClient {
+	t.Helper()
+	client, _ := goplugin.TestPluginGRPCConn(t, false, map[string]goplugin.Plugin{
+		string(pluginapi.KindExtension): &bothSides{server: extension.GRPCPlugin{Factory: factory}},
+	})
+	// Close asks the server to shut down (go-plugin's Shutdown RPC), which stops it.
+	t.Cleanup(func() { _ = client.Close() })
+	raw, err := client.Dispense(string(pluginapi.KindExtension))
+	require.NoError(t, err)
+	c, ok := raw.(*extensionClient)
+	require.True(t, ok)
+	return c
+}
+
+func TestExtensionClientConfigure(t *testing.T) {
+	tests := []struct {
+		name    string
+		cfg     extension.Configuration
+		setup   func(*extension.MockBasedFactory)
+		wantKey []string
+		wantErr bool
+	}{
+		{
+			name: "accepted settings",
+			cfg:  extension.Configuration{Settings: map[string]any{"url": "https://nexus.local", "retries": 3}},
+			setup: func(f *extension.MockBasedFactory) {
+				f.On("New", mock.Anything, extension.Configuration{Settings: map[string]any{"url": "https://nexus.local", "retries": float64(3)}}).Return(&extension.MockBasedExtension{}, nil)
+			},
+		},
+		{
+			name: "the settings the plugin rejects",
+			cfg:  extension.Configuration{Settings: map[string]any{}},
+			setup: func(f *extension.MockBasedFactory) {
+				f.On("New", mock.Anything, mock.Anything).Return(nil, errors.Join(&extension.SettingError{Key: "url", Err: errors.New("required")}, &extension.SettingError{Key: "auth.token", Err: errors.New("required")}))
+			},
+			wantKey: []string{"url", "auth.token"},
+			wantErr: true,
+		},
+		{
+			name:    "settings that cannot be encoded",
+			cfg:     extension.Configuration{Settings: map[string]any{"ch": make(chan int)}},
+			setup:   func(*extension.MockBasedFactory) {},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			factory := &extension.MockBasedFactory{}
+			tt.setup(factory)
+			c := connect(t, factory)
+
+			// Act
+			err := c.configure(t.Context(), tt.cfg)
+
+			// Assert
+			if !tt.wantErr {
+				require.NoError(t, err)
+				factory.AssertExpectations(t)
+				return
+			}
+			require.Error(t, err)
+			assert.Equal(t, tt.wantKey, settingKeys(err))
+		})
+	}
+}
+
+// settingKeys returns the keys of the SettingErrors joined in err.
+func settingKeys(err error) []string {
+	joined, ok := err.(interface{ Unwrap() []error }) //nolint:errorlint // errors.Join's own shape
+	if !ok {
+		return nil
+	}
+	var keys []string
+	for _, e := range joined.Unwrap() {
+		var setting *extension.SettingError
+		if errors.As(e, &setting) {
+			keys = append(keys, setting.Key)
+		}
+	}
+	return keys
+}
+
+func TestExtensionClientCapabilities(t *testing.T) {
+	tests := []struct {
+		name    string
+		setup   func(*extension.MockBasedExtension)
+		want    []extension.Expression
+		wantErr bool
+	}{
+		{
+			name: "the plugin's expressions",
+			setup: func(e *extension.MockBasedExtension) {
+				e.On("Capabilities", mock.Anything).Return([]extension.Expression{{Pattern: `^the image "([^"]*)" should exist$`, Operation: "image"}}, nil)
+			},
+			want: []extension.Expression{{Pattern: `^the image "([^"]*)" should exist$`, Operation: "image"}},
+		},
+		{
+			name:    "the plugin fails",
+			setup:   func(e *extension.MockBasedExtension) { e.On("Capabilities", mock.Anything).Return(nil, errBoom) },
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			ext := &extension.MockBasedExtension{}
+			tt.setup(ext)
+			factory := &extension.MockBasedFactory{}
+			factory.On("New", mock.Anything, mock.Anything).Return(ext, nil)
+			c := connect(t, factory)
+			require.NoError(t, c.configure(t.Context(), extension.Configuration{}))
+
+			// Act
+			got, err := c.Capabilities(t.Context())
+
+			// Assert
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestExtensionClientExecute(t *testing.T) {
+	at := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
+	ref := &pluginapi.GitRef{Branch: "release/1", SHA: "abc", MergeRequest: 7, Event: pluginapi.EventPush, At: at}
+	tests := []struct {
+		name    string
+		req     extension.Request
+		setup   func(*extension.MockBasedExtension)
+		want    extension.Response
+		wantErr bool
+	}{
+		{
+			name: "the request and the response cross the wire",
+			req:  extension.Request{Method: "image", Input: extension.Input{Values: map[string]any{"tag": "1.0"}, Configuration: map[string]any{"registry": "nexus"}, GitRef: ref}},
+			setup: func(e *extension.MockBasedExtension) {
+				e.On("Execute", mock.Anything, extension.Request{Method: "image", Input: extension.Input{Values: map[string]any{"tag": "1.0"}, Configuration: map[string]any{"registry": "nexus"}, GitRef: ref}}).
+					Return(extension.Response{Input: extension.Input{Values: map[string]any{"digest": "sha256:1"}, GitRef: ref}}, nil)
+			},
+			want: extension.Response{Input: extension.Input{Values: map[string]any{"digest": "sha256:1"}, Configuration: map[string]any{}, GitRef: ref}},
+		},
+		{
+			name: "a check that fails",
+			req:  extension.Request{Method: "image"},
+			setup: func(e *extension.MockBasedExtension) {
+				e.On("Execute", mock.Anything, mock.Anything).Return(extension.Response{Error: errors.New("no such image")}, nil)
+			},
+			want: extension.Response{Input: extension.Input{Values: map[string]any{}, Configuration: map[string]any{}}, Error: errors.New("no such image")},
+		},
+		{
+			name: "the plugin errs",
+			req:  extension.Request{Method: "image"},
+			setup: func(e *extension.MockBasedExtension) {
+				e.On("Execute", mock.Anything, mock.Anything).Return(extension.Response{}, errBoom)
+			},
+			wantErr: true,
+		},
+		{
+			name:    "a request that cannot be encoded",
+			req:     extension.Request{Method: "image", Input: extension.Input{Values: map[string]any{"ch": make(chan int)}}},
+			setup:   func(*extension.MockBasedExtension) {},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			ext := &extension.MockBasedExtension{}
+			tt.setup(ext)
+			factory := &extension.MockBasedFactory{}
+			factory.On("New", mock.Anything, mock.Anything).Return(ext, nil)
+			c := connect(t, factory)
+			require.NoError(t, c.configure(t.Context(), extension.Configuration{}))
+
+			// Act
+			got, err := c.Execute(t.Context(), tt.req)
+
+			// Assert
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+			ext.AssertExpectations(t)
+		})
+	}
+}
+
+func TestExtensionClientClose(t *testing.T) {
+	tests := []struct {
+		name   string
+		kill   bool
+		killed bool
+	}{
+		{name: "stops the plugin", kill: true, killed: true},
+		{name: "nothing to stop"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			killed := false
+			c := &extensionClient{}
+			if tt.kill {
+				c.kill = func() { killed = true }
+			}
+
+			// Act
+			err := c.Close()
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, tt.killed, killed)
+		})
+	}
+}
+
+var errBoom = errors.New("boom")
+
+func TestExtensionPluginGRPCServer(t *testing.T) {
+	tests := []struct {
+		name string
+	}{
+		{name: "Hecate only dispenses"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			p := extensionPlugin{}
+
+			// Act
+			err := p.GRPCServer(nil, nil)
+
+			// Assert
+			require.Error(t, err)
+		})
+	}
+}

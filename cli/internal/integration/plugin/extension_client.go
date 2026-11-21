@@ -1,0 +1,101 @@
+package plugin
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	goplugin "github.com/hashicorp/go-plugin"
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/structpb"
+
+	"github.com/delfimarime/hecate/cli/pkg/extension"
+	"github.com/delfimarime/hecate/cli/pkg/extension/extensionpb"
+)
+
+// extensionPlugin is Hecate's go-plugin glue: it dispenses the ExtensionService client.
+// The plugin side serves with extension.GRPCPlugin.
+type extensionPlugin struct {
+	goplugin.NetRPCUnsupportedPlugin
+}
+
+// GRPCServer is the plugin's side; Hecate only dispenses.
+func (extensionPlugin) GRPCServer(*goplugin.GRPCBroker, *grpc.Server) error {
+	return errors.New("plugin: Hecate dispenses; the plugin serves")
+}
+
+// GRPCClient returns the extension client, not configured yet.
+func (extensionPlugin) GRPCClient(_ context.Context, _ *goplugin.GRPCBroker, conn *grpc.ClientConn) (any, error) {
+	return &extensionClient{rpc: extensionpb.NewExtensionServiceClient(conn)}, nil
+}
+
+// extensionClient is the extension.Extension Hecate holds: every call goes to the
+// plugin process, and Close stops it.
+type extensionClient struct {
+	rpc  extensionpb.ExtensionServiceClient
+	kill func()
+}
+
+// configure sends the Configuration; the settings the plugin rejects come back as the
+// errors its Factory returned.
+func (c *extensionClient) configure(ctx context.Context, cfg extension.Configuration) error {
+	settings, err := structpb.NewStruct(cfg.Settings)
+	if err != nil {
+		return fmt.Errorf("plugin: encode settings: %w", err)
+	}
+	resp, err := c.rpc.Configure(ctx, &extensionpb.ConfigureRequest{Settings: settings})
+	if err != nil {
+		return fmt.Errorf("plugin: configure: %w", err)
+	}
+	return fromDiagnostics(resp.GetDiagnostics())
+}
+
+func (c *extensionClient) Capabilities(ctx context.Context) ([]extension.Expression, error) {
+	resp, err := c.rpc.Capabilities(ctx, &extensionpb.CapabilitiesRequest{})
+	if err != nil {
+		return nil, fmt.Errorf("plugin: capabilities: %w", err)
+	}
+	out := make([]extension.Expression, 0, len(resp.GetExpressions()))
+	for _, e := range resp.GetExpressions() {
+		out = append(out, extension.Expression{Pattern: e.GetPattern(), Operation: e.GetOperation()})
+	}
+	return out, nil
+}
+
+func (c *extensionClient) Execute(ctx context.Context, req extension.Request) (extension.Response, error) {
+	input, err := extension.EncodeInput(req.Input)
+	if err != nil {
+		return extension.Response{}, err
+	}
+	resp, err := c.rpc.Execute(ctx, &extensionpb.ExecuteRequest{Method: req.Method, Input: input})
+	if err != nil {
+		return extension.Response{}, fmt.Errorf("plugin: execute %s: %w", req.Method, err)
+	}
+	out := extension.Response{Input: extension.DecodeInput(resp.GetInput())}
+	if resp.GetError() != "" {
+		out.Error = errors.New(resp.GetError())
+	}
+	return out, nil
+}
+
+// Close stops the plugin process.
+func (c *extensionClient) Close() error {
+	if c.kill != nil {
+		c.kill()
+	}
+	return nil
+}
+
+// fromDiagnostics turns diagnostics back into the errors the plugin's Factory
+// returned, a SettingError for each keyed one; nil when there are none.
+func fromDiagnostics(diagnostics []*extensionpb.Diagnostic) error {
+	errs := make([]error, 0, len(diagnostics))
+	for _, d := range diagnostics {
+		if d.GetKey() == "" {
+			errs = append(errs, errors.New(d.GetMessage()))
+			continue
+		}
+		errs = append(errs, &extension.SettingError{Key: d.GetKey(), Err: errors.New(d.GetMessage())})
+	}
+	return errors.Join(errs...)
+}
