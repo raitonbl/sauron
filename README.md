@@ -132,7 +132,7 @@ All paths below are under `cli/`.
 
 - **`cmd/main.go`** holds `AppName`, `AppVersion` and `AppHash`, set with `-ldflags`. `AppName` also sets the environment prefix.
 - **`internal/app`** is the application's core: what every invocation shares, whatever runs on it.
-  - **The base graph** (`app.newFxOptions`): the `config.BuildInfo`, `afero.Fs` (`afero.NewOsFs`), the configuration, telemetry and the `*http.Client`. The client is built on telemetry's transport, with no timeout of its own (the request's ctx bounds it).
+  - **The base graph** (`app.newFxOptions`): the `config.BuildInfo`, `afero.Fs` (`afero.NewOsFs`), the configuration, telemetry and the `*http.Client`. The client starts plain, with no timeout of its own (the request's ctx bounds it), and every member of the graph's `http.client` group, a `func(*http.Client)`, configures it.
   - **The lifecycle:** `app.Execute[T]` and `app.Invoke[T, R]` take the build, a function and extra `fx.Option`s. They create the fx application of the base graph and those options, start it, call the function with the use case `T` (returning its response `R` for `Invoke`), and stop it, even on failure. A constructor that fails is reported by its own error (`dig.RootCause`).
   - **The root span:** the root command's `PersistentPreRun` records the command path (`app.WithCommand`), and `Invoke` opens the root span with it, on the graph's `trace.TracerProvider` (a no-op when the graph has none).
 - **`internal/app/config`** loads `Configuration`.
@@ -144,7 +144,7 @@ All paths below are under `cli/`.
   - provides the `*zap.Logger` (ECS encoder, `go.elastic.co/ecszap`), which is also fx's event logger, logging fx events at debug;
   - provides the `*telemetry.Tracer`: the OpenTelemetry `trace.TracerProvider` (also provided on its own) and its span processor. The provider is built with the graph; its exporter is created when the application starts, with the start's ctx, and flushed when it stops. With traces off it is a no-op. It is injected, never installed as OpenTelemetry's global;
   - provides the `tracing.Relay` of the plugins' spans, which feeds the tracer's processor (nil with traces off);
-  - provides the graph's one `http.RoundTripper`: it records a span of the tracer per request and logs it;
+  - joins the `http.client` group with a `func(*http.Client)` that wraps the client's transport: each request records a span of the tracer and is logged, inside that span;
   - offers `telemetry.WithTrace(ctx, logger)`, which adds `trace.id`/`span.id` to a log line.
 
 ### Commands and use cases

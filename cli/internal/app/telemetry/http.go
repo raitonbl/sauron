@@ -6,20 +6,33 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
+	"go.uber.org/fx"
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/hecate/cli/pkg/kit/tracing"
 )
 
-// newTransport is the transport every outside system is reached with: each request
-// records a span of tp and sends the trace context along, and logs a debug line with
-// its trace, method, URL, status and duration.
-func newTransport(logger *zap.Logger, tp trace.TracerProvider) http.RoundTripper {
-	return tracing.HTTPTransport(&loggingTransport{next: http.DefaultTransport, logger: logger}, tp)
+// newHTTPClientOption joins the graph's "http.client" group: it wraps a client's
+// transport so each request records a span of tp, sends the trace context along, and
+// logs a debug line with its trace, method, URL, status and duration. Logging sits
+// inside tracing, so the line carries the request's span.
+func newHTTPClientOption(logger *zap.Logger, tp trace.TracerProvider) struct {
+	fx.Out
+	Option func(*http.Client) `group:"http.client"`
+} {
+	return struct {
+		fx.Out
+		Option func(*http.Client) `group:"http.client"`
+	}{Option: func(c *http.Client) {
+		next := c.Transport
+		if next == nil {
+			next = http.DefaultTransport
+		}
+		c.Transport = tracing.HTTPTransport(&loggingTransport{next: next, logger: logger}, tp)
+	}}
 }
 
-// loggingTransport logs every request next carries. It sits inside the tracing
-// transport, so the line carries the request's span.
+// loggingTransport logs every request next carries.
 type loggingTransport struct {
 	next   http.RoundTripper
 	logger *zap.Logger

@@ -25,19 +25,40 @@ type roundTripper struct {
 
 func (r roundTripper) RoundTrip(*http.Request) (*http.Response, error) { return r.resp, r.err }
 
-func TestNewTransport(t *testing.T) {
-	// Arrange
-	recorder := tracetest.NewSpanRecorder()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+func TestNewHTTPClientOption(t *testing.T) {
+	tests := []struct {
+		name string
+		next http.RoundTripper
+	}{
+		{name: "wraps the default transport when the client has none"},
+		{name: "wraps the client's transport", next: roundTripper{resp: &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			recorder := tracetest.NewSpanRecorder()
+			tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+			core, logs := observer.New(zapcore.DebugLevel)
+			c := &http.Client{Transport: tt.next}
 
-	// Act
-	transport := newTransport(zap.NewNop(), tp)
+			// Act
+			newHTTPClientOption(zap.New(core), tp).Option(c)
 
-	// Assert
-	assert.IsType(t, &otelhttp.Transport{}, transport, "every request records a span")
-	_, span := tp.Tracer("test").Start(t.Context(), "probe")
-	span.End()
-	assert.Len(t, recorder.Ended(), 1, "the spans are the injected provider's")
+			// Assert
+			require.IsType(t, &otelhttp.Transport{}, c.Transport, "every request records a span")
+			if tt.next == nil {
+				return
+			}
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://gitlab.local/api/v4/projects", http.NoBody)
+			require.NoError(t, err)
+			resp, err := c.Transport.RoundTrip(req)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			require.Len(t, recorder.Ended(), 1, "the span is the injected provider's")
+			require.Equal(t, 1, logs.Len(), "the request reached the client's transport through the logger")
+			assert.Equal(t, recorder.Ended()[0].SpanContext().TraceID().String(), logs.All()[0].ContextMap()["trace.id"], "logged inside the span")
+		})
+	}
 }
 
 func TestLoggingTransportRoundTrip(t *testing.T) {

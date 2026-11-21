@@ -13,7 +13,7 @@ func NewFxOptions() fx.Option {
 			newStderr,
 			NewLogger,
 			newRelay,
-			newTransport,
+			newHTTPClientOption,
 			newTracer,
 			newTracerProvider,
 		),
