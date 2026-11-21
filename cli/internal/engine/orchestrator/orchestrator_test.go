@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
@@ -31,7 +32,7 @@ func newFs(t *testing.T, files map[string]string) afero.Fs {
 // execution matches an execution of that many features, with or without logs.
 func execution(features int, logs bool) any {
 	return mock.MatchedBy(func(e executor.Execution) bool {
-		return len(e.Features) == features && (e.Logs != nil) == logs && e.Concurrency == 4
+		return len(e.Features) == features && (e.Logs != nil) == logs && e.Concurrency == 4 && e.Timeout == 30*time.Minute
 	})
 }
 
@@ -95,7 +96,7 @@ func TestRun(t *testing.T) {
 			if tt.setup != nil {
 				tt.setup(exec)
 			}
-			cfg := config.Configuration{Execution: config.Execution{Concurrency: 4}}
+			cfg := config.Configuration{Execution: config.Execution{Concurrency: 4, ScenarioTimeout: 30 * time.Minute}}
 
 			// Act
 			got, err := New(fs, NewDiscovery(fs), exec, cfg).Run(t.Context(), tt.plan)

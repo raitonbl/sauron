@@ -44,6 +44,13 @@ func TestConfigurationValidate(t *testing.T) {
 			engines:    map[string]Engine{"x": {Ref: RefRepository, Kind: KindGitLab, URL: "u", Namespace: "ci", Token: "t", RefParameter: "r", Unknown: map[string]any{"color": "red"}}},
 			wantErr:    `engine "x": $ref: repository takes no other key, found color, kind, namespace, refParameter, token, url`,
 		},
+		{name: "the default engine", repository: gitlab, engines: map[string]Engine{"ci": {Ref: RefRepository, Default: true}, "argo": {Kind: KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref"}}},
+		{
+			name:       "two default engines",
+			repository: gitlab,
+			engines:    map[string]Engine{"ci": {Ref: RefRepository, Default: true}, "argo": {Kind: KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref", Default: true}},
+			wantErr:    "engines argo, ci are all default: mark at most one default: true",
+		},
 		{name: "a $ref with no repository", engines: map[string]Engine{"x": {Ref: RefRepository}}, wantErr: `engine "x": $ref: repository, but the configuration names no repository`},
 		{
 			name:    "every problem at once",
@@ -88,6 +95,43 @@ func TestEngineIsRepository(t *testing.T) {
 			got := e.IsRepository()
 
 			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestConfigurationSelectEngine(t *testing.T) {
+	argo := Engine{Kind: KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref"}
+	tests := []struct {
+		name    string
+		engines map[string]Engine
+		flag    string
+		want    string
+		wantErr string
+	}{
+		{name: "no engine"},
+		{name: "engines without a default", engines: map[string]Engine{"ci": {Ref: RefRepository}, "argo": argo}},
+		{name: "a single engine is not default unless marked", engines: map[string]Engine{"ci": {Ref: RefRepository}}},
+		{name: "the default", engines: map[string]Engine{"ci": {Ref: RefRepository, Default: true}, "argo": argo}, want: "ci"},
+		{name: "--engine over the default", engines: map[string]Engine{"ci": {Ref: RefRepository, Default: true}, "argo": argo}, flag: "argo", want: "argo"},
+		{name: "--engine without a default", engines: map[string]Engine{"ci": {Ref: RefRepository}, "argo": argo}, flag: "ci", want: "ci"},
+		{name: "--engine names no engine", engines: map[string]Engine{"ci": {Ref: RefRepository}, "argo": argo}, flag: "jenkins", wantErr: `config: invalid: engine "jenkins" is not configured; the engines are: argo, ci`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			cfg := Configuration{Engines: tt.engines}
+
+			// Act
+			got, err := cfg.selectEngine(tt.flag)
+
+			// Assert
+			if tt.wantErr != "" {
+				require.ErrorIs(t, err, ErrInvalid)
+				assert.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
 	}

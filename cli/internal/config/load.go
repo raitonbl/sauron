@@ -10,7 +10,8 @@ import (
 
 // load decodes the Configuration from, by increasing precedence: the defaults, the
 // optional configuration file read from fs, <envPrefix>_* environment variables
-// (execution.job_timeout ⇒ HECATE_EXECUTION_JOB_TIMEOUT) and key=value overrides.
+// (execution.scenario_timeout ⇒ HECATE_EXECUTION_SCENARIO_TIMEOUT) and key=value overrides, and
+// selects the engine the scenarios run on.
 // Viper is an implementation detail and never leaves this package.
 func load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) {
 	var o options
@@ -45,5 +46,10 @@ func load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) 
 	if err := cfg.validate(); err != nil {
 		return Configuration{}, err
 	}
+	name, err := cfg.selectEngine(o.engine)
+	if err != nil {
+		return Configuration{}, err
+	}
+	cfg.EngineName = name
 	return cfg, nil
 }

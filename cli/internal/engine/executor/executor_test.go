@@ -1,8 +1,10 @@
 package executor
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/cucumber/godog"
 	"github.com/spf13/afero"
@@ -69,6 +71,14 @@ func allow(logs *MockBasedLogs, hooks *MockBasedHooks) {
 	}
 }
 
+// hasDeadline matches a ctx that has a deadline, or none when want is false.
+func hasDeadline(want bool) func(context.Context) bool {
+	return func(ctx context.Context) bool {
+		_, ok := ctx.Deadline()
+		return ok == want
+	}
+}
+
 // want is the expected result of one scenario: its name, its outcome, the errors its
 // error wraps and the texts it contains.
 type want struct {
@@ -117,6 +127,7 @@ func TestExecute(t *testing.T) {
 		name        string
 		features    []language.Feature
 		concurrency int
+		timeout     time.Duration
 		withoutLogs bool
 		setup       func(t *testing.T, logs *MockBasedLogs, hooks *MockBasedHooks)
 		want        []want
@@ -275,6 +286,26 @@ func TestExecute(t *testing.T) {
 			want: steplessErr("close log: cannot close"),
 		},
 		{
+			name:     "a timeout bounds the scenario, not its AfterScenario hooks",
+			features: []language.Feature{oneStep},
+			timeout:  time.Hour,
+			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *MockBasedHooks) {
+				hooks.On("BeforeStep", mock.MatchedBy(hasDeadline(true)), mock.Anything).Return(nil).Once()
+				hooks.On("AfterScenario", mock.MatchedBy(func(ctx context.Context) bool {
+					return hasDeadline(false)(ctx) && ctx.Err() == nil
+				}), named("one"), mock.Anything).Return(nil).Once()
+			},
+			want: []want{undefinedA},
+		},
+		{
+			name:     "no timeout, no deadline",
+			features: []language.Feature{oneStep},
+			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *MockBasedHooks) {
+				hooks.On("BeforeStep", mock.MatchedBy(hasDeadline(false)), mock.Anything).Return(nil).Once()
+			},
+			want: []want{undefinedA},
+		},
+		{
 			name:     "a scenario godog did not run fails the execution",
 			features: []language.Feature{unrun},
 			wantErr:  "executor: godog ran 1 of 2 scenarios",
@@ -288,7 +319,7 @@ func TestExecute(t *testing.T) {
 				tt.setup(t, logs, hooks)
 			}
 			allow(logs, hooks)
-			execution := Execution{Features: tt.features, Logs: logs, Hooks: hooks.Hooks(), Concurrency: tt.concurrency}
+			execution := Execution{Features: tt.features, Logs: logs, Hooks: hooks.Hooks(), Concurrency: tt.concurrency, Timeout: tt.timeout}
 			if tt.withoutLogs {
 				execution.Logs = nil
 			}

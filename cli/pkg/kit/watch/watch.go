@@ -2,8 +2,8 @@
 // time. Adapters use it for every expectation that waits: a workflow to appear, a job
 // to reach WAITING or a final status. A CLI receives no webhooks, so it polls.
 //
-// The time a watch has is the deadline of the ctx it is given, the timeout the engine
-// set for the sentence; it is never a parameter.
+// The time a watch has is the deadline of the ctx it is given, which the method that
+// waits sets from its own timeout; it is never a parameter.
 package watch
 
 import (

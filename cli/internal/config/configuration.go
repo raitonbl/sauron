@@ -5,23 +5,21 @@ import "time"
 // Configuration is the CLI configuration: everything about where and how a scenario
 // runs. A test never carries addresses, credentials, timeouts or cleanup.
 type Configuration struct {
-	// Repository is the one Git host every scenario works on.
-	Repository Repository `mapstructure:"repository"`
-	// Engines are the workflow engines a scenario names with `the workflow engine`.
-	Engines   map[string]Engine `mapstructure:"engines"`
-	Execution Execution         `mapstructure:"execution"`
-	Plugins   Plugins           `mapstructure:"plugins"`
-	Log       Log               `mapstructure:"log"`
+	Repository Repository        `mapstructure:"repository"`
+	Engines    map[string]Engine `mapstructure:"engines"`
+	EngineName string            `mapstructure:"-"`
+	Execution  Execution         `mapstructure:"execution"`
+	Plugins    Plugins           `mapstructure:"plugins"`
+	Log        Log               `mapstructure:"log"`
 }
 
-// Execution is how every scenario is executed: how long its expectations are checked
-// and what it leaves behind.
-//
-// The timeouts bound how long an expectation on a job or a workflow is checked; a
-// `within` prefix in a scenario overrides them for one sentence.
+// Execution is how every scenario is executed: how long it may run and what it leaves
+// behind.
 type Execution struct {
-	JobTimeout           time.Duration `mapstructure:"job_timeout"`
-	WorkflowTimeout      time.Duration `mapstructure:"workflow_timeout"`
+	// ScenarioTimeout bounds each scenario: every step waits until that deadline at
+	// most. How long a workflow or a job may take is the scenario's to say (`should take
+	// at most`).
+	ScenarioTimeout      time.Duration `mapstructure:"scenario_timeout"`
 	PostExecutionCleanup Cleanup       `mapstructure:"post_execution_cleanup"`
 	// Concurrency is how many scenarios of one book or feature file run at once.
 	Concurrency int `mapstructure:"concurrency"`
@@ -42,4 +40,10 @@ type Plugins struct {
 type Log struct {
 	// Level is debug, info, warn or error; debug also shows fx's own events.
 	Level string `mapstructure:"level"`
+}
+
+// Engine returns the engine the scenarios run on, EngineName, if any.
+func (c Configuration) Engine() (Engine, bool) {
+	e, ok := c.Engines[c.EngineName]
+	return e, ok
 }

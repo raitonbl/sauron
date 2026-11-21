@@ -51,6 +51,7 @@ func (o *orchestrator) Run(ctx context.Context, plan Plan) (*Result, error) {
 			Logs:        logs,
 			Features:    features[i],
 			Concurrency: o.cfg.Execution.Concurrency,
+			Timeout:     o.cfg.Execution.ScenarioTimeout,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("orchestrator: %s: %w", unit.Path, err)

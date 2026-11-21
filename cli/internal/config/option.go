@@ -7,6 +7,7 @@ type Option func(*options)
 type options struct {
 	file      string
 	overrides []string
+	engine    string
 }
 
 // WithFile reads the configuration file at path; an empty path reads none.
@@ -17,4 +18,10 @@ func WithFile(path string) Option {
 // WithOverrides applies key=value overrides above every other source.
 func WithOverrides(overrides ...string) Option {
 	return func(o *options) { o.overrides = append(o.overrides, overrides...) }
+}
+
+// WithEngine names the engine the scenarios run on, over the one marked default; an
+// empty name keeps the default.
+func WithEngine(name string) Option {
+	return func(o *options) { o.engine = name }
 }

@@ -23,13 +23,14 @@ repository:
 engines:
   gitlab-ci:
     $ref: repository
+    default: true
   argo-prod:
     kind: argo-workflows
     url: https://argo.local
     refParameter: git-ref
     namespace: ci
 execution:
-  workflow_timeout: 30m
+  scenario_timeout: 20m
 `), 0o600))
 	return fs
 }
@@ -45,18 +46,19 @@ func TestLoad(t *testing.T) {
 		{
 			name: "defaults without a file",
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, 5*time.Minute, cfg.Execution.JobTimeout)
-				assert.Equal(t, 60*time.Minute, cfg.Execution.WorkflowTimeout)
+				assert.Equal(t, 30*time.Minute, cfg.Execution.ScenarioTimeout)
 				assert.True(t, cfg.Execution.PostExecutionCleanup.Enabled)
+				assert.Empty(t, cfg.EngineName, "no engine configured")
 			},
 		},
 		{
 			name: "file over defaults, unknown engine keys kept as settings",
 			opts: []Option{WithFile(file)},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, 30*time.Minute, cfg.Execution.WorkflowTimeout)
+				assert.Equal(t, 20*time.Minute, cfg.Execution.ScenarioTimeout)
 				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://gitlab.local", Token: "from-file"}, cfg.Repository)
-				assert.Equal(t, Engine{Ref: RefRepository}, cfg.Engines["gitlab-ci"])
+				assert.Equal(t, Engine{Ref: RefRepository, Default: true}, cfg.Engines["gitlab-ci"])
+				assert.Equal(t, "gitlab-ci", cfg.EngineName, "the default engine")
 				assert.Equal(t, Engine{Kind: KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref"}, cfg.Engines["argo-prod"])
 			},
 		},
@@ -77,23 +79,32 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "environment under the application's prefix over the file",
-			env:  map[string]string{"HECATE_EXECUTION_WORKFLOW_TIMEOUT": "45m", "HECATE_EXECUTION_POST_EXECUTION_CLEANUP_ENABLED": "false"},
+			env:  map[string]string{"HECATE_EXECUTION_SCENARIO_TIMEOUT": "45m", "HECATE_EXECUTION_POST_EXECUTION_CLEANUP_ENABLED": "false"},
 			opts: []Option{WithFile(file)},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, 45*time.Minute, cfg.Execution.WorkflowTimeout)
+				assert.Equal(t, 45*time.Minute, cfg.Execution.ScenarioTimeout)
 				assert.False(t, cfg.Execution.PostExecutionCleanup.Enabled)
 			},
 		},
 		{
 			name: "overrides over the environment",
-			env:  map[string]string{"HECATE_EXECUTION_JOB_TIMEOUT": "7m"},
-			opts: []Option{WithOverrides("execution.job_timeout=9m")},
+			env:  map[string]string{"HECATE_EXECUTION_SCENARIO_TIMEOUT": "7m"},
+			opts: []Option{WithOverrides("execution.scenario_timeout=9m")},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, 9*time.Minute, cfg.Execution.JobTimeout)
+				assert.Equal(t, 9*time.Minute, cfg.Execution.ScenarioTimeout)
 			},
 		},
+		{
+			name: "--engine over the default",
+			opts: []Option{WithFile(file), WithEngine("argo-prod")},
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Equal(t, "argo-prod", cfg.EngineName)
+			},
+		},
+		{name: "--engine names no engine", opts: []Option{WithFile(file), WithEngine("jenkins")}, wantErr: `config: invalid: engine "jenkins" is not configured; the engines are: argo-prod, gitlab-ci`},
+		{name: "two defaults", opts: []Option{WithFile(file), WithOverrides("engines.argo-prod.default=true")}, wantErr: "config: invalid: engines argo-prod, gitlab-ci are all default"},
 		{name: "missing file", opts: []Option{WithFile("/absent.yaml")}, wantErr: "config: read /absent.yaml"},
-		{name: "override without '='", opts: []Option{WithOverrides("execution.job_timeout")}, wantErr: `config: override "execution.job_timeout" is not key=value`},
+		{name: "override without '='", opts: []Option{WithOverrides("execution.scenario_timeout")}, wantErr: `config: override "execution.scenario_timeout" is not key=value`},
 		{name: "override without key", opts: []Option{WithOverrides("=5m")}, wantErr: `config: override "=5m" is not key=value`},
 		{name: "value that does not decode", opts: []Option{WithOverrides("execution.concurrency=many")}, wantErr: "config: decode"},
 		{name: "a malformed engine", opts: []Option{WithFile(file), WithOverrides("engines.argo-prod.refParameter=")}, wantErr: `config: invalid: engine "argo-prod": refParameter is required`},

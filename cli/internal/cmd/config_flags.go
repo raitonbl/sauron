@@ -13,6 +13,7 @@ type configFlags struct {
 	file       string
 	set        []string
 	repository repositoryFlags
+	engine     string
 }
 
 // repositoryFlags override the repository of the configuration.
@@ -24,16 +25,20 @@ type repositoryFlags struct {
 
 func (f *configFlags) bind(flags *pflag.FlagSet, build config.BuildInfo) {
 	flags.StringVar(&f.file, "config", "", "configuration file (YAML); environment variables "+build.EnvPrefix()+"_* override it")
-	flags.StringArrayVar(&f.set, "set", nil, "key=value override, repeatable (e.g. --set execution.job_timeout=10m)")
+	flags.StringArrayVar(&f.set, "set", nil, "key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)")
 	flags.StringVar(&f.repository.kind, "repository-kind", "", "repository kind (gitlab or github), over the configuration")
 	flags.StringVar(&f.repository.url, "repository-url", "", "repository URL, over the configuration")
 	flags.StringVar(&f.repository.token, "repository-token", "", "repository token, over the configuration; prefer "+build.EnvPrefix()+"_REPOSITORY_TOKEN, which stays out of shell history")
+	flags.StringVar(&f.engine, "engine", "", "name of the configured engine the scenarios run on, over the one marked default")
 }
 
 // options are the configuration sources the flags name, handed to the graph. The
-// --repository-* flags come last, so they win over --set.
+// --repository-* flags come last, so they win over --set; --engine selects among the
+// engines they configure.
 func (f *configFlags) options() []config.Option {
-	return []config.Option{config.WithFile(f.file), config.WithOverrides(f.set...), config.WithOverrides(f.repository.overrides()...)}
+	return []config.Option{
+		config.WithFile(f.file), config.WithOverrides(f.set...), config.WithOverrides(f.repository.overrides()...), config.WithEngine(f.engine),
+	}
 }
 
 // overrides are the key=value overrides of the repository flags that were given.

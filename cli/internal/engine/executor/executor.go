@@ -111,6 +111,8 @@ type scenarioState struct {
 	// errs are the errors the run's own hooks raised, which godog merges with the
 	// undefined step's error; record keeps them when it reports the undefined step.
 	errs []error
+	// cancel releases the scenario's deadline.
+	cancel context.CancelFunc
 }
 
 // fail remembers err on the state of the scenario ctx belongs to and returns it.
@@ -130,14 +132,19 @@ func (r *run) initialize(sc *godog.ScenarioContext) {
 	sc.After(r.afterScenario)
 }
 
-// beforeScenario opens the scenario's log, then runs the BeforeScenario hooks.
+// beforeScenario opens the scenario's log and bounds its ctx by the execution's
+// timeout, then runs the BeforeScenario hooks.
 func (r *run) beforeScenario(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 	scenario := r.scenario(p)
 	log, err := r.logs.Open(scenario)
 	if err != nil {
 		return ctx, fmt.Errorf("%w: %w", errSetup, err)
 	}
-	ctx = context.WithValue(ctx, stateKey{}, &scenarioState{log: log})
+	state := &scenarioState{log: log, cancel: func() {}}
+	if r.execution.Timeout > 0 {
+		ctx, state.cancel = context.WithTimeout(ctx, r.execution.Timeout)
+	}
+	ctx = context.WithValue(ctx, stateKey{}, state)
 	for _, hook := range r.execution.Hooks.BeforeScenario {
 		if ctx, err = hook(ctx, scenario); err != nil {
 			return ctx, err
@@ -178,10 +185,14 @@ func (r *run) afterStep(ctx context.Context, st *godog.Step, status godog.StepRe
 	return ctx, nil
 }
 
-// afterScenario runs the AfterScenario hooks, closes the scenario's log and records
-// its result.
+// afterScenario releases the scenario's deadline, runs the AfterScenario hooks
+// without it, closes the scenario's log and records its result.
 func (r *run) afterScenario(ctx context.Context, p *godog.Scenario, err error) (context.Context, error) {
 	scenario := r.scenario(p)
+	if state, ok := ctx.Value(stateKey{}).(*scenarioState); ok {
+		state.cancel()
+		ctx = context.WithoutCancel(ctx)
+	}
 	var hookErr error
 	for _, hook := range r.execution.Hooks.AfterScenario {
 		if ctx, hookErr = hook(ctx, scenario, err); hookErr != nil {

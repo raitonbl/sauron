@@ -1,4 +1,4 @@
-package workflow
+package integration
 
 import (
 	"reflect"
@@ -6,16 +6,17 @@ import (
 	"testing"
 
 	"github.com/cucumber/godog"
+	"github.com/delfimarime/hecate/cli/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 var (
-	typeOfRepository       = reflect.TypeFor[Repository]()
-	typeOfEngine           = reflect.TypeFor[Engine]()
-	typeOfNegatedEngine    = reflect.TypeFor[NegatedEngine]()
-	typeOfGitEngine        = reflect.TypeFor[GitEngine]()
-	typeOfNegatedGitEngine = reflect.TypeFor[NegatedGitEngine]()
+	typeOfRepository       = reflect.TypeFor[workflow.Repository]()
+	typeOfEngine           = reflect.TypeFor[workflow.Engine]()
+	typeOfNegatedEngine    = reflect.TypeFor[workflow.NegatedEngine]()
+	typeOfGitEngine        = reflect.TypeFor[workflow.GitEngine]()
+	typeOfNegatedGitEngine = reflect.TypeFor[workflow.NegatedGitEngine]()
 	typeOfTable            = reflect.TypeFor[*godog.Table]()
 	typeOfDocString        = reflect.TypeFor[*godog.DocString]()
 )
@@ -41,11 +42,16 @@ var sentenceCases = []struct {
 	{SentenceGoToolchainIsStagedAs, typeOfRepository, "GoToolchainIsStagedAs"},
 	{SentenceGoToolchainInIsStagedAs, typeOfRepository, "GoToolchainInIsStagedAs"},
 	{SentenceCommitIsPushed, typeOfRepository, "CommitIsPushed"},
+	{SentenceCommitIsPushedWithParameters, typeOfRepository, "CommitIsPushed"},
 	{SentenceMergeRequestIsOpenedInto, typeOfRepository, "MergeRequestIsOpenedInto"},
+	{SentenceMergeRequestIsOpenedIntoWithParameters, typeOfRepository, "MergeRequestIsOpenedInto"},
 	{SentenceUsingWorkflow, typeOfEngine, "UsingWorkflow"},
 	{SentenceWorkflowIsStartedOnBranch, typeOfEngine, "WorkflowIsStartedOnBranch"},
+	{SentenceWorkflowIsStartedOnBranchWithParameters, typeOfEngine, "WorkflowIsStartedOnBranch"},
 	{SentenceWorkflowIsStartedOnCommit, typeOfEngine, "WorkflowIsStartedOnCommit"},
+	{SentenceWorkflowIsStartedOnCommitWithParameters, typeOfEngine, "WorkflowIsStartedOnCommit"},
 	{SentenceUserTriggersJob, typeOfEngine, "UserTriggersJob"},
+	{SentenceUserTriggersJobWithParameters, typeOfEngine, "UserTriggersJob"},
 	{SentenceWorkflowStatusShouldBe, typeOfEngine, "WorkflowStatusShouldBe"},
 	{SentenceWorkflowShouldTakeAtMost, typeOfEngine, "WorkflowShouldTakeAtMost"},
 	{SentenceWorkflowShouldTakeAtLeast, typeOfEngine, "WorkflowShouldTakeAtLeast"},
@@ -65,6 +71,7 @@ var sentenceCases = []struct {
 	{SentenceJobLogShouldNotContain, typeOfNegatedEngine, "JobLogShouldContain"},
 	{SentenceJobLogShouldNotMatch, typeOfNegatedEngine, "JobLogShouldMatch"},
 	{SentenceWorkflowIsStartedOnMergeRequest, typeOfGitEngine, "WorkflowIsStartedOnMergeRequest"},
+	{SentenceWorkflowIsStartedOnMergeRequestWithParameters, typeOfGitEngine, "WorkflowIsStartedOnMergeRequest"},
 	{SentenceWorkflowShouldBeTriggered, typeOfGitEngine, "WorkflowShouldBeTriggered"},
 	{SentenceNoWorkflowShouldBeTriggered, typeOfNegatedGitEngine, "WorkflowShouldBeTriggered"},
 }
@@ -151,35 +158,37 @@ func TestSentenceMatchesTheLanguageReference(t *testing.T) {
 		{"go toolchain", SentenceGoToolchainIsStagedAs, `the go toolchain is staged as "go1.24.2"`, []string{"go1.24.2"}},
 		{"go toolchain in path", SentenceGoToolchainInIsStagedAs, `the go toolchain in "api/go.mod" is staged as "go1.24.2"`, []string{"api/go.mod", "go1.24.2"}},
 		{"push", SentenceCommitIsPushed, `a commit is pushed`, []string{}},
-		{"push with timeout and parameters", SentenceCommitIsPushed, `a commit is pushed, within 5m with parameters:`, []string{}},
+		{"push with parameters", SentenceCommitIsPushedWithParameters, `a commit is pushed with parameters:`, []string{}},
 		{"merge request", SentenceMergeRequestIsOpenedInto, `a merge request is opened into "main"`, []string{"main"}},
-		{"merge request with timeout and parameters", SentenceMergeRequestIsOpenedInto, `a merge request is opened into "main", within 5m with parameters:`, []string{"main"}},
+		{"merge request with parameters", SentenceMergeRequestIsOpenedIntoWithParameters, `a merge request is opened into "main" with parameters:`, []string{"main"}},
 		{"project", SentenceProject, `the project "group/x"`, []string{"group/x"}},
 		{"using workflow", SentenceUsingWorkflow, `using workflow "build-template"`, []string{"build-template"}},
-		{"workflow engine", SentenceWorkflowEngine, `the workflow engine "argo-prod"`, []string{"argo-prod"}},
 		{"start on the branch", SentenceWorkflowIsStartedOnBranch, `the workflow is started on the branch`, []string{}},
-		{"start on the commit with parameters", SentenceWorkflowIsStartedOnCommit, `the workflow is started on the commit, within 5m with parameters:`, []string{}},
-		{"start on the merge request", SentenceWorkflowIsStartedOnMergeRequest, `the workflow is started on the merge request with parameters:`, []string{}},
+		{"start on the branch with parameters", SentenceWorkflowIsStartedOnBranchWithParameters, `the workflow is started on the branch with parameters:`, []string{}},
+		{"start on the commit", SentenceWorkflowIsStartedOnCommit, `the workflow is started on the commit`, []string{}},
+		{"start on the merge request", SentenceWorkflowIsStartedOnMergeRequest, `the workflow is started on the merge request`, []string{}},
+		{"trigger job with parameters", SentenceUserTriggersJobWithParameters, `a user triggers job "deploy" with parameters:`, []string{"deploy"}},
+		{"start on the commit with parameters", SentenceWorkflowIsStartedOnCommitWithParameters, `the workflow is started on the commit with parameters:`, []string{}},
+		{"start on the merge request with parameters", SentenceWorkflowIsStartedOnMergeRequestWithParameters, `the workflow is started on the merge request with parameters:`, []string{}},
 		{"trigger job", SentenceUserTriggersJob, `a user triggers job "deploy"`, []string{"deploy"}},
-		{"trigger job once available", SentenceUserTriggersJob, `a user triggers job "deploy" once available within 10m with parameters:`, []string{"deploy"}},
-		{"workflow triggered", SentenceWorkflowShouldBeTriggered, `a workflow should be triggered, within 5m`, []string{}},
-		{"workflow status", SentenceWorkflowStatusShouldBe, `the workflow status should be SUCCEEDED, within 20m`, []string{"SUCCEEDED"}},
+		{"workflow triggered", SentenceWorkflowShouldBeTriggered, `a workflow should be triggered`, []string{}},
+		{"workflow status", SentenceWorkflowStatusShouldBe, `the workflow status should be SUCCEEDED`, []string{"SUCCEEDED"}},
 		{"workflow at most", SentenceWorkflowShouldTakeAtMost, `the workflow should take at most 1h30m`, []string{"1h30m"}},
 		{"workflow at least", SentenceWorkflowShouldTakeAtLeast, `the workflow should take at least 90s`, []string{"90s"}},
 		{"workflow artifact", SentenceWorkflowShouldHaveAnArtifact, `the workflow should have an artifact "report.xml"`, []string{"report.xml"}},
 		{"workflow artifacts", SentenceWorkflowShouldHaveTheArtifacts, `the workflow should have the artifacts:`, []string{}},
-		{"jobs with timeout", SentenceJobsShouldBe, `the jobs should be, within 20m:`, []string{}},
+		{"jobs", SentenceJobsShouldBe, `the jobs should be:`, []string{}},
 		{"jobs exactly", SentenceJobsShouldBeExactly, `the jobs should be exactly:`, []string{}},
 		{"job exists", SentenceJobShouldExist, `job "unit-test" should exist`, []string{"unit-test"}},
-		{"matrix job status", SentenceJobStatusShouldBe, `job "unit-test[linux, 18]" status should be SUCCEEDED, within 20m`, []string{"unit-test[linux, 18]", "SUCCEEDED"}},
-		{"job at most with timeout", SentenceJobShouldTakeAtMost, `job "build" should take at most 5m, within 30m`, []string{"build", "5m"}},
+		{"matrix job status", SentenceJobStatusShouldBe, `job "unit-test[linux, 18]" status should be SUCCEEDED`, []string{"unit-test[linux, 18]", "SUCCEEDED"}},
+		{"job at most", SentenceJobShouldTakeAtMost, `job "build" should take at most 5m`, []string{"build", "5m"}},
 		{"job at least", SentenceJobShouldTakeAtLeast, `job "build" should take at least 1m`, []string{"build", "1m"}},
 		{"job log contains", SentenceJobLogShouldContain, `job "publish" log should contain "1.2.0"`, []string{"publish", "1.2.0"}},
 		{"job log with escaped quote", SentenceJobLogShouldContain, `job "publish" log should contain "say \"hi\""`, []string{"publish", `say \"hi\"`}},
 		{"job log matches", SentenceJobLogShouldMatch, `job "unit-test" log should match "ok\s+\d+"`, []string{"unit-test", `ok\s+\d+`}},
 		{"job artifact", SentenceJobShouldHaveAnArtifact, `job "build" should have an artifact "app.tar"`, []string{"build", "app.tar"}},
-		{"job artifacts", SentenceJobShouldHaveTheArtifacts, `job "build" should have the artifacts, within 10m:`, []string{"build"}},
-		{"no workflow", SentenceNoWorkflowShouldBeTriggered, `no workflow should be triggered, within 5m`, []string{}},
+		{"job artifacts", SentenceJobShouldHaveTheArtifacts, `job "build" should have the artifacts:`, []string{"build"}},
+		{"no workflow", SentenceNoWorkflowShouldBeTriggered, `no workflow should be triggered`, []string{}},
 		{"no job", SentenceNoJobShouldExist, `no job "deploy" should exist`, []string{"deploy"}},
 		{"log does not contain", SentenceJobLogShouldNotContain, `job "unit-test" log should not contain "FAIL"`, []string{"unit-test", "FAIL"}},
 		{"log does not match", SentenceJobLogShouldNotMatch, `job "unit-test" log should not match "panic:"`, []string{"unit-test", "panic:"}},
@@ -208,15 +217,25 @@ func TestSentenceRejectsAnotherForm(t *testing.T) {
 		{"a branch is not a new branch", SentenceBranch, `the branch a new branch "feat/x" based on "develop"`},
 		{"a new branch is not a new branch matching", SentenceNewBranch, `a new branch matching "release/*" based on "main"`},
 		{"a push names no branch", SentenceCommitIsPushed, `a commit is pushed to "develop"`},
+		{"a push without parameters takes no table", SentenceCommitIsPushed, `a commit is pushed with parameters:`},
+		{"a push with parameters needs its table", SentenceCommitIsPushedWithParameters, `a commit is pushed`},
+		{"a merge request without parameters takes no table", SentenceMergeRequestIsOpenedInto, `a merge request is opened into "main" with parameters:`},
+		{"a start without parameters takes no table", SentenceWorkflowIsStartedOnBranch, `the workflow is started on the branch with parameters:`},
+		{"a merge request start with parameters needs its table", SentenceWorkflowIsStartedOnMergeRequestWithParameters, `the workflow is started on the merge request`},
+		{"a trigger without parameters takes no table", SentenceUserTriggersJob, `a user triggers job "deploy" with parameters:`},
+		{"a trigger with parameters needs its table", SentenceUserTriggersJobWithParameters, `a user triggers job "deploy"`},
 		{"a merge request names no source", SentenceMergeRequestIsOpenedInto, `a merge request is opened from "develop" into "main"`},
 		{"the project names no service", SentenceProject, `the project "group/x" on "internal-gitlab"`},
 		{"a start names its target", SentenceWorkflowIsStartedOnBranch, `the workflow is started`},
 		{"the branch is not the commit", SentenceWorkflowIsStartedOnBranch, `the workflow is started on the commit`},
 		{"positive log is not negated", SentenceJobLogShouldContain, `job "unit-test" log should not contain "FAIL"`},
 		{"jobs is not jobs exactly", SentenceJobsShouldBe, `the jobs should be exactly:`},
-		{"trigger takes no plain within", SentenceUserTriggersJob, `a user triggers job "deploy", within 10m`},
+		{"within is gone", SentenceWorkflowStatusShouldBe, `the workflow status should be SUCCEEDED, within 20m`},
+		{"within is gone from tables", SentenceJobsShouldBe, `the jobs should be, within 20m:`},
+		{"once available within is gone", SentenceUserTriggersJob, `a user triggers job "deploy" once available within 10m`},
 		{"the passive trigger is gone", SentenceUserTriggersJob, `job "deploy" is run`},
 		{"unquoted value", SentenceProject, `the project group/x`},
+		{"a scenario names no engine", SentenceUsingWorkflow, `the workflow engine "argo-prod"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

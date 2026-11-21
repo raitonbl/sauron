@@ -47,8 +47,8 @@ func newService(name string, t reflect.Type) (service, error) {
 		return service{}, fmt.Errorf("extension: service %s: no extension type", name)
 	}
 	s := service{name: name}
-	for i := range t.NumMethod() {
-		if m := t.Method(i); isOperation(m.Type) {
+	for m := range t.Methods() {
+		if m := m; isOperation(m.Type) {
 			s.operations = append(s.operations, m.Name)
 		}
 	}

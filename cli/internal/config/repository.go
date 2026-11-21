@@ -7,7 +7,8 @@ import (
 	"strings"
 )
 
-// ErrInvalid is returned for a configuration whose repository or engines are malformed.
+// ErrInvalid is returned for a configuration whose repository or engines are malformed,
+// or whose engine cannot be selected.
 var ErrInvalid = errors.New("config: invalid")
 
 // The repository kinds.
@@ -38,9 +39,13 @@ func (r Repository) IsSet() bool {
 
 // Engine is one workflow engine: either the repository's own CI, written
 // `$ref: repository`, or a separate engine of its own kind, with the keys of its kind.
+// Either may be marked `default: true`.
 type Engine struct {
 	Ref  string `mapstructure:"$ref"`
 	Kind string `mapstructure:"kind"`
+	// Default marks the engine the scenarios run on when --engine names none; at most
+	// one engine may have it.
+	Default bool `mapstructure:"default"`
 	// URL, Namespace and Token reach an argo-workflows engine: its Argo Server, the
 	// namespace its workflow templates are in, and a bearer token when the server
 	// requires one.
@@ -60,25 +65,55 @@ func (e Engine) IsRepository() bool {
 }
 
 // validate checks the shape of what the configuration names: a known repository kind
-// with its token, and engines that either point at the repository or are a known kind
-// with the keys it needs. Whether a repository or an engine is needed at all is left to
-// the command that runs scenarios.
+// with its token, engines that either point at the repository or are a known kind
+// with the keys it needs, and at most one default engine. Whether a repository or an
+// engine is needed at all is left to the command that runs scenarios.
 func (c Configuration) validate() error {
 	errs := []error{c.Repository.validate()}
-	names := make([]string, 0, len(c.Engines))
-	for name := range c.Engines {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		if err := c.Engines[name].validate(c.Repository); err != nil {
+	var defaults []string
+	for _, name := range c.engineNames() {
+		e := c.Engines[name]
+		if err := e.validate(c.Repository); err != nil {
 			errs = append(errs, fmt.Errorf("engine %q: %w", name, err))
 		}
+		if e.Default {
+			defaults = append(defaults, name)
+		}
+	}
+	if len(defaults) > 1 {
+		errs = append(errs, fmt.Errorf("engines %s are all default: mark at most one default: true", strings.Join(defaults, ", ")))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	return nil
+}
+
+// selectEngine returns the name of the engine the scenarios run on: name, which must
+// be configured, else the default engine, else none.
+func (c Configuration) selectEngine(name string) (string, error) {
+	if name != "" {
+		if _, ok := c.Engines[name]; !ok {
+			return "", fmt.Errorf("%w: engine %q is not configured; the engines are: %s", ErrInvalid, name, strings.Join(c.engineNames(), ", "))
+		}
+		return name, nil
+	}
+	for _, n := range c.engineNames() {
+		if c.Engines[n].Default {
+			return n, nil
+		}
+	}
+	return "", nil
+}
+
+// engineNames returns the names of the engines, sorted.
+func (c Configuration) engineNames() []string {
+	names := make([]string, 0, len(c.Engines))
+	for name := range c.Engines {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
 }
 
 func (r Repository) validate() error {

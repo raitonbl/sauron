@@ -155,8 +155,8 @@ func TestGrpcServerOperate(t *testing.T) {
 			name:       "a check that holds, with its arguments and path",
 			configured: true,
 			setup: func(e *registry) {
-				e.On("ImageShouldExist", mock.Anything, Request{Method: imagePath, Arguments: []any{"x:1.0"}, Input: Input{Values: map[string]any{}, Configuration: map[string]any{}}}).
-					Return(Response{Input: Input{Values: map[string]any{"digest": "sha256:1"}}}, nil)
+				e.On("ImageShouldExist", mock.Anything, Request{Method: imagePath, Arguments: []any{"x:1.0"}, Values: map[string]any{}, Configuration: map[string]any{}}).
+					Return(Response{Values: map[string]any{"digest": "sha256:1"}}, nil)
 			},
 		},
 		{
@@ -177,7 +177,7 @@ func TestGrpcServerOperate(t *testing.T) {
 			name:       "a response that cannot be encoded",
 			configured: true,
 			setup: func(e *registry) {
-				e.On("ImageShouldExist", mock.Anything, mock.Anything).Return(Response{Input: Input{Values: map[string]any{"ch": make(chan int)}}}, nil)
+				e.On("ImageShouldExist", mock.Anything, mock.Anything).Return(Response{Values: map[string]any{"ch": make(chan int)}}, nil)
 			},
 			wantCode: codes.Internal,
 		},

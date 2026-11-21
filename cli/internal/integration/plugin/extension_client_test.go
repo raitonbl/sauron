@@ -207,8 +207,8 @@ func TestExtensionClientExecute(t *testing.T) {
 			name: "the operation at the path receives the request; its response comes back",
 			req:  extension.Request{Method: imagePath, Arguments: []any{"x:1.0", "nexus"}, Input: extension.Input{Values: map[string]any{"tag": "1.0"}, Configuration: map[string]any{"registry": "nexus"}, GitRef: ref}},
 			setup: func(e *registry) {
-				e.On("ImageShouldExist", mock.Anything, extension.Request{Method: imagePath, Arguments: []any{"x:1.0", "nexus"}, Input: extension.Input{Values: map[string]any{"tag": "1.0"}, Configuration: map[string]any{"registry": "nexus"}, GitRef: ref}}).
-					Return(extension.Response{Input: extension.Input{Values: map[string]any{"digest": "sha256:1"}, GitRef: ref}}, nil)
+				e.On("ImageShouldExist", mock.Anything, extension.Request{Method: imagePath, Arguments: []any{"x:1.0", "nexus"}, Values: map[string]any{"tag": "1.0"}, Configuration: map[string]any{"registry": "nexus"}, GitRef: ref}).
+					Return(extension.Response{Values: map[string]any{"digest": "sha256:1"}, GitRef: ref}, nil)
 			},
 			want: extension.Response{Input: extension.Input{Values: map[string]any{"digest": "sha256:1"}, Configuration: map[string]any{}, GitRef: ref}},
 		},

@@ -32,8 +32,7 @@ type Engine interface {
 	// UserTriggersJob implements `When a user triggers job {{.job}}`: a person starts a
 	// manual job that is waiting for them; the automation never starts it on its own.
 	// It waits until the job exists and is StatusWaiting, until ctx is done, and fails at
-	// once if the job reaches a final status first. The `once available within
-	// {{.duration}}` form only changes that deadline.
+	// once if the job reaches a final status first.
 	UserTriggersJob(ctx context.Context, job string, params *godog.Table) (context.Context, error)
 	// WorkflowStatusShouldBe implements `Then the workflow status should be {{.status}}`.
 	WorkflowStatusShouldBe(ctx context.Context, status string) error
