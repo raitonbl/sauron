@@ -1,0 +1,165 @@
+package gitlab
+
+import (
+	"context"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/cucumber/godog"
+	messages "github.com/cucumber/messages/go/v34"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	gl "gitlab.com/gitlab-org/api/client-go"
+	gltest "gitlab.com/gitlab-org/api/client-go/testing"
+
+	"github.com/delfimarime/hecate/cli/pkg/workflow"
+)
+
+var testProject = &gl.Project{ID: 7, PathWithNamespace: "group/x", DefaultBranch: "main"}
+
+const testPipeline int64 = 901
+
+// newRepository returns a Repository whose scenario named testProject and has run no
+// action yet, and the mocks behind it.
+func newRepository(t *testing.T) (*Repository, *gltest.TestClient) {
+	tc := gltest.NewTestClient(t)
+	api := NewRepository(tc.Client, workflow.NewState())
+	api.state.project = testProject
+	return api, tc
+}
+
+// newEngine returns an Engine whose scenario named testProject and has no workflow
+// yet, and the mocks behind it.
+func newEngine(t *testing.T) (*Engine, *gltest.TestClient) {
+	tc := gltest.NewTestClient(t)
+	api := NewRepository(tc.Client, workflow.NewState()).Engine()
+	api.state.project = testProject
+	return api, tc
+}
+
+// newWorkflowEngine returns an Engine whose scenario named testProject and created
+// testPipeline, and the mocks behind it.
+func newWorkflowEngine(t *testing.T) (*Engine, *gltest.TestClient) {
+	api, tc := newEngine(t)
+	require.NoError(t, api.Started(testPipeline, ""))
+	api.state.resources = nil // as if an earlier test step had created it
+	return api, tc
+}
+
+// pipelineOf returns the pipeline the engine's expectations refer to, which it must
+// know.
+func pipelineOf(t *testing.T, api *Engine) int64 {
+	t.Helper()
+	id, known := api.Known()
+	require.True(t, known, "the engine knows its pipeline")
+	return id
+}
+
+// recordRef records ref in the engine's shared state, as a repository does.
+func recordRef(t *testing.T, api *Engine, ref workflow.GitRef) {
+	t.Helper()
+	require.NoError(t, api.shared.WithGitRef(ref))
+}
+
+// inBubble runs f on a fake clock, with a ctx that ends after timeout, so watches
+// finish at once.
+func inBubble(t *testing.T, timeout time.Duration, f func(t *testing.T, ctx context.Context)) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), timeout)
+		defer cancel()
+		f(t, ctx)
+	})
+}
+
+// gherkinTable builds a sentence table from its rows, the header first.
+func gherkinTable(rows ...[]string) *godog.Table {
+	t := &godog.Table{}
+	for _, r := range rows {
+		row := &messages.PickleTableRow{}
+		for _, v := range r {
+			row.Cells = append(row.Cells, &messages.PickleTableCell{Value: v})
+		}
+		t.Rows = append(t.Rows, row)
+	}
+	return t
+}
+
+func TestRepositoryEngineSharesTheScenario(t *testing.T) {
+	// Arrange
+	repository := NewRepository(gltest.NewTestClient(t).Client, workflow.NewState())
+
+	// Act
+	engine := repository.Engine()
+
+	// Assert
+	assert.Same(t, repository.client, engine.client)
+	assert.Same(t, repository.state, engine.state)
+	assert.Equal(t, repository.shared, engine.shared)
+	assert.False(t, engine.IsNegated())
+}
+
+func TestNewRepositoryGivesEachValueItsOwnState(t *testing.T) {
+	// Arrange
+	client := gltest.NewTestClient(t).Client
+
+	// Act
+	a, b := NewRepository(client, workflow.NewState()), NewRepository(client, workflow.NewState())
+
+	// Assert
+	require.NotNil(t, a.state)
+	assert.NotSame(t, a.state, b.state)
+}
+
+func TestEngineNegated(t *testing.T) {
+	positive := NewRepository(gltest.NewTestClient(t).Client, workflow.NewState()).Engine()
+	tests := []struct {
+		name   string
+		negate func(*Engine) any
+	}{
+		{"Not", func(e *Engine) any { return e.Not() }},
+		{"NotGit", func(e *Engine) any { return e.NotGit() }},
+		{"Not of a negated value", func(e *Engine) any { return e.negated().Not() }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			api := positive
+
+			// Act
+			got := tt.negate(api)
+
+			// Assert
+			n, ok := got.(*Engine)
+			require.True(t, ok, "returned %T", got)
+			assert.True(t, n.IsNegated())
+			assert.Same(t, api.client, n.client)
+			assert.Same(t, api.state, n.state)
+			assert.False(t, api.IsNegated(), "the positive form is left as it is")
+		})
+	}
+}
+
+func TestEngineNegatedOfANegatedValueIsItself(t *testing.T) {
+	// Arrange
+	negated := NewRepository(gltest.NewTestClient(t).Client, workflow.NewState()).Engine().negated()
+
+	// Act
+	got := negated.negated()
+
+	// Assert
+	assert.Same(t, negated, got)
+}
+
+func TestEngineNegatedSharesWhatTheStateRecords(t *testing.T) {
+	// Arrange
+	api := NewRepository(gltest.NewTestClient(t).Client, workflow.NewState()).Engine()
+	negated := api.negated()
+
+	// Act
+	negated.state.withResource(branch)
+
+	// Assert
+	assert.Equal(t, []Resource{branch}, api.state.Resources())
+}
