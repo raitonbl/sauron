@@ -4,8 +4,6 @@ import (
 	"slices"
 
 	gl "gitlab.com/gitlab-org/api/client-go"
-
-	"github.com/delfimarime/hecate/cli/pkg/sdk/workflow"
 )
 
 // State is what the GitLab repository and engine of one scenario keep beyond the
@@ -14,21 +12,8 @@ type State struct {
 	resources []Resource
 	// project is the project the Project sentence named; nil until it runs.
 	project *gl.Project
-	// pipeline is the ID of the workflow the expectations refer to: the one caused by
-	// the last action that created one. Zero until such an action runs, or while the
-	// workflow trigger names has not been found yet.
-	pipeline int64
-	// trigger says how to find the workflow the last Git action caused, since a push or
-	// a merge request does not return it. Nil when the action returned it.
-	trigger *trigger
-	// workflowName is the pattern `using workflow` names: only pipelines whose name
-	// matches it are the workflow. Empty when the scenario names none.
-	workflowName string
-	// pipelineIID is the IID of pipeline, read once a jobs table checks how jobs start.
-	pipelineIID int64
-	// seen is the last Git ref the engine followed, or the one an action that created
-	// a workflow spent.
-	seen workflow.GitRef
+	// iid is the IID of a pipeline, read once a jobs table checks how its jobs start.
+	iid struct{ pipeline, iid int64 }
 }
 
 // withResource notes an object the scenario created.

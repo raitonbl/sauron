@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/pattern"
+	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/runs"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/watch"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/workflow"
 )
@@ -33,19 +33,14 @@ func expectRuns(t *testing.T, f *fakeGitHub, event string, polls ...[]map[string
 	})
 }
 
-func TestEngineRequireWorkflow(t *testing.T) {
+func TestFinderRequire(t *testing.T) {
 	tests := []struct {
 		name    string
 		project bool
-		run     int64
-		ref     *workflow.GitRef
 		wantErr error
 	}{
-		{name: "no project yet", run: testRun, wantErr: ErrNoProject},
-		{name: "no action yet", project: true, wantErr: ErrNoWorkflow},
-		{name: "a ref with no Git event", project: true, ref: &workflow.GitRef{Branch: "develop"}, wantErr: ErrNoWorkflow},
-		{name: "a run the action returned", project: true, run: testRun},
-		{name: "a run a push caused", project: true, ref: &workflow.GitRef{Branch: "develop", SHA: testSHA, Event: workflow.EventPush}},
+		{name: "the project is named", project: true},
+		{name: "no project yet", wantErr: ErrNoProject},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -54,13 +49,9 @@ func TestEngineRequireWorkflow(t *testing.T) {
 			if !tt.project {
 				e.state.project = nil
 			}
-			e.state.run = tt.run
-			if tt.ref != nil {
-				recordRef(t, e, *tt.ref)
-			}
 
 			// Act
-			err := e.requireWorkflow()
+			err := finder{e}.Require()
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -68,63 +59,89 @@ func TestEngineRequireWorkflow(t *testing.T) {
 	}
 }
 
-func TestEngineWorkflowFindsTheRun(t *testing.T) {
-	opened := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
+func TestFinderTrigger(t *testing.T) {
+	opened := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		ref  workflow.GitRef
+		want trigger
+	}{
+		{name: "a push, by its commit", ref: workflow.GitRef{Branch: "develop", SHA: testSHA, Event: workflow.EventPush, At: opened}, want: trigger{event: eventPush, sha: testSHA}},
+		{
+			name: "a pull request event, by its commit and time",
+			ref:  workflow.GitRef{Branch: "feature", SHA: testSHA, MergeRequest: 12, Event: workflow.EventMergeRequest, At: opened},
+			want: trigger{event: eventPullRequest, sha: testSHA, after: opened},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			ref := tt.ref
+
+			// Act
+			got := finder{}.Trigger(ref)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestFinderFind(t *testing.T) {
+	opened := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	before, after := opened.Add(-time.Minute), opened.Add(time.Minute)
 	tests := []struct {
-		name    string
-		event   workflow.Event
-		using   string
-		runs    []map[string]any
-		wantRun int64
-		wantErr error
+		name string
+		t    trigger
+		runs []map[string]any
+		want []runs.Run[int64]
 	}{
-		{name: "the push run", event: workflow.EventPush, runs: []map[string]any{run(testRun, "ci", before)}, wantRun: testRun},
-		{name: "none yet", event: workflow.EventPush, wantErr: errWorkflowNotYet},
-		{name: "more than one", event: workflow.EventPush, runs: []map[string]any{run(1, "ci", after), run(2, "lint", after)}, wantErr: ErrAmbiguousWorkflow},
-		{name: "more than one, one of them used", event: workflow.EventPush, using: "c*", runs: []map[string]any{run(testRun, "ci", after), run(2, "lint", after)}, wantRun: testRun},
-		{name: "the pull request run after the event", event: workflow.EventMergeRequest, runs: []map[string]any{run(1, "ci", before), run(testRun, "ci", after)}, wantRun: testRun},
+		{name: "every run of the commit", t: trigger{event: eventPush, sha: testSHA}, runs: []map[string]any{run(1, "ci", before), run(2, "lint", after)}, want: []runs.Run[int64]{{ID: 1, Name: "ci"}, {ID: 2, Name: "lint"}}},
+		{name: "the runs since the event", t: trigger{event: eventPullRequest, sha: testSHA, after: opened}, runs: []map[string]any{run(1, "ci", before), run(2, "ci", after)}, want: []runs.Run[int64]{{ID: 2, Name: "ci"}}},
+		{
+			name: "the runs of the workflow dispatched",
+			t:    trigger{event: eventDispatch, sha: testSHA, workflow: 8},
+			runs: []map[string]any{run(1, "ci", after), {"id": 2, "name": "ci", "workflow_id": 8, "created_at": after}},
+			want: []runs.Run[int64]{{ID: 2, Name: "ci"}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			e, f := newEngine(t)
-			e.state.workflowName = tt.using
-			recordRef(t, e, workflow.GitRef{Branch: "develop", SHA: testSHA, MergeRequest: 3, Event: tt.event, At: opened})
-			event := eventPush
-			if tt.event == workflow.EventMergeRequest {
-				event = eventPullRequest
-			}
-			expectRuns(t, f, event, tt.runs)
+			expectRuns(t, f, tt.t.event, tt.runs)
 
 			// Act
-			got, err := e.workflow(t.Context())
+			got, err := finder{e}.Find(t.Context(), tt.t)
 
 			// Assert
-			require.ErrorIs(t, err, tt.wantErr)
-			assert.Equal(t, tt.wantRun, got)
-			if tt.wantErr == nil {
-				assert.Nil(t, e.state.trigger, "the trigger is spent once the run is found")
-				assert.Equal(t, []Resource{{Kind: KindWorkflowRun, Owner: testOwner, Name: testName, ID: testRun}}, e.state.Resources())
-			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }
 
-func TestEngineFollowsAGitEventOnce(t *testing.T) {
+func TestFinderFindFails(t *testing.T) {
 	// Arrange
 	e, f := newEngine(t)
-	recordRef(t, e, workflow.GitRef{Branch: "develop", SHA: testSHA, Event: workflow.EventPush})
-	expectRuns(t, f, eventPush, []map[string]any{run(testRun, "ci", time.Time{})})
-	_, err := e.workflow(t.Context())
-	require.NoError(t, err)
+	f.on("GET", "/actions/runs", http.StatusInternalServerError, map[string]any{"message": "Server Error"})
 
 	// Act
-	err = e.requireWorkflow()
+	_, err := finder{e}.Find(t.Context(), trigger{event: eventPush, sha: testSHA})
 
 	// Assert
-	require.NoError(t, err)
-	assert.Equal(t, testRun, e.state.run, "the event already followed does not reset the run")
+	require.ErrorContains(t, err, "github: runs of push "+testSHA)
+}
+
+func TestFinderRecord(t *testing.T) {
+	// Arrange
+	e, _ := newEngine(t)
+
+	// Act
+	finder{e}.Record(testRun)
+
+	// Assert
+	assert.Equal(t, []Resource{{Kind: KindWorkflowRun, Owner: testOwner, Name: testName, ID: testRun}}, e.state.Resources())
 }
 
 func TestEngineWorkflowShouldBeTriggered(t *testing.T) {
@@ -160,31 +177,6 @@ func TestEngineWorkflowShouldBeTriggered(t *testing.T) {
 					assert.ErrorContains(t, err, "no workflow found yet")
 				}
 			})
-		})
-	}
-}
-
-func TestEngineUsingWorkflow(t *testing.T) {
-	tests := []struct {
-		name    string
-		wantErr error
-	}{
-		{name: "release *"},
-		{name: "release [0-9]", wantErr: pattern.ErrUnsupportedPattern},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			e, _ := newEngine(t)
-
-			// Act
-			_, err := e.UsingWorkflow(t.Context(), tt.name)
-
-			// Assert
-			require.ErrorIs(t, err, tt.wantErr)
-			if tt.wantErr == nil {
-				assert.Equal(t, tt.name, e.state.workflowName)
-			}
 		})
 	}
 }

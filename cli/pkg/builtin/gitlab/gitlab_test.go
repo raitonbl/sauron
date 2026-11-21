@@ -42,8 +42,18 @@ func newEngine(t *testing.T) (*Engine, *gltest.TestClient) {
 // testPipeline, and the mocks behind it.
 func newWorkflowEngine(t *testing.T) (*Engine, *gltest.TestClient) {
 	api, tc := newEngine(t)
-	api.state.pipeline = testPipeline
+	require.NoError(t, api.Started(testPipeline, ""))
+	api.state.resources = nil // as if an earlier test step had created it
 	return api, tc
+}
+
+// pipelineOf returns the pipeline the engine's expectations refer to, which it must
+// know.
+func pipelineOf(t *testing.T, api *Engine) int64 {
+	t.Helper()
+	id, known := api.Known()
+	require.True(t, known, "the engine knows its pipeline")
+	return id
 }
 
 // recordRef records ref in the engine's shared state, as a repository does.

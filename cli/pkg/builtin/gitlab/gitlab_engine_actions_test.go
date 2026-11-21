@@ -56,9 +56,8 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 
 			// Assert
 			require.NoError(t, err)
-			require.NoError(t, api.requireWorkflow())
-			assert.Equal(t, testPipeline, api.state.pipeline)
-			assert.Nil(t, api.state.trigger, "the started workflow spends the earlier event")
+			require.NoError(t, api.Require())
+			assert.Equal(t, testPipeline, pipelineOf(t, api), "the started workflow spends the earlier event")
 			assert.Equal(t, []Resource{{Kind: KindPipeline, Project: testProject.ID, ID: testPipeline}}, api.state.Resources())
 		})
 	}
@@ -120,7 +119,7 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
 			if tt.sha != "" {
-				assert.Equal(t, testPipeline, api.state.pipeline)
+				assert.Equal(t, testPipeline, pipelineOf(t, api))
 				assert.Equal(t, []Resource{{Kind: KindPipeline, Project: testProject.ID, ID: testPipeline}}, api.state.Resources(), "recorded for cleanup either way")
 			}
 		})
@@ -154,7 +153,7 @@ func TestEngineWorkflowIsStartedOnMergeRequest(t *testing.T) {
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
 			if tt.wantErr == nil {
-				assert.Equal(t, testPipeline, api.state.pipeline)
+				assert.Equal(t, testPipeline, pipelineOf(t, api))
 			}
 		})
 	}
@@ -209,7 +208,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)
-				assert.Equal(t, testPipeline, api.state.pipeline, "triggering a job keeps the workflow")
+				assert.Equal(t, testPipeline, pipelineOf(t, api), "triggering a job keeps the workflow")
 			})
 		})
 	}

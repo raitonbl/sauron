@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	gh "github.com/google/go-github/v93/github"
 
@@ -21,13 +20,13 @@ type source struct {
 }
 
 func (s source) Require() error {
-	return s.e.requireWorkflow()
+	return s.e.Require()
 }
 
 func (s source) Run(ctx context.Context) (expect.Run, error) {
-	run, err := s.e.workflow(ctx)
+	run, err := s.e.Current(ctx)
 	if err != nil {
-		return expect.Run{}, err
+		return expect.Run{}, err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
 	r, _, err := s.e.client.Actions.GetWorkflowRunByID(ctx, s.e.state.owner, s.e.state.name, run)
 	if err != nil {
@@ -39,9 +38,9 @@ func (s source) Run(ctx context.Context) (expect.Run, error) {
 // Jobs reads the jobs of the run's latest attempt. GitHub says a job is manual only
 // while it waits on an approval, so withStart changes nothing.
 func (s source) Jobs(ctx context.Context, _ bool) ([]expect.Job, error) {
-	run, err := s.e.workflow(ctx)
+	run, err := s.e.Current(ctx)
 	if err != nil {
-		return nil, err
+		return nil, err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
 	opts := &gh.ListWorkflowJobsOptions{Filter: "latest", PerPage: 100}
 	var jobs []expect.Job
@@ -134,9 +133,4 @@ func toJob(j *gh.WorkflowJob) expect.Job {
 		}
 	}
 	return job
-}
-
-//go:fix inline
-func timePtr(t time.Time) *time.Time {
-	return new(t)
 }

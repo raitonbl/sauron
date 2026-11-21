@@ -9,7 +9,6 @@ import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/expect"
-	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/table"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/workflow"
 )
 
@@ -40,7 +39,7 @@ func (e *Engine) WorkflowIsStartedOnBranch(ctx context.Context, params *godog.Ta
 	if err != nil {
 		return ctx, err
 	}
-	return ctx, e.startWorkflow(p.ID, p.Name)
+	return ctx, e.Started(p.ID, p.Name)
 }
 
 // WorkflowIsStartedOnCommit implements `When the workflow is started on the commit`.
@@ -50,7 +49,7 @@ func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Ta
 	if e.state.project == nil {
 		return ctx, ErrNoProject
 	}
-	ref, _, err := e.gitRef()
+	ref, err := e.GitRef()
 	if err != nil {
 		return ctx, err
 	}
@@ -61,7 +60,7 @@ func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Ta
 	if err != nil {
 		return ctx, err
 	}
-	if err := e.startWorkflow(p.ID, p.Name); err != nil {
+	if err := e.Started(p.ID, p.Name); err != nil {
 		return ctx, err
 	}
 	if p.SHA != ref.SHA {
@@ -79,7 +78,7 @@ func (e *Engine) WorkflowIsStartedOnMergeRequest(ctx context.Context, params *go
 	if e.state.project == nil {
 		return ctx, ErrNoProject
 	}
-	ref, _, err := e.gitRef()
+	ref, err := e.GitRef()
 	if err != nil {
 		return ctx, err
 	}
@@ -90,14 +89,14 @@ func (e *Engine) WorkflowIsStartedOnMergeRequest(ctx context.Context, params *go
 	if err != nil {
 		return ctx, fmt.Errorf("gitlab: pipeline of merge request !%d: %w", ref.MergeRequest, err)
 	}
-	return ctx, e.startWorkflow(p.ID, p.Name)
+	return ctx, e.Started(p.ID, p.Name)
 }
 
 // startBranch is the branch a workflow started on the branch runs on: the one the
 // repository recorded, or the project's default branch when the context names none.
 // A new branch the repository has not created yet fails.
 func (e *Engine) startBranch() (string, error) {
-	ref, _, err := e.gitRef()
+	ref, err := e.GitRef()
 	switch {
 	case err != nil:
 		return "", err
@@ -114,13 +113,13 @@ func (e *Engine) startBranch() (string, error) {
 func (e *Engine) createPipeline(ctx context.Context, branch string, params *godog.Table) (*gl.Pipeline, error) {
 	opts := &gl.CreatePipelineOptions{Ref: new(branch)}
 	if params != nil {
-		vars, err := readParameters(params)
+		ps, err := readParameters(params)
 		if err != nil {
 			return nil, err
 		}
-		pv := make([]*gl.PipelineVariableOptions, 0, len(vars))
-		for _, v := range vars {
-			pv = append(pv, &gl.PipelineVariableOptions{Key: new(v.name), Value: new(v.value)})
+		pv := make([]*gl.PipelineVariableOptions, 0, len(ps))
+		for _, p := range ps {
+			pv = append(pv, &gl.PipelineVariableOptions{Key: new(p.Name), Value: new(p.Value)})
 		}
 		opts.Variables = &pv
 	}
@@ -169,25 +168,16 @@ func jobVariables(params *godog.Table) ([]*gl.JobVariableOptions, error) {
 	}
 	vars := make([]*gl.JobVariableOptions, 0, len(ps))
 	for _, p := range ps {
-		vars = append(vars, &gl.JobVariableOptions{Key: new(p.name), Value: new(p.value)})
+		vars = append(vars, &gl.JobVariableOptions{Key: new(p.Name), Value: new(p.Value)})
 	}
 	return vars, nil
 }
 
-// parameter is one row of a parameters table.
-type parameter struct {
-	name, value string
-}
-
-// readParameters reads a `with parameters:` table, by its header.
-func readParameters(t *godog.Table) ([]parameter, error) {
-	tbl, err := table.Read(t, workflow.ParametersTable...)
+// readParameters reads a `with parameters:` table.
+func readParameters(t *godog.Table) ([]workflow.Parameter, error) {
+	ps, err := workflow.ReadParameters(t)
 	if err != nil {
 		return nil, fmt.Errorf("gitlab: %w", err)
 	}
-	out := make([]parameter, 0, len(tbl.Rows()))
-	for _, r := range tbl.Rows() {
-		out = append(out, parameter{name: r.Value(workflow.ColumnName), value: r.Value(workflow.ColumnValue)})
-	}
-	return out, nil
+	return ps, nil
 }

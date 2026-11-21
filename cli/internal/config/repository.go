@@ -37,14 +37,21 @@ func (r Repository) IsSet() bool {
 }
 
 // Engine is one workflow engine: either the repository's own CI, written
-// `$ref: repository`, or a separate engine of its own kind. Settings holds every other
-// key of a separate engine, read by its provider.
+// `$ref: repository`, or a separate engine of its own kind, with the keys of its kind.
 type Engine struct {
-	Ref          string         `mapstructure:"$ref"`
-	Kind         string         `mapstructure:"kind"`
-	URL          string         `mapstructure:"url"`
-	RefParameter string         `mapstructure:"refParameter"`
-	Settings     map[string]any `mapstructure:",remain"`
+	Ref  string `mapstructure:"$ref"`
+	Kind string `mapstructure:"kind"`
+	// URL, Namespace and Token reach an argo-workflows engine: its Argo Server, the
+	// namespace its workflow templates are in, and a bearer token when the server
+	// requires one.
+	URL       string `mapstructure:"url"`
+	Namespace string `mapstructure:"namespace"`
+	Token     string `mapstructure:"token"`
+	// RefParameter is the parameter of an argo-workflows template that receives the
+	// Git ref, a branch name or a commit SHA.
+	RefParameter string `mapstructure:"refParameter"`
+	// Unknown holds the keys no engine has, which validation rejects.
+	Unknown map[string]any `mapstructure:",remain"`
 }
 
 // IsRepository reports whether the engine is the repository's own CI.
@@ -97,13 +104,39 @@ func (e Engine) validate(repository Repository) error {
 	case KindGitLab, KindGitHub:
 		return fmt.Errorf("kind %s is the repository's own CI: write $ref: %s", e.Kind, RefRepository)
 	case KindArgoWorkflows:
-		if e.RefParameter == "" {
-			return errors.New("refParameter is required: the workflow parameter that receives the Git ref")
-		}
-		return nil
+		return e.validateArgo()
 	default:
 		return fmt.Errorf("unknown kind %q", e.Kind)
 	}
+}
+
+// validateArgo checks an argo-workflows engine names its server, its namespace and
+// its refParameter, and no key it does not have.
+func (e Engine) validateArgo() error {
+	var errs []error
+	if e.URL == "" {
+		errs = append(errs, errors.New("url is required: the address of the Argo Server"))
+	}
+	if e.Namespace == "" {
+		errs = append(errs, errors.New("namespace is required: the namespace of the workflow templates"))
+	}
+	if e.RefParameter == "" {
+		errs = append(errs, errors.New("refParameter is required: the workflow parameter that receives the Git ref"))
+	}
+	if unknown := e.unknownKeys(); len(unknown) > 0 {
+		errs = append(errs, fmt.Errorf("unknown keys %s", strings.Join(unknown, ", ")))
+	}
+	return errors.Join(errs...)
+}
+
+// unknownKeys returns the keys no engine has, sorted.
+func (e Engine) unknownKeys() []string {
+	keys := make([]string, 0, len(e.Unknown))
+	for key := range e.Unknown {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	return keys
 }
 
 func (e Engine) validateRef(repository Repository) error {
@@ -114,12 +147,16 @@ func (e Engine) validateRef(repository Repository) error {
 	if e.URL != "" {
 		extra = append(extra, "url")
 	}
+	if e.Namespace != "" {
+		extra = append(extra, "namespace")
+	}
+	if e.Token != "" {
+		extra = append(extra, "token")
+	}
 	if e.RefParameter != "" {
 		extra = append(extra, "refParameter")
 	}
-	for key := range e.Settings {
-		extra = append(extra, key)
-	}
+	extra = append(extra, e.unknownKeys()...)
 	slices.Sort(extra)
 	switch {
 	case e.Ref != RefRepository:

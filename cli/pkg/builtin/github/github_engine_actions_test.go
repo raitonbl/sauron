@@ -4,12 +4,14 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/cucumber/godog"
 	gh "github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/runs"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/table"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/watch"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/worktree"
@@ -63,7 +65,7 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			e, f := newEngine(t)
-			e.state.workflowName = "ci"
+			using(t, e, "ci")
 			if tt.ref != nil {
 				recordRef(t, e, *tt.ref)
 			}
@@ -74,9 +76,8 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 
 			// Assert
 			require.NoError(t, err)
-			require.NoError(t, e.requireWorkflow())
-			assert.Equal(t, testRun, e.state.run)
-			assert.Nil(t, e.state.trigger, "the started run spends the earlier event")
+			require.NoError(t, e.Require())
+			assert.Equal(t, testRun, runOf(t, e), "the started run spends the earlier event")
 			assert.Equal(t, []Resource{{Kind: KindWorkflowRun, Owner: testOwner, Name: testName, ID: testRun}}, e.state.Resources())
 		})
 	}
@@ -85,19 +86,28 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 func TestEngineWorkflowIsStartedOnBranchWithoutTheRun(t *testing.T) {
 	// Arrange
 	e, f := newEngine(t)
-	e.state.workflowName = "ci"
+	using(t, e, "ci")
 	expectDispatch(t, f, "main", nil, 0)
+
+	f.handle("GET", "/actions/runs", func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, eventDispatch, r.URL.Query().Get("event"))
+		assert.Equal(t, "main", r.URL.Query().Get("branch"))
+		reply(w, http.StatusOK, map[string]any{"workflow_runs": []map[string]any{
+			{"id": 1, "name": "ci", "workflow_id": 8, "created_at": time.Now()},
+			{"id": testRun, "name": "ci", "workflow_id": 7, "created_at": time.Now()},
+		}})
+	})
 
 	// Act
 	_, err := e.WorkflowIsStartedOnBranch(t.Context(), nil)
 
 	// Assert
 	require.NoError(t, err)
-	assert.Zero(t, e.state.run)
-	require.NotNil(t, e.state.trigger, "the run is found later")
-	assert.Equal(t, eventDispatch, e.state.trigger.event)
-	assert.Equal(t, "main", e.state.trigger.branch)
-	assert.Equal(t, int64(7), e.state.trigger.workflow)
+	_, known := e.Known()
+	assert.False(t, known, "the run is found later")
+	got, err := e.Current(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, testRun, got, "the dispatched workflow's run on the branch")
 }
 
 func TestEngineWorkflowIsStartedOnBranchRejections(t *testing.T) {
@@ -108,7 +118,7 @@ func TestEngineWorkflowIsStartedOnBranchRejections(t *testing.T) {
 		params  *godog.Table
 		wantErr error
 	}{
-		{name: "more than one workflow", setup: func(_ *Engine, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: ErrAmbiguousWorkflow},
+		{name: "more than one workflow", setup: func(_ *Engine, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: runs.ErrAmbiguousWorkflow},
 		{name: "no workflow", using: "deploy", setup: func(_ *Engine, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: ErrNoWorkflowFile},
 		{name: "a disabled workflow", using: "nightly", setup: func(_ *Engine, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: ErrNoWorkflowFile},
 		{
@@ -122,7 +132,7 @@ func TestEngineWorkflowIsStartedOnBranchRejections(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			e, f := newEngine(t)
-			e.state.workflowName = tt.using
+			using(t, e, tt.using)
 			tt.setup(e, f)
 
 			// Act
@@ -151,7 +161,7 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			e, f := newEngine(t)
-			e.state.workflowName = "ci"
+			using(t, e, "ci")
 			if tt.ref != nil {
 				recordRef(t, e, *tt.ref)
 			}
@@ -166,10 +176,26 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
 			if tt.headSHA != "" {
-				assert.Equal(t, testRun, e.state.run, "recorded for cleanup either way")
+				assert.Equal(t, testRun, runOf(t, e), "recorded for cleanup either way")
 			}
 		})
 	}
+}
+
+func TestEngineWorkflowIsStartedOnCommitFailsToReadTheRun(t *testing.T) {
+	// Arrange
+	e, f := newEngine(t)
+	using(t, e, "ci")
+	recordRef(t, e, workflow.GitRef{Branch: "develop", SHA: testSHA, Event: workflow.EventPush})
+	expectDispatch(t, f, "develop", nil, testRun)
+	f.on("GET", "/actions/runs/901", http.StatusInternalServerError, map[string]any{"message": "Server Error"})
+
+	// Act
+	_, err := e.WorkflowIsStartedOnCommit(t.Context(), nil)
+
+	// Assert
+	require.ErrorContains(t, err, "github: run 901")
+	assert.Equal(t, testRun, runOf(t, e), "recorded for cleanup")
 }
 
 func TestEngineWorkflowIsStartedOnMergeRequestIsUnsupported(t *testing.T) {

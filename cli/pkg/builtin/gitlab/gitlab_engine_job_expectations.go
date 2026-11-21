@@ -10,8 +10,6 @@ import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/expect"
-	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/table"
-	"github.com/delfimarime/hecate/cli/pkg/sdk/workflow"
 )
 
 // JobShouldHaveAnArtifact implements `Then job {{.job}} should have an artifact
@@ -24,13 +22,9 @@ func (e *Engine) JobShouldHaveAnArtifact(ctx context.Context, job, artifact stri
 // JobShouldHaveTheArtifacts implements `Then job {{.job}} should have the artifacts:`
 // and its table with an artifact column.
 func (e *Engine) JobShouldHaveTheArtifacts(ctx context.Context, job string, artifacts *godog.Table) error {
-	t, err := table.Read(artifacts, workflow.ArtifactsTable...)
+	paths, err := e.ArtifactNames(artifacts)
 	if err != nil {
-		return fmt.Errorf("gitlab: %w", err)
-	}
-	paths := make([]string, 0, len(t.Rows()))
-	for _, r := range t.Rows() {
-		paths = append(paths, r.Value(workflow.ColumnArtifact))
+		return err //nolint:wrapcheck // already prefixed
 	}
 	return e.jobShouldHaveArtifacts(ctx, job, paths)
 }

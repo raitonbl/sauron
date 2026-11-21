@@ -27,8 +27,10 @@ func (r Run) state() (workflow.Status, error) {
 
 // Job is one job of the workflow, as a provider reads it: the latest attempt.
 type Job struct {
-	// ID is the provider's ID, for the provider's own calls.
-	ID int64
+	// ID is the provider's ID, for the provider's own calls. Key is used instead by a
+	// provider whose IDs are not numbers, such as Argo's node IDs.
+	ID  int64
+	Key string
 	// Name is the provider's name; a matrix member carries its values in it.
 	Name string
 	// Status is the job's status in the model; StatusErr is set instead when the

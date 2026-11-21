@@ -78,3 +78,37 @@ func TestEngineJobArtifactsAreUnsupported(t *testing.T) {
 		})
 	}
 }
+
+func TestEngineWorkflowShouldHaveAnArtifact(t *testing.T) {
+	tests := []struct {
+		name     string
+		artifact string
+		status   int
+		wantErr  error
+		wantText string
+	}{
+		{name: "an artifact of the run", artifact: "report", status: http.StatusOK},
+		{name: "a missing artifact", artifact: "sbom", status: http.StatusOK, wantErr: ErrNotMet},
+		{name: "GitHub fails", artifact: "report", status: http.StatusInternalServerError, wantText: "artifacts of run 901"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inBubble(t, func(t *testing.T, ctx context.Context) {
+				// Arrange
+				e, f := newWorkflowEngine(t)
+				f.on("GET", "/actions/runs/901", http.StatusOK, map[string]any{"id": testRun, "status": "completed", "conclusion": "success"})
+				f.on("GET", "/actions/runs/901/artifacts", tt.status, map[string]any{"artifacts": []map[string]any{{"name": "report"}}})
+
+				// Act
+				err := e.WorkflowShouldHaveAnArtifact(ctx, tt.artifact)
+
+				// Assert
+				if tt.wantText != "" {
+					require.ErrorContains(t, err, tt.wantText)
+					return
+				}
+				require.ErrorIs(t, err, tt.wantErr)
+			})
+		})
+	}
+}

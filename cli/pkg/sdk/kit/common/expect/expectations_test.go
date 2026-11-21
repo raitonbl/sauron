@@ -226,3 +226,34 @@ func TestExpectationsNegatedLeavesThePositiveForm(t *testing.T) {
 	assert.True(t, n.negated)
 	assert.False(t, x.negated)
 }
+
+func TestExpectationsWithoutStatuses(t *testing.T) {
+	errNoCancel := errors.New("acme: no CANCELED")
+	tests := []struct {
+		name    string
+		expect  func(context.Context, Expectations) error
+		wantErr error
+	}{
+		{"the workflow status", func(ctx context.Context, x Expectations) error { return x.WorkflowStatusShouldBe(ctx, "CANCELED") }, errNoCancel},
+		{"a job status", func(ctx context.Context, x Expectations) error { return x.JobStatusShouldBe(ctx, "build", "CANCELED") }, errNoCancel},
+		{"a jobs table", func(ctx context.Context, x Expectations) error {
+			return x.JobsShouldBe(ctx, gherkinTable([]string{"name", "status"}, []string{"build", "CANCELED"}))
+		}, errNoCancel},
+		{"an unknown status", func(ctx context.Context, x Expectations) error { return x.WorkflowStatusShouldBe(ctx, "DONE") }, workflow.ErrUnknownStatus},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			// No expectation is set: the status fails before the source is read.
+			src := &MockBasedSource{}
+			x := New("acme", src, WithoutStatuses(errNoCancel, workflow.StatusCanceled))
+
+			// Act
+			err := tt.expect(t.Context(), x)
+
+			// Assert
+			require.ErrorIs(t, err, tt.wantErr)
+			src.AssertExpectations(t)
+		})
+	}
+}

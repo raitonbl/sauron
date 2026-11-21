@@ -316,3 +316,111 @@ func TestRepositoryGitActionsTakeNoParameters(t *testing.T) {
 	require.ErrorIs(t, err, ErrUnsupported)
 	assert.ErrorContains(t, err, "github: not supported")
 }
+
+// failure is GitHub's answer to a call that fails.
+var failure = map[string]any{"message": "Server Error"}
+
+func TestHostFails(t *testing.T) {
+	tests := []struct {
+		name    string
+		setup   func(*fakeGitHub)
+		call    func(*testing.T, host) error
+		wantErr string
+	}{
+		{
+			name:    "reading a pull request",
+			setup:   func(f *fakeGitHub) { f.on("GET", "/pulls/42", http.StatusInternalServerError, failure) },
+			call:    func(t *testing.T, h host) error { _, err := h.MergeRequest(t.Context(), 42); return err },
+			wantErr: "github: pull request #42",
+		},
+		{
+			name:  "opening a pull request",
+			setup: func(f *fakeGitHub) { f.on("POST", "/pulls", http.StatusUnprocessableEntity, failure) },
+			call: func(t *testing.T, h host) error {
+				_, err := h.OpenMergeRequest(t.Context(), "develop", "main")
+				return err
+			},
+			wantErr: `github: pull request from "develop" into "main"`,
+		},
+		{
+			name:    "reading a file",
+			setup:   func(f *fakeGitHub) { f.on("GET", "/contents/VERSION", http.StatusNotFound, notFound) },
+			call:    func(t *testing.T, h host) error { _, err := h.Read(t.Context(), "VERSION", "develop"); return err },
+			wantErr: `file "VERSION" on "develop"`,
+		},
+		{
+			name:    "reading the branch to commit on",
+			setup:   func(f *fakeGitHub) { f.on("GET", "/git/ref/heads/develop", http.StatusInternalServerError, failure) },
+			call:    commitOnDevelop,
+			wantErr: `github: branch "develop"`,
+		},
+		{
+			name: "reading its last commit",
+			setup: func(f *fakeGitHub) {
+				f.on("GET", "/git/ref/heads/develop", http.StatusOK, map[string]any{"object": map[string]any{"sha": parentSHA}})
+				f.on("GET", "/git/commits/"+parentSHA, http.StatusInternalServerError, failure)
+			},
+			call:    commitOnDevelop,
+			wantErr: `github: last commit of "develop"`,
+		},
+		{
+			name: "making the tree",
+			setup: func(f *fakeGitHub) {
+				expectHead(f, "develop")
+				f.on("POST", "/git/trees", http.StatusInternalServerError, failure)
+			},
+			call:    commitOnDevelop,
+			wantErr: `github: tree on "develop"`,
+		},
+		{
+			name: "making the commit",
+			setup: func(f *fakeGitHub) {
+				expectHead(f, "develop")
+				f.on("POST", "/git/trees", http.StatusCreated, map[string]any{"sha": "tree1"})
+				f.on("POST", "/git/commits", http.StatusInternalServerError, failure)
+			},
+			call:    commitOnDevelop,
+			wantErr: `github: commit to "develop"`,
+		},
+		{
+			name: "creating the branch",
+			setup: func(f *fakeGitHub) {
+				expectHead(f, "main")
+				f.on("POST", "/git/trees", http.StatusCreated, map[string]any{"sha": "tree1"})
+				f.on("POST", "/git/commits", http.StatusCreated, map[string]any{"sha": testSHA})
+				f.on("POST", "/git/refs", http.StatusUnprocessableEntity, failure)
+			},
+			call: func(t *testing.T, h host) error {
+				_, err := h.Commit(t.Context(), "develop", "main", changes)
+				return err
+			},
+			wantErr: `github: create branch "develop"`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			r, f := newRepository(t)
+			tt.setup(f)
+
+			// Act
+			err := tt.call(t, host{r})
+
+			// Assert
+			require.ErrorContains(t, err, tt.wantErr)
+			assert.Empty(t, r.state.Resources(), "nothing is recorded for cleanup")
+		})
+	}
+}
+
+// expectHead answers the last commit of branch, parentSHA over tree0.
+func expectHead(f *fakeGitHub, branch string) {
+	f.on("GET", "/git/ref/heads/"+branch, http.StatusOK, map[string]any{"object": map[string]any{"sha": parentSHA}})
+	f.on("GET", "/git/commits/"+parentSHA, http.StatusOK, map[string]any{"sha": parentSHA, "tree": map[string]any{"sha": "tree0"}})
+}
+
+// commitOnDevelop commits changes on the existing branch develop.
+func commitOnDevelop(t *testing.T, h host) error {
+	_, err := h.Commit(t.Context(), "develop", "", changes)
+	return err
+}

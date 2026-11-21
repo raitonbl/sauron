@@ -11,6 +11,7 @@ import (
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 	"go.uber.org/mock/gomock"
 
+	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/runs"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/watch"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/workflow"
 )
@@ -70,20 +71,22 @@ func TestEngineWorkflowStatusShouldBe(t *testing.T) {
 
 func TestEngineWorkflowStatusShouldBeRejectsInput(t *testing.T) {
 	tests := []struct {
-		name     string
-		status   string
-		pipeline int64
-		wantErr  error
+		name    string
+		status  string
+		started bool
+		wantErr error
 	}{
-		{"an unknown status", "DONE", testPipeline, workflow.ErrUnknownStatus},
-		{"no workflow yet", "SUCCEEDED", 0, ErrNoWorkflow},
+		{"an unknown status", "DONE", true, workflow.ErrUnknownStatus},
+		{"no workflow yet", "SUCCEEDED", false, runs.ErrNoWorkflow},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			// No expectations are set: the sentence must fail before calling GitLab.
-			api, _ := newWorkflowEngine(t)
-			api.state.pipeline = tt.pipeline
+			api, _ := newEngine(t)
+			if tt.started {
+				api, _ = newWorkflowEngine(t)
+			}
 
 			// Act
 			err := api.WorkflowStatusShouldBe(t.Context(), tt.status)

@@ -110,8 +110,24 @@ func newEngine(t *testing.T) (*Engine, *fakeGitHub) {
 // newWorkflowEngine returns an Engine whose scenario created testRun.
 func newWorkflowEngine(t *testing.T) (*Engine, *fakeGitHub) {
 	e, f := newEngine(t)
-	e.state.run = testRun
+	require.NoError(t, e.Started(testRun, ""))
+	e.state.resources = nil // as if an earlier test step had created it
 	return e, f
+}
+
+// using names the workflow the scenario uses.
+func using(t *testing.T, e *Engine, name string) {
+	t.Helper()
+	_, err := e.UsingWorkflow(t.Context(), name)
+	require.NoError(t, err)
+}
+
+// runOf returns the run the engine's expectations refer to, which it must know.
+func runOf(t *testing.T, e *Engine) int64 {
+	t.Helper()
+	id, known := e.Known()
+	require.True(t, known, "the engine knows its run")
+	return id
 }
 
 // recordRef records ref in the engine's shared state, as a repository does.

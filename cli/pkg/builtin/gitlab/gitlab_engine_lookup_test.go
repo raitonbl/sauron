@@ -12,7 +12,7 @@ import (
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/pattern"
+	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/runs"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/watch"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/workflow"
 )
@@ -37,36 +37,28 @@ func expectPushPipelines(tc *gltest.TestClient, polls ...[]*gl.PipelineInfo) {
 // newTriggeredAPI returns an Engine whose repository last pushed testSHA, with its
 // workflow not found yet.
 func newTriggeredAPI(t *testing.T) (*Engine, *gltest.TestClient) {
-	api, tc := newWorkflowEngine(t)
+	api, tc := newEngine(t)
 	recordRef(t, api, workflow.GitRef{Branch: "develop", SHA: testSHA, Event: workflow.EventPush})
 	return api, tc
 }
 
-func TestEngineRequireWorkflow(t *testing.T) {
+func TestFinderRequire(t *testing.T) {
 	tests := []struct {
-		name     string
-		project  *gl.Project
-		pipeline int64
-		ref      *workflow.GitRef
-		wantErr  error
+		name    string
+		project *gl.Project
+		wantErr error
 	}{
-		{name: "no project yet", pipeline: testPipeline, wantErr: ErrNoProject},
-		{name: "no action yet", project: testProject, wantErr: ErrNoWorkflow},
-		{name: "a ref with no Git event", project: testProject, ref: &workflow.GitRef{Branch: "develop"}, wantErr: ErrNoWorkflow},
-		{name: "a workflow the action returned", project: testProject, pipeline: testPipeline},
-		{name: "a workflow a push caused", project: testProject, ref: &workflow.GitRef{Branch: "develop", SHA: testSHA, Event: workflow.EventPush}},
+		{name: "the project is named", project: testProject},
+		{name: "no project yet", wantErr: ErrNoProject},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			api := NewRepository(gltest.NewTestClient(t).Client, workflow.NewState()).Engine()
-			api.state.project, api.state.pipeline = tt.project, tt.pipeline
-			if tt.ref != nil {
-				recordRef(t, api, *tt.ref)
-			}
+			api, _ := newEngine(t)
+			api.state.project = tt.project
 
 			// Act
-			err := api.requireWorkflow()
+			err := finder{api}.Require()
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -74,114 +66,118 @@ func TestEngineRequireWorkflow(t *testing.T) {
 	}
 }
 
-func TestEngineWorkflowFindsThePushPipeline(t *testing.T) {
-	tests := []struct {
-		name         string
-		using        string
-		found        []*gl.PipelineInfo
-		wantErr      error
-		wantPipeline int64
-	}{
-		{name: "one pipeline", found: []*gl.PipelineInfo{{ID: testPipeline}}, wantPipeline: testPipeline},
-		{name: "none yet", found: nil, wantErr: errWorkflowNotYet},
-		{name: "more than one", found: []*gl.PipelineInfo{{ID: 1}, {ID: 2}}, wantErr: ErrAmbiguousWorkflow},
-		{
-			name:         "more than one, one of them the workflow used",
-			using:        "release *",
-			found:        []*gl.PipelineInfo{{ID: 1, Name: "build"}, {ID: testPipeline, Name: "release main"}},
-			wantPipeline: testPipeline,
-		},
-		{name: "none of them the workflow used", using: "release", found: []*gl.PipelineInfo{{ID: 1, Name: "build"}}, wantErr: errWorkflowNotYet},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			api, tc := newTriggeredAPI(t)
-			api.state.workflowName = tt.using
-			expectPushPipelines(tc, tt.found)
-
-			// Act
-			_, pipeline, err := api.workflow(t.Context())
-
-			// Assert
-			require.ErrorIs(t, err, tt.wantErr)
-			assert.Equal(t, tt.wantPipeline, pipeline)
-			if tt.wantErr == nil {
-				assert.Nil(t, api.state.trigger, "the trigger is spent once the workflow is found")
-				assert.Equal(t, []Resource{{Kind: KindPipeline, Project: testProject.ID, ID: testPipeline}}, api.state.Resources())
-			}
-		})
-	}
-}
-
-func TestEngineWorkflowFindsTheMergeRequestPipeline(t *testing.T) {
+func TestFinderTrigger(t *testing.T) {
 	opened := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
-	before, after := opened.Add(-time.Minute), opened.Add(time.Minute)
 	tests := []struct {
-		name         string
-		using        string
-		pipelines    []*gl.PipelineInfo
-		wantErr      error
-		wantPipeline int64
+		name string
+		ref  workflow.GitRef
+		want trigger
 	}{
+		{name: "a push, by its commit", ref: workflow.GitRef{Branch: "develop", SHA: testSHA, Event: workflow.EventPush, At: opened}, want: trigger{sha: testSHA}},
 		{
-			name: "the merge request pipeline created after the action",
-			pipelines: []*gl.PipelineInfo{
-				{ID: 1, Source: sourceMergeRequest, CreatedAt: &before},
-				{ID: 2, Source: sourcePush, CreatedAt: &after},
-				{ID: 3, Source: sourceMergeRequest, CreatedAt: &after},
-			},
-			wantPipeline: 3,
-		},
-		{name: "only older pipelines", pipelines: []*gl.PipelineInfo{{ID: 1, Source: sourceMergeRequest, CreatedAt: &before}}, wantErr: errWorkflowNotYet},
-		{
-			name: "two after the action",
-			pipelines: []*gl.PipelineInfo{
-				{ID: 3, Source: sourceMergeRequest, CreatedAt: &after},
-				{ID: 4, Source: sourceMergeRequest, CreatedAt: &opened},
-			},
-			wantErr: ErrAmbiguousWorkflow,
-		},
-		{
-			name:  "two after the action, one of them the workflow used",
-			using: "verify",
-			pipelines: []*gl.PipelineInfo{
-				{ID: 3, Name: "verify", Source: sourceMergeRequest, CreatedAt: &after},
-				{ID: 4, Name: "deploy", Source: sourceMergeRequest, CreatedAt: &opened},
-			},
-			wantPipeline: 3,
+			name: "a merge request event, by its merge request and time",
+			ref:  workflow.GitRef{Branch: "feature", SHA: testSHA, MergeRequest: 12, Event: workflow.EventMergeRequest, At: opened},
+			want: trigger{mergeRequest: 12, after: opened},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			api, tc := newWorkflowEngine(t)
-			api.state.workflowName = tt.using
-			recordRef(t, api, workflow.GitRef{Branch: "feature", MergeRequest: 12, Event: workflow.EventMergeRequest, At: opened})
-			tc.MockMergeRequests.EXPECT().ListMergeRequestPipelines(testProject.ID, int64(12), gomock.Any()).Return(tt.pipelines, &gl.Response{}, nil)
+			ref := tt.ref
 
 			// Act
-			_, pipeline, err := api.workflow(t.Context())
+			got := finder{}.Trigger(ref)
 
 			// Assert
-			require.ErrorIs(t, err, tt.wantErr)
-			assert.Equal(t, tt.wantPipeline, pipeline)
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }
 
-func TestEngineWorkflowDoesNotLookForAKnownWorkflow(t *testing.T) {
+func TestFinderFindsThePushPipelines(t *testing.T) {
 	// Arrange
-	// No expectations are set: a known workflow is not looked for.
-	api, _ := newWorkflowEngine(t)
+	api, tc := newEngine(t)
+	expectPushPipelines(tc, []*gl.PipelineInfo{{ID: 1, Name: "build"}, {ID: testPipeline, Name: "release main"}})
 
 	// Act
-	project, pipeline, err := api.workflow(t.Context())
+	got, err := finder{api}.Find(t.Context(), trigger{sha: testSHA})
 
 	// Assert
 	require.NoError(t, err)
-	assert.Same(t, testProject, project)
-	assert.Equal(t, testPipeline, pipeline)
+	assert.Equal(t, []runs.Run[int64]{{ID: 1, Name: "build"}, {ID: testPipeline, Name: "release main"}}, got)
+}
+
+func TestFinderFindsTheMergeRequestPipelines(t *testing.T) {
+	// Arrange
+	opened := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+	before, after := opened.Add(-time.Minute), opened.Add(time.Minute)
+	api, tc := newEngine(t)
+	tc.MockMergeRequests.EXPECT().ListMergeRequestPipelines(testProject.ID, int64(12), gomock.Any()).Return([]*gl.PipelineInfo{
+		{ID: 1, Source: sourceMergeRequest, CreatedAt: &before},
+		{ID: 2, Source: sourcePush, CreatedAt: &after},
+		{ID: 3, Name: "verify", Source: sourceMergeRequest, CreatedAt: &after},
+		{ID: 4, Source: sourceMergeRequest, CreatedAt: &opened},
+		{ID: 5, Source: sourceMergeRequest},
+	}, &gl.Response{}, nil)
+
+	// Act
+	got, err := finder{api}.Find(t.Context(), trigger{mergeRequest: 12, after: opened})
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, []runs.Run[int64]{{ID: 3, Name: "verify"}, {ID: 4}}, got, "merge request pipelines created since the event")
+}
+
+func TestFinderFindFails(t *testing.T) {
+	errGitLabDown := errors.New("500 Internal Server Error")
+	tests := []struct {
+		name    string
+		t       trigger
+		setup   func(*gltest.TestClient)
+		wantErr string
+	}{
+		{
+			name: "the push pipelines",
+			t:    trigger{sha: testSHA},
+			setup: func(tc *gltest.TestClient) {
+				tc.MockPipelines.EXPECT().ListProjectPipelines(testProject.ID, gomock.Any(), gomock.Any()).Return(nil, &gl.Response{}, errGitLabDown)
+			},
+			wantErr: "gitlab: pipelines of commit " + testSHA,
+		},
+		{
+			name: "the merge request pipelines",
+			t:    trigger{mergeRequest: 12},
+			setup: func(tc *gltest.TestClient) {
+				tc.MockMergeRequests.EXPECT().ListMergeRequestPipelines(testProject.ID, int64(12), gomock.Any()).Return(nil, &gl.Response{}, errGitLabDown)
+			},
+			wantErr: "gitlab: pipelines of merge request !12",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			api, tc := newEngine(t)
+			tt.setup(tc)
+
+			// Act
+			_, err := finder{api}.Find(t.Context(), tt.t)
+
+			// Assert
+			require.ErrorIs(t, err, errGitLabDown)
+			assert.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}
+
+func TestFinderRecord(t *testing.T) {
+	// Arrange
+	api, _ := newEngine(t)
+
+	// Act
+	finder{api}.Record(testPipeline)
+
+	// Assert
+	assert.Equal(t, []Resource{{Kind: KindPipeline, Project: testProject.ID, ID: testPipeline}}, api.state.Resources())
 }
 
 func TestEngineWorkflowShouldBeTriggered(t *testing.T) {
@@ -192,10 +188,8 @@ func TestEngineWorkflowShouldBeTriggered(t *testing.T) {
 		wantErr error
 	}{
 		{name: "a workflow appears", polls: [][]*gl.PipelineInfo{nil, {{ID: testPipeline}}}},
-		{name: "no workflow appears", polls: [][]*gl.PipelineInfo{nil}, wantErr: watch.ErrExpired},
-		{name: "negated, no workflow appears", negated: true, polls: [][]*gl.PipelineInfo{nil}},
 		{name: "negated, a workflow appears", negated: true, polls: [][]*gl.PipelineInfo{nil, {{ID: testPipeline}}}, wantErr: ErrNotMet},
-		{name: "more than one workflow", polls: [][]*gl.PipelineInfo{{{ID: 1}, {ID: 2}}}, wantErr: ErrAmbiguousWorkflow},
+		{name: "negated, none appears", negated: true, polls: [][]*gl.PipelineInfo{nil}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -213,8 +207,8 @@ func TestEngineWorkflowShouldBeTriggered(t *testing.T) {
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)
-				if errors.Is(tt.wantErr, watch.ErrExpired) {
-					assert.ErrorContains(t, err, "no workflow found yet")
+				if !errors.Is(err, watch.ErrExpired) && tt.wantErr == nil && !tt.negated {
+					assert.Equal(t, []Resource{{Kind: KindPipeline, Project: testProject.ID, ID: testPipeline}}, api.state.Resources())
 				}
 			})
 		})
@@ -233,77 +227,6 @@ func TestEngineExpectationsWaitForTheWorkflow(t *testing.T) {
 
 		// Assert
 		require.NoError(t, err)
-		assert.Equal(t, testPipeline, api.state.pipeline)
+		assert.Equal(t, testPipeline, pipelineOf(t, api))
 	})
-}
-
-func TestEngineUsingWorkflow(t *testing.T) {
-	tests := []struct {
-		name    string
-		wantErr error
-	}{
-		{name: "release *"},
-		{name: "build"},
-		{name: "release [0-9]", wantErr: pattern.ErrUnsupportedPattern},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			// No expectations are set: naming the workflow does not call GitLab.
-			api, _ := newEngine(t)
-
-			// Act
-			_, err := api.UsingWorkflow(t.Context(), tt.name)
-
-			// Assert
-			require.ErrorIs(t, err, tt.wantErr)
-			if tt.wantErr == nil {
-				assert.Equal(t, tt.name, api.state.workflowName)
-			}
-		})
-	}
-}
-
-func TestEngineStartWorkflow(t *testing.T) {
-	tests := []struct {
-		name    string
-		using   string
-		started string
-		wantErr error
-	}{
-		{name: "no workflow named", started: "anything"},
-		{name: "the workflow named", using: "release *", started: "release main"},
-		{name: "another workflow", using: "release *", started: "build", wantErr: ErrOtherWorkflow},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			api, _ := newEngine(t)
-			api.state.workflowName = tt.using
-
-			// Act
-			err := api.startWorkflow(testPipeline, tt.started)
-
-			// Assert
-			require.ErrorIs(t, err, tt.wantErr)
-			assert.Equal(t, testPipeline, api.state.pipeline)
-			assert.Equal(t, []Resource{{Kind: KindPipeline, Project: testProject.ID, ID: testPipeline}}, api.state.Resources(), "a started pipeline is cleaned up either way")
-		})
-	}
-}
-
-func TestEngineFollowsAGitEventOnce(t *testing.T) {
-	// Arrange
-	api, tc := newTriggeredAPI(t)
-	expectPushPipelines(tc, []*gl.PipelineInfo{{ID: testPipeline}})
-	_, _, err := api.workflow(t.Context())
-	require.NoError(t, err)
-
-	// Act
-	err = api.requireWorkflow()
-
-	// Assert
-	require.NoError(t, err)
-	assert.Equal(t, testPipeline, api.state.pipeline, "the event already followed does not reset the workflow")
-	assert.Nil(t, api.state.trigger)
 }

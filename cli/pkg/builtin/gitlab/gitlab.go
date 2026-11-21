@@ -9,6 +9,7 @@ import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/expect"
+	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/runs"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/worktree"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/workflow"
 )
@@ -44,6 +45,7 @@ type Repository struct {
 // source.
 type Engine struct {
 	expect.Expectations
+	runs.Tracker[int64, trigger]
 
 	isDenyStatementDefined bool
 	client                 *gl.Client
@@ -67,6 +69,7 @@ func NewRepository(client *gl.Client, shared workflow.State) *Repository {
 func (r *Repository) Engine() *Engine {
 	e := &Engine{client: r.client, shared: r.shared, state: r.state, tree: r.Worktree}
 	e.Expectations = expect.New("gitlab", source{e})
+	e.Tracker = runs.New[int64, trigger](finder{e}, r.shared, runs.Config{Prefix: "gitlab"})
 	return e
 }
 
@@ -89,6 +92,7 @@ func (e *Engine) negated() *Engine {
 	}
 	n := *e
 	n.isDenyStatementDefined = true
-	n.Expectations = e.Expectations.Negated() //nolint:staticcheck // e.Negated would read as the engine's own
+	n.Expectations = e.Expectations.Negated()
+	n.Tracker = e.Tracker.Negated()
 	return &n
 }

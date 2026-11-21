@@ -39,6 +39,19 @@ func WithoutStages(err error) Option {
 	return func(x *Expectations) { x.noStage = err }
 }
 
+// WithoutStatuses is for a provider that has no such statuses: an expectation of one
+// fails with err at once, instead of waiting for a status that never comes.
+func WithoutStatuses(err error, statuses ...workflow.Status) Option {
+	return func(x *Expectations) {
+		if x.noStatus == nil {
+			x.noStatus = make(map[workflow.Status]error, len(statuses))
+		}
+		for _, st := range statuses {
+			x.noStatus[st] = err
+		}
+	}
+}
+
 // Expectations implements the workflow and job expectations of workflow.Engine, and,
 // negated, those of workflow.NegatedEngine, on top of a Source. A provider embeds it in
 // its engine. Every error carries the provider's prefix.
@@ -47,6 +60,9 @@ type Expectations struct {
 	src     Source
 	negated bool
 	noStage error
+	// noStatus holds the statuses the provider does not have, with the error that
+	// expecting one returns.
+	noStatus map[workflow.Status]error
 }
 
 // New returns the positive expectations of src. prefix names the provider in errors.
@@ -74,9 +90,9 @@ func (x Expectations) wrap(err error) error {
 
 // WorkflowStatusShouldBe implements `Then the workflow status should be {{.status}}`.
 func (x Expectations) WorkflowStatusShouldBe(ctx context.Context, status string) error {
-	want, err := workflow.ParseStatus(status)
+	want, err := x.parseStatus(status)
 	if err != nil {
-		return x.wrap(err)
+		return err
 	}
 	return x.awaitRun(ctx, func(r Run) (string, bool, error) {
 		got, err := r.state()
@@ -149,6 +165,11 @@ func (x Expectations) jobsShouldBe(ctx context.Context, t *godog.Table, exactly 
 	if x.noStage != nil && readsStage(rows) {
 		return x.noStage
 	}
+	for _, r := range rows {
+		if err := x.supports(r.status); err != nil {
+			return err
+		}
+	}
 	if err := x.src.Require(); err != nil {
 		return err //nolint:wrapcheck // the source's own error, already prefixed
 	}
@@ -201,9 +222,9 @@ func (x Expectations) JobShouldExist(ctx context.Context, job string) error {
 // JobStatusShouldBe implements `Then job {{.job}} status should be {{.status}}`. For a
 // matrix job, every member must reach the status.
 func (x Expectations) JobStatusShouldBe(ctx context.Context, job, status string) error {
-	want, err := workflow.ParseStatus(status)
+	want, err := x.parseStatus(status)
 	if err != nil {
-		return x.wrap(err)
+		return err
 	}
 	return x.AwaitJobs(ctx, job, func(jobs []Job) (string, bool, error) {
 		return AllReached(jobs, want)
@@ -292,4 +313,21 @@ func (x Expectations) checkLog(ctx context.Context, j Job, what string, found fu
 		return "", fmt.Errorf("%w: job %s finished and its log does not %s", ErrNotMet, j.Name, what)
 	}
 	return "", nil
+}
+
+// parseStatus parses an expected status, which the provider must have.
+func (x Expectations) parseStatus(status string) (workflow.Status, error) {
+	st, err := workflow.ParseStatus(status)
+	if err != nil {
+		return "", x.wrap(err)
+	}
+	return st, x.supports(st)
+}
+
+// supports fails when the provider does not have the status st.
+func (x Expectations) supports(st workflow.Status) error {
+	if err, ok := x.noStatus[st]; ok {
+		return fmt.Errorf("%w: %s", err, st)
+	}
+	return nil
 }

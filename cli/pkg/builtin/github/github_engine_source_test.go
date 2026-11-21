@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/expect"
+	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/runs"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/workflow"
 )
 
@@ -202,4 +203,50 @@ func TestEngineWorkflowStatusShouldBe(t *testing.T) {
 		// Assert
 		require.NoError(t, err)
 	})
+}
+
+func TestSourceFailsToRead(t *testing.T) {
+	tests := []struct {
+		name    string
+		path    string
+		read    func(*testing.T, source) error
+		wantErr string
+	}{
+		{
+			name:    "the run",
+			path:    "/actions/runs/901",
+			read:    func(t *testing.T, s source) error { _, err := s.Run(t.Context()); return err },
+			wantErr: "github: run 901",
+		},
+		{
+			name:    "the jobs",
+			path:    "/actions/runs/901/jobs",
+			read:    func(t *testing.T, s source) error { _, err := s.Jobs(t.Context(), false); return err },
+			wantErr: "github: jobs of run 901",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			e, f := newWorkflowEngine(t)
+			f.on("GET", tt.path, http.StatusInternalServerError, map[string]any{"message": "Server Error"})
+
+			// Act
+			err := tt.read(t, source{e})
+
+			// Assert
+			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}
+
+func TestSourceRequire(t *testing.T) {
+	// Arrange
+	e, _ := newEngine(t)
+
+	// Act
+	err := source{e}.Require()
+
+	// Assert
+	require.ErrorIs(t, err, runs.ErrNoWorkflow)
 }

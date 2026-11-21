@@ -57,7 +57,7 @@ func TestLoad(t *testing.T) {
 				assert.Equal(t, 30*time.Minute, cfg.Execution.WorkflowTimeout)
 				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://gitlab.local", Token: "from-file"}, cfg.Repository)
 				assert.Equal(t, Engine{Ref: RefRepository}, cfg.Engines["gitlab-ci"])
-				assert.Equal(t, Engine{Kind: KindArgoWorkflows, URL: "https://argo.local", RefParameter: "git-ref", Settings: map[string]any{"namespace": "ci"}}, cfg.Engines["argo-prod"])
+				assert.Equal(t, Engine{Kind: KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref"}, cfg.Engines["argo-prod"])
 			},
 		},
 		{

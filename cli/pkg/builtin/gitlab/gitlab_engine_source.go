@@ -18,15 +18,15 @@ type source struct {
 }
 
 func (s source) Require() error {
-	return s.e.requireWorkflow()
+	return s.e.Require()
 }
 
 func (s source) Run(ctx context.Context) (expect.Run, error) {
-	project, pipeline, err := s.e.workflow(ctx)
+	pipeline, err := s.e.Current(ctx)
 	if err != nil {
-		return expect.Run{}, err
+		return expect.Run{}, err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
-	p, _, err := s.e.client.Pipelines.GetPipeline(project.ID, pipeline, gl.WithContext(ctx))
+	p, _, err := s.e.client.Pipelines.GetPipeline(s.e.state.project.ID, pipeline, gl.WithContext(ctx))
 	if err != nil {
 		return expect.Run{}, fmt.Errorf("gitlab: pipeline %d: %w", pipeline, err)
 	}
@@ -37,10 +37,11 @@ func (s source) Run(ctx context.Context) (expect.Run, error) {
 // Jobs reads the pipeline's jobs. How each starts comes from GraphQL, since the REST
 // API does not say whether a job is manual once it has been played.
 func (s source) Jobs(ctx context.Context, withStart bool) ([]expect.Job, error) {
-	project, pipeline, err := s.e.workflow(ctx)
+	pipeline, err := s.e.Current(ctx)
 	if err != nil {
-		return nil, err
+		return nil, err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
+	project := s.e.state.project
 	native, err := s.e.listJobs(ctx, project, pipeline)
 	if err != nil {
 		return nil, err
@@ -59,16 +60,16 @@ func (s source) Jobs(ctx context.Context, withStart bool) ([]expect.Job, error) 
 }
 
 // manual reads which jobs of the pipeline are manual, by the pipeline's IID, which is
-// read once.
+// read once per pipeline.
 func (s source) manual(ctx context.Context, project *gl.Project, pipeline int64) (map[string]bool, error) {
-	if s.e.state.pipelineIID == 0 {
+	if s.e.state.iid.pipeline != pipeline {
 		p, _, err := s.e.client.Pipelines.GetPipeline(project.ID, pipeline, gl.WithContext(ctx))
 		if err != nil {
 			return nil, fmt.Errorf("gitlab: pipeline %d: %w", pipeline, err)
 		}
-		s.e.state.pipelineIID = p.IID
+		s.e.state.iid.pipeline, s.e.state.iid.iid = pipeline, p.IID
 	}
-	return s.e.manualJobs(ctx, project, s.e.state.pipelineIID)
+	return s.e.manualJobs(ctx, project, s.e.state.iid.iid)
 }
 
 func (s source) Log(ctx context.Context, j expect.Job) (string, error) {

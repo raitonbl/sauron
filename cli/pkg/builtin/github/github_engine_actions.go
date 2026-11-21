@@ -10,7 +10,7 @@ import (
 	gh "github.com/google/go-github/v93/github"
 
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/expect"
-	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/table"
+	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/runs"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/workflow"
 )
 
@@ -54,7 +54,7 @@ func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Ta
 	if e.state.project == nil {
 		return ctx, ErrNoProject
 	}
-	ref, _, err := e.gitRef()
+	ref, err := e.GitRef()
 	if err != nil {
 		return ctx, err
 	}
@@ -97,7 +97,8 @@ func (e *Engine) UserTriggersJob(ctx context.Context, job string, params *godog.
 	if err != nil {
 		return ctx, err
 	}
-	owner, name, run := e.state.owner, e.state.name, e.state.run
+	run, _ := e.Known()
+	owner, name := e.state.owner, e.state.name
 	pending, _, err := e.client.Actions.GetPendingDeployments(ctx, owner, name, run)
 	if err != nil {
 		return ctx, fmt.Errorf("github: pending deployments of run %d: %w", run, err)
@@ -122,7 +123,7 @@ func (e *Engine) UserTriggersJob(ctx context.Context, job string, params *godog.
 // repository recorded, or the default branch when the context names none. A new branch
 // the repository has not created yet fails.
 func (e *Engine) startBranch() (string, error) {
-	ref, _, err := e.gitRef()
+	ref, err := e.GitRef()
 	switch {
 	case err != nil:
 		return "", err
@@ -155,10 +156,10 @@ func (e *Engine) dispatch(ctx context.Context, branch, sha string, params *godog
 		return 0, fmt.Errorf("github: dispatch %q on %q: %w", wf.GetName(), branch, err)
 	}
 	if run := details.GetWorkflowRunID(); run != 0 {
-		return run, e.startWorkflow(run, wf.GetName())
+		return run, e.Started(run, wf.GetName())
 	}
 	t := trigger{event: eventDispatch, sha: sha, branch: branch, workflow: wf.GetID(), after: sent.Add(-dispatchSlack)}
-	return 0, e.expectRun(t)
+	return 0, e.Expect(t)
 }
 
 // dispatched returns the one active workflow the scenario uses.
@@ -169,13 +170,13 @@ func (e *Engine) dispatched(ctx context.Context) (*gh.Workflow, error) {
 	}
 	var found []*gh.Workflow
 	for _, wf := range wfs.Workflows {
-		if wf.GetState() == "active" && e.selects(wf.GetName()) {
+		if wf.GetState() == "active" && e.Selects(wf.GetName()) {
 			found = append(found, wf)
 		}
 	}
 	switch len(found) {
 	case 0:
-		return nil, fmt.Errorf("%w: %q", ErrNoWorkflowFile, e.state.workflowName)
+		return nil, fmt.Errorf("%w: %q", ErrNoWorkflowFile, e.WorkflowName())
 	case 1:
 		return found[0], nil
 	default:
@@ -183,23 +184,23 @@ func (e *Engine) dispatched(ctx context.Context) (*gh.Workflow, error) {
 		for _, wf := range found {
 			names = append(names, wf.GetName())
 		}
-		return nil, fmt.Errorf("%w: %q", ErrAmbiguousWorkflow, names)
+		return nil, fmt.Errorf("github: %w: %q", runs.ErrAmbiguousWorkflow, names)
 	}
 }
 
 // readInputs reads a `with parameters:` table as the inputs of a dispatch; nil when
 // there is none.
 func readInputs(params *godog.Table) (map[string]any, error) {
-	if params == nil {
-		return nil, nil
-	}
-	tbl, err := table.Read(params, workflow.ParametersTable...)
+	ps, err := workflow.ReadParameters(params)
 	if err != nil {
 		return nil, fmt.Errorf("github: %w", err)
 	}
-	inputs := make(map[string]any, len(tbl.Rows()))
-	for _, r := range tbl.Rows() {
-		inputs[r.Value(workflow.ColumnName)] = r.Value(workflow.ColumnValue)
+	if ps == nil {
+		return nil, nil
+	}
+	inputs := make(map[string]any, len(ps))
+	for _, p := range ps {
+		inputs[p.Name] = p.Value
 	}
 	return inputs, nil
 }
