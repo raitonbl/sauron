@@ -13,6 +13,7 @@ import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
 
@@ -57,7 +58,7 @@ func pipelineOf(t *testing.T, api *Engine) int64 {
 }
 
 // recordRef records ref in the engine's shared state, as a repository does.
-func recordRef(t *testing.T, api *Engine, ref workflow.GitRef) {
+func recordRef(t *testing.T, api *Engine, ref plugin.GitRef) {
 	t.Helper()
 	require.NoError(t, api.shared.WithGitRef(ref))
 }

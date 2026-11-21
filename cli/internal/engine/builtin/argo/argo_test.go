@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
 
@@ -56,7 +57,7 @@ func using(t *testing.T, e *Engine, name string) {
 }
 
 // recordRef records ref in the engine's shared state, as a repository does.
-func recordRef(t *testing.T, e *Engine, ref workflow.GitRef) {
+func recordRef(t *testing.T, e *Engine, ref plugin.GitRef) {
 	t.Helper()
 	require.NoError(t, e.shared.WithGitRef(ref))
 }
@@ -165,7 +166,7 @@ func TestRecorder(t *testing.T) {
 func TestEngineIgnoresGitEvents(t *testing.T) {
 	// Arrange
 	e, _ := newWorkflowEngine(t)
-	recordRef(t, e, workflow.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: workflow.EventPush})
+	recordRef(t, e, plugin.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: plugin.EventPush})
 
 	// Act
 	err := e.Require()

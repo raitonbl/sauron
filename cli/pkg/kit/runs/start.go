@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
 var (
@@ -49,13 +49,13 @@ func (r Tracker[ID, T]) StartBranch(tree Pending, defaultBranch string) (string,
 
 // StartCommit returns the commit a start on the commit runs on, with its branch: the
 // one the repository pushed.
-func (r Tracker[ID, T]) StartCommit() (workflow.GitRef, error) {
+func (r Tracker[ID, T]) StartCommit() (plugin.GitRef, error) {
 	ref, err := r.GitRef()
 	switch {
 	case err != nil:
-		return workflow.GitRef{}, err
+		return plugin.GitRef{}, err
 	case ref.SHA == "" || ref.Branch == "":
-		return workflow.GitRef{}, fmt.Errorf("%s: %w", r.cfg.Prefix, ErrNoCommit)
+		return plugin.GitRef{}, fmt.Errorf("%s: %w", r.cfg.Prefix, ErrNoCommit)
 	default:
 		return ref, nil
 	}

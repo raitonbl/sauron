@@ -11,6 +11,7 @@ import (
 	"github.com/delfimarime/hecate/cli/pkg/kit/expect"
 	"github.com/delfimarime/hecate/cli/pkg/kit/runs"
 	"github.com/delfimarime/hecate/cli/pkg/kit/worktree"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
 
@@ -26,7 +27,7 @@ var (
 
 // Repository drives a GitLab project: it implements workflow.Repository. Every
 // sentence but Project comes from worktree.Worktree, which reaches GitLab through
-// host and records the Git ref of what it did in the scenario's workflow.State, where
+// host and records the Git ref of what it did in the scenario's plugin.State, where
 // any engine reads it.
 //
 // A sentence that returns a context returns the one it was given, since godog refuses
@@ -35,7 +36,7 @@ type Repository struct {
 	*worktree.Worktree
 
 	client *gl.Client
-	shared workflow.State
+	shared plugin.State
 	state  *State
 }
 
@@ -47,7 +48,7 @@ type Engine struct {
 	runs.Core[int64, trigger]
 
 	client *gl.Client
-	shared workflow.State
+	shared plugin.State
 	state  *State
 	// tree is the repository's worktree: a workflow cannot start on a branch it has
 	// not created yet.
@@ -56,7 +57,7 @@ type Engine struct {
 
 // NewRepository returns a Repository that reaches GitLab through client and records
 // Git refs in shared. A scenario gets a new value, so scenarios never share state.
-func NewRepository(client *gl.Client, shared workflow.State) *Repository {
+func NewRepository(client *gl.Client, shared plugin.State) *Repository {
 	r := &Repository{client: client, shared: shared, state: &State{}}
 	r.Worktree = worktree.New(host{r}, shared, worktree.Config{Prefix: "gitlab", Unsupported: ErrUnsupported})
 	return r

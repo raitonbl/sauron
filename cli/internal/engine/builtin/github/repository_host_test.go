@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/delfimarime/hecate/cli/pkg/kit/ecosystem"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 
 	"github.com/cucumber/godog"
 	gh "github.com/google/go-github/v93/github"
@@ -15,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/hecate/cli/pkg/kit/worktree"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
 
 const (
@@ -302,7 +302,7 @@ func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
 	require.NoError(t, errors.Join(err1, err2, err3))
 	ref, _, err := r.shared.GitRef()
 	require.NoError(t, err)
-	assert.Equal(t, workflow.GitRef{Branch: "hecate/feature", SHA: testSHA, Event: workflow.EventPush, At: committed}, ref)
+	assert.Equal(t, plugin.GitRef{Branch: "hecate/feature", SHA: testSHA, Event: plugin.EventPush, At: committed}, ref)
 	assert.Equal(t, []Resource{{Kind: KindBranch, Owner: testOwner, Name: testName, Ref: "hecate/feature"}}, r.state.Resources())
 }
 

@@ -15,7 +15,7 @@ import (
 	"github.com/delfimarime/hecate/cli/pkg/kit/table"
 	"github.com/delfimarime/hecate/cli/pkg/kit/watch"
 	"github.com/delfimarime/hecate/cli/pkg/kit/worktree"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
 // workflows are the workflows of the repository.
@@ -46,14 +46,14 @@ func expectDispatch(t *testing.T, f *fakeGitHub, ref string, inputs map[string]a
 func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 	tests := []struct {
 		name   string
-		ref    *workflow.GitRef
+		ref    *plugin.GitRef
 		params *godog.Table
 		want   string
 		inputs map[string]any
 	}{
 		{name: "on the default branch", want: "main"},
-		{name: "on the branch the repository recorded", ref: &workflow.GitRef{Branch: "develop"}, want: "develop"},
-		{name: "after a push, in place of the push's run", ref: &workflow.GitRef{Branch: "develop", SHA: testSHA, Event: workflow.EventPush}, want: "develop"},
+		{name: "on the branch the repository recorded", ref: &plugin.GitRef{Branch: "develop"}, want: "develop"},
+		{name: "after a push, in place of the push's run", ref: &plugin.GitRef{Branch: "develop", SHA: testSHA, Event: plugin.EventPush}, want: "develop"},
 		{
 			name:   "with parameters as inputs",
 			params: gherkinTable([]string{"name", "value"}, []string{"TARGET", "staging"}),
@@ -145,16 +145,16 @@ func TestEngineWorkflowIsStartedOnBranchRejections(t *testing.T) {
 }
 
 func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
-	pushed := workflow.GitRef{Branch: "develop", SHA: testSHA, Event: workflow.EventPush}
+	pushed := plugin.GitRef{Branch: "develop", SHA: testSHA, Event: plugin.EventPush}
 	tests := []struct {
 		name    string
-		ref     *workflow.GitRef
+		ref     *plugin.GitRef
 		headSHA string
 		wantErr error
 	}{
 		{name: "the commit is the head of its branch", ref: &pushed, headSHA: testSHA},
 		{name: "the branch moved on", ref: &pushed, headSHA: "another", wantErr: runs.ErrCommitNotHead},
-		{name: "no commit", ref: &workflow.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
+		{name: "no commit", ref: &plugin.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
 		{name: "nothing recorded", wantErr: runs.ErrNoCommit},
 	}
 	for _, tt := range tests {
@@ -186,7 +186,7 @@ func TestEngineWorkflowIsStartedOnCommitFailsToReadTheRun(t *testing.T) {
 	// Arrange
 	e, f := newEngine(t)
 	using(t, e, "ci")
-	recordRef(t, e, workflow.GitRef{Branch: "develop", SHA: testSHA, Event: workflow.EventPush})
+	recordRef(t, e, plugin.GitRef{Branch: "develop", SHA: testSHA, Event: plugin.EventPush})
 	expectDispatch(t, f, "develop", nil, testRun)
 	f.on("GET", "/actions/runs/901", http.StatusInternalServerError, map[string]any{"message": "Server Error"})
 

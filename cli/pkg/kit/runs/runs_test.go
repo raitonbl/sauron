@@ -14,6 +14,7 @@ import (
 	"github.com/delfimarime/hecate/cli/pkg/kit/expect"
 	"github.com/delfimarime/hecate/cli/pkg/kit/pattern"
 	"github.com/delfimarime/hecate/cli/pkg/kit/watch"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
 
@@ -22,23 +23,23 @@ const testRun int64 = 901
 var (
 	errNoProject = errors.New("acme: no project")
 	errFind      = errors.New("acme: cannot list runs")
-	pushed       = workflow.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: workflow.EventPush}
+	pushed       = plugin.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: plugin.EventPush}
 )
 
 // newTracker returns the Tracker of a scenario whose finder can find runs, and is
 // asked for a Git event's trigger by the ref itself.
-func newTracker(t *testing.T) (Tracker[int64, workflow.GitRef], *MockBasedFinder) {
+func newTracker(t *testing.T) (Tracker[int64, plugin.GitRef], *MockBasedFinder) {
 	f := &MockBasedFinder{}
 	f.Test(t)
 	t.Cleanup(func() { f.AssertExpectations(t) })
 	f.On("Require").Return(nil).Maybe()
-	f.On("Trigger", mock.Anything).Return(func(ref workflow.GitRef) workflow.GitRef { return ref }).Maybe()
+	f.On("Trigger", mock.Anything).Return(func(ref plugin.GitRef) plugin.GitRef { return ref }).Maybe()
 	f.On("Record", mock.Anything).Return().Maybe()
-	return New[int64, workflow.GitRef](f, workflow.NewState(), Config{Prefix: "acme"}), f
+	return New[int64, plugin.GitRef](f, workflow.NewState(), Config{Prefix: "acme"}), f
 }
 
 // record records ref as the repository's last Git ref.
-func record(t *testing.T, r Tracker[int64, workflow.GitRef], ref workflow.GitRef) {
+func record(t *testing.T, r Tracker[int64, plugin.GitRef], ref plugin.GitRef) {
 	t.Helper()
 	require.NoError(t, r.shared.WithGitRef(ref))
 }
@@ -96,16 +97,16 @@ func TestTrackerSelectsAnyRunWithNoWorkflowNamed(t *testing.T) {
 func TestTrackerRequire(t *testing.T) {
 	tests := []struct {
 		name    string
-		setup   func(*testing.T, Tracker[int64, workflow.GitRef])
+		setup   func(*testing.T, Tracker[int64, plugin.GitRef])
 		wantErr error
 	}{
-		{name: "no action yet", setup: func(*testing.T, Tracker[int64, workflow.GitRef]) {}, wantErr: ErrNoWorkflow},
-		{name: "a ref with no Git event", setup: func(t *testing.T, r Tracker[int64, workflow.GitRef]) {
-			record(t, r, workflow.GitRef{Branch: "develop"})
+		{name: "no action yet", setup: func(*testing.T, Tracker[int64, plugin.GitRef]) {}, wantErr: ErrNoWorkflow},
+		{name: "a ref with no Git event", setup: func(t *testing.T, r Tracker[int64, plugin.GitRef]) {
+			record(t, r, plugin.GitRef{Branch: "develop"})
 		}, wantErr: ErrNoWorkflow},
-		{name: "a run an action started", setup: func(t *testing.T, r Tracker[int64, workflow.GitRef]) { require.NoError(t, r.Started(testRun, "ci")) }},
-		{name: "a run a start expects", setup: func(t *testing.T, r Tracker[int64, workflow.GitRef]) { require.NoError(t, r.Expect(pushed)) }},
-		{name: "a run a Git event caused", setup: func(t *testing.T, r Tracker[int64, workflow.GitRef]) { record(t, r, pushed) }},
+		{name: "a run an action started", setup: func(t *testing.T, r Tracker[int64, plugin.GitRef]) { require.NoError(t, r.Started(testRun, "ci")) }},
+		{name: "a run a start expects", setup: func(t *testing.T, r Tracker[int64, plugin.GitRef]) { require.NoError(t, r.Expect(pushed)) }},
+		{name: "a run a Git event caused", setup: func(t *testing.T, r Tracker[int64, plugin.GitRef]) { record(t, r, pushed) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -129,7 +130,7 @@ func TestTrackerRequirePassesTheFinderError(t *testing.T) {
 	// Arrange
 	f := &MockBasedFinder{}
 	f.On("Require").Return(errNoProject)
-	r := New[int64, workflow.GitRef](f, workflow.NewState(), Config{Prefix: "acme"})
+	r := New[int64, plugin.GitRef](f, workflow.NewState(), Config{Prefix: "acme"})
 
 	// Act
 	err := r.Require()
@@ -231,7 +232,7 @@ func TestTrackerCurrentFollowsANewEvent(t *testing.T) {
 	// Arrange
 	r, f := newTracker(t)
 	require.NoError(t, r.Started(1, "ci"))
-	next := workflow.GitRef{Branch: "develop", SHA: "a1b2c3d", Event: workflow.EventPush}
+	next := plugin.GitRef{Branch: "develop", SHA: "a1b2c3d", Event: plugin.EventPush}
 	record(t, r, next)
 	f.On("Find", mock.Anything, next).Return([]Run[int64]{{ID: 2}}, nil)
 
@@ -277,7 +278,7 @@ func TestTrackerWorkflowShouldBeTriggered(t *testing.T) {
 				r, f := newTracker(t)
 				record(t, r, pushed)
 				n := 0
-				f.On("Find", mock.Anything, pushed).Return(func(context.Context, workflow.GitRef) []Run[int64] {
+				f.On("Find", mock.Anything, pushed).Return(func(context.Context, plugin.GitRef) []Run[int64] {
 					p := tt.polls[min(n, len(tt.polls)-1)]
 					n++
 					return p
@@ -330,7 +331,7 @@ func TestTrackerNegatedSharesTheRun(t *testing.T) {
 func TestTrackerReadsABrokenState(t *testing.T) {
 	// Arrange
 	f := &MockBasedFinder{}
-	r := New[int64, workflow.GitRef](f, brokenState{}, Config{Prefix: "acme"})
+	r := New[int64, plugin.GitRef](f, brokenState{}, Config{Prefix: "acme"})
 
 	// Act
 	errs := []error{r.Require(), r.Started(1, "ci"), r.Expect(pushed)}
@@ -341,13 +342,13 @@ func TestTrackerReadsABrokenState(t *testing.T) {
 	}
 }
 
-// brokenState is a workflow.State that cannot be read.
+// brokenState is a plugin.State that cannot be read.
 type brokenState struct {
-	workflow.State
+	plugin.State
 }
 
-func (brokenState) GitRef() (workflow.GitRef, bool, error) {
-	return workflow.GitRef{}, false, errors.New("corrupt")
+func (brokenState) GitRef() (plugin.GitRef, bool, error) {
+	return plugin.GitRef{}, false, errors.New("corrupt")
 }
 
 // newRecorded returns the Tracker of an engine that Git events never start.

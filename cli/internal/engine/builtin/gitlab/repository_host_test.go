@@ -13,7 +13,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/delfimarime/hecate/cli/pkg/kit/worktree"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
 const lastCommit = "c0ffee"
@@ -262,7 +262,7 @@ func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
 	require.NoError(t, errors.Join(err1, err2, err3))
 	ref, _, err := r.shared.GitRef()
 	require.NoError(t, err)
-	assert.Equal(t, workflow.GitRef{Branch: "hecate/feature", SHA: testSHA, Event: workflow.EventPush, At: created}, ref)
+	assert.Equal(t, plugin.GitRef{Branch: "hecate/feature", SHA: testSHA, Event: plugin.EventPush, At: created}, ref)
 	assert.Equal(t, []Resource{{Kind: KindBranch, Project: testProject.ID, Ref: "hecate/feature"}}, r.state.Resources())
 }
 

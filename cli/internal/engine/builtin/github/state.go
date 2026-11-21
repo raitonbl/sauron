@@ -7,7 +7,7 @@ import (
 )
 
 // State is what the GitHub repository and engine of one scenario keep beyond the
-// shared workflow.State: the GitHub objects they read and created.
+// shared plugin.State: the GitHub objects they read and created.
 type State struct {
 	resources []Resource
 	// owner and name are the repository the Project sentence named; project is nil

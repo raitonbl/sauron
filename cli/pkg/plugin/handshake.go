@@ -14,6 +14,6 @@ const (
 // plugin. ProtocolVersion changes with any incompatible change to the gRPC contract.
 var Handshake = goplugin.HandshakeConfig{
 	ProtocolVersion:  1,
-	MagicCookieKey:   "HECATE_PLUGIN",
 	MagicCookieValue: "hecate",
+	MagicCookieKey:   "HECATE_PLUGIN",
 }

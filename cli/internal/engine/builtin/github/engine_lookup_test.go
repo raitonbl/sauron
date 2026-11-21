@@ -12,6 +12,7 @@ import (
 
 	"github.com/delfimarime/hecate/cli/pkg/kit/runs"
 	"github.com/delfimarime/hecate/cli/pkg/kit/watch"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
 
@@ -63,13 +64,13 @@ func TestFinderTrigger(t *testing.T) {
 	opened := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name string
-		ref  workflow.GitRef
+		ref  plugin.GitRef
 		want trigger
 	}{
-		{name: "a push, by its commit", ref: workflow.GitRef{Branch: "develop", SHA: testSHA, Event: workflow.EventPush, At: opened}, want: trigger{event: eventPush, sha: testSHA}},
+		{name: "a push, by its commit", ref: plugin.GitRef{Branch: "develop", SHA: testSHA, Event: plugin.EventPush, At: opened}, want: trigger{event: eventPush, sha: testSHA}},
 		{
 			name: "a pull request event, by its commit and time",
-			ref:  workflow.GitRef{Branch: "feature", SHA: testSHA, MergeRequest: 12, Event: workflow.EventMergeRequest, At: opened},
+			ref:  plugin.GitRef{Branch: "feature", SHA: testSHA, MergeRequest: 12, Event: plugin.EventMergeRequest, At: opened},
 			want: trigger{event: eventPullRequest, sha: testSHA, after: opened},
 		},
 	}
@@ -161,7 +162,7 @@ func TestEngineWorkflowShouldBeTriggered(t *testing.T) {
 			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
 				e, f := newEngine(t)
-				recordRef(t, e, workflow.GitRef{Branch: "develop", SHA: testSHA, Event: workflow.EventPush})
+				recordRef(t, e, plugin.GitRef{Branch: "develop", SHA: testSHA, Event: plugin.EventPush})
 				expectRuns(t, f, eventPush, tt.polls...)
 				var form workflow.NegatedGitEngine = e
 				if tt.negated {

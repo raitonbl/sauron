@@ -12,13 +12,13 @@ import (
 	"github.com/delfimarime/hecate/cli/pkg/kit/runs"
 	"github.com/delfimarime/hecate/cli/pkg/kit/table"
 	"github.com/delfimarime/hecate/cli/pkg/kit/watch"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
 var templates = []string{"ci", "release-main", "release-hotfix"}
 
 func TestEngineWorkflowIsStarted(t *testing.T) {
-	pushed := workflow.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: workflow.EventPush}
+	pushed := plugin.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: plugin.EventPush}
 	tests := []struct {
 		name     string
 		onCommit bool
@@ -67,43 +67,43 @@ func TestEngineWorkflowIsStartedRejections(t *testing.T) {
 	tests := []struct {
 		name     string
 		onCommit bool
-		ref      workflow.GitRef
+		ref      plugin.GitRef
 		using    string
 		params   *godog.Table
 		setup    func(*MockBasedClient)
 		wantErr  error
 	}{
 		{name: "no branch", wantErr: runs.ErrNoBranch},
-		{name: "no commit", onCommit: true, ref: workflow.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
-		{name: "a bad table", ref: workflow.GitRef{Branch: "develop"}, params: gherkinTable([]string{"key"}), wantErr: table.ErrInvalid},
+		{name: "no commit", onCommit: true, ref: plugin.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
+		{name: "a bad table", ref: plugin.GitRef{Branch: "develop"}, params: gherkinTable([]string{"key"}), wantErr: table.ErrInvalid},
 		{
 			name:    "the parameters set the refParameter",
-			ref:     workflow.GitRef{Branch: "develop"},
+			ref:     plugin.GitRef{Branch: "develop"},
 			params:  gherkinTable([]string{"name", "value"}, []string{testRef, "main"}),
 			wantErr: ErrRefParameter,
 		},
 		{
 			name:    "more than one template",
-			ref:     workflow.GitRef{Branch: "develop"},
+			ref:     plugin.GitRef{Branch: "develop"},
 			setup:   func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(templates, nil) },
 			wantErr: runs.ErrAmbiguousWorkflow,
 		},
 		{
 			name:    "no template",
-			ref:     workflow.GitRef{Branch: "develop"},
+			ref:     plugin.GitRef{Branch: "develop"},
 			using:   "deploy",
 			setup:   func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(templates, nil) },
 			wantErr: runs.ErrNoWorkflowMatches,
 		},
 		{
 			name:    "the templates cannot be listed",
-			ref:     workflow.GitRef{Branch: "develop"},
+			ref:     plugin.GitRef{Branch: "develop"},
 			setup:   func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(nil, errArgo) },
 			wantErr: errArgo,
 		},
 		{
 			name:  "the submission fails",
-			ref:   workflow.GitRef{Branch: "develop"},
+			ref:   plugin.GitRef{Branch: "develop"},
 			using: "ci",
 			setup: func(c *MockBasedClient) {
 				c.On("Templates", mock.Anything).Return(templates, nil)

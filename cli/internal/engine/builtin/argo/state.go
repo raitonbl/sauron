@@ -3,7 +3,7 @@ package argo
 import "slices"
 
 // State is what the Argo engine of one scenario keeps beyond the shared
-// workflow.State.
+// plugin.State.
 type State struct {
 	resources []Resource
 }

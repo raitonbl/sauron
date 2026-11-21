@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
 func TestStateGet(t *testing.T) {
@@ -15,13 +17,13 @@ func TestStateGet(t *testing.T) {
 	}
 	tests := []struct {
 		name    string
-		setup   func(State)
+		setup   func(plugin.State)
 		want    pipeline
 		wantErr error
 	}{
-		{name: "a stored value", setup: func(s State) { _ = s.Set("pipeline", pipeline{ID: 7, Name: "build"}) }, want: pipeline{ID: 7, Name: "build"}},
-		{name: "the last value stored", setup: func(s State) { _ = s.Set("pipeline", pipeline{ID: 7}); _ = s.Set("pipeline", pipeline{ID: 8}) }, want: pipeline{ID: 8}},
-		{name: "no value", setup: func(State) {}, wantErr: ErrNoValue},
+		{name: "a stored value", setup: func(s plugin.State) { _ = s.Set("pipeline", pipeline{ID: 7, Name: "build"}) }, want: pipeline{ID: 7, Name: "build"}},
+		{name: "the last value stored", setup: func(s plugin.State) { _ = s.Set("pipeline", pipeline{ID: 7}); _ = s.Set("pipeline", pipeline{ID: 8}) }, want: pipeline{ID: 8}},
+		{name: "no value", setup: func(plugin.State) {}, wantErr: plugin.ErrNoValue},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -71,18 +73,18 @@ func TestStateGitRef(t *testing.T) {
 	at := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name   string
-		setup  func(State)
-		want   GitRef
+		setup  func(plugin.State)
+		want   plugin.GitRef
 		wantOK bool
 	}{
-		{name: "nothing recorded", setup: func(State) {}},
+		{name: "nothing recorded", setup: func(plugin.State) {}},
 		{
 			name: "the last ref recorded",
-			setup: func(s State) {
-				_ = s.WithGitRef(GitRef{Branch: "develop"})
-				_ = s.WithGitRef(GitRef{Branch: "develop", SHA: "abc", Event: EventPush, At: at})
+			setup: func(s plugin.State) {
+				_ = s.WithGitRef(plugin.GitRef{Branch: "develop"})
+				_ = s.WithGitRef(plugin.GitRef{Branch: "develop", SHA: "abc", Event: plugin.EventPush, At: at})
 			},
-			want:   GitRef{Branch: "develop", SHA: "abc", Event: EventPush, At: at},
+			want:   plugin.GitRef{Branch: "develop", SHA: "abc", Event: plugin.EventPush, At: at},
 			wantOK: true,
 		},
 	}

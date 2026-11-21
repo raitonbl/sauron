@@ -1,20 +1,22 @@
 package extension
 
-import "context"
+import (
+	"context"
+	"io"
+)
 
-// Extension adds Then sentences that check a workflow's side effects on other
-// systems. Draft: the gRPC contract is derived from it.
+type Factory interface {
+	New(ConfigureRequest) (Extension, error)
+	Capabilities(ctx context.Context) ([]Expression, error)
+}
+
 type Extension interface {
-	// Describe returns the extension's Gherkin expressions and the operation each one
-	// calls. Hecate calls it before any scenario runs, to build the closed vocabulary.
-	Describe(ctx context.Context) (Description, error)
-	// Configure receives the extension's settings before any scenario runs.
-	Configure(ctx context.Context, req ConfigureRequest) error
-	// Check evaluates one sentence once; the engine repeats it until it holds, fails
-	// for good or its time runs out.
-	Check(ctx context.Context, req CheckRequest) (*CheckResult, error)
-	// Cleanup removes the side effects a scenario checked, when cleanup is enabled.
-	Cleanup(ctx context.Context, req CleanupRequest) error
+	io.Closer
+	Execute(ctx context.Context, req CheckRequest) (*CheckResult, error)
+}
+
+type Request interface {
+	Scenario() string
 }
 
 // Description is what an extension contributes to the vocabulary.

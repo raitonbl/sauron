@@ -8,7 +8,7 @@ import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 
 	"github.com/delfimarime/hecate/cli/pkg/kit/runs"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
 // GitLab's names for the events that start a pipeline.
@@ -45,8 +45,8 @@ func (f finder) Require() error {
 	return nil
 }
 
-func (finder) Trigger(ref workflow.GitRef) trigger {
-	if ref.Event == workflow.EventMergeRequest {
+func (finder) Trigger(ref plugin.GitRef) trigger {
+	if ref.Event == plugin.EventMergeRequest {
 		return trigger{mergeRequest: ref.MergeRequest, after: ref.At}
 	}
 	return trigger{sha: ref.SHA}

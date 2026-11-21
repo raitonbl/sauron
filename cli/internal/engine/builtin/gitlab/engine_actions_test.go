@@ -14,22 +14,22 @@ import (
 	"github.com/delfimarime/hecate/cli/pkg/kit/runs"
 	"github.com/delfimarime/hecate/cli/pkg/kit/table"
 	"github.com/delfimarime/hecate/cli/pkg/kit/worktree"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
 func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 	tests := []struct {
 		name   string
-		ref    *workflow.GitRef
+		ref    *plugin.GitRef
 		params *godog.Table
 		want   *gl.CreatePipelineOptions
 	}{
 		{name: "on the default branch", want: &gl.CreatePipelineOptions{Ref: new("main")}},
-		{name: "on the branch the repository recorded", ref: &workflow.GitRef{Branch: "develop"}, want: &gl.CreatePipelineOptions{Ref: new("develop")}},
-		{name: "on the merge request's source branch", ref: &workflow.GitRef{Branch: "feature", MergeRequest: 42}, want: &gl.CreatePipelineOptions{Ref: new("feature")}},
+		{name: "on the branch the repository recorded", ref: &plugin.GitRef{Branch: "develop"}, want: &gl.CreatePipelineOptions{Ref: new("develop")}},
+		{name: "on the merge request's source branch", ref: &plugin.GitRef{Branch: "feature", MergeRequest: 42}, want: &gl.CreatePipelineOptions{Ref: new("feature")}},
 		{
 			name: "after a push, in place of the push's workflow",
-			ref:  &workflow.GitRef{Branch: "develop", SHA: testSHA, Event: workflow.EventPush},
+			ref:  &plugin.GitRef{Branch: "develop", SHA: testSHA, Event: plugin.EventPush},
 			want: &gl.CreatePipelineOptions{Ref: new("develop")},
 		},
 		{
@@ -89,16 +89,16 @@ func TestEngineWorkflowIsStartedOnBranchRejectsATable(t *testing.T) {
 }
 
 func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
-	pushed := workflow.GitRef{Branch: "develop", SHA: testSHA, Event: workflow.EventPush}
+	pushed := plugin.GitRef{Branch: "develop", SHA: testSHA, Event: plugin.EventPush}
 	tests := []struct {
 		name    string
-		ref     *workflow.GitRef
+		ref     *plugin.GitRef
 		sha     string
 		wantErr error
 	}{
 		{name: "the commit is the head of its branch", ref: &pushed, sha: testSHA},
 		{name: "the branch moved on", ref: &pushed, sha: "another", wantErr: runs.ErrCommitNotHead},
-		{name: "no commit", ref: &workflow.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
+		{name: "no commit", ref: &plugin.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
 		{name: "nothing recorded", wantErr: runs.ErrNoCommit},
 	}
 	for _, tt := range tests {
@@ -127,15 +127,15 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 }
 
 func TestEngineWorkflowIsStartedOnMergeRequest(t *testing.T) {
-	mr := &workflow.GitRef{Branch: "feature", MergeRequest: 42}
+	mr := &plugin.GitRef{Branch: "feature", MergeRequest: 42}
 	tests := []struct {
 		name    string
-		ref     *workflow.GitRef
+		ref     *plugin.GitRef
 		params  *godog.Table
 		wantErr error
 	}{
 		{name: "the merge request's pipeline", ref: mr},
-		{name: "no merge request", ref: &workflow.GitRef{Branch: "develop"}, wantErr: ErrNoMergeRequest},
+		{name: "no merge request", ref: &plugin.GitRef{Branch: "develop"}, wantErr: ErrNoMergeRequest},
 		{name: "parameters", ref: mr, params: gherkinTable([]string{"name", "value"}), wantErr: ErrUnsupported},
 	}
 	for _, tt := range tests {

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/hecate/cli/pkg/kit/pattern"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
 
@@ -35,7 +36,7 @@ func newWorktree(t *testing.T) (*Worktree, *MockBasedHost) {
 }
 
 // recorded returns the Git ref the worktree recorded, and whether it recorded one.
-func recorded(t *testing.T, w *Worktree) (workflow.GitRef, bool) {
+func recorded(t *testing.T, w *Worktree) (plugin.GitRef, bool) {
 	t.Helper()
 	ref, ok, err := w.shared.GitRef()
 	require.NoError(t, err)
@@ -129,7 +130,7 @@ func TestWorktreeMergeRequestIsOpen(t *testing.T) {
 				return
 			}
 			assert.Equal(t, &tt.mr, w.mergeRequest)
-			assert.Equal(t, workflow.GitRef{Branch: "feature", MergeRequest: 42}, ref, "the source branch, with no Git event")
+			assert.Equal(t, plugin.GitRef{Branch: "feature", MergeRequest: 42}, ref, "the source branch, with no Git event")
 		})
 	}
 }
@@ -175,7 +176,7 @@ func TestWorktreeBranch(t *testing.T) {
 				return
 			}
 			assert.Equal(t, &branch{name: "develop"}, w.branch)
-			assert.Equal(t, workflow.GitRef{Branch: "develop"}, ref)
+			assert.Equal(t, plugin.GitRef{Branch: "develop"}, ref)
 		})
 	}
 }
@@ -252,7 +253,7 @@ func TestWorktreeCommitIsPushed(t *testing.T) {
 	tests := []struct {
 		name    string
 		setup   func(*Worktree, *MockBasedHost)
-		wantRef workflow.GitRef
+		wantRef plugin.GitRef
 	}{
 		{
 			name: "to an existing branch",
@@ -260,7 +261,7 @@ func TestWorktreeCommitIsPushed(t *testing.T) {
 				onBranch(w, "develop")
 				h.On("Commit", mock.Anything, "develop", "", staged).Return(made, nil)
 			},
-			wantRef: workflow.GitRef{Branch: "develop", SHA: made.SHA, Event: workflow.EventPush, At: at},
+			wantRef: plugin.GitRef{Branch: "develop", SHA: made.SHA, Event: plugin.EventPush, At: at},
 		},
 		{
 			name: "to a new branch, created from its base by the commit",
@@ -269,7 +270,7 @@ func TestWorktreeCommitIsPushed(t *testing.T) {
 				h.On("BranchExists", mock.Anything, "hecate/feature").Return(false, nil)
 				h.On("Commit", mock.Anything, "hecate/feature", "main", staged).Return(made, nil)
 			},
-			wantRef: workflow.GitRef{Branch: "hecate/feature", SHA: made.SHA, Event: workflow.EventPush, At: at},
+			wantRef: plugin.GitRef{Branch: "hecate/feature", SHA: made.SHA, Event: plugin.EventPush, At: at},
 		},
 		{
 			name: "to the merge request's source branch",
@@ -277,7 +278,7 @@ func TestWorktreeCommitIsPushed(t *testing.T) {
 				onMergeRequest(w, 42, "feature")
 				h.On("Commit", mock.Anything, "feature", "", staged).Return(made, nil)
 			},
-			wantRef: workflow.GitRef{Branch: "feature", SHA: made.SHA, MergeRequest: 42, Event: workflow.EventMergeRequest, At: at},
+			wantRef: plugin.GitRef{Branch: "feature", SHA: made.SHA, MergeRequest: 42, Event: plugin.EventMergeRequest, At: at},
 		},
 	}
 	for _, tt := range tests {
@@ -394,7 +395,7 @@ func TestWorktreeMergeRequestIsOpenedInto(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, &opened, w.mergeRequest)
 			ref, _ := recorded(t, w)
-			assert.Equal(t, workflow.GitRef{Branch: "develop", SHA: made.SHA, MergeRequest: 12, Event: workflow.EventMergeRequest, At: opened.At}, ref)
+			assert.Equal(t, plugin.GitRef{Branch: "develop", SHA: made.SHA, MergeRequest: 12, Event: plugin.EventMergeRequest, At: opened.At}, ref)
 		})
 	}
 }

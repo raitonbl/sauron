@@ -49,7 +49,7 @@ linters:
         # above them.
         provider:
           files:
-            - "**/internal/provider/**"
+            - "**/internal/engine/builtin/**"
           deny:
             - pkg: github.com/spf13/cobra
               desc: providers know nothing of the command line

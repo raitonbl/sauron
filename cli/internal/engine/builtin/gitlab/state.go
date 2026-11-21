@@ -7,7 +7,7 @@ import (
 )
 
 // State is what the GitLab repository and engine of one scenario keep beyond the
-// shared workflow.State: the GitLab objects they read and created.
+// shared plugin.State: the GitLab objects they read and created.
 type State struct {
 	resources []Resource
 	// project is the project the Project sentence named; nil until it runs.

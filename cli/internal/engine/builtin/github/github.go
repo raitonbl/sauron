@@ -13,6 +13,7 @@ import (
 	"github.com/delfimarime/hecate/cli/pkg/kit/expect"
 	"github.com/delfimarime/hecate/cli/pkg/kit/runs"
 	"github.com/delfimarime/hecate/cli/pkg/kit/worktree"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
 
@@ -35,7 +36,7 @@ var errApprovalParameters = fmt.Errorf("%w: approving a deployment takes no para
 
 // Repository drives a GitHub repository: it implements workflow.Repository. Every
 // sentence but Project comes from worktree.Worktree, which reaches GitHub through host
-// and records the Git ref of what it did in the scenario's workflow.State, where any
+// and records the Git ref of what it did in the scenario's plugin.State, where any
 // engine reads it. The language calls a pull request a merge request.
 //
 // A sentence that returns a context returns the one it was given, since godog refuses
@@ -44,7 +45,7 @@ type Repository struct {
 	*worktree.Worktree
 
 	client *gh.Client
-	shared workflow.State
+	shared plugin.State
 	state  *State
 }
 
@@ -56,7 +57,7 @@ type Engine struct {
 	runs.Core[int64, trigger]
 
 	client *gh.Client
-	shared workflow.State
+	shared plugin.State
 	state  *State
 	// tree is the repository's worktree: a workflow cannot start on a branch it has
 	// not created yet.
@@ -65,7 +66,7 @@ type Engine struct {
 
 // NewRepository returns a Repository that reaches GitHub through client and records
 // Git refs in shared. A scenario gets a new value, so scenarios never share state.
-func NewRepository(client *gh.Client, shared workflow.State) *Repository {
+func NewRepository(client *gh.Client, shared plugin.State) *Repository {
 	r := &Repository{client: client, shared: shared, state: &State{}}
 	r.Worktree = worktree.New(host{r}, shared, worktree.Config{Prefix: "github", Unsupported: ErrUnsupported})
 	return r

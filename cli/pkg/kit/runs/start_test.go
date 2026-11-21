@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
 var errNotCreated = errors.New("acme: the branch is not created yet")
@@ -15,18 +15,18 @@ var errNotCreated = errors.New("acme: the branch is not created yet")
 func TestTrackerStartBranch(t *testing.T) {
 	tests := []struct {
 		name          string
-		ref           *workflow.GitRef
+		ref           *plugin.GitRef
 		defaultBranch string
 		pending       error
 		want          string
 		wantErr       error
 	}{
-		{name: "the recorded branch", ref: &workflow.GitRef{Branch: "develop"}, defaultBranch: "main", want: "develop"},
+		{name: "the recorded branch", ref: &plugin.GitRef{Branch: "develop"}, defaultBranch: "main", want: "develop"},
 		{name: "the default branch", defaultBranch: "main", want: "main"},
 		{name: "a new branch not created yet", defaultBranch: "main", pending: errNotCreated, wantErr: errNotCreated},
 		{name: "no default branch", wantErr: ErrNoBranch},
 		{name: "no default branch, a new branch not created yet", pending: errNotCreated, wantErr: errNotCreated},
-		{name: "the recorded branch, with no default", ref: &workflow.GitRef{Branch: "develop"}, want: "develop"},
+		{name: "the recorded branch, with no default", ref: &plugin.GitRef{Branch: "develop"}, want: "develop"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -51,11 +51,11 @@ func TestTrackerStartBranch(t *testing.T) {
 func TestTrackerStartCommit(t *testing.T) {
 	tests := []struct {
 		name    string
-		ref     *workflow.GitRef
+		ref     *plugin.GitRef
 		wantErr error
 	}{
 		{name: "the pushed commit", ref: &pushed},
-		{name: "a branch with no commit", ref: &workflow.GitRef{Branch: "develop"}, wantErr: ErrNoCommit},
+		{name: "a branch with no commit", ref: &plugin.GitRef{Branch: "develop"}, wantErr: ErrNoCommit},
 		{name: "nothing recorded", wantErr: ErrNoCommit},
 	}
 	for _, tt := range tests {
@@ -105,7 +105,7 @@ func TestTrackerCheckHead(t *testing.T) {
 
 func TestTrackerStartReadsABrokenState(t *testing.T) {
 	// Arrange
-	r := New[int64, workflow.GitRef](&MockBasedFinder{}, brokenState{}, Config{Prefix: "acme"})
+	r := New[int64, plugin.GitRef](&MockBasedFinder{}, brokenState{}, Config{Prefix: "acme"})
 
 	// Act
 	_, errBranch := r.StartBranch(&MockBasedPending{}, "main")

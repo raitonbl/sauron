@@ -1,7 +1,7 @@
 // Package worktree implements the repository sentences of the language for any Git
 // host: the branch a scenario works on, its merge request, the changes it stages and
 // the one commit it makes, and the Git ref of what it did, recorded in the scenario's
-// workflow.State. A provider implements Host, the calls only it knows how to make;
+// plugin.State. A provider implements Host, the calls only it knows how to make;
 // Worktree holds the rules, so providers differ only in their API.
 package worktree
 
@@ -15,7 +15,7 @@ import (
 	"github.com/cucumber/godog"
 
 	"github.com/delfimarime/hecate/cli/pkg/kit/pattern"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
 var (
@@ -130,7 +130,7 @@ type Config struct {
 // holds one scenario's state, so a scenario gets a new value.
 type Worktree struct {
 	host   Host
-	shared workflow.State
+	shared plugin.State
 	cfg    Config
 	// branch is the branch the context named; nil when it named none.
 	branch *branch
@@ -143,7 +143,7 @@ type Worktree struct {
 }
 
 // New returns the Worktree of one scenario on host, recording Git refs in shared.
-func New(host Host, shared workflow.State, cfg Config) *Worktree {
+func New(host Host, shared plugin.State, cfg Config) *Worktree {
 	return &Worktree{host: host, shared: shared, cfg: cfg}
 }
 
@@ -206,7 +206,7 @@ func (w *Worktree) MergeRequestIsOpen(ctx context.Context, id int) (context.Cont
 		return ctx, w.errorf(ErrBranchNamed, "%q, so the merge request's source branch cannot be", w.branch.name)
 	}
 	w.mergeRequest = &mr
-	return ctx, w.record(workflow.GitRef{Branch: mr.SourceBranch, MergeRequest: mr.ID})
+	return ctx, w.record(plugin.GitRef{Branch: mr.SourceBranch, MergeRequest: mr.ID})
 }
 
 // Branch implements `And the branch {{.branch}}`: the scenario works on an existing
@@ -223,7 +223,7 @@ func (w *Worktree) Branch(ctx context.Context, name string) (context.Context, er
 		return ctx, w.errorf(ErrBranchMissing, "%q", name)
 	}
 	w.branch = &branch{name: name}
-	return ctx, w.record(workflow.GitRef{Branch: name})
+	return ctx, w.record(plugin.GitRef{Branch: name})
 }
 
 // NewBranch implements `And a new branch {{.name}} based on {{.base}}`. The branch is
@@ -266,9 +266,9 @@ func (w *Worktree) CommitIsPushed(ctx context.Context, params *godog.Table) (con
 	if err != nil {
 		return ctx, err
 	}
-	ref := workflow.GitRef{Branch: b.name, SHA: c.SHA, Event: workflow.EventPush, At: c.At}
+	ref := plugin.GitRef{Branch: b.name, SHA: c.SHA, Event: plugin.EventPush, At: c.At}
 	if b.mergeRequest {
-		ref.MergeRequest, ref.Event = w.mergeRequest.ID, workflow.EventMergeRequest
+		ref.MergeRequest, ref.Event = w.mergeRequest.ID, plugin.EventMergeRequest
 	}
 	return ctx, w.record(ref)
 }
@@ -295,7 +295,7 @@ func (w *Worktree) MergeRequestIsOpenedInto(ctx context.Context, into string, pa
 		return ctx, err //nolint:wrapcheck // the host's own error, already prefixed
 	}
 	w.mergeRequest = &mr
-	return ctx, w.record(workflow.GitRef{Branch: b.name, SHA: mr.SHA, MergeRequest: mr.ID, Event: workflow.EventMergeRequest, At: mr.At})
+	return ctx, w.record(plugin.GitRef{Branch: b.name, SHA: mr.SHA, MergeRequest: mr.ID, Event: plugin.EventMergeRequest, At: mr.At})
 }
 
 // noParameters is the error of a Git action given parameters: a push or a merge
@@ -378,7 +378,7 @@ func (w *Worktree) commitTo(ctx context.Context, b branch) (Commit, error) {
 }
 
 // record writes what the repository worked on to the scenario's shared state.
-func (w *Worktree) record(ref workflow.GitRef) error {
+func (w *Worktree) record(ref plugin.GitRef) error {
 	if err := w.shared.WithGitRef(ref); err != nil {
 		return fmt.Errorf("%s: record the Git ref: %w", w.cfg.Prefix, err)
 	}

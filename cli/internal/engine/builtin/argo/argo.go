@@ -11,6 +11,7 @@ import (
 
 	"github.com/delfimarime/hecate/cli/pkg/kit/expect"
 	"github.com/delfimarime/hecate/cli/pkg/kit/runs"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
 
@@ -39,7 +40,7 @@ type Engine struct {
 	runs.Core[string, runs.None]
 
 	client Client
-	shared workflow.State
+	shared plugin.State
 	// refParameter is the template parameter that receives the Git ref.
 	refParameter string
 	state        *State
@@ -48,7 +49,7 @@ type Engine struct {
 // NewEngine returns an Engine that reaches Argo through client, reads the Git ref the
 // repository recorded in shared, and passes it to templates in refParameter. A
 // scenario gets a new value, so scenarios never share state.
-func NewEngine(client Client, shared workflow.State, refParameter string) *Engine {
+func NewEngine(client Client, shared plugin.State, refParameter string) *Engine {
 	e := &Engine{client: client, shared: shared, refParameter: refParameter, state: &State{}}
 	e.Core = runs.NewCore(
 		expect.New("argo", source{e},

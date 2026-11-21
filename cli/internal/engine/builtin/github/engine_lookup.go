@@ -8,7 +8,7 @@ import (
 	gh "github.com/google/go-github/v93/github"
 
 	"github.com/delfimarime/hecate/cli/pkg/kit/runs"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
 // GitHub's names for the events that start a run.
@@ -46,8 +46,8 @@ func (f finder) Require() error {
 	return nil
 }
 
-func (finder) Trigger(ref workflow.GitRef) trigger {
-	if ref.Event == workflow.EventMergeRequest {
+func (finder) Trigger(ref plugin.GitRef) trigger {
+	if ref.Event == plugin.EventMergeRequest {
 		return trigger{event: eventPullRequest, sha: ref.SHA, after: ref.At}
 	}
 	return trigger{event: eventPush, sha: ref.SHA}

@@ -13,7 +13,7 @@ import (
 	"github.com/delfimarime/hecate/cli/pkg/kit/expect"
 	"github.com/delfimarime/hecate/cli/pkg/kit/pattern"
 	"github.com/delfimarime/hecate/cli/pkg/kit/watch"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
 var (
@@ -57,7 +57,7 @@ type Recorder[ID comparable] interface {
 type Finder[ID comparable, T any] interface {
 	Recorder[ID]
 	// Trigger returns how to find the run the Git event of ref caused.
-	Trigger(ref workflow.GitRef) T
+	Trigger(ref plugin.GitRef) T
 	// Find lists the runs the action of t may have caused, so far.
 	Find(ctx context.Context, t T) ([]Run[ID], error)
 }
@@ -80,7 +80,7 @@ type Tracker[ID comparable, T any] struct {
 	recorder Recorder[ID]
 	// finder is the recorder when it is a Finder; nil when Git events start no run.
 	finder  Finder[ID, T]
-	shared  workflow.State
+	shared  plugin.State
 	negated bool
 	*track[ID, T]
 }
@@ -94,14 +94,14 @@ type track[ID comparable, T any] struct {
 	// found. Nil once found, or when the action returned its run.
 	trigger *T
 	// seen is the last Git ref followed, or the one an action that started a run spent.
-	seen workflow.GitRef
+	seen plugin.GitRef
 	// workflowName is the pattern `using workflow` names; empty when there is none.
 	workflowName string
 }
 
 // New returns the Tracker of one scenario, recording runs through recorder, which also
 // finds the runs Git events caused when it is a Finder.
-func New[ID comparable, T any](recorder Recorder[ID], shared workflow.State, cfg Config) Tracker[ID, T] {
+func New[ID comparable, T any](recorder Recorder[ID], shared plugin.State, cfg Config) Tracker[ID, T] {
 	finder, _ := recorder.(Finder[ID, T])
 	return Tracker[ID, T]{cfg: cfg, recorder: recorder, finder: finder, shared: shared, track: &track[ID, T]{}}
 }
@@ -284,10 +284,10 @@ func (r Tracker[ID, T]) WorkflowShouldBeTriggered(ctx context.Context) error {
 }
 
 // GitRef reads what the repository worked on from the scenario's shared state.
-func (r Tracker[ID, T]) GitRef() (workflow.GitRef, error) {
+func (r Tracker[ID, T]) GitRef() (plugin.GitRef, error) {
 	ref, _, err := r.shared.GitRef()
 	if err != nil {
-		return workflow.GitRef{}, fmt.Errorf("%s: read the Git ref: %w", r.cfg.Prefix, err)
+		return plugin.GitRef{}, fmt.Errorf("%s: read the Git ref: %w", r.cfg.Prefix, err)
 	}
 	return ref, nil
 }
@@ -300,7 +300,7 @@ func (r Tracker[ID, T]) follow() error {
 		return nil
 	}
 	ref, err := r.GitRef()
-	if err != nil || ref.Event == workflow.EventNone || ref == r.seen {
+	if err != nil || ref.Event == plugin.EventNone || ref == r.seen {
 		return err
 	}
 	r.seen = ref
