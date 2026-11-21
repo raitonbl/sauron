@@ -17,7 +17,6 @@ type Factory interface {
 
 // Configuration is what an extension is configured with.
 type Configuration struct {
-	// Settings are the extension's settings from the CLI configuration, JSON values only.
 	Settings map[string]any
 }
 

@@ -110,8 +110,7 @@ func settingKeys(err error) []string {
 	}
 	var keys []string
 	for _, e := range joined.Unwrap() {
-		var setting *extension.SettingError
-		if errors.As(e, &setting) {
+		if setting, ok := errors.AsType[*extension.SettingError](e); ok {
 			keys = append(keys, setting.Key)
 		}
 	}
@@ -176,8 +175,8 @@ func TestExtensionClientExecute(t *testing.T) {
 			name: "the request and the response cross the wire",
 			req:  extension.Request{Method: "image", Input: extension.Input{Values: map[string]any{"tag": "1.0"}, Configuration: map[string]any{"registry": "nexus"}, GitRef: ref}},
 			setup: func(e *extension.MockBasedExtension) {
-				e.On("Execute", mock.Anything, extension.Request{Method: "image", Input: extension.Input{Values: map[string]any{"tag": "1.0"}, Configuration: map[string]any{"registry": "nexus"}, GitRef: ref}}).
-					Return(extension.Response{Input: extension.Input{Values: map[string]any{"digest": "sha256:1"}, GitRef: ref}}, nil)
+				e.On("Execute", mock.Anything, extension.Request{Method: "image", Values: map[string]any{"tag": "1.0"}, Configuration: map[string]any{"registry": "nexus"}, GitRef: ref}).
+					Return(extension.Response{Values: map[string]any{"digest": "sha256:1"}, GitRef: ref}, nil)
 			},
 			want: extension.Response{Input: extension.Input{Values: map[string]any{"digest": "sha256:1"}, Configuration: map[string]any{}, GitRef: ref}},
 		},

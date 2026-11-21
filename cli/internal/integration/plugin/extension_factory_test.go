@@ -35,7 +35,7 @@ func servedFactory() extension.Factory {
 	ext.On("Capabilities", mock.Anything).Return([]extension.Expression{{Pattern: `^the image "([^"]*)" should exist$`, Operation: "image"}}, nil)
 	ext.On("Execute", mock.Anything, mock.Anything).Return(func(extension.Request) extension.Response {
 		secret, ok := os.LookupEnv(secretEnv)
-		return extension.Response{Input: extension.Input{Values: map[string]any{"secret": secret, "seen": ok}}}
+		return extension.Response{Values: map[string]any{"secret": secret, "seen": ok}}
 	}, nil)
 	ext.On("Close").Return(nil)
 	factory := &extension.MockBasedFactory{}

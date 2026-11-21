@@ -63,6 +63,7 @@ func (f *GrpcBasedExtensionFactory) start(ctx context.Context, client *goplugin.
 	}
 	ext.kill = client.Kill
 	if err := ext.configure(ctx, cfg); err != nil {
+		_ = rpc.Close() // assure it's killed since it couldnt configure it
 		return nil, fmt.Errorf("plugin: %s: %w", f.path, err)
 	}
 	return ext, nil

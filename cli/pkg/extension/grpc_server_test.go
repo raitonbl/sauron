@@ -143,7 +143,7 @@ func TestGrpcServerExecute(t *testing.T) {
 			configured: true,
 			setup: func(e *MockBasedExtension) {
 				e.On("Execute", mock.Anything, mock.MatchedBy(func(r Request) bool { return r.Method == "image" && r.Values["tag"] == "1.0" })).
-					Return(Response{Input: Input{Values: map[string]any{"digest": "sha256:1"}}}, nil)
+					Return(Response{Values: map[string]any{"digest": "sha256:1"}}, nil)
 			},
 			want: &extensionpb.ExecuteResponse{},
 		},
@@ -158,14 +158,16 @@ func TestGrpcServerExecute(t *testing.T) {
 		{
 			name:       "the extension errs",
 			configured: true,
-			setup:      func(e *MockBasedExtension) { e.On("Execute", mock.Anything, mock.Anything).Return(Response{}, errors.New("boom")) },
-			wantCode:   codes.Unknown,
+			setup: func(e *MockBasedExtension) {
+				e.On("Execute", mock.Anything, mock.Anything).Return(Response{}, errors.New("boom"))
+			},
+			wantCode: codes.Unknown,
 		},
 		{
 			name:       "a response that cannot be encoded",
 			configured: true,
 			setup: func(e *MockBasedExtension) {
-				e.On("Execute", mock.Anything, mock.Anything).Return(Response{Input: Input{Values: map[string]any{"ch": make(chan int)}}}, nil)
+				e.On("Execute", mock.Anything, mock.Anything).Return(Response{Values: map[string]any{"ch": make(chan int)}}, nil)
 			},
 			wantCode: codes.Internal,
 		},

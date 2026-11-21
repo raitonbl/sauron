@@ -65,8 +65,7 @@ func toDiagnostics(err error) []*extensionpb.Diagnostic {
 	}
 	out := make([]*extensionpb.Diagnostic, 0, len(errs))
 	for _, e := range errs {
-		var setting *SettingError
-		if errors.As(e, &setting) {
+		if setting, ok := errors.AsType[*SettingError](e); ok {
 			out = append(out, &extensionpb.Diagnostic{Key: setting.Key, Message: setting.Err.Error()})
 			continue
 		}
