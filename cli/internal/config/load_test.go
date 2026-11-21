@@ -16,8 +16,18 @@ func newFs(t *testing.T) afero.Fs {
 	t.Helper()
 	fs := afero.NewMemMapFs()
 	require.NoError(t, afero.WriteFile(fs, file, []byte(`
-services:
-  internal-gitlab: { type: gitlab, url: https://gitlab.local, token-file: /run/token }
+repository:
+  kind: gitlab
+  url: https://gitlab.local
+  token: from-file
+engines:
+  gitlab-ci:
+    $ref: repository
+  argo-prod:
+    kind: argo-workflows
+    url: https://argo.local
+    refParameter: git-ref
+    namespace: ci
 execution:
   workflow_timeout: 30m
 `), 0o600))
@@ -41,11 +51,28 @@ func TestLoad(t *testing.T) {
 			},
 		},
 		{
-			name: "file over defaults, unknown service keys kept as settings",
+			name: "file over defaults, unknown engine keys kept as settings",
 			opts: []Option{WithFile(file)},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, 30*time.Minute, cfg.Execution.WorkflowTimeout)
-				assert.Equal(t, Service{Type: "gitlab", URL: "https://gitlab.local", Settings: map[string]any{"token-file": "/run/token"}}, cfg.Services["internal-gitlab"])
+				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://gitlab.local", Token: "from-file"}, cfg.Repository)
+				assert.Equal(t, Engine{Ref: RefRepository}, cfg.Engines["gitlab-ci"])
+				assert.Equal(t, Engine{Kind: KindArgoWorkflows, URL: "https://argo.local", RefParameter: "git-ref", Settings: map[string]any{"namespace": "ci"}}, cfg.Engines["argo-prod"])
+			},
+		},
+		{
+			name: "repository from the environment, over the file",
+			env:  map[string]string{"HECATE_REPOSITORY_TOKEN": "from-env", "HECATE_REPOSITORY_URL": "https://other.local"},
+			opts: []Option{WithFile(file)},
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://other.local", Token: "from-env"}, cfg.Repository)
+			},
+		},
+		{
+			name: "repository with no file at all",
+			env:  map[string]string{"HECATE_REPOSITORY_KIND": "github", "HECATE_REPOSITORY_TOKEN": "t"},
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Equal(t, Repository{Kind: KindGitHub, Token: "t"}, cfg.Repository)
 			},
 		},
 		{
@@ -69,6 +96,7 @@ func TestLoad(t *testing.T) {
 		{name: "override without '='", opts: []Option{WithOverrides("execution.job_timeout")}, wantErr: `config: override "execution.job_timeout" is not key=value`},
 		{name: "override without key", opts: []Option{WithOverrides("=5m")}, wantErr: `config: override "=5m" is not key=value`},
 		{name: "value that does not decode", opts: []Option{WithOverrides("execution.concurrency=many")}, wantErr: "config: decode"},
+		{name: "a malformed engine", opts: []Option{WithFile(file), WithOverrides("engines.argo-prod.refParameter=")}, wantErr: `config: invalid: engine "argo-prod": refParameter is required`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

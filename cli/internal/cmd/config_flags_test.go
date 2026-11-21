@@ -10,14 +10,21 @@ import (
 
 func TestConfigFlagsBind(t *testing.T) {
 	tests := []struct {
-		name     string
-		args     []string
-		wantFile string
-		wantSet  []string
+		name           string
+		args           []string
+		wantFile       string
+		wantSet        []string
+		wantRepository []string
 	}{
 		{name: "no flag reads no file and overrides nothing"},
 		{name: "--config names the file", args: []string{"--config", "hecate.yaml"}, wantFile: "hecate.yaml"},
 		{name: "--set repeats, in order", args: []string{"--set", "a=1", "--set", "b=2"}, wantSet: []string{"a=1", "b=2"}},
+		{
+			name:           "--repository-* override the repository",
+			args:           []string{"--repository-kind", "github", "--repository-url", "https://github.local", "--repository-token", "a=b"},
+			wantRepository: []string{"repository.kind=github", "repository.token=a=b", "repository.url=https://github.local"},
+		},
+		{name: "only the repository flags given", args: []string{"--repository-token", "t"}, wantRepository: []string{"repository.token=t"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -33,7 +40,8 @@ func TestConfigFlagsBind(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantFile, flags.file)
 			assert.Equal(t, tt.wantSet, flags.set)
-			assert.Len(t, flags.options(), 2, "the file and the overrides")
+			assert.Equal(t, tt.wantRepository, flags.repository.overrides())
+			assert.Len(t, flags.options(), 3, "the file, the overrides and the repository flags")
 			assert.Contains(t, set.Lookup("config").Usage, "HECATE_*")
 		})
 	}

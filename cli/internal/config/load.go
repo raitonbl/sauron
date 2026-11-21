@@ -42,5 +42,8 @@ func load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) 
 	if err := v.Unmarshal(&cfg); err != nil {
 		return Configuration{}, fmt.Errorf("config: decode: %w", err)
 	}
+	if err := cfg.validate(); err != nil {
+		return Configuration{}, err
+	}
 	return cfg, nil
 }

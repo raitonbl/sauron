@@ -11,11 +11,13 @@ import (
 )
 
 var (
-	typeOfGitAPI             = reflect.TypeFor[GitAPI]()
-	typeOfWorkflowAPI        = reflect.TypeFor[WorkflowAPI]()
-	typeOfNegatedWorkflowAPI = reflect.TypeFor[NegatedWorkflowAPI]()
-	typeOfTable              = reflect.TypeFor[*godog.Table]()
-	typeOfDocString          = reflect.TypeFor[*godog.DocString]()
+	typeOfRepository       = reflect.TypeFor[Repository]()
+	typeOfEngine           = reflect.TypeFor[Engine]()
+	typeOfNegatedEngine    = reflect.TypeFor[NegatedEngine]()
+	typeOfGitEngine        = reflect.TypeFor[GitEngine]()
+	typeOfNegatedGitEngine = reflect.TypeFor[NegatedGitEngine]()
+	typeOfTable            = reflect.TypeFor[*godog.Table]()
+	typeOfDocString        = reflect.TypeFor[*godog.DocString]()
 )
 
 // sentenceCases pairs every sentence with the method that implements it.
@@ -24,46 +26,53 @@ var sentenceCases = []struct {
 	api      reflect.Type
 	method   string
 }{
-	{SentenceMergeRequestIsOpen, typeOfGitAPI, "MergeRequestIsOpen"},
-	{SentenceBranch, typeOfGitAPI, "Branch"},
-	{SentenceNewBranch, typeOfGitAPI, "NewBranch"},
-	{SentenceNewBranchMatching, typeOfGitAPI, "NewBranchMatching"},
-	{SentenceFileIsStagedWith, typeOfGitAPI, "FileIsStagedWith"},
-	{SentenceNpmPackageVersionIsStagedAs, typeOfGitAPI, "NpmPackageVersionIsStagedAs"},
-	{SentenceNpmPackageVersionInIsStagedAs, typeOfGitAPI, "NpmPackageVersionInIsStagedAs"},
-	{SentenceMavenProjectVersionIsStagedAs, typeOfGitAPI, "MavenProjectVersionIsStagedAs"},
-	{SentenceMavenProjectVersionInIsStagedAs, typeOfGitAPI, "MavenProjectVersionInIsStagedAs"},
-	{SentenceGoVersionIsStagedAs, typeOfGitAPI, "GoVersionIsStagedAs"},
-	{SentenceGoVersionInIsStagedAs, typeOfGitAPI, "GoVersionInIsStagedAs"},
-	{SentenceGoToolchainIsStagedAs, typeOfGitAPI, "GoToolchainIsStagedAs"},
-	{SentenceGoToolchainInIsStagedAs, typeOfGitAPI, "GoToolchainInIsStagedAs"},
-	{SentenceCommitIsPushed, typeOfGitAPI, "CommitIsPushed"},
-	{SentenceMergeRequestIsOpenedInto, typeOfGitAPI, "MergeRequestIsOpenedInto"},
-	{SentenceProject, typeOfWorkflowAPI, "Project"},
-	{SentenceUsingWorkflow, typeOfWorkflowAPI, "UsingWorkflow"},
-	{SentenceWorkflowIsStarted, typeOfWorkflowAPI, "WorkflowIsStarted"},
-	{SentenceUserTriggersJob, typeOfWorkflowAPI, "UserTriggersJob"},
-	{SentenceNewWorkflowIsRequestedForMergeRequest, typeOfWorkflowAPI, "NewWorkflowIsRequestedForMergeRequest"},
-	{SentenceWorkflowShouldBeTriggered, typeOfWorkflowAPI, "WorkflowShouldBeTriggered"},
-	{SentenceWorkflowStatusShouldBe, typeOfWorkflowAPI, "WorkflowStatusShouldBe"},
-	{SentenceWorkflowShouldTakeAtMost, typeOfWorkflowAPI, "WorkflowShouldTakeAtMost"},
-	{SentenceWorkflowShouldTakeAtLeast, typeOfWorkflowAPI, "WorkflowShouldTakeAtLeast"},
-	{SentenceWorkflowShouldHaveAnArtifact, typeOfWorkflowAPI, "WorkflowShouldHaveAnArtifact"},
-	{SentenceWorkflowShouldHaveTheArtifacts, typeOfWorkflowAPI, "WorkflowShouldHaveTheArtifacts"},
-	{SentenceJobsShouldBe, typeOfWorkflowAPI, "JobsShouldBe"},
-	{SentenceJobsShouldBeExactly, typeOfWorkflowAPI, "JobsShouldBeExactly"},
-	{SentenceJobShouldExist, typeOfWorkflowAPI, "JobShouldExist"},
-	{SentenceJobStatusShouldBe, typeOfWorkflowAPI, "JobStatusShouldBe"},
-	{SentenceJobShouldTakeAtMost, typeOfWorkflowAPI, "JobShouldTakeAtMost"},
-	{SentenceJobShouldTakeAtLeast, typeOfWorkflowAPI, "JobShouldTakeAtLeast"},
-	{SentenceJobLogShouldContain, typeOfWorkflowAPI, "JobLogShouldContain"},
-	{SentenceJobLogShouldMatch, typeOfWorkflowAPI, "JobLogShouldMatch"},
-	{SentenceJobShouldHaveAnArtifact, typeOfWorkflowAPI, "JobShouldHaveAnArtifact"},
-	{SentenceJobShouldHaveTheArtifacts, typeOfWorkflowAPI, "JobShouldHaveTheArtifacts"},
-	{SentenceNoWorkflowShouldBeTriggered, typeOfNegatedWorkflowAPI, "WorkflowShouldBeTriggered"},
-	{SentenceNoJobShouldExist, typeOfNegatedWorkflowAPI, "JobShouldExist"},
-	{SentenceJobLogShouldNotContain, typeOfNegatedWorkflowAPI, "JobLogShouldContain"},
-	{SentenceJobLogShouldNotMatch, typeOfNegatedWorkflowAPI, "JobLogShouldMatch"},
+	{SentenceProject, typeOfRepository, "Project"},
+	{SentenceMergeRequestIsOpen, typeOfRepository, "MergeRequestIsOpen"},
+	{SentenceBranch, typeOfRepository, "Branch"},
+	{SentenceNewBranch, typeOfRepository, "NewBranch"},
+	{SentenceNewBranchMatching, typeOfRepository, "NewBranchMatching"},
+	{SentenceFileIsStagedWith, typeOfRepository, "FileIsStagedWith"},
+	{SentenceNpmPackageVersionIsStagedAs, typeOfRepository, "NpmPackageVersionIsStagedAs"},
+	{SentenceNpmPackageVersionInIsStagedAs, typeOfRepository, "NpmPackageVersionInIsStagedAs"},
+	{SentenceMavenProjectVersionIsStagedAs, typeOfRepository, "MavenProjectVersionIsStagedAs"},
+	{SentenceMavenProjectVersionInIsStagedAs, typeOfRepository, "MavenProjectVersionInIsStagedAs"},
+	{SentenceGoVersionIsStagedAs, typeOfRepository, "GoVersionIsStagedAs"},
+	{SentenceGoVersionInIsStagedAs, typeOfRepository, "GoVersionInIsStagedAs"},
+	{SentenceGoToolchainIsStagedAs, typeOfRepository, "GoToolchainIsStagedAs"},
+	{SentenceGoToolchainInIsStagedAs, typeOfRepository, "GoToolchainInIsStagedAs"},
+	{SentenceCommitIsPushed, typeOfRepository, "CommitIsPushed"},
+	{SentenceMergeRequestIsOpenedInto, typeOfRepository, "MergeRequestIsOpenedInto"},
+	{SentenceUsingWorkflow, typeOfEngine, "UsingWorkflow"},
+	{SentenceWorkflowIsStartedOnBranch, typeOfEngine, "WorkflowIsStartedOnBranch"},
+	{SentenceWorkflowIsStartedOnCommit, typeOfEngine, "WorkflowIsStartedOnCommit"},
+	{SentenceUserTriggersJob, typeOfEngine, "UserTriggersJob"},
+	{SentenceWorkflowStatusShouldBe, typeOfEngine, "WorkflowStatusShouldBe"},
+	{SentenceWorkflowShouldTakeAtMost, typeOfEngine, "WorkflowShouldTakeAtMost"},
+	{SentenceWorkflowShouldTakeAtLeast, typeOfEngine, "WorkflowShouldTakeAtLeast"},
+	{SentenceWorkflowShouldHaveAnArtifact, typeOfEngine, "WorkflowShouldHaveAnArtifact"},
+	{SentenceWorkflowShouldHaveTheArtifacts, typeOfEngine, "WorkflowShouldHaveTheArtifacts"},
+	{SentenceJobsShouldBe, typeOfEngine, "JobsShouldBe"},
+	{SentenceJobsShouldBeExactly, typeOfEngine, "JobsShouldBeExactly"},
+	{SentenceJobShouldExist, typeOfEngine, "JobShouldExist"},
+	{SentenceJobStatusShouldBe, typeOfEngine, "JobStatusShouldBe"},
+	{SentenceJobShouldTakeAtMost, typeOfEngine, "JobShouldTakeAtMost"},
+	{SentenceJobShouldTakeAtLeast, typeOfEngine, "JobShouldTakeAtLeast"},
+	{SentenceJobLogShouldContain, typeOfEngine, "JobLogShouldContain"},
+	{SentenceJobLogShouldMatch, typeOfEngine, "JobLogShouldMatch"},
+	{SentenceJobShouldHaveAnArtifact, typeOfEngine, "JobShouldHaveAnArtifact"},
+	{SentenceJobShouldHaveTheArtifacts, typeOfEngine, "JobShouldHaveTheArtifacts"},
+	{SentenceNoJobShouldExist, typeOfNegatedEngine, "JobShouldExist"},
+	{SentenceJobLogShouldNotContain, typeOfNegatedEngine, "JobLogShouldContain"},
+	{SentenceJobLogShouldNotMatch, typeOfNegatedEngine, "JobLogShouldMatch"},
+	{SentenceWorkflowIsStartedOnMergeRequest, typeOfGitEngine, "WorkflowIsStartedOnMergeRequest"},
+	{SentenceWorkflowShouldBeTriggered, typeOfGitEngine, "WorkflowShouldBeTriggered"},
+	{SentenceNoWorkflowShouldBeTriggered, typeOfNegatedGitEngine, "WorkflowShouldBeTriggered"},
+}
+
+// embeds names the interface each contract embeds, whose sentences it inherits.
+var embeds = map[reflect.Type]reflect.Type{
+	typeOfGitEngine:        typeOfEngine,
+	typeOfNegatedGitEngine: typeOfNegatedEngine,
 }
 
 func TestSentenceCapturesOneGroupPerMethodArgument(t *testing.T) {
@@ -90,7 +99,7 @@ func TestSentenceCapturesOneGroupPerMethodArgument(t *testing.T) {
 }
 
 func TestSentenceCoversEveryMethod(t *testing.T) {
-	for _, api := range []reflect.Type{typeOfGitAPI, typeOfWorkflowAPI, typeOfNegatedWorkflowAPI} {
+	for _, api := range []reflect.Type{typeOfRepository, typeOfEngine, typeOfNegatedEngine, typeOfGitEngine, typeOfNegatedGitEngine} {
 		t.Run(api.Name(), func(t *testing.T) {
 			// Arrange
 			covered := coveredMethods(api)
@@ -98,7 +107,7 @@ func TestSentenceCoversEveryMethod(t *testing.T) {
 			// Act
 			var missing []string
 			for m := range api.Methods() {
-				if m.Name != "Not" && !covered[m.Name] {
+				if m.Name != "Not" && m.Name != "NotGit" && !covered[m.Name] {
 					missing = append(missing, m.Name)
 				}
 			}
@@ -109,11 +118,12 @@ func TestSentenceCoversEveryMethod(t *testing.T) {
 	}
 }
 
-// coveredMethods names the methods of api that sentenceCases pairs with a sentence.
+// coveredMethods names the methods of api, and of the interface it embeds, that
+// sentenceCases pairs with a sentence.
 func coveredMethods(api reflect.Type) map[string]bool {
 	covered := map[string]bool{}
 	for _, tc := range sentenceCases {
-		if tc.api == api {
+		if tc.api == api || tc.api == embeds[api] {
 			covered[tc.method] = true
 		}
 	}
@@ -144,12 +154,14 @@ func TestSentenceMatchesTheLanguageReference(t *testing.T) {
 		{"push with timeout and parameters", SentenceCommitIsPushed, `a commit is pushed, within 5m with parameters:`, []string{}},
 		{"merge request", SentenceMergeRequestIsOpenedInto, `a merge request is opened into "main"`, []string{"main"}},
 		{"merge request with timeout and parameters", SentenceMergeRequestIsOpenedInto, `a merge request is opened into "main", within 5m with parameters:`, []string{"main"}},
-		{"project", SentenceProject, `the project "group/x" on "internal-gitlab"`, []string{"group/x", "internal-gitlab"}},
+		{"project", SentenceProject, `the project "group/x"`, []string{"group/x"}},
 		{"using workflow", SentenceUsingWorkflow, `using workflow "build-template"`, []string{"build-template"}},
-		{"start with parameters", SentenceWorkflowIsStarted, `the workflow is started with parameters:`, []string{}},
+		{"workflow engine", SentenceWorkflowEngine, `the workflow engine "argo-prod"`, []string{"argo-prod"}},
+		{"start on the branch", SentenceWorkflowIsStartedOnBranch, `the workflow is started on the branch`, []string{}},
+		{"start on the commit with parameters", SentenceWorkflowIsStartedOnCommit, `the workflow is started on the commit, within 5m with parameters:`, []string{}},
+		{"start on the merge request", SentenceWorkflowIsStartedOnMergeRequest, `the workflow is started on the merge request with parameters:`, []string{}},
 		{"trigger job", SentenceUserTriggersJob, `a user triggers job "deploy"`, []string{"deploy"}},
 		{"trigger job once available", SentenceUserTriggersJob, `a user triggers job "deploy" once available within 10m with parameters:`, []string{"deploy"}},
-		{"new workflow for merge request", SentenceNewWorkflowIsRequestedForMergeRequest, `a new workflow is requested for the merge request`, []string{}},
 		{"workflow triggered", SentenceWorkflowShouldBeTriggered, `a workflow should be triggered, within 5m`, []string{}},
 		{"workflow status", SentenceWorkflowStatusShouldBe, `the workflow status should be SUCCEEDED, within 20m`, []string{"SUCCEEDED"}},
 		{"workflow at most", SentenceWorkflowShouldTakeAtMost, `the workflow should take at most 1h30m`, []string{"1h30m"}},
@@ -197,13 +209,14 @@ func TestSentenceRejectsAnotherForm(t *testing.T) {
 		{"a new branch is not a new branch matching", SentenceNewBranch, `a new branch matching "release/*" based on "main"`},
 		{"a push names no branch", SentenceCommitIsPushed, `a commit is pushed to "develop"`},
 		{"a merge request names no source", SentenceMergeRequestIsOpenedInto, `a merge request is opened from "develop" into "main"`},
-		{"the service keyword is gone", SentenceProject, `the project "group/x" on service "internal-gitlab"`},
-		{"submitted is now started", SentenceWorkflowIsStarted, `the workflow is submitted`},
+		{"the project names no service", SentenceProject, `the project "group/x" on "internal-gitlab"`},
+		{"a start names its target", SentenceWorkflowIsStartedOnBranch, `the workflow is started`},
+		{"the branch is not the commit", SentenceWorkflowIsStartedOnBranch, `the workflow is started on the commit`},
 		{"positive log is not negated", SentenceJobLogShouldContain, `job "unit-test" log should not contain "FAIL"`},
 		{"jobs is not jobs exactly", SentenceJobsShouldBe, `the jobs should be exactly:`},
 		{"trigger takes no plain within", SentenceUserTriggersJob, `a user triggers job "deploy", within 10m`},
 		{"the passive trigger is gone", SentenceUserTriggersJob, `job "deploy" is run`},
-		{"unquoted value", SentenceProject, `the project group/x on "internal-gitlab"`},
+		{"unquoted value", SentenceProject, `the project group/x`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

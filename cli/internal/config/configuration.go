@@ -5,19 +5,13 @@ import "time"
 // Configuration is the CLI configuration: everything about where and how a scenario
 // runs. A test never carries addresses, credentials, timeouts or cleanup.
 type Configuration struct {
-	// Services are the CI instances a scenario names, by name.
-	Services  map[string]Service `mapstructure:"services"`
-	Execution Execution          `mapstructure:"execution"`
-	Plugins   Plugins            `mapstructure:"plugins"`
-	Log       Log                `mapstructure:"log"`
-}
-
-// Service is one CI instance. Type names a built-in workflow adapter (gitlab, github,
-// argo) or an external plugin; Settings holds every other key, read by that adapter.
-type Service struct {
-	Type     string         `mapstructure:"type"`
-	URL      string         `mapstructure:"url"`
-	Settings map[string]any `mapstructure:",remain"`
+	// Repository is the one Git host every scenario works on.
+	Repository Repository `mapstructure:"repository"`
+	// Engines are the workflow engines a scenario names with `the workflow engine`.
+	Engines   map[string]Engine `mapstructure:"engines"`
+	Execution Execution         `mapstructure:"execution"`
+	Plugins   Plugins           `mapstructure:"plugins"`
+	Log       Log               `mapstructure:"log"`
 }
 
 // Execution is how every scenario is executed: how long its expectations are checked
