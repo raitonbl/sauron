@@ -1,0 +1,102 @@
+package telemetry
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/trace"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
+)
+
+// roundTripper answers every request with its response and error.
+type roundTripper struct {
+	resp *http.Response
+	err  error
+}
+
+func (r roundTripper) RoundTrip(*http.Request) (*http.Response, error) { return r.resp, r.err }
+
+func TestNewHTTPClient(t *testing.T) {
+	// Arrange
+	logger := zap.NewNop()
+
+	// Act
+	c := newHTTPClient(logger)
+
+	// Assert
+	assert.IsType(t, &otelhttp.Transport{}, c.Transport, "every request records a span")
+	assert.Zero(t, c.Timeout, "the request's ctx bounds it")
+}
+
+func TestLoggingTransportRoundTrip(t *testing.T) {
+	errDial := errors.New("connection refused")
+	sc := trace.NewSpanContext(trace.SpanContextConfig{TraceID: trace.TraceID{1}, SpanID: trace.SpanID{2}, TraceFlags: trace.FlagsSampled})
+	tests := []struct {
+		name       string
+		ctx        func(context.Context) context.Context
+		next       roundTripper
+		wantMsg    string
+		wantFields map[string]any
+		wantErr    error
+	}{
+		{
+			name:       "a response",
+			next:       roundTripper{resp: &http.Response{StatusCode: http.StatusCreated}},
+			wantMsg:    "http request",
+			wantFields: map[string]any{"http.request.method": "POST", "url.full": "https://gitlab.local/api/v4/projects", "http.response.status_code": int64(http.StatusCreated)},
+		},
+		{
+			name:       "a failure",
+			next:       roundTripper{err: errDial},
+			wantMsg:    "http request failed",
+			wantFields: map[string]any{"http.request.method": "POST", "error": errDial.Error()},
+			wantErr:    errDial,
+		},
+		{
+			name:       "inside a span",
+			ctx:        func(ctx context.Context) context.Context { return trace.ContextWithSpanContext(ctx, sc) },
+			next:       roundTripper{resp: &http.Response{StatusCode: http.StatusOK}},
+			wantMsg:    "http request",
+			wantFields: map[string]any{"trace.id": sc.TraceID().String(), "span.id": sc.SpanID().String()},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			core, logs := observer.New(zapcore.DebugLevel)
+			transport := &loggingTransport{next: tt.next, logger: zap.New(core)}
+			ctx := t.Context()
+			if tt.ctx != nil {
+				ctx = tt.ctx(ctx)
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://user:secret@gitlab.local/api/v4/projects?private_token=t", http.NoBody)
+			require.NoError(t, err)
+
+			// Act
+			resp, err := transport.RoundTrip(req)
+
+			// Assert
+			require.ErrorIs(t, err, tt.wantErr)
+			if tt.wantErr == nil {
+				assert.Same(t, tt.next.resp, resp)
+			}
+			require.Equal(t, 1, logs.Len())
+			entry := logs.All()[0]
+			assert.Equal(t, zapcore.DebugLevel, entry.Level)
+			assert.Equal(t, tt.wantMsg, entry.Message)
+			fields := entry.ContextMap()
+			for k, v := range tt.wantFields {
+				assert.Equal(t, v, fields[k], k)
+			}
+			assert.NotContains(t, fields["url.full"], "secret", "no credentials")
+			assert.NotContains(t, fields["url.full"], "private_token", "no query")
+		})
+	}
+}
