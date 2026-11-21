@@ -9,12 +9,6 @@ import (
 
 type Factory interface {
 	New(Configuration) (Extension, error)
-	Capabilities(ctx context.Context) ([]Expression, error)
-}
-
-type Expression struct {
-	Pattern   string
-	Operation string
 }
 
 type Configuration struct{ Settings map[string]any }
@@ -22,6 +16,12 @@ type Configuration struct{ Settings map[string]any }
 type Extension interface {
 	io.Closer
 	Execute(context.Context, Request) (Response, error)
+	Capabilities(ctx context.Context) ([]Expression, error)
+}
+
+type Expression struct {
+	Pattern   string
+	Operation string
 }
 
 type Input struct {
