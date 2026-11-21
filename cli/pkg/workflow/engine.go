@@ -7,9 +7,7 @@ import (
 	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
-type EngineFactory interface {
-	New(plugin.State) (Engine, error)
-}
+type EngineFactory func(plugin.State) (Engine, error)
 
 // Engine runs workflows: it starts one when the scenario says so, and checks the
 // workflow, its jobs, their logs and artifacts. It reads the branch, commit and merge
@@ -84,15 +82,12 @@ type NegatedEngine interface {
 	JobLogShouldMatch(ctx context.Context, job, regex string) error
 }
 
-// GitEngine is the repository's own CI (GitLab CI, GitHub Actions), configured with
-// `$ref: repository`: an Engine that also starts workflows by itself on Git events, and
-// runs merge request workflows.
 type GitEngine interface {
 	Engine
 
 	// WorkflowIsStartedOnMergeRequest implements `When the workflow is started on the
 	// merge request`: a merge request workflow for the merge request of the scenario.
-	WorkflowIsStartedOnMergeRequest(ctx context.Context, params *godog.Table) (context.Context, error)
+	WorkflowIsStartedOnMergeRequest(ctx context.Context) (context.Context, error)
 	// WorkflowShouldBeTriggered implements `Then a workflow should be triggered`: a
 	// workflow the engine started on the last Git event.
 	WorkflowShouldBeTriggered(ctx context.Context) error

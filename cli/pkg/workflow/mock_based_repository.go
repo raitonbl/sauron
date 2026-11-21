@@ -83,13 +83,13 @@ func (m *MockBasedRepository) GoToolchainInIsStagedAs(ctx context.Context, path 
 	return nextContext(args, ctx), args.Error(1)
 }
 
-func (m *MockBasedRepository) CommitIsPushed(ctx context.Context, params *godog.Table) (context.Context, error) {
-	args := m.Called(ctx, params)
+func (m *MockBasedRepository) CommitIsPushed(ctx context.Context) (context.Context, error) {
+	args := m.Called(ctx)
 	return nextContext(args, ctx), args.Error(1)
 }
 
-func (m *MockBasedRepository) MergeRequestIsOpenedInto(ctx context.Context, into string, params *godog.Table) (context.Context, error) {
-	args := m.Called(ctx, into, params)
+func (m *MockBasedRepository) MergeRequestIsOpenedInto(ctx context.Context, into string) (context.Context, error) {
+	args := m.Called(ctx, into)
 	return nextContext(args, ctx), args.Error(1)
 }
 

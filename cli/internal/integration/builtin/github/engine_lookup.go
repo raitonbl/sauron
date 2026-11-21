@@ -36,7 +36,7 @@ type trigger struct {
 // workflow is a workflow file, and `using workflow` matches its name (its `name:`, or
 // its path when it has none).
 type finder struct {
-	e *Engine
+	e *CI
 }
 
 func (f finder) Require() error {

@@ -12,8 +12,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/cucumber/godog"
-
 	"github.com/delfimarime/hecate/cli/pkg/kit/pattern"
 	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
@@ -121,8 +119,6 @@ type Commit struct {
 type Config struct {
 	// Prefix names the provider in errors.
 	Prefix string
-	// Unsupported is the provider's error for what it cannot do.
-	Unsupported error
 }
 
 // Worktree implements the repository sentences of workflow.Repository but Project,
@@ -251,10 +247,7 @@ func (w *Worktree) NewBranchMatching(ctx context.Context, glob, base string) (co
 // CommitIsPushed implements `When a commit is pushed`: the staged changes go to the
 // branch the scenario works on. With no branch named, that is the source branch of
 // the merge request, and the event is a merge request event; otherwise a push.
-func (w *Worktree) CommitIsPushed(ctx context.Context, params *godog.Table) (context.Context, error) {
-	if params != nil {
-		return ctx, w.noParameters()
-	}
+func (w *Worktree) CommitIsPushed(ctx context.Context) (context.Context, error) {
 	if err := w.host.Require(); err != nil {
 		return ctx, err //nolint:wrapcheck // the host's own error, already prefixed
 	}
@@ -277,8 +270,8 @@ func (w *Worktree) CommitIsPushed(ctx context.Context, params *godog.Table) (con
 // {{.target}}`, from the branch the scenario works on. Staged changes are committed
 // first; a new branch needs them, since it would not differ from its base. With none,
 // on an existing branch, the merge request is opened in place on its last commit.
-func (w *Worktree) MergeRequestIsOpenedInto(ctx context.Context, into string, params *godog.Table) (context.Context, error) {
-	if err := w.beforeOpening(params); err != nil {
+func (w *Worktree) MergeRequestIsOpenedInto(ctx context.Context, into string) (context.Context, error) {
+	if err := w.beforeOpening(); err != nil {
 		return ctx, err
 	}
 	b, err := w.workingBranch()
@@ -296,12 +289,6 @@ func (w *Worktree) MergeRequestIsOpenedInto(ctx context.Context, into string, pa
 	}
 	w.mergeRequest = &mr
 	return ctx, w.record(plugin.GitRef{Branch: b.name, SHA: mr.SHA, MergeRequest: mr.ID, Event: plugin.EventMergeRequest, At: mr.At})
-}
-
-// noParameters is the error of a Git action given parameters: a push or a merge
-// request carries no variables.
-func (w *Worktree) noParameters() error {
-	return fmt.Errorf("%w: a commit or a merge request carries no parameters", w.cfg.Unsupported)
 }
 
 // workingBranch returns the branch the scenario works on: the one the context named,
@@ -334,10 +321,7 @@ func (w *Worktree) beforeBranch() error {
 }
 
 // beforeOpening checks a merge request can be opened.
-func (w *Worktree) beforeOpening(params *godog.Table) error {
-	if params != nil {
-		return w.noParameters()
-	}
+func (w *Worktree) beforeOpening() error {
 	if err := w.host.Require(); err != nil {
 		return err //nolint:wrapcheck // the host's own error, already prefixed
 	}

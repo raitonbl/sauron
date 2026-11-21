@@ -1,6 +1,5 @@
 // Package github is the built-in GitHub provider: a Repository on a GitHub repository
-// and, configured with `$ref: repository`, GitHub Actions as its GitEngine. Both reach
-// GitHub through one client and share a scenario's state.
+// and CI, the GitHub Actions of `$ref: repository`.
 package github
 
 import (
@@ -34,13 +33,6 @@ var errStages = fmt.Errorf("%w: GitHub jobs have no stage", ErrUnsupported)
 // on GitHub waits on an approval, which takes none.
 var errApprovalParameters = fmt.Errorf("%w: approving a deployment takes no parameters", ErrUnsupported)
 
-// Repository drives a GitHub repository: it implements workflow.Repository. Every
-// sentence but Project comes from worktree.Worktree, which reaches GitHub through host
-// and records the Git ref of what it did in the scenario's plugin.State, where any
-// engine reads it. The language calls a pull request a merge request.
-//
-// A sentence that returns a context returns the one it was given, since godog refuses
-// a nil one.
 type Repository struct {
 	*worktree.Worktree
 
@@ -49,57 +41,43 @@ type Repository struct {
 	state  *State
 }
 
-// Engine drives GitHub Actions: it implements workflow.GitEngine, and its negated
-// forms (Not, NotGit) implement workflow.NegatedEngine and workflow.NegatedGitEngine.
-// The workflow and job expectations come from expect.Expectations, reading GitHub
-// through source. A workflow is a workflow run.
-type Engine struct {
+// CI embeds the scenario's *Repository, so the CI and the repository share the
+// worktree, the client and the provider's state.
+type CI struct {
+	*Repository
 	runs.Core[int64, trigger]
-
-	client *gh.Client
-	shared plugin.State
-	state  *State
-	// tree is the repository's worktree: a workflow cannot start on a branch it has
-	// not created yet.
-	tree *worktree.Worktree
 }
 
-// NewRepository returns a Repository that reaches GitHub through client and records
-// Git refs in shared. A scenario gets a new value, so scenarios never share state.
 func NewRepository(client *gh.Client, shared plugin.State) *Repository {
 	r := &Repository{client: client, shared: shared, state: &State{}}
-	r.Worktree = worktree.New(host{r}, shared, worktree.Config{Prefix: "github", Unsupported: ErrUnsupported})
+	r.Worktree = worktree.New(host{r}, shared, worktree.Config{Prefix: "github"})
 	return r
 }
 
-// Engine returns GitHub Actions on the repository: the engine of `$ref: repository`.
-// It shares the client and the scenario's state.
-func (r *Repository) Engine() *Engine {
-	e := &Engine{client: r.client, shared: r.shared, state: r.state, tree: r.Worktree}
-	e.Core = runs.NewCore(
-		expect.New("github", source{e},
+func NewCI(client *gh.Client, shared plugin.State) *CI {
+	c := &CI{Repository: NewRepository(client, shared)}
+	c.Core = runs.NewCore(
+		expect.New("github", source{c},
 			expect.WithoutStages(errStages),
 			expect.WithoutTriggerParameters(errApprovalParameters),
 		),
-		runs.New[int64, trigger](finder{e}, r.shared, runs.Config{Prefix: "github"}),
+		runs.New[int64, trigger](finder{c}, shared, runs.Config{Prefix: "github"}),
 	)
-	return e
+	return c
 }
 
 // Not returns the negated form of the expectations that have one.
-func (e *Engine) Not() workflow.NegatedEngine {
+func (e *CI) Not() workflow.NegatedEngine {
 	return e.negated()
 }
 
 // NotGit returns the negated form of the expectations a GitEngine adds.
-func (e *Engine) NotGit() workflow.NegatedGitEngine {
+func (e *CI) NotGit() workflow.NegatedGitEngine {
 	return e.negated()
 }
 
-// negated returns an Engine with the negated flag set, sharing the client and the
-// state, so a negated expectation reads the same workflow as the positive ones. A
-// value that is already negated is returned as it is.
-func (e *Engine) negated() *Engine {
+// negated copies only Core: the copy keeps the same *Repository.
+func (e *CI) negated() *CI {
 	if e.IsNegated() {
 		return e
 	}

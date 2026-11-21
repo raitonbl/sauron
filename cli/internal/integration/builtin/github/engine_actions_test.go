@@ -114,19 +114,19 @@ func TestEngineWorkflowIsStartedOnBranchRejections(t *testing.T) {
 	tests := []struct {
 		name    string
 		using   string
-		setup   func(*Engine, *fakeGitHub)
+		setup   func(*CI, *fakeGitHub)
 		params  *godog.Table
 		wantErr error
 	}{
-		{name: "more than one workflow", setup: func(_ *Engine, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: runs.ErrAmbiguousWorkflow},
-		{name: "no workflow", using: "deploy", setup: func(_ *Engine, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: runs.ErrNoWorkflowMatches},
-		{name: "a disabled workflow", using: "nightly", setup: func(_ *Engine, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: runs.ErrNoWorkflowMatches},
+		{name: "more than one workflow", setup: func(_ *CI, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: runs.ErrAmbiguousWorkflow},
+		{name: "no workflow", using: "deploy", setup: func(_ *CI, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: runs.ErrNoWorkflowMatches},
+		{name: "a disabled workflow", using: "nightly", setup: func(_ *CI, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: runs.ErrNoWorkflowMatches},
 		{
 			name:    "a new branch not yet created",
-			setup:   func(e *Engine, _ *fakeGitHub) { _, _ = e.tree.NewBranch(t.Context(), "x", "main") },
+			setup:   func(e *CI, _ *fakeGitHub) { _, _ = e.NewBranch(t.Context(), "x", "main") },
 			wantErr: worktree.ErrBranchNotCreated,
 		},
-		{name: "a bad table", setup: func(*Engine, *fakeGitHub) {}, params: gherkinTable([]string{"key", "value"}), wantErr: table.ErrInvalid},
+		{name: "a bad table", setup: func(*CI, *fakeGitHub) {}, params: gherkinTable([]string{"key", "value"}), wantErr: table.ErrInvalid},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -204,7 +204,7 @@ func TestEngineWorkflowIsStartedOnMergeRequestIsUnsupported(t *testing.T) {
 	e, _ := newEngine(t)
 
 	// Act
-	_, err := e.WorkflowIsStartedOnMergeRequest(t.Context(), nil)
+	_, err := e.WorkflowIsStartedOnMergeRequest(t.Context())
 
 	// Assert
 	require.ErrorIs(t, err, ErrUnsupported)

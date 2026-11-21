@@ -97,8 +97,8 @@ func (m *MockBasedGitEngine) Not() NegatedEngine {
 	return not
 }
 
-func (m *MockBasedGitEngine) WorkflowIsStartedOnMergeRequest(ctx context.Context, params *godog.Table) (context.Context, error) {
-	args := m.Called(ctx, params)
+func (m *MockBasedGitEngine) WorkflowIsStartedOnMergeRequest(ctx context.Context) (context.Context, error) {
+	args := m.Called(ctx)
 	return nextContext(args, ctx), args.Error(1)
 }
 

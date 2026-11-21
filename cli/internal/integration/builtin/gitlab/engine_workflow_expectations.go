@@ -9,13 +9,13 @@ import (
 
 // WorkflowShouldHaveAnArtifact implements `Then the workflow should have an artifact
 // {{.artifact}}`. GitLab stores artifacts on jobs, so it is an error.
-func (*Engine) WorkflowShouldHaveAnArtifact(context.Context, string) error {
+func (*CI) WorkflowShouldHaveAnArtifact(context.Context, string) error {
 	return errWorkflowArtifacts
 }
 
 // WorkflowShouldHaveTheArtifacts implements `Then the workflow should have the
 // artifacts:`. GitLab stores artifacts on jobs, so it is an error.
-func (*Engine) WorkflowShouldHaveTheArtifacts(context.Context, *godog.Table) error {
+func (*CI) WorkflowShouldHaveTheArtifacts(context.Context, *godog.Table) error {
 	return errWorkflowArtifacts
 }
 

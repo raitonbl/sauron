@@ -12,11 +12,13 @@ import (
 	"github.com/stretchr/testify/mock"
 	"go.uber.org/zap"
 
+	"github.com/delfimarime/hecate/cli/internal/integration/builtin"
 	"github.com/delfimarime/hecate/cli/internal/integration/plugin"
+	sharedstate "github.com/delfimarime/hecate/cli/pkg/plugin"
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
 
-// recorder is a stepper that keeps the step function of every sentence.
+// recorder is a stepRegistry that keeps the step function of every sentence.
 type recorder map[string]any
 
 func (r recorder) Step(expr, stepFunc any) {
@@ -42,15 +44,18 @@ func expectEvery(m *mock.Mock, api reflect.Type) {
 	}
 }
 
-// call calls stepFunc with t's ctx and the zero value of every other argument.
-func call(t *testing.T, stepFunc any) {
+// call calls stepFunc with t's ctx and the zero value of every other argument, and
+// returns its error.
+func call(t *testing.T, stepFunc any) error {
 	t.Helper()
 	typ := reflect.TypeOf(stepFunc)
 	in := []reflect.Value{reflect.ValueOf(t.Context())}
 	for i := 1; i < typ.NumIn(); i++ {
 		in = append(in, reflect.Zero(typ.In(i)))
 	}
-	reflect.ValueOf(stepFunc).Call(in)
+	out := reflect.ValueOf(stepFunc).Call(in)
+	err, _ := out[len(out)-1].Interface().(error)
+	return err
 }
 
 // contracts returns a repository and an engine (a GitEngine when git) that answer
@@ -82,7 +87,7 @@ func assertCalls(t *testing.T, stepFunc any, want *mock.Mock, mocks map[reflect.
 	for _, m := range mocks {
 		m.Calls = nil
 	}
-	call(t, stepFunc)
+	assert.NoError(t, call(t, stepFunc), method)
 	calls := 0
 	seen := map[*mock.Mock]bool{}
 	for _, m := range mocks {
@@ -120,14 +125,15 @@ func TestBind(t *testing.T) {
 			for _, tc := range sentenceCases {
 				m, ok := mocks[tc.api]
 				stepFunc, bound := steps[string(tc.sentence)]
-				if !ok {
-					assert.False(t, bound, "%s.%s is bound", tc.api.Name(), tc.method)
+				want++
+				if !assert.True(t, bound, "%s.%s is not bound", tc.api.Name(), tc.method) {
 					continue
 				}
-				want++
-				if assert.True(t, bound, "%s.%s is not bound", tc.api.Name(), tc.method) {
-					assertCalls(t, stepFunc, m, mocks, tc.method)
+				if !ok { // a Git-only sentence on a plain engine
+					assert.ErrorIs(t, call(t, stepFunc), ErrNotGitEngine, "%s.%s", tc.api.Name(), tc.method)
+					continue
 				}
+				assertCalls(t, stepFunc, m, mocks, tc.method)
 			}
 			assert.Len(t, steps, want, "no sentence beyond the grammar")
 		})
@@ -144,10 +150,11 @@ func plainEngine() *workflow.MockBasedEngine {
 const boundFeature = `Feature: bound
   Scenario: push
     Given the project "group/x"
-    When a commit is pushed with parameters:
+    When a commit is pushed
+    And the workflow is started on the branch with parameters:
       | name | value |
       | ref  | main  |
-    And the workflow is started on the branch
+    And the workflow is started on the commit
     Then job "build" should exist
 `
 
@@ -155,38 +162,61 @@ func TestNewInitializer(t *testing.T) {
 	errBoom := errors.New("boom")
 	tests := []struct {
 		name       string
-		setup      func(r *workflow.MockBasedRepositoryFactory, e *workflow.MockBasedEngineFactory, reg *plugin.MockBasedRegistry)
+		setup      func(reg *plugin.MockBasedRegistry) (builtin.Driver, error)
 		wantStatus int
 	}{
 		{
-			name: "every step bound",
-			setup: func(r *workflow.MockBasedRepositoryFactory, e *workflow.MockBasedEngineFactory, reg *plugin.MockBasedRegistry) {
+			name: "a repository and an engine",
+			setup: func(reg *plugin.MockBasedRegistry) (builtin.Driver, error) {
 				repo := &workflow.MockBasedRepository{}
 				repo.On("Project", mock.Anything, "group/x").Return(nil, nil).Once()
-				repo.On("CommitIsPushed", mock.Anything, mock.MatchedBy(func(p *godog.Table) bool { return len(p.Rows) == 2 })).Return(nil, nil).Once()
+				repo.On("CommitIsPushed", mock.Anything).Return(nil, nil).Once()
 				engine := plainEngine()
-				engine.On("WorkflowIsStartedOnBranch", mock.Anything, (*godog.Table)(nil)).Return(nil, nil).Once()
+				engine.On("WorkflowIsStartedOnBranch", mock.Anything, mock.MatchedBy(func(p *godog.Table) bool { return len(p.Rows) == 2 })).Return(nil, nil).Once()
+				engine.On("WorkflowIsStartedOnCommit", mock.Anything, (*godog.Table)(nil)).Return(nil, nil).Once()
 				engine.On("JobShouldExist", mock.Anything, "build").Return(nil).Once()
-				r.On("New", mock.Anything).Return(repo, nil)
-				e.On("New", mock.Anything).Return(engine, nil)
 				reg.On("BindTo", mock.Anything).Return(nil)
+				return struct {
+					workflow.Repository
+					workflow.Engine
+				}{repo, engine}, nil
 			},
 		},
 		{
-			name: "no repository",
-			setup: func(r *workflow.MockBasedRepositoryFactory, e *workflow.MockBasedEngineFactory, reg *plugin.MockBasedRegistry) {
-				r.On("New", mock.Anything).Return(nil, errBoom)
-				e.On("New", mock.Anything).Return(plainEngine(), nil)
+			name: "the repository's CI",
+			setup: func(reg *plugin.MockBasedRegistry) (builtin.Driver, error) {
+				repo := &workflow.MockBasedRepository{}
+				repo.On("Project", mock.Anything, "group/x").Return(nil, nil).Once()
+				repo.On("CommitIsPushed", mock.Anything).Return(nil, nil).Once()
+				git := &workflow.MockBasedGitEngine{}
+				git.On("Not").Return(&workflow.MockBasedNegatedEngine{})
+				git.On("NotGit").Return(&workflow.MockBasedNegatedGitEngine{})
+				git.On("WorkflowIsStartedOnBranch", mock.Anything, mock.Anything).Return(nil, nil).Once()
+				git.On("WorkflowIsStartedOnCommit", mock.Anything, (*godog.Table)(nil)).Return(nil, nil).Once()
+				git.On("JobShouldExist", mock.Anything, "build").Return(nil).Once()
 				reg.On("BindTo", mock.Anything).Return(nil)
+				return struct {
+					workflow.Repository
+					workflow.GitEngine
+				}{repo, git}, nil
+			},
+		},
+		{
+			name: "no driver",
+			setup: func(reg *plugin.MockBasedRegistry) (builtin.Driver, error) {
+				reg.On("BindTo", mock.Anything).Return(nil)
+				return nil, errBoom
 			},
 			wantStatus: 1,
 		},
 		{
 			name: "plugins that cannot bind",
-			setup: func(r *workflow.MockBasedRepositoryFactory, e *workflow.MockBasedEngineFactory, reg *plugin.MockBasedRegistry) {
-				r.On("New", mock.Anything).Return(&workflow.MockBasedRepository{}, nil)
-				e.On("New", mock.Anything).Return(plainEngine(), nil)
+			setup: func(reg *plugin.MockBasedRegistry) (builtin.Driver, error) {
 				reg.On("BindTo", mock.Anything).Return(errBoom)
+				return struct {
+					workflow.Repository
+					workflow.Engine
+				}{&workflow.MockBasedRepository{}, plainEngine()}, nil
 			},
 			wantStatus: 1,
 		},
@@ -194,10 +224,11 @@ func TestNewInitializer(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			repositories, engines, registry := &workflow.MockBasedRepositoryFactory{}, &workflow.MockBasedEngineFactory{}, &plugin.MockBasedRegistry{}
-			tt.setup(repositories, engines, registry)
+			registry := &plugin.MockBasedRegistry{}
+			driver, err := tt.setup(registry)
+			drivers := func(sharedstate.State) (builtin.Driver, error) { return driver, err }
 			suite := godog.TestSuite{
-				ScenarioInitializer: newInitializer(zap.NewNop(), registry, engines, repositories),
+				ScenarioInitializer: newInitializer(zap.NewNop(), registry, drivers),
 				Options: &godog.Options{
 					DefaultContext:  t.Context(),
 					Strict:          true,
@@ -213,7 +244,20 @@ func TestNewInitializer(t *testing.T) {
 
 			// Assert
 			assert.Equal(t, tt.wantStatus, status)
-			mock.AssertExpectationsForObjects(t, repositories, engines, registry)
+			mock.AssertExpectationsForObjects(t, append(partsOf(driver), registry)...)
 		})
 	}
+}
+
+// partsOf returns the values a test driver, a struct of interfaces, is made of.
+func partsOf(driver builtin.Driver) []any {
+	if driver == nil {
+		return nil
+	}
+	v := reflect.ValueOf(driver)
+	parts := make([]any, v.NumField())
+	for i := range parts {
+		parts[i] = v.Field(i).Interface()
+	}
+	return parts
 }

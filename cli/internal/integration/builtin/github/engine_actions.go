@@ -25,11 +25,11 @@ const dispatchSlack = time.Minute
 // WorkflowIsStartedOnBranch implements `When the workflow is started on the branch`:
 // a workflow dispatch on the branch the scenario works on, or the repository's
 // default branch when the context names none, with the parameters as inputs.
-func (e *Engine) WorkflowIsStartedOnBranch(ctx context.Context, params *godog.Table) (context.Context, error) {
+func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, params *godog.Table) (context.Context, error) {
 	if e.state.project == nil {
 		return ctx, ErrNoProject
 	}
-	branch, err := e.StartBranch(e.tree, e.state.project.GetDefaultBranch())
+	branch, err := e.StartBranch(e.Worktree, e.state.project.GetDefaultBranch())
 	if err != nil {
 		return ctx, err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
@@ -40,7 +40,7 @@ func (e *Engine) WorkflowIsStartedOnBranch(ctx context.Context, params *godog.Ta
 // WorkflowIsStartedOnCommit implements `When the workflow is started on the commit`.
 // GitHub dispatches on a branch, not a commit: it dispatches on the commit's branch,
 // and fails if that run runs on another commit.
-func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Table) (context.Context, error) {
+func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Table) (context.Context, error) {
 	if e.state.project == nil {
 		return ctx, ErrNoProject
 	}
@@ -62,7 +62,7 @@ func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Ta
 // WorkflowIsStartedOnMergeRequest implements `When the workflow is started on the
 // merge request`. GitHub has no equivalent: a pull request run starts only on a pull
 // request event.
-func (e *Engine) WorkflowIsStartedOnMergeRequest(ctx context.Context, _ *godog.Table) (context.Context, error) {
+func (e *CI) WorkflowIsStartedOnMergeRequest(ctx context.Context) (context.Context, error) {
 	return ctx, fmt.Errorf("%w: GitHub cannot start a workflow on a pull request: push a commit to it instead", ErrUnsupported)
 }
 
@@ -70,7 +70,7 @@ func (e *Engine) WorkflowIsStartedOnMergeRequest(ctx context.Context, _ *godog.T
 // inputs, and returns its run. GitHub returns the run; an older Enterprise Server does
 // not, and the run is then found by its workflow, branch and, when known, commit, and
 // dispatch returns 0.
-func (e *Engine) dispatch(ctx context.Context, branch, sha string, params *godog.Table) (int64, error) {
+func (e *CI) dispatch(ctx context.Context, branch, sha string, params *godog.Table) (int64, error) {
 	inputs, err := readInputs(params)
 	if err != nil {
 		return 0, err
@@ -93,7 +93,7 @@ func (e *Engine) dispatch(ctx context.Context, branch, sha string, params *godog
 }
 
 // dispatched returns the one active workflow the scenario uses.
-func (e *Engine) dispatched(ctx context.Context) (*gh.Workflow, error) {
+func (e *CI) dispatched(ctx context.Context) (*gh.Workflow, error) {
 	wfs, _, err := e.client.Actions.ListWorkflows(ctx, e.state.owner, e.state.name, &gh.ListOptions{PerPage: 100})
 	if err != nil {
 		return nil, fmt.Errorf("github: workflows: %w", err)

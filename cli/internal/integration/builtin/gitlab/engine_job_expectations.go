@@ -15,13 +15,13 @@ import (
 // JobShouldHaveAnArtifact implements `Then job {{.job}} should have an artifact
 // {{.artifact}}`. On GitLab an artifact is a file path in the job's artifacts. It
 // waits until the job has finished, since artifacts are uploaded at its end.
-func (e *Engine) JobShouldHaveAnArtifact(ctx context.Context, job, artifact string) error {
+func (e *CI) JobShouldHaveAnArtifact(ctx context.Context, job, artifact string) error {
 	return e.jobShouldHaveArtifacts(ctx, job, []string{artifact})
 }
 
 // JobShouldHaveTheArtifacts implements `Then job {{.job}} should have the artifacts:`
 // and its table with an artifact column.
-func (e *Engine) JobShouldHaveTheArtifacts(ctx context.Context, job string, artifacts *godog.Table) error {
+func (e *CI) JobShouldHaveTheArtifacts(ctx context.Context, job string, artifacts *godog.Table) error {
 	paths, err := e.ArtifactNames(artifacts)
 	if err != nil {
 		return err //nolint:wrapcheck // already prefixed
@@ -29,7 +29,7 @@ func (e *Engine) JobShouldHaveTheArtifacts(ctx context.Context, job string, arti
 	return e.jobShouldHaveArtifacts(ctx, job, paths)
 }
 
-func (e *Engine) jobShouldHaveArtifacts(ctx context.Context, job string, paths []string) error {
+func (e *CI) jobShouldHaveArtifacts(ctx context.Context, job string, paths []string) error {
 	return e.AwaitJobs(ctx, job, func(jobs []expect.Job) (string, bool, error) {
 		if pending, done, err := expect.AllFinished(jobs); err != nil || !done {
 			return pending, false, err
@@ -51,7 +51,7 @@ func (e *Engine) jobShouldHaveArtifacts(ctx context.Context, job string, paths [
 }
 
 // jobLog returns a job's log as far as GitLab has it.
-func (e *Engine) jobLog(ctx context.Context, j expect.Job) (string, error) {
+func (e *CI) jobLog(ctx context.Context, j expect.Job) (string, error) {
 	r, _, err := e.client.Jobs.GetTraceFile(e.state.project.ID, j.ID, gl.WithContext(ctx))
 	if err != nil {
 		return "", fmt.Errorf("gitlab: log of job %s: %w", j.Name, err)

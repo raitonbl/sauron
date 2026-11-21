@@ -14,7 +14,7 @@ import (
 // source reads the workflow the expectations refer to from GitLab, for
 // expect.Expectations: a pipeline and its jobs.
 type source struct {
-	e *Engine
+	e *CI
 }
 
 func (s source) Require() error {

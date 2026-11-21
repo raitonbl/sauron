@@ -20,11 +20,11 @@ var (
 // WorkflowIsStartedOnBranch implements `When the workflow is started on the branch`:
 // it creates a pipeline on the branch the scenario works on, or the project's default
 // branch when the context names none, with the parameters as variables.
-func (e *Engine) WorkflowIsStartedOnBranch(ctx context.Context, params *godog.Table) (context.Context, error) {
+func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, params *godog.Table) (context.Context, error) {
 	if e.state.project == nil {
 		return ctx, ErrNoProject
 	}
-	branch, err := e.StartBranch(e.tree, e.state.project.DefaultBranch)
+	branch, err := e.StartBranch(e.Worktree, e.state.project.DefaultBranch)
 	if err != nil {
 		return ctx, err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
@@ -38,7 +38,7 @@ func (e *Engine) WorkflowIsStartedOnBranch(ctx context.Context, params *godog.Ta
 // WorkflowIsStartedOnCommit implements `When the workflow is started on the commit`.
 // GitLab starts pipelines on a branch, not a commit: it creates one on the commit's
 // branch, and fails if that pipeline runs on another commit.
-func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Table) (context.Context, error) {
+func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Table) (context.Context, error) {
 	if e.state.project == nil {
 		return ctx, ErrNoProject
 	}
@@ -57,11 +57,8 @@ func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Ta
 }
 
 // WorkflowIsStartedOnMergeRequest implements `When the workflow is started on the
-// merge request`. GitLab's API takes no parameters for it.
-func (e *Engine) WorkflowIsStartedOnMergeRequest(ctx context.Context, params *godog.Table) (context.Context, error) {
-	if params != nil {
-		return ctx, fmt.Errorf("%w: GitLab's API cannot pass parameters to a merge request pipeline", ErrUnsupported)
-	}
+// merge request`.
+func (e *CI) WorkflowIsStartedOnMergeRequest(ctx context.Context) (context.Context, error) {
 	if e.state.project == nil {
 		return ctx, ErrNoProject
 	}
@@ -80,7 +77,7 @@ func (e *Engine) WorkflowIsStartedOnMergeRequest(ctx context.Context, params *go
 }
 
 // createPipeline creates a pipeline on branch, with the parameters as variables.
-func (e *Engine) createPipeline(ctx context.Context, branch string, params *godog.Table) (*gl.Pipeline, error) {
+func (e *CI) createPipeline(ctx context.Context, branch string, params *godog.Table) (*gl.Pipeline, error) {
 	opts := &gl.CreatePipelineOptions{Ref: new(branch)}
 	if params != nil {
 		ps, err := readParameters(params)

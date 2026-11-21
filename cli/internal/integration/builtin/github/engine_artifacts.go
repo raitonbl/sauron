@@ -13,13 +13,13 @@ var errJobArtifacts = fmt.Errorf("%w: artifacts belong to the workflow on GitHub
 
 // WorkflowShouldHaveAnArtifact implements `Then the workflow should have an artifact
 // {{.artifact}}`: an artifact of the run, by name, once the run has finished.
-func (e *Engine) WorkflowShouldHaveAnArtifact(ctx context.Context, artifact string) error {
+func (e *CI) WorkflowShouldHaveAnArtifact(ctx context.Context, artifact string) error {
 	return e.AwaitArtifacts(ctx, []string{artifact}, e.artifacts)
 }
 
 // WorkflowShouldHaveTheArtifacts implements `Then the workflow should have the
 // artifacts:` and its table with an artifact column.
-func (e *Engine) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts *godog.Table) error {
+func (e *CI) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts *godog.Table) error {
 	names, err := e.ArtifactNames(artifacts)
 	if err != nil {
 		return err //nolint:wrapcheck // already prefixed
@@ -28,7 +28,7 @@ func (e *Engine) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts *
 }
 
 // artifacts returns the names of the run's artifacts.
-func (e *Engine) artifacts(ctx context.Context) ([]string, error) {
+func (e *CI) artifacts(ctx context.Context) ([]string, error) {
 	run, _ := e.Known()
 	opts := &gh.ListOptions{PerPage: 100}
 	var names []string
@@ -49,12 +49,12 @@ func (e *Engine) artifacts(ctx context.Context) ([]string, error) {
 
 // JobShouldHaveAnArtifact implements `Then job {{.job}} should have an artifact
 // {{.artifact}}`. GitHub does not tie artifacts to a job, so it is an error.
-func (*Engine) JobShouldHaveAnArtifact(context.Context, string, string) error {
+func (*CI) JobShouldHaveAnArtifact(context.Context, string, string) error {
 	return errJobArtifacts
 }
 
 // JobShouldHaveTheArtifacts implements `Then job {{.job}} should have the artifacts:`.
 // GitHub does not tie artifacts to a job, so it is an error.
-func (*Engine) JobShouldHaveTheArtifacts(context.Context, string, *godog.Table) error {
+func (*CI) JobShouldHaveTheArtifacts(context.Context, string, *godog.Table) error {
 	return errJobArtifacts
 }

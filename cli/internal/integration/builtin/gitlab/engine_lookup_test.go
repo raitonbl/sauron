@@ -37,7 +37,7 @@ func expectPushPipelines(tc *gltest.TestClient, polls ...[]*gl.PipelineInfo) {
 
 // newTriggeredAPI returns an Engine whose repository last pushed testSHA, with its
 // workflow not found yet.
-func newTriggeredAPI(t *testing.T) (*Engine, *gltest.TestClient) {
+func newTriggeredAPI(t *testing.T) (*CI, *gltest.TestClient) {
 	api, tc := newEngine(t)
 	recordRef(t, api, plugin.GitRef{Branch: "develop", SHA: testSHA, Event: plugin.EventPush})
 	return api, tc

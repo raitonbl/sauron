@@ -48,7 +48,7 @@ func newService(name string, t reflect.Type) (service, error) {
 	}
 	s := service{name: name}
 	for m := range t.Methods() {
-		if m := m; isOperation(m.Type) {
+		if isOperation(m.Type) {
 			s.operations = append(s.operations, m.Name)
 		}
 	}

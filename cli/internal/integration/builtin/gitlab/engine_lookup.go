@@ -35,7 +35,7 @@ type trigger struct {
 // GitLab, a workflow is a pipeline, and `using workflow` matches the pipeline's name,
 // which `workflow:name` sets in .gitlab-ci.yml.
 type finder struct {
-	e *Engine
+	e *CI
 }
 
 func (f finder) Require() error {

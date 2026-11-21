@@ -8,35 +8,27 @@ import (
 	"github.com/cucumber/godog"
 	"go.uber.org/zap"
 
+	"github.com/delfimarime/hecate/cli/internal/integration/builtin"
 	"github.com/delfimarime/hecate/cli/internal/integration/plugin"
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
+
+// ErrNotGitEngine fails a sentence only the repository's own CI carries out, when the
+// engine is another one.
+var ErrNotGitEngine = errors.New("integration: the sentence needs the repository's CI as the engine: `$ref: repository`")
 
 type stepRegistry interface {
 	Step(expr, stepFunc any)
 }
 
-// newInitializer binds every scenario to a repository and an engine of its own, which
-// share the scenario's state, and to the plugins' expressions. A scenario that cannot
-// be bound fails with the cause, before its first step.
-func newInitializer(
-	logger *zap.Logger,
-	registry plugin.Registry,
-	engines workflow.EngineFactory,
-	repositories workflow.RepositoryFactory,
-) Initializer {
+func newInitializer(logger *zap.Logger, registry plugin.Registry, driver builtin.DriverFactory) Initializer {
 	return func(sc *godog.ScenarioContext) {
-		state := workflow.NewState()
 		var problems []error
-		if r, err := repositories.New(state); err != nil {
-			problems = append(problems, fmt.Errorf("integration: repository: %w", err))
+		if d, err := driver(workflow.NewState()); err != nil {
+			problems = append(problems, fmt.Errorf("integration: %w", err))
 		} else {
-			bindToRepository(sc, r)
-		}
-		if e, err := engines.New(state); err != nil {
-			problems = append(problems, fmt.Errorf("integration: engine: %w", err))
-		} else {
-			bindToEngine(sc, e)
+			bindToEngine(sc, d)
+			bindToRepository(sc, d)
 		}
 		if err := registry.BindTo(sc); err != nil {
 			problems = append(problems, fmt.Errorf("integration: plugins: %w", err))
@@ -63,14 +55,8 @@ func bindToRepository(sc stepRegistry, r workflow.Repository) {
 	sc.Step(string(SentenceGoVersionInIsStagedAs), r.GoVersionInIsStagedAs)
 	sc.Step(string(SentenceGoToolchainIsStagedAs), r.GoToolchainIsStagedAs)
 	sc.Step(string(SentenceGoToolchainInIsStagedAs), r.GoToolchainInIsStagedAs)
-	sc.Step(string(SentenceCommitIsPushed), func(ctx context.Context) (context.Context, error) {
-		return r.CommitIsPushed(ctx, nil)
-	})
-	sc.Step(string(SentenceCommitIsPushedWithParameters), r.CommitIsPushed)
-	sc.Step(string(SentenceMergeRequestIsOpenedInto), func(ctx context.Context, into string) (context.Context, error) {
-		return r.MergeRequestIsOpenedInto(ctx, into, nil)
-	})
-	sc.Step(string(SentenceMergeRequestIsOpenedIntoWithParameters), r.MergeRequestIsOpenedInto)
+	sc.Step(string(SentenceCommitIsPushed), r.CommitIsPushed)
+	sc.Step(string(SentenceMergeRequestIsOpenedInto), r.MergeRequestIsOpenedInto)
 }
 
 func bindToEngine(sc stepRegistry, e workflow.Engine) {
@@ -108,12 +94,18 @@ func bindToEngine(sc stepRegistry, e workflow.Engine) {
 	sc.Step(string(SentenceJobLogShouldNotMatch), not.JobLogShouldMatch)
 	g, ok := e.(workflow.GitEngine)
 	if !ok {
+		sc.Step(string(SentenceWorkflowIsStartedOnMergeRequest), func(ctx context.Context) (context.Context, error) {
+			return ctx, ErrNotGitEngine
+		})
+		sc.Step(string(SentenceWorkflowShouldBeTriggered), notGitEngine)
+		sc.Step(string(SentenceNoWorkflowShouldBeTriggered), notGitEngine)
 		return
 	}
-	sc.Step(string(SentenceWorkflowIsStartedOnMergeRequest), func(ctx context.Context) (context.Context, error) {
-		return g.WorkflowIsStartedOnMergeRequest(ctx, nil)
-	})
-	sc.Step(string(SentenceWorkflowIsStartedOnMergeRequestWithParameters), g.WorkflowIsStartedOnMergeRequest)
+	sc.Step(string(SentenceWorkflowIsStartedOnMergeRequest), g.WorkflowIsStartedOnMergeRequest)
 	sc.Step(string(SentenceWorkflowShouldBeTriggered), g.WorkflowShouldBeTriggered)
 	sc.Step(string(SentenceNoWorkflowShouldBeTriggered), g.NotGit().WorkflowShouldBeTriggered)
+}
+
+func notGitEngine(context.Context) error {
+	return ErrNotGitEngine
 }

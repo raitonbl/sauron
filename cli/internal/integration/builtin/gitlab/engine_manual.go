@@ -44,7 +44,7 @@ type manualJobsResponse struct {
 
 // manualJobs returns, for each job of the pipeline with the given IID, whether it is
 // manual.
-func (e *Engine) manualJobs(ctx context.Context, project *gl.Project, pipelineIID int64) (map[string]bool, error) {
+func (e *CI) manualJobs(ctx context.Context, project *gl.Project, pipelineIID int64) (map[string]bool, error) {
 	var resp manualJobsResponse
 	query := gl.GraphQLQuery{
 		Query:     manualJobsQuery,

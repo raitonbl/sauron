@@ -30,18 +30,18 @@ func newRepository(t *testing.T) (*Repository, *gltest.TestClient) {
 	return api, tc
 }
 
-// newEngine returns an Engine whose scenario named testProject and has no workflow
-// yet, and the mocks behind it.
-func newEngine(t *testing.T) (*Engine, *gltest.TestClient) {
+// newEngine returns a CI whose scenario named testProject and has no workflow yet, and
+// the mocks behind it.
+func newEngine(t *testing.T) (*CI, *gltest.TestClient) {
 	tc := gltest.NewTestClient(t)
-	api := NewRepository(tc.Client, workflow.NewState()).Engine()
+	api := NewCI(tc.Client, workflow.NewState())
 	api.state.project = testProject
 	return api, tc
 }
 
 // newWorkflowEngine returns an Engine whose scenario named testProject and created
 // testPipeline, and the mocks behind it.
-func newWorkflowEngine(t *testing.T) (*Engine, *gltest.TestClient) {
+func newWorkflowEngine(t *testing.T) (*CI, *gltest.TestClient) {
 	api, tc := newEngine(t)
 	require.NoError(t, api.Started(testPipeline, ""))
 	api.state.resources = nil // as if an earlier test step had created it
@@ -50,7 +50,7 @@ func newWorkflowEngine(t *testing.T) (*Engine, *gltest.TestClient) {
 
 // pipelineOf returns the pipeline the engine's expectations refer to, which it must
 // know.
-func pipelineOf(t *testing.T, api *Engine) int64 {
+func pipelineOf(t *testing.T, api *CI) int64 {
 	t.Helper()
 	id, known := api.Known()
 	require.True(t, known, "the engine knows its pipeline")
@@ -58,7 +58,7 @@ func pipelineOf(t *testing.T, api *Engine) int64 {
 }
 
 // recordRef records ref in the engine's shared state, as a repository does.
-func recordRef(t *testing.T, api *Engine, ref plugin.GitRef) {
+func recordRef(t *testing.T, api *CI, ref plugin.GitRef) {
 	t.Helper()
 	require.NoError(t, api.shared.WithGitRef(ref))
 }
@@ -87,18 +87,31 @@ func gherkinTable(rows ...[]string) *godog.Table {
 	return t
 }
 
-func TestRepositoryEngineSharesTheScenario(t *testing.T) {
+func TestContracts(t *testing.T) {
 	// Arrange
-	repository := NewRepository(gltest.NewTestClient(t).Client, workflow.NewState())
+	client := gltest.NewTestClient(t).Client
 
 	// Act
-	engine := repository.Engine()
+	r, c := NewRepository(client, workflow.NewState()), NewCI(client, workflow.NewState())
 
 	// Assert
-	assert.Same(t, repository.client, engine.client)
-	assert.Same(t, repository.state, engine.state)
-	assert.Equal(t, repository.shared, engine.shared)
-	assert.False(t, engine.IsNegated())
+	assert.Implements(t, (*workflow.Repository)(nil), r)
+	assert.NotImplements(t, (*workflow.GitEngine)(nil), r, "a repository alone has no CI")
+	assert.Implements(t, (*workflow.GitEngine)(nil), c)
+	assert.Implements(t, (*workflow.NegatedGitEngine)(nil), c.NotGit())
+}
+
+func TestCINegatedSharesTheRepository(t *testing.T) {
+	// Arrange
+	c := NewCI(gltest.NewTestClient(t).Client, workflow.NewState())
+
+	// Act
+	n := c.negated()
+
+	// Assert
+	assert.Same(t, c.Repository, n.Repository)
+	assert.False(t, c.IsNegated())
+	assert.True(t, n.IsNegated())
 }
 
 func TestNewRepositoryGivesEachValueItsOwnState(t *testing.T) {
@@ -114,14 +127,14 @@ func TestNewRepositoryGivesEachValueItsOwnState(t *testing.T) {
 }
 
 func TestEngineNegated(t *testing.T) {
-	positive := NewRepository(gltest.NewTestClient(t).Client, workflow.NewState()).Engine()
+	positive := NewCI(gltest.NewTestClient(t).Client, workflow.NewState())
 	tests := []struct {
 		name   string
-		negate func(*Engine) any
+		negate func(*CI) any
 	}{
-		{"Not", func(e *Engine) any { return e.Not() }},
-		{"NotGit", func(e *Engine) any { return e.NotGit() }},
-		{"Not of a negated value", func(e *Engine) any { return e.negated().Not() }},
+		{"Not", func(e *CI) any { return e.Not() }},
+		{"NotGit", func(e *CI) any { return e.NotGit() }},
+		{"Not of a negated value", func(e *CI) any { return e.negated().Not() }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -132,7 +145,7 @@ func TestEngineNegated(t *testing.T) {
 			got := tt.negate(api)
 
 			// Assert
-			n, ok := got.(*Engine)
+			n, ok := got.(*CI)
 			require.True(t, ok, "returned %T", got)
 			assert.True(t, n.IsNegated())
 			assert.Same(t, api.client, n.client)
@@ -144,7 +157,7 @@ func TestEngineNegated(t *testing.T) {
 
 func TestEngineNegatedOfANegatedValueIsItself(t *testing.T) {
 	// Arrange
-	negated := NewRepository(gltest.NewTestClient(t).Client, workflow.NewState()).Engine().negated()
+	negated := NewCI(gltest.NewTestClient(t).Client, workflow.NewState()).negated()
 
 	// Act
 	got := negated.negated()
@@ -155,7 +168,7 @@ func TestEngineNegatedOfANegatedValueIsItself(t *testing.T) {
 
 func TestEngineNegatedSharesWhatTheStateRecords(t *testing.T) {
 	// Arrange
-	api := NewRepository(gltest.NewTestClient(t).Client, workflow.NewState()).Engine()
+	api := NewCI(gltest.NewTestClient(t).Client, workflow.NewState())
 	negated := api.negated()
 
 	// Act

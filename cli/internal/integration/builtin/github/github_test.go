@@ -102,14 +102,17 @@ func newRepository(t *testing.T) (*Repository, *fakeGitHub) {
 	return r, f
 }
 
-// newEngine returns an Engine whose scenario named acme/web and has no run yet.
-func newEngine(t *testing.T) (*Engine, *fakeGitHub) {
-	r, f := newRepository(t)
-	return r.Engine(), f
+// newEngine returns a CI whose scenario named acme/web and has no run yet.
+func newEngine(t *testing.T) (*CI, *fakeGitHub) {
+	f := newFake(t)
+	c := NewCI(f.client, workflow.NewState())
+	c.state.owner, c.state.name = testOwner, testName
+	c.state.project = &gh.Repository{DefaultBranch: new("main")}
+	return c, f
 }
 
 // newWorkflowEngine returns an Engine whose scenario created testRun.
-func newWorkflowEngine(t *testing.T) (*Engine, *fakeGitHub) {
+func newWorkflowEngine(t *testing.T) (*CI, *fakeGitHub) {
 	e, f := newEngine(t)
 	require.NoError(t, e.Started(testRun, ""))
 	e.state.resources = nil // as if an earlier test step had created it
@@ -117,14 +120,14 @@ func newWorkflowEngine(t *testing.T) (*Engine, *fakeGitHub) {
 }
 
 // using names the workflow the scenario uses.
-func using(t *testing.T, e *Engine, name string) {
+func using(t *testing.T, e *CI, name string) {
 	t.Helper()
 	_, err := e.UsingWorkflow(t.Context(), name)
 	require.NoError(t, err)
 }
 
 // runOf returns the run the engine's expectations refer to, which it must know.
-func runOf(t *testing.T, e *Engine) int64 {
+func runOf(t *testing.T, e *CI) int64 {
 	t.Helper()
 	id, known := e.Known()
 	require.True(t, known, "the engine knows its run")
@@ -132,7 +135,7 @@ func runOf(t *testing.T, e *Engine) int64 {
 }
 
 // recordRef records ref in the engine's shared state, as a repository does.
-func recordRef(t *testing.T, e *Engine, ref plugin.GitRef) {
+func recordRef(t *testing.T, e *CI, ref plugin.GitRef) {
 	t.Helper()
 	require.NoError(t, e.shared.WithGitRef(ref))
 }
@@ -161,41 +164,41 @@ func gherkinTable(rows ...[]string) *godog.Table {
 	return t
 }
 
-func TestRepositoryAndEngineImplementTheContract(t *testing.T) {
+func TestContracts(t *testing.T) {
 	// Arrange
-	r := NewRepository(newFake(t).client, workflow.NewState())
+	client := newFake(t).client
 
 	// Act
-	e := r.Engine()
+	r, c := NewRepository(client, workflow.NewState()), NewCI(client, workflow.NewState())
 
 	// Assert
 	assert.Implements(t, (*workflow.Repository)(nil), r)
-	assert.Implements(t, (*workflow.GitEngine)(nil), e)
-	assert.Implements(t, (*workflow.NegatedGitEngine)(nil), e.NotGit())
+	assert.NotImplements(t, (*workflow.GitEngine)(nil), r, "a repository alone has no CI")
+	assert.Implements(t, (*workflow.GitEngine)(nil), c)
+	assert.Implements(t, (*workflow.NegatedGitEngine)(nil), c.NotGit())
 }
 
-func TestRepositoryEngineSharesTheScenario(t *testing.T) {
+func TestCINegatedSharesTheRepository(t *testing.T) {
 	// Arrange
-	r := NewRepository(newFake(t).client, workflow.NewState())
+	c := NewCI(newFake(t).client, workflow.NewState())
 
 	// Act
-	e := r.Engine()
+	n := c.negated()
 
 	// Assert
-	assert.Same(t, r.client, e.client)
-	assert.Same(t, r.state, e.state)
-	assert.Equal(t, r.shared, e.shared)
-	assert.False(t, e.IsNegated())
+	assert.Same(t, c.Repository, n.Repository)
+	assert.False(t, c.IsNegated())
+	assert.True(t, n.IsNegated())
 }
 
 func TestEngineNegated(t *testing.T) {
 	tests := []struct {
 		name   string
-		negate func(*Engine) any
+		negate func(*CI) any
 	}{
-		{"Not", func(e *Engine) any { return e.Not() }},
-		{"NotGit", func(e *Engine) any { return e.NotGit() }},
-		{"Not of a negated value", func(e *Engine) any { return e.negated().Not() }},
+		{"Not", func(e *CI) any { return e.Not() }},
+		{"NotGit", func(e *CI) any { return e.NotGit() }},
+		{"Not of a negated value", func(e *CI) any { return e.negated().Not() }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -206,7 +209,7 @@ func TestEngineNegated(t *testing.T) {
 			got := tt.negate(e)
 
 			// Assert
-			n, ok := got.(*Engine)
+			n, ok := got.(*CI)
 			require.True(t, ok, "returned %T", got)
 			assert.True(t, n.IsNegated())
 			assert.Same(t, e.state, n.state)

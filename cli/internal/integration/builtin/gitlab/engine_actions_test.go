@@ -67,7 +67,7 @@ func TestEngineWorkflowIsStartedOnANewBranchNotYetCreated(t *testing.T) {
 	// Arrange
 	// No expectations are set: the action must fail before calling GitLab.
 	api, _ := newEngine(t)
-	_, err := api.tree.NewBranch(t.Context(), "hecate/feature", "main")
+	_, err := api.NewBranch(t.Context(), "hecate/feature", "main")
 	require.NoError(t, err)
 
 	// Act
@@ -131,12 +131,10 @@ func TestEngineWorkflowIsStartedOnMergeRequest(t *testing.T) {
 	tests := []struct {
 		name    string
 		ref     *plugin.GitRef
-		params  *godog.Table
 		wantErr error
 	}{
 		{name: "the merge request's pipeline", ref: mr},
 		{name: "no merge request", ref: &plugin.GitRef{Branch: "develop"}, wantErr: ErrNoMergeRequest},
-		{name: "parameters", ref: mr, params: gherkinTable([]string{"name", "value"}), wantErr: ErrUnsupported},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -148,7 +146,7 @@ func TestEngineWorkflowIsStartedOnMergeRequest(t *testing.T) {
 			}
 
 			// Act
-			_, err := api.WorkflowIsStartedOnMergeRequest(t.Context(), tt.params)
+			_, err := api.WorkflowIsStartedOnMergeRequest(t.Context())
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)

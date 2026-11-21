@@ -58,10 +58,10 @@ func TestEngineWorkflowShouldHaveTheArtifactsRejectsATable(t *testing.T) {
 func TestEngineJobArtifactsAreUnsupported(t *testing.T) {
 	tests := []struct {
 		name  string
-		check func(*Engine) error
+		check func(*CI) error
 	}{
-		{"an artifact", func(e *Engine) error { return e.JobShouldHaveAnArtifact(t.Context(), "build", "report") }},
-		{"the artifacts", func(e *Engine) error {
+		{"an artifact", func(e *CI) error { return e.JobShouldHaveAnArtifact(t.Context(), "build", "report") }},
+		{"the artifacts", func(e *CI) error {
 			return e.JobShouldHaveTheArtifacts(t.Context(), "build", gherkinTable([]string{"artifact"}, []string{"report"}))
 		}},
 	}

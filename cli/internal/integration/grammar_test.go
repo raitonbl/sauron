@@ -3,6 +3,7 @@ package integration
 import (
 	"reflect"
 	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/cucumber/godog"
@@ -42,9 +43,7 @@ var sentenceCases = []struct {
 	{SentenceGoToolchainIsStagedAs, typeOfRepository, "GoToolchainIsStagedAs"},
 	{SentenceGoToolchainInIsStagedAs, typeOfRepository, "GoToolchainInIsStagedAs"},
 	{SentenceCommitIsPushed, typeOfRepository, "CommitIsPushed"},
-	{SentenceCommitIsPushedWithParameters, typeOfRepository, "CommitIsPushed"},
 	{SentenceMergeRequestIsOpenedInto, typeOfRepository, "MergeRequestIsOpenedInto"},
-	{SentenceMergeRequestIsOpenedIntoWithParameters, typeOfRepository, "MergeRequestIsOpenedInto"},
 	{SentenceUsingWorkflow, typeOfEngine, "UsingWorkflow"},
 	{SentenceWorkflowIsStartedOnBranch, typeOfEngine, "WorkflowIsStartedOnBranch"},
 	{SentenceWorkflowIsStartedOnBranchWithParameters, typeOfEngine, "WorkflowIsStartedOnBranch"},
@@ -71,15 +70,14 @@ var sentenceCases = []struct {
 	{SentenceJobLogShouldNotContain, typeOfNegatedEngine, "JobLogShouldContain"},
 	{SentenceJobLogShouldNotMatch, typeOfNegatedEngine, "JobLogShouldMatch"},
 	{SentenceWorkflowIsStartedOnMergeRequest, typeOfGitEngine, "WorkflowIsStartedOnMergeRequest"},
-	{SentenceWorkflowIsStartedOnMergeRequestWithParameters, typeOfGitEngine, "WorkflowIsStartedOnMergeRequest"},
 	{SentenceWorkflowShouldBeTriggered, typeOfGitEngine, "WorkflowShouldBeTriggered"},
 	{SentenceNoWorkflowShouldBeTriggered, typeOfNegatedGitEngine, "WorkflowShouldBeTriggered"},
 }
 
-// embeds names the interface each contract embeds, whose sentences it inherits.
-var embeds = map[reflect.Type]reflect.Type{
-	typeOfGitEngine:        typeOfEngine,
-	typeOfNegatedGitEngine: typeOfNegatedEngine,
+// embeds names the interfaces each contract embeds, whose sentences it inherits.
+var embeds = map[reflect.Type][]reflect.Type{
+	typeOfGitEngine:        {typeOfEngine},
+	typeOfNegatedGitEngine: {typeOfNegatedEngine},
 }
 
 func TestSentenceCapturesOneGroupPerMethodArgument(t *testing.T) {
@@ -125,12 +123,12 @@ func TestSentenceCoversEveryMethod(t *testing.T) {
 	}
 }
 
-// coveredMethods names the methods of api, and of the interface it embeds, that
+// coveredMethods names the methods of api, and of the interfaces it embeds, that
 // sentenceCases pairs with a sentence.
 func coveredMethods(api reflect.Type) map[string]bool {
 	covered := map[string]bool{}
 	for _, tc := range sentenceCases {
-		if tc.api == api || tc.api == embeds[api] {
+		if tc.api == api || slices.Contains(embeds[api], tc.api) {
 			covered[tc.method] = true
 		}
 	}
@@ -158,9 +156,7 @@ func TestSentenceMatchesTheLanguageReference(t *testing.T) {
 		{"go toolchain", SentenceGoToolchainIsStagedAs, `the go toolchain is staged as "go1.24.2"`, []string{"go1.24.2"}},
 		{"go toolchain in path", SentenceGoToolchainInIsStagedAs, `the go toolchain in "api/go.mod" is staged as "go1.24.2"`, []string{"api/go.mod", "go1.24.2"}},
 		{"push", SentenceCommitIsPushed, `a commit is pushed`, []string{}},
-		{"push with parameters", SentenceCommitIsPushedWithParameters, `a commit is pushed with parameters:`, []string{}},
 		{"merge request", SentenceMergeRequestIsOpenedInto, `a merge request is opened into "main"`, []string{"main"}},
-		{"merge request with parameters", SentenceMergeRequestIsOpenedIntoWithParameters, `a merge request is opened into "main" with parameters:`, []string{"main"}},
 		{"project", SentenceProject, `the project "group/x"`, []string{"group/x"}},
 		{"using workflow", SentenceUsingWorkflow, `using workflow "build-template"`, []string{"build-template"}},
 		{"start on the branch", SentenceWorkflowIsStartedOnBranch, `the workflow is started on the branch`, []string{}},
@@ -169,7 +165,6 @@ func TestSentenceMatchesTheLanguageReference(t *testing.T) {
 		{"start on the merge request", SentenceWorkflowIsStartedOnMergeRequest, `the workflow is started on the merge request`, []string{}},
 		{"trigger job with parameters", SentenceUserTriggersJobWithParameters, `a user triggers job "deploy" with parameters:`, []string{"deploy"}},
 		{"start on the commit with parameters", SentenceWorkflowIsStartedOnCommitWithParameters, `the workflow is started on the commit with parameters:`, []string{}},
-		{"start on the merge request with parameters", SentenceWorkflowIsStartedOnMergeRequestWithParameters, `the workflow is started on the merge request with parameters:`, []string{}},
 		{"trigger job", SentenceUserTriggersJob, `a user triggers job "deploy"`, []string{"deploy"}},
 		{"workflow triggered", SentenceWorkflowShouldBeTriggered, `a workflow should be triggered`, []string{}},
 		{"workflow status", SentenceWorkflowStatusShouldBe, `the workflow status should be SUCCEEDED`, []string{"SUCCEEDED"}},
@@ -217,11 +212,10 @@ func TestSentenceRejectsAnotherForm(t *testing.T) {
 		{"a branch is not a new branch", SentenceBranch, `the branch a new branch "feat/x" based on "develop"`},
 		{"a new branch is not a new branch matching", SentenceNewBranch, `a new branch matching "release/*" based on "main"`},
 		{"a push names no branch", SentenceCommitIsPushed, `a commit is pushed to "develop"`},
-		{"a push without parameters takes no table", SentenceCommitIsPushed, `a commit is pushed with parameters:`},
-		{"a push with parameters needs its table", SentenceCommitIsPushedWithParameters, `a commit is pushed`},
-		{"a merge request without parameters takes no table", SentenceMergeRequestIsOpenedInto, `a merge request is opened into "main" with parameters:`},
+		{"a push takes no parameters", SentenceCommitIsPushed, `a commit is pushed with parameters:`},
+		{"a merge request start takes no parameters", SentenceWorkflowIsStartedOnMergeRequest, `the workflow is started on the merge request with parameters:`},
+		{"a merge request takes no parameters", SentenceMergeRequestIsOpenedInto, `a merge request is opened into "main" with parameters:`},
 		{"a start without parameters takes no table", SentenceWorkflowIsStartedOnBranch, `the workflow is started on the branch with parameters:`},
-		{"a merge request start with parameters needs its table", SentenceWorkflowIsStartedOnMergeRequestWithParameters, `the workflow is started on the merge request`},
 		{"a trigger without parameters takes no table", SentenceUserTriggersJob, `a user triggers job "deploy" with parameters:`},
 		{"a trigger with parameters needs its table", SentenceUserTriggersJobWithParameters, `a user triggers job "deploy"`},
 		{"a merge request names no source", SentenceMergeRequestIsOpenedInto, `a merge request is opened from "develop" into "main"`},

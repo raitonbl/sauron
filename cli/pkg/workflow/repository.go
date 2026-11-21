@@ -7,9 +7,7 @@ import (
 	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
-type RepositoryFactory interface {
-	New(plugin.State) (Repository, error)
-}
+type RepositoryFactory func(plugin.State) (Repository, error)
 
 // Repository is the one Git host every scenario works on, GitLab or GitHub: the
 // project, the branch the scenario works on, its merge request, its staged changes and
@@ -62,8 +60,8 @@ type Repository interface {
 
 	// CommitIsPushed implements `When a commit is pushed`: the staged changes go to the
 	// branch the scenario works on.
-	CommitIsPushed(ctx context.Context, params *godog.Table) (context.Context, error)
+	CommitIsPushed(ctx context.Context) (context.Context, error)
 	// MergeRequestIsOpenedInto implements `When a merge request is opened into {{.target}}`,
 	// from the branch the scenario works on.
-	MergeRequestIsOpenedInto(ctx context.Context, into string, params *godog.Table) (context.Context, error)
+	MergeRequestIsOpenedInto(ctx context.Context, into string) (context.Context, error)
 }

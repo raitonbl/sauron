@@ -16,7 +16,7 @@ import (
 // source reads the workflow the expectations refer to from GitHub, for
 // expect.Expectations: a workflow run and its jobs.
 type source struct {
-	e *Engine
+	e *CI
 }
 
 func (s source) Require() error {

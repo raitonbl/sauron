@@ -54,15 +54,11 @@ const (
 	// SentenceGoToolchainInIsStagedAs is implemented by Repository.GoToolchainInIsStagedAs.
 	SentenceGoToolchainInIsStagedAs Sentence = `^the go toolchain in ` + quoted + ` is staged as ` + quoted + `$`
 
-	// SentenceCommitIsPushed is implemented by Repository.CommitIsPushed, with no parameters table.
+	// SentenceCommitIsPushed is implemented by Repository.CommitIsPushed.
 	SentenceCommitIsPushed Sentence = `^a commit is pushed` + `$`
-	// SentenceCommitIsPushedWithParameters is implemented by Repository.CommitIsPushed, with its parameters table.
-	SentenceCommitIsPushedWithParameters Sentence = `^a commit is pushed` + withParameters + `$`
 
-	// SentenceMergeRequestIsOpenedInto is implemented by Repository.MergeRequestIsOpenedInto, with no parameters table.
+	// SentenceMergeRequestIsOpenedInto is implemented by Repository.MergeRequestIsOpenedInto.
 	SentenceMergeRequestIsOpenedInto Sentence = `^a merge request is opened into ` + quoted + `$`
-	// SentenceMergeRequestIsOpenedIntoWithParameters is implemented by Repository.MergeRequestIsOpenedInto, with its parameters table.
-	SentenceMergeRequestIsOpenedIntoWithParameters Sentence = `^a merge request is opened into ` + quoted + withParameters + `$`
 )
 
 // The sentences of Engine.
@@ -131,10 +127,8 @@ const (
 
 // The sentences of GitEngine and NegatedGitEngine.
 const (
-	// SentenceWorkflowIsStartedOnMergeRequest is implemented by GitEngine.WorkflowIsStartedOnMergeRequest, with no parameters table.
+	// SentenceWorkflowIsStartedOnMergeRequest is implemented by GitEngine.WorkflowIsStartedOnMergeRequest.
 	SentenceWorkflowIsStartedOnMergeRequest Sentence = `^the workflow is started on the merge request` + `$`
-	// SentenceWorkflowIsStartedOnMergeRequestWithParameters is implemented by GitEngine.WorkflowIsStartedOnMergeRequest, with its parameters table.
-	SentenceWorkflowIsStartedOnMergeRequestWithParameters Sentence = `^the workflow is started on the merge request` + withParameters + `$`
 	// SentenceWorkflowShouldBeTriggered is implemented by GitEngine.WorkflowShouldBeTriggered.
 	SentenceWorkflowShouldBeTriggered Sentence = `^a workflow should be triggered` + `$`
 	// SentenceNoWorkflowShouldBeTriggered is implemented by

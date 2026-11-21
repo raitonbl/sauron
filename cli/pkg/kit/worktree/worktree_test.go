@@ -17,12 +17,11 @@ import (
 )
 
 var (
-	errUnsupported = errors.New("acme: not supported")
-	errNoProject   = errors.New("acme: no project")
-	errHost        = errors.New("acme: the host failed")
-	at             = time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
-	made           = Commit{SHA: "4f2a9c1", At: at}
-	staged         = []Change{{Path: "VERSION", Content: "1.0.0"}}
+	errNoProject = errors.New("acme: no project")
+	errHost      = errors.New("acme: the host failed")
+	at           = time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
+	made         = Commit{SHA: "4f2a9c1", At: at}
+	staged       = []Change{{Path: "VERSION", Content: "1.0.0"}}
 )
 
 // newWorktree returns the Worktree of a scenario that named its project, on a host
@@ -32,7 +31,7 @@ func newWorktree(t *testing.T) (*Worktree, *MockBasedHost) {
 	h.Test(t)
 	t.Cleanup(func() { h.AssertExpectations(t) })
 	h.On("Require").Return(nil).Maybe()
-	return New(h, workflow.NewState(), Config{Prefix: "acme", Unsupported: errUnsupported}), h
+	return New(h, workflow.NewState(), Config{Prefix: "acme"}), h
 }
 
 // recorded returns the Git ref the worktree recorded, and whether it recorded one.
@@ -66,9 +65,9 @@ func TestWorktreeRequiresTheProject(t *testing.T) {
 		{"the merge request", func(ctx context.Context, w *Worktree) error { _, err := w.MergeRequestIsOpen(ctx, 1); return err }},
 		{"a branch", func(ctx context.Context, w *Worktree) error { _, err := w.Branch(ctx, "x"); return err }},
 		{"a new branch", func(ctx context.Context, w *Worktree) error { _, err := w.NewBranch(ctx, "x", "main"); return err }},
-		{"a commit", func(ctx context.Context, w *Worktree) error { _, err := w.CommitIsPushed(ctx, nil); return err }},
+		{"a commit", func(ctx context.Context, w *Worktree) error { _, err := w.CommitIsPushed(ctx); return err }},
 		{"a merge request", func(ctx context.Context, w *Worktree) error {
-			_, err := w.MergeRequestIsOpenedInto(ctx, "main", nil)
+			_, err := w.MergeRequestIsOpenedInto(ctx, "main")
 			return err
 		}},
 		{"a file", func(ctx context.Context, w *Worktree) error {
@@ -289,7 +288,7 @@ func TestWorktreeCommitIsPushed(t *testing.T) {
 			w.changes = staged
 
 			// Act
-			_, err := w.CommitIsPushed(t.Context(), nil)
+			_, err := w.CommitIsPushed(t.Context())
 
 			// Assert
 			require.NoError(t, err)
@@ -305,11 +304,9 @@ func TestWorktreeCommitIsPushed(t *testing.T) {
 func TestWorktreeCommitIsPushedRejections(t *testing.T) {
 	tests := []struct {
 		name    string
-		params  *godog.Table
 		setup   func(*Worktree, *MockBasedHost)
 		wantErr error
 	}{
-		{name: "parameters", params: &godog.Table{}, setup: func(*Worktree, *MockBasedHost) {}, wantErr: errUnsupported},
 		{name: "no branch", setup: func(w *Worktree, _ *MockBasedHost) { w.changes = staged }, wantErr: ErrNoBranch},
 		{name: "nothing staged", setup: func(w *Worktree, _ *MockBasedHost) { onBranch(w, "develop") }, wantErr: ErrNoChanges},
 		{
@@ -343,7 +340,7 @@ func TestWorktreeCommitIsPushedRejections(t *testing.T) {
 			tt.setup(w, h)
 
 			// Act
-			_, err := w.CommitIsPushed(t.Context(), tt.params)
+			_, err := w.CommitIsPushed(t.Context())
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -389,7 +386,7 @@ func TestWorktreeMergeRequestIsOpenedInto(t *testing.T) {
 			h.On("OpenMergeRequest", mock.Anything, "develop", "main").Return(opened, nil)
 
 			// Act
-			_, err := w.MergeRequestIsOpenedInto(t.Context(), "main", nil)
+			_, err := w.MergeRequestIsOpenedInto(t.Context(), "main")
 
 			// Assert
 			require.NoError(t, err)
@@ -403,11 +400,9 @@ func TestWorktreeMergeRequestIsOpenedInto(t *testing.T) {
 func TestWorktreeMergeRequestIsOpenedIntoRejections(t *testing.T) {
 	tests := []struct {
 		name    string
-		params  *godog.Table
 		setup   func(*Worktree, *MockBasedHost)
 		wantErr error
 	}{
-		{name: "parameters", params: &godog.Table{}, setup: func(*Worktree, *MockBasedHost) {}, wantErr: errUnsupported},
 		{name: "the context names a merge request", setup: func(w *Worktree, _ *MockBasedHost) { onMergeRequest(w, 42, "feature") }, wantErr: ErrMergeRequestExists},
 		{name: "no branch", setup: func(*Worktree, *MockBasedHost) {}, wantErr: ErrNoBranch},
 		{name: "a new branch with nothing staged", setup: func(w *Worktree, _ *MockBasedHost) { onNewBranch(w, "x", "main") }, wantErr: ErrNoChanges},
@@ -427,7 +422,7 @@ func TestWorktreeMergeRequestIsOpenedIntoRejections(t *testing.T) {
 			tt.setup(w, h)
 
 			// Act
-			_, err := w.MergeRequestIsOpenedInto(t.Context(), "main", tt.params)
+			_, err := w.MergeRequestIsOpenedInto(t.Context(), "main")
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)

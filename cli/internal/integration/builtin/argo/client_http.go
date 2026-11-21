@@ -27,14 +27,18 @@ type HTTPClient struct {
 }
 
 // NewHTTPClient returns the Client of the Argo Server at baseURL, in namespace. A
-// token, when not empty, is sent as a bearer token; hc is the HTTP client to use, nil
-// for the default one. Every request records a span and carries the trace context.
+// token, when not empty, is sent as a bearer token; hc is the HTTP client to use, as it
+// is, such as the graph's traced one; nil means the default one, with a span per request
+// and the trace context sent along.
 func NewHTTPClient(baseURL, namespace, token string, hc *http.Client) (*HTTPClient, error) {
 	u, err := url.Parse(strings.TrimSuffix(baseURL, "/"))
 	if err != nil {
 		return nil, fmt.Errorf("argo: url %q: %w", baseURL, err)
 	}
-	return &HTTPClient{base: u, namespace: namespace, token: token, http: tracing.HTTPClient(hc)}, nil
+	if hc == nil {
+		hc = tracing.HTTPClient(nil)
+	}
+	return &HTTPClient{base: u, namespace: namespace, token: token, http: hc}, nil
 }
 
 // Templates implements Client.
@@ -132,9 +136,9 @@ func (c *HTTPClient) nodeBody(workflow, node string) map[string]any {
 // path is the API path of a resource kind in the namespace, then elems.
 func (c *HTTPClient) path(kind string, elems ...string) string {
 	var p strings.Builder
-	p.WriteString("/api/v1/" + kind + "/" + url.PathEscape(c.namespace))
+	_, _ = p.WriteString("/api/v1/" + kind + "/" + url.PathEscape(c.namespace))
 	for _, e := range elems {
-		p.WriteString("/" + url.PathEscape(e))
+		_, _ = p.WriteString("/" + url.PathEscape(e))
 	}
 	return p.String()
 }

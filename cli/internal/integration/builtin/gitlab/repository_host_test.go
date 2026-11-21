@@ -256,7 +256,7 @@ func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
 	// Act
 	_, err1 := r.NewBranch(ctx, "hecate/feature", "main")
 	_, err2 := r.FileIsStagedWith(ctx, "VERSION", &godog.DocString{Content: "2.0.0"})
-	_, err3 := r.CommitIsPushed(ctx, nil)
+	_, err3 := r.CommitIsPushed(ctx)
 
 	// Assert
 	require.NoError(t, errors.Join(err1, err2, err3))
@@ -264,16 +264,4 @@ func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, plugin.GitRef{Branch: "hecate/feature", SHA: testSHA, Event: plugin.EventPush, At: created}, ref)
 	assert.Equal(t, []Resource{{Kind: KindBranch, Project: testProject.ID, Ref: "hecate/feature"}}, r.state.Resources())
-}
-
-func TestRepositoryGitActionsTakeNoParameters(t *testing.T) {
-	// Arrange
-	r, _ := newRepository(t)
-
-	// Act
-	_, err := r.CommitIsPushed(t.Context(), gherkinTable([]string{"name", "value"}))
-
-	// Assert
-	require.ErrorIs(t, err, ErrUnsupported)
-	assert.ErrorContains(t, err, "gitlab: not supported")
 }

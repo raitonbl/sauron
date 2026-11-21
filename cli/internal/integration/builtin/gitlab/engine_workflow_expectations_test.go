@@ -147,10 +147,10 @@ func TestEngineWorkflowShouldTakeRejectsADuration(t *testing.T) {
 func TestEngineWorkflowArtifactsAreUnsupported(t *testing.T) {
 	tests := []struct {
 		name     string
-		sentence func(*Engine) error
+		sentence func(*CI) error
 	}{
-		{"an artifact", func(a *Engine) error { return a.WorkflowShouldHaveAnArtifact(t.Context(), "report.xml") }},
-		{"the artifacts", func(a *Engine) error { return a.WorkflowShouldHaveTheArtifacts(t.Context(), nil) }},
+		{"an artifact", func(a *CI) error { return a.WorkflowShouldHaveAnArtifact(t.Context(), "report.xml") }},
+		{"the artifacts", func(a *CI) error { return a.WorkflowShouldHaveTheArtifacts(t.Context(), nil) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
