@@ -22,13 +22,15 @@
 package extensionpb
 
 import (
-	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
-	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
-	structpb "google.golang.org/protobuf/types/known/structpb"
-	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
+
+	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
+	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	durationpb "google.golang.org/protobuf/types/known/durationpb"
+	structpb "google.golang.org/protobuf/types/known/structpb"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -276,7 +278,8 @@ func (x *CapabilitiesResponse) GetExpressions() []*Expression {
 
 type Expression struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The godog regular expression of the sentence.
+	// The sentence in the placeholder notation, such as
+	// `the image {string} should exist in registry {string}`.
 	Pattern string `protobuf:"bytes,1,opt,name=pattern,proto3" json:"pattern,omitempty"`
 	// The full path of the operation that checks the sentence, such as
 	// "/acme.registry.v1.RegistryService/ImageShouldExist".
@@ -333,8 +336,8 @@ func (x *Expression) GetOperation() string {
 type OperationRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Input *Input                 `protobuf:"bytes,1,opt,name=input,proto3" json:"input,omitempty"`
-	// The sentence's arguments, its capture groups in order.
-	Arguments     *structpb.ListValue `protobuf:"bytes,2,opt,name=arguments,proto3" json:"arguments,omitempty"`
+	// The sentence's values, one per placeholder in order, then its block.
+	Arguments     []*Argument `protobuf:"bytes,2,rep,name=arguments,proto3" json:"arguments,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -376,11 +379,504 @@ func (x *OperationRequest) GetInput() *Input {
 	return nil
 }
 
-func (x *OperationRequest) GetArguments() *structpb.ListValue {
+func (x *OperationRequest) GetArguments() []*Argument {
 	if x != nil {
 		return x.Arguments
 	}
 	return nil
+}
+
+// Argument is one value of a sentence, typed by its placeholder.
+type Argument struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Value:
+	//
+	//	*Argument_Text
+	//	*Argument_Integer
+	//	*Argument_Number
+	//	*Argument_Boolean
+	//	*Argument_Duration
+	//	*Argument_Timestamp
+	//	*Argument_Date
+	//	*Argument_Size
+	//	*Argument_List
+	//	*Argument_Table
+	//	*Argument_DocString
+	Value         isArgument_Value `protobuf_oneof:"value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Argument) Reset() {
+	*x = Argument{}
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Argument) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Argument) ProtoMessage() {}
+
+func (x *Argument) ProtoReflect() protoreflect.Message {
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Argument.ProtoReflect.Descriptor instead.
+func (*Argument) Descriptor() ([]byte, []int) {
+	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *Argument) GetValue() isArgument_Value {
+	if x != nil {
+		return x.Value
+	}
+	return nil
+}
+
+func (x *Argument) GetText() string {
+	if x != nil {
+		if x, ok := x.Value.(*Argument_Text); ok {
+			return x.Text
+		}
+	}
+	return ""
+}
+
+func (x *Argument) GetInteger() int64 {
+	if x != nil {
+		if x, ok := x.Value.(*Argument_Integer); ok {
+			return x.Integer
+		}
+	}
+	return 0
+}
+
+func (x *Argument) GetNumber() float64 {
+	if x != nil {
+		if x, ok := x.Value.(*Argument_Number); ok {
+			return x.Number
+		}
+	}
+	return 0
+}
+
+func (x *Argument) GetBoolean() bool {
+	if x != nil {
+		if x, ok := x.Value.(*Argument_Boolean); ok {
+			return x.Boolean
+		}
+	}
+	return false
+}
+
+func (x *Argument) GetDuration() *durationpb.Duration {
+	if x != nil {
+		if x, ok := x.Value.(*Argument_Duration); ok {
+			return x.Duration
+		}
+	}
+	return nil
+}
+
+func (x *Argument) GetTimestamp() *timestamppb.Timestamp {
+	if x != nil {
+		if x, ok := x.Value.(*Argument_Timestamp); ok {
+			return x.Timestamp
+		}
+	}
+	return nil
+}
+
+func (x *Argument) GetDate() *Date {
+	if x != nil {
+		if x, ok := x.Value.(*Argument_Date); ok {
+			return x.Date
+		}
+	}
+	return nil
+}
+
+func (x *Argument) GetSize() int64 {
+	if x != nil {
+		if x, ok := x.Value.(*Argument_Size); ok {
+			return x.Size
+		}
+	}
+	return 0
+}
+
+func (x *Argument) GetList() *ArgumentList {
+	if x != nil {
+		if x, ok := x.Value.(*Argument_List); ok {
+			return x.List
+		}
+	}
+	return nil
+}
+
+func (x *Argument) GetTable() *Table {
+	if x != nil {
+		if x, ok := x.Value.(*Argument_Table); ok {
+			return x.Table
+		}
+	}
+	return nil
+}
+
+func (x *Argument) GetDocString() *DocString {
+	if x != nil {
+		if x, ok := x.Value.(*Argument_DocString); ok {
+			return x.DocString
+		}
+	}
+	return nil
+}
+
+type isArgument_Value interface {
+	isArgument_Value()
+}
+
+type Argument_Text struct {
+	// {string}, {regexp}, {glob}, {url}, {status} and {enum:...}.
+	Text string `protobuf:"bytes,1,opt,name=text,proto3,oneof"`
+}
+
+type Argument_Integer struct {
+	// {int}.
+	Integer int64 `protobuf:"varint,2,opt,name=integer,proto3,oneof"`
+}
+
+type Argument_Number struct {
+	// {float}.
+	Number float64 `protobuf:"fixed64,3,opt,name=number,proto3,oneof"`
+}
+
+type Argument_Boolean struct {
+	// {bool}.
+	Boolean bool `protobuf:"varint,4,opt,name=boolean,proto3,oneof"`
+}
+
+type Argument_Duration struct {
+	// {duration}.
+	Duration *durationpb.Duration `protobuf:"bytes,5,opt,name=duration,proto3,oneof"`
+}
+
+type Argument_Timestamp struct {
+	// {timestamp}.
+	Timestamp *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=timestamp,proto3,oneof"`
+}
+
+type Argument_Date struct {
+	// {date}.
+	Date *Date `protobuf:"bytes,7,opt,name=date,proto3,oneof"`
+}
+
+type Argument_Size struct {
+	// {size}, in bytes.
+	Size int64 `protobuf:"varint,8,opt,name=size,proto3,oneof"`
+}
+
+type Argument_List struct {
+	// {[]string}, {[]int}, {[]float} and {[]bool}.
+	List *ArgumentList `protobuf:"bytes,9,opt,name=list,proto3,oneof"`
+}
+
+type Argument_Table struct {
+	// {table}.
+	Table *Table `protobuf:"bytes,10,opt,name=table,proto3,oneof"`
+}
+
+type Argument_DocString struct {
+	// {docstring}.
+	DocString *DocString `protobuf:"bytes,11,opt,name=doc_string,json=docString,proto3,oneof"`
+}
+
+func (*Argument_Text) isArgument_Value() {}
+
+func (*Argument_Integer) isArgument_Value() {}
+
+func (*Argument_Number) isArgument_Value() {}
+
+func (*Argument_Boolean) isArgument_Value() {}
+
+func (*Argument_Duration) isArgument_Value() {}
+
+func (*Argument_Timestamp) isArgument_Value() {}
+
+func (*Argument_Date) isArgument_Value() {}
+
+func (*Argument_Size) isArgument_Value() {}
+
+func (*Argument_List) isArgument_Value() {}
+
+func (*Argument_Table) isArgument_Value() {}
+
+func (*Argument_DocString) isArgument_Value() {}
+
+type ArgumentList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        []*Argument            `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArgumentList) Reset() {
+	*x = ArgumentList{}
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArgumentList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArgumentList) ProtoMessage() {}
+
+func (x *ArgumentList) ProtoReflect() protoreflect.Message {
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArgumentList.ProtoReflect.Descriptor instead.
+func (*ArgumentList) Descriptor() ([]byte, []int) {
+	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ArgumentList) GetValues() []*Argument {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+// Date is a calendar date, with no time of day or zone.
+type Date struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Year          int32                  `protobuf:"varint,1,opt,name=year,proto3" json:"year,omitempty"`
+	Month         int32                  `protobuf:"varint,2,opt,name=month,proto3" json:"month,omitempty"`
+	Day           int32                  `protobuf:"varint,3,opt,name=day,proto3" json:"day,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Date) Reset() {
+	*x = Date{}
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Date) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Date) ProtoMessage() {}
+
+func (x *Date) ProtoReflect() protoreflect.Message {
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Date.ProtoReflect.Descriptor instead.
+func (*Date) Descriptor() ([]byte, []int) {
+	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *Date) GetYear() int32 {
+	if x != nil {
+		return x.Year
+	}
+	return 0
+}
+
+func (x *Date) GetMonth() int32 {
+	if x != nil {
+		return x.Month
+	}
+	return 0
+}
+
+func (x *Date) GetDay() int32 {
+	if x != nil {
+		return x.Day
+	}
+	return 0
+}
+
+// Table is a data table: the names of its columns, then its rows.
+type Table struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Header        []string               `protobuf:"bytes,1,rep,name=header,proto3" json:"header,omitempty"`
+	Rows          []*TableRow            `protobuf:"bytes,2,rep,name=rows,proto3" json:"rows,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Table) Reset() {
+	*x = Table{}
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Table) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Table) ProtoMessage() {}
+
+func (x *Table) ProtoReflect() protoreflect.Message {
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Table.ProtoReflect.Descriptor instead.
+func (*Table) Descriptor() ([]byte, []int) {
+	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *Table) GetHeader() []string {
+	if x != nil {
+		return x.Header
+	}
+	return nil
+}
+
+func (x *Table) GetRows() []*TableRow {
+	if x != nil {
+		return x.Rows
+	}
+	return nil
+}
+
+type TableRow struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cells         []string               `protobuf:"bytes,1,rep,name=cells,proto3" json:"cells,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TableRow) Reset() {
+	*x = TableRow{}
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TableRow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TableRow) ProtoMessage() {}
+
+func (x *TableRow) ProtoReflect() protoreflect.Message {
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TableRow.ProtoReflect.Descriptor instead.
+func (*TableRow) Descriptor() ([]byte, []int) {
+	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *TableRow) GetCells() []string {
+	if x != nil {
+		return x.Cells
+	}
+	return nil
+}
+
+type DocString struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Content string                 `protobuf:"bytes,1,opt,name=content,proto3" json:"content,omitempty"`
+	// Empty when the step names none.
+	MediaType     string `protobuf:"bytes,2,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DocString) Reset() {
+	*x = DocString{}
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DocString) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DocString) ProtoMessage() {}
+
+func (x *DocString) ProtoReflect() protoreflect.Message {
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DocString.ProtoReflect.Descriptor instead.
+func (*DocString) Descriptor() ([]byte, []int) {
+	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *DocString) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *DocString) GetMediaType() string {
+	if x != nil {
+		return x.MediaType
+	}
+	return ""
 }
 
 // OperationResponse is what every operation returns.
@@ -395,7 +891,7 @@ type OperationResponse struct {
 
 func (x *OperationResponse) Reset() {
 	*x = OperationResponse{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[7]
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -407,7 +903,7 @@ func (x *OperationResponse) String() string {
 func (*OperationResponse) ProtoMessage() {}
 
 func (x *OperationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[7]
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -420,7 +916,7 @@ func (x *OperationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OperationResponse.ProtoReflect.Descriptor instead.
 func (*OperationResponse) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{7}
+	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *OperationResponse) GetInput() *Input {
@@ -449,7 +945,7 @@ type Input struct {
 
 func (x *Input) Reset() {
 	*x = Input{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[8]
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -461,7 +957,7 @@ func (x *Input) String() string {
 func (*Input) ProtoMessage() {}
 
 func (x *Input) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[8]
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -474,7 +970,7 @@ func (x *Input) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Input.ProtoReflect.Descriptor instead.
 func (*Input) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{8}
+	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Input) GetValues() *structpb.Struct {
@@ -511,7 +1007,7 @@ type GitRef struct {
 
 func (x *GitRef) Reset() {
 	*x = GitRef{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[9]
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -523,7 +1019,7 @@ func (x *GitRef) String() string {
 func (*GitRef) ProtoMessage() {}
 
 func (x *GitRef) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[9]
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -536,7 +1032,7 @@ func (x *GitRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitRef.ProtoReflect.Descriptor instead.
 func (*GitRef) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{9}
+	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GitRef) GetBranch() string {
@@ -578,7 +1074,7 @@ var File_hecate_extension_v1_extension_proto protoreflect.FileDescriptor
 
 const file_hecate_extension_v1_extension_proto_rawDesc = "" +
 	"\n" +
-	"#hecate/extension/v1/extension.proto\x12\x13hecate.extension.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"o\n" +
+	"#hecate/extension/v1/extension.proto\x12\x13hecate.extension.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"o\n" +
 	"\x10ConfigureRequest\x123\n" +
 	"\bsettings\x18\x01 \x01(\v2\x17.google.protobuf.StructR\bsettings\x12&\n" +
 	"\x0ftrace_broker_id\x18\x02 \x01(\rR\rtraceBrokerId\"V\n" +
@@ -594,10 +1090,40 @@ const file_hecate_extension_v1_extension_proto_rawDesc = "" +
 	"\n" +
 	"Expression\x12\x18\n" +
 	"\apattern\x18\x01 \x01(\tR\apattern\x12\x1c\n" +
-	"\toperation\x18\x02 \x01(\tR\toperation\"~\n" +
+	"\toperation\x18\x02 \x01(\tR\toperation\"\x81\x01\n" +
 	"\x10OperationRequest\x120\n" +
-	"\x05input\x18\x01 \x01(\v2\x1a.hecate.extension.v1.InputR\x05input\x128\n" +
-	"\targuments\x18\x02 \x01(\v2\x1a.google.protobuf.ListValueR\targuments\"[\n" +
+	"\x05input\x18\x01 \x01(\v2\x1a.hecate.extension.v1.InputR\x05input\x12;\n" +
+	"\targuments\x18\x02 \x03(\v2\x1d.hecate.extension.v1.ArgumentR\targuments\"\xe5\x03\n" +
+	"\bArgument\x12\x14\n" +
+	"\x04text\x18\x01 \x01(\tH\x00R\x04text\x12\x1a\n" +
+	"\ainteger\x18\x02 \x01(\x03H\x00R\ainteger\x12\x18\n" +
+	"\x06number\x18\x03 \x01(\x01H\x00R\x06number\x12\x1a\n" +
+	"\aboolean\x18\x04 \x01(\bH\x00R\aboolean\x127\n" +
+	"\bduration\x18\x05 \x01(\v2\x19.google.protobuf.DurationH\x00R\bduration\x12:\n" +
+	"\ttimestamp\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\ttimestamp\x12/\n" +
+	"\x04date\x18\a \x01(\v2\x19.hecate.extension.v1.DateH\x00R\x04date\x12\x14\n" +
+	"\x04size\x18\b \x01(\x03H\x00R\x04size\x127\n" +
+	"\x04list\x18\t \x01(\v2!.hecate.extension.v1.ArgumentListH\x00R\x04list\x122\n" +
+	"\x05table\x18\n" +
+	" \x01(\v2\x1a.hecate.extension.v1.TableH\x00R\x05table\x12?\n" +
+	"\n" +
+	"doc_string\x18\v \x01(\v2\x1e.hecate.extension.v1.DocStringH\x00R\tdocStringB\a\n" +
+	"\x05value\"E\n" +
+	"\fArgumentList\x125\n" +
+	"\x06values\x18\x01 \x03(\v2\x1d.hecate.extension.v1.ArgumentR\x06values\"B\n" +
+	"\x04Date\x12\x12\n" +
+	"\x04year\x18\x01 \x01(\x05R\x04year\x12\x14\n" +
+	"\x05month\x18\x02 \x01(\x05R\x05month\x12\x10\n" +
+	"\x03day\x18\x03 \x01(\x05R\x03day\"R\n" +
+	"\x05Table\x12\x16\n" +
+	"\x06header\x18\x01 \x03(\tR\x06header\x121\n" +
+	"\x04rows\x18\x02 \x03(\v2\x1d.hecate.extension.v1.TableRowR\x04rows\" \n" +
+	"\bTableRow\x12\x14\n" +
+	"\x05cells\x18\x01 \x03(\tR\x05cells\"D\n" +
+	"\tDocString\x12\x18\n" +
+	"\acontent\x18\x01 \x01(\tR\acontent\x12\x1d\n" +
+	"\n" +
+	"media_type\x18\x02 \x01(\tR\tmediaType\"[\n" +
 	"\x11OperationResponse\x120\n" +
 	"\x05input\x18\x01 \x01(\v2\x1a.hecate.extension.v1.InputR\x05input\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\"\xad\x01\n" +
@@ -627,7 +1153,7 @@ func file_hecate_extension_v1_extension_proto_rawDescGZIP() []byte {
 	return file_hecate_extension_v1_extension_proto_rawDescData
 }
 
-var file_hecate_extension_v1_extension_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_hecate_extension_v1_extension_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_hecate_extension_v1_extension_proto_goTypes = []any{
 	(*ConfigureRequest)(nil),      // 0: hecate.extension.v1.ConfigureRequest
 	(*ConfigureResponse)(nil),     // 1: hecate.extension.v1.ConfigureResponse
@@ -636,33 +1162,47 @@ var file_hecate_extension_v1_extension_proto_goTypes = []any{
 	(*CapabilitiesResponse)(nil),  // 4: hecate.extension.v1.CapabilitiesResponse
 	(*Expression)(nil),            // 5: hecate.extension.v1.Expression
 	(*OperationRequest)(nil),      // 6: hecate.extension.v1.OperationRequest
-	(*OperationResponse)(nil),     // 7: hecate.extension.v1.OperationResponse
-	(*Input)(nil),                 // 8: hecate.extension.v1.Input
-	(*GitRef)(nil),                // 9: hecate.extension.v1.GitRef
-	(*structpb.Struct)(nil),       // 10: google.protobuf.Struct
-	(*structpb.ListValue)(nil),    // 11: google.protobuf.ListValue
-	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
+	(*Argument)(nil),              // 7: hecate.extension.v1.Argument
+	(*ArgumentList)(nil),          // 8: hecate.extension.v1.ArgumentList
+	(*Date)(nil),                  // 9: hecate.extension.v1.Date
+	(*Table)(nil),                 // 10: hecate.extension.v1.Table
+	(*TableRow)(nil),              // 11: hecate.extension.v1.TableRow
+	(*DocString)(nil),             // 12: hecate.extension.v1.DocString
+	(*OperationResponse)(nil),     // 13: hecate.extension.v1.OperationResponse
+	(*Input)(nil),                 // 14: hecate.extension.v1.Input
+	(*GitRef)(nil),                // 15: hecate.extension.v1.GitRef
+	(*structpb.Struct)(nil),       // 16: google.protobuf.Struct
+	(*durationpb.Duration)(nil),   // 17: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil), // 18: google.protobuf.Timestamp
 }
 var file_hecate_extension_v1_extension_proto_depIdxs = []int32{
-	10, // 0: hecate.extension.v1.ConfigureRequest.settings:type_name -> google.protobuf.Struct
+	16, // 0: hecate.extension.v1.ConfigureRequest.settings:type_name -> google.protobuf.Struct
 	2,  // 1: hecate.extension.v1.ConfigureResponse.diagnostics:type_name -> hecate.extension.v1.Diagnostic
 	5,  // 2: hecate.extension.v1.CapabilitiesResponse.expressions:type_name -> hecate.extension.v1.Expression
-	8,  // 3: hecate.extension.v1.OperationRequest.input:type_name -> hecate.extension.v1.Input
-	11, // 4: hecate.extension.v1.OperationRequest.arguments:type_name -> google.protobuf.ListValue
-	8,  // 5: hecate.extension.v1.OperationResponse.input:type_name -> hecate.extension.v1.Input
-	10, // 6: hecate.extension.v1.Input.values:type_name -> google.protobuf.Struct
-	10, // 7: hecate.extension.v1.Input.configuration:type_name -> google.protobuf.Struct
-	9,  // 8: hecate.extension.v1.Input.git_ref:type_name -> hecate.extension.v1.GitRef
-	12, // 9: hecate.extension.v1.GitRef.at:type_name -> google.protobuf.Timestamp
-	0,  // 10: hecate.extension.v1.ExtensionService.Configure:input_type -> hecate.extension.v1.ConfigureRequest
-	3,  // 11: hecate.extension.v1.ExtensionService.Capabilities:input_type -> hecate.extension.v1.CapabilitiesRequest
-	1,  // 12: hecate.extension.v1.ExtensionService.Configure:output_type -> hecate.extension.v1.ConfigureResponse
-	4,  // 13: hecate.extension.v1.ExtensionService.Capabilities:output_type -> hecate.extension.v1.CapabilitiesResponse
-	12, // [12:14] is the sub-list for method output_type
-	10, // [10:12] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	14, // 3: hecate.extension.v1.OperationRequest.input:type_name -> hecate.extension.v1.Input
+	7,  // 4: hecate.extension.v1.OperationRequest.arguments:type_name -> hecate.extension.v1.Argument
+	17, // 5: hecate.extension.v1.Argument.duration:type_name -> google.protobuf.Duration
+	18, // 6: hecate.extension.v1.Argument.timestamp:type_name -> google.protobuf.Timestamp
+	9,  // 7: hecate.extension.v1.Argument.date:type_name -> hecate.extension.v1.Date
+	8,  // 8: hecate.extension.v1.Argument.list:type_name -> hecate.extension.v1.ArgumentList
+	10, // 9: hecate.extension.v1.Argument.table:type_name -> hecate.extension.v1.Table
+	12, // 10: hecate.extension.v1.Argument.doc_string:type_name -> hecate.extension.v1.DocString
+	7,  // 11: hecate.extension.v1.ArgumentList.values:type_name -> hecate.extension.v1.Argument
+	11, // 12: hecate.extension.v1.Table.rows:type_name -> hecate.extension.v1.TableRow
+	14, // 13: hecate.extension.v1.OperationResponse.input:type_name -> hecate.extension.v1.Input
+	16, // 14: hecate.extension.v1.Input.values:type_name -> google.protobuf.Struct
+	16, // 15: hecate.extension.v1.Input.configuration:type_name -> google.protobuf.Struct
+	15, // 16: hecate.extension.v1.Input.git_ref:type_name -> hecate.extension.v1.GitRef
+	18, // 17: hecate.extension.v1.GitRef.at:type_name -> google.protobuf.Timestamp
+	0,  // 18: hecate.extension.v1.ExtensionService.Configure:input_type -> hecate.extension.v1.ConfigureRequest
+	3,  // 19: hecate.extension.v1.ExtensionService.Capabilities:input_type -> hecate.extension.v1.CapabilitiesRequest
+	1,  // 20: hecate.extension.v1.ExtensionService.Configure:output_type -> hecate.extension.v1.ConfigureResponse
+	4,  // 21: hecate.extension.v1.ExtensionService.Capabilities:output_type -> hecate.extension.v1.CapabilitiesResponse
+	20, // [20:22] is the sub-list for method output_type
+	18, // [18:20] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_hecate_extension_v1_extension_proto_init() }
@@ -670,13 +1210,26 @@ func file_hecate_extension_v1_extension_proto_init() {
 	if File_hecate_extension_v1_extension_proto != nil {
 		return
 	}
+	file_hecate_extension_v1_extension_proto_msgTypes[7].OneofWrappers = []any{
+		(*Argument_Text)(nil),
+		(*Argument_Integer)(nil),
+		(*Argument_Number)(nil),
+		(*Argument_Boolean)(nil),
+		(*Argument_Duration)(nil),
+		(*Argument_Timestamp)(nil),
+		(*Argument_Date)(nil),
+		(*Argument_Size)(nil),
+		(*Argument_List)(nil),
+		(*Argument_Table)(nil),
+		(*Argument_DocString)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hecate_extension_v1_extension_proto_rawDesc), len(file_hecate_extension_v1_extension_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

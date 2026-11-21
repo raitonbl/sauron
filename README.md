@@ -190,7 +190,7 @@ One file per role:
 
 The root holds the language and binds it.
 
-- **`grammar.go`** holds the godog regular expression of every method (`Sentence*`). An action that can pass variables has two sentences, each bound to its own method:
+- **`grammar.go`** declares every method's sentence (`Sentence*`) in the placeholder notation, such as `job {string} should take at most {duration}`. `helper.go` binds each with `sc.Step(SentenceX.Bind(method))`: `pkg/kit/notation` gives the regular expression and a step function that converts each value to the method's parameter (`time.Duration`, `int`, a named string type…). An action that can pass variables has two sentences, each bound to its own method:
   - `Sentence<X>`, bound to `<X>`;
   - `Sentence<X>WithVariables`, bound to `<X>WithVariables`, which takes the table.
 - **`helper.go`**: the `Initializer` gives each scenario:
@@ -223,6 +223,7 @@ Helpers for any provider, built-in or plugin, so they stay public.
 - **Small helpers**
   - `table.Read` reads a sentence table by its header.
   - `pattern` checks and matches the language's globs, and names branches from them.
+  - `notation` reads a sentence declaration (`Parse`): the anchored regular expression, one capture group per placeholder, and each placeholder's `Type`, which converts the captured text to its Go value (`string`, `int64`, `float64`, `bool`, `time.Duration`, `time.Time`, `Date`, `Size`, a slice, or a `Table`/`DocString` for the block). `{docstring}` and `{table}` capture nothing: they end the declaration and stand for the step's colon. `Bind` gives godog a step function that takes only what godog itself passes (strings and the block) and converts each value for the function bound; a value that doesn't convert (a `{regexp}` that doesn't compile, a `{url}` that isn't absolute) fails the step. A parameter takes a value of its own type or of the same kind (an `int64` to an `int`, a `string` to a named string type); a `*godog.Table`/`*godog.DocString` parameter receives godog's block as is.
   - `watch.Until` polls until a condition holds or the ctx deadline passes.
   - `tracing` sets up OpenTelemetry:
     - **Hecate's side, injected:** the provider (`NewProvider`), the batch processor over the `OTEL_*` exporter (`NewProcessor`), the `Relay` that feeds it (`NewRelay`), and instrumentation on a given provider (`HTTPTransport`, `GRPCClientHandler`).
@@ -255,12 +256,13 @@ An external extension is configured the way Terraform configures a provider.
   - A plugin's `main` calls `extension.Serve(ctx, …)` with its `extension.Factory` and one `WithService` per service.
   - Every operation has one signature, `extension.Operation`: an `OperationRequest` in, an `OperationResponse` out.
   - An `Expression` names an operation by its full gRPC path, so Hecate invokes that path and gRPC routes it.
-  - `WithService` serves a Go type's operation methods by reflection.
+  - `WithService` serves a Go type's operation methods by reflection. An operation is `func(ctx, Request) (Response, error)`, optionally with the sentence's values as parameters after the `Request`, converted by `notation.Convert`. `Capabilities` refuses a sentence whose operation's parameters can't take its values.
+  - Arguments travel as the typed `Argument` message (a `oneof` per placeholder type, `google.protobuf.Duration`/`Timestamp`, `Table` as header plus rows, `DocString` with its media type); `Request.Arguments` holds them decoded, a list as `[]any`.
 - **`internal/integration/plugin`** is Hecate's side. `GrpcBasedExtensionFactory.New` starts the binary, with none of Hecate's environment, then calls its `Configure` RPC (which calls the plugin's Factory). It returns an `Extension` whose `Execute` invokes `Request.Method`.
 - **`GrpcRegistry`** (`registry.go`) is the `plugin.Registry`, built from the declared `plugins`:
   - It resolves each plugin's file when the graph is built.
-  - On fx start, it starts every plugin in name order and reads its sentences (`Capabilities`). A sentence claimed twice, a pattern that doesn't compile or a plugin that doesn't start fails the start, after closing the plugins already started. On fx stop, it closes them.
-  - `BindTo` binds each sentence in every scenario. Its step function takes one `string` per capture group (built with `reflect.MakeFunc`, since godog has no variadic steps) and calls `Execute` with the operation and the arguments. The response's `Error` fails the step.
+  - On fx start, it starts every plugin in name order and reads its sentences (`Capabilities`). Each declaration is parsed by `notation`. A sentence claimed twice, a declaration that doesn't parse or a plugin that doesn't start fails the start, after closing the plugins already started. On fx stop, it closes them.
+  - `BindTo` binds each sentence in every scenario. Its step function has the declaration's `StepType` (built with `reflect.MakeFunc`, since godog has no variadic steps); it converts each value to its placeholder's type (`Declaration.Values`) and calls `Execute` with the operation and those values. The response's `Error` fails the step.
 - **Plugin traces are relayed through Hecate:**
   - When Hecate records traces, its telemetry provides a `tracing.Relay`. Before `Configure`, the client serves the OTLP `TraceService` on a go-plugin broker ID (`trace_relay.go`) and sends that ID in `ConfigureRequest.trace_broker_id` (0 means traces are off).
   - On the plugin side, `Configure` dials that ID and installs `tracing.Relayed`. Its exporter sends each span as it ends, with no retries, because go-plugin closes the broker before the plugin exits.

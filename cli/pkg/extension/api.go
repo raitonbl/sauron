@@ -34,6 +34,9 @@ type Extension interface {
 type Operation func(context.Context, Request) (Response, error)
 
 type Expression struct {
+	// Pattern declares the sentence in the placeholder notation of the specification's
+	// Language reference, such as `the image {string} should exist in registry {string}`.
+	// Each placeholder's value reaches the operation as a string argument.
 	Pattern string
 	// Operation is the operation's full gRPC path, such as
 	// "/acme.registry.v1.RegistryService/ImageShouldExist".
@@ -50,8 +53,10 @@ type Request struct {
 	Input
 	// Method is the operation's full gRPC path.
 	Method string
-	// Arguments are the sentence's arguments, its capture groups in order; JSON values
-	// only.
+	// Arguments are the sentence's values, one per placeholder in order, then its block,
+	// each of its placeholder's type: a string, an int64, a float64, a bool, a
+	// time.Duration, a time.Time, a Date, a Size, a Table, a DocString, or a list of
+	// them ([]any once decoded).
 	Arguments []any
 }
 

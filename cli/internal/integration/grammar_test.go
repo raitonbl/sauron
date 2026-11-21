@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/cucumber/godog"
+	"github.com/delfimarime/hecate/cli/pkg/kit/notation"
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,8 +18,6 @@ var (
 	typeOfNegatedEngine    = reflect.TypeFor[workflow.NegatedEngine]()
 	typeOfGitEngine        = reflect.TypeFor[workflow.GitEngine]()
 	typeOfNegatedGitEngine = reflect.TypeFor[workflow.NegatedGitEngine]()
-	typeOfTable            = reflect.TypeFor[*godog.Table]()
-	typeOfDocString        = reflect.TypeFor[*godog.DocString]()
 )
 
 // sentenceCases pairs every sentence with the method that implements it.
@@ -80,25 +78,18 @@ var embeds = map[reflect.Type][]reflect.Type{
 	typeOfNegatedGitEngine: {typeOfNegatedEngine},
 }
 
-func TestSentenceCapturesOneGroupPerMethodArgument(t *testing.T) {
+func TestSentenceBindsItsMethod(t *testing.T) {
 	for _, tc := range sentenceCases {
 		t.Run(tc.api.Name()+"."+tc.method, func(t *testing.T) {
 			// Arrange
 			m, ok := tc.api.MethodByName(tc.method)
 			require.True(t, ok, "%s has no method %s", tc.api.Name(), tc.method)
-			want := 0
-			for i := 1; i < m.Type.NumIn(); i++ { // In(0) is ctx
-				if in := m.Type.In(i); in != typeOfTable && in != typeOfDocString {
-					want++
-				}
-			}
 
 			// Act
-			re, err := regexp.Compile(string(tc.sentence))
+			err := notation.Check(string(tc.sentence), m.Type)
 
 			// Assert
-			require.NoError(t, err)
-			assert.Equal(t, want, re.NumSubexp())
+			assert.NoError(t, err)
 		})
 	}
 }
@@ -191,7 +182,7 @@ func TestSentenceMatchesTheLanguageReference(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			re := regexp.MustCompile(string(tt.sentence))
+			re := regexp.MustCompile(tt.sentence.Regexp())
 
 			// Act
 			got := re.FindStringSubmatch(tt.text)
@@ -234,7 +225,7 @@ func TestSentenceRejectsAnotherForm(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			re := regexp.MustCompile(string(tt.sentence))
+			re := regexp.MustCompile(tt.sentence.Regexp())
 
 			// Act
 			got := re.MatchString(tt.text)

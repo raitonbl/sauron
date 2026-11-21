@@ -12,23 +12,33 @@ import (
 )
 
 // EncodeRequest is req's wire form; Method is not part of it, it is the path the
-// request is sent to. Its values, configuration and arguments must be JSON values.
+// request is sent to. Its values and configuration must be JSON values, and its
+// arguments placeholders' values.
 func EncodeRequest(req Request) (*extensionpb.OperationRequest, error) {
 	input, err := encodeInput(req.Input)
 	if err != nil {
 		return nil, err
 	}
-	arguments, err := structpb.NewList(req.Arguments)
-	if err != nil {
-		return nil, fmt.Errorf("extension: encode arguments: %w", err)
+	out := &extensionpb.OperationRequest{Input: input}
+	for i, v := range req.Arguments {
+		arg, err := encodeArgument(v)
+		if err != nil {
+			return nil, fmt.Errorf("argument %d: %w", i, err)
+		}
+		out.Arguments = append(out.Arguments, arg)
 	}
-	return &extensionpb.OperationRequest{Input: input, Arguments: arguments}, nil
+	return out, nil
 }
 
 // DecodeRequest is the Request that req, sent to method, carries. Its values come back
-// as JSON values (numbers as float64); maps are never nil.
+// as JSON values (numbers as float64), and its arguments as decodeArgument gives them;
+// maps are never nil.
 func DecodeRequest(method string, req *extensionpb.OperationRequest) Request {
-	return Request{Input: decodeInput(req.GetInput()), Method: method, Arguments: req.GetArguments().AsSlice()}
+	out := Request{Input: decodeInput(req.GetInput()), Method: method}
+	for _, arg := range req.GetArguments() {
+		out.Arguments = append(out.Arguments, decodeArgument(arg))
+	}
+	return out
 }
 
 // EncodeResponse is resp's wire form. Its values and configuration must be JSON values.

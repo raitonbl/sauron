@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/cucumber/godog"
+	messages "github.com/cucumber/messages/go/v34"
 	"github.com/hashicorp/go-hclog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
 	"github.com/delfimarime/hecate/cli/pkg/extension"
+	"github.com/delfimarime/hecate/cli/pkg/kit/notation"
 )
 
 func TestNewGrpcRegistry(t *testing.T) {
@@ -154,30 +157,30 @@ func TestGrpcRegistryStart(t *testing.T) {
 		{
 			name: "every plugin's sentences, plugins in name order",
 			exts: func() map[string]*MockBasedExtension {
-				return map[string]*MockBasedExtension{"registry": capable(`^the image "([^"]*)" should exist$`), "nexus": capable(`^the package "([^"]*)" should have version "([^"]*)"$`)}
+				return map[string]*MockBasedExtension{"registry": capable(`the image {string} should exist`), "nexus": capable(`the package {string} should have version {string}`)}
 			},
-			wantPatterns: []string{`^the package "([^"]*)" should have version "([^"]*)"$`, `^the image "([^"]*)" should exist$`},
+			wantPatterns: []string{`the package {string} should have version {string}`, `the image {string} should exist`},
 		},
 		{
 			name: "a sentence claimed twice stops the started plugins",
 			exts: func() map[string]*MockBasedExtension {
-				return map[string]*MockBasedExtension{"a": capable(`^x$`), "b": capable(`^x$`)}
+				return map[string]*MockBasedExtension{"a": capable(`x`), "b": capable(`x`)}
 			},
-			wantErr:    `plugin "b": sentence "^x$" is already claimed by plugin "a"`,
+			wantErr:    `plugin "b": sentence "x" is already claimed by plugin "a"`,
 			wantClosed: []string{"a", "b"},
 		},
 		{
-			name: "a pattern that does not compile",
+			name: "a declaration with an unknown placeholder",
 			exts: func() map[string]*MockBasedExtension {
-				return map[string]*MockBasedExtension{"a": capable(`^(x$`)}
+				return map[string]*MockBasedExtension{"a": capable(`job {name} exists`)}
 			},
-			wantErr:    `plugin "a": sentence "^(x$": error parsing regexp`,
+			wantErr:    `plugin "a": sentence "job {name} exists": notation: invalid declaration`,
 			wantClosed: []string{"a"},
 		},
 		{
 			name: "a plugin that does not start",
 			exts: func() map[string]*MockBasedExtension {
-				return map[string]*MockBasedExtension{"a": capable(`^x$`), "b": nil}
+				return map[string]*MockBasedExtension{"a": capable(`x`), "b": nil}
 			},
 			newErr:     map[string]error{"b": errBoom},
 			wantErr:    `plugin "b": boom`,
@@ -250,7 +253,8 @@ func (s steps) Step(expr, stepFunc any) {
 
 func TestGrpcRegistryBindTo(t *testing.T) {
 	errBoom, errFailed := errors.New("boom"), errors.New("the image does not exist")
-	const pattern = `^the image "([^"]*)" should exist in registry "([^"]*)"$`
+	const declaration = `the image {string} should exist in registry {string}`
+	const pattern = `^the image "((?:[^"\\]|\\.)*)" should exist in registry "((?:[^"\\]|\\.)*)"$`
 	tests := []struct {
 		name    string
 		resp    extension.Response
@@ -267,8 +271,8 @@ func TestGrpcRegistryBindTo(t *testing.T) {
 			ext := &MockBasedExtension{}
 			ext.On("Execute", mock.Anything, extension.Request{Method: "/acme.v1.Registry/ImageShouldExist", Arguments: []any{"x:1", "internal"}}).Return(tt.resp, tt.err).Once()
 			r := &GrpcRegistry{expressions: []expression{{
-				Pattern: pattern, Operation: "/acme.v1.Registry/ImageShouldExist",
-				plugin: "registry", ext: ext, args: 2,
+				Pattern: declaration, Operation: "/acme.v1.Registry/ImageShouldExist",
+				plugin: "registry", ext: ext, declaration: notation.MustParse(declaration),
 			}}}
 			bound := steps{}
 
@@ -294,4 +298,52 @@ func write(t *testing.T, path string, perm os.FileMode) {
 	t.Helper()
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"), perm))
+}
+
+func TestGrpcRegistryBindToSendsTypedValues(t *testing.T) {
+	// Arrange
+	const declaration = `the image {string} should be at most {size} in {table}`
+	table := &godog.Table{Rows: []*messages.PickleTableRow{
+		{Cells: []*messages.PickleTableCell{{Value: "registry"}}},
+		{Cells: []*messages.PickleTableCell{{Value: "internal"}}},
+	}}
+	ext := &MockBasedExtension{}
+	ext.On("Execute", mock.Anything, extension.Request{Method: "/acme.v1.Registry/ImageShouldBeAtMost", Arguments: []any{
+		"x:1", notation.Size(1_500_000), notation.Table{Header: []string{"registry"}, Rows: [][]string{{"internal"}}},
+	}}).Return(extension.Response{}, nil).Once()
+	d := notation.MustParse(declaration)
+	r := &GrpcRegistry{expressions: []expression{{
+		Expression: extension.Expression{Pattern: declaration, Operation: "/acme.v1.Registry/ImageShouldBeAtMost"},
+		plugin:     "registry", ext: ext, declaration: d,
+	}}}
+	bound := steps{}
+
+	// Act
+	r.bind(bound)
+	stepFunc, ok := bound[d.Regexp].(func(context.Context, string, string, *godog.Table) (context.Context, error))
+	require.True(t, ok, "got %T", bound[d.Regexp])
+	_, err := stepFunc(t.Context(), "x:1", "1.5MB", table)
+
+	// Assert
+	require.NoError(t, err)
+	ext.AssertExpectations(t)
+}
+
+func TestGrpcRegistryBindToFailsAValueThatDoesNotConvert(t *testing.T) {
+	// Arrange
+	const declaration = `the log should match {regexp}`
+	d := notation.MustParse(declaration)
+	r := &GrpcRegistry{expressions: []expression{{
+		Expression: extension.Expression{Pattern: declaration, Operation: "/acme.v1.Logs/Match"},
+		plugin:     "logs", ext: &MockBasedExtension{}, declaration: d,
+	}}}
+	bound := steps{}
+
+	// Act
+	r.bind(bound)
+	stepFunc, _ := bound[d.Regexp].(func(context.Context, string) (context.Context, error))
+	_, err := stepFunc(t.Context(), "(unclosed")
+
+	// Assert
+	assert.ErrorContains(t, err, `{regexp} "(unclosed"`)
 }

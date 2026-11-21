@@ -157,3 +157,87 @@ func TestOperation(t *testing.T) {
 		})
 	}
 }
+
+// sizes is an extension whose operation takes the sentence's values as parameters.
+type sizes struct {
+	MockBasedExtension
+}
+
+const sizePath = "/acme.registry.v1.SizeService/ImageShouldBeAtMost"
+
+func (s *sizes) ImageShouldBeAtMost(ctx context.Context, req Request, image string, limit int) (Response, error) {
+	args := s.Called(ctx, req, image, limit)
+	resp, _ := args.Get(0).(Response)
+	return resp, args.Error(1)
+}
+
+func sizeService(t *testing.T) service {
+	t.Helper()
+	s, err := newService("acme.registry.v1.SizeService", reflect.TypeFor[*sizes]())
+	require.NoError(t, err)
+	return s
+}
+
+func TestOperationWithParameters(t *testing.T) {
+	tests := []struct {
+		name      string
+		arguments []any
+		setup     func(*sizes)
+		wantErr   string
+	}{
+		{
+			name:      "each value converted to its parameter",
+			arguments: []any{"x:1.0", Size(1500)},
+			setup: func(s *sizes) {
+				s.On("ImageShouldBeAtMost", mock.Anything, mock.Anything, "x:1.0", 1500).Return(Response{}, nil)
+			},
+		},
+		{name: "too few values", arguments: []any{"x:1.0"}, setup: func(*sizes) {}, wantErr: "takes 2 values, got 1"},
+		{name: "a value of another type", arguments: []any{"x:1.0", "big"}, setup: func(*sizes) {}, wantErr: "value 1: notation: a string cannot be a int"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			s := &sizes{}
+			tt.setup(s)
+
+			// Act
+			_, err := operation(t.Context(), s, "ImageShouldBeAtMost", Request{Method: sizePath, Arguments: tt.arguments})
+
+			// Assert
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			s.AssertExpectations(t)
+		})
+	}
+}
+
+func TestServiceAccepts(t *testing.T) {
+	tests := []struct {
+		name    string
+		path    string
+		pattern string
+		wantErr string
+	}{
+		{name: "parameters that take the values", path: sizePath, pattern: "the image {string} should be at most {size}"},
+		{name: "another service's operation", path: imagePath, pattern: "anything {name}"},
+		{name: "a parameter of another type", path: sizePath, pattern: "the image {string} should be at most {duration}", wantErr: "{duration} cannot be a int"},
+		{name: "a bad declaration", path: sizePath, pattern: "the image {name}", wantErr: "unknown placeholder {name}"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			err := sizeService(t).accepts(tt.path, tt.pattern)
+
+			// Assert
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
+}

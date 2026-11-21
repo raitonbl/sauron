@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"time"
 
 	"github.com/cucumber/godog"
 	"github.com/delfimarime/hecate/cli/pkg/plugin"
@@ -44,9 +45,9 @@ type Engine interface {
 	// WorkflowStatusShouldBe implements `Then the workflow status should be {{.status}}`.
 	WorkflowStatusShouldBe(ctx context.Context, status string) error
 	// WorkflowShouldTakeAtMost implements `Then the workflow should take at most {{.duration}}`.
-	WorkflowShouldTakeAtMost(ctx context.Context, duration string) error
+	WorkflowShouldTakeAtMost(ctx context.Context, limit time.Duration) error
 	// WorkflowShouldTakeAtLeast implements `Then the workflow should take at least {{.duration}}`.
-	WorkflowShouldTakeAtLeast(ctx context.Context, duration string) error
+	WorkflowShouldTakeAtLeast(ctx context.Context, limit time.Duration) error
 	// WorkflowShouldHaveAnArtifact implements `Then the workflow should have an artifact {{.artifact}}`.
 	WorkflowShouldHaveAnArtifact(ctx context.Context, artifact string) error
 	// WorkflowShouldHaveTheArtifacts implements `Then the workflow should have the artifacts:` and its table.
@@ -63,9 +64,9 @@ type Engine interface {
 	// JobStatusShouldBe implements `Then job {{.job}} status should be {{.status}}`.
 	JobStatusShouldBe(ctx context.Context, job, status string) error
 	// JobShouldTakeAtMost implements `Then job {{.job}} should take at most {{.duration}}`.
-	JobShouldTakeAtMost(ctx context.Context, job, duration string) error
+	JobShouldTakeAtMost(ctx context.Context, job string, limit time.Duration) error
 	// JobShouldTakeAtLeast implements `Then job {{.job}} should take at least {{.duration}}`.
-	JobShouldTakeAtLeast(ctx context.Context, job, duration string) error
+	JobShouldTakeAtLeast(ctx context.Context, job string, limit time.Duration) error
 	// JobLogShouldContain implements `Then job {{.job}} log should contain {{.text}}`.
 	JobLogShouldContain(ctx context.Context, job, text string) error
 	// JobLogShouldMatch implements `Then job {{.job}} log should match {{.regex}}`.

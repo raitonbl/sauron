@@ -135,7 +135,7 @@ func TestGrpcServerCapabilities(t *testing.T) {
 			name:       "the extension's expressions",
 			configured: true,
 			setup: func(e *registry) {
-				e.On("Capabilities", mock.Anything).Return([]Expression{{Pattern: `^the image "([^"]*)" should exist$`, Operation: imagePath}}, nil)
+				e.On("Capabilities", mock.Anything).Return([]Expression{{Pattern: `the image {string} should exist`, Operation: imagePath}}, nil)
 			},
 			want: []string{imagePath},
 		},
@@ -145,6 +145,14 @@ func TestGrpcServerCapabilities(t *testing.T) {
 			setup:      func(e *registry) { e.On("Capabilities", mock.Anything).Return(nil, errors.New("boom")) },
 			wantCode:   codes.Unknown,
 		},
+		{
+			name:       "a sentence its operation's parameters cannot take",
+			configured: true,
+			setup: func(e *registry) {
+				e.On("Capabilities", mock.Anything).Return([]Expression{{Pattern: `the image {string} should be at most {bool}`, Operation: sizePath}}, nil)
+			},
+			wantCode: codes.FailedPrecondition,
+		},
 		{name: "not configured", setup: func(*registry) {}, wantCode: codes.FailedPrecondition},
 	}
 	for _, tt := range tests {
@@ -152,7 +160,7 @@ func TestGrpcServerCapabilities(t *testing.T) {
 			// Arrange
 			ext := &registry{}
 			tt.setup(ext)
-			s := &grpcServer{}
+			s := &grpcServer{services: []service{registryService(t), sizeService(t)}}
 			if tt.configured {
 				s.ext = ext
 			}
@@ -215,8 +223,7 @@ func TestGrpcServerOperate(t *testing.T) {
 		},
 		{name: "not configured", setup: func(*registry) {}, wantCode: codes.FailedPrecondition},
 	}
-	arguments, err := structpb.NewList([]any{"x:1.0"})
-	require.NoError(t, err)
+	arguments := []*extensionpb.Argument{{Value: &extensionpb.Argument_Text{Text: "x:1.0"}}}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange

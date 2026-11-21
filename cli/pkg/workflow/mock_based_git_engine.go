@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"time"
 
 	"github.com/cucumber/godog"
 	"github.com/stretchr/testify/mock"
@@ -51,12 +52,12 @@ func (m *MockBasedGitEngine) WorkflowStatusShouldBe(ctx context.Context, status 
 	return m.Called(ctx, status).Error(0)
 }
 
-func (m *MockBasedGitEngine) WorkflowShouldTakeAtMost(ctx context.Context, duration string) error {
-	return m.Called(ctx, duration).Error(0)
+func (m *MockBasedGitEngine) WorkflowShouldTakeAtMost(ctx context.Context, limit time.Duration) error {
+	return m.Called(ctx, limit).Error(0)
 }
 
-func (m *MockBasedGitEngine) WorkflowShouldTakeAtLeast(ctx context.Context, duration string) error {
-	return m.Called(ctx, duration).Error(0)
+func (m *MockBasedGitEngine) WorkflowShouldTakeAtLeast(ctx context.Context, limit time.Duration) error {
+	return m.Called(ctx, limit).Error(0)
 }
 
 func (m *MockBasedGitEngine) WorkflowShouldHaveAnArtifact(ctx context.Context, artifact string) error {
@@ -83,12 +84,12 @@ func (m *MockBasedGitEngine) JobStatusShouldBe(ctx context.Context, job string, 
 	return m.Called(ctx, job, status).Error(0)
 }
 
-func (m *MockBasedGitEngine) JobShouldTakeAtMost(ctx context.Context, job string, duration string) error {
-	return m.Called(ctx, job, duration).Error(0)
+func (m *MockBasedGitEngine) JobShouldTakeAtMost(ctx context.Context, job string, limit time.Duration) error {
+	return m.Called(ctx, job, limit).Error(0)
 }
 
-func (m *MockBasedGitEngine) JobShouldTakeAtLeast(ctx context.Context, job string, duration string) error {
-	return m.Called(ctx, job, duration).Error(0)
+func (m *MockBasedGitEngine) JobShouldTakeAtLeast(ctx context.Context, job string, limit time.Duration) error {
+	return m.Called(ctx, job, limit).Error(0)
 }
 
 func (m *MockBasedGitEngine) JobLogShouldContain(ctx context.Context, job string, text string) error {

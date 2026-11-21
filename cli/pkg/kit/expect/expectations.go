@@ -112,21 +112,17 @@ func (x Expectations) WorkflowStatusShouldBe(ctx context.Context, status string)
 
 // WorkflowShouldTakeAtMost implements `Then the workflow should take at most
 // {{.duration}}`. It waits until the workflow has finished.
-func (x Expectations) WorkflowShouldTakeAtMost(ctx context.Context, duration string) error {
-	return x.workflowShouldTake(ctx, duration, AtMost)
+func (x Expectations) WorkflowShouldTakeAtMost(ctx context.Context, limit time.Duration) error {
+	return x.workflowShouldTake(ctx, limit, AtMost)
 }
 
 // WorkflowShouldTakeAtLeast implements `Then the workflow should take at least
 // {{.duration}}`. It waits until the workflow has finished.
-func (x Expectations) WorkflowShouldTakeAtLeast(ctx context.Context, duration string) error {
-	return x.workflowShouldTake(ctx, duration, AtLeast)
+func (x Expectations) WorkflowShouldTakeAtLeast(ctx context.Context, limit time.Duration) error {
+	return x.workflowShouldTake(ctx, limit, AtLeast)
 }
 
-func (x Expectations) workflowShouldTake(ctx context.Context, duration string, bound Bound) error {
-	limit, err := time.ParseDuration(duration)
-	if err != nil {
-		return x.wrap(fmt.Errorf("duration %q: %w", duration, err))
-	}
+func (x Expectations) workflowShouldTake(ctx context.Context, limit time.Duration, bound Bound) error {
 	return x.awaitRun(ctx, func(r Run) (string, bool, error) {
 		st, err := r.state()
 		if err != nil {
@@ -236,21 +232,17 @@ func (x Expectations) JobStatusShouldBe(ctx context.Context, job, status string)
 
 // JobShouldTakeAtMost implements `Then job {{.job}} should take at most
 // {{.duration}}`. It waits until the job has finished.
-func (x Expectations) JobShouldTakeAtMost(ctx context.Context, job, duration string) error {
-	return x.jobShouldTake(ctx, job, duration, AtMost)
+func (x Expectations) JobShouldTakeAtMost(ctx context.Context, job string, limit time.Duration) error {
+	return x.jobShouldTake(ctx, job, limit, AtMost)
 }
 
 // JobShouldTakeAtLeast implements `Then job {{.job}} should take at least
 // {{.duration}}`. It waits until the job has finished.
-func (x Expectations) JobShouldTakeAtLeast(ctx context.Context, job, duration string) error {
-	return x.jobShouldTake(ctx, job, duration, AtLeast)
+func (x Expectations) JobShouldTakeAtLeast(ctx context.Context, job string, limit time.Duration) error {
+	return x.jobShouldTake(ctx, job, limit, AtLeast)
 }
 
-func (x Expectations) jobShouldTake(ctx context.Context, job, duration string, bound Bound) error {
-	limit, err := time.ParseDuration(duration)
-	if err != nil {
-		return x.wrap(fmt.Errorf("duration %q: %w", duration, err))
-	}
+func (x Expectations) jobShouldTake(ctx context.Context, job string, limit time.Duration, bound Bound) error {
 	return x.AwaitJobs(ctx, job, func(jobs []Job) (string, bool, error) {
 		if pending, done, err := AllFinished(jobs); err != nil || !done {
 			return pending, false, err

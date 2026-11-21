@@ -39,10 +39,11 @@ These are not enforced by a tool, but are rules all the same:
 
 ## Language and binding
 
-- **No step interception.** Each bound method gets the scenario's ctx as it is.
+- **No step interception.** Each bound method gets the scenario's ctx as it is. The only layer between godog and a method is `notation.Bind`, which converts each value to the method's parameter type; it neither wraps the ctx nor adds behaviour.
 - **Timeouts belong to the scenario.** There is no `within`, and no per-job or per-workflow timeout in the configuration. A method waits for as long as the scenario's ctx allows.
 - **godog's argument rule:** godog calls a step function with only as many arguments as the step has. An optional table is therefore two sentences in the grammar (`Sentence<X>` and `Sentence<X>WithVariables`), each bound to its own method (`<X>` and `<X>WithVariables`), never an adapter or a hook.
-- **One `sc.Step` line per sentence.** Binding is explicit, with no step-type abstraction.
+- **Sentences are declared, not written as regular expressions.** Every sentence, Hecate's or a plugin's, uses the placeholder notation (`pkg/kit/notation`). godog receives only what it converts itself (strings and the block); typed values come from the notation.
+- **One `sc.Step` line per sentence:** `sc.Step(SentenceX.Bind(method))`. Binding is explicit, with no step-type abstraction.
 - **Git-only sentences are always bound.** With an engine that is not a `GitEngine`, they fail with `integration.ErrNotGitEngine` rather than being left undefined.
 
 ## Providers

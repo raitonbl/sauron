@@ -16,6 +16,7 @@ syntax = "proto3";
 
 package hecate.extension.v1;
 
+import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -58,7 +59,8 @@ message CapabilitiesResponse {
 }
 
 message Expression {
-  // The godog regular expression of the sentence.
+  // The sentence in the placeholder notation, such as
+  // `the image {string} should exist in registry {string}`.
   string pattern = 1;
   // The full path of the operation that checks the sentence, such as
   // "/acme.registry.v1.RegistryService/ImageShouldExist".
@@ -68,8 +70,63 @@ message Expression {
 // OperationRequest is what every operation receives: one evaluation of a sentence.
 message OperationRequest {
   Input input = 1;
-  // The sentence's arguments, its capture groups in order.
-  google.protobuf.ListValue arguments = 2;
+  // The sentence's values, one per placeholder in order, then its block.
+  repeated Argument arguments = 2;
+}
+
+// Argument is one value of a sentence, typed by its placeholder.
+message Argument {
+  oneof value {
+    // {string}, {regexp}, {glob}, {url}, {status} and {enum:...}.
+    string text = 1;
+    // {int}.
+    int64 integer = 2;
+    // {float}.
+    double number = 3;
+    // {bool}.
+    bool boolean = 4;
+    // {duration}.
+    google.protobuf.Duration duration = 5;
+    // {timestamp}.
+    google.protobuf.Timestamp timestamp = 6;
+    // {date}.
+    Date date = 7;
+    // {size}, in bytes.
+    int64 size = 8;
+    // {[]string}, {[]int}, {[]float} and {[]bool}.
+    ArgumentList list = 9;
+    // {table}.
+    Table table = 10;
+    // {docstring}.
+    DocString doc_string = 11;
+  }
+}
+
+message ArgumentList {
+  repeated Argument values = 1;
+}
+
+// Date is a calendar date, with no time of day or zone.
+message Date {
+  int32 year = 1;
+  int32 month = 2;
+  int32 day = 3;
+}
+
+// Table is a data table: the names of its columns, then its rows.
+message Table {
+  repeated string header = 1;
+  repeated TableRow rows = 2;
+}
+
+message TableRow {
+  repeated string cells = 1;
+}
+
+message DocString {
+  string content = 1;
+  // Empty when the step names none.
+  string media_type = 2;
 }
 
 // OperationResponse is what every operation returns.

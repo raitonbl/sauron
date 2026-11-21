@@ -193,9 +193,9 @@ func TestExtensionClientCapabilities(t *testing.T) {
 		{
 			name: "the plugin's expressions",
 			setup: func(e *registry) {
-				e.On("Capabilities", mock.Anything).Return([]extension.Expression{{Pattern: `^the image "([^"]*)" should exist$`, Operation: imagePath}}, nil)
+				e.On("Capabilities", mock.Anything).Return([]extension.Expression{{Pattern: `the image {string} should exist`, Operation: imagePath}}, nil)
 			},
-			want: []extension.Expression{{Pattern: `^the image "([^"]*)" should exist$`, Operation: imagePath}},
+			want: []extension.Expression{{Pattern: `the image {string} should exist`, Operation: imagePath}},
 		},
 		{
 			name:    "the plugin fails",

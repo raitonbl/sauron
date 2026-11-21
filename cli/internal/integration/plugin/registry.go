@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 
 	"github.com/cucumber/godog"
@@ -18,13 +17,12 @@ import (
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
 	"github.com/delfimarime/hecate/cli/pkg/extension"
+	"github.com/delfimarime/hecate/cli/pkg/kit/notation"
 	"github.com/delfimarime/hecate/cli/pkg/kit/tracing"
 )
 
 var (
-	typeOfError   = reflect.TypeFor[error]()
-	typeOfString  = reflect.TypeFor[string]()
-	typeOfContext = reflect.TypeFor[context.Context]()
+	typeOfError = reflect.TypeFor[error]()
 )
 
 // GrpcRegistry is the plugins the configuration declares. They start with the
@@ -102,15 +100,12 @@ func (r *GrpcRegistry) startPlugin(ctx context.Context, cache map[string]string,
 		if other, ok := cache[e.Pattern]; ok {
 			return fmt.Errorf("sentence %q is already claimed by plugin %q", e.Pattern, other)
 		}
-		re, err := regexp.Compile(e.Pattern)
+		d, err := notation.Parse(e.Pattern)
 		if err != nil {
 			return fmt.Errorf("sentence %q: %w", e.Pattern, err)
 		}
 		cache[e.Pattern] = name
-		r.expressions = append(
-			r.expressions,
-			expression{Expression: e, plugin: name, ext: ext, args: re.NumSubexp()},
-		)
+		r.expressions = append(r.expressions, expression{Expression: e, plugin: name, ext: ext, declaration: d})
 	}
 	return nil
 }
@@ -130,30 +125,24 @@ func (r *GrpcRegistry) BindTo(sc *godog.ScenarioContext) {
 
 func (r *GrpcRegistry) bind(sc interface{ Step(expr, stepFunc any) }) {
 	for _, e := range r.expressions {
-		sc.Step(e.Pattern, e.stepFunc())
+		sc.Step(e.declaration.Regexp, e.stepFunc())
 	}
 }
 
-// stepFunc returns func(ctx, string × args) (context.Context, error): godog calls a
-// step function with one typed parameter per capture group and has no variadic form.
+// stepFunc returns a step function of the declaration's StepType: godog has no variadic
+// steps. It sends each value converted to its placeholder's type.
 func (e expression) stepFunc() any {
-	in := make([]reflect.Type, e.args+1)
-	in[0] = typeOfContext
-	for i := 1; i < len(in); i++ {
-		in[i] = typeOfString
-	}
-	typ := reflect.FuncOf(in, []reflect.Type{typeOfContext, typeOfError}, false)
-	return reflect.MakeFunc(typ, func(values []reflect.Value) []reflect.Value {
-		ctx, _ := values[0].Interface().(context.Context)
-		args := make([]any, e.args)
-		for i := range args {
-			args[i] = values[i+1].String()
-		}
+	return reflect.MakeFunc(e.declaration.StepType(), func(in []reflect.Value) []reflect.Value {
+		ctx, _ := in[0].Interface().(context.Context)
 		out := reflect.Zero(typeOfError)
-		if err := e.check(ctx, args); err != nil {
-			out = reflect.ValueOf(err)
+		args, err := e.declaration.Values(in[1:])
+		if err == nil {
+			err = e.check(ctx, args)
 		}
-		return []reflect.Value{values[0], out}
+		if err != nil {
+			out = reflect.ValueOf(&err).Elem()
+		}
+		return []reflect.Value{in[0], out}
 	}).Interface()
 }
 
@@ -172,8 +161,8 @@ type declaredPlugin struct {
 
 // expression is a sentence a started plugin checks.
 type expression struct {
-	args   int // the pattern's capture groups
-	plugin string
-	ext    Extension
+	declaration notation.Declaration
+	plugin      string
+	ext         Extension
 	extension.Expression
 }

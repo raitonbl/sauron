@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"time"
 
 	"github.com/cucumber/godog"
 	"github.com/delfimarime/hecate/cli/pkg/plugin"
@@ -52,12 +53,12 @@ func (m *MockBasedEngine) WorkflowStatusShouldBe(ctx context.Context, status str
 	return m.Called(ctx, status).Error(0)
 }
 
-func (m *MockBasedEngine) WorkflowShouldTakeAtMost(ctx context.Context, duration string) error {
-	return m.Called(ctx, duration).Error(0)
+func (m *MockBasedEngine) WorkflowShouldTakeAtMost(ctx context.Context, limit time.Duration) error {
+	return m.Called(ctx, limit).Error(0)
 }
 
-func (m *MockBasedEngine) WorkflowShouldTakeAtLeast(ctx context.Context, duration string) error {
-	return m.Called(ctx, duration).Error(0)
+func (m *MockBasedEngine) WorkflowShouldTakeAtLeast(ctx context.Context, limit time.Duration) error {
+	return m.Called(ctx, limit).Error(0)
 }
 
 func (m *MockBasedEngine) WorkflowShouldHaveAnArtifact(ctx context.Context, artifact string) error {
@@ -84,12 +85,12 @@ func (m *MockBasedEngine) JobStatusShouldBe(ctx context.Context, job string, sta
 	return m.Called(ctx, job, status).Error(0)
 }
 
-func (m *MockBasedEngine) JobShouldTakeAtMost(ctx context.Context, job string, duration string) error {
-	return m.Called(ctx, job, duration).Error(0)
+func (m *MockBasedEngine) JobShouldTakeAtMost(ctx context.Context, job string, limit time.Duration) error {
+	return m.Called(ctx, job, limit).Error(0)
 }
 
-func (m *MockBasedEngine) JobShouldTakeAtLeast(ctx context.Context, job string, duration string) error {
-	return m.Called(ctx, job, duration).Error(0)
+func (m *MockBasedEngine) JobShouldTakeAtLeast(ctx context.Context, job string, limit time.Duration) error {
+	return m.Called(ctx, job, limit).Error(0)
 }
 
 func (m *MockBasedEngine) JobLogShouldContain(ctx context.Context, job string, text string) error {

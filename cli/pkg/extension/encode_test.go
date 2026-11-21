@@ -23,14 +23,14 @@ func TestEncodeRequest(t *testing.T) {
 		{
 			name: "input and arguments round-trip; the method is the path",
 			req:  Request{Method: "ignored", Arguments: []any{"x:1.0", 3}, Input: Input{Values: map[string]any{"tag": "1.0"}, Configuration: map[string]any{"registry": "nexus"}, GitRef: &plugin.GitRef{Branch: "main", SHA: "abc", MergeRequest: 7, Event: plugin.EventPush, At: at}}},
-			want: Request{Method: path, Arguments: []any{"x:1.0", float64(3)}, Input: Input{Values: map[string]any{"tag": "1.0"}, Configuration: map[string]any{"registry": "nexus"}, GitRef: &plugin.GitRef{Branch: "main", SHA: "abc", MergeRequest: 7, Event: plugin.EventPush, At: at}}},
+			want: Request{Method: path, Arguments: []any{"x:1.0", int64(3)}, Input: Input{Values: map[string]any{"tag": "1.0"}, Configuration: map[string]any{"registry": "nexus"}, GitRef: &plugin.GitRef{Branch: "main", SHA: "abc", MergeRequest: 7, Event: plugin.EventPush, At: at}}},
 		},
 		{
 			name: "nothing yet",
 			req:  Request{},
-			want: Request{Method: path, Arguments: []any{}, Input: Input{Values: map[string]any{}, Configuration: map[string]any{}}},
+			want: Request{Method: path, Input: Input{Values: map[string]any{}, Configuration: map[string]any{}}},
 		},
-		{name: "arguments that are not JSON", req: Request{Arguments: []any{make(chan int)}}, wantErr: true},
+		{name: "an argument that is no placeholder's value", req: Request{Arguments: []any{make(chan int)}}, wantErr: true},
 		{name: "values that are not JSON", req: Request{Input: Input{Values: map[string]any{"ch": make(chan int)}}}, wantErr: true},
 		{name: "configuration that is not JSON", req: Request{Input: Input{Configuration: map[string]any{"ch": make(chan int)}}}, wantErr: true},
 	}

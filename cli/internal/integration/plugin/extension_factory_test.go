@@ -41,7 +41,7 @@ func TestMain(m *testing.M) {
 // reports, as the "secret" value, what the plugin process sees of secretEnv.
 func servedFactory() extension.Factory {
 	ext := &registry{}
-	ext.On("Capabilities", mock.Anything).Return([]extension.Expression{{Pattern: `^the image "([^"]*)" should exist$`, Operation: imagePath}}, nil)
+	ext.On("Capabilities", mock.Anything).Return([]extension.Expression{{Pattern: `the image {string} should exist`, Operation: imagePath}}, nil)
 	ext.On("ImageShouldExist", mock.Anything, mock.Anything).Return(func(extension.Request) extension.Response {
 		secret, ok := os.LookupEnv(secretEnv)
 		return extension.Response{Values: map[string]any{"secret": secret, "seen": ok, "otel": os.Getenv(otelEnv)}}
@@ -91,7 +91,7 @@ func TestGrpcBasedExtensionFactoryNew(t *testing.T) {
 			t.Cleanup(func() { _ = ext.Close() })
 			expressions, err := ext.Capabilities(t.Context())
 			require.NoError(t, err)
-			assert.Equal(t, []extension.Expression{{Pattern: `^the image "([^"]*)" should exist$`, Operation: imagePath}}, expressions)
+			assert.Equal(t, []extension.Expression{{Pattern: `the image {string} should exist`, Operation: imagePath}}, expressions)
 			resp, err := ext.Execute(t.Context(), extension.Request{Method: imagePath})
 			require.NoError(t, err)
 			assert.Equal(t, map[string]any{"secret": "", "seen": false, "otel": ""}, resp.Values, "the plugin inherits nothing of Hecate's environment")

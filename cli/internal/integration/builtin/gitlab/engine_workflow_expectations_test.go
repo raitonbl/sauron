@@ -99,18 +99,18 @@ func TestEngineWorkflowStatusShouldBeRejectsInput(t *testing.T) {
 
 func TestEngineWorkflowShouldTake(t *testing.T) {
 	tests := []struct {
-		name     string
-		atLeast  bool
-		duration string
-		polls    []*gl.Pipeline
-		wantErr  error
+		name    string
+		atLeast bool
+		limit   time.Duration
+		polls   []*gl.Pipeline
+		wantErr error
 	}{
-		{name: "at most, within the limit", duration: "10m", polls: []*gl.Pipeline{{Status: "running"}, {Status: "success", Duration: 300}}},
-		{name: "at most, over the limit", duration: "10m", polls: []*gl.Pipeline{{Status: "failed", Duration: 900}}, wantErr: ErrNotMet},
-		{name: "at least, over the limit", atLeast: true, duration: "1m", polls: []*gl.Pipeline{{Status: "success", Duration: 300}}},
-		{name: "at least, under the limit", atLeast: true, duration: "10m", polls: []*gl.Pipeline{{Status: "success", Duration: 300}}, wantErr: ErrNotMet},
-		{name: "a workflow waiting for a user", duration: "10m", polls: []*gl.Pipeline{{Status: "manual"}}, wantErr: workflow.ErrUnexpectedStatus},
-		{name: "a workflow that never finishes", duration: "10m", polls: []*gl.Pipeline{{Status: "running"}}, wantErr: watch.ErrExpired},
+		{name: "at most, within the limit", limit: 10 * time.Minute, polls: []*gl.Pipeline{{Status: "running"}, {Status: "success", Duration: 300}}},
+		{name: "at most, over the limit", limit: 10 * time.Minute, polls: []*gl.Pipeline{{Status: "failed", Duration: 900}}, wantErr: ErrNotMet},
+		{name: "at least, over the limit", atLeast: true, limit: time.Minute, polls: []*gl.Pipeline{{Status: "success", Duration: 300}}},
+		{name: "at least, under the limit", atLeast: true, limit: 10 * time.Minute, polls: []*gl.Pipeline{{Status: "success", Duration: 300}}, wantErr: ErrNotMet},
+		{name: "a workflow waiting for a user", limit: 10 * time.Minute, polls: []*gl.Pipeline{{Status: "manual"}}, wantErr: workflow.ErrUnexpectedStatus},
+		{name: "a workflow that never finishes", limit: 10 * time.Minute, polls: []*gl.Pipeline{{Status: "running"}}, wantErr: watch.ErrExpired},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -124,24 +124,13 @@ func TestEngineWorkflowShouldTake(t *testing.T) {
 				}
 
 				// Act
-				err := sentence(ctx, tt.duration)
+				err := sentence(ctx, tt.limit)
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)
 			})
 		})
 	}
-}
-
-func TestEngineWorkflowShouldTakeRejectsADuration(t *testing.T) {
-	// Arrange
-	api, _ := newWorkflowEngine(t)
-
-	// Act
-	err := api.WorkflowShouldTakeAtMost(t.Context(), "ten minutes")
-
-	// Assert
-	require.ErrorContains(t, err, `duration "ten minutes"`)
 }
 
 func TestEngineWorkflowArtifactsAreUnsupported(t *testing.T) {

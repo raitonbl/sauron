@@ -95,6 +95,11 @@ func (s *grpcServer) Capabilities(ctx context.Context, _ *extensionpb.Capabiliti
 	}
 	out := make([]*extensionpb.Expression, 0, len(expressions))
 	for _, e := range expressions {
+		for _, svc := range s.services {
+			if err := svc.accepts(e.Operation, e.Pattern); err != nil {
+				return nil, status.Error(codes.FailedPrecondition, err.Error())
+			}
+		}
 		out = append(out, &extensionpb.Expression{Pattern: e.Pattern, Operation: e.Operation})
 	}
 	return &extensionpb.CapabilitiesResponse{Expressions: out}, nil

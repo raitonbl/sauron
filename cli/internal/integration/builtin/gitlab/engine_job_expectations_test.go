@@ -117,7 +117,7 @@ func TestEngineJobShouldTake(t *testing.T) {
 				}
 
 				// Act
-				err := sentence(ctx, "build", "5m")
+				err := sentence(ctx, "build", 5*time.Minute)
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)

@@ -76,7 +76,7 @@ func TestExpectationsWorkflowShouldTake(t *testing.T) {
 				x := New("acme", src)
 
 				// Act
-				err := x.WorkflowShouldTakeAtMost(ctx, "5m")
+				err := x.WorkflowShouldTakeAtMost(ctx, 5*time.Minute)
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)

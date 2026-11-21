@@ -10,10 +10,12 @@ import (
 	"github.com/cucumber/godog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin"
 	"github.com/delfimarime/hecate/cli/internal/integration/plugin"
+	"github.com/delfimarime/hecate/cli/pkg/kit/notation"
 	sharedstate "github.com/delfimarime/hecate/cli/pkg/plugin"
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
@@ -44,13 +46,21 @@ func expectEvery(m *mock.Mock, api reflect.Type) {
 	}
 }
 
-// call calls stepFunc with t's ctx and the zero value of every other argument, and
-// returns its error.
-func call(t *testing.T, stepFunc any) error {
+// samples are a valid text of each placeholder the grammar uses.
+var samples = map[string]string{"string": "x", "glob": "x", "regexp": "x", "int": "1", "status": "SUCCEEDED", "duration": "1m"}
+
+// call calls stepFunc, bound to sentence, with t's ctx, a sample of each placeholder and
+// no block, and returns its error.
+func call(t *testing.T, sentence Sentence, stepFunc any) error {
 	t.Helper()
 	typ := reflect.TypeOf(stepFunc)
 	in := []reflect.Value{reflect.ValueOf(t.Context())}
-	for i := 1; i < typ.NumIn(); i++ {
+	for _, p := range notation.MustParse(string(sentence)).Types {
+		sample, ok := samples[p.Name]
+		require.True(t, ok, "no sample of {%s}", p.Name)
+		in = append(in, reflect.ValueOf(sample))
+	}
+	for i := len(in); i < typ.NumIn(); i++ {
 		in = append(in, reflect.Zero(typ.In(i)))
 	}
 	out := reflect.ValueOf(stepFunc).Call(in)
@@ -82,12 +92,12 @@ func contracts(git bool) (workflow.Repository, workflow.Engine, map[reflect.Type
 }
 
 // assertCalls asserts that calling stepFunc calls method on want and nothing else.
-func assertCalls(t *testing.T, stepFunc any, want *mock.Mock, mocks map[reflect.Type]*mock.Mock, method string) {
+func assertCalls(t *testing.T, sentence Sentence, stepFunc any, want *mock.Mock, mocks map[reflect.Type]*mock.Mock, method string) {
 	t.Helper()
 	for _, m := range mocks {
 		m.Calls = nil
 	}
-	assert.NoError(t, call(t, stepFunc), method)
+	assert.NoError(t, call(t, sentence, stepFunc), method)
 	calls := 0
 	seen := map[*mock.Mock]bool{}
 	for _, m := range mocks {
@@ -124,16 +134,16 @@ func TestBind(t *testing.T) {
 			want := 0
 			for _, tc := range sentenceCases {
 				m, ok := mocks[tc.api]
-				stepFunc, bound := steps[string(tc.sentence)]
+				stepFunc, bound := steps[tc.sentence.Regexp()]
 				want++
 				if !assert.True(t, bound, "%s.%s is not bound", tc.api.Name(), tc.method) {
 					continue
 				}
 				if !ok { // a Git-only sentence on a plain engine
-					assert.ErrorIs(t, call(t, stepFunc), ErrNotGitEngine, "%s.%s", tc.api.Name(), tc.method)
+					assert.ErrorIs(t, call(t, tc.sentence, stepFunc), ErrNotGitEngine, "%s.%s", tc.api.Name(), tc.method)
 					continue
 				}
-				assertCalls(t, stepFunc, m, mocks, tc.method)
+				assertCalls(t, tc.sentence, stepFunc, m, mocks, tc.method)
 			}
 			assert.Len(t, steps, want, "no sentence beyond the grammar")
 		})
