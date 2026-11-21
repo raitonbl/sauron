@@ -41,7 +41,7 @@ These are not enforced by a tool, but are rules all the same:
 
 - **No step interception.** Each bound method gets the scenario's ctx as it is.
 - **Timeouts belong to the scenario.** There is no `within`, and no per-job or per-workflow timeout in the configuration. A method waits for as long as the scenario's ctx allows.
-- **godog's argument rule:** godog calls a step function with only as many arguments as the step has. An optional table is therefore two sentences in the grammar (`Sentence<X>` and `Sentence<X>WithParameters`), never an adapter or a hook.
+- **godog's argument rule:** godog calls a step function with only as many arguments as the step has. An optional table is therefore two sentences in the grammar (`Sentence<X>` and `Sentence<X>WithVariables`), each bound to its own method (`<X>` and `<X>WithVariables`), never an adapter or a hook.
 - **One `sc.Step` line per sentence.** Binding is explicit, with no step-type abstraction.
 - **Git-only sentences are always bound.** With an engine that is not a `GitEngine`, they fail with `integration.ErrNotGitEngine` rather than being left undefined.
 

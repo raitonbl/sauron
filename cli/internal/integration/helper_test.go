@@ -151,7 +151,7 @@ const boundFeature = `Feature: bound
   Scenario: push
     Given the project "group/x"
     When a commit is pushed
-    And the workflow is started on the branch with parameters:
+    And the workflow is started on the branch with the variables:
       | name | value |
       | ref  | main  |
     And the workflow is started on the commit
@@ -172,8 +172,8 @@ func TestNewInitializer(t *testing.T) {
 				repo.On("Project", mock.Anything, "group/x").Return(nil, nil).Once()
 				repo.On("CommitIsPushed", mock.Anything).Return(nil, nil).Once()
 				engine := plainEngine()
-				engine.On("WorkflowIsStartedOnBranch", mock.Anything, mock.MatchedBy(func(p *godog.Table) bool { return len(p.Rows) == 2 })).Return(nil, nil).Once()
-				engine.On("WorkflowIsStartedOnCommit", mock.Anything, (*godog.Table)(nil)).Return(nil, nil).Once()
+				engine.On("WorkflowIsStartedOnBranchWithVariables", mock.Anything, mock.MatchedBy(func(p *godog.Table) bool { return len(p.Rows) == 2 })).Return(nil, nil).Once()
+				engine.On("WorkflowIsStartedOnCommit", mock.Anything).Return(nil, nil).Once()
 				engine.On("JobShouldExist", mock.Anything, "build").Return(nil).Once()
 				reg.On("BindTo", mock.Anything).Return(nil)
 				return struct {
@@ -191,8 +191,8 @@ func TestNewInitializer(t *testing.T) {
 				git := &workflow.MockBasedGitEngine{}
 				git.On("Not").Return(&workflow.MockBasedNegatedEngine{})
 				git.On("NotGit").Return(&workflow.MockBasedNegatedGitEngine{})
-				git.On("WorkflowIsStartedOnBranch", mock.Anything, mock.Anything).Return(nil, nil).Once()
-				git.On("WorkflowIsStartedOnCommit", mock.Anything, (*godog.Table)(nil)).Return(nil, nil).Once()
+				git.On("WorkflowIsStartedOnBranchWithVariables", mock.Anything, mock.Anything).Return(nil, nil).Once()
+				git.On("WorkflowIsStartedOnCommit", mock.Anything).Return(nil, nil).Once()
 				git.On("JobShouldExist", mock.Anything, "build").Return(nil).Once()
 				reg.On("BindTo", mock.Anything).Return(nil)
 				return struct {

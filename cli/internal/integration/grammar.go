@@ -15,11 +15,9 @@ const (
 	status = `([A-Z_]+)`
 	// duration is a duration in Go syntax, such as 90s, 20m or 1h30m.
 	duration = `(\d[\d.a-zµ]*)`
-	// withParameters introduces the parameters table of an action. An action whose
-	// table is optional has two sentences, one without it and one with it: godog calls
-	// a step function only with as many arguments as the step has, so each form binds
-	// a function of its own.
-	withParameters = ` with parameters:`
+	// withVariables introduces the variables table of an action. The actions that take
+	// one have a sentence with it and one without, each bound to a method of its own.
+	withVariables = ` with the variables:`
 )
 
 // The sentences of Repository.
@@ -66,20 +64,20 @@ const (
 	// SentenceUsingWorkflow is implemented by Engine.UsingWorkflow.
 	SentenceUsingWorkflow Sentence = `^using workflow ` + quoted + `$`
 
-	// SentenceWorkflowIsStartedOnBranch is implemented by Engine.WorkflowIsStartedOnBranch, with no parameters table.
+	// SentenceWorkflowIsStartedOnBranch is implemented by Engine.WorkflowIsStartedOnBranch.
 	SentenceWorkflowIsStartedOnBranch Sentence = `^the workflow is started on the branch` + `$`
-	// SentenceWorkflowIsStartedOnBranchWithParameters is implemented by Engine.WorkflowIsStartedOnBranch, with its parameters table.
-	SentenceWorkflowIsStartedOnBranchWithParameters Sentence = `^the workflow is started on the branch` + withParameters + `$`
+	// SentenceWorkflowIsStartedOnBranchWithVariables is implemented by Engine.WorkflowIsStartedOnBranchWithVariables.
+	SentenceWorkflowIsStartedOnBranchWithVariables Sentence = `^the workflow is started on the branch` + withVariables + `$`
 
-	// SentenceWorkflowIsStartedOnCommit is implemented by Engine.WorkflowIsStartedOnCommit, with no parameters table.
+	// SentenceWorkflowIsStartedOnCommit is implemented by Engine.WorkflowIsStartedOnCommit.
 	SentenceWorkflowIsStartedOnCommit Sentence = `^the workflow is started on the commit` + `$`
-	// SentenceWorkflowIsStartedOnCommitWithParameters is implemented by Engine.WorkflowIsStartedOnCommit, with its parameters table.
-	SentenceWorkflowIsStartedOnCommitWithParameters Sentence = `^the workflow is started on the commit` + withParameters + `$`
+	// SentenceWorkflowIsStartedOnCommitWithVariables is implemented by Engine.WorkflowIsStartedOnCommitWithVariables.
+	SentenceWorkflowIsStartedOnCommitWithVariables Sentence = `^the workflow is started on the commit` + withVariables + `$`
 
-	// SentenceUserTriggersJob is implemented by Engine.UserTriggersJob, with no parameters table.
+	// SentenceUserTriggersJob is implemented by Engine.UserTriggersJob.
 	SentenceUserTriggersJob Sentence = `^a user triggers job ` + quoted + `$`
-	// SentenceUserTriggersJobWithParameters is implemented by Engine.UserTriggersJob, with its parameters table.
-	SentenceUserTriggersJobWithParameters Sentence = `^a user triggers job ` + quoted + withParameters + `$`
+	// SentenceUserTriggersJobWithVariables is implemented by Engine.UserTriggersJobWithVariables.
+	SentenceUserTriggersJobWithVariables Sentence = `^a user triggers job ` + quoted + withVariables + `$`
 
 	// SentenceWorkflowStatusShouldBe is implemented by Engine.WorkflowStatusShouldBe.
 	SentenceWorkflowStatusShouldBe Sentence = `^the workflow status should be ` + status + `$`

@@ -96,7 +96,7 @@ plugins:
 - There is no `within`. How long a workflow or a job may take is the scenario's to say (`should take at most`).
 - `execution.scenario_timeout` bounds each scenario. A scenario that runs out of time still cleans up.
 
-**Parameters:** only the starts on a branch or a commit and `a user triggers job` take a `with parameters:` table, and it is optional. A push, a merge request and a start on the merge request take none.
+**Variables:** starting a workflow on the branch or the commit, and `a user triggers job`, each have a second sentence ending in `with the variables:` and a `| name | value |` table. GitHub dispatches them as inputs, GitLab as pipeline or job variables, Argo as the template's parameters or a suspended step's outputs. A push, a merge request and a start on the merge request take none.
 
 **Git-only sentences:** `the workflow is started on the merge request` and `a workflow should (not) be triggered` need the repository's own CI as the engine (`$ref: repository`). With another engine they fail and say so.
 
@@ -184,15 +184,15 @@ One file per role:
   - It offers `Set`/`Get`, plus `WithGitRef`/`GitRef`.
   - The repository records a `GitRef` (branch, commit, merge request, last Git event and its time), and the engine reads it.
   - `workflow.NewState()` (`memory_based_state.go`) is the in-memory implementation; it stores JSON copies.
-- **`tables.go`/`status.go`** hold the tables and the status model. `ReadParameters`/`ReadArtifacts` read the sentence tables for every provider.
+- **`tables.go`/`status.go`** hold the tables and the status model. `ReadVariables`/`ReadArtifacts` read the sentence tables for every provider.
 
 ### Integration (`internal/integration`)
 
 The root holds the language and binds it.
 
-- **`grammar.go`** holds the godog regular expression of every method (`Sentence*`). An action whose table is optional has two sentences:
-  - `Sentence<X>`, bound to a call with a nil table;
-  - `Sentence<X>WithParameters`, bound to the method.
+- **`grammar.go`** holds the godog regular expression of every method (`Sentence*`). An action that can pass variables has two sentences, each bound to its own method:
+  - `Sentence<X>`, bound to `<X>`;
+  - `Sentence<X>WithVariables`, bound to `<X>WithVariables`, which takes the table.
 - **`helper.go`**: the `Initializer` gives each scenario:
   - a `workflow.NewState()`;
   - one `builtin.Driver` from the `builtin.DriverFactory`, bound to every sentence;

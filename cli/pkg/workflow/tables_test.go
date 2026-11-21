@@ -24,29 +24,29 @@ func gherkinTable(rows ...[]string) *godog.Table {
 	return t
 }
 
-func TestReadParameters(t *testing.T) {
+func TestReadVariables(t *testing.T) {
 	tests := []struct {
 		name    string
 		table   *godog.Table
-		want    []Parameter
+		want    []Variable
 		wantErr error
 	}{
 		{name: "no table"},
 		{
 			name:  "rows in order",
 			table: gherkinTable([]string{"name", "value"}, []string{"TARGET", "staging"}, []string{"DRY_RUN", "true"}),
-			want:  []Parameter{{"TARGET", "staging"}, {"DRY_RUN", "true"}},
+			want:  []Variable{{"TARGET", "staging"}, {"DRY_RUN", "true"}},
 		},
-		{name: "a name with no value", table: gherkinTable([]string{"name"}, []string{"FLAG"}), want: []Parameter{{Name: "FLAG"}}},
+		{name: "a name with no value", table: gherkinTable([]string{"name"}, []string{"FLAG"}), want: []Variable{{Name: "FLAG"}}},
 		{name: "no name column", table: gherkinTable([]string{"key", "value"}), wantErr: table.ErrInvalid},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			params := tt.table
+			variables := tt.table
 
 			// Act
-			got, err := ReadParameters(params)
+			got, err := ReadVariables(variables)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)

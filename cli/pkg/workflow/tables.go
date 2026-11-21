@@ -20,8 +20,8 @@ const (
 // The tables of the language: the columns each may have. An adapter reads a
 // sentence's table with table.Read(t, JobsTable...).
 var (
-	// ParametersTable is the `with parameters:` table of an action.
-	ParametersTable = []table.Column{{Name: ColumnName, Required: true}, {Name: ColumnValue}}
+	// VariablesTable is the `with the variables:` table of an action.
+	VariablesTable = []table.Column{{Name: ColumnName, Required: true}, {Name: ColumnValue}}
 	// ArtifactsTable is the table of the `should have the artifacts:` expectations.
 	ArtifactsTable = []table.Column{{Name: ColumnArtifact, Required: true}}
 	// JobsTable is the table of the `the jobs should be:` expectations. Only name is
@@ -35,26 +35,26 @@ var (
 	}
 )
 
-// Parameter is one row of a `with parameters:` table.
-type Parameter struct {
+// Variable is one row of a `with the variables:` table.
+type Variable struct {
 	Name, Value string
 }
 
-// ReadParameters reads a `with parameters:` table, in its order; nil when the
+// ReadVariables reads a `with the variables:` table, in its order; nil when the
 // sentence has none.
-func ReadParameters(t *godog.Table) ([]Parameter, error) {
+func ReadVariables(t *godog.Table) ([]Variable, error) {
 	if t == nil {
 		return nil, nil
 	}
-	tbl, err := table.Read(t, ParametersTable...)
+	tbl, err := table.Read(t, VariablesTable...)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // the caller adds its provider's prefix
 	}
-	params := make([]Parameter, 0, len(tbl.Rows()))
+	variables := make([]Variable, 0, len(tbl.Rows()))
 	for _, r := range tbl.Rows() {
-		params = append(params, Parameter{Name: r.Value(ColumnName), Value: r.Value(ColumnValue)})
+		variables = append(variables, Variable{Name: r.Value(ColumnName), Value: r.Value(ColumnValue)})
 	}
-	return params, nil
+	return variables, nil
 }
 
 // ReadArtifacts reads the artifacts of a `should have the artifacts:` table, in its

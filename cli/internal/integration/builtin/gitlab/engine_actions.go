@@ -19,8 +19,19 @@ var (
 
 // WorkflowIsStartedOnBranch implements `When the workflow is started on the branch`:
 // it creates a pipeline on the branch the scenario works on, or the project's default
-// branch when the context names none, with the parameters as variables.
-func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, params *godog.Table) (context.Context, error) {
+// branch when the context names none, with the variables.
+func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context) (context.Context, error) {
+	return e.startOnBranch(ctx, nil)
+}
+
+// WorkflowIsStartedOnBranchWithVariables implements `When the workflow is started on
+// the branch with the variables:`: the same, with the variables of its table.
+func (e *CI) WorkflowIsStartedOnBranchWithVariables(ctx context.Context, variables *godog.Table) (context.Context, error) {
+	return e.startOnBranch(ctx, variables)
+}
+
+// startOnBranch starts the workflow on the branch, with variables; nil for none.
+func (e *CI) startOnBranch(ctx context.Context, variables *godog.Table) (context.Context, error) {
 	if e.state.project == nil {
 		return ctx, ErrNoProject
 	}
@@ -28,7 +39,7 @@ func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, params *godog.Table)
 	if err != nil {
 		return ctx, err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
-	p, err := e.createPipeline(ctx, branch, params)
+	p, err := e.createPipeline(ctx, branch, variables)
 	if err != nil {
 		return ctx, err
 	}
@@ -38,7 +49,18 @@ func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, params *godog.Table)
 // WorkflowIsStartedOnCommit implements `When the workflow is started on the commit`.
 // GitLab starts pipelines on a branch, not a commit: it creates one on the commit's
 // branch, and fails if that pipeline runs on another commit.
-func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Table) (context.Context, error) {
+func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context) (context.Context, error) {
+	return e.startOnCommit(ctx, nil)
+}
+
+// WorkflowIsStartedOnCommitWithVariables implements `When the workflow is started on
+// the commit with the variables:`: the same, with the variables of its table.
+func (e *CI) WorkflowIsStartedOnCommitWithVariables(ctx context.Context, variables *godog.Table) (context.Context, error) {
+	return e.startOnCommit(ctx, variables)
+}
+
+// startOnCommit starts the workflow on the commit, with variables; nil for none.
+func (e *CI) startOnCommit(ctx context.Context, variables *godog.Table) (context.Context, error) {
 	if e.state.project == nil {
 		return ctx, ErrNoProject
 	}
@@ -46,7 +68,7 @@ func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Table)
 	if err != nil {
 		return ctx, err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
-	p, err := e.createPipeline(ctx, ref.Branch, params)
+	p, err := e.createPipeline(ctx, ref.Branch, variables)
 	if err != nil {
 		return ctx, err
 	}
@@ -76,11 +98,11 @@ func (e *CI) WorkflowIsStartedOnMergeRequest(ctx context.Context) (context.Conte
 	return ctx, e.Started(p.ID, p.Name)
 }
 
-// createPipeline creates a pipeline on branch, with the parameters as variables.
-func (e *CI) createPipeline(ctx context.Context, branch string, params *godog.Table) (*gl.Pipeline, error) {
+// createPipeline creates a pipeline on branch, with the variables.
+func (e *CI) createPipeline(ctx context.Context, branch string, variables *godog.Table) (*gl.Pipeline, error) {
 	opts := &gl.CreatePipelineOptions{Ref: new(branch)}
-	if params != nil {
-		ps, err := readParameters(params)
+	if variables != nil {
+		ps, err := readVariables(variables)
 		if err != nil {
 			return nil, err
 		}
@@ -97,9 +119,9 @@ func (e *CI) createPipeline(ctx context.Context, branch string, params *godog.Ta
 	return p, nil
 }
 
-// readParameters reads a `with parameters:` table.
-func readParameters(t *godog.Table) ([]workflow.Parameter, error) {
-	ps, err := workflow.ReadParameters(t)
+// readVariables reads a `with the variables:` table.
+func readVariables(t *godog.Table) ([]workflow.Variable, error) {
+	ps, err := workflow.ReadVariables(t)
 	if err != nil {
 		return nil, fmt.Errorf("gitlab: %w", err)
 	}

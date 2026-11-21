@@ -51,6 +51,6 @@ type MockBasedTriggerSource struct {
 	MockBasedSource
 }
 
-func (m *MockBasedTriggerSource) Trigger(ctx context.Context, jobs []Job, params []workflow.Parameter) error {
-	return m.Called(ctx, jobs, params).Error(0)
+func (m *MockBasedTriggerSource) Trigger(ctx context.Context, jobs []Job, variables []workflow.Variable) error {
+	return m.Called(ctx, jobs, variables).Error(0)
 }

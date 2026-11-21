@@ -102,13 +102,13 @@ func toJob(j *gl.Job, manual map[string]bool) expect.Job {
 	return job
 }
 
-// Trigger plays every job, each member of a matrix job, with the parameters as
+// Trigger plays every job, each member of a matrix job, with the variables as
 // variables: a WAITING job on GitLab is a manual one.
-func (s source) Trigger(ctx context.Context, jobs []expect.Job, params []workflow.Parameter) error {
+func (s source) Trigger(ctx context.Context, jobs []expect.Job, variables []workflow.Variable) error {
 	opts := &gl.PlayJobOptions{}
-	if params != nil {
-		vars := make([]*gl.JobVariableOptions, 0, len(params))
-		for _, p := range params {
+	if variables != nil {
+		vars := make([]*gl.JobVariableOptions, 0, len(variables))
+		for _, p := range variables {
 			vars = append(vars, &gl.JobVariableOptions{Key: new(p.Name), Value: new(p.Value)})
 		}
 		opts.JobVariablesAttributes = &vars

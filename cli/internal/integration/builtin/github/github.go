@@ -29,9 +29,9 @@ var (
 // errStages is returned by a jobs table that checks a stage: GitHub jobs have none.
 var errStages = fmt.Errorf("%w: GitHub jobs have no stage", ErrUnsupported)
 
-// errApprovalParameters is returned by triggering a job with parameters: a manual job
+// errApprovalVariables is returned by triggering a job with the variables: a manual job
 // on GitHub waits on an approval, which takes none.
-var errApprovalParameters = fmt.Errorf("%w: approving a deployment takes no parameters", ErrUnsupported)
+var errApprovalVariables = fmt.Errorf("%w: approving a deployment takes no variables", ErrUnsupported)
 
 type Repository struct {
 	*worktree.Worktree
@@ -59,7 +59,7 @@ func NewCI(client *gh.Client, shared plugin.State) *CI {
 	c.Core = runs.NewCore(
 		expect.New("github", source{c},
 			expect.WithoutStages(errStages),
-			expect.WithoutTriggerParameters(errApprovalParameters),
+			expect.WithoutTriggerVariables(errApprovalVariables),
 		),
 		runs.New[int64, trigger](finder{c}, shared, runs.Config{Prefix: "github"}),
 	)

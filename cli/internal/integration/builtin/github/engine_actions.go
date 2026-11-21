@@ -24,8 +24,19 @@ const dispatchSlack = time.Minute
 
 // WorkflowIsStartedOnBranch implements `When the workflow is started on the branch`:
 // a workflow dispatch on the branch the scenario works on, or the repository's
-// default branch when the context names none, with the parameters as inputs.
-func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, params *godog.Table) (context.Context, error) {
+// default branch when the context names none, with the variables as inputs.
+func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context) (context.Context, error) {
+	return e.startOnBranch(ctx, nil)
+}
+
+// WorkflowIsStartedOnBranchWithVariables implements `When the workflow is started on
+// the branch with the variables:`: the same, with the variables of its table.
+func (e *CI) WorkflowIsStartedOnBranchWithVariables(ctx context.Context, variables *godog.Table) (context.Context, error) {
+	return e.startOnBranch(ctx, variables)
+}
+
+// startOnBranch starts the workflow on the branch, with variables; nil for none.
+func (e *CI) startOnBranch(ctx context.Context, variables *godog.Table) (context.Context, error) {
 	if e.state.project == nil {
 		return ctx, ErrNoProject
 	}
@@ -33,14 +44,25 @@ func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, params *godog.Table)
 	if err != nil {
 		return ctx, err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
-	_, err = e.dispatch(ctx, branch, "", params)
+	_, err = e.dispatch(ctx, branch, "", variables)
 	return ctx, err
 }
 
 // WorkflowIsStartedOnCommit implements `When the workflow is started on the commit`.
 // GitHub dispatches on a branch, not a commit: it dispatches on the commit's branch,
 // and fails if that run runs on another commit.
-func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Table) (context.Context, error) {
+func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context) (context.Context, error) {
+	return e.startOnCommit(ctx, nil)
+}
+
+// WorkflowIsStartedOnCommitWithVariables implements `When the workflow is started on
+// the commit with the variables:`: the same, with the variables of its table.
+func (e *CI) WorkflowIsStartedOnCommitWithVariables(ctx context.Context, variables *godog.Table) (context.Context, error) {
+	return e.startOnCommit(ctx, variables)
+}
+
+// startOnCommit starts the workflow on the commit, with variables; nil for none.
+func (e *CI) startOnCommit(ctx context.Context, variables *godog.Table) (context.Context, error) {
 	if e.state.project == nil {
 		return ctx, ErrNoProject
 	}
@@ -48,7 +70,7 @@ func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Table)
 	if err != nil {
 		return ctx, err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
-	run, err := e.dispatch(ctx, ref.Branch, ref.SHA, params)
+	run, err := e.dispatch(ctx, ref.Branch, ref.SHA, variables)
 	if err != nil || run == 0 {
 		return ctx, err
 	}
@@ -66,12 +88,12 @@ func (e *CI) WorkflowIsStartedOnMergeRequest(ctx context.Context) (context.Conte
 	return ctx, fmt.Errorf("%w: GitHub cannot start a workflow on a pull request: push a commit to it instead", ErrUnsupported)
 }
 
-// dispatch starts the workflow the scenario uses on branch, with the parameters as
+// dispatch starts the workflow the scenario uses on branch, with the variables as
 // inputs, and returns its run. GitHub returns the run; an older Enterprise Server does
 // not, and the run is then found by its workflow, branch and, when known, commit, and
 // dispatch returns 0.
-func (e *CI) dispatch(ctx context.Context, branch, sha string, params *godog.Table) (int64, error) {
-	inputs, err := readInputs(params)
+func (e *CI) dispatch(ctx context.Context, branch, sha string, variables *godog.Table) (int64, error) {
+	inputs, err := readInputs(variables)
 	if err != nil {
 		return 0, err
 	}
@@ -112,10 +134,10 @@ func (e *CI) dispatched(ctx context.Context) (*gh.Workflow, error) {
 	return active[i], nil
 }
 
-// readInputs reads a `with parameters:` table as the inputs of a dispatch; nil when
+// readInputs reads a `with the variables:` table as the inputs of a dispatch; nil when
 // there is none.
-func readInputs(params *godog.Table) (map[string]any, error) {
-	ps, err := workflow.ReadParameters(params)
+func readInputs(variables *godog.Table) (map[string]any, error) {
+	ps, err := workflow.ReadVariables(variables)
 	if err != nil {
 		return nil, fmt.Errorf("github: %w", err)
 	}

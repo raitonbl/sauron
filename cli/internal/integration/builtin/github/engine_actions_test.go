@@ -16,6 +16,8 @@ import (
 	"github.com/delfimarime/hecate/cli/pkg/kit/watch"
 	"github.com/delfimarime/hecate/cli/pkg/kit/worktree"
 	"github.com/delfimarime/hecate/cli/pkg/plugin"
+
+	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
 
 // workflows are the workflows of the repository.
@@ -45,20 +47,20 @@ func expectDispatch(t *testing.T, f *fakeGitHub, ref string, inputs map[string]a
 
 func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 	tests := []struct {
-		name   string
-		ref    *plugin.GitRef
-		params *godog.Table
-		want   string
-		inputs map[string]any
+		name      string
+		ref       *plugin.GitRef
+		variables *godog.Table
+		want      string
+		inputs    map[string]any
 	}{
 		{name: "on the default branch", want: "main"},
 		{name: "on the branch the repository recorded", ref: &plugin.GitRef{Branch: "develop"}, want: "develop"},
 		{name: "after a push, in place of the push's run", ref: &plugin.GitRef{Branch: "develop", SHA: testSHA, Event: plugin.EventPush}, want: "develop"},
 		{
-			name:   "with parameters as inputs",
-			params: gherkinTable([]string{"name", "value"}, []string{"TARGET", "staging"}),
-			want:   "main",
-			inputs: map[string]any{"TARGET": "staging"},
+			name:      "with variables as inputs",
+			variables: gherkinTable([]string{"name", "value"}, []string{"TARGET", "staging"}),
+			want:      "main",
+			inputs:    map[string]any{"TARGET": "staging"},
 		},
 	}
 	for _, tt := range tests {
@@ -72,7 +74,7 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 			expectDispatch(t, f, tt.want, tt.inputs, testRun)
 
 			// Act
-			_, err := e.WorkflowIsStartedOnBranch(t.Context(), tt.params)
+			_, err := e.startOnBranch(t.Context(), tt.variables)
 
 			// Assert
 			require.NoError(t, err)
@@ -99,7 +101,7 @@ func TestEngineWorkflowIsStartedOnBranchWithoutTheRun(t *testing.T) {
 	})
 
 	// Act
-	_, err := e.WorkflowIsStartedOnBranch(t.Context(), nil)
+	_, err := e.WorkflowIsStartedOnBranch(t.Context())
 
 	// Assert
 	require.NoError(t, err)
@@ -112,11 +114,11 @@ func TestEngineWorkflowIsStartedOnBranchWithoutTheRun(t *testing.T) {
 
 func TestEngineWorkflowIsStartedOnBranchRejections(t *testing.T) {
 	tests := []struct {
-		name    string
-		using   string
-		setup   func(*CI, *fakeGitHub)
-		params  *godog.Table
-		wantErr error
+		name      string
+		using     string
+		setup     func(*CI, *fakeGitHub)
+		variables *godog.Table
+		wantErr   error
 	}{
 		{name: "more than one workflow", setup: func(_ *CI, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: runs.ErrAmbiguousWorkflow},
 		{name: "no workflow", using: "deploy", setup: func(_ *CI, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: runs.ErrNoWorkflowMatches},
@@ -126,7 +128,7 @@ func TestEngineWorkflowIsStartedOnBranchRejections(t *testing.T) {
 			setup:   func(e *CI, _ *fakeGitHub) { _, _ = e.NewBranch(t.Context(), "x", "main") },
 			wantErr: worktree.ErrBranchNotCreated,
 		},
-		{name: "a bad table", setup: func(*CI, *fakeGitHub) {}, params: gherkinTable([]string{"key", "value"}), wantErr: table.ErrInvalid},
+		{name: "a bad table", setup: func(*CI, *fakeGitHub) {}, variables: gherkinTable([]string{"key", "value"}), wantErr: table.ErrInvalid},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -136,7 +138,7 @@ func TestEngineWorkflowIsStartedOnBranchRejections(t *testing.T) {
 			tt.setup(e, f)
 
 			// Act
-			_, err := e.WorkflowIsStartedOnBranch(t.Context(), tt.params)
+			_, err := e.startOnBranch(t.Context(), tt.variables)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -171,7 +173,7 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 			}
 
 			// Act
-			_, err := e.WorkflowIsStartedOnCommit(t.Context(), nil)
+			_, err := e.WorkflowIsStartedOnCommit(t.Context())
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -191,7 +193,7 @@ func TestEngineWorkflowIsStartedOnCommitFailsToReadTheRun(t *testing.T) {
 	f.on("GET", "/actions/runs/901", http.StatusInternalServerError, map[string]any{"message": "Server Error"})
 
 	// Act
-	_, err := e.WorkflowIsStartedOnCommit(t.Context(), nil)
+	_, err := e.WorkflowIsStartedOnCommit(t.Context())
 
 	// Assert
 	require.ErrorContains(t, err, "github: run 901")
@@ -213,12 +215,12 @@ func TestEngineWorkflowIsStartedOnMergeRequestIsUnsupported(t *testing.T) {
 func TestEngineUserTriggersJob(t *testing.T) {
 	waiting := map[string]any{"id": 5, "name": "deploy", "status": "waiting"}
 	tests := []struct {
-		name     string
-		params   *godog.Table
-		jobs     []map[string]any
-		pending  []map[string]any
-		wantEnvs []int64
-		wantErr  error
+		name      string
+		variables *godog.Table
+		jobs      []map[string]any
+		pending   []map[string]any
+		wantEnvs  []int64
+		wantErr   error
 	}{
 		{
 			name:     "approves the run's pending deployments",
@@ -228,7 +230,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 		},
 		{name: "nothing the token can approve", jobs: []map[string]any{waiting}, pending: []map[string]any{}, wantErr: ErrNoDeployment},
 		{name: "the job never waits", jobs: []map[string]any{{"id": 5, "name": "deploy", "status": "in_progress"}}, wantErr: watch.ErrExpired},
-		{name: "parameters", params: gherkinTable([]string{"name", "value"}), wantErr: ErrUnsupported},
+		{name: "variables", variables: gherkinTable([]string{"name", "value"}), wantErr: ErrUnsupported},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -252,11 +254,20 @@ func TestEngineUserTriggersJob(t *testing.T) {
 				}
 
 				// Act
-				_, err := e.UserTriggersJob(ctx, "deploy", tt.params)
+				_, err := triggerJob(ctx, e, "deploy", tt.variables)
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)
 			})
 		})
 	}
+}
+
+// triggerJob triggers job through the sentence a scenario would use: the one with the
+// variables table when there is one.
+func triggerJob(ctx context.Context, e workflow.Engine, job string, variables *godog.Table) (context.Context, error) {
+	if variables == nil {
+		return e.UserTriggersJob(ctx, job)
+	}
+	return e.UserTriggersJobWithVariables(ctx, job, variables)
 }

@@ -137,8 +137,8 @@ func toJob(j *gh.WorkflowJob) expect.Job {
 
 // Trigger approves the run's pending deployments the token can approve, so every job
 // waiting on those environments starts: a manual job on GitHub is one waiting on an
-// environment's approval. An approval takes no parameters.
-func (s source) Trigger(ctx context.Context, _ []expect.Job, _ []workflow.Parameter) error {
+// environment's approval. An approval takes no variables.
+func (s source) Trigger(ctx context.Context, _ []expect.Job, _ []workflow.Variable) error {
 	run, _ := s.e.Known()
 	owner, name := s.e.state.owner, s.e.state.name
 	pending, _, err := s.e.client.Actions.GetPendingDeployments(ctx, owner, name, run)

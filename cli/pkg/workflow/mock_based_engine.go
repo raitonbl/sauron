@@ -18,18 +18,33 @@ func (m *MockBasedEngine) UsingWorkflow(ctx context.Context, workflow string) (c
 	return nextContext(args, ctx), args.Error(1)
 }
 
-func (m *MockBasedEngine) WorkflowIsStartedOnBranch(ctx context.Context, params *godog.Table) (context.Context, error) {
-	args := m.Called(ctx, params)
+func (m *MockBasedEngine) WorkflowIsStartedOnBranch(ctx context.Context) (context.Context, error) {
+	args := m.Called(ctx)
 	return nextContext(args, ctx), args.Error(1)
 }
 
-func (m *MockBasedEngine) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Table) (context.Context, error) {
-	args := m.Called(ctx, params)
+func (m *MockBasedEngine) WorkflowIsStartedOnBranchWithVariables(ctx context.Context, variables *godog.Table) (context.Context, error) {
+	args := m.Called(ctx, variables)
 	return nextContext(args, ctx), args.Error(1)
 }
 
-func (m *MockBasedEngine) UserTriggersJob(ctx context.Context, job string, params *godog.Table) (context.Context, error) {
-	args := m.Called(ctx, job, params)
+func (m *MockBasedEngine) WorkflowIsStartedOnCommit(ctx context.Context) (context.Context, error) {
+	args := m.Called(ctx)
+	return nextContext(args, ctx), args.Error(1)
+}
+
+func (m *MockBasedEngine) WorkflowIsStartedOnCommitWithVariables(ctx context.Context, variables *godog.Table) (context.Context, error) {
+	args := m.Called(ctx, variables)
+	return nextContext(args, ctx), args.Error(1)
+}
+
+func (m *MockBasedEngine) UserTriggersJob(ctx context.Context, job string) (context.Context, error) {
+	args := m.Called(ctx, job)
+	return nextContext(args, ctx), args.Error(1)
+}
+
+func (m *MockBasedEngine) UserTriggersJobWithVariables(ctx context.Context, job string, variables *godog.Table) (context.Context, error) {
+	args := m.Called(ctx, job, variables)
 	return nextContext(args, ctx), args.Error(1)
 }
 

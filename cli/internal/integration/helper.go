@@ -59,18 +59,12 @@ func bindToRepository(sc stepRegistry, r workflow.Repository) {
 
 func bindToEngine(sc stepRegistry, e workflow.Engine) {
 	sc.Step(string(SentenceUsingWorkflow), e.UsingWorkflow)
-	sc.Step(string(SentenceWorkflowIsStartedOnBranch), func(ctx context.Context) (context.Context, error) {
-		return e.WorkflowIsStartedOnBranch(ctx, nil)
-	})
-	sc.Step(string(SentenceWorkflowIsStartedOnBranchWithParameters), e.WorkflowIsStartedOnBranch)
-	sc.Step(string(SentenceWorkflowIsStartedOnCommit), func(ctx context.Context) (context.Context, error) {
-		return e.WorkflowIsStartedOnCommit(ctx, nil)
-	})
-	sc.Step(string(SentenceWorkflowIsStartedOnCommitWithParameters), e.WorkflowIsStartedOnCommit)
-	sc.Step(string(SentenceUserTriggersJob), func(ctx context.Context, job string) (context.Context, error) {
-		return e.UserTriggersJob(ctx, job, nil)
-	})
-	sc.Step(string(SentenceUserTriggersJobWithParameters), e.UserTriggersJob)
+	sc.Step(string(SentenceWorkflowIsStartedOnBranch), e.WorkflowIsStartedOnBranch)
+	sc.Step(string(SentenceWorkflowIsStartedOnBranchWithVariables), e.WorkflowIsStartedOnBranchWithVariables)
+	sc.Step(string(SentenceWorkflowIsStartedOnCommit), e.WorkflowIsStartedOnCommit)
+	sc.Step(string(SentenceWorkflowIsStartedOnCommitWithVariables), e.WorkflowIsStartedOnCommitWithVariables)
+	sc.Step(string(SentenceUserTriggersJob), e.UserTriggersJob)
+	sc.Step(string(SentenceUserTriggersJobWithVariables), e.UserTriggersJobWithVariables)
 	sc.Step(string(SentenceWorkflowStatusShouldBe), e.WorkflowStatusShouldBe)
 	sc.Step(string(SentenceWorkflowShouldTakeAtMost), e.WorkflowShouldTakeAtMost)
 	sc.Step(string(SentenceWorkflowShouldTakeAtLeast), e.WorkflowShouldTakeAtLeast)

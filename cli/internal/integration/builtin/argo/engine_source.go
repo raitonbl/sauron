@@ -218,11 +218,11 @@ func (e *Engine) workflow(ctx context.Context) (*Workflow, error) {
 }
 
 // Trigger resumes every suspend step: a WAITING step on Argo is a suspend with no
-// duration. The parameters become the step's output parameters first.
-func (s source) Trigger(ctx context.Context, jobs []expect.Job, params []workflow.Parameter) error {
+// duration. The variables become the step's output parameters first.
+func (s source) Trigger(ctx context.Context, jobs []expect.Job, variables []workflow.Variable) error {
 	name, _ := s.e.Known()
-	outputs := make(map[string]string, len(params))
-	for _, p := range params {
+	outputs := make(map[string]string, len(variables))
+	for _, p := range variables {
 		outputs[p.Name] = p.Value
 	}
 	for _, j := range jobs {

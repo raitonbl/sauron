@@ -19,28 +19,50 @@ var (
 // WorkflowIsStartedOnBranch implements `When the workflow is started on the branch`:
 // it submits the workflow template with the branch the repository recorded in its
 // refParameter, and the parameters as its parameters.
-func (e *Engine) WorkflowIsStartedOnBranch(ctx context.Context, params *godog.Table) (context.Context, error) {
+func (e *Engine) WorkflowIsStartedOnBranch(ctx context.Context) (context.Context, error) {
+	return e.startOnBranch(ctx, nil)
+}
+
+// WorkflowIsStartedOnBranchWithVariables implements `When the workflow is started on
+// the branch with the variables:`: the same, with the variables of its table.
+func (e *Engine) WorkflowIsStartedOnBranchWithVariables(ctx context.Context, variables *godog.Table) (context.Context, error) {
+	return e.startOnBranch(ctx, variables)
+}
+
+// startOnBranch starts the workflow on the branch, with variables; nil for none.
+func (e *Engine) startOnBranch(ctx context.Context, variables *godog.Table) (context.Context, error) {
 	branch, err := e.StartBranch(nil, "") // Argo knows no repository, so no default branch
 	if err != nil {
 		return ctx, err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
-	return ctx, e.submit(ctx, branch, params)
+	return ctx, e.submit(ctx, branch, variables)
 }
 
 // WorkflowIsStartedOnCommit implements `When the workflow is started on the commit`:
 // the same, with the commit's SHA, so the workflow runs on exactly that commit.
-func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Table) (context.Context, error) {
+func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context) (context.Context, error) {
+	return e.startOnCommit(ctx, nil)
+}
+
+// WorkflowIsStartedOnCommitWithVariables implements `When the workflow is started on
+// the commit with the variables:`: the same, with the variables of its table.
+func (e *Engine) WorkflowIsStartedOnCommitWithVariables(ctx context.Context, variables *godog.Table) (context.Context, error) {
+	return e.startOnCommit(ctx, variables)
+}
+
+// startOnCommit starts the workflow on the commit, with variables; nil for none.
+func (e *Engine) startOnCommit(ctx context.Context, variables *godog.Table) (context.Context, error) {
 	ref, err := e.StartCommit()
 	if err != nil {
 		return ctx, err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
-	return ctx, e.submit(ctx, ref.SHA, params)
+	return ctx, e.submit(ctx, ref.SHA, variables)
 }
 
 // submit submits the workflow template the scenario uses, with ref in the
 // refParameter, and makes the workflow the one the expectations refer to.
-func (e *Engine) submit(ctx context.Context, ref string, params *godog.Table) error {
-	ps, err := readParameters(params)
+func (e *Engine) submit(ctx context.Context, ref string, variables *godog.Table) error {
+	ps, err := readVariables(variables)
 	if err != nil {
 		return err
 	}
@@ -76,9 +98,9 @@ func (e *Engine) template(ctx context.Context) (string, error) {
 	return names[i], nil
 }
 
-// readParameters reads a `with parameters:` table; nil when there is none.
-func readParameters(params *godog.Table) ([]workflow.Parameter, error) {
-	ps, err := workflow.ReadParameters(params)
+// readVariables reads a `with the variables:` table; nil when there is none.
+func readVariables(variables *godog.Table) ([]workflow.Variable, error) {
+	ps, err := workflow.ReadVariables(variables)
 	if err != nil {
 		return nil, fmt.Errorf("argo: %w", err)
 	}

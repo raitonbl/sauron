@@ -14,8 +14,8 @@ type EngineFactory func(plugin.State) (Engine, error)
 // request the repository worked on from the scenario's State. Every engine implements
 // it; one that is not the repository's CI, such as Argo Workflows, implements only it.
 //
-// Every action takes the optional `with parameters:` table as params; it is nil when
-// the sentence has none.
+// The actions that can pass variables to the workflow or the job have a second method,
+// <Action>WithVariables, for the sentence with the `with the variables:` table.
 type Engine interface {
 	// UsingWorkflow implements `And using workflow {{.workflow}}`: a glob matched against
 	// the workflow's name.
@@ -23,15 +23,24 @@ type Engine interface {
 
 	// WorkflowIsStartedOnBranch implements `When the workflow is started on the branch`:
 	// the workflow runs on the branch the scenario works on.
-	WorkflowIsStartedOnBranch(ctx context.Context, params *godog.Table) (context.Context, error)
+	WorkflowIsStartedOnBranch(ctx context.Context) (context.Context, error)
+	// WorkflowIsStartedOnBranchWithVariables implements `When the workflow is started on
+	// the branch with the variables:`: the same, with the variables of its table.
+	WorkflowIsStartedOnBranchWithVariables(ctx context.Context, variables *godog.Table) (context.Context, error)
 	// WorkflowIsStartedOnCommit implements `When the workflow is started on the commit`:
 	// the workflow runs on the commit the scenario made.
-	WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Table) (context.Context, error)
+	WorkflowIsStartedOnCommit(ctx context.Context) (context.Context, error)
+	// WorkflowIsStartedOnCommitWithVariables implements `When the workflow is started on
+	// the commit with the variables:`: the same, with the variables of its table.
+	WorkflowIsStartedOnCommitWithVariables(ctx context.Context, variables *godog.Table) (context.Context, error)
 	// UserTriggersJob implements `When a user triggers job {{.job}}`: a person starts a
 	// manual job that is waiting for them; the automation never starts it on its own.
 	// It waits until the job exists and is StatusWaiting, until ctx is done, and fails at
 	// once if the job reaches a final status first.
-	UserTriggersJob(ctx context.Context, job string, params *godog.Table) (context.Context, error)
+	UserTriggersJob(ctx context.Context, job string) (context.Context, error)
+	// UserTriggersJobWithVariables implements `When a user triggers job {{.job}} with the
+	// variables:`: the same, with the variables of its table.
+	UserTriggersJobWithVariables(ctx context.Context, job string, variables *godog.Table) (context.Context, error)
 	// WorkflowStatusShouldBe implements `Then the workflow status should be {{.status}}`.
 	WorkflowStatusShouldBe(ctx context.Context, status string) error
 	// WorkflowShouldTakeAtMost implements `Then the workflow should take at most {{.duration}}`.
