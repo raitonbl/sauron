@@ -119,8 +119,8 @@ func TestEngineWorkflowIsStartedOnBranchRejections(t *testing.T) {
 		wantErr error
 	}{
 		{name: "more than one workflow", setup: func(_ *Engine, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: runs.ErrAmbiguousWorkflow},
-		{name: "no workflow", using: "deploy", setup: func(_ *Engine, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: ErrNoWorkflowFile},
-		{name: "a disabled workflow", using: "nightly", setup: func(_ *Engine, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: ErrNoWorkflowFile},
+		{name: "no workflow", using: "deploy", setup: func(_ *Engine, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: runs.ErrNoWorkflowMatches},
+		{name: "a disabled workflow", using: "nightly", setup: func(_ *Engine, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: runs.ErrNoWorkflowMatches},
 		{
 			name:    "a new branch not yet created",
 			setup:   func(e *Engine, _ *fakeGitHub) { _, _ = e.tree.NewBranch(t.Context(), "x", "main") },
@@ -153,9 +153,9 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 		wantErr error
 	}{
 		{name: "the commit is the head of its branch", ref: &pushed, headSHA: testSHA},
-		{name: "the branch moved on", ref: &pushed, headSHA: "another", wantErr: ErrCommitNotHead},
-		{name: "no commit", ref: &workflow.GitRef{Branch: "develop"}, wantErr: ErrNoCommit},
-		{name: "nothing recorded", wantErr: ErrNoCommit},
+		{name: "the branch moved on", ref: &pushed, headSHA: "another", wantErr: runs.ErrCommitNotHead},
+		{name: "no commit", ref: &workflow.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
+		{name: "nothing recorded", wantErr: runs.ErrNoCommit},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

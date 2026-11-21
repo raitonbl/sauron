@@ -216,3 +216,24 @@ func (e *Engine) workflow(ctx context.Context) (*Workflow, error) {
 	}
 	return e.client.Workflow(ctx, name) //nolint:wrapcheck // the client's own error, already prefixed
 }
+
+// Trigger resumes every suspend step: a WAITING step on Argo is a suspend with no
+// duration. The parameters become the step's output parameters first.
+func (s source) Trigger(ctx context.Context, jobs []expect.Job, params []workflow.Parameter) error {
+	name, _ := s.e.Known()
+	outputs := make(map[string]string, len(params))
+	for _, p := range params {
+		outputs[p.Name] = p.Value
+	}
+	for _, j := range jobs {
+		if len(outputs) > 0 {
+			if err := s.e.client.SetOutputs(ctx, name, j.Key, outputs); err != nil {
+				return err //nolint:wrapcheck // the client's own error, already prefixed
+			}
+		}
+		if err := s.e.client.Resume(ctx, name, j.Key); err != nil {
+			return err //nolint:wrapcheck // the client's own error, already prefixed
+		}
+	}
+	return nil
+}

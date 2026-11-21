@@ -9,20 +9,10 @@ import (
 	"github.com/cucumber/godog"
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/expect"
-	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/runs"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/workflow"
 )
 
 var (
-	// ErrNoCommit is returned when a workflow is started on the commit before the
-	// scenario made one.
-	ErrNoCommit = errors.New("github: no commit: the scenario has not pushed one")
-	// ErrCommitNotHead is returned when the run started on the commit runs on another
-	// one: GitHub dispatches on a branch, and the branch moved on.
-	ErrCommitNotHead = errors.New("github: the commit is no longer the head of its branch")
-	// ErrNoWorkflowFile is returned by a start when no workflow matches.
-	ErrNoWorkflowFile = errors.New("github: no active workflow matches")
 	// ErrNoDeployment is returned when a job waits but its run has no deployment the
 	// token can approve.
 	ErrNoDeployment = errors.New("github: the job waits, but its run has no pending deployment to approve")
@@ -39,9 +29,9 @@ func (e *Engine) WorkflowIsStartedOnBranch(ctx context.Context, params *godog.Ta
 	if e.state.project == nil {
 		return ctx, ErrNoProject
 	}
-	branch, err := e.startBranch()
+	branch, err := e.StartBranch(e.tree, e.state.project.GetDefaultBranch())
 	if err != nil {
-		return ctx, err
+		return ctx, err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
 	_, err = e.dispatch(ctx, branch, "", params)
 	return ctx, err
@@ -54,12 +44,9 @@ func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Ta
 	if e.state.project == nil {
 		return ctx, ErrNoProject
 	}
-	ref, err := e.GitRef()
+	ref, err := e.StartCommit()
 	if err != nil {
-		return ctx, err
-	}
-	if ref.SHA == "" || ref.Branch == "" {
-		return ctx, ErrNoCommit
+		return ctx, err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
 	run, err := e.dispatch(ctx, ref.Branch, ref.SHA, params)
 	if err != nil || run == 0 {
@@ -69,10 +56,7 @@ func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Ta
 	if err != nil {
 		return ctx, fmt.Errorf("github: run %d: %w", run, err)
 	}
-	if r.GetHeadSHA() != ref.SHA {
-		return ctx, fmt.Errorf("%w: run %d runs on %s, not %s", ErrCommitNotHead, run, r.GetHeadSHA(), ref.SHA)
-	}
-	return ctx, nil
+	return ctx, e.CheckHead(run, r.GetHeadSHA(), ref.SHA)
 }
 
 // WorkflowIsStartedOnMergeRequest implements `When the workflow is started on the
@@ -80,60 +64,6 @@ func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Ta
 // request event.
 func (e *Engine) WorkflowIsStartedOnMergeRequest(ctx context.Context, _ *godog.Table) (context.Context, error) {
 	return ctx, fmt.Errorf("%w: GitHub cannot start a workflow on a pull request: push a commit to it instead", ErrUnsupported)
-}
-
-// UserTriggersJob implements `When a user triggers job {{.job}}`. A manual job on
-// GitHub is one waiting on an environment's approval: it waits until the job is
-// WAITING, until ctx ends, and fails at once if the job reaches a final status first.
-// It then approves the run's pending deployments, so every job waiting on those
-// environments starts. An approval takes no parameters.
-func (e *Engine) UserTriggersJob(ctx context.Context, job string, params *godog.Table) (context.Context, error) {
-	if params != nil {
-		return ctx, fmt.Errorf("%w: approving a deployment takes no parameters", ErrUnsupported)
-	}
-	err := e.AwaitJobs(ctx, job, func(jobs []expect.Job) (string, bool, error) {
-		return expect.AllReached(jobs, workflow.StatusWaiting)
-	})
-	if err != nil {
-		return ctx, err
-	}
-	run, _ := e.Known()
-	owner, name := e.state.owner, e.state.name
-	pending, _, err := e.client.Actions.GetPendingDeployments(ctx, owner, name, run)
-	if err != nil {
-		return ctx, fmt.Errorf("github: pending deployments of run %d: %w", run, err)
-	}
-	var envs []int64
-	for _, d := range pending {
-		if d.GetCurrentUserCanApprove() {
-			envs = append(envs, d.GetEnvironment().GetID())
-		}
-	}
-	if len(envs) == 0 {
-		return ctx, fmt.Errorf("%w: run %d", ErrNoDeployment, run)
-	}
-	body := gh.PendingDeploymentsRequest{EnvironmentIDs: envs, State: "approved", Comment: "Approved by a Hecate scenario"}
-	if _, _, err := e.client.Actions.PendingDeployments(ctx, owner, name, run, body); err != nil {
-		return ctx, fmt.Errorf("github: approve the deployments of run %d: %w", run, err)
-	}
-	return ctx, nil
-}
-
-// startBranch is the branch a workflow started on the branch runs on: the one the
-// repository recorded, or the default branch when the context names none. A new branch
-// the repository has not created yet fails.
-func (e *Engine) startBranch() (string, error) {
-	ref, err := e.GitRef()
-	switch {
-	case err != nil:
-		return "", err
-	case ref.Branch != "":
-		return ref.Branch, nil
-	}
-	if err := e.tree.RequireBranchCreated(); err != nil {
-		return "", err //nolint:wrapcheck // the worktree's own error, already prefixed
-	}
-	return e.state.project.GetDefaultBranch(), nil
 }
 
 // dispatch starts the workflow the scenario uses on branch, with the parameters as
@@ -168,24 +98,18 @@ func (e *Engine) dispatched(ctx context.Context) (*gh.Workflow, error) {
 	if err != nil {
 		return nil, fmt.Errorf("github: workflows: %w", err)
 	}
-	var found []*gh.Workflow
+	var active []*gh.Workflow
+	var names []string
 	for _, wf := range wfs.Workflows {
-		if wf.GetState() == "active" && e.Selects(wf.GetName()) {
-			found = append(found, wf)
+		if wf.GetState() == "active" {
+			active, names = append(active, wf), append(names, wf.GetName())
 		}
 	}
-	switch len(found) {
-	case 0:
-		return nil, fmt.Errorf("%w: %q", ErrNoWorkflowFile, e.WorkflowName())
-	case 1:
-		return found[0], nil
-	default:
-		names := make([]string, 0, len(found))
-		for _, wf := range found {
-			names = append(names, wf.GetName())
-		}
-		return nil, fmt.Errorf("github: %w: %q", runs.ErrAmbiguousWorkflow, names)
+	i, err := e.One(names)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
+	return active[i], nil
 }
 
 // readInputs reads a `with parameters:` table as the inputs of a dispatch; nil when

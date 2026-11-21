@@ -29,6 +29,10 @@ var (
 // errStages is returned by a jobs table that checks a stage: GitHub jobs have none.
 var errStages = fmt.Errorf("%w: GitHub jobs have no stage", ErrUnsupported)
 
+// errApprovalParameters is returned by triggering a job with parameters: a manual job
+// on GitHub waits on an approval, which takes none.
+var errApprovalParameters = fmt.Errorf("%w: approving a deployment takes no parameters", ErrUnsupported)
+
 // Repository drives a GitHub repository: it implements workflow.Repository. Every
 // sentence but Project comes from worktree.Worktree, which reaches GitHub through host
 // and records the Git ref of what it did in the scenario's workflow.State, where any
@@ -49,12 +53,11 @@ type Repository struct {
 // The workflow and job expectations come from expect.Expectations, reading GitHub
 // through source. A workflow is a workflow run.
 type Engine struct {
-	expect.Expectations
-	runs.Tracker[int64, trigger]
-	isDenyStatementDefined bool
-	client                 *gh.Client
-	shared                 workflow.State
-	state                  *State
+	runs.Core[int64, trigger]
+
+	client *gh.Client
+	shared workflow.State
+	state  *State
 	// tree is the repository's worktree: a workflow cannot start on a branch it has
 	// not created yet.
 	tree *worktree.Worktree
@@ -72,8 +75,13 @@ func NewRepository(client *gh.Client, shared workflow.State) *Repository {
 // It shares the client and the scenario's state.
 func (r *Repository) Engine() *Engine {
 	e := &Engine{client: r.client, shared: r.shared, state: r.state, tree: r.Worktree}
-	e.Expectations = expect.New("github", source{e}, expect.WithoutStages(errStages))
-	e.Tracker = runs.New[int64, trigger](finder{e}, r.shared, runs.Config{Prefix: "github"})
+	e.Core = runs.NewCore(
+		expect.New("github", source{e},
+			expect.WithoutStages(errStages),
+			expect.WithoutTriggerParameters(errApprovalParameters),
+		),
+		runs.New[int64, trigger](finder{e}, r.shared, runs.Config{Prefix: "github"}),
+	)
 	return e
 }
 
@@ -91,13 +99,11 @@ func (e *Engine) NotGit() workflow.NegatedGitEngine {
 // state, so a negated expectation reads the same workflow as the positive ones. A
 // value that is already negated is returned as it is.
 func (e *Engine) negated() *Engine {
-	if e.isDenyStatementDefined {
+	if e.IsNegated() {
 		return e
 	}
 	n := *e
-	n.isDenyStatementDefined = true
-	n.Expectations = e.Expectations.Negated()
-	n.Tracker = e.Tracker.Negated()
+	n.Core = e.Negated() // Core.Negated: the expectations and the tracker
 	return &n
 }
 

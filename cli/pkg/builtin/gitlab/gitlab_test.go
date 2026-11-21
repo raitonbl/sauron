@@ -16,7 +16,7 @@ import (
 	"github.com/delfimarime/hecate/cli/pkg/sdk/workflow"
 )
 
-var testProject = &gl.Project{ID: 7, PathWithNamespace: "group/x"}
+var testProject = &gl.Project{ID: 7, PathWithNamespace: "group/x", DefaultBranch: "main"}
 
 const testPipeline int64 = 901
 
@@ -97,7 +97,7 @@ func TestRepositoryEngineSharesTheScenario(t *testing.T) {
 	assert.Same(t, repository.client, engine.client)
 	assert.Same(t, repository.state, engine.state)
 	assert.Equal(t, repository.shared, engine.shared)
-	assert.False(t, engine.isDenyStatementDefined)
+	assert.False(t, engine.IsNegated())
 }
 
 func TestNewRepositoryGivesEachValueItsOwnState(t *testing.T) {
@@ -133,10 +133,10 @@ func TestEngineNegated(t *testing.T) {
 			// Assert
 			n, ok := got.(*Engine)
 			require.True(t, ok, "returned %T", got)
-			assert.True(t, n.isDenyStatementDefined)
+			assert.True(t, n.IsNegated())
 			assert.Same(t, api.client, n.client)
 			assert.Same(t, api.state, n.state)
-			assert.False(t, api.isDenyStatementDefined, "the positive form is left as it is")
+			assert.False(t, api.IsNegated(), "the positive form is left as it is")
 		})
 	}
 }

@@ -2,6 +2,7 @@ package gitlab
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	gl "gitlab.com/gitlab-org/api/client-go"
+	"go.uber.org/mock/gomock"
 
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/expect"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/table"
@@ -169,4 +171,16 @@ func TestToJobKeepsAStatusWithNoEquivalent(t *testing.T) {
 	// Assert
 	require.ErrorIs(t, got.StatusErr, ErrNoEquivalentStatus)
 	assert.Empty(t, got.Start, "the start is not read")
+}
+
+func TestSourceTriggerFailsToPlay(t *testing.T) {
+	// Arrange
+	api, tc := newWorkflowEngine(t)
+	tc.MockJobs.EXPECT().PlayJob(testProject.ID, int64(5), gomock.Any(), gomock.Any()).Return(nil, &gl.Response{}, errors.New("403 Forbidden"))
+
+	// Act
+	err := source{api}.Trigger(t.Context(), []expect.Job{{ID: 5, Name: "deploy"}}, nil)
+
+	// Assert
+	require.ErrorContains(t, err, "gitlab: play job deploy: 403 Forbidden")
 }

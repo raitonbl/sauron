@@ -60,6 +60,9 @@ type Expectations struct {
 	src     Source
 	negated bool
 	noStage error
+	// noTriggerParams is the error of triggering a job with parameters, for a
+	// provider that takes none.
+	noTriggerParams error
 	// noStatus holds the statuses the provider does not have, with the error that
 	// expecting one returns.
 	noStatus map[workflow.Status]error

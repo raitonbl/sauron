@@ -44,13 +44,11 @@ type Repository struct {
 // workflow and job expectations come from expect.Expectations, reading GitLab through
 // source.
 type Engine struct {
-	expect.Expectations
-	runs.Tracker[int64, trigger]
+	runs.Core[int64, trigger]
 
-	isDenyStatementDefined bool
-	client                 *gl.Client
-	shared                 workflow.State
-	state                  *State
+	client *gl.Client
+	shared workflow.State
+	state  *State
 	// tree is the repository's worktree: a workflow cannot start on a branch it has
 	// not created yet.
 	tree *worktree.Worktree
@@ -68,8 +66,10 @@ func NewRepository(client *gl.Client, shared workflow.State) *Repository {
 // `$ref: repository`. It shares the client and the scenario's state.
 func (r *Repository) Engine() *Engine {
 	e := &Engine{client: r.client, shared: r.shared, state: r.state, tree: r.Worktree}
-	e.Expectations = expect.New("gitlab", source{e})
-	e.Tracker = runs.New[int64, trigger](finder{e}, r.shared, runs.Config{Prefix: "gitlab"})
+	e.Core = runs.NewCore(
+		expect.New("gitlab", source{e}),
+		runs.New[int64, trigger](finder{e}, r.shared, runs.Config{Prefix: "gitlab"}),
+	)
 	return e
 }
 
@@ -87,12 +87,10 @@ func (e *Engine) NotGit() workflow.NegatedGitEngine {
 // state, so a negated expectation reads the same workflow as the positive ones. A
 // value that is already negated is returned as it is.
 func (e *Engine) negated() *Engine {
-	if e.isDenyStatementDefined {
+	if e.IsNegated() {
 		return e
 	}
 	n := *e
-	n.isDenyStatementDefined = true
-	n.Expectations = e.Expectations.Negated()
-	n.Tracker = e.Tracker.Negated()
+	n.Core = e.Negated() // Core.Negated: the expectations and the tracker
 	return &n
 }

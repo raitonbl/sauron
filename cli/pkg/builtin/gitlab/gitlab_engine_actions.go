@@ -8,17 +8,10 @@ import (
 	"github.com/cucumber/godog"
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/expect"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/workflow"
 )
 
 var (
-	// ErrNoCommit is returned when a workflow is started on the commit before the
-	// scenario made one.
-	ErrNoCommit = errors.New("gitlab: no commit: the scenario has not pushed one")
-	// ErrCommitNotHead is returned when the pipeline started on the commit runs on
-	// another one: GitLab starts pipelines on a branch, and the branch moved on.
-	ErrCommitNotHead = errors.New("gitlab: the commit is no longer the head of its branch")
 	// ErrNoMergeRequest is returned by a sentence about "the merge request" when the
 	// context named none and the scenario opened none.
 	ErrNoMergeRequest = errors.New("gitlab: no merge request: the context names none and the scenario opened none")
@@ -31,9 +24,9 @@ func (e *Engine) WorkflowIsStartedOnBranch(ctx context.Context, params *godog.Ta
 	if e.state.project == nil {
 		return ctx, ErrNoProject
 	}
-	branch, err := e.startBranch()
+	branch, err := e.StartBranch(e.tree, e.state.project.DefaultBranch)
 	if err != nil {
-		return ctx, err
+		return ctx, err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
 	p, err := e.createPipeline(ctx, branch, params)
 	if err != nil {
@@ -49,12 +42,9 @@ func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Ta
 	if e.state.project == nil {
 		return ctx, ErrNoProject
 	}
-	ref, err := e.GitRef()
+	ref, err := e.StartCommit()
 	if err != nil {
-		return ctx, err
-	}
-	if ref.SHA == "" || ref.Branch == "" {
-		return ctx, ErrNoCommit
+		return ctx, err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
 	p, err := e.createPipeline(ctx, ref.Branch, params)
 	if err != nil {
@@ -63,10 +53,7 @@ func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, params *godog.Ta
 	if err := e.Started(p.ID, p.Name); err != nil {
 		return ctx, err
 	}
-	if p.SHA != ref.SHA {
-		return ctx, fmt.Errorf("%w: pipeline %d runs on %s, not %s", ErrCommitNotHead, p.ID, p.SHA, ref.SHA)
-	}
-	return ctx, nil
+	return ctx, e.CheckHead(p.ID, p.SHA, ref.SHA)
 }
 
 // WorkflowIsStartedOnMergeRequest implements `When the workflow is started on the
@@ -92,23 +79,6 @@ func (e *Engine) WorkflowIsStartedOnMergeRequest(ctx context.Context, params *go
 	return ctx, e.Started(p.ID, p.Name)
 }
 
-// startBranch is the branch a workflow started on the branch runs on: the one the
-// repository recorded, or the project's default branch when the context names none.
-// A new branch the repository has not created yet fails.
-func (e *Engine) startBranch() (string, error) {
-	ref, err := e.GitRef()
-	switch {
-	case err != nil:
-		return "", err
-	case ref.Branch != "":
-		return ref.Branch, nil
-	}
-	if err := e.tree.RequireBranchCreated(); err != nil {
-		return "", err //nolint:wrapcheck // the worktree's own error, already prefixed
-	}
-	return e.state.project.DefaultBranch, nil
-}
-
 // createPipeline creates a pipeline on branch, with the parameters as variables.
 func (e *Engine) createPipeline(ctx context.Context, branch string, params *godog.Table) (*gl.Pipeline, error) {
 	opts := &gl.CreatePipelineOptions{Ref: new(branch)}
@@ -128,49 +98,6 @@ func (e *Engine) createPipeline(ctx context.Context, branch string, params *godo
 		return nil, fmt.Errorf("gitlab: pipeline on %q: %w", branch, err)
 	}
 	return p, nil
-}
-
-// UserTriggersJob implements `When a user triggers job {{.job}}`. It waits until the
-// job exists and is WAITING (manual on GitLab), until ctx ends, and fails at once if
-// the job reaches a final status first. It then plays the job, every member of a
-// matrix job, with the parameters as variables. The workflow the expectations refer
-// to does not change.
-func (e *Engine) UserTriggersJob(ctx context.Context, job string, params *godog.Table) (context.Context, error) {
-	opts := &gl.PlayJobOptions{}
-	if params != nil {
-		vars, err := jobVariables(params)
-		if err != nil {
-			return ctx, err
-		}
-		opts.JobVariablesAttributes = &vars
-	}
-	var waiting []expect.Job
-	err := e.AwaitJobs(ctx, job, func(jobs []expect.Job) (string, bool, error) {
-		waiting = jobs
-		return expect.AllReached(jobs, workflow.StatusWaiting)
-	})
-	if err != nil {
-		return ctx, err
-	}
-	for _, j := range waiting {
-		if _, _, err := e.client.Jobs.PlayJob(e.state.project.ID, j.ID, opts, gl.WithContext(ctx)); err != nil {
-			return ctx, fmt.Errorf("gitlab: play job %s: %w", j.Name, err)
-		}
-	}
-	return ctx, nil
-}
-
-// jobVariables reads a parameters table as the variables of a played job.
-func jobVariables(params *godog.Table) ([]*gl.JobVariableOptions, error) {
-	ps, err := readParameters(params)
-	if err != nil {
-		return nil, err
-	}
-	vars := make([]*gl.JobVariableOptions, 0, len(ps))
-	for _, p := range ps {
-		vars = append(vars, &gl.JobVariableOptions{Key: new(p.Name), Value: new(p.Value)})
-	}
-	return vars, nil
 }
 
 // readParameters reads a `with parameters:` table.

@@ -134,3 +134,29 @@ func toJob(j *gh.WorkflowJob) expect.Job {
 	}
 	return job
 }
+
+// Trigger approves the run's pending deployments the token can approve, so every job
+// waiting on those environments starts: a manual job on GitHub is one waiting on an
+// environment's approval. An approval takes no parameters.
+func (s source) Trigger(ctx context.Context, _ []expect.Job, _ []workflow.Parameter) error {
+	run, _ := s.e.Known()
+	owner, name := s.e.state.owner, s.e.state.name
+	pending, _, err := s.e.client.Actions.GetPendingDeployments(ctx, owner, name, run)
+	if err != nil {
+		return fmt.Errorf("github: pending deployments of run %d: %w", run, err)
+	}
+	var envs []int64
+	for _, d := range pending {
+		if d.GetCurrentUserCanApprove() {
+			envs = append(envs, d.GetEnvironment().GetID())
+		}
+	}
+	if len(envs) == 0 {
+		return fmt.Errorf("%w: run %d", ErrNoDeployment, run)
+	}
+	body := gh.PendingDeploymentsRequest{EnvironmentIDs: envs, State: "approved", Comment: "Approved by a Hecate scenario"}
+	if _, _, err := s.e.client.Actions.PendingDeployments(ctx, owner, name, run, body); err != nil {
+		return fmt.Errorf("github: approve the deployments of run %d: %w", run, err)
+	}
+	return nil
+}

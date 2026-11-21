@@ -3,11 +3,13 @@ package expect
 import (
 	"context"
 
+	"github.com/delfimarime/hecate/cli/pkg/sdk/workflow"
 	"github.com/stretchr/testify/mock"
 )
 
 // MockBasedSource is a testify mock of Source. Match may return a
-// func(ref, name string) bool, called for every job.
+// func(ref, name string) bool, called for every job, and Jobs a func() []Job, called
+// on every read.
 type MockBasedSource struct {
 	mock.Mock
 }
@@ -24,6 +26,9 @@ func (m *MockBasedSource) Run(ctx context.Context) (Run, error) {
 
 func (m *MockBasedSource) Jobs(ctx context.Context, withStart bool) ([]Job, error) {
 	args := m.Called(ctx, withStart)
+	if f, ok := args.Get(0).(func() []Job); ok {
+		return f(), args.Error(1)
+	}
 	jobs, _ := args.Get(0).([]Job)
 	return jobs, args.Error(1)
 }
@@ -39,4 +44,13 @@ func (m *MockBasedSource) Match(ref, name string) bool {
 		return f(ref, name)
 	}
 	return args.Bool(0)
+}
+
+// MockBasedTriggerSource is a MockBasedSource that is also a Trigger.
+type MockBasedTriggerSource struct {
+	MockBasedSource
+}
+
+func (m *MockBasedTriggerSource) Trigger(ctx context.Context, jobs []Job, params []workflow.Parameter) error {
+	return m.Called(ctx, jobs, params).Error(0)
 }

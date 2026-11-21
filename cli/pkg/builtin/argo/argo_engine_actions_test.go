@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/runs"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/table"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/watch"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/workflow"
@@ -72,8 +73,8 @@ func TestEngineWorkflowIsStartedRejections(t *testing.T) {
 		setup    func(*MockBasedClient)
 		wantErr  error
 	}{
-		{name: "no branch", wantErr: ErrNoBranch},
-		{name: "no commit", onCommit: true, ref: workflow.GitRef{Branch: "develop"}, wantErr: ErrNoCommit},
+		{name: "no branch", wantErr: runs.ErrNoBranch},
+		{name: "no commit", onCommit: true, ref: workflow.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
 		{name: "a bad table", ref: workflow.GitRef{Branch: "develop"}, params: gherkinTable([]string{"key"}), wantErr: table.ErrInvalid},
 		{
 			name:    "the parameters set the refParameter",
@@ -85,14 +86,14 @@ func TestEngineWorkflowIsStartedRejections(t *testing.T) {
 			name:    "more than one template",
 			ref:     workflow.GitRef{Branch: "develop"},
 			setup:   func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(templates, nil) },
-			wantErr: ErrAmbiguousTemplate,
+			wantErr: runs.ErrAmbiguousWorkflow,
 		},
 		{
 			name:    "no template",
 			ref:     workflow.GitRef{Branch: "develop"},
 			using:   "deploy",
 			setup:   func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(templates, nil) },
-			wantErr: ErrNoTemplate,
+			wantErr: runs.ErrNoWorkflowMatches,
 		},
 		{
 			name:    "the templates cannot be listed",

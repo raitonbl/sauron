@@ -120,8 +120,8 @@ func TestEngineNot(t *testing.T) {
 
 	// Assert
 	require.True(t, ok)
-	assert.True(t, n.isDenyStatementDefined)
-	assert.False(t, e.isDenyStatementDefined, "the positive form is left as it is")
+	assert.True(t, n.IsNegated())
+	assert.False(t, e.IsNegated(), "the positive form is left as it is")
 	assert.Same(t, e.state, n.state, "both read the same workflow")
 	assert.Same(t, n, n.Not(), "a negated value is itself")
 }

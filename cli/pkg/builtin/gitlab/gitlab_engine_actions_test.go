@@ -11,8 +11,8 @@ import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 	"go.uber.org/mock/gomock"
 
+	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/runs"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/table"
-	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/watch"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/kit/common/worktree"
 	"github.com/delfimarime/hecate/cli/pkg/sdk/workflow"
 )
@@ -97,9 +97,9 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 		wantErr error
 	}{
 		{name: "the commit is the head of its branch", ref: &pushed, sha: testSHA},
-		{name: "the branch moved on", ref: &pushed, sha: "another", wantErr: ErrCommitNotHead},
-		{name: "no commit", ref: &workflow.GitRef{Branch: "develop"}, wantErr: ErrNoCommit},
-		{name: "nothing recorded", wantErr: ErrNoCommit},
+		{name: "the branch moved on", ref: &pushed, sha: "another", wantErr: runs.ErrCommitNotHead},
+		{name: "no commit", ref: &workflow.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
+		{name: "nothing recorded", wantErr: runs.ErrNoCommit},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -190,8 +190,6 @@ func TestEngineUserTriggersJob(t *testing.T) {
 			polls:    [][]*gl.Job{{{ID: 6, Name: "deploy: [eu]", Status: "manual"}, {ID: 7, Name: "deploy: [us]", Status: "manual"}}},
 			wantPlay: map[int64]*gl.PlayJobOptions{6: {}, 7: {}},
 		},
-		{name: "the job reaches a final status first", job: "deploy", polls: [][]*gl.Job{{deploy("skipped")}}, wantErr: workflow.ErrUnexpectedStatus},
-		{name: "the job never becomes WAITING", job: "deploy", polls: [][]*gl.Job{{deploy("created")}}, wantErr: watch.ErrExpired},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

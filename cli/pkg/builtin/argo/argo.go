@@ -36,12 +36,10 @@ var errCanceled = fmt.Errorf("%w: Argo reports a stopped workflow as FAILED, so 
 // A sentence that returns a context returns the one it was given, since godog refuses
 // a nil one.
 type Engine struct {
-	expect.Expectations
-	runs.Tracker[string, runs.None]
+	runs.Core[string, runs.None]
 
-	isDenyStatementDefined bool
-	client                 Client
-	shared                 workflow.State
+	client Client
+	shared workflow.State
 	// refParameter is the template parameter that receives the Git ref.
 	refParameter string
 	state        *State
@@ -52,11 +50,13 @@ type Engine struct {
 // scenario gets a new value, so scenarios never share state.
 func NewEngine(client Client, shared workflow.State, refParameter string) *Engine {
 	e := &Engine{client: client, shared: shared, refParameter: refParameter, state: &State{}}
-	e.Expectations = expect.New("argo", source{e},
-		expect.WithoutStages(errStages),
-		expect.WithoutStatuses(errCanceled, workflow.StatusCanceled),
+	e.Core = runs.NewCore(
+		expect.New("argo", source{e},
+			expect.WithoutStages(errStages),
+			expect.WithoutStatuses(errCanceled, workflow.StatusCanceled),
+		),
+		runs.New[string, runs.None](recorder{e}, shared, runs.Config{Prefix: "argo"}),
 	)
-	e.Tracker = runs.New[string, runs.None](recorder{e}, shared, runs.Config{Prefix: "argo"})
 	return e
 }
 
@@ -79,12 +79,10 @@ func (r recorder) Record(name string) {
 // negated flag set, sharing the client and the state, so a negated expectation reads
 // the same workflow. A value that is already negated is returned as it is.
 func (e *Engine) Not() workflow.NegatedEngine {
-	if e.isDenyStatementDefined {
+	if e.IsNegated() {
 		return e
 	}
 	n := *e
-	n.isDenyStatementDefined = true
-	n.Expectations = e.Expectations.Negated()
-	n.Tracker = e.Tracker.Negated()
+	n.Core = e.Negated() // Core.Negated: the expectations and the tracker
 	return &n
 }

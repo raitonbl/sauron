@@ -23,6 +23,9 @@ var (
 	// ErrAmbiguousWorkflow is returned when more than one run matches: Hecate never
 	// picks one.
 	ErrAmbiguousWorkflow = errors.New("more than one workflow matches: name one with `using workflow`")
+	// ErrNoWorkflowMatches is returned by a start when nothing it could start is the
+	// workflow the scenario uses.
+	ErrNoWorkflowMatches = errors.New("no workflow matches")
 	// ErrOtherWorkflow is returned when an action starts a run that is not of the
 	// workflow `using workflow` names.
 	ErrOtherWorkflow = errors.New("the started run is not of the workflow the scenario uses")
@@ -189,11 +192,13 @@ func (r Tracker[ID, T]) Current(ctx context.Context) (ID, error) {
 	if err != nil {
 		return zero, err //nolint:wrapcheck // the finder's own error, already prefixed
 	}
+	names := make([]string, len(runs))
+	for i, run := range runs {
+		names[i] = run.Name
+	}
 	var found []ID
-	for _, run := range runs {
-		if r.Selects(run.Name) {
-			found = append(found, run.ID)
-		}
+	for _, i := range r.matching(names) {
+		found = append(found, runs[i].ID)
 	}
 	switch len(found) {
 	case 0:
@@ -205,6 +210,37 @@ func (r Tracker[ID, T]) Current(ctx context.Context) (ID, error) {
 	default:
 		return zero, fmt.Errorf("%s: %w: runs %v", r.cfg.Prefix, ErrAmbiguousWorkflow, found)
 	}
+}
+
+// One returns the index of the one name that is the workflow the scenario uses, among
+// what a start could start: workflow files, templates. It fails with
+// ErrNoWorkflowMatches when there is none, and ErrAmbiguousWorkflow when there are
+// several: Hecate never picks one.
+func (r Tracker[ID, T]) One(names []string) (int, error) {
+	found := r.matching(names)
+	switch len(found) {
+	case 0:
+		return 0, fmt.Errorf("%s: %w: %q", r.cfg.Prefix, ErrNoWorkflowMatches, r.workflowName)
+	case 1:
+		return found[0], nil
+	default:
+		matched := make([]string, len(found))
+		for i, f := range found {
+			matched[i] = names[f]
+		}
+		return 0, fmt.Errorf("%s: %w: %q", r.cfg.Prefix, ErrAmbiguousWorkflow, matched)
+	}
+}
+
+// matching returns the indexes of the names that are the workflow the scenario uses.
+func (r Tracker[ID, T]) matching(names []string) []int {
+	var found []int
+	for i, n := range names {
+		if r.Selects(n) {
+			found = append(found, i)
+		}
+	}
+	return found
 }
 
 // Known returns the run the expectations refer to without looking for it, and

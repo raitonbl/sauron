@@ -398,3 +398,37 @@ func TestTrackerWithoutAFinderCannotExpectARun(t *testing.T) {
 	// Assert
 	require.ErrorIs(t, err, ErrNoWorkflow)
 }
+
+func TestTrackerOne(t *testing.T) {
+	tests := []struct {
+		name    string
+		using   string
+		names   []string
+		want    int
+		wantErr error
+	}{
+		{name: "the only one", names: []string{"ci"}},
+		{name: "the one named", using: "release *", names: []string{"ci", "release main"}, want: 1},
+		{name: "none named", using: "deploy", names: []string{"ci"}, wantErr: ErrNoWorkflowMatches},
+		{name: "nothing at all", wantErr: ErrNoWorkflowMatches},
+		{name: "several named", using: "release *", names: []string{"release main", "ci", "release hotfix"}, wantErr: ErrAmbiguousWorkflow},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			r, _ := newTracker(t)
+			_, err := r.UsingWorkflow(t.Context(), tt.using+"")
+			require.NoError(t, err)
+
+			// Act
+			got, err := r.One(tt.names)
+
+			// Assert
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, tt.want, got)
+			if errors.Is(err, ErrAmbiguousWorkflow) {
+				assert.ErrorContains(t, err, `["release main" "release hotfix"]`)
+			}
+		})
+	}
+}

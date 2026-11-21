@@ -184,7 +184,7 @@ func TestRepositoryEngineSharesTheScenario(t *testing.T) {
 	assert.Same(t, r.client, e.client)
 	assert.Same(t, r.state, e.state)
 	assert.Equal(t, r.shared, e.shared)
-	assert.False(t, e.isDenyStatementDefined)
+	assert.False(t, e.IsNegated())
 }
 
 func TestEngineNegated(t *testing.T) {
@@ -207,9 +207,9 @@ func TestEngineNegated(t *testing.T) {
 			// Assert
 			n, ok := got.(*Engine)
 			require.True(t, ok, "returned %T", got)
-			assert.True(t, n.isDenyStatementDefined)
+			assert.True(t, n.IsNegated())
 			assert.Same(t, e.state, n.state)
-			assert.False(t, e.isDenyStatementDefined, "the positive form is left as it is")
+			assert.False(t, e.IsNegated(), "the positive form is left as it is")
 		})
 	}
 }
