@@ -6,7 +6,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -53,13 +52,11 @@ func TestStartCommand(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			recorder := tracetest.NewSpanRecorder()
-			previous := otel.GetTracerProvider()
-			otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
-			t.Cleanup(func() { otel.SetTracerProvider(previous) })
+			tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 			ctx := withCommand(t.Context(), "hecate run")
 
 			// Act
-			spanCtx, span := startCommand(ctx)
+			spanCtx, span := startCommand(ctx, tp)
 			endCommand(span, tt.err)
 
 			// Assert

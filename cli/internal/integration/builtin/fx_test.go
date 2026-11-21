@@ -45,7 +45,7 @@ func TestNewFxOptions(t *testing.T) {
 			cfg := config.Configuration{Repository: tt.repository, Engines: tt.engines, EngineName: tt.engine}
 
 			// Act
-			app := fx.New(fx.NopLogger, fx.Supply(cfg, &http.Client{}), NewFxOptions(), fx.Populate(&drivers))
+			app := fx.New(fx.NopLogger, fx.Supply(cfg, fx.Annotate(http.DefaultTransport, fx.As(new(http.RoundTripper)))), NewFxOptions(), fx.Populate(&drivers))
 
 			// Assert
 			if tt.wantErr != nil {

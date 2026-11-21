@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
@@ -28,7 +29,7 @@ func newFeature(t *testing.T, path, content string) language.Feature {
 	t.Helper()
 	fs := afero.NewMemMapFs()
 	require.NoError(t, afero.WriteFile(fs, path, []byte(content), 0o600))
-	feature, err := language.Parse(t.Context(), fs, language.Source{Path: path, Rel: path})
+	feature, err := language.Parse(t.Context(), noop.NewTracerProvider(), fs, language.Source{Path: path, Rel: path})
 	require.NoError(t, err)
 	return feature
 }

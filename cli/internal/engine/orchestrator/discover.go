@@ -9,7 +9,6 @@ import (
 	"slices"
 
 	"github.com/spf13/afero"
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -51,11 +50,12 @@ type Discovery interface {
 
 type discovery struct {
 	fs afero.Fs
+	tp trace.TracerProvider
 }
 
 // NewDiscovery returns the Discovery that reads books and feature files from fs.
-func NewDiscovery(fs afero.Fs) Discovery {
-	return &discovery{fs: fs}
+func NewDiscovery(fs afero.Fs, tp trace.TracerProvider) Discovery {
+	return &discovery{fs: fs, tp: tp}
 }
 
 // Discover resolves the paths into units of test, in the order given.
@@ -67,7 +67,7 @@ func NewDiscovery(fs afero.Fs) Discovery {
 // A file reached twice, as when a book and one of its features are both given, is
 // kept in the first unit only. It records one span under ctx's.
 func (d *discovery) Discover(ctx context.Context, paths []string) (units []Unit, err error) {
-	_, span := otel.Tracer(tracerName).Start(ctx, "discover", trace.WithAttributes(attribute.StringSlice("hecate.paths", paths)))
+	_, span := d.tp.Tracer(tracerName).Start(ctx, "discover", trace.WithAttributes(attribute.StringSlice("hecate.paths", paths)))
 	defer func() {
 		if err != nil {
 			span.RecordError(err)

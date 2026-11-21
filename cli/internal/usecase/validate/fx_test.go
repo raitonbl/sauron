@@ -3,6 +3,9 @@ package validate
 import (
 	"testing"
 
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
+
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,6 +19,7 @@ func TestNewFxOptions(t *testing.T) {
 	// Arrange
 	var uc usecase.UseCase[Request, *Result]
 	app := fx.New(
+		fx.Supply(fx.Annotate(noop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
 		fx.NopLogger,
 		fx.Provide(afero.NewMemMapFs, func() orchestrator.Discovery { return &orchestrator.MockBasedDiscovery{} }),
 		NewFxOptions(),

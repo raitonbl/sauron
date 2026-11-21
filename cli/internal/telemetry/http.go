@@ -5,17 +5,17 @@ import (
 	"net/url"
 	"time"
 
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/hecate/cli/pkg/kit/tracing"
 )
 
-// newHTTPClient is the HTTP client every outside system is reached with: each request
-// records a span and sends the trace context along (tracing.HTTPClient), and logs a
-// debug line with its trace, method, URL, status and duration. It has no timeout of
-// its own: the ctx of each request bounds it.
-func newHTTPClient(logger *zap.Logger) *http.Client {
-	return tracing.HTTPClient(&http.Client{Transport: &loggingTransport{next: http.DefaultTransport, logger: logger}})
+// newTransport is the transport every outside system is reached with: each request
+// records a span of tp and sends the trace context along, and logs a debug line with
+// its trace, method, URL, status and duration.
+func newTransport(logger *zap.Logger, tp trace.TracerProvider) http.RoundTripper {
+	return tracing.HTTPTransport(&loggingTransport{next: http.DefaultTransport, logger: logger}, tp)
 }
 
 // loggingTransport logs every request next carries. It sits inside the tracing

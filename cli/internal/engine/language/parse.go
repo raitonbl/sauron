@@ -8,7 +8,6 @@ import (
 
 	gherkin "github.com/cucumber/gherkin/go/v42"
 	"github.com/spf13/afero"
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -19,8 +18,8 @@ const tracerName = "github.com/delfimarime/hecate/cli/internal/engine/language"
 // Parse reads and parses one feature file and compiles its scenarios into gherkin's
 // pickles. A syntax error names the file. The closed vocabulary is not checked yet.
 // It records a span per file under ctx's.
-func Parse(ctx context.Context, fsys afero.Fs, src Source) (feature Feature, err error) {
-	_, span := otel.Tracer(tracerName).Start(ctx, "parse", trace.WithAttributes(attribute.String("hecate.feature.path", src.Path)))
+func Parse(ctx context.Context, tp trace.TracerProvider, fsys afero.Fs, src Source) (feature Feature, err error) {
+	_, span := tp.Tracer(tracerName).Start(ctx, "parse", trace.WithAttributes(attribute.String("hecate.feature.path", src.Path)))
 	defer func() {
 		if err != nil {
 			span.RecordError(err)

@@ -3,6 +3,9 @@ package engine
 import (
 	"testing"
 
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
+
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -22,6 +25,7 @@ func TestNewFxOptions(t *testing.T) {
 		exec      executor.Executor
 	)
 	app := fx.New(
+		fx.Supply(fx.Annotate(noop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
 		fx.NopLogger,
 		fx.Supply(zap.NewNop(), config.Configuration{}),
 		fx.Provide(afero.NewMemMapFs),

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/delfimarime/hecate/cli/pkg/extension"
 	pluginapi "github.com/delfimarime/hecate/cli/pkg/plugin"
@@ -72,7 +73,7 @@ func TestGrpcBasedExtensionFactoryNew(t *testing.T) {
 			t.Setenv(secretEnv, "token")
 			t.Setenv(otelEnv, "authorization=secret")
 			relayed := &relayedSpans{}
-			f := NewGrpcBasedExtensionFactory(tt.path, hclog.NewNullLogger(), relayed.relay)
+			f := NewGrpcBasedExtensionFactory(tt.path, hclog.NewNullLogger(), relayed.relay, noop.NewTracerProvider())
 
 			// Act
 			ext, err := f.New(t.Context(), tt.cfg)

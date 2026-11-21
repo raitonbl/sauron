@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
@@ -67,7 +68,7 @@ func TestUseCaseExecute(t *testing.T) {
 			discovery.On("Discover", mock.Anything, paths).Return(tt.units, tt.err).Once()
 
 			// Act
-			got, err := NewUseCase(fs, discovery).Execute(t.Context(), Request{Paths: paths})
+			got, err := NewUseCase(fs, discovery, noop.NewTracerProvider()).Execute(t.Context(), Request{Paths: paths})
 
 			// Assert
 			discovery.AssertExpectations(t)

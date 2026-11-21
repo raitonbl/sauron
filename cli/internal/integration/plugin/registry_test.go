@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/fx/fxtest"
 
 	"github.com/delfimarime/hecate/cli/internal/config"
@@ -93,7 +94,7 @@ func TestNewGrpcRegistry(t *testing.T) {
 
 			// Act
 			lc := fxtest.NewLifecycle(t)
-			registry, err := newGrpcRegistry(lc, hclog.NewNullLogger(), nil, cfg)
+			registry, err := newGrpcRegistry(lc, hclog.NewNullLogger(), nil, noop.NewTracerProvider(), cfg)
 
 			// Assert
 			if tt.wantErr != "" {

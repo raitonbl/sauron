@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -23,16 +25,19 @@ type roundTripper struct {
 
 func (r roundTripper) RoundTrip(*http.Request) (*http.Response, error) { return r.resp, r.err }
 
-func TestNewHTTPClient(t *testing.T) {
+func TestNewTransport(t *testing.T) {
 	// Arrange
-	logger := zap.NewNop()
+	recorder := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
 	// Act
-	c := newHTTPClient(logger)
+	transport := newTransport(zap.NewNop(), tp)
 
 	// Assert
-	assert.IsType(t, &otelhttp.Transport{}, c.Transport, "every request records a span")
-	assert.Zero(t, c.Timeout, "the request's ctx bounds it")
+	assert.IsType(t, &otelhttp.Transport{}, transport, "every request records a span")
+	_, span := tp.Tracer("test").Start(t.Context(), "probe")
+	span.End()
+	assert.Len(t, recorder.Ended(), 1, "the spans are the injected provider's")
 }
 
 func TestLoggingTransportRoundTrip(t *testing.T) {

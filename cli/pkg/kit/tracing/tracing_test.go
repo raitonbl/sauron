@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -45,26 +46,35 @@ func TestEnabled(t *testing.T) {
 	}
 }
 
-func TestSetup(t *testing.T) {
+func TestNewProvider(t *testing.T) {
+	// Arrange
+	global := otel.GetTracerProvider()
+
+	// Act
+	provider := NewProvider("hecate", "1.0.0")
+
+	// Assert
+	assert.NotEqual(t, global, provider, "a provider of its own")
+	assert.Same(t, global, otel.GetTracerProvider(), "the global is left alone")
+	require.NoError(t, provider.Shutdown(t.Context()))
+}
+
+func TestNewProcessor(t *testing.T) {
 	tests := []struct {
 		name     string
 		exporter string
-		wantSDK  bool
 		wantErr  bool
 	}{
-		{name: "off leaves the no-op provider, no relay", exporter: "none"},
-		{name: "an exporter installs the SDK provider and a relay", exporter: "console", wantSDK: true},
+		{name: "the exporter the environment names", exporter: "console"},
 		{name: "an unknown exporter", exporter: "carrier-pigeon", wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			t.Setenv(ExporterEnv, tt.exporter)
-			previous := otel.GetTracerProvider()
-			t.Cleanup(func() { otel.SetTracerProvider(previous) })
 
 			// Act
-			shutdown, relay, err := Setup(t.Context(), "hecate", "1.0.0")
+			processor, err := NewProcessor(t.Context())
 
 			// Assert
 			if tt.wantErr {
@@ -72,14 +82,36 @@ func TestSetup(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			_, isSDK := otel.GetTracerProvider().(*sdktrace.TracerProvider)
-			assert.Equal(t, tt.wantSDK, isSDK)
-			assert.Equal(t, tt.wantSDK, relay != nil)
-			assert.ElementsMatch(t, []string{"traceparent", "tracestate", "baggage"}, otel.GetTextMapPropagator().Fields())
-			require.NoError(t, shutdown(t.Context()))
+			require.NoError(t, processor.Shutdown(t.Context()))
 		})
 	}
 }
+
+func TestHTTPTransport(t *testing.T) {
+	// Arrange
+	recorder := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	var traceparent string
+	next := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		traceparent = req.Header.Get("traceparent")
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: req}, nil
+	})
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://gitlab.local/api/v4/projects", nil)
+	require.NoError(t, err)
+
+	// Act
+	resp, err := HTTPTransport(next, tp).RoundTrip(req)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+
+	// Assert
+	require.Len(t, recorder.Ended(), 1, "the span is tp's")
+	assert.Contains(t, traceparent, recorder.Ended()[0].SpanContext().TraceID().String(), "the trace context is sent")
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 // collector is an OTLP TraceService that keeps what it receives.
 type collector struct {

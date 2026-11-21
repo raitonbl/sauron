@@ -90,7 +90,7 @@ func TestNewRelay(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			exporter := tracetest.NewInMemoryExporter()
-			relay := newRelay(sdktrace.NewSimpleSpanProcessor(exporter))
+			relay := NewRelay(sdktrace.NewSimpleSpanProcessor(exporter))
 
 			// Act
 			err := relay(t.Context(), tt.spans)

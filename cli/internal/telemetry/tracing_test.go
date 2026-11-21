@@ -7,59 +7,95 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
-	"go.uber.org/fx"
+	"go.opentelemetry.io/otel/trace/noop"
+	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
+	"go.uber.org/fx/fxtest"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/delfimarime/hecate/cli/pkg/kit/tracing"
 )
 
-func TestNewTracing(t *testing.T) {
+func TestNewTracer(t *testing.T) {
 	tests := []struct {
-		name      string
-		exporter  string
-		wantSDK   bool
-		wantRelay bool
-		wantErr   bool
+		name     string
+		exporter string
+		wantSDK  bool
+		wantErr  string
 	}{
-		{name: "off by default, no relay", exporter: ""},
-		{name: "on with an exporter, flushed on stop", exporter: "console", wantSDK: true, wantRelay: true},
-		{name: "an unknown exporter fails the start", exporter: "carrier-pigeon", wantRelay: true, wantErr: true},
+		{name: "off by default, a no-op provider", exporter: ""},
+		{name: "on with an exporter, processed once started", exporter: "console", wantSDK: true},
+		{name: "an unknown exporter fails the start", exporter: "carrier-pigeon", wantSDK: true, wantErr: "telemetry: tracing:"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			t.Setenv("OTEL_TRACES_EXPORTER", tt.exporter)
-			previous := otel.GetTracerProvider()
-			t.Cleanup(func() { otel.SetTracerProvider(previous) })
-			var relay tracing.Relay
-			app := fx.New(fx.NopLogger, fx.Supply(build), fx.Provide(newTracing), fx.Populate(&relay))
-			require.NoError(t, app.Err())
-			if tt.wantRelay {
-				require.NotNil(t, relay)
-				assert.ErrorIs(t, relay(t.Context(), nil), errNotStarted)
-			} else {
-				assert.Nil(t, relay)
-			}
+			t.Setenv(tracing.ExporterEnv, tt.exporter)
+			global := otel.GetTracerProvider()
+			lc := fxtest.NewLifecycle(t)
 
 			// Act
-			err := app.Start(t.Context())
+			tracer := newTracer(lc, build)
+			err := lc.Start(t.Context())
 
 			// Assert
-			if tt.wantErr {
-				require.Error(t, err)
+			_, isSDK := tracer.TracerProvider.(*sdktrace.TracerProvider)
+			assert.Equal(t, tt.wantSDK, isSDK)
+			assert.Equal(t, tracer.TracerProvider, newTracerProvider(tracer))
+			assert.Same(t, global, otel.GetTracerProvider(), "never the global")
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
 				return
 			}
 			require.NoError(t, err)
-			_, isSDK := otel.GetTracerProvider().(*sdktrace.TracerProvider)
-			assert.Equal(t, tt.wantSDK, isSDK)
-			if relay != nil {
-				assert.NoError(t, relay(t.Context(), nil), "started: the relay forwards")
-			}
-			require.NoError(t, app.Stop(t.Context()))
+			assert.Equal(t, tt.wantSDK, tracer.processor != nil)
+			require.NoError(t, lc.Stop(t.Context()))
 		})
 	}
+}
+
+func TestNewRelay(t *testing.T) {
+	tests := []struct {
+		name      string
+		tracer    *Tracer
+		wantRelay bool
+		wantErr   error
+	}{
+		{name: "traces off, no relay", tracer: &Tracer{TracerProvider: noop.NewTracerProvider()}},
+		{name: "before the start", tracer: &Tracer{TracerProvider: sdktrace.NewTracerProvider()}, wantRelay: true, wantErr: errNotStarted},
+		{name: "started, the tracer's processor is fed", tracer: &Tracer{TracerProvider: sdktrace.NewTracerProvider(), processor: tracetest.NewSpanRecorder()}, wantRelay: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			relay := newRelay(tt.tracer)
+
+			// Assert
+			if !tt.wantRelay {
+				assert.Nil(t, relay)
+				return
+			}
+			require.NotNil(t, relay)
+			err := relay(t.Context(), relayedSpan("plugin-op"))
+			if tt.wantErr != nil {
+				assert.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			recorder, _ := tt.tracer.processor.(*tracetest.SpanRecorder)
+			require.Len(t, recorder.Ended(), 1)
+			assert.Equal(t, "plugin-op", recorder.Ended()[0].Name())
+		})
+	}
+}
+
+// relayedSpan is one span another process recorded, in OTLP.
+func relayedSpan(name string) []*tracepb.ResourceSpans {
+	return []*tracepb.ResourceSpans{{ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{{
+		TraceId: make([]byte, 16), SpanId: []byte{1, 2, 3, 4, 5, 6, 7, 8}, Name: name,
+	}}}}}}
 }
 
 func TestWithTrace(t *testing.T) {

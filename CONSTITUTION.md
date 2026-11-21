@@ -23,7 +23,8 @@ These are not enforced by a tool, but are rules all the same:
 
 - **One fx option per scope.** Every scope package exposes `NewFxOptions(...) fx.Option` (`config`, `telemetry`, `engine` and its `orchestrator`/`executor`, each use case, `integration` and its `builtin`/`plugin`).
 - **Only per-invocation input enters the graph from outside:** `config.BuildInfo` and the `config.Option`s that the flags name. fx builds everything else.
-- **One `*http.Client`.** Every outbound HTTP client is built on the graph's `*http.Client`, from `internal/telemetry`, so every request is traced and logged. The client has no timeout; the request's ctx bounds it.
+- **One transport.** Every outbound HTTP client is built on the graph's `http.RoundTripper`, from `internal/telemetry`, so every request is traced and logged. `internal/telemetry` provides no `*http.Client`; its consumers build it (`builtin.newHTTPClient`). The client has no timeout; the request's ctx bounds it.
+- **No global tracer in Hecate.** Spans come from the graph's `trace.TracerProvider`, passed to whatever records them; nothing calls `otel.Tracer` or sets OpenTelemetry's globals. Only a plugin process, which has no graph, uses the globals.
 - **Anonymous fx structs.** `fx.In`/`fx.Out` parameter and result types are anonymous structs, never named types.
 - **Graph-level tests** swap dependencies with `fx.Decorate`: the filesystem, and the logger's `zapcore.WriteSyncer`.
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/spf13/afero"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/delfimarime/hecate/cli/internal/config"
 	"github.com/delfimarime/hecate/cli/internal/engine/executor"
@@ -16,13 +17,14 @@ type orchestrator struct {
 	discovery Discovery
 	executor  executor.Executor
 	cfg       config.Configuration
+	tp        trace.TracerProvider
 }
 
 // New returns the Orchestrator that finds units with discovery, reads their feature
 // files from fs and runs them on the executor, as the configuration's execution
 // settings say.
-func New(fs afero.Fs, discovery Discovery, exec executor.Executor, cfg config.Configuration) Orchestrator {
-	return &orchestrator{fs: fs, discovery: discovery, executor: exec, cfg: cfg}
+func New(fs afero.Fs, discovery Discovery, exec executor.Executor, cfg config.Configuration, tp trace.TracerProvider) Orchestrator {
+	return &orchestrator{fs: fs, discovery: discovery, executor: exec, cfg: cfg, tp: tp}
 }
 
 func (o *orchestrator) Run(ctx context.Context, plan Plan) (*Result, error) {
@@ -34,7 +36,7 @@ func (o *orchestrator) Run(ctx context.Context, plan Plan) (*Result, error) {
 	features := make([][]language.Feature, len(units))
 	for i, unit := range units {
 		for _, src := range unit.Sources {
-			feature, err := language.Parse(ctx, o.fs, src)
+			feature, err := language.Parse(ctx, o.tp, o.fs, src)
 			if err != nil {
 				return nil, fmt.Errorf("orchestrator: %w", err)
 			}

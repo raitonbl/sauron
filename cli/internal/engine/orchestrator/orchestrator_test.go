@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/delfimarime/hecate/cli/internal/config"
 	"github.com/delfimarime/hecate/cli/internal/engine/executor"
@@ -99,7 +100,7 @@ func TestRun(t *testing.T) {
 			cfg := config.Configuration{Execution: config.Execution{Concurrency: 4, ScenarioTimeout: 30 * time.Minute}}
 
 			// Act
-			got, err := New(fs, NewDiscovery(fs), exec, cfg).Run(t.Context(), tt.plan)
+			got, err := New(fs, NewDiscovery(fs, noop.NewTracerProvider()), exec, cfg, noop.NewTracerProvider()).Run(t.Context(), tt.plan)
 
 			// Assert
 			exec.AssertExpectations(t)

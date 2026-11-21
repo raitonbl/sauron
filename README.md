@@ -137,15 +137,16 @@ All paths below are under `cli/`.
   - `Configuration.Engine()` returns the selected engine (`EngineName`).
 - **The fx graph:**
   - From outside, only per-invocation input enters: `config.BuildInfo` and the options that the flags name.
-  - fx builds everything else: `afero.Fs` (`afero.NewOsFs`), the configuration, the logger, the HTTP client, the engine and the use cases.
+  - fx builds everything else: `afero.Fs` (`afero.NewOsFs`), the configuration, the logger, the tracer, the HTTP transport and client, the engine and the use cases.
   - `internal/cmd/fx.go` composes it. `Execute[T]` and `Invoke[T, R]` create the fx application, start it, call a function with the use case `T` (returning its response `R` for `Invoke`), and stop it, even on failure.
   - A constructor that fails is reported by its own error (`dig.RootCause`).
 - **`internal/telemetry`**:
   - provides the `*zap.Logger` (ECS encoder, `go.elastic.co/ecszap`), which is also fx's event logger, logging fx events at debug;
-  - installs the trace provider when the application starts and flushes it when it stops;
-  - provides the graph's one `*http.Client`: it traces and logs every request, and has no timeout of its own (the request's ctx bounds it);
+  - provides the `*telemetry.Tracer`: the OpenTelemetry `trace.TracerProvider` (also provided on its own) and its span processor. The provider is built with the graph; its exporter is created when the application starts, with the start's ctx, and flushed when it stops. With traces off it is a no-op. It is injected, never installed as OpenTelemetry's global;
+  - provides the `tracing.Relay` of the plugins' spans, which feeds the tracer's processor (nil with traces off);
+  - provides the graph's one `http.RoundTripper`: it records a span of the tracer per request and logs it. `builtin.newHTTPClient` builds the `*http.Client` on it, with no timeout of its own (the request's ctx bounds it);
   - offers `telemetry.WithTrace(ctx, logger)`, which adds `trace.id`/`span.id` to a log line.
-- **Root span:** the root command's `PersistentPreRun` records the command path, and `Invoke` opens the root span with it.
+- **Root span:** the root command's `PersistentPreRun` records the command path, and `Invoke` opens the root span with it, on the graph's `trace.TracerProvider` (a no-op when the graph has none).
 
 ### Commands and use cases
 
@@ -224,7 +225,9 @@ Helpers for any provider, built-in or plugin, so they stay public.
   - `table.Read` reads a sentence table by its header.
   - `pattern` checks and matches the language's globs, and names branches from them.
   - `watch.Until` polls until a condition holds or the ctx deadline passes.
-  - `tracing` sets up OpenTelemetry: Hecate's from the `OTEL_*` environment (`Setup`, which also returns the `Relay` for plugin spans), a plugin's through Hecate (`Relayed`). It also instruments HTTP clients (`HTTPClient`) and gRPC (`GRPCServerHandler`/`GRPCClientHandler`).
+  - `tracing` sets up OpenTelemetry:
+    - **Hecate's side, injected:** the provider (`NewProvider`), the batch processor over the `OTEL_*` exporter (`NewProcessor`), the `Relay` that feeds it (`NewRelay`), and instrumentation on a given provider (`HTTPTransport`, `GRPCClientHandler`).
+    - **A plugin's side, global** (a plugin process has no graph): `Relayed`, `Propagate`, `HTTPClient` and `GRPCServerHandler`.
 - **`expect.Expectations`** implements every workflow and job expectation: status, duration, the jobs table, existence, logs, negation.
   - It works on an `expect.Source` that the provider implements (`Require`, `Run`, `Jobs`, `Log`, `Match`), in the neutral `expect.Run`/`expect.Job` model, so providers differ only in how they read.
   - A provider declares what it lacks with `expect.WithoutStatuses`/`expect.WithoutStages`.

@@ -7,11 +7,11 @@ import (
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
 )
@@ -78,7 +78,7 @@ func TestDiscover(t *testing.T) {
 			}
 
 			// Act
-			got, err := NewDiscovery(fs).Discover(t.Context(), tt.paths)
+			got, err := NewDiscovery(fs, noop.NewTracerProvider()).Discover(t.Context(), tt.paths)
 
 			// Assert
 			if tt.wantErr != nil {
@@ -125,14 +125,12 @@ func TestDiscoverSpan(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			recorder := tracetest.NewSpanRecorder()
-			previous := otel.GetTracerProvider()
-			otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
-			t.Cleanup(func() { otel.SetTracerProvider(previous) })
+			tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 			fs := afero.NewMemMapFs()
 			require.NoError(t, afero.WriteFile(fs, "a.feature", []byte("Feature: f\n"), 0o644))
 
 			// Act
-			_, _ = NewDiscovery(fs).Discover(t.Context(), tt.paths)
+			_, _ = NewDiscovery(fs, tp).Discover(t.Context(), tt.paths)
 
 			// Assert
 			spans := recorder.Ended()

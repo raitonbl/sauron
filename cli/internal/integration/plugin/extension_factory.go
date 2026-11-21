@@ -7,6 +7,7 @@ import (
 
 	"github.com/hashicorp/go-hclog"
 	goplugin "github.com/hashicorp/go-plugin"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 
 	"github.com/delfimarime/hecate/cli/pkg/extension"
@@ -21,13 +22,14 @@ type GrpcBasedExtensionFactory struct {
 	path   string
 	logger hclog.Logger
 	relay  tracing.Relay
+	tp     trace.TracerProvider
 }
 
 // NewGrpcBasedExtensionFactory returns the Factory of the plugin binary at path.
 // logger receives go-plugin's events and the plugin's own logs; relay, nil when Hecate
-// records no traces, receives the plugin's spans.
-func NewGrpcBasedExtensionFactory(path string, logger hclog.Logger, relay tracing.Relay) *GrpcBasedExtensionFactory {
-	return &GrpcBasedExtensionFactory{path: path, logger: logger, relay: relay}
+// records no traces, receives the plugin's spans; tp records a span per call to it.
+func NewGrpcBasedExtensionFactory(path string, logger hclog.Logger, relay tracing.Relay, tp trace.TracerProvider) *GrpcBasedExtensionFactory {
+	return &GrpcBasedExtensionFactory{path: path, logger: logger, relay: relay, tp: tp}
 }
 
 // New starts a plugin process and sends it cfg. The process inherits none of Hecate's
@@ -43,7 +45,7 @@ func (f *GrpcBasedExtensionFactory) New(ctx context.Context, cfg extension.Confi
 		SkipHostEnv:      true,
 		AutoMTLS:         true,
 		Logger:           f.logger,
-		GRPCDialOptions:  []grpc.DialOption{grpc.WithStatsHandler(tracing.GRPCClientHandler())},
+		GRPCDialOptions:  []grpc.DialOption{grpc.WithStatsHandler(tracing.GRPCClientHandler(f.tp))},
 		Plugins:          goplugin.PluginSet{string(pluginapi.KindExtension): extensionPlugin{relay: f.relay}},
 	})
 	ext, err := f.start(ctx, client, cfg)

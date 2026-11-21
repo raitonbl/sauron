@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -27,8 +26,8 @@ func commandOf(ctx context.Context) string {
 
 // startCommand opens the root span of the command in ctx: one trace per invocation,
 // under which every call the command makes nests.
-func startCommand(ctx context.Context) (context.Context, trace.Span) {
-	return otel.Tracer(tracerName).Start(ctx, commandOf(ctx))
+func startCommand(ctx context.Context, tp trace.TracerProvider) (context.Context, trace.Span) {
+	return tp.Tracer(tracerName).Start(ctx, commandOf(ctx))
 }
 
 // endCommand closes span, marking it failed with err when there is one.

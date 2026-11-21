@@ -1,11 +1,13 @@
-// Package tracing sets up OpenTelemetry traces: Hecate's from the standard OTEL_*
-// environment (Setup), a plugin's relayed through Hecate (Relayed), and instruments
-// what calls other systems: HTTP clients here, gRPC in the plugin glue.
+// Package tracing sets up OpenTelemetry traces: Hecate's provider from the standard
+// OTEL_* environment (NewProvider), a plugin's relayed through Hecate (Relayed), and
+// instruments what calls other systems over HTTP and gRPC.
+//
+// Hecate's provider is injected, never global. A plugin process has no graph, so its
+// side (Relayed, HTTPClient, GRPCServerHandler) uses OpenTelemetry's globals.
 //
 // Hecate's traces are off unless OTEL_TRACES_EXPORTER names an exporter: otlp (over the
 // protocol OTEL_EXPORTER_OTLP_[TRACES_]PROTOCOL names, grpc or http/protobuf) or console
-// (on stderr). The OTLP exporters read their own OTEL_EXPORTER_OTLP_* settings. Off, the
-// global tracer provider stays OpenTelemetry's no-op one and nothing is recorded.
+// (on stderr). The OTLP exporters read their own OTEL_EXPORTER_OTLP_* settings.
 package tracing
 
 import (
@@ -22,6 +24,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 )
 
@@ -40,31 +43,30 @@ func Enabled() bool {
 	return v != "" && v != "none"
 }
 
-// Propagate installs the W3C trace-context propagator as OpenTelemetry's global, so a
-// span's context reaches the systems called over HTTP and gRPC, and continues from the
-// calls received.
-func Propagate() {
-	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
+// Propagator is the W3C trace-context and baggage propagator.
+func Propagator() propagation.TextMapPropagator {
+	return propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{})
 }
 
-// Setup installs, as OpenTelemetry's globals, the propagator and the tracer provider
-// of the service name at version. Its Relay sends on the spans plugins record, batched
-// and exported with Hecate's own; with traces off there is no provider and the Relay
-// is nil. The returned Shutdown must run before the process exits; a CLI otherwise
-// loses its last spans.
-func Setup(ctx context.Context, name, version string) (Shutdown, Relay, error) {
-	Propagate()
-	if !Enabled() {
-		return func(context.Context) error { return nil }, nil, nil
-	}
+// Propagate installs Propagator as OpenTelemetry's global, for a plugin process.
+func Propagate() {
+	otel.SetTextMapPropagator(Propagator())
+}
+
+// NewProvider returns the tracer provider of the service name at version, with no span
+// processor yet: register NewProcessor's. Its Shutdown must run before the process
+// exits; a CLI otherwise loses its last spans.
+func NewProvider(name, version string) *sdktrace.TracerProvider {
+	return sdktrace.NewTracerProvider(serviceResource(name, version))
+}
+
+// NewProcessor batches spans to the exporter the environment names; a Relay can feed it.
+func NewProcessor(ctx context.Context) (sdktrace.SpanProcessor, error) {
 	exporter, err := newExporter(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	batch := sdktrace.NewBatchSpanProcessor(exporter)
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(batch), serviceResource(name, version))
-	otel.SetTracerProvider(provider)
-	return shutdownOf(provider), newRelay(batch), nil
+	return sdktrace.NewBatchSpanProcessor(exporter), nil
 }
 
 // Relayed installs, for a plugin, the propagator and a tracer provider that exports to
@@ -100,8 +102,14 @@ func shutdownOf(provider *sdktrace.TracerProvider) Shutdown {
 	}
 }
 
+// HTTPTransport records a span of tp per request next carries, and sends the trace
+// context along.
+func HTTPTransport(next http.RoundTripper, tp trace.TracerProvider) http.RoundTripper {
+	return otelhttp.NewTransport(next, otelhttp.WithTracerProvider(tp), otelhttp.WithPropagators(Propagator()))
+}
+
 // HTTPClient returns base, or http.DefaultClient's settings when nil, with a transport
-// that records a span per request and sends the trace context along.
+// that records a span of the global provider per request: for plugins.
 func HTTPClient(base *http.Client) *http.Client {
 	c := &http.Client{}
 	if base != nil {

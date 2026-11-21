@@ -6,11 +6,11 @@ import (
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 func TestParse(t *testing.T) {
@@ -39,7 +39,7 @@ func TestParse(t *testing.T) {
 			src := Source{Path: tt.path, Rel: tt.path}
 
 			// Act
-			got, err := Parse(t.Context(), fs, src)
+			got, err := Parse(t.Context(), noop.NewTracerProvider(), fs, src)
 
 			// Assert
 			if tt.wantErr != "" {
@@ -70,14 +70,12 @@ func TestParseSpan(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			recorder := tracetest.NewSpanRecorder()
-			previous := otel.GetTracerProvider()
-			otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
-			t.Cleanup(func() { otel.SetTracerProvider(previous) })
+			tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 			fs := afero.NewMemMapFs()
 			require.NoError(t, afero.WriteFile(fs, "a.feature", []byte(tt.content), 0o644))
 
 			// Act
-			_, _ = Parse(t.Context(), fs, Source{Path: "a.feature", Rel: "a.feature"})
+			_, _ = Parse(t.Context(), tp, fs, Source{Path: "a.feature", Rel: "a.feature"})
 
 			// Assert
 			spans := recorder.Ended()

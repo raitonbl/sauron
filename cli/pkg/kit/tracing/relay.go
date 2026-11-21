@@ -29,8 +29,8 @@ var errSpanID = errors.New("tracing: relayed span: malformed trace or span id")
 // process's.
 const isRemoteFlag = 0x200
 
-// newRelay hands each relayed span to p as if it had ended here.
-func newRelay(p sdktrace.SpanProcessor) Relay {
+// NewRelay hands each relayed span to p as if it had ended here.
+func NewRelay(p sdktrace.SpanProcessor) Relay {
 	return func(_ context.Context, spans []*tracepb.ResourceSpans) error {
 		var errs []error
 		for _, rs := range spans {

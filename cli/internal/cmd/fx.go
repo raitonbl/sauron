@@ -6,6 +6,8 @@ import (
 	"fmt"
 
 	"github.com/spf13/afero"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/dig"
 	"go.uber.org/fx"
 
@@ -48,16 +50,25 @@ func Execute[T any](ctx context.Context, opts fx.Option, fn func(context.Context
 func Invoke[T, R any](ctx context.Context, opts fx.Option, fn func(context.Context, T) (R, error)) (R, error) {
 	var (
 		t    T
+		tp   trace.TracerProvider
 		zero R
 	)
-	app := fx.New(opts, fx.Populate(&t))
+	app := fx.New(opts, fx.Populate(&t), fx.Invoke(func(in struct {
+		fx.In
+		TracerProvider trace.TracerProvider `optional:"true"` // absent from a graph without telemetry
+	}) {
+		tp = in.TracerProvider
+	}))
 	if err := app.Err(); err != nil {
 		return zero, fmt.Errorf("%w", dig.RootCause(err))
 	}
 	if err := app.Start(ctx); err != nil {
 		return zero, fmt.Errorf("start: %w", err)
 	}
-	spanCtx, span := startCommand(ctx)
+	if tp == nil {
+		tp = noop.NewTracerProvider()
+	}
+	spanCtx, span := startCommand(ctx, tp)
 	r, err := fn(spanCtx, t)
 	endCommand(span, err)
 	if stopErr := app.Stop(context.WithoutCancel(ctx)); stopErr != nil {

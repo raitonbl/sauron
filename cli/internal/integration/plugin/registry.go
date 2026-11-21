@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 
 	"github.com/cucumber/godog"
 	"github.com/hashicorp/go-hclog"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/fx"
 
 	"github.com/delfimarime/hecate/cli/internal/config"
@@ -37,7 +40,7 @@ type GrpcRegistry struct {
 // the factory executes what it finds there.
 func newGrpcRegistry(
 	lc fx.Lifecycle, logger hclog.Logger,
-	relay tracing.Relay, cfg config.Configuration,
+	relay tracing.Relay, tp trace.TracerProvider, cfg config.Configuration,
 ) (Registry, error) {
 	plugins := make(map[string]declaredPlugin, len(cfg.Plugins))
 	for name, p := range cfg.Plugins {
@@ -47,7 +50,7 @@ func newGrpcRegistry(
 		}
 		plugins[name] = declaredPlugin{
 			settings: extension.Configuration{Settings: p.Settings},
-			factory:  NewGrpcBasedExtensionFactory(path, logger.Named(name), relay),
+			factory:  NewGrpcBasedExtensionFactory(path, logger.Named(name), relay, tp),
 		}
 	}
 	r := &GrpcRegistry{plugins: plugins}
@@ -77,8 +80,8 @@ func determineFileNameFrom(home, file string) (string, error) {
 // it started, since fx does not stop a hook whose start failed.
 func (r *GrpcRegistry) start(ctx context.Context) error {
 	cache := map[string]string{} // pattern ⇒ plugin
-	for name, declaredPlugin := range r.plugins {
-		if err := r.startPlugin(ctx, cache, name, declaredPlugin); err != nil {
+	for _, name := range slices.Sorted(maps.Keys(r.plugins)) {
+		if err := r.startPlugin(ctx, cache, name, r.plugins[name]); err != nil {
 			return errors.Join(fmt.Errorf("plugin %q: %w", name, err), r.stop(ctx))
 		}
 	}
