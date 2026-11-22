@@ -7,8 +7,8 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/runs"
-	"github.com/delfimarime/hecate/plugin-sdk/scenario"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
 // GitLab's names for the events that start a pipeline.
@@ -17,11 +17,11 @@ const (
 	sourceMergeRequest = "merge_request_event"
 )
 
-// trigger is how to find the pipeline a Git event caused. A push is found by its
+// search is how to find the pipeline a Git event caused. A push is found by its
 // commit, which the scenario made, so the match is unique. A merge request event is
 // found among the merge request's own pipelines, by event type and a creation time
 // after the event.
-type trigger struct {
+type search struct {
 	// sha is the commit a push made; empty for a merge request action.
 	sha string
 	// mergeRequest is the IID of the merge request whose pipeline is expected.
@@ -43,16 +43,16 @@ func (f finder) Require() error {
 	return err
 }
 
-func (finder) Trigger(ref scenario.GitRef) trigger {
-	if ref.Event == scenario.EventMergeRequest {
-		return trigger{mergeRequest: ref.MergeRequest.ID, after: ref.At}
+func (finder) Search(ref step.GitRef) search {
+	if ref.Event == step.EventMergeRequest {
+		return search{mergeRequest: ref.MergeRequest.ID, after: ref.At}
 	}
-	return trigger{sha: ref.SHA}
+	return search{sha: ref.SHA}
 }
 
 // Find lists the pipelines the action of t may have caused: the push pipelines of its
 // commit, or the merge request pipelines created since it.
-func (f finder) Find(ctx context.Context, t trigger) ([]runs.Run[int64], error) {
+func (f finder) Find(ctx context.Context, t search) ([]runs.Candidate[int64], error) {
 	pid := f.e.state.project.ID
 	var pipelines []*gl.PipelineInfo
 	if t.sha != "" {
@@ -73,9 +73,9 @@ func (f finder) Find(ctx context.Context, t trigger) ([]runs.Run[int64], error) 
 			}
 		}
 	}
-	out := make([]runs.Run[int64], 0, len(pipelines))
+	out := make([]runs.Candidate[int64], 0, len(pipelines))
 	for _, p := range pipelines {
-		out = append(out, runs.Run[int64]{ID: p.ID, Name: p.Name, URL: p.WebURL})
+		out = append(out, runs.Candidate[int64]{ID: p.ID, Name: p.Name, URL: p.WebURL})
 	}
 	return out, nil
 }

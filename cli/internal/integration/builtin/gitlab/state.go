@@ -3,7 +3,7 @@ package gitlab
 import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/undo"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
 )
 
 // State is what the GitLab repository and engine of one scenario keep beyond the

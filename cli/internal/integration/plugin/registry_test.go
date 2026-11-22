@@ -20,8 +20,8 @@ import (
 	"github.com/delfimarime/hecate/cli/internal/integration/binding"
 	"github.com/delfimarime/hecate/cli/internal/integration/state"
 	"github.com/delfimarime/hecate/plugin-sdk/extension"
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
-	"github.com/delfimarime/hecate/plugin-sdk/scenario"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
 )
 
 func TestNewGrpcRegistry(t *testing.T) {
@@ -137,12 +137,20 @@ func started(t *testing.T, exts map[string]*MockBasedExtension, newErr map[strin
 }
 
 func capable(patterns ...string) *MockBasedExtension {
-	ext := &MockBasedExtension{}
-	exprs := make([]extension.Expression, 0, len(patterns))
+	exprs := make([]expression.Expression, 0, len(patterns))
 	for _, p := range patterns {
-		exprs = append(exprs, extension.Expression{Pattern: p, Operation: "/acme.v1.Service/" + p})
+		exprs = append(exprs, expression.MustParse(p))
 	}
-	ext.On("Capabilities", mock.Anything).Return(exprs, nil)
+	return capableOf(exprs...)
+}
+
+func capableOf(exprs ...expression.Expression) *MockBasedExtension {
+	ext := &MockBasedExtension{}
+	capabilities := make([]extension.Capability, 0, len(exprs))
+	for _, e := range exprs {
+		capabilities = append(capabilities, extension.Capability{Expression: e, Operation: "/acme.v1.Service/" + e.Text})
+	}
+	ext.On("Capabilities", mock.Anything).Return(capabilities, nil)
 	ext.On("Close").Return(nil)
 	return ext
 }
@@ -173,11 +181,12 @@ func TestGrpcRegistryStart(t *testing.T) {
 			wantClosed: []string{"a", "b"},
 		},
 		{
-			name: "a declaration with an unknown placeholder",
+			name: "a parameter type Hecate cannot capture",
 			exts: func() map[string]*MockBasedExtension {
-				return map[string]*MockBasedExtension{"a": capable(`job {name} exists`)}
+				unknown := expression.Expression{Text: `job {name} exists`, Words: []string{"job ", " exists"}, Parameters: []expression.Parameter{{Name: "name", Type: "name"}}}
+				return map[string]*MockBasedExtension{"a": capableOf(unknown)}
 			},
-			wantErr:    `plugin "a": sentence "job {name} exists": notation: invalid declaration`,
+			wantErr:    `plugin "a": sentence "job {name} exists": binding: "job {name} exists": {name} has no capture`,
 			wantClosed: []string{"a"},
 		},
 		{
@@ -222,7 +231,7 @@ func TestGrpcRegistryStart(t *testing.T) {
 			require.NoError(t, err)
 			var patterns []string
 			for _, e := range r.expressions {
-				patterns = append(patterns, e.Pattern)
+				patterns = append(patterns, e.Expression.Text)
 			}
 			assert.Equal(t, tt.wantPatterns, patterns)
 		})
@@ -235,7 +244,7 @@ func TestGrpcRegistryStop(t *testing.T) {
 	a, b := &MockBasedExtension{}, &MockBasedExtension{}
 	a.On("Close").Return(errBoom).Once()
 	b.On("Close").Return(nil).Once()
-	r := &GrpcRegistry{extensions: []Extension{a, b}, expressions: []expression{{}}}
+	r := &GrpcRegistry{extensions: []Extension{a, b}, expressions: []capability{{}}}
 
 	// Act
 	err := r.stop(t.Context())
@@ -263,8 +272,8 @@ func TestGrpcRegistryBindTo(t *testing.T) {
 	errBoom, errFailed := errors.New("boom"), errors.New("the image does not exist")
 	const declaration = `the image {string} should exist in registry {string}`
 	const pattern = `^the image "((?:[^"\\]|\\.)*)" should exist in registry "((?:[^"\\]|\\.)*)"$`
-	ref := scenario.GitRef{Branch: "main", SHA: "abc"}
-	workflow := scenario.Workflow{ID: "42", URL: "https://ci/42"}
+	ref := step.GitRef{Branch: "main", SHA: "abc"}
+	workflow := step.Workflow{ID: "42", URL: "https://ci/42"}
 	tests := []struct {
 		name       string
 		resp       extension.Response
@@ -288,7 +297,7 @@ func TestGrpcRegistryBindTo(t *testing.T) {
 		{
 			name:       "a change with a key that is not a name fails the step",
 			resp:       extension.Response{Changes: []extension.Change{{Key: "my-key", Value: "x", Action: extension.ActionSet}}},
-			wantErr:    scenario.ErrKey,
+			wantErr:    step.ErrKey,
 			wantMsg:    `plugin "registry"`,
 			wantValues: map[string]any{"tag": "1.0"},
 		},
@@ -308,9 +317,9 @@ func TestGrpcRegistryBindTo(t *testing.T) {
 				Method:    "/acme.v1.Registry/ImageShouldExist",
 				Arguments: []any{"x:1", "internal"},
 			}).Return(tt.resp, tt.err).Once()
-			r := &GrpcRegistry{expressions: []expression{{
-				Expression: extension.Expression{Pattern: declaration, Operation: "/acme.v1.Registry/ImageShouldExist"},
-				plugin:     "registry", ext: ext, declaration: notation.MustParse(declaration),
+			r := &GrpcRegistry{expressions: []capability{{
+				Capability: extension.Capability{Expression: expression.MustParse(declaration), Operation: "/acme.v1.Registry/ImageShouldExist"},
+				plugin:     "registry", ext: ext, declaration: binding.MustParse(declaration),
 			}}}
 			bound := steps{}
 
@@ -329,7 +338,7 @@ func TestGrpcRegistryBindTo(t *testing.T) {
 				assert.NoError(t, err)
 			}
 			assert.Equal(t, tt.wantValues, shared.Snapshot())
-			assert.ErrorIs(t, shared.Set("late", "x"), scenario.ErrStateSealed, "sealed once the step ends")
+			assert.ErrorIs(t, shared.Set("late", "x"), state.ErrSealed, "sealed once the step ends")
 			ext.AssertExpectations(t)
 		})
 	}
@@ -345,9 +354,9 @@ func TestGrpcRegistryBindToBeforeAnyAction(t *testing.T) {
 		Method:    "/acme.v1.Registry/ImageShouldExist",
 		Arguments: []any{"x:1"},
 	}).Return(extension.Response{}, nil).Once()
-	d := notation.MustParse(declaration)
-	r := &GrpcRegistry{expressions: []expression{{
-		Expression: extension.Expression{Pattern: declaration, Operation: "/acme.v1.Registry/ImageShouldExist"},
+	d := binding.MustParse(declaration)
+	r := &GrpcRegistry{expressions: []capability{{
+		Capability: extension.Capability{Expression: expression.MustParse(declaration), Operation: "/acme.v1.Registry/ImageShouldExist"},
 		plugin:     "registry", ext: ext, declaration: d,
 	}}}
 	bound := steps{}
@@ -377,11 +386,11 @@ func TestGrpcRegistryBindToSendsTypedValues(t *testing.T) {
 	}}
 	ext := &MockBasedExtension{}
 	ext.On("Execute", mock.Anything, extension.Request{Input: extension.Input{Values: extension.NewValues(map[string]any{})}, Method: "/acme.v1.Registry/ImageShouldBeAtMost", Arguments: []any{
-		"x:1", notation.Size(1_500_000), notation.Table{Header: []string{"registry"}, Rows: [][]string{{"internal"}}},
+		"x:1", step.Size(1_500_000), step.Table{Header: []string{"registry"}, Rows: [][]string{{"internal"}}},
 	}}).Return(extension.Response{}, nil).Once()
-	d := notation.MustParse(declaration)
-	r := &GrpcRegistry{expressions: []expression{{
-		Expression: extension.Expression{Pattern: declaration, Operation: "/acme.v1.Registry/ImageShouldBeAtMost"},
+	d := binding.MustParse(declaration)
+	r := &GrpcRegistry{expressions: []capability{{
+		Capability: extension.Capability{Expression: expression.MustParse(declaration), Operation: "/acme.v1.Registry/ImageShouldBeAtMost"},
 		plugin:     "registry", ext: ext, declaration: d,
 	}}}
 	bound := steps{}
@@ -401,9 +410,9 @@ func TestGrpcRegistryBindToSendsTypedValues(t *testing.T) {
 func TestGrpcRegistryBindToFailsAValueThatDoesNotConvert(t *testing.T) {
 	// Arrange
 	const declaration = `the log should match {regexp}`
-	d := notation.MustParse(declaration)
-	r := &GrpcRegistry{expressions: []expression{{
-		Expression: extension.Expression{Pattern: declaration, Operation: "/acme.v1.Logs/Match"},
+	d := binding.MustParse(declaration)
+	r := &GrpcRegistry{expressions: []capability{{
+		Capability: extension.Capability{Expression: expression.MustParse(declaration), Operation: "/acme.v1.Logs/Match"},
 		plugin:     "logs", ext: &MockBasedExtension{}, declaration: d,
 	}}}
 	bound := steps{}

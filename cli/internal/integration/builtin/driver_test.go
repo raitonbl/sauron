@@ -13,8 +13,9 @@ import (
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin/argo"
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin/github"
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin/gitlab"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
 	"github.com/delfimarime/hecate/cli/internal/integration/state"
-	"github.com/delfimarime/hecate/cli/internal/workflow"
 )
 
 var argoEngine = config.Engine{Kind: config.KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref"}
@@ -49,7 +50,7 @@ func TestNewDriverFactory(t *testing.T) {
 				require.True(t, ok, "got %T", d)
 				assert.IsType(t, &github.Repository{}, p.cleanableRepository)
 				assert.IsType(t, &argo.Engine{}, p.cleanableEngine)
-				assert.NotImplements(t, (*workflow.GitEngine)(nil), d, "Argo is not the repository's CI")
+				assert.NotImplements(t, (*provider.GitEngine)(nil), d, "Argo is not the repository's CI")
 			},
 		},
 		{name: "no repository", wantErr: ErrNoRepository.Error()},
@@ -105,12 +106,14 @@ func TestSimpleDriverImplementationCleanup(t *testing.T) {
 	errRepository := errors.New("github: delete branch")
 	tests := []struct {
 		name       string
+		opts       undo.Options
 		engineErr  error
 		repoErr    error
 		wantErrs   []error
 		wantCalled []string
 	}{
 		{name: "the engine's runs go before the repository's branches", wantCalled: []string{"engine", "repository"}},
+		{name: "the options reach both", opts: undo.Options{MergeRequests: true}, wantCalled: []string{"engine", "repository"}},
 		{
 			name:       "a failed engine cleanup does not stop the repository's",
 			engineErr:  errEngine,
@@ -133,12 +136,12 @@ func TestSimpleDriverImplementationCleanup(t *testing.T) {
 			e.Test(t)
 			r.Test(t)
 			ctx := t.Context()
-			e.On("Cleanup", ctx).Run(func(mock.Arguments) { called = append(called, "engine") }).Return(tt.engineErr).Once()
-			r.On("Cleanup", ctx).Run(func(mock.Arguments) { called = append(called, "repository") }).Return(tt.repoErr).Once()
+			e.On("Cleanup", ctx, tt.opts).Run(func(mock.Arguments) { called = append(called, "engine") }).Return(tt.engineErr).Once()
+			r.On("Cleanup", ctx, tt.opts).Run(func(mock.Arguments) { called = append(called, "repository") }).Return(tt.repoErr).Once()
 			d := simpleDriverImplementation{cleanableEngine: e, cleanableRepository: r}
 
 			// Act
-			err := d.Cleanup(ctx)
+			err := d.Cleanup(ctx, tt.opts)
 
 			// Assert
 			assert.Equal(t, tt.wantCalled, called)

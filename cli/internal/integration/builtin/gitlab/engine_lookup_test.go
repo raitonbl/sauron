@@ -12,8 +12,10 @@ import (
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/runs"
-	"github.com/delfimarime/hecate/plugin-sdk/scenario"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
 const testSHA = "4f2a9c1"
@@ -38,7 +40,7 @@ func expectPushPipelines(tc *gltest.TestClient, polls ...[]*gl.PipelineInfo) {
 func newTriggeredAPI(t *testing.T) (*CI, *gltest.TestClient) {
 	s := openState(t)
 	api, tc := newEngineOn(t, s)
-	require.NoError(t, s.WithGitRef(scenario.GitRef{Branch: "develop", SHA: testSHA, Event: scenario.EventPush}))
+	require.NoError(t, s.WithGitRef(step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush}))
 	return api, tc
 }
 
@@ -66,18 +68,18 @@ func TestFinderRequire(t *testing.T) {
 	}
 }
 
-func TestFinderTrigger(t *testing.T) {
+func TestFinderSearch(t *testing.T) {
 	opened := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name string
-		ref  scenario.GitRef
-		want trigger
+		ref  step.GitRef
+		want search
 	}{
-		{name: "a push, by its commit", ref: scenario.GitRef{Branch: "develop", SHA: testSHA, Event: scenario.EventPush, At: opened}, want: trigger{sha: testSHA}},
+		{name: "a push, by its commit", ref: step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush, At: opened}, want: search{sha: testSHA}},
 		{
 			name: "a merge request event, by its merge request and time",
-			ref:  scenario.GitRef{Branch: "feature", SHA: testSHA, MergeRequest: scenario.MergeRequest{ID: 12}, Event: scenario.EventMergeRequest, At: opened},
-			want: trigger{mergeRequest: 12, after: opened},
+			ref:  step.GitRef{Branch: "feature", SHA: testSHA, MergeRequest: step.MergeRequest{ID: 12}, Event: step.EventMergeRequest, At: opened},
+			want: search{mergeRequest: 12, after: opened},
 		},
 	}
 	for _, tt := range tests {
@@ -86,7 +88,7 @@ func TestFinderTrigger(t *testing.T) {
 			ref := tt.ref
 
 			// Act
-			got := finder{}.Trigger(ref)
+			got := finder{}.Search(ref)
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -100,11 +102,11 @@ func TestFinderFindsThePushPipelines(t *testing.T) {
 	expectPushPipelines(tc, []*gl.PipelineInfo{{ID: 1, Name: "build"}, {ID: testPipeline, Name: "release main"}})
 
 	// Act
-	got, err := finder{api}.Find(t.Context(), trigger{sha: testSHA})
+	got, err := finder{api}.Find(t.Context(), search{sha: testSHA})
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, []runs.Run[int64]{{ID: 1, Name: "build"}, {ID: testPipeline, Name: "release main"}}, got)
+	assert.Equal(t, []runs.Candidate[int64]{{ID: 1, Name: "build"}, {ID: testPipeline, Name: "release main"}}, got)
 }
 
 func TestFinderFindsTheMergeRequestPipelines(t *testing.T) {
@@ -121,24 +123,24 @@ func TestFinderFindsTheMergeRequestPipelines(t *testing.T) {
 	}, &gl.Response{}, nil)
 
 	// Act
-	got, err := finder{api}.Find(t.Context(), trigger{mergeRequest: 12, after: opened})
+	got, err := finder{api}.Find(t.Context(), search{mergeRequest: 12, after: opened})
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, []runs.Run[int64]{{ID: 3, Name: "verify"}, {ID: 4}}, got, "merge request pipelines created since the event")
+	assert.Equal(t, []runs.Candidate[int64]{{ID: 3, Name: "verify"}, {ID: 4}}, got, "merge request pipelines created since the event")
 }
 
 func TestFinderFindFails(t *testing.T) {
 	errGitLabDown := errors.New("500 Internal Server Error")
 	tests := []struct {
 		name    string
-		t       trigger
+		t       search
 		setup   func(*gltest.TestClient)
 		wantErr string
 	}{
 		{
 			name: "the push pipelines",
-			t:    trigger{sha: testSHA},
+			t:    search{sha: testSHA},
 			setup: func(tc *gltest.TestClient) {
 				tc.MockPipelines.EXPECT().ListProjectPipelines(testProject.ID, gomock.Any(), gomock.Any()).Return(nil, &gl.Response{}, errGitLabDown)
 			},
@@ -146,7 +148,7 @@ func TestFinderFindFails(t *testing.T) {
 		},
 		{
 			name: "the merge request pipelines",
-			t:    trigger{mergeRequest: 12},
+			t:    search{mergeRequest: 12},
 			setup: func(tc *gltest.TestClient) {
 				tc.MockMergeRequests.EXPECT().ListMergeRequestPipelines(testProject.ID, int64(12), gomock.Any()).Return(nil, &gl.Response{}, errGitLabDown)
 			},
@@ -219,7 +221,7 @@ func TestFinderRecordUndoesTheRunningPipeline(t *testing.T) {
 			tt.setup(tc)
 
 			// Act
-			err := api.Cleanup(t.Context())
+			err := api.Cleanup(t.Context(), undo.Options{})
 
 			// Assert
 			if tt.wantErr == "" {
@@ -241,7 +243,7 @@ func TestEngineWorkflowShouldBeTriggered(t *testing.T) {
 		wantErr      error
 	}{
 		{name: "a workflow appears", sentence: (*CI).WorkflowShouldBeTriggered, polls: [][]*gl.PipelineInfo{nil, {{ID: testPipeline}}}, wantRecorded: true},
-		{name: "none, but a workflow appears", sentence: (*CI).NoWorkflowShouldBeTriggered, polls: [][]*gl.PipelineInfo{nil, {{ID: testPipeline}}}, wantRecorded: true, wantErr: ErrNotMet},
+		{name: "none, but a workflow appears", sentence: (*CI).NoWorkflowShouldBeTriggered, polls: [][]*gl.PipelineInfo{nil, {{ID: testPipeline}}}, wantRecorded: true, wantErr: expect.ErrNotMet},
 		{name: "none, and none appears", sentence: (*CI).NoWorkflowShouldBeTriggered, polls: [][]*gl.PipelineInfo{nil}},
 	}
 	for _, tt := range tests {
@@ -259,7 +261,7 @@ func TestEngineWorkflowShouldBeTriggered(t *testing.T) {
 				if tt.wantRecorded {
 					tc.MockPipelines.EXPECT().GetPipeline(testProject.ID, testPipeline, gomock.Any()).Return(&gl.Pipeline{Status: "success"}, &gl.Response{}, nil)
 				}
-				require.NoError(t, api.Cleanup(ctx), "only a found pipeline is undone")
+				require.NoError(t, api.Cleanup(ctx, undo.Options{}), "only a found pipeline is undone")
 			})
 		})
 	}

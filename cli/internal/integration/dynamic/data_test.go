@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/hecate/cli/internal/integration/state"
-	"github.com/delfimarime/hecate/plugin-sdk/scenario"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
 func TestData(t *testing.T) {
@@ -43,11 +43,11 @@ func TestData(t *testing.T) {
 			name: "every namespace",
 			rc:   full,
 			writes: func(s *state.State) {
-				_ = s.WithGitRef(scenario.GitRef{
-					Branch: "release/1", SHA: "0123456789abcdef", Event: scenario.EventMergeRequest, At: at,
-					MergeRequest: scenario.MergeRequest{ID: 4, URL: "https://gitlab.local/mr/4"},
+				_ = s.WithGitRef(step.GitRef{
+					Branch: "release/1", SHA: "0123456789abcdef", Event: step.EventMergeRequest, At: at,
+					MergeRequest: step.MergeRequest{ID: 4, URL: "https://gitlab.local/mr/4"},
 				})
-				_ = s.WithWorkflow(scenario.Workflow{ID: "42", URL: "https://gitlab.local/p/42"})
+				_ = s.WithWorkflow(step.Workflow{ID: "42", URL: "https://gitlab.local/p/42"})
 				_ = s.Set("limit", 5*time.Minute)
 				_ = s.Set("tags", []string{"a", "b"})
 			},
@@ -73,7 +73,7 @@ func TestData(t *testing.T) {
 			name: "a branch the context named, before a commit",
 			rc:   RunContext{},
 			writes: func(s *state.State) {
-				_ = s.WithGitRef(scenario.GitRef{Branch: "main"})
+				_ = s.WithGitRef(step.GitRef{Branch: "main"})
 			},
 			want: map[string]any{
 				"Parameters":    map[string]any{},

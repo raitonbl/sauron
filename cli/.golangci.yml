@@ -64,6 +64,68 @@ linters:
               desc: integrations serve the engine, never the use cases
             - pkg: github.com/delfimarime/hecate/cli/internal/engine
               desc: the engine relies on integrations, not the reverse
+        # The provider contract and its building blocks (worktree, runs, expect, undo) are
+        # godog-free and know nothing of what binds them, wires them or sits beside them.
+        provider:
+          files:
+            - "**/internal/integration/provider/**"
+          deny:
+            - pkg: github.com/cucumber/godog
+              desc: providers and their building blocks know nothing of godog
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration$
+              desc: the integration root wires providers, never the reverse
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/builtin
+              desc: the building blocks serve the providers, never the reverse
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/plugin
+              desc: extensions are not providers
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/binding
+              desc: the binder knows the providers' methods only through the initializer
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/state
+              desc: the contract names the State roles; state implements them
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/dynamic
+              desc: dynamic values are filled before a method runs
+        # The built-in providers implement the contract and take the State through its roles.
+        builtin:
+          files:
+            - "**/internal/integration/builtin/**"
+          deny:
+            - pkg: github.com/cucumber/godog
+              desc: providers know nothing of godog
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration$
+              desc: the integration root wires providers, never the reverse
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/plugin
+              desc: extensions are not providers
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/binding
+              desc: providers know nothing of how sentences are bound
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/dynamic
+              desc: dynamic values are filled before a method runs
+        # Extensions are out of process; they bind sentences, never provide the contract.
+        plugin:
+          files:
+            - "**/internal/integration/plugin/**"
+          deny:
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/provider
+              desc: extensions are not providers
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/builtin
+              desc: extensions are not providers
+        # The binder is generic: it knows godog and the language, and what it binds is
+        # injected by the initializer.
+        binding:
+          files:
+            - "**/internal/integration/binding/**"
+          deny:
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration$
+              desc: the integration root uses the binder, never the reverse
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/provider
+              desc: the binder is generic; the initializer injects what is provider-specific
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/builtin
+              desc: the binder is generic; the initializer injects what is provider-specific
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/plugin
+              desc: the binder is generic; the initializer injects what is provider-specific
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/state
+              desc: the binder is generic; the initializer injects what is provider-specific
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/dynamic
+              desc: the binder is generic; the initializer injects what is provider-specific
         # The application's core (lifecycle, configuration, telemetry, HTTP client) is the
         # bottom of the stack: it knows nothing of what runs on it.
         app:

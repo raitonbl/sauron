@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/expect"
-	"github.com/delfimarime/hecate/cli/internal/kit/runs"
-	"github.com/delfimarime/hecate/cli/internal/workflow"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
 )
 
 // at returns a time some minutes after a fixed start.
@@ -59,17 +59,17 @@ func TestToJob(t *testing.T) {
 		{
 			name: "a finished job",
 			job:  &gh.WorkflowJob{ID: new(int64(5)), Name: new("build"), Status: new("completed"), Conclusion: new("success"), StartedAt: stamp(0), CompletedAt: stamp(3)},
-			want: expect.Job{ID: 5, Name: "build", Status: workflow.StatusSucceeded, StartedAt: &started, FinishedAt: &finished, Duration: 3 * time.Minute},
+			want: expect.Job{ID: 5, Name: "build", Status: provider.StatusSucceeded, StartedAt: &started, FinishedAt: &finished, Duration: 3 * time.Minute},
 		},
 		{
 			name: "a queued job drops GitHub's start stamp",
 			job:  &gh.WorkflowJob{Name: new("test"), Status: new("queued"), StartedAt: stamp(0)},
-			want: expect.Job{Name: "test", Status: workflow.StatusPending},
+			want: expect.Job{Name: "test", Status: provider.StatusPending},
 		},
 		{
 			name: "a waiting job starts MANUAL",
 			job:  &gh.WorkflowJob{Name: new("deploy"), Status: new("waiting"), StartedAt: stamp(0)},
-			want: expect.Job{Name: "deploy", Status: workflow.StatusWaiting, Start: workflow.StartManual},
+			want: expect.Job{Name: "deploy", Status: provider.StatusWaiting, Start: provider.StartManual},
 		},
 	}
 	for _, tt := range tests {
@@ -93,11 +93,11 @@ func TestToRun(t *testing.T) {
 		want    expect.Run
 		wantErr error
 	}{
-		{name: "a running run", run: &gh.WorkflowRun{Status: new("in_progress"), RunStartedAt: stamp(0), UpdatedAt: stamp(2)}, want: expect.Run{Status: workflow.StatusRunning}},
+		{name: "a running run", run: &gh.WorkflowRun{Status: new("in_progress"), RunStartedAt: stamp(0), UpdatedAt: stamp(2)}, want: expect.Run{Status: provider.StatusRunning}},
 		{
 			name: "a completed run",
 			run:  &gh.WorkflowRun{Status: new("completed"), Conclusion: new("failure"), RunStartedAt: stamp(1), UpdatedAt: stamp(6)},
-			want: expect.Run{Status: workflow.StatusFailed, Duration: 5 * time.Minute},
+			want: expect.Run{Status: provider.StatusFailed, Duration: 5 * time.Minute},
 		},
 		{name: "a neutral run", run: &gh.WorkflowRun{Status: new("completed"), Conclusion: new("neutral")}, wantErr: ErrNoEquivalentStatus},
 	}
@@ -131,11 +131,11 @@ func TestSourceJobsReadsEveryPage(t *testing.T) {
 	})
 
 	// Act
-	jobs, err := source{e}.Jobs(t.Context(), true)
+	jobs, err := source{e}.Jobs(t.Context(), testRun, true)
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, []expect.Job{{Name: "a", Status: workflow.StatusPending}, {Name: "b", Status: workflow.StatusPending}}, jobs)
+	assert.Equal(t, []expect.Job{{Name: "a", Status: provider.StatusPending}, {Name: "b", Status: provider.StatusPending}}, jobs)
 }
 
 func TestSourceLog(t *testing.T) {
@@ -165,7 +165,7 @@ func TestSourceLog(t *testing.T) {
 			})
 
 			// Act
-			got, err := source{e}.Log(t.Context(), expect.Job{ID: 5, Name: "build"})
+			got, err := source{e}.Log(t.Context(), testRun, expect.Job{ID: 5, Name: "build"})
 
 			// Assert
 			if tt.wantErr {
@@ -184,7 +184,7 @@ func TestEngineJobsShouldBeRejectsAStage(t *testing.T) {
 	e, _ := newWorkflowEngine(t)
 
 	// Act
-	err := e.JobsShouldBe(t.Context(), gherkinTable([]string{"name", "stage"}, []string{"build", "test"}))
+	err := e.JobsShouldBe(t.Context(), []provider.JobRow{{Name: "build", Stage: "test"}})
 
 	// Assert
 	require.ErrorIs(t, err, ErrUnsupported)
@@ -215,13 +215,13 @@ func TestSourceFailsToRead(t *testing.T) {
 		{
 			name:    "the run",
 			path:    "/actions/runs/901",
-			read:    func(t *testing.T, s source) error { _, err := s.Run(t.Context()); return err },
+			read:    func(t *testing.T, s source) error { _, err := s.Run(t.Context(), testRun); return err },
 			wantErr: "github: run 901",
 		},
 		{
 			name:    "the jobs",
 			path:    "/actions/runs/901/jobs",
-			read:    func(t *testing.T, s source) error { _, err := s.Jobs(t.Context(), false); return err },
+			read:    func(t *testing.T, s source) error { _, err := s.Jobs(t.Context(), testRun, false); return err },
 			wantErr: "github: jobs of run 901",
 		},
 	}
@@ -240,12 +240,12 @@ func TestSourceFailsToRead(t *testing.T) {
 	}
 }
 
-func TestSourceRequire(t *testing.T) {
+func TestEngineRequire(t *testing.T) {
 	// Arrange
 	e, _ := newEngine(t)
 
 	// Act
-	err := source{e}.Require()
+	err := e.Require()
 
 	// Assert
 	require.ErrorIs(t, err, runs.ErrNoWorkflow)

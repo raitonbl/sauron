@@ -3,14 +3,15 @@ package builtin
 import (
 	"context"
 
-	workflowmock "github.com/delfimarime/hecate/cli/internal/workflow/mock"
+	providermock "github.com/delfimarime/hecate/cli/internal/integration/provider/mock"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
 )
 
 // MockBasedCleanableEngine is the testify mock of cleanableEngine.
 type MockBasedCleanableEngine struct {
-	workflowmock.MockBasedEngine
+	providermock.MockBasedEngine
 }
 
-func (m *MockBasedCleanableEngine) Cleanup(ctx context.Context) error {
-	return m.Called(ctx).Error(0)
+func (m *MockBasedCleanableEngine) Cleanup(ctx context.Context, opts undo.Options) error {
+	return m.Called(ctx, opts).Error(0)
 }

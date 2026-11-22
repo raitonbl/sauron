@@ -34,6 +34,48 @@ linters:
           deny:
             - pkg: github.com/delfimarime/hecate/cli
               desc: plugin-sdk never imports Hecate's cli module
+        # godog is the host's test runner: nothing a plugin author imports depends on it.
+        godog:
+          files:
+            - "$all"
+          deny:
+            - pkg: github.com/cucumber/godog
+              desc: the SDK knows nothing of godog; the host binds steps to it
+        # pkg holds libraries with no Hecate concept in them.
+        pkg:
+          files:
+            - "**/pkg/**"
+          deny:
+            - pkg: github.com/delfimarime/hecate/plugin-sdk
+              desc: pkg/ holds libraries with no Hecate concept; it imports no SDK package
+        # step is the base of the SDK: what the layers above it are built from.
+        step:
+          files:
+            - "**/step/**"
+          deny:
+            - pkg: github.com/delfimarime/hecate/plugin-sdk/extension
+              desc: step is below extension
+            - pkg: github.com/delfimarime/hecate/plugin-sdk/protocol
+              desc: step is below protocol
+            - pkg: github.com/delfimarime/hecate/plugin-sdk/step/expression
+              desc: expression builds on step, never the reverse
+        expression:
+          files:
+            - "**/step/expression/**"
+          deny:
+            - pkg: github.com/delfimarime/hecate/plugin-sdk/extension
+              desc: expression is below extension
+            - pkg: github.com/delfimarime/hecate/plugin-sdk/protocol
+              desc: expression is below protocol
+        # wire is the model and codec that extension and protocol both serve.
+        wire:
+          files:
+            - "**/internal/wire/**"
+          deny:
+            - pkg: github.com/delfimarime/hecate/plugin-sdk/extension
+              desc: wire is below extension
+            - pkg: github.com/delfimarime/hecate/plugin-sdk/protocol$
+              desc: wire is below protocol; it uses only the generated code
         # testify is for tests and mock packages, never linked into a plugin binary.
         testonly:
           files:

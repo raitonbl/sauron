@@ -18,7 +18,6 @@ import (
 	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
 	"github.com/delfimarime/hecate/cli/internal/integration/binding"
 	"github.com/delfimarime/hecate/plugin-sdk/extension"
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
 )
 
 // GrpcRegistry is the plugins the configuration declares. They start with the
@@ -26,7 +25,7 @@ import (
 // binds those sentences; they stop with the application.
 type GrpcRegistry struct {
 	extensions  []Extension
-	expressions []expression
+	expressions []capability
 	plugins     map[string]declaredPlugin
 }
 
@@ -73,7 +72,7 @@ func determineFileNameFrom(home, file string) (string, error) {
 // start starts every plugin and collects its sentences. On error it stops the plugins
 // it started, since fx does not stop a hook whose start failed.
 func (r *GrpcRegistry) start(ctx context.Context) error {
-	cache := map[string]string{} // pattern ⇒ plugin
+	cache := map[string]string{} // sentence ⇒ plugin
 	for _, name := range slices.Sorted(maps.Keys(r.plugins)) {
 		if err := r.startPlugin(ctx, cache, name, r.plugins[name]); err != nil {
 			return errors.Join(fmt.Errorf("plugin %q: %w", name, err), r.stop(ctx))
@@ -88,20 +87,21 @@ func (r *GrpcRegistry) startPlugin(ctx context.Context, cache map[string]string,
 		return err
 	}
 	r.extensions = append(r.extensions, ext)
-	exprs, err := ext.Capabilities(ctx)
+	capabilities, err := ext.Capabilities(ctx)
 	if err != nil {
 		return err
 	}
-	for _, e := range exprs {
-		if other, ok := cache[e.Pattern]; ok {
-			return fmt.Errorf("sentence %q is already claimed by plugin %q", e.Pattern, other)
+	for _, c := range capabilities {
+		text := c.Expression.Text
+		if other, ok := cache[text]; ok {
+			return fmt.Errorf("sentence %q is already claimed by plugin %q", text, other)
 		}
-		d, err := notation.Parse(e.Pattern)
+		d, err := binding.Declare(c.Expression)
 		if err != nil {
-			return fmt.Errorf("sentence %q: %w", e.Pattern, err)
+			return fmt.Errorf("sentence %q: %w", text, err)
 		}
-		cache[e.Pattern] = name
-		r.expressions = append(r.expressions, expression{Expression: e, plugin: name, ext: ext, declaration: d})
+		cache[text] = name
+		r.expressions = append(r.expressions, capability{Capability: c, plugin: name, ext: ext, declaration: d})
 	}
 	return nil
 }
@@ -129,7 +129,7 @@ func (r *GrpcRegistry) bind(sc interface{ Step(expr, stepFunc any) }, b *binding
 
 // check calls the plugin with args and the scenario's shared values, Git ref and
 // workflow, then applies the changes it made to the shared values, in order.
-func (e expression) check(ctx context.Context, shared Shared, args []any) error {
+func (e capability) check(ctx context.Context, shared Shared, args []any) error {
 	resp, err := e.ext.Execute(ctx, extension.Request{Input: inputOf(shared), Method: e.Operation, Arguments: args})
 	if err != nil {
 		return fmt.Errorf("plugin %q: %w", e.plugin, err)
@@ -163,10 +163,10 @@ type declaredPlugin struct {
 	settings extension.Configuration
 }
 
-// expression is a sentence a started plugin checks.
-type expression struct {
-	declaration notation.Declaration
+// capability is a sentence a started plugin checks.
+type capability struct {
+	declaration binding.Declaration
 	plugin      string
 	ext         Extension
-	extension.Expression
+	extension.Capability
 }

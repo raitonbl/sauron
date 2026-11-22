@@ -8,21 +8,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/expect"
-	"github.com/delfimarime/hecate/cli/internal/workflow"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
 )
 
-// source reads the scenario's workflow from Argo, for expect.Expectations.
+// source reads a workflow from Argo, for expect.Expectations.
 type source struct {
 	e *Engine
 }
 
-func (s source) Require() error {
-	return s.e.Require()
-}
-
-func (s source) Run(ctx context.Context) (expect.Run, error) {
-	wf, err := s.e.workflow(ctx)
+func (s source) Run(ctx context.Context, name string) (expect.Run, error) {
+	wf, err := s.e.client.Workflow(ctx, name)
 	if err != nil {
 		return expect.Run{}, err //nolint:wrapcheck // the client's own error, already prefixed
 	}
@@ -31,8 +27,8 @@ func (s source) Run(ctx context.Context) (expect.Run, error) {
 
 // Jobs reads the workflow's steps. A step's start is read from its template, so
 // withStart changes nothing.
-func (s source) Jobs(ctx context.Context, _ bool) ([]expect.Job, error) {
-	wf, err := s.e.workflow(ctx)
+func (s source) Jobs(ctx context.Context, name string, _ bool) ([]expect.Job, error) {
+	wf, err := s.e.client.Workflow(ctx, name)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // the client's own error, already prefixed
 	}
@@ -42,8 +38,8 @@ func (s source) Jobs(ctx context.Context, _ bool) ([]expect.Job, error) {
 // Log reads the log of the step's pod; of its last attempt, for a step with retries.
 // Argo reads it from the pod, so it is gone once the pod is cleaned up, unless the
 // workflow archives logs.
-func (s source) Log(ctx context.Context, j expect.Job) (string, error) {
-	wf, err := s.e.workflow(ctx)
+func (s source) Log(ctx context.Context, name string, j expect.Job) (string, error) {
+	wf, err := s.e.client.Workflow(ctx, name)
 	if err != nil {
 		return "", err //nolint:wrapcheck // the client's own error, already prefixed
 	}
@@ -147,18 +143,18 @@ func toJob(wf *Workflow, n Node) expect.Job {
 
 // startMode is how the step n starts: MANUAL for a suspend template with no duration.
 // It is not known when the template cannot be found.
-func startMode(wf *Workflow, n Node) workflow.StartMode {
+func startMode(wf *Workflow, n Node) provider.StartMode {
 	if n.Type != nodeSuspend {
-		return workflow.StartAuto
+		return provider.StartAuto
 	}
 	t, ok := template(wf, templateName(n))
 	switch {
 	case !ok:
 		return ""
 	case t.Suspend != nil && t.Suspend.Duration == "":
-		return workflow.StartManual
+		return provider.StartManual
 	default:
-		return workflow.StartAuto
+		return provider.StartAuto
 	}
 }
 
@@ -208,19 +204,9 @@ func compareTimes(a, b *time.Time) int {
 	}
 }
 
-// workflow reads the workflow the expectations refer to.
-func (e *Engine) workflow(ctx context.Context) (*Workflow, error) {
-	name, err := e.Current(ctx)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // the tracker's own error, already prefixed
-	}
-	return e.client.Workflow(ctx, name) //nolint:wrapcheck // the client's own error, already prefixed
-}
-
 // Trigger resumes every suspend step: a WAITING step on Argo is a suspend with no
 // duration. The variables become the step's output parameters first.
-func (s source) Trigger(ctx context.Context, jobs []expect.Job, variables []workflow.Variable) error {
-	name, _ := s.e.Known()
+func (s source) Trigger(ctx context.Context, name string, jobs []expect.Job, variables []provider.Variable) error {
 	outputs := make(map[string]string, len(variables))
 	for _, p := range variables {
 		outputs[p.Name] = p.Value

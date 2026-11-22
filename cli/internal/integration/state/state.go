@@ -1,14 +1,19 @@
 // Package state is the State of a scenario: what its repository, engine and plugins
-// share. It is the only implementation of the State roles of internal/workflow.
+// share. It is the only implementation of the State roles of integration/provider.
 package state
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"sync"
 
-	"github.com/delfimarime/hecate/plugin-sdk/scenario"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
+
+// ErrSealed is returned by a write while no step runs: the State of a scenario changes
+// only while one of its steps runs.
+var ErrSealed = errors.New("state: sealed: no step is running")
 
 // State is the State of one scenario. It is sealed when it is made: a write succeeds
 // only between Open and Seal, which the binder calls around each step, so nothing
@@ -17,8 +22,8 @@ type State struct {
 	open     bool
 	mu       sync.Mutex
 	values   map[string]any
-	ref      *scenario.GitRef
-	workflow *scenario.Workflow
+	ref      *step.GitRef
+	workflow *step.Workflow
 }
 
 // New returns the empty, sealed State of a scenario.
@@ -46,7 +51,7 @@ func (s *State) write(f func() error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.open {
-		return scenario.ErrStateSealed
+		return ErrSealed
 	}
 	return f()
 }
@@ -56,13 +61,13 @@ func (s *State) Get(key string, out any) error {
 	v, ok := s.values[key]
 	s.mu.Unlock()
 	if !ok {
-		return fmt.Errorf("%w: %q", scenario.ErrNoValue, key)
+		return fmt.Errorf("%w: %q", step.ErrNoValue, key)
 	}
-	return scenario.Assign(key, v, out)
+	return step.Assign(key, v, out)
 }
 
 func (s *State) Set(key string, value any) error {
-	v, err := scenario.Normalize(key, value)
+	v, err := step.Normalize(key, value)
 	if err != nil {
 		return err
 	}
@@ -99,34 +104,34 @@ func clone(v reflect.Value) reflect.Value {
 	return out
 }
 
-func (s *State) WithGitRef(ref scenario.GitRef) error {
+func (s *State) WithGitRef(ref step.GitRef) error {
 	return s.write(func() error {
 		s.ref = &ref
 		return nil
 	})
 }
 
-func (s *State) GitRef() (scenario.GitRef, bool) {
+func (s *State) GitRef() (step.GitRef, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ref == nil {
-		return scenario.GitRef{}, false
+		return step.GitRef{}, false
 	}
 	return *s.ref, true
 }
 
-func (s *State) WithWorkflow(w scenario.Workflow) error {
+func (s *State) WithWorkflow(w step.Workflow) error {
 	return s.write(func() error {
 		s.workflow = &w
 		return nil
 	})
 }
 
-func (s *State) Workflow() (scenario.Workflow, bool) {
+func (s *State) Workflow() (step.Workflow, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.workflow == nil {
-		return scenario.Workflow{}, false
+		return step.Workflow{}, false
 	}
 	return *s.workflow, true
 }

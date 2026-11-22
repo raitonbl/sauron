@@ -10,9 +10,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/runs"
-	"github.com/delfimarime/hecate/cli/internal/kit/watch"
-	"github.com/delfimarime/hecate/plugin-sdk/scenario"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
+	"github.com/delfimarime/hecate/plugin-sdk/pkg/watch"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
 // run is a workflow run as GitHub lists it.
@@ -59,18 +61,18 @@ func TestFinderRequire(t *testing.T) {
 	}
 }
 
-func TestFinderTrigger(t *testing.T) {
+func TestFinderSearch(t *testing.T) {
 	opened := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name string
-		ref  scenario.GitRef
-		want trigger
+		ref  step.GitRef
+		want search
 	}{
-		{name: "a push, by its commit", ref: scenario.GitRef{Branch: "develop", SHA: testSHA, Event: scenario.EventPush, At: opened}, want: trigger{event: eventPush, sha: testSHA}},
+		{name: "a push, by its commit", ref: step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush, At: opened}, want: search{event: eventPush, sha: testSHA}},
 		{
 			name: "a pull request event, by its commit and time",
-			ref:  scenario.GitRef{Branch: "feature", SHA: testSHA, MergeRequest: scenario.MergeRequest{ID: 12}, Event: scenario.EventMergeRequest, At: opened},
-			want: trigger{event: eventPullRequest, sha: testSHA, after: opened},
+			ref:  step.GitRef{Branch: "feature", SHA: testSHA, MergeRequest: step.MergeRequest{ID: 12}, Event: step.EventMergeRequest, At: opened},
+			want: search{event: eventPullRequest, sha: testSHA, after: opened},
 		},
 	}
 	for _, tt := range tests {
@@ -79,7 +81,7 @@ func TestFinderTrigger(t *testing.T) {
 			ref := tt.ref
 
 			// Act
-			got := finder{}.Trigger(ref)
+			got := finder{}.Search(ref)
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -92,17 +94,17 @@ func TestFinderFind(t *testing.T) {
 	before, after := opened.Add(-time.Minute), opened.Add(time.Minute)
 	tests := []struct {
 		name string
-		t    trigger
+		t    search
 		runs []map[string]any
-		want []runs.Run[int64]
+		want []runs.Candidate[int64]
 	}{
-		{name: "every run of the commit", t: trigger{event: eventPush, sha: testSHA}, runs: []map[string]any{run(1, "ci", before), run(2, "lint", after)}, want: []runs.Run[int64]{{ID: 1, Name: "ci"}, {ID: 2, Name: "lint"}}},
-		{name: "the runs since the event", t: trigger{event: eventPullRequest, sha: testSHA, after: opened}, runs: []map[string]any{run(1, "ci", before), run(2, "ci", after)}, want: []runs.Run[int64]{{ID: 2, Name: "ci"}}},
+		{name: "every run of the commit", t: search{event: eventPush, sha: testSHA}, runs: []map[string]any{run(1, "ci", before), run(2, "lint", after)}, want: []runs.Candidate[int64]{{ID: 1, Name: "ci"}, {ID: 2, Name: "lint"}}},
+		{name: "the runs since the event", t: search{event: eventPullRequest, sha: testSHA, after: opened}, runs: []map[string]any{run(1, "ci", before), run(2, "ci", after)}, want: []runs.Candidate[int64]{{ID: 2, Name: "ci"}}},
 		{
 			name: "the runs of the workflow dispatched",
-			t:    trigger{event: eventDispatch, sha: testSHA, workflow: 8},
+			t:    search{event: eventDispatch, sha: testSHA, workflow: 8},
 			runs: []map[string]any{run(1, "ci", after), {"id": 2, "name": "ci", "workflow_id": 8, "created_at": after}},
-			want: []runs.Run[int64]{{ID: 2, Name: "ci"}},
+			want: []runs.Candidate[int64]{{ID: 2, Name: "ci"}},
 		},
 	}
 	for _, tt := range tests {
@@ -127,7 +129,7 @@ func TestFinderFindFails(t *testing.T) {
 	f.on("GET", "/actions/runs", http.StatusInternalServerError, map[string]any{"message": "Server Error"})
 
 	// Act
-	_, err := finder{e}.Find(t.Context(), trigger{event: eventPush, sha: testSHA})
+	_, err := finder{e}.Find(t.Context(), search{event: eventPush, sha: testSHA})
 
 	// Assert
 	require.ErrorContains(t, err, "github: runs of push "+testSHA)
@@ -169,7 +171,7 @@ func TestFinderRecordUndoesTheRunningRun(t *testing.T) {
 			tt.setup(f)
 
 			// Act
-			err := e.Cleanup(t.Context())
+			err := e.Cleanup(t.Context(), undo.Options{})
 
 			// Assert
 			if tt.wantErr == "" {
@@ -191,7 +193,7 @@ func TestEngineWorkflowShouldBeTriggered(t *testing.T) {
 		{name: "a run appears", sentence: (*CI).WorkflowShouldBeTriggered, polls: [][]map[string]any{nil, {run(testRun, "ci", time.Time{})}}},
 		{name: "no run appears", sentence: (*CI).WorkflowShouldBeTriggered, polls: [][]map[string]any{nil}, wantErr: watch.ErrExpired},
 		{name: "none, and no run appears", sentence: (*CI).NoWorkflowShouldBeTriggered, polls: [][]map[string]any{nil}},
-		{name: "none, but a run appears", sentence: (*CI).NoWorkflowShouldBeTriggered, polls: [][]map[string]any{{run(testRun, "ci", time.Time{})}}, wantErr: ErrNotMet},
+		{name: "none, but a run appears", sentence: (*CI).NoWorkflowShouldBeTriggered, polls: [][]map[string]any{{run(testRun, "ci", time.Time{})}}, wantErr: expect.ErrNotMet},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -199,7 +201,7 @@ func TestEngineWorkflowShouldBeTriggered(t *testing.T) {
 				// Arrange
 				s := openState(t)
 				e, f := newEngineOn(t, s)
-				require.NoError(t, s.WithGitRef(scenario.GitRef{Branch: "develop", SHA: testSHA, Event: scenario.EventPush}))
+				require.NoError(t, s.WithGitRef(step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush}))
 				expectRuns(t, f, eventPush, tt.polls...)
 
 				// Act

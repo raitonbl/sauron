@@ -12,11 +12,13 @@ import (
 
 	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
 	"github.com/delfimarime/hecate/plugin-sdk/extension"
-	"github.com/delfimarime/hecate/plugin-sdk/extension/extensionpb"
+	"github.com/delfimarime/hecate/plugin-sdk/protocol"
+	"github.com/delfimarime/hecate/plugin-sdk/protocol/extensionpb"
+	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
 )
 
 // extensionPlugin is Hecate's go-plugin glue: it dispenses the ExtensionService client.
-// The plugin side serves with extension.GRPCPlugin.
+// The plugin side serves with extension.Serve.
 type extensionPlugin struct {
 	goplugin.NetRPCUnsupportedPlugin
 	relay telemetry.Relay
@@ -36,7 +38,7 @@ func (p extensionPlugin) GRPCClient(_ context.Context, broker *goplugin.GRPCBrok
 // plus Execute, which invokes the operation a Request names.
 type Extension interface {
 	extension.Extension
-	// Execute invokes the operation at req.Method, the full gRPC path an Expression
+	// Execute invokes the operation at req.Method, the full gRPC path a Capability
 	// names; gRPC routes it to the plugin's method.
 	Execute(ctx context.Context, req extension.Request) (extension.Response, error)
 }
@@ -87,20 +89,24 @@ func (c *extensionClient) serveTraceRelay() uint32 {
 	return id
 }
 
-func (c *extensionClient) Capabilities(ctx context.Context) ([]extension.Expression, error) {
+func (c *extensionClient) Capabilities(ctx context.Context) ([]extension.Capability, error) {
 	resp, err := c.rpc.Capabilities(ctx, &extensionpb.CapabilitiesRequest{})
 	if err != nil {
 		return nil, fmt.Errorf("plugin: capabilities: %w", err)
 	}
-	out := make([]extension.Expression, 0, len(resp.GetExpressions()))
+	out := make([]extension.Capability, 0, len(resp.GetExpressions()))
 	for _, e := range resp.GetExpressions() {
-		out = append(out, extension.Expression{Pattern: e.GetPattern(), Operation: e.GetOperation()})
+		expr, err := expression.Parse(e.GetPattern())
+		if err != nil {
+			return nil, fmt.Errorf("plugin: capabilities: sentence %q: %w", e.GetPattern(), err)
+		}
+		out = append(out, extension.Capability{Expression: expr, Operation: e.GetOperation()})
 	}
 	return out, nil
 }
 
 func (c *extensionClient) Execute(ctx context.Context, req extension.Request) (extension.Response, error) {
-	in, err := extension.EncodeRequest(req)
+	in, err := protocol.EncodeRequest(req)
 	if err != nil {
 		return extension.Response{}, err
 	}
@@ -108,7 +114,7 @@ func (c *extensionClient) Execute(ctx context.Context, req extension.Request) (e
 	if err := c.conn.Invoke(ctx, req.Method, in, out); err != nil {
 		return extension.Response{}, fmt.Errorf("plugin: %s: %w", req.Method, err)
 	}
-	resp, err := extension.DecodeResponse(out)
+	resp, err := protocol.DecodeResponse(out)
 	if err != nil {
 		return extension.Response{}, fmt.Errorf("plugin: %s: %w", req.Method, err)
 	}

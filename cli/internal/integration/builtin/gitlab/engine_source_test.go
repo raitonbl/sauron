@@ -11,11 +11,9 @@ import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/expect"
-	"github.com/delfimarime/hecate/cli/internal/kit/table"
-	"github.com/delfimarime/hecate/cli/internal/kit/watch"
-	"github.com/delfimarime/hecate/cli/internal/workflow"
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
+	"github.com/delfimarime/hecate/plugin-sdk/pkg/watch"
 )
 
 // at returns a time some minutes after a fixed start, for job start and finish times.
@@ -25,7 +23,6 @@ func at(minutes int) *time.Time {
 }
 
 func TestEngineJobsShouldBe(t *testing.T) {
-	header := []string{"name", "runs after", "stage", "start", "status"}
 	running := []*gl.Job{
 		{Name: "lint", Stage: "check", Status: "success", StartedAt: at(0), FinishedAt: at(2)},
 		{Name: "unit-test", Stage: "test", Status: "running", StartedAt: at(3)},
@@ -39,43 +36,43 @@ func TestEngineJobsShouldBe(t *testing.T) {
 	tests := []struct {
 		name        string
 		exactly     bool
-		rows        [][]string
+		rows        []provider.JobRow
 		polls       [][]*gl.Job
 		wantErr     error
 		wantMessage string
 	}{
 		{
 			name: "the jobs reach the table",
-			rows: [][]string{
-				{"unit-test", "lint", "test", "AUTO", "SUCCEEDED"},
-				{"deploy", "unit-test", "deploy", "MANUAL", "WAITING"},
+			rows: []provider.JobRow{
+				{Name: "unit-test", RunsAfter: []string{"lint"}, Stage: "test", Start: provider.StartAuto, Status: provider.StatusSucceeded},
+				{Name: "deploy", RunsAfter: []string{"unit-test"}, Stage: "deploy", Start: provider.StartManual, Status: provider.StatusWaiting},
 			},
 			polls: [][]*gl.Job{running, waiting},
 		},
 		{
 			name:    "exactly, every job listed",
 			exactly: true,
-			rows:    [][]string{{"lint", "", "", "", ""}, {"unit-test", "", "", "", ""}, {"deploy", "", "", "", ""}},
+			rows:    []provider.JobRow{{Name: "lint"}, {Name: "unit-test"}, {Name: "deploy"}},
 			polls:   [][]*gl.Job{waiting},
 		},
 		{
 			name:        "exactly, a job is not listed",
 			exactly:     true,
-			rows:        [][]string{{"unit-test", "", "", "", ""}, {"deploy", "", "", "", ""}},
+			rows:        []provider.JobRow{{Name: "unit-test"}, {Name: "deploy"}},
 			polls:       [][]*gl.Job{waiting},
-			wantErr:     ErrNotMet,
+			wantErr:     expect.ErrNotMet,
 			wantMessage: "job lint is not in the table",
 		},
 		{
 			name:        "the start mode differs",
-			rows:        [][]string{{"deploy", "", "", "AUTO", ""}},
+			rows:        []provider.JobRow{{Name: "deploy", Start: provider.StartAuto}},
 			polls:       [][]*gl.Job{waiting},
-			wantErr:     ErrNotMet,
+			wantErr:     expect.ErrNotMet,
 			wantMessage: "deploy starts MANUAL, expected AUTO",
 		},
 		{
 			name:    "the timeout passes",
-			rows:    [][]string{{"unit-test", "", "", "", "SUCCEEDED"}},
+			rows:    []provider.JobRow{{Name: "unit-test", Status: provider.StatusSucceeded}},
 			polls:   [][]*gl.Job{running},
 			wantErr: watch.ErrExpired,
 		},
@@ -95,7 +92,7 @@ func TestEngineJobsShouldBe(t *testing.T) {
 				}
 
 				// Act
-				err := sentence(ctx, gherkinTable(append([][]string{header}, tt.rows...)...))
+				err := sentence(ctx, tt.rows)
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)
@@ -103,31 +100,6 @@ func TestEngineJobsShouldBe(t *testing.T) {
 					assert.ErrorContains(t, err, tt.wantMessage)
 				}
 			})
-		})
-	}
-}
-
-func TestEngineJobsShouldBeRejectsATable(t *testing.T) {
-	tests := []struct {
-		name    string
-		table   notation.Table
-		wantErr error
-	}{
-		{"no table", notation.Table{}, table.ErrInvalid},
-		{"an unknown start mode", gherkinTable([]string{"name", "start"}, []string{"deploy", "LATER"}), workflow.ErrUnknownStartMode},
-		{"an unknown status", gherkinTable([]string{"name", "status"}, []string{"deploy", "DONE"}), workflow.ErrUnknownStatus},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			// No expectations are set: the sentence must fail before calling GitLab.
-			api, _ := newWorkflowEngine(t)
-
-			// Act
-			err := api.JobsShouldBe(t.Context(), tt.table)
-
-			// Assert
-			require.ErrorIs(t, err, tt.wantErr)
 		})
 	}
 }
@@ -142,10 +114,10 @@ func TestToJob(t *testing.T) {
 		{
 			name: "a job in the model",
 			job:  &gl.Job{ID: 3, Name: "lint", Stage: "check", Status: "success", StartedAt: at(0), FinishedAt: at(2), Duration: 90.5},
-			want: expect.Job{ID: 3, Name: "lint", Stage: "check", Status: workflow.StatusSucceeded, StartedAt: at(0), FinishedAt: at(2), Duration: 90500 * time.Millisecond},
+			want: expect.Job{ID: 3, Name: "lint", Stage: "check", Status: provider.StatusSucceeded, StartedAt: at(0), FinishedAt: at(2), Duration: 90500 * time.Millisecond},
 		},
-		{name: "a manual job", job: &gl.Job{Name: "deploy", Status: "manual"}, manual: map[string]bool{"deploy": true}, want: expect.Job{Name: "deploy", Status: workflow.StatusWaiting, Start: workflow.StartManual}},
-		{name: "an automatic job", job: &gl.Job{Name: "lint", Status: "running"}, manual: map[string]bool{"lint": false}, want: expect.Job{Name: "lint", Status: workflow.StatusRunning, Start: workflow.StartAuto}},
+		{name: "a manual job", job: &gl.Job{Name: "deploy", Status: "manual"}, manual: map[string]bool{"deploy": true}, want: expect.Job{Name: "deploy", Status: provider.StatusWaiting, Start: provider.StartManual}},
+		{name: "an automatic job", job: &gl.Job{Name: "lint", Status: "running"}, manual: map[string]bool{"lint": false}, want: expect.Job{Name: "lint", Status: provider.StatusRunning, Start: provider.StartAuto}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -179,7 +151,7 @@ func TestSourceTriggerFailsToPlay(t *testing.T) {
 	tc.MockJobs.EXPECT().PlayJob(testProject.ID, int64(5), gomock.Any(), gomock.Any()).Return(nil, &gl.Response{}, errors.New("403 Forbidden"))
 
 	// Act
-	err := source{api}.Trigger(t.Context(), []expect.Job{{ID: 5, Name: "deploy"}}, nil)
+	err := source{api}.Trigger(t.Context(), testPipeline, []expect.Job{{ID: 5, Name: "deploy"}}, nil)
 
 	// Assert
 	require.ErrorContains(t, err, "gitlab: play job deploy: 403 Forbidden")

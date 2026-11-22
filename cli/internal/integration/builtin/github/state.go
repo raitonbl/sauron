@@ -3,7 +3,7 @@ package github
 import (
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/undo"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
 )
 
 // State is what the GitHub repository and engine of one scenario keep beyond the

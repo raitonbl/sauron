@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/expect"
-	"github.com/delfimarime/hecate/cli/internal/kit/runs"
-	"github.com/delfimarime/hecate/cli/internal/workflow"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
 )
 
 func TestMatchesRef(t *testing.T) {
@@ -49,8 +49,8 @@ func TestToRun(t *testing.T) {
 		want    expect.Run
 		wantErr error
 	}{
-		{name: "running", wf: wf("Running", pod("p", "build", "Running")), want: expect.Run{Status: workflow.StatusRunning}},
-		{name: "waiting on a suspend step", wf: wf("Running", waiting), want: expect.Run{Status: workflow.StatusWaiting}},
+		{name: "running", wf: wf("Running", pod("p", "build", "Running")), want: expect.Run{Status: provider.StatusRunning}},
+		{name: "waiting on a suspend step", wf: wf("Running", waiting), want: expect.Run{Status: provider.StatusWaiting}},
 		{name: "an unknown phase", wf: wf("Unknown"), wantErr: ErrNoEquivalentStatus},
 	}
 	for _, tt := range tests {
@@ -78,7 +78,7 @@ func TestToRunTakesTheDurationOnceFinished(t *testing.T) {
 	got := toRun(w)
 
 	// Assert
-	assert.Equal(t, expect.Run{Status: workflow.StatusSucceeded, Duration: 5 * time.Minute}, got)
+	assert.Equal(t, expect.Run{Status: provider.StatusSucceeded, Duration: 5 * time.Minute}, got)
 }
 
 func TestToJobs(t *testing.T) {
@@ -100,11 +100,11 @@ func TestToJobs(t *testing.T) {
 
 	// Assert
 	assert.Equal(t, []expect.Job{
-		{Key: "b", Name: "build", Status: workflow.StatusSucceeded, Start: workflow.StartAuto, StartedAt: at(0), FinishedAt: at(3), Duration: 3 * time.Minute},
-		{Key: "a", Name: "approve", Status: workflow.StatusWaiting, Start: workflow.StartManual, StartedAt: at(2)},
-		{Key: "t", Name: "test", Status: workflow.StatusRunning, Start: workflow.StartAuto, StartedAt: at(4)},
-		{Key: "r", Name: "deploy", Status: workflow.StatusFailed, Start: workflow.StartAuto, StartedAt: at(5), FinishedAt: at(9), Duration: 4 * time.Minute},
-		{Key: "l", Name: "lint", Status: workflow.StatusPending, Start: workflow.StartAuto},
+		{Key: "b", Name: "build", Status: provider.StatusSucceeded, Start: provider.StartAuto, StartedAt: at(0), FinishedAt: at(3), Duration: 3 * time.Minute},
+		{Key: "a", Name: "approve", Status: provider.StatusWaiting, Start: provider.StartManual, StartedAt: at(2)},
+		{Key: "t", Name: "test", Status: provider.StatusRunning, Start: provider.StartAuto, StartedAt: at(4)},
+		{Key: "r", Name: "deploy", Status: provider.StatusFailed, Start: provider.StartAuto, StartedAt: at(5), FinishedAt: at(9), Duration: 4 * time.Minute},
+		{Key: "l", Name: "lint", Status: provider.StatusPending, Start: provider.StartAuto},
 	}, got, "steps in the order they started, the not started last; no structure, no attempts")
 }
 
@@ -113,18 +113,18 @@ func TestStartMode(t *testing.T) {
 		name  string
 		setup func(*Workflow)
 		node  Node
-		want  workflow.StartMode
+		want  provider.StartMode
 	}{
-		{name: "a pod", node: pod("p", "build", "Running"), want: workflow.StartAuto},
-		{name: "a suspend with no duration", setup: func(w *Workflow) { w.Spec.Templates = []Template{{Name: "approve", Suspend: &Suspend{}}} }, node: Node{Type: nodeSuspend, TemplateName: "approve"}, want: workflow.StartManual},
-		{name: "a suspend with a duration", setup: func(w *Workflow) { w.Spec.Templates = []Template{{Name: "pause", Suspend: &Suspend{Duration: "1m"}}} }, node: Node{Type: nodeSuspend, TemplateName: "pause"}, want: workflow.StartAuto},
+		{name: "a pod", node: pod("p", "build", "Running"), want: provider.StartAuto},
+		{name: "a suspend with no duration", setup: func(w *Workflow) { w.Spec.Templates = []Template{{Name: "approve", Suspend: &Suspend{}}} }, node: Node{Type: nodeSuspend, TemplateName: "approve"}, want: provider.StartManual},
+		{name: "a suspend with a duration", setup: func(w *Workflow) { w.Spec.Templates = []Template{{Name: "pause", Suspend: &Suspend{Duration: "1m"}}} }, node: Node{Type: nodeSuspend, TemplateName: "pause"}, want: provider.StartAuto},
 		{
 			name: "a suspend stored from the workflow template",
 			setup: func(w *Workflow) {
 				w.Status.StoredTemplates = map[string]Template{"namespaced/ci/approve": {Name: "approve", Suspend: &Suspend{}}}
 			},
 			node: Node{Type: nodeSuspend, TemplateRef: &TemplateRef{Name: "ci", Template: "approve"}},
-			want: workflow.StartManual,
+			want: provider.StartManual,
 		},
 		{name: "a suspend whose template is not found", node: Node{Type: nodeSuspend, TemplateName: "gone"}},
 	}
@@ -145,7 +145,7 @@ func TestStartMode(t *testing.T) {
 	}
 }
 
-func TestSourceRequire(t *testing.T) {
+func TestEngineRequire(t *testing.T) {
 	tests := []struct {
 		name    string
 		started bool
@@ -163,7 +163,7 @@ func TestSourceRequire(t *testing.T) {
 			}
 
 			// Act
-			err := source{e}.Require()
+			err := e.Require()
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -193,7 +193,7 @@ func TestSourceLog(t *testing.T) {
 			}
 
 			// Act
-			got, err := source{e}.Log(t.Context(), expect.Job{Key: tt.key})
+			got, err := source{e}.Log(t.Context(), testWorkflow, expect.Job{Key: tt.key})
 
 			// Assert
 			require.NoError(t, err)
@@ -211,9 +211,12 @@ func TestSourceFailsToRead(t *testing.T) {
 		name string
 		read func(context.Context, source) error
 	}{
-		{"the run", func(ctx context.Context, s source) error { _, err := s.Run(ctx); return err }},
-		{"the jobs", func(ctx context.Context, s source) error { _, err := s.Jobs(ctx, true); return err }},
-		{"a log", func(ctx context.Context, s source) error { _, err := s.Log(ctx, expect.Job{Key: "b"}); return err }},
+		{"the run", func(ctx context.Context, s source) error { _, err := s.Run(ctx, testWorkflow); return err }},
+		{"the jobs", func(ctx context.Context, s source) error { _, err := s.Jobs(ctx, testWorkflow, true); return err }},
+		{"a log", func(ctx context.Context, s source) error {
+			_, err := s.Log(ctx, testWorkflow, expect.Job{Key: "b"})
+			return err
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

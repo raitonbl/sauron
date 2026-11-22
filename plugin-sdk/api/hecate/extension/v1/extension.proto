@@ -20,7 +20,7 @@ import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
-option go_package = "github.com/delfimarime/hecate/plugin-sdk/extension/extensionpb";
+option go_package = "github.com/delfimarime/hecate/plugin-sdk/protocol/extensionpb";
 
 service ExtensionService {
   // Configure receives the extension's settings before anything else. Settings the

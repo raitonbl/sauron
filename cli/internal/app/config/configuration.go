@@ -31,10 +31,12 @@ type Execution struct {
 	Concurrency int `mapstructure:"concurrency"`
 }
 
-// Cleanup controls whether Hecate, once a scenario has run, undoes what it created:
-// it cancels the runs still going, closes the merge requests it opened and deletes the
-// branches it created. A commit on an existing branch is never undone.
+// Cleanup controls whether Hecate, once a scenario has run, closes the merge requests
+// it opened. It is the only part of the cleanup that is optional: the branches a test
+// created are always deleted and the runs still going are always cancelled or stopped.
+// A commit on an existing branch is never undone.
 type Cleanup struct {
+	// Enabled closes the merge requests the scenario opened.
 	Enabled bool `mapstructure:"enabled"`
 }
 

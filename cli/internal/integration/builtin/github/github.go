@@ -10,10 +10,11 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/expect"
-	"github.com/delfimarime/hecate/cli/internal/kit/runs"
-	"github.com/delfimarime/hecate/cli/internal/kit/worktree"
-	"github.com/delfimarime/hecate/cli/internal/workflow"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/worktree"
 )
 
 var (
@@ -22,8 +23,6 @@ var (
 	ErrNoProject = errors.New("github: no project: the scenario needs `Given the project …` first")
 	// ErrUnsupported is returned by a sentence GitHub cannot carry out.
 	ErrUnsupported = errors.New("github: not supported")
-	// ErrNotMet is returned by an expectation that does not hold.
-	ErrNotMet = expect.ErrNotMet
 )
 
 // errStages is returned by a jobs table that checks a stage: GitHub jobs have none.
@@ -44,30 +43,30 @@ type Repository struct {
 // worktree, the client and the provider's state.
 type CI struct {
 	*Repository
-	expect.Expectations
-	*runs.Tracker[int64, trigger]
+	expect.Expectations[int64]
+	*runs.Tracker[int64, search]
 }
 
-func NewRepository(client *gh.Client, shared workflow.RepositoryState) *Repository {
+func NewRepository(client *gh.Client, shared provider.RepositoryState) *Repository {
 	r := &Repository{client: client, state: &State{}}
 	r.Worktree = worktree.New(host{r}, shared, worktree.Config{Prefix: "github"})
 	return r
 }
 
 // Cleanup undoes what the scenario created, the last first: it cancels the runs still
-// in progress, closes the pull requests it opened and deletes the branches it created.
-// The CI shares it, with the repository's state.
-func (r *Repository) Cleanup(ctx context.Context) error {
-	return r.state.undo.Run(ctx)
+// in progress and deletes the branches it created, and closes the pull requests it
+// opened when opts asks for it. The CI shares it, with the repository's state.
+func (r *Repository) Cleanup(ctx context.Context, opts undo.Options) error {
+	return r.state.undo.Run(ctx, opts)
 }
 
-func NewCI(client *gh.Client, shared workflow.CIState) *CI {
+func NewCI(client *gh.Client, shared provider.CIState) *CI {
 	c := &CI{Repository: NewRepository(client, shared)}
-	c.Expectations = expect.New("github", source{c},
+	c.Tracker = runs.NewWithFinder[int64, search](finder{c}, shared, runs.Config{Prefix: "github"})
+	c.Expectations = expect.New[int64]("github", c.Tracker, source{c},
 		expect.WithoutStages(errStages),
 		expect.WithoutTriggerVariables(errApprovalVariables),
 	)
-	c.Tracker = runs.NewWithFinder[int64, trigger](finder{c}, shared, runs.Config{Prefix: "github"})
 	return c
 }
 

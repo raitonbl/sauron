@@ -17,6 +17,8 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/delfimarime/hecate/plugin-sdk/extension"
+	"github.com/delfimarime/hecate/plugin-sdk/protocol"
+	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
 )
 
 // secretEnv is set in the tests' environment; the plugin process must not see it.
@@ -29,7 +31,7 @@ const otelEnv = "OTEL_EXPORTER_OTLP_HEADERS"
 // TestMain makes the test binary its own plugin: started by GrpcBasedExtensionFactory, it finds
 // go-plugin's magic cookie and serves servedFactory instead of running the tests.
 func TestMain(m *testing.M) {
-	if os.Getenv(extension.Handshake.MagicCookieKey) == extension.Handshake.MagicCookieValue {
+	if os.Getenv(protocol.Handshake.MagicCookieKey) == protocol.Handshake.MagicCookieValue {
 		_ = extension.Serve(context.Background(), servedFactory(), extension.WithService(registryService, (*registry)(nil)))
 		return
 	}
@@ -40,7 +42,7 @@ func TestMain(m *testing.M) {
 // reports, as the "secret" value, what the plugin process sees of secretEnv.
 func servedFactory() extension.Factory {
 	ext := &registry{}
-	ext.On("Capabilities", mock.Anything).Return([]extension.Expression{{Pattern: `the image {string} should exist`, Operation: imagePath}}, nil)
+	ext.On("Capabilities", mock.Anything).Return([]extension.Capability{{Expression: expression.MustParse(`the image {string} should exist`), Operation: imagePath}}, nil)
 	ext.On("ImageShouldExist", mock.Anything, mock.Anything).Return(func(extension.Request) extension.Response {
 		secret, ok := os.LookupEnv(secretEnv)
 		return extension.Response{Changes: []extension.Change{
@@ -94,7 +96,7 @@ func TestGrpcBasedExtensionFactoryNew(t *testing.T) {
 			t.Cleanup(func() { _ = ext.Close() })
 			expressions, err := ext.Capabilities(t.Context())
 			require.NoError(t, err)
-			assert.Equal(t, []extension.Expression{{Pattern: `the image {string} should exist`, Operation: imagePath}}, expressions)
+			assert.Equal(t, []extension.Capability{{Expression: expression.MustParse(`the image {string} should exist`), Operation: imagePath}}, expressions)
 			resp, err := ext.Execute(t.Context(), extension.Request{Method: imagePath})
 			require.NoError(t, err)
 			assert.Equal(t, []extension.Change{

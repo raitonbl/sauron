@@ -8,8 +8,7 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/expect"
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
 )
 
 // JobShouldHaveAnArtifact implements `Then job {{.job}} should have an artifact
@@ -21,16 +20,12 @@ func (e *CI) JobShouldHaveAnArtifact(ctx context.Context, job, artifact string) 
 
 // JobShouldHaveTheArtifacts implements `Then job {{.job}} should have the artifacts:`
 // and its table with an artifact column.
-func (e *CI) JobShouldHaveTheArtifacts(ctx context.Context, job string, artifacts notation.Table) error {
-	paths, err := e.ArtifactNames(artifacts)
-	if err != nil {
-		return err //nolint:wrapcheck // already prefixed
-	}
-	return e.jobShouldHaveArtifacts(ctx, job, paths)
+func (e *CI) JobShouldHaveTheArtifacts(ctx context.Context, job string, artifacts []string) error {
+	return e.jobShouldHaveArtifacts(ctx, job, artifacts)
 }
 
 func (e *CI) jobShouldHaveArtifacts(ctx context.Context, job string, paths []string) error {
-	return e.AwaitJobs(ctx, job, func(jobs []expect.Job) (string, bool, error) {
+	return e.AwaitJobs(ctx, job, func(_ int64, jobs []expect.Job) (string, bool, error) {
 		if pending, done, err := expect.AllFinished(jobs); err != nil || !done {
 			return pending, false, err
 		}
@@ -40,7 +35,7 @@ func (e *CI) jobShouldHaveArtifacts(ctx context.Context, job string, paths []str
 				_, _, err := e.client.Jobs.DownloadSingleArtifactsFile(e.state.project.ID, j.ID, p, gl.WithContext(ctx))
 				switch {
 				case errors.Is(err, gl.ErrNotFound):
-					missing = append(missing, fmt.Errorf("%w: job %s has no artifact %q", ErrNotMet, j.Name, p))
+					missing = append(missing, fmt.Errorf("%w: job %s has no artifact %q", expect.ErrNotMet, j.Name, p))
 				case err != nil:
 					return "", false, fmt.Errorf("gitlab: artifact %q of job %s: %w", p, j.Name, err)
 				}

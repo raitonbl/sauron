@@ -2,17 +2,30 @@ package integration
 
 import (
 	"github.com/delfimarime/hecate/cli/internal/integration/binding"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
 )
 
 // Sentence declares one sentence of the language in the placeholder notation, and is
 // bound to the workflow method that implements it, or to a closure that only maps its
 // arguments to that method's. Only Hecate binds sentences; the
-// providers implement internal/workflow's methods and never see the grammar.
+// providers implement the methods of integration/provider and never see the grammar.
 type Sentence string
 
 // binder binds the grammar's sentences with the scenario's binding.Binder.
 type binder struct {
 	*binding.Binder
+}
+
+// decoders read the language's tables and {status} into the types the methods of
+// integration/provider take, so a table or status that is not valid fails the step
+// before the method runs.
+func decoders() []binding.Option {
+	return []binding.Option{
+		binding.WithDecoder(provider.ReadVariables),
+		binding.WithDecoder(provider.ReadArtifacts),
+		binding.WithDecoder(provider.ReadJobRows),
+		binding.WithDecoder(provider.ParseStatus),
+	}
 }
 
 // Bind returns the regular expression of s and a step function that fills and converts
@@ -64,7 +77,7 @@ const (
 // The sentences of Engine.
 const (
 	// SentenceUsingWorkflow is implemented by Engine.UsingWorkflow.
-	SentenceUsingWorkflow Sentence = `using workflow {string}`
+	SentenceUsingWorkflow Sentence = `using workflow {glob}`
 
 	// SentenceWorkflowIsStartedOnBranch is implemented by Engine.WorkflowIsStartedOnBranch.
 	SentenceWorkflowIsStartedOnBranch Sentence = `the workflow is started on the branch`

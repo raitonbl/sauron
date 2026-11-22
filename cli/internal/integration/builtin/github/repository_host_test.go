@@ -12,10 +12,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/ecosystem"
-	"github.com/delfimarime/hecate/cli/internal/kit/worktree"
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
-	"github.com/delfimarime/hecate/plugin-sdk/scenario"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/worktree"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
 const (
@@ -194,7 +193,7 @@ func TestHostOpenMergeRequest(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, worktree.MergeRequest{ID: 12, SourceBranch: "develop", Open: true, State: "open", SHA: testSHA, At: committed}, got)
 	expectClosed(t, f, 12)
-	require.NoError(t, r.Cleanup(t.Context()), "cleanup closes the pull request")
+	require.NoError(t, r.Cleanup(t.Context(), undo.Options{MergeRequests: true}), "cleanup closes the pull request")
 }
 
 func TestHostRead(t *testing.T) {
@@ -209,7 +208,7 @@ func TestHostRead(t *testing.T) {
 			body: map[string]any{"type": "file", "path": "VERSION", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte("1.0.0"))},
 			want: worktree.File{Exists: true, Content: "1.0.0"},
 		},
-		{name: "a directory", body: []map[string]any{{"type": "file", "path": "VERSION/a"}}, wantErr: ecosystem.ErrInvalid},
+		{name: "a directory", body: []map[string]any{{"type": "file", "path": "VERSION/a"}}, wantErr: worktree.ErrNotAFile},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -268,7 +267,7 @@ func TestHostCommit(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, worktree.Commit{SHA: testSHA, At: committed}, got)
 			tt.wantUndo(f)
-			require.NoError(t, r.Cleanup(t.Context()))
+			require.NoError(t, r.Cleanup(t.Context(), undo.Options{}))
 		})
 	}
 }
@@ -284,7 +283,7 @@ func TestHostCommitRejectedWhenTheBranchMoved(t *testing.T) {
 
 	// Assert
 	require.ErrorContains(t, err, `github: push to "develop"`)
-	require.NoError(t, r.Cleanup(t.Context()), "nothing to undo")
+	require.NoError(t, r.Cleanup(t.Context(), undo.Options{}), "nothing to undo")
 }
 
 func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
@@ -298,15 +297,56 @@ func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
 
 	// Act
 	_, err1 := r.NewBranch(ctx, "hecate/feature", "main")
-	_, err2 := r.FileIsStagedWith(ctx, "VERSION", notation.DocString{Content: "2.0.0"})
+	_, err2 := r.FileIsStagedWith(ctx, "VERSION", step.DocString{Content: "2.0.0"})
 	_, err3 := r.CommitIsPushed(ctx)
 
 	// Assert
 	require.NoError(t, errors.Join(err1, err2, err3))
 	ref, _ := s.GitRef()
-	assert.Equal(t, scenario.GitRef{Branch: "hecate/feature", SHA: testSHA, Event: scenario.EventPush, At: committed}, ref)
+	assert.Equal(t, step.GitRef{Branch: "hecate/feature", SHA: testSHA, Event: step.EventPush, At: committed}, ref)
 	f.on("DELETE", "/git/refs/heads/hecate/feature", http.StatusNoContent, nil)
-	require.NoError(t, r.Cleanup(t.Context()), "cleanup deletes the new branch")
+	require.NoError(t, r.Cleanup(t.Context(), undo.Options{}), "cleanup deletes the new branch")
+}
+
+func TestRepositoryCleanupClosesPullRequestsOnlyWhenAsked(t *testing.T) {
+	tests := []struct {
+		name       string
+		opts       undo.Options
+		wantClosed int
+	}{
+		{name: "the pull request is closed when asked", opts: undo.Options{MergeRequests: true}, wantClosed: 1},
+		{name: "the pull request is left open otherwise, and the branch is still deleted", opts: undo.Options{}, wantClosed: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			r, f := newRepository(t)
+			expectCommit(t, f, "main", changes)
+			expectNewRef(t, f, "develop")
+			f.on("POST", "/pulls", http.StatusCreated, map[string]any{"number": 12})
+			closed, deleted := 0, 0
+			f.handle("PATCH", "/pulls/12", func(w http.ResponseWriter, _ *http.Request) {
+				closed++
+				reply(w, http.StatusOK, map[string]any{"number": 12, "state": "closed"})
+			})
+			f.handle("DELETE", "/git/refs/heads/develop", func(w http.ResponseWriter, _ *http.Request) {
+				deleted++
+				reply(w, http.StatusNoContent, nil)
+			})
+			_, err := host{r}.Commit(t.Context(), "develop", "main", changes)
+			require.NoError(t, err)
+			_, err = host{r}.OpenMergeRequest(t.Context(), "develop", "main")
+			require.NoError(t, err)
+
+			// Act
+			err = r.Cleanup(t.Context(), tt.opts)
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantClosed, closed)
+			assert.Equal(t, 1, deleted, "branches are always deleted")
+		})
+	}
 }
 
 func TestRepositoryCleanupFails(t *testing.T) {
@@ -346,7 +386,7 @@ func TestRepositoryCleanupFails(t *testing.T) {
 			tt.setup(t, f)
 
 			// Act
-			err = r.Cleanup(t.Context())
+			err = r.Cleanup(t.Context(), undo.Options{MergeRequests: true})
 
 			// Assert
 			for _, want := range tt.wantErr {
@@ -457,7 +497,7 @@ func TestHostFails(t *testing.T) {
 
 			// Assert
 			require.ErrorContains(t, err, tt.wantErr)
-			require.NoError(t, r.Cleanup(t.Context()), "nothing to undo")
+			require.NoError(t, r.Cleanup(t.Context(), undo.Options{}), "nothing to undo")
 		})
 	}
 }

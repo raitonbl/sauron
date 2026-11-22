@@ -9,25 +9,16 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/expect"
-	"github.com/delfimarime/hecate/cli/internal/workflow"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
 )
 
-// source reads the workflow the expectations refer to from GitHub, for
-// expect.Expectations: a workflow run and its jobs.
+// source reads a workflow run and its jobs from GitHub, for expect.Expectations.
 type source struct {
 	e *CI
 }
 
-func (s source) Require() error {
-	return s.e.Require()
-}
-
-func (s source) Run(ctx context.Context) (expect.Run, error) {
-	run, err := s.e.Current(ctx)
-	if err != nil {
-		return expect.Run{}, err //nolint:wrapcheck // the tracker's own error, already prefixed
-	}
+func (s source) Run(ctx context.Context, run int64) (expect.Run, error) {
 	r, _, err := s.e.client.Actions.GetWorkflowRunByID(ctx, s.e.state.owner, s.e.state.name, run)
 	if err != nil {
 		return expect.Run{}, fmt.Errorf("github: run %d: %w", run, err)
@@ -37,11 +28,7 @@ func (s source) Run(ctx context.Context) (expect.Run, error) {
 
 // Jobs reads the jobs of the run's latest attempt. GitHub says a job is manual only
 // while it waits on an approval, so withStart changes nothing.
-func (s source) Jobs(ctx context.Context, _ bool) ([]expect.Job, error) {
-	run, err := s.e.Current(ctx)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // the tracker's own error, already prefixed
-	}
+func (s source) Jobs(ctx context.Context, run int64, _ bool) ([]expect.Job, error) {
 	opts := &gh.ListWorkflowJobsOptions{Filter: "latest", PerPage: 100}
 	var jobs []expect.Job
 	for {
@@ -61,7 +48,7 @@ func (s source) Jobs(ctx context.Context, _ bool) ([]expect.Job, error) {
 
 // Log reads a job's log. GitHub serves it from a redirect once the job has finished;
 // before that there is none, and the log reads as empty.
-func (s source) Log(ctx context.Context, j expect.Job) (string, error) {
+func (s source) Log(ctx context.Context, _ int64, j expect.Job) (string, error) {
 	u, resp, err := s.e.client.Actions.GetWorkflowJobLogs(ctx, s.e.state.owner, s.e.state.name, j.ID, 2)
 	if isNotFound(resp, err) {
 		return "", nil
@@ -120,10 +107,10 @@ func toRun(r *gh.WorkflowRun) expect.Run {
 func toJob(j *gh.WorkflowJob) expect.Job {
 	st, err := toStatus(j.GetStatus(), j.GetConclusion())
 	job := expect.Job{ID: j.GetID(), Name: j.GetName(), Status: st, StatusErr: err}
-	if st == workflow.StatusWaiting {
-		job.Start = workflow.StartManual
+	if st == provider.StatusWaiting {
+		job.Start = provider.StartManual
 	}
-	if err == nil && st != workflow.StatusPending && st != workflow.StatusWaiting && j.StartedAt != nil {
+	if err == nil && st != provider.StatusPending && st != provider.StatusWaiting && j.StartedAt != nil {
 		job.StartedAt = new(j.GetStartedAt().Time)
 	}
 	if j.CompletedAt != nil {
@@ -138,8 +125,7 @@ func toJob(j *gh.WorkflowJob) expect.Job {
 // Trigger approves the run's pending deployments the token can approve, so every job
 // waiting on those environments starts: a manual job on GitHub is one waiting on an
 // environment's approval. An approval takes no variables.
-func (s source) Trigger(ctx context.Context, _ []expect.Job, _ []workflow.Variable) error {
-	run, _ := s.e.Known()
+func (s source) Trigger(ctx context.Context, run int64, _ []expect.Job, _ []provider.Variable) error {
 	owner, name := s.e.state.owner, s.e.state.name
 	pending, _, err := s.e.client.Actions.GetPendingDeployments(ctx, owner, name, run)
 	if err != nil {

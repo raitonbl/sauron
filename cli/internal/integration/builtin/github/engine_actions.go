@@ -8,8 +8,7 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/internal/workflow"
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
 )
 
 var (
@@ -25,7 +24,7 @@ const dispatchSlack = time.Minute
 // WorkflowIsStartedOnBranch implements `When the workflow is started on the branch`:
 // a workflow dispatch on the branch the scenario works on, or the repository's
 // default branch when the context names none, with the variables as inputs.
-func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, variables notation.Table) (context.Context, error) {
+func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, variables []provider.Variable) (context.Context, error) {
 	project, err := e.state.requireProject()
 	if err != nil {
 		return ctx, err
@@ -41,7 +40,7 @@ func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, variables notation.T
 // WorkflowIsStartedOnCommit implements `When the workflow is started on the commit`.
 // GitHub dispatches on a branch, not a commit: it dispatches on the commit's branch,
 // and fails if that run runs on another commit.
-func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, variables notation.Table) (context.Context, error) {
+func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, variables []provider.Variable) (context.Context, error) {
 	if _, err := e.state.requireProject(); err != nil {
 		return ctx, err
 	}
@@ -71,17 +70,13 @@ func (e *CI) WorkflowIsStartedOnMergeRequest(ctx context.Context) (context.Conte
 // inputs, and returns its run. GitHub returns the run; an older Enterprise Server does
 // not, and the run is then found by its workflow, branch and, when known, commit, and
 // dispatch returns 0.
-func (e *CI) dispatch(ctx context.Context, branch, sha string, variables notation.Table) (int64, error) {
-	inputs, err := readInputs(variables)
-	if err != nil {
-		return 0, err
-	}
+func (e *CI) dispatch(ctx context.Context, branch, sha string, variables []provider.Variable) (int64, error) {
 	wf, err := e.dispatched(ctx)
 	if err != nil {
 		return 0, err
 	}
 	sent := time.Now()
-	body := gh.CreateWorkflowDispatchEventRequest{Ref: branch, Inputs: inputs, ReturnRunDetails: new(true)}
+	body := gh.CreateWorkflowDispatchEventRequest{Ref: branch, Inputs: inputsOf(variables), ReturnRunDetails: new(true)}
 	details, _, err := e.client.Actions.CreateWorkflowDispatchEventByID(ctx, e.state.owner, e.state.name, wf.GetID(), body)
 	if err != nil {
 		return 0, fmt.Errorf("github: dispatch %q on %q: %w", wf.GetName(), branch, err)
@@ -89,7 +84,7 @@ func (e *CI) dispatch(ctx context.Context, branch, sha string, variables notatio
 	if run := details.GetWorkflowRunID(); run != 0 {
 		return run, e.Started(run, wf.GetName(), details.GetHTMLURL())
 	}
-	t := trigger{event: eventDispatch, sha: sha, branch: branch, workflow: wf.GetID(), after: sent.Add(-dispatchSlack)}
+	t := search{event: eventDispatch, sha: sha, branch: branch, workflow: wf.GetID(), after: sent.Add(-dispatchSlack)}
 	e.Expect(t)
 	return 0, nil
 }
@@ -114,19 +109,14 @@ func (e *CI) dispatched(ctx context.Context) (*gh.Workflow, error) {
 	return active[i], nil
 }
 
-// readInputs reads a `with the variables:` table as the inputs of a dispatch; nil when
-// there is none.
-func readInputs(variables notation.Table) (map[string]any, error) {
-	ps, err := workflow.ReadVariables(variables)
-	if err != nil {
-		return nil, fmt.Errorf("github: %w", err)
+// inputsOf is the variables as the inputs of a dispatch; nil when there are none.
+func inputsOf(variables []provider.Variable) map[string]any {
+	if variables == nil {
+		return nil
 	}
-	if ps == nil {
-		return nil, nil
-	}
-	inputs := make(map[string]any, len(ps))
-	for _, p := range ps {
+	inputs := make(map[string]any, len(variables))
+	for _, p := range variables {
 		inputs[p.Name] = p.Value
 	}
-	return inputs, nil
+	return inputs
 }

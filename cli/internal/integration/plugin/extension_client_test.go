@@ -17,7 +17,9 @@ import (
 
 	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
 	"github.com/delfimarime/hecate/plugin-sdk/extension"
-	"github.com/delfimarime/hecate/plugin-sdk/scenario"
+	"github.com/delfimarime/hecate/plugin-sdk/protocol"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
 )
 
 const (
@@ -35,9 +37,9 @@ func (r *registry) Close() error {
 	return r.Called().Error(0)
 }
 
-func (r *registry) Capabilities(ctx context.Context) ([]extension.Expression, error) {
+func (r *registry) Capabilities(ctx context.Context) ([]extension.Capability, error) {
 	args := r.Called(ctx)
-	expressions, _ := args.Get(0).([]extension.Expression)
+	expressions, _ := args.Get(0).([]extension.Capability)
 	return expressions, args.Error(1)
 }
 
@@ -55,7 +57,7 @@ func (r *registry) ImageShouldExist(ctx context.Context, req extension.Request) 
 type bothSides struct {
 	goplugin.NetRPCUnsupportedPlugin
 
-	server *extension.GRPCPlugin
+	server goplugin.GRPCPlugin
 	client extensionPlugin
 }
 
@@ -80,11 +82,11 @@ func connectRelaying(t *testing.T, factory extension.Factory, relay telemetry.Re
 	server, err := extension.NewGRPCPlugin(factory, extension.WithService(registryService, (*registry)(nil)))
 	require.NoError(t, err)
 	client, _ := goplugin.TestPluginGRPCConn(t, false, map[string]goplugin.Plugin{
-		string(extension.KindExtension): &bothSides{server: server, client: extensionPlugin{relay: relay}},
+		string(protocol.KindExtension): &bothSides{server: server, client: extensionPlugin{relay: relay}},
 	})
 	// Close asks the server to shut down (go-plugin's Shutdown RPC), which stops it.
 	t.Cleanup(func() { _ = client.Close() })
-	raw, err := client.Dispense(string(extension.KindExtension))
+	raw, err := client.Dispense(string(protocol.KindExtension))
 	require.NoError(t, err)
 	c, ok := raw.(*extensionClient)
 	require.True(t, ok)
@@ -197,20 +199,27 @@ func TestExtensionClientCapabilities(t *testing.T) {
 	tests := []struct {
 		name    string
 		setup   func(*registry)
-		want    []extension.Expression
-		wantErr bool
+		want    []extension.Capability
+		wantErr string
 	}{
 		{
-			name: "the plugin's expressions",
+			name: "the plugin's capabilities",
 			setup: func(e *registry) {
-				e.On("Capabilities", mock.Anything).Return([]extension.Expression{{Pattern: `the image {string} should exist`, Operation: imagePath}}, nil)
+				e.On("Capabilities", mock.Anything).Return([]extension.Capability{{Expression: expression.MustParse(`the image {string} should exist`), Operation: imagePath}}, nil)
 			},
-			want: []extension.Expression{{Pattern: `the image {string} should exist`, Operation: imagePath}},
+			want: []extension.Capability{{Expression: expression.MustParse(`the image {string} should exist`), Operation: imagePath}},
+		},
+		{
+			name: "a sentence Hecate cannot read",
+			setup: func(e *registry) {
+				e.On("Capabilities", mock.Anything).Return([]extension.Capability{{Expression: expression.Expression{Text: `job {name}`}, Operation: "/acme.v1.Other/Job"}}, nil)
+			},
+			wantErr: `plugin: capabilities: sentence "job {name}": expression: invalid declaration`,
 		},
 		{
 			name:    "the plugin fails",
 			setup:   func(e *registry) { e.On("Capabilities", mock.Anything).Return(nil, errBoom) },
-			wantErr: true,
+			wantErr: "boom",
 		},
 	}
 	for _, tt := range tests {
@@ -224,8 +233,8 @@ func TestExtensionClientCapabilities(t *testing.T) {
 			got, err := c.Capabilities(t.Context())
 
 			// Assert
-			if tt.wantErr {
-				require.Error(t, err)
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
 				return
 			}
 			require.NoError(t, err)
@@ -236,8 +245,8 @@ func TestExtensionClientCapabilities(t *testing.T) {
 
 func TestExtensionClientExecute(t *testing.T) {
 	at := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
-	ref := &scenario.GitRef{Branch: "release/1", SHA: "abc", MergeRequest: scenario.MergeRequest{ID: 7}, Event: scenario.EventPush, At: at}
-	workflow := &scenario.Workflow{ID: "42", URL: "https://ci/42"}
+	ref := &step.GitRef{Branch: "release/1", SHA: "abc", MergeRequest: step.MergeRequest{ID: 7}, Event: step.EventPush, At: at}
+	workflow := &step.Workflow{ID: "42", URL: "https://ci/42"}
 	tests := []struct {
 		name     string
 		req      extension.Request

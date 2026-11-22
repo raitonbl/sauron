@@ -9,7 +9,7 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/worktree"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/worktree"
 )
 
 // host carries out the repository sentences' calls on GitLab, for the worktree. It is
@@ -55,7 +55,7 @@ func (h host) OpenMergeRequest(ctx context.Context, source, target string) (work
 	if err != nil {
 		return worktree.MergeRequest{}, fmt.Errorf("gitlab: merge request from %q into %q: %w", source, target, err)
 	}
-	h.r.state.undo.Push(h.closeMergeRequest(h.r.state.project.ID, mr.IID))
+	h.r.state.undo.PushMergeRequest(h.closeMergeRequest(h.r.state.project.ID, mr.IID))
 	return toMergeRequest(mr), nil
 }
 

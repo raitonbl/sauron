@@ -4,7 +4,7 @@
 // module.
 //
 // GrpcBasedExtensionFactory is the factory of an extension plugin binary: New starts it
-// with none of Hecate's environment, shakes hands with extension.Handshake, and calls
+// with none of Hecate's environment, shakes hands with protocol.Handshake, and calls
 // its Configure RPC before handing back the Extension, a client whose Execute invokes
 // the operation at a Request's Method and whose Close stops the process.
 package plugin

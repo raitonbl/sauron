@@ -5,8 +5,6 @@ import (
 	"fmt"
 
 	gh "github.com/google/go-github/v93/github"
-
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
 )
 
 // errJobArtifacts is returned by a job artifact check: GitHub ties artifacts to runs.
@@ -20,17 +18,12 @@ func (e *CI) WorkflowShouldHaveAnArtifact(ctx context.Context, artifact string) 
 
 // WorkflowShouldHaveTheArtifacts implements `Then the workflow should have the
 // artifacts:` and its table with an artifact column.
-func (e *CI) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts notation.Table) error {
-	names, err := e.ArtifactNames(artifacts)
-	if err != nil {
-		return err //nolint:wrapcheck // already prefixed
-	}
-	return e.AwaitArtifacts(ctx, names, e.artifacts)
+func (e *CI) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts []string) error {
+	return e.AwaitArtifacts(ctx, artifacts, e.artifacts)
 }
 
-// artifacts returns the names of the run's artifacts.
-func (e *CI) artifacts(ctx context.Context) ([]string, error) {
-	run, _ := e.Known()
+// artifacts returns the names of the artifacts of run.
+func (e *CI) artifacts(ctx context.Context, run int64) ([]string, error) {
 	opts := &gh.ListOptions{PerPage: 100}
 	var names []string
 	for {
@@ -56,6 +49,6 @@ func (*CI) JobShouldHaveAnArtifact(context.Context, string, string) error {
 
 // JobShouldHaveTheArtifacts implements `Then job {{.job}} should have the artifacts:`.
 // GitHub does not tie artifacts to a job, so it is an error.
-func (*CI) JobShouldHaveTheArtifacts(context.Context, string, notation.Table) error {
+func (*CI) JobShouldHaveTheArtifacts(context.Context, string, []string) error {
 	return errJobArtifacts
 }

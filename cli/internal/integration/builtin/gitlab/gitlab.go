@@ -8,10 +8,11 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/expect"
-	"github.com/delfimarime/hecate/cli/internal/kit/runs"
-	"github.com/delfimarime/hecate/cli/internal/kit/worktree"
-	"github.com/delfimarime/hecate/cli/internal/workflow"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/worktree"
 )
 
 var (
@@ -20,8 +21,6 @@ var (
 	ErrNoProject = errors.New("gitlab: no project: the scenario needs `Given the project …` first")
 	// ErrUnsupported is returned by a sentence GitLab cannot carry out.
 	ErrUnsupported = errors.New("gitlab: not supported")
-	// ErrNotMet is returned by an expectation that does not hold.
-	ErrNotMet = expect.ErrNotMet
 )
 
 type Repository struct {
@@ -35,26 +34,26 @@ type Repository struct {
 // worktree, the client and the provider's state.
 type CI struct {
 	*Repository
-	expect.Expectations
-	*runs.Tracker[int64, trigger]
+	expect.Expectations[int64]
+	*runs.Tracker[int64, search]
 }
 
-func NewRepository(client *gl.Client, shared workflow.RepositoryState) *Repository {
+func NewRepository(client *gl.Client, shared provider.RepositoryState) *Repository {
 	r := &Repository{client: client, state: &State{}}
 	r.Worktree = worktree.New(host{r}, shared, worktree.Config{Prefix: "gitlab"})
 	return r
 }
 
 // Cleanup undoes what the scenario created, the last first: it cancels the pipelines
-// still running, closes the merge requests it opened and deletes the branches it
-// created. The CI shares it, with the repository's state.
-func (r *Repository) Cleanup(ctx context.Context) error {
-	return r.state.undo.Run(ctx)
+// still running and deletes the branches it created, and closes the merge requests it
+// opened when opts asks for it. The CI shares it, with the repository's state.
+func (r *Repository) Cleanup(ctx context.Context, opts undo.Options) error {
+	return r.state.undo.Run(ctx, opts)
 }
 
-func NewCI(client *gl.Client, shared workflow.CIState) *CI {
+func NewCI(client *gl.Client, shared provider.CIState) *CI {
 	c := &CI{Repository: NewRepository(client, shared)}
-	c.Expectations = expect.New("gitlab", source{c})
-	c.Tracker = runs.NewWithFinder[int64, trigger](finder{c}, shared, runs.Config{Prefix: "gitlab"})
+	c.Tracker = runs.NewWithFinder[int64, search](finder{c}, shared, runs.Config{Prefix: "gitlab"})
+	c.Expectations = expect.New[int64]("gitlab", c.Tracker, source{c})
 	return c
 }

@@ -8,8 +8,8 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/runs"
-	"github.com/delfimarime/hecate/plugin-sdk/scenario"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
 // GitHub's names for the events that start a run.
@@ -19,10 +19,10 @@ const (
 	eventDispatch    = "workflow_dispatch"
 )
 
-// trigger is how to find the run an action caused: by its event and its head commit,
+// search is how to find the run an action caused: by its event and its head commit,
 // created after the action by GitHub's clock; a dispatch also by its workflow and
 // branch.
-type trigger struct {
+type search struct {
 	event string
 	// sha is the run's head commit; empty for a dispatch on a branch.
 	sha string
@@ -45,27 +45,27 @@ func (f finder) Require() error {
 	return err
 }
 
-func (finder) Trigger(ref scenario.GitRef) trigger {
-	if ref.Event == scenario.EventMergeRequest {
-		return trigger{event: eventPullRequest, sha: ref.SHA, after: ref.At}
+func (finder) Search(ref step.GitRef) search {
+	if ref.Event == step.EventMergeRequest {
+		return search{event: eventPullRequest, sha: ref.SHA, after: ref.At}
 	}
-	return trigger{event: eventPush, sha: ref.SHA}
+	return search{event: eventPush, sha: ref.SHA}
 }
 
 // Find lists the runs of t's event and commit created since t, of its workflow when
 // it names one.
-func (f finder) Find(ctx context.Context, t trigger) ([]runs.Run[int64], error) {
+func (f finder) Find(ctx context.Context, t search) ([]runs.Candidate[int64], error) {
 	opts := &gh.ListWorkflowRunsOptions{Event: t.event, HeadSHA: t.sha, Branch: t.branch, PerPage: 100}
 	list, _, err := f.e.client.Actions.ListRepositoryWorkflowRuns(ctx, f.e.state.owner, f.e.state.name, opts)
 	if err != nil {
 		return nil, fmt.Errorf("github: runs of %s %s: %w", t.event, t.sha, err)
 	}
-	var found []runs.Run[int64]
+	var found []runs.Candidate[int64]
 	for _, r := range list.WorkflowRuns {
 		if t.workflow != 0 && r.GetWorkflowID() != t.workflow || r.GetCreatedAt().Before(t.after) {
 			continue
 		}
-		found = append(found, runs.Run[int64]{ID: r.GetID(), Name: r.GetName(), URL: r.GetHTMLURL()})
+		found = append(found, runs.Candidate[int64]{ID: r.GetID(), Name: r.GetName(), URL: r.GetHTMLURL()})
 	}
 	return found, nil
 }

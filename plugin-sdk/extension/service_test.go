@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+
+	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
 )
 
 // registry is an extension with one operation, as a plugin author writes it.
@@ -31,41 +33,6 @@ func registryService(t *testing.T) service {
 	s, err := newService("acme.registry.v1.RegistryService", reflect.TypeFor[*registry]())
 	require.NoError(t, err)
 	return s
-}
-
-func TestWithService(t *testing.T) {
-	tests := []struct {
-		name    string
-		service string
-		ext     Extension
-		want    []string
-		wantErr bool
-	}{
-		{name: "the type's operations, nothing else", service: "acme.registry.v1.RegistryService", ext: (*registry)(nil), want: []string{"ImageShouldExist"}},
-		{name: "no name", ext: (*registry)(nil), wantErr: true},
-		{name: "no type", service: "acme.registry.v1.RegistryService", wantErr: true},
-		{name: "a type without operations", service: "acme.registry.v1.RegistryService", ext: (*MockBasedExtension)(nil), wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			var o options
-
-			// Act
-			WithService(tt.service, tt.ext)(&o)
-
-			// Assert
-			if tt.wantErr {
-				assert.NotEmpty(t, o.errs)
-				assert.Empty(t, o.services)
-				return
-			}
-			require.Empty(t, o.errs)
-			require.Len(t, o.services, 1)
-			assert.Equal(t, tt.service, o.services[0].name)
-			assert.Equal(t, tt.want, o.services[0].operations)
-		})
-	}
 }
 
 func TestServiceCheck(t *testing.T) {
@@ -193,7 +160,7 @@ func TestOperationWithParameters(t *testing.T) {
 			},
 		},
 		{name: "too few values", arguments: []any{"x:1.0"}, setup: func(*sizes) {}, wantErr: "takes 2 values, got 1"},
-		{name: "a value of another type", arguments: []any{"x:1.0", "big"}, setup: func(*sizes) {}, wantErr: "value 1: notation: a string cannot be a int"},
+		{name: "a value of another type", arguments: []any{"x:1.0", "big"}, setup: func(*sizes) {}, wantErr: "value 1: step: a string cannot be a int"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -223,14 +190,13 @@ func TestServiceAccepts(t *testing.T) {
 		wantErr string
 	}{
 		{name: "parameters that take the values", path: sizePath, pattern: "the image {string} should be at most {size}"},
-		{name: "another service's operation", path: imagePath, pattern: "anything {name}"},
+		{name: "another service's operation", path: imagePath, pattern: "anything {bool}"},
 		{name: "a parameter of another type", path: sizePath, pattern: "the image {string} should be at most {duration}", wantErr: "{duration} cannot be a int"},
-		{name: "a bad declaration", path: sizePath, pattern: "the image {name}", wantErr: "unknown placeholder {name}"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			err := sizeService(t).accepts(tt.path, tt.pattern)
+			err := sizeService(t).accepts(tt.path, expression.MustParse(tt.pattern))
 
 			// Assert
 			if tt.wantErr != "" {

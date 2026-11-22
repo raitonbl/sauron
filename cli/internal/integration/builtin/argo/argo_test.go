@@ -11,11 +11,10 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
 	"github.com/delfimarime/hecate/cli/internal/integration/state"
-	"github.com/delfimarime/hecate/cli/internal/kit/undo"
-	"github.com/delfimarime/hecate/cli/internal/workflow"
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
-	"github.com/delfimarime/hecate/plugin-sdk/scenario"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
 const (
@@ -56,10 +55,15 @@ func newWorkflowEngine(t *testing.T) (*Engine, *MockBasedClient) {
 	return e, c
 }
 
-// using names the workflow template the scenario uses.
+// using names the workflow template the scenario uses, unless name is empty.
 func using(t *testing.T, e *Engine, name string) {
 	t.Helper()
-	_, err := e.UsingWorkflow(t.Context(), name)
+	if name == "" {
+		return
+	}
+	g, err := step.ParseGlob(name)
+	require.NoError(t, err)
+	_, err = e.UsingWorkflow(t.Context(), g)
 	require.NoError(t, err)
 }
 
@@ -72,11 +76,6 @@ func inBubble(t *testing.T, f func(t *testing.T, ctx context.Context)) {
 		defer cancel()
 		f(t, ctx)
 	})
-}
-
-// gherkinTable builds a sentence table from its rows, the header first.
-func gherkinTable(rows ...[]string) notation.Table {
-	return notation.Table{Header: rows[0], Rows: rows[1:]}
 }
 
 // wf is testWorkflow in phase, with nodes keyed by their IDs.
@@ -101,7 +100,7 @@ func TestEngineImplementsTheContract(t *testing.T) {
 	var got any = e
 
 	// Assert
-	assert.Implements(t, (*workflow.Engine)(nil), got)
+	assert.Implements(t, (*provider.Engine)(nil), got)
 }
 
 func TestEngineRejectsCanceled(t *testing.T) {
@@ -121,7 +120,7 @@ func TestEngineRejectsAStage(t *testing.T) {
 	e, _ := newWorkflowEngine(t)
 
 	// Act
-	err := e.JobsShouldBe(t.Context(), gherkinTable([]string{"name", "stage"}, []string{"build", "test"}))
+	err := e.JobsShouldBe(t.Context(), []provider.JobRow{{Name: "build", Stage: "test"}})
 
 	// Assert
 	require.ErrorIs(t, err, ErrUnsupported)
@@ -184,7 +183,7 @@ func TestRecorderRecordUndoesTheRunningWorkflow(t *testing.T) {
 			tt.setup(c)
 
 			// Act
-			err := e.Cleanup(t.Context())
+			err := e.Cleanup(t.Context(), undo.Options{})
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -197,7 +196,7 @@ func TestEngineIgnoresGitEvents(t *testing.T) {
 	s := openState(t)
 	e, _ := newEngineOn(t, s)
 	require.NoError(t, e.Started(testWorkflow, "", ""))
-	require.NoError(t, s.WithGitRef(scenario.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: scenario.EventPush}))
+	require.NoError(t, s.WithGitRef(step.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: step.EventPush}))
 
 	// Act
 	err := e.Require()

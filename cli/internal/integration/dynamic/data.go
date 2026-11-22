@@ -4,15 +4,15 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
-	"github.com/delfimarime/hecate/plugin-sdk/scenario"
+	"github.com/delfimarime/hecate/cli/internal/integration/binding"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
 // Source is what the data is read of: the State of a scenario.
 type Source interface {
 	Snapshot() map[string]any
-	GitRef() (scenario.GitRef, bool)
-	Workflow() (scenario.Workflow, bool)
+	GitRef() (step.GitRef, bool)
+	Workflow() (step.Workflow, bool)
 }
 
 // data is what dynamic values are filled from, as the State stands: one entry per
@@ -71,7 +71,7 @@ func formattedValues(s Source) (map[string]any, error) {
 	snapshot := s.Snapshot()
 	out := make(map[string]any, len(snapshot))
 	for k, v := range snapshot {
-		text, err := notation.Format(v)
+		text, err := binding.Format(v)
 		if err != nil {
 			return nil, fmt.Errorf("state: value %q: %w", k, err)
 		}

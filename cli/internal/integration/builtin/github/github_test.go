@@ -14,10 +14,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
 	"github.com/delfimarime/hecate/cli/internal/integration/state"
-	"github.com/delfimarime/hecate/cli/internal/kit/undo"
-	"github.com/delfimarime/hecate/cli/internal/workflow"
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
 // The repository every test works on, and its API path.
@@ -136,10 +136,15 @@ func expectCanceled(f *fakeGitHub) {
 	f.on("POST", "/actions/runs/901/cancel", http.StatusAccepted, map[string]any{})
 }
 
-// using names the workflow the scenario uses.
+// using names the workflow the scenario uses, unless name is empty.
 func using(t *testing.T, e *CI, name string) {
 	t.Helper()
-	_, err := e.UsingWorkflow(t.Context(), name)
+	if name == "" {
+		return
+	}
+	g, err := step.ParseGlob(name)
+	require.NoError(t, err)
+	_, err = e.UsingWorkflow(t.Context(), g)
 	require.NoError(t, err)
 }
 
@@ -162,11 +167,6 @@ func inBubble(t *testing.T, f func(t *testing.T, ctx context.Context)) {
 	})
 }
 
-// gherkinTable builds a sentence table from its rows, the header first.
-func gherkinTable(rows ...[]string) notation.Table {
-	return notation.Table{Header: rows[0], Rows: rows[1:]}
-}
-
 func TestContracts(t *testing.T) {
 	// Arrange
 	client := newFake(t).client
@@ -175,9 +175,9 @@ func TestContracts(t *testing.T) {
 	r, c := NewRepository(client, openState(t)), NewCI(client, openState(t))
 
 	// Assert
-	assert.Implements(t, (*workflow.Repository)(nil), r)
-	assert.NotImplements(t, (*workflow.GitEngine)(nil), r, "a repository alone has no CI")
-	assert.Implements(t, (*workflow.GitEngine)(nil), c)
+	assert.Implements(t, (*provider.Repository)(nil), r)
+	assert.NotImplements(t, (*provider.GitEngine)(nil), r, "a repository alone has no CI")
+	assert.Implements(t, (*provider.GitEngine)(nil), c)
 }
 
 func TestIsNotFound(t *testing.T) {

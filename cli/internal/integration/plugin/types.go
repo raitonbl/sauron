@@ -7,7 +7,7 @@ import (
 
 	"github.com/delfimarime/hecate/cli/internal/integration/binding"
 	"github.com/delfimarime/hecate/plugin-sdk/extension"
-	"github.com/delfimarime/hecate/plugin-sdk/scenario"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
 type Registry interface {
@@ -19,9 +19,9 @@ type Registry interface {
 
 // Shared is what a plugin's sentence reads and writes of its scenario's State.
 type Shared interface {
-	scenario.Values
-	GitRef() (scenario.GitRef, bool)
-	Workflow() (scenario.Workflow, bool)
+	step.Values
+	GitRef() (step.GitRef, bool)
+	Workflow() (step.Workflow, bool)
 }
 
 // ExtensionFactory starts an extension plugin; GrpcBasedExtensionFactory is the one

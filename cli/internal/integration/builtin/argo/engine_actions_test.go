@@ -8,23 +8,22 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/runs"
-	"github.com/delfimarime/hecate/cli/internal/kit/table"
-	"github.com/delfimarime/hecate/cli/internal/kit/watch"
-
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
-	"github.com/delfimarime/hecate/plugin-sdk/scenario"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
+	"github.com/delfimarime/hecate/plugin-sdk/pkg/watch"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
 var templates = []string{"ci", "release-main", "release-hotfix"}
 
 func TestEngineWorkflowIsStarted(t *testing.T) {
-	pushed := scenario.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: scenario.EventPush}
+	pushed := step.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: step.EventPush}
 	tests := []struct {
 		name      string
 		onCommit  bool
 		using     string
-		variables notation.Table
+		variables []provider.Variable
 		want      []string
 	}{
 		{name: "on the branch", using: "ci", want: []string{"git-ref=develop"}},
@@ -32,7 +31,7 @@ func TestEngineWorkflowIsStarted(t *testing.T) {
 		{
 			name:      "with variables, in the table's order",
 			using:     "c*",
-			variables: gherkinTable([]string{"name", "value"}, []string{"TARGET", "staging"}, []string{"DRY_RUN", "true"}),
+			variables: []provider.Variable{{Name: "TARGET", Value: "staging"}, {Name: "DRY_RUN", Value: "true"}},
 			want:      []string{"git-ref=develop", "TARGET=staging", "DRY_RUN=true"},
 		},
 	}
@@ -62,7 +61,7 @@ func TestEngineWorkflowIsStarted(t *testing.T) {
 			assert.Equal(t, testWorkflow, name)
 			c.On("Workflow", mock.Anything, testWorkflow).Return(wf("Running"), nil)
 			c.On("Stop", mock.Anything, testWorkflow).Return(nil)
-			require.NoError(t, e.Cleanup(ctx), "cleanup stops the submitted workflow")
+			require.NoError(t, e.Cleanup(ctx, undo.Options{}), "cleanup stops the submitted workflow")
 		})
 	}
 }
@@ -71,43 +70,42 @@ func TestEngineWorkflowIsStartedRejections(t *testing.T) {
 	tests := []struct {
 		name      string
 		onCommit  bool
-		ref       scenario.GitRef
+		ref       step.GitRef
 		using     string
-		variables notation.Table
+		variables []provider.Variable
 		setup     func(*MockBasedClient)
 		wantErr   error
 	}{
-		{name: "no branch", wantErr: runs.ErrNoBranch},
-		{name: "no commit", onCommit: true, ref: scenario.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
-		{name: "a bad table", ref: scenario.GitRef{Branch: "develop"}, variables: gherkinTable([]string{"key"}), wantErr: table.ErrInvalid},
+		{name: "no branch", wantErr: runs.ErrNoStartBranch},
+		{name: "no commit", onCommit: true, ref: step.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
 		{
 			name:      "the parameters set the refParameter",
-			ref:       scenario.GitRef{Branch: "develop"},
-			variables: gherkinTable([]string{"name", "value"}, []string{testRef, "main"}),
+			ref:       step.GitRef{Branch: "develop"},
+			variables: []provider.Variable{{Name: testRef, Value: "main"}},
 			wantErr:   ErrRefParameter,
 		},
 		{
 			name:    "more than one template",
-			ref:     scenario.GitRef{Branch: "develop"},
+			ref:     step.GitRef{Branch: "develop"},
 			setup:   func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(templates, nil) },
 			wantErr: runs.ErrAmbiguousWorkflow,
 		},
 		{
 			name:    "no template",
-			ref:     scenario.GitRef{Branch: "develop"},
+			ref:     step.GitRef{Branch: "develop"},
 			using:   "deploy",
 			setup:   func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(templates, nil) },
 			wantErr: runs.ErrNoWorkflowMatches,
 		},
 		{
 			name:    "the templates cannot be listed",
-			ref:     scenario.GitRef{Branch: "develop"},
+			ref:     step.GitRef{Branch: "develop"},
 			setup:   func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(nil, errArgo) },
 			wantErr: errArgo,
 		},
 		{
 			name:  "the submission fails",
-			ref:   scenario.GitRef{Branch: "develop"},
+			ref:   step.GitRef{Branch: "develop"},
 			using: "ci",
 			setup: func(c *MockBasedClient) {
 				c.On("Templates", mock.Anything).Return(templates, nil)
@@ -138,7 +136,7 @@ func TestEngineWorkflowIsStartedRejections(t *testing.T) {
 			require.ErrorIs(t, err, tt.wantErr)
 			_, known := e.Known()
 			assert.False(t, known)
-			require.NoError(t, e.Cleanup(t.Context()), "nothing to undo")
+			require.NoError(t, e.Cleanup(t.Context(), undo.Options{}), "nothing to undo")
 		})
 	}
 }
@@ -147,7 +145,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 	approve := Node{ID: "a", DisplayName: "approve", Type: nodeSuspend, Phase: "Running"}
 	tests := []struct {
 		name      string
-		variables notation.Table
+		variables []provider.Variable
 		node      Node
 		setup     func(*MockBasedClient)
 		wantErr   error
@@ -159,7 +157,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 		},
 		{
 			name:      "supplies the variables first",
-			variables: gherkinTable([]string{"name", "value"}, []string{"approver", "qa"}),
+			variables: []provider.Variable{{Name: "approver", Value: "qa"}},
 			node:      approve,
 			setup: func(c *MockBasedClient) {
 				set := c.On("SetOutputs", mock.Anything, testWorkflow, "a", map[string]string{"approver": "qa"}).Return(nil)
@@ -169,7 +167,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 		{name: "the step never waits", node: pod("a", "approve", "Running"), wantErr: watch.ErrExpired},
 		{
 			name:      "the variables cannot be set",
-			variables: gherkinTable([]string{"name", "value"}, []string{"approver", "qa"}),
+			variables: []provider.Variable{{Name: "approver", Value: "qa"}},
 			node:      approve,
 			setup: func(c *MockBasedClient) {
 				c.On("SetOutputs", mock.Anything, testWorkflow, "a", mock.Anything).Return(errArgo)
@@ -201,15 +199,4 @@ func TestEngineUserTriggersJob(t *testing.T) {
 			})
 		})
 	}
-}
-
-func TestEngineUserTriggersJobRejectsABadTable(t *testing.T) {
-	// Arrange
-	e, _ := newWorkflowEngine(t)
-
-	// Act
-	_, err := e.UserTriggersJob(t.Context(), "approve", gherkinTable([]string{"key"}))
-
-	// Assert
-	require.ErrorIs(t, err, table.ErrInvalid)
 }

@@ -5,8 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/hecate/cli/internal/workflow"
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
 )
 
 var (
@@ -18,7 +17,7 @@ var (
 // WorkflowIsStartedOnBranch implements `When the workflow is started on the branch`:
 // it submits the workflow template with the branch the repository recorded in its
 // refParameter, and the parameters as its parameters.
-func (e *Engine) WorkflowIsStartedOnBranch(ctx context.Context, variables notation.Table) (context.Context, error) {
+func (e *Engine) WorkflowIsStartedOnBranch(ctx context.Context, variables []provider.Variable) (context.Context, error) {
 	branch, err := e.StartBranch(nil, "") // Argo knows no repository, so no default branch
 	if err != nil {
 		return ctx, err //nolint:wrapcheck // the tracker's own error, already prefixed
@@ -28,7 +27,7 @@ func (e *Engine) WorkflowIsStartedOnBranch(ctx context.Context, variables notati
 
 // WorkflowIsStartedOnCommit implements `When the workflow is started on the commit`:
 // the same, with the commit's SHA, so the workflow runs on exactly that commit.
-func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, variables notation.Table) (context.Context, error) {
+func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, variables []provider.Variable) (context.Context, error) {
 	ref, err := e.StartCommit()
 	if err != nil {
 		return ctx, err //nolint:wrapcheck // the tracker's own error, already prefixed
@@ -38,13 +37,9 @@ func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, variables notati
 
 // submit submits the workflow template the scenario uses, with ref in the
 // refParameter, and makes the workflow the one the expectations refer to.
-func (e *Engine) submit(ctx context.Context, ref string, variables notation.Table) error {
-	ps, err := readVariables(variables)
-	if err != nil {
-		return err
-	}
+func (e *Engine) submit(ctx context.Context, ref string, variables []provider.Variable) error {
 	parameters := []string{e.refParameter + "=" + ref}
-	for _, p := range ps {
+	for _, p := range variables {
 		if p.Name == e.refParameter {
 			return fmt.Errorf("%w: %q", ErrRefParameter, e.refParameter)
 		}
@@ -73,13 +68,4 @@ func (e *Engine) template(ctx context.Context) (string, error) {
 		return "", err //nolint:wrapcheck // the tracker's own error, already prefixed
 	}
 	return names[i], nil
-}
-
-// readVariables reads a `with the variables:` table; nil when there is none.
-func readVariables(variables notation.Table) ([]workflow.Variable, error) {
-	ps, err := workflow.ReadVariables(variables)
-	if err != nil {
-		return nil, fmt.Errorf("argo: %w", err)
-	}
-	return ps, nil
 }

@@ -6,8 +6,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/expect"
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
 )
 
 // Artifacts are checked by name: the workflow's are its global outputs, a step's its
@@ -21,12 +20,8 @@ func (e *Engine) WorkflowShouldHaveAnArtifact(ctx context.Context, artifact stri
 
 // WorkflowShouldHaveTheArtifacts implements `Then the workflow should have the
 // artifacts:` and its table with an artifact column.
-func (e *Engine) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts notation.Table) error {
-	names, err := e.ArtifactNames(artifacts)
-	if err != nil {
-		return err //nolint:wrapcheck // already prefixed
-	}
-	return e.AwaitArtifacts(ctx, names, e.workflowArtifacts)
+func (e *Engine) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts []string) error {
+	return e.AwaitArtifacts(ctx, artifacts, e.workflowArtifacts)
 }
 
 // JobShouldHaveAnArtifact implements `Then job {{.job}} should have an artifact
@@ -37,20 +32,16 @@ func (e *Engine) JobShouldHaveAnArtifact(ctx context.Context, job, artifact stri
 
 // JobShouldHaveTheArtifacts implements `Then job {{.job}} should have the artifacts:`
 // and its table with an artifact column.
-func (e *Engine) JobShouldHaveTheArtifacts(ctx context.Context, job string, artifacts notation.Table) error {
-	names, err := e.ArtifactNames(artifacts)
-	if err != nil {
-		return err //nolint:wrapcheck // already prefixed
-	}
-	return e.jobShouldHaveArtifacts(ctx, job, names)
+func (e *Engine) JobShouldHaveTheArtifacts(ctx context.Context, job string, artifacts []string) error {
+	return e.jobShouldHaveArtifacts(ctx, job, artifacts)
 }
 
 func (e *Engine) jobShouldHaveArtifacts(ctx context.Context, job string, names []string) error {
-	return e.AwaitJobs(ctx, job, func(jobs []expect.Job) (string, bool, error) {
+	return e.AwaitJobs(ctx, job, func(name string, jobs []expect.Job) (string, bool, error) {
 		if pending, done, err := expect.AllFinished(jobs); err != nil || !done {
 			return pending, false, err
 		}
-		wf, err := e.workflow(ctx)
+		wf, err := e.client.Workflow(ctx, name)
 		if err != nil {
 			return "", false, err //nolint:wrapcheck // the client's own error, already prefixed
 		}
@@ -59,7 +50,7 @@ func (e *Engine) jobShouldHaveArtifacts(ctx context.Context, job string, names [
 			have := artifactNames(wf.Status.Nodes[j.Key].Outputs)
 			for _, n := range names {
 				if !slices.Contains(have, n) {
-					missing = append(missing, fmt.Errorf("%w: job %s has no artifact %q", ErrNotMet, j.Name, n))
+					missing = append(missing, fmt.Errorf("%w: job %s has no artifact %q", expect.ErrNotMet, j.Name, n))
 				}
 			}
 		}
@@ -68,8 +59,8 @@ func (e *Engine) jobShouldHaveArtifacts(ctx context.Context, job string, names [
 }
 
 // workflowArtifacts lists the names of the workflow's output artifacts.
-func (e *Engine) workflowArtifacts(ctx context.Context) ([]string, error) {
-	wf, err := e.workflow(ctx)
+func (e *Engine) workflowArtifacts(ctx context.Context, name string) ([]string, error) {
+	wf, err := e.client.Workflow(ctx, name)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // the client's own error, already prefixed
 	}

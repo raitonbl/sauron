@@ -7,8 +7,7 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/workflow"
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
 )
 
 var (
@@ -20,7 +19,7 @@ var (
 // WorkflowIsStartedOnBranch implements `When the workflow is started on the branch`:
 // it creates a pipeline on the branch the scenario works on, or the project's default
 // branch when the context names none, with the variables.
-func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, variables notation.Table) (context.Context, error) {
+func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, variables []provider.Variable) (context.Context, error) {
 	project, err := e.state.requireProject()
 	if err != nil {
 		return ctx, err
@@ -39,7 +38,7 @@ func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, variables notation.T
 // WorkflowIsStartedOnCommit implements `When the workflow is started on the commit`.
 // GitLab starts pipelines on a branch, not a commit: it creates one on the commit's
 // branch, and fails if that pipeline runs on another commit.
-func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, variables notation.Table) (context.Context, error) {
+func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, variables []provider.Variable) (context.Context, error) {
 	project, err := e.state.requireProject()
 	if err != nil {
 		return ctx, err
@@ -77,15 +76,11 @@ func (e *CI) WorkflowIsStartedOnMergeRequest(ctx context.Context) (context.Conte
 }
 
 // createPipeline creates a pipeline of project on branch, with the variables.
-func (e *CI) createPipeline(ctx context.Context, project *gl.Project, branch string, variables notation.Table) (*gl.Pipeline, error) {
-	ps, err := readVariables(variables)
-	if err != nil {
-		return nil, err
-	}
+func (e *CI) createPipeline(ctx context.Context, project *gl.Project, branch string, variables []provider.Variable) (*gl.Pipeline, error) {
 	opts := &gl.CreatePipelineOptions{Ref: new(branch)}
-	if ps != nil {
-		pv := make([]*gl.PipelineVariableOptions, 0, len(ps))
-		for _, p := range ps {
+	if variables != nil {
+		pv := make([]*gl.PipelineVariableOptions, 0, len(variables))
+		for _, p := range variables {
 			pv = append(pv, &gl.PipelineVariableOptions{Key: new(p.Name), Value: new(p.Value)})
 		}
 		opts.Variables = &pv
@@ -95,13 +90,4 @@ func (e *CI) createPipeline(ctx context.Context, project *gl.Project, branch str
 		return nil, fmt.Errorf("gitlab: pipeline on %q: %w", branch, err)
 	}
 	return p, nil
-}
-
-// readVariables reads a `with the variables:` table.
-func readVariables(t notation.Table) ([]workflow.Variable, error) {
-	ps, err := workflow.ReadVariables(t)
-	if err != nil {
-		return nil, fmt.Errorf("gitlab: %w", err)
-	}
-	return ps, nil
 }

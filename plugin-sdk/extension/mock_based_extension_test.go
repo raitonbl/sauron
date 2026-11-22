@@ -16,8 +16,8 @@ func (m *MockBasedExtension) Close() error {
 	return m.Called().Error(0)
 }
 
-func (m *MockBasedExtension) Capabilities(ctx context.Context) ([]Expression, error) {
+func (m *MockBasedExtension) Capabilities(ctx context.Context) ([]Capability, error) {
 	args := m.Called(ctx)
-	expressions, _ := args.Get(0).([]Expression)
+	expressions, _ := args.Get(0).([]Capability)
 	return expressions, args.Error(1)
 }

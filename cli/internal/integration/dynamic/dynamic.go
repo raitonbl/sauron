@@ -1,6 +1,6 @@
 // Package dynamic fills the dynamic values of a sentence, Go templates such as
 // {{ .Git.Commit.ShortSHA | upper }}, from a scenario's State. It is the
-// notation.Resolver Hecate binds every sentence with.
+// binding.Resolver Hecate binds every sentence with.
 package dynamic
 
 import (
@@ -14,7 +14,7 @@ import (
 	"text/template/parse"
 	"unicode/utf8"
 
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
+	"github.com/delfimarime/hecate/cli/internal/integration/binding"
 )
 
 // ErrTemplate is returned for a dynamic value that is not one: logic, an unknown
@@ -49,7 +49,7 @@ var parsed sync.Map
 
 // Resolver fills a text's dynamic values from s, as it stands when the step runs, and
 // rc. A text without {{ is returned as it is.
-func Resolver(s Source, rc RunContext) notation.Resolver {
+func Resolver(s Source, rc RunContext) binding.Resolver {
 	return func(_ context.Context, text string) (string, error) {
 		if !strings.Contains(text, "{{") {
 			return text, nil

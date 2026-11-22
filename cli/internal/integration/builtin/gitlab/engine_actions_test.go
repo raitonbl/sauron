@@ -10,32 +10,31 @@ import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/runs"
-	"github.com/delfimarime/hecate/cli/internal/kit/table"
-	"github.com/delfimarime/hecate/cli/internal/kit/worktree"
-
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
-	"github.com/delfimarime/hecate/plugin-sdk/scenario"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/worktree"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
 func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 	tests := []struct {
 		name      string
-		ref       *scenario.GitRef
-		variables notation.Table
+		ref       *step.GitRef
+		variables []provider.Variable
 		want      *gl.CreatePipelineOptions
 	}{
 		{name: "on the default branch", want: &gl.CreatePipelineOptions{Ref: new("main")}},
-		{name: "on the branch the repository recorded", ref: &scenario.GitRef{Branch: "develop"}, want: &gl.CreatePipelineOptions{Ref: new("develop")}},
-		{name: "on the merge request's source branch", ref: &scenario.GitRef{Branch: "feature", MergeRequest: scenario.MergeRequest{ID: 42}}, want: &gl.CreatePipelineOptions{Ref: new("feature")}},
+		{name: "on the branch the repository recorded", ref: &step.GitRef{Branch: "develop"}, want: &gl.CreatePipelineOptions{Ref: new("develop")}},
+		{name: "on the merge request's source branch", ref: &step.GitRef{Branch: "feature", MergeRequest: step.MergeRequest{ID: 42}}, want: &gl.CreatePipelineOptions{Ref: new("feature")}},
 		{
 			name: "after a push, in place of the push's workflow",
-			ref:  &scenario.GitRef{Branch: "develop", SHA: testSHA, Event: scenario.EventPush},
+			ref:  &step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush},
 			want: &gl.CreatePipelineOptions{Ref: new("develop")},
 		},
 		{
 			name:      "with variables",
-			variables: gherkinTable([]string{"name", "value"}, []string{"TARGET", "staging"}, []string{"DRY_RUN", ""}),
+			variables: []provider.Variable{{Name: "TARGET", Value: "staging"}, {Name: "DRY_RUN"}},
 			want: &gl.CreatePipelineOptions{Ref: new("main"), Variables: &[]*gl.PipelineVariableOptions{
 				{Key: new("TARGET"), Value: new("staging")},
 				{Key: new("DRY_RUN"), Value: new("")},
@@ -61,7 +60,7 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 			require.NoError(t, api.Require())
 			assert.Equal(t, testPipeline, pipelineOf(t, api), "the started workflow spends the earlier event")
 			expectCanceled(tc)
-			require.NoError(t, api.Cleanup(t.Context()), "cleanup cancels the started pipeline")
+			require.NoError(t, api.Cleanup(t.Context(), undo.Options{}), "cleanup cancels the started pipeline")
 		})
 	}
 }
@@ -74,34 +73,23 @@ func TestEngineWorkflowIsStartedOnANewBranchNotYetCreated(t *testing.T) {
 	require.NoError(t, err)
 
 	// Act
-	_, err = api.WorkflowIsStartedOnBranch(t.Context(), notation.Table{})
+	_, err = api.WorkflowIsStartedOnBranch(t.Context(), nil)
 
 	// Assert
 	require.ErrorIs(t, err, worktree.ErrBranchNotCreated)
 }
 
-func TestEngineWorkflowIsStartedOnBranchRejectsATable(t *testing.T) {
-	// Arrange
-	api, _ := newEngine(t)
-
-	// Act
-	_, err := api.WorkflowIsStartedOnBranch(t.Context(), gherkinTable([]string{"key", "value"}))
-
-	// Assert
-	require.ErrorIs(t, err, table.ErrInvalid)
-}
-
 func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
-	pushed := scenario.GitRef{Branch: "develop", SHA: testSHA, Event: scenario.EventPush}
+	pushed := step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush}
 	tests := []struct {
 		name    string
-		ref     *scenario.GitRef
+		ref     *step.GitRef
 		sha     string
 		wantErr error
 	}{
 		{name: "the commit is the head of its branch", ref: &pushed, sha: testSHA},
 		{name: "the branch moved on", ref: &pushed, sha: "another", wantErr: runs.ErrCommitNotHead},
-		{name: "no commit", ref: &scenario.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
+		{name: "no commit", ref: &step.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
 		{name: "nothing recorded", wantErr: runs.ErrNoCommit},
 	}
 	for _, tt := range tests {
@@ -118,28 +106,28 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 			}
 
 			// Act
-			_, err := api.WorkflowIsStartedOnCommit(t.Context(), notation.Table{})
+			_, err := api.WorkflowIsStartedOnCommit(t.Context(), nil)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
 			if tt.sha != "" {
 				assert.Equal(t, testPipeline, pipelineOf(t, api))
 				expectCanceled(tc)
-				require.NoError(t, api.Cleanup(t.Context()), "undone either way")
+				require.NoError(t, api.Cleanup(t.Context(), undo.Options{}), "undone either way")
 			}
 		})
 	}
 }
 
 func TestEngineWorkflowIsStartedOnMergeRequest(t *testing.T) {
-	mr := &scenario.GitRef{Branch: "feature", MergeRequest: scenario.MergeRequest{ID: 42}}
+	mr := &step.GitRef{Branch: "feature", MergeRequest: step.MergeRequest{ID: 42}}
 	tests := []struct {
 		name    string
-		ref     *scenario.GitRef
+		ref     *step.GitRef
 		wantErr error
 	}{
 		{name: "the merge request's pipeline", ref: mr},
-		{name: "no merge request", ref: &scenario.GitRef{Branch: "develop"}, wantErr: ErrNoMergeRequest},
+		{name: "no merge request", ref: &step.GitRef{Branch: "develop"}, wantErr: ErrNoMergeRequest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -168,7 +156,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 	tests := []struct {
 		name      string
 		job       string
-		variables notation.Table
+		variables []provider.Variable
 		polls     [][]*gl.Job
 		wantPlay  map[int64]*gl.PlayJobOptions
 		wantErr   error
@@ -182,7 +170,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 		{
 			name:      "with variables",
 			job:       "deploy",
-			variables: gherkinTable([]string{"name", "value"}, []string{"TARGET", "staging"}),
+			variables: []provider.Variable{{Name: "TARGET", Value: "staging"}},
 			polls:     [][]*gl.Job{{deploy("manual")}},
 			wantPlay: map[int64]*gl.PlayJobOptions{5: {JobVariablesAttributes: &[]*gl.JobVariableOptions{
 				{Key: new("TARGET"), Value: new("staging")},

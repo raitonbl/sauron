@@ -6,26 +6,26 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/workflow"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
 )
 
 func TestToStatus(t *testing.T) {
 	tests := []struct {
 		native string
-		want   workflow.Status
+		want   provider.Status
 	}{
-		{"created", workflow.StatusPending},
-		{"pending", workflow.StatusPending},
-		{"preparing", workflow.StatusPending},
-		{"waiting_for_resource", workflow.StatusPending},
-		{"scheduled", workflow.StatusPending},
-		{"running", workflow.StatusRunning},
-		{"canceling", workflow.StatusRunning},
-		{"manual", workflow.StatusWaiting},
-		{"success", workflow.StatusSucceeded},
-		{"failed", workflow.StatusFailed},
-		{"canceled", workflow.StatusCanceled},
-		{"skipped", workflow.StatusSkipped},
+		{"created", provider.StatusPending},
+		{"pending", provider.StatusPending},
+		{"preparing", provider.StatusPending},
+		{"waiting_for_resource", provider.StatusPending},
+		{"scheduled", provider.StatusPending},
+		{"running", provider.StatusRunning},
+		{"canceling", provider.StatusRunning},
+		{"manual", provider.StatusWaiting},
+		{"success", provider.StatusSucceeded},
+		{"failed", provider.StatusFailed},
+		{"canceled", provider.StatusCanceled},
+		{"skipped", provider.StatusSkipped},
 	}
 	for _, tt := range tests {
 		t.Run(tt.native, func(t *testing.T) {

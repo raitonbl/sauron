@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/hecate/cli/internal/integration/state"
-	"github.com/delfimarime/hecate/plugin-sdk/scenario"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
 func TestResolver(t *testing.T) {
@@ -59,11 +59,11 @@ func TestResolver(t *testing.T) {
 			// Arrange
 			s := state.New()
 			require.NoError(t, s.Open())
-			require.NoError(t, s.WithGitRef(scenario.GitRef{
-				Branch: "release/1", SHA: "0123abcd99", Event: scenario.EventMergeRequest, At: time.Now(),
-				MergeRequest: scenario.MergeRequest{ID: 4, URL: "https://gitlab.local/mr/4"},
+			require.NoError(t, s.WithGitRef(step.GitRef{
+				Branch: "release/1", SHA: "0123abcd99", Event: step.EventMergeRequest, At: time.Now(),
+				MergeRequest: step.MergeRequest{ID: 4, URL: "https://gitlab.local/mr/4"},
 			}))
-			require.NoError(t, s.WithWorkflow(scenario.Workflow{ID: "42"}))
+			require.NoError(t, s.WithWorkflow(step.Workflow{ID: "42"}))
 			require.NoError(t, s.Set("limit", 5*time.Minute))
 			s.Seal()
 

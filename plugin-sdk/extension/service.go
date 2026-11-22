@@ -9,39 +9,9 @@ import (
 
 	"google.golang.org/grpc"
 
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
 )
-
-// Option configures what Serve serves.
-type Option func(*options)
-
-type options struct {
-	services []service
-	errs     []error
-}
-
-// WithService serves, as the gRPC service name (such as
-// "acme.registry.v1.RegistryService"), every operation of extension: each exported
-// method with the Operation signature becomes the RPC "/<name>/<method>". An operation
-// may also take the sentence's values as parameters after the Request, such as
-//
-//	func (r *Registry) ImageShouldExist(ctx context.Context, req Request, image string, max Size) (Response, error)
-//
-// each converted from its placeholder's type (an int64 to an int, a string to a named
-// string type, a list to a slice). Capabilities checks those parameters against each
-// sentence the operation declares. extension is
-// a nil pointer of the type Factory.New returns, such as (*Registry)(nil); gRPC services
-// are registered when the plugin starts, before Configure builds the instance.
-func WithService(name string, extension Extension) Option {
-	return func(o *options) {
-		s, err := newService(name, reflect.TypeOf(extension))
-		if err != nil {
-			o.errs = append(o.errs, err)
-			return
-		}
-		o.services = append(o.services, s)
-	}
-}
 
 // service is one gRPC service of operations.
 type service struct {
@@ -96,18 +66,14 @@ func paramsOf(method reflect.Type) []reflect.Type {
 }
 
 // accepts tells whether the operation at path, if s serves it, takes the values of the
-// sentence pattern declares.
-func (s service) accepts(path, pattern string) error {
+// sentence e declares.
+func (s service) accepts(path string, e expression.Expression) error {
 	name, ok := strings.CutPrefix(path, "/"+s.name+"/")
 	params, served := s.params[name]
 	if !ok || !served || len(params) == 0 {
 		return nil
 	}
-	d, err := notation.Parse(pattern)
-	if err != nil {
-		return fmt.Errorf("extension: operation %s: %w", path, err)
-	}
-	if err := d.Accepts(params); err != nil {
+	if err := e.Accepts(params); err != nil {
 		return fmt.Errorf("extension: operation %s: %w", path, err)
 	}
 	return nil
@@ -145,7 +111,7 @@ func operation(ctx context.Context, ext Extension, name string, req Request) (Re
 			return Response{}, fmt.Errorf("extension: operation %s takes %d values, got %d", name, params, len(req.Arguments))
 		}
 		for i, v := range req.Arguments {
-			arg, err := notation.Convert(v, m.Type().In(i+2))
+			arg, err := step.Convert(v, m.Type().In(i+2))
 			if err != nil {
 				return Response{}, fmt.Errorf("extension: operation %s, value %d: %w", name, i, err)
 			}

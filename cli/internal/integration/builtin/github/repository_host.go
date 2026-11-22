@@ -4,11 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/ecosystem"
-
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/worktree"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/worktree"
 )
 
 // host carries out the repository sentences' calls on GitHub, for the worktree. A
@@ -49,7 +47,7 @@ func (h host) OpenMergeRequest(ctx context.Context, source, target string) (work
 	if err != nil {
 		return worktree.MergeRequest{}, fmt.Errorf("github: pull request from %q into %q: %w", source, target, err)
 	}
-	h.r.state.undo.Push(h.closePullRequest(h.r.state.owner, h.r.state.name, pr.GetNumber()))
+	h.r.state.undo.PushMergeRequest(h.closePullRequest(h.r.state.owner, h.r.state.name, pr.GetNumber()))
 	return toMergeRequest(pr), nil
 }
 
@@ -69,7 +67,7 @@ func (h host) Read(ctx context.Context, path, ref string) (worktree.File, error)
 		return worktree.File{}, fmt.Errorf("file %q on %q: %w", path, ref, err)
 	}
 	if f == nil {
-		return worktree.File{}, fmt.Errorf("file %q on %q: %w", path, ref, ecosystem.ErrInvalid)
+		return worktree.File{}, fmt.Errorf("file %q on %q: %w", path, ref, worktree.ErrNotAFile)
 	}
 	content, err := f.GetContent()
 	if err != nil {

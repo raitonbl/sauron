@@ -11,10 +11,10 @@ import (
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/internal/kit/runs"
-	"github.com/delfimarime/hecate/cli/internal/kit/watch"
-	"github.com/delfimarime/hecate/cli/internal/workflow"
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
+	"github.com/delfimarime/hecate/plugin-sdk/pkg/watch"
 )
 
 // expectPipeline makes each read of testPipeline return the next poll, then the last
@@ -34,15 +34,15 @@ func expectPipeline(tc *gltest.TestClient, polls ...*gl.Pipeline) {
 func TestEngineWorkflowStatusShouldBe(t *testing.T) {
 	tests := []struct {
 		name        string
-		status      string
+		status      provider.Status
 		polls       []string
 		wantErr     error
 		wantMessage string
 	}{
 		{name: "the workflow reaches the status", status: "SUCCEEDED", polls: []string{"pending", "running", "success"}},
 		{name: "a status that is not final, once seen", status: "RUNNING", polls: []string{"created", "running"}},
-		{name: "another final status", status: "SUCCEEDED", polls: []string{"running", "failed"}, wantErr: workflow.ErrUnexpectedStatus},
-		{name: "a blocking manual job", status: "SUCCEEDED", polls: []string{"manual"}, wantErr: workflow.ErrUnexpectedStatus},
+		{name: "another final status", status: "SUCCEEDED", polls: []string{"running", "failed"}, wantErr: provider.ErrUnexpectedStatus},
+		{name: "a blocking manual job", status: "SUCCEEDED", polls: []string{"manual"}, wantErr: provider.ErrUnexpectedStatus},
 		{name: "a status with no equivalent", status: "SUCCEEDED", polls: []string{"waiting_for_callback"}, wantErr: ErrNoEquivalentStatus},
 		{name: "the timeout passes", status: "SUCCEEDED", polls: []string{"running"}, wantErr: watch.ErrExpired, wantMessage: "the workflow is RUNNING"},
 	}
@@ -73,12 +73,11 @@ func TestEngineWorkflowStatusShouldBe(t *testing.T) {
 func TestEngineWorkflowStatusShouldBeRejectsInput(t *testing.T) {
 	tests := []struct {
 		name    string
-		status  string
+		status  provider.Status
 		started bool
 		wantErr error
 	}{
-		{"an unknown status", "DONE", true, workflow.ErrUnknownStatus},
-		{"no workflow yet", "SUCCEEDED", false, runs.ErrNoWorkflow},
+		{"no workflow yet", provider.StatusSucceeded, false, runs.ErrNoWorkflow},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -107,10 +106,10 @@ func TestEngineWorkflowShouldTake(t *testing.T) {
 		wantErr error
 	}{
 		{name: "at most, within the limit", limit: 10 * time.Minute, polls: []*gl.Pipeline{{Status: "running"}, {Status: "success", Duration: 300}}},
-		{name: "at most, over the limit", limit: 10 * time.Minute, polls: []*gl.Pipeline{{Status: "failed", Duration: 900}}, wantErr: ErrNotMet},
+		{name: "at most, over the limit", limit: 10 * time.Minute, polls: []*gl.Pipeline{{Status: "failed", Duration: 900}}, wantErr: expect.ErrNotMet},
 		{name: "at least, over the limit", atLeast: true, limit: time.Minute, polls: []*gl.Pipeline{{Status: "success", Duration: 300}}},
-		{name: "at least, under the limit", atLeast: true, limit: 10 * time.Minute, polls: []*gl.Pipeline{{Status: "success", Duration: 300}}, wantErr: ErrNotMet},
-		{name: "a workflow waiting for a user", limit: 10 * time.Minute, polls: []*gl.Pipeline{{Status: "manual"}}, wantErr: workflow.ErrUnexpectedStatus},
+		{name: "at least, under the limit", atLeast: true, limit: 10 * time.Minute, polls: []*gl.Pipeline{{Status: "success", Duration: 300}}, wantErr: expect.ErrNotMet},
+		{name: "a workflow waiting for a user", limit: 10 * time.Minute, polls: []*gl.Pipeline{{Status: "manual"}}, wantErr: provider.ErrUnexpectedStatus},
 		{name: "a workflow that never finishes", limit: 10 * time.Minute, polls: []*gl.Pipeline{{Status: "running"}}, wantErr: watch.ErrExpired},
 	}
 	for _, tt := range tests {
@@ -140,7 +139,7 @@ func TestEngineWorkflowArtifactsAreUnsupported(t *testing.T) {
 		sentence func(*CI) error
 	}{
 		{"an artifact", func(a *CI) error { return a.WorkflowShouldHaveAnArtifact(t.Context(), "report.xml") }},
-		{"the artifacts", func(a *CI) error { return a.WorkflowShouldHaveTheArtifacts(t.Context(), notation.Table{}) }},
+		{"the artifacts", func(a *CI) error { return a.WorkflowShouldHaveTheArtifacts(t.Context(), []string{"report"}) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

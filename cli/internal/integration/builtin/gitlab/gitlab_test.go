@@ -12,10 +12,9 @@ import (
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 	"go.uber.org/mock/gomock"
 
+	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
 	"github.com/delfimarime/hecate/cli/internal/integration/state"
-	"github.com/delfimarime/hecate/cli/internal/kit/undo"
-	"github.com/delfimarime/hecate/cli/internal/workflow"
-	"github.com/delfimarime/hecate/plugin-sdk/notation"
 )
 
 var testProject = &gl.Project{ID: 7, PathWithNamespace: "group/x", DefaultBranch: "main"}
@@ -85,11 +84,6 @@ func inBubble(t *testing.T, timeout time.Duration, f func(t *testing.T, ctx cont
 	})
 }
 
-// gherkinTable builds a sentence table from its rows, the header first.
-func gherkinTable(rows ...[]string) notation.Table {
-	return notation.Table{Header: rows[0], Rows: rows[1:]}
-}
-
 func TestContracts(t *testing.T) {
 	// Arrange
 	client := gltest.NewTestClient(t).Client
@@ -98,9 +92,9 @@ func TestContracts(t *testing.T) {
 	r, c := NewRepository(client, openState(t)), NewCI(client, openState(t))
 
 	// Assert
-	assert.Implements(t, (*workflow.Repository)(nil), r)
-	assert.NotImplements(t, (*workflow.GitEngine)(nil), r, "a repository alone has no CI")
-	assert.Implements(t, (*workflow.GitEngine)(nil), c)
+	assert.Implements(t, (*provider.Repository)(nil), r)
+	assert.NotImplements(t, (*provider.GitEngine)(nil), r, "a repository alone has no CI")
+	assert.Implements(t, (*provider.GitEngine)(nil), c)
 }
 
 func TestNewRepositoryGivesEachValueItsOwnState(t *testing.T) {

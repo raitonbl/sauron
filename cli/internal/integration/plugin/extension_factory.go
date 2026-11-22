@@ -12,6 +12,7 @@ import (
 
 	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
 	"github.com/delfimarime/hecate/plugin-sdk/extension"
+	"github.com/delfimarime/hecate/plugin-sdk/protocol"
 )
 
 // GrpcBasedExtensionFactory is the factory of an extension plugin binary.
@@ -38,14 +39,14 @@ func NewGrpcBasedExtensionFactory(path string, logger hclog.Logger, relay teleme
 // Extension stops the process.
 func (f *GrpcBasedExtensionFactory) New(ctx context.Context, cfg extension.Configuration) (Extension, error) {
 	client := goplugin.NewClient(&goplugin.ClientConfig{
-		HandshakeConfig:  extension.Handshake,
+		HandshakeConfig:  protocol.Handshake,
 		Cmd:              exec.Command(f.path),
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
 		SkipHostEnv:      true,
 		AutoMTLS:         true,
 		Logger:           f.logger,
 		GRPCDialOptions:  []grpc.DialOption{grpc.WithStatsHandler(telemetry.GRPCClientHandler(f.tp))},
-		Plugins:          goplugin.PluginSet{string(extension.KindExtension): extensionPlugin{relay: f.relay}},
+		Plugins:          goplugin.PluginSet{string(protocol.KindExtension): extensionPlugin{relay: f.relay}},
 	})
 	ext, err := f.start(ctx, client, cfg)
 	if err != nil {
@@ -60,7 +61,7 @@ func (f *GrpcBasedExtensionFactory) start(ctx context.Context, client *goplugin.
 	if err != nil {
 		return nil, fmt.Errorf("plugin: start %s: %w", f.path, err)
 	}
-	raw, err := rpc.Dispense(string(extension.KindExtension))
+	raw, err := rpc.Dispense(string(protocol.KindExtension))
 	if err != nil {
 		return nil, fmt.Errorf("plugin: dispense %s: %w", f.path, err)
 	}
