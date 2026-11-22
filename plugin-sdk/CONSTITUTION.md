@@ -4,7 +4,7 @@ The rules of the `plugin-sdk` module. They add to the root [CONSTITUTION](../CON
 
 ## Layout
 
-- **P1b, the SDK is laid out by context.** Packages used together live together; what each package is for is in the README's [Packages](README.md#packages). `pkg/` holds only libraries with no Sauron concept in them. The SDK ships no binary, so it has no `cmd/`, no root package and no mocks.
+- **The SDK is laid out by context.** Packages used together live together; what each package is for is in the README's [Packages](README.md#packages). `pkg/` holds only libraries with no Sauron concept in them. The SDK ships no binary, so it has no `cmd/`, no root package and no mocks.
 
 ## Dependencies
 
