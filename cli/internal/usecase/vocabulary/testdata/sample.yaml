@@ -1,0 +1,708 @@
+apiVersion: hecate.delfimarime.github.io/v1alpha1
+kind: Vocabulary
+metadata:
+  cli:
+    version: 1.0.0
+    hash: 0123abc
+  repository: gitlab
+  engine: gitlab-ci
+spec:
+  types:
+    - name: '[]bool'
+      description: true or false separated by commas, unquoted.
+      schema:
+        items:
+          type: boolean
+        type: array
+      builtin: true
+    - name: '[]float'
+      description: Numbers separated by commas, unquoted, such as 0.5, 1.
+      schema:
+        items:
+          type: number
+        type: array
+      builtin: true
+    - name: '[]int'
+      description: Whole numbers separated by commas, unquoted, such as 1, 2.
+      schema:
+        items:
+          type: integer
+        type: array
+      builtin: true
+    - name: '[]string'
+      description: Quoted texts separated by commas, such as "a", "b".
+      schema:
+        items:
+          type: string
+        type: array
+      builtin: true
+    - name: bool
+      description: true or false, unquoted.
+      schema:
+        type: boolean
+      builtin: true
+    - name: date
+      description: A calendar date, unquoted, such as 2026-11-22.
+      schema:
+        format: date
+        type: string
+      builtin: true
+    - name: docstring
+      description: A doc string under the step, between """ lines, with an optional content type after the opening one.
+      schema:
+        type: string
+      builtin: true
+    - name: duration
+      description: A length of time, unquoted, in Go's notation, such as 90s or 1h30m.
+      schema:
+        format: duration
+        type: string
+      builtin: true
+    - name: enum
+      description: 'One of the words listed after enum:, unquoted: {enum:AUTO,MANUAL} takes AUTO or MANUAL.'
+      schema:
+        type: string
+      builtin: true
+    - name: environment
+      description: A deployment environment.
+      schema:
+        description: A deployment environment.
+        enum:
+          - dev
+          - staging
+          - prod
+        type: string
+      builtin: false
+    - name: float
+      description: A number, unquoted, with an optional fraction, such as 0.75.
+      schema:
+        type: number
+      builtin: true
+    - name: glob
+      description: 'A quoted glob: * matches any run of characters, / included, and ? one character; [, ] and \ are refused.'
+      schema:
+        pattern: ^[^\[\]\\]*$
+        type: string
+      builtin: true
+    - name: int
+      description: A whole number, unquoted, such as 128.
+      schema:
+        type: integer
+      builtin: true
+    - name: regexp
+      description: A quoted regular expression in Go's syntax, which must compile.
+      schema:
+        format: regex
+        type: string
+      builtin: true
+    - name: size
+      description: 'A size, unquoted, with its unit: B, KB, MB, GB, TB, KiB, MiB, GiB or TiB, such as 512MiB.'
+      schema:
+        pattern: ^\d+(\.\d+)?(B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)$
+        type: string
+      builtin: true
+    - name: status
+      description: The status of a workflow or a job, unquoted, the same on every service.
+      schema:
+        enum:
+          - PENDING
+          - RUNNING
+          - WAITING
+          - SUCCEEDED
+          - FAILED
+          - CANCELED
+          - SKIPPED
+        type: string
+      builtin: true
+    - name: string
+      description: Quoted text, such as "main"; a quote inside is written \".
+      schema:
+        type: string
+      builtin: true
+    - name: table
+      description: A table under the step, its header first; it says what each column holds, in any order.
+      schema:
+        items:
+          additionalProperties:
+            type: string
+          type: object
+        type: array
+      builtin: true
+    - name: timestamp
+      description: An instant in RFC 3339, unquoted, such as 2026-11-22T10:00:00Z.
+      schema:
+        format: date-time
+        type: string
+      builtin: true
+    - name: url
+      description: A quoted absolute URL, such as "https://nexus.local".
+      schema:
+        format: uri
+        type: string
+      builtin: true
+  dynamicValues:
+    - path: .Config.engines.<name>.$ref
+      description: repository when the engine is the repository's own CI, else empty.
+    - path: .Config.engines.<name>.kind
+      description: The engine's kind, such as argo-workflows; empty for the repository's own CI.
+    - path: .Config.engines.<name>.namespace
+      description: The namespace of an argo-workflows engine's workflow templates.
+    - path: .Config.engines.<name>.refParameter
+      description: The argo-workflows template parameter that receives the Git ref.
+    - path: .Config.engines.<name>.url
+      description: The engine's address, for an engine of its own.
+    - path: .Config.execution.concurrency
+      description: How many units run at once.
+    - path: .Config.execution.post_execution_cleanup.enabled
+      description: Whether merge requests a scenario opened are closed after it.
+    - path: .Config.execution.scenario_timeout
+      description: How long each scenario may take, as a duration.
+    - path: .Config.repository.kind
+      description: 'The repository''s kind: gitlab or github.'
+    - path: .Config.repository.url
+      description: The repository's address.
+    - path: .Configuration.engines.<name>.$ref
+      description: repository when the engine is the repository's own CI, else empty.
+    - path: .Configuration.engines.<name>.kind
+      description: The engine's kind, such as argo-workflows; empty for the repository's own CI.
+    - path: .Configuration.engines.<name>.namespace
+      description: The namespace of an argo-workflows engine's workflow templates.
+    - path: .Configuration.engines.<name>.refParameter
+      description: The argo-workflows template parameter that receives the Git ref.
+    - path: .Configuration.engines.<name>.url
+      description: The engine's address, for an engine of its own.
+    - path: .Configuration.execution.concurrency
+      description: How many units run at once.
+    - path: .Configuration.execution.post_execution_cleanup.enabled
+      description: Whether merge requests a scenario opened are closed after it.
+    - path: .Configuration.execution.scenario_timeout
+      description: How long each scenario may take, as a duration.
+    - path: .Configuration.repository.kind
+      description: 'The repository''s kind: gitlab or github.'
+    - path: .Configuration.repository.url
+      description: The repository's address.
+    - path: .Engine.Kind
+      description: The engine's kind; the repository's kind for its own CI.
+    - path: .Engine.Name
+      description: The name of the engine the scenarios run on, as the configuration declares it.
+    - path: .Engine.Namespace
+      description: The namespace of an Argo Workflows engine; absent for any other.
+    - path: .Engine.URL
+      description: The engine's address; the repository's for its own CI.
+    - path: .Execution.Values.<key>
+      description: A value the scenario's steps and plugins share, written out in the notation.
+    - path: .Git.At
+      description: When .Git.Event happened, by the host's clock, in RFC 3339.
+    - path: .Git.Branch
+      description: The branch the scenario works on, once a step names or creates it.
+    - path: .Git.Commit.SHA
+      description: The commit the scenario made, once it has pushed one.
+    - path: .Git.Commit.ShortSHA
+      description: The first 8 characters of .Git.Commit.SHA, as Git hosts show it.
+    - path: .Git.Event
+      description: 'The last Git event the scenario caused: push or merge_request.'
+    - path: .MergeRequest.ID
+      description: The merge request the scenario works on or opened.
+    - path: .MergeRequest.URL
+      description: The address of that merge request.
+    - path: .Parameters.<name>
+      description: A test parameter of the run, given on the command line or in the environment, as text.
+    - path: .Repository.Kind
+      description: 'The repository''s kind: gitlab or github.'
+    - path: .Repository.URL
+      description: The repository's address.
+    - path: .Values.<key>
+      description: A value the scenario's steps and plugins share, written out in the notation.
+    - path: .Workflow.ID
+      description: The workflow run the last action started or caused.
+    - path: .Workflow.URL
+      description: The address of that workflow run.
+  sentences:
+    - keyword: Given
+      text: a new branch matching {glob} based on {string}
+      description: 'Works on a new branch from the base, named from the glob: each * becomes random letters and digits and each ? one, so runs never collide. Like any new branch, the scenario''s commit or merge request creates it, and it is always deleted after the scenario.'
+      example: a new branch matching "hecate/*" based on "main"
+      source: core
+      parameters:
+        - name: glob
+          type: glob
+        - name: string
+          type: string
+    - keyword: Given
+      text: a new branch {string} based on {string}
+      description: Works on a new branch from the base, created only by the scenario's commit or merge request; until then files are read from the base. The branch must not exist yet, and it is always deleted after the scenario.
+      example: a new branch "feature/hecate-login" based on "main"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Given
+      text: the branch {string}
+      description: 'Works on an existing branch, in place: the scenario''s commit stays in its history and the branch is never deleted. Fails if the branch does not exist.'
+      example: the branch "develop"
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: Given
+      text: the file {string} is staged with {docstring}
+      description: Stages the doc string as the whole content of the file, created if it does not exist, for the scenario's one commit. Name the branch or the merge request first; staging the same file again replaces that change.
+      example: |-
+        the file "config/app.yaml" is staged with:
+          """yaml
+          replicas: 2
+          logLevel: debug
+          """
+      source: core
+      parameters:
+        - name: string
+          type: string
+      block:
+        kind: docstring
+    - keyword: Given
+      text: the go toolchain in {string} is staged as {string}
+      description: Sets the toolchain directive of the go.mod at the path and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.
+      example: the go toolchain in "tools/go.mod" is staged as "go1.24.2"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Given
+      text: the go toolchain is staged as {string}
+      description: Sets the toolchain directive of the root go.mod and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.
+      example: the go toolchain is staged as "go1.24.2"
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: Given
+      text: the go version in {string} is staged as {string}
+      description: Sets the go directive of the go.mod at the path and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.
+      example: the go version in "tools/go.mod" is staged as "1.24"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Given
+      text: the go version is staged as {string}
+      description: Sets the go directive of the root go.mod and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.
+      example: the go version is staged as "1.24"
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: Given
+      text: the maven project version in {string} is staged as {string}
+      description: Sets the project version of the pom.xml at the path and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.
+      example: the maven project version in "services/billing/pom.xml" is staged as "2.1.0"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Given
+      text: the maven project version is staged as {string}
+      description: Sets the project version of the root pom.xml and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.
+      example: the maven project version is staged as "2.1.0-SNAPSHOT"
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: Given
+      text: the merge request {int} is open
+      description: Works on an existing merge request, which must be open; its source branch becomes the branch the scenario works on, so no branch sentence may be used with it. Hecate never closes it.
+      example: the merge request 128 is open
+      source: core
+      parameters:
+        - name: int
+          type: int
+    - keyword: Given
+      text: the npm package version in {string} is staged as {string}
+      description: Sets the version of the package.json at the path and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.
+      example: the npm package version in "packages/web/package.json" is staged as "1.4.0"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Given
+      text: the npm package version is staged as {string}
+      description: Sets the version of the root package.json and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.
+      example: the npm package version is staged as "1.4.0"
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: Given
+      text: the project {string}
+      description: 'Names the project on the Git host the scenario works on: a GitLab project path or a GitHub owner/repository. Every other repository sentence needs it first.'
+      example: the project "platform/payments-api"
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: Given
+      text: using workflow {glob}
+      description: 'Selects the workflow by a glob over its name (a GitLab pipeline name, a GitHub Actions workflow name, an Argo workflow template): the one a start starts and the run the expectations check. Hecate never picks one when several match; an empty glob selects every run.'
+      example: using workflow "release-*"
+      source: core
+      parameters:
+        - name: glob
+          type: glob
+    - keyword: When
+      text: a commit is pushed
+      description: Makes the scenario's one commit of everything staged and pushes it to the branch the scenario works on, creating a new branch first; at least one change must be staged. On a merge request's source branch the Git event is a merge request event, otherwise a push.
+      example: a commit is pushed
+      source: core
+      parameters: []
+    - keyword: When
+      text: a merge request is opened into {string}
+      description: Opens a merge request (a pull request on GitHub) from the branch the scenario works on into the target, committing any staged changes first; a new branch needs some. It is closed after the scenario unless execution.post_execution_cleanup.enabled is false.
+      example: a merge request is opened into "main"
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: When
+      text: a user triggers job {string}
+      description: 'Starts a job that waits for a person: GitLab plays the manual job, GitHub approves its deployment, Argo resumes the suspended step. It waits until the job is WAITING, and fails at once if the job reaches a final status first.'
+      example: a user triggers job "deploy-production"
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: When
+      text: a user triggers job {string} with the variables {table}
+      description: 'Starts a job that waits for a person, as the sentence without variables does, passing each row of the table: as job variables on GitLab, the suspended step''s outputs on Argo. GitHub approvals take no variables, so it fails there.'
+      example: |-
+        a user triggers job "deploy-production" with the variables:
+          | name    | value |
+          | VERSION | 1.4.0 |
+      source: core
+      parameters:
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: name
+            required: true
+            type: string
+          - name: value
+            required: false
+            type: string
+    - keyword: When
+      text: the workflow is started on the branch
+      description: Starts the workflow on the branch the scenario works on, or on the repository's default branch when it names none (Argo needs a named branch). A new branch must have been created by a commit or a merge request first; a run still going after the scenario is canceled.
+      example: the workflow is started on the branch
+      source: core
+      parameters: []
+    - keyword: When
+      text: the workflow is started on the branch with the variables {table}
+      description: 'Starts the workflow on the branch, as the sentence without variables does, passing each row of the table: as inputs on GitHub, pipeline variables on GitLab, template parameters on Argo. The name column is required.'
+      example: |-
+        the workflow is started on the branch with the variables:
+          | name        | value   |
+          | ENVIRONMENT | staging |
+          | DRY_RUN     | true    |
+      source: core
+      parameters: []
+      block:
+        kind: table
+        columns:
+          - name: name
+            required: true
+            type: string
+          - name: value
+            required: false
+            type: string
+    - keyword: When
+      text: the workflow is started on the commit
+      description: Starts the workflow on the commit the scenario made. GitLab and GitHub start it on the commit's branch and fail if the branch has moved past the commit; Argo receives the commit's SHA.
+      example: the workflow is started on the commit
+      source: core
+      parameters: []
+    - keyword: When
+      text: the workflow is started on the commit with the variables {table}
+      description: 'Starts the workflow on the commit, as the sentence without variables does, passing each row of the table: as inputs on GitHub, pipeline variables on GitLab, template parameters on Argo. The name column is required.'
+      example: |-
+        the workflow is started on the commit with the variables:
+          | name        | value   |
+          | ENVIRONMENT | staging |
+      source: core
+      parameters: []
+      block:
+        kind: table
+        columns:
+          - name: name
+            required: true
+            type: string
+          - name: value
+            required: false
+            type: string
+    - keyword: When
+      text: the workflow is started on the merge request
+      description: Starts a merge request pipeline for the scenario's merge request, opened or named before. Git engines only, the repository's own CI; GitHub cannot start a run on a pull request, so push a commit to it instead.
+      example: the workflow is started on the merge request
+      source: core
+      parameters: []
+    - keyword: Then
+      text: a workflow should be triggered
+      description: Waits until the engine has started a workflow on the scenario's last Git event, a push or a merge request, up to the scenario timeout. Git engines only, the repository's own CI.
+      example: a workflow should be triggered
+      source: core
+      parameters: []
+    - keyword: Then
+      text: job {string} log should contain {string}
+      description: Holds as soon as the job's log contains the text, and fails if the job finishes without it.
+      example: job "publish" log should contain "Published 1.4.0"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Then
+      text: job {string} log should match {regexp}
+      description: Holds as soon as the job's log matches the regular expression (Go RE2 syntax), and fails if the job finishes without a match.
+      example: 'job "unit-test" log should match "coverage: \d+\.\d+% of statements"'
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: regexp
+          type: regexp
+    - keyword: Then
+      text: job {string} log should not contain {string}
+      description: Fails as soon as the job's log contains the text, and holds once the job has finished without it.
+      example: job "unit-test" log should not contain "FAIL"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Then
+      text: job {string} log should not match {regexp}
+      description: Fails as soon as the job's log matches the regular expression (Go RE2 syntax), and holds once the job has finished without a match.
+      example: 'job "unit-test" log should not match "panic: .+"'
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: regexp
+          type: regexp
+    - keyword: Then
+      text: job {string} should exist
+      description: Waits until the workflow has a job with the name. A matrix job's name covers every member; "unit-test[linux, 18]" names one.
+      example: job "unit-test" should exist
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: Then
+      text: job {string} should have an artifact {string}
+      description: 'Waits until the job has finished, then checks it has the artifact: a file path among its artifacts on GitLab, an output artifact on Argo. GitHub ties artifacts to the workflow, so it fails there.'
+      example: job "build" should have an artifact "dist/app.tar.gz"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Then
+      text: job {string} should have the artifacts {table}
+      description: Waits until the job has finished, then checks it has every artifact of the table's artifact column. GitHub ties artifacts to the workflow, so it fails there.
+      example: |-
+        job "build" should have the artifacts:
+          | artifact        |
+          | dist/app.tar.gz |
+          | dist/checksums  |
+      source: core
+      parameters:
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: artifact
+            required: true
+            type: string
+    - keyword: Then
+      text: job {string} should take at least {duration}
+      description: Waits until the job, every member of a matrix job, has finished, then checks it took at least the duration.
+      example: job "integration-test" should take at least 1m
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: duration
+          type: duration
+    - keyword: Then
+      text: job {string} should take at most {duration}
+      description: Waits until the job, every member of a matrix job, has finished, then checks it took no longer than the duration.
+      example: job "build" should take at most 5m
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: duration
+          type: duration
+    - keyword: Then
+      text: job {string} status should be {status}
+      description: Waits until the job has the status, failing at once when it ends with another or stops at WAITING for a person. Every member of a matrix job must reach it; "unit-test[linux, 18]" names one member.
+      example: job "unit-test" status should be SUCCEEDED
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: status
+          type: status
+    - keyword: Then
+      text: no job {string} should exist
+      description: Waits for the workflow, then checks once that it has no job with the name, since the engine creates a workflow's jobs with it.
+      example: no job "deploy-production" should exist
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: Then
+      text: no workflow should be triggered
+      description: Holds when no workflow appears on the scenario's last Git event before the scenario timeout, so it waits out the remaining time; it fails as soon as one appears. Git engines only, the repository's own CI.
+      example: no workflow should be triggered
+      source: core
+      parameters: []
+    - keyword: Then
+      text: the image {string} should have the labels {table}
+      description: Checks the image carries every label of the table.
+      example: |-
+        the image "api:1.4.0" should have the labels:
+          | name | value |
+          | team | core  |
+      source: registry
+      parameters:
+        - name: string
+          type: string
+      block:
+        kind: table
+    - keyword: Then
+      text: the jobs should be exactly {table}
+      description: Checks the jobs as the jobs table does, and fails when the workflow has a job no row names.
+      example: |-
+        the jobs should be exactly:
+          | name  | status    |
+          | lint  | SUCCEEDED |
+          | build | SUCCEEDED |
+      source: core
+      parameters: []
+      block:
+        kind: table
+        columns:
+          - name: name
+            required: true
+            type: string
+          - name: runs after
+            required: false
+            type: string
+          - name: stage
+            required: false
+            type: string
+          - name: start
+            required: false
+            type: enum:AUTO,MANUAL
+          - name: status
+            required: false
+            type: status
+    - keyword: Then
+      text: the jobs should be {table}
+      description: 'Waits until every job of the table exists and matches each filled cell: runs after (started only once those jobs finished), stage (GitLab only), start (AUTO or MANUAL) and status; other jobs may exist. Only name is required, and the step fails at once when a row can no longer hold.'
+      example: |-
+        the jobs should be:
+          | name   | runs after  | start  | status    |
+          | build  |             | AUTO   | SUCCEEDED |
+          | test   | build       | AUTO   | SUCCEEDED |
+          | deploy | build, test | MANUAL | WAITING   |
+      source: core
+      parameters: []
+      block:
+        kind: table
+        columns:
+          - name: name
+            required: true
+            type: string
+          - name: runs after
+            required: false
+            type: string
+          - name: stage
+            required: false
+            type: string
+          - name: start
+            required: false
+            type: enum:AUTO,MANUAL
+          - name: status
+            required: false
+            type: status
+    - keyword: Then
+      text: the service is deployed to {environment}
+      description: Checks the service's last deployment went to the environment.
+      example: the service is deployed to staging
+      source: deployer
+      parameters:
+        - name: environment
+          type: environment
+    - keyword: Then
+      text: the workflow should have an artifact {string}
+      description: Waits until the workflow has finished, then checks it has an artifact with the name (on Argo, a global output, which needs an artifact repository). GitLab keeps artifacts on jobs, so it fails there.
+      example: the workflow should have an artifact "test-report"
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: Then
+      text: the workflow should have the artifacts {table}
+      description: Waits until the workflow has finished, then checks it has every artifact of the table's artifact column. GitLab keeps artifacts on jobs, so it fails there.
+      example: |-
+        the workflow should have the artifacts:
+          | artifact      |
+          | test-report   |
+          | coverage-html |
+      source: core
+      parameters: []
+      block:
+        kind: table
+        columns:
+          - name: artifact
+            required: true
+            type: string
+    - keyword: Then
+      text: the workflow should take at least {duration}
+      description: Waits until the workflow has finished, then checks it took at least the duration.
+      example: the workflow should take at least 30s
+      source: core
+      parameters:
+        - name: duration
+          type: duration
+    - keyword: Then
+      text: the workflow should take at most {duration}
+      description: Waits until the workflow has finished, then checks it took no longer than the duration.
+      example: the workflow should take at most 15m
+      source: core
+      parameters:
+        - name: duration
+          type: duration
+    - keyword: Then
+      text: the workflow status should be {status}
+      description: Waits until the workflow has the status, up to the scenario timeout. It fails at once when the workflow ends with another status, or stops at WAITING for a person when another status is expected.
+      example: the workflow status should be SUCCEEDED
+      source: core
+      parameters:
+        - name: status
+          type: status

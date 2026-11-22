@@ -1,0 +1,162 @@
+# Hecate plugin SDK
+
+`github.com/delfimarime/hecate/plugin-sdk` is what a plugin author imports to write an extension, and what Hecate and a plugin agree on. What Hecate is, the other modules and the glossary are in the root [README](../README.md); the rules this module follows are in [CONSTITUTION.md](CONSTITUTION.md), on top of the root [CONSTITUTION](../CONSTITUTION.md).
+
+An external extension is configured the way Terraform configures a provider. The plugin's side is this module; Hecate's side is `cli/internal/integration/plugin` ([cli/README.md](../cli/README.md#plugins-internalintegrationplugin)), and how a user declares a plugin is in its [configuration](../cli/README.md#configuration) (`plugins`).
+
+## Packages
+
+Laid out by context:
+
+- `api/hecate/extension/v1/` (with `buf.yaml`, `buf.gen.yaml` at the module root) is the wire spec;
+- `extension`, `step`, `step/expression` and `protocol` (with the generated `protocol/extensionpb`) are public;
+- `pkg/watch` is a general-purpose library with no Hecate concept in it;
+- `internal/relay` and `internal/wire` are the SDK's own.
+
+What each holds:
+
+- **`plugin-sdk/extension`** is what a plugin's `main` and its operations use (`extension.go`, `values.go`, `options.go`, `server.go`, `service.go`, `diagnostics.go`, `http.go`).
+  - A plugin's `main` calls `extension.Serve(ctx, …)` with its `extension.Factory` and one `WithService` per service. `NewGRPCPlugin` serves in process, for tests.
+  - Every operation has one signature, `extension.Operation`: a `Request` in, a `Response` out.
+  - A `Capability` declares a sentence (`Expression: expression.MustParse("…")`) and names its operation by its full gRPC path, so Hecate invokes that path and gRPC routes it. Its `Description` and `Example` are what `hecate vocabulary` shows for the sentence ([Describing a sentence](#describing-a-sentence)).
+  - `WithService` serves a Go type's operation methods by reflection. An operation is `func(ctx, Request) (Response, error)`, optionally with the sentence's values as parameters after the `Request`, converted by `step.Convert` (a text becomes a `Glob` or a `*regexp.Regexp` through the `TextUnmarshaler` rule). A parameter of a defined type takes a value of another type only from a string, and only when it or its pointer implements `encoding.TextUnmarshaler`; a basic type takes one of the same kind (`int64` to `int`). `Capabilities` refuses a sentence whose operation's parameters can't take its values (`expression.Accepts`).
+  - `Request.Input` carries the scenario's values as `*extension.Values` (a snapshot), the `GitRef` and the `Workflow`. An operation's `Set`/`Unset` on them, then its `Response.Changes`, travel back in order as changes; there is no other way to change Hecate's values.
+  - `SettingError` names a setting the Factory rejects; `HTTPClient` is an HTTP client that propagates the trace.
+  - It re-exports the step types a plugin needs (`Glob`, `Table`, `DocString`, `Date`, `Size`).
+- **`plugin-sdk/step`** is what a step works with: the value types (`Table` with `Read`, `DocString`, `Glob` with `ParseGlob`/`Match`, `Date`, `Size`), `Convert`/`Value`, and the run so far (`GitRef`, `Workflow`, `MergeRequest`, `Event*`, the `Values` interface with `Assign`/`Normalize`, `ErrNoValue`, `ErrKey`).
+- **`plugin-sdk/step/expression`** is how a sentence is written: `Parse`/`MustParse`, `Expression{Text, Words, Parameters, Block}`, the parameter types and the Go type each delivers (`Names`, `GoType`), and `Accepts`. An unknown lowercase identifier parses as a custom placeholder (`Parameter{Name: <name>, Type: expression.Custom}`, with a nil `GoType`), and `CheckCustomName` is the rule for its name, which Hecate's configuration uses too ([Custom placeholders](#custom-placeholders)). Hecate and the plugins read sentences with the same lexer; cli builds its regular expressions from the `Words`, and a cli test checks every `expression.Names()` entry against its capture.
+- **`plugin-sdk/internal/wire`** is the model of an operation call (`Request`, `Response`, `Values`, changes) and the full codec, which `extension` and `protocol` both serve; each mapping is round-trip tested there. **`plugin-sdk/internal/relay`** is the plugin side of the trace relay.
+- **`plugin-sdk/pkg/watch`** waits: `Until(ctx, probe)` polls every 5s until the probe is done or fails, or the ctx deadline passes (`ErrExpired`); a ctx with no deadline is refused. `Await`/`Check`/`NotYet` build on it.
+
+## A minimal plugin
+
+One sentence, `the greeting {string} should be polite`, checked by one operation, with one required setting:
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/delfimarime/hecate/plugin-sdk/extension"
+	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
+)
+
+const service = "acme.greeter.v1.GreeterService"
+
+type factory struct{}
+
+func (factory) New(_ context.Context, cfg extension.Configuration) (extension.Extension, error) {
+	salutation, _ := cfg.Settings["salutation"].(string)
+	if salutation == "" {
+		return nil, &extension.SettingError{Key: "salutation", Err: errors.New("is required")}
+	}
+	return &Greeter{salutation: salutation}, nil
+}
+
+type Greeter struct {
+	salutation string
+}
+
+func (*Greeter) Close() error { return nil }
+
+func (*Greeter) Capabilities(context.Context) ([]extension.Capability, error) {
+	return []extension.Capability{{
+		Expression:  expression.MustParse(`the greeting {string} should be polite`),
+		Operation:   "/" + service + "/GreetingShouldBePolite",
+		Description: "Checks the greeting starts with the configured salutation.",
+		Example:     `the greeting "Good morning, Ada" should be polite`,
+	}}, nil
+}
+
+func (g *Greeter) GreetingShouldBePolite(_ context.Context, _ extension.Request, greeting string) (extension.Response, error) {
+	if !strings.HasPrefix(greeting, g.salutation) {
+		return extension.Response{Error: fmt.Errorf("%q does not start with %q", greeting, g.salutation)}, nil
+	}
+	return extension.Response{}, nil
+}
+
+func main() {
+	if err := extension.Serve(context.Background(), factory{}, extension.WithService(service, (*Greeter)(nil))); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+```
+
+- `WithService` serves `GreetingShouldBePolite` as the RPC `/acme.greeter.v1.GreeterService/GreetingShouldBePolite`, the path the `Capability` names; the `{string}` value arrives as the `greeting` parameter.
+- A check that does not hold returns its failure in `Response.Error`, which fails the step.
+- Built with `go build`, the binary is declared in Hecate's configuration:
+
+  ```yaml
+  apiVersion: hecate.delfimarime.github.io/v1alpha1
+  kind: Configuration
+  spec:
+    plugins:
+      greeter:
+        file: greeter
+        settings:
+          salutation: Good morning
+  ```
+
+### Describing a sentence
+
+- `Description` says what the sentence checks, in a sentence or two.
+- `Example` is a step that matches the sentence, as written in a scenario without its keyword; a block sentence's example ends with the colon, and its block follows on the next lines, indented by two spaces.
+- Both are optional on the wire (fields 3 and 4 of the proto `Expression`), but without them the sentence shows empty in `hecate vocabulary`.
+- A plugin's sentences are always listed with the keyword `Then`: a plugin checks, it does not act.
+
+### Custom placeholders
+
+A sentence may name a placeholder type the plugin does not define, such as `{environment}`: Hecate's configuration defines it (`spec.types`, see the CLI's [configuration](../cli/README.md#configuration)), which the plugin process cannot see.
+
+```go
+extension.Capability{
+	Expression:  expression.MustParse(`the service is deployed to {environment}`),
+	Operation:   "/" + service + "/ServiceIsDeployedTo",
+	Description: "Checks the service's last deployment went to the environment.",
+	Example:     "the service is deployed to staging",
+}
+
+func (d *Deployer) ServiceIsDeployedTo(ctx context.Context, _ extension.Request, environment string) (extension.Response, error)
+```
+
+- **The name** is a lowercase identifier (`[a-z][a-z0-9_]*`) that is no built-in placeholder or block (`CheckCustomName`). `{Name}`, `{my-type}` and `{enum}` stay "unknown placeholder" errors.
+- **The operation's parameter** must take the value of `{string}`, `{int}`, `{float}` or `{bool}` (a string, int64, float64 or bool, under the `step.Convert` rules), since only Hecate knows which; `Accepts`, and so `Capabilities`, refuses one that takes none of them, such as a `time.Duration`, a `[]string` or a named string without `UnmarshalText`.
+- **What arrives** is the base value, already checked against the type: an invalid value fails the step before the operation is called.
+- **Hecate resolves the name** when it starts the plugin; a name the configuration does not define fails the start, and `hecate validate`, naming the plugin and the sentence.
+
+## Protocol
+
+- **`plugin-sdk/protocol`** is what Hecate and a plugin agree on: `Handshake` (protocol version 2), `Kind`, `Propagator`, the generated `extensionpb`, and the host's half of the codec (`EncodeRequest`, `DecodeResponse`).
+  - Arguments travel as the typed `Argument` message (a `oneof` per parameter type, `google.protobuf.Duration`/`Timestamp`, `Table` as header plus rows, `DocString` with its media type, any `encoding.TextMarshaler` as text); `Request.Arguments` holds them decoded, a list as `[]any`.
+- **`plugin-sdk/api/`** holds the protobuf contracts: one buf module (`buf.yaml`, STANDARD lint), laid out by package (`api/hecate/extension/v1`). The code is generated where each `go_package` says (`protocol/extensionpb`).
+- **Generating the code:** after changing a contract under `api/`, run `make plugin-sdk/proto` ([Commands](#commands)).
+- **Plugin traces are relayed through Hecate** (Hecate's half is in the CLI's [Plugins](../cli/README.md#plugins-internalintegrationplugin)):
+  - On the plugin side, `Configure` dials the broker ID Hecate sent (`ConfigureRequest.trace_broker_id`) and installs the relay (`internal/relay`). Its exporter sends each span as it ends, with no retries, because go-plugin closes the broker before the plugin exits.
+  - Neither side traces go-plugin's own services.
+
+## Versioning and releases
+
+- The SDK's version is the `version` in `plugin-sdk/package.json`.
+- A release is the Git tag `plugin-sdk/vX.Y.Z` of that version: Go finds a module in a subdirectory by tags prefixed with its path, so a plugin requires `github.com/delfimarime/hecate/plugin-sdk vX.Y.Z`.
+- No release workflow exists yet: tags are made by hand.
+
+## Commands
+
+Run them from the repo root (the root `Makefile` delegates to `plugin-sdk/Makefile`):
+
+```sh
+make plugin-sdk/test        # go test -race ./...
+make plugin-sdk/cover       # coverage profile + total (mock packages are left out)
+make plugin-sdk/lint        # golangci-lint 2.14.0
+make plugin-sdk/proto       # buf lint + generate the plugin gRPC code from plugin-sdk/api/ (buf 1.50.0, via go run)
+```
+
+## CI
+
+`ci.yaml` calls `.github/workflows/plugin-sdk.yaml` (see the root [CI](../README.md#ci) for when): lint with a tidy check, test with coverage, proto drift (`make proto`, then no diff), and a check that no package outside the mock packages links testify or godog.
