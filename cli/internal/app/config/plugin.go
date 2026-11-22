@@ -3,8 +3,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 )
 
 // Plugin is an external plugin the configuration declares. viper lowercases map keys,
@@ -22,12 +23,7 @@ func (c Configuration) PluginHome() string {
 
 // pluginNames returns the names of the plugins, sorted.
 func (c Configuration) pluginNames() []string {
-	names := make([]string, 0, len(c.Plugins))
-	for name := range c.Plugins {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
+	return slices.Sorted(maps.Keys(c.Plugins))
 }
 
 func (c Configuration) validatePlugins() error {

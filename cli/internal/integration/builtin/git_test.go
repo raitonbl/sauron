@@ -14,11 +14,9 @@ func TestNewGitlabClient(t *testing.T) {
 	tests := []struct {
 		name       string
 		repository config.Repository
-		wantURL    string // "": no client
+		wantURL    string
 		wantErr    bool
 	}{
-		{name: "no repository"},
-		{name: "a GitHub repository", repository: config.Repository{Kind: config.KindGitHub, Token: "t"}},
 		{name: "gitlab.com", repository: config.Repository{Kind: config.KindGitLab, Token: "t"}, wantURL: "https://gitlab.com/api/v4/"},
 		{name: "a self-hosted GitLab", repository: config.Repository{Kind: config.KindGitLab, URL: "https://gitlab.local", Token: "t"}, wantURL: "https://gitlab.local/api/v4/"},
 		{name: "a malformed url", repository: config.Repository{Kind: config.KindGitLab, URL: "://gitlab", Token: "t"}, wantErr: true},
@@ -29,7 +27,7 @@ func TestNewGitlabClient(t *testing.T) {
 			cfg := config.Configuration{Repository: tt.repository}
 
 			// Act
-			out, err := newGitlabClient(cfg, &http.Client{})
+			client, err := newGitlabClient(cfg, &http.Client{})
 
 			// Assert
 			if tt.wantErr {
@@ -37,12 +35,7 @@ func TestNewGitlabClient(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			if tt.wantURL == "" {
-				assert.Nil(t, out.Client)
-				return
-			}
-			require.NotNil(t, out.Client)
-			assert.Equal(t, tt.wantURL, out.Client.BaseURL().String())
+			assert.Equal(t, tt.wantURL, client.BaseURL().String())
 		})
 	}
 }
@@ -51,11 +44,9 @@ func TestNewGithubClient(t *testing.T) {
 	tests := []struct {
 		name       string
 		repository config.Repository
-		wantURL    string // "": no client
+		wantURL    string
 		wantErr    bool
 	}{
-		{name: "no repository"},
-		{name: "a GitLab repository", repository: config.Repository{Kind: config.KindGitLab, Token: "t"}},
 		{name: "no url", repository: config.Repository{Kind: config.KindGitHub, Token: "t"}, wantURL: "https://api.github.com/"},
 		{name: "github.com", repository: config.Repository{Kind: config.KindGitHub, URL: "https://github.com", Token: "t"}, wantURL: "https://api.github.com/"},
 		{name: "api.github.com", repository: config.Repository{Kind: config.KindGitHub, URL: "https://api.github.com/", Token: "t"}, wantURL: "https://api.github.com/"},
@@ -68,7 +59,7 @@ func TestNewGithubClient(t *testing.T) {
 			cfg := config.Configuration{Repository: tt.repository}
 
 			// Act
-			out, err := newGithubClient(cfg, &http.Client{})
+			client, err := newGithubClient(cfg, &http.Client{})
 
 			// Assert
 			if tt.wantErr {
@@ -76,12 +67,7 @@ func TestNewGithubClient(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			if tt.wantURL == "" {
-				assert.Nil(t, out.Client)
-				return
-			}
-			require.NotNil(t, out.Client)
-			assert.Equal(t, tt.wantURL, out.Client.BaseURL())
+			assert.Equal(t, tt.wantURL, client.BaseURL())
 		})
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
+	orchestratormock "github.com/delfimarime/hecate/cli/internal/engine/orchestrator/mock"
 )
 
 func TestUseCaseExecute(t *testing.T) {
@@ -28,7 +29,7 @@ func TestUseCaseExecute(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			orch := &orchestrator.MockBasedOrchestrator{}
+			orch := &orchestratormock.MockBasedOrchestrator{}
 			orch.On("Run", mock.Anything, plan).Return(tt.result, tt.err).Once()
 
 			// Act

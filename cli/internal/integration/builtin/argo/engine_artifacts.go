@@ -6,9 +6,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/cucumber/godog"
-
-	"github.com/delfimarime/hecate/cli/pkg/kit/expect"
+	"github.com/delfimarime/hecate/cli/internal/kit/expect"
+	"github.com/delfimarime/hecate/plugin-sdk/notation"
 )
 
 // Artifacts are checked by name: the workflow's are its global outputs, a step's its
@@ -22,7 +21,7 @@ func (e *Engine) WorkflowShouldHaveAnArtifact(ctx context.Context, artifact stri
 
 // WorkflowShouldHaveTheArtifacts implements `Then the workflow should have the
 // artifacts:` and its table with an artifact column.
-func (e *Engine) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts *godog.Table) error {
+func (e *Engine) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts notation.Table) error {
 	names, err := e.ArtifactNames(artifacts)
 	if err != nil {
 		return err //nolint:wrapcheck // already prefixed
@@ -38,7 +37,7 @@ func (e *Engine) JobShouldHaveAnArtifact(ctx context.Context, job, artifact stri
 
 // JobShouldHaveTheArtifacts implements `Then job {{.job}} should have the artifacts:`
 // and its table with an artifact column.
-func (e *Engine) JobShouldHaveTheArtifacts(ctx context.Context, job string, artifacts *godog.Table) error {
+func (e *Engine) JobShouldHaveTheArtifacts(ctx context.Context, job string, artifacts notation.Table) error {
 	names, err := e.ArtifactNames(artifacts)
 	if err != nil {
 		return err //nolint:wrapcheck // already prefixed

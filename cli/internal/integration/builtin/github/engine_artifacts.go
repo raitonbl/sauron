@@ -4,8 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/cucumber/godog"
 	gh "github.com/google/go-github/v93/github"
+
+	"github.com/delfimarime/hecate/plugin-sdk/notation"
 )
 
 // errJobArtifacts is returned by a job artifact check: GitHub ties artifacts to runs.
@@ -19,7 +20,7 @@ func (e *CI) WorkflowShouldHaveAnArtifact(ctx context.Context, artifact string) 
 
 // WorkflowShouldHaveTheArtifacts implements `Then the workflow should have the
 // artifacts:` and its table with an artifact column.
-func (e *CI) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts *godog.Table) error {
+func (e *CI) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts notation.Table) error {
 	names, err := e.ArtifactNames(artifacts)
 	if err != nil {
 		return err //nolint:wrapcheck // already prefixed
@@ -55,6 +56,6 @@ func (*CI) JobShouldHaveAnArtifact(context.Context, string, string) error {
 
 // JobShouldHaveTheArtifacts implements `Then job {{.job}} should have the artifacts:`.
 // GitHub does not tie artifacts to a job, so it is an error.
-func (*CI) JobShouldHaveTheArtifacts(context.Context, string, *godog.Table) error {
+func (*CI) JobShouldHaveTheArtifacts(context.Context, string, notation.Table) error {
 	return errJobArtifacts
 }

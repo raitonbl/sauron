@@ -11,6 +11,8 @@ const (
 	// OutcomeErrored means the scenario could not be executed: a step the vocabulary
 	// does not know, a misconfigured service, an unreachable system.
 	OutcomeErrored
+	// OutcomeSkipped means the run was cancelled before the scenario started.
+	OutcomeSkipped
 )
 
 func (o Outcome) String() string {
@@ -21,6 +23,8 @@ func (o Outcome) String() string {
 		return "failed"
 	case OutcomeErrored:
 		return "errored"
+	case OutcomeSkipped:
+		return "skipped"
 	default:
 		return "unknown"
 	}

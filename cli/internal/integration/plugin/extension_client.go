@@ -10,16 +10,16 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"github.com/delfimarime/hecate/cli/pkg/extension"
-	"github.com/delfimarime/hecate/cli/pkg/extension/extensionpb"
-	"github.com/delfimarime/hecate/cli/pkg/kit/tracing"
+	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
+	"github.com/delfimarime/hecate/plugin-sdk/extension"
+	"github.com/delfimarime/hecate/plugin-sdk/extension/extensionpb"
 )
 
 // extensionPlugin is Hecate's go-plugin glue: it dispenses the ExtensionService client.
 // The plugin side serves with extension.GRPCPlugin.
 type extensionPlugin struct {
 	goplugin.NetRPCUnsupportedPlugin
-	relay tracing.Relay
+	relay telemetry.Relay
 }
 
 // GRPCServer is the plugin's side; Hecate only dispenses.
@@ -48,7 +48,7 @@ type extensionClient struct {
 	conn   grpc.ClientConnInterface
 	kill   func()
 	broker acceptor
-	relay  tracing.Relay
+	relay  telemetry.Relay
 }
 
 // acceptor is the part of go-plugin's broker the client uses.

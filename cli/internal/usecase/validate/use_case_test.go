@@ -12,6 +12,7 @@ import (
 
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
+	orchestratormock "github.com/delfimarime/hecate/cli/internal/engine/orchestrator/mock"
 )
 
 // assertUnitReport checks a unit's report against want; an expected feature error is
@@ -64,11 +65,11 @@ func TestUseCaseExecute(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			paths := []string{"smoke"}
-			discovery := &orchestrator.MockBasedDiscovery{}
+			discovery := &orchestratormock.MockBasedDiscovery{}
 			discovery.On("Discover", mock.Anything, paths).Return(tt.units, tt.err).Once()
 
 			// Act
-			got, err := NewUseCase(fs, discovery, noop.NewTracerProvider()).Execute(t.Context(), Request{Paths: paths})
+			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery).Execute(t.Context(), Request{Paths: paths})
 
 			// Assert
 			discovery.AssertExpectations(t)

@@ -8,12 +8,14 @@ import (
 	"github.com/cucumber/godog"
 	"go.uber.org/zap"
 
+	"github.com/delfimarime/hecate/cli/internal/app/config"
+	"github.com/delfimarime/hecate/cli/internal/integration/binding"
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin"
 	"github.com/delfimarime/hecate/cli/internal/integration/dynamic"
 	"github.com/delfimarime/hecate/cli/internal/integration/plugin"
 	"github.com/delfimarime/hecate/cli/internal/integration/state"
-	"github.com/delfimarime/hecate/cli/pkg/kit/notation"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/internal/workflow"
+	"github.com/delfimarime/hecate/plugin-sdk/notation"
 )
 
 var (
@@ -28,26 +30,41 @@ type stepRegistry interface {
 
 func newInitializer(
 	logger *zap.Logger, registry plugin.Registry,
-	driver builtin.DriverFactory, rc state.RunContext,
+	driver builtin.DriverFactory, rc dynamic.RunContext, cfg config.Configuration,
 ) Initializer {
 	return func(sc *godog.ScenarioContext) {
 		var problems []error
 		shared := state.New()
-		b := notation.NewBinder(
+		b := binding.NewBinder(
 			dynamic.Resolver(shared, rc),
-			notation.WithStepScope(shared.Open, shared.Seal),
+			binding.WithStepScope(shared.Open, shared.Seal),
 		)
 		if d, err := driver(shared); err != nil {
 			problems = append(problems, fmt.Errorf("integration: %w", err))
 		} else {
 			bindToEngine(sc, binder{b}, d)
 			bindToRepository(sc, binder{b}, d)
+			if cfg.Execution.PostExecutionCleanup.Enabled {
+				sc.After(cleanup(d))
+			}
 		}
 		registry.BindTo(sc, b, shared)
 		if err := errors.Join(problems...); err != nil {
 			logger.Error("the scenario could not be bound", zap.Error(err))
 			sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) { return ctx, err })
 		}
+	}
+}
+
+// cleanup undoes what the scenario created once it has run, passed or not. Its ctx
+// is cut from the scenario's cancellation, so a scenario that ran out of time or was
+// interrupted still cleans up.
+func cleanup(d builtin.Driver) godog.AfterScenarioHook {
+	return func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
+		if err := d.Cleanup(context.WithoutCancel(ctx)); err != nil {
+			return ctx, fmt.Errorf("integration: cleanup: %w", err)
+		}
+		return ctx, nil
 	}
 }
 
@@ -58,26 +75,28 @@ func bindToRepository(sc stepRegistry, b binder, r workflow.Repository) {
 	sc.Step(b.Bind(SentenceNewBranch, r.NewBranch))
 	sc.Step(b.Bind(SentenceNewBranchMatching, r.NewBranchMatching))
 	sc.Step(b.Bind(SentenceFileIsStagedWith, r.FileIsStagedWith))
-	sc.Step(b.Bind(SentenceNpmPackageVersionIsStagedAs, r.NpmPackageVersionIsStagedAs))
-	sc.Step(b.Bind(SentenceNpmPackageVersionInIsStagedAs, r.NpmPackageVersionInIsStagedAs))
-	sc.Step(b.Bind(SentenceMavenProjectVersionIsStagedAs, r.MavenProjectVersionIsStagedAs))
-	sc.Step(b.Bind(SentenceMavenProjectVersionInIsStagedAs, r.MavenProjectVersionInIsStagedAs))
-	sc.Step(b.Bind(SentenceGoVersionIsStagedAs, r.GoVersionIsStagedAs))
-	sc.Step(b.Bind(SentenceGoVersionInIsStagedAs, r.GoVersionInIsStagedAs))
-	sc.Step(b.Bind(SentenceGoToolchainIsStagedAs, r.GoToolchainIsStagedAs))
-	sc.Step(b.Bind(SentenceGoToolchainInIsStagedAs, r.GoToolchainInIsStagedAs))
+	sc.Step(b.Bind(SentenceNpmPackageVersionIsStagedAs, versionIsStaged(r, workflow.EcosystemNPM)))
+	sc.Step(b.Bind(SentenceNpmPackageVersionInIsStagedAs, versionInIsStaged(r, workflow.EcosystemNPM)))
+	sc.Step(b.Bind(SentenceMavenProjectVersionIsStagedAs, versionIsStaged(r, workflow.EcosystemMaven)))
+	sc.Step(b.Bind(SentenceMavenProjectVersionInIsStagedAs, versionInIsStaged(r, workflow.EcosystemMaven)))
+	sc.Step(b.Bind(SentenceGoVersionIsStagedAs, versionIsStaged(r, workflow.EcosystemGo)))
+	sc.Step(b.Bind(SentenceGoVersionInIsStagedAs, versionInIsStaged(r, workflow.EcosystemGo)))
+	sc.Step(b.Bind(SentenceGoToolchainIsStagedAs, versionIsStaged(r, workflow.EcosystemGoToolchain)))
+	sc.Step(b.Bind(SentenceGoToolchainInIsStagedAs, versionInIsStaged(r, workflow.EcosystemGoToolchain)))
 	sc.Step(b.Bind(SentenceCommitIsPushed, r.CommitIsPushed))
 	sc.Step(b.Bind(SentenceMergeRequestIsOpenedInto, r.MergeRequestIsOpenedInto))
 }
 
 func bindToEngine(sc stepRegistry, b binder, e workflow.Engine) {
 	sc.Step(b.Bind(SentenceUsingWorkflow, e.UsingWorkflow))
-	sc.Step(b.Bind(SentenceWorkflowIsStartedOnBranch, e.WorkflowIsStartedOnBranch))
-	sc.Step(b.Bind(SentenceWorkflowIsStartedOnBranchWithVariables, e.WorkflowIsStartedOnBranchWithVariables))
-	sc.Step(b.Bind(SentenceWorkflowIsStartedOnCommit, e.WorkflowIsStartedOnCommit))
-	sc.Step(b.Bind(SentenceWorkflowIsStartedOnCommitWithVariables, e.WorkflowIsStartedOnCommitWithVariables))
-	sc.Step(b.Bind(SentenceUserTriggersJob, e.UserTriggersJob))
-	sc.Step(b.Bind(SentenceUserTriggersJobWithVariables, e.UserTriggersJobWithVariables))
+	sc.Step(b.Bind(SentenceWorkflowIsStartedOnBranch, withoutVariables(e.WorkflowIsStartedOnBranch)))
+	sc.Step(b.Bind(SentenceWorkflowIsStartedOnBranchWithVariables, e.WorkflowIsStartedOnBranch))
+	sc.Step(b.Bind(SentenceWorkflowIsStartedOnCommit, withoutVariables(e.WorkflowIsStartedOnCommit)))
+	sc.Step(b.Bind(SentenceWorkflowIsStartedOnCommitWithVariables, e.WorkflowIsStartedOnCommit))
+	sc.Step(b.Bind(SentenceUserTriggersJob, func(ctx context.Context, job string) (context.Context, error) {
+		return e.UserTriggersJob(ctx, job, notation.Table{})
+	}))
+	sc.Step(b.Bind(SentenceUserTriggersJobWithVariables, e.UserTriggersJob))
 	sc.Step(b.Bind(SentenceWorkflowStatusShouldBe, e.WorkflowStatusShouldBe))
 	sc.Step(b.Bind(SentenceWorkflowShouldTakeAtMost, e.WorkflowShouldTakeAtMost))
 	sc.Step(b.Bind(SentenceWorkflowShouldTakeAtLeast, e.WorkflowShouldTakeAtLeast))
@@ -86,18 +105,16 @@ func bindToEngine(sc stepRegistry, b binder, e workflow.Engine) {
 	sc.Step(b.Bind(SentenceJobsShouldBe, e.JobsShouldBe))
 	sc.Step(b.Bind(SentenceJobsShouldBeExactly, e.JobsShouldBeExactly))
 	sc.Step(b.Bind(SentenceJobShouldExist, e.JobShouldExist))
+	sc.Step(b.Bind(SentenceNoJobShouldExist, e.NoJobShouldExist))
 	sc.Step(b.Bind(SentenceJobStatusShouldBe, e.JobStatusShouldBe))
 	sc.Step(b.Bind(SentenceJobShouldTakeAtMost, e.JobShouldTakeAtMost))
 	sc.Step(b.Bind(SentenceJobShouldTakeAtLeast, e.JobShouldTakeAtLeast))
 	sc.Step(b.Bind(SentenceJobLogShouldContain, e.JobLogShouldContain))
+	sc.Step(b.Bind(SentenceJobLogShouldNotContain, e.JobLogShouldNotContain))
 	sc.Step(b.Bind(SentenceJobLogShouldMatch, e.JobLogShouldMatch))
+	sc.Step(b.Bind(SentenceJobLogShouldNotMatch, e.JobLogShouldNotMatch))
 	sc.Step(b.Bind(SentenceJobShouldHaveAnArtifact, e.JobShouldHaveAnArtifact))
 	sc.Step(b.Bind(SentenceJobShouldHaveTheArtifacts, e.JobShouldHaveTheArtifacts))
-
-	not := e.Not()
-	sc.Step(b.Bind(SentenceNoJobShouldExist, not.JobShouldExist))
-	sc.Step(b.Bind(SentenceJobLogShouldNotContain, not.JobLogShouldContain))
-	sc.Step(b.Bind(SentenceJobLogShouldNotMatch, not.JobLogShouldMatch))
 
 	g, ok := e.(workflow.GitEngine)
 	if !ok {
@@ -110,9 +127,30 @@ func bindToEngine(sc stepRegistry, b binder, e workflow.Engine) {
 	}
 	sc.Step(b.Bind(SentenceWorkflowIsStartedOnMergeRequest, g.WorkflowIsStartedOnMergeRequest))
 	sc.Step(b.Bind(SentenceWorkflowShouldBeTriggered, g.WorkflowShouldBeTriggered))
-	sc.Step(b.Bind(SentenceNoWorkflowShouldBeTriggered, g.NotGit().WorkflowShouldBeTriggered))
+	sc.Step(b.Bind(SentenceNoWorkflowShouldBeTriggered, g.NoWorkflowShouldBeTriggered))
 }
 
 func notGitEngine(context.Context) error {
 	return ErrNotGitEngine
+}
+
+// versionIsStaged binds a staging sentence that names no path: the root manifest.
+func versionIsStaged(r workflow.Repository, eco workflow.Ecosystem) func(context.Context, string) (context.Context, error) {
+	return func(ctx context.Context, version string) (context.Context, error) {
+		return r.VersionIsStaged(ctx, eco, "", version)
+	}
+}
+
+// versionInIsStaged binds a staging sentence that names the manifest's path.
+func versionInIsStaged(r workflow.Repository, eco workflow.Ecosystem) func(context.Context, string, string) (context.Context, error) {
+	return func(ctx context.Context, path, version string) (context.Context, error) {
+		return r.VersionIsStaged(ctx, eco, path, version)
+	}
+}
+
+// withoutVariables binds the form of an action whose sentence has no variables table.
+func withoutVariables(action func(context.Context, notation.Table) (context.Context, error)) func(context.Context) (context.Context, error) {
+	return func(ctx context.Context) (context.Context, error) {
+		return action(ctx, notation.Table{})
+	}
 }

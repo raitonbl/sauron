@@ -16,8 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace/noop"
 
-	"github.com/delfimarime/hecate/cli/pkg/extension"
-	pluginapi "github.com/delfimarime/hecate/cli/pkg/plugin"
+	"github.com/delfimarime/hecate/plugin-sdk/extension"
 )
 
 // secretEnv is set in the tests' environment; the plugin process must not see it.
@@ -30,7 +29,7 @@ const otelEnv = "OTEL_EXPORTER_OTLP_HEADERS"
 // TestMain makes the test binary its own plugin: started by GrpcBasedExtensionFactory, it finds
 // go-plugin's magic cookie and serves servedFactory instead of running the tests.
 func TestMain(m *testing.M) {
-	if os.Getenv(pluginapi.Handshake.MagicCookieKey) == pluginapi.Handshake.MagicCookieValue {
+	if os.Getenv(extension.Handshake.MagicCookieKey) == extension.Handshake.MagicCookieValue {
 		_ = extension.Serve(context.Background(), servedFactory(), extension.WithService(registryService, (*registry)(nil)))
 		return
 	}
@@ -51,7 +50,7 @@ func servedFactory() extension.Factory {
 		}}
 	}, nil)
 	ext.On("Close").Return(nil)
-	factory := &extension.MockBasedFactory{}
+	factory := &MockBasedFactory{}
 	factory.On("New", mock.Anything, mock.MatchedBy(func(c extension.Configuration) bool { return c.Settings["url"] != nil })).Return(ext, nil)
 	factory.On("New", mock.Anything, mock.Anything).Return(nil, &extension.SettingError{Key: "url", Err: errors.New("required")})
 	return factory

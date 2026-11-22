@@ -3,29 +3,31 @@ package github
 import (
 	"testing"
 
+	gh "github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/assert"
 )
 
-func TestResourceRemovable(t *testing.T) {
+func TestStateRequireProject(t *testing.T) {
+	project := &gh.Repository{ID: new(int64(7))}
 	tests := []struct {
-		kind Kind
-		want bool
+		name    string
+		project *gh.Repository
+		wantErr error
 	}{
-		{KindCommit, false},
-		{KindBranch, true},
-		{KindWorkflowRun, true},
-		{KindPullRequest, true},
+		{name: "no project yet", wantErr: ErrNoProject},
+		{name: "the project is named", project: project},
 	}
 	for _, tt := range tests {
-		t.Run(string(tt.kind), func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r := Resource{Kind: tt.kind}
+			s := &State{project: tt.project}
 
 			// Act
-			got := r.Removable()
+			got, err := s.requireProject()
 
 			// Assert
-			assert.Equal(t, tt.want, got)
+			assert.ErrorIs(t, err, tt.wantErr)
+			assert.Same(t, tt.project, got)
 		})
 	}
 }

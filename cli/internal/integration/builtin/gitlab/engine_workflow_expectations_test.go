@@ -11,9 +11,10 @@ import (
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/runs"
-	"github.com/delfimarime/hecate/cli/pkg/kit/watch"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/internal/kit/runs"
+	"github.com/delfimarime/hecate/cli/internal/kit/watch"
+	"github.com/delfimarime/hecate/cli/internal/workflow"
+	"github.com/delfimarime/hecate/plugin-sdk/notation"
 )
 
 // expectPipeline makes each read of testPipeline return the next poll, then the last
@@ -139,7 +140,7 @@ func TestEngineWorkflowArtifactsAreUnsupported(t *testing.T) {
 		sentence func(*CI) error
 	}{
 		{"an artifact", func(a *CI) error { return a.WorkflowShouldHaveAnArtifact(t.Context(), "report.xml") }},
-		{"the artifacts", func(a *CI) error { return a.WorkflowShouldHaveTheArtifacts(t.Context(), nil) }},
+		{"the artifacts", func(a *CI) error { return a.WorkflowShouldHaveTheArtifacts(t.Context(), notation.Table{}) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -6,16 +6,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cucumber/godog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	gl "gitlab.com/gitlab-org/api/client-go"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/expect"
-	"github.com/delfimarime/hecate/cli/pkg/kit/table"
-	"github.com/delfimarime/hecate/cli/pkg/kit/watch"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/internal/kit/expect"
+	"github.com/delfimarime/hecate/cli/internal/kit/table"
+	"github.com/delfimarime/hecate/cli/internal/kit/watch"
+	"github.com/delfimarime/hecate/cli/internal/workflow"
+	"github.com/delfimarime/hecate/plugin-sdk/notation"
 )
 
 // at returns a time some minutes after a fixed start, for job start and finish times.
@@ -110,10 +110,10 @@ func TestEngineJobsShouldBe(t *testing.T) {
 func TestEngineJobsShouldBeRejectsATable(t *testing.T) {
 	tests := []struct {
 		name    string
-		table   *godog.Table
+		table   notation.Table
 		wantErr error
 	}{
-		{"no table", nil, table.ErrInvalid},
+		{"no table", notation.Table{}, table.ErrInvalid},
 		{"an unknown start mode", gherkinTable([]string{"name", "start"}, []string{"deploy", "LATER"}), workflow.ErrUnknownStartMode},
 		{"an unknown status", gherkinTable([]string{"name", "status"}, []string{"deploy", "DONE"}), workflow.ErrUnknownStatus},
 	}

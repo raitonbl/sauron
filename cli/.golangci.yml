@@ -21,6 +21,7 @@ linters:
     wrapcheck:
       ignore-package-globs:
         - github.com/delfimarime/hecate/cli/*
+        - github.com/delfimarime/hecate/plugin-sdk/*
       # A gRPC status error is returned as is: wrapping it would hide its code from the client.
       extra-ignore-sigs:
         - status.Error(
@@ -94,13 +95,6 @@ linters:
           deny:
             - pkg: github.com/delfimarime/hecate/cli/internal/engine$
               desc: language never imports its parent package
-        # pkg/ is importable by plugin authors and must not reach into internal/.
-        pkg:
-          files:
-            - "**/pkg/**"
-          deny:
-            - pkg: github.com/delfimarime/hecate/cli/internal
-              desc: pkg/ is public and never imports internal/
         # Viper is an implementation detail of internal/app/config; everyone else takes a
         # decoded config.Configuration.
         viper:
@@ -110,16 +104,15 @@ linters:
           deny:
             - pkg: github.com/spf13/viper
               desc: only internal/app/config uses viper; take a decoded config.Configuration
-        # testify is for tests and the mocks beside the interfaces they mock
-        # (mock_based_<interface>.go), never for the code itself.
+        # testify is for tests and mock packages (<pkg>/mock), never linked into the binary.
         testonly:
           files:
             - "$all"
             - "!$test"
-            - "!**/mock_based_*.go"
+            - "!**/mock/**"
           deny:
             - pkg: github.com/stretchr/testify
-              desc: testify is for tests and mock_based_*.go only
+              desc: testify is for _test.go files and mock packages only
   exclusions:
     rules:
       - path: _test\.go
@@ -130,6 +123,6 @@ linters:
         linters:
           - forbidigo
       # Mocks hand back whatever error the test set, unwrapped.
-      - path: mock_based_.*\.go
+      - path: /mock/
         linters:
           - wrapcheck

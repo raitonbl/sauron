@@ -132,9 +132,13 @@ func (r *run) initialize(sc *godog.ScenarioContext) {
 	sc.After(r.afterScenario)
 }
 
-// beforeScenario opens the scenario's log and bounds its ctx by the execution's
-// timeout, then runs the BeforeScenario hooks.
+// beforeScenario skips the scenario once the run is cancelled; otherwise it opens the
+// scenario's log and bounds its ctx by the execution's timeout, then runs the
+// BeforeScenario hooks.
 func (r *run) beforeScenario(ctx context.Context, p *godog.Scenario) (context.Context, error) {
+	if err := ctx.Err(); err != nil {
+		return ctx, fmt.Errorf("%w: %w", errSkipped, err)
+	}
 	scenario := r.scenario(p)
 	log, err := r.logs.Open(scenario)
 	if err != nil {
@@ -189,6 +193,10 @@ func (r *run) afterStep(ctx context.Context, st *godog.Step, status godog.StepRe
 // without it, closes the scenario's log and records its result.
 func (r *run) afterScenario(ctx context.Context, p *godog.Scenario, err error) (context.Context, error) {
 	scenario := r.scenario(p)
+	if errors.Is(err, errSkipped) {
+		r.record(scenario, nil, err)
+		return ctx, nil
+	}
 	if state, ok := ctx.Value(stateKey{}).(*scenarioState); ok {
 		state.cancel()
 		ctx = context.WithoutCancel(ctx)
@@ -225,12 +233,16 @@ var (
 	// errSetup marks an error of the execution itself, such as a log that cannot be
 	// opened, rather than of a step.
 	errSetup = errors.New("executor")
+	// errSkipped marks a scenario that did not start because the run was cancelled.
+	errSkipped = errors.New("executor: run cancelled")
 )
 
 func (r *run) record(scenario language.Scenario, state *scenarioState, err error) {
 	result := ScenarioResult{Scenario: scenario, Outcome: OutcomePassed}
 	switch {
 	case err == nil:
+	case errors.Is(err, errSkipped):
+		result.Outcome, result.Err = OutcomeSkipped, err
 	case errors.Is(err, godog.ErrUndefined) && state != nil:
 		undefined := fmt.Errorf("%w: %q", ErrNotImplemented, state.undefined)
 		result.Outcome, result.Err = OutcomeErrored, errors.Join(append([]error{undefined}, state.errs...)...)

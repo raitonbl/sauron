@@ -43,11 +43,10 @@ func TestInvoke(t *testing.T) {
 		onStart    error
 		onStop     error
 		callErr    error
-		want       string
 		wantEvents []string
 		wantErr    string
 	}{
-		{name: "returns the use case's response", build: newGreeter, want: "hello hecate", wantEvents: []string{"start", "call", "stop"}},
+		{name: "runs the use case between start and stop", build: newGreeter, wantEvents: []string{"start", "call", "stop"}},
 		{name: "reports a failing constructor by its own error", build: func() (*greeter, error) { return nil, errBuild }, wantErr: errBuild.Error()},
 		{name: "stops the application when the use case fails", build: newGreeter, callErr: errCall, wantEvents: []string{"start", "call", "stop"}, wantErr: errCall.Error()},
 		{name: "a failing start never calls the use case", build: newGreeter, onStart: errHook, wantEvents: []string{"start"}, wantErr: "start: hook failed"},
@@ -58,13 +57,13 @@ func TestInvoke(t *testing.T) {
 			// Arrange
 			var events []string
 			opts := newGraph(&events, tt.build, tt.onStart, tt.onStop)
-			call := func(_ context.Context, g *greeter) (string, error) {
+			call := func(context.Context, *greeter) error {
 				events = append(events, "call")
-				return "hello " + g.name, tt.callErr
+				return tt.callErr
 			}
 
 			// Act
-			got, err := invoke(t.Context(), opts, call)
+			err := invoke(t.Context(), opts, call)
 
 			// Assert
 			assert.Equal(t, tt.wantEvents, events)
@@ -76,7 +75,6 @@ func TestInvoke(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
 		})
 	}
 }

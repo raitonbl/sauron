@@ -10,9 +10,9 @@ import (
 
 	"github.com/spf13/afero"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
 )
 
@@ -69,12 +69,8 @@ func NewDiscovery(fs afero.Fs, tp trace.TracerProvider) Discovery {
 func (d *discovery) Discover(ctx context.Context, paths []string) (units []Unit, err error) {
 	_, span := d.tp.Tracer(tracerName).Start(ctx, "discover", trace.WithAttributes(attribute.StringSlice("hecate.paths", paths)))
 	defer func() {
-		if err != nil {
-			span.RecordError(err)
-			span.SetStatus(codes.Error, err.Error())
-		}
 		span.SetAttributes(attribute.Int("hecate.units", len(units)))
-		span.End()
+		telemetry.End(span, err)
 	}()
 	seen := map[string]bool{}
 	units = make([]Unit, 0, len(paths))

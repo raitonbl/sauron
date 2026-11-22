@@ -39,7 +39,7 @@ func TestParse(t *testing.T) {
 			src := Source{Path: tt.path, Rel: tt.path}
 
 			// Act
-			got, err := Parse(t.Context(), noop.NewTracerProvider(), fs, src)
+			got, err := NewParser(fs, noop.NewTracerProvider()).Parse(t.Context(), src)
 
 			// Assert
 			if tt.wantErr != "" {
@@ -75,7 +75,7 @@ func TestParseSpan(t *testing.T) {
 			require.NoError(t, afero.WriteFile(fs, "a.feature", []byte(tt.content), 0o644))
 
 			// Act
-			_, _ = Parse(t.Context(), tp, fs, Source{Path: "a.feature", Rel: "a.feature"})
+			_, _ = NewParser(fs, tp).Parse(t.Context(), Source{Path: "a.feature", Rel: "a.feature"})
 
 			// Assert
 			spans := recorder.Ended()

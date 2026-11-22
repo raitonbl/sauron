@@ -7,24 +7,20 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/spf13/afero"
-	"go.opentelemetry.io/otel/trace"
-
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
 	"github.com/delfimarime/hecate/cli/internal/usecase"
 )
 
 type useCase struct {
-	fs        afero.Fs
+	parser    *language.Parser
 	discovery orchestrator.Discovery
-	tp        trace.TracerProvider
 }
 
 // NewUseCase returns the validate use case: it finds units with discovery and parses
-// their feature files from fs, without calling any service.
-func NewUseCase(fs afero.Fs, discovery orchestrator.Discovery, tp trace.TracerProvider) usecase.UseCase[Request, *Result] {
-	return &useCase{fs: fs, discovery: discovery, tp: tp}
+// their feature files with parser, without calling any service.
+func NewUseCase(parser *language.Parser, discovery orchestrator.Discovery) usecase.UseCase[Request, *Result] {
+	return &useCase{parser: parser, discovery: discovery}
 }
 
 // Execute fails only when the paths cannot be resolved; an invalid feature file is
@@ -38,7 +34,7 @@ func (u *useCase) Execute(ctx context.Context, req Request) (*Result, error) {
 	for _, unit := range units {
 		report := UnitReport{Unit: unit, Features: make([]FeatureReport, 0, len(unit.Sources))}
 		for _, src := range unit.Sources {
-			feature, err := language.Parse(ctx, u.tp, u.fs, src)
+			feature, err := u.parser.Parse(ctx, src)
 			report.Features = append(report.Features, FeatureReport{
 				Source:    src,
 				Scenarios: len(feature.Pickles),

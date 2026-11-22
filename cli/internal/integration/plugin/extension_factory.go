@@ -10,9 +10,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 
-	"github.com/delfimarime/hecate/cli/pkg/extension"
-	"github.com/delfimarime/hecate/cli/pkg/kit/tracing"
-	pluginapi "github.com/delfimarime/hecate/cli/pkg/plugin"
+	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
+	"github.com/delfimarime/hecate/plugin-sdk/extension"
 )
 
 // GrpcBasedExtensionFactory is the factory of an extension plugin binary.
@@ -21,14 +20,14 @@ import (
 type GrpcBasedExtensionFactory struct {
 	path   string
 	logger hclog.Logger
-	relay  tracing.Relay
+	relay  telemetry.Relay
 	tp     trace.TracerProvider
 }
 
 // NewGrpcBasedExtensionFactory returns the Factory of the plugin binary at path.
 // logger receives go-plugin's events and the plugin's own logs; relay, nil when Hecate
 // records no traces, receives the plugin's spans; tp records a span per call to it.
-func NewGrpcBasedExtensionFactory(path string, logger hclog.Logger, relay tracing.Relay, tp trace.TracerProvider) *GrpcBasedExtensionFactory {
+func NewGrpcBasedExtensionFactory(path string, logger hclog.Logger, relay telemetry.Relay, tp trace.TracerProvider) *GrpcBasedExtensionFactory {
 	return &GrpcBasedExtensionFactory{path: path, logger: logger, relay: relay, tp: tp}
 }
 
@@ -39,14 +38,14 @@ func NewGrpcBasedExtensionFactory(path string, logger hclog.Logger, relay tracin
 // Extension stops the process.
 func (f *GrpcBasedExtensionFactory) New(ctx context.Context, cfg extension.Configuration) (Extension, error) {
 	client := goplugin.NewClient(&goplugin.ClientConfig{
-		HandshakeConfig:  pluginapi.Handshake,
+		HandshakeConfig:  extension.Handshake,
 		Cmd:              exec.Command(f.path),
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
 		SkipHostEnv:      true,
 		AutoMTLS:         true,
 		Logger:           f.logger,
-		GRPCDialOptions:  []grpc.DialOption{grpc.WithStatsHandler(tracing.GRPCClientHandler(f.tp))},
-		Plugins:          goplugin.PluginSet{string(pluginapi.KindExtension): extensionPlugin{relay: f.relay}},
+		GRPCDialOptions:  []grpc.DialOption{grpc.WithStatsHandler(telemetry.GRPCClientHandler(f.tp))},
+		Plugins:          goplugin.PluginSet{string(extension.KindExtension): extensionPlugin{relay: f.relay}},
 	})
 	ext, err := f.start(ctx, client, cfg)
 	if err != nil {
@@ -61,7 +60,7 @@ func (f *GrpcBasedExtensionFactory) start(ctx context.Context, client *goplugin.
 	if err != nil {
 		return nil, fmt.Errorf("plugin: start %s: %w", f.path, err)
 	}
-	raw, err := rpc.Dispense(string(pluginapi.KindExtension))
+	raw, err := rpc.Dispense(string(extension.KindExtension))
 	if err != nil {
 		return nil, fmt.Errorf("plugin: dispense %s: %w", f.path, err)
 	}

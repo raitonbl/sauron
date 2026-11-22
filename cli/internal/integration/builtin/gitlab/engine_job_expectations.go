@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/cucumber/godog"
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/expect"
+	"github.com/delfimarime/hecate/cli/internal/kit/expect"
+	"github.com/delfimarime/hecate/plugin-sdk/notation"
 )
 
 // JobShouldHaveAnArtifact implements `Then job {{.job}} should have an artifact
@@ -21,7 +21,7 @@ func (e *CI) JobShouldHaveAnArtifact(ctx context.Context, job, artifact string) 
 
 // JobShouldHaveTheArtifacts implements `Then job {{.job}} should have the artifacts:`
 // and its table with an artifact column.
-func (e *CI) JobShouldHaveTheArtifacts(ctx context.Context, job string, artifacts *godog.Table) error {
+func (e *CI) JobShouldHaveTheArtifacts(ctx context.Context, job string, artifacts notation.Table) error {
 	paths, err := e.ArtifactNames(artifacts)
 	if err != nil {
 		return err //nolint:wrapcheck // already prefixed

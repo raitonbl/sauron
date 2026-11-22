@@ -13,6 +13,8 @@ import (
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
 	"github.com/delfimarime/hecate/cli/internal/engine/executor"
+	executormock "github.com/delfimarime/hecate/cli/internal/engine/executor/mock"
+	"github.com/delfimarime/hecate/cli/internal/engine/language"
 )
 
 func TestNewFxOptions(t *testing.T) {
@@ -24,8 +26,9 @@ func TestNewFxOptions(t *testing.T) {
 	app := fx.New(
 		fx.Supply(fx.Annotate(noop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
 		fx.NopLogger,
-		fx.Provide(afero.NewMemMapFs, func() executor.Executor { return &executor.MockBasedExecutor{} }),
+		fx.Provide(afero.NewMemMapFs, func() executor.Executor { return &executormock.MockBasedExecutor{} }),
 		fx.Supply(config.Configuration{}),
+		language.NewFxOptions(),
 		NewFxOptions(),
 		fx.Populate(&orch, &discovery),
 	)

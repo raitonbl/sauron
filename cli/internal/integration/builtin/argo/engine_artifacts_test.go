@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/table"
-	"github.com/delfimarime/hecate/cli/pkg/kit/watch"
+	"github.com/delfimarime/hecate/cli/internal/kit/table"
+	"github.com/delfimarime/hecate/cli/internal/kit/watch"
 )
 
 // withArtifacts gives o the artifacts names.

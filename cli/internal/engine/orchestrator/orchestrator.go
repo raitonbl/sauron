@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/spf13/afero"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
 	"github.com/delfimarime/hecate/cli/internal/engine/executor"
@@ -14,17 +13,17 @@ import (
 
 type orchestrator struct {
 	fs        afero.Fs
+	parser    *language.Parser
 	discovery Discovery
 	executor  executor.Executor
 	cfg       config.Configuration
-	tp        trace.TracerProvider
 }
 
-// New returns the Orchestrator that finds units with discovery, reads their feature
-// files from fs and runs them on the executor, as the configuration's execution
-// settings say.
-func New(fs afero.Fs, discovery Discovery, exec executor.Executor, cfg config.Configuration, tp trace.TracerProvider) Orchestrator {
-	return &orchestrator{fs: fs, discovery: discovery, executor: exec, cfg: cfg, tp: tp}
+// New returns the Orchestrator that finds units with discovery, parses their feature
+// files with parser and runs them on the executor, as the configuration's execution
+// settings say. fs holds the directory logs.
+func New(fs afero.Fs, parser *language.Parser, discovery Discovery, exec executor.Executor, cfg config.Configuration) Orchestrator {
+	return &orchestrator{fs: fs, parser: parser, discovery: discovery, executor: exec, cfg: cfg}
 }
 
 func (o *orchestrator) Run(ctx context.Context, plan Plan) (*Result, error) {
@@ -36,7 +35,7 @@ func (o *orchestrator) Run(ctx context.Context, plan Plan) (*Result, error) {
 	features := make([][]language.Feature, len(units))
 	for i, unit := range units {
 		for _, src := range unit.Sources {
-			feature, err := language.Parse(ctx, o.tp, o.fs, src)
+			feature, err := o.parser.Parse(ctx, src)
 			if err != nil {
 				return nil, fmt.Errorf("orchestrator: %w", err)
 			}

@@ -12,8 +12,8 @@ import (
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/watch"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/internal/kit/watch"
+	"github.com/delfimarime/hecate/cli/internal/workflow"
 )
 
 // expectLogs makes the log of each job ID read as given.
@@ -29,15 +29,15 @@ func expectLogs(tc *gltest.TestClient, logs map[int64]string) {
 func TestEngineJobShouldExist(t *testing.T) {
 	build := &gl.Job{ID: 1, Name: "build", Status: "created"}
 	tests := []struct {
-		name    string
-		negated bool
-		polls   [][]*gl.Job
-		wantErr error
+		name     string
+		sentence func(*CI, context.Context, string) error
+		polls    [][]*gl.Job
+		wantErr  error
 	}{
-		{name: "the job appears", polls: [][]*gl.Job{{}, {build}}},
-		{name: "the job never appears", polls: [][]*gl.Job{{}}, wantErr: watch.ErrExpired},
-		{name: "negated, the job is absent", negated: true, polls: [][]*gl.Job{{}}},
-		{name: "negated, the job exists", negated: true, polls: [][]*gl.Job{{build}}, wantErr: ErrNotMet},
+		{name: "the job appears", sentence: (*CI).JobShouldExist, polls: [][]*gl.Job{{}, {build}}},
+		{name: "the job never appears", sentence: (*CI).JobShouldExist, polls: [][]*gl.Job{{}}, wantErr: watch.ErrExpired},
+		{name: "no job, and it is absent", sentence: (*CI).NoJobShouldExist, polls: [][]*gl.Job{{}}},
+		{name: "no job, but it exists", sentence: (*CI).NoJobShouldExist, polls: [][]*gl.Job{{build}}, wantErr: ErrNotMet},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -45,13 +45,9 @@ func TestEngineJobShouldExist(t *testing.T) {
 				// Arrange
 				api, tc := newWorkflowEngine(t)
 				expectJobs(tc, tt.polls...)
-				var sentence workflow.NegatedEngine = api
-				if tt.negated {
-					sentence = api.Not()
-				}
 
 				// Act
-				err := sentence.JobShouldExist(ctx, "build")
+				err := tt.sentence(api, ctx, "build")
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)
@@ -130,21 +126,21 @@ func TestEngineJobLogShould(t *testing.T) {
 	running := []*gl.Job{{ID: 1, Name: "build", Status: "running"}}
 	done := []*gl.Job{{ID: 1, Name: "build", Status: "success"}}
 	tests := []struct {
-		name    string
-		negated bool
-		match   bool
-		polls   [][]*gl.Job
-		log     string
-		wantErr error
+		name     string
+		sentence func(*CI, context.Context, string, string) error
+		arg      string
+		polls    [][]*gl.Job
+		log      string
+		wantErr  error
 	}{
-		{name: "contain, the text is there", polls: [][]*gl.Job{running}, log: "published 1.2.0"},
-		{name: "contain, the job finished without it", polls: [][]*gl.Job{running, done}, log: "published 1.1.0", wantErr: ErrNotMet},
-		{name: "contain, the job is still running", polls: [][]*gl.Job{running}, log: "building", wantErr: watch.ErrExpired},
-		{name: "not contain, the job finished without it", negated: true, polls: [][]*gl.Job{running, done}, log: "published 1.1.0"},
-		{name: "not contain, the text is there", negated: true, polls: [][]*gl.Job{running}, log: "published 1.2.0", wantErr: ErrNotMet},
-		{name: "match, the log matches", match: true, polls: [][]*gl.Job{done}, log: "published 1.2.0"},
-		{name: "not match, the log matches", negated: true, match: true, polls: [][]*gl.Job{done}, log: "published 1.2.0", wantErr: ErrNotMet},
-		{name: "a job waiting for a user", polls: [][]*gl.Job{{{ID: 1, Name: "build", Status: "manual"}}}, wantErr: workflow.ErrUnexpectedStatus},
+		{name: "contain, the text is there", sentence: (*CI).JobLogShouldContain, arg: "1.2.0", polls: [][]*gl.Job{running}, log: "published 1.2.0"},
+		{name: "contain, the job finished without it", sentence: (*CI).JobLogShouldContain, arg: "1.2.0", polls: [][]*gl.Job{running, done}, log: "published 1.1.0", wantErr: ErrNotMet},
+		{name: "contain, the job is still running", sentence: (*CI).JobLogShouldContain, arg: "1.2.0", polls: [][]*gl.Job{running}, log: "building", wantErr: watch.ErrExpired},
+		{name: "not contain, the job finished without it", sentence: (*CI).JobLogShouldNotContain, arg: "1.2.0", polls: [][]*gl.Job{running, done}, log: "published 1.1.0"},
+		{name: "not contain, the text is there", sentence: (*CI).JobLogShouldNotContain, arg: "1.2.0", polls: [][]*gl.Job{running}, log: "published 1.2.0", wantErr: ErrNotMet},
+		{name: "match, the log matches", sentence: (*CI).JobLogShouldMatch, arg: `\d+\.2\.\d+`, polls: [][]*gl.Job{done}, log: "published 1.2.0"},
+		{name: "not match, the log matches", sentence: (*CI).JobLogShouldNotMatch, arg: `\d+\.2\.\d+`, polls: [][]*gl.Job{done}, log: "published 1.2.0", wantErr: ErrNotMet},
+		{name: "a job waiting for a user", sentence: (*CI).JobLogShouldContain, arg: "1.2.0", polls: [][]*gl.Job{{{ID: 1, Name: "build", Status: "manual"}}}, wantErr: workflow.ErrUnexpectedStatus},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -153,17 +149,9 @@ func TestEngineJobLogShould(t *testing.T) {
 				api, tc := newWorkflowEngine(t)
 				expectJobs(tc, tt.polls...)
 				expectLogs(tc, map[int64]string{1: tt.log})
-				var form workflow.NegatedEngine = api
-				if tt.negated {
-					form = api.Not()
-				}
-				sentence, arg := form.JobLogShouldContain, "1.2.0"
-				if tt.match {
-					sentence, arg = form.JobLogShouldMatch, `\d+\.2\.\d+`
-				}
 
 				// Act
-				err := sentence(ctx, "build", arg)
+				err := tt.sentence(api, ctx, "build", tt.arg)
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)

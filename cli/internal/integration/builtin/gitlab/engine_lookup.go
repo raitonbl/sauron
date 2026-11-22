@@ -7,8 +7,8 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/runs"
-	"github.com/delfimarime/hecate/cli/pkg/plugin"
+	"github.com/delfimarime/hecate/cli/internal/kit/runs"
+	"github.com/delfimarime/hecate/plugin-sdk/scenario"
 )
 
 // GitLab's names for the events that start a pipeline.
@@ -39,14 +39,12 @@ type finder struct {
 }
 
 func (f finder) Require() error {
-	if f.e.state.project == nil {
-		return ErrNoProject
-	}
-	return nil
+	_, err := f.e.state.requireProject()
+	return err
 }
 
-func (finder) Trigger(ref plugin.GitRef) trigger {
-	if ref.Event == plugin.EventMergeRequest {
+func (finder) Trigger(ref scenario.GitRef) trigger {
+	if ref.Event == scenario.EventMergeRequest {
 		return trigger{mergeRequest: ref.MergeRequest.ID, after: ref.At}
 	}
 	return trigger{sha: ref.SHA}
@@ -82,6 +80,20 @@ func (f finder) Find(ctx context.Context, t trigger) ([]runs.Run[int64], error) 
 	return out, nil
 }
 
+// Record makes cleanup cancel pipeline id, unless it has finished by then.
 func (f finder) Record(id int64) {
-	f.e.state.withResource(Resource{Kind: KindPipeline, Project: f.e.state.project.ID, ID: id})
+	project := f.e.state.project.ID
+	f.e.state.undo.Push(func(ctx context.Context) error {
+		p, _, err := f.e.client.Pipelines.GetPipeline(project, id, gl.WithContext(ctx))
+		if err != nil {
+			return fmt.Errorf("gitlab: cancel pipeline %d: %w", id, err)
+		}
+		if st, err := toStatus(p.Status); err == nil && st.IsFinal() {
+			return nil
+		}
+		if _, _, err := f.e.client.Pipelines.CancelPipelineBuild(project, id, gl.WithContext(ctx)); err != nil {
+			return fmt.Errorf("gitlab: cancel pipeline %d: %w", id, err)
+		}
+		return nil
+	})
 }

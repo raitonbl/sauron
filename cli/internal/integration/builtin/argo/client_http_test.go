@@ -208,6 +208,23 @@ func TestHTTPClientResume(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestHTTPClientStop(t *testing.T) {
+	// Arrange
+	c, mux := newArgoServer(t)
+	mux.HandleFunc("PUT /api/v1/workflows/ci/ci-x7k2p/stop", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		decodeJSON(t, r, &body)
+		assert.Equal(t, map[string]string{"name": testWorkflow, "namespace": testNamespace}, body)
+		replyJSON(w, http.StatusOK, map[string]any{})
+	})
+
+	// Act
+	err := c.Stop(t.Context(), testWorkflow)
+
+	// Assert
+	require.NoError(t, err)
+}
+
 func TestHTTPClientReportsTheServerError(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -223,6 +240,7 @@ func TestHTTPClientReportsTheServerError(t *testing.T) {
 			return c.SetOutputs(t.Context(), testWorkflow, "n", map[string]string{"a": "b"})
 		}, `argo: set the outputs of node "n"`},
 		{"resume", "PUT /api/v1/workflows/ci/ci-x7k2p/resume", func(t *testing.T, c *HTTPClient) error { return c.Resume(t.Context(), testWorkflow, "n") }, `argo: resume node "n"`},
+		{"stop", "PUT /api/v1/workflows/ci/ci-x7k2p/stop", func(t *testing.T, c *HTTPClient) error { return c.Stop(t.Context(), testWorkflow) }, `argo: stop workflow "ci-x7k2p"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

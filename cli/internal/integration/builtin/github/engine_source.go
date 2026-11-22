@@ -9,8 +9,8 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/expect"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/internal/kit/expect"
+	"github.com/delfimarime/hecate/cli/internal/workflow"
 )
 
 // source reads the workflow the expectations refer to from GitHub, for

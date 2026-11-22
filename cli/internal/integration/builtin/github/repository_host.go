@@ -4,15 +4,12 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/ecosystem"
+	"github.com/delfimarime/hecate/cli/internal/kit/ecosystem"
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/worktree"
+	"github.com/delfimarime/hecate/cli/internal/kit/worktree"
 )
-
-// commitMessage is the message of the commit a scenario makes.
-const commitMessage = "test: change made by a Hecate scenario"
 
 // host carries out the repository sentences' calls on GitHub, for the worktree. A
 // pull request plays the merge request. Branches are read as Git refs, whose missing
@@ -22,10 +19,8 @@ type host struct {
 }
 
 func (h host) Require() error {
-	if h.r.state.project == nil {
-		return ErrNoProject
-	}
-	return nil
+	_, err := h.r.state.requireProject()
+	return err
 }
 
 func (h host) BranchExists(ctx context.Context, name string) (bool, error) {
@@ -49,13 +44,23 @@ func (h host) MergeRequest(ctx context.Context, id int64) (worktree.MergeRequest
 }
 
 func (h host) OpenMergeRequest(ctx context.Context, source, target string) (worktree.MergeRequest, error) {
-	body := gh.CreatePullRequest{Title: new("Hecate: " + source + " into " + target), Head: source, Base: target}
+	body := gh.CreatePullRequest{Title: new(worktree.MergeRequestTitle(source, target)), Head: source, Base: target}
 	pr, _, err := h.r.client.PullRequests.Create(ctx, h.r.state.owner, h.r.state.name, body)
 	if err != nil {
 		return worktree.MergeRequest{}, fmt.Errorf("github: pull request from %q into %q: %w", source, target, err)
 	}
-	h.r.state.withResource(Resource{Kind: KindPullRequest, Owner: h.r.state.owner, Name: h.r.state.name, ID: int64(pr.GetNumber())})
+	h.r.state.undo.Push(h.closePullRequest(h.r.state.owner, h.r.state.name, pr.GetNumber()))
 	return toMergeRequest(pr), nil
+}
+
+// closePullRequest is the undo of opening pull request number of owner/name.
+func (h host) closePullRequest(owner, name string, number int) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if _, _, err := h.r.client.PullRequests.Edit(ctx, owner, name, number, &gh.PullRequest{State: new("closed")}); err != nil {
+			return fmt.Errorf("github: close pull request #%d: %w", number, err)
+		}
+		return nil
+	}
 }
 
 func (h host) Read(ctx context.Context, path, ref string) (worktree.File, error) {
@@ -95,7 +100,7 @@ func (h host) Commit(ctx context.Context, branch, start string, changes []worktr
 	if err != nil {
 		return worktree.Commit{}, fmt.Errorf("github: tree on %q: %w", from, err)
 	}
-	commit := gh.Commit{Message: new(commitMessage), Tree: tree, Parents: []*gh.Commit{{SHA: parent.SHA}}}
+	commit := gh.Commit{Message: new(worktree.CommitMessage), Tree: tree, Parents: []*gh.Commit{{SHA: parent.SHA}}}
 	c, _, err := h.r.client.Git.CreateCommit(ctx, owner, name, commit, nil)
 	if err != nil {
 		return worktree.Commit{}, fmt.Errorf("github: commit to %q: %w", branch, err)
@@ -127,14 +132,24 @@ func (h host) moveBranch(ctx context.Context, branch string, isNew bool, sha str
 		if _, _, err := h.r.client.Git.CreateRef(ctx, owner, name, gh.CreateRef{Ref: "refs/heads/" + branch, SHA: sha}); err != nil {
 			return fmt.Errorf("github: create branch %q: %w", branch, err)
 		}
-		h.r.state.withResource(Resource{Kind: KindBranch, Owner: owner, Name: name, Ref: branch})
+		h.r.state.undo.Push(h.deleteBranch(owner, name, branch))
 		return nil
 	}
 	if _, _, err := h.r.client.Git.UpdateRef(ctx, owner, name, "heads/"+branch, gh.UpdateRef{SHA: sha}); err != nil {
 		return fmt.Errorf("github: push to %q: %w", branch, err)
 	}
-	h.r.state.withResource(Resource{Kind: KindCommit, Owner: owner, Name: name, Ref: sha})
+	// A commit on an existing branch has no undo: its history is never rewritten.
 	return nil
+}
+
+// deleteBranch is the undo of creating branch in owner/name.
+func (h host) deleteBranch(owner, name, branch string) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if _, err := h.r.client.Git.DeleteRef(ctx, owner, name, "heads/"+branch); err != nil {
+			return fmt.Errorf("github: delete branch %q: %w", branch, err)
+		}
+		return nil
+	}
 }
 
 // toMergeRequest returns the worktree's view of pr.

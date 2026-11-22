@@ -8,15 +8,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/hecate/cli/internal/integration/state"
-	"github.com/delfimarime/hecate/cli/pkg/plugin"
+	"github.com/delfimarime/hecate/plugin-sdk/scenario"
 )
 
 func TestResolver(t *testing.T) {
-	rc := state.RunContext{
+	rc := RunContext{
 		Parameters:    map[string]string{"version": "1.2.3"},
 		Configuration: map[string]any{"execution": map[string]any{"concurrency": 2}},
-		Repository:    state.Repository{Kind: "gitlab", URL: "https://gitlab.local"},
-		Engine:        state.Engine{Name: "gitlab-ci", Kind: "gitlab"},
+		Repository:    Repository{Kind: "gitlab", URL: "https://gitlab.local"},
+		Engine:        Engine{Name: "gitlab-ci", Kind: "gitlab"},
 	}
 	tests := []struct {
 		name    string
@@ -59,11 +59,11 @@ func TestResolver(t *testing.T) {
 			// Arrange
 			s := state.New()
 			require.NoError(t, s.Open())
-			require.NoError(t, s.WithGitRef(plugin.GitRef{
-				Branch: "release/1", SHA: "0123abcd99", Event: plugin.EventMergeRequest, At: time.Now(),
-				MergeRequest: plugin.MergeRequest{ID: 4, URL: "https://gitlab.local/mr/4"},
+			require.NoError(t, s.WithGitRef(scenario.GitRef{
+				Branch: "release/1", SHA: "0123abcd99", Event: scenario.EventMergeRequest, At: time.Now(),
+				MergeRequest: scenario.MergeRequest{ID: 4, URL: "https://gitlab.local/mr/4"},
 			}))
-			require.NoError(t, s.WithWorkflow(plugin.Workflow{ID: "42"}))
+			require.NoError(t, s.WithWorkflow(scenario.Workflow{ID: "42"}))
 			require.NoError(t, s.Set("limit", 5*time.Minute))
 			s.Seal()
 
@@ -84,7 +84,7 @@ func TestResolver(t *testing.T) {
 
 func TestResolverBeforeAnAction(t *testing.T) {
 	// Arrange
-	resolve := Resolver(state.New(), state.RunContext{})
+	resolve := Resolver(state.New(), RunContext{})
 
 	// Act
 	_, err := resolve(t.Context(), "{{ .Workflow.ID }}")

@@ -10,15 +10,14 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cucumber/godog"
-	messages "github.com/cucumber/messages/go/v34"
 	gh "github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/hecate/cli/internal/integration/state"
-	"github.com/delfimarime/hecate/cli/pkg/plugin"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/internal/kit/undo"
+	"github.com/delfimarime/hecate/cli/internal/workflow"
+	"github.com/delfimarime/hecate/plugin-sdk/notation"
 )
 
 // The repository every test works on, and its API path.
@@ -96,8 +95,13 @@ var notFound = map[string]string{"message": "Not Found"}
 // newRepository returns a Repository whose scenario named acme/web, with main as its
 // default branch, and the fake behind it.
 func newRepository(t *testing.T) (*Repository, *fakeGitHub) {
+	return newRepositoryOn(t, openState(t))
+}
+
+// newRepositoryOn is newRepository on the scenario State s.
+func newRepositoryOn(t *testing.T, s *state.State) (*Repository, *fakeGitHub) {
 	f := newFake(t)
-	r := NewRepository(f.client, openState(t))
+	r := NewRepository(f.client, s)
 	r.state.owner, r.state.name = testOwner, testName
 	r.state.project = &gh.Repository{DefaultBranch: new("main")}
 	return r, f
@@ -105,8 +109,13 @@ func newRepository(t *testing.T) (*Repository, *fakeGitHub) {
 
 // newEngine returns a CI whose scenario named acme/web and has no run yet.
 func newEngine(t *testing.T) (*CI, *fakeGitHub) {
+	return newEngineOn(t, openState(t))
+}
+
+// newEngineOn is newEngine on the scenario State s.
+func newEngineOn(t *testing.T, s *state.State) (*CI, *fakeGitHub) {
 	f := newFake(t)
-	c := NewCI(f.client, openState(t))
+	c := NewCI(f.client, s)
 	c.state.owner, c.state.name = testOwner, testName
 	c.state.project = &gh.Repository{DefaultBranch: new("main")}
 	return c, f
@@ -116,8 +125,15 @@ func newEngine(t *testing.T) (*CI, *fakeGitHub) {
 func newWorkflowEngine(t *testing.T) (*CI, *fakeGitHub) {
 	e, f := newEngine(t)
 	require.NoError(t, e.Started(testRun, "", ""))
-	e.state.resources = nil // as if an earlier test step had created it
+	e.state.undo = undo.Stack{} // as if an earlier test step had created it
 	return e, f
+}
+
+// expectCanceled expects cleanup to find testRun in progress and cancel it. GitHub
+// accepts a cancel with 202.
+func expectCanceled(f *fakeGitHub) {
+	f.on("GET", "/actions/runs/901", http.StatusOK, map[string]any{"id": testRun, "status": "in_progress"})
+	f.on("POST", "/actions/runs/901/cancel", http.StatusAccepted, map[string]any{})
 }
 
 // using names the workflow the scenario uses.
@@ -135,12 +151,6 @@ func runOf(t *testing.T, e *CI) int64 {
 	return id
 }
 
-// recordRef records ref in the engine's shared state, as a repository does.
-func recordRef(t *testing.T, e *CI, ref plugin.GitRef) {
-	t.Helper()
-	require.NoError(t, e.shared.WithGitRef(ref))
-}
-
 // inBubble runs f on a fake clock, with a ctx that ends after a minute, so watches
 // finish at once.
 func inBubble(t *testing.T, f func(t *testing.T, ctx context.Context)) {
@@ -153,16 +163,8 @@ func inBubble(t *testing.T, f func(t *testing.T, ctx context.Context)) {
 }
 
 // gherkinTable builds a sentence table from its rows, the header first.
-func gherkinTable(rows ...[]string) *godog.Table {
-	t := &godog.Table{}
-	for _, r := range rows {
-		row := &messages.PickleTableRow{}
-		for _, v := range r {
-			row.Cells = append(row.Cells, &messages.PickleTableCell{Value: v})
-		}
-		t.Rows = append(t.Rows, row)
-	}
-	return t
+func gherkinTable(rows ...[]string) notation.Table {
+	return notation.Table{Header: rows[0], Rows: rows[1:]}
 }
 
 func TestContracts(t *testing.T) {
@@ -176,47 +178,6 @@ func TestContracts(t *testing.T) {
 	assert.Implements(t, (*workflow.Repository)(nil), r)
 	assert.NotImplements(t, (*workflow.GitEngine)(nil), r, "a repository alone has no CI")
 	assert.Implements(t, (*workflow.GitEngine)(nil), c)
-	assert.Implements(t, (*workflow.NegatedGitEngine)(nil), c.NotGit())
-}
-
-func TestCINegatedSharesTheRepository(t *testing.T) {
-	// Arrange
-	c := NewCI(newFake(t).client, openState(t))
-
-	// Act
-	n := c.negated()
-
-	// Assert
-	assert.Same(t, c.Repository, n.Repository)
-	assert.False(t, c.IsNegated())
-	assert.True(t, n.IsNegated())
-}
-
-func TestEngineNegated(t *testing.T) {
-	tests := []struct {
-		name   string
-		negate func(*CI) any
-	}{
-		{"Not", func(e *CI) any { return e.Not() }},
-		{"NotGit", func(e *CI) any { return e.NotGit() }},
-		{"Not of a negated value", func(e *CI) any { return e.negated().Not() }},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			e, _ := newEngine(t)
-
-			// Act
-			got := tt.negate(e)
-
-			// Assert
-			n, ok := got.(*CI)
-			require.True(t, ok, "returned %T", got)
-			assert.True(t, n.IsNegated())
-			assert.Same(t, e.state, n.state)
-			assert.False(t, e.IsNegated(), "the positive form is left as it is")
-		})
-	}
 }
 
 func TestIsNotFound(t *testing.T) {

@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -109,12 +110,7 @@ func (c Configuration) selectEngine(name string) (string, error) {
 
 // engineNames returns the names of the engines, sorted.
 func (c Configuration) engineNames() []string {
-	names := make([]string, 0, len(c.Engines))
-	for name := range c.Engines {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	return names
+	return slices.Sorted(maps.Keys(c.Engines))
 }
 
 func (r Repository) validate() error {
@@ -167,12 +163,7 @@ func (e Engine) validateArgo() error {
 
 // unknownKeys returns the keys no engine has, sorted.
 func (e Engine) unknownKeys() []string {
-	keys := make([]string, 0, len(e.Unknown))
-	for key := range e.Unknown {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	return keys
+	return slices.Sorted(maps.Keys(e.Unknown))
 }
 
 func (e Engine) validateRef(repository Repository) error {

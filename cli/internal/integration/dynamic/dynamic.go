@@ -14,8 +14,7 @@ import (
 	"text/template/parse"
 	"unicode/utf8"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/state"
-	"github.com/delfimarime/hecate/cli/pkg/kit/notation"
+	"github.com/delfimarime/hecate/plugin-sdk/notation"
 )
 
 // ErrTemplate is returned for a dynamic value that is not one: logic, an unknown
@@ -50,7 +49,7 @@ var parsed sync.Map
 
 // Resolver fills a text's dynamic values from s, as it stands when the step runs, and
 // rc. A text without {{ is returned as it is.
-func Resolver(s *state.State, rc state.RunContext) notation.Resolver {
+func Resolver(s Source, rc RunContext) notation.Resolver {
 	return func(_ context.Context, text string) (string, error) {
 		if !strings.Contains(text, "{{") {
 			return text, nil
@@ -59,7 +58,7 @@ func Resolver(s *state.State, rc state.RunContext) notation.Resolver {
 		if err != nil {
 			return "", err
 		}
-		data, err := s.Data(rc)
+		data, err := data(s, rc)
 		if err != nil {
 			return "", fmt.Errorf("%w %q: %w", ErrTemplate, text, err)
 		}

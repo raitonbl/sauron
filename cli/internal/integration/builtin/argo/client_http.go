@@ -124,6 +124,15 @@ func (c *HTTPClient) Resume(ctx context.Context, workflow, node string) error {
 	return nil
 }
 
+// Stop implements Client.
+func (c *HTTPClient) Stop(ctx context.Context, workflow string) error {
+	body := map[string]any{"name": workflow, "namespace": c.namespace}
+	if err := c.call(ctx, http.MethodPut, c.path("workflows", workflow, "stop"), nil, body, nil); err != nil {
+		return fmt.Errorf("argo: stop workflow %q: %w", workflow, err)
+	}
+	return nil
+}
+
 // nodeBody is the body of a call on one node of workflow, which a node field selector
 // picks by ID.
 func (c *HTTPClient) nodeBody(workflow, node string) map[string]any {

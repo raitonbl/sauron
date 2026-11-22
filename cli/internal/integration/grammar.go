@@ -1,20 +1,18 @@
 package integration
 
-import "github.com/delfimarime/hecate/cli/pkg/kit/notation"
+import (
+	"github.com/delfimarime/hecate/cli/internal/integration/binding"
+)
 
 // Sentence declares one sentence of the language in the placeholder notation, and is
-// bound to the workflow method that implements it. Only Hecate binds sentences; the
-// providers implement pkg/workflow's methods and never see the grammar.
+// bound to the workflow method that implements it, or to a closure that only maps its
+// arguments to that method's. Only Hecate binds sentences; the
+// providers implement internal/workflow's methods and never see the grammar.
 type Sentence string
 
-// Regexp is the regular expression godog binds.
-func (s Sentence) Regexp() string {
-	return notation.MustParse(string(s)).Regexp
-}
-
-// binder binds the grammar's sentences with the scenario's notation.Binder.
+// binder binds the grammar's sentences with the scenario's binding.Binder.
 type binder struct {
-	*notation.Binder
+	*binding.Binder
 }
 
 // Bind returns the regular expression of s and a step function that fills and converts
@@ -39,21 +37,21 @@ const (
 
 	// SentenceFileIsStagedWith is implemented by Repository.FileIsStagedWith.
 	SentenceFileIsStagedWith Sentence = `the file {string} is staged with {docstring}`
-	// SentenceNpmPackageVersionIsStagedAs is implemented by Repository.NpmPackageVersionIsStagedAs.
+	// SentenceNpmPackageVersionIsStagedAs is implemented by Repository.VersionIsStaged.
 	SentenceNpmPackageVersionIsStagedAs Sentence = `the npm package version is staged as {string}`
-	// SentenceNpmPackageVersionInIsStagedAs is implemented by Repository.NpmPackageVersionInIsStagedAs.
+	// SentenceNpmPackageVersionInIsStagedAs is implemented by Repository.VersionIsStaged.
 	SentenceNpmPackageVersionInIsStagedAs Sentence = `the npm package version in {string} is staged as {string}`
-	// SentenceMavenProjectVersionIsStagedAs is implemented by Repository.MavenProjectVersionIsStagedAs.
+	// SentenceMavenProjectVersionIsStagedAs is implemented by Repository.VersionIsStaged.
 	SentenceMavenProjectVersionIsStagedAs Sentence = `the maven project version is staged as {string}`
-	// SentenceMavenProjectVersionInIsStagedAs is implemented by Repository.MavenProjectVersionInIsStagedAs.
+	// SentenceMavenProjectVersionInIsStagedAs is implemented by Repository.VersionIsStaged.
 	SentenceMavenProjectVersionInIsStagedAs Sentence = `the maven project version in {string} is staged as {string}`
-	// SentenceGoVersionIsStagedAs is implemented by Repository.GoVersionIsStagedAs.
+	// SentenceGoVersionIsStagedAs is implemented by Repository.VersionIsStaged.
 	SentenceGoVersionIsStagedAs Sentence = `the go version is staged as {string}`
-	// SentenceGoVersionInIsStagedAs is implemented by Repository.GoVersionInIsStagedAs.
+	// SentenceGoVersionInIsStagedAs is implemented by Repository.VersionIsStaged.
 	SentenceGoVersionInIsStagedAs Sentence = `the go version in {string} is staged as {string}`
-	// SentenceGoToolchainIsStagedAs is implemented by Repository.GoToolchainIsStagedAs.
+	// SentenceGoToolchainIsStagedAs is implemented by Repository.VersionIsStaged.
 	SentenceGoToolchainIsStagedAs Sentence = `the go toolchain is staged as {string}`
-	// SentenceGoToolchainInIsStagedAs is implemented by Repository.GoToolchainInIsStagedAs.
+	// SentenceGoToolchainInIsStagedAs is implemented by Repository.VersionIsStaged.
 	SentenceGoToolchainInIsStagedAs Sentence = `the go toolchain in {string} is staged as {string}`
 
 	// SentenceCommitIsPushed is implemented by Repository.CommitIsPushed.
@@ -70,17 +68,17 @@ const (
 
 	// SentenceWorkflowIsStartedOnBranch is implemented by Engine.WorkflowIsStartedOnBranch.
 	SentenceWorkflowIsStartedOnBranch Sentence = `the workflow is started on the branch`
-	// SentenceWorkflowIsStartedOnBranchWithVariables is implemented by Engine.WorkflowIsStartedOnBranchWithVariables.
+	// SentenceWorkflowIsStartedOnBranchWithVariables is implemented by Engine.WorkflowIsStartedOnBranch.
 	SentenceWorkflowIsStartedOnBranchWithVariables Sentence = `the workflow is started on the branch with the variables {table}`
 
 	// SentenceWorkflowIsStartedOnCommit is implemented by Engine.WorkflowIsStartedOnCommit.
 	SentenceWorkflowIsStartedOnCommit Sentence = `the workflow is started on the commit`
-	// SentenceWorkflowIsStartedOnCommitWithVariables is implemented by Engine.WorkflowIsStartedOnCommitWithVariables.
+	// SentenceWorkflowIsStartedOnCommitWithVariables is implemented by Engine.WorkflowIsStartedOnCommit.
 	SentenceWorkflowIsStartedOnCommitWithVariables Sentence = `the workflow is started on the commit with the variables {table}`
 
 	// SentenceUserTriggersJob is implemented by Engine.UserTriggersJob.
 	SentenceUserTriggersJob Sentence = `a user triggers job {string}`
-	// SentenceUserTriggersJobWithVariables is implemented by Engine.UserTriggersJobWithVariables.
+	// SentenceUserTriggersJobWithVariables is implemented by Engine.UserTriggersJob.
 	SentenceUserTriggersJobWithVariables Sentence = `a user triggers job {string} with the variables {table}`
 
 	// SentenceWorkflowStatusShouldBe is implemented by Engine.WorkflowStatusShouldBe.
@@ -101,6 +99,8 @@ const (
 
 	// SentenceJobShouldExist is implemented by Engine.JobShouldExist.
 	SentenceJobShouldExist Sentence = `job {string} should exist`
+	// SentenceNoJobShouldExist is implemented by Engine.NoJobShouldExist.
+	SentenceNoJobShouldExist Sentence = `no job {string} should exist`
 	// SentenceJobStatusShouldBe is implemented by Engine.JobStatusShouldBe.
 	SentenceJobStatusShouldBe Sentence = `job {string} status should be {status}`
 	// SentenceJobShouldTakeAtMost is implemented by Engine.JobShouldTakeAtMost.
@@ -109,31 +109,24 @@ const (
 	SentenceJobShouldTakeAtLeast Sentence = `job {string} should take at least {duration}`
 	// SentenceJobLogShouldContain is implemented by Engine.JobLogShouldContain.
 	SentenceJobLogShouldContain Sentence = `job {string} log should contain {string}`
+	// SentenceJobLogShouldNotContain is implemented by Engine.JobLogShouldNotContain.
+	SentenceJobLogShouldNotContain Sentence = `job {string} log should not contain {string}`
 	// SentenceJobLogShouldMatch is implemented by Engine.JobLogShouldMatch.
 	SentenceJobLogShouldMatch Sentence = `job {string} log should match {regexp}`
+	// SentenceJobLogShouldNotMatch is implemented by Engine.JobLogShouldNotMatch.
+	SentenceJobLogShouldNotMatch Sentence = `job {string} log should not match {regexp}`
 	// SentenceJobShouldHaveAnArtifact is implemented by Engine.JobShouldHaveAnArtifact.
 	SentenceJobShouldHaveAnArtifact Sentence = `job {string} should have an artifact {string}`
 	// SentenceJobShouldHaveTheArtifacts is implemented by Engine.JobShouldHaveTheArtifacts.
 	SentenceJobShouldHaveTheArtifacts Sentence = `job {string} should have the artifacts {table}`
 )
 
-// The sentences of NegatedEngine.
-const (
-	// SentenceNoJobShouldExist is implemented by NegatedEngine.JobShouldExist.
-	SentenceNoJobShouldExist Sentence = `no job {string} should exist`
-	// SentenceJobLogShouldNotContain is implemented by NegatedEngine.JobLogShouldContain.
-	SentenceJobLogShouldNotContain Sentence = `job {string} log should not contain {string}`
-	// SentenceJobLogShouldNotMatch is implemented by NegatedEngine.JobLogShouldMatch.
-	SentenceJobLogShouldNotMatch Sentence = `job {string} log should not match {regexp}`
-)
-
-// The sentences of GitEngine and NegatedGitEngine.
+// The sentences of GitEngine.
 const (
 	// SentenceWorkflowIsStartedOnMergeRequest is implemented by GitEngine.WorkflowIsStartedOnMergeRequest.
 	SentenceWorkflowIsStartedOnMergeRequest Sentence = `the workflow is started on the merge request`
 	// SentenceWorkflowShouldBeTriggered is implemented by GitEngine.WorkflowShouldBeTriggered.
 	SentenceWorkflowShouldBeTriggered Sentence = `a workflow should be triggered`
-	// SentenceNoWorkflowShouldBeTriggered is implemented by
-	// NegatedGitEngine.WorkflowShouldBeTriggered.
+	// SentenceNoWorkflowShouldBeTriggered is implemented by GitEngine.NoWorkflowShouldBeTriggered.
 	SentenceNoWorkflowShouldBeTriggered Sentence = `no workflow should be triggered`
 )

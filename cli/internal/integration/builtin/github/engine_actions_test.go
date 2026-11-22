@@ -6,18 +6,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cucumber/godog"
 	gh "github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/runs"
-	"github.com/delfimarime/hecate/cli/pkg/kit/table"
-	"github.com/delfimarime/hecate/cli/pkg/kit/watch"
-	"github.com/delfimarime/hecate/cli/pkg/kit/worktree"
-	"github.com/delfimarime/hecate/cli/pkg/plugin"
+	"github.com/delfimarime/hecate/cli/internal/kit/runs"
+	"github.com/delfimarime/hecate/cli/internal/kit/table"
+	"github.com/delfimarime/hecate/cli/internal/kit/watch"
+	"github.com/delfimarime/hecate/cli/internal/kit/worktree"
 
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/plugin-sdk/notation"
+	"github.com/delfimarime/hecate/plugin-sdk/scenario"
 )
 
 // workflows are the workflows of the repository.
@@ -48,14 +47,14 @@ func expectDispatch(t *testing.T, f *fakeGitHub, ref string, inputs map[string]a
 func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 	tests := []struct {
 		name      string
-		ref       *plugin.GitRef
-		variables *godog.Table
+		ref       *scenario.GitRef
+		variables notation.Table
 		want      string
 		inputs    map[string]any
 	}{
 		{name: "on the default branch", want: "main"},
-		{name: "on the branch the repository recorded", ref: &plugin.GitRef{Branch: "develop"}, want: "develop"},
-		{name: "after a push, in place of the push's run", ref: &plugin.GitRef{Branch: "develop", SHA: testSHA, Event: plugin.EventPush}, want: "develop"},
+		{name: "on the branch the repository recorded", ref: &scenario.GitRef{Branch: "develop"}, want: "develop"},
+		{name: "after a push, in place of the push's run", ref: &scenario.GitRef{Branch: "develop", SHA: testSHA, Event: scenario.EventPush}, want: "develop"},
 		{
 			name:      "with variables as inputs",
 			variables: gherkinTable([]string{"name", "value"}, []string{"TARGET", "staging"}),
@@ -66,21 +65,23 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			e, f := newEngine(t)
+			s := openState(t)
+			e, f := newEngineOn(t, s)
 			using(t, e, "ci")
 			if tt.ref != nil {
-				recordRef(t, e, *tt.ref)
+				require.NoError(t, s.WithGitRef(*tt.ref))
 			}
 			expectDispatch(t, f, tt.want, tt.inputs, testRun)
 
 			// Act
-			_, err := e.startOnBranch(t.Context(), tt.variables)
+			_, err := e.WorkflowIsStartedOnBranch(t.Context(), tt.variables)
 
 			// Assert
 			require.NoError(t, err)
 			require.NoError(t, e.Require())
 			assert.Equal(t, testRun, runOf(t, e), "the started run spends the earlier event")
-			assert.Equal(t, []Resource{{Kind: KindWorkflowRun, Owner: testOwner, Name: testName, ID: testRun}}, e.state.Resources())
+			expectCanceled(f)
+			require.NoError(t, e.Cleanup(t.Context()), "cleanup cancels the started run")
 		})
 	}
 }
@@ -101,7 +102,7 @@ func TestEngineWorkflowIsStartedOnBranchWithoutTheRun(t *testing.T) {
 	})
 
 	// Act
-	_, err := e.WorkflowIsStartedOnBranch(t.Context())
+	_, err := e.WorkflowIsStartedOnBranch(t.Context(), notation.Table{})
 
 	// Assert
 	require.NoError(t, err)
@@ -117,7 +118,7 @@ func TestEngineWorkflowIsStartedOnBranchRejections(t *testing.T) {
 		name      string
 		using     string
 		setup     func(*CI, *fakeGitHub)
-		variables *godog.Table
+		variables notation.Table
 		wantErr   error
 	}{
 		{name: "more than one workflow", setup: func(_ *CI, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: runs.ErrAmbiguousWorkflow},
@@ -138,7 +139,7 @@ func TestEngineWorkflowIsStartedOnBranchRejections(t *testing.T) {
 			tt.setup(e, f)
 
 			// Act
-			_, err := e.startOnBranch(t.Context(), tt.variables)
+			_, err := e.WorkflowIsStartedOnBranch(t.Context(), tt.variables)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -147,25 +148,26 @@ func TestEngineWorkflowIsStartedOnBranchRejections(t *testing.T) {
 }
 
 func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
-	pushed := plugin.GitRef{Branch: "develop", SHA: testSHA, Event: plugin.EventPush}
+	pushed := scenario.GitRef{Branch: "develop", SHA: testSHA, Event: scenario.EventPush}
 	tests := []struct {
 		name    string
-		ref     *plugin.GitRef
+		ref     *scenario.GitRef
 		headSHA string
 		wantErr error
 	}{
 		{name: "the commit is the head of its branch", ref: &pushed, headSHA: testSHA},
 		{name: "the branch moved on", ref: &pushed, headSHA: "another", wantErr: runs.ErrCommitNotHead},
-		{name: "no commit", ref: &plugin.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
+		{name: "no commit", ref: &scenario.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
 		{name: "nothing recorded", wantErr: runs.ErrNoCommit},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			e, f := newEngine(t)
+			s := openState(t)
+			e, f := newEngineOn(t, s)
 			using(t, e, "ci")
 			if tt.ref != nil {
-				recordRef(t, e, *tt.ref)
+				require.NoError(t, s.WithGitRef(*tt.ref))
 			}
 			if tt.headSHA != "" {
 				expectDispatch(t, f, "develop", nil, testRun)
@@ -173,7 +175,7 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 			}
 
 			// Act
-			_, err := e.WorkflowIsStartedOnCommit(t.Context())
+			_, err := e.WorkflowIsStartedOnCommit(t.Context(), notation.Table{})
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -186,14 +188,15 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 
 func TestEngineWorkflowIsStartedOnCommitFailsToReadTheRun(t *testing.T) {
 	// Arrange
-	e, f := newEngine(t)
+	s := openState(t)
+	e, f := newEngineOn(t, s)
 	using(t, e, "ci")
-	recordRef(t, e, plugin.GitRef{Branch: "develop", SHA: testSHA, Event: plugin.EventPush})
+	require.NoError(t, s.WithGitRef(scenario.GitRef{Branch: "develop", SHA: testSHA, Event: scenario.EventPush}))
 	expectDispatch(t, f, "develop", nil, testRun)
 	f.on("GET", "/actions/runs/901", http.StatusInternalServerError, map[string]any{"message": "Server Error"})
 
 	// Act
-	_, err := e.WorkflowIsStartedOnCommit(t.Context())
+	_, err := e.WorkflowIsStartedOnCommit(t.Context(), notation.Table{})
 
 	// Assert
 	require.ErrorContains(t, err, "github: run 901")
@@ -216,7 +219,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 	waiting := map[string]any{"id": 5, "name": "deploy", "status": "waiting"}
 	tests := []struct {
 		name      string
-		variables *godog.Table
+		variables notation.Table
 		jobs      []map[string]any
 		pending   []map[string]any
 		wantEnvs  []int64
@@ -254,20 +257,11 @@ func TestEngineUserTriggersJob(t *testing.T) {
 				}
 
 				// Act
-				_, err := triggerJob(ctx, e, "deploy", tt.variables)
+				_, err := e.UserTriggersJob(ctx, "deploy", tt.variables)
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)
 			})
 		})
 	}
-}
-
-// triggerJob triggers job through the sentence a scenario would use: the one with the
-// variables table when there is one.
-func triggerJob(ctx context.Context, e workflow.Engine, job string, variables *godog.Table) (context.Context, error) {
-	if variables == nil {
-		return e.UserTriggersJob(ctx, job)
-	}
-	return e.UserTriggersJobWithVariables(ctx, job, variables)
 }

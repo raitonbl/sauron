@@ -14,8 +14,6 @@ import (
 	"go.uber.org/fx/fxtest"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
-
-	"github.com/delfimarime/hecate/cli/pkg/kit/tracing"
 )
 
 func TestNewTracer(t *testing.T) {
@@ -32,7 +30,7 @@ func TestNewTracer(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			t.Setenv(tracing.ExporterEnv, tt.exporter)
+			t.Setenv(ExporterEnv, tt.exporter)
 			global := otel.GetTracerProvider()
 			lc := fxtest.NewLifecycle(t)
 
@@ -41,31 +39,32 @@ func TestNewTracer(t *testing.T) {
 			err := lc.Start(t.Context())
 
 			// Assert
-			_, isSDK := tracer.TracerProvider.(*sdktrace.TracerProvider)
+			_, isSDK := tracer.provider.(*sdktrace.TracerProvider)
 			assert.Equal(t, tt.wantSDK, isSDK)
-			assert.Equal(t, tracer.TracerProvider, newTracerProvider(tracer))
+			assert.Equal(t, tracer.provider, newTracerProvider(tracer))
 			assert.Same(t, global, otel.GetTracerProvider(), "never the global")
 			if tt.wantErr != "" {
 				assert.ErrorContains(t, err, tt.wantErr)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantSDK, tracer.processor != nil)
+			assert.Equal(t, tt.wantSDK, tracer.relay != nil)
 			require.NoError(t, lc.Stop(t.Context()))
 		})
 	}
 }
 
 func TestNewRelay(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
 	tests := []struct {
 		name      string
-		tracer    *Tracer
+		tracer    *tracer
 		wantRelay bool
 		wantErr   error
 	}{
-		{name: "traces off, no relay", tracer: &Tracer{TracerProvider: noop.NewTracerProvider()}},
-		{name: "before the start", tracer: &Tracer{TracerProvider: sdktrace.NewTracerProvider()}, wantRelay: true, wantErr: errNotStarted},
-		{name: "started, the tracer's processor is fed", tracer: &Tracer{TracerProvider: sdktrace.NewTracerProvider(), processor: tracetest.NewSpanRecorder()}, wantRelay: true},
+		{name: "traces off, no relay", tracer: &tracer{provider: noop.NewTracerProvider(), off: true}},
+		{name: "before the start", tracer: &tracer{provider: sdktrace.NewTracerProvider()}, wantRelay: true, wantErr: errNotStarted},
+		{name: "started, the tracer's processor is fed", tracer: &tracer{provider: sdktrace.NewTracerProvider(), relay: relayInto(recorder)}, wantRelay: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -84,7 +83,6 @@ func TestNewRelay(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			recorder, _ := tt.tracer.processor.(*tracetest.SpanRecorder)
 			require.Len(t, recorder.Ended(), 1)
 			assert.Equal(t, "plugin-op", recorder.Ended()[0].Name())
 		})

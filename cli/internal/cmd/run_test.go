@@ -12,7 +12,7 @@ import (
 	"github.com/delfimarime/hecate/cli/internal/engine/executor"
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
-	"github.com/delfimarime/hecate/cli/internal/usecase"
+	usecasemock "github.com/delfimarime/hecate/cli/internal/usecase/mock"
 	runcase "github.com/delfimarime/hecate/cli/internal/usecase/run"
 )
 
@@ -100,7 +100,7 @@ func TestRunWith(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			req := runcase.Request{Paths: []string{"books/smoke"}}
-			uc := &usecase.MockBasedUseCase[runcase.Request, *runcase.Result]{}
+			uc := &usecasemock.MockBasedUseCase[runcase.Request, *runcase.Result]{}
 			uc.On("Execute", mock.Anything, req).Return(tt.result, tt.err).Once()
 			out, written := newWriter(t, tt.writeErr)
 

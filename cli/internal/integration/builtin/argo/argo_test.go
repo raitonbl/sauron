@@ -7,14 +7,15 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cucumber/godog"
-	messages "github.com/cucumber/messages/go/v34"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/hecate/cli/internal/integration/state"
-	"github.com/delfimarime/hecate/cli/pkg/plugin"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/internal/kit/undo"
+	"github.com/delfimarime/hecate/cli/internal/workflow"
+	"github.com/delfimarime/hecate/plugin-sdk/notation"
+	"github.com/delfimarime/hecate/plugin-sdk/scenario"
 )
 
 const (
@@ -36,17 +37,22 @@ func at(minutes int) *time.Time {
 // newEngine returns an Engine on a client mock that expects only what each test
 // sets, with no workflow yet.
 func newEngine(t *testing.T) (*Engine, *MockBasedClient) {
+	return newEngineOn(t, openState(t))
+}
+
+// newEngineOn is newEngine on the scenario State s.
+func newEngineOn(t *testing.T, s *state.State) (*Engine, *MockBasedClient) {
 	c := &MockBasedClient{}
 	c.Test(t)
 	t.Cleanup(func() { c.AssertExpectations(t) })
-	return NewEngine(c, openState(t), testRef, "https://argo.local/workflows/ci/"), c
+	return NewEngine(c, s, testRef, "https://argo.local/workflows/ci/"), c
 }
 
 // newWorkflowEngine returns an Engine whose scenario submitted testWorkflow.
 func newWorkflowEngine(t *testing.T) (*Engine, *MockBasedClient) {
 	e, c := newEngine(t)
 	require.NoError(t, e.Started(testWorkflow, "", ""))
-	e.state.resources = nil // as if an earlier test step had created it
+	e.state.undo = undo.Stack{} // as if an earlier test step had created it
 	return e, c
 }
 
@@ -55,14 +61,6 @@ func using(t *testing.T, e *Engine, name string) {
 	t.Helper()
 	_, err := e.UsingWorkflow(t.Context(), name)
 	require.NoError(t, err)
-}
-
-// recordRef records ref in the engine's shared state, as a repository does.
-func recordRef(t *testing.T, e *Engine, ref plugin.GitRef) {
-	t.Helper()
-	s, ok := e.shared.(*state.State)
-	require.True(t, ok)
-	require.NoError(t, s.WithGitRef(ref))
 }
 
 // inBubble runs f on a fake clock, with a ctx that ends after a minute, so watches
@@ -77,16 +75,8 @@ func inBubble(t *testing.T, f func(t *testing.T, ctx context.Context)) {
 }
 
 // gherkinTable builds a sentence table from its rows, the header first.
-func gherkinTable(rows ...[]string) *godog.Table {
-	t := &godog.Table{}
-	for _, r := range rows {
-		row := &messages.PickleTableRow{}
-		for _, v := range r {
-			row.Cells = append(row.Cells, &messages.PickleTableCell{Value: v})
-		}
-		t.Rows = append(t.Rows, row)
-	}
-	return t
+func gherkinTable(rows ...[]string) notation.Table {
+	return notation.Table{Header: rows[0], Rows: rows[1:]}
 }
 
 // wf is testWorkflow in phase, with nodes keyed by their IDs.
@@ -108,26 +98,10 @@ func TestEngineImplementsTheContract(t *testing.T) {
 	e, _ := newEngine(t)
 
 	// Act
-	negated := e.Not()
+	var got any = e
 
 	// Assert
-	assert.Implements(t, (*workflow.Engine)(nil), e)
-	assert.Implements(t, (*workflow.NegatedEngine)(nil), negated)
-}
-
-func TestEngineNot(t *testing.T) {
-	// Arrange
-	e, _ := newWorkflowEngine(t)
-
-	// Act
-	n, ok := e.Not().(*Engine)
-
-	// Assert
-	require.True(t, ok)
-	assert.True(t, n.IsNegated())
-	assert.False(t, e.IsNegated(), "the positive form is left as it is")
-	assert.Same(t, e.state, n.state, "both read the same workflow")
-	assert.Same(t, n, n.Not(), "a negated value is itself")
+	assert.Implements(t, (*workflow.Engine)(nil), got)
 }
 
 func TestEngineRejectsCanceled(t *testing.T) {
@@ -153,23 +127,77 @@ func TestEngineRejectsAStage(t *testing.T) {
 	require.ErrorIs(t, err, ErrUnsupported)
 }
 
-func TestRecorder(t *testing.T) {
+func TestRecorderRequire(t *testing.T) {
 	// Arrange
 	e, _ := newEngine(t)
 
 	// Act
 	err := recorder{e}.Require()
-	recorder{e}.Record(testWorkflow)
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, []Resource{{Kind: KindWorkflow, Name: testWorkflow}}, e.state.Resources())
+}
+
+func TestRecorderRecordUndoesTheRunningWorkflow(t *testing.T) {
+	tests := []struct {
+		name    string
+		setup   func(c *MockBasedClient)
+		wantErr error
+	}{
+		{
+			name: "a running workflow is stopped",
+			setup: func(c *MockBasedClient) {
+				c.On("Workflow", mock.Anything, testWorkflow).Return(wf("Running"), nil)
+				c.On("Stop", mock.Anything, testWorkflow).Return(nil)
+			},
+		},
+		{
+			name: "a workflow not started yet is stopped",
+			setup: func(c *MockBasedClient) {
+				c.On("Workflow", mock.Anything, testWorkflow).Return(wf(""), nil)
+				c.On("Stop", mock.Anything, testWorkflow).Return(nil)
+			},
+		},
+		{
+			name:  "a finished workflow is left alone",
+			setup: func(c *MockBasedClient) { c.On("Workflow", mock.Anything, testWorkflow).Return(wf("Failed"), nil) },
+		},
+		{
+			name:    "the workflow cannot be read",
+			setup:   func(c *MockBasedClient) { c.On("Workflow", mock.Anything, testWorkflow).Return(nil, errArgo) },
+			wantErr: errArgo,
+		},
+		{
+			name: "the workflow cannot be stopped",
+			setup: func(c *MockBasedClient) {
+				c.On("Workflow", mock.Anything, testWorkflow).Return(wf("Running"), nil)
+				c.On("Stop", mock.Anything, testWorkflow).Return(errArgo)
+			},
+			wantErr: errArgo,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			e, c := newEngine(t)
+			recorder{e}.Record(testWorkflow)
+			tt.setup(c)
+
+			// Act
+			err := e.Cleanup(t.Context())
+
+			// Assert
+			require.ErrorIs(t, err, tt.wantErr)
+		})
+	}
 }
 
 func TestEngineIgnoresGitEvents(t *testing.T) {
 	// Arrange
-	e, _ := newWorkflowEngine(t)
-	recordRef(t, e, plugin.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: plugin.EventPush})
+	s := openState(t)
+	e, _ := newEngineOn(t, s)
+	require.NoError(t, e.Started(testWorkflow, "", ""))
+	require.NoError(t, s.WithGitRef(scenario.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: scenario.EventPush}))
 
 	// Act
 	err := e.Require()

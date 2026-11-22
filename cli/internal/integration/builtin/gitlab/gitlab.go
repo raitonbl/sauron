@@ -3,15 +3,15 @@
 package gitlab
 
 import (
+	"context"
 	"errors"
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/expect"
-	"github.com/delfimarime/hecate/cli/pkg/kit/runs"
-	"github.com/delfimarime/hecate/cli/pkg/kit/worktree"
-	"github.com/delfimarime/hecate/cli/pkg/plugin"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/internal/kit/expect"
+	"github.com/delfimarime/hecate/cli/internal/kit/runs"
+	"github.com/delfimarime/hecate/cli/internal/kit/worktree"
+	"github.com/delfimarime/hecate/cli/internal/workflow"
 )
 
 var (
@@ -28,7 +28,6 @@ type Repository struct {
 	*worktree.Worktree
 
 	client *gl.Client
-	shared plugin.RepositoryState
 	state  *State
 }
 
@@ -36,40 +35,26 @@ type Repository struct {
 // worktree, the client and the provider's state.
 type CI struct {
 	*Repository
-	runs.Core[int64, trigger]
+	expect.Expectations
+	*runs.Tracker[int64, trigger]
 }
 
-func NewRepository(client *gl.Client, shared plugin.RepositoryState) *Repository {
-	r := &Repository{client: client, shared: shared, state: &State{}}
+func NewRepository(client *gl.Client, shared workflow.RepositoryState) *Repository {
+	r := &Repository{client: client, state: &State{}}
 	r.Worktree = worktree.New(host{r}, shared, worktree.Config{Prefix: "gitlab"})
 	return r
 }
 
-func NewCI(client *gl.Client, shared plugin.CIState) *CI {
+// Cleanup undoes what the scenario created, the last first: it cancels the pipelines
+// still running, closes the merge requests it opened and deletes the branches it
+// created. The CI shares it, with the repository's state.
+func (r *Repository) Cleanup(ctx context.Context) error {
+	return r.state.undo.Run(ctx)
+}
+
+func NewCI(client *gl.Client, shared workflow.CIState) *CI {
 	c := &CI{Repository: NewRepository(client, shared)}
-	c.Core = runs.NewCore(
-		expect.New("gitlab", source{c}),
-		runs.New[int64, trigger](finder{c}, shared, runs.Config{Prefix: "gitlab"}),
-	)
+	c.Expectations = expect.New("gitlab", source{c})
+	c.Tracker = runs.NewWithFinder[int64, trigger](finder{c}, shared, runs.Config{Prefix: "gitlab"})
 	return c
-}
-
-// Not returns the negated form of the expectations that have one.
-func (e *CI) Not() workflow.NegatedEngine {
-	return e.negated()
-}
-
-// NotGit returns the negated form of the expectations a GitEngine adds.
-func (e *CI) NotGit() workflow.NegatedGitEngine {
-	return e.negated()
-}
-
-// negated copies only Core: the copy keeps the same *Repository.
-func (e *CI) negated() *CI {
-	if e.IsNegated() {
-		return e
-	}
-	n := *e
-	n.Core = e.Negated() // Core.Negated: the expectations and the tracker
-	return &n
 }

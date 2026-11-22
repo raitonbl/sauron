@@ -3,19 +3,19 @@ package github
 import (
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/ecosystem"
-	"github.com/delfimarime/hecate/cli/pkg/plugin"
-
-	"github.com/cucumber/godog"
 	gh "github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/worktree"
+	"github.com/delfimarime/hecate/cli/internal/kit/ecosystem"
+	"github.com/delfimarime/hecate/cli/internal/kit/worktree"
+	"github.com/delfimarime/hecate/plugin-sdk/notation"
+	"github.com/delfimarime/hecate/plugin-sdk/scenario"
 )
 
 const (
@@ -66,7 +66,7 @@ func expectCommit(t *testing.T, f *fakeGitHub, from string, want []worktree.Chan
 			Parents []string `json:"parents"`
 		}
 		decode(t, r, &body)
-		assert.Equal(t, commitMessage, body.Message)
+		assert.Equal(t, worktree.CommitMessage, body.Message)
 		assert.Equal(t, "tree1", body.Tree)
 		assert.Equal(t, []string{parentSHA}, body.Parents)
 		reply(w, http.StatusCreated, map[string]any{"sha": testSHA, "committer": map[string]any{"date": committed}})
@@ -193,7 +193,8 @@ func TestHostOpenMergeRequest(t *testing.T) {
 	// Assert
 	require.NoError(t, err)
 	assert.Equal(t, worktree.MergeRequest{ID: 12, SourceBranch: "develop", Open: true, State: "open", SHA: testSHA, At: committed}, got)
-	assert.Equal(t, []Resource{{Kind: KindPullRequest, Owner: testOwner, Name: testName, ID: 12}}, r.state.Resources())
+	expectClosed(t, f, 12)
+	require.NoError(t, r.Cleanup(t.Context()), "cleanup closes the pull request")
 }
 
 func TestHostRead(t *testing.T) {
@@ -231,27 +232,27 @@ func TestHostRead(t *testing.T) {
 
 func TestHostCommit(t *testing.T) {
 	tests := []struct {
-		name          string
-		start         string
-		setup         func(*testing.T, *fakeGitHub)
-		wantResources []Resource
+		name     string
+		start    string
+		setup    func(*testing.T, *fakeGitHub)
+		wantUndo func(*fakeGitHub)
 	}{
 		{
-			name: "on an existing branch, moved forward",
+			name: "on an existing branch, moved forward, which cleanup leaves alone",
 			setup: func(t *testing.T, f *fakeGitHub) {
 				expectCommit(t, f, "develop", changes)
 				expectPush(t, f, "develop")
 			},
-			wantResources: []Resource{{Kind: KindCommit, Owner: testOwner, Name: testName, Ref: testSHA}},
+			wantUndo: func(*fakeGitHub) {},
 		},
 		{
-			name:  "creating the branch over its start",
+			name:  "creating the branch over its start, which cleanup deletes",
 			start: "main",
 			setup: func(t *testing.T, f *fakeGitHub) {
 				expectCommit(t, f, "main", changes)
 				expectNewRef(t, f, "develop")
 			},
-			wantResources: []Resource{{Kind: KindBranch, Owner: testOwner, Name: testName, Ref: "develop"}},
+			wantUndo: func(f *fakeGitHub) { f.on("DELETE", "/git/refs/heads/develop", http.StatusNoContent, nil) },
 		},
 	}
 	for _, tt := range tests {
@@ -266,7 +267,8 @@ func TestHostCommit(t *testing.T) {
 			// Assert
 			require.NoError(t, err)
 			assert.Equal(t, worktree.Commit{SHA: testSHA, At: committed}, got)
-			assert.Equal(t, tt.wantResources, r.state.Resources())
+			tt.wantUndo(f)
+			require.NoError(t, r.Cleanup(t.Context()))
 		})
 	}
 }
@@ -282,12 +284,13 @@ func TestHostCommitRejectedWhenTheBranchMoved(t *testing.T) {
 
 	// Assert
 	require.ErrorContains(t, err, `github: push to "develop"`)
-	assert.Empty(t, r.state.Resources())
+	require.NoError(t, r.Cleanup(t.Context()), "nothing to undo")
 }
 
 func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
 	// Arrange
-	r, f := newRepository(t)
+	s := openState(t)
+	r, f := newRepositoryOn(t, s)
 	expectBranch(f, "hecate/feature", false)
 	expectCommit(t, f, "main", []worktree.Change{{Path: "VERSION", Content: "2.0.0"}})
 	expectNewRef(t, f, "hecate/feature")
@@ -295,15 +298,72 @@ func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
 
 	// Act
 	_, err1 := r.NewBranch(ctx, "hecate/feature", "main")
-	_, err2 := r.FileIsStagedWith(ctx, "VERSION", &godog.DocString{Content: "2.0.0"})
+	_, err2 := r.FileIsStagedWith(ctx, "VERSION", notation.DocString{Content: "2.0.0"})
 	_, err3 := r.CommitIsPushed(ctx)
 
 	// Assert
 	require.NoError(t, errors.Join(err1, err2, err3))
-	ref, _, err := r.shared.GitRef()
-	require.NoError(t, err)
-	assert.Equal(t, plugin.GitRef{Branch: "hecate/feature", SHA: testSHA, Event: plugin.EventPush, At: committed}, ref)
-	assert.Equal(t, []Resource{{Kind: KindBranch, Owner: testOwner, Name: testName, Ref: "hecate/feature"}}, r.state.Resources())
+	ref, _ := s.GitRef()
+	assert.Equal(t, scenario.GitRef{Branch: "hecate/feature", SHA: testSHA, Event: scenario.EventPush, At: committed}, ref)
+	f.on("DELETE", "/git/refs/heads/hecate/feature", http.StatusNoContent, nil)
+	require.NoError(t, r.Cleanup(t.Context()), "cleanup deletes the new branch")
+}
+
+func TestRepositoryCleanupFails(t *testing.T) {
+	tests := []struct {
+		name    string
+		setup   func(*testing.T, *fakeGitHub)
+		wantErr []string
+	}{
+		{
+			name: "the pull request cannot be closed",
+			setup: func(_ *testing.T, f *fakeGitHub) {
+				f.on("PATCH", "/pulls/12", http.StatusInternalServerError, failure)
+				f.on("DELETE", "/git/refs/heads/develop", http.StatusNoContent, nil)
+			},
+			wantErr: []string{"github: close pull request #12"},
+		},
+		{
+			name: "neither can be undone",
+			setup: func(_ *testing.T, f *fakeGitHub) {
+				f.on("PATCH", "/pulls/12", http.StatusInternalServerError, failure)
+				f.on("DELETE", "/git/refs/heads/develop", http.StatusInternalServerError, failure)
+			},
+			wantErr: []string{"github: close pull request #12", `github: delete branch "develop"`},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			r, f := newRepository(t)
+			expectCommit(t, f, "main", changes)
+			expectNewRef(t, f, "develop")
+			f.on("POST", "/pulls", http.StatusCreated, map[string]any{"number": 12})
+			_, err := host{r}.Commit(t.Context(), "develop", "main", changes)
+			require.NoError(t, err)
+			_, err = host{r}.OpenMergeRequest(t.Context(), "develop", "main")
+			require.NoError(t, err)
+			tt.setup(t, f)
+
+			// Act
+			err = r.Cleanup(t.Context())
+
+			// Assert
+			for _, want := range tt.wantErr {
+				assert.ErrorContains(t, err, want)
+			}
+		})
+	}
+}
+
+// expectClosed answers the close of pull request number.
+func expectClosed(t *testing.T, f *fakeGitHub, number int) {
+	f.handle("PATCH", fmt.Sprintf("/pulls/%d", number), func(w http.ResponseWriter, req *http.Request) {
+		var body map[string]any
+		decode(t, req, &body)
+		assert.Equal(t, map[string]any{"state": "closed"}, body)
+		reply(w, http.StatusOK, map[string]any{"number": number, "state": "closed"})
+	})
 }
 
 // failure is GitHub's answer to a call that fails.
@@ -397,7 +457,7 @@ func TestHostFails(t *testing.T) {
 
 			// Assert
 			require.ErrorContains(t, err, tt.wantErr)
-			assert.Empty(t, r.state.Resources(), "nothing is recorded for cleanup")
+			require.NoError(t, r.Cleanup(t.Context()), "nothing to undo")
 		})
 	}
 }

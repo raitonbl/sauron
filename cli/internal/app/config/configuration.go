@@ -31,8 +31,9 @@ type Execution struct {
 	Concurrency int `mapstructure:"concurrency"`
 }
 
-// Cleanup controls whether Hecate, once a scenario has run, closes the merge requests
-// it opened on existing branches. Branches created for a test are always removed.
+// Cleanup controls whether Hecate, once a scenario has run, undoes what it created:
+// it cancels the runs still going, closes the merge requests it opened and deletes the
+// branches it created. A commit on an existing branch is never undone.
 type Cleanup struct {
 	Enabled bool `mapstructure:"enabled"`
 }
@@ -47,4 +48,23 @@ type Log struct {
 func (c Configuration) Engine() (Engine, bool) {
 	e, ok := c.Engines[c.EngineName]
 	return e, ok
+}
+
+// Public is the configuration a dynamic value may read: the repository and the
+// engines by address and kind, and how scenarios execute. No token, and no plugin
+// settings, which may hold some.
+func (c Configuration) Public() map[string]any {
+	engines := make(map[string]any, len(c.Engines))
+	for name, e := range c.Engines {
+		engines[name] = map[string]any{"kind": e.Kind, "url": e.URL, "namespace": e.Namespace, "refParameter": e.RefParameter, "$ref": e.Ref}
+	}
+	return map[string]any{
+		"repository": map[string]any{"kind": c.Repository.Kind, "url": c.Repository.URL},
+		"engines":    engines,
+		"execution": map[string]any{
+			"concurrency":            c.Execution.Concurrency,
+			"scenario_timeout":       c.Execution.ScenarioTimeout.String(),
+			"post_execution_cleanup": map[string]any{"enabled": c.Execution.PostExecutionCleanup.Enabled},
+		},
+	}
 }

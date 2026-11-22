@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 
-	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -28,13 +27,4 @@ func commandOf(ctx context.Context) string {
 // under which every call the command makes nests.
 func startCommand(ctx context.Context, tp trace.TracerProvider) (context.Context, trace.Span) {
 	return tp.Tracer(tracerName).Start(ctx, commandOf(ctx))
-}
-
-// endCommand closes span, marking it failed with err when there is one.
-func endCommand(span trace.Span, err error) {
-	if err != nil {
-		span.RecordError(err)
-		span.SetStatus(codes.Error, err.Error())
-	}
-	span.End()
 }

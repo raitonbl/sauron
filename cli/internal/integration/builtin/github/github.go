@@ -3,17 +3,17 @@
 package github
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/expect"
-	"github.com/delfimarime/hecate/cli/pkg/kit/runs"
-	"github.com/delfimarime/hecate/cli/pkg/kit/worktree"
-	"github.com/delfimarime/hecate/cli/pkg/plugin"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/internal/kit/expect"
+	"github.com/delfimarime/hecate/cli/internal/kit/runs"
+	"github.com/delfimarime/hecate/cli/internal/kit/worktree"
+	"github.com/delfimarime/hecate/cli/internal/workflow"
 )
 
 var (
@@ -37,7 +37,6 @@ type Repository struct {
 	*worktree.Worktree
 
 	client *gh.Client
-	shared plugin.RepositoryState
 	state  *State
 }
 
@@ -45,45 +44,31 @@ type Repository struct {
 // worktree, the client and the provider's state.
 type CI struct {
 	*Repository
-	runs.Core[int64, trigger]
+	expect.Expectations
+	*runs.Tracker[int64, trigger]
 }
 
-func NewRepository(client *gh.Client, shared plugin.RepositoryState) *Repository {
-	r := &Repository{client: client, shared: shared, state: &State{}}
+func NewRepository(client *gh.Client, shared workflow.RepositoryState) *Repository {
+	r := &Repository{client: client, state: &State{}}
 	r.Worktree = worktree.New(host{r}, shared, worktree.Config{Prefix: "github"})
 	return r
 }
 
-func NewCI(client *gh.Client, shared plugin.CIState) *CI {
+// Cleanup undoes what the scenario created, the last first: it cancels the runs still
+// in progress, closes the pull requests it opened and deletes the branches it created.
+// The CI shares it, with the repository's state.
+func (r *Repository) Cleanup(ctx context.Context) error {
+	return r.state.undo.Run(ctx)
+}
+
+func NewCI(client *gh.Client, shared workflow.CIState) *CI {
 	c := &CI{Repository: NewRepository(client, shared)}
-	c.Core = runs.NewCore(
-		expect.New("github", source{c},
-			expect.WithoutStages(errStages),
-			expect.WithoutTriggerVariables(errApprovalVariables),
-		),
-		runs.New[int64, trigger](finder{c}, shared, runs.Config{Prefix: "github"}),
+	c.Expectations = expect.New("github", source{c},
+		expect.WithoutStages(errStages),
+		expect.WithoutTriggerVariables(errApprovalVariables),
 	)
+	c.Tracker = runs.NewWithFinder[int64, trigger](finder{c}, shared, runs.Config{Prefix: "github"})
 	return c
-}
-
-// Not returns the negated form of the expectations that have one.
-func (e *CI) Not() workflow.NegatedEngine {
-	return e.negated()
-}
-
-// NotGit returns the negated form of the expectations a GitEngine adds.
-func (e *CI) NotGit() workflow.NegatedGitEngine {
-	return e.negated()
-}
-
-// negated copies only Core: the copy keeps the same *Repository.
-func (e *CI) negated() *CI {
-	if e.IsNegated() {
-		return e
-	}
-	n := *e
-	n.Core = e.Negated() // Core.Negated: the expectations and the tracker
-	return &n
 }
 
 // isNotFound reports whether a call failed because what it asked for does not exist.

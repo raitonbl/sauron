@@ -1,100 +1,96 @@
 package builtin
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
-
-	gh "github.com/google/go-github/v93/github"
-	gl "gitlab.com/gitlab-org/api/client-go"
-	"go.uber.org/fx"
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin/argo"
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin/github"
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin/gitlab"
-	"github.com/delfimarime/hecate/cli/pkg/plugin"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/internal/workflow"
 )
 
-type DriverFactory func(plugin.CIState) (Driver, error)
+type DriverFactory func(workflow.CIState) (Driver, error)
 
 // Driver is what a scenario drives: its repository and its engine, one value. The
-// split stays in pkg/workflow, for the providers; only integration sees them combined.
+// split stays in internal/workflow, for the providers; only integration sees them combined.
 type Driver interface {
 	workflow.Engine
 	workflow.Repository
+	// Cleanup undoes what the scenario created on the services, the last first. An undo
+	// that fails does not stop the others; their errors are joined.
+	Cleanup(ctx context.Context) error
+}
+
+// cleanableRepository is a provider's Repository, which undoes what it created.
+type cleanableRepository interface {
+	workflow.Repository
+	Cleanup(ctx context.Context) error
+}
+
+// cleanableEngine is a provider's Engine, which undoes what it created.
+type cleanableEngine interface {
+	workflow.Engine
+	Cleanup(ctx context.Context) error
 }
 
 // simpleDriverImplementation drives the repository and an engine that is not its own CI.
 type simpleDriverImplementation struct {
-	workflow.Engine
-	workflow.Repository
+	cleanableEngine
+	cleanableRepository
 }
 
-func newDriverFactory(
-	cfg config.Configuration,
-	clients struct {
-		fx.In
-		Argo   argo.Client `optional:"true"`
-		GitHub *gh.Client  `optional:"true"`
-		GitLab *gl.Client  `optional:"true"`
-	},
-) (DriverFactory, error) {
-	var repository func(plugin.CIState) workflow.Repository
-	var ci func(plugin.CIState) Driver
-	switch kind := cfg.Repository.Kind; {
-	case kind == config.KindGitLab && clients.GitLab != nil:
-		repository = func(s plugin.CIState) workflow.Repository { return gitlab.NewRepository(clients.GitLab, s) }
-		ci = func(s plugin.CIState) Driver { return gitlab.NewCI(clients.GitLab, s) }
-	case kind == config.KindGitHub && clients.GitHub != nil:
-		repository = func(s plugin.CIState) workflow.Repository { return github.NewRepository(clients.GitHub, s) }
-		ci = func(s plugin.CIState) Driver { return github.NewCI(clients.GitHub, s) }
-	case kind == "":
-		return nil, ErrNoRepository
+// Cleanup undoes the engine's runs, then the repository's branches and merge requests
+// they ran on.
+func (d simpleDriverImplementation) Cleanup(ctx context.Context) error {
+	return errors.Join(d.cleanableEngine.Cleanup(ctx), d.cleanableRepository.Cleanup(ctx))
+}
+
+func newDriverFactory(cfg config.Configuration, hc *http.Client) (DriverFactory, error) {
+	var repository func(workflow.CIState) cleanableRepository
+	var ci func(workflow.CIState) Driver
+	switch cfg.Repository.Kind {
+	case config.KindGitLab:
+		client, err := newGitlabClient(cfg, hc)
+		if err != nil {
+			return nil, err
+		}
+		repository = func(s workflow.CIState) cleanableRepository { return gitlab.NewRepository(client, s) }
+		ci = func(s workflow.CIState) Driver { return gitlab.NewCI(client, s) }
+	case config.KindGitHub:
+		client, err := newGithubClient(cfg, hc)
+		if err != nil {
+			return nil, err
+		}
+		repository = func(s workflow.CIState) cleanableRepository { return github.NewRepository(client, s) }
+		ci = func(s workflow.CIState) Driver { return github.NewCI(client, s) }
 	default:
-		return nil, fmt.Errorf("builtin: the repository is %s but there is no %s client", kind, kind)
+		return nil, ErrNoRepository
 	}
 
 	e, ok := cfg.Engine()
 	if !ok || e.IsRepository() {
-		return func(s plugin.CIState) (Driver, error) { return ci(s), nil }, nil
+		return func(s workflow.CIState) (Driver, error) { return ci(s), nil }, nil
 	}
-	if e.Kind != config.KindArgoWorkflows {
+
+	switch e.Kind {
+	case config.KindArgoWorkflows:
+		client, err := argo.NewHTTPClient(e.URL, e.Namespace, e.Token, hc)
+		if err != nil {
+			return nil, fmt.Errorf("builtin: engine %q: %w", cfg.EngineName, err)
+		}
+		workflowsURL := strings.TrimSuffix(e.URL, "/") + "/workflows/" + e.Namespace + "/"
+		return func(s workflow.CIState) (Driver, error) {
+			return simpleDriverImplementation{
+				cleanableRepository: repository(s),
+				cleanableEngine:     argo.NewEngine(client, s, e.RefParameter, workflowsURL),
+			}, nil
+		}, nil
+	default:
 		return nil, fmt.Errorf("builtin: engine %q: unknown kind %q", cfg.EngineName, e.Kind)
 	}
-
-	return func(s plugin.CIState) (Driver, error) {
-		return simpleDriverImplementation{
-			Repository: repository(s),
-			Engine:     argo.NewEngine(clients.Argo, s, e.RefParameter, strings.TrimSuffix(e.URL, "/")+"/workflows/"+e.Namespace+"/"),
-		}, nil
-	}, nil
-}
-
-func newArgoClient(
-	hc *http.Client,
-	cfg config.Configuration,
-) (struct {
-	fx.Out
-	Client argo.Client
-}, error) {
-	e, ok := cfg.Engine()
-	if !ok || e.IsRepository() || e.Kind != config.KindArgoWorkflows {
-		return struct {
-			fx.Out
-			Client argo.Client
-		}{}, nil
-	}
-	client, err := argo.NewHTTPClient(e.URL, e.Namespace, e.Token, hc)
-	if err != nil {
-		return struct {
-			fx.Out
-			Client argo.Client
-		}{}, fmt.Errorf("builtin: engine %q: %w", cfg.EngineName, err)
-	}
-	return struct {
-		fx.Out
-		Client argo.Client
-	}{Client: client}, nil
 }

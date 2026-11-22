@@ -6,12 +6,14 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/delfimarime/hecate/cli/internal/engine/executor"
+	"github.com/delfimarime/hecate/cli/internal/engine/language"
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
 )
 
-// NewFxOptions provides the Orchestrator and the Executor it runs on.
+// NewFxOptions provides the Orchestrator, the Executor it runs on and the language Parser.
 func NewFxOptions() fx.Option {
 	return fx.Options(
+		language.NewFxOptions(),
 		executor.NewFxOptions(),
 		orchestrator.NewFxOptions(),
 	)

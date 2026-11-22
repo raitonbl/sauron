@@ -6,13 +6,13 @@
 package argo
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/expect"
-	"github.com/delfimarime/hecate/cli/pkg/kit/runs"
-	"github.com/delfimarime/hecate/cli/pkg/plugin"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/internal/kit/expect"
+	"github.com/delfimarime/hecate/cli/internal/kit/runs"
+	"github.com/delfimarime/hecate/cli/internal/workflow"
 )
 
 var (
@@ -29,18 +29,17 @@ var errStages = fmt.Errorf("%w: Argo steps have no stage", ErrUnsupported)
 // workflow as failed.
 var errCanceled = fmt.Errorf("%w: Argo reports a stopped workflow as FAILED, so it has no status", ErrUnsupported)
 
-// Engine drives Argo Workflows: it implements workflow.Engine, and its negated form
-// (Not) implements workflow.NegatedEngine. The workflow and job expectations come from
-// expect.Expectations, reading Argo through source. A workflow is a Workflow submitted
+// Engine drives Argo Workflows: it implements workflow.Engine. The workflow and job
+// expectations come from expect.Expectations, reading Argo through source. A workflow is a Workflow submitted
 // from a WorkflowTemplate; a job is one of its steps.
 //
-// A sentence that returns a context returns the one it was given, since godog refuses
+// A sentence that returns a context returns the one it was given, since the step runner refuses
 // a nil one.
 type Engine struct {
-	runs.Core[string, runs.None]
+	expect.Expectations
+	*runs.Tracker[string, runs.None]
 
 	client Client
-	shared plugin.EngineState
 	// refParameter is the template parameter that receives the Git ref.
 	refParameter string
 	// workflows is the web address of the namespace's workflows, a workflow's page
@@ -53,16 +52,20 @@ type Engine struct {
 // repository recorded in shared, and passes it to templates in refParameter. A
 // workflow's page is at workflows followed by its name. A scenario gets a new value,
 // so scenarios never share state.
-func NewEngine(client Client, shared plugin.EngineState, refParameter, workflows string) *Engine {
-	e := &Engine{client: client, shared: shared, refParameter: refParameter, workflows: workflows, state: &State{}}
-	e.Core = runs.NewCore(
-		expect.New("argo", source{e},
-			expect.WithoutStages(errStages),
-			expect.WithoutStatuses(errCanceled, workflow.StatusCanceled),
-		),
-		runs.New[string, runs.None](recorder{e}, shared, runs.Config{Prefix: "argo"}),
+func NewEngine(client Client, shared workflow.EngineState, refParameter, workflows string) *Engine {
+	e := &Engine{client: client, refParameter: refParameter, workflows: workflows, state: &State{}}
+	e.Expectations = expect.New("argo", source{e},
+		expect.WithoutStages(errStages),
+		expect.WithoutStatuses(errCanceled, workflow.StatusCanceled),
 	)
+	e.Tracker = runs.New[string](recorder{e}, shared, runs.Config{Prefix: "argo"})
 	return e
+}
+
+// Cleanup undoes what the scenario created: it stops the workflows it submitted that
+// are still running, the last first.
+func (e *Engine) Cleanup(ctx context.Context) error {
+	return e.state.undo.Run(ctx)
 }
 
 // recorder records the workflows the scenario submits, for the engine's runs.Tracker.
@@ -76,18 +79,16 @@ func (recorder) Require() error {
 	return nil
 }
 
+// Record makes cleanup stop workflow name, unless it has finished by then.
 func (r recorder) Record(name string) {
-	r.e.state.withResource(Resource{Kind: KindWorkflow, Name: name})
-}
-
-// Not returns the negated form of the expectations that have one: an Engine with the
-// negated flag set, sharing the client and the state, so a negated expectation reads
-// the same workflow. A value that is already negated is returned as it is.
-func (e *Engine) Not() workflow.NegatedEngine {
-	if e.IsNegated() {
-		return e
-	}
-	n := *e
-	n.Core = e.Negated() // Core.Negated: the expectations and the tracker
-	return &n
+	r.e.state.undo.Push(func(ctx context.Context) error {
+		w, err := r.e.client.Workflow(ctx, name)
+		if err != nil {
+			return err //nolint:wrapcheck // the client's own error, already prefixed
+		}
+		if st, err := toStatus(w.Status.Phase, false); err == nil && st.IsFinal() {
+			return nil
+		}
+		return r.e.client.Stop(ctx, name) //nolint:wrapcheck // the client's own error, already prefixed
+	})
 }

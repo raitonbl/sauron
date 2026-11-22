@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/expect"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/internal/kit/expect"
+	"github.com/delfimarime/hecate/cli/internal/workflow"
 )
 
 // source reads the scenario's workflow from Argo, for expect.Expectations.

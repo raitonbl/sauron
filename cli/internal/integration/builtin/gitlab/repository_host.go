@@ -9,11 +9,8 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/worktree"
+	"github.com/delfimarime/hecate/cli/internal/kit/worktree"
 )
-
-// commitMessage is the message of the commit a scenario makes.
-const commitMessage = "test: change made by a Hecate scenario"
 
 // host carries out the repository sentences' calls on GitLab, for the worktree. It is
 // also a worktree.Stater: each staged file is created or updated, an update guarded by
@@ -24,10 +21,8 @@ type host struct {
 }
 
 func (h host) Require() error {
-	if h.r.state.project == nil {
-		return ErrNoProject
-	}
-	return nil
+	_, err := h.r.state.requireProject()
+	return err
 }
 
 func (h host) BranchExists(ctx context.Context, name string) (bool, error) {
@@ -52,7 +47,7 @@ func (h host) MergeRequest(ctx context.Context, id int64) (worktree.MergeRequest
 
 func (h host) OpenMergeRequest(ctx context.Context, source, target string) (worktree.MergeRequest, error) {
 	opts := &gl.CreateMergeRequestOptions{
-		Title:        new("Hecate: " + source + " into " + target),
+		Title:        new(worktree.MergeRequestTitle(source, target)),
 		SourceBranch: new(source),
 		TargetBranch: new(target),
 	}
@@ -60,8 +55,19 @@ func (h host) OpenMergeRequest(ctx context.Context, source, target string) (work
 	if err != nil {
 		return worktree.MergeRequest{}, fmt.Errorf("gitlab: merge request from %q into %q: %w", source, target, err)
 	}
-	h.r.state.withResource(Resource{Kind: KindMergeRequest, Project: h.r.state.project.ID, ID: mr.IID})
+	h.r.state.undo.Push(h.closeMergeRequest(h.r.state.project.ID, mr.IID))
 	return toMergeRequest(mr), nil
+}
+
+// closeMergeRequest is the undo of opening merge request iid.
+func (h host) closeMergeRequest(project, iid int64) func(context.Context) error {
+	return func(ctx context.Context) error {
+		opts := &gl.UpdateMergeRequestOptions{StateEvent: new("close")}
+		if _, _, err := h.r.client.MergeRequests.UpdateMergeRequest(project, iid, opts, gl.WithContext(ctx)); err != nil {
+			return fmt.Errorf("gitlab: close merge request !%d: %w", iid, err)
+		}
+		return nil
+	}
 }
 
 func (h host) Read(ctx context.Context, path, ref string) (worktree.File, error) {
@@ -92,7 +98,7 @@ func (h host) Stat(ctx context.Context, path, ref string) (worktree.File, error)
 
 func (h host) Commit(ctx context.Context, branch, start string, changes []worktree.Change) (worktree.Commit, error) {
 	project := h.r.state.project.ID
-	opts := &gl.CreateCommitOptions{Branch: new(branch), CommitMessage: new(commitMessage), Actions: toActions(changes)}
+	opts := &gl.CreateCommitOptions{Branch: new(branch), CommitMessage: new(worktree.CommitMessage), Actions: toActions(changes)}
 	if start != "" {
 		opts.StartBranch = new(start)
 	}
@@ -100,12 +106,21 @@ func (h host) Commit(ctx context.Context, branch, start string, changes []worktr
 	if err != nil {
 		return worktree.Commit{}, fmt.Errorf("gitlab: commit to %q: %w", branch, err)
 	}
+	// A commit on an existing branch has no undo: its history is never rewritten.
 	if start != "" {
-		h.r.state.withResource(Resource{Kind: KindBranch, Project: project, Ref: branch})
-	} else {
-		h.r.state.withResource(Resource{Kind: KindCommit, Project: project, Ref: c.ID})
+		h.r.state.undo.Push(h.deleteBranch(project, branch))
 	}
 	return worktree.Commit{SHA: c.ID, At: timeOf(c.CreatedAt)}, nil
+}
+
+// deleteBranch is the undo of creating branch.
+func (h host) deleteBranch(project int64, branch string) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if _, err := h.r.client.Branches.DeleteBranch(project, branch, gl.WithContext(ctx)); err != nil {
+			return fmt.Errorf("gitlab: delete branch %q: %w", branch, err)
+		}
+		return nil
+	}
 }
 
 // toActions returns the commit actions of changes: an update of a file that existed

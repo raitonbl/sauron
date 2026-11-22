@@ -2,13 +2,14 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/runs"
-	"github.com/delfimarime/hecate/cli/pkg/plugin"
+	"github.com/delfimarime/hecate/cli/internal/kit/runs"
+	"github.com/delfimarime/hecate/plugin-sdk/scenario"
 )
 
 // GitHub's names for the events that start a run.
@@ -40,14 +41,12 @@ type finder struct {
 }
 
 func (f finder) Require() error {
-	if f.e.state.project == nil {
-		return ErrNoProject
-	}
-	return nil
+	_, err := f.e.state.requireProject()
+	return err
 }
 
-func (finder) Trigger(ref plugin.GitRef) trigger {
-	if ref.Event == plugin.EventMergeRequest {
+func (finder) Trigger(ref scenario.GitRef) trigger {
+	if ref.Event == scenario.EventMergeRequest {
 		return trigger{event: eventPullRequest, sha: ref.SHA, after: ref.At}
 	}
 	return trigger{event: eventPush, sha: ref.SHA}
@@ -71,6 +70,21 @@ func (f finder) Find(ctx context.Context, t trigger) ([]runs.Run[int64], error) 
 	return found, nil
 }
 
+// Record makes cleanup cancel run id, unless it has completed by then.
 func (f finder) Record(id int64) {
-	f.e.state.withResource(Resource{Kind: KindWorkflowRun, Owner: f.e.state.owner, Name: f.e.state.name, ID: id})
+	owner, name := f.e.state.owner, f.e.state.name
+	f.e.state.undo.Push(func(ctx context.Context) error {
+		run, _, err := f.e.client.Actions.GetWorkflowRunByID(ctx, owner, name, id)
+		if err != nil {
+			return fmt.Errorf("github: cancel run %d: %w", id, err)
+		}
+		if run.GetStatus() == statusCompleted {
+			return nil
+		}
+		var accepted *gh.AcceptedError
+		if _, err := f.e.client.Actions.CancelWorkflowRunByID(ctx, owner, name, id); err != nil && !errors.As(err, &accepted) {
+			return fmt.Errorf("github: cancel run %d: %w", id, err)
+		}
+		return nil
+	})
 }

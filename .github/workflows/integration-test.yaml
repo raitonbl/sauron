@@ -35,6 +35,7 @@ jobs:
           go-version-file: integration-test/go.mod
           cache-dependency-path: |
             cli/go.sum
+            plugin-sdk/go.sum
             integration-test/go.sum
       - run: make cli/build
       - run: make integration-test/test

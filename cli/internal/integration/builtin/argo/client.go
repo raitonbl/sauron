@@ -22,6 +22,8 @@ type Client interface {
 	SetOutputs(ctx context.Context, workflow, node string, outputs map[string]string) error
 	// Resume resumes the suspended node of workflow.
 	Resume(ctx context.Context, workflow, node string) error
+	// Stop stops workflow: no new step starts, and its exit handlers run.
+	Stop(ctx context.Context, workflow string) error
 }
 
 // Workflow is an Argo workflow: the fields of the Argo Server's model the engine reads.

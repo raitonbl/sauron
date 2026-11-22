@@ -29,7 +29,7 @@ func newFeature(t *testing.T, path, content string) language.Feature {
 	t.Helper()
 	fs := afero.NewMemMapFs()
 	require.NoError(t, afero.WriteFile(fs, path, []byte(content), 0o600))
-	feature, err := language.Parse(t.Context(), noop.NewTracerProvider(), fs, language.Source{Path: path, Rel: path})
+	feature, err := language.NewParser(fs, noop.NewTracerProvider()).Parse(t.Context(), language.Source{Path: path, Rel: path})
 	require.NoError(t, err)
 	return feature
 }
@@ -344,6 +344,57 @@ func TestExecute(t *testing.T) {
 	}
 }
 
+// TestExecuteCancelledBeforeStart covers a run cancelled before it began: every scenario
+// is skipped, without a log opened or a hook run.
+func TestExecuteCancelledBeforeStart(t *testing.T) {
+	// Arrange
+	a := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	logs, hooks := &MockBasedLogs{}, &MockBasedHooks{}
+	allow(logs, hooks)
+
+	// Act
+	report, err := New(zap.NewNop()).Execute(ctx, Execution{Features: []language.Feature{a}, Logs: logs, Hooks: hooks.Hooks()})
+
+	// Assert
+	require.NoError(t, err)
+	logs.AssertNotCalled(t, "Open", mock.Anything)
+	hooks.AssertNotCalled(t, "BeforeScenario", mock.Anything, mock.Anything)
+	hooks.AssertNotCalled(t, "AfterScenario", mock.Anything, mock.Anything, mock.Anything)
+	require.Len(t, report.Scenarios, 2)
+	for _, got := range report.Scenarios {
+		assert.Equal(t, OutcomeSkipped, got.Outcome, got.Scenario.Name)
+		assert.ErrorIs(t, got.Err, errSkipped)
+		assert.ErrorIs(t, got.Err, context.Canceled)
+	}
+}
+
+// TestExecuteCancelledWhileRunning covers a run cancelled during its first scenario: that
+// scenario still runs its AfterScenario hooks on a ctx that is not cancelled, and the
+// scenarios that had not started are skipped.
+func TestExecuteCancelledWhileRunning(t *testing.T) {
+	// Arrange
+	feature := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	logs, hooks := &MockBasedLogs{}, &MockBasedHooks{}
+	hooks.On("BeforeScenario", mock.Anything, named("one")).Run(func(mock.Arguments) { cancel() }).Return(nil).Once()
+	hooks.On("AfterScenario", mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() == nil }), named("one"), mock.Anything).Return(nil).Once()
+	allow(logs, hooks)
+
+	// Act
+	report, err := New(zap.NewNop()).Execute(ctx, Execution{Features: []language.Feature{feature}, Logs: logs, Hooks: hooks.Hooks()})
+
+	// Assert
+	require.NoError(t, err)
+	hooks.AssertExpectations(t)
+	hooks.AssertNotCalled(t, "BeforeScenario", mock.Anything, named("two"))
+	require.Len(t, report.Scenarios, 2)
+	assert.Equal(t, OutcomeErrored, report.Scenarios[0].Outcome)
+	assert.Equal(t, OutcomeSkipped, report.Scenarios[1].Outcome)
+}
+
 // TestRecord covers the outcomes the empty vocabulary cannot reach through Execute yet:
 // a passing scenario and a pending step.
 func TestRecord(t *testing.T) {
@@ -362,6 +413,7 @@ func TestRecord(t *testing.T) {
 		{name: "undefined without state", err: godog.ErrUndefined, want: OutcomeErrored, wantErr: []error{godog.ErrUndefined}},
 		{name: "pending", err: godog.ErrPending, want: OutcomeErrored, wantErr: []error{godog.ErrPending}},
 		{name: "setup", err: errSetup, want: OutcomeErrored, wantErr: []error{errSetup}},
+		{name: "a cancelled run skips", err: errSkipped, want: OutcomeSkipped, wantErr: []error{errSkipped}},
 		{name: "any other error fails", err: errStep, want: OutcomeFailed, wantErr: []error{errStep}},
 	}
 	for _, tt := range tests {

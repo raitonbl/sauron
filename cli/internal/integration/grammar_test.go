@@ -5,97 +5,89 @@ import (
 	"regexp"
 	"slices"
 	"testing"
+	"time"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/notation"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/delfimarime/hecate/cli/internal/workflow"
+	"github.com/delfimarime/hecate/plugin-sdk/notation"
 )
 
 var (
-	typeOfRepository       = reflect.TypeFor[workflow.Repository]()
-	typeOfEngine           = reflect.TypeFor[workflow.Engine]()
-	typeOfNegatedEngine    = reflect.TypeFor[workflow.NegatedEngine]()
-	typeOfGitEngine        = reflect.TypeFor[workflow.GitEngine]()
-	typeOfNegatedGitEngine = reflect.TypeFor[workflow.NegatedGitEngine]()
+	typeOfRepository = reflect.TypeFor[workflow.Repository]()
+	typeOfEngine     = reflect.TypeFor[workflow.Engine]()
+	typeOfGitEngine  = reflect.TypeFor[workflow.GitEngine]()
 )
 
-// sentenceCases pairs every sentence with the method that implements it.
+var noTable notation.Table
+
+// Regexp is the regular expression godog binds for s.
+func (s Sentence) Regexp() string {
+	return notation.MustParse(string(s)).Regexp
+}
+
+// sentenceCases pairs every sentence with the method that implements it, and the
+// arguments after ctx the method receives when call fills the sentence.
 var sentenceCases = []struct {
 	sentence Sentence
 	api      reflect.Type
 	method   string
+	args     []any
 }{
-	{SentenceProject, typeOfRepository, "Project"},
-	{SentenceMergeRequestIsOpen, typeOfRepository, "MergeRequestIsOpen"},
-	{SentenceBranch, typeOfRepository, "Branch"},
-	{SentenceNewBranch, typeOfRepository, "NewBranch"},
-	{SentenceNewBranchMatching, typeOfRepository, "NewBranchMatching"},
-	{SentenceFileIsStagedWith, typeOfRepository, "FileIsStagedWith"},
-	{SentenceNpmPackageVersionIsStagedAs, typeOfRepository, "NpmPackageVersionIsStagedAs"},
-	{SentenceNpmPackageVersionInIsStagedAs, typeOfRepository, "NpmPackageVersionInIsStagedAs"},
-	{SentenceMavenProjectVersionIsStagedAs, typeOfRepository, "MavenProjectVersionIsStagedAs"},
-	{SentenceMavenProjectVersionInIsStagedAs, typeOfRepository, "MavenProjectVersionInIsStagedAs"},
-	{SentenceGoVersionIsStagedAs, typeOfRepository, "GoVersionIsStagedAs"},
-	{SentenceGoVersionInIsStagedAs, typeOfRepository, "GoVersionInIsStagedAs"},
-	{SentenceGoToolchainIsStagedAs, typeOfRepository, "GoToolchainIsStagedAs"},
-	{SentenceGoToolchainInIsStagedAs, typeOfRepository, "GoToolchainInIsStagedAs"},
-	{SentenceCommitIsPushed, typeOfRepository, "CommitIsPushed"},
-	{SentenceMergeRequestIsOpenedInto, typeOfRepository, "MergeRequestIsOpenedInto"},
-	{SentenceUsingWorkflow, typeOfEngine, "UsingWorkflow"},
-	{SentenceWorkflowIsStartedOnBranch, typeOfEngine, "WorkflowIsStartedOnBranch"},
-	{SentenceWorkflowIsStartedOnBranchWithVariables, typeOfEngine, "WorkflowIsStartedOnBranchWithVariables"},
-	{SentenceWorkflowIsStartedOnCommit, typeOfEngine, "WorkflowIsStartedOnCommit"},
-	{SentenceWorkflowIsStartedOnCommitWithVariables, typeOfEngine, "WorkflowIsStartedOnCommitWithVariables"},
-	{SentenceUserTriggersJob, typeOfEngine, "UserTriggersJob"},
-	{SentenceUserTriggersJobWithVariables, typeOfEngine, "UserTriggersJobWithVariables"},
-	{SentenceWorkflowStatusShouldBe, typeOfEngine, "WorkflowStatusShouldBe"},
-	{SentenceWorkflowShouldTakeAtMost, typeOfEngine, "WorkflowShouldTakeAtMost"},
-	{SentenceWorkflowShouldTakeAtLeast, typeOfEngine, "WorkflowShouldTakeAtLeast"},
-	{SentenceWorkflowShouldHaveAnArtifact, typeOfEngine, "WorkflowShouldHaveAnArtifact"},
-	{SentenceWorkflowShouldHaveTheArtifacts, typeOfEngine, "WorkflowShouldHaveTheArtifacts"},
-	{SentenceJobsShouldBe, typeOfEngine, "JobsShouldBe"},
-	{SentenceJobsShouldBeExactly, typeOfEngine, "JobsShouldBeExactly"},
-	{SentenceJobShouldExist, typeOfEngine, "JobShouldExist"},
-	{SentenceJobStatusShouldBe, typeOfEngine, "JobStatusShouldBe"},
-	{SentenceJobShouldTakeAtMost, typeOfEngine, "JobShouldTakeAtMost"},
-	{SentenceJobShouldTakeAtLeast, typeOfEngine, "JobShouldTakeAtLeast"},
-	{SentenceJobLogShouldContain, typeOfEngine, "JobLogShouldContain"},
-	{SentenceJobLogShouldMatch, typeOfEngine, "JobLogShouldMatch"},
-	{SentenceJobShouldHaveAnArtifact, typeOfEngine, "JobShouldHaveAnArtifact"},
-	{SentenceJobShouldHaveTheArtifacts, typeOfEngine, "JobShouldHaveTheArtifacts"},
-	{SentenceNoJobShouldExist, typeOfNegatedEngine, "JobShouldExist"},
-	{SentenceJobLogShouldNotContain, typeOfNegatedEngine, "JobLogShouldContain"},
-	{SentenceJobLogShouldNotMatch, typeOfNegatedEngine, "JobLogShouldMatch"},
-	{SentenceWorkflowIsStartedOnMergeRequest, typeOfGitEngine, "WorkflowIsStartedOnMergeRequest"},
-	{SentenceWorkflowShouldBeTriggered, typeOfGitEngine, "WorkflowShouldBeTriggered"},
-	{SentenceNoWorkflowShouldBeTriggered, typeOfNegatedGitEngine, "WorkflowShouldBeTriggered"},
+	{SentenceProject, typeOfRepository, "Project", []any{"v1"}},
+	{SentenceMergeRequestIsOpen, typeOfRepository, "MergeRequestIsOpen", []any{1}},
+	{SentenceBranch, typeOfRepository, "Branch", []any{"v1"}},
+	{SentenceNewBranch, typeOfRepository, "NewBranch", []any{"v1", "v2"}},
+	{SentenceNewBranchMatching, typeOfRepository, "NewBranchMatching", []any{"v1", "v2"}},
+	{SentenceFileIsStagedWith, typeOfRepository, "FileIsStagedWith", []any{"v1", notation.DocString{}}},
+	{SentenceNpmPackageVersionIsStagedAs, typeOfRepository, "VersionIsStaged", []any{workflow.EcosystemNPM, "", "v1"}},
+	{SentenceNpmPackageVersionInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{workflow.EcosystemNPM, "v1", "v2"}},
+	{SentenceMavenProjectVersionIsStagedAs, typeOfRepository, "VersionIsStaged", []any{workflow.EcosystemMaven, "", "v1"}},
+	{SentenceMavenProjectVersionInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{workflow.EcosystemMaven, "v1", "v2"}},
+	{SentenceGoVersionIsStagedAs, typeOfRepository, "VersionIsStaged", []any{workflow.EcosystemGo, "", "v1"}},
+	{SentenceGoVersionInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{workflow.EcosystemGo, "v1", "v2"}},
+	{SentenceGoToolchainIsStagedAs, typeOfRepository, "VersionIsStaged", []any{workflow.EcosystemGoToolchain, "", "v1"}},
+	{SentenceGoToolchainInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{workflow.EcosystemGoToolchain, "v1", "v2"}},
+	{SentenceCommitIsPushed, typeOfRepository, "CommitIsPushed", []any{}},
+	{SentenceMergeRequestIsOpenedInto, typeOfRepository, "MergeRequestIsOpenedInto", []any{"v1"}},
+	{SentenceUsingWorkflow, typeOfEngine, "UsingWorkflow", []any{"v1"}},
+	{SentenceWorkflowIsStartedOnBranch, typeOfEngine, "WorkflowIsStartedOnBranch", []any{noTable}},
+	{SentenceWorkflowIsStartedOnBranchWithVariables, typeOfEngine, "WorkflowIsStartedOnBranch", []any{noTable}},
+	{SentenceWorkflowIsStartedOnCommit, typeOfEngine, "WorkflowIsStartedOnCommit", []any{noTable}},
+	{SentenceWorkflowIsStartedOnCommitWithVariables, typeOfEngine, "WorkflowIsStartedOnCommit", []any{noTable}},
+	{SentenceUserTriggersJob, typeOfEngine, "UserTriggersJob", []any{"v1", noTable}},
+	{SentenceUserTriggersJobWithVariables, typeOfEngine, "UserTriggersJob", []any{"v1", noTable}},
+	{SentenceWorkflowStatusShouldBe, typeOfEngine, "WorkflowStatusShouldBe", []any{"SUCCEEDED"}},
+	{SentenceWorkflowShouldTakeAtMost, typeOfEngine, "WorkflowShouldTakeAtMost", []any{time.Minute}},
+	{SentenceWorkflowShouldTakeAtLeast, typeOfEngine, "WorkflowShouldTakeAtLeast", []any{time.Minute}},
+	{SentenceWorkflowShouldHaveAnArtifact, typeOfEngine, "WorkflowShouldHaveAnArtifact", []any{"v1"}},
+	{SentenceWorkflowShouldHaveTheArtifacts, typeOfEngine, "WorkflowShouldHaveTheArtifacts", []any{noTable}},
+	{SentenceJobsShouldBe, typeOfEngine, "JobsShouldBe", []any{noTable}},
+	{SentenceJobsShouldBeExactly, typeOfEngine, "JobsShouldBeExactly", []any{noTable}},
+	{SentenceJobShouldExist, typeOfEngine, "JobShouldExist", []any{"v1"}},
+	{SentenceNoJobShouldExist, typeOfEngine, "NoJobShouldExist", []any{"v1"}},
+	{SentenceJobStatusShouldBe, typeOfEngine, "JobStatusShouldBe", []any{"v1", "SUCCEEDED"}},
+	{SentenceJobShouldTakeAtMost, typeOfEngine, "JobShouldTakeAtMost", []any{"v1", time.Minute}},
+	{SentenceJobShouldTakeAtLeast, typeOfEngine, "JobShouldTakeAtLeast", []any{"v1", time.Minute}},
+	{SentenceJobLogShouldContain, typeOfEngine, "JobLogShouldContain", []any{"v1", "v2"}},
+	{SentenceJobLogShouldNotContain, typeOfEngine, "JobLogShouldNotContain", []any{"v1", "v2"}},
+	{SentenceJobLogShouldMatch, typeOfEngine, "JobLogShouldMatch", []any{"v1", "v2"}},
+	{SentenceJobLogShouldNotMatch, typeOfEngine, "JobLogShouldNotMatch", []any{"v1", "v2"}},
+	{SentenceJobShouldHaveAnArtifact, typeOfEngine, "JobShouldHaveAnArtifact", []any{"v1", "v2"}},
+	{SentenceJobShouldHaveTheArtifacts, typeOfEngine, "JobShouldHaveTheArtifacts", []any{"v1", noTable}},
+	{SentenceWorkflowIsStartedOnMergeRequest, typeOfGitEngine, "WorkflowIsStartedOnMergeRequest", []any{}},
+	{SentenceWorkflowShouldBeTriggered, typeOfGitEngine, "WorkflowShouldBeTriggered", []any{}},
+	{SentenceNoWorkflowShouldBeTriggered, typeOfGitEngine, "NoWorkflowShouldBeTriggered", []any{}},
 }
 
 // embeds names the interfaces each contract embeds, whose sentences it inherits.
 var embeds = map[reflect.Type][]reflect.Type{
-	typeOfGitEngine:        {typeOfEngine},
-	typeOfNegatedGitEngine: {typeOfNegatedEngine},
-}
-
-func TestSentenceBindsItsMethod(t *testing.T) {
-	for _, tc := range sentenceCases {
-		t.Run(tc.api.Name()+"."+tc.method, func(t *testing.T) {
-			// Arrange
-			m, ok := tc.api.MethodByName(tc.method)
-			require.True(t, ok, "%s has no method %s", tc.api.Name(), tc.method)
-
-			// Act
-			err := notation.Check(string(tc.sentence), m.Type)
-
-			// Assert
-			assert.NoError(t, err)
-		})
-	}
+	typeOfGitEngine: {typeOfEngine},
 }
 
 func TestSentenceCoversEveryMethod(t *testing.T) {
-	for _, api := range []reflect.Type{typeOfRepository, typeOfEngine, typeOfNegatedEngine, typeOfGitEngine, typeOfNegatedGitEngine} {
+	for _, api := range []reflect.Type{typeOfRepository, typeOfEngine, typeOfGitEngine} {
 		t.Run(api.Name(), func(t *testing.T) {
 			// Arrange
 			covered := coveredMethods(api)
@@ -103,7 +95,7 @@ func TestSentenceCoversEveryMethod(t *testing.T) {
 			// Act
 			var missing []string
 			for m := range api.Methods() {
-				if m.Name != "Not" && m.Name != "NotGit" && !covered[m.Name] {
+				if !covered[m.Name] {
 					missing = append(missing, m.Name)
 				}
 			}

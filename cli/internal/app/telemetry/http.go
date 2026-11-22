@@ -8,8 +8,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/fx"
 	"go.uber.org/zap"
-
-	"github.com/delfimarime/hecate/cli/pkg/kit/tracing"
 )
 
 // newHTTPClientOption joins the graph's "http.client" group: it wraps a client's
@@ -28,7 +26,7 @@ func newHTTPClientOption(logger *zap.Logger, tp trace.TracerProvider) struct {
 		if next == nil {
 			next = http.DefaultTransport
 		}
-		c.Transport = tracing.HTTPTransport(&loggingTransport{next: next, logger: logger}, tp)
+		c.Transport = HTTPTransport(&loggingTransport{next: next, logger: logger}, tp)
 	}}
 }
 

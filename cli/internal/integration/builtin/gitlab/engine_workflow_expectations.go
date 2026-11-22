@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/cucumber/godog"
+	"github.com/delfimarime/hecate/plugin-sdk/notation"
 )
 
 // WorkflowShouldHaveAnArtifact implements `Then the workflow should have an artifact
@@ -15,7 +15,7 @@ func (*CI) WorkflowShouldHaveAnArtifact(context.Context, string) error {
 
 // WorkflowShouldHaveTheArtifacts implements `Then the workflow should have the
 // artifacts:`. GitLab stores artifacts on jobs, so it is an error.
-func (*CI) WorkflowShouldHaveTheArtifacts(context.Context, *godog.Table) error {
+func (*CI) WorkflowShouldHaveTheArtifacts(context.Context, notation.Table) error {
 	return errWorkflowArtifacts
 }
 

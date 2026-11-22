@@ -15,9 +15,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/delfimarime/hecate/cli/pkg/extension"
-	"github.com/delfimarime/hecate/cli/pkg/kit/tracing"
-	pluginapi "github.com/delfimarime/hecate/cli/pkg/plugin"
+	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
+	"github.com/delfimarime/hecate/plugin-sdk/extension"
+	"github.com/delfimarime/hecate/plugin-sdk/scenario"
 )
 
 const (
@@ -28,7 +28,17 @@ const (
 // registry is an extension with one operation, as a plugin author writes it. The
 // operation's response may be a function of the request.
 type registry struct {
-	extension.MockBasedExtension
+	mock.Mock
+}
+
+func (r *registry) Close() error {
+	return r.Called().Error(0)
+}
+
+func (r *registry) Capabilities(ctx context.Context) ([]extension.Expression, error) {
+	args := r.Called(ctx)
+	expressions, _ := args.Get(0).([]extension.Expression)
+	return expressions, args.Error(1)
 }
 
 func (r *registry) ImageShouldExist(ctx context.Context, req extension.Request) (extension.Response, error) {
@@ -65,16 +75,16 @@ func connect(t *testing.T, factory extension.Factory) *extensionClient {
 }
 
 // connectRelaying is connect with Hecate relaying the plugin's spans to relay.
-func connectRelaying(t *testing.T, factory extension.Factory, relay tracing.Relay) *extensionClient {
+func connectRelaying(t *testing.T, factory extension.Factory, relay telemetry.Relay) *extensionClient {
 	t.Helper()
 	server, err := extension.NewGRPCPlugin(factory, extension.WithService(registryService, (*registry)(nil)))
 	require.NoError(t, err)
 	client, _ := goplugin.TestPluginGRPCConn(t, false, map[string]goplugin.Plugin{
-		string(pluginapi.KindExtension): &bothSides{server: server, client: extensionPlugin{relay: relay}},
+		string(extension.KindExtension): &bothSides{server: server, client: extensionPlugin{relay: relay}},
 	})
 	// Close asks the server to shut down (go-plugin's Shutdown RPC), which stops it.
 	t.Cleanup(func() { _ = client.Close() })
-	raw, err := client.Dispense(string(pluginapi.KindExtension))
+	raw, err := client.Dispense(string(extension.KindExtension))
 	require.NoError(t, err)
 	c, ok := raw.(*extensionClient)
 	require.True(t, ok)
@@ -84,7 +94,7 @@ func connectRelaying(t *testing.T, factory extension.Factory, relay tracing.Rela
 // configured connects to a plugin whose Factory builds ext, and configures it.
 func configured(t *testing.T, ext *registry) *extensionClient {
 	t.Helper()
-	factory := &extension.MockBasedFactory{}
+	factory := &MockBasedFactory{}
 	factory.On("New", mock.Anything, mock.Anything).Return(ext, nil)
 	c := connect(t, factory)
 	require.NoError(t, c.configure(t.Context(), extension.Configuration{}))
@@ -95,21 +105,21 @@ func TestExtensionClientConfigure(t *testing.T) {
 	tests := []struct {
 		name    string
 		cfg     extension.Configuration
-		setup   func(*extension.MockBasedFactory)
+		setup   func(*MockBasedFactory)
 		wantKey []string
 		wantErr bool
 	}{
 		{
 			name: "accepted settings",
 			cfg:  extension.Configuration{Settings: map[string]any{"url": "https://nexus.local", "retries": 3}},
-			setup: func(f *extension.MockBasedFactory) {
+			setup: func(f *MockBasedFactory) {
 				f.On("New", mock.Anything, extension.Configuration{Settings: map[string]any{"url": "https://nexus.local", "retries": float64(3)}}).Return(&registry{}, nil)
 			},
 		},
 		{
 			name: "the settings the plugin rejects",
 			cfg:  extension.Configuration{Settings: map[string]any{}},
-			setup: func(f *extension.MockBasedFactory) {
+			setup: func(f *MockBasedFactory) {
 				f.On("New", mock.Anything, mock.Anything).Return(nil, errors.Join(&extension.SettingError{Key: "url", Err: errors.New("required")}, &extension.SettingError{Key: "auth.token", Err: errors.New("required")}))
 			},
 			wantKey: []string{"url", "auth.token"},
@@ -118,14 +128,14 @@ func TestExtensionClientConfigure(t *testing.T) {
 		{
 			name:    "settings that cannot be encoded",
 			cfg:     extension.Configuration{Settings: map[string]any{"ch": make(chan int)}},
-			setup:   func(*extension.MockBasedFactory) {},
+			setup:   func(*MockBasedFactory) {},
 			wantErr: true,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			factory := &extension.MockBasedFactory{}
+			factory := &MockBasedFactory{}
 			tt.setup(factory)
 			c := connect(t, factory)
 
@@ -154,7 +164,7 @@ func TestExtensionClientConfigureRelaysTraces(t *testing.T) {
 		span.End()
 		return extension.Response{}
 	}, nil)
-	factory := &extension.MockBasedFactory{}
+	factory := &MockBasedFactory{}
 	factory.On("New", mock.Anything, mock.Anything).Return(ext, nil)
 	relayed := &relayedSpans{}
 	c := connectRelaying(t, factory, relayed.relay)
@@ -226,8 +236,8 @@ func TestExtensionClientCapabilities(t *testing.T) {
 
 func TestExtensionClientExecute(t *testing.T) {
 	at := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
-	ref := &pluginapi.GitRef{Branch: "release/1", SHA: "abc", MergeRequest: pluginapi.MergeRequest{ID: 7}, Event: pluginapi.EventPush, At: at}
-	workflow := &pluginapi.Workflow{ID: "42", URL: "https://ci/42"}
+	ref := &scenario.GitRef{Branch: "release/1", SHA: "abc", MergeRequest: scenario.MergeRequest{ID: 7}, Event: scenario.EventPush, At: at}
+	workflow := &scenario.Workflow{ID: "42", URL: "https://ci/42"}
 	tests := []struct {
 		name     string
 		req      extension.Request

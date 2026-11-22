@@ -13,7 +13,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// relayedSpans is a tracing.Relay that keeps the spans it receives.
+// relayedSpans is a telemetry.Relay that keeps the spans it receives.
 type relayedSpans struct {
 	mu    sync.Mutex
 	spans []*tracepb.Span

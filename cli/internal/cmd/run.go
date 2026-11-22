@@ -26,7 +26,8 @@ var (
 func NewRunCmd(build config.BuildInfo) *cobra.Command {
 	var (
 		outputDir string
-		flags     configFlags
+		source    sourceFlags
+		target    targetFlags
 	)
 	c := &cobra.Command{
 		Use:   "run <path>...",
@@ -34,10 +35,11 @@ func NewRunCmd(build config.BuildInfo) *cobra.Command {
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			req := runcase.Request{Paths: args, LogDir: outputDir}
-			return run(c.Context(), c.OutOrStdout(), build, req, config.WithSources(flags.options()...))
+			return run(c.Context(), c.OutOrStdout(), build, req, config.WithSources(append(source.options(), target.options()...)...))
 		},
 	}
-	flags.bind(c.Flags(), build)
+	source.bind(c.Flags(), build)
+	target.bind(c.Flags(), build)
 	c.Flags().StringVar(&outputDir, "output-dir", "", "write each scenario's execution log to <dir>/[<book>/]<feature>/<scenario>.log")
 	return c
 }

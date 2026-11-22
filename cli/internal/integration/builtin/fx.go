@@ -6,11 +6,6 @@ import (
 
 func NewFxOptions() fx.Option {
 	return fx.Options(
-		fx.Provide(
-			newArgoClient,
-			newGitlabClient,
-			newGithubClient,
-			newDriverFactory,
-		),
+		fx.Provide(newDriverFactory),
 	)
 }

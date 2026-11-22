@@ -9,6 +9,8 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
+	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
 )
 
 func TestCommandOf(t *testing.T) {
@@ -57,7 +59,7 @@ func TestStartCommand(t *testing.T) {
 
 			// Act
 			spanCtx, span := startCommand(ctx, tp)
-			endCommand(span, tt.err)
+			telemetry.End(span, tt.err)
 
 			// Assert
 			spans := recorder.Ended()

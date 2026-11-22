@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
@@ -13,36 +12,37 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/pkg/kit/tracing"
 )
 
 // errNotStarted is the Relay's answer before the tracer started.
 var errNotStarted = errors.New("telemetry: tracing has not started")
 
-// Tracer is Hecate's OpenTelemetry tracer provider, with the span processor its spans
-// are batched by once started. With traces off the provider is a no-op.
-type Tracer struct {
-	trace.TracerProvider
-	processor sdktrace.SpanProcessor
+// tracer is Hecate's OpenTelemetry tracer provider and, once started, the relay that
+// feeds the span processor its spans are batched by. With traces off the provider is a
+// no-op and there is no relay.
+type tracer struct {
+	provider trace.TracerProvider
+	off      bool
+	relay    Relay
 }
 
 // newTracer builds the provider from the OTEL_* environment. Its exporter is created
 // when the application starts, with the start's ctx, and flushed when it stops; spans
 // ended before are dropped. It is never installed as OpenTelemetry's global.
-func newTracer(lc fx.Lifecycle, build config.BuildInfo) *Tracer {
-	if !tracing.Enabled() {
-		return &Tracer{TracerProvider: noop.NewTracerProvider()}
+func newTracer(lc fx.Lifecycle, build config.BuildInfo) *tracer {
+	if !Enabled() {
+		return &tracer{provider: noop.NewTracerProvider(), off: true}
 	}
-	provider := tracing.NewProvider(build.Name, build.Version)
-	t := &Tracer{TracerProvider: provider}
+	provider := NewProvider(build.Name, build.Version)
+	t := &tracer{provider: provider}
 	lc.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error {
-			processor, err := tracing.NewProcessor(ctx)
+			processor, err := NewProcessor(ctx)
 			if err != nil {
 				return fmt.Errorf("telemetry: %w", err)
 			}
 			provider.RegisterSpanProcessor(processor)
-			t.processor = processor
+			t.relay = relayInto(processor)
 			return nil
 		},
 		OnStop: provider.Shutdown,
@@ -50,21 +50,21 @@ func newTracer(lc fx.Lifecycle, build config.BuildInfo) *Tracer {
 	return t
 }
 
-func newTracerProvider(t *Tracer) trace.TracerProvider {
-	return t.TracerProvider
+func newTracerProvider(t *tracer) trace.TracerProvider {
+	return t.provider
 }
 
 // newRelay sends the plugins' spans on with Hecate's own; nil with traces off. Plugins
-// start after the tracer, which they depend on through it, so it has its processor.
-func newRelay(t *Tracer) tracing.Relay {
-	if _, off := t.TracerProvider.(noop.TracerProvider); off {
+// start after the tracer, which they depend on through it, so it has its relay.
+func newRelay(t *tracer) Relay {
+	if t.off {
 		return nil
 	}
 	return func(ctx context.Context, spans []*tracepb.ResourceSpans) error {
-		if t.processor == nil {
+		if t.relay == nil {
 			return errNotStarted
 		}
-		return tracing.NewRelay(t.processor)(ctx, spans)
+		return t.relay(ctx, spans)
 	}
 }
 

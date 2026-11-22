@@ -4,8 +4,8 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin"
+	"github.com/delfimarime/hecate/cli/internal/integration/dynamic"
 	"github.com/delfimarime/hecate/cli/internal/integration/plugin"
-	"github.com/delfimarime/hecate/cli/internal/integration/state"
 )
 
 func NewFxOptions() fx.Option {
@@ -14,7 +14,7 @@ func NewFxOptions() fx.Option {
 		builtin.NewFxOptions(),
 		fx.Provide(
 			newInitializer,
-			state.NewRunContext,
+			dynamic.NewRunContext,
 		),
 	)
 }

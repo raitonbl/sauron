@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
-	"github.com/delfimarime/hecate/cli/internal/usecase"
+	usecasemock "github.com/delfimarime/hecate/cli/internal/usecase/mock"
 	validatecase "github.com/delfimarime/hecate/cli/internal/usecase/validate"
 )
 
@@ -25,6 +25,9 @@ func TestNewValidateCmd(t *testing.T) {
 		{name: "reports a valid book", args: []string{"--config", w.cfg, "--set", "log.level=error", w.book}, want: "book smoke (" + w.book + "): valid"},
 		{name: "needs a path", wantErr: "requires at least 1 arg(s)"},
 		{name: "a bad override fails by its own error", args: []string{"--set", "no-equals", w.book}, wantErr: `config: override "no-equals" is not key=value`},
+		{name: "--engine is unknown: validate runs nothing", args: []string{"--engine", "x", w.book}, wantErr: "unknown flag: --engine"},
+		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", w.book}, wantErr: "unknown flag: --parameter"},
+		{name: "--repository-url is unknown", args: []string{"--repository-url", "u", w.book}, wantErr: "unknown flag: --repository-url"},
 		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.book}, wantErr: "config: read /absent.yaml"},
 	}
 	for _, tt := range tests {
@@ -79,7 +82,7 @@ func TestValidateWith(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			req := validatecase.Request{Paths: []string{"books/smoke"}}
-			uc := &usecase.MockBasedUseCase[validatecase.Request, *validatecase.Result]{}
+			uc := &usecasemock.MockBasedUseCase[validatecase.Request, *validatecase.Result]{}
 			uc.On("Execute", mock.Anything, req).Return(tt.result, tt.err).Once()
 			out, written := newWriter(t, tt.writeErr)
 

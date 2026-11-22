@@ -31,8 +31,8 @@ func TestNewFxOptions(t *testing.T) {
 			engines:    map[string]config.Engine{"argo": argoEngine},
 			engine:     "argo",
 			want: func(t *testing.T, d Driver) {
-				assert.IsType(t, &github.Repository{}, d.(simpleDriverImplementation).Repository)
-				assert.IsType(t, &argo.Engine{}, d.(simpleDriverImplementation).Engine)
+				assert.IsType(t, &github.Repository{}, d.(simpleDriverImplementation).cleanableRepository)
+				assert.IsType(t, &argo.Engine{}, d.(simpleDriverImplementation).cleanableEngine)
 			},
 		},
 		{name: "no repository", wantErr: ErrNoRepository},

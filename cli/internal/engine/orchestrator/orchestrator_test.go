@@ -13,6 +13,8 @@ import (
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
 	"github.com/delfimarime/hecate/cli/internal/engine/executor"
+	executormock "github.com/delfimarime/hecate/cli/internal/engine/executor/mock"
+	"github.com/delfimarime/hecate/cli/internal/engine/language"
 )
 
 const (
@@ -49,14 +51,14 @@ func TestRun(t *testing.T) {
 	tests := []struct {
 		name      string
 		plan      Plan
-		setup     func(exec *executor.MockBasedExecutor)
+		setup     func(exec *executormock.MockBasedExecutor)
 		wantUnits []string
 		wantErr   error
 	}{
 		{
 			name: "runs each unit as one execution, with logs under the log directory",
 			plan: Plan{Paths: []string{"books/smoke", "single/deploy.feature"}, LogDir: "out"},
-			setup: func(exec *executor.MockBasedExecutor) {
+			setup: func(exec *executormock.MockBasedExecutor) {
 				exec.On("Execute", mock.Anything, execution(2, true)).Return(passed, nil).Once()
 				exec.On("Execute", mock.Anything, execution(1, true)).Return(passed, nil).Once()
 			},
@@ -65,7 +67,7 @@ func TestRun(t *testing.T) {
 		{
 			name: "without a log directory, logs are discarded",
 			plan: Plan{Paths: []string{"single/deploy.feature"}},
-			setup: func(exec *executor.MockBasedExecutor) {
+			setup: func(exec *executormock.MockBasedExecutor) {
 				exec.On("Execute", mock.Anything, execution(1, false)).Return(passed, nil).Once()
 			},
 			wantUnits: []string{"single/deploy.feature"},
@@ -83,7 +85,7 @@ func TestRun(t *testing.T) {
 		{
 			name: "an executor error stops the run",
 			plan: Plan{Paths: []string{"single/deploy.feature"}},
-			setup: func(exec *executor.MockBasedExecutor) {
+			setup: func(exec *executormock.MockBasedExecutor) {
 				exec.On("Execute", mock.Anything, mock.Anything).Return(nil, errExec).Once()
 			},
 			wantErr: errExec,
@@ -93,14 +95,14 @@ func TestRun(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			fs := newFs(t, files)
-			exec := &executor.MockBasedExecutor{}
+			exec := &executormock.MockBasedExecutor{}
 			if tt.setup != nil {
 				tt.setup(exec)
 			}
 			cfg := config.Configuration{Execution: config.Execution{Concurrency: 4, ScenarioTimeout: 30 * time.Minute}}
 
 			// Act
-			got, err := New(fs, NewDiscovery(fs, noop.NewTracerProvider()), exec, cfg, noop.NewTracerProvider()).Run(t.Context(), tt.plan)
+			got, err := New(fs, language.NewParser(fs, noop.NewTracerProvider()), NewDiscovery(fs, noop.NewTracerProvider()), exec, cfg).Run(t.Context(), tt.plan)
 
 			// Assert
 			exec.AssertExpectations(t)

@@ -25,17 +25,17 @@ var (
 // NewValidateCmd builds the `validate` command. It reads the CLI configuration too: the
 // vocabulary will include the sentences of the extensions it enables.
 func NewValidateCmd(build config.BuildInfo) *cobra.Command {
-	var flags configFlags
+	var source sourceFlags
 	c := &cobra.Command{
 		Use:   "validate <path>...",
 		Short: "Check feature files (.feature, .gherkin) or books (folders of feature files) without running them",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			req := validatecase.Request{Paths: args}
-			return validate(c.Context(), c.OutOrStdout(), build, req, config.WithSources(flags.options()...))
+			return validate(c.Context(), c.OutOrStdout(), build, req, config.WithSources(source.options()...))
 		},
 	}
-	flags.bind(c.Flags(), build)
+	source.bind(c.Flags(), build)
 	return c
 }
 

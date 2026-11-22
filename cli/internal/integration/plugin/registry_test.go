@@ -17,10 +17,11 @@ import (
 	"go.uber.org/fx/fxtest"
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
+	"github.com/delfimarime/hecate/cli/internal/integration/binding"
 	"github.com/delfimarime/hecate/cli/internal/integration/state"
-	"github.com/delfimarime/hecate/cli/pkg/extension"
-	"github.com/delfimarime/hecate/cli/pkg/kit/notation"
-	sharedplugin "github.com/delfimarime/hecate/cli/pkg/plugin"
+	"github.com/delfimarime/hecate/plugin-sdk/extension"
+	"github.com/delfimarime/hecate/plugin-sdk/notation"
+	"github.com/delfimarime/hecate/plugin-sdk/scenario"
 )
 
 func TestNewGrpcRegistry(t *testing.T) {
@@ -254,16 +255,16 @@ func (s steps) Step(expr, stepFunc any) {
 }
 
 // openBinder returns a binder that opens and seals shared around each step, as Hecate's.
-func openBinder(shared *state.State) *notation.Binder {
-	return notation.NewBinder(nil, notation.WithStepScope(shared.Open, shared.Seal))
+func openBinder(shared *state.State) *binding.Binder {
+	return binding.NewBinder(nil, binding.WithStepScope(shared.Open, shared.Seal))
 }
 
 func TestGrpcRegistryBindTo(t *testing.T) {
 	errBoom, errFailed := errors.New("boom"), errors.New("the image does not exist")
 	const declaration = `the image {string} should exist in registry {string}`
 	const pattern = `^the image "((?:[^"\\]|\\.)*)" should exist in registry "((?:[^"\\]|\\.)*)"$`
-	ref := sharedplugin.GitRef{Branch: "main", SHA: "abc"}
-	workflow := sharedplugin.Workflow{ID: "42", URL: "https://ci/42"}
+	ref := scenario.GitRef{Branch: "main", SHA: "abc"}
+	workflow := scenario.Workflow{ID: "42", URL: "https://ci/42"}
 	tests := []struct {
 		name       string
 		resp       extension.Response
@@ -287,7 +288,7 @@ func TestGrpcRegistryBindTo(t *testing.T) {
 		{
 			name:       "a change with a key that is not a name fails the step",
 			resp:       extension.Response{Changes: []extension.Change{{Key: "my-key", Value: "x", Action: extension.ActionSet}}},
-			wantErr:    sharedplugin.ErrKey,
+			wantErr:    scenario.ErrKey,
 			wantMsg:    `plugin "registry"`,
 			wantValues: map[string]any{"tag": "1.0"},
 		},
@@ -327,10 +328,8 @@ func TestGrpcRegistryBindTo(t *testing.T) {
 			} else {
 				assert.NoError(t, err)
 			}
-			values, err := shared.Snapshot()
-			require.NoError(t, err)
-			assert.Equal(t, tt.wantValues, values)
-			assert.ErrorIs(t, shared.Set("late", "x"), sharedplugin.ErrStateSealed, "sealed once the step ends")
+			assert.Equal(t, tt.wantValues, shared.Snapshot())
+			assert.ErrorIs(t, shared.Set("late", "x"), scenario.ErrStateSealed, "sealed once the step ends")
 			ext.AssertExpectations(t)
 		})
 	}

@@ -6,16 +6,16 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cucumber/godog"
-	messages "github.com/cucumber/messages/go/v34"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	gl "gitlab.com/gitlab-org/api/client-go"
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
+	"go.uber.org/mock/gomock"
 
 	"github.com/delfimarime/hecate/cli/internal/integration/state"
-	"github.com/delfimarime/hecate/cli/pkg/plugin"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/internal/kit/undo"
+	"github.com/delfimarime/hecate/cli/internal/workflow"
+	"github.com/delfimarime/hecate/plugin-sdk/notation"
 )
 
 var testProject = &gl.Project{ID: 7, PathWithNamespace: "group/x", DefaultBranch: "main"}
@@ -25,8 +25,13 @@ const testPipeline int64 = 901
 // newRepository returns a Repository whose scenario named testProject and has run no
 // action yet, and the mocks behind it.
 func newRepository(t *testing.T) (*Repository, *gltest.TestClient) {
+	return newRepositoryOn(t, openState(t))
+}
+
+// newRepositoryOn is newRepository on the scenario State s.
+func newRepositoryOn(t *testing.T, s *state.State) (*Repository, *gltest.TestClient) {
 	tc := gltest.NewTestClient(t)
-	api := NewRepository(tc.Client, openState(t))
+	api := NewRepository(tc.Client, s)
 	api.state.project = testProject
 	return api, tc
 }
@@ -34,8 +39,13 @@ func newRepository(t *testing.T) (*Repository, *gltest.TestClient) {
 // newEngine returns a CI whose scenario named testProject and has no workflow yet, and
 // the mocks behind it.
 func newEngine(t *testing.T) (*CI, *gltest.TestClient) {
+	return newEngineOn(t, openState(t))
+}
+
+// newEngineOn is newEngine on the scenario State s.
+func newEngineOn(t *testing.T, s *state.State) (*CI, *gltest.TestClient) {
 	tc := gltest.NewTestClient(t)
-	api := NewCI(tc.Client, openState(t))
+	api := NewCI(tc.Client, s)
 	api.state.project = testProject
 	return api, tc
 }
@@ -45,8 +55,14 @@ func newEngine(t *testing.T) (*CI, *gltest.TestClient) {
 func newWorkflowEngine(t *testing.T) (*CI, *gltest.TestClient) {
 	api, tc := newEngine(t)
 	require.NoError(t, api.Started(testPipeline, "", ""))
-	api.state.resources = nil // as if an earlier test step had created it
+	api.state.undo = undo.Stack{} // as if an earlier test step had created it
 	return api, tc
+}
+
+// expectCanceled expects cleanup to find testPipeline running and cancel it.
+func expectCanceled(tc *gltest.TestClient) {
+	tc.MockPipelines.EXPECT().GetPipeline(testProject.ID, testPipeline, gomock.Any()).Return(&gl.Pipeline{ID: testPipeline, Status: "running"}, &gl.Response{}, nil)
+	tc.MockPipelines.EXPECT().CancelPipelineBuild(testProject.ID, testPipeline, gomock.Any()).Return(&gl.Pipeline{}, &gl.Response{}, nil)
 }
 
 // pipelineOf returns the pipeline the engine's expectations refer to, which it must
@@ -56,12 +72,6 @@ func pipelineOf(t *testing.T, api *CI) int64 {
 	id, known := api.Known()
 	require.True(t, known, "the engine knows its pipeline")
 	return id
-}
-
-// recordRef records ref in the engine's shared state, as a repository does.
-func recordRef(t *testing.T, api *CI, ref plugin.GitRef) {
-	t.Helper()
-	require.NoError(t, api.shared.WithGitRef(ref))
 }
 
 // inBubble runs f on a fake clock, with a ctx that ends after timeout, so watches
@@ -76,16 +86,8 @@ func inBubble(t *testing.T, timeout time.Duration, f func(t *testing.T, ctx cont
 }
 
 // gherkinTable builds a sentence table from its rows, the header first.
-func gherkinTable(rows ...[]string) *godog.Table {
-	t := &godog.Table{}
-	for _, r := range rows {
-		row := &messages.PickleTableRow{}
-		for _, v := range r {
-			row.Cells = append(row.Cells, &messages.PickleTableCell{Value: v})
-		}
-		t.Rows = append(t.Rows, row)
-	}
-	return t
+func gherkinTable(rows ...[]string) notation.Table {
+	return notation.Table{Header: rows[0], Rows: rows[1:]}
 }
 
 func TestContracts(t *testing.T) {
@@ -99,20 +101,6 @@ func TestContracts(t *testing.T) {
 	assert.Implements(t, (*workflow.Repository)(nil), r)
 	assert.NotImplements(t, (*workflow.GitEngine)(nil), r, "a repository alone has no CI")
 	assert.Implements(t, (*workflow.GitEngine)(nil), c)
-	assert.Implements(t, (*workflow.NegatedGitEngine)(nil), c.NotGit())
-}
-
-func TestCINegatedSharesTheRepository(t *testing.T) {
-	// Arrange
-	c := NewCI(gltest.NewTestClient(t).Client, openState(t))
-
-	// Act
-	n := c.negated()
-
-	// Assert
-	assert.Same(t, c.Repository, n.Repository)
-	assert.False(t, c.IsNegated())
-	assert.True(t, n.IsNegated())
 }
 
 func TestNewRepositoryGivesEachValueItsOwnState(t *testing.T) {
@@ -125,58 +113,6 @@ func TestNewRepositoryGivesEachValueItsOwnState(t *testing.T) {
 	// Assert
 	require.NotNil(t, a.state)
 	assert.NotSame(t, a.state, b.state)
-}
-
-func TestEngineNegated(t *testing.T) {
-	positive := NewCI(gltest.NewTestClient(t).Client, openState(t))
-	tests := []struct {
-		name   string
-		negate func(*CI) any
-	}{
-		{"Not", func(e *CI) any { return e.Not() }},
-		{"NotGit", func(e *CI) any { return e.NotGit() }},
-		{"Not of a negated value", func(e *CI) any { return e.negated().Not() }},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			api := positive
-
-			// Act
-			got := tt.negate(api)
-
-			// Assert
-			n, ok := got.(*CI)
-			require.True(t, ok, "returned %T", got)
-			assert.True(t, n.IsNegated())
-			assert.Same(t, api.client, n.client)
-			assert.Same(t, api.state, n.state)
-			assert.False(t, api.IsNegated(), "the positive form is left as it is")
-		})
-	}
-}
-
-func TestEngineNegatedOfANegatedValueIsItself(t *testing.T) {
-	// Arrange
-	negated := NewCI(gltest.NewTestClient(t).Client, openState(t)).negated()
-
-	// Act
-	got := negated.negated()
-
-	// Assert
-	assert.Same(t, negated, got)
-}
-
-func TestEngineNegatedSharesWhatTheStateRecords(t *testing.T) {
-	// Arrange
-	api := NewCI(gltest.NewTestClient(t).Client, openState(t))
-	negated := api.negated()
-
-	// Act
-	negated.state.withResource(branch)
-
-	// Assert
-	assert.Equal(t, []Resource{branch}, api.state.Resources())
 }
 
 // openState returns a scenario's State, open as while a step runs.

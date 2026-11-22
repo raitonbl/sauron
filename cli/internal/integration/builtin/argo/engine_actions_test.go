@@ -4,28 +4,27 @@ import (
 	"context"
 	"testing"
 
-	"github.com/cucumber/godog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/runs"
-	"github.com/delfimarime/hecate/cli/pkg/kit/table"
-	"github.com/delfimarime/hecate/cli/pkg/kit/watch"
-	"github.com/delfimarime/hecate/cli/pkg/plugin"
+	"github.com/delfimarime/hecate/cli/internal/kit/runs"
+	"github.com/delfimarime/hecate/cli/internal/kit/table"
+	"github.com/delfimarime/hecate/cli/internal/kit/watch"
 
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/plugin-sdk/notation"
+	"github.com/delfimarime/hecate/plugin-sdk/scenario"
 )
 
 var templates = []string{"ci", "release-main", "release-hotfix"}
 
 func TestEngineWorkflowIsStarted(t *testing.T) {
-	pushed := plugin.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: plugin.EventPush}
+	pushed := scenario.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: scenario.EventPush}
 	tests := []struct {
 		name      string
 		onCommit  bool
 		using     string
-		variables *godog.Table
+		variables notation.Table
 		want      []string
 	}{
 		{name: "on the branch", using: "ci", want: []string{"git-ref=develop"}},
@@ -40,14 +39,15 @@ func TestEngineWorkflowIsStarted(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			e, c := newEngine(t)
+			s := openState(t)
+			e, c := newEngineOn(t, s)
 			using(t, e, tt.using)
-			recordRef(t, e, pushed)
+			require.NoError(t, s.WithGitRef(pushed))
 			c.On("Templates", mock.Anything).Return(templates, nil)
 			c.On("Submit", mock.Anything, "ci", tt.want).Return(wf(""), nil)
-			start := e.startOnBranch
+			start := e.WorkflowIsStartedOnBranch
 			if tt.onCommit {
-				start = e.startOnCommit
+				start = e.WorkflowIsStartedOnCommit
 			}
 			ctx := t.Context()
 
@@ -60,7 +60,9 @@ func TestEngineWorkflowIsStarted(t *testing.T) {
 			name, known := e.Known()
 			assert.True(t, known)
 			assert.Equal(t, testWorkflow, name)
-			assert.Equal(t, []Resource{{Kind: KindWorkflow, Name: testWorkflow}}, e.state.Resources())
+			c.On("Workflow", mock.Anything, testWorkflow).Return(wf("Running"), nil)
+			c.On("Stop", mock.Anything, testWorkflow).Return(nil)
+			require.NoError(t, e.Cleanup(ctx), "cleanup stops the submitted workflow")
 		})
 	}
 }
@@ -69,43 +71,43 @@ func TestEngineWorkflowIsStartedRejections(t *testing.T) {
 	tests := []struct {
 		name      string
 		onCommit  bool
-		ref       plugin.GitRef
+		ref       scenario.GitRef
 		using     string
-		variables *godog.Table
+		variables notation.Table
 		setup     func(*MockBasedClient)
 		wantErr   error
 	}{
 		{name: "no branch", wantErr: runs.ErrNoBranch},
-		{name: "no commit", onCommit: true, ref: plugin.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
-		{name: "a bad table", ref: plugin.GitRef{Branch: "develop"}, variables: gherkinTable([]string{"key"}), wantErr: table.ErrInvalid},
+		{name: "no commit", onCommit: true, ref: scenario.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
+		{name: "a bad table", ref: scenario.GitRef{Branch: "develop"}, variables: gherkinTable([]string{"key"}), wantErr: table.ErrInvalid},
 		{
 			name:      "the parameters set the refParameter",
-			ref:       plugin.GitRef{Branch: "develop"},
+			ref:       scenario.GitRef{Branch: "develop"},
 			variables: gherkinTable([]string{"name", "value"}, []string{testRef, "main"}),
 			wantErr:   ErrRefParameter,
 		},
 		{
 			name:    "more than one template",
-			ref:     plugin.GitRef{Branch: "develop"},
+			ref:     scenario.GitRef{Branch: "develop"},
 			setup:   func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(templates, nil) },
 			wantErr: runs.ErrAmbiguousWorkflow,
 		},
 		{
 			name:    "no template",
-			ref:     plugin.GitRef{Branch: "develop"},
+			ref:     scenario.GitRef{Branch: "develop"},
 			using:   "deploy",
 			setup:   func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(templates, nil) },
 			wantErr: runs.ErrNoWorkflowMatches,
 		},
 		{
 			name:    "the templates cannot be listed",
-			ref:     plugin.GitRef{Branch: "develop"},
+			ref:     scenario.GitRef{Branch: "develop"},
 			setup:   func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(nil, errArgo) },
 			wantErr: errArgo,
 		},
 		{
 			name:  "the submission fails",
-			ref:   plugin.GitRef{Branch: "develop"},
+			ref:   scenario.GitRef{Branch: "develop"},
 			using: "ci",
 			setup: func(c *MockBasedClient) {
 				c.On("Templates", mock.Anything).Return(templates, nil)
@@ -117,15 +119,16 @@ func TestEngineWorkflowIsStartedRejections(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			e, c := newEngine(t)
+			s := openState(t)
+			e, c := newEngineOn(t, s)
 			using(t, e, tt.using)
-			recordRef(t, e, tt.ref)
+			require.NoError(t, s.WithGitRef(tt.ref))
 			if tt.setup != nil {
 				tt.setup(c)
 			}
-			start := e.startOnBranch
+			start := e.WorkflowIsStartedOnBranch
 			if tt.onCommit {
-				start = e.startOnCommit
+				start = e.WorkflowIsStartedOnCommit
 			}
 
 			// Act
@@ -135,7 +138,7 @@ func TestEngineWorkflowIsStartedRejections(t *testing.T) {
 			require.ErrorIs(t, err, tt.wantErr)
 			_, known := e.Known()
 			assert.False(t, known)
-			assert.Empty(t, e.state.Resources())
+			require.NoError(t, e.Cleanup(t.Context()), "nothing to undo")
 		})
 	}
 }
@@ -144,7 +147,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 	approve := Node{ID: "a", DisplayName: "approve", Type: nodeSuspend, Phase: "Running"}
 	tests := []struct {
 		name      string
-		variables *godog.Table
+		variables notation.Table
 		node      Node
 		setup     func(*MockBasedClient)
 		wantErr   error
@@ -191,7 +194,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 				}
 
 				// Act
-				_, err := triggerJob(ctx, e, "approve", tt.variables)
+				_, err := e.UserTriggersJob(ctx, "approve", tt.variables)
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)
@@ -205,17 +208,8 @@ func TestEngineUserTriggersJobRejectsABadTable(t *testing.T) {
 	e, _ := newWorkflowEngine(t)
 
 	// Act
-	_, err := e.UserTriggersJobWithVariables(t.Context(), "approve", gherkinTable([]string{"key"}))
+	_, err := e.UserTriggersJob(t.Context(), "approve", gherkinTable([]string{"key"}))
 
 	// Assert
 	require.ErrorIs(t, err, table.ErrInvalid)
-}
-
-// triggerJob triggers job through the sentence a scenario would use: the one with the
-// variables table when there is one.
-func triggerJob(ctx context.Context, e workflow.Engine, job string, variables *godog.Table) (context.Context, error) {
-	if variables == nil {
-		return e.UserTriggersJob(ctx, job)
-	}
-	return e.UserTriggersJobWithVariables(ctx, job, variables)
 }

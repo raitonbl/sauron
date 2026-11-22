@@ -14,6 +14,7 @@ import (
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
 	"github.com/delfimarime/hecate/cli/internal/engine/executor"
+	"github.com/delfimarime/hecate/cli/internal/engine/language"
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
 )
 
@@ -23,6 +24,7 @@ func TestNewFxOptions(t *testing.T) {
 		orch      orchestrator.Orchestrator
 		discovery orchestrator.Discovery
 		exec      executor.Executor
+		parser    *language.Parser
 	)
 	app := fx.New(
 		fx.Supply(fx.Annotate(noop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
@@ -30,7 +32,7 @@ func TestNewFxOptions(t *testing.T) {
 		fx.Supply(zap.NewNop(), config.Configuration{}),
 		fx.Provide(afero.NewMemMapFs),
 		NewFxOptions(),
-		fx.Populate(&orch, &discovery, &exec),
+		fx.Populate(&orch, &discovery, &exec, &parser),
 	)
 
 	// Act
@@ -41,4 +43,5 @@ func TestNewFxOptions(t *testing.T) {
 	assert.NotNil(t, orch)
 	assert.NotNil(t, discovery)
 	assert.NotNil(t, exec)
+	assert.NotNil(t, parser)
 }

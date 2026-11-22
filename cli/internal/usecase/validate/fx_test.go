@@ -11,7 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 
+	"github.com/delfimarime/hecate/cli/internal/engine/language"
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
+	orchestratormock "github.com/delfimarime/hecate/cli/internal/engine/orchestrator/mock"
 	"github.com/delfimarime/hecate/cli/internal/usecase"
 )
 
@@ -21,7 +23,8 @@ func TestNewFxOptions(t *testing.T) {
 	app := fx.New(
 		fx.Supply(fx.Annotate(noop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
 		fx.NopLogger,
-		fx.Provide(afero.NewMemMapFs, func() orchestrator.Discovery { return &orchestrator.MockBasedDiscovery{} }),
+		fx.Provide(afero.NewMemMapFs, func() orchestrator.Discovery { return &orchestratormock.MockBasedDiscovery{} }),
+		language.NewFxOptions(),
 		NewFxOptions(),
 		fx.Populate(&uc),
 	)

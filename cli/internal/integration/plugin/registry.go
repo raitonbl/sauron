@@ -15,9 +15,10 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/pkg/extension"
-	"github.com/delfimarime/hecate/cli/pkg/kit/notation"
-	"github.com/delfimarime/hecate/cli/pkg/kit/tracing"
+	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
+	"github.com/delfimarime/hecate/cli/internal/integration/binding"
+	"github.com/delfimarime/hecate/plugin-sdk/extension"
+	"github.com/delfimarime/hecate/plugin-sdk/notation"
 )
 
 // GrpcRegistry is the plugins the configuration declares. They start with the
@@ -33,7 +34,7 @@ type GrpcRegistry struct {
 // the factory executes what it finds there.
 func newGrpcRegistry(
 	lc fx.Lifecycle, logger hclog.Logger,
-	relay tracing.Relay, tp trace.TracerProvider, cfg config.Configuration,
+	relay telemetry.Relay, tp trace.TracerProvider, cfg config.Configuration,
 ) (Registry, error) {
 	plugins := make(map[string]declaredPlugin, len(cfg.Plugins))
 	for name, p := range cfg.Plugins {
@@ -114,11 +115,11 @@ func (r *GrpcRegistry) stop(context.Context) error {
 	return errors.Join(errs...)
 }
 
-func (r *GrpcRegistry) BindTo(sc *godog.ScenarioContext, b *notation.Binder, shared Shared) {
+func (r *GrpcRegistry) BindTo(sc *godog.ScenarioContext, b *binding.Binder, shared Shared) {
 	r.bind(sc, b, shared)
 }
 
-func (r *GrpcRegistry) bind(sc interface{ Step(expr, stepFunc any) }, b *notation.Binder, shared Shared) {
+func (r *GrpcRegistry) bind(sc interface{ Step(expr, stepFunc any) }, b *binding.Binder, shared Shared) {
 	for _, e := range r.expressions {
 		sc.Step(e.declaration.Regexp, b.StepFunc(e.declaration, func(ctx context.Context, args []any) error {
 			return e.check(ctx, shared, args)
@@ -129,11 +130,7 @@ func (r *GrpcRegistry) bind(sc interface{ Step(expr, stepFunc any) }, b *notatio
 // check calls the plugin with args and the scenario's shared values, Git ref and
 // workflow, then applies the changes it made to the shared values, in order.
 func (e expression) check(ctx context.Context, shared Shared, args []any) error {
-	in, err := inputOf(shared)
-	if err != nil {
-		return fmt.Errorf("plugin %q: %w", e.plugin, err)
-	}
-	resp, err := e.ext.Execute(ctx, extension.Request{Input: in, Method: e.Operation, Arguments: args})
+	resp, err := e.ext.Execute(ctx, extension.Request{Input: inputOf(shared), Method: e.Operation, Arguments: args})
 	if err != nil {
 		return fmt.Errorf("plugin %q: %w", e.plugin, err)
 	}
@@ -150,27 +147,15 @@ func (e expression) check(ctx context.Context, shared Shared, args []any) error 
 	return resp.Error
 }
 
-func inputOf(shared Shared) (extension.Input, error) {
-	values, err := shared.Snapshot()
-	if err != nil {
-		return extension.Input{}, err //nolint:wrapcheck // the State's own error
-	}
-	in := extension.Input{Values: extension.NewValues(values)}
-	ref, ok, err := shared.GitRef()
-	if err != nil {
-		return extension.Input{}, err //nolint:wrapcheck // the State's own error
-	}
-	if ok {
+func inputOf(shared Shared) extension.Input {
+	in := extension.Input{Values: extension.NewValues(shared.Snapshot())}
+	if ref, ok := shared.GitRef(); ok {
 		in.GitRef = &ref
 	}
-	w, ok, err := shared.Workflow()
-	if err != nil {
-		return extension.Input{}, err //nolint:wrapcheck // the State's own error
-	}
-	if ok {
+	if w, ok := shared.Workflow(); ok {
 		in.Workflow = &w
 	}
-	return in, nil
+	return in
 }
 
 type declaredPlugin struct {

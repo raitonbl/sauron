@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/internal/workflow"
 )
 
 // ErrNoEquivalentStatus is returned for a GitLab status with no Hecate equivalent,

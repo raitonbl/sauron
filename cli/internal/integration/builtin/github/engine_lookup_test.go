@@ -10,10 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/pkg/kit/runs"
-	"github.com/delfimarime/hecate/cli/pkg/kit/watch"
-	"github.com/delfimarime/hecate/cli/pkg/plugin"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
+	"github.com/delfimarime/hecate/cli/internal/kit/runs"
+	"github.com/delfimarime/hecate/cli/internal/kit/watch"
+	"github.com/delfimarime/hecate/plugin-sdk/scenario"
 )
 
 // run is a workflow run as GitHub lists it.
@@ -64,13 +63,13 @@ func TestFinderTrigger(t *testing.T) {
 	opened := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name string
-		ref  plugin.GitRef
+		ref  scenario.GitRef
 		want trigger
 	}{
-		{name: "a push, by its commit", ref: plugin.GitRef{Branch: "develop", SHA: testSHA, Event: plugin.EventPush, At: opened}, want: trigger{event: eventPush, sha: testSHA}},
+		{name: "a push, by its commit", ref: scenario.GitRef{Branch: "develop", SHA: testSHA, Event: scenario.EventPush, At: opened}, want: trigger{event: eventPush, sha: testSHA}},
 		{
 			name: "a pull request event, by its commit and time",
-			ref:  plugin.GitRef{Branch: "feature", SHA: testSHA, MergeRequest: plugin.MergeRequest{ID: 12}, Event: plugin.EventMergeRequest, At: opened},
+			ref:  scenario.GitRef{Branch: "feature", SHA: testSHA, MergeRequest: scenario.MergeRequest{ID: 12}, Event: scenario.EventMergeRequest, At: opened},
 			want: trigger{event: eventPullRequest, sha: testSHA, after: opened},
 		},
 	}
@@ -134,43 +133,77 @@ func TestFinderFindFails(t *testing.T) {
 	require.ErrorContains(t, err, "github: runs of push "+testSHA)
 }
 
-func TestFinderRecord(t *testing.T) {
-	// Arrange
-	e, _ := newEngine(t)
+func TestFinderRecordUndoesTheRunningRun(t *testing.T) {
+	run := "/actions/runs/901"
+	tests := []struct {
+		name    string
+		setup   func(f *fakeGitHub)
+		wantErr string
+	}{
+		{name: "a run in progress is canceled", setup: expectCanceled},
+		{
+			name: "a completed run is left alone",
+			setup: func(f *fakeGitHub) {
+				f.on("GET", run, http.StatusOK, map[string]any{"id": testRun, "status": "completed", "conclusion": "success"})
+			},
+		},
+		{
+			name:    "the run cannot be read",
+			setup:   func(f *fakeGitHub) { f.on("GET", run, http.StatusInternalServerError, failure) },
+			wantErr: "github: cancel run 901",
+		},
+		{
+			name: "the run cannot be canceled",
+			setup: func(f *fakeGitHub) {
+				f.on("GET", run, http.StatusOK, map[string]any{"id": testRun, "status": "queued"})
+				f.on("POST", run+"/cancel", http.StatusInternalServerError, failure)
+			},
+			wantErr: "github: cancel run 901",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			e, f := newEngine(t)
+			finder{e}.Record(testRun)
+			tt.setup(f)
 
-	// Act
-	finder{e}.Record(testRun)
+			// Act
+			err := e.Cleanup(t.Context())
 
-	// Assert
-	assert.Equal(t, []Resource{{Kind: KindWorkflowRun, Owner: testOwner, Name: testName, ID: testRun}}, e.state.Resources())
+			// Assert
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
 }
 
 func TestEngineWorkflowShouldBeTriggered(t *testing.T) {
 	tests := []struct {
-		name    string
-		negated bool
-		polls   [][]map[string]any
-		wantErr error
+		name     string
+		sentence func(*CI, context.Context) error
+		polls    [][]map[string]any
+		wantErr  error
 	}{
-		{name: "a run appears", polls: [][]map[string]any{nil, {run(testRun, "ci", time.Time{})}}},
-		{name: "no run appears", polls: [][]map[string]any{nil}, wantErr: watch.ErrExpired},
-		{name: "negated, no run appears", negated: true, polls: [][]map[string]any{nil}},
-		{name: "negated, a run appears", negated: true, polls: [][]map[string]any{{run(testRun, "ci", time.Time{})}}, wantErr: ErrNotMet},
+		{name: "a run appears", sentence: (*CI).WorkflowShouldBeTriggered, polls: [][]map[string]any{nil, {run(testRun, "ci", time.Time{})}}},
+		{name: "no run appears", sentence: (*CI).WorkflowShouldBeTriggered, polls: [][]map[string]any{nil}, wantErr: watch.ErrExpired},
+		{name: "none, and no run appears", sentence: (*CI).NoWorkflowShouldBeTriggered, polls: [][]map[string]any{nil}},
+		{name: "none, but a run appears", sentence: (*CI).NoWorkflowShouldBeTriggered, polls: [][]map[string]any{{run(testRun, "ci", time.Time{})}}, wantErr: ErrNotMet},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
-				e, f := newEngine(t)
-				recordRef(t, e, plugin.GitRef{Branch: "develop", SHA: testSHA, Event: plugin.EventPush})
+				s := openState(t)
+				e, f := newEngineOn(t, s)
+				require.NoError(t, s.WithGitRef(scenario.GitRef{Branch: "develop", SHA: testSHA, Event: scenario.EventPush}))
 				expectRuns(t, f, eventPush, tt.polls...)
-				var form workflow.NegatedGitEngine = e
-				if tt.negated {
-					form = e.NotGit()
-				}
 
 				// Act
-				err := form.WorkflowShouldBeTriggered(ctx)
+				err := tt.sentence(e, ctx)
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)

@@ -1,0 +1,160 @@
+package watch
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+var errFinal = errors.New("job reached FAILED")
+
+// answer is what a scripted probe returns on one call.
+type answer struct {
+	v    string
+	done bool
+	err  error
+}
+
+// script is a probe that returns its answers in order, repeating the last one, and
+// records when it was called, relative to its creation.
+type script struct {
+	answers []answer
+	start   time.Time
+	calls   []time.Duration
+}
+
+func newScript(answers ...answer) *script {
+	return &script{answers: answers, start: time.Now()}
+}
+
+func (s *script) probe(context.Context) (string, bool, error) {
+	a := s.answers[min(len(s.calls), len(s.answers)-1)]
+	s.calls = append(s.calls, time.Since(s.start))
+	return a.v, a.done, a.err
+}
+
+func TestUntilReturnsWhenProbeIsDone(t *testing.T) {
+	tests := []struct {
+		name      string
+		answers   []answer
+		wantValue string
+		wantCalls []time.Duration
+	}{
+		{
+			name:      "the first probe is done",
+			answers:   []answer{{v: "SUCCEEDED", done: true}},
+			wantValue: "SUCCEEDED",
+			wantCalls: []time.Duration{0},
+		},
+		{
+			name:      "the third probe is done",
+			answers:   []answer{{v: "PENDING"}, {v: "RUNNING"}, {v: "SUCCEEDED", done: true}},
+			wantValue: "SUCCEEDED",
+			wantCalls: []time.Duration{0, interval, 2 * interval},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				s := newScript(tt.answers...)
+
+				// Act
+				got, err := Until(ctx, s.probe)
+
+				// Assert
+				require.NoError(t, err)
+				assert.Equal(t, tt.wantValue, got)
+				assert.Equal(t, tt.wantCalls, s.calls)
+			})
+		})
+	}
+}
+
+func TestUntilStopsOnAnError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		s := newScript(answer{v: "FAILED", err: errFinal})
+
+		// Act
+		got, err := Until(ctx, s.probe)
+
+		// Assert
+		require.ErrorIs(t, err, errFinal)
+		assert.NotErrorIs(t, err, ErrExpired)
+		assert.Equal(t, "FAILED", got)
+		assert.Len(t, s.calls, 1)
+	})
+}
+
+func TestUntilEndsWithTheCtx(t *testing.T) {
+	tests := []struct {
+		name      string
+		answers   []answer
+		cancelAt  time.Duration // 0 lets the deadline pass
+		wantValue string
+		wantErrs  []error
+		notErrs   []error
+	}{
+		{
+			name:      "the deadline passes and the last value comes back",
+			answers:   []answer{{v: "PENDING"}, {v: "RUNNING"}},
+			wantValue: "RUNNING",
+			wantErrs:  []error{ErrExpired, context.DeadlineExceeded},
+		},
+		{
+			name:      "the ctx is canceled",
+			answers:   []answer{{v: "RUNNING"}},
+			cancelAt:  interval + interval/2,
+			wantValue: "RUNNING",
+			wantErrs:  []error{context.Canceled},
+			notErrs:   []error{ErrExpired},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				ctx, cancel := context.WithTimeout(t.Context(), 3*interval+interval/2)
+				defer cancel()
+				if tt.cancelAt > 0 {
+					time.AfterFunc(tt.cancelAt, cancel)
+				}
+				s := newScript(tt.answers...)
+
+				// Act
+				got, err := Until(ctx, s.probe)
+
+				// Assert
+				for _, want := range tt.wantErrs {
+					assert.ErrorIs(t, err, want)
+				}
+				for _, not := range tt.notErrs {
+					assert.NotErrorIs(t, err, not)
+				}
+				assert.Equal(t, tt.wantValue, got)
+			})
+		})
+	}
+}
+
+func TestUntilRejectsACtxWithNoDeadline(t *testing.T) {
+	// Arrange
+	s := newScript(answer{done: true})
+
+	// Act
+	_, err := Until(t.Context(), s.probe)
+
+	// Assert
+	require.ErrorIs(t, err, errNoDeadline)
+	assert.Empty(t, s.calls, "the probe must not be called")
+}
