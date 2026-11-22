@@ -6,7 +6,7 @@
 // in process. Its subpackages are the building blocks of a provider: lifecycle (undo,
 // runs, worktree, manifests) and expect.
 //
-// A method owns its timeout: Hecate binds each sentence to its method and hands it the
+// A method owns its timeout: Sauron binds each sentence to its method and hands it the
 // scenario's ctx as it is. A method that waits bounds the ctx with its own timeout
 // and waits or keeps checking until that ctx is done.
 package service

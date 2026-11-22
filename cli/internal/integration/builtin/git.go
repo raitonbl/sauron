@@ -9,7 +9,7 @@ import (
 	gh "github.com/google/go-github/v93/github"
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
 
 var (

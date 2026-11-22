@@ -5,8 +5,8 @@ package cmd
 import (
 	"github.com/spf13/cobra"
 
-	"github.com/delfimarime/hecate/cli/internal/app"
-	"github.com/delfimarime/hecate/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/app"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
 
 // New builds the root command with every subcommand attached.

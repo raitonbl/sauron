@@ -4,12 +4,12 @@ import (
 	"context"
 	"io"
 
-	"github.com/delfimarime/hecate/plugin-sdk/internal/wire"
-	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
+	"github.com/delfimarime/sauron/plugin-sdk/internal/wire"
+	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
 // Factory declares an extension's sentences and configures its Extension. A plugin
-// author implements it and hands it to Serve. Hecate reads Capabilities right after it
+// author implements it and hands it to Serve. Sauron reads Capabilities right after it
 // starts the plugin, before any settings, and sends the Configuration over the
 // Configure RPC, which calls New, only to run scenarios: as Terraform configures a
 // provider.

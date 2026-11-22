@@ -9,8 +9,8 @@ import (
 
 	"google.golang.org/grpc"
 
-	"github.com/delfimarime/hecate/plugin-sdk/step"
-	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
 // service is one gRPC service of operations.

@@ -55,7 +55,7 @@ func TestRelayInto(t *testing.T) {
 				assert.Equal(t, trace.SpanID(relaySpanID), got.SpanContext.SpanID())
 				assert.True(t, got.SpanContext.IsSampled())
 				assert.Equal(t, trace.SpanID(relayParent), got.Parent.SpanID())
-				assert.True(t, got.Parent.IsRemote(), "the parent is Hecate's")
+				assert.True(t, got.Parent.IsRemote(), "the parent is Sauron's")
 				assert.Equal(t, trace.SpanKindServer, got.SpanKind)
 				assert.Equal(t, time.Second, got.EndTime.Sub(got.StartTime))
 				assert.Equal(t, sdktrace.Status{Code: codes.Error, Description: "boom"}, got.Status)

@@ -9,12 +9,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
 
 type greeter struct{ name string }
 
-var build = config.BuildInfo{Name: "hecate", Version: "0.0.1-SNAPSHOT"}
+var build = config.BuildInfo{Name: "sauron", Version: "0.0.1-SNAPSHOT"}
 
 var (
 	errBuild = errors.New("cannot build the greeter")
@@ -34,7 +34,7 @@ func newGraph(events *[]string, build func() (*greeter, error), onStart, onStop 
 	}))
 }
 
-func newGreeter() (*greeter, error) { return &greeter{name: "hecate"}, nil }
+func newGreeter() (*greeter, error) { return &greeter{name: "sauron"}, nil }
 
 func TestInvoke(t *testing.T) {
 	tests := []struct {
@@ -90,7 +90,7 @@ func TestExecute(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			t.Setenv("HECATE_LOG_LEVEL", "error")
+			t.Setenv("SAURON_LOG_LEVEL", "error")
 			var events []string
 			opts := newGraph(&events, newGreeter, nil, nil)
 			call := func(context.Context, *greeter) error {

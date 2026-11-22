@@ -5,16 +5,16 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
-	"github.com/delfimarime/hecate/plugin-sdk/pkg/watch"
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 var (
 	// ErrNoWorkflow is returned by an expectation that runs before any action created
 	// a workflow, or caused one.
 	ErrNoWorkflow = errors.New("no workflow: no action has created or caused one yet")
-	// ErrAmbiguousWorkflow is returned when more than one run matches: Hecate never
+	// ErrAmbiguousWorkflow is returned when more than one run matches: Sauron never
 	// picks one.
 	ErrAmbiguousWorkflow = errors.New("more than one workflow matches: name one with `using workflow`")
 	// ErrNoWorkflowMatches is returned by a start when nothing it could start is the
@@ -206,7 +206,7 @@ func (r *Runs[ID, T]) Current(ctx context.Context) (ID, error) {
 // One returns the index of the one name that is the workflow the scenario uses, among
 // what a start could start: workflow files, templates. It fails with
 // ErrNoWorkflowMatches when there is none, and ErrAmbiguousWorkflow when there are
-// several: Hecate never picks one.
+// several: Sauron never picks one.
 func (r *Runs[ID, T]) One(names []string) (int, error) {
 	found := r.matching(names)
 	switch len(found) {

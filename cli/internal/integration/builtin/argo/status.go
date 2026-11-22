@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
 // ErrNoEquivalentStatus is returned for an Argo phase with no status in the model.

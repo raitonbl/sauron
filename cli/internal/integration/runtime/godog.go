@@ -6,8 +6,8 @@ import (
 
 	"github.com/cucumber/godog"
 
-	"github.com/delfimarime/hecate/plugin-sdk/step"
-	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
 var (

@@ -7,8 +7,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 var (
@@ -46,12 +46,12 @@ var (
 )
 
 // CommitMessage is the message of the commit a scenario makes.
-const CommitMessage = "test: change made by a Hecate scenario"
+const CommitMessage = "test: change made by a Sauron scenario"
 
 // MergeRequestTitle returns the title of the merge request a scenario opens from source
 // into target.
 func MergeRequestTitle(source, target string) string {
-	return "Hecate: " + source + " into " + target
+	return "Sauron: " + source + " into " + target
 }
 
 // WorktreeHost is what a provider does on its Git host, for Worktree. Its errors carry the

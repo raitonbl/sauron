@@ -3,7 +3,7 @@ package mock
 import (
 	"github.com/stretchr/testify/mock"
 
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 // MockBasedEngineState is the testify mock of service.EngineState.

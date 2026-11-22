@@ -10,7 +10,7 @@ type BuildInfo struct {
 }
 
 // EnvPrefix is the prefix of the environment variables the configuration reads: the
-// application's name in upper case, '-' and '.' replaced by '_' (hecate => HECATE).
+// application's name in upper case, '-' and '.' replaced by '_' (sauron => SAURON).
 func (b BuildInfo) EnvPrefix() string {
 	return strings.ToUpper(strings.NewReplacer("-", "_", ".", "_").Replace(b.Name))
 }

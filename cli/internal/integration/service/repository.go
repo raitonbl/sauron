@@ -3,7 +3,7 @@ package service
 import (
 	"context"
 
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 // Repository is the one Git host every scenario works on, GitLab or GitHub: the

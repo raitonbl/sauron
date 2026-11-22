@@ -8,14 +8,14 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
-	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
 // TestNewFxOptions checks the graph builds the Catalog from every source added with
-// AsSource, Hecate's own included, once the application starts.
+// AsSource, Sauron's own included, once the application starts.
 func TestNewFxOptions(t *testing.T) {
 	// Arrange
 	plugin := sourceOf(t, declared(t, typesOf(t, gitCI), "deployer", nil, "the service is up"), nil)
@@ -46,8 +46,8 @@ func TestNewTypes(t *testing.T) {
 		wantIs  error
 		wantErr string
 	}{
-		{name: "a status Hecate has", text: "{status}", value: "SUCCEEDED"},
-		{name: "a status Hecate does not have", text: "{status}", value: "DONE", wantIs: service.ErrUnknownStatus, wantErr: `{status} "DONE": service: unknown status: "DONE"`},
+		{name: "a status Sauron has", text: "{status}", value: "SUCCEEDED"},
+		{name: "a status Sauron does not have", text: "{status}", value: "DONE", wantIs: service.ErrUnknownStatus, wantErr: `{status} "DONE": service: unknown status: "DONE"`},
 		{name: "a value of a custom type", text: "scale to {replicas}", value: "5"},
 		{name: "a value its custom type refuses", text: "scale to {replicas}", value: "6", wantErr: `{replicas} "6": greater than 5`},
 	}

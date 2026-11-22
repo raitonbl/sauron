@@ -1,4 +1,4 @@
-module github.com/delfimarime/hecate/plugin-sdk
+module github.com/delfimarime/sauron/plugin-sdk
 
 go 1.27
 

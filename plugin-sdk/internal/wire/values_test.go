@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 func TestValuesGet(t *testing.T) {
@@ -97,7 +97,7 @@ func TestValuesSetRejections(t *testing.T) {
 		wantErr error
 		wantMsg string
 	}{
-		{name: "no values: the request did not come from Hecate", key: "tag", value: "1.0", wantErr: errNoValues},
+		{name: "no values: the request did not come from Sauron", key: "tag", value: "1.0", wantErr: errNoValues},
 		{name: "a key that is not a name", values: NewValues(nil), key: "my-tag", value: "1.0", wantErr: step.ErrKey},
 		{name: "no placeholder's value", values: NewValues(nil), key: "ch", value: make(chan int), wantMsg: `value "ch"`},
 	}

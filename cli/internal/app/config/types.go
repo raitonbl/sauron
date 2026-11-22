@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
+	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
 // The JSON Schema types a custom type may have.

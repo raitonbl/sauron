@@ -9,7 +9,7 @@ import (
 )
 
 // listJobs returns the latest attempt of every job of the pipeline. Trigger jobs
-// (bridges) are not jobs: GitLab lists them apart, and Hecate does not read them.
+// (bridges) are not jobs: GitLab lists them apart, and Sauron does not read them.
 func (e *CI) listJobs(ctx context.Context, project *gl.Project, pipeline int64) ([]*gl.Job, error) {
 	opts := &gl.ListJobsOptions{PerPage: 100, Page: 1, IncludeRetried: new(false)}
 	var all []*gl.Job

@@ -1,5 +1,5 @@
-// The gRPC contract between Hecate and an external extension, served over HashiCorp
-// go-plugin. Hecate starts the plugin and calls Capabilities right after the
+// The gRPC contract between Sauron and an external extension, served over HashiCorp
+// go-plugin. Sauron starts the plugin and calls Capabilities right after the
 // handshake, with no settings: a plugin's sentences are static. Only to run scenarios
 // does it then call Configure once with the extension's settings, and only then the
 // operations, which answer FAILED_PRECONDITION until Configure succeeds: the same order
@@ -7,22 +7,22 @@
 //
 // An operation is any RPC a plugin serves with the signature
 //
-//   rpc Name(hecate.extension.v1.OperationRequest) returns (hecate.extension.v1.OperationResponse);
+//   rpc Name(sauron.extension.v1.OperationRequest) returns (sauron.extension.v1.OperationResponse);
 //
 // in any service of its own. An Expression names it by its full path
-// ("/acme.registry.v1.RegistryService/ImageShouldExist"), and Hecate invokes that path.
+// ("/acme.registry.v1.RegistryService/ImageShouldExist"), and Sauron invokes that path.
 // A plugin's own .proto declaring operations breaks buf's RPC_REQUEST_STANDARD_NAME,
 // RPC_RESPONSE_STANDARD_NAME and RPC_REQUEST_RESPONSE_UNIQUE by design: every operation
 // shares these two messages.
 syntax = "proto3";
 
-package hecate.extension.v1;
+package sauron.extension.v1;
 
 import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
-option go_package = "github.com/delfimarime/hecate/plugin-sdk/protocol/extensionpb";
+option go_package = "github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb";
 
 service ExtensionService {
   // Configure receives the extension's settings, once, before any operation. Settings
@@ -36,9 +36,9 @@ service ExtensionService {
 message ConfigureRequest {
   // The extensions.<name>.settings of the CLI configuration.
   google.protobuf.Struct settings = 1;
-  // The go-plugin broker ID where Hecate serves the OTLP TraceService
+  // The go-plugin broker ID where Sauron serves the OTLP TraceService
   // (opentelemetry.proto.collector.trace.v1): the plugin exports its spans there, and
-  // Hecate sends them on with its own. 0 when Hecate records no traces.
+  // Sauron sends them on with its own. 0 when Sauron records no traces.
   uint32 trace_broker_id = 2;
 }
 
@@ -143,7 +143,7 @@ message OperationResponse {
   reserved "input";
   // Why the check failed; empty when it held.
   string error = 2;
-  // What the operation did to the scenario's shared values, in order. Hecate applies
+  // What the operation did to the scenario's shared values, in order. Sauron applies
   // them before the step ends.
   repeated ValueChange changes = 3;
 }

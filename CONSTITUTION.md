@@ -1,6 +1,6 @@
 # Constitution
 
-The rules every module of Hecate follows. A change that breaks one is wrong, unless it changes this file too. What the code does and how it is laid out is in [README.md](README.md).
+The rules every module of Sauron follows. A change that breaks one is wrong, unless it changes this file too. What the code does and how it is laid out is in [README.md](README.md).
 
 ## Precedence
 
@@ -24,10 +24,10 @@ A fact or a rule lives in exactly one file: a fact in a README, a rule in a CONS
   3. Everything else → `cli/internal`. That includes turning step text into values (capture regexps, fill modes, converters, `Resolver`, `Format`, decoders), git ref rules and all provider machinery.
 
   When workflow-provider plugins come, their contracts move into `plugin-sdk` by the same rule.
-- **P1c, the client stays with the host.** The SDK ships the shared wire and the plugin's server; Hecate's client and factory live in `cli`.
-- **No `cli/pkg`.** Nothing outside Hecate imports the CLI; a public library goes in `plugin-sdk/pkg` if it has no Hecate concept, or is not public at all.
-- **Dependency direction:** `cli` → `plugin-sdk`, never the reverse. `cli/go.mod` commits `replace github.com/delfimarime/hecate/plugin-sdk => ../plugin-sdk`, because `go.work` is git-ignored.
-- **No test dependency in any binary.** testify appears only in `_test.go` files and in `mock` packages (`**/mock/**`), so neither `hecate` nor a plugin binary links it. godog is never linked into a plugin binary. depguard enforces it in each module.
+- **P1c, the client stays with the host.** The SDK ships the shared wire and the plugin's server; Sauron's client and factory live in `cli`.
+- **No `cli/pkg`.** Nothing outside Sauron imports the CLI; a public library goes in `plugin-sdk/pkg` if it has no Sauron concept, or is not public at all.
+- **Dependency direction:** `cli` → `plugin-sdk`, never the reverse. `cli/go.mod` commits `replace github.com/delfimarime/sauron/plugin-sdk => ../plugin-sdk`, because `go.work` is git-ignored.
+- **No test dependency in any binary.** testify appears only in `_test.go` files and in `mock` packages (`**/mock/**`), so neither `sauron` nor a plugin binary links it. godog is never linked into a plugin binary. depguard enforces it in each module.
 
 ## Tests
 
@@ -50,7 +50,7 @@ A fact or a rule lives in exactly one file: a fact in a README, a rule in a CONS
 ## Tooling and CI
 
 - **Pinned tools:** golangci-lint, trivy, buf and its generators (via `go run`) are pinned to the versions in each module's README Commands ([cli](cli/README.md#commands), [plugin-sdk](plugin-sdk/README.md#commands)); the lint target refuses another golangci-lint.
-- **Linters, in both modules:** the standard set plus depguard, errorlint, forbidigo, gocognit (15) and wrapcheck (errors of Hecate's own modules and gRPC status errors are not wrapped).
+- **Linters, in both modules:** the standard set plus depguard, errorlint, forbidigo, gocognit (15) and wrapcheck (errors of Sauron's own modules and gRPC status errors are not wrapped).
 - **One Make target per CI job,** so a failure reproduces with `make <component>/<target>`.
 - **`go.mod` and `go.sum` are tidy** in every module, `integration-test` included, although CI checks it only where a module's README says so.
 - **GitHub Actions are pinned by SHA.**

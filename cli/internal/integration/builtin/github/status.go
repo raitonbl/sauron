@@ -4,18 +4,18 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
-// ErrNoEquivalentStatus is returned for a GitHub status or conclusion with no Hecate
+// ErrNoEquivalentStatus is returned for a GitHub status or conclusion with no Sauron
 // equivalent, such as neutral. The expectation that meets it fails naming it.
-var ErrNoEquivalentStatus = errors.New("github: status has no Hecate equivalent")
+var ErrNoEquivalentStatus = errors.New("github: status has no Sauron equivalent")
 
 // GitHub's status of a run or job that has stopped; its conclusion then says how.
 const statusCompleted = "completed"
 
 // statuses maps the status of a GitHub run or job that has not completed to
-// Hecate's, as the specification's Service support tab defines it.
+// Sauron's, as the specification's Service support tab defines it.
 var statuses = map[string]service.Status{
 	"queued":      service.StatusPending,
 	"requested":   service.StatusPending,
@@ -24,7 +24,7 @@ var statuses = map[string]service.Status{
 	"waiting":     service.StatusWaiting,
 }
 
-// conclusions maps the conclusion of a completed run or job to Hecate's status.
+// conclusions maps the conclusion of a completed run or job to Sauron's status.
 var conclusions = map[string]service.Status{
 	"success":   service.StatusSucceeded,
 	"failure":   service.StatusFailed,
@@ -33,7 +33,7 @@ var conclusions = map[string]service.Status{
 	"skipped":   service.StatusSkipped,
 }
 
-// toStatus returns the Hecate status of a GitHub run or job, from its status and,
+// toStatus returns the Sauron status of a GitHub run or job, from its status and,
 // once completed, its conclusion. Runs and jobs share it.
 func toStatus(status, conclusion string) (service.Status, error) {
 	if status == statusCompleted {

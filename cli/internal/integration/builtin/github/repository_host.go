@@ -6,7 +6,7 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 )
 
 // host carries out the repository sentences' calls on GitHub, for the worktree. A

@@ -1,5 +1,5 @@
 // Package relay is the plugin side of OpenTelemetry traces: Relayed exports a plugin's
-// spans to Hecate, and ServerHandler instruments what the plugin serves.
+// spans to Sauron, and ServerHandler instruments what the plugin serves.
 //
 // A plugin process has no graph, so this side uses OpenTelemetry's globals.
 package relay
@@ -16,10 +16,10 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"google.golang.org/grpc"
 
-	"github.com/delfimarime/hecate/plugin-sdk/protocol"
+	"github.com/delfimarime/sauron/plugin-sdk/protocol"
 )
 
-// relayTimeout bounds one export of a plugin's span to Hecate's local relay.
+// relayTimeout bounds one export of a plugin's span to Sauron's local relay.
 const relayTimeout = time.Second
 
 // Shutdown flushes the spans not exported yet and stops the provider.
@@ -31,7 +31,7 @@ func Propagate() {
 }
 
 // Relayed installs, for a plugin, the propagator and a tracer provider that exports to
-// conn, where Hecate serves the OTLP TraceService.
+// conn, where Sauron serves the OTLP TraceService.
 func Relayed(ctx context.Context, conn *grpc.ClientConn, name string) (Shutdown, error) {
 	Propagate()
 	// No retries and a short timeout: the relay is local, and once go-plugin closed it a

@@ -7,9 +7,9 @@ import (
 )
 
 var (
-	// ErrUnknownStatus is returned when a sentence names a status Hecate does not have.
+	// ErrUnknownStatus is returned when a sentence names a status Sauron does not have.
 	ErrUnknownStatus = errors.New("service: unknown status")
-	// ErrUnknownStartMode is returned when a sentence names a start mode Hecate does not have.
+	// ErrUnknownStartMode is returned when a sentence names a start mode Sauron does not have.
 	ErrUnknownStartMode = errors.New("service: unknown start mode")
 	// ErrUnexpectedStatus is returned when a workflow or job reached a status from which
 	// the expected one can no longer come.

@@ -14,7 +14,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/stats"
 
-	"github.com/delfimarime/hecate/plugin-sdk/protocol"
+	"github.com/delfimarime/sauron/plugin-sdk/protocol"
 )
 
 // ExporterEnv is the variable that turns traces on by naming an exporter: otlp (over the
@@ -55,7 +55,7 @@ func HTTPTransport(next http.RoundTripper, tp trace.TracerProvider) http.RoundTr
 	return otelhttp.NewTransport(next, otelhttp.WithTracerProvider(tp), otelhttp.WithPropagators(protocol.Propagator()))
 }
 
-// GRPCClientHandler records a span of tp per call Hecate makes to a plugin, sending the
+// GRPCClientHandler records a span of tp per call Sauron makes to a plugin, sending the
 // trace context along.
 func GRPCClientHandler(tp trace.TracerProvider) stats.Handler {
 	return otelgrpc.NewClientHandler(otelgrpc.WithFilter(operations),

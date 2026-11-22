@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 func mustGlob(t *testing.T, s string) step.Glob {
@@ -22,7 +22,7 @@ func TestBranchName(t *testing.T) {
 		wantLen int
 	}{
 		{"release/*", len("release/") + suffixLength},
-		{"hecate/*/fix", len("hecate//fix") + suffixLength},
+		{"sauron/*/fix", len("sauron//fix") + suffixLength},
 		{"v?.?", len("v1.2")},
 		{"feature-*-*", len("feature--") + 2*suffixLength},
 		{"develop", len("develop")},

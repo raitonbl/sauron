@@ -3,14 +3,14 @@ package integration
 import (
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/integration/builtin"
-	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin"
+	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
 // NewFxOptions provides the runtime.Types of the configuration, the Catalog of every
-// Source added with AsSource, Hecate's own included, and the Initializer that binds
+// Source added with AsSource, Sauron's own included, and the Initializer that binds
 // it in each scenario. The plugins' Source comes from plugin.NewFxOptions, which a
 // graph adds beside it.
 func NewFxOptions() fx.Option {

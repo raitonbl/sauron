@@ -6,9 +6,9 @@ import (
 
 	"github.com/spf13/afero"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/engine/executor"
-	"github.com/delfimarime/hecate/cli/internal/engine/language"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/engine/executor"
+	"github.com/delfimarime/sauron/cli/internal/engine/language"
 )
 
 type orchestrator struct {

@@ -1,7 +1,7 @@
 package runtime
 
 import (
-	"github.com/delfimarime/hecate/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
 
 // RunContext is what dynamic values read of the run: the same for each of its scenarios.

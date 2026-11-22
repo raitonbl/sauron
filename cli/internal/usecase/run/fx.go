@@ -3,7 +3,7 @@ package run
 import (
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/plugin"
+	"github.com/delfimarime/sauron/cli/internal/integration/plugin"
 )
 
 // NewFxOptions provides the run use case as usecase.UseCase[Request, *Result], and

@@ -12,9 +12,9 @@ func TestBuildInfoEnvPrefix(t *testing.T) {
 		app  string
 		want string
 	}{
-		{name: "lower case name", app: "hecate", want: "HECATE"},
-		{name: "dashes become underscores", app: "my-hecate", want: "MY_HECATE"},
-		{name: "dots become underscores", app: "acme.hecate", want: "ACME_HECATE"},
+		{name: "lower case name", app: "sauron", want: "SAURON"},
+		{name: "dashes become underscores", app: "my-sauron", want: "MY_SAURON"},
+		{name: "dots become underscores", app: "acme.sauron", want: "ACME_SAURON"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

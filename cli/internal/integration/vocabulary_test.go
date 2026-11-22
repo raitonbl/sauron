@@ -17,11 +17,11 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
-	servicemock "github.com/delfimarime/hecate/cli/internal/integration/service/mock"
-	"github.com/delfimarime/hecate/plugin-sdk/step"
-	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
+	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
 var (

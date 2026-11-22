@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
-	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
+	"github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
 )
 
 // MockBasedOrchestrator is the testify mock of orchestrator.Orchestrator.

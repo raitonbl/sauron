@@ -16,11 +16,11 @@ import (
 	"go.uber.org/fx"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/delfimarime/hecate/cli/internal/app"
-	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/cmd/web"
-	"github.com/delfimarime/hecate/cli/internal/usecase"
-	vocabularycase "github.com/delfimarime/hecate/cli/internal/usecase/vocabulary"
+	"github.com/delfimarime/sauron/cli/internal/app"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/cmd/web"
+	"github.com/delfimarime/sauron/cli/internal/usecase"
+	vocabularycase "github.com/delfimarime/sauron/cli/internal/usecase/vocabulary"
 )
 
 // The formats of the vocabulary.

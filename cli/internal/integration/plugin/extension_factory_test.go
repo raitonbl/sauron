@@ -18,16 +18,16 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/delfimarime/hecate/plugin-sdk/extension"
-	"github.com/delfimarime/hecate/plugin-sdk/protocol"
-	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
+	"github.com/delfimarime/sauron/plugin-sdk/extension"
+	"github.com/delfimarime/sauron/plugin-sdk/protocol"
+	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
 // secretEnv is set in the tests' environment; the plugin process must not see it.
-const secretEnv = "HECATE_TEST_SECRET"
+const secretEnv = "SAURON_TEST_SECRET"
 
 // otelEnv is an OTEL_* variable set in the tests' environment; the plugin must not see
-// it either: its spans go to Hecate's relay.
+// it either: its spans go to Sauron's relay.
 const otelEnv = "OTEL_EXPORTER_OTLP_HEADERS"
 
 // TestMain makes the test binary its own plugin: started by GrpcBasedExtensionFactory, it finds
@@ -78,7 +78,7 @@ func TestGrpcBasedExtensionFactoryLaunch(t *testing.T) {
 			name:        "a host of protocol 2, which configured before reading the sentences",
 			path:        self,
 			hostVersion: 2,
-			wantErr:     "Plugin version: 3, Client versions: [2]",
+			wantErr:     "Plugin version: 4, Client versions: [2]",
 		},
 	}
 	for _, tt := range tests {
@@ -149,10 +149,10 @@ func TestGrpcBasedExtensionFactoryLaunchThenConfigure(t *testing.T) {
 				{Key: "secret", Value: "", Action: extension.ActionSet},
 				{Key: "seen", Value: false, Action: extension.ActionSet},
 				{Key: "otel", Value: "", Action: extension.ActionSet},
-			}, resp.Changes, "the plugin inherits nothing of Hecate's environment")
+			}, resp.Changes, "the plugin inherits nothing of Sauron's environment")
 			// otelgrpc ends the plugin's server span after the response is sent.
 			assert.Eventually(t, func() bool { return slices.Contains(relayed.names(), strings.TrimPrefix(imagePath, "/")) },
-				5*time.Second, 10*time.Millisecond, "the plugin's spans reach Hecate's relay")
+				5*time.Second, 10*time.Millisecond, "the plugin's spans reach Sauron's relay")
 		})
 	}
 }

@@ -9,10 +9,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/hecate/cli/internal/engine/language"
-	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
-	"github.com/delfimarime/hecate/cli/internal/integration"
-	"github.com/delfimarime/hecate/cli/internal/usecase"
+	"github.com/delfimarime/sauron/cli/internal/engine/language"
+	"github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
+	"github.com/delfimarime/sauron/cli/internal/integration"
+	"github.com/delfimarime/sauron/cli/internal/usecase"
 )
 
 type useCase struct {

@@ -1,11 +1,11 @@
 package wire
 
-import "github.com/delfimarime/hecate/plugin-sdk/step"
+import "github.com/delfimarime/sauron/plugin-sdk/step"
 
 // Input is what an operation sees of its step.
 type Input struct {
 	// Values are the scenario's shared values. Changes made through them come back to
-	// Hecate with the response and are applied before the step ends.
+	// Sauron with the response and are applied before the step ends.
 	Values *Values
 	// GitRef is nil before the repository recorded any.
 	GitRef *step.GitRef
@@ -27,7 +27,7 @@ type Request struct {
 
 type Response struct {
 	Error error
-	// Changes are changes to the shared values, applied by Hecate in order after those
+	// Changes are changes to the shared values, applied by Sauron in order after those
 	// made through the request's Values.
 	Changes []Change
 }

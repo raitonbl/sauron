@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
 func TestToStatus(t *testing.T) {
@@ -49,7 +49,7 @@ func TestToStatusRejectsAStatusWithNoEquivalent(t *testing.T) {
 	}{
 		{"a status the specification leaves out", "waiting_for_callback"},
 		{"a status GitLab may add", "teleporting"},
-		{"Hecate's own spelling", "SUCCEEDED"},
+		{"Sauron's own spelling", "SUCCEEDED"},
 		{"an empty status", ""},
 	}
 	for _, tt := range tests {

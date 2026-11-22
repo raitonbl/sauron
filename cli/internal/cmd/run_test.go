@@ -9,11 +9,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 
-	"github.com/delfimarime/hecate/cli/internal/engine/executor"
-	"github.com/delfimarime/hecate/cli/internal/engine/language"
-	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
-	usecasemock "github.com/delfimarime/hecate/cli/internal/usecase/mock"
-	runcase "github.com/delfimarime/hecate/cli/internal/usecase/run"
+	"github.com/delfimarime/sauron/cli/internal/engine/executor"
+	"github.com/delfimarime/sauron/cli/internal/engine/language"
+	"github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
+	usecasemock "github.com/delfimarime/sauron/cli/internal/usecase/mock"
+	runcase "github.com/delfimarime/sauron/cli/internal/usecase/run"
 )
 
 // TestNewRunCmd drives the command from its flags to its output, through the real

@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
-	orchestratormock "github.com/delfimarime/hecate/cli/internal/engine/orchestrator/mock"
+	"github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
+	orchestratormock "github.com/delfimarime/sauron/cli/internal/engine/orchestrator/mock"
 )
 
 func TestUseCaseExecute(t *testing.T) {

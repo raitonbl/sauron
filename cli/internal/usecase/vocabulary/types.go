@@ -1,6 +1,6 @@
 package vocabulary
 
-import "github.com/delfimarime/hecate/cli/internal/integration/runtime"
+import "github.com/delfimarime/sauron/cli/internal/integration/runtime"
 
 // typesOf is the document's types: every one of ts, in its order (by name).
 func typesOf(ts runtime.Types) []Type {

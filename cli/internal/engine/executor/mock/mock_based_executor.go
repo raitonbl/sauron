@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
-	"github.com/delfimarime/hecate/cli/internal/engine/executor"
+	"github.com/delfimarime/sauron/cli/internal/engine/executor"
 )
 
 // MockBasedExecutor is the testify mock of executor.Executor.

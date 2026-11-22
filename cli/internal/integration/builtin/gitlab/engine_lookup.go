@@ -7,8 +7,8 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 // GitLab's names for the events that start a pipeline.

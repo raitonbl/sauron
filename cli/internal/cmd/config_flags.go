@@ -5,7 +5,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
 
 // configFlags are the flags that shape the configuration. A command registers only the

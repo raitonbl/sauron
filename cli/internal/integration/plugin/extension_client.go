@@ -11,23 +11,23 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
-	"github.com/delfimarime/hecate/plugin-sdk/extension"
-	"github.com/delfimarime/hecate/plugin-sdk/protocol"
-	"github.com/delfimarime/hecate/plugin-sdk/protocol/extensionpb"
-	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
+	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
+	"github.com/delfimarime/sauron/plugin-sdk/extension"
+	"github.com/delfimarime/sauron/plugin-sdk/protocol"
+	"github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb"
+	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
-// extensionPlugin is Hecate's go-plugin glue: it dispenses the ExtensionService client.
+// extensionPlugin is Sauron's go-plugin glue: it dispenses the ExtensionService client.
 // The plugin side serves with extension.Serve.
 type extensionPlugin struct {
 	goplugin.NetRPCUnsupportedPlugin
 	relay telemetry.Relay
 }
 
-// GRPCServer is the plugin's side; Hecate only dispenses.
+// GRPCServer is the plugin's side; Sauron only dispenses.
 func (extensionPlugin) GRPCServer(*goplugin.GRPCBroker, *grpc.Server) error {
-	return errors.New("plugin: Hecate dispenses; the plugin serves")
+	return errors.New("plugin: Sauron dispenses; the plugin serves")
 }
 
 // GRPCClient returns the extension client, not configured yet.
@@ -35,12 +35,12 @@ func (p extensionPlugin) GRPCClient(_ context.Context, broker *goplugin.GRPCBrok
 	return &extensionClient{rpc: extensionpb.NewExtensionServiceClient(conn), conn: conn, broker: broker, relay: p.relay}, nil
 }
 
-// Extension is a launched plugin as Hecate holds it. Capabilities needs no Configure;
+// Extension is a launched plugin as Sauron holds it. Capabilities needs no Configure;
 // Execute fails until Configure succeeds. Close stops the process, configured or not.
 type Extension interface {
 	io.Closer
 	Capabilities(ctx context.Context) ([]extension.Capability, error)
-	// Configure sends the settings, and the broker ID of Hecate's trace relay; the
+	// Configure sends the settings, and the broker ID of Sauron's trace relay; the
 	// settings the plugin rejects come back as the errors its Factory returned.
 	Configure(ctx context.Context, cfg extension.Configuration) error
 	// Execute invokes the operation at req.Method, the full gRPC path a Capability
@@ -48,7 +48,7 @@ type Extension interface {
 	Execute(ctx context.Context, req extension.Request) (extension.Response, error)
 }
 
-// extensionClient is the Extension Hecate holds: every call goes to the plugin process,
+// extensionClient is the Extension Sauron holds: every call goes to the plugin process,
 // and Close stops it.
 type extensionClient struct {
 	rpc    extensionpb.ExtensionServiceClient
@@ -77,7 +77,7 @@ func (c *extensionClient) Configure(ctx context.Context, cfg extension.Configura
 }
 
 // serveTraceRelay serves the OTLP TraceService on a new broker ID, for the plugin to
-// export its spans to, and returns the ID; 0 when Hecate records no traces. It serves
+// export its spans to, and returns the ID; 0 when Sauron records no traces. It serves
 // until the plugin stops.
 func (c *extensionClient) serveTraceRelay() uint32 {
 	if c.relay == nil || c.broker == nil {

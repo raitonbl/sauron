@@ -15,7 +15,7 @@ import (
 
 // Load decodes the Configuration from, by increasing precedence: the defaults, the
 // optional configuration file read from fs (its spec), <envPrefix>_* environment variables
-// (execution.scenario_timeout ⇒ HECATE_EXECUTION_SCENARIO_TIMEOUT) and key=value overrides, and
+// (execution.scenario_timeout ⇒ SAURON_EXECUTION_SCENARIO_TIMEOUT) and key=value overrides, and
 // selects the engine the scenarios run on. It checks the structure only: what a
 // command needs beyond it, such as credentials, is Require's.
 // Viper is an implementation detail and never leaves this package.
@@ -73,7 +73,7 @@ func Load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) 
 
 // The header every configuration file opens with: the file is the spec of a Configuration.
 const (
-	APIVersion        = "hecate.delfimarime.github.io/v1alpha1"
+	APIVersion        = "sauron.delfimarime.github.io/v1alpha1"
 	ConfigurationKind = "Configuration"
 )
 

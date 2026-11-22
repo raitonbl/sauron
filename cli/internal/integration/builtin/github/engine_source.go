@@ -9,8 +9,8 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
-	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
 )
 
 // source reads a workflow run and its jobs from GitHub, for expect.Expectations.
@@ -140,7 +140,7 @@ func (s source) Trigger(ctx context.Context, run int64, _ []expect.Job, _ []serv
 	if len(envs) == 0 {
 		return fmt.Errorf("%w: run %d", ErrNoDeployment, run)
 	}
-	body := gh.PendingDeploymentsRequest{EnvironmentIDs: envs, State: "approved", Comment: "Approved by a Hecate scenario"}
+	body := gh.PendingDeploymentsRequest{EnvironmentIDs: envs, State: "approved", Comment: "Approved by a Sauron scenario"}
 	if _, _, err := s.e.client.Actions.PendingDeployments(ctx, owner, name, run, body); err != nil {
 		return fmt.Errorf("github: approve the deployments of run %d: %w", run, err)
 	}

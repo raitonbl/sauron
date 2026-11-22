@@ -1,6 +1,6 @@
 package service
 
-import "github.com/delfimarime/hecate/plugin-sdk/step"
+import "github.com/delfimarime/sauron/plugin-sdk/step"
 
 // RepositoryState is the State a scenario's repository sees.
 type RepositoryState interface {

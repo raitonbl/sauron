@@ -7,10 +7,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
+	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
 )
 
-// traceRelay is the OTLP TraceService a plugin exports its spans to; Hecate sends them
+// traceRelay is the OTLP TraceService a plugin exports its spans to; Sauron sends them
 // on with its own.
 type traceRelay struct {
 	coltracepb.UnimplementedTraceServiceServer

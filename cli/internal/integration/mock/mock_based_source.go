@@ -5,8 +5,8 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
-	"github.com/delfimarime/hecate/cli/internal/integration"
-	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
+	"github.com/delfimarime/sauron/cli/internal/integration"
+	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 )
 
 // MockBasedSource is the testify mock of integration.Source.

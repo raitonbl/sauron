@@ -4,14 +4,14 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
-// ErrNoEquivalentStatus is returned for a GitLab status with no Hecate equivalent,
+// ErrNoEquivalentStatus is returned for a GitLab status with no Sauron equivalent,
 // such as waiting_for_callback. The expectation that meets it fails naming it.
-var ErrNoEquivalentStatus = errors.New("gitlab: status has no Hecate equivalent")
+var ErrNoEquivalentStatus = errors.New("gitlab: status has no Sauron equivalent")
 
-// statuses maps the status of a GitLab job or pipeline to Hecate's, as the
+// statuses maps the status of a GitLab job or pipeline to Sauron's, as the
 // specification's Service support tab defines it. Jobs and pipelines share it.
 var statuses = map[string]service.Status{
 	"created":              service.StatusPending,
@@ -28,7 +28,7 @@ var statuses = map[string]service.Status{
 	"skipped":              service.StatusSkipped,
 }
 
-// toStatus returns the Hecate status of a GitLab job or pipeline status. The raw
+// toStatus returns the Sauron status of a GitLab job or pipeline status. The raw
 // string is compared, since client-go has no constant for canceling or
 // waiting_for_callback.
 func toStatus(native string) (service.Status, error) {

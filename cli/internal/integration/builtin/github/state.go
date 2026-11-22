@@ -3,7 +3,7 @@ package github
 import (
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 )
 
 // State is what the GitHub repository and engine of one scenario keep beyond the

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 // The columns of the sentence tables, as the language reference names them.

@@ -10,7 +10,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
+	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
 )
 
 func TestCommandOf(t *testing.T) {
@@ -20,9 +20,9 @@ func TestCommandOf(t *testing.T) {
 		set  bool
 		want string
 	}{
-		{name: "the recorded command path", path: "hecate run", set: true, want: "hecate run"},
-		{name: "hecate without one", want: "hecate"},
-		{name: "hecate for an empty path", set: true, want: "hecate"},
+		{name: "the recorded command path", path: "sauron run", set: true, want: "sauron run"},
+		{name: "sauron without one", want: "sauron"},
+		{name: "sauron for an empty path", set: true, want: "sauron"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -55,7 +55,7 @@ func TestStartCommand(t *testing.T) {
 			// Arrange
 			recorder := tracetest.NewSpanRecorder()
 			tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
-			ctx := WithCommand(t.Context(), "hecate run")
+			ctx := WithCommand(t.Context(), "sauron run")
 
 			// Act
 			spanCtx, span := startCommand(ctx, tp)
@@ -64,7 +64,7 @@ func TestStartCommand(t *testing.T) {
 			// Assert
 			spans := recorder.Ended()
 			require.Len(t, spans, 1)
-			assert.Equal(t, "hecate run", spans[0].Name())
+			assert.Equal(t, "sauron run", spans[0].Name())
 			assert.Equal(t, tt.wantStatus, spans[0].Status().Code)
 			assert.True(t, span.SpanContext().Equal(spans[0].SpanContext()))
 			assert.NotEqual(t, ctx, spanCtx, "calls made with the returned context nest under the span")

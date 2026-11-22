@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/plugin-sdk/protocol/extensionpb"
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 func TestEncodeRequest(t *testing.T) {

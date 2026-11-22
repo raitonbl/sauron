@@ -3,7 +3,7 @@ package plugin
 import (
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/hecate/cli/internal/integration"
+	"github.com/delfimarime/sauron/cli/internal/integration"
 )
 
 // NewFxOptions provides the GrpcRegistry, which launches the declared plugins with the

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
 // errNoTrigger is returned by UserTriggersJob when the provider's Source is not a

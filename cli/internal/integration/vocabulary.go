@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
-	"github.com/delfimarime/hecate/plugin-sdk/step"
-	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
+	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
 // keyword is the Gherkin keyword a sentence is usually written with; godog accepts any.
@@ -22,7 +22,7 @@ const (
 
 // sentence declares one sentence of the language, and binds it to the workflow method
 // that implements it, or to a closure that only maps its arguments to that method's.
-// Only Hecate binds sentences; the providers implement the methods of
+// Only Sauron binds sentences; the providers implement the methods of
 // integration/service and never see the vocabulary.
 type sentence struct {
 	// text is the sentence in the placeholder notation.
@@ -67,7 +67,7 @@ var (
 	sentenceMergeRequestIsOpen = sentence{
 		text:        `the merge request {int} is open`,
 		keyword:     keywordGiven,
-		description: "Works on an existing merge request, which must be open; its source branch becomes the branch the scenario works on, so no branch sentence may be used with it. Hecate never closes it.",
+		description: "Works on an existing merge request, which must be open; its source branch becomes the branch the scenario works on, so no branch sentence may be used with it. Sauron never closes it.",
 		example:     "the merge request 128 is open",
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.MergeRequestIsOpen) },
 	}
@@ -84,7 +84,7 @@ var (
 		text:        `a new branch {string} based on {string}`,
 		keyword:     keywordGiven,
 		description: "Works on a new branch from the base, created only by the scenario's commit or merge request; until then files are read from the base. The branch must not exist yet, and it is always deleted after the scenario.",
-		example:     `a new branch "feature/hecate-login" based on "main"`,
+		example:     `a new branch "feature/sauron-login" based on "main"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.NewBranch) },
 	}
 	// sentenceNewBranchMatching is implemented by Repository.NewBranchMatching.
@@ -92,7 +92,7 @@ var (
 		text:        `a new branch matching {glob} based on {string}`,
 		keyword:     keywordGiven,
 		description: "Works on a new branch from the base, named from the glob: each * becomes random letters and digits and each ? one, so runs never collide. Like any new branch, the scenario's commit or merge request creates it, and it is always deleted after the scenario.",
-		example:     `a new branch matching "hecate/*" based on "main"`,
+		example:     `a new branch matching "sauron/*" based on "main"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.NewBranchMatching) },
 	}
 
@@ -208,7 +208,7 @@ var (
 	sentenceUsingWorkflow = sentence{
 		text:        `using workflow {glob}`,
 		keyword:     keywordGiven,
-		description: "Selects the workflow by a glob over its name (a GitLab pipeline name, a GitHub Actions workflow name, an Argo workflow template): the one a start starts and the run the expectations check. Hecate never picks one when several match; an empty glob selects every run.",
+		description: "Selects the workflow by a glob over its name (a GitLab pipeline name, a GitHub Actions workflow name, an Argo workflow template): the one a start starts and the run the expectations check. Sauron never picks one when several match; an empty glob selects every run.",
 		example:     `using workflow "release-*"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.UsingWorkflow) },
 	}
@@ -522,7 +522,7 @@ var core = []sentence{
 	sentenceNoWorkflowShouldBeTriggered,
 }
 
-// coreSource is the Source of Hecate's own sentences.
+// coreSource is the Source of Sauron's own sentences.
 type coreSource struct{}
 
 func (coreSource) Definitions(_ context.Context, types runtime.Types) ([]Definition, error) {

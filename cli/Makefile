@@ -1,11 +1,11 @@
-APP_NAME ?= hecate
+APP_NAME ?= sauron
 APP_HASH ?= $(shell git rev-parse HEAD 2>/dev/null || echo none)
 GOOS     ?= $(shell go env GOOS)
 GOARCH   ?= $(shell go env GOARCH)
 
 # The build's version, <package.json version>-<kind>[.<build>]: CI passes VERSION_SUFFIX
 # (RELEASE, PRE-RELEASE.<n>, SNAPSHOT.<n>); a local build is a SNAPSHOT. APP_NAME also
-# sets the configuration's environment prefix (hecate => HECATE_*).
+# sets the configuration's environment prefix (sauron => SAURON_*).
 PKG_VERSION    := $(shell sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' package.json)
 VERSION_SUFFIX ?= SNAPSHOT
 VERSION        := $(PKG_VERSION)-$(VERSION_SUFFIX)
@@ -24,7 +24,7 @@ require = @out="$$($(3) 2>&1)"; echo "$$out" | grep -Eq '(^|[^0-9.])$(subst .,\.
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(APP_NAME) ./cmd
 
-# The binary for one platform, bin/<GOOS>_<GOARCH>/hecate. It is static (no cgo), so a
+# The binary for one platform, bin/<GOOS>_<GOARCH>/sauron. It is static (no cgo), so a
 # Linux binary runs on any distribution of its architecture.
 dist:
 	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(GOOS)_$(GOARCH)/$(APP_NAME) ./cmd

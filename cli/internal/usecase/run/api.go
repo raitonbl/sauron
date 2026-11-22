@@ -1,6 +1,6 @@
 package run
 
-import "github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
+import "github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
 
 // Request names what to run.
 type Request struct {

@@ -14,12 +14,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/integration"
-	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
-	"github.com/delfimarime/hecate/plugin-sdk/extension"
-	"github.com/delfimarime/hecate/plugin-sdk/step"
-	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/integration"
+	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
+	"github.com/delfimarime/sauron/plugin-sdk/extension"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
 func TestNewGrpcRegistry(t *testing.T) {
@@ -321,7 +321,7 @@ func TestGrpcRegistryDefinitions(t *testing.T) {
 			wantErr:  `plugin "deployer": sentence "deploy to {environment}": runtime: "deploy to {environment}": {environment} is not a type the configuration defines`,
 		},
 		{
-			name:     "a parameter type Hecate cannot capture",
+			name:     "a parameter type Sauron cannot capture",
 			launched: []launchedPlugin{{name: "a", capabilities: []extension.Capability{unknown}}},
 			wantErr:  `plugin "a": sentence "job {name} exists": runtime: "job {name} exists": {name} has no capture`,
 		},
@@ -358,7 +358,7 @@ func (s steps) Step(expr, stepFunc any) {
 }
 
 // bindAll binds r's sentences, declared against types, as the catalog does, with a
-// binder that opens and seals shared around each step, as Hecate's.
+// binder that opens and seals shared around each step, as Sauron's.
 func bindAll(t *testing.T, r *GrpcRegistry, types runtime.Types, shared *runtime.State) steps {
 	t.Helper()
 	definitions, err := r.Definitions(t.Context(), types)

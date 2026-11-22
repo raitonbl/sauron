@@ -3,7 +3,7 @@ package gitlab
 import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 )
 
 // State is what the GitLab repository and engine of one scenario keep beyond the

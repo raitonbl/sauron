@@ -3,8 +3,8 @@ package validate
 import (
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/hecate/cli/internal/integration"
-	"github.com/delfimarime/hecate/cli/internal/integration/plugin"
+	"github.com/delfimarime/sauron/cli/internal/integration"
+	"github.com/delfimarime/sauron/cli/internal/integration/plugin"
 )
 
 // NewFxOptions provides the validate use case as usecase.UseCase[Request, *Result]. The

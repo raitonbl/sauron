@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 // Source is what the data is read of: the State of a scenario.

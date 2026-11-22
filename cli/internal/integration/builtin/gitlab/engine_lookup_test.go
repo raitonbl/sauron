@@ -12,9 +12,9 @@ import (
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
-	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 const testSHA = "4f2a9c1"
@@ -184,7 +184,7 @@ func TestFinderRecordUndoesTheRunningPipeline(t *testing.T) {
 			},
 		},
 		{
-			name: "a pipeline with a status Hecate does not know is canceled",
+			name: "a pipeline with a status Sauron does not know is canceled",
 			setup: func(tc *gltest.TestClient) {
 				tc.MockPipelines.EXPECT().GetPipeline(testProject.ID, testPipeline, gomock.Any()).Return(&gl.Pipeline{ID: testPipeline, Status: "waiting_for_callback"}, &gl.Response{}, nil)
 				tc.MockPipelines.EXPECT().CancelPipelineBuild(testProject.ID, testPipeline, gomock.Any()).Return(&gl.Pipeline{}, &gl.Response{}, nil)

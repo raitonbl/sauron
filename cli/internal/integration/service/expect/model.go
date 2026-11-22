@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
 // Run is the workflow the expectations refer to, as a provider reads it.

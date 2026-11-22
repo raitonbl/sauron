@@ -243,7 +243,7 @@ cli/dist/
 .idea/
 # End of https://www.toptal.com/developers/gitignore/api/goland+iml,windows,macos,linux,visualstudiocode,intellij+all
 
-### Hecate ###
+### Sauron ###
 # Build output and coverage of every Go module.
 bin/
 coverage.out

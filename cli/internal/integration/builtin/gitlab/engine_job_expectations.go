@@ -8,7 +8,7 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
 )
 
 // JobShouldHaveAnArtifact implements `Then job {string} should have an artifact

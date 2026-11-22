@@ -10,9 +10,9 @@ import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
-	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
@@ -67,7 +67,7 @@ func TestEngineWorkflowIsStartedOnANewBranchNotYetCreated(t *testing.T) {
 	// Arrange
 	// No expectations are set: the action must fail before calling GitLab.
 	api, _ := newEngine(t)
-	_, err := api.NewBranch(t.Context(), "hecate/feature", "main")
+	_, err := api.NewBranch(t.Context(), "sauron/feature", "main")
 	require.NoError(t, err)
 
 	// Act

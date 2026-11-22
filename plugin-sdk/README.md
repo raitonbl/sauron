@@ -1,16 +1,16 @@
-# Hecate plugin SDK
+# Sauron plugin SDK
 
-`github.com/delfimarime/hecate/plugin-sdk` is what a plugin author imports to write an extension, and what Hecate and a plugin agree on. What Hecate is, the other modules and the glossary are in the root [README](../README.md); the rules this module follows are in [CONSTITUTION.md](CONSTITUTION.md), on top of the root [CONSTITUTION](../CONSTITUTION.md).
+`github.com/delfimarime/sauron/plugin-sdk` is what a plugin author imports to write an extension, and what Sauron and a plugin agree on. What Sauron is, the other modules and the glossary are in the root [README](../README.md); the rules this module follows are in [CONSTITUTION.md](CONSTITUTION.md), on top of the root [CONSTITUTION](../CONSTITUTION.md).
 
-An external extension is configured the way Terraform configures a provider. The plugin's side is this module; Hecate's side is `cli/internal/integration/plugin` ([cli/README.md](../cli/README.md#plugins-internalintegrationplugin)), and how a user declares a plugin is in its [configuration](../cli/README.md#configuration) (`plugins`).
+An external extension is configured the way Terraform configures a provider. The plugin's side is this module; Sauron's side is `cli/internal/integration/plugin` ([cli/README.md](../cli/README.md#plugins-internalintegrationplugin)), and how a user declares a plugin is in its [configuration](../cli/README.md#configuration) (`plugins`).
 
 ## Packages
 
 Laid out by context:
 
-- `api/hecate/extension/v1/` (with `buf.yaml`, `buf.gen.yaml` at the module root) is the wire spec;
+- `api/sauron/extension/v1/` (with `buf.yaml`, `buf.gen.yaml` at the module root) is the wire spec;
 - `extension`, `step`, `step/expression` and `protocol` (with the generated `protocol/extensionpb`) are public;
-- `pkg/watch` is a general-purpose library with no Hecate concept in it;
+- `pkg/watch` is a general-purpose library with no Sauron concept in it;
 - `internal/relay` and `internal/wire` are the SDK's own.
 
 What each holds:
@@ -19,13 +19,13 @@ What each holds:
   - A plugin's `main` calls `extension.Serve(ctx, …)` with its `extension.Factory` and one `WithService` per service. `NewGRPCPlugin` serves in process, for tests.
   - The `Factory` declares the sentences (`Capabilities() []Capability`, static) and builds the `Extension` from the settings (`New`). The `Extension` holds the operations and `Close`, and no `Capabilities`.
   - Every operation has one signature, `extension.Operation`: a `Request` in, a `Response` out.
-  - A `Capability`, returned by the `Factory`, declares a sentence (`Expression: expression.MustParse("…")`) and names its operation by its full gRPC path, so Hecate invokes that path and gRPC routes it. Its `Description` and `Example` are what `hecate vocabulary` shows for the sentence ([Describing a sentence](#describing-a-sentence)).
+  - A `Capability`, returned by the `Factory`, declares a sentence (`Expression: expression.MustParse("…")`) and names its operation by its full gRPC path, so Sauron invokes that path and gRPC routes it. Its `Description` and `Example` are what `sauron vocabulary` shows for the sentence ([Describing a sentence](#describing-a-sentence)).
   - `WithService` serves a Go type's operation methods by reflection. An operation is `func(ctx, Request) (Response, error)`, optionally with the sentence's values as parameters after the `Request`, converted by `step.Convert` (a text becomes a `Glob` or a `*regexp.Regexp` through the `TextUnmarshaler` rule). A parameter of a defined type takes a value of another type only from a string, and only when it or its pointer implements `encoding.TextUnmarshaler`; a basic type takes one of the same kind (`int64` to `int`). `Serve` refuses a sentence whose operation's parameters can't take its values (`expression.Accepts`), when the plugin starts, naming the sentence.
-  - `Request.Input` carries the scenario's values as `*extension.Values` (a snapshot), the `GitRef` and the `Workflow`. An operation's `Set`/`Unset` on them, then its `Response.Changes`, travel back in order as changes; there is no other way to change Hecate's values.
+  - `Request.Input` carries the scenario's values as `*extension.Values` (a snapshot), the `GitRef` and the `Workflow`. An operation's `Set`/`Unset` on them, then its `Response.Changes`, travel back in order as changes; there is no other way to change Sauron's values.
   - `SettingError` names a setting the Factory rejects; `HTTPClient` is an HTTP client that propagates the trace.
   - It re-exports the step types a plugin needs (`Glob`, `Table`, `DocString`, `Date`, `Size`).
 - **`plugin-sdk/step`** is what a step works with: the value types (`Table` with `Read`, `DocString`, `Glob` with `ParseGlob`/`Match`, `Date`, `Size`), `Convert`/`Value`, and the run so far (`GitRef`, `Workflow`, `MergeRequest`, `Event*`, the `Values` interface with `Assign`/`Normalize`, `ErrNoValue`, `ErrKey`).
-- **`plugin-sdk/step/expression`** is how a sentence is written: `Parse`/`MustParse`, `Expression{Text, Words, Parameters, Block}`, the parameter types and the Go type each delivers (`Names`, `GoType`), and `Accepts`. An unknown lowercase identifier parses as a custom placeholder (`Parameter{Name: <name>, Type: expression.Custom}`, with a nil `GoType`), and `CheckCustomName` is the rule for its name, which Hecate's configuration uses too ([Custom placeholders](#custom-placeholders)). Hecate and the plugins read sentences with the same lexer; cli builds its regular expressions from the `Words`, and a cli test checks every `expression.Names()` entry against its capture.
+- **`plugin-sdk/step/expression`** is how a sentence is written: `Parse`/`MustParse`, `Expression{Text, Words, Parameters, Block}`, the parameter types and the Go type each delivers (`Names`, `GoType`), and `Accepts`. An unknown lowercase identifier parses as a custom placeholder (`Parameter{Name: <name>, Type: expression.Custom}`, with a nil `GoType`), and `CheckCustomName` is the rule for its name, which Sauron's configuration uses too ([Custom placeholders](#custom-placeholders)). Sauron and the plugins read sentences with the same lexer; cli builds its regular expressions from the `Words`, and a cli test checks every `expression.Names()` entry against its capture.
 - **`plugin-sdk/internal/wire`** is the model of an operation call (`Request`, `Response`, `Values`, changes) and the full codec, which `extension` and `protocol` both serve; each mapping is round-trip tested there. **`plugin-sdk/internal/relay`** is the plugin side of the trace relay.
 - **`plugin-sdk/pkg/watch`** waits: `Until(ctx, probe)` polls every 5s until the probe is done or fails, or the ctx deadline passes (`ErrExpired`); a ctx with no deadline is refused. `Await`/`Check`/`NotYet` build on it.
 
@@ -43,8 +43,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/delfimarime/hecate/plugin-sdk/extension"
-	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
+	"github.com/delfimarime/sauron/plugin-sdk/extension"
+	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
 const service = "acme.greeter.v1.GreeterService"
@@ -89,14 +89,14 @@ func main() {
 }
 ```
 
-- The sentences are the `Factory`'s `Capabilities`: static, the same whatever the settings, so Hecate reads them before it sends any. `New` receives the settings only when Hecate runs scenarios (`Configure`).
+- The sentences are the `Factory`'s `Capabilities`: static, the same whatever the settings, so Sauron reads them before it sends any. `New` receives the settings only when Sauron runs scenarios (`Configure`).
 - `WithService` serves `GreetingShouldBePolite` as the RPC `/acme.greeter.v1.GreeterService/GreetingShouldBePolite`, the path the `Capability` names; the `{string}` value arrives as the `greeting` parameter.
 - `Serve` checks every capability against the services when the plugin starts: one whose operation's parameters cannot take its sentence's values (`expression.Accepts`) makes it return at once, naming the sentence.
 - A check that does not hold returns its failure in `Response.Error`, which fails the step.
-- Built with `go build`, the binary is declared in Hecate's configuration:
+- Built with `go build`, the binary is declared in Sauron's configuration:
 
   ```yaml
-  apiVersion: hecate.delfimarime.github.io/v1alpha1
+  apiVersion: sauron.delfimarime.github.io/v1alpha1
   kind: Configuration
   spec:
     plugins:
@@ -110,12 +110,12 @@ func main() {
 
 - `Description` says what the sentence checks, in a sentence or two.
 - `Example` is a step that matches the sentence, as written in a scenario without its keyword; a block sentence's example ends with the colon, and its block follows on the next lines, indented by two spaces.
-- Both are optional on the wire (fields 3 and 4 of the proto `Expression`), but without them the sentence shows empty in `hecate vocabulary`.
+- Both are optional on the wire (fields 3 and 4 of the proto `Expression`), but without them the sentence shows empty in `sauron vocabulary`.
 - A plugin's sentences are always listed with the keyword `Then`: a plugin checks, it does not act.
 
 ### Custom placeholders
 
-A sentence may name a placeholder type the plugin does not define, such as `{environment}`: Hecate's configuration defines it (`spec.types`, see the CLI's [configuration](../cli/README.md#configuration)), which the plugin process cannot see.
+A sentence may name a placeholder type the plugin does not define, such as `{environment}`: Sauron's configuration defines it (`spec.types`, see the CLI's [configuration](../cli/README.md#configuration)), which the plugin process cannot see.
 
 ```go
 extension.Capability{
@@ -129,29 +129,29 @@ func (d *Deployer) ServiceIsDeployedTo(ctx context.Context, _ extension.Request,
 ```
 
 - **The name** is a lowercase identifier (`[a-z][a-z0-9_]*`) that is no built-in placeholder or block (`CheckCustomName`). `{Name}`, `{my-type}` and `{enum}` stay "unknown placeholder" errors.
-- **The operation's parameter** must take the value of `{string}`, `{int}`, `{float}` or `{bool}` (a string, int64, float64 or bool, under the `step.Convert` rules), since only Hecate knows which; `Accepts`, and so `Serve`, refuses one that takes none of them, such as a `time.Duration`, a `[]string` or a named string without `UnmarshalText`.
+- **The operation's parameter** must take the value of `{string}`, `{int}`, `{float}` or `{bool}` (a string, int64, float64 or bool, under the `step.Convert` rules), since only Sauron knows which; `Accepts`, and so `Serve`, refuses one that takes none of them, such as a `time.Duration`, a `[]string` or a named string without `UnmarshalText`.
 - **What arrives** is the base value, already checked against the type: an invalid value fails the step before the operation is called.
-- **Hecate resolves the name** when it launches the plugin, before it configures it; a name the configuration does not define fails the start, and `hecate validate`, naming the plugin and the sentence.
+- **Sauron resolves the name** when it launches the plugin, before it configures it; a name the configuration does not define fails the start, and `sauron validate`, naming the plugin and the sentence.
 
 ## Protocol
 
-- **`plugin-sdk/protocol`** is what Hecate and a plugin agree on: `Handshake` (protocol version 3), `Kind`, `Propagator`, the generated `extensionpb`, and the host's half of the codec (`EncodeRequest`, `DecodeResponse`).
-  - Version 3 moved the sentences before `Configure`. A host of another version is refused at the handshake (`incompatible API version … Plugin version: 3, Client versions: [2]`).
+- **`plugin-sdk/protocol`** is what Sauron and a plugin agree on: `Handshake` (protocol version 4), `Kind`, `Propagator`, the generated `extensionpb`, and the host's half of the codec (`EncodeRequest`, `DecodeResponse`).
+  - Version 3 moved the sentences before `Configure`; version 4 renamed the proto package to `sauron.extension.v1`, which changes every gRPC method path. A host of another version is refused at the handshake (`incompatible API version … Plugin version: 4, Client versions: [2]`).
   - Arguments travel as the typed `Argument` message (a `oneof` per parameter type, `google.protobuf.Duration`/`Timestamp`, `Table` as header plus rows, `DocString` with its media type, any `encoding.TextMarshaler` as text); `Request.Arguments` holds them decoded, a list as `[]any`.
 - **The order of the calls**, as Terraform reads a provider's schema before it configures it:
-  1. after the handshake, Hecate calls `Capabilities`, which `Serve` answers from the `Factory`, with no settings; every command that needs the sentences (`run`, `validate`, `vocabulary`) does this;
-  2. only to run scenarios, Hecate calls `Configure` once with the settings and the trace broker ID, which calls the `Factory`'s `New`; settings it rejects come back as diagnostics;
+  1. after the handshake, Sauron calls `Capabilities`, which `Serve` answers from the `Factory`, with no settings; every command that needs the sentences (`run`, `validate`, `vocabulary`) does this;
+  2. only to run scenarios, Sauron calls `Configure` once with the settings and the trace broker ID, which calls the `Factory`'s `New`; settings it rejects come back as diagnostics;
   3. the operations answer `FailedPrecondition` until `Configure` has succeeded.
-- **`plugin-sdk/api/`** holds the protobuf contracts: one buf module (`buf.yaml`, STANDARD lint), laid out by package (`api/hecate/extension/v1`). The code is generated where each `go_package` says (`protocol/extensionpb`).
+- **`plugin-sdk/api/`** holds the protobuf contracts: one buf module (`buf.yaml`, STANDARD lint), laid out by package (`api/sauron/extension/v1`). The code is generated where each `go_package` says (`protocol/extensionpb`).
 - **Generating the code:** after changing a contract under `api/`, run `make plugin-sdk/proto` ([Commands](#commands)).
-- **Plugin traces are relayed through Hecate** (Hecate's half is in the CLI's [Plugins](../cli/README.md#plugins-internalintegrationplugin)):
-  - On the plugin side, `Configure` dials the broker ID Hecate sent (`ConfigureRequest.trace_broker_id`) and installs the relay (`internal/relay`). Its exporter sends each span as it ends, with no retries, because go-plugin closes the broker before the plugin exits.
+- **Plugin traces are relayed through Sauron** (Sauron's half is in the CLI's [Plugins](../cli/README.md#plugins-internalintegrationplugin)):
+  - On the plugin side, `Configure` dials the broker ID Sauron sent (`ConfigureRequest.trace_broker_id`) and installs the relay (`internal/relay`). Its exporter sends each span as it ends, with no retries, because go-plugin closes the broker before the plugin exits.
   - Neither side traces go-plugin's own services.
 
 ## Versioning and releases
 
 - The SDK's version is the `version` in `plugin-sdk/package.json`.
-- A release is the Git tag `plugin-sdk/vX.Y.Z` of that version: Go finds a module in a subdirectory by tags prefixed with its path, so a plugin requires `github.com/delfimarime/hecate/plugin-sdk vX.Y.Z`.
+- A release is the Git tag `plugin-sdk/vX.Y.Z` of that version: Go finds a module in a subdirectory by tags prefixed with its path, so a plugin requires `github.com/delfimarime/sauron/plugin-sdk vX.Y.Z`.
 - No release workflow exists yet: tags are made by hand.
 
 ## Commands

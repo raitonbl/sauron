@@ -1,8 +1,8 @@
 package protocol
 
 import (
-	"github.com/delfimarime/hecate/plugin-sdk/internal/wire"
-	"github.com/delfimarime/hecate/plugin-sdk/protocol/extensionpb"
+	"github.com/delfimarime/sauron/plugin-sdk/internal/wire"
+	"github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb"
 )
 
 // Request and Response are the ones package extension hands an operation.

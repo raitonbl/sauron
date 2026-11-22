@@ -12,8 +12,8 @@ import (
 
 	"github.com/spf13/afero"
 
-	"github.com/delfimarime/hecate/cli/internal/engine/executor"
-	"github.com/delfimarime/hecate/cli/internal/engine/language"
+	"github.com/delfimarime/sauron/cli/internal/engine/executor"
+	"github.com/delfimarime/sauron/cli/internal/engine/language"
 )
 
 // directoryLogs writes each scenario's log to

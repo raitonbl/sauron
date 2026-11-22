@@ -11,10 +11,10 @@ import (
 	"go.uber.org/fx/fxevent"
 	"go.uber.org/zap/zapcore"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
 
-var build = config.BuildInfo{Name: "hecate", Version: "0.0.1-SNAPSHOT"}
+var build = config.BuildInfo{Name: "sauron", Version: "0.0.1-SNAPSHOT"}
 
 // newConfiguration returns the configuration that logs at level.
 func newConfiguration(level string) config.Configuration {
@@ -31,7 +31,7 @@ func TestNewLogger(t *testing.T) {
 		{
 			name:  "writes ECS, tagged with the service",
 			level: "info",
-			want:  map[string]any{"message": "scenario started", "log.level": "info", "service.name": "hecate", "service.version": "0.0.1-SNAPSHOT"},
+			want:  map[string]any{"message": "scenario started", "log.level": "info", "service.name": "sauron", "service.version": "0.0.1-SNAPSHOT"},
 		},
 		{name: "hides what is below its level", level: "warn"},
 		{name: "rejects an unknown level", level: "loud", wantErr: "telemetry: log level"},

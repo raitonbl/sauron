@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/delfimarime/hecate/cli/internal/usecase/vocabulary"
+	"github.com/delfimarime/sauron/cli/internal/usecase/vocabulary"
 )
 
 const samplePath = "../../usecase/vocabulary/testdata/sample.yaml"

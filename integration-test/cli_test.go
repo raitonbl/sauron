@@ -1,5 +1,5 @@
-// Package integration runs the built hecate binary as a user would. HECATE_BINARY
-// names it; by default ../cli/bin/hecate, which `make cli/build` produces.
+// Package integration runs the built sauron binary as a user would. SAURON_BINARY
+// names it; by default ../cli/bin/sauron, which `make cli/build` produces.
 package integration
 
 import (
@@ -21,25 +21,25 @@ const (
 
 func binary(t *testing.T) string {
 	t.Helper()
-	path := os.Getenv("HECATE_BINARY")
+	path := os.Getenv("SAURON_BINARY")
 	if path == "" {
-		path = filepath.Join("..", "cli", "bin", "hecate")
+		path = filepath.Join("..", "cli", "bin", "sauron")
 	}
 	abs, err := filepath.Abs(path)
 	require.NoError(t, err)
 	_, err = os.Stat(abs)
-	require.NoError(t, err, "no hecate binary at %s: run `make cli/build` or set HECATE_BINARY", abs)
+	require.NoError(t, err, "no sauron binary at %s: run `make cli/build` or set SAURON_BINARY", abs)
 	return abs
 }
 
-func hecate(t *testing.T, args ...string) (string, error) {
+func sauron(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	out, err := exec.CommandContext(t.Context(), binary(t), args...).CombinedOutput()
 	return string(out), err
 }
 
 func TestVersion(t *testing.T) {
-	out, err := hecate(t, "version")
+	out, err := sauron(t, "version")
 	require.NoError(t, err, out)
 	assert.Regexp(t, `^\S+ \S+ \(\S+\)\n$`, out)
 }
@@ -76,7 +76,7 @@ func TestValidate(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			out, err := hecate(t, tt.args...)
+			out, err := sauron(t, tt.args...)
 			if tt.wantErr {
 				require.Error(t, err, out)
 			} else {
@@ -92,7 +92,7 @@ func TestValidate(t *testing.T) {
 func TestRunWritesOneLogPerScenario(t *testing.T) {
 	dir := t.TempDir()
 
-	out, err := hecate(t, "run", bookSmoke, "--output-dir", dir)
+	out, err := sauron(t, "run", bookSmoke, "--output-dir", dir)
 
 	// The skeleton engine executes nothing yet, so every scenario errors.
 	require.Error(t, err, out)

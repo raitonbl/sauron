@@ -10,11 +10,11 @@ import (
 	"github.com/spf13/cobra"
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/hecate/cli/internal/app"
-	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/engine"
-	"github.com/delfimarime/hecate/cli/internal/usecase"
-	runcase "github.com/delfimarime/hecate/cli/internal/usecase/run"
+	"github.com/delfimarime/sauron/cli/internal/app"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/engine"
+	"github.com/delfimarime/sauron/cli/internal/usecase"
+	runcase "github.com/delfimarime/sauron/cli/internal/usecase/run"
 )
 
 var (

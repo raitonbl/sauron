@@ -5,7 +5,7 @@ import (
 )
 
 // Propagator is the W3C trace-context and baggage propagator, the one both sides of a
-// call use so that a plugin's spans continue Hecate's trace.
+// call use so that a plugin's spans continue Sauron's trace.
 func Propagator() propagation.TextMapPropagator {
 	return propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{})
 }
