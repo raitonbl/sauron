@@ -167,4 +167,4 @@ make plugin-sdk/proto       # buf lint + generate the plugin gRPC code from plug
 
 ## CI
 
-`ci.yaml` calls `.github/workflows/plugin-sdk.yaml` (see the root [CI](../README.md#ci) for when): lint with a tidy check, test with coverage, proto drift (`make proto`, then no diff), and a check that no package outside the mock packages links testify or godog.
+`ci.yaml` calls `.github/workflows/plugin-sdk.yaml` (see the root [CI](../README.md#ci) for when): lint with a tidy check, test with coverage, and proto drift (`make proto`, then no diff).

@@ -27,7 +27,7 @@ A fact or a rule lives in exactly one file: a fact in a README, a rule in a CONS
 - **P1c, the client stays with the host.** The SDK ships the shared wire and the plugin's server; Hecate's client and factory live in `cli`.
 - **No `cli/pkg`.** Nothing outside Hecate imports the CLI; a public library goes in `plugin-sdk/pkg` if it has no Hecate concept, or is not public at all.
 - **Dependency direction:** `cli` → `plugin-sdk`, never the reverse. `cli/go.mod` commits `replace github.com/delfimarime/hecate/plugin-sdk => ../plugin-sdk`, because `go.work` is git-ignored.
-- **No test dependency in any binary.** testify appears only in `_test.go` files and in `mock` packages (`**/mock/**`), so neither `hecate` nor a plugin binary links it. godog is never linked into a plugin binary. depguard enforces it in each module, and CI checks the dependencies of every non-mock `plugin-sdk` package.
+- **No test dependency in any binary.** testify appears only in `_test.go` files and in `mock` packages (`**/mock/**`), so neither `hecate` nor a plugin binary links it. godog is never linked into a plugin binary. depguard enforces it in each module.
 
 ## Tests
 

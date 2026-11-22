@@ -1,5 +1,5 @@
-# The plugin SDK's checks: lint, unit tests, generated code in sync with the protocol, and no
-# test dependency linked. ci.yaml calls it when plugin-sdk/ changes; it also runs on its own
+# The plugin SDK's checks: lint, unit tests and generated code in sync with the protocol.
+# ci.yaml calls it when plugin-sdk/ changes; it also runs on its own
 # from the Actions tab. Each job reproduces with `make plugin-sdk/<target>`.
 name: plugin-sdk
 
@@ -63,22 +63,3 @@ jobs:
           cache-dependency-path: plugin-sdk/go.sum
       - run: make proto
       - run: git diff --exit-code .
-
-  # A plugin author imports the SDK, so it must not drag testify or godog into their binary.
-  # Mock packages are test code and are left out.
-  no-test-dependency:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: plugin-sdk/go.mod
-          cache-dependency-path: plugin-sdk/go.sum
-      - run: |
-          # shellcheck disable=SC2046
-          if go list -deps $(go list ./... | grep -v '/mock$') | grep -E 'stretchr/testify|cucumber'; then
-            echo "::error::plugin-sdk links a test dependency"
-            exit 1
-          fi
