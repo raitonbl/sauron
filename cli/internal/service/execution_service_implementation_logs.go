@@ -1,4 +1,4 @@
-package orchestrator
+package service
 
 import (
 	"fmt"
@@ -11,9 +11,6 @@ import (
 	"unicode"
 
 	"github.com/spf13/afero"
-
-	"github.com/delfimarime/sauron/cli/internal/engine/executor"
-	"github.com/delfimarime/sauron/cli/internal/engine/language"
 )
 
 // directoryLogs writes each scenario's log to
@@ -24,34 +21,34 @@ import (
 // A second scenario with the same file name, such as another row of a Scenario Outline
 // whose name has no placeholder, gets <scenario>[2].log, then [3] and so on.
 type directoryLogs struct {
-	fs  afero.Fs
-	dir string
-
+	fs   afero.Fs
+	dir  string
 	mu   sync.Mutex
 	seen map[string]int
 }
 
-// newDirectoryLogs returns the executor.Logs that write under dir on fs.
-func newDirectoryLogs(fs afero.Fs, dir string) executor.Logs {
+// newDirectoryLogs returns the scenarioLogs that write under dir on fs.
+func newDirectoryLogs(fs afero.Fs, dir string) scenarioLogs {
 	return &directoryLogs{fs: fs, dir: dir, seen: map[string]int{}}
 }
 
-func (d *directoryLogs) Open(scenario language.Scenario) (io.WriteCloser, error) {
+func (d *directoryLogs) Open(scenario Scenario) (io.WriteCloser, error) {
 	path := d.path(scenario)
 	if err := d.fs.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, fmt.Errorf("orchestrator: log directory: %w", err)
+		return nil, fmt.Errorf("execution: log directory: %w", err)
 	}
 	f, err := d.fs.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {
-		return nil, fmt.Errorf("orchestrator: log file: %w", err)
+		return nil, fmt.Errorf("execution: log file: %w", err)
 	}
 	return f, nil
 }
 
-func (d *directoryLogs) path(scenario language.Scenario) string {
+func (d *directoryLogs) path(scenario Scenario) string {
 	src := scenario.Source
-	feature := strings.TrimSuffix(filepath.Base(src.Rel), filepath.Ext(src.Rel))
-	base := filepath.Join(d.dir, src.Book, filepath.Dir(src.Rel), feature, slug(scenario.Name))
+	name := filepath.Base(src.Path)
+	feature := strings.TrimSuffix(name, filepath.Ext(name))
+	base := filepath.Join(d.dir, src.Book, feature, slug(scenario.Name))
 
 	d.mu.Lock()
 	defer d.mu.Unlock()

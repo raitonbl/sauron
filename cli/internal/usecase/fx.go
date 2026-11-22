@@ -7,11 +7,13 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/plugin"
 )
 
-// NewRunFxOptions provides the run use case as UseCase[RunRequest, *RunResult], and
-// launches and configures the declared plugins with the application, so a plugin that
-// does not start or refuses its settings fails the run before any scenario.
+// NewRunFxOptions provides the run use case as UseCase[RunRequest, *RunResult], with the
+// integration.Initializer that binds every scenario's steps, and launches and configures
+// the declared plugins with the application, so a plugin that does not start or refuses
+// its settings fails the run before any scenario.
 func NewRunFxOptions() fx.Option {
 	return fx.Options(
+		integration.NewFxOptions(),
 		plugin.NewFxOptions(),
 		plugin.WithConfigure(),
 		fx.Provide(NewRunUseCase),

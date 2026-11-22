@@ -2,7 +2,7 @@
 
 Sauron is a CLI that tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary. The product specification is the claude.ai doc "Sauron: product specification" (https://claude.ai/artifact/UENjj4ZPWKSWyMqBXUKQyJ).
 
-**Status:** the engine is a skeleton that answers "not implemented". The GitLab and GitHub providers implement every repository and engine sentence, and the Argo Workflows provider implements every engine sentence, but none of them is wired into the engine yet.
+**Status:** `run` binds every scenario's steps to the providers: the GitLab and GitHub providers implement every repository and engine sentence, and the Argo Workflows provider every engine sentence. A step no sentence matches errors its scenario as not implemented.
 
 The rules the code follows are in [CONSTITUTION.md](CONSTITUTION.md).
 
@@ -51,7 +51,8 @@ Run them from the repo root; the root `Makefile` delegates `make <component>/<ta
 
 | Term | Meaning |
 |---|---|
-| Feature / Scenario | A Gherkin file, and one test in it. |
+| Feature / Scenario | A Gherkin file (`*.feature`), and one test in it. A feature file is a unit of its own: its scenarios run one after another, and feature files run in parallel. |
+| Book | A directory of tests: the feature files directly inside it. `run` and `validate` take one path, a feature file or a book. |
 | Step | One sentence of a scenario, with its block (a table or a doc string). The SDK's `step` package holds what a step works with: the value types and the run so far. |
 | Sentence | A step of the closed language, declared as an expression. |
 | Expression | How a sentence is written: words and typed placeholders, such as `job {string} should take at most {duration}` (`step/expression`). |

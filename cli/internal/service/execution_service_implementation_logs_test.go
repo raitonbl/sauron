@@ -1,4 +1,4 @@
-package orchestrator
+package service
 
 import (
 	"errors"
@@ -9,13 +9,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-
-	"github.com/delfimarime/sauron/cli/internal/engine/executor"
-	"github.com/delfimarime/sauron/cli/internal/engine/language"
 )
 
 // openAndClose opens the scenario's log and closes it.
-func openAndClose(logs executor.Logs, s language.Scenario) error {
+func openAndClose(logs scenarioLogs, s Scenario) error {
 	log, err := logs.Open(s)
 	if err != nil {
 		return err
@@ -23,10 +20,10 @@ func openAndClose(logs executor.Logs, s language.Scenario) error {
 	return log.Close()
 }
 
-func TestDirectoryLogsOpen(t *testing.T) {
+func TestExecutionServiceLogsOpen(t *testing.T) {
 	errFs := errors.New("i/o error")
-	scenario := func(book, rel, name string) language.Scenario {
-		return language.Scenario{Source: language.Source{Path: rel, Book: book, Rel: rel}, Pickle: &messages.Pickle{Name: name}}
+	scenario := func(book, path, name string) Scenario {
+		return Scenario{Source: Source{Path: path, Book: book}, Pickle: &messages.Pickle{Name: name}}
 	}
 	deploy := scenario("", "deploy.feature", "Deploy waits")
 	failing := func(setup func(fs *MockBasedFs)) func(t *testing.T) afero.Fs {
@@ -40,23 +37,23 @@ func TestDirectoryLogsOpen(t *testing.T) {
 	tests := []struct {
 		name      string
 		fs        func(t *testing.T) afero.Fs
-		scenarios []language.Scenario
+		scenarios []Scenario
 		want      []string
 		wantErr   error
 	}{
 		{
 			name:      "a feature given directly",
-			scenarios: []language.Scenario{deploy},
+			scenarios: []Scenario{deploy},
 			want:      []string{"out/deploy/Deploy-waits.log"},
 		},
 		{
-			name:      "a book's feature, at its root and in a subdirectory",
-			scenarios: []language.Scenario{scenario("smoke", "a.feature", "Deploy"), scenario("smoke", "team-a/b.feature", "Deploy")},
-			want:      []string{"out/smoke/a/Deploy.log", "out/smoke/team-a/b/Deploy.log"},
+			name:      "a book's feature files",
+			scenarios: []Scenario{scenario("smoke", "books/smoke/a.feature", "Deploy"), scenario("smoke", "books/smoke/b.feature", "Deploy")},
+			want:      []string{"out/smoke/a/Deploy.log", "out/smoke/b/Deploy.log"},
 		},
 		{
 			name:      "a second scenario with the same file name is numbered",
-			scenarios: []language.Scenario{deploy, deploy, deploy},
+			scenarios: []Scenario{deploy, deploy, deploy},
 			want:      []string{"out/deploy/Deploy-waits.log", "out/deploy/Deploy-waits[2].log", "out/deploy/Deploy-waits[3].log"},
 		},
 		{
@@ -64,7 +61,7 @@ func TestDirectoryLogsOpen(t *testing.T) {
 			fs: failing(func(fs *MockBasedFs) {
 				fs.On("MkdirAll", "out/deploy", mock.Anything).Return(errFs).Once()
 			}),
-			scenarios: []language.Scenario{deploy},
+			scenarios: []Scenario{deploy},
 			wantErr:   errFs,
 		},
 		{
@@ -73,7 +70,7 @@ func TestDirectoryLogsOpen(t *testing.T) {
 				fs.On("MkdirAll", "out/deploy", mock.Anything).Return(nil).Once()
 				fs.On("OpenFile", "out/deploy/Deploy-waits.log", mock.Anything, mock.Anything).Return(nil, errFs).Once()
 			}),
-			scenarios: []language.Scenario{deploy},
+			scenarios: []Scenario{deploy},
 			wantErr:   errFs,
 		},
 	}

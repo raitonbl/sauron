@@ -1,4 +1,4 @@
-package language
+package service
 
 import (
 	"testing"
@@ -30,16 +30,16 @@ func TestParse(t *testing.T) {
 	}{
 		{name: "an outline compiles one scenario per row", path: "deploy.feature", wantNames: []string{"Deploy on internal-gitlab", "Deploy on github-org"}},
 		{name: "an empty file has no scenario", path: "empty.feature"},
-		{name: "a syntax error names the file", path: "broken.feature", wantErr: "language: broken.feature"},
-		{name: "a missing file", path: "absent.feature", wantErr: "language: open absent.feature"},
+		{name: "a syntax error names the file", path: "broken.feature", wantErr: "parser: broken.feature"},
+		{name: "a missing file", path: "absent.feature", wantErr: "parser: open absent.feature"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			src := Source{Path: tt.path, Rel: tt.path}
+			src := Source{Path: tt.path}
 
 			// Act
-			got, err := NewParser(fs, noop.NewTracerProvider()).Parse(t.Context(), src)
+			got, err := NewParser(fs, noop.NewTracerProvider().Tracer("")).Parse(t.Context(), src)
 
 			// Assert
 			if tt.wantErr != "" {
@@ -75,7 +75,7 @@ func TestParseSpan(t *testing.T) {
 			require.NoError(t, afero.WriteFile(fs, "a.feature", []byte(tt.content), 0o644))
 
 			// Act
-			_, _ = NewParser(fs, tp).Parse(t.Context(), Source{Path: "a.feature", Rel: "a.feature"})
+			_, _ = NewParser(fs, tp.Tracer("")).Parse(t.Context(), Source{Path: "a.feature"})
 
 			// Assert
 			spans := recorder.Ended()

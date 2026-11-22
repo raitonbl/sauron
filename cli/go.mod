@@ -3,6 +3,7 @@ module github.com/delfimarime/sauron/cli
 go 1.27
 
 require (
+	github.com/alitto/pond/v2 v2.7.3
 	github.com/cucumber/gherkin/go/v42 v42.0.1
 	github.com/cucumber/godog v0.16.0
 	github.com/cucumber/messages/go/v34 v34.2.1

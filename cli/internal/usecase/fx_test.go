@@ -16,9 +16,8 @@ import (
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
-	"github.com/delfimarime/sauron/cli/internal/engine/language"
-	"github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
-	orchestratormock "github.com/delfimarime/sauron/cli/internal/engine/orchestrator/mock"
+	"github.com/delfimarime/sauron/cli/internal/service"
+	servicemock "github.com/delfimarime/sauron/cli/internal/service/mock"
 )
 
 // runGraph is what the base graph gives the use case.
@@ -28,7 +27,7 @@ func runGraph(cfg config.Configuration) fx.Option {
 		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
 		fx.Supply(cfg, zap.NewNop()),
 		fx.Provide(
-			func() orchestrator.Orchestrator { return &orchestratormock.MockBasedOrchestrator{} },
+			func() service.ExecutionService { return &servicemock.MockBasedExecutionService{} },
 			func() telemetry.Relay { return nil },
 		),
 	)
@@ -82,25 +81,26 @@ func TestNewRunFxOptionsConfiguresThePlugins(t *testing.T) {
 	}
 }
 
-// validateGraph is what the base validateGraph gives the use case, with cfg, fs and discovery.
-func validateGraph(cfg config.Configuration, fs afero.Fs, discovery orchestrator.Discovery) fx.Option {
+// validateGraph is what the base graph gives the use case, with cfg, fs and discovery.
+func validateGraph(cfg config.Configuration, fs afero.Fs, discovery service.DiscoveryService) fx.Option {
 	return fx.Options(
 		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
 		fx.NopLogger,
 		fx.Supply(cfg, zap.NewNop()),
 		fx.Provide(
 			func() afero.Fs { return fs },
-			func() orchestrator.Discovery { return discovery },
+			func() service.DiscoveryService { return discovery },
 			func() telemetry.Relay { return nil },
 		),
-		language.NewFxOptions(),
+		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider().Tracer(""), fx.As(new(trace.Tracer)))),
+		fx.Provide(service.NewParser),
 	)
 }
 
 func TestNewValidateFxOptions(t *testing.T) {
 	// Arrange
 	var uc UseCase[ValidateRequest, *ValidateResult]
-	app := fx.New(validateGraph(config.Configuration{}, afero.NewMemMapFs(), &orchestratormock.MockBasedDiscovery{}), NewValidateFxOptions(), fx.Populate(&uc))
+	app := fx.New(validateGraph(config.Configuration{}, afero.NewMemMapFs(), &servicemock.MockBasedDiscoveryService{}), NewValidateFxOptions(), fx.Populate(&uc))
 
 	// Act
 	err := app.Err()
@@ -129,7 +129,7 @@ func TestNewValidateFxOptionsStartsThePlugins(t *testing.T) {
 			// Arrange
 			cfg := config.Configuration{Plugins: map[string]config.Plugin{"deployer": {File: self, Settings: map[string]any{refuse: errConfigured.Error()}}}, Types: tt.types}
 			var uc UseCase[ValidateRequest, *ValidateResult]
-			app := fx.New(validateGraph(cfg, afero.NewMemMapFs(), &orchestratormock.MockBasedDiscovery{}), NewValidateFxOptions(), fx.Populate(&uc))
+			app := fx.New(validateGraph(cfg, afero.NewMemMapFs(), &servicemock.MockBasedDiscoveryService{}), NewValidateFxOptions(), fx.Populate(&uc))
 			require.NoError(t, app.Err())
 
 			// Act
@@ -165,9 +165,9 @@ func TestNewValidateFxOptionsChecksCustomValues(t *testing.T) {
 			// Arrange
 			fs := afero.NewMemMapFs()
 			require.NoError(t, afero.WriteFile(fs, "a.feature", []byte("Feature: x\n  Scenario: y\n    Then "+tt.step+"\n"), 0o600))
-			src := language.Source{Path: "a.feature", Rel: "a.feature"}
-			discovery := &orchestratormock.MockBasedDiscovery{}
-			discovery.On("Discover", mock.Anything, []string{"a.feature"}).Return([]orchestrator.Unit{{Path: "a.feature", Sources: []language.Source{src}}}, nil).Once()
+			src := service.Source{Path: "a.feature"}
+			discovery := &servicemock.MockBasedDiscoveryService{}
+			discovery.On("Discover", mock.Anything, "a.feature").Return([]service.Source{src}, nil).Once()
 			cfg := config.Configuration{
 				Plugins: map[string]config.Plugin{"deployer": {File: self, Settings: map[string]any{refuse: errConfigured.Error()}}},
 				Types:   map[string]config.Type{"environment": {Type: config.TypeString, Pattern: "^[a-z]+$"}},
@@ -178,17 +178,16 @@ func TestNewValidateFxOptionsChecksCustomValues(t *testing.T) {
 			t.Cleanup(func() { assert.NoError(t, app.Stop(context.WithoutCancel(t.Context()))) })
 
 			// Act
-			got, err := uc.Execute(t.Context(), ValidateRequest{Paths: []string{"a.feature"}})
+			got, err := uc.Execute(t.Context(), ValidateRequest{Path: "a.feature"})
 
 			// Assert
 			require.NoError(t, err)
-			require.Len(t, got.Units, 1)
-			require.Len(t, got.Units[0].Features, 1)
+			require.Len(t, got.Features, 1)
 			if tt.wantErr == "" {
-				assert.NoError(t, got.Units[0].Features[0].Err)
+				assert.NoError(t, got.Features[0].Err)
 				return
 			}
-			assert.EqualError(t, got.Units[0].Features[0].Err, tt.wantErr)
+			assert.EqualError(t, got.Features[0].Err, tt.wantErr)
 		})
 	}
 }
@@ -218,26 +217,25 @@ func TestNewValidateFxOptionsChecksCoreSentences(t *testing.T) {
 			// Arrange
 			fs := afero.NewMemMapFs()
 			require.NoError(t, afero.WriteFile(fs, "a.feature", []byte("Feature: x\n  Scenario: y\n    Then "+tt.step+"\n"), 0o600))
-			src := language.Source{Path: "a.feature", Rel: "a.feature"}
-			discovery := &orchestratormock.MockBasedDiscovery{}
-			discovery.On("Discover", mock.Anything, []string{"a.feature"}).Return([]orchestrator.Unit{{Path: "a.feature", Sources: []language.Source{src}}}, nil).Once()
+			src := service.Source{Path: "a.feature"}
+			discovery := &servicemock.MockBasedDiscoveryService{}
+			discovery.On("Discover", mock.Anything, "a.feature").Return([]service.Source{src}, nil).Once()
 			var uc UseCase[ValidateRequest, *ValidateResult]
 			app := fx.New(validateGraph(tt.cfg, fs, discovery), NewValidateFxOptions(), fx.Populate(&uc))
 			require.NoError(t, app.Start(t.Context()))
 			t.Cleanup(func() { assert.NoError(t, app.Stop(context.WithoutCancel(t.Context()))) })
 
 			// Act
-			got, err := uc.Execute(t.Context(), ValidateRequest{Paths: []string{"a.feature"}})
+			got, err := uc.Execute(t.Context(), ValidateRequest{Path: "a.feature"})
 
 			// Assert
 			require.NoError(t, err)
-			require.Len(t, got.Units, 1)
-			require.Len(t, got.Units[0].Features, 1)
+			require.Len(t, got.Features, 1)
 			if tt.wantErr == "" {
-				assert.NoError(t, got.Units[0].Features[0].Err)
+				assert.NoError(t, got.Features[0].Err)
 				return
 			}
-			assert.ErrorContains(t, got.Units[0].Features[0].Err, tt.wantErr)
+			assert.ErrorContains(t, got.Features[0].Err, tt.wantErr)
 		})
 	}
 }

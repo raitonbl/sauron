@@ -8,35 +8,35 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
-	orchestratormock "github.com/delfimarime/sauron/cli/internal/engine/orchestrator/mock"
+	"github.com/delfimarime/sauron/cli/internal/service"
+	servicemock "github.com/delfimarime/sauron/cli/internal/service/mock"
 )
 
 func TestRunUseCaseExecute(t *testing.T) {
 	errBoom := errors.New("boom")
-	plan := orchestrator.Plan{Paths: []string{"books/smoke"}, LogDir: "out"}
-	result := &orchestrator.Result{Units: []orchestrator.UnitResult{{Unit: orchestrator.Unit{Path: "books/smoke"}}}}
+	plan := service.ExecutionPlan{Path: "books/smoke", LogDir: "out"}
+	result := &service.ExecutionResult{Features: []service.FeatureResult{{Source: service.Source{Path: "books/smoke/a.feature", Book: "smoke"}}}}
 	tests := []struct {
 		name    string
-		result  *orchestrator.Result
+		result  *service.ExecutionResult
 		err     error
 		want    *RunResult
 		wantErr error
 	}{
-		{name: "hands the request to the orchestrator", result: result, want: result},
-		{name: "returns the orchestrator's error", err: errBoom, wantErr: errBoom},
+		{name: "hands the request to the execution service", result: result, want: result},
+		{name: "returns the execution service's error", err: errBoom, wantErr: errBoom},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			orch := &orchestratormock.MockBasedOrchestrator{}
-			orch.On("Run", mock.Anything, plan).Return(tt.result, tt.err).Once()
+			executions := &servicemock.MockBasedExecutionService{}
+			executions.On("Run", mock.Anything, plan).Return(tt.result, tt.err).Once()
 
 			// Act
-			got, err := NewRunUseCase(orch).Execute(t.Context(), RunRequest{Paths: plan.Paths, LogDir: plan.LogDir})
+			got, err := NewRunUseCase(executions).Execute(t.Context(), RunRequest{Path: plan.Path, LogDir: plan.LogDir})
 
 			// Assert
-			orch.AssertExpectations(t)
+			executions.AssertExpectations(t)
 			if tt.wantErr != nil {
 				assert.ErrorIs(t, err, tt.wantErr)
 				return

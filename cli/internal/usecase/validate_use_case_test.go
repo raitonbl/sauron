@@ -10,11 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace/noop"
 
-	"github.com/delfimarime/sauron/cli/internal/engine/language"
-	"github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
-	orchestratormock "github.com/delfimarime/sauron/cli/internal/engine/orchestrator/mock"
 	"github.com/delfimarime/sauron/cli/internal/integration"
 	integrationmock "github.com/delfimarime/sauron/cli/internal/integration/mock"
+	"github.com/delfimarime/sauron/cli/internal/service"
+	servicemock "github.com/delfimarime/sauron/cli/internal/service/mock"
 )
 
 // passing is a catalog that takes every step.
@@ -24,11 +23,10 @@ func passing() *integrationmock.MockBasedCatalog {
 	return catalog
 }
 
-// assertUnitReport checks a unit's report against want; an expected feature error is
+// assertValidateResult checks a result against want; an expected feature error is
 // matched by the text it contains.
-func assertUnitReport(t *testing.T, want, got ValidateUnitReport) {
+func assertValidateResult(t *testing.T, want, got *ValidateResult) {
 	t.Helper()
-	assert.Equal(t, want.Unit, got.Unit)
 	require.Len(t, got.Features, len(want.Features))
 	for i, feature := range want.Features {
 		assert.Equal(t, feature.Source, got.Features[i].Source)
@@ -42,43 +40,41 @@ func assertUnitReport(t *testing.T, want, got ValidateUnitReport) {
 }
 
 func TestValidateUseCaseExecute(t *testing.T) {
-	errDiscover := errors.New("orchestrator: absent")
+	errDiscover := errors.New("discovery: absent")
 	fs := afero.NewMemMapFs()
 	for path, content := range map[string]string{
-		"smoke/ok.feature":         "Feature: x\n  Scenario: y\n    Given a\n",
-		"smoke/ch1/broken.gherkin": "Feature: x\n  Scenario: y\n    Given a\n    this line is not a step\n",
+		"smoke/ok.feature":     "Feature: x\n  Scenario: y\n    Given a\n",
+		"smoke/broken.feature": "Feature: x\n  Scenario: y\n    Given a\n    this line is not a step\n",
 	} {
 		require.NoError(t, afero.WriteFile(fs, path, []byte(content), 0o600))
 	}
-	ok := language.Source{Path: "smoke/ok.feature", Book: "smoke", Rel: "ok.feature"}
-	broken := language.Source{Path: "smoke/ch1/broken.gherkin", Book: "smoke", Rel: "ch1/broken.gherkin"}
-	book := orchestrator.Unit{Book: "smoke", Path: "smoke", Sources: []language.Source{broken, ok}}
+	ok := service.Source{Path: "smoke/ok.feature", Book: "smoke"}
+	broken := service.Source{Path: "smoke/broken.feature", Book: "smoke"}
 	tests := []struct {
 		name    string
-		units   []orchestrator.Unit
+		sources []service.Source
 		err     error
 		want    *ValidateResult
 		wantErr error
 	}{
 		{
-			name:  "reports every feature of every unit",
-			units: []orchestrator.Unit{book},
-			want: &ValidateResult{Units: []ValidateUnitReport{{Unit: book, Features: []ValidateFeatureReport{
-				{Source: broken, Err: errors.New("language: smoke/ch1/broken.gherkin")},
+			name:    "reports every feature file",
+			sources: []service.Source{broken, ok},
+			want: &ValidateResult{Features: []ValidateFeatureReport{
+				{Source: broken, Err: errors.New("parser: smoke/broken.feature")},
 				{Source: ok, Scenarios: 1},
-			}}}},
+			}},
 		},
 		{name: "returns the discovery's error", err: errDiscover, wantErr: errDiscover},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			paths := []string{"smoke"}
-			discovery := &orchestratormock.MockBasedDiscovery{}
-			discovery.On("Discover", mock.Anything, paths).Return(tt.units, tt.err).Once()
+			discovery := &servicemock.MockBasedDiscoveryService{}
+			discovery.On("Discover", mock.Anything, "smoke").Return(tt.sources, tt.err).Once()
 
 			// Act
-			got, err := NewValidateUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, passing()).Execute(t.Context(), ValidateRequest{Paths: paths})
+			got, err := NewValidateUseCase(service.NewParser(fs, noop.NewTracerProvider().Tracer("")), discovery, passing()).Execute(t.Context(), ValidateRequest{Path: "smoke"})
 
 			// Assert
 			discovery.AssertExpectations(t)
@@ -87,10 +83,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			require.Len(t, got.Units, len(tt.want.Units))
-			for i, unit := range tt.want.Units {
-				assertUnitReport(t, unit, got.Units[i])
-			}
+			assertValidateResult(t, tt.want, got)
 		})
 	}
 }
@@ -104,8 +97,7 @@ func TestValidateUseCaseExecuteChecksGitEngineSentences(t *testing.T) {
 		"    Then a workflow should be triggered\n" +
 		"    And no workflow should be triggered\n"
 	require.NoError(t, afero.WriteFile(fs, "git.feature", []byte(content), 0o600))
-	src := language.Source{Path: "git.feature", Rel: "git.feature"}
-	unit := orchestrator.Unit{Path: "git.feature", Sources: []language.Source{src}}
+	src := service.Source{Path: "git.feature"}
 	gitOnly := []string{"the workflow is started on the merge request", "a workflow should be triggered", "no workflow should be triggered"}
 	tests := []struct {
 		name    string
@@ -134,20 +126,19 @@ func TestValidateUseCaseExecuteChecksGitEngineSentences(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			discovery := &orchestratormock.MockBasedDiscovery{}
-			discovery.On("Discover", mock.Anything, []string{"git.feature"}).Return([]orchestrator.Unit{unit}, nil).Once()
+			discovery := &servicemock.MockBasedDiscoveryService{}
+			discovery.On("Discover", mock.Anything, "git.feature").Return([]service.Source{src}, nil).Once()
 			catalog := &integrationmock.MockBasedCatalog{}
 			tt.setup(catalog)
 
 			// Act
-			got, err := NewValidateUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, catalog).Execute(t.Context(), ValidateRequest{Paths: []string{"git.feature"}})
+			got, err := NewValidateUseCase(service.NewParser(fs, noop.NewTracerProvider().Tracer("")), discovery, catalog).Execute(t.Context(), ValidateRequest{Path: "git.feature"})
 
 			// Assert
 			require.NoError(t, err)
 			catalog.AssertExpectations(t)
-			require.Len(t, got.Units, 1)
-			require.Len(t, got.Units[0].Features, 1)
-			feature := got.Units[0].Features[0]
+			require.Len(t, got.Features, 1)
+			feature := got.Features[0]
 			assert.Equal(t, 1, feature.Scenarios)
 			if tt.wantErr == nil {
 				assert.NoError(t, feature.Err)
@@ -169,8 +160,7 @@ func TestValidateUseCaseExecuteChecksValues(t *testing.T) {
 		"    Given the project \"group/x\"\n" +
 		"    Then \"api\" is deployed to prod with 9 replicas\n"
 	require.NoError(t, afero.WriteFile(fs, "deploy.feature", []byte(content), 0o600))
-	src := language.Source{Path: "deploy.feature", Rel: "deploy.feature"}
-	unit := orchestrator.Unit{Path: "deploy.feature", Sources: []language.Source{src}}
+	src := service.Source{Path: "deploy.feature"}
 	tests := []struct {
 		name    string
 		setup   func(*integrationmock.MockBasedCatalog)
@@ -194,20 +184,19 @@ func TestValidateUseCaseExecuteChecksValues(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			discovery := &orchestratormock.MockBasedDiscovery{}
-			discovery.On("Discover", mock.Anything, []string{"deploy.feature"}).Return([]orchestrator.Unit{unit}, nil).Once()
+			discovery := &servicemock.MockBasedDiscoveryService{}
+			discovery.On("Discover", mock.Anything, "deploy.feature").Return([]service.Source{src}, nil).Once()
 			catalog := &integrationmock.MockBasedCatalog{}
 			tt.setup(catalog)
 
 			// Act
-			got, err := NewValidateUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, catalog).Execute(t.Context(), ValidateRequest{Paths: []string{"deploy.feature"}})
+			got, err := NewValidateUseCase(service.NewParser(fs, noop.NewTracerProvider().Tracer("")), discovery, catalog).Execute(t.Context(), ValidateRequest{Path: "deploy.feature"})
 
 			// Assert
 			require.NoError(t, err)
 			catalog.AssertExpectations(t)
-			require.Len(t, got.Units, 1)
-			require.Len(t, got.Units[0].Features, 1)
-			feature := got.Units[0].Features[0]
+			require.Len(t, got.Features, 1)
+			feature := got.Features[0]
 			if tt.wantErr == "" {
 				assert.NoError(t, feature.Err)
 				return

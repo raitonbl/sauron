@@ -1,51 +1,34 @@
 package usecase
 
 import (
-	"github.com/delfimarime/sauron/cli/internal/engine/language"
-	"github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
+	"github.com/delfimarime/sauron/cli/internal/service"
 )
 
 // RunRequest names what to run.
 type RunRequest struct {
-	// Paths are books (directories) or feature files.
-	Paths []string
+	// Path is a book (a directory) or a feature file.
+	Path string
 	// LogDir, when set, receives one execution log per scenario:
 	// <LogDir>/[<book>/]<feature>/<scenario>.log.
 	LogDir string
 }
 
-// RunResult is the outcome of every unit, in the order given.
-type RunResult = orchestrator.Result
+// RunResult is the outcome of every feature file, sorted by path.
+type RunResult = service.ExecutionResult
 
 // ValidateRequest names what to validate.
 type ValidateRequest struct {
-	// Paths are books (directories) or feature files.
-	Paths []string
+	// Path is a book (a directory) or a feature file.
+	Path string
 }
 
-// ValidateResult reports every unit, in the order given.
+// ValidateResult reports every feature file, sorted by path.
 type ValidateResult struct {
-	Units []ValidateUnitReport
-}
-
-// Valid tells whether every unit is valid.
-func (r *ValidateResult) Valid() bool {
-	for _, u := range r.Units {
-		if !u.Valid() {
-			return false
-		}
-	}
-	return true
-}
-
-// ValidateUnitReport is the verdict on one unit and each of its feature files.
-type ValidateUnitReport struct {
-	Unit     orchestrator.Unit
 	Features []ValidateFeatureReport
 }
 
-// Valid tells whether every feature file of the unit is valid.
-func (u ValidateUnitReport) Valid() bool {
+// Valid tells whether every feature file is valid.
+func (u *ValidateResult) Valid() bool {
 	for _, f := range u.Features {
 		if f.Err != nil {
 			return false
@@ -56,7 +39,7 @@ func (u ValidateUnitReport) Valid() bool {
 
 // ValidateFeatureReport is the verdict on one feature file: Err is nil when it is valid.
 type ValidateFeatureReport struct {
-	Source    language.Source
+	Source    service.Source
 	Scenarios int
 	Err       error
 }

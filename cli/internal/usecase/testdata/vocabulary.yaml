@@ -152,7 +152,7 @@ spec:
     - path: .Config.engines.<name>.url
       description: The engine's address, for an engine of its own.
     - path: .Config.execution.concurrency
-      description: How many units run at once.
+      description: How many feature files run at once.
     - path: .Config.execution.post_execution_cleanup.enabled
       description: Whether merge requests a scenario opened are closed after it.
     - path: .Config.execution.scenario_timeout
@@ -172,7 +172,7 @@ spec:
     - path: .Configuration.engines.<name>.url
       description: The engine's address, for an engine of its own.
     - path: .Configuration.execution.concurrency
-      description: How many units run at once.
+      description: How many feature files run at once.
     - path: .Configuration.execution.post_execution_cleanup.enabled
       description: Whether merge requests a scenario opened are closed after it.
     - path: .Configuration.execution.scenario_timeout
