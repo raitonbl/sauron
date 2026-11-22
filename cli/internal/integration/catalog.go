@@ -20,85 +20,6 @@ import (
 // sourceCore is the Source of Hecate's own sentences.
 const sourceCore = "core"
 
-// Definition is a sentence a scenario may use, Hecate's or a plugin's, compiled against
-// the run's runtime.Types.
-type Definition struct {
-	Keyword     string
-	Text        string
-	Description string
-	Example     string
-	// Source is sourceCore or the name of the plugin that declares the sentence.
-	Source      string
-	Declaration runtime.Declaration
-	// Columns are those of the sentence's {table}, with their placeholder types; nil
-	// without one or when its source names none.
-	Columns []Column
-	// Requires is what the engine must be to carry the sentence out.
-	Requires Requirement
-	// Unsupported is why the configured engine cannot carry the sentence out; nil when
-	// it can.
-	Unsupported error
-	// Bind is the Invoker a scenario's step calls, given the scenario.
-	Bind func(Scope) runtime.Invoker
-}
-
-// Column is a column of a sentence's table, with the placeholder type its cells take.
-type Column struct {
-	Name     string
-	Required bool
-	Type     string
-}
-
-// Source discovers sentences: Hecate's own, or the launched plugins'.
-type Source interface {
-	// Definitions are the source's sentences in declaration order, each declared
-	// against types.
-	Definitions(ctx context.Context, types runtime.Types) ([]Definition, error)
-}
-
-// Scope is what one scenario's sentences are bound to.
-type Scope struct {
-	Driver builtin.Driver
-	Shared *runtime.State
-}
-
-// ErrNotGitEngine fails a sentence only the repository's own CI carries out, when the
-// engine is another one.
-var ErrNotGitEngine = errors.New("integration: the sentence needs the repository's CI as the engine: `$ref: repository`")
-
-// Requirement is what the engine must be to carry out a sentence; the zero value asks
-// nothing.
-type Requirement int
-
-const (
-	// GitEngine is the repository's own CI, the engine Git events start.
-	GitEngine Requirement = iota + 1
-)
-
-// unmetBy is why an engine of cfg does not meet r; nil when it does. With no engine
-// selected, the repository's own CI is the engine.
-func (r Requirement) unmetBy(cfg config.Configuration) error {
-	if r == GitEngine {
-		if e, ok := cfg.Engine(); ok && !e.IsRepository() {
-			return ErrNotGitEngine
-		}
-	}
-	return nil
-}
-
-// unmetByEngine is why e does not meet r; nil when it does.
-func (r Requirement) unmetByEngine(e service.Engine) error {
-	if _, ok := e.(service.GitEngine); r == GitEngine && !ok {
-		return ErrNotGitEngine
-	}
-	return nil
-}
-
-// StepRegistry is what a scenario's steps are bound to: godog's ScenarioContext.
-type StepRegistry interface {
-	Step(expr, stepFunc any)
-}
-
 // Catalog is every sentence a scenario may use, from every Source, read once the
 // application has started.
 type Catalog interface {
@@ -216,4 +137,83 @@ func fails(err error) func(Scope) runtime.Invoker {
 	return func(Scope) runtime.Invoker {
 		return runtime.InvokerFunc(func(context.Context, []any) error { return err })
 	}
+}
+
+// Definition is a sentence a scenario may use, Hecate's or a plugin's, compiled against
+// the run's runtime.Types.
+type Definition struct {
+	Keyword     string
+	Text        string
+	Description string
+	Example     string
+	// Source is sourceCore or the name of the plugin that declares the sentence.
+	Source      string
+	Declaration runtime.Declaration
+	// Columns are those of the sentence's {table}, with their placeholder types; nil
+	// without one or when its source names none.
+	Columns []Column
+	// Requires is what the engine must be to carry the sentence out.
+	Requires Requirement
+	// Unsupported is why the configured engine cannot carry the sentence out; nil when
+	// it can.
+	Unsupported error
+	// Bind is the Invoker a scenario's step calls, given the scenario.
+	Bind func(Scope) runtime.Invoker
+}
+
+// Column is a column of a sentence's table, with the placeholder type its cells take.
+type Column struct {
+	Name     string
+	Required bool
+	Type     string
+}
+
+// Source discovers sentences: Hecate's own, or the launched plugins'.
+type Source interface {
+	// Definitions are the source's sentences in declaration order, each declared
+	// against types.
+	Definitions(ctx context.Context, types runtime.Types) ([]Definition, error)
+}
+
+// Scope is what one scenario's sentences are bound to.
+type Scope struct {
+	Driver builtin.Driver
+	Shared *runtime.State
+}
+
+// ErrNotGitEngine fails a sentence only the repository's own CI carries out, when the
+// engine is another one.
+var ErrNotGitEngine = errors.New("integration: the sentence needs the repository's CI as the engine: `$ref: repository`")
+
+// Requirement is what the engine must be to carry out a sentence; the zero value asks
+// nothing.
+type Requirement int
+
+const (
+	// GitEngine is the repository's own CI, the engine Git events start.
+	GitEngine Requirement = iota + 1
+)
+
+// unmetBy is why an engine of cfg does not meet r; nil when it does. With no engine
+// selected, the repository's own CI is the engine.
+func (r Requirement) unmetBy(cfg config.Configuration) error {
+	if r == GitEngine {
+		if e, ok := cfg.Engine(); ok && !e.IsRepository() {
+			return ErrNotGitEngine
+		}
+	}
+	return nil
+}
+
+// unmetByEngine is why e does not meet r; nil when it does.
+func (r Requirement) unmetByEngine(e service.Engine) error {
+	if _, ok := e.(service.GitEngine); r == GitEngine && !ok {
+		return ErrNotGitEngine
+	}
+	return nil
+}
+
+// StepRegistry is what a scenario's steps are bound to: godog's ScenarioContext.
+type StepRegistry interface {
+	Step(expr, stepFunc any)
 }
