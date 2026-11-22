@@ -33,7 +33,8 @@ make cli/build              # bin/hecate with ldflags (package.json version + VE
 make cli/test               # go test -race ./...
 make cli/cover              # coverage profile + total (mock packages are left out)
 make cli/lint               # golangci-lint 2.14.0
-make cli/sbom               # CycloneDX SBOM of the Linux binary in cli/sbom/ (trivy 0.76.2)
+make cli/dist               # bin/<GOOS>_<GOARCH>/hecate for one platform (GOOS, GOARCH default to the host's); static, no cgo
+make cli/sbom               # CycloneDX SBOM of that platform's binary in cli/sbom/ (trivy 0.76.2)
 make plugin-sdk/test        # go test -race ./...
 make plugin-sdk/cover       # coverage profile + total (mock packages are left out)
 make plugin-sdk/lint        # golangci-lint 2.14.0
@@ -48,13 +49,13 @@ To run a single test: `cd cli && go test -race -run 'TestUseCaseExecute$' ./inte
 ### Commands and flags
 
 - `hecate run <path>...` runs the scenarios and prints each unit's verdict and each scenario's outcome (`passed`, `failed`, `errored`, `skipped`). It exits non-zero when a unit did not pass.
-- `hecate validate <path>...` parses the feature files without calling any service and, when the configuration's default engine is not the repository's own CI, reports each Git-only step. It exits non-zero when a file is invalid.
+- `hecate validate <path>...` parses the feature files without calling any service and, when the engine (the default one, or `--engine`) is not the repository's own CI, reports each Git-only step. It exits non-zero when a file is invalid.
 - `hecate version` prints the name, version and commit. A build without ldflags is `dev` (`none`).
 
 | Flag | `run` | `validate` |
 |---|---|---|
-| `--config <file>`, `--set key=value` (repeatable) | yes | yes |
-| `--repository-{kind,url,token}`, `--engine <name>`, `--parameter name=value` (repeatable) | yes | no: rejected as unknown |
+| `--config <file>`, `--set key=value` (repeatable), `--engine <name>` | yes | yes |
+| `--repository-{kind,url,token}`, `--parameter name=value` (repeatable) | yes | no: rejected as unknown |
 | `--output-dir <dir>` | yes | no |
 
 **Signals:** the first SIGINT or SIGTERM cancels the run. Scenarios that have not started are skipped (outcome `skipped`); those running still clean up. A second signal kills the process.
@@ -142,7 +143,7 @@ plugins:
   - `.Values`/`.Execution.Values`, the scenario's shared values.
 - No logic: only fields and the functions `trunc`, `lower`, `upper`, `replace`, `trimPrefix`, `trimSuffix`, `regexQuote` and `printf`. A missing value fails the step, naming it; there is no default. A literal `{{` is written `{{"{{"}}`.
 
-**Git-only sentences:** `the workflow is started on the merge request` and `a workflow should (not) be triggered` need the repository's own CI as the engine (`$ref: repository`). With another engine they fail with `integration.ErrNotGitEngine` when they run. `hecate validate` reports each of them beforehand (`validate: line N: scenario "…": "…": integration: …`) when the default engine (`default: true`) is not the repository's own CI. It has no `--engine`, so an engine chosen only with `run --engine` is not checked; with no default, the repository's own CI runs and there is nothing to report.
+**Git-only sentences:** `the workflow is started on the merge request` and `a workflow should (not) be triggered` need the repository's own CI as the engine (`$ref: repository`). With another engine they fail with `integration.ErrNotGitEngine` when they run. `hecate validate` reports each of them beforehand (`validate: line N: scenario "…": "…": integration: …`) when the engine is not the repository's own CI: the default engine (`default: true`), or the one `--engine` names, as in `run`; an unknown name is an error. With no default and no `--engine`, the repository's own CI runs and there is nothing to report.
 
 **What each provider does not support** (the specification's Service support tab):
 - GitHub: no stage, no job artifacts, no start on a pull request, approvals without variables.
@@ -224,7 +225,7 @@ All paths below are under `cli/`, except in [Extensions and plugins](#extensions
 ### Commands and use cases
 
 - **`internal/cmd`:** each command is a handler (`run`, `validate`) that calls `app.Execute` with a sub-function (`runWith`, `validateWith`), the engine and its use case. The sub-function prints the use case's result.
-  - `sourceFlags` (`--config`, `--set`) are bound on both commands; `targetFlags` (`--repository-*`, `--engine`, `--parameter`) on `run` only. Their `config.Option`s come after the source flags', so they win over `--set`.
+  - `sourceFlags` (`--config`, `--set`) and `engineFlag` (`--engine`) are bound on both commands; `targetFlags` (`--repository-*`, `--parameter`, and the `engineFlag`) on `run` only. Their `config.Option`s come after the source flags', so they win over `--set`.
 - **`internal/usecase`:** `usecase.UseCase[R, O]` is the one contract; each use case is in `internal/usecase/<name>`, with its `Request`/`Result` and a `NewUseCase`.
   - The run use case hands its request to the orchestrator.
   - The validate use case parses with the same `language.Parser` and `orchestrator.Discovery` as the orchestrator. When the selected engine is not the repository's own CI, it reports each step that `integration.GitOnly` matches; it is the one importer of the integration root outside `internal/integration`. `validateWith` indents each further line of a feature's error under it.
@@ -295,9 +296,9 @@ Errors carry their package's prefix: `service:`, `lifecycle:`, `expect:`, `runti
 
 The root holds the language and binds it.
 
-- **`grammar.go`** declares every method's sentence (`Sentence*`) as an expression, such as `job {string} should take at most {duration}`, and the decoders (`decoders()`): `service.ReadVariables`, `ReadArtifacts` and `ReadJobRows`, each a `runtime.WithDecoder`. A `{status}` needs none: `service.Status` implements `UnmarshalText`.
-  - `gitSentences` are the three `GitEngine` sentences; `GitOnly` matches a step's text against them, for validate.
-  - An action that can pass variables has two sentences, `Sentence<X>` and `Sentence<X>WithVariables`, bound to the same method: the first through `withoutVariables` (or a closure), which passes nil.
+- **`grammar.go`** declares every method's sentence (`sentence*`, unexported) as an expression, such as `job {string} should take at most {duration}`, and the decoders (`decoders()`): `service.ReadVariables`, `ReadArtifacts` and `ReadJobRows`, each a `runtime.WithDecoder`. A `{status}` needs none: `service.Status` implements `UnmarshalText`.
+  - `gitBindings` declare the three `GitEngine` sentences once, each with how it binds on a `GitEngine`; `bindToEngine` binds them from it, to `ErrNotGitEngine` on another engine, and `GitOnly` matches a step's text against them, for validate.
+  - An action that can pass variables has two sentences, `sentence<X>` and `sentence<X>WithVariables`, bound to the same method: the first through `withoutVariables` (or a closure), which passes nil.
   - `versionIsStaged`/`versionInIsStaged` map each staging sentence to `VersionIsStaged` with its ecosystem.
 - **`initializer.go`**: the `Initializer` gives each scenario:
   - a `runtime.State` (`runtime.NewState`), sealed except while a step runs;
@@ -367,7 +368,7 @@ An external extension is configured the way Terraform configures a provider. The
 
 `.github/workflows/ci.yaml` filters the changed paths and calls:
 - `plugin-sdk.yaml`: lint with a tidy check, test with coverage, proto drift (`make proto`, then no diff), and a check that no package outside the mock packages links testify or godog;
-- `cli.yaml`: lint with a tidy check, test, build, a check that the binary links no testify, then a CycloneDX SBOM of the binary;
+- `cli.yaml`: lint with a tidy check; tests on Ubuntu and macOS; static binaries for macOS and Linux on amd64 and arm64, cross-compiled on Ubuntu, each checked to link no testify; a smoke run of each binary on its platform (Ubuntu, Ubuntu arm, macOS on Apple silicon and Intel, Amazon Linux 2023 on both architectures: `version`, then `validate` of the integration tests' book); a CycloneDX SBOM per binary. The integration tests run on Ubuntu only. macOS binaries are not signed yet;
 - `integration-test.yaml`: builds the CLI, then runs the integration tests.
 
 A change to `plugin-sdk/` runs all three; a change to `cli/` runs `cli.yaml` and the integration tests; a change to `integration-test/` runs only the integration tests. Every job is one Make target, so a failure reproduces with `make <component>/<target>`.

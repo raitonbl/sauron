@@ -158,7 +158,7 @@ func TestBind(t *testing.T) {
 			want := 0
 			for _, tc := range sentenceCases {
 				m, ok := mocks[tc.api]
-				stepFunc, bound := steps[tc.sentence.Regexp()]
+				stepFunc, bound := steps[tc.sentence.regexp()]
 				want++
 				if !assert.True(t, bound, "%s.%s is not bound", tc.api.Name(), tc.method) {
 					continue
@@ -177,16 +177,16 @@ func TestBind(t *testing.T) {
 func TestBindRejectsBeforeTheMethod(t *testing.T) {
 	tests := []struct {
 		name     string
-		sentence Sentence
+		sentence sentence
 		args     []any
 		wantErr  error
 		wantMsg  string
 	}{
-		{"an unknown workflow status", SentenceWorkflowStatusShouldBe, []any{"DONE"}, service.ErrUnknownStatus, `{status}: step: "DONE" is not a service.Status: service: unknown status`},
-		{"an unknown job status", SentenceJobStatusShouldBe, []any{"build", "DONE"}, service.ErrUnknownStatus, ""},
-		{"variables without a name column", SentenceWorkflowIsStartedOnBranchWithVariables, []any{godogTable([][]string{{"key", "value"}})}, step.ErrTable, ""},
-		{"artifacts without an artifact column", SentenceWorkflowShouldHaveTheArtifacts, []any{godogTable([][]string{{"name"}, {"report"}})}, step.ErrTable, ""},
-		{"a jobs row with an unknown status", SentenceJobsShouldBe, []any{godogTable([][]string{{"name", "status"}, {"build", "DONE"}})}, service.ErrUnknownStatus, ""},
+		{"an unknown workflow status", sentenceWorkflowStatusShouldBe, []any{"DONE"}, service.ErrUnknownStatus, `{status}: step: "DONE" is not a service.Status: service: unknown status`},
+		{"an unknown job status", sentenceJobStatusShouldBe, []any{"build", "DONE"}, service.ErrUnknownStatus, ""},
+		{"variables without a name column", sentenceWorkflowIsStartedOnBranchWithVariables, []any{godogTable([][]string{{"key", "value"}})}, step.ErrTable, ""},
+		{"artifacts without an artifact column", sentenceWorkflowShouldHaveTheArtifacts, []any{godogTable([][]string{{"name"}, {"report"}})}, step.ErrTable, ""},
+		{"a jobs row with an unknown status", sentenceJobsShouldBe, []any{godogTable([][]string{{"name", "status"}, {"build", "DONE"}})}, service.ErrUnknownStatus, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -200,7 +200,7 @@ func TestBindRejectsBeforeTheMethod(t *testing.T) {
 			}
 
 			// Act
-			out := reflect.ValueOf(steps[tt.sentence.Regexp()]).Call(in)
+			out := reflect.ValueOf(steps[tt.sentence.regexp()]).Call(in)
 
 			// Assert
 			err, _ := out[len(out)-1].Interface().(error)
