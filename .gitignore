@@ -251,3 +251,4 @@ coverage.out
 go.work
 go.work.sum
 sbom/
+prompt/
