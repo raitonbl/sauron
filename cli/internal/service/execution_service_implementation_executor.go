@@ -2,8 +2,12 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/cucumber/godog"
 	"github.com/spf13/afero"
@@ -25,7 +29,7 @@ func newExecutor(logger *zap.Logger, initializer integration.Initializer) execut
 	return &defaultExecutorImplementation{logger: logger.Named("executor"), initializer: initializer}
 }
 
-func (e *defaultExecutorImplementation) Execute(ctx context.Context, b batch) (*report, error) {
+func (e *defaultExecutorImplementation) Execute(ctx context.Context, b batch) (_ *report, err error) {
 	run := newRun(b)
 	for _, scenario := range run.stepless {
 		run.recordStepless(scenario)
@@ -33,9 +37,24 @@ func (e *defaultExecutorImplementation) Execute(ctx context.Context, b batch) (*
 	if run.expected == 0 {
 		return run.report(), nil
 	}
+
+	// The feature's folder holds its scenarios' folders; the random suffix keeps every
+	// attempt at the feature file, a retry included, in a folder of its own.
+	dir, err := os.MkdirTemp(b.Root, featureName(b.Feature.Source.Path)+"-*")
+	if err != nil {
+		return nil, fmt.Errorf("executor: feature dir: %w", err)
+	}
+	defer func() {
+		if rmErr := os.RemoveAll(dir); rmErr != nil {
+			err = errors.Join(err, fmt.Errorf("executor: remove feature dir: %w", rmErr))
+		}
+	}()
+
+	feature := integration.Feature{Path: b.Feature.Source.Path, Dir: dir}
+	initializer := decorate(e.initializer, run.recording, skipping(ctx), run.logging, deadline(b.Timeout))
 	suite := godog.TestSuite{
 		Name:                "sauron",
-		ScenarioInitializer: decorate(e.initializer, run.recording, skipping(ctx), run.logging, deadline(b.Timeout)),
+		ScenarioInitializer: func(sc *godog.ScenarioContext) { initializer(feature, sc) },
 		Options: &godog.Options{
 			DefaultContext:  ctx,
 			Strict:          true,
@@ -61,4 +80,9 @@ func (e *defaultExecutorImplementation) Execute(ctx context.Context, b batch) (*
 	}
 
 	return run.report(), nil
+}
+
+// featureName is the base name of the feature file at path, without its extension.
+func featureName(path string) string {
+	return strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 }

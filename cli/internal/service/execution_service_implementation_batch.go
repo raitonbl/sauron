@@ -16,11 +16,12 @@ type executor interface {
 	Execute(ctx context.Context, b batch) (*report, error)
 }
 
-// batch is a collection of features run together, with how to run them. Its scenarios
-// run one after another, in the order written.
+// batch is one feature file and how to run it. Its scenarios run one after another, in
+// the order written.
 type batch struct {
-	// Features are the feature files of the batch.
-	Features []Feature
+	Feature Feature
+	// Root is the run's folder, in which the feature's folder is made.
+	Root string
 	// Logs opens each scenario's execution log; nil discards them.
 	Logs scenarioLogs
 	// Timeout bounds each scenario: its ctx has that deadline from the start of the

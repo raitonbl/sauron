@@ -30,9 +30,9 @@ func decorate(initializer integration.Initializer, decorators ...scenarioDecorat
 // recording records the scenario's result once every other hook has run, from the
 // error godog accumulated: the scenario's and every hook's.
 func (r *run) recording(next integration.Initializer) integration.Initializer {
-	return func(sc *godog.ScenarioContext) {
+	return func(f integration.Feature, sc *godog.ScenarioContext) {
 		var undefined string
-		next(sc)
+		next(f, sc)
 		sc.StepContext().After(func(ctx context.Context, st *godog.Step, status godog.StepResultStatus, _ error) (context.Context, error) {
 			if status == godog.StepUndefined && undefined == "" {
 				undefined = st.Text
@@ -50,14 +50,14 @@ func (r *run) recording(next integration.Initializer) integration.Initializer {
 // is not called, so a skipped scenario opens no log and binds no step.
 func skipping(ctx context.Context) scenarioDecorator {
 	return func(next integration.Initializer) integration.Initializer {
-		return func(sc *godog.ScenarioContext) {
+		return func(f integration.Feature, sc *godog.ScenarioContext) {
 			if err := ctx.Err(); err != nil {
 				sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 					return ctx, fmt.Errorf("%w: %w", errSkipped, err)
 				})
 				return
 			}
-			next(sc)
+			next(f, sc)
 		}
 	}
 }
@@ -66,7 +66,7 @@ func skipping(ctx context.Context) scenarioDecorator {
 // before next's step hooks and its status after them, and closes it once next's After
 // hooks have run.
 func (r *run) logging(next integration.Initializer) integration.Initializer {
-	return func(sc *godog.ScenarioContext) {
+	return func(f integration.Feature, sc *godog.ScenarioContext) {
 		var log io.WriteCloser = nopCloser{io.Discard}
 		opened := false
 		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
@@ -80,7 +80,7 @@ func (r *run) logging(next integration.Initializer) integration.Initializer {
 		sc.StepContext().Before(func(ctx context.Context, st *godog.Step) (context.Context, error) {
 			return ctx, writeLog(log, "step: %s\n", st.Text)
 		})
-		next(sc)
+		next(f, sc)
 		sc.StepContext().After(func(ctx context.Context, _ *godog.Step, status godog.StepResultStatus, _ error) (context.Context, error) {
 			return ctx, writeLog(log, "  %s\n", status)
 		})
@@ -102,7 +102,7 @@ func (r *run) logging(next integration.Initializer) integration.Initializer {
 // cleans up.
 func deadline(timeout time.Duration) scenarioDecorator {
 	return func(next integration.Initializer) integration.Initializer {
-		return func(sc *godog.ScenarioContext) {
+		return func(f integration.Feature, sc *godog.ScenarioContext) {
 			release := context.CancelFunc(func() {})
 			sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 				if timeout > 0 {
@@ -114,7 +114,7 @@ func deadline(timeout time.Duration) scenarioDecorator {
 				release()
 				return context.WithoutCancel(ctx), nil
 			})
-			next(sc)
+			next(f, sc)
 		}
 	}
 }

@@ -68,7 +68,8 @@ Run them from the repo root; the root `Makefile` delegates `make <component>/<ta
 | Service | An outside system a scenario drives (GitLab, GitHub, Argo Workflows): its contracts in `integration/service`, with their building blocks `lifecycle` and `expect`, and the built-in implementations in `builtin/*` (`gitlab`, `github`, `argo`). A built-in implementation is also called a provider. |
 | Lifecycle | What a service keeps for one scenario: the worktree it edits, the runs it follows and what it must undo (`service/lifecycle`). |
 | Driver | One scenario's repository and engine combined, as the vocabulary binds them; it also cleans up after the scenario. |
-| State | One scenario's shared memory: values, the GitRef and the Workflow. Writable only while a step runs. |
+| State | One scenario's shared memory: values, files, the GitRef and the Workflow. Writable only while a step runs. |
+| Scenario file | A file a scenario's steps and plugins share by name, as its path (`GetFile`/`SetFile`). It lives in the scenario's folder, inside its feature file's folder, inside the run's, and is removed when the scenario ends. |
 | Role | The part of the State a component may touch (`RepositoryState`, `EngineState`, `CIState`). |
 | GitRef | What the repository last produced: branch, SHA, event, merge request. |
 | Workflow (run) | The pipeline or workflow execution the engine started or found. |

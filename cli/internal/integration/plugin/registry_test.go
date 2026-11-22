@@ -394,6 +394,7 @@ func TestGrpcRegistryDefinitionsBind(t *testing.T) {
 		wantErr    error
 		wantMsg    string
 		wantValues map[string]any
+		wantFiles  map[string]string
 	}{
 		{name: "the sentence holds", wantValues: map[string]any{"tag": "1.0"}},
 		{name: "the sentence fails", resp: extension.Response{Error: errFailed}, wantErr: errFailed, wantValues: map[string]any{"tag": "1.0"}},
@@ -414,19 +415,47 @@ func TestGrpcRegistryDefinitionsBind(t *testing.T) {
 			wantMsg:    `plugin "registry"`,
 			wantValues: map[string]any{"tag": "1.0"},
 		},
+		{
+			name: "its file changes are applied in order, after the values'",
+			resp: extension.Response{
+				Changes: []extension.Change{{Key: "digest", Value: "sha256:1", Action: extension.ActionSet}},
+				FileChanges: []extension.FileChange{
+					{Name: "log", Path: "/tmp/s/log.txt", Action: extension.ActionSet},
+					{Name: "report", Action: extension.ActionUnset},
+				},
+			},
+			wantValues: map[string]any{"tag": "1.0", "digest": "sha256:1"},
+			wantFiles:  map[string]string{"log": "/tmp/s/log.txt"},
+		},
+		{
+			name:       "a file outside the scenario's folder fails the step",
+			resp:       extension.Response{FileChanges: []extension.FileChange{{Name: "log", Path: "/etc/passwd", Action: extension.ActionSet}}},
+			wantErr:    step.ErrOutsideDir,
+			wantMsg:    `plugin "registry"`,
+			wantValues: map[string]any{"tag": "1.0"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
+			wantFiles := tt.wantFiles
+			if wantFiles == nil {
+				wantFiles = map[string]string{"report": "/tmp/s/report.json"}
+			}
 			shared := runtime.NewState()
+			shared.WithDir("/tmp/s")
 			require.NoError(t, shared.Open())
+			require.NoError(t, shared.SetFile("report", "report.json"))
 			require.NoError(t, shared.Set("tag", "1.0"))
 			require.NoError(t, shared.WithGitRef(ref))
 			require.NoError(t, shared.WithWorkflow(workflow))
 			shared.Seal()
 			ext := &MockBasedExtension{}
 			ext.On("Execute", mock.Anything, extension.Request{
-				Input:     extension.Input{Values: extension.NewValues(map[string]any{"tag": "1.0"}), GitRef: &ref, Workflow: &workflow},
+				Input: extension.Input{
+					Values: extension.NewValues(map[string]any{"tag": "1.0"}), GitRef: &ref, Workflow: &workflow,
+					Files: extension.NewFiles("/tmp/s", map[string]string{"report": "/tmp/s/report.json"}),
+				},
 				Method:    "/acme.v1.Registry/ImageShouldExist",
 				Arguments: []any{"x:1", "internal"},
 			}).Return(tt.resp, tt.err).Once()
@@ -447,6 +476,7 @@ func TestGrpcRegistryDefinitionsBind(t *testing.T) {
 				assert.NoError(t, err)
 			}
 			assert.Equal(t, tt.wantValues, shared.Snapshot())
+			assert.Equal(t, wantFiles, shared.Files())
 			assert.ErrorIs(t, shared.Set("late", "x"), runtime.ErrSealed, "sealed once the step ends")
 			ext.AssertExpectations(t)
 		})
@@ -459,7 +489,7 @@ func TestGrpcRegistryDefinitionsBindBeforeAnyAction(t *testing.T) {
 	shared := runtime.NewState()
 	ext := &MockBasedExtension{}
 	ext.On("Execute", mock.Anything, extension.Request{
-		Input:     extension.Input{Values: extension.NewValues(map[string]any{})},
+		Input:     extension.Input{Values: extension.NewValues(map[string]any{}), Files: extension.NewFiles("", nil)},
 		Method:    "/acme.v1.Registry/ImageShouldExist",
 		Arguments: []any{"x:1"},
 	}).Return(extension.Response{}, nil).Once()
@@ -489,7 +519,7 @@ func TestGrpcRegistryDefinitionsSendTypedValues(t *testing.T) {
 		{Cells: []*messages.PickleTableCell{{Value: "internal"}}},
 	}}
 	ext := &MockBasedExtension{}
-	ext.On("Execute", mock.Anything, extension.Request{Input: extension.Input{Values: extension.NewValues(map[string]any{})}, Method: "/acme.v1.Registry/ImageShouldBeAtMost", Arguments: []any{
+	ext.On("Execute", mock.Anything, extension.Request{Input: extension.Input{Values: extension.NewValues(map[string]any{}), Files: extension.NewFiles("", nil)}, Method: "/acme.v1.Registry/ImageShouldBeAtMost", Arguments: []any{
 		"x:1", step.Size(1_500_000), step.Table{Header: []string{"registry"}, Rows: [][]string{{"internal"}}},
 	}}).Return(extension.Response{}, nil).Once()
 	r := launched("registry", ext, declaration, "/acme.v1.Registry/ImageShouldBeAtMost")

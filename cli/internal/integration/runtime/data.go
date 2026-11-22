@@ -16,6 +16,7 @@ type Source interface {
 	Snapshot() map[string]any
 	GitRef() (step.GitRef, bool)
 	Workflow() (step.Workflow, bool)
+	Files() map[string]string
 }
 
 // data is what dynamic values are filled from, as the State stands: one entry per
@@ -49,17 +50,7 @@ func data(s Source, rc RunContext) (map[string]any, error) {
 		"Values":        values,
 	}
 	if ref, ok := s.GitRef(); ok {
-		git := map[string]any{"Branch": ref.Branch}
-		if ref.SHA != "" {
-			git["Commit"] = map[string]any{"SHA": ref.SHA, "ShortSHA": short(ref.SHA)}
-		}
-		if ref.Event != "" {
-			git["Event"] = string(ref.Event)
-		}
-		if !ref.At.IsZero() {
-			git["At"] = ref.At.Format(time.RFC3339Nano)
-		}
-		out["Git"] = git
+		out["Git"] = gitData(ref)
 		if mr := ref.MergeRequest; mr.ID != 0 {
 			out["MergeRequest"] = map[string]any{"ID": mr.ID, "URL": mr.URL}
 		}
@@ -67,7 +58,29 @@ func data(s Source, rc RunContext) (map[string]any, error) {
 	if w, ok := s.Workflow(); ok {
 		out["Workflow"] = map[string]any{"ID": w.ID, "URL": w.URL}
 	}
+	if files := s.Files(); len(files) > 0 {
+		paths := make(map[string]any, len(files))
+		for name, path := range files {
+			paths[name] = path
+		}
+		out["Files"] = paths
+	}
 	return out, nil
+}
+
+// gitData is the Git namespace of ref, with the fields ref has so far.
+func gitData(ref step.GitRef) map[string]any {
+	git := map[string]any{"Branch": ref.Branch}
+	if ref.SHA != "" {
+		git["Commit"] = map[string]any{"SHA": ref.SHA, "ShortSHA": short(ref.SHA)}
+	}
+	if ref.Event != "" {
+		git["Event"] = string(ref.Event)
+	}
+	if !ref.At.IsZero() {
+		git["At"] = ref.At.Format(time.RFC3339Nano)
+	}
+	return git
 }
 
 func formattedValues(s Source) (map[string]any, error) {
@@ -127,6 +140,7 @@ var dynamicValueDescriptions = map[string]string{
 	".Workflow.ID":                                            "The workflow run the last action started or caused.",
 	".Workflow.URL":                                           "The address of that workflow run.",
 	".Execution.Values.<key>":                                 "A value the scenario's steps and plugins share, written out in the notation.",
+	".Files.<name>":                                           "The absolute path of a file the scenario's steps and plugins share, once one sets it.",
 }
 
 // aliases are the namespaces that repeat another, by the path of what they repeat.
@@ -183,3 +197,5 @@ func (everySource) GitRef() (step.GitRef, bool) {
 }
 
 func (everySource) Workflow() (step.Workflow, bool) { return step.Workflow{ID: "-", URL: "-"}, true }
+
+func (everySource) Files() map[string]string { return map[string]string{"<name>": "-"} }

@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"fmt"
+	"os"
 
 	"github.com/cucumber/godog"
 	"go.uber.org/zap"
@@ -18,8 +19,10 @@ func newInitializer(
 	driver builtin.DriverFactory, rc runtime.RunContext,
 	cfg config.Configuration,
 ) Initializer {
-	return func(sc *godog.ScenarioContext) {
+	return func(f Feature, sc *godog.ScenarioContext) {
 		shared := runtime.NewState()
+		// Registered first, so the scenario has its folder before any other hook runs.
+		sc.Before(makeDir(f, shared))
 		b := runtime.NewBinder(
 			runtime.NewResolver(shared, rc),
 			append(decoders(), runtime.WithStepScope(shared.Open, shared.Seal))...,
@@ -34,6 +37,35 @@ func newInitializer(
 			logger.Error("the scenario could not be bound", zap.Error(err))
 			sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) { return ctx, err })
 		}
+		// Registered last, so the folder goes once everything else cleaned up.
+		sc.After(removeDir(shared))
+	}
+}
+
+// makeDir makes the scenario's folder in its feature's folder and gives it to shared.
+func makeDir(f Feature, shared *runtime.State) godog.BeforeScenarioHook {
+	return func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
+		dir, err := os.MkdirTemp(f.Dir, "scenario-*")
+		if err != nil {
+			return ctx, fmt.Errorf("integration: scenario dir: %w", err)
+		}
+		shared.WithDir(dir)
+		return ctx, nil
+	}
+}
+
+// removeDir removes the scenario's folder and every file in it, whatever the scenario's
+// outcome.
+func removeDir(shared *runtime.State) godog.AfterScenarioHook {
+	return func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
+		dir := shared.Dir()
+		if dir == "" {
+			return ctx, nil
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			return ctx, fmt.Errorf("integration: remove scenario dir: %w", err)
+		}
+		return ctx, nil
 	}
 }
 

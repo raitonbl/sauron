@@ -3,6 +3,7 @@ package runtime
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"sync"
 
@@ -22,11 +23,14 @@ type State struct {
 	values   map[string]any
 	ref      *step.GitRef
 	workflow *step.Workflow
+	// dir is the scenario's folder; files name the files in it.
+	dir   string
+	files map[string]string
 }
 
 // New returns the empty, sealed State of a scenario.
 func NewState() *State {
-	return &State{values: map[string]any{}}
+	return &State{values: map[string]any{}, files: map[string]string{}}
 }
 
 // Open lets a step write. It never fails; it has an error for WithStepScope.
@@ -132,4 +136,52 @@ func (s *State) Workflow() (step.Workflow, bool) {
 		return step.Workflow{}, false
 	}
 	return *s.workflow, true
+}
+
+// WithDir sets the scenario's folder, where its files are written. It is the scenario's
+// setup, made before its first step, so it is not sealed.
+func (s *State) WithDir(dir string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dir = dir
+}
+
+func (s *State) Dir() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dir
+}
+
+func (s *State) GetFile(name string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	path, ok := s.files[name]
+	if !ok {
+		return "", fmt.Errorf("%w: %q", step.ErrNoFile, name)
+	}
+	return path, nil
+}
+
+func (s *State) SetFile(name, path string) error {
+	return s.write(func() error {
+		resolved, err := step.ResolveFile(s.dir, name, path)
+		if err != nil {
+			return err
+		}
+		s.files[name] = resolved
+		return nil
+	})
+}
+
+func (s *State) UnsetFile(name string) error {
+	return s.write(func() error {
+		delete(s.files, name)
+		return nil
+	})
+}
+
+func (s *State) Files() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.files)
 }

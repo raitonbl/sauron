@@ -12,13 +12,12 @@ import (
 	"github.com/cucumber/godog"
 )
 
-// run is the state of one batch: the features handed to godog and the results
-// its hooks record.
+// run is the state of one batch: the feature handed to godog and the results its hooks
+// record.
 type run struct {
 	logs     scenarioLogs
 	features []godog.Feature
-	sources  map[string]Source
-	order    map[string]int
+	source   Source
 	// expected counts the scenarios godog runs: those with at least one step.
 	expected int
 	// stepless are the scenarios without a step, which godog fails before any hook
@@ -30,26 +29,19 @@ type run struct {
 }
 
 func newRun(b batch) *run {
-	r := &run{
-		logs:    b.Logs,
-		sources: make(map[string]Source, len(b.Features)),
-		order:   make(map[string]int, len(b.Features)),
-	}
+	r := &run{logs: b.Logs, source: b.Feature.Source}
 	if r.logs == nil {
 		r.logs = discardLogs{}
 	}
-	for i, feature := range b.Features {
-		// The feature's name becomes each pickle's URI, which maps it back to its source.
-		r.features = append(r.features, godog.Feature{Name: feature.Source.Path, Contents: feature.Contents})
-		r.sources[feature.Source.Path] = feature.Source
-		r.order[feature.Source.Path] = i
-		for _, pickle := range feature.Pickles {
-			if len(pickle.Steps) == 0 {
-				r.stepless = append(r.stepless, Scenario{Source: feature.Source, Pickle: pickle})
-				continue
-			}
-			r.expected++
+	if len(b.Feature.Pickles) > 0 {
+		r.features = []godog.Feature{{Name: b.Feature.Source.Path, Contents: b.Feature.Contents}}
+	}
+	for _, pickle := range b.Feature.Pickles {
+		if len(pickle.Steps) == 0 {
+			r.stepless = append(r.stepless, Scenario{Source: b.Feature.Source, Pickle: pickle})
+			continue
 		}
+		r.expected++
 	}
 	return r
 }
@@ -108,16 +100,15 @@ func (r *run) recordStepless(scenario Scenario) {
 }
 
 func (r *run) scenario(p *godog.Scenario) Scenario {
-	return Scenario{Source: r.sources[p.Uri], Pickle: p}
+	return Scenario{Source: r.source, Pickle: p}
 }
 
-// report orders the results as the features and their scenarios are written, whatever
-// order concurrent scenarios finished in.
+// report orders the results as the scenarios are written, whatever order they finished
+// in.
 func (r *run) report() *report {
 	results := slices.Clone(r.results)
 	slices.SortStableFunc(results, func(a, b ScenarioResult) int {
 		return cmp.Or(
-			cmp.Compare(r.order[a.Scenario.Uri], r.order[b.Scenario.Uri]),
 			cmp.Compare(a.Scenario.Line(), b.Scenario.Line()),
 			strings.Compare(strings.Join(a.Scenario.AstNodeIds, ","), strings.Join(b.Scenario.AstNodeIds, ",")),
 		)

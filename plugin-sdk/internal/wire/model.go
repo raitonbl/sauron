@@ -11,6 +11,9 @@ type Input struct {
 	GitRef *step.GitRef
 	// Workflow is nil before an action started or caused one.
 	Workflow *step.Workflow
+	// Files are the scenario's files. Changes made through them come back to Sauron
+	// with the response and are applied after the values' changes.
+	Files *Files
 }
 
 type Request struct {
@@ -30,6 +33,9 @@ type Response struct {
 	// Changes are changes to the shared values, applied by Sauron in order after those
 	// made through the request's Values.
 	Changes []Change
+	// FileChanges are changes to the files, applied by Sauron in order after those made
+	// through the request's Files.
+	FileChanges []FileChange
 }
 
 // Action is what a Change does.
@@ -44,5 +50,12 @@ const (
 type Change struct {
 	Key    string
 	Value  any
+	Action Action
+}
+
+// FileChange is one change to the files. Path is unset for ActionUnset.
+type FileChange struct {
+	Name   string
+	Path   string
 	Action Action
 }

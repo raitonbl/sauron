@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -162,4 +163,128 @@ func TestStateReads(t *testing.T) {
 	assert.True(t, workflowAfter)
 	assert.Equal(t, ref, gotRef)
 	assert.Equal(t, workflow, gotWorkflow)
+}
+
+func TestStateFiles(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "scenario")
+	tests := []struct {
+		name      string
+		dir       string
+		sealed    bool
+		write     func(*State) error
+		wantErr   error
+		wantFiles map[string]string
+	}{
+		{
+			name:      "a file, while a step runs, is resolved in the folder",
+			dir:       dir,
+			write:     func(s *State) error { return s.SetFile("report", "out/report.json") },
+			wantFiles: map[string]string{"report": filepath.Join(dir, "out", "report.json")},
+		},
+		{
+			name:      "a file, once sealed",
+			dir:       dir,
+			sealed:    true,
+			write:     func(s *State) error { return s.SetFile("report", "report.json") },
+			wantErr:   ErrSealed,
+			wantFiles: map[string]string{},
+		},
+		{
+			name:      "an unset file, once sealed",
+			dir:       dir,
+			sealed:    true,
+			write:     func(s *State) error { return s.UnsetFile("report") },
+			wantErr:   ErrSealed,
+			wantFiles: map[string]string{},
+		},
+		{
+			name: "an unset file, while a step runs",
+			dir:  dir,
+			write: func(s *State) error {
+				if err := s.SetFile("report", "report.json"); err != nil {
+					return err
+				}
+				return s.UnsetFile("report")
+			},
+			wantFiles: map[string]string{},
+		},
+		{
+			name:      "a file outside the folder",
+			dir:       dir,
+			write:     func(s *State) error { return s.SetFile("report", "../report.json") },
+			wantErr:   step.ErrOutsideDir,
+			wantFiles: map[string]string{},
+		},
+		{
+			name:      "a file before the scenario has a folder",
+			write:     func(s *State) error { return s.SetFile("report", "report.json") },
+			wantErr:   step.ErrOutsideDir,
+			wantFiles: map[string]string{},
+		},
+		{
+			name:      "a name that is not a key",
+			dir:       dir,
+			write:     func(s *State) error { return s.SetFile("my-report", "report.json") },
+			wantErr:   step.ErrKey,
+			wantFiles: map[string]string{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			s := NewState()
+			s.WithDir(tt.dir)
+			require.NoError(t, s.Open())
+			if tt.sealed {
+				s.Seal()
+			}
+
+			// Act
+			err := tt.write(s)
+
+			// Assert
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.wantFiles, s.Files())
+			assert.Equal(t, tt.dir, s.Dir())
+		})
+	}
+}
+
+func TestStateGetFile(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	s := NewState()
+	s.WithDir(dir)
+	require.NoError(t, s.Open())
+	require.NoError(t, s.SetFile("report", "report.json"))
+	s.Seal()
+
+	// Act
+	got, err := s.GetFile("report")
+	_, missing := s.GetFile("log")
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, "report.json"), got)
+	assert.ErrorIs(t, missing, step.ErrNoFile)
+}
+
+func TestStateFilesAreCopied(t *testing.T) {
+	// Arrange
+	s := NewState()
+	s.WithDir(t.TempDir())
+	require.NoError(t, s.Open())
+	require.NoError(t, s.SetFile("report", "report.json"))
+
+	// Act
+	s.Files()["report"] = "/elsewhere"
+
+	// Assert
+	got, err := s.GetFile("report")
+	require.NoError(t, err)
+	assert.NotEqual(t, "/elsewhere", got)
 }

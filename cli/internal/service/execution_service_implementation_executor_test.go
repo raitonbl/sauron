@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
+
+	"github.com/delfimarime/sauron/cli/internal/integration"
 )
 
 var (
@@ -103,7 +107,6 @@ func (w want) assert(t *testing.T, got ScenarioResult) {
 
 func TestExecute(t *testing.T) {
 	a := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n    Then c\n")
-	b := newFeature(t, "b.feature", "Feature: b\n  Scenario: three\n    Given d\n")
 	oneStep := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n")
 	stepless := newFeature(t, "empty.feature", "Feature: a\n  Scenario: empty\n")
 	mixed := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: empty\n  Scenario: two\n    Given b\n")
@@ -125,7 +128,7 @@ func TestExecute(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		features    []Feature
+		feature     Feature
 		timeout     time.Duration
 		withoutLogs bool
 		setup       func(t *testing.T, logs *MockBasedLogs, hooks *MockBasedInitializer)
@@ -133,36 +136,38 @@ func TestExecute(t *testing.T) {
 		wantErr     string
 	}{
 		{
-			name:     "nothing to run",
-			features: nil,
-			want:     nil,
+			name: "nothing to run",
+			want: nil,
 		},
 		{
-			name:     "every undefined step errors its scenario, in the order written",
-			features: []Feature{a, b},
+			name:    "every undefined step errors its scenario, in the order written",
+			feature: a,
 			want: []want{
 				undefinedA,
 				{name: "two", outcome: OutcomeErrored, errs: []error{ErrNotImplemented}, contains: []string{`executor: step not implemented: "b"`}},
-				{name: "three", outcome: OutcomeErrored, errs: []error{ErrNotImplemented}},
 			},
 		},
 		{
 			name:        "without logs, they are discarded",
-			features:    []Feature{oneStep, stepless},
+			feature:     mixed,
 			withoutLogs: true,
-			want:        []want{undefinedA, {name: "empty", outcome: OutcomeErrored, errs: []error{errNoSteps}}},
+			want: []want{
+				undefinedA,
+				{name: "empty", outcome: OutcomeErrored, errs: []error{errNoSteps}},
+				{name: "two", outcome: OutcomeErrored, errs: []error{ErrNotImplemented}},
+			},
 		},
 		{
-			name:     "logs each step and its status",
-			features: []Feature{oneStep},
+			name:    "logs each step and its status",
+			feature: oneStep,
 			setup: func(t *testing.T, logs *MockBasedLogs, _ *MockBasedInitializer) {
 				logs.On("Open", named("one")).Return(newLog(t, nil, write{text: "step: a\n"}, write{text: "  undefined\n"}), nil).Once()
 			},
 			want: []want{undefinedA},
 		},
 		{
-			name:     "runs the hooks around the scenario and its step",
-			features: []Feature{oneStep},
+			name:    "runs the hooks around the scenario and its step",
+			feature: oneStep,
 			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *MockBasedInitializer) {
 				mock.InOrder(
 					hooks.On("BeforeScenario", mock.Anything, "one").Return(nil).Once(),
@@ -174,80 +179,80 @@ func TestExecute(t *testing.T) {
 			want: []want{undefinedA},
 		},
 		{
-			name:     "a before scenario hook fails the scenario",
-			features: []Feature{oneStep},
+			name:    "a before scenario hook fails the scenario",
+			feature: oneStep,
 			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *MockBasedInitializer) {
 				hooks.On("BeforeScenario", mock.Anything, mock.Anything).Return(errHook).Once()
 			},
 			want: []want{{name: "one", outcome: OutcomeFailed, errs: []error{errHook}}},
 		},
 		{
-			name:     "a before step hook fails the scenario",
-			features: []Feature{oneStep},
+			name:    "a before step hook fails the scenario",
+			feature: oneStep,
 			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *MockBasedInitializer) {
 				hooks.On("BeforeStep", mock.Anything, mock.Anything).Return(errHook).Once()
 			},
 			want: []want{{name: "one", outcome: OutcomeFailed, errs: []error{errHook}}},
 		},
 		{
-			name:     "an after step hook error is kept with the undefined step",
-			features: []Feature{oneStep},
+			name:    "an after step hook error is kept with the undefined step",
+			feature: oneStep,
 			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *MockBasedInitializer) {
 				hooks.On("AfterStep", mock.Anything, mock.Anything, mock.Anything).Return(errHook).Once()
 			},
 			want: afterUndefinedA(errHook.Error()),
 		},
 		{
-			name:     "an after scenario hook error is kept with the undefined step",
-			features: []Feature{oneStep},
+			name:    "an after scenario hook error is kept with the undefined step",
+			feature: oneStep,
 			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *MockBasedInitializer) {
 				hooks.On("AfterScenario", mock.Anything, mock.Anything, mock.Anything).Return(errHook).Once()
 			},
 			want: afterUndefinedA(errHook.Error()),
 		},
 		{
-			name:     "a log that cannot be opened errors the scenario",
-			features: []Feature{oneStep},
+			name:    "a log that cannot be opened errors the scenario",
+			feature: oneStep,
 			setup: func(_ *testing.T, logs *MockBasedLogs, _ *MockBasedInitializer) {
 				logs.On("Open", named("one")).Return(nil, errOpen).Once()
 			},
 			want: setupErr(errOpen.Error()),
 		},
 		{
-			name:     "a step that cannot be logged errors the scenario",
-			features: []Feature{oneStep},
+			name:    "a step that cannot be logged errors the scenario",
+			feature: oneStep,
 			setup: func(t *testing.T, logs *MockBasedLogs, _ *MockBasedInitializer) {
 				logs.On("Open", named("one")).Return(newLog(t, nil, write{text: "step: a\n", err: errWrite}, write{text: "  failed\n"}), nil).Once()
 			},
 			want: setupErr("write log: disk full"),
 		},
 		{
-			name:     "a step status that cannot be logged is kept with the undefined step",
-			features: []Feature{oneStep},
+			name:    "a step status that cannot be logged is kept with the undefined step",
+			feature: oneStep,
 			setup: func(t *testing.T, logs *MockBasedLogs, _ *MockBasedInitializer) {
 				logs.On("Open", named("one")).Return(newLog(t, nil, write{text: "step: a\n"}, write{text: "  undefined\n", err: errWrite}), nil).Once()
 			},
 			want: afterUndefinedA("write log: disk full"),
 		},
 		{
-			name:     "a log that cannot be closed is kept with the undefined step",
-			features: []Feature{oneStep},
+			name:    "a log that cannot be closed is kept with the undefined step",
+			feature: oneStep,
 			setup: func(t *testing.T, logs *MockBasedLogs, _ *MockBasedInitializer) {
 				logs.On("Open", named("one")).Return(newLog(t, errClose, write{text: "step: a\n"}, write{text: "  undefined\n"}), nil).Once()
 			},
 			want: afterUndefinedA("close log: cannot close"),
 		},
 		{
-			name:     "a scenario without steps errors and is logged",
-			features: []Feature{stepless},
+			name:    "a scenario without steps errors and is logged",
+			feature: stepless,
 			setup: func(t *testing.T, logs *MockBasedLogs, _ *MockBasedInitializer) {
 				logs.On("Open", named("empty")).Return(newLog(t, nil, write{text: "no steps\n"}), nil).Once()
 			},
 			want: []want{{name: "empty", outcome: OutcomeErrored, errs: []error{errNoSteps}, contains: []string{`executor: scenario has no steps: "empty"`}}},
 		},
 		{
-			name:     "a scenario without steps keeps its place among the others",
-			features: []Feature{mixed},
+			name:    "a scenario without steps keeps its place among the others",
+			feature: mixed,
 			want: []want{
 				undefinedA,
 				{name: "empty", outcome: OutcomeErrored, errs: []error{errNoSteps}},
@@ -255,33 +260,33 @@ func TestExecute(t *testing.T) {
 			},
 		},
 		{
-			name:     "a scenario without steps whose log cannot be opened",
-			features: []Feature{stepless},
+			name:    "a scenario without steps whose log cannot be opened",
+			feature: stepless,
 			setup: func(_ *testing.T, logs *MockBasedLogs, _ *MockBasedInitializer) {
 				logs.On("Open", named("empty")).Return(nil, errOpen).Once()
 			},
 			want: steplessErr(errOpen.Error()),
 		},
 		{
-			name:     "a scenario without steps whose log cannot be written",
-			features: []Feature{stepless},
+			name:    "a scenario without steps whose log cannot be written",
+			feature: stepless,
 			setup: func(t *testing.T, logs *MockBasedLogs, _ *MockBasedInitializer) {
 				logs.On("Open", named("empty")).Return(newLog(t, nil, write{text: "no steps\n", err: errWrite}), nil).Once()
 			},
 			want: steplessErr("write log: disk full"),
 		},
 		{
-			name:     "a scenario without steps whose log cannot be closed",
-			features: []Feature{stepless},
+			name:    "a scenario without steps whose log cannot be closed",
+			feature: stepless,
 			setup: func(t *testing.T, logs *MockBasedLogs, _ *MockBasedInitializer) {
 				logs.On("Open", named("empty")).Return(newLog(t, errClose, write{text: "no steps\n"}), nil).Once()
 			},
 			want: steplessErr("close log: cannot close"),
 		},
 		{
-			name:     "a timeout bounds the scenario, not its AfterScenario hooks",
-			features: []Feature{oneStep},
-			timeout:  time.Hour,
+			name:    "a timeout bounds the scenario, not its AfterScenario hooks",
+			feature: oneStep,
+			timeout: time.Hour,
 			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *MockBasedInitializer) {
 				hooks.On("BeforeStep", mock.MatchedBy(hasDeadline(true)), mock.Anything).Return(nil).Once()
 				hooks.On("AfterScenario", mock.MatchedBy(func(ctx context.Context) bool {
@@ -291,17 +296,17 @@ func TestExecute(t *testing.T) {
 			want: []want{undefinedA},
 		},
 		{
-			name:     "no timeout, no deadline",
-			features: []Feature{oneStep},
+			name:    "no timeout, no deadline",
+			feature: oneStep,
 			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *MockBasedInitializer) {
 				hooks.On("BeforeStep", mock.MatchedBy(hasDeadline(false)), mock.Anything).Return(nil).Once()
 			},
 			want: []want{undefinedA},
 		},
 		{
-			name:     "a scenario godog did not run fails the batch",
-			features: []Feature{unrun},
-			wantErr:  "executor: godog ran 1 of 2 scenarios",
+			name:    "a scenario godog did not run fails the batch",
+			feature: unrun,
+			wantErr: "executor: godog ran 1 of 2 scenarios",
 		},
 	}
 	for _, tt := range tests {
@@ -312,7 +317,7 @@ func TestExecute(t *testing.T) {
 				tt.setup(t, logs, hooks)
 			}
 			allow(logs, hooks)
-			b := batch{Features: tt.features, Logs: logs, Timeout: tt.timeout}
+			b := batch{Feature: tt.feature, Root: t.TempDir(), Logs: logs, Timeout: tt.timeout}
 			if tt.withoutLogs {
 				b.Logs = nil
 			}
@@ -347,7 +352,7 @@ func TestExecuteCancelledBeforeStart(t *testing.T) {
 	allow(logs, hooks)
 
 	// Act
-	report, err := newExecutor(zap.NewNop(), hooks.Initialize).Execute(ctx, batch{Features: []Feature{a}, Logs: logs})
+	report, err := newExecutor(zap.NewNop(), hooks.Initialize).Execute(ctx, batch{Feature: a, Root: t.TempDir(), Logs: logs})
 
 	// Assert
 	require.NoError(t, err)
@@ -376,7 +381,7 @@ func TestExecuteCancelledWhileRunning(t *testing.T) {
 	allow(logs, hooks)
 
 	// Act
-	report, err := newExecutor(zap.NewNop(), hooks.Initialize).Execute(ctx, batch{Features: []Feature{feature}, Logs: logs})
+	report, err := newExecutor(zap.NewNop(), hooks.Initialize).Execute(ctx, batch{Feature: feature, Root: t.TempDir(), Logs: logs})
 
 	// Assert
 	require.NoError(t, err)
@@ -427,4 +432,44 @@ func TestRecord(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestExecuteFeatureDir(t *testing.T) {
+	feature := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n")
+
+	t.Run("each attempt at a feature file gets a folder of its own", func(t *testing.T) {
+		// Arrange
+		root := t.TempDir()
+		var dirs []string
+		initializer := func(f integration.Feature, _ *godog.ScenarioContext) { dirs = append(dirs, f.Dir) }
+		exec := newExecutor(zap.NewNop(), initializer)
+
+		// Act
+		for range 2 {
+			_, err := exec.Execute(t.Context(), batch{Feature: feature, Root: root})
+			require.NoError(t, err)
+		}
+
+		// Assert
+		require.Len(t, dirs, 2)
+		assert.NotEqual(t, dirs[0], dirs[1])
+		for _, dir := range dirs {
+			assert.Equal(t, root, filepath.Dir(dir))
+			assert.True(t, strings.HasPrefix(filepath.Base(dir), "a-"), dir)
+			assert.NoDirExists(t, dir)
+		}
+	})
+
+	t.Run("a folder that cannot be made fails the batch before any scenario", func(t *testing.T) {
+		// Arrange
+		called := false
+		initializer := func(integration.Feature, *godog.ScenarioContext) { called = true }
+
+		// Act
+		_, err := newExecutor(zap.NewNop(), initializer).Execute(t.Context(), batch{Feature: feature, Root: filepath.Join(t.TempDir(), "missing")})
+
+		// Assert
+		require.ErrorContains(t, err, "executor: feature dir")
+		assert.False(t, called)
+	})
 }

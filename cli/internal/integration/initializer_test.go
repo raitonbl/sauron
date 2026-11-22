@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -12,6 +15,7 @@ import (
 	"github.com/cucumber/godog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
@@ -187,8 +191,11 @@ func TestNewInitializer(t *testing.T) {
 				sources = append(sources, tt.plugins(t, typesOf(t, tt.cfg))...)
 			}
 			catalog := loaded(t, tt.cfg, sources...)
+			featureDir := t.TempDir()
 			suite := godog.TestSuite{
-				ScenarioInitializer: newInitializer(zap.NewNop(), catalog, drivers, rc, tt.cfg),
+				ScenarioInitializer: func(sc *godog.ScenarioContext) {
+					newInitializer(zap.NewNop(), catalog, drivers, rc, tt.cfg)(Feature{Path: "bound.feature", Dir: featureDir}, sc)
+				},
 				Options: &godog.Options{
 					DefaultContext:  t.Context(),
 					Strict:          true,
@@ -205,8 +212,80 @@ func TestNewInitializer(t *testing.T) {
 			// Assert
 			assert.Equal(t, tt.wantStatus, status)
 			mock.AssertExpectationsForObjects(t, partsOf(driver)...)
+			entries, err := os.ReadDir(featureDir)
+			require.NoError(t, err)
+			assert.Empty(t, entries, "the scenario's folder is removed, whatever its outcome")
 		})
 	}
+}
+
+func TestNewInitializerScenarioDir(t *testing.T) {
+	t.Run("the folder outlives the driver's cleanup", func(t *testing.T) {
+		// Arrange
+		featureDir := t.TempDir()
+		var during []os.DirEntry
+		c := &MockBasedCleaner{}
+		c.On("Cleanup", mock.Anything, mock.Anything).Run(func(mock.Arguments) {
+			during, _ = os.ReadDir(featureDir)
+		}).Return(nil).Once()
+		repo := &servicemock.MockBasedRepository{}
+		repo.On("Project", mock.Anything, "group/x").Return(nil, nil).Once()
+		driver := struct {
+			service.Repository
+			service.Engine
+			Cleaner
+		}{repo, &servicemock.MockBasedEngine{}, c}
+
+		// Act
+		status := runScenario(t, Feature{Path: "a.feature", Dir: featureDir}, driver, failingFeature)
+
+		// Assert
+		assert.Equal(t, 0, status)
+		require.Len(t, during, 1)
+		assert.True(t, strings.HasPrefix(during[0].Name(), "scenario-"), during[0].Name())
+		entries, err := os.ReadDir(featureDir)
+		require.NoError(t, err)
+		assert.Empty(t, entries)
+	})
+
+	t.Run("a folder that cannot be made fails the scenario", func(t *testing.T) {
+		// Arrange
+		c := &MockBasedCleaner{}
+		c.On("Cleanup", mock.Anything, mock.Anything).Return(nil).Maybe()
+		driver := struct {
+			service.Repository
+			service.Engine
+			Cleaner
+		}{&servicemock.MockBasedRepository{}, &servicemock.MockBasedEngine{}, c}
+
+		// Act
+		status := runScenario(t, Feature{Path: "a.feature", Dir: filepath.Join(t.TempDir(), "missing")}, driver, failingFeature)
+
+		// Assert
+		assert.Equal(t, 1, status)
+	})
+}
+
+// runScenario runs feature, every scenario of f, on driver and returns godog's status.
+func runScenario(t *testing.T, f Feature, driver builtin.Driver, feature string) int {
+	t.Helper()
+	drivers := func(service.CIState) (builtin.Driver, error) { return driver, nil }
+	cfg := config.Configuration{}
+	catalog := loaded(t, cfg, coreSource{})
+	suite := godog.TestSuite{
+		ScenarioInitializer: func(sc *godog.ScenarioContext) {
+			newInitializer(zap.NewNop(), catalog, drivers, rc, cfg)(f, sc)
+		},
+		Options: &godog.Options{
+			DefaultContext:  t.Context(),
+			Strict:          true,
+			Format:          "progress",
+			Output:          io.Discard,
+			FeatureContents: []godog.Feature{{Name: f.Path, Contents: []byte(feature)}},
+			FS:              fstest.MapFS{},
+		},
+	}
+	return suite.Run()
 }
 
 // partsOf returns the values a test driver, a struct of interfaces, is made of.
