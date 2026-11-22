@@ -1,6 +1,7 @@
 package app
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/alitto/pond/v2"
@@ -18,7 +19,8 @@ func TestNewPool(t *testing.T) {
 		concurrency int
 		want        int
 	}{
-		{name: "one task at a time below 1", concurrency: 0, want: 1},
+		{name: "one task per CPU at 0", concurrency: 0, want: runtime.GOMAXPROCS(0)},
+		{name: "one task per CPU below 0", concurrency: -1, want: runtime.GOMAXPROCS(0)},
 		{name: "one task at a time", concurrency: 1, want: 1},
 		{name: "as many tasks at once as the configuration says", concurrency: 4, want: 4},
 	}

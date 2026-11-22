@@ -132,7 +132,7 @@ spec:
 - With neither, the repository's own CI runs.
 
 **`execution`**
-- `concurrency`: feature files run at once (default 1); the scenarios of one feature file always run one after another.
+- `concurrency`: feature files run at once (default 1; 0 or below means one per CPU, `GOMAXPROCS`); the scenarios of one feature file always run one after another.
 - `scenario_timeout`: how long a scenario may take (default 30m).
 - `post_execution_cleanup.enabled` (default true): whether the merge requests a scenario opened are closed once it has run; one it names with `the merge request {int} is open` is never closed. The rest of the cleanup always happens, passed or failed, timed out or interrupted: the new branches are deleted, and unfinished pipelines, workflow runs and Argo workflows are cancelled or stopped. A commit on an existing branch is never undone.
 

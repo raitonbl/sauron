@@ -29,8 +29,8 @@ type Execution struct {
 	// at most`).
 	ScenarioTimeout      time.Duration `mapstructure:"scenario_timeout"`
 	PostExecutionCleanup Cleanup       `mapstructure:"post_execution_cleanup"`
-	// Concurrency is how many feature files run at once, each on the application's pool;
-	// the scenarios of one feature file always run one after another.
+	// Concurrency is how many feature files run at once on the application's pool, one per
+	// CPU at 0 or below; the scenarios of one feature file always run one after another.
 	Concurrency int `mapstructure:"concurrency"`
 }
 
