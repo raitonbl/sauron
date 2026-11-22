@@ -13,9 +13,11 @@ import (
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
 
-// ErrNotGitEngine fails a sentence only the repository's own CI carries out, when the
-// engine is another one.
-var ErrNotGitEngine = errors.New("integration: the sentence needs the repository's CI as the engine: `$ref: repository`")
+var (
+	// ErrNotGitEngine fails a sentence only the repository's own CI carries out, when the
+	// engine is another one.
+	ErrNotGitEngine = errors.New("integration: the sentence needs the repository's CI as the engine: `$ref: repository`")
+)
 
 type stepRegistry interface {
 	Step(expr, stepFunc any)
@@ -80,10 +82,12 @@ func bindToEngine(sc stepRegistry, e workflow.Engine) {
 	sc.Step(SentenceJobLogShouldMatch.Bind(e.JobLogShouldMatch))
 	sc.Step(SentenceJobShouldHaveAnArtifact.Bind(e.JobShouldHaveAnArtifact))
 	sc.Step(SentenceJobShouldHaveTheArtifacts.Bind(e.JobShouldHaveTheArtifacts))
+
 	not := e.Not()
 	sc.Step(SentenceNoJobShouldExist.Bind(not.JobShouldExist))
 	sc.Step(SentenceJobLogShouldNotContain.Bind(not.JobLogShouldContain))
 	sc.Step(SentenceJobLogShouldNotMatch.Bind(not.JobLogShouldMatch))
+
 	g, ok := e.(workflow.GitEngine)
 	if !ok {
 		sc.Step(SentenceWorkflowIsStartedOnMergeRequest.Bind(func(ctx context.Context) (context.Context, error) {
