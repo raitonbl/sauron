@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
-	"github.com/delfimarime/hecate/cli/internal/integration/state"
+	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
@@ -40,7 +40,7 @@ func newEngine(t *testing.T) (*Engine, *MockBasedClient) {
 }
 
 // newEngineOn is newEngine on the scenario State s.
-func newEngineOn(t *testing.T, s *state.State) (*Engine, *MockBasedClient) {
+func newEngineOn(t *testing.T, s *runtime.State) (*Engine, *MockBasedClient) {
 	c := &MockBasedClient{}
 	c.Test(t)
 	t.Cleanup(func() { c.AssertExpectations(t) })
@@ -51,7 +51,7 @@ func newEngineOn(t *testing.T, s *state.State) (*Engine, *MockBasedClient) {
 func newWorkflowEngine(t *testing.T) (*Engine, *MockBasedClient) {
 	e, c := newEngine(t)
 	require.NoError(t, e.Started(testWorkflow, "", ""))
-	e.state.undo = undo.Stack{} // as if an earlier test step had created it
+	e.state.undo = lifecycle.Undo{} // as if an earlier test step had created it
 	return e, c
 }
 
@@ -100,7 +100,7 @@ func TestEngineImplementsTheContract(t *testing.T) {
 	var got any = e
 
 	// Assert
-	assert.Implements(t, (*provider.Engine)(nil), got)
+	assert.Implements(t, (*service.Engine)(nil), got)
 }
 
 func TestEngineRejectsCanceled(t *testing.T) {
@@ -120,7 +120,7 @@ func TestEngineRejectsAStage(t *testing.T) {
 	e, _ := newWorkflowEngine(t)
 
 	// Act
-	err := e.JobsShouldBe(t.Context(), []provider.JobRow{{Name: "build", Stage: "test"}})
+	err := e.JobsShouldBe(t.Context(), []service.JobRow{{Name: "build", Stage: "test"}})
 
 	// Assert
 	require.ErrorIs(t, err, ErrUnsupported)
@@ -183,7 +183,7 @@ func TestRecorderRecordUndoesTheRunningWorkflow(t *testing.T) {
 			tt.setup(c)
 
 			// Act
-			err := e.Cleanup(t.Context(), undo.Options{})
+			err := e.Cleanup(t.Context(), lifecycle.UndoOptions{})
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -208,9 +208,9 @@ func TestEngineIgnoresGitEvents(t *testing.T) {
 }
 
 // openState returns a scenario's State, open as while a step runs.
-func openState(t *testing.T) *state.State {
+func openState(t *testing.T) *runtime.State {
 	t.Helper()
-	s := state.New()
+	s := runtime.NewState()
 	require.NoError(t, s.Open())
 	return s
 }

@@ -12,8 +12,7 @@ import (
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/worktree"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
@@ -79,10 +78,10 @@ func TestHostMergeRequest(t *testing.T) {
 	tests := []struct {
 		name  string
 		state string
-		want  worktree.MergeRequest
+		want  lifecycle.MergeRequest
 	}{
-		{name: "an open merge request", state: "opened", want: worktree.MergeRequest{ID: 42, SourceBranch: "feature", Open: true, State: "opened", SHA: testSHA, At: created}},
-		{name: "a merged one", state: "merged", want: worktree.MergeRequest{ID: 42, SourceBranch: "feature", State: "merged", SHA: testSHA, At: created}},
+		{name: "an open merge request", state: "opened", want: lifecycle.MergeRequest{ID: 42, SourceBranch: "feature", Open: true, State: "opened", SHA: testSHA, At: created}},
+		{name: "a merged one", state: "merged", want: lifecycle.MergeRequest{ID: 42, SourceBranch: "feature", State: "merged", SHA: testSHA, At: created}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -117,11 +116,11 @@ func TestHostOpenMergeRequest(t *testing.T) {
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, worktree.MergeRequest{ID: 12, SourceBranch: "develop", Open: true, State: "opened", SHA: testSHA, At: created}, got)
+	assert.Equal(t, lifecycle.MergeRequest{ID: 12, SourceBranch: "develop", Open: true, State: "opened", SHA: testSHA, At: created}, got)
 	tc.MockMergeRequests.EXPECT().
 		UpdateMergeRequest(testProject.ID, int64(12), &gl.UpdateMergeRequestOptions{StateEvent: new("close")}, gomock.Any()).
 		Return(&gl.MergeRequest{}, &gl.Response{}, nil)
-	require.NoError(t, r.Cleanup(t.Context(), undo.Options{MergeRequests: true}), "cleanup closes the merge request")
+	require.NoError(t, r.Cleanup(t.Context(), lifecycle.UndoOptions{MergeRequests: true}), "cleanup closes the merge request")
 }
 
 func TestHostRead(t *testing.T) {
@@ -145,7 +144,7 @@ func TestHostRead(t *testing.T) {
 
 			// Assert
 			require.NoError(t, err)
-			assert.Equal(t, worktree.File{Exists: true, Content: "1.0.0", Version: lastCommit}, got)
+			assert.Equal(t, lifecycle.File{Exists: true, Content: "1.0.0", Version: lastCommit}, got)
 		})
 	}
 }
@@ -167,10 +166,10 @@ func TestHostStat(t *testing.T) {
 	tests := []struct {
 		name    string
 		err     error
-		want    worktree.File
+		want    lifecycle.File
 		wantErr error
 	}{
-		{name: "a file that exists", want: worktree.File{Exists: true, Version: lastCommit}},
+		{name: "a file that exists", want: lifecycle.File{Exists: true, Version: lastCommit}},
 		{name: "a file that does not", err: gl.ErrNotFound},
 		{name: "GitLab fails", err: errGitLab, wantErr: errGitLab},
 	}
@@ -192,7 +191,7 @@ func TestHostStat(t *testing.T) {
 }
 
 func TestHostCommit(t *testing.T) {
-	changes := []worktree.Change{
+	changes := []lifecycle.Change{
 		{Path: "VERSION", Content: "2.0.0", Exists: true, Version: lastCommit},
 		{Path: "NOTES", Content: "hi", Exists: true},
 		{Path: "README.md", Content: "new"},
@@ -222,7 +221,7 @@ func TestHostCommit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			r, tc := newRepository(t)
-			want := &gl.CreateCommitOptions{Branch: new("develop"), StartBranch: tt.wantStart, CommitMessage: new(worktree.CommitMessage), Actions: actions}
+			want := &gl.CreateCommitOptions{Branch: new("develop"), StartBranch: tt.wantStart, CommitMessage: new(lifecycle.CommitMessage), Actions: actions}
 			tc.MockCommits.EXPECT().CreateCommit(testProject.ID, want, gomock.Any()).Return(&gl.Commit{ID: testSHA, CreatedAt: &created}, &gl.Response{}, nil)
 
 			// Act
@@ -230,9 +229,9 @@ func TestHostCommit(t *testing.T) {
 
 			// Assert
 			require.NoError(t, err)
-			assert.Equal(t, worktree.Commit{SHA: testSHA, At: created}, got)
+			assert.Equal(t, lifecycle.Commit{SHA: testSHA, At: created}, got)
 			tt.wantUndo(tc)
-			require.NoError(t, r.Cleanup(t.Context(), undo.Options{}))
+			require.NoError(t, r.Cleanup(t.Context(), lifecycle.UndoOptions{}))
 		})
 	}
 }
@@ -247,7 +246,7 @@ func TestHostCommitFails(t *testing.T) {
 
 	// Assert
 	require.ErrorIs(t, err, errGitLab)
-	require.NoError(t, r.Cleanup(t.Context(), undo.Options{}), "nothing to undo")
+	require.NoError(t, r.Cleanup(t.Context(), lifecycle.UndoOptions{}), "nothing to undo")
 }
 
 func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
@@ -260,7 +259,7 @@ func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
 	want := &gl.CreateCommitOptions{
 		Branch:        new("hecate/feature"),
 		StartBranch:   new("main"),
-		CommitMessage: new(worktree.CommitMessage),
+		CommitMessage: new(lifecycle.CommitMessage),
 		Actions:       []*gl.CommitActionOptions{{Action: gl.Ptr(gl.FileUpdate), FilePath: new("VERSION"), Content: new("2.0.0"), LastCommitID: new(lastCommit)}},
 	}
 	tc.MockCommits.EXPECT().CreateCommit(testProject.ID, want, gomock.Any()).Return(&gl.Commit{ID: testSHA, CreatedAt: &created}, &gl.Response{}, nil)
@@ -276,18 +275,18 @@ func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
 	ref, _ := s.GitRef()
 	assert.Equal(t, step.GitRef{Branch: "hecate/feature", SHA: testSHA, Event: step.EventPush, At: created}, ref)
 	tc.MockBranches.EXPECT().DeleteBranch(testProject.ID, "hecate/feature", gomock.Any()).Return(&gl.Response{}, nil)
-	require.NoError(t, r.Cleanup(t.Context(), undo.Options{}), "cleanup deletes the new branch")
+	require.NoError(t, r.Cleanup(t.Context(), lifecycle.UndoOptions{}), "cleanup deletes the new branch")
 }
 
 func TestRepositoryCleanupClosesMergeRequestsOnlyWhenAsked(t *testing.T) {
 	tests := []struct {
 		name  string
-		opts  undo.Options
+		opts  lifecycle.UndoOptions
 		setup func(tc *gltest.TestClient)
 	}{
 		{
 			name: "the merge request is closed when asked",
-			opts: undo.Options{MergeRequests: true},
+			opts: lifecycle.UndoOptions{MergeRequests: true},
 			setup: func(tc *gltest.TestClient) {
 				tc.MockMergeRequests.EXPECT().
 					UpdateMergeRequest(testProject.ID, int64(12), &gl.UpdateMergeRequestOptions{StateEvent: new("close")}, gomock.Any()).
@@ -296,7 +295,7 @@ func TestRepositoryCleanupClosesMergeRequestsOnlyWhenAsked(t *testing.T) {
 		},
 		{
 			name:  "the merge request is left open otherwise, and the branch is still deleted",
-			opts:  undo.Options{},
+			opts:  lifecycle.UndoOptions{},
 			setup: func(*gltest.TestClient) {},
 		},
 	}
@@ -358,7 +357,7 @@ func TestRepositoryCleanupFails(t *testing.T) {
 			tt.setup(tc)
 
 			// Act
-			err = r.Cleanup(t.Context(), undo.Options{MergeRequests: true})
+			err = r.Cleanup(t.Context(), lifecycle.UndoOptions{MergeRequests: true})
 
 			// Assert
 			require.ErrorIs(t, err, errGitLab)

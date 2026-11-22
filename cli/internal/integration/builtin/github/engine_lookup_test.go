@@ -10,9 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 	"github.com/delfimarime/hecate/plugin-sdk/pkg/watch"
 	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
@@ -96,15 +95,15 @@ func TestFinderFind(t *testing.T) {
 		name string
 		t    search
 		runs []map[string]any
-		want []runs.Candidate[int64]
+		want []lifecycle.RunCandidate[int64]
 	}{
-		{name: "every run of the commit", t: search{event: eventPush, sha: testSHA}, runs: []map[string]any{run(1, "ci", before), run(2, "lint", after)}, want: []runs.Candidate[int64]{{ID: 1, Name: "ci"}, {ID: 2, Name: "lint"}}},
-		{name: "the runs since the event", t: search{event: eventPullRequest, sha: testSHA, after: opened}, runs: []map[string]any{run(1, "ci", before), run(2, "ci", after)}, want: []runs.Candidate[int64]{{ID: 2, Name: "ci"}}},
+		{name: "every run of the commit", t: search{event: eventPush, sha: testSHA}, runs: []map[string]any{run(1, "ci", before), run(2, "lint", after)}, want: []lifecycle.RunCandidate[int64]{{ID: 1, Name: "ci"}, {ID: 2, Name: "lint"}}},
+		{name: "the runs since the event", t: search{event: eventPullRequest, sha: testSHA, after: opened}, runs: []map[string]any{run(1, "ci", before), run(2, "ci", after)}, want: []lifecycle.RunCandidate[int64]{{ID: 2, Name: "ci"}}},
 		{
 			name: "the runs of the workflow dispatched",
 			t:    search{event: eventDispatch, sha: testSHA, workflow: 8},
 			runs: []map[string]any{run(1, "ci", after), {"id": 2, "name": "ci", "workflow_id": 8, "created_at": after}},
-			want: []runs.Candidate[int64]{{ID: 2, Name: "ci"}},
+			want: []lifecycle.RunCandidate[int64]{{ID: 2, Name: "ci"}},
 		},
 	}
 	for _, tt := range tests {
@@ -171,7 +170,7 @@ func TestFinderRecordUndoesTheRunningRun(t *testing.T) {
 			tt.setup(f)
 
 			// Act
-			err := e.Cleanup(t.Context(), undo.Options{})
+			err := e.Cleanup(t.Context(), lifecycle.UndoOptions{})
 
 			// Assert
 			if tt.wantErr == "" {

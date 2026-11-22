@@ -7,8 +7,8 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
 )
 
 // source reads a pipeline and its jobs from GitLab, for expect.Expectations.
@@ -81,9 +81,9 @@ func toJob(j *gl.Job, manual map[string]bool) expect.Job {
 		Duration:   time.Duration(j.Duration * float64(time.Second)),
 	}
 	if isManual, ok := manual[j.Name]; ok {
-		job.Start = provider.StartAuto
+		job.Start = service.StartAuto
 		if isManual {
-			job.Start = provider.StartManual
+			job.Start = service.StartManual
 		}
 	}
 	return job
@@ -91,7 +91,7 @@ func toJob(j *gl.Job, manual map[string]bool) expect.Job {
 
 // Trigger plays every job, each member of a matrix job, with the variables as
 // variables: a WAITING job on GitLab is a manual one.
-func (s source) Trigger(ctx context.Context, _ int64, jobs []expect.Job, variables []provider.Variable) error {
+func (s source) Trigger(ctx context.Context, _ int64, jobs []expect.Job, variables []service.Variable) error {
 	opts := &gl.PlayJobOptions{}
 	if variables != nil {
 		vars := make([]*gl.JobVariableOptions, 0, len(variables))

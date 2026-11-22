@@ -77,7 +77,16 @@ func TestMustParse(t *testing.T) {
 	assert.Panics(t, func() { MustParse("job {name}") })
 }
 
-type status string
+// status is a named string with no decoding of its own; phase unmarshals from text.
+type (
+	status string
+	phase  string
+)
+
+func (p *phase) UnmarshalText(text []byte) error {
+	*p = phase(text)
+	return nil
+}
 
 func TestExpressionAccepts(t *testing.T) {
 	tests := []struct {
@@ -87,7 +96,9 @@ func TestExpressionAccepts(t *testing.T) {
 		wantErr     string
 	}{
 		{name: "the placeholders' own types", declaration: "job {string} took {duration} on {date}", params: []reflect.Type{reflect.TypeFor[string](), reflect.TypeFor[time.Duration](), reflect.TypeFor[step.Date]()}},
-		{name: "a kind of the same family", declaration: "merge request {int} is {status}", params: []reflect.Type{reflect.TypeFor[int](), reflect.TypeFor[status]()}},
+		{name: "a kind of the same family", declaration: "merge request {int} is {string}", params: []reflect.Type{reflect.TypeFor[int](), reflect.TypeFor[string]()}},
+		{name: "a named type that unmarshals text", declaration: "the status is {status}", params: []reflect.Type{reflect.TypeFor[phase]()}},
+		{name: "a named type by its kind alone", declaration: "the status is {status}", params: []reflect.Type{reflect.TypeFor[status]()}, wantErr: "{status} cannot be a expression.status"},
 		{name: "any value", declaration: "value {float}", params: []reflect.Type{reflect.TypeFor[any]()}},
 		{name: "a list of another int", declaration: "ports {[]int}", params: []reflect.Type{reflect.TypeFor[[]int32]()}},
 		{name: "a Glob", declaration: "branch {glob}", params: []reflect.Type{reflect.TypeFor[step.Glob]()}},

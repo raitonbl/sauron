@@ -13,9 +13,9 @@ import (
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin/argo"
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin/github"
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin/gitlab"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
-	"github.com/delfimarime/hecate/cli/internal/integration/state"
+	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 )
 
 var argoEngine = config.Engine{Kind: config.KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref"}
@@ -50,10 +50,15 @@ func TestNewDriverFactory(t *testing.T) {
 				require.True(t, ok, "got %T", d)
 				assert.IsType(t, &github.Repository{}, p.cleanableRepository)
 				assert.IsType(t, &argo.Engine{}, p.cleanableEngine)
-				assert.NotImplements(t, (*provider.GitEngine)(nil), d, "Argo is not the repository's CI")
+				assert.NotImplements(t, (*service.GitEngine)(nil), d, "Argo is not the repository's CI")
 			},
 		},
 		{name: "no repository", wantErr: ErrNoRepository.Error()},
+		{
+			name:    "an unknown repository kind",
+			cfg:     config.Configuration{Repository: config.Repository{Kind: "bitbucket", Token: "t"}},
+			wantErr: `builtin: repository: unknown kind "bitbucket"`,
+		},
 		{
 			name:    "a GitLab url that does not parse",
 			cfg:     config.Configuration{Repository: config.Repository{Kind: config.KindGitLab, URL: "://gitlab", Token: "t"}},
@@ -65,7 +70,7 @@ func TestNewDriverFactory(t *testing.T) {
 			wantErr: "builtin: github",
 		},
 		{
-			name: "an unknown kind",
+			name: "an unknown engine kind",
 			cfg: config.Configuration{
 				Repository: config.Repository{Kind: config.KindGitLab, Token: "t"},
 				Engines:    map[string]config.Engine{"x": {Kind: "jenkins"}},
@@ -106,14 +111,14 @@ func TestSimpleDriverImplementationCleanup(t *testing.T) {
 	errRepository := errors.New("github: delete branch")
 	tests := []struct {
 		name       string
-		opts       undo.Options
+		opts       lifecycle.UndoOptions
 		engineErr  error
 		repoErr    error
 		wantErrs   []error
 		wantCalled []string
 	}{
 		{name: "the engine's runs go before the repository's branches", wantCalled: []string{"engine", "repository"}},
-		{name: "the options reach both", opts: undo.Options{MergeRequests: true}, wantCalled: []string{"engine", "repository"}},
+		{name: "the options reach both", opts: lifecycle.UndoOptions{MergeRequests: true}, wantCalled: []string{"engine", "repository"}},
 		{
 			name:       "a failed engine cleanup does not stop the repository's",
 			engineErr:  errEngine,
@@ -158,9 +163,9 @@ func TestSimpleDriverImplementationCleanup(t *testing.T) {
 }
 
 // openState returns a scenario's State, open as while a step runs.
-func openState(t *testing.T) *state.State {
+func openState(t *testing.T) *runtime.State {
 	t.Helper()
-	s := state.New()
+	s := runtime.NewState()
 	require.NoError(t, s.Open())
 	return s
 }

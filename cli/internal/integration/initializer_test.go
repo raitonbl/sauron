@@ -18,13 +18,12 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/integration/binding"
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin"
-	"github.com/delfimarime/hecate/cli/internal/integration/dynamic"
 	pluginmock "github.com/delfimarime/hecate/cli/internal/integration/plugin/mock"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
-	providermock "github.com/delfimarime/hecate/cli/internal/integration/provider/mock"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
+	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
+	servicemock "github.com/delfimarime/hecate/cli/internal/integration/service/mock"
 	"github.com/delfimarime/hecate/plugin-sdk/step"
 	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
 )
@@ -83,17 +82,17 @@ func call(t *testing.T, tc sentenceCase, stepFunc any) error {
 
 // contracts returns a repository and an engine (a GitEngine when git) that answer
 // every method, and the mock that answers each contract's methods.
-func contracts(git bool) (provider.Repository, provider.Engine, map[reflect.Type]*mock.Mock) {
-	repository := &providermock.MockBasedRepository{}
+func contracts(git bool) (service.Repository, service.Engine, map[reflect.Type]*mock.Mock) {
+	repository := &servicemock.MockBasedRepository{}
 	expectEvery(&repository.Mock, typeOfRepository)
 	mocks := map[reflect.Type]*mock.Mock{typeOfRepository: &repository.Mock}
 	if !git {
-		e := &providermock.MockBasedEngine{}
+		e := &servicemock.MockBasedEngine{}
 		expectEvery(&e.Mock, typeOfEngine)
 		mocks[typeOfEngine] = &e.Mock
 		return repository, e, mocks
 	}
-	e := &providermock.MockBasedGitEngine{}
+	e := &servicemock.MockBasedGitEngine{}
 	expectEvery(&e.Mock, typeOfGitEngine)
 	mocks[typeOfEngine], mocks[typeOfGitEngine] = &e.Mock, &e.Mock
 	return repository, e, mocks
@@ -151,7 +150,7 @@ func TestBind(t *testing.T) {
 			steps := recorder{}
 
 			// Act
-			b := binder{binding.NewBinder(nil, decoders()...)}
+			b := binder{runtime.NewBinder(nil, decoders()...)}
 			bindToRepository(steps, b, repository)
 			bindToEngine(steps, b, engine)
 
@@ -181,19 +180,20 @@ func TestBindRejectsBeforeTheMethod(t *testing.T) {
 		sentence Sentence
 		args     []any
 		wantErr  error
+		wantMsg  string
 	}{
-		{"an unknown workflow status", SentenceWorkflowStatusShouldBe, []any{"DONE"}, provider.ErrUnknownStatus},
-		{"an unknown job status", SentenceJobStatusShouldBe, []any{"build", "DONE"}, provider.ErrUnknownStatus},
-		{"variables without a name column", SentenceWorkflowIsStartedOnBranchWithVariables, []any{godogTable([][]string{{"key", "value"}})}, step.ErrTable},
-		{"artifacts without an artifact column", SentenceWorkflowShouldHaveTheArtifacts, []any{godogTable([][]string{{"name"}, {"report"}})}, step.ErrTable},
-		{"a jobs row with an unknown status", SentenceJobsShouldBe, []any{godogTable([][]string{{"name", "status"}, {"build", "DONE"}})}, provider.ErrUnknownStatus},
+		{"an unknown workflow status", SentenceWorkflowStatusShouldBe, []any{"DONE"}, service.ErrUnknownStatus, `{status}: step: "DONE" is not a service.Status: service: unknown status`},
+		{"an unknown job status", SentenceJobStatusShouldBe, []any{"build", "DONE"}, service.ErrUnknownStatus, ""},
+		{"variables without a name column", SentenceWorkflowIsStartedOnBranchWithVariables, []any{godogTable([][]string{{"key", "value"}})}, step.ErrTable, ""},
+		{"artifacts without an artifact column", SentenceWorkflowShouldHaveTheArtifacts, []any{godogTable([][]string{{"name"}, {"report"}})}, step.ErrTable, ""},
+		{"a jobs row with an unknown status", SentenceJobsShouldBe, []any{godogTable([][]string{{"name", "status"}, {"build", "DONE"}})}, service.ErrUnknownStatus, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			_, engine, mocks := contracts(false)
 			steps := recorder{}
-			bindToEngine(steps, binder{binding.NewBinder(nil, decoders()...)}, engine)
+			bindToEngine(steps, binder{runtime.NewBinder(nil, decoders()...)}, engine)
 			in := []reflect.Value{reflect.ValueOf(t.Context())}
 			for _, a := range tt.args {
 				in = append(in, reflect.ValueOf(a))
@@ -205,6 +205,9 @@ func TestBindRejectsBeforeTheMethod(t *testing.T) {
 			// Assert
 			err, _ := out[len(out)-1].Interface().(error)
 			require.ErrorIs(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.EqualError(t, err, tt.wantMsg)
+			}
 			assert.Empty(t, mocks[typeOfEngine].Calls)
 		})
 	}
@@ -223,11 +226,11 @@ const boundFeature = `Feature: bound
 `
 
 // rc is the run context of the bound feature, whose parameters it uses.
-var rc = dynamic.RunContext{Parameters: map[string]string{"project": "group/x", "branch": "main", "limit": "5m"}}
+var rc = runtime.RunContext{Parameters: map[string]string{"project": "group/x", "branch": "main", "limit": "5m"}}
 
 // filled matches the variables of the bound feature, its dynamic value filled.
-func filled(vs []provider.Variable) bool {
-	return len(vs) == 1 && vs[0] == provider.Variable{Name: "ref", Value: "main"}
+func filled(vs []service.Variable) bool {
+	return len(vs) == 1 && vs[0] == service.Variable{Name: "ref", Value: "main"}
 }
 
 // detached matches the ctx of a cleanup: the scenario's, cut from its cancellation.
@@ -256,20 +259,20 @@ func TestNewInitializer(t *testing.T) {
 			cfg:     enabled,
 			feature: boundFeature,
 			setup: func(reg *pluginmock.MockBasedRegistry) (builtin.Driver, error) {
-				repo := &providermock.MockBasedRepository{}
+				repo := &servicemock.MockBasedRepository{}
 				repo.On("Project", mock.Anything, "group/x").Return(nil, nil).Once()
 				repo.On("CommitIsPushed", mock.Anything).Return(nil, nil).Once()
-				engine := &providermock.MockBasedEngine{}
+				engine := &servicemock.MockBasedEngine{}
 				engine.On("WorkflowIsStartedOnBranch", mock.Anything, mock.MatchedBy(filled)).Return(nil, nil).Once()
-				engine.On("WorkflowIsStartedOnCommit", mock.Anything, []provider.Variable(nil)).Return(nil, nil).Once()
+				engine.On("WorkflowIsStartedOnCommit", mock.Anything, []service.Variable(nil)).Return(nil, nil).Once()
 				engine.On("JobShouldExist", mock.Anything, "build").Return(nil).Once()
 				engine.On("JobShouldTakeAtMost", mock.Anything, "build", 5*time.Minute).Return(nil).Once()
 				c := &MockBasedCleaner{}
-				c.On("Cleanup", mock.MatchedBy(detached), undo.Options{MergeRequests: true}).Return(nil).Once()
+				c.On("Cleanup", mock.MatchedBy(detached), lifecycle.UndoOptions{MergeRequests: true}).Return(nil).Once()
 				reg.On("BindTo", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 				return struct {
-					provider.Repository
-					provider.Engine
+					service.Repository
+					service.Engine
 					Cleaner
 				}{repo, engine, c}, nil
 			},
@@ -278,20 +281,20 @@ func TestNewInitializer(t *testing.T) {
 			name:    "the repository's CI, cleaned up without the merge requests when cleanup is off",
 			feature: boundFeature,
 			setup: func(reg *pluginmock.MockBasedRegistry) (builtin.Driver, error) {
-				repo := &providermock.MockBasedRepository{}
+				repo := &servicemock.MockBasedRepository{}
 				repo.On("Project", mock.Anything, "group/x").Return(nil, nil).Once()
 				repo.On("CommitIsPushed", mock.Anything).Return(nil, nil).Once()
-				git := &providermock.MockBasedGitEngine{}
+				git := &servicemock.MockBasedGitEngine{}
 				git.On("WorkflowIsStartedOnBranch", mock.Anything, mock.MatchedBy(filled)).Return(nil, nil).Once()
-				git.On("WorkflowIsStartedOnCommit", mock.Anything, []provider.Variable(nil)).Return(nil, nil).Once()
+				git.On("WorkflowIsStartedOnCommit", mock.Anything, []service.Variable(nil)).Return(nil, nil).Once()
 				git.On("JobShouldExist", mock.Anything, "build").Return(nil).Once()
 				git.On("JobShouldTakeAtMost", mock.Anything, "build", 5*time.Minute).Return(nil).Once()
 				c := &MockBasedCleaner{}
-				c.On("Cleanup", mock.MatchedBy(detached), undo.Options{}).Return(nil).Once()
+				c.On("Cleanup", mock.MatchedBy(detached), lifecycle.UndoOptions{}).Return(nil).Once()
 				reg.On("BindTo", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 				return struct {
-					provider.Repository
-					provider.GitEngine
+					service.Repository
+					service.GitEngine
 					Cleaner
 				}{repo, git, c}, nil
 			},
@@ -301,16 +304,16 @@ func TestNewInitializer(t *testing.T) {
 			cfg:     enabled,
 			feature: failingFeature,
 			setup: func(reg *pluginmock.MockBasedRegistry) (builtin.Driver, error) {
-				repo := &providermock.MockBasedRepository{}
+				repo := &servicemock.MockBasedRepository{}
 				repo.On("Project", mock.Anything, "group/x").Return(nil, errBoom).Once()
 				c := &MockBasedCleaner{}
-				c.On("Cleanup", mock.MatchedBy(detached), undo.Options{MergeRequests: true}).Return(nil).Once()
+				c.On("Cleanup", mock.MatchedBy(detached), lifecycle.UndoOptions{MergeRequests: true}).Return(nil).Once()
 				reg.On("BindTo", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 				return struct {
-					provider.Repository
-					provider.Engine
+					service.Repository
+					service.Engine
 					Cleaner
-				}{repo, &providermock.MockBasedEngine{}, c}, nil
+				}{repo, &servicemock.MockBasedEngine{}, c}, nil
 			},
 			wantStatus: 1,
 		},
@@ -319,10 +322,10 @@ func TestNewInitializer(t *testing.T) {
 			cfg:     enabled,
 			feature: boundFeature,
 			setup: func(reg *pluginmock.MockBasedRegistry) (builtin.Driver, error) {
-				repo := &providermock.MockBasedRepository{}
+				repo := &servicemock.MockBasedRepository{}
 				repo.On("Project", mock.Anything, "group/x").Return(nil, nil).Once()
 				repo.On("CommitIsPushed", mock.Anything).Return(nil, nil).Once()
-				engine := &providermock.MockBasedEngine{}
+				engine := &servicemock.MockBasedEngine{}
 				engine.On("WorkflowIsStartedOnBranch", mock.Anything, mock.Anything).Return(nil, nil).Once()
 				engine.On("WorkflowIsStartedOnCommit", mock.Anything, mock.Anything).Return(nil, nil).Once()
 				engine.On("JobShouldExist", mock.Anything, "build").Return(nil).Once()
@@ -331,8 +334,8 @@ func TestNewInitializer(t *testing.T) {
 				c.On("Cleanup", mock.Anything, mock.Anything).Return(errBoom).Once()
 				reg.On("BindTo", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 				return struct {
-					provider.Repository
-					provider.Engine
+					service.Repository
+					service.Engine
 					Cleaner
 				}{repo, engine, c}, nil
 			},
@@ -353,13 +356,13 @@ func TestNewInitializer(t *testing.T) {
 			feature: boundFeature,
 			setup: func(reg *pluginmock.MockBasedRegistry) (builtin.Driver, error) {
 				c := &MockBasedCleaner{}
-				c.On("Cleanup", mock.MatchedBy(detached), undo.Options{}).Return(nil).Once()
+				c.On("Cleanup", mock.MatchedBy(detached), lifecycle.UndoOptions{}).Return(nil).Once()
 				reg.On("BindTo", mock.Anything, mock.Anything, mock.Anything).Return(errBoom)
 				return struct {
-					provider.Repository
-					provider.Engine
+					service.Repository
+					service.Engine
 					Cleaner
-				}{&providermock.MockBasedRepository{}, &providermock.MockBasedEngine{}, c}, nil
+				}{&servicemock.MockBasedRepository{}, &servicemock.MockBasedEngine{}, c}, nil
 			},
 			wantStatus: 1,
 		},
@@ -369,7 +372,7 @@ func TestNewInitializer(t *testing.T) {
 			// Arrange
 			registry := &pluginmock.MockBasedRegistry{}
 			driver, err := tt.setup(registry)
-			drivers := func(provider.CIState) (builtin.Driver, error) { return driver, err }
+			drivers := func(service.CIState) (builtin.Driver, error) { return driver, err }
 			suite := godog.TestSuite{
 				ScenarioInitializer: newInitializer(zap.NewNop(), registry, drivers, rc, tt.cfg),
 				Options: &godog.Options{

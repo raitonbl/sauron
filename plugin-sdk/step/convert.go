@@ -7,18 +7,24 @@ import (
 )
 
 // Assignable reports whether a value of type from can be given to a parameter of type to:
-// the same type, an interface it implements, or a type of the same kind family, such as
-// int64 to int or string to a named string type. A time.Duration goes only to itself.
+// the same type, an interface it implements, a basic type of the same kind family, such
+// as int64 to int, or, from a string, a type that it or its pointer unmarshals as text,
+// such as a Glob. A defined type other than from, such as a named string, takes a value
+// only in that last way, and a time.Duration goes only to itself.
 func Assignable(from, to reflect.Type) bool {
 	switch {
 	case to.Kind() == reflect.Interface:
 		return from.Implements(to)
 	case from.AssignableTo(to):
 		return true
+	case from.Kind() == reflect.String && unmarshalsText(to):
+		return true
 	case from == typeOfDuration || to == typeOfDuration:
 		return false
 	case from.Kind() == reflect.Slice && to.Kind() == reflect.Slice:
 		return Assignable(from.Elem(), to.Elem())
+	case to.PkgPath() != "":
+		return false
 	}
 	f := family(from.Kind())
 	return f != 0 && f == family(to.Kind())
@@ -41,35 +47,48 @@ func family(k reflect.Kind) int {
 
 // Convert gives v to a parameter of type to, under the rules of Assignable. An int that
 // does not fit fails, and so does each item of a list, such as a decoded []any. A string
-// also becomes a type that it, or its pointer, unmarshals as text, such as a Glob or a
-// *regexp.Regexp, and fails as that type's UnmarshalText does.
+// given to a type that unmarshals text, such as a Glob or a *regexp.Regexp, fails as
+// that type's UnmarshalText does.
 func Convert(v any, to reflect.Type) (reflect.Value, error) {
 	return convert(reflect.ValueOf(v), to)
 }
 
 var typeOfTextUnmarshaler = reflect.TypeFor[encoding.TextUnmarshaler]()
 
+// unmarshalsText reports whether to, or its pointer, is a TextUnmarshaler.
+func unmarshalsText(to reflect.Type) bool {
+	_, ok := textTarget(to)
+	return ok
+}
+
+// textTarget is the type whose pointer unmarshals the text of a value of type to: to's
+// element when to is such a pointer, else to; ok is false when neither is one.
+func textTarget(to reflect.Type) (_ reflect.Type, ok bool) {
+	switch {
+	case to.Kind() == reflect.Pointer && to.Implements(typeOfTextUnmarshaler):
+		return to.Elem(), true
+	case to.Kind() != reflect.Interface && reflect.PointerTo(to).Implements(typeOfTextUnmarshaler):
+		return to, true
+	default:
+		return nil, false
+	}
+}
+
 // fromText unmarshals s into a new value of type to, when to or *to is a
 // TextUnmarshaler; ok is false otherwise.
 func fromText(s string, to reflect.Type) (_ reflect.Value, ok bool, _ error) {
-	var p reflect.Value
-	switch {
-	case to.Kind() == reflect.Interface:
-		return reflect.Value{}, false, nil
-	case to.Kind() == reflect.Pointer && to.Implements(typeOfTextUnmarshaler):
-		p = reflect.New(to.Elem())
-	case reflect.PointerTo(to).Implements(typeOfTextUnmarshaler):
-		p = reflect.New(to)
-	default:
+	t, ok := textTarget(to)
+	if !ok {
 		return reflect.Value{}, false, nil
 	}
+	p := reflect.New(t)
 	if err := p.Interface().(encoding.TextUnmarshaler).UnmarshalText([]byte(s)); err != nil {
 		return reflect.Value{}, true, fmt.Errorf("step: %q is not a %v: %w", s, to, err)
 	}
-	if to.Kind() == reflect.Pointer {
-		return p, true, nil
+	if t == to {
+		return p.Elem(), true, nil
 	}
-	return p.Elem(), true, nil
+	return p, true, nil
 }
 
 func convert(v reflect.Value, to reflect.Type) (reflect.Value, error) {

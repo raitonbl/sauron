@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
 )
 
 // source reads a workflow from Argo, for expect.Expectations.
@@ -143,18 +143,18 @@ func toJob(wf *Workflow, n Node) expect.Job {
 
 // startMode is how the step n starts: MANUAL for a suspend template with no duration.
 // It is not known when the template cannot be found.
-func startMode(wf *Workflow, n Node) provider.StartMode {
+func startMode(wf *Workflow, n Node) service.StartMode {
 	if n.Type != nodeSuspend {
-		return provider.StartAuto
+		return service.StartAuto
 	}
 	t, ok := template(wf, templateName(n))
 	switch {
 	case !ok:
 		return ""
 	case t.Suspend != nil && t.Suspend.Duration == "":
-		return provider.StartManual
+		return service.StartManual
 	default:
-		return provider.StartAuto
+		return service.StartAuto
 	}
 }
 
@@ -206,7 +206,7 @@ func compareTimes(a, b *time.Time) int {
 
 // Trigger resumes every suspend step: a WAITING step on Argo is a suspend with no
 // duration. The variables become the step's output parameters first.
-func (s source) Trigger(ctx context.Context, name string, jobs []expect.Job, variables []provider.Variable) error {
+func (s source) Trigger(ctx context.Context, name string, jobs []expect.Job, variables []service.Variable) error {
 	outputs := make(map[string]string, len(variables))
 	for _, p := range variables {
 		outputs[p.Name] = p.Value

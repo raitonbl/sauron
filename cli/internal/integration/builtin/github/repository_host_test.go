@@ -12,8 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/worktree"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
@@ -24,7 +23,7 @@ const (
 
 var (
 	committed = time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
-	changes   = []worktree.Change{{Path: "VERSION", Content: "1.0.0"}, {Path: "README.md", Content: "hello"}}
+	changes   = []lifecycle.Change{{Path: "VERSION", Content: "1.0.0"}, {Path: "README.md", Content: "hello"}}
 )
 
 // expectBranch makes branch exist or not.
@@ -38,7 +37,7 @@ func expectBranch(f *fakeGitHub, branch string, exists bool) {
 
 // expectCommit answers the commit of want over the last commit of from, made as
 // testSHA at committed.
-func expectCommit(t *testing.T, f *fakeGitHub, from string, want []worktree.Change) {
+func expectCommit(t *testing.T, f *fakeGitHub, from string, want []lifecycle.Change) {
 	f.on("GET", "/git/ref/heads/"+from, http.StatusOK, map[string]any{"object": map[string]any{"sha": parentSHA}})
 	f.on("GET", "/git/commits/"+parentSHA, http.StatusOK, map[string]any{"sha": parentSHA, "tree": map[string]any{"sha": "tree0"}})
 	f.handle("POST", "/git/trees", func(w http.ResponseWriter, r *http.Request) {
@@ -50,10 +49,10 @@ func expectCommit(t *testing.T, f *fakeGitHub, from string, want []worktree.Chan
 		}
 		decode(t, r, &body)
 		assert.Equal(t, "tree0", body.BaseTree)
-		got := make([]worktree.Change, 0, len(body.Tree))
+		got := make([]lifecycle.Change, 0, len(body.Tree))
 		for _, e := range body.Tree {
 			assert.Equal(t, "100644", e.Mode)
-			got = append(got, worktree.Change{Path: e.Path, Content: e.Content})
+			got = append(got, lifecycle.Change{Path: e.Path, Content: e.Content})
 		}
 		assert.Equal(t, want, got)
 		reply(w, http.StatusCreated, map[string]any{"sha": "tree1"})
@@ -65,7 +64,7 @@ func expectCommit(t *testing.T, f *fakeGitHub, from string, want []worktree.Chan
 			Parents []string `json:"parents"`
 		}
 		decode(t, r, &body)
-		assert.Equal(t, worktree.CommitMessage, body.Message)
+		assert.Equal(t, lifecycle.CommitMessage, body.Message)
 		assert.Equal(t, "tree1", body.Tree)
 		assert.Equal(t, []string{parentSHA}, body.Parents)
 		reply(w, http.StatusCreated, map[string]any{"sha": testSHA, "committer": map[string]any{"date": committed}})
@@ -155,10 +154,10 @@ func TestHostMergeRequest(t *testing.T) {
 	tests := []struct {
 		name  string
 		state string
-		want  worktree.MergeRequest
+		want  lifecycle.MergeRequest
 	}{
-		{name: "an open pull request", state: "open", want: worktree.MergeRequest{ID: 42, SourceBranch: "feature", Open: true, State: "open", SHA: testSHA, At: opened}},
-		{name: "a closed one", state: "closed", want: worktree.MergeRequest{ID: 42, SourceBranch: "feature", State: "closed", SHA: testSHA, At: opened}},
+		{name: "an open pull request", state: "open", want: lifecycle.MergeRequest{ID: 42, SourceBranch: "feature", Open: true, State: "open", SHA: testSHA, At: opened}},
+		{name: "a closed one", state: "closed", want: lifecycle.MergeRequest{ID: 42, SourceBranch: "feature", State: "closed", SHA: testSHA, At: opened}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -191,24 +190,24 @@ func TestHostOpenMergeRequest(t *testing.T) {
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, worktree.MergeRequest{ID: 12, SourceBranch: "develop", Open: true, State: "open", SHA: testSHA, At: committed}, got)
+	assert.Equal(t, lifecycle.MergeRequest{ID: 12, SourceBranch: "develop", Open: true, State: "open", SHA: testSHA, At: committed}, got)
 	expectClosed(t, f, 12)
-	require.NoError(t, r.Cleanup(t.Context(), undo.Options{MergeRequests: true}), "cleanup closes the pull request")
+	require.NoError(t, r.Cleanup(t.Context(), lifecycle.UndoOptions{MergeRequests: true}), "cleanup closes the pull request")
 }
 
 func TestHostRead(t *testing.T) {
 	tests := []struct {
 		name    string
 		body    any
-		want    worktree.File
+		want    lifecycle.File
 		wantErr error
 	}{
 		{
 			name: "a file",
 			body: map[string]any{"type": "file", "path": "VERSION", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte("1.0.0"))},
-			want: worktree.File{Exists: true, Content: "1.0.0"},
+			want: lifecycle.File{Exists: true, Content: "1.0.0"},
 		},
-		{name: "a directory", body: []map[string]any{{"type": "file", "path": "VERSION/a"}}, wantErr: worktree.ErrNotAFile},
+		{name: "a directory", body: []map[string]any{{"type": "file", "path": "VERSION/a"}}, wantErr: lifecycle.ErrNotAFile},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -265,9 +264,9 @@ func TestHostCommit(t *testing.T) {
 
 			// Assert
 			require.NoError(t, err)
-			assert.Equal(t, worktree.Commit{SHA: testSHA, At: committed}, got)
+			assert.Equal(t, lifecycle.Commit{SHA: testSHA, At: committed}, got)
 			tt.wantUndo(f)
-			require.NoError(t, r.Cleanup(t.Context(), undo.Options{}))
+			require.NoError(t, r.Cleanup(t.Context(), lifecycle.UndoOptions{}))
 		})
 	}
 }
@@ -283,7 +282,7 @@ func TestHostCommitRejectedWhenTheBranchMoved(t *testing.T) {
 
 	// Assert
 	require.ErrorContains(t, err, `github: push to "develop"`)
-	require.NoError(t, r.Cleanup(t.Context(), undo.Options{}), "nothing to undo")
+	require.NoError(t, r.Cleanup(t.Context(), lifecycle.UndoOptions{}), "nothing to undo")
 }
 
 func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
@@ -291,7 +290,7 @@ func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
 	s := openState(t)
 	r, f := newRepositoryOn(t, s)
 	expectBranch(f, "hecate/feature", false)
-	expectCommit(t, f, "main", []worktree.Change{{Path: "VERSION", Content: "2.0.0"}})
+	expectCommit(t, f, "main", []lifecycle.Change{{Path: "VERSION", Content: "2.0.0"}})
 	expectNewRef(t, f, "hecate/feature")
 	ctx := t.Context()
 
@@ -305,17 +304,17 @@ func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
 	ref, _ := s.GitRef()
 	assert.Equal(t, step.GitRef{Branch: "hecate/feature", SHA: testSHA, Event: step.EventPush, At: committed}, ref)
 	f.on("DELETE", "/git/refs/heads/hecate/feature", http.StatusNoContent, nil)
-	require.NoError(t, r.Cleanup(t.Context(), undo.Options{}), "cleanup deletes the new branch")
+	require.NoError(t, r.Cleanup(t.Context(), lifecycle.UndoOptions{}), "cleanup deletes the new branch")
 }
 
 func TestRepositoryCleanupClosesPullRequestsOnlyWhenAsked(t *testing.T) {
 	tests := []struct {
 		name       string
-		opts       undo.Options
+		opts       lifecycle.UndoOptions
 		wantClosed int
 	}{
-		{name: "the pull request is closed when asked", opts: undo.Options{MergeRequests: true}, wantClosed: 1},
-		{name: "the pull request is left open otherwise, and the branch is still deleted", opts: undo.Options{}, wantClosed: 0},
+		{name: "the pull request is closed when asked", opts: lifecycle.UndoOptions{MergeRequests: true}, wantClosed: 1},
+		{name: "the pull request is left open otherwise, and the branch is still deleted", opts: lifecycle.UndoOptions{}, wantClosed: 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -386,7 +385,7 @@ func TestRepositoryCleanupFails(t *testing.T) {
 			tt.setup(t, f)
 
 			// Act
-			err = r.Cleanup(t.Context(), undo.Options{MergeRequests: true})
+			err = r.Cleanup(t.Context(), lifecycle.UndoOptions{MergeRequests: true})
 
 			// Assert
 			for _, want := range tt.wantErr {
@@ -497,7 +496,7 @@ func TestHostFails(t *testing.T) {
 
 			// Assert
 			require.ErrorContains(t, err, tt.wantErr)
-			require.NoError(t, r.Cleanup(t.Context(), undo.Options{}), "nothing to undo")
+			require.NoError(t, r.Cleanup(t.Context(), lifecycle.UndoOptions{}), "nothing to undo")
 		})
 	}
 }

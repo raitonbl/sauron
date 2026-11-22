@@ -6,13 +6,13 @@ import (
 )
 
 // WorkflowShouldHaveAnArtifact implements `Then the workflow should have an artifact
-// {{.artifact}}`. GitLab stores artifacts on jobs, so it is an error.
+// {string}`. GitLab stores artifacts on jobs, so it is an error.
 func (*CI) WorkflowShouldHaveAnArtifact(context.Context, string) error {
 	return errWorkflowArtifacts
 }
 
 // WorkflowShouldHaveTheArtifacts implements `Then the workflow should have the
-// artifacts:`. GitLab stores artifacts on jobs, so it is an error.
+// artifacts {table}`. GitLab stores artifacts on jobs, so it is an error.
 func (*CI) WorkflowShouldHaveTheArtifacts(context.Context, []string) error {
 	return errWorkflowArtifacts
 }

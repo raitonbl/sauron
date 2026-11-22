@@ -10,10 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/worktree"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 	"github.com/delfimarime/hecate/plugin-sdk/pkg/watch"
 	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
@@ -47,7 +45,7 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 	tests := []struct {
 		name      string
 		ref       *step.GitRef
-		variables []provider.Variable
+		variables []service.Variable
 		want      string
 		inputs    map[string]any
 	}{
@@ -56,7 +54,7 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 		{name: "after a push, in place of the push's run", ref: &step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush}, want: "develop"},
 		{
 			name:      "with variables as inputs",
-			variables: []provider.Variable{{Name: "TARGET", Value: "staging"}},
+			variables: []service.Variable{{Name: "TARGET", Value: "staging"}},
 			want:      "main",
 			inputs:    map[string]any{"TARGET": "staging"},
 		},
@@ -80,7 +78,7 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 			require.NoError(t, e.Require())
 			assert.Equal(t, testRun, runOf(t, e), "the started run spends the earlier event")
 			expectCanceled(f)
-			require.NoError(t, e.Cleanup(t.Context(), undo.Options{}), "cleanup cancels the started run")
+			require.NoError(t, e.Cleanup(t.Context(), lifecycle.UndoOptions{}), "cleanup cancels the started run")
 		})
 	}
 }
@@ -117,16 +115,16 @@ func TestEngineWorkflowIsStartedOnBranchRejections(t *testing.T) {
 		name      string
 		using     string
 		setup     func(*CI, *fakeGitHub)
-		variables []provider.Variable
+		variables []service.Variable
 		wantErr   error
 	}{
-		{name: "more than one workflow", setup: func(_ *CI, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: runs.ErrAmbiguousWorkflow},
-		{name: "no workflow", using: "deploy", setup: func(_ *CI, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: runs.ErrNoWorkflowMatches},
-		{name: "a disabled workflow", using: "nightly", setup: func(_ *CI, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: runs.ErrNoWorkflowMatches},
+		{name: "more than one workflow", setup: func(_ *CI, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: lifecycle.ErrAmbiguousWorkflow},
+		{name: "no workflow", using: "deploy", setup: func(_ *CI, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: lifecycle.ErrNoWorkflowMatches},
+		{name: "a disabled workflow", using: "nightly", setup: func(_ *CI, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: lifecycle.ErrNoWorkflowMatches},
 		{
 			name:    "a new branch not yet created",
 			setup:   func(e *CI, _ *fakeGitHub) { _, _ = e.NewBranch(t.Context(), "x", "main") },
-			wantErr: worktree.ErrBranchNotCreated,
+			wantErr: lifecycle.ErrBranchNotCreated,
 		},
 	}
 	for _, tt := range tests {
@@ -154,9 +152,9 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 		wantErr error
 	}{
 		{name: "the commit is the head of its branch", ref: &pushed, headSHA: testSHA},
-		{name: "the branch moved on", ref: &pushed, headSHA: "another", wantErr: runs.ErrCommitNotHead},
-		{name: "no commit", ref: &step.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
-		{name: "nothing recorded", wantErr: runs.ErrNoCommit},
+		{name: "the branch moved on", ref: &pushed, headSHA: "another", wantErr: lifecycle.ErrCommitNotHead},
+		{name: "no commit", ref: &step.GitRef{Branch: "develop"}, wantErr: lifecycle.ErrNoCommit},
+		{name: "nothing recorded", wantErr: lifecycle.ErrNoCommit},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -217,7 +215,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 	waiting := map[string]any{"id": 5, "name": "deploy", "status": "waiting"}
 	tests := []struct {
 		name      string
-		variables []provider.Variable
+		variables []service.Variable
 		jobs      []map[string]any
 		pending   []map[string]any
 		wantEnvs  []int64
@@ -231,7 +229,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 		},
 		{name: "nothing the token can approve", jobs: []map[string]any{waiting}, pending: []map[string]any{}, wantErr: ErrNoDeployment},
 		{name: "the job never waits", jobs: []map[string]any{{"id": 5, "name": "deploy", "status": "in_progress"}}, wantErr: watch.ErrExpired},
-		{name: "variables", variables: []provider.Variable{}, wantErr: ErrUnsupported},
+		{name: "variables", variables: []service.Variable{}, wantErr: ErrUnsupported},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

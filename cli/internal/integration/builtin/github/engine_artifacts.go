@@ -11,13 +11,13 @@ import (
 var errJobArtifacts = fmt.Errorf("%w: artifacts belong to the workflow on GitHub: check them with `the workflow should have an artifact …`", ErrUnsupported)
 
 // WorkflowShouldHaveAnArtifact implements `Then the workflow should have an artifact
-// {{.artifact}}`: an artifact of the run, by name, once the run has finished.
+// {string}`: an artifact of the run, by name, once the run has finished.
 func (e *CI) WorkflowShouldHaveAnArtifact(ctx context.Context, artifact string) error {
 	return e.AwaitArtifacts(ctx, []string{artifact}, e.artifacts)
 }
 
 // WorkflowShouldHaveTheArtifacts implements `Then the workflow should have the
-// artifacts:` and its table with an artifact column.
+// artifacts {table}` and its table with an artifact column.
 func (e *CI) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts []string) error {
 	return e.AwaitArtifacts(ctx, artifacts, e.artifacts)
 }
@@ -41,13 +41,13 @@ func (e *CI) artifacts(ctx context.Context, run int64) ([]string, error) {
 	}
 }
 
-// JobShouldHaveAnArtifact implements `Then job {{.job}} should have an artifact
-// {{.artifact}}`. GitHub does not tie artifacts to a job, so it is an error.
+// JobShouldHaveAnArtifact implements `Then job {string} should have an artifact
+// {string}`. GitHub does not tie artifacts to a job, so it is an error.
 func (*CI) JobShouldHaveAnArtifact(context.Context, string, string) error {
 	return errJobArtifacts
 }
 
-// JobShouldHaveTheArtifacts implements `Then job {{.job}} should have the artifacts:`.
+// JobShouldHaveTheArtifacts implements `Then job {string} should have the artifacts {table}`.
 // GitHub does not tie artifacts to a job, so it is an error.
 func (*CI) JobShouldHaveTheArtifacts(context.Context, string, []string) error {
 	return errJobArtifacts

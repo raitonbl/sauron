@@ -7,7 +7,7 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
 )
 
 var (
@@ -19,7 +19,7 @@ var (
 // WorkflowIsStartedOnBranch implements `When the workflow is started on the branch`:
 // it creates a pipeline on the branch the scenario works on, or the project's default
 // branch when the context names none, with the variables.
-func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, variables []provider.Variable) (context.Context, error) {
+func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, variables []service.Variable) (context.Context, error) {
 	project, err := e.state.requireProject()
 	if err != nil {
 		return ctx, err
@@ -38,7 +38,7 @@ func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, variables []provider
 // WorkflowIsStartedOnCommit implements `When the workflow is started on the commit`.
 // GitLab starts pipelines on a branch, not a commit: it creates one on the commit's
 // branch, and fails if that pipeline runs on another commit.
-func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, variables []provider.Variable) (context.Context, error) {
+func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, variables []service.Variable) (context.Context, error) {
 	project, err := e.state.requireProject()
 	if err != nil {
 		return ctx, err
@@ -76,7 +76,7 @@ func (e *CI) WorkflowIsStartedOnMergeRequest(ctx context.Context) (context.Conte
 }
 
 // createPipeline creates a pipeline of project on branch, with the variables.
-func (e *CI) createPipeline(ctx context.Context, project *gl.Project, branch string, variables []provider.Variable) (*gl.Pipeline, error) {
+func (e *CI) createPipeline(ctx context.Context, project *gl.Project, branch string, variables []service.Variable) (*gl.Pipeline, error) {
 	opts := &gl.CreatePipelineOptions{Ref: new(branch)}
 	if variables != nil {
 		pv := make([]*gl.PipelineVariableOptions, 0, len(variables))

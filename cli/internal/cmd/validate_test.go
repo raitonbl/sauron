@@ -2,10 +2,13 @@ package cmd
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
 	usecasemock "github.com/delfimarime/hecate/cli/internal/usecase/mock"
@@ -25,7 +28,6 @@ func TestNewValidateCmd(t *testing.T) {
 		{name: "reports a valid book", args: []string{"--config", w.cfg, "--set", "log.level=error", w.book}, want: "book smoke (" + w.book + "): valid"},
 		{name: "needs a path", wantErr: "requires at least 1 arg(s)"},
 		{name: "a bad override fails by its own error", args: []string{"--set", "no-equals", w.book}, wantErr: `config: override "no-equals" is not key=value`},
-		{name: "--engine is unknown: validate runs nothing", args: []string{"--engine", "x", w.book}, wantErr: "unknown flag: --engine"},
 		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", w.book}, wantErr: "unknown flag: --parameter"},
 		{name: "--repository-url is unknown", args: []string{"--repository-url", "u", w.book}, wantErr: "unknown flag: --repository-url"},
 		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.book}, wantErr: "config: read /absent.yaml"},
@@ -44,6 +46,44 @@ func TestNewValidateCmd(t *testing.T) {
 				return
 			}
 			assert.NoError(t, err)
+			assert.Contains(t, out, tt.want)
+		})
+	}
+}
+
+// TestNewValidateCmdEngine checks the Git-only sentences against the engine --engine
+// selects, or the default one.
+func TestNewValidateCmdEngine(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "hecate.yaml")
+	feature := filepath.Join(dir, "mr.feature")
+	require.NoError(t, os.WriteFile(cfg, []byte("repository:\n  kind: gitlab\n  url: https://gitlab.local\n  token: t\nengines:\n  ci:\n    $ref: repository\n    default: true\n  argo:\n    kind: argo-workflows\n    url: https://argo.local\n    namespace: ci\n    refParameter: git-ref\n"), 0o600))
+	require.NoError(t, os.WriteFile(feature, []byte("Feature: x\n  Scenario: y\n    When the workflow is started on the merge request\n"), 0o600))
+	tests := []struct {
+		name    string
+		args    []string
+		want    string
+		wantErr string
+	}{
+		{name: "no --engine: the default engine, the repository's CI", args: []string{"--config", cfg}, want: "valid"},
+		{name: "--engine selects a Git engine", args: []string{"--config", cfg, "--engine", "ci"}, want: "valid"},
+		{name: "--engine selects Argo: the Git-only sentence is reported", args: []string{"--config", cfg, "--engine", "argo"}, want: "invalid", wantErr: errInvalidFeatures.Error()},
+		{name: "--engine names no configured engine", args: []string{"--config", cfg, "--engine", "jenkins"}, wantErr: `engine "jenkins" is not configured`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			c := NewValidateCmd(build)
+
+			// Act
+			out, err := execute(t, c, append(tt.args, feature)...)
+
+			// Assert
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+			} else {
+				assert.NoError(t, err)
+			}
 			assert.Contains(t, out, tt.want)
 		})
 	}
@@ -73,6 +113,14 @@ func TestValidateWith(t *testing.T) {
 				{Source: src, Err: errors.New("parser errors")},
 			}}}},
 			want:    []string{"feature single.feature: invalid\n", "  invalid  books/smoke/a.feature: parser errors\n"},
+			wantErr: errInvalidFeatures,
+		},
+		{
+			name: "each line of a joined error is indented under its feature",
+			result: &validatecase.Result{Units: []validatecase.UnitReport{{Unit: feature, Features: []validatecase.FeatureReport{
+				{Source: src, Err: errors.Join(errors.New("first"), errors.New("second"))},
+			}}}},
+			want:    []string{"  invalid  books/smoke/a.feature: first\n           second\n"},
 			wantErr: errInvalidFeatures,
 		},
 		{name: "use case error", err: errBoom, wantErr: errBoom},

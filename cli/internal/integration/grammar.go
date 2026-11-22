@@ -1,30 +1,37 @@
 package integration
 
 import (
-	"github.com/delfimarime/hecate/cli/internal/integration/binding"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"regexp"
+	"sync"
+
+	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
 )
 
 // Sentence declares one sentence of the language in the placeholder notation, and is
 // bound to the workflow method that implements it, or to a closure that only maps its
 // arguments to that method's. Only Hecate binds sentences; the
-// providers implement the methods of integration/provider and never see the grammar.
+// providers implement the methods of integration/service and never see the grammar.
 type Sentence string
 
-// binder binds the grammar's sentences with the scenario's binding.Binder.
-type binder struct {
-	*binding.Binder
+// Regexp is the regular expression godog binds for s.
+func (s Sentence) Regexp() string {
+	return runtime.MustParse(string(s)).Regexp
 }
 
-// decoders read the language's tables and {status} into the types the methods of
-// integration/provider take, so a table or status that is not valid fails the step
-// before the method runs.
-func decoders() []binding.Option {
-	return []binding.Option{
-		binding.WithDecoder(provider.ReadVariables),
-		binding.WithDecoder(provider.ReadArtifacts),
-		binding.WithDecoder(provider.ReadJobRows),
-		binding.WithDecoder(provider.ParseStatus),
+// binder binds the grammar's sentences with the scenario's runtime.Binder.
+type binder struct {
+	*runtime.Binder
+}
+
+// decoders read the language's tables into the types the methods of
+// integration/service take, so a table that is not valid fails the step before the
+// method runs. A {status} needs none: service.Status unmarshals from text.
+func decoders() []runtime.Option {
+	return []runtime.Option{
+		runtime.WithDecoder(service.ReadVariables),
+		runtime.WithDecoder(service.ReadArtifacts),
+		runtime.WithDecoder(service.ReadJobRows),
 	}
 }
 
@@ -143,3 +150,31 @@ const (
 	// SentenceNoWorkflowShouldBeTriggered is implemented by GitEngine.NoWorkflowShouldBeTriggered.
 	SentenceNoWorkflowShouldBeTriggered Sentence = `no workflow should be triggered`
 )
+
+// gitSentences are the sentences of GitEngine, which only the repository's own CI
+// carries out; GitOnly matches them. With another engine they are bound all the same,
+// and fail with ErrNotGitEngine.
+var gitSentences = []Sentence{
+	SentenceWorkflowIsStartedOnMergeRequest,
+	SentenceWorkflowShouldBeTriggered,
+	SentenceNoWorkflowShouldBeTriggered,
+}
+
+var gitRegexps = sync.OnceValue(func() []*regexp.Regexp {
+	out := make([]*regexp.Regexp, len(gitSentences))
+	for i, s := range gitSentences {
+		out[i] = regexp.MustCompile(s.Regexp())
+	}
+	return out
+})
+
+// GitOnly reports whether a step's text, without its keyword, is one of the sentences
+// only the repository's own CI carries out.
+func GitOnly(text string) bool {
+	for _, re := range gitRegexps() {
+		if re.MatchString(text) {
+			return true
+		}
+	}
+	return false
+}

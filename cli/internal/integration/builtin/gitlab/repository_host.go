@@ -9,11 +9,11 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/worktree"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 )
 
 // host carries out the repository sentences' calls on GitLab, for the worktree. It is
-// also a worktree.Stater: each staged file is created or updated, an update guarded by
+// also a lifecycle.WorktreeStater: each staged file is created or updated, an update guarded by
 // the commit the file was last changed in, so GitLab rejects the commit if someone
 // changes the file in between.
 type host struct {
@@ -37,23 +37,23 @@ func (h host) BranchExists(ctx context.Context, name string) (bool, error) {
 	}
 }
 
-func (h host) MergeRequest(ctx context.Context, id int64) (worktree.MergeRequest, error) {
+func (h host) MergeRequest(ctx context.Context, id int64) (lifecycle.MergeRequest, error) {
 	mr, _, err := h.r.client.MergeRequests.GetMergeRequest(h.r.state.project.ID, id, nil, gl.WithContext(ctx))
 	if err != nil {
-		return worktree.MergeRequest{}, fmt.Errorf("gitlab: merge request !%d: %w", id, err)
+		return lifecycle.MergeRequest{}, fmt.Errorf("gitlab: merge request !%d: %w", id, err)
 	}
 	return toMergeRequest(mr), nil
 }
 
-func (h host) OpenMergeRequest(ctx context.Context, source, target string) (worktree.MergeRequest, error) {
+func (h host) OpenMergeRequest(ctx context.Context, source, target string) (lifecycle.MergeRequest, error) {
 	opts := &gl.CreateMergeRequestOptions{
-		Title:        new(worktree.MergeRequestTitle(source, target)),
+		Title:        new(lifecycle.MergeRequestTitle(source, target)),
 		SourceBranch: new(source),
 		TargetBranch: new(target),
 	}
 	mr, _, err := h.r.client.MergeRequests.CreateMergeRequest(h.r.state.project.ID, opts, gl.WithContext(ctx))
 	if err != nil {
-		return worktree.MergeRequest{}, fmt.Errorf("gitlab: merge request from %q into %q: %w", source, target, err)
+		return lifecycle.MergeRequest{}, fmt.Errorf("gitlab: merge request from %q into %q: %w", source, target, err)
 	}
 	h.r.state.undo.PushMergeRequest(h.closeMergeRequest(h.r.state.project.ID, mr.IID))
 	return toMergeRequest(mr), nil
@@ -70,47 +70,47 @@ func (h host) closeMergeRequest(project, iid int64) func(context.Context) error 
 	}
 }
 
-func (h host) Read(ctx context.Context, path, ref string) (worktree.File, error) {
+func (h host) Read(ctx context.Context, path, ref string) (lifecycle.File, error) {
 	f, _, err := h.r.client.RepositoryFiles.GetFile(h.r.state.project.ID, path, &gl.GetFileOptions{Ref: new(ref)}, gl.WithContext(ctx))
 	if err != nil {
-		return worktree.File{}, fmt.Errorf("file %q on %q: %w", path, ref, err)
+		return lifecycle.File{}, fmt.Errorf("file %q on %q: %w", path, ref, err)
 	}
 	content := []byte(f.Content)
 	if f.Encoding == "base64" {
 		if content, err = base64.StdEncoding.DecodeString(f.Content); err != nil {
-			return worktree.File{}, fmt.Errorf("file %q on %q: %w", path, ref, err)
+			return lifecycle.File{}, fmt.Errorf("file %q on %q: %w", path, ref, err)
 		}
 	}
-	return worktree.File{Exists: true, Content: string(content), Version: f.LastCommitID}, nil
+	return lifecycle.File{Exists: true, Content: string(content), Version: f.LastCommitID}, nil
 }
 
-func (h host) Stat(ctx context.Context, path, ref string) (worktree.File, error) {
+func (h host) Stat(ctx context.Context, path, ref string) (lifecycle.File, error) {
 	f, _, err := h.r.client.RepositoryFiles.GetFileMetaData(h.r.state.project.ID, path, &gl.GetFileMetaDataOptions{Ref: new(ref)}, gl.WithContext(ctx))
 	switch {
 	case errors.Is(err, gl.ErrNotFound):
-		return worktree.File{}, nil
+		return lifecycle.File{}, nil
 	case err != nil:
-		return worktree.File{}, fmt.Errorf("gitlab: file %q on %q: %w", path, ref, err)
+		return lifecycle.File{}, fmt.Errorf("gitlab: file %q on %q: %w", path, ref, err)
 	default:
-		return worktree.File{Exists: true, Version: f.LastCommitID}, nil
+		return lifecycle.File{Exists: true, Version: f.LastCommitID}, nil
 	}
 }
 
-func (h host) Commit(ctx context.Context, branch, start string, changes []worktree.Change) (worktree.Commit, error) {
+func (h host) Commit(ctx context.Context, branch, start string, changes []lifecycle.Change) (lifecycle.Commit, error) {
 	project := h.r.state.project.ID
-	opts := &gl.CreateCommitOptions{Branch: new(branch), CommitMessage: new(worktree.CommitMessage), Actions: toActions(changes)}
+	opts := &gl.CreateCommitOptions{Branch: new(branch), CommitMessage: new(lifecycle.CommitMessage), Actions: toActions(changes)}
 	if start != "" {
 		opts.StartBranch = new(start)
 	}
 	c, _, err := h.r.client.Commits.CreateCommit(project, opts, gl.WithContext(ctx))
 	if err != nil {
-		return worktree.Commit{}, fmt.Errorf("gitlab: commit to %q: %w", branch, err)
+		return lifecycle.Commit{}, fmt.Errorf("gitlab: commit to %q: %w", branch, err)
 	}
 	// A commit on an existing branch has no undo: its history is never rewritten.
 	if start != "" {
 		h.r.state.undo.Push(h.deleteBranch(project, branch))
 	}
-	return worktree.Commit{SHA: c.ID, At: timeOf(c.CreatedAt)}, nil
+	return lifecycle.Commit{SHA: c.ID, At: timeOf(c.CreatedAt)}, nil
 }
 
 // deleteBranch is the undo of creating branch.
@@ -125,7 +125,7 @@ func (h host) deleteBranch(project int64, branch string) func(context.Context) e
 
 // toActions returns the commit actions of changes: an update of a file that existed
 // when staged, guarded by its last commit, or the creation of one that did not.
-func toActions(changes []worktree.Change) []*gl.CommitActionOptions {
+func toActions(changes []lifecycle.Change) []*gl.CommitActionOptions {
 	actions := make([]*gl.CommitActionOptions, 0, len(changes))
 	for _, c := range changes {
 		a := &gl.CommitActionOptions{Action: gl.Ptr(gl.FileCreate), FilePath: new(c.Path), Content: new(c.Content)}
@@ -141,8 +141,8 @@ func toActions(changes []worktree.Change) []*gl.CommitActionOptions {
 }
 
 // toMergeRequest returns the worktree's view of mr.
-func toMergeRequest(mr *gl.MergeRequest) worktree.MergeRequest {
-	return worktree.MergeRequest{
+func toMergeRequest(mr *gl.MergeRequest) lifecycle.MergeRequest {
+	return lifecycle.MergeRequest{
 		ID:           mr.IID,
 		URL:          mr.WebURL,
 		SourceBranch: mr.SourceBranch,

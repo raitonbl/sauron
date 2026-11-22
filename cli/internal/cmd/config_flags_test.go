@@ -70,7 +70,7 @@ func TestTargetFlagsBind(t *testing.T) {
 			// Assert
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantRepository, flags.repository.overrides())
-			assert.Equal(t, tt.wantEngine, flags.engine)
+			assert.Equal(t, tt.wantEngine, flags.engine.name)
 			assert.Equal(t, tt.wantParameters, flags.parameters)
 			assert.Len(t, flags.options(), 3, "the repository flags, the engine and the parameters")
 		})

@@ -23,6 +23,9 @@ func TestAssign(t *testing.T) {
 		{name: "not a pointer", value: "1.0", out: "", wantMsg: `step: value "tag": string is not a pointer`},
 		{name: "a nil pointer", value: "1.0", out: (*string)(nil), wantMsg: "is not a pointer"},
 		{name: "a value that does not convert", value: "x", out: new(int64), wantMsg: `step: value "tag": step:`},
+		{name: "a string into a type that unmarshals text", value: "RUNNING", out: new(phase), want: phase("RUNNING")},
+		{name: "a string into a named string that does not", value: "DONE", out: new(status), wantMsg: `step: value "tag": step: a string cannot be a step.status`},
+		{name: "an int64 into a named int", value: int64(80), out: new(port), wantMsg: `step: value "tag": step: a int64 cannot be a step.port`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -43,6 +46,8 @@ func TestAssign(t *testing.T) {
 			case *int:
 				assert.Equal(t, tt.want, *out)
 			case *[]string:
+				assert.Equal(t, tt.want, *out)
+			case *phase:
 				assert.Equal(t, tt.want, *out)
 			}
 		})

@@ -3,13 +3,13 @@ package github
 import (
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 )
 
 // State is what the GitHub repository and engine of one scenario keep beyond the
 // shared State: the GitHub objects they read, and the undo of those they created.
 type State struct {
-	undo undo.Stack
+	undo lifecycle.Undo
 	// owner and name are the repository the Project sentence named; project is nil
 	// until it runs.
 	owner, name string

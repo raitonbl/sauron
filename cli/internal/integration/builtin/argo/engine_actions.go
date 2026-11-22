@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
 )
 
 var (
@@ -17,7 +17,7 @@ var (
 // WorkflowIsStartedOnBranch implements `When the workflow is started on the branch`:
 // it submits the workflow template with the branch the repository recorded in its
 // refParameter, and the parameters as its parameters.
-func (e *Engine) WorkflowIsStartedOnBranch(ctx context.Context, variables []provider.Variable) (context.Context, error) {
+func (e *Engine) WorkflowIsStartedOnBranch(ctx context.Context, variables []service.Variable) (context.Context, error) {
 	branch, err := e.StartBranch(nil, "") // Argo knows no repository, so no default branch
 	if err != nil {
 		return ctx, err //nolint:wrapcheck // the tracker's own error, already prefixed
@@ -27,7 +27,7 @@ func (e *Engine) WorkflowIsStartedOnBranch(ctx context.Context, variables []prov
 
 // WorkflowIsStartedOnCommit implements `When the workflow is started on the commit`:
 // the same, with the commit's SHA, so the workflow runs on exactly that commit.
-func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, variables []provider.Variable) (context.Context, error) {
+func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, variables []service.Variable) (context.Context, error) {
 	ref, err := e.StartCommit()
 	if err != nil {
 		return ctx, err //nolint:wrapcheck // the tracker's own error, already prefixed
@@ -37,7 +37,7 @@ func (e *Engine) WorkflowIsStartedOnCommit(ctx context.Context, variables []prov
 
 // submit submits the workflow template the scenario uses, with ref in the
 // refParameter, and makes the workflow the one the expectations refer to.
-func (e *Engine) submit(ctx context.Context, ref string, variables []provider.Variable) error {
+func (e *Engine) submit(ctx context.Context, ref string, variables []service.Variable) error {
 	parameters := []string{e.refParameter + "=" + ref}
 	for _, p := range variables {
 		if p.Name == e.refParameter {

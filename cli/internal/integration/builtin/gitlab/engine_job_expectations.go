@@ -8,17 +8,17 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
 )
 
-// JobShouldHaveAnArtifact implements `Then job {{.job}} should have an artifact
-// {{.artifact}}`. On GitLab an artifact is a file path in the job's artifacts. It
+// JobShouldHaveAnArtifact implements `Then job {string} should have an artifact
+// {string}`. On GitLab an artifact is a file path in the job's artifacts. It
 // waits until the job has finished, since artifacts are uploaded at its end.
 func (e *CI) JobShouldHaveAnArtifact(ctx context.Context, job, artifact string) error {
 	return e.jobShouldHaveArtifacts(ctx, job, []string{artifact})
 }
 
-// JobShouldHaveTheArtifacts implements `Then job {{.job}} should have the artifacts:`
+// JobShouldHaveTheArtifacts implements `Then job {string} should have the artifacts {table}`
 // and its table with an artifact column.
 func (e *CI) JobShouldHaveTheArtifacts(ctx context.Context, job string, artifacts []string) error {
 	return e.jobShouldHaveArtifacts(ctx, job, artifacts)

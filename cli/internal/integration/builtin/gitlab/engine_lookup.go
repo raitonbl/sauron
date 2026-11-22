@@ -7,7 +7,7 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
@@ -31,7 +31,7 @@ type search struct {
 	after time.Time
 }
 
-// finder finds the pipelines a Git event caused, for the engine's runs.Tracker. On
+// finder finds the pipelines a Git event caused, for the engine's lifecycle.Runs. On
 // GitLab, a workflow is a pipeline, and `using workflow` matches the pipeline's name,
 // which `workflow:name` sets in .gitlab-ci.yml.
 type finder struct {
@@ -52,7 +52,7 @@ func (finder) Search(ref step.GitRef) search {
 
 // Find lists the pipelines the action of t may have caused: the push pipelines of its
 // commit, or the merge request pipelines created since it.
-func (f finder) Find(ctx context.Context, t search) ([]runs.Candidate[int64], error) {
+func (f finder) Find(ctx context.Context, t search) ([]lifecycle.RunCandidate[int64], error) {
 	pid := f.e.state.project.ID
 	var pipelines []*gl.PipelineInfo
 	if t.sha != "" {
@@ -73,9 +73,9 @@ func (f finder) Find(ctx context.Context, t search) ([]runs.Candidate[int64], er
 			}
 		}
 	}
-	out := make([]runs.Candidate[int64], 0, len(pipelines))
+	out := make([]lifecycle.RunCandidate[int64], 0, len(pipelines))
 	for _, p := range pipelines {
-		out = append(out, runs.Candidate[int64]{ID: p.ID, Name: p.Name, URL: p.WebURL})
+		out = append(out, lifecycle.RunCandidate[int64]{ID: p.ID, Name: p.Name, URL: p.WebURL})
 	}
 	return out, nil
 }

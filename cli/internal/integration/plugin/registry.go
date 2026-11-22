@@ -16,7 +16,7 @@ import (
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
 	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
-	"github.com/delfimarime/hecate/cli/internal/integration/binding"
+	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
 	"github.com/delfimarime/hecate/plugin-sdk/extension"
 )
 
@@ -96,7 +96,7 @@ func (r *GrpcRegistry) startPlugin(ctx context.Context, cache map[string]string,
 		if other, ok := cache[text]; ok {
 			return fmt.Errorf("sentence %q is already claimed by plugin %q", text, other)
 		}
-		d, err := binding.Declare(c.Expression)
+		d, err := runtime.Declare(c.Expression)
 		if err != nil {
 			return fmt.Errorf("sentence %q: %w", text, err)
 		}
@@ -115,11 +115,11 @@ func (r *GrpcRegistry) stop(context.Context) error {
 	return errors.Join(errs...)
 }
 
-func (r *GrpcRegistry) BindTo(sc *godog.ScenarioContext, b *binding.Binder, shared Shared) {
+func (r *GrpcRegistry) BindTo(sc *godog.ScenarioContext, b *runtime.Binder, shared Shared) {
 	r.bind(sc, b, shared)
 }
 
-func (r *GrpcRegistry) bind(sc interface{ Step(expr, stepFunc any) }, b *binding.Binder, shared Shared) {
+func (r *GrpcRegistry) bind(sc interface{ Step(expr, stepFunc any) }, b *runtime.Binder, shared Shared) {
 	for _, e := range r.expressions {
 		sc.Step(e.declaration.Regexp, b.StepFunc(e.declaration, func(ctx context.Context, args []any) error {
 			return e.check(ctx, shared, args)
@@ -165,7 +165,7 @@ type declaredPlugin struct {
 
 // capability is a sentence a started plugin checks.
 type capability struct {
-	declaration binding.Declaration
+	declaration runtime.Declaration
 	plugin      string
 	ext         Extension
 	extension.Capability

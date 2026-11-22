@@ -9,8 +9,8 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
 )
 
 // source reads a workflow run and its jobs from GitHub, for expect.Expectations.
@@ -107,10 +107,10 @@ func toRun(r *gh.WorkflowRun) expect.Run {
 func toJob(j *gh.WorkflowJob) expect.Job {
 	st, err := toStatus(j.GetStatus(), j.GetConclusion())
 	job := expect.Job{ID: j.GetID(), Name: j.GetName(), Status: st, StatusErr: err}
-	if st == provider.StatusWaiting {
-		job.Start = provider.StartManual
+	if st == service.StatusWaiting {
+		job.Start = service.StartManual
 	}
-	if err == nil && st != provider.StatusPending && st != provider.StatusWaiting && j.StartedAt != nil {
+	if err == nil && st != service.StatusPending && st != service.StatusWaiting && j.StartedAt != nil {
 		job.StartedAt = new(j.GetStartedAt().Time)
 	}
 	if j.CompletedAt != nil {
@@ -125,7 +125,7 @@ func toJob(j *gh.WorkflowJob) expect.Job {
 // Trigger approves the run's pending deployments the token can approve, so every job
 // waiting on those environments starts: a manual job on GitHub is one waiting on an
 // environment's approval. An approval takes no variables.
-func (s source) Trigger(ctx context.Context, run int64, _ []expect.Job, _ []provider.Variable) error {
+func (s source) Trigger(ctx context.Context, run int64, _ []expect.Job, _ []service.Variable) error {
 	owner, name := s.e.state.owner, s.e.state.name
 	pending, _, err := s.e.client.Actions.GetPendingDeployments(ctx, owner, name, run)
 	if err != nil {

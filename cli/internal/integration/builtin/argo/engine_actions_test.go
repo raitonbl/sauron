@@ -8,9 +8,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 	"github.com/delfimarime/hecate/plugin-sdk/pkg/watch"
 	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
@@ -23,7 +22,7 @@ func TestEngineWorkflowIsStarted(t *testing.T) {
 		name      string
 		onCommit  bool
 		using     string
-		variables []provider.Variable
+		variables []service.Variable
 		want      []string
 	}{
 		{name: "on the branch", using: "ci", want: []string{"git-ref=develop"}},
@@ -31,7 +30,7 @@ func TestEngineWorkflowIsStarted(t *testing.T) {
 		{
 			name:      "with variables, in the table's order",
 			using:     "c*",
-			variables: []provider.Variable{{Name: "TARGET", Value: "staging"}, {Name: "DRY_RUN", Value: "true"}},
+			variables: []service.Variable{{Name: "TARGET", Value: "staging"}, {Name: "DRY_RUN", Value: "true"}},
 			want:      []string{"git-ref=develop", "TARGET=staging", "DRY_RUN=true"},
 		},
 	}
@@ -61,7 +60,7 @@ func TestEngineWorkflowIsStarted(t *testing.T) {
 			assert.Equal(t, testWorkflow, name)
 			c.On("Workflow", mock.Anything, testWorkflow).Return(wf("Running"), nil)
 			c.On("Stop", mock.Anything, testWorkflow).Return(nil)
-			require.NoError(t, e.Cleanup(ctx, undo.Options{}), "cleanup stops the submitted workflow")
+			require.NoError(t, e.Cleanup(ctx, lifecycle.UndoOptions{}), "cleanup stops the submitted workflow")
 		})
 	}
 }
@@ -72,30 +71,30 @@ func TestEngineWorkflowIsStartedRejections(t *testing.T) {
 		onCommit  bool
 		ref       step.GitRef
 		using     string
-		variables []provider.Variable
+		variables []service.Variable
 		setup     func(*MockBasedClient)
 		wantErr   error
 	}{
-		{name: "no branch", wantErr: runs.ErrNoStartBranch},
-		{name: "no commit", onCommit: true, ref: step.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
+		{name: "no branch", wantErr: lifecycle.ErrNoStartBranch},
+		{name: "no commit", onCommit: true, ref: step.GitRef{Branch: "develop"}, wantErr: lifecycle.ErrNoCommit},
 		{
 			name:      "the parameters set the refParameter",
 			ref:       step.GitRef{Branch: "develop"},
-			variables: []provider.Variable{{Name: testRef, Value: "main"}},
+			variables: []service.Variable{{Name: testRef, Value: "main"}},
 			wantErr:   ErrRefParameter,
 		},
 		{
 			name:    "more than one template",
 			ref:     step.GitRef{Branch: "develop"},
 			setup:   func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(templates, nil) },
-			wantErr: runs.ErrAmbiguousWorkflow,
+			wantErr: lifecycle.ErrAmbiguousWorkflow,
 		},
 		{
 			name:    "no template",
 			ref:     step.GitRef{Branch: "develop"},
 			using:   "deploy",
 			setup:   func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(templates, nil) },
-			wantErr: runs.ErrNoWorkflowMatches,
+			wantErr: lifecycle.ErrNoWorkflowMatches,
 		},
 		{
 			name:    "the templates cannot be listed",
@@ -136,7 +135,7 @@ func TestEngineWorkflowIsStartedRejections(t *testing.T) {
 			require.ErrorIs(t, err, tt.wantErr)
 			_, known := e.Known()
 			assert.False(t, known)
-			require.NoError(t, e.Cleanup(t.Context(), undo.Options{}), "nothing to undo")
+			require.NoError(t, e.Cleanup(t.Context(), lifecycle.UndoOptions{}), "nothing to undo")
 		})
 	}
 }
@@ -145,7 +144,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 	approve := Node{ID: "a", DisplayName: "approve", Type: nodeSuspend, Phase: "Running"}
 	tests := []struct {
 		name      string
-		variables []provider.Variable
+		variables []service.Variable
 		node      Node
 		setup     func(*MockBasedClient)
 		wantErr   error
@@ -157,7 +156,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 		},
 		{
 			name:      "supplies the variables first",
-			variables: []provider.Variable{{Name: "approver", Value: "qa"}},
+			variables: []service.Variable{{Name: "approver", Value: "qa"}},
 			node:      approve,
 			setup: func(c *MockBasedClient) {
 				set := c.On("SetOutputs", mock.Anything, testWorkflow, "a", map[string]string{"approver": "qa"}).Return(nil)
@@ -167,7 +166,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 		{name: "the step never waits", node: pod("a", "approve", "Running"), wantErr: watch.ErrExpired},
 		{
 			name:      "the variables cannot be set",
-			variables: []provider.Variable{{Name: "approver", Value: "qa"}},
+			variables: []service.Variable{{Name: "approver", Value: "qa"}},
 			node:      approve,
 			setup: func(c *MockBasedClient) {
 				c.On("SetOutputs", mock.Anything, testWorkflow, "a", mock.Anything).Return(errArgo)

@@ -22,11 +22,25 @@ func (f *sourceFlags) options() []config.Option {
 	return []config.Option{config.WithFile(f.file), config.WithOverrides(f.set...)}
 }
 
+// engineFlag selects among the configured engines; the commands that check or run
+// scenarios have it.
+type engineFlag struct {
+	name string
+}
+
+func (f *engineFlag) bind(flags *pflag.FlagSet) {
+	flags.StringVar(&f.name, "engine", "", "name of the configured engine the scenarios run on, over the one marked default")
+}
+
+func (f engineFlag) option() config.Option {
+	return config.WithEngine(f.name)
+}
+
 // targetFlags choose what the scenarios run against; only the commands that run them
 // have them.
 type targetFlags struct {
 	repository repositoryFlags
-	engine     string
+	engine     engineFlag
 	parameters []string
 }
 
@@ -41,14 +55,14 @@ func (f *targetFlags) bind(flags *pflag.FlagSet, build config.BuildInfo) {
 	flags.StringVar(&f.repository.kind, "repository-kind", "", "repository kind (gitlab or github), over the configuration")
 	flags.StringVar(&f.repository.url, "repository-url", "", "repository URL, over the configuration")
 	flags.StringVar(&f.repository.token, "repository-token", "", "repository token, over the configuration; prefer "+build.EnvPrefix()+"_REPOSITORY_TOKEN, which stays out of shell history")
-	flags.StringVar(&f.engine, "engine", "", "name of the configured engine the scenarios run on, over the one marked default")
+	f.engine.bind(flags)
 	flags.StringArrayVar(&f.parameters, "parameter", nil, "test parameter name=value, repeatable, read as {{ .Parameters.name }}; over "+build.EnvPrefix()+"_PARAMETER_<NAME>")
 }
 
 // options come after the source flags', so the --repository-* flags win over --set;
 // --engine selects among the engines they configure.
 func (f *targetFlags) options() []config.Option {
-	return []config.Option{config.WithOverrides(f.repository.overrides()...), config.WithEngine(f.engine), config.WithParameters(f.parameters...)}
+	return []config.Option{config.WithOverrides(f.repository.overrides()...), f.engine.option(), config.WithParameters(f.parameters...)}
 }
 
 // overrides are the key=value overrides of the repository flags that were given.

@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 )
 
 // at returns a time some minutes after a fixed start.
@@ -59,17 +59,17 @@ func TestToJob(t *testing.T) {
 		{
 			name: "a finished job",
 			job:  &gh.WorkflowJob{ID: new(int64(5)), Name: new("build"), Status: new("completed"), Conclusion: new("success"), StartedAt: stamp(0), CompletedAt: stamp(3)},
-			want: expect.Job{ID: 5, Name: "build", Status: provider.StatusSucceeded, StartedAt: &started, FinishedAt: &finished, Duration: 3 * time.Minute},
+			want: expect.Job{ID: 5, Name: "build", Status: service.StatusSucceeded, StartedAt: &started, FinishedAt: &finished, Duration: 3 * time.Minute},
 		},
 		{
 			name: "a queued job drops GitHub's start stamp",
 			job:  &gh.WorkflowJob{Name: new("test"), Status: new("queued"), StartedAt: stamp(0)},
-			want: expect.Job{Name: "test", Status: provider.StatusPending},
+			want: expect.Job{Name: "test", Status: service.StatusPending},
 		},
 		{
 			name: "a waiting job starts MANUAL",
 			job:  &gh.WorkflowJob{Name: new("deploy"), Status: new("waiting"), StartedAt: stamp(0)},
-			want: expect.Job{Name: "deploy", Status: provider.StatusWaiting, Start: provider.StartManual},
+			want: expect.Job{Name: "deploy", Status: service.StatusWaiting, Start: service.StartManual},
 		},
 	}
 	for _, tt := range tests {
@@ -93,11 +93,11 @@ func TestToRun(t *testing.T) {
 		want    expect.Run
 		wantErr error
 	}{
-		{name: "a running run", run: &gh.WorkflowRun{Status: new("in_progress"), RunStartedAt: stamp(0), UpdatedAt: stamp(2)}, want: expect.Run{Status: provider.StatusRunning}},
+		{name: "a running run", run: &gh.WorkflowRun{Status: new("in_progress"), RunStartedAt: stamp(0), UpdatedAt: stamp(2)}, want: expect.Run{Status: service.StatusRunning}},
 		{
 			name: "a completed run",
 			run:  &gh.WorkflowRun{Status: new("completed"), Conclusion: new("failure"), RunStartedAt: stamp(1), UpdatedAt: stamp(6)},
-			want: expect.Run{Status: provider.StatusFailed, Duration: 5 * time.Minute},
+			want: expect.Run{Status: service.StatusFailed, Duration: 5 * time.Minute},
 		},
 		{name: "a neutral run", run: &gh.WorkflowRun{Status: new("completed"), Conclusion: new("neutral")}, wantErr: ErrNoEquivalentStatus},
 	}
@@ -135,7 +135,7 @@ func TestSourceJobsReadsEveryPage(t *testing.T) {
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, []expect.Job{{Name: "a", Status: provider.StatusPending}, {Name: "b", Status: provider.StatusPending}}, jobs)
+	assert.Equal(t, []expect.Job{{Name: "a", Status: service.StatusPending}, {Name: "b", Status: service.StatusPending}}, jobs)
 }
 
 func TestSourceLog(t *testing.T) {
@@ -184,7 +184,7 @@ func TestEngineJobsShouldBeRejectsAStage(t *testing.T) {
 	e, _ := newWorkflowEngine(t)
 
 	// Act
-	err := e.JobsShouldBe(t.Context(), []provider.JobRow{{Name: "build", Stage: "test"}})
+	err := e.JobsShouldBe(t.Context(), []service.JobRow{{Name: "build", Stage: "test"}})
 
 	// Assert
 	require.ErrorIs(t, err, ErrUnsupported)
@@ -248,5 +248,5 @@ func TestEngineRequire(t *testing.T) {
 	err := e.Require()
 
 	// Assert
-	require.ErrorIs(t, err, runs.ErrNoWorkflow)
+	require.ErrorIs(t, err, lifecycle.ErrNoWorkflow)
 }

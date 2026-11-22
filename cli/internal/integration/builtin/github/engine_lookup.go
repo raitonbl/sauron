@@ -8,7 +8,7 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
@@ -33,7 +33,7 @@ type search struct {
 	after time.Time
 }
 
-// finder finds the runs an action caused, for the engine's runs.Tracker. On GitHub, a
+// finder finds the runs an action caused, for the engine's lifecycle.Runs. On GitHub, a
 // workflow is a workflow file, and `using workflow` matches its name (its `name:`, or
 // its path when it has none).
 type finder struct {
@@ -54,18 +54,18 @@ func (finder) Search(ref step.GitRef) search {
 
 // Find lists the runs of t's event and commit created since t, of its workflow when
 // it names one.
-func (f finder) Find(ctx context.Context, t search) ([]runs.Candidate[int64], error) {
+func (f finder) Find(ctx context.Context, t search) ([]lifecycle.RunCandidate[int64], error) {
 	opts := &gh.ListWorkflowRunsOptions{Event: t.event, HeadSHA: t.sha, Branch: t.branch, PerPage: 100}
 	list, _, err := f.e.client.Actions.ListRepositoryWorkflowRuns(ctx, f.e.state.owner, f.e.state.name, opts)
 	if err != nil {
 		return nil, fmt.Errorf("github: runs of %s %s: %w", t.event, t.sha, err)
 	}
-	var found []runs.Candidate[int64]
+	var found []lifecycle.RunCandidate[int64]
 	for _, r := range list.WorkflowRuns {
 		if t.workflow != 0 && r.GetWorkflowID() != t.workflow || r.GetCreatedAt().Before(t.after) {
 			continue
 		}
-		found = append(found, runs.Candidate[int64]{ID: r.GetID(), Name: r.GetName(), URL: r.GetHTMLURL()})
+		found = append(found, lifecycle.RunCandidate[int64]{ID: r.GetID(), Name: r.GetName(), URL: r.GetHTMLURL()})
 	}
 	return found, nil
 }

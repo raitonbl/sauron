@@ -10,21 +10,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/binding"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
 	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
 var (
-	typeOfRepository = reflect.TypeFor[provider.Repository]()
-	typeOfEngine     = reflect.TypeFor[provider.Engine]()
-	typeOfGitEngine  = reflect.TypeFor[provider.GitEngine]()
+	typeOfRepository = reflect.TypeFor[service.Repository]()
+	typeOfEngine     = reflect.TypeFor[service.Engine]()
+	typeOfGitEngine  = reflect.TypeFor[service.GitEngine]()
 )
-
-// Regexp is the regular expression godog binds for s.
-func (s Sentence) Regexp() string {
-	return binding.MustParse(string(s)).Regexp
-}
 
 // globOf is s as a step.Glob, which it must be.
 func globOf(s string) step.Glob {
@@ -51,8 +45,8 @@ var (
 	artifactsTable = [][]string{{"artifact"}, {"report"}}
 	jobsTable      = [][]string{{"name", "runs after", "start", "status"}, {"deploy", "lint, test", "MANUAL", "WAITING"}}
 
-	variables = []provider.Variable{{Name: "TARGET", Value: "staging"}}
-	jobRows   = []provider.JobRow{{Name: "deploy", RunsAfter: []string{"lint", "test"}, Start: provider.StartManual, Status: provider.StatusWaiting}}
+	variables = []service.Variable{{Name: "TARGET", Value: "staging"}}
+	jobRows   = []service.JobRow{{Name: "deploy", RunsAfter: []string{"lint", "test"}, Start: service.StartManual, Status: service.StatusWaiting}}
 )
 
 // sentenceCases pairs every sentence with the method that implements it.
@@ -63,24 +57,24 @@ var sentenceCases = []sentenceCase{
 	{SentenceNewBranch, typeOfRepository, "NewBranch", []any{"v1", "v2"}, nil},
 	{SentenceNewBranchMatching, typeOfRepository, "NewBranchMatching", []any{globOf("v1"), "v2"}, nil},
 	{SentenceFileIsStagedWith, typeOfRepository, "FileIsStagedWith", []any{"v1", step.DocString{}}, nil},
-	{SentenceNpmPackageVersionIsStagedAs, typeOfRepository, "VersionIsStaged", []any{provider.EcosystemNPM, "", "v1"}, nil},
-	{SentenceNpmPackageVersionInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{provider.EcosystemNPM, "v1", "v2"}, nil},
-	{SentenceMavenProjectVersionIsStagedAs, typeOfRepository, "VersionIsStaged", []any{provider.EcosystemMaven, "", "v1"}, nil},
-	{SentenceMavenProjectVersionInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{provider.EcosystemMaven, "v1", "v2"}, nil},
-	{SentenceGoVersionIsStagedAs, typeOfRepository, "VersionIsStaged", []any{provider.EcosystemGo, "", "v1"}, nil},
-	{SentenceGoVersionInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{provider.EcosystemGo, "v1", "v2"}, nil},
-	{SentenceGoToolchainIsStagedAs, typeOfRepository, "VersionIsStaged", []any{provider.EcosystemGoToolchain, "", "v1"}, nil},
-	{SentenceGoToolchainInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{provider.EcosystemGoToolchain, "v1", "v2"}, nil},
+	{SentenceNpmPackageVersionIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.EcosystemNPM, "", "v1"}, nil},
+	{SentenceNpmPackageVersionInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.EcosystemNPM, "v1", "v2"}, nil},
+	{SentenceMavenProjectVersionIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.EcosystemMaven, "", "v1"}, nil},
+	{SentenceMavenProjectVersionInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.EcosystemMaven, "v1", "v2"}, nil},
+	{SentenceGoVersionIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.EcosystemGo, "", "v1"}, nil},
+	{SentenceGoVersionInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.EcosystemGo, "v1", "v2"}, nil},
+	{SentenceGoToolchainIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.EcosystemGoToolchain, "", "v1"}, nil},
+	{SentenceGoToolchainInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.EcosystemGoToolchain, "v1", "v2"}, nil},
 	{SentenceCommitIsPushed, typeOfRepository, "CommitIsPushed", []any{}, nil},
 	{SentenceMergeRequestIsOpenedInto, typeOfRepository, "MergeRequestIsOpenedInto", []any{"v1"}, nil},
 	{SentenceUsingWorkflow, typeOfEngine, "UsingWorkflow", []any{globOf("v1")}, nil},
-	{SentenceWorkflowIsStartedOnBranch, typeOfEngine, "WorkflowIsStartedOnBranch", []any{[]provider.Variable(nil)}, nil},
+	{SentenceWorkflowIsStartedOnBranch, typeOfEngine, "WorkflowIsStartedOnBranch", []any{[]service.Variable(nil)}, nil},
 	{SentenceWorkflowIsStartedOnBranchWithVariables, typeOfEngine, "WorkflowIsStartedOnBranch", []any{variables}, variablesTable},
-	{SentenceWorkflowIsStartedOnCommit, typeOfEngine, "WorkflowIsStartedOnCommit", []any{[]provider.Variable(nil)}, nil},
+	{SentenceWorkflowIsStartedOnCommit, typeOfEngine, "WorkflowIsStartedOnCommit", []any{[]service.Variable(nil)}, nil},
 	{SentenceWorkflowIsStartedOnCommitWithVariables, typeOfEngine, "WorkflowIsStartedOnCommit", []any{variables}, variablesTable},
-	{SentenceUserTriggersJob, typeOfEngine, "UserTriggersJob", []any{"v1", []provider.Variable(nil)}, nil},
+	{SentenceUserTriggersJob, typeOfEngine, "UserTriggersJob", []any{"v1", []service.Variable(nil)}, nil},
 	{SentenceUserTriggersJobWithVariables, typeOfEngine, "UserTriggersJob", []any{"v1", variables}, variablesTable},
-	{SentenceWorkflowStatusShouldBe, typeOfEngine, "WorkflowStatusShouldBe", []any{provider.StatusSucceeded}, nil},
+	{SentenceWorkflowStatusShouldBe, typeOfEngine, "WorkflowStatusShouldBe", []any{service.StatusSucceeded}, nil},
 	{SentenceWorkflowShouldTakeAtMost, typeOfEngine, "WorkflowShouldTakeAtMost", []any{time.Minute}, nil},
 	{SentenceWorkflowShouldTakeAtLeast, typeOfEngine, "WorkflowShouldTakeAtLeast", []any{time.Minute}, nil},
 	{SentenceWorkflowShouldHaveAnArtifact, typeOfEngine, "WorkflowShouldHaveAnArtifact", []any{"v1"}, nil},
@@ -89,7 +83,7 @@ var sentenceCases = []sentenceCase{
 	{SentenceJobsShouldBeExactly, typeOfEngine, "JobsShouldBeExactly", []any{jobRows}, jobsTable},
 	{SentenceJobShouldExist, typeOfEngine, "JobShouldExist", []any{"v1"}, nil},
 	{SentenceNoJobShouldExist, typeOfEngine, "NoJobShouldExist", []any{"v1"}, nil},
-	{SentenceJobStatusShouldBe, typeOfEngine, "JobStatusShouldBe", []any{"v1", provider.StatusSucceeded}, nil},
+	{SentenceJobStatusShouldBe, typeOfEngine, "JobStatusShouldBe", []any{"v1", service.StatusSucceeded}, nil},
 	{SentenceJobShouldTakeAtMost, typeOfEngine, "JobShouldTakeAtMost", []any{"v1", time.Minute}, nil},
 	{SentenceJobShouldTakeAtLeast, typeOfEngine, "JobShouldTakeAtLeast", []any{"v1", time.Minute}, nil},
 	{SentenceJobLogShouldContain, typeOfEngine, "JobLogShouldContain", []any{"v1", "v2"}, nil},
@@ -138,6 +132,46 @@ func coveredMethods(api reflect.Type) map[string]bool {
 		}
 	}
 	return covered
+}
+
+func TestGitSentencesAreTheGitEngines(t *testing.T) {
+	// Arrange
+	var want []Sentence
+	for _, tc := range sentenceCases {
+		if tc.api == typeOfGitEngine {
+			want = append(want, tc.sentence)
+		}
+	}
+
+	// Act
+	got := gitSentences
+
+	// Assert
+	assert.ElementsMatch(t, want, got)
+}
+
+func TestGitOnly(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want bool
+	}{
+		{name: "start on the merge request", text: "the workflow is started on the merge request", want: true},
+		{name: "workflow triggered", text: "a workflow should be triggered", want: true},
+		{name: "no workflow triggered", text: "no workflow should be triggered", want: true},
+		{name: "a sentence every engine carries out", text: "the workflow is started on the branch"},
+		{name: "a Git-only sentence inside another text", text: "then a workflow should be triggered twice"},
+		{name: "not a sentence", text: "anything"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got := GitOnly(tt.text)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
 
 func TestSentenceMatchesTheLanguageReference(t *testing.T) {

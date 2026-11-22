@@ -6,25 +6,25 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
 )
 
 func TestToStatus(t *testing.T) {
 	tests := []struct {
 		phase   string
 		waiting bool
-		want    provider.Status
+		want    service.Status
 		wantErr error
 	}{
-		{phase: "", want: provider.StatusPending},
-		{phase: "Pending", want: provider.StatusPending},
-		{phase: "Running", want: provider.StatusRunning},
-		{phase: "Running", waiting: true, want: provider.StatusWaiting},
-		{phase: "Succeeded", waiting: true, want: provider.StatusSucceeded},
-		{phase: "Failed", want: provider.StatusFailed},
-		{phase: "Error", want: provider.StatusFailed},
-		{phase: "Skipped", want: provider.StatusSkipped},
-		{phase: "Omitted", want: provider.StatusSkipped},
+		{phase: "", want: service.StatusPending},
+		{phase: "Pending", want: service.StatusPending},
+		{phase: "Running", want: service.StatusRunning},
+		{phase: "Running", waiting: true, want: service.StatusWaiting},
+		{phase: "Succeeded", waiting: true, want: service.StatusSucceeded},
+		{phase: "Failed", want: service.StatusFailed},
+		{phase: "Error", want: service.StatusFailed},
+		{phase: "Skipped", want: service.StatusSkipped},
+		{phase: "Omitted", want: service.StatusSkipped},
 		{phase: "Unknown", wantErr: ErrNoEquivalentStatus},
 	}
 	for _, tt := range tests {

@@ -10,9 +10,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace/noop"
 
+	"github.com/delfimarime/hecate/cli/internal/app/config"
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
 	orchestratormock "github.com/delfimarime/hecate/cli/internal/engine/orchestrator/mock"
+	"github.com/delfimarime/hecate/cli/internal/integration"
 )
 
 // assertUnitReport checks a unit's report against want; an expected feature error is
@@ -69,7 +71,7 @@ func TestUseCaseExecute(t *testing.T) {
 			discovery.On("Discover", mock.Anything, paths).Return(tt.units, tt.err).Once()
 
 			// Act
-			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery).Execute(t.Context(), Request{Paths: paths})
+			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, config.Configuration{}).Execute(t.Context(), Request{Paths: paths})
 
 			// Assert
 			discovery.AssertExpectations(t)
@@ -81,6 +83,64 @@ func TestUseCaseExecute(t *testing.T) {
 			require.Len(t, got.Units, len(tt.want.Units))
 			for i, unit := range tt.want.Units {
 				assertUnitReport(t, unit, got.Units[i])
+			}
+		})
+	}
+}
+
+func TestUseCaseExecuteChecksGitOnlySentences(t *testing.T) {
+	fs := afero.NewMemMapFs()
+	content := "Feature: x\n" +
+		"  Scenario: merge request\n" +
+		"    Given the project \"group/x\"\n" +
+		"    When the workflow is started on the merge request\n" +
+		"    Then a workflow should be triggered\n" +
+		"    And no workflow should be triggered\n"
+	require.NoError(t, afero.WriteFile(fs, "git.feature", []byte(content), 0o600))
+	src := language.Source{Path: "git.feature", Rel: "git.feature"}
+	unit := orchestrator.Unit{Path: "git.feature", Sources: []language.Source{src}}
+	tests := []struct {
+		name    string
+		cfg     config.Configuration
+		wantErr []string
+	}{
+		{
+			name: "the repository's CI carries them out",
+			cfg:  config.Configuration{Engines: map[string]config.Engine{"ci": {Ref: config.RefRepository}}, EngineName: "ci"},
+		},
+		{
+			name: "Argo Workflows reports each one",
+			cfg:  config.Configuration{Engines: map[string]config.Engine{"argo": {Kind: config.KindArgoWorkflows}}, EngineName: "argo"},
+			wantErr: []string{
+				`validate: line 2: scenario "merge request": "the workflow is started on the merge request": integration: the sentence needs`,
+				`validate: line 2: scenario "merge request": "a workflow should be triggered"`,
+				`validate: line 2: scenario "merge request": "no workflow should be triggered"`,
+			},
+		},
+		{name: "no engine selected skips the check", cfg: config.Configuration{Engines: map[string]config.Engine{"argo": {Kind: config.KindArgoWorkflows}}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			discovery := &orchestratormock.MockBasedDiscovery{}
+			discovery.On("Discover", mock.Anything, []string{"git.feature"}).Return([]orchestrator.Unit{unit}, nil).Once()
+
+			// Act
+			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, tt.cfg).Execute(t.Context(), Request{Paths: []string{"git.feature"}})
+
+			// Assert
+			require.NoError(t, err)
+			require.Len(t, got.Units, 1)
+			require.Len(t, got.Units[0].Features, 1)
+			feature := got.Units[0].Features[0]
+			assert.Equal(t, 1, feature.Scenarios)
+			if tt.wantErr == nil {
+				assert.NoError(t, feature.Err)
+				return
+			}
+			assert.ErrorIs(t, feature.Err, integration.ErrNotGitEngine)
+			for _, want := range tt.wantErr {
+				assert.ErrorContains(t, feature.Err, want)
 			}
 		})
 	}

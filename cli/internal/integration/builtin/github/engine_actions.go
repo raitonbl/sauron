@@ -8,7 +8,7 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
 )
 
 var (
@@ -24,7 +24,7 @@ const dispatchSlack = time.Minute
 // WorkflowIsStartedOnBranch implements `When the workflow is started on the branch`:
 // a workflow dispatch on the branch the scenario works on, or the repository's
 // default branch when the context names none, with the variables as inputs.
-func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, variables []provider.Variable) (context.Context, error) {
+func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, variables []service.Variable) (context.Context, error) {
 	project, err := e.state.requireProject()
 	if err != nil {
 		return ctx, err
@@ -40,7 +40,7 @@ func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, variables []provider
 // WorkflowIsStartedOnCommit implements `When the workflow is started on the commit`.
 // GitHub dispatches on a branch, not a commit: it dispatches on the commit's branch,
 // and fails if that run runs on another commit.
-func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, variables []provider.Variable) (context.Context, error) {
+func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, variables []service.Variable) (context.Context, error) {
 	if _, err := e.state.requireProject(); err != nil {
 		return ctx, err
 	}
@@ -70,7 +70,7 @@ func (e *CI) WorkflowIsStartedOnMergeRequest(ctx context.Context) (context.Conte
 // inputs, and returns its run. GitHub returns the run; an older Enterprise Server does
 // not, and the run is then found by its workflow, branch and, when known, commit, and
 // dispatch returns 0.
-func (e *CI) dispatch(ctx context.Context, branch, sha string, variables []provider.Variable) (int64, error) {
+func (e *CI) dispatch(ctx context.Context, branch, sha string, variables []service.Variable) (int64, error) {
 	wf, err := e.dispatched(ctx)
 	if err != nil {
 		return 0, err
@@ -110,7 +110,7 @@ func (e *CI) dispatched(ctx context.Context) (*gh.Workflow, error) {
 }
 
 // inputsOf is the variables as the inputs of a dispatch; nil when there are none.
-func inputsOf(variables []provider.Variable) map[string]any {
+func inputsOf(variables []service.Variable) map[string]any {
 	if variables == nil {
 		return nil
 	}

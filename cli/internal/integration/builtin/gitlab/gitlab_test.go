@@ -12,9 +12,9 @@ import (
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
-	"github.com/delfimarime/hecate/cli/internal/integration/state"
+	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 )
 
 var testProject = &gl.Project{ID: 7, PathWithNamespace: "group/x", DefaultBranch: "main"}
@@ -28,7 +28,7 @@ func newRepository(t *testing.T) (*Repository, *gltest.TestClient) {
 }
 
 // newRepositoryOn is newRepository on the scenario State s.
-func newRepositoryOn(t *testing.T, s *state.State) (*Repository, *gltest.TestClient) {
+func newRepositoryOn(t *testing.T, s *runtime.State) (*Repository, *gltest.TestClient) {
 	tc := gltest.NewTestClient(t)
 	api := NewRepository(tc.Client, s)
 	api.state.project = testProject
@@ -42,7 +42,7 @@ func newEngine(t *testing.T) (*CI, *gltest.TestClient) {
 }
 
 // newEngineOn is newEngine on the scenario State s.
-func newEngineOn(t *testing.T, s *state.State) (*CI, *gltest.TestClient) {
+func newEngineOn(t *testing.T, s *runtime.State) (*CI, *gltest.TestClient) {
 	tc := gltest.NewTestClient(t)
 	api := NewCI(tc.Client, s)
 	api.state.project = testProject
@@ -54,7 +54,7 @@ func newEngineOn(t *testing.T, s *state.State) (*CI, *gltest.TestClient) {
 func newWorkflowEngine(t *testing.T) (*CI, *gltest.TestClient) {
 	api, tc := newEngine(t)
 	require.NoError(t, api.Started(testPipeline, "", ""))
-	api.state.undo = undo.Stack{} // as if an earlier test step had created it
+	api.state.undo = lifecycle.Undo{} // as if an earlier test step had created it
 	return api, tc
 }
 
@@ -92,9 +92,9 @@ func TestContracts(t *testing.T) {
 	r, c := NewRepository(client, openState(t)), NewCI(client, openState(t))
 
 	// Assert
-	assert.Implements(t, (*provider.Repository)(nil), r)
-	assert.NotImplements(t, (*provider.GitEngine)(nil), r, "a repository alone has no CI")
-	assert.Implements(t, (*provider.GitEngine)(nil), c)
+	assert.Implements(t, (*service.Repository)(nil), r)
+	assert.NotImplements(t, (*service.GitEngine)(nil), r, "a repository alone has no CI")
+	assert.Implements(t, (*service.GitEngine)(nil), c)
 }
 
 func TestNewRepositoryGivesEachValueItsOwnState(t *testing.T) {
@@ -110,9 +110,9 @@ func TestNewRepositoryGivesEachValueItsOwnState(t *testing.T) {
 }
 
 // openState returns a scenario's State, open as while a step runs.
-func openState(t *testing.T) *state.State {
+func openState(t *testing.T) *runtime.State {
 	t.Helper()
-	s := state.New()
+	s := runtime.NewState()
 	require.NoError(t, s.Open())
 	return s
 }

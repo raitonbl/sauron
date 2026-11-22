@@ -13,8 +13,8 @@ import (
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
 	"github.com/delfimarime/hecate/plugin-sdk/pkg/watch"
 )
 
@@ -70,9 +70,9 @@ func TestEngineJobStatusShouldBe(t *testing.T) {
 	}{
 		{name: "the job reaches the status", job: "build", polls: [][]*gl.Job{{{Name: "build", Status: "running"}}, {{Name: "build", Status: "success"}}}},
 		{name: "every matrix member reaches it", job: "test", polls: [][]*gl.Job{{member("a", "success"), member("b", "running")}, {member("a", "success"), member("b", "success")}}},
-		{name: "a matrix member fails", job: "test", polls: [][]*gl.Job{{member("a", "success"), member("b", "failed")}}, wantErr: provider.ErrUnexpectedStatus},
+		{name: "a matrix member fails", job: "test", polls: [][]*gl.Job{{member("a", "success"), member("b", "failed")}}, wantErr: service.ErrUnexpectedStatus},
 		{name: "one matrix member is enough", job: "test[b]", polls: [][]*gl.Job{{member("a", "failed"), member("b", "success")}}},
-		{name: "a manual job never triggered", job: "build", polls: [][]*gl.Job{{{Name: "build", Status: "manual"}}}, wantErr: provider.ErrUnexpectedStatus},
+		{name: "a manual job never triggered", job: "build", polls: [][]*gl.Job{{{Name: "build", Status: "manual"}}}, wantErr: service.ErrUnexpectedStatus},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -101,7 +101,7 @@ func TestEngineJobShouldTake(t *testing.T) {
 		{name: "at most, within the limit", polls: [][]*gl.Job{{{Name: "build", Status: "running"}}, {{Name: "build", Status: "success", Duration: 240.5}}}},
 		{name: "at most, over the limit", polls: [][]*gl.Job{{{Name: "build", Status: "success", Duration: 301}}}, wantErr: expect.ErrNotMet},
 		{name: "at least, under the limit", atLeast: true, polls: [][]*gl.Job{{{Name: "build", Status: "success", Duration: 30}}}, wantErr: expect.ErrNotMet},
-		{name: "a job waiting for a user", polls: [][]*gl.Job{{{Name: "build", Status: "manual"}}}, wantErr: provider.ErrUnexpectedStatus},
+		{name: "a job waiting for a user", polls: [][]*gl.Job{{{Name: "build", Status: "manual"}}}, wantErr: service.ErrUnexpectedStatus},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -142,7 +142,7 @@ func TestEngineJobLogShould(t *testing.T) {
 		{name: "not contain, the text is there", sentence: (*CI).JobLogShouldNotContain, arg: "1.2.0", polls: [][]*gl.Job{running}, log: "published 1.2.0", wantErr: expect.ErrNotMet},
 		{name: "match, the log matches", sentence: matching((*CI).JobLogShouldMatch), arg: `\d+\.2\.\d+`, polls: [][]*gl.Job{done}, log: "published 1.2.0"},
 		{name: "not match, the log matches", sentence: matching((*CI).JobLogShouldNotMatch), arg: `\d+\.2\.\d+`, polls: [][]*gl.Job{done}, log: "published 1.2.0", wantErr: expect.ErrNotMet},
-		{name: "a job waiting for a user", sentence: (*CI).JobLogShouldContain, arg: "1.2.0", polls: [][]*gl.Job{{{ID: 1, Name: "build", Status: "manual"}}}, wantErr: provider.ErrUnexpectedStatus},
+		{name: "a job waiting for a user", sentence: (*CI).JobLogShouldContain, arg: "1.2.0", polls: [][]*gl.Job{{{ID: 1, Name: "build", Status: "manual"}}}, wantErr: service.ErrUnexpectedStatus},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

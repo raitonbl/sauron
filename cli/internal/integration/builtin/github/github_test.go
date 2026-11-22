@@ -14,9 +14,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
-	"github.com/delfimarime/hecate/cli/internal/integration/state"
+	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
@@ -99,7 +99,7 @@ func newRepository(t *testing.T) (*Repository, *fakeGitHub) {
 }
 
 // newRepositoryOn is newRepository on the scenario State s.
-func newRepositoryOn(t *testing.T, s *state.State) (*Repository, *fakeGitHub) {
+func newRepositoryOn(t *testing.T, s *runtime.State) (*Repository, *fakeGitHub) {
 	f := newFake(t)
 	r := NewRepository(f.client, s)
 	r.state.owner, r.state.name = testOwner, testName
@@ -113,7 +113,7 @@ func newEngine(t *testing.T) (*CI, *fakeGitHub) {
 }
 
 // newEngineOn is newEngine on the scenario State s.
-func newEngineOn(t *testing.T, s *state.State) (*CI, *fakeGitHub) {
+func newEngineOn(t *testing.T, s *runtime.State) (*CI, *fakeGitHub) {
 	f := newFake(t)
 	c := NewCI(f.client, s)
 	c.state.owner, c.state.name = testOwner, testName
@@ -125,7 +125,7 @@ func newEngineOn(t *testing.T, s *state.State) (*CI, *fakeGitHub) {
 func newWorkflowEngine(t *testing.T) (*CI, *fakeGitHub) {
 	e, f := newEngine(t)
 	require.NoError(t, e.Started(testRun, "", ""))
-	e.state.undo = undo.Stack{} // as if an earlier test step had created it
+	e.state.undo = lifecycle.Undo{} // as if an earlier test step had created it
 	return e, f
 }
 
@@ -175,9 +175,9 @@ func TestContracts(t *testing.T) {
 	r, c := NewRepository(client, openState(t)), NewCI(client, openState(t))
 
 	// Assert
-	assert.Implements(t, (*provider.Repository)(nil), r)
-	assert.NotImplements(t, (*provider.GitEngine)(nil), r, "a repository alone has no CI")
-	assert.Implements(t, (*provider.GitEngine)(nil), c)
+	assert.Implements(t, (*service.Repository)(nil), r)
+	assert.NotImplements(t, (*service.GitEngine)(nil), r, "a repository alone has no CI")
+	assert.Implements(t, (*service.GitEngine)(nil), c)
 }
 
 func TestIsNotFound(t *testing.T) {
@@ -205,9 +205,9 @@ func TestIsNotFound(t *testing.T) {
 }
 
 // openState returns a scenario's State, open as while a step runs.
-func openState(t *testing.T) *state.State {
+func openState(t *testing.T) *runtime.State {
 	t.Helper()
-	s := state.New()
+	s := runtime.NewState()
 	require.NoError(t, s.Open())
 	return s
 }

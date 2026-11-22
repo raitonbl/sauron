@@ -12,9 +12,8 @@ import (
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
@@ -106,7 +105,7 @@ func TestFinderFindsThePushPipelines(t *testing.T) {
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, []runs.Candidate[int64]{{ID: 1, Name: "build"}, {ID: testPipeline, Name: "release main"}}, got)
+	assert.Equal(t, []lifecycle.RunCandidate[int64]{{ID: 1, Name: "build"}, {ID: testPipeline, Name: "release main"}}, got)
 }
 
 func TestFinderFindsTheMergeRequestPipelines(t *testing.T) {
@@ -127,7 +126,7 @@ func TestFinderFindsTheMergeRequestPipelines(t *testing.T) {
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, []runs.Candidate[int64]{{ID: 3, Name: "verify"}, {ID: 4}}, got, "merge request pipelines created since the event")
+	assert.Equal(t, []lifecycle.RunCandidate[int64]{{ID: 3, Name: "verify"}, {ID: 4}}, got, "merge request pipelines created since the event")
 }
 
 func TestFinderFindFails(t *testing.T) {
@@ -221,7 +220,7 @@ func TestFinderRecordUndoesTheRunningPipeline(t *testing.T) {
 			tt.setup(tc)
 
 			// Act
-			err := api.Cleanup(t.Context(), undo.Options{})
+			err := api.Cleanup(t.Context(), lifecycle.UndoOptions{})
 
 			// Assert
 			if tt.wantErr == "" {
@@ -261,7 +260,7 @@ func TestEngineWorkflowShouldBeTriggered(t *testing.T) {
 				if tt.wantRecorded {
 					tc.MockPipelines.EXPECT().GetPipeline(testProject.ID, testPipeline, gomock.Any()).Return(&gl.Pipeline{Status: "success"}, &gl.Response{}, nil)
 				}
-				require.NoError(t, api.Cleanup(ctx, undo.Options{}), "only a found pipeline is undone")
+				require.NoError(t, api.Cleanup(ctx, lifecycle.UndoOptions{}), "only a found pipeline is undone")
 			})
 		})
 	}

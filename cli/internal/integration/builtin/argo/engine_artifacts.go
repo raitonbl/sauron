@@ -6,31 +6,31 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
 )
 
 // Artifacts are checked by name: the workflow's are its global outputs, a step's its
 // output artifacts. Both need an artifact repository configured on Argo.
 
 // WorkflowShouldHaveAnArtifact implements `Then the workflow should have an artifact
-// {{.artifact}}`, once the workflow has finished.
+// {string}`, once the workflow has finished.
 func (e *Engine) WorkflowShouldHaveAnArtifact(ctx context.Context, artifact string) error {
 	return e.AwaitArtifacts(ctx, []string{artifact}, e.workflowArtifacts)
 }
 
 // WorkflowShouldHaveTheArtifacts implements `Then the workflow should have the
-// artifacts:` and its table with an artifact column.
+// artifacts {table}` and its table with an artifact column.
 func (e *Engine) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts []string) error {
 	return e.AwaitArtifacts(ctx, artifacts, e.workflowArtifacts)
 }
 
-// JobShouldHaveAnArtifact implements `Then job {{.job}} should have an artifact
-// {{.artifact}}`, once the step has finished.
+// JobShouldHaveAnArtifact implements `Then job {string} should have an artifact
+// {string}`, once the step has finished.
 func (e *Engine) JobShouldHaveAnArtifact(ctx context.Context, job, artifact string) error {
 	return e.jobShouldHaveArtifacts(ctx, job, []string{artifact})
 }
 
-// JobShouldHaveTheArtifacts implements `Then job {{.job}} should have the artifacts:`
+// JobShouldHaveTheArtifacts implements `Then job {string} should have the artifacts {table}`
 // and its table with an artifact column.
 func (e *Engine) JobShouldHaveTheArtifacts(ctx context.Context, job string, artifacts []string) error {
 	return e.jobShouldHaveArtifacts(ctx, job, artifacts)

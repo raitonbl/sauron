@@ -10,10 +10,8 @@ import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/worktree"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 	"github.com/delfimarime/hecate/plugin-sdk/step"
 )
 
@@ -21,7 +19,7 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 	tests := []struct {
 		name      string
 		ref       *step.GitRef
-		variables []provider.Variable
+		variables []service.Variable
 		want      *gl.CreatePipelineOptions
 	}{
 		{name: "on the default branch", want: &gl.CreatePipelineOptions{Ref: new("main")}},
@@ -34,7 +32,7 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 		},
 		{
 			name:      "with variables",
-			variables: []provider.Variable{{Name: "TARGET", Value: "staging"}, {Name: "DRY_RUN"}},
+			variables: []service.Variable{{Name: "TARGET", Value: "staging"}, {Name: "DRY_RUN"}},
 			want: &gl.CreatePipelineOptions{Ref: new("main"), Variables: &[]*gl.PipelineVariableOptions{
 				{Key: new("TARGET"), Value: new("staging")},
 				{Key: new("DRY_RUN"), Value: new("")},
@@ -60,7 +58,7 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 			require.NoError(t, api.Require())
 			assert.Equal(t, testPipeline, pipelineOf(t, api), "the started workflow spends the earlier event")
 			expectCanceled(tc)
-			require.NoError(t, api.Cleanup(t.Context(), undo.Options{}), "cleanup cancels the started pipeline")
+			require.NoError(t, api.Cleanup(t.Context(), lifecycle.UndoOptions{}), "cleanup cancels the started pipeline")
 		})
 	}
 }
@@ -76,7 +74,7 @@ func TestEngineWorkflowIsStartedOnANewBranchNotYetCreated(t *testing.T) {
 	_, err = api.WorkflowIsStartedOnBranch(t.Context(), nil)
 
 	// Assert
-	require.ErrorIs(t, err, worktree.ErrBranchNotCreated)
+	require.ErrorIs(t, err, lifecycle.ErrBranchNotCreated)
 }
 
 func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
@@ -88,9 +86,9 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 		wantErr error
 	}{
 		{name: "the commit is the head of its branch", ref: &pushed, sha: testSHA},
-		{name: "the branch moved on", ref: &pushed, sha: "another", wantErr: runs.ErrCommitNotHead},
-		{name: "no commit", ref: &step.GitRef{Branch: "develop"}, wantErr: runs.ErrNoCommit},
-		{name: "nothing recorded", wantErr: runs.ErrNoCommit},
+		{name: "the branch moved on", ref: &pushed, sha: "another", wantErr: lifecycle.ErrCommitNotHead},
+		{name: "no commit", ref: &step.GitRef{Branch: "develop"}, wantErr: lifecycle.ErrNoCommit},
+		{name: "nothing recorded", wantErr: lifecycle.ErrNoCommit},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -113,7 +111,7 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 			if tt.sha != "" {
 				assert.Equal(t, testPipeline, pipelineOf(t, api))
 				expectCanceled(tc)
-				require.NoError(t, api.Cleanup(t.Context(), undo.Options{}), "undone either way")
+				require.NoError(t, api.Cleanup(t.Context(), lifecycle.UndoOptions{}), "undone either way")
 			}
 		})
 	}
@@ -156,7 +154,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 	tests := []struct {
 		name      string
 		job       string
-		variables []provider.Variable
+		variables []service.Variable
 		polls     [][]*gl.Job
 		wantPlay  map[int64]*gl.PlayJobOptions
 		wantErr   error
@@ -170,7 +168,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 		{
 			name:      "with variables",
 			job:       "deploy",
-			variables: []provider.Variable{{Name: "TARGET", Value: "staging"}},
+			variables: []service.Variable{{Name: "TARGET", Value: "staging"}},
 			polls:     [][]*gl.Job{{deploy("manual")}},
 			wantPlay: map[int64]*gl.PlayJobOptions{5: {JobVariablesAttributes: &[]*gl.JobVariableOptions{
 				{Key: new("TARGET"), Value: new("staging")},

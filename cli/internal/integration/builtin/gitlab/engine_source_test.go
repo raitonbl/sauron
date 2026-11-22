@@ -11,8 +11,8 @@ import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
 	"github.com/delfimarime/hecate/plugin-sdk/pkg/watch"
 )
 
@@ -36,43 +36,43 @@ func TestEngineJobsShouldBe(t *testing.T) {
 	tests := []struct {
 		name        string
 		exactly     bool
-		rows        []provider.JobRow
+		rows        []service.JobRow
 		polls       [][]*gl.Job
 		wantErr     error
 		wantMessage string
 	}{
 		{
 			name: "the jobs reach the table",
-			rows: []provider.JobRow{
-				{Name: "unit-test", RunsAfter: []string{"lint"}, Stage: "test", Start: provider.StartAuto, Status: provider.StatusSucceeded},
-				{Name: "deploy", RunsAfter: []string{"unit-test"}, Stage: "deploy", Start: provider.StartManual, Status: provider.StatusWaiting},
+			rows: []service.JobRow{
+				{Name: "unit-test", RunsAfter: []string{"lint"}, Stage: "test", Start: service.StartAuto, Status: service.StatusSucceeded},
+				{Name: "deploy", RunsAfter: []string{"unit-test"}, Stage: "deploy", Start: service.StartManual, Status: service.StatusWaiting},
 			},
 			polls: [][]*gl.Job{running, waiting},
 		},
 		{
 			name:    "exactly, every job listed",
 			exactly: true,
-			rows:    []provider.JobRow{{Name: "lint"}, {Name: "unit-test"}, {Name: "deploy"}},
+			rows:    []service.JobRow{{Name: "lint"}, {Name: "unit-test"}, {Name: "deploy"}},
 			polls:   [][]*gl.Job{waiting},
 		},
 		{
 			name:        "exactly, a job is not listed",
 			exactly:     true,
-			rows:        []provider.JobRow{{Name: "unit-test"}, {Name: "deploy"}},
+			rows:        []service.JobRow{{Name: "unit-test"}, {Name: "deploy"}},
 			polls:       [][]*gl.Job{waiting},
 			wantErr:     expect.ErrNotMet,
 			wantMessage: "job lint is not in the table",
 		},
 		{
 			name:        "the start mode differs",
-			rows:        []provider.JobRow{{Name: "deploy", Start: provider.StartAuto}},
+			rows:        []service.JobRow{{Name: "deploy", Start: service.StartAuto}},
 			polls:       [][]*gl.Job{waiting},
 			wantErr:     expect.ErrNotMet,
 			wantMessage: "deploy starts MANUAL, expected AUTO",
 		},
 		{
 			name:    "the timeout passes",
-			rows:    []provider.JobRow{{Name: "unit-test", Status: provider.StatusSucceeded}},
+			rows:    []service.JobRow{{Name: "unit-test", Status: service.StatusSucceeded}},
 			polls:   [][]*gl.Job{running},
 			wantErr: watch.ErrExpired,
 		},
@@ -114,10 +114,10 @@ func TestToJob(t *testing.T) {
 		{
 			name: "a job in the model",
 			job:  &gl.Job{ID: 3, Name: "lint", Stage: "check", Status: "success", StartedAt: at(0), FinishedAt: at(2), Duration: 90.5},
-			want: expect.Job{ID: 3, Name: "lint", Stage: "check", Status: provider.StatusSucceeded, StartedAt: at(0), FinishedAt: at(2), Duration: 90500 * time.Millisecond},
+			want: expect.Job{ID: 3, Name: "lint", Stage: "check", Status: service.StatusSucceeded, StartedAt: at(0), FinishedAt: at(2), Duration: 90500 * time.Millisecond},
 		},
-		{name: "a manual job", job: &gl.Job{Name: "deploy", Status: "manual"}, manual: map[string]bool{"deploy": true}, want: expect.Job{Name: "deploy", Status: provider.StatusWaiting, Start: provider.StartManual}},
-		{name: "an automatic job", job: &gl.Job{Name: "lint", Status: "running"}, manual: map[string]bool{"lint": false}, want: expect.Job{Name: "lint", Status: provider.StatusRunning, Start: provider.StartAuto}},
+		{name: "a manual job", job: &gl.Job{Name: "deploy", Status: "manual"}, manual: map[string]bool{"deploy": true}, want: expect.Job{Name: "deploy", Status: service.StatusWaiting, Start: service.StartManual}},
+		{name: "an automatic job", job: &gl.Job{Name: "lint", Status: "running"}, manual: map[string]bool{"lint": false}, want: expect.Job{Name: "lint", Status: service.StatusRunning, Start: service.StartAuto}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

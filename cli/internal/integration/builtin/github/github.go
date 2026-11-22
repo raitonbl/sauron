@@ -10,11 +10,9 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/worktree"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 )
 
 var (
@@ -33,7 +31,7 @@ var errStages = fmt.Errorf("%w: GitHub jobs have no stage", ErrUnsupported)
 var errApprovalVariables = fmt.Errorf("%w: approving a deployment takes no variables", ErrUnsupported)
 
 type Repository struct {
-	*worktree.Worktree
+	*lifecycle.Worktree
 
 	client *gh.Client
 	state  *State
@@ -44,26 +42,26 @@ type Repository struct {
 type CI struct {
 	*Repository
 	expect.Expectations[int64]
-	*runs.Tracker[int64, search]
+	*lifecycle.Runs[int64, search]
 }
 
-func NewRepository(client *gh.Client, shared provider.RepositoryState) *Repository {
+func NewRepository(client *gh.Client, shared service.RepositoryState) *Repository {
 	r := &Repository{client: client, state: &State{}}
-	r.Worktree = worktree.New(host{r}, shared, worktree.Config{Prefix: "github"})
+	r.Worktree = lifecycle.NewWorktree(host{r}, shared, lifecycle.WorktreeConfig{Prefix: "github"})
 	return r
 }
 
 // Cleanup undoes what the scenario created, the last first: it cancels the runs still
 // in progress and deletes the branches it created, and closes the pull requests it
 // opened when opts asks for it. The CI shares it, with the repository's state.
-func (r *Repository) Cleanup(ctx context.Context, opts undo.Options) error {
+func (r *Repository) Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error {
 	return r.state.undo.Run(ctx, opts)
 }
 
-func NewCI(client *gh.Client, shared provider.CIState) *CI {
+func NewCI(client *gh.Client, shared service.CIState) *CI {
 	c := &CI{Repository: NewRepository(client, shared)}
-	c.Tracker = runs.NewWithFinder[int64, search](finder{c}, shared, runs.Config{Prefix: "github"})
-	c.Expectations = expect.New[int64]("github", c.Tracker, source{c},
+	c.Runs = lifecycle.NewRunsWithFinder[int64, search](finder{c}, shared, lifecycle.RunsConfig{Prefix: "github"})
+	c.Expectations = expect.New[int64]("github", c.Runs, source{c},
 		expect.WithoutStages(errStages),
 		expect.WithoutTriggerVariables(errApprovalVariables),
 	)

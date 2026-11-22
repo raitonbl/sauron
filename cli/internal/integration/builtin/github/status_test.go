@@ -6,25 +6,25 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
 )
 
 func TestToStatus(t *testing.T) {
 	tests := []struct {
 		status, conclusion string
-		want               provider.Status
+		want               service.Status
 		wantErr            error
 	}{
-		{status: "queued", want: provider.StatusPending},
-		{status: "requested", want: provider.StatusPending},
-		{status: "pending", want: provider.StatusPending},
-		{status: "in_progress", want: provider.StatusRunning},
-		{status: "waiting", want: provider.StatusWaiting},
-		{status: "completed", conclusion: "success", want: provider.StatusSucceeded},
-		{status: "completed", conclusion: "failure", want: provider.StatusFailed},
-		{status: "completed", conclusion: "timed_out", want: provider.StatusFailed},
-		{status: "completed", conclusion: "cancelled", want: provider.StatusCanceled},
-		{status: "completed", conclusion: "skipped", want: provider.StatusSkipped},
+		{status: "queued", want: service.StatusPending},
+		{status: "requested", want: service.StatusPending},
+		{status: "pending", want: service.StatusPending},
+		{status: "in_progress", want: service.StatusRunning},
+		{status: "waiting", want: service.StatusWaiting},
+		{status: "completed", conclusion: "success", want: service.StatusSucceeded},
+		{status: "completed", conclusion: "failure", want: service.StatusFailed},
+		{status: "completed", conclusion: "timed_out", want: service.StatusFailed},
+		{status: "completed", conclusion: "cancelled", want: service.StatusCanceled},
+		{status: "completed", conclusion: "skipped", want: service.StatusSkipped},
 		{status: "completed", conclusion: "neutral", wantErr: ErrNoEquivalentStatus},
 		{status: "completed", conclusion: "action_required", wantErr: ErrNoEquivalentStatus},
 		{status: "completed", conclusion: "stale", wantErr: ErrNoEquivalentStatus},

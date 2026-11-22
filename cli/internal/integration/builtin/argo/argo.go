@@ -10,10 +10,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 )
 
 // ErrUnsupported is returned by a sentence Argo Workflows cannot carry out.
@@ -26,8 +25,8 @@ var errStages = fmt.Errorf("%w: Argo steps have no stage", ErrUnsupported)
 // workflow as failed.
 var errCanceled = fmt.Errorf("%w: Argo reports a stopped workflow as FAILED, so it has no status", ErrUnsupported)
 
-// Engine drives Argo Workflows: it implements provider.Engine. The workflow and job
-// expectations come from expect.Expectations, on the run the runs.Tracker locates,
+// Engine drives Argo Workflows: it implements service.Engine. The workflow and job
+// expectations come from expect.Expectations, on the run the lifecycle.Runs locates,
 // reading Argo through source. A workflow is a Workflow submitted from a
 // WorkflowTemplate; a job is one of its steps.
 //
@@ -35,7 +34,7 @@ var errCanceled = fmt.Errorf("%w: Argo reports a stopped workflow as FAILED, so 
 // a nil one.
 type Engine struct {
 	expect.Expectations[string]
-	*runs.Tracker[string, runs.None]
+	*lifecycle.Runs[string, lifecycle.NoSearch]
 
 	client Client
 	// refParameter is the template parameter that receives the Git ref.
@@ -50,24 +49,24 @@ type Engine struct {
 // repository recorded in shared, and passes it to templates in refParameter. A
 // workflow's page is at workflows followed by its name. A scenario gets a new value,
 // so scenarios never share state.
-func NewEngine(client Client, shared provider.EngineState, refParameter, workflows string) *Engine {
+func NewEngine(client Client, shared service.EngineState, refParameter, workflows string) *Engine {
 	e := &Engine{client: client, refParameter: refParameter, workflows: workflows, state: &State{}}
-	e.Tracker = runs.New[string](recorder{e}, shared, runs.Config{Prefix: "argo"})
-	e.Expectations = expect.New[string]("argo", e.Tracker, source{e},
+	e.Runs = lifecycle.NewRuns[string](recorder{e}, shared, lifecycle.RunsConfig{Prefix: "argo"})
+	e.Expectations = expect.New[string]("argo", e.Runs, source{e},
 		expect.WithoutStages(errStages),
-		expect.WithoutStatuses(errCanceled, provider.StatusCanceled),
+		expect.WithoutStatuses(errCanceled, service.StatusCanceled),
 	)
 	return e
 }
 
 // Cleanup undoes what the scenario created: it stops the workflows it submitted that
 // are still running, the last first. It has no merge requests, so opts changes nothing.
-func (e *Engine) Cleanup(ctx context.Context, opts undo.Options) error {
+func (e *Engine) Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error {
 	return e.state.undo.Run(ctx, opts)
 }
 
-// recorder records the workflows the scenario submits, for the engine's runs.Tracker.
-// A Git event never submits one, so it is no runs.Finder.
+// recorder records the workflows the scenario submits, for the engine's lifecycle.Runs.
+// A Git event never submits one, so it is no lifecycle.RunFinder.
 type recorder struct {
 	e *Engine
 }

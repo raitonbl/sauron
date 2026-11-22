@@ -25,10 +25,11 @@ depguard enforces these in `cli`:
 - **Use cases** (`internal/usecase/...`) never import cobra, pflag or `internal/cmd`.
 - **The engine** (`internal/engine/...`) never imports cobra, `internal/cmd` or `internal/usecase`; `language` never imports `engine` itself.
 - **Integration:** nothing under `internal/integration` imports cobra, `internal/cmd`, `internal/usecase` or `internal/engine`.
-- **`provider/**`** (the contracts and their building blocks) never imports godog, the integration root, `builtin`, `plugin`, `binding`, `state` or `dynamic`.
-- **`builtin/**`** never imports godog, the integration root, `plugin`, `binding` or `dynamic`.
-- **`plugin/**`** never imports `provider` or `builtin`: extensions are not providers.
-- **`binding/**`** never imports the integration root, `provider`, `builtin`, `plugin`, `state` or `dynamic`. What is provider-specific (the decoders, the resolver, the step scope) is injected by the initializer.
+- **godog** may be imported only by `internal/engine`, the integration root (step registration), `integration/runtime` and `integration/plugin`.
+- **`service/**`** (the contracts and their building blocks, `lifecycle` and `expect`) never imports the integration root, `builtin`, `plugin` or `runtime`: a service sees shared values only through the roles declared in `service`.
+- **`builtin/**`** never imports the integration root or `plugin`, and, outside its tests, never imports `runtime`.
+- **`plugin/**`** never imports `service` or `builtin`: extensions are not providers.
+- **`runtime/**`** never imports the integration root, `service`, `builtin` or `plugin`. What is service-specific (the decoders, the resolver, the step scope) is injected by the initializer.
 - **testify** only in `_test.go` files and `**/mock/**`.
 
 And in `plugin-sdk`:
@@ -41,10 +42,11 @@ And in `plugin-sdk`:
 
 These are not enforced by a tool, but are rules all the same:
 
-- **godog stays out of every contract (P5).** godog may be imported only by `internal/engine`, the integration root (step registration), `integration/binding` and `integration/plugin`. `step.Table` and `step.DocString` are the only block models a bound function takes.
-- **A child of `provider` may import `provider`; `provider` never imports a child.** No depguard rule says so; the compiler's import-cycle rule catches it only for a child that already imports `provider`.
+- **godog stays out of every contract (P5).** `step.Table` and `step.DocString` are the only block models a bound function takes.
+- **A child of `service` may import `service`; `service` never imports a child.** No depguard rule says so; the compiler's import-cycle rule catches it only for a child that already imports `service`.
+- **Error prefixes follow the package:** `service:`, `lifecycle:`, `expect:`, `runtime:`; a provider's own errors carry its name (`gitlab:`).
 - **Every filesystem access goes through `afero.Fs`**, except resolving plugin files: it reads the OS filesystem because the plugin factory executes the binaries it finds there.
-- **The contracts stay apart.** `integration/provider` exposes `Repository` and `Engine` separately, for providers. Only `integration/builtin` combines them (`builtin.Driver`).
+- **The contracts stay apart.** `integration/service` exposes `Repository` and `Engine` separately, for providers. Only `integration/builtin` combines them (`builtin.Driver`).
 - **The grammar stays in the integration root.** Only Hecate binds its sentences (`internal/integration/grammar.go`); providers implement methods and never see the grammar.
 
 ## Wiring
@@ -70,25 +72,26 @@ These are not enforced by a tool, but are rules all the same:
 ## Language and binding
 
 - **Sentences are declared, not written as regular expressions.** Every sentence, Hecate's or a plugin's, is a `step/expression` declaration. godog receives only what it converts itself (strings and the block); typed values come from the binder.
-- **No step interception.** Each bound method gets the scenario's ctx as it is. The only layer between godog and a method is the scenario's `binding.Binder`: it fills each value's dynamic values through its resolver, decodes or converts the value to the method's parameter type, and runs the call inside the State's step scope. It neither wraps the ctx nor adds other behaviour.
-- **P8, the binder delivers the type.** Methods build nothing from raw text: `{glob}` arrives as `step.Glob`, `{regexp}` as `*regexp.Regexp`, `{status}` as `provider.Status`, and each table as typed rows (`[]provider.Variable`, `[]provider.JobRow`, `[]string`). Tables and statuses are decoded through `binding.WithDecoder`, with the decoders registered from the integration root (`grammar.go`); `binding` never imports `provider`. An invalid value fails before the method runs.
+- **No step interception.** Each bound method gets the scenario's ctx as it is. The only layer between godog and a method is the scenario's `runtime.Binder`: it fills each value's dynamic values through its resolver, decodes or converts the value to the method's parameter type, and runs the call inside the State's step scope. It neither wraps the ctx nor adds other behaviour.
+- **P8, the binder delivers the type.** Methods build nothing from raw text: `{glob}` arrives as `step.Glob`, `{regexp}` as `*regexp.Regexp`, `{status}` as `service.Status`, and each table as typed rows (`[]service.Variable`, `[]service.JobRow`, `[]string`). Tables are decoded through `runtime.WithDecoder`, with the decoders registered from the integration root (`grammar.go`); `runtime` never imports `service`. A `{status}` needs no decoder: `service.Status` implements `UnmarshalText`, which `step.Convert` calls. A value goes to a defined type other than its own (a named string, a named int) only through a decoder or `UnmarshalText`, never by kind. An invalid value fails before the method runs.
 - **Dynamic values are filled before the method, never by it.** No method or provider renders a template; it receives the filled, decoded value.
 - **Timeouts belong to the scenario.** A method waits for as long as the scenario's ctx allows and sets no deadline of its own; the language and the configuration offer none either ([README](README.md#the-language)).
 - **Contracts are shaped by behaviour, not by sentence** (`VersionIsStaged(ctx, eco, path, version)`, `WorkflowIsStartedOnBranch(ctx, variables)`).
 - **Negation is explicit.** Each negated sentence has its own method (`NoJobShouldExist`, `JobLogShouldNotContain`, `JobLogShouldNotMatch`, `NoWorkflowShouldBeTriggered`); there is no negating wrapper.
 - **One `sc.Step` line per sentence:** `sc.Step(b.Bind(SentenceX, fn))`. `fn` is a contract method, or a closure in the integration root that only maps arguments (`withoutVariables`, `versionIsStaged`), never logic. Binding is explicit, with no step-type abstraction.
 - **godog's argument rule:** godog calls a step function with only as many arguments as the step has, so an optional table makes a second sentence bound to the same method ([README](README.md#integration-internalintegration), `grammar.go`). The form without the table goes through a closure that passes nil, never an adapter or a hook.
-- **Git-only sentences are always bound,** whatever the engine, and never left undefined; what they do with an engine that cannot serve them is in the README's [language](README.md#the-language).
+- **Git-only sentences are always bound,** whatever the engine, and never left undefined; what they do with an engine that cannot serve them is in the README's [language](README.md#the-language). They are listed once, in `gitSentences` (`grammar.go`); `validate` recognises them only through `integration.GitOnly`, never a list of its own.
+- **An unknown kind fails loudly.** A repository or engine kind that no switch knows is an error naming it, never a fallback to another kind.
 
 ## Providers
 
 - **Files are named by role,** without the package prefix; `<provider>.go` is the entry file. Git providers split into `repository_*.go` (the `Repository`) and `engine_*.go` (the `CI`).
-- **Shared rules live in the building blocks** (`provider/worktree`, `runs`, `expect`, `undo`); a provider implements only the calls to its service (`worktree.Host`, `runs.Recorder`/`Finder`, `expect.Source`).
+- **Shared rules live in the building blocks** (`service/lifecycle`, `service/expect`); a provider implements only the calls to its service (`lifecycle.WorktreeHost`, `lifecycle.RunRecorder`/`RunFinder`, `expect.Source`).
 - **Unsupported is an error.** What a provider cannot do returns its `ErrUnsupported`, matching the specification's Service support tab.
 - **One state per scenario.** A provider value belongs to one scenario; scenarios never share state. A Git provider reads its project only through `requireProject()`.
 - **The State changes only while a step runs.** Nothing writes to it from a goroutine that outlives its step. A plugin changes it only through the changes its response carries, applied before the step ends.
-- **Each role sees only its part of the State:** a repository gets `provider.RepositoryState` (only it records the `GitRef`), an engine `provider.EngineState` (only it records the `Workflow`), the repository's own CI `provider.CIState`. Its one implementation is `internal/integration/state`. Providers hand the role to the building block that needs it and keep no reference of their own.
-- **Undo at creation.** A provider pushes an undo onto its own `undo.Stack` the moment it creates something ([README](README.md#provider-building-blocks-internalintegrationprovider), `undo.Stack`). Runs are cancelled or stopped, never deleted; an undo never rewrites the history of an existing branch. There are no shared resource kinds.
+- **Each role sees only its part of the State:** a repository gets `service.RepositoryState` (only it records the `GitRef`), an engine `service.EngineState` (only it records the `Workflow`), the repository's own CI `service.CIState`. Its one implementation is `runtime.State`. Providers hand the role to the building block that needs it and keep no reference of their own.
+- **Undo at creation.** A provider pushes an undo onto its own `lifecycle.Undo` the moment it creates something ([README](README.md#service-building-blocks-internalintegrationservicelifecycle-serviceexpect), `lifecycle.Undo`). Runs are cancelled or stopped, never deleted; an undo never rewrites the history of an existing branch. There are no shared resource kinds.
 - **Sentences return the context they were given,** because godog refuses a nil one.
 
 ## Tests
@@ -101,8 +104,8 @@ These are not enforced by a tool, but are rules all the same:
   - **used only by its own package's tests:** in that package, as `mock_based_<interface>_test.go`;
   - **an interface of `plugin-sdk`:** `cli` mocks it in its own `_test.go` files; the SDK ships no mocks.
 - **The mocks:**
-  - `<pkg>/mock`: `usecasemock.MockBasedUseCase`, `executormock.MockBasedExecutor`, `orchestratormock.MockBased{Orchestrator,Discovery}`, `pluginmock.MockBasedRegistry`, `providermock.MockBased{Repository,Engine,GitEngine,RepositoryState,EngineState}` (`MockBasedGitEngine` embeds `MockBasedEngine`);
-  - `_test.go`: `executor.MockBased{Hooks,Logs,WriteCloser}`, `orchestrator.MockBasedFs`, `cmd.MockBasedWriter`, `plugin.MockBased{Extension,Factory,ExtensionFactory}`, `integration.MockBasedCleaner`, `builtin.MockBasedCleanable{Repository,Engine}`, `argo.MockBasedClient`, `worktree.MockBased{Host,Stater}`, `runs.MockBased{Finder,Pending,Recorder}`, `expect.MockBased{Source,TriggerSource,Locator}`, and in `plugin-sdk`, `extension.MockBased{Extension,Factory}`.
+  - `<pkg>/mock`: `usecasemock.MockBasedUseCase`, `executormock.MockBasedExecutor`, `orchestratormock.MockBased{Orchestrator,Discovery}`, `pluginmock.MockBasedRegistry`, `servicemock.MockBased{Repository,Engine,GitEngine,RepositoryState,EngineState}` (`MockBasedGitEngine` embeds `MockBasedEngine`);
+  - `_test.go`: `executor.MockBased{Hooks,Logs,WriteCloser}`, `orchestrator.MockBasedFs`, `cmd.MockBasedWriter`, `plugin.MockBased{Extension,Factory,ExtensionFactory}`, `integration.MockBasedCleaner`, `builtin.MockBasedCleanable{Repository,Engine}`, `argo.MockBasedClient`, `lifecycle.MockBased{WorktreeHost,WorktreeStater,RunFinder,PendingBranch,RunRecorder}`, `expect.MockBased{Source,TriggerSource,Locator}`, and in `plugin-sdk`, `extension.MockBased{Extension,Factory}`.
 - **Commands** are tested through their sub-function, with `usecasemock.MockBasedUseCase`.
 - **The grammar is tested whole:** each sentence case names the method and the exact typed arguments it must receive, every method of the contracts has a sentence, and an invalid table or status never reaches the method.
 - **Cleanup** is tested by behaviour: call `Cleanup` and check the calls to the service.

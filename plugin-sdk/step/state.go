@@ -74,8 +74,10 @@ type Workflow struct {
 // Get and the writes return an error so that a State served over RPC fits the same
 // contract.
 type Values interface {
-	// Get stores the value under key in out, a pointer to its type. It returns
-	// ErrNoValue when no value is stored.
+	// Get stores the value under key in out, a pointer to its type, as Convert gives
+	// it: a value set as a named string or int is kept as a string or an int64, and a
+	// defined type takes it back only by unmarshalling its text. It returns ErrNoValue
+	// when no value is stored.
 	Get(key string, out any) error
 	// Set stores value under key.
 	Set(key string, value any) error

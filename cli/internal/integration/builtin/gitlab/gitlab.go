@@ -8,11 +8,9 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/provider"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/expect"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/runs"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/undo"
-	"github.com/delfimarime/hecate/cli/internal/integration/provider/worktree"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
 )
 
 var (
@@ -24,7 +22,7 @@ var (
 )
 
 type Repository struct {
-	*worktree.Worktree
+	*lifecycle.Worktree
 
 	client *gl.Client
 	state  *State
@@ -35,25 +33,25 @@ type Repository struct {
 type CI struct {
 	*Repository
 	expect.Expectations[int64]
-	*runs.Tracker[int64, search]
+	*lifecycle.Runs[int64, search]
 }
 
-func NewRepository(client *gl.Client, shared provider.RepositoryState) *Repository {
+func NewRepository(client *gl.Client, shared service.RepositoryState) *Repository {
 	r := &Repository{client: client, state: &State{}}
-	r.Worktree = worktree.New(host{r}, shared, worktree.Config{Prefix: "gitlab"})
+	r.Worktree = lifecycle.NewWorktree(host{r}, shared, lifecycle.WorktreeConfig{Prefix: "gitlab"})
 	return r
 }
 
 // Cleanup undoes what the scenario created, the last first: it cancels the pipelines
 // still running and deletes the branches it created, and closes the merge requests it
 // opened when opts asks for it. The CI shares it, with the repository's state.
-func (r *Repository) Cleanup(ctx context.Context, opts undo.Options) error {
+func (r *Repository) Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error {
 	return r.state.undo.Run(ctx, opts)
 }
 
-func NewCI(client *gl.Client, shared provider.CIState) *CI {
+func NewCI(client *gl.Client, shared service.CIState) *CI {
 	c := &CI{Repository: NewRepository(client, shared)}
-	c.Tracker = runs.NewWithFinder[int64, search](finder{c}, shared, runs.Config{Prefix: "gitlab"})
-	c.Expectations = expect.New[int64]("gitlab", c.Tracker, source{c})
+	c.Runs = lifecycle.NewRunsWithFinder[int64, search](finder{c}, shared, lifecycle.RunsConfig{Prefix: "gitlab"})
+	c.Expectations = expect.New[int64]("gitlab", c.Runs, source{c})
 	return c
 }

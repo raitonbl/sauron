@@ -64,27 +64,25 @@ linters:
               desc: integrations serve the engine, never the use cases
             - pkg: github.com/delfimarime/hecate/cli/internal/engine
               desc: the engine relies on integrations, not the reverse
-        # The provider contract and its building blocks (worktree, runs, expect, undo) are
-        # godog-free and know nothing of what binds them, wires them or sits beside them.
-        provider:
+        # The service contract and its building blocks (lifecycle, expect) are godog-free
+        # and know nothing of what runs a step, wires them or sits beside them. They see
+        # the scenario's shared values only through the State roles declared in service.
+        service:
           files:
-            - "**/internal/integration/provider/**"
+            - "**/internal/integration/service/**"
           deny:
             - pkg: github.com/cucumber/godog
-              desc: providers and their building blocks know nothing of godog
+              desc: services and their building blocks know nothing of godog
             - pkg: github.com/delfimarime/hecate/cli/internal/integration$
-              desc: the integration root wires providers, never the reverse
+              desc: the integration root wires services, never the reverse
             - pkg: github.com/delfimarime/hecate/cli/internal/integration/builtin
-              desc: the building blocks serve the providers, never the reverse
+              desc: the building blocks serve the services, never the reverse
             - pkg: github.com/delfimarime/hecate/cli/internal/integration/plugin
-              desc: extensions are not providers
-            - pkg: github.com/delfimarime/hecate/cli/internal/integration/binding
-              desc: the binder knows the providers' methods only through the initializer
-            - pkg: github.com/delfimarime/hecate/cli/internal/integration/state
-              desc: the contract names the State roles; state implements them
-            - pkg: github.com/delfimarime/hecate/cli/internal/integration/dynamic
-              desc: dynamic values are filled before a method runs
+              desc: extensions are not services
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/runtime
+              desc: services see shared values only through the roles in service; runtime implements them
         # The built-in providers implement the contract and take the State through its roles.
+        # Their tests may build a runtime State.
         builtin:
           files:
             - "**/internal/integration/builtin/**"
@@ -95,37 +93,48 @@ linters:
               desc: the integration root wires providers, never the reverse
             - pkg: github.com/delfimarime/hecate/cli/internal/integration/plugin
               desc: extensions are not providers
-            - pkg: github.com/delfimarime/hecate/cli/internal/integration/binding
-              desc: providers know nothing of how sentences are bound
-            - pkg: github.com/delfimarime/hecate/cli/internal/integration/dynamic
-              desc: dynamic values are filled before a method runs
+        builtinruntime:
+          files:
+            - "**/internal/integration/builtin/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/runtime
+              desc: providers know nothing of how steps run or how dynamic values are filled
         # Extensions are out of process; they bind sentences, never provide the contract.
         plugin:
           files:
             - "**/internal/integration/plugin/**"
           deny:
-            - pkg: github.com/delfimarime/hecate/cli/internal/integration/provider
-              desc: extensions are not providers
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/service
+              desc: extensions are not services
             - pkg: github.com/delfimarime/hecate/cli/internal/integration/builtin
               desc: extensions are not providers
-        # The binder is generic: it knows godog and the language, and what it binds is
+        # The runtime is generic: it knows godog and the language, and what it binds is
         # injected by the initializer.
-        binding:
+        runtime:
           files:
-            - "**/internal/integration/binding/**"
+            - "**/internal/integration/runtime/**"
           deny:
             - pkg: github.com/delfimarime/hecate/cli/internal/integration$
-              desc: the integration root uses the binder, never the reverse
-            - pkg: github.com/delfimarime/hecate/cli/internal/integration/provider
-              desc: the binder is generic; the initializer injects what is provider-specific
+              desc: the integration root uses the runtime, never the reverse
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/service
+              desc: the runtime is generic; the initializer injects what is service-specific
             - pkg: github.com/delfimarime/hecate/cli/internal/integration/builtin
-              desc: the binder is generic; the initializer injects what is provider-specific
+              desc: the runtime is generic; the initializer injects what is provider-specific
             - pkg: github.com/delfimarime/hecate/cli/internal/integration/plugin
-              desc: the binder is generic; the initializer injects what is provider-specific
-            - pkg: github.com/delfimarime/hecate/cli/internal/integration/state
-              desc: the binder is generic; the initializer injects what is provider-specific
-            - pkg: github.com/delfimarime/hecate/cli/internal/integration/dynamic
-              desc: the binder is generic; the initializer injects what is provider-specific
+              desc: the runtime is generic; the initializer injects what is plugin-specific
+        # godog is the scenario runner's seam: only the engine, the integration root, the
+        # runtime and the plugin host touch it.
+        godog:
+          files:
+            - "$all"
+            - "!**/internal/engine/**"
+            - "!**/internal/integration/*.go"
+            - "!**/internal/integration/runtime/**"
+            - "!**/internal/integration/plugin/**"
+          deny:
+            - pkg: github.com/cucumber/godog
+              desc: godog is used only by the engine, the integration root, the runtime and the plugin host
         # The application's core (lifecycle, configuration, telemetry, HTTP client) is the
         # bottom of the stack: it knows nothing of what runs on it.
         app:

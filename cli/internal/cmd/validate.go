@@ -23,19 +23,24 @@ var (
 )
 
 // NewValidateCmd builds the `validate` command. It reads the CLI configuration too: the
-// vocabulary will include the sentences of the extensions it enables.
+// vocabulary will include the sentences of the extensions it enables, and --engine
+// selects the engine whose sentences the feature files are checked against.
 func NewValidateCmd(build config.BuildInfo) *cobra.Command {
-	var source sourceFlags
+	var (
+		source   sourceFlags
+		selected engineFlag
+	)
 	c := &cobra.Command{
 		Use:   "validate <path>...",
 		Short: "Check feature files (.feature, .gherkin) or books (folders of feature files) without running them",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			req := validatecase.Request{Paths: args}
-			return validate(c.Context(), c.OutOrStdout(), build, req, config.WithSources(source.options()...))
+			return validate(c.Context(), c.OutOrStdout(), build, req, config.WithSources(append(source.options(), selected.option())...))
 		},
 	}
 	source.bind(c.Flags(), build)
+	selected.bind(c.Flags())
 	return c
 }
 
@@ -64,7 +69,7 @@ func validateWith(ctx context.Context, out io.Writer, uc usecase.UseCase[validat
 		fmt.Fprintf(&b, "%s: %s\n", unitLabel(u.Unit), verdict)
 		for _, f := range u.Features {
 			if f.Err != nil {
-				fmt.Fprintf(&b, "  invalid  %s: %v\n", f.Source.Path, f.Err)
+				fmt.Fprintf(&b, "  invalid  %s: %s\n", f.Source.Path, strings.ReplaceAll(f.Err.Error(), "\n", "\n           "))
 				continue
 			}
 			fmt.Fprintf(&b, "  ok       %s (%d scenarios)\n", f.Source.Path, f.Scenarios)
