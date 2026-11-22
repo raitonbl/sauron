@@ -15,7 +15,15 @@ import (
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
 	orchestratormock "github.com/delfimarime/hecate/cli/internal/engine/orchestrator/mock"
 	"github.com/delfimarime/hecate/cli/internal/integration"
+	pluginmock "github.com/delfimarime/hecate/cli/internal/integration/plugin/mock"
 )
+
+// passing is a registry whose plugins' types take every value.
+func passing() *pluginmock.MockBasedRegistry {
+	plugins := &pluginmock.MockBasedRegistry{}
+	plugins.On("Check", mock.Anything).Return(nil)
+	return plugins
+}
 
 // assertUnitReport checks a unit's report against want; an expected feature error is
 // matched by the text it contains.
@@ -71,7 +79,7 @@ func TestUseCaseExecute(t *testing.T) {
 			discovery.On("Discover", mock.Anything, paths).Return(tt.units, tt.err).Once()
 
 			// Act
-			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, config.Configuration{}).Execute(t.Context(), Request{Paths: paths})
+			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, config.Configuration{}, passing()).Execute(t.Context(), Request{Paths: paths})
 
 			// Assert
 			discovery.AssertExpectations(t)
@@ -126,7 +134,7 @@ func TestUseCaseExecuteChecksGitOnlySentences(t *testing.T) {
 			discovery.On("Discover", mock.Anything, []string{"git.feature"}).Return([]orchestrator.Unit{unit}, nil).Once()
 
 			// Act
-			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, tt.cfg).Execute(t.Context(), Request{Paths: []string{"git.feature"}})
+			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, tt.cfg, passing()).Execute(t.Context(), Request{Paths: []string{"git.feature"}})
 
 			// Assert
 			require.NoError(t, err)
@@ -142,6 +150,61 @@ func TestUseCaseExecuteChecksGitOnlySentences(t *testing.T) {
 			for _, want := range tt.wantErr {
 				assert.ErrorContains(t, feature.Err, want)
 			}
+		})
+	}
+}
+
+func TestUseCaseExecuteChecksCustomValues(t *testing.T) {
+	errRefused := errors.New(`{replicas} "9": greater than 5`)
+	fs := afero.NewMemMapFs()
+	content := "Feature: x\n" +
+		"  Scenario: deploy\n" +
+		"    Given the project \"group/x\"\n" +
+		"    Then \"api\" is deployed to prod with 9 replicas\n"
+	require.NoError(t, afero.WriteFile(fs, "deploy.feature", []byte(content), 0o600))
+	src := language.Source{Path: "deploy.feature", Rel: "deploy.feature"}
+	unit := orchestrator.Unit{Path: "deploy.feature", Sources: []language.Source{src}}
+	tests := []struct {
+		name    string
+		setup   func(*pluginmock.MockBasedRegistry)
+		wantErr string
+	}{
+		{
+			name:  "every value the plugins' types take",
+			setup: func(plugins *pluginmock.MockBasedRegistry) { plugins.On("Check", mock.Anything).Return(nil).Twice() },
+		},
+		{
+			name: "a value a plugin's type refuses, at its scenario",
+			setup: func(plugins *pluginmock.MockBasedRegistry) {
+				plugins.On("Check", `the project "group/x"`).Return(nil).Once()
+				plugins.On("Check", `"api" is deployed to prod with 9 replicas`).Return(errRefused).Once()
+			},
+			wantErr: `validate: line 2: scenario "deploy": "\"api\" is deployed to prod with 9 replicas": {replicas} "9": greater than 5`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			discovery := &orchestratormock.MockBasedDiscovery{}
+			discovery.On("Discover", mock.Anything, []string{"deploy.feature"}).Return([]orchestrator.Unit{unit}, nil).Once()
+			plugins := &pluginmock.MockBasedRegistry{}
+			tt.setup(plugins)
+
+			// Act
+			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, config.Configuration{}, plugins).Execute(t.Context(), Request{Paths: []string{"deploy.feature"}})
+
+			// Assert
+			require.NoError(t, err)
+			plugins.AssertExpectations(t)
+			require.Len(t, got.Units, 1)
+			require.Len(t, got.Units[0].Features, 1)
+			feature := got.Units[0].Features[0]
+			if tt.wantErr == "" {
+				assert.NoError(t, feature.Err)
+				return
+			}
+			assert.ErrorIs(t, feature.Err, errRefused)
+			assert.EqualError(t, feature.Err, tt.wantErr)
 		})
 	}
 }

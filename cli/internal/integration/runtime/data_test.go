@@ -103,3 +103,44 @@ func TestData(t *testing.T) {
 		})
 	}
 }
+
+func TestDynamicValues(t *testing.T) {
+	// Act
+	got := DynamicValues()
+
+	// Assert
+	var paths []string
+	for _, v := range got {
+		paths = append(paths, v.Path)
+		assert.NotEmpty(t, v.Description, v.Path)
+	}
+	assert.IsIncreasing(t, paths)
+	for _, want := range []string{
+		".Parameters.<name>", ".Values.<key>", ".Execution.Values.<key>",
+		".Git.Branch", ".Git.Commit.SHA", ".Git.Commit.ShortSHA", ".Git.Event", ".Git.At",
+		".MergeRequest.ID", ".MergeRequest.URL", ".Workflow.ID", ".Workflow.URL",
+		".Repository.Kind", ".Engine.Namespace", ".Configuration.repository.url", ".Config.engines.<name>.kind",
+	} {
+		assert.Contains(t, paths, want)
+	}
+}
+
+// TestDynamicValueDescriptionsAreUsed checks every description names a path the data has.
+func TestDynamicValueDescriptionsAreUsed(t *testing.T) {
+	// Arrange
+	paths := map[string]bool{}
+	for _, v := range DynamicValues() {
+		paths[v.Path] = true
+	}
+
+	// Act
+	var stale []string
+	for path := range dynamicValueDescriptions {
+		if !paths[path] {
+			stale = append(stale, path)
+		}
+	}
+
+	// Assert
+	assert.Empty(t, stale)
+}

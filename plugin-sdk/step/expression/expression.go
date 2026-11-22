@@ -2,11 +2,12 @@
 // as `job {string} should take at most {duration}`.
 //
 // Parse splits a declaration into its Words and its Parameters, each of a parameter type
-// that delivers one Go type (Names, GoType). A block placeholder, {docstring} or
-// {table}, is no parameter: it ends the declaration, stands for the step's closing
-// colon, and the step's block is the last value. Accepts checks a function's parameters
-// against a declaration. Hecate turns a step's text into the values; a plugin declares
-// its sentences with Parse or MustParse.
+// that delivers one Go type (Names, GoType), or a custom placeholder (Custom) that
+// Hecate's configuration defines. A block placeholder, {docstring} or {table}, is no
+// parameter: it ends the declaration, stands for the step's closing colon, and the
+// step's block is the last value. Accepts checks a function's parameters against a
+// declaration. Hecate turns a step's text into the values; a plugin declares its
+// sentences with Parse or MustParse.
 package expression
 
 import (
@@ -90,7 +91,8 @@ func balanced(s string) bool {
 }
 
 // Accepts reports whether params, in order, can take the declaration's values: one per
-// parameter, then the block when there is one.
+// parameter, then the block when there is one. A custom placeholder's parameter must
+// take the value of {string}, {int}, {float} or {bool}: which one, only Hecate knows.
 func (e Expression) Accepts(params []reflect.Type) error {
 	want := len(e.Parameters)
 	if e.Block != NoBlock {
@@ -100,7 +102,7 @@ func (e Expression) Accepts(params []reflect.Type) error {
 		return fmt.Errorf("expression: %q has %d values, the function takes %d", e.Text, want, len(params))
 	}
 	for i, p := range e.Parameters {
-		if !step.Assignable(p.GoType(), params[i]) {
+		if !p.accepts(params[i]) {
 			return fmt.Errorf("expression: %q: {%s} cannot be a %v", e.Text, p.Name, params[i])
 		}
 	}

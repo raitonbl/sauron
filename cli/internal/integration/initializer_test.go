@@ -61,7 +61,7 @@ func call(t *testing.T, tc sentenceCase, stepFunc any) error {
 	t.Helper()
 	typ := reflect.TypeOf(stepFunc)
 	in := []reflect.Value{reflect.ValueOf(t.Context())}
-	for i, p := range expression.MustParse(string(tc.sentence)).Parameters {
+	for i, p := range expression.MustParse(tc.sentence.text).Parameters {
 		sample, ok := samples[p.Type]
 		if p.Type == "string" || p.Type == "glob" || p.Type == "regexp" {
 			sample, ok = fmt.Sprintf("v%d", i+1), true

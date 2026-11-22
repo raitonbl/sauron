@@ -135,6 +135,22 @@ linters:
           deny:
             - pkg: github.com/cucumber/godog
               desc: godog is used only by the engine, the integration root, the runtime and the plugin host
+        # The page's renderer takes the document as data: it knows nothing of what builds it.
+        web:
+          files:
+            - "**/internal/cmd/web/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/spf13/cobra
+              desc: the page's renderer knows nothing of the command line
+            - pkg: github.com/delfimarime/hecate/cli/internal/app
+              desc: the page's renderer takes the document as data
+            - pkg: github.com/delfimarime/hecate/cli/internal/usecase
+              desc: the page's renderer takes the document as data
+            - pkg: github.com/delfimarime/hecate/cli/internal/engine
+              desc: the page's renderer takes the document as data
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration
+              desc: the page's renderer takes the document as data
         # The application's core (lifecycle, configuration, telemetry, HTTP client) is the
         # bottom of the stack: it knows nothing of what runs on it.
         app:

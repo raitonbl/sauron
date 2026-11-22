@@ -57,7 +57,21 @@ func TestNewValidateCmdEngine(t *testing.T) {
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "hecate.yaml")
 	feature := filepath.Join(dir, "mr.feature")
-	require.NoError(t, os.WriteFile(cfg, []byte("repository:\n  kind: gitlab\n  url: https://gitlab.local\n  token: t\nengines:\n  ci:\n    $ref: repository\n    default: true\n  argo:\n    kind: argo-workflows\n    url: https://argo.local\n    namespace: ci\n    refParameter: git-ref\n"), 0o600))
+	require.NoError(t, os.WriteFile(cfg, []byte(testConfigHeader+`spec:
+  repository:
+    kind: gitlab
+    url: https://gitlab.local
+    token: t
+  engines:
+    ci:
+      $ref: repository
+      default: true
+    argo:
+      kind: argo-workflows
+      url: https://argo.local
+      namespace: ci
+      refParameter: git-ref
+`), 0o600))
 	require.NoError(t, os.WriteFile(feature, []byte("Feature: x\n  Scenario: y\n    When the workflow is started on the merge request\n"), 0o600))
 	tests := []struct {
 		name    string

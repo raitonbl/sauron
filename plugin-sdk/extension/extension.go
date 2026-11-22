@@ -44,6 +44,11 @@ type Capability struct {
 	// Operation is the operation's full gRPC path, such as
 	// "/acme.registry.v1.RegistryService/ImageShouldExist".
 	Operation string
+	// Description says what the sentence checks, in a sentence or two.
+	Description string
+	// Example is a step that matches Expression, as written in a scenario without its
+	// keyword, a block's colon included.
+	Example string
 }
 
 // What an operation receives, its step's Input and the sentence's values, and returns.

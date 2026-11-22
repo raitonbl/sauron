@@ -16,3 +16,12 @@ type MockBasedRegistry struct {
 func (m *MockBasedRegistry) BindTo(sc *godog.ScenarioContext, b *runtime.Binder, shared plugin.Shared) {
 	m.Called(sc, b, shared)
 }
+
+func (m *MockBasedRegistry) Check(text string) error {
+	return m.Called(text).Error(0)
+}
+
+func (m *MockBasedRegistry) Sentences() []plugin.Sentence {
+	sentences, _ := m.Called().Get(0).([]plugin.Sentence)
+	return sentences
+}

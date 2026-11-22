@@ -16,6 +16,8 @@ import (
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
 )
 
+const testConfigHeader = "apiVersion: hecate.delfimarime.github.io/v1alpha1\nkind: Configuration\n"
+
 var (
 	build    = config.BuildInfo{Name: "hecate", Version: "0.0.1-SNAPSHOT", Hash: "abc"}
 	book     = orchestrator.Unit{Book: "smoke", Path: "books/smoke"}
@@ -40,7 +42,7 @@ func newWorkspace(t *testing.T) workspace {
 	w := workspace{book: filepath.Join(dir, "smoke"), cfg: filepath.Join(dir, "hecate.yaml"), logs: filepath.Join(dir, "logs")}
 	require.NoError(t, os.MkdirAll(w.book, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(w.book, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given a\n"), 0o600))
-	require.NoError(t, os.WriteFile(w.cfg, []byte("execution:\n  concurrency: 2\n"), 0o600))
+	require.NoError(t, os.WriteFile(w.cfg, []byte(testConfigHeader+"spec:\n  execution:\n    concurrency: 2\n"), 0o600))
 	return w
 }
 

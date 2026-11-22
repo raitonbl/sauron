@@ -212,16 +212,26 @@ func TestGrpcServerCapabilities(t *testing.T) {
 		name       string
 		configured bool
 		setup      func(*registry)
-		want       []string
+		want       []*extensionpb.Expression
 		wantCode   codes.Code
 	}{
 		{
 			name:       "the extension's expressions",
 			configured: true,
 			setup: func(e *registry) {
-				e.On("Capabilities", mock.Anything).Return([]Capability{{Expression: expression.MustParse(`the image {string} should exist`), Operation: imagePath}}, nil)
+				e.On("Capabilities", mock.Anything).Return([]Capability{{
+					Expression:  expression.MustParse(`the image {string} should exist`),
+					Operation:   imagePath,
+					Description: "The image exists.",
+					Example:     `the image "alpine" should exist`,
+				}}, nil)
 			},
-			want: []string{imagePath},
+			want: []*extensionpb.Expression{{
+				Pattern:     `the image {string} should exist`,
+				Operation:   imagePath,
+				Description: "The image exists.",
+				Example:     `the image "alpine" should exist`,
+			}},
 		},
 		{
 			name:       "the extension fails",
@@ -258,11 +268,10 @@ func TestGrpcServerCapabilities(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			var got []string
-			for _, e := range resp.GetExpressions() {
-				got = append(got, e.GetOperation())
+			require.Len(t, resp.GetExpressions(), len(tt.want))
+			for i, want := range tt.want {
+				assert.True(t, proto.Equal(want, resp.GetExpressions()[i]), "expression %d: %v", i, resp.GetExpressions()[i])
 			}
-			assert.Equal(t, tt.want, got)
 		})
 	}
 }

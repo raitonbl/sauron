@@ -100,7 +100,9 @@ func (c *extensionClient) Capabilities(ctx context.Context) ([]extension.Capabil
 		if err != nil {
 			return nil, fmt.Errorf("plugin: capabilities: sentence %q: %w", e.GetPattern(), err)
 		}
-		out = append(out, extension.Capability{Expression: expr, Operation: e.GetOperation()})
+		out = append(out, extension.Capability{
+			Expression: expr, Operation: e.GetOperation(), Description: e.GetDescription(), Example: e.GetExample(),
+		})
 	}
 	return out, nil
 }

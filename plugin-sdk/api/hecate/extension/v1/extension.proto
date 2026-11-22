@@ -65,6 +65,11 @@ message Expression {
   // The full path of the operation that checks the sentence, such as
   // "/acme.registry.v1.RegistryService/ImageShouldExist".
   string operation = 2;
+  // What the sentence checks, in a sentence or two, for the vocabulary.
+  string description = 3;
+  // A step that matches the sentence, as written in a scenario without its keyword
+  // (a block's colon included), such as `the image "alpine" should exist in registry "docker.io"`.
+  string example = 4;
 }
 
 // OperationRequest is what every operation receives: one evaluation of a sentence.

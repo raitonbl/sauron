@@ -189,7 +189,9 @@ func (s *grpcServer) Capabilities(ctx context.Context, _ *extensionpb.Capabiliti
 				return nil, status.Error(codes.FailedPrecondition, err.Error())
 			}
 		}
-		out = append(out, &extensionpb.Expression{Pattern: c.Expression.Text, Operation: c.Operation})
+		out = append(out, &extensionpb.Expression{
+			Pattern: c.Expression.Text, Operation: c.Operation, Description: c.Description, Example: c.Example,
+		})
 	}
 	return &extensionpb.CapabilitiesResponse{Expressions: out}, nil
 }

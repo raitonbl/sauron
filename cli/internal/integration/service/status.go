@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"slices"
 )
 
 var (
@@ -28,6 +29,9 @@ const (
 	StatusSkipped   Status = "SKIPPED"
 )
 
+// Statuses are every Status, in the order a run goes through them.
+var Statuses = []Status{StatusPending, StatusRunning, StatusWaiting, StatusSucceeded, StatusFailed, StatusCanceled, StatusSkipped}
+
 // IsFinal reports whether a workflow or job with this status has stopped for good:
 // SUCCEEDED, FAILED, CANCELED or SKIPPED. A watch that meets a final status other
 // than the one it expects fails at once.
@@ -45,12 +49,10 @@ func (s Status) IsFinal() bool {
 
 // ParseStatus returns the Status a sentence names, such as SUCCEEDED.
 func ParseStatus(s string) (Status, error) {
-	switch st := Status(s); st {
-	case StatusPending, StatusRunning, StatusWaiting, StatusSucceeded, StatusFailed, StatusCanceled, StatusSkipped:
+	if st := Status(s); slices.Contains(Statuses, st) {
 		return st, nil
-	default:
-		return "", fmt.Errorf("%w: %q", ErrUnknownStatus, s)
 	}
+	return "", fmt.Errorf("%w: %q", ErrUnknownStatus, s)
 }
 
 // UnmarshalText is ParseStatus, so the binder gives {status} as a Status. Its error
@@ -101,12 +103,13 @@ const (
 	StartManual StartMode = "MANUAL"
 )
 
+// StartModes are every StartMode.
+var StartModes = []StartMode{StartAuto, StartManual}
+
 // ParseStartMode returns the StartMode a jobs table names, AUTO or MANUAL.
 func ParseStartMode(s string) (StartMode, error) {
-	switch m := StartMode(s); m {
-	case StartAuto, StartManual:
+	if m := StartMode(s); slices.Contains(StartModes, m) {
 		return m, nil
-	default:
-		return "", fmt.Errorf("%w: %q", ErrUnknownStartMode, s)
 	}
+	return "", fmt.Errorf("%w: %q", ErrUnknownStartMode, s)
 }

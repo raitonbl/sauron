@@ -20,13 +20,13 @@ const (
 
 // The tables of the language: the columns each may have.
 var (
-	// variablesTable is the `with the variables:` table of an action.
-	variablesTable = []step.Column{{Name: columnName, Required: true}, {Name: columnValue}}
-	// artifactsTable is the table of the `should have the artifacts:` expectations.
-	artifactsTable = []step.Column{{Name: columnArtifact, Required: true}}
-	// jobsTable is the table of the `the jobs should be:` expectations. Only name is
+	// VariablesTable is the `with the variables:` table of an action.
+	VariablesTable = []step.Column{{Name: columnName, Required: true}, {Name: columnValue}}
+	// ArtifactsTable is the table of the `should have the artifacts:` expectations.
+	ArtifactsTable = []step.Column{{Name: columnArtifact, Required: true}}
+	// JobsTable is the table of the `the jobs should be:` expectations. Only name is
 	// required.
-	jobsTable = []step.Column{
+	JobsTable = []step.Column{
 		{Name: columnName, Required: true},
 		{Name: columnRunsAfter},
 		{Name: columnStage},
@@ -52,7 +52,7 @@ type JobRow struct {
 
 // ReadVariables reads a `with the variables:` table, in its order.
 func ReadVariables(t step.Table) ([]Variable, error) {
-	rows, err := t.Read(variablesTable...)
+	rows, err := t.Read(VariablesTable...)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // the binder names the table
 	}
@@ -66,7 +66,7 @@ func ReadVariables(t step.Table) ([]Variable, error) {
 // ReadArtifacts reads the artifacts of a `should have the artifacts:` table, in its
 // order.
 func ReadArtifacts(t step.Table) ([]string, error) {
-	rows, err := t.Read(artifactsTable...)
+	rows, err := t.Read(ArtifactsTable...)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // the binder names the table
 	}
@@ -80,7 +80,7 @@ func ReadArtifacts(t step.Table) ([]string, error) {
 // ReadJobRows reads a `the jobs should be:` table, in its order, and checks each start
 // mode and status.
 func ReadJobRows(t step.Table) ([]JobRow, error) {
-	cells, err := t.Read(jobsTable...)
+	cells, err := t.Read(JobsTable...)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // the binder names the table
 	}

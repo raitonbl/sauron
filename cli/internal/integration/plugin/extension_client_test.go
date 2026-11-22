@@ -79,7 +79,14 @@ func connect(t *testing.T, factory extension.Factory) *extensionClient {
 // connectRelaying is connect with Hecate relaying the plugin's spans to relay.
 func connectRelaying(t *testing.T, factory extension.Factory, relay telemetry.Relay) *extensionClient {
 	t.Helper()
-	server, err := extension.NewGRPCPlugin(factory, extension.WithService(registryService, (*registry)(nil)))
+	return serve(t, factory, relay, extension.WithService(registryService, (*registry)(nil)))
+}
+
+// serve serves factory in process with the services opts name, as a plugin binary
+// would, and returns the client Hecate would dispense, relaying the spans to relay.
+func serve(t *testing.T, factory extension.Factory, relay telemetry.Relay, opts ...extension.Option) *extensionClient {
+	t.Helper()
+	server, err := extension.NewGRPCPlugin(factory, opts...)
 	require.NoError(t, err)
 	client, _ := goplugin.TestPluginGRPCConn(t, false, map[string]goplugin.Plugin{
 		string(protocol.KindExtension): &bothSides{server: server, client: extensionPlugin{relay: relay}},
@@ -205,16 +212,26 @@ func TestExtensionClientCapabilities(t *testing.T) {
 		{
 			name: "the plugin's capabilities",
 			setup: func(e *registry) {
-				e.On("Capabilities", mock.Anything).Return([]extension.Capability{{Expression: expression.MustParse(`the image {string} should exist`), Operation: imagePath}}, nil)
+				e.On("Capabilities", mock.Anything).Return([]extension.Capability{{
+					Expression:  expression.MustParse(`the image {string} should exist`),
+					Operation:   imagePath,
+					Description: "The image exists.",
+					Example:     `the image "alpine" should exist`,
+				}}, nil)
 			},
-			want: []extension.Capability{{Expression: expression.MustParse(`the image {string} should exist`), Operation: imagePath}},
+			want: []extension.Capability{{
+				Expression:  expression.MustParse(`the image {string} should exist`),
+				Operation:   imagePath,
+				Description: "The image exists.",
+				Example:     `the image "alpine" should exist`,
+			}},
 		},
 		{
 			name: "a sentence Hecate cannot read",
 			setup: func(e *registry) {
-				e.On("Capabilities", mock.Anything).Return([]extension.Capability{{Expression: expression.Expression{Text: `job {name}`}, Operation: "/acme.v1.Other/Job"}}, nil)
+				e.On("Capabilities", mock.Anything).Return([]extension.Capability{{Expression: expression.Expression{Text: `job {Name}`}, Operation: "/acme.v1.Other/Job"}}, nil)
 			},
-			wantErr: `plugin: capabilities: sentence "job {name}": expression: invalid declaration`,
+			wantErr: `plugin: capabilities: sentence "job {Name}": expression: invalid declaration`,
 		},
 		{
 			name:    "the plugin fails",

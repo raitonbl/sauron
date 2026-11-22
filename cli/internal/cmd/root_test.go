@@ -15,6 +15,8 @@ func TestNew(t *testing.T) {
 	}{
 		{name: "run is attached", args: []string{"run"}, want: "run"},
 		{name: "validate is attached", args: []string{"validate"}, want: "validate"},
+		{name: "vocabulary is attached", args: []string{"vocabulary"}, want: "vocabulary"},
+		{name: "vocab is its alias", args: []string{"vocab"}, want: "vocabulary"},
 		{name: "version is attached", args: []string{"version"}, want: "version"},
 	}
 	for _, tt := range tests {

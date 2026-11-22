@@ -52,7 +52,7 @@ type repositoryFlags struct {
 }
 
 func (f *targetFlags) bind(flags *pflag.FlagSet, build config.BuildInfo) {
-	flags.StringVar(&f.repository.kind, "repository-kind", "", "repository kind (gitlab or github), over the configuration")
+	f.repository.bindKind(flags)
 	flags.StringVar(&f.repository.url, "repository-url", "", "repository URL, over the configuration")
 	flags.StringVar(&f.repository.token, "repository-token", "", "repository token, over the configuration; prefer "+build.EnvPrefix()+"_REPOSITORY_TOKEN, which stays out of shell history")
 	f.engine.bind(flags)
@@ -63,6 +63,10 @@ func (f *targetFlags) bind(flags *pflag.FlagSet, build config.BuildInfo) {
 // --engine selects among the engines they configure.
 func (f *targetFlags) options() []config.Option {
 	return []config.Option{config.WithOverrides(f.repository.overrides()...), f.engine.option(), config.WithParameters(f.parameters...)}
+}
+
+func (r *repositoryFlags) bindKind(flags *pflag.FlagSet) {
+	flags.StringVar(&r.kind, "repository-kind", "", "repository kind (gitlab or github), over the configuration")
 }
 
 // overrides are the key=value overrides of the repository flags that were given.

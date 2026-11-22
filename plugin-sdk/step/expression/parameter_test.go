@@ -28,7 +28,10 @@ func TestParameterOf(t *testing.T) {
 		{name: "enum:a.b", want: Parameter{Name: "enum:a.b", Type: "enum", Choices: []string{"a.b"}}, goType: reflect.TypeFor[string]()},
 		{name: "enum:AUTO,", wantErr: "{enum} has an empty value"},
 		{name: "enum", wantErr: "unknown placeholder {enum}"},
-		{name: "name", wantErr: "unknown placeholder {name}"},
+		{name: "environment", want: Parameter{Name: "environment", Type: Custom}},
+		{name: "replicas_2", want: Parameter{Name: "replicas_2", Type: Custom}},
+		{name: "Environment", wantErr: "unknown placeholder {Environment}"},
+		{name: "my-type", wantErr: "unknown placeholder {my-type}"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -62,4 +65,37 @@ func TestNames(t *testing.T) {
 	}
 	_, ok := GoType("name")
 	assert.False(t, ok)
+}
+
+func TestCheckCustomName(t *testing.T) {
+	tests := []struct {
+		name    string
+		wantErr string
+	}{
+		{name: "environment"},
+		{name: "replicas_2"},
+		{name: "custom"},
+		{name: "", wantErr: "is not a lowercase identifier"},
+		{name: "Environment", wantErr: "is not a lowercase identifier"},
+		{name: "1st", wantErr: "is not a lowercase identifier"},
+		{name: "my-env", wantErr: "is not a lowercase identifier"},
+		{name: "_env", wantErr: "is not a lowercase identifier"},
+		{name: "string", wantErr: "{string} is a built-in placeholder"},
+		{name: "enum", wantErr: "{enum} is a built-in placeholder"},
+		{name: "table", wantErr: "{table} is a built-in placeholder"},
+		{name: "docstring", wantErr: "{docstring} is a built-in placeholder"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			err := CheckCustomName(tt.name)
+
+			// Assert
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
 }

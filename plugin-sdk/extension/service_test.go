@@ -192,6 +192,7 @@ func TestServiceAccepts(t *testing.T) {
 		{name: "parameters that take the values", path: sizePath, pattern: "the image {string} should be at most {size}"},
 		{name: "another service's operation", path: imagePath, pattern: "anything {bool}"},
 		{name: "a parameter of another type", path: sizePath, pattern: "the image {string} should be at most {duration}", wantErr: "{duration} cannot be a int"},
+		{name: "custom placeholders, which the parameters take as a base value", path: sizePath, pattern: "the image {image} should be at most {limit}"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

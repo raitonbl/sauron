@@ -188,7 +188,8 @@ func TestBindRefuses(t *testing.T) {
 		fn          any
 		wantErr     string
 	}{
-		{"a bad declaration", "job {name}", func(context.Context, string) error { return nil }, "unknown placeholder {name}"},
+		{"a bad declaration", "job {Name}", func(context.Context, string) error { return nil }, "unknown placeholder {Name}"},
+		{"a custom placeholder", "job {name}", func(context.Context, string) error { return nil }, "{name} is not a type the configuration defines"},
 		{"not a function", "a commit is pushed", 42, "does not take a context first"},
 		{"no context first", "job {string}", func(string) error { return nil }, "does not take a context first"},
 		{"another result", "a commit is pushed", func(context.Context) bool { return true }, "returns neither error nor (context.Context, error)"},

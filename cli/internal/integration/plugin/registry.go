@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 
 	"github.com/cucumber/godog"
@@ -18,6 +19,7 @@ import (
 	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
 	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
 	"github.com/delfimarime/hecate/plugin-sdk/extension"
+	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
 )
 
 // GrpcRegistry is the plugins the configuration declares. They start with the
@@ -27,6 +29,8 @@ type GrpcRegistry struct {
 	extensions  []Extension
 	expressions []capability
 	plugins     map[string]declaredPlugin
+	// types resolve the custom placeholders of the plugins' sentences.
+	types map[string]runtime.Custom
 }
 
 // newGrpcRegistry resolves the declared plugins' files on the OS filesystem, not afero:
@@ -46,9 +50,32 @@ func newGrpcRegistry(
 			factory:  NewGrpcBasedExtensionFactory(path, logger.Named(name), relay, tp),
 		}
 	}
-	r := &GrpcRegistry{plugins: plugins}
+	r := &GrpcRegistry{plugins: plugins, types: customTypes(cfg.Types)}
 	lc.Append(fx.Hook{OnStart: r.start, OnStop: r.stop})
 	return r, nil
+}
+
+// bases are the built-in placeholders each JSON Schema type of a custom type is written
+// and delivered as.
+var bases = map[string]string{
+	config.TypeString: "string", config.TypeInteger: "int", config.TypeNumber: "float", config.TypeBoolean: "bool",
+}
+
+// customTypes are the configuration's types as the runtime captures them: a string with
+// an enum by its values, like {enum:…}; any other type as its built-in placeholder.
+func customTypes(types map[string]config.Type) map[string]runtime.Custom {
+	out := make(map[string]runtime.Custom, len(types))
+	for name, t := range types {
+		base := expression.Parameter{Type: bases[t.Type]}
+		if t.Type == config.TypeString && len(t.Enum) > 0 {
+			base.Type = "enum"
+			for _, e := range t.Enum {
+				base.Choices = append(base.Choices, fmt.Sprint(e))
+			}
+		}
+		out[name] = runtime.Custom{Base: base, Check: t.Checker()}
+	}
+	return out
 }
 
 func determineFileNameFrom(home, file string) (string, error) {
@@ -96,12 +123,12 @@ func (r *GrpcRegistry) startPlugin(ctx context.Context, cache map[string]string,
 		if other, ok := cache[text]; ok {
 			return fmt.Errorf("sentence %q is already claimed by plugin %q", text, other)
 		}
-		d, err := runtime.Declare(c.Expression)
+		d, err := runtime.Declare(c.Expression, r.types)
 		if err != nil {
 			return fmt.Errorf("sentence %q: %w", text, err)
 		}
 		cache[text] = name
-		r.expressions = append(r.expressions, capability{Capability: c, plugin: name, ext: ext, declaration: d})
+		r.expressions = append(r.expressions, capability{Capability: c, plugin: name, ext: ext, declaration: d, match: regexp.MustCompile(d.Regexp)})
 	}
 	return nil
 }
@@ -113,6 +140,23 @@ func (r *GrpcRegistry) stop(context.Context) error {
 	}
 	r.extensions, r.expressions = nil, nil
 	return errors.Join(errs...)
+}
+
+func (r *GrpcRegistry) Check(text string) error {
+	for _, e := range r.expressions {
+		if m := e.match.FindStringSubmatch(text); m != nil {
+			return e.declaration.CheckCustom(m[1:])
+		}
+	}
+	return nil
+}
+
+func (r *GrpcRegistry) Sentences() []Sentence {
+	var out []Sentence
+	for _, e := range r.expressions {
+		out = append(out, Sentence{Plugin: e.plugin, Capability: e.Capability})
+	}
+	return out
 }
 
 func (r *GrpcRegistry) BindTo(sc *godog.ScenarioContext, b *runtime.Binder, shared Shared) {
@@ -166,6 +210,7 @@ type declaredPlugin struct {
 // capability is a sentence a started plugin checks.
 type capability struct {
 	declaration runtime.Declaration
+	match       *regexp.Regexp
 	plugin      string
 	ext         Extension
 	extension.Capability

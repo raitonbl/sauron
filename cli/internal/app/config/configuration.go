@@ -16,7 +16,9 @@ type Configuration struct {
 	// plugin/ subdirectory is where relative plugin files are.
 	Home    string            `mapstructure:"home"`
 	Plugins map[string]Plugin `mapstructure:"plugins"`
-	Log     Log               `mapstructure:"log"`
+	// Types are the custom placeholder types, by name, which plugins' sentences use.
+	Types map[string]Type `mapstructure:"types"`
+	Log   Log             `mapstructure:"log"`
 }
 
 // Execution is how every scenario is executed: how long it may run and what it leaves

@@ -18,14 +18,44 @@ type Parameter struct {
 	// Name is the placeholder as written between its braces, such as "string" or
 	// "enum:AUTO,MANUAL".
 	Name string
-	// Type is its parameter type, one of Names: "enum" for every {enum:…}.
+	// Type is its parameter type, one of Names: "enum" for every {enum:…}, and Custom
+	// for a custom placeholder.
 	Type string
 	// Choices are the words an enum takes, in order; nil for another type.
 	Choices []string
 }
 
-// GoType is the type of the value the parameter delivers.
+// GoType is the type of the value the parameter delivers; nil for a custom placeholder,
+// whose type only Hecate knows.
 func (p Parameter) GoType() reflect.Type { return goTypes[p.Type] }
+
+// Custom is the parameter type of a custom placeholder, such as {environment}: a
+// lowercase identifier that is no built-in placeholder. Hecate's configuration defines
+// it, which the plugin cannot see, so Hecate resolves it when it reads the sentence.
+const Custom = "custom"
+
+// customBases are the Go types a custom placeholder's value may be: those of {string},
+// {int}, {float} and {bool}.
+var customBases = []reflect.Type{
+	reflect.TypeFor[string](), reflect.TypeFor[int64](), reflect.TypeFor[float64](), reflect.TypeFor[bool](),
+}
+
+var lowercaseIdentifier = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// CheckCustomName tells why name cannot name a custom placeholder: it must be a lowercase
+// identifier and no built-in placeholder or block.
+func CheckCustomName(name string) error {
+	_, parameter := goTypes[name]
+	_, block := blocks[name]
+	switch {
+	case !lowercaseIdentifier.MatchString(name):
+		return fmt.Errorf("%q is not a lowercase identifier", name)
+	case parameter || block:
+		return fmt.Errorf("{%s} is a built-in placeholder", name)
+	default:
+		return nil
+	}
+}
 
 var (
 	typeOfTable     = reflect.TypeFor[step.Table]()
@@ -66,6 +96,14 @@ func GoType(name string) (reflect.Type, bool) {
 	return t, ok
 }
 
+// accepts reports whether a parameter of type to can take p's value.
+func (p Parameter) accepts(to reflect.Type) bool {
+	if p.Type != Custom {
+		return step.Assignable(p.GoType(), to)
+	}
+	return slices.ContainsFunc(customBases, func(base reflect.Type) bool { return step.Assignable(base, to) })
+}
+
 func parameterOf(name string) (Parameter, error) {
 	if values, ok := strings.CutPrefix(name, enum+":"); ok {
 		choices := strings.Split(values, ",")
@@ -73,6 +111,9 @@ func parameterOf(name string) (Parameter, error) {
 			return Parameter{}, errors.New("{enum} has an empty value")
 		}
 		return Parameter{Name: name, Type: enum, Choices: choices}, nil
+	}
+	if CheckCustomName(name) == nil {
+		return Parameter{Name: name, Type: Custom}, nil
 	}
 	if _, ok := goTypes[name]; !ok || name == enum {
 		return Parameter{}, fmt.Errorf("unknown placeholder {%s}", name)

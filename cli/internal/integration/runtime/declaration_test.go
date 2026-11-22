@@ -1,7 +1,9 @@
 package runtime
 
 import (
+	"errors"
 	"regexp"
+	"slices"
 	"testing"
 	"time"
 
@@ -102,12 +104,30 @@ func TestDeclareRefuses(t *testing.T) {
 	tests := []struct {
 		name       string
 		expression expression.Expression
+		types      map[string]Custom
 		wantErr    string
 	}{
 		{
 			name:       "a parameter type with no capture",
 			expression: expression.Expression{Text: "job {name}", Words: []string{"job ", ""}, Parameters: []expression.Parameter{{Name: "name", Type: "name"}}},
 			wantErr:    `runtime: "job {name}": {name} has no capture`,
+		},
+		{
+			name:       "a custom placeholder the configuration does not define",
+			expression: expression.MustParse("deploy to {environment}"),
+			wantErr:    `runtime: "deploy to {environment}": {environment} is not a type the configuration defines`,
+		},
+		{
+			name:       "a custom type on a base that is not a scalar",
+			expression: expression.MustParse("deploy {services}"),
+			types:      map[string]Custom{"services": {Base: expression.Parameter{Type: "[]string"}}},
+			wantErr:    `runtime: "deploy {services}": {services}: {[]string} is not string, int, float, bool or enum`,
+		},
+		{
+			name:       "a custom type on a scalar base that is not one of the five",
+			expression: expression.MustParse("wait {pause}"),
+			types:      map[string]Custom{"pause": {Base: expression.Parameter{Type: "duration"}}},
+			wantErr:    `runtime: "wait {pause}": {pause}: {duration} is not string, int, float, bool or enum`,
 		},
 		{
 			name:       "words that do not surround the parameters",
@@ -118,7 +138,7 @@ func TestDeclareRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			_, err := Declare(tt.expression)
+			_, err := Declare(tt.expression, tt.types)
 
 			// Assert
 			assert.ErrorContains(t, err, tt.wantErr)
@@ -127,13 +147,175 @@ func TestDeclareRefuses(t *testing.T) {
 }
 
 func TestParseRefuses(t *testing.T) {
-	_, err := Parse("job {name}")
-	require.ErrorIs(t, err, expression.ErrExpression)
+	tests := []struct {
+		name        string
+		declaration string
+		wantErr     string
+	}{
+		{name: "a declaration that does not parse", declaration: "job {Name}", wantErr: "expression: invalid declaration"},
+		{name: "a custom placeholder, which only plugins' sentences resolve", declaration: "job {name}", wantErr: "{name} is not a type the configuration defines"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			_, err := Parse(tt.declaration)
+
+			// Assert
+			assert.ErrorContains(t, err, tt.wantErr)
+		})
+	}
 }
 
 func TestMustParse(t *testing.T) {
 	assert.Equal(t, `^the project "((?:[^"\\]|\\.)*)"$`, MustParse("the project {string}").Regexp)
-	assert.Panics(t, func() { MustParse("job {name}") })
+	assert.Panics(t, func() { MustParse("job {Name}") })
+}
+
+// atMost is the check of a custom type whose values are at most limit.
+func atMost(limit int64) func(any) error {
+	return func(v any) error {
+		if v.(int64) > limit { //nolint:forcetypeassert // an int's value
+			return errors.New("too many")
+		}
+		return nil
+	}
+}
+
+func oneOf(choices ...string) func(any) error {
+	return func(v any) error {
+		if !slices.Contains(choices, v.(string)) { //nolint:forcetypeassert // a string's value
+			return errors.New("not a choice")
+		}
+		return nil
+	}
+}
+
+func TestDeclareCustom(t *testing.T) {
+	types := map[string]Custom{
+		"service":     {Base: expression.Parameter{Type: "string"}, Check: oneOf("api", "web")},
+		"environment": {Base: expression.Parameter{Type: "enum", Choices: []string{"dev", "prod"}}, Check: oneOf("dev", "prod")},
+		"replicas":    {Base: expression.Parameter{Type: "int"}, Check: atMost(5)},
+		"ratio":       {Base: expression.Parameter{Type: "float"}, Check: func(any) error { return nil }},
+		"dry_run":     {Base: expression.Parameter{Type: "bool"}, Check: func(any) error { return nil }},
+	}
+	tests := []struct {
+		name        string
+		declaration string
+		text        string
+		resolve     Resolver
+		want        []any
+		wantErr     string
+	}{
+		{name: "a string, quoted", declaration: "deploy {service}", text: `deploy "api"`, want: []any{"api"}},
+		{name: "an enum, by its values", declaration: "deploy to {environment}", text: "deploy to prod", want: []any{"prod"}},
+		{name: "an integer", declaration: "scale to {replicas}", text: "scale to 3", want: []any{int64(3)}},
+		{name: "a number", declaration: "ratio {ratio}", text: "ratio 0.5", want: []any{0.5}},
+		{name: "a boolean", declaration: "dry run {dry_run}", text: "dry run true", want: []any{true}},
+		{name: "a dynamic value, filled then checked", declaration: "deploy {service}", text: `deploy "{{ .service }}"`, resolve: resolver(map[string]string{"service": "web"}), want: []any{"web"}},
+		{name: "a bare dynamic integer, filled then checked", declaration: "scale to {replicas}", text: "scale to {{ .n }}", resolve: resolver(map[string]string{"n": "9"}), wantErr: `{replicas} "{{ .n }}": too many`},
+		{name: "a string the type refuses", declaration: "deploy {service}", text: `deploy "db"`, wantErr: `{service} "db": not a choice`},
+		{name: "an integer the type refuses", declaration: "scale to {replicas}", text: "scale to 6", wantErr: `{replicas} "6": too many`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			d, err := Declare(expression.MustParse(tt.declaration), types)
+			require.NoError(t, err)
+			match := regexp.MustCompile(d.Regexp).FindStringSubmatch(tt.text)
+			require.NotNil(t, match, "%q does not match %q", tt.text, d.Regexp)
+
+			// Act
+			got, err := d.Values(t.Context(), match[1:], nil, tt.resolve)
+
+			// Assert
+			if tt.wantErr != "" {
+				assert.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestDeclarationCheckCustom(t *testing.T) {
+	types := map[string]Custom{
+		"service":  {Base: expression.Parameter{Type: "string"}, Check: oneOf("api", "web")},
+		"replicas": {Base: expression.Parameter{Type: "int"}, Check: atMost(5)},
+	}
+	tests := []struct {
+		name        string
+		declaration string
+		text        string
+		wantErr     []string
+	}{
+		{name: "literal values the types take", declaration: "deploy {service} with {replicas}", text: `deploy "api" with 5`},
+		{
+			name:        "each literal value a type refuses",
+			declaration: "deploy {service} with {replicas}",
+			text:        `deploy "db" with 6`,
+			wantErr:     []string{`{service} "db": not a choice`, `{replicas} "6": too many`},
+		},
+		{name: "a quoted dynamic value is known only when the step runs", declaration: "deploy {service}", text: `deploy "{{ .service }}"`},
+		{name: "a bare dynamic value is known only when the step runs", declaration: "scale to {replicas}", text: "scale to {{ .n }}"},
+		{name: "a built-in placeholder is not checked", declaration: "log should match {regexp}", text: `log should match "(unclosed"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			d, err := Declare(expression.MustParse(tt.declaration), types)
+			require.NoError(t, err)
+			match := regexp.MustCompile(d.Regexp).FindStringSubmatch(tt.text)
+			require.NotNil(t, match, "%q does not match %q", tt.text, d.Regexp)
+
+			// Act
+			err = d.CheckCustom(match[1:])
+
+			// Assert
+			if tt.wantErr == nil {
+				assert.NoError(t, err)
+				return
+			}
+			for _, want := range tt.wantErr {
+				assert.ErrorContains(t, err, want)
+			}
+		})
+	}
+}
+
+func TestDeclareCustomRejectsAnotherText(t *testing.T) {
+	types := map[string]Custom{
+		"service":     {Base: expression.Parameter{Type: "string"}},
+		"environment": {Base: expression.Parameter{Type: "enum", Choices: []string{"dev", "prod"}}},
+		"replicas":    {Base: expression.Parameter{Type: "int"}},
+		"dry_run":     {Base: expression.Parameter{Type: "bool"}},
+	}
+	tests := []struct {
+		name        string
+		declaration string
+		text        string
+	}{
+		{"a string is quoted", "deploy {service}", "deploy api"},
+		{"an enum is bare", "deploy to {environment}", `deploy to "prod"`},
+		{"an enum takes only its values", "deploy to {environment}", "deploy to qa"},
+		{"an enum takes no dynamic value", "deploy to {environment}", "deploy to {{ .env }}"},
+		{"an integer is bare", "scale to {replicas}", `scale to "3"`},
+		{"an integer is whole", "scale to {replicas}", "scale to 2.5"},
+		{"a boolean takes no dynamic value", "dry run {dry_run}", "dry run {{ .dry }}"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			d, err := Declare(expression.MustParse(tt.declaration), types)
+			require.NoError(t, err)
+
+			// Act
+			got := regexp.MustCompile(d.Regexp).MatchString(tt.text)
+
+			// Assert
+			assert.False(t, got)
+		})
+	}
 }
 
 func TestDeclarationValues(t *testing.T) {

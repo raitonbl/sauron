@@ -95,7 +95,7 @@ func TestNewGrpcRegistry(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			home, elsewhere := t.TempDir(), t.TempDir()
-			cfg := config.Configuration{Home: home, Plugins: tt.setup(t, home, elsewhere)}
+			cfg := config.Configuration{Home: home, Plugins: tt.setup(t, home, elsewhere), Types: map[string]config.Type{"environment": {Type: config.TypeString}}}
 
 			// Act
 			lc := fxtest.NewLifecycle(t)
@@ -117,9 +117,39 @@ func TestNewGrpcRegistry(t *testing.T) {
 				assert.Equal(t, extension.Configuration{Settings: cfg.Plugins[name].Settings}, p.settings, name)
 			}
 			assert.Equal(t, tt.want(home, elsewhere), got)
+			assert.Contains(t, r.types, "environment", "the configuration's types resolve the custom placeholders")
 		})
 	}
 }
+
+func TestCustomTypes(t *testing.T) {
+	tests := []struct {
+		name     string
+		typ      config.Type
+		wantBase expression.Parameter
+		valid    any
+		invalid  any
+	}{
+		{name: "a string", typ: config.Type{Type: config.TypeString, MaxLength: ptr(3)}, wantBase: expression.Parameter{Type: "string"}, valid: "api", invalid: "frontend"},
+		{name: "a string with an enum, by its values", typ: config.Type{Type: config.TypeString, Enum: []any{"dev", "prod"}}, wantBase: expression.Parameter{Type: "enum", Choices: []string{"dev", "prod"}}, valid: "dev", invalid: "qa"},
+		{name: "an integer", typ: config.Type{Type: config.TypeInteger, Maximum: ptr(5.0)}, wantBase: expression.Parameter{Type: "int"}, valid: int64(5), invalid: int64(6)},
+		{name: "a number", typ: config.Type{Type: config.TypeNumber, Minimum: ptr(0.5)}, wantBase: expression.Parameter{Type: "float"}, valid: 0.5, invalid: 0.4},
+		{name: "a boolean", typ: config.Type{Type: config.TypeBoolean, Enum: []any{true}}, wantBase: expression.Parameter{Type: "bool"}, valid: true, invalid: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got := customTypes(map[string]config.Type{"custom": tt.typ})
+
+			// Assert
+			assert.Equal(t, tt.wantBase, got["custom"].Base)
+			assert.NoError(t, got["custom"].Check(tt.valid))
+			assert.Error(t, got["custom"].Check(tt.invalid))
+		})
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
 
 // started returns a registry whose plugins, by name, start as exts, but those newErr
 // fails.
@@ -160,6 +190,7 @@ func TestGrpcRegistryStart(t *testing.T) {
 		name         string
 		exts         func() map[string]*MockBasedExtension
 		newErr       map[string]error
+		types        map[string]config.Type
 		wantPatterns []string
 		wantErr      string
 		wantClosed   []string
@@ -189,6 +220,22 @@ func TestGrpcRegistryStart(t *testing.T) {
 			wantClosed: []string{"a"},
 		},
 		{
+			name: "a custom placeholder the configuration defines",
+			exts: func() map[string]*MockBasedExtension {
+				return map[string]*MockBasedExtension{"deployer": capable(`deploy to {environment}`)}
+			},
+			types:        map[string]config.Type{"environment": {Type: config.TypeString}},
+			wantPatterns: []string{`deploy to {environment}`},
+		},
+		{
+			name: "a custom placeholder the configuration does not define",
+			exts: func() map[string]*MockBasedExtension {
+				return map[string]*MockBasedExtension{"deployer": capable(`deploy to {environment}`)}
+			},
+			wantErr:    `plugin "deployer": sentence "deploy to {environment}": runtime: "deploy to {environment}": {environment} is not a type the configuration defines`,
+			wantClosed: []string{"deployer"},
+		},
+		{
 			name: "a plugin that does not start",
 			exts: func() map[string]*MockBasedExtension {
 				return map[string]*MockBasedExtension{"a": capable(`x`), "b": nil}
@@ -214,6 +261,7 @@ func TestGrpcRegistryStart(t *testing.T) {
 			// Arrange
 			exts := tt.exts()
 			r := started(t, exts, tt.newErr)
+			r.types = customTypes(tt.types)
 
 			// Act
 			err := r.start(t.Context())
@@ -253,6 +301,47 @@ func TestGrpcRegistryStop(t *testing.T) {
 	mock.AssertExpectationsForObjects(t, a, b)
 	assert.Empty(t, r.extensions)
 	assert.Empty(t, r.expressions)
+}
+
+func TestGrpcRegistrySentences(t *testing.T) {
+	deployer := &MockBasedExtension{}
+	deployer.On("Capabilities", mock.Anything).Return([]extension.Capability{{
+		Expression: expression.MustParse(`deploy to {string}`), Operation: "/acme.v1.Service/Deploy",
+		Description: "Deploys.", Example: `deploy to "prod"`,
+	}}, nil)
+	tests := []struct {
+		name  string
+		start bool
+		want  []Sentence
+	}{
+		{name: "before the plugins start"},
+		{
+			name:  "every started plugin's sentence, with its plugin",
+			start: true,
+			want: []Sentence{
+				{Plugin: "deployer", Capability: extension.Capability{
+					Expression: expression.MustParse(`deploy to {string}`), Operation: "/acme.v1.Service/Deploy",
+					Description: "Deploys.", Example: `deploy to "prod"`,
+				}},
+				{Plugin: "registry", Capability: extension.Capability{Expression: expression.MustParse(`the image {string} should exist`), Operation: "/acme.v1.Service/the image {string} should exist"}},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			r := started(t, map[string]*MockBasedExtension{"deployer": deployer, "registry": capable(`the image {string} should exist`)}, nil)
+			if tt.start {
+				require.NoError(t, r.start(t.Context()))
+			}
+
+			// Act
+			got := r.Sentences()
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
 
 // steps is a step registry that keeps the step function of every pattern.
@@ -424,4 +513,130 @@ func TestGrpcRegistryBindToFailsAValueThatDoesNotConvert(t *testing.T) {
 
 	// Assert
 	assert.ErrorContains(t, err, `{regexp} "(unclosed"`)
+}
+
+const deployerService = "acme.deployer.v1.DeployerService"
+
+// deployer is a plugin whose sentence takes custom placeholders, as a plugin author
+// writes it: its operation takes their base values.
+type deployer struct {
+	mock.Mock
+}
+
+func (d *deployer) Close() error { return nil }
+
+func (d *deployer) Capabilities(context.Context) ([]extension.Capability, error) {
+	return []extension.Capability{{
+		Expression: expression.MustParse(`{service} is deployed to {environment} with {replicas} replicas`),
+		Operation:  "/" + deployerService + "/Deploy",
+	}}, nil
+}
+
+func (d *deployer) Deploy(_ context.Context, _ extension.Request, service, environment string, replicas int) (extension.Response, error) {
+	return extension.Response{}, d.Called(service, environment, replicas).Error(0)
+}
+
+// TestGrpcRegistryCustomTypes runs a plugin's sentence with custom placeholders end to
+// end: the plugin served in process, the registry resolving them against the
+// configuration's types, the binder checking each value before the operation.
+func TestGrpcRegistryCustomTypes(t *testing.T) {
+	const pattern = `^"((?:[^"\\]|\\.)*)" is deployed to (dev|prod) with (-?\d+|\{\{.+?\}\}) replicas$`
+	types := map[string]config.Type{
+		"service":     {Type: config.TypeString, Pattern: "^[a-z]+$"},
+		"environment": {Type: config.TypeString, Enum: []any{"dev", "prod"}},
+		"replicas":    {Type: config.TypeInteger, Minimum: ptr(1.0), Maximum: ptr(5.0)},
+	}
+	tests := []struct {
+		name     string
+		captures []string
+		setup    func(*deployer)
+		wantErr  string
+	}{
+		{
+			name:     "the operation receives the base values",
+			captures: []string{"api", "prod", "3"},
+			setup:    func(d *deployer) { d.On("Deploy", "api", "prod", 3).Return(nil).Once() },
+		},
+		{
+			name:     "an integer the type refuses fails before the operation",
+			captures: []string{"api", "prod", "9"},
+			setup:    func(*deployer) {},
+			wantErr:  `{replicas} "9": greater than 5`,
+		},
+		{
+			name:     "a string the type refuses fails before the operation",
+			captures: []string{"API", "dev", "1"},
+			setup:    func(*deployer) {},
+			wantErr:  `{service} "API": does not match ^[a-z]+$`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			d := &deployer{}
+			tt.setup(d)
+			factory := &MockBasedFactory{}
+			factory.On("New", mock.Anything, mock.Anything).Return(d, nil)
+			client := serve(t, factory, nil, extension.WithService(deployerService, (*deployer)(nil)))
+			require.NoError(t, client.configure(t.Context(), extension.Configuration{}))
+			plugins := &MockBasedExtensionFactory{}
+			plugins.On("New", mock.Anything, mock.Anything).Return(client, nil)
+			r := &GrpcRegistry{plugins: map[string]declaredPlugin{"deployer": {factory: plugins}}, types: customTypes(types)}
+			require.NoError(t, r.start(t.Context()))
+			t.Cleanup(func() { _ = r.stop(t.Context()) })
+			shared := runtime.NewState()
+			bound := steps{}
+			r.bind(bound, openBinder(shared), shared)
+			stepFunc, ok := bound[pattern].(func(context.Context, string, string, string) (context.Context, error))
+			require.True(t, ok, "got %v", bound)
+
+			// Act
+			_, err := stepFunc(t.Context(), tt.captures[0], tt.captures[1], tt.captures[2])
+
+			// Assert
+			if tt.wantErr != "" {
+				assert.EqualError(t, err, tt.wantErr)
+			} else {
+				assert.NoError(t, err)
+			}
+			d.AssertExpectations(t)
+		})
+	}
+}
+
+func TestGrpcRegistryCheck(t *testing.T) {
+	types := map[string]config.Type{
+		"service":  {Type: config.TypeString, Pattern: "^[a-z]+$"},
+		"replicas": {Type: config.TypeInteger, Minimum: ptr(1.0), Maximum: ptr(5.0)},
+	}
+	tests := []struct {
+		name    string
+		text    string
+		wantErr []string
+	}{
+		{name: "values its types take", text: `"api" is deployed with 3 replicas`},
+		{name: "each value its types refuse", text: `"API" is deployed with 9 replicas`, wantErr: []string{`{service} "API": does not match ^[a-z]+$`, `{replicas} "9": greater than 5`}},
+		{name: "a dynamic value is known only when the step runs", text: `"api" is deployed with {{ .Values.n }} replicas`},
+		{name: "a step no plugin's sentence matches", text: `the image "API" should exist`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			r := started(t, map[string]*MockBasedExtension{"deployer": capable(`{service} is deployed with {replicas} replicas`)}, nil)
+			r.types = customTypes(types)
+			require.NoError(t, r.start(t.Context()))
+
+			// Act
+			err := r.Check(tt.text)
+
+			// Assert
+			if tt.wantErr == nil {
+				assert.NoError(t, err)
+				return
+			}
+			for _, want := range tt.wantErr {
+				assert.ErrorContains(t, err, want)
+			}
+		})
+	}
 }

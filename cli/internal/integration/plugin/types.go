@@ -15,6 +15,19 @@ type Registry interface {
 	// scenario's shared values, Git ref and workflow from shared, and applies the
 	// changes it returns to shared before the step ends.
 	BindTo(sc *godog.ScenarioContext, b *runtime.Binder, shared Shared)
+	// Check reports the values of a step's text, matched by a plugin's sentence, that
+	// its custom types refuse, as the step would when it runs. A value holding a dynamic
+	// value is not checked, and a text no plugin's sentence matches passes.
+	Check(text string) error
+	// Sentences are the started plugins' sentences, in the order the plugins declare
+	// them, plugins in name order.
+	Sentences() []Sentence
+}
+
+// Sentence is a sentence a started plugin declares.
+type Sentence struct {
+	Plugin string
+	extension.Capability
 }
 
 // Shared is what a plugin's sentence reads and writes of its scenario's State.

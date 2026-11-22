@@ -2,9 +2,11 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/spf13/afero"
@@ -12,7 +14,7 @@ import (
 )
 
 // load decodes the Configuration from, by increasing precedence: the defaults, the
-// optional configuration file read from fs, <envPrefix>_* environment variables
+// optional configuration file read from fs (its spec), <envPrefix>_* environment variables
 // (execution.scenario_timeout ⇒ HECATE_EXECUTION_SCENARIO_TIMEOUT) and key=value overrides, and
 // selects the engine the scenarios run on.
 // Viper is an implementation detail and never leaves this package.
@@ -31,9 +33,8 @@ func load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) 
 	}
 	v.SetDefault("home", "~/."+strings.ToLower(envPrefix))
 	if o.file != "" {
-		v.SetConfigFile(o.file)
-		if err := v.ReadInConfig(); err != nil {
-			return Configuration{}, fmt.Errorf("config: read %s: %w", o.file, err)
+		if err := mergeFile(v, fs, o.file); err != nil {
+			return Configuration{}, err
 		}
 	}
 	for _, override := range o.overrides {
@@ -67,6 +68,57 @@ func load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) 
 		return Configuration{}, err
 	}
 	return cfg, nil
+}
+
+// The header every configuration file opens with: the file is the spec of a Configuration.
+const (
+	APIVersion        = "hecate.delfimarime.github.io/v1alpha1"
+	ConfigurationKind = "Configuration"
+)
+
+// mergeFile reads the configuration file at path from fs, checks its header and
+// merges its spec into v. Everything in the file but the header is under spec; the
+// environment and the overrides address the same keys without that level.
+func mergeFile(v *viper.Viper, fs afero.Fs, path string) error {
+	spec, err := readSpec(fs, path)
+	if err != nil {
+		return err
+	}
+	if err := v.MergeConfigMap(spec); err != nil {
+		return fmt.Errorf("config: read %s: %w", path, err)
+	}
+	return nil
+}
+
+func readSpec(fs afero.Fs, path string) (map[string]any, error) {
+	v := viper.New()
+	v.SetFs(fs)
+	v.SetConfigFile(path)
+	if err := v.ReadInConfig(); err != nil {
+		return nil, fmt.Errorf("config: read %s: %w", path, err)
+	}
+	if got := v.GetString("apiVersion"); got != APIVersion {
+		return nil, fmt.Errorf("%w: %s: apiVersion %q is not %s", ErrInvalid, path, got, APIVersion)
+	}
+	if got := v.GetString("kind"); got != ConfigurationKind {
+		return nil, fmt.Errorf("%w: %s: kind %q is not %s", ErrInvalid, path, got, ConfigurationKind)
+	}
+	for _, key := range slices.Sorted(maps.Keys(v.AllSettings())) {
+		if key != "apiversion" && key != "kind" && key != "spec" {
+			return nil, fmt.Errorf("%w: %s: %s is not apiVersion, kind or spec: every setting goes under spec", ErrInvalid, path, key)
+		}
+	}
+	switch spec := v.Get("spec").(type) {
+	case nil:
+		return nil, nil
+	case map[string]any:
+		if err := checkSpec(spec); err != nil {
+			return nil, fmt.Errorf("%w: %s: %w", ErrInvalid, path, err)
+		}
+		return spec, nil
+	default:
+		return nil, fmt.Errorf("%w: %s: spec is not a mapping", ErrInvalid, path)
+	}
 }
 
 var parameterName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

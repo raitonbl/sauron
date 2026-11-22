@@ -25,6 +25,7 @@ func TestParse(t *testing.T) {
 		{name: "parameters between words", declaration: "job {string} should take at most {duration} now", wantWords: []string{"job ", " should take at most ", " now"}, wantTypes: []string{"string", "duration"}},
 		{name: "adjacent parameters", declaration: "{int}{bool}", wantWords: []string{"", "", ""}, wantTypes: []string{"int", "bool"}},
 		{name: "an enum", declaration: "start {enum:AUTO,MANUAL}", wantWords: []string{"start ", ""}, wantTypes: []string{"enum"}},
+		{name: "a custom placeholder", declaration: "deploy to {environment}", wantWords: []string{"deploy to ", ""}, wantTypes: []string{"custom"}},
 		{name: "words are as written", declaration: "job (a) costs 1.5$", wantWords: []string{"job (a) costs 1.5$"}},
 		{name: "a table ends the words", declaration: "the jobs should be {table}", wantWords: []string{"the jobs should be "}, wantBlock: TableBlock},
 		{name: "a doc string after a parameter", declaration: "the file {string} is staged with {docstring}", wantWords: []string{"the file ", " is staged with "}, wantTypes: []string{"string"}, wantBlock: DocStringBlock},
@@ -54,7 +55,7 @@ func TestParseRejectsTheDeclaration(t *testing.T) {
 		declaration string
 		wantErr     string
 	}{
-		{"unknown placeholder", "job {name} exists", "unknown placeholder {name}"},
+		{"unknown placeholder", "job {Name} exists", "unknown placeholder {Name}"},
 		{"block not last", "the jobs {table} should be", "{table} must end the declaration"},
 		{"empty enum value", "start {enum:AUTO,}", "{enum} has an empty value"},
 		{"stray brace", "job } exists", "a brace outside a placeholder"},
@@ -74,7 +75,7 @@ func TestParseRejectsTheDeclaration(t *testing.T) {
 
 func TestMustParse(t *testing.T) {
 	assert.Equal(t, []string{"the project ", ""}, MustParse("the project {string}").Words)
-	assert.Panics(t, func() { MustParse("job {name}") })
+	assert.Panics(t, func() { MustParse("job {Name}") })
 }
 
 // status is a named string with no decoding of its own; phase unmarshals from text.
@@ -113,6 +114,15 @@ func TestExpressionAccepts(t *testing.T) {
 		{name: "a regexp is not a string", declaration: "log {regexp}", params: []reflect.Type{reflect.TypeFor[string]()}, wantErr: "{regexp} cannot be a string"},
 		{name: "an enum names its choices", declaration: "start {enum:A,B}", params: []reflect.Type{reflect.TypeFor[int]()}, wantErr: "{enum:A,B} cannot be a int"},
 		{name: "a table is not a doc string", declaration: "staged with {docstring}", params: []reflect.Type{typeOfTable}, wantErr: "its block cannot be a step.Table"},
+		{name: "a custom placeholder as a string", declaration: "deploy to {environment}", params: []reflect.Type{reflect.TypeFor[string]()}},
+		{name: "a custom placeholder as an int", declaration: "scale to {replicas}", params: []reflect.Type{reflect.TypeFor[int]()}},
+		{name: "a custom placeholder as a float", declaration: "ratio {ratio}", params: []reflect.Type{reflect.TypeFor[float64]()}},
+		{name: "a custom placeholder as a bool", declaration: "dry run {flag}", params: []reflect.Type{reflect.TypeFor[bool]()}},
+		{name: "a custom placeholder as a type that unmarshals text", declaration: "phase {phase}", params: []reflect.Type{reflect.TypeFor[phase]()}},
+		{name: "a custom placeholder as any value", declaration: "deploy to {environment}", params: []reflect.Type{reflect.TypeFor[any]()}},
+		{name: "a custom placeholder is no duration", declaration: "wait {pause}", params: []reflect.Type{reflect.TypeFor[time.Duration]()}, wantErr: "{pause} cannot be a time.Duration"},
+		{name: "a custom placeholder is no list", declaration: "deploy to {environment}", params: []reflect.Type{reflect.TypeFor[[]string]()}, wantErr: "{environment} cannot be a []string"},
+		{name: "a custom placeholder is no named string by its kind alone", declaration: "the status is {state}", params: []reflect.Type{reflect.TypeFor[status]()}, wantErr: "{state} cannot be a expression.status"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

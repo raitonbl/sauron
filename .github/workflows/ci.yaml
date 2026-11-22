@@ -62,23 +62,29 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The CLI builds against plugin-sdk and the integration tests run the CLI binary, so a
       # plugin-sdk change checks all three and a CLI change checks the CLI and the tests.
+      # A file counts when it matches a pattern and no negated one, so documentation
+      # (**/*.md) checks nothing.
       - id: changes
         if: steps.covered.outputs.run == 'true'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
+          predicate-quantifier: some-with-excludes
           filters: |
             plugin-sdk:
               - 'plugin-sdk/**'
               - '.github/**'
+              - '!**/*.md'
             cli:
               - 'cli/**'
               - 'plugin-sdk/**'
               - '.github/**'
+              - '!**/*.md'
             integration-test:
               - 'integration-test/**'
               - 'cli/**'
               - 'plugin-sdk/**'
               - '.github/**'
+              - '!**/*.md'
 
   # Each component's concurrency group holds one run per branch: a newer push cancels the
   # older run, except on main, where every run has its own group and finishes.

@@ -331,7 +331,12 @@ type Expression struct {
 	Pattern string `protobuf:"bytes,1,opt,name=pattern,proto3" json:"pattern,omitempty"`
 	// The full path of the operation that checks the sentence, such as
 	// "/acme.registry.v1.RegistryService/ImageShouldExist".
-	Operation     string `protobuf:"bytes,2,opt,name=operation,proto3" json:"operation,omitempty"`
+	Operation string `protobuf:"bytes,2,opt,name=operation,proto3" json:"operation,omitempty"`
+	// What the sentence checks, in a sentence or two, for the vocabulary.
+	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	// A step that matches the sentence, as written in a scenario without its keyword
+	// (a block's colon included), such as `the image "alpine" should exist in registry "docker.io"`.
+	Example       string `protobuf:"bytes,4,opt,name=example,proto3" json:"example,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -376,6 +381,20 @@ func (x *Expression) GetPattern() string {
 func (x *Expression) GetOperation() string {
 	if x != nil {
 		return x.Operation
+	}
+	return ""
+}
+
+func (x *Expression) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *Expression) GetExample() string {
+	if x != nil {
+		return x.Example
 	}
 	return ""
 }
@@ -1308,11 +1327,13 @@ const file_hecate_extension_v1_extension_proto_rawDesc = "" +
 	"\amessage\x18\x02 \x01(\tR\amessage\"\x15\n" +
 	"\x13CapabilitiesRequest\"Y\n" +
 	"\x14CapabilitiesResponse\x12A\n" +
-	"\vexpressions\x18\x01 \x03(\v2\x1f.hecate.extension.v1.ExpressionR\vexpressions\"D\n" +
+	"\vexpressions\x18\x01 \x03(\v2\x1f.hecate.extension.v1.ExpressionR\vexpressions\"\x80\x01\n" +
 	"\n" +
 	"Expression\x12\x18\n" +
 	"\apattern\x18\x01 \x01(\tR\apattern\x12\x1c\n" +
-	"\toperation\x18\x02 \x01(\tR\toperation\"\x81\x01\n" +
+	"\toperation\x18\x02 \x01(\tR\toperation\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x18\n" +
+	"\aexample\x18\x04 \x01(\tR\aexample\"\x81\x01\n" +
 	"\x10OperationRequest\x120\n" +
 	"\x05input\x18\x01 \x01(\v2\x1a.hecate.extension.v1.InputR\x05input\x12;\n" +
 	"\targuments\x18\x02 \x03(\v2\x1d.hecate.extension.v1.ArgumentR\targuments\"\xe5\x03\n" +
