@@ -6,27 +6,28 @@ import (
 
 	"github.com/spf13/afero"
 
-	"github.com/delfimarime/hecate/cli/internal/config"
+	"github.com/delfimarime/hecate/cli/internal/app/config"
 	"github.com/delfimarime/hecate/cli/internal/engine/executor"
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
 )
 
 type orchestrator struct {
 	fs        afero.Fs
+	parser    *language.Parser
 	discovery Discovery
 	executor  executor.Executor
 	cfg       config.Configuration
 }
 
-// New returns the Orchestrator that finds units with discovery, reads their feature
-// files from fs and runs them on the executor, as the configuration's execution
-// settings say.
-func New(fs afero.Fs, discovery Discovery, exec executor.Executor, cfg config.Configuration) Orchestrator {
-	return &orchestrator{fs: fs, discovery: discovery, executor: exec, cfg: cfg}
+// New returns the Orchestrator that finds units with discovery, parses their feature
+// files with parser and runs them on the executor, as the configuration's execution
+// settings say. fs holds the directory logs.
+func New(fs afero.Fs, parser *language.Parser, discovery Discovery, exec executor.Executor, cfg config.Configuration) Orchestrator {
+	return &orchestrator{fs: fs, parser: parser, discovery: discovery, executor: exec, cfg: cfg}
 }
 
 func (o *orchestrator) Run(ctx context.Context, plan Plan) (*Result, error) {
-	units, err := o.discovery.Discover(plan.Paths)
+	units, err := o.discovery.Discover(ctx, plan.Paths)
 	if err != nil {
 		return nil, fmt.Errorf("orchestrator: %w", err)
 	}
@@ -34,7 +35,7 @@ func (o *orchestrator) Run(ctx context.Context, plan Plan) (*Result, error) {
 	features := make([][]language.Feature, len(units))
 	for i, unit := range units {
 		for _, src := range unit.Sources {
-			feature, err := language.Parse(o.fs, src)
+			feature, err := o.parser.Parse(ctx, src)
 			if err != nil {
 				return nil, fmt.Errorf("orchestrator: %w", err)
 			}
@@ -51,6 +52,7 @@ func (o *orchestrator) Run(ctx context.Context, plan Plan) (*Result, error) {
 			Logs:        logs,
 			Features:    features[i],
 			Concurrency: o.cfg.Execution.Concurrency,
+			Timeout:     o.cfg.Execution.ScenarioTimeout,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("orchestrator: %s: %w", unit.Path, err)

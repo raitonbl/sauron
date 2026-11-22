@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/delfimarime/hecate/cli/internal/config"
+	"github.com/delfimarime/hecate/cli/internal/app/config"
 )
 
 // NewVersionCmd builds the `version` command.

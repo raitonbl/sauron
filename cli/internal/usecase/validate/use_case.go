@@ -1,34 +1,36 @@
 // Package validate is the use case that checks feature files before anything runs:
-// Gherkin syntax today; the closed vocabulary and the order of dynamic values once the
-// language layer has them.
+// Gherkin syntax, and each step against the catalog: the literal values its types
+// refuse, and the sentences the configured engine cannot carry out; the closed
+// vocabulary and the order of dynamic values once the language layer has them.
 package validate
 
 import (
 	"context"
+	"errors"
 	"fmt"
-
-	"github.com/spf13/afero"
 
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
+	"github.com/delfimarime/hecate/cli/internal/integration"
 	"github.com/delfimarime/hecate/cli/internal/usecase"
 )
 
 type useCase struct {
-	fs        afero.Fs
+	parser    *language.Parser
 	discovery orchestrator.Discovery
+	catalog   integration.Catalog
 }
 
-// NewUseCase returns the validate use case: it finds units with discovery and parses
-// their feature files from fs, without calling any service.
-func NewUseCase(fs afero.Fs, discovery orchestrator.Discovery) usecase.UseCase[Request, *Result] {
-	return &useCase{fs: fs, discovery: discovery}
+// NewUseCase returns the validate use case: it finds units with discovery, parses their
+// feature files with parser and checks each step with catalog. It calls no service.
+func NewUseCase(parser *language.Parser, discovery orchestrator.Discovery, catalog integration.Catalog) usecase.UseCase[Request, *Result] {
+	return &useCase{parser: parser, discovery: discovery, catalog: catalog}
 }
 
 // Execute fails only when the paths cannot be resolved; an invalid feature file is
 // reported in the Result.
-func (u *useCase) Execute(_ context.Context, req Request) (*Result, error) {
-	units, err := u.discovery.Discover(req.Paths)
+func (u *useCase) Execute(ctx context.Context, req Request) (*Result, error) {
+	units, err := u.discovery.Discover(ctx, req.Paths)
 	if err != nil {
 		return nil, fmt.Errorf("validate: %w", err)
 	}
@@ -36,7 +38,10 @@ func (u *useCase) Execute(_ context.Context, req Request) (*Result, error) {
 	for _, unit := range units {
 		report := UnitReport{Unit: unit, Features: make([]FeatureReport, 0, len(unit.Sources))}
 		for _, src := range unit.Sources {
-			feature, err := language.Parse(u.fs, src)
+			feature, err := u.parser.Parse(ctx, src)
+			if err == nil {
+				err = u.checkSteps(feature)
+			}
 			report.Features = append(report.Features, FeatureReport{
 				Source:    src,
 				Scenarios: len(feature.Pickles),
@@ -46,4 +51,18 @@ func (u *useCase) Execute(_ context.Context, req Request) (*Result, error) {
 		result.Units = append(result.Units, report)
 	}
 	return result, nil
+}
+
+// checkSteps reports, at its scenario, each step of feature the catalog refuses.
+func (u *useCase) checkSteps(feature language.Feature) error {
+	var errs []error
+	for _, p := range feature.Pickles {
+		sc := language.Scenario{Source: feature.Source, Pickle: p}
+		for _, s := range p.Steps {
+			if err := u.catalog.Check(s.Text); err != nil {
+				errs = append(errs, fmt.Errorf("validate: line %d: scenario %q: %q: %w", sc.Line(), p.Name, s.Text, err))
+			}
+		}
+	}
+	return errors.Join(errs...)
 }

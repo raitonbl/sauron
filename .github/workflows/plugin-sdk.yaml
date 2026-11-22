@@ -1,0 +1,65 @@
+# The plugin SDK's checks: lint, unit tests and generated code in sync with the protocol.
+# ci.yaml calls it when plugin-sdk/ changes; it also runs on its own
+# from the Actions tab. Each job reproduces with `make plugin-sdk/<target>`.
+name: plugin-sdk
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: plugin-sdk
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: plugin-sdk/go.mod
+          cache-dependency-path: plugin-sdk/go.sum
+      - id: tools
+        run: echo "golangci-lint=v$(make -s print-GOLANGCI_LINT_VERSION)" >> "$GITHUB_OUTPUT"
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: ${{ steps.tools.outputs.golangci-lint }}
+          install-only: true
+      - run: make lint
+      # go.mod and go.sum must already be tidy.
+      - run: |
+          go mod tidy
+          git diff --exit-code go.mod go.sum
+
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: plugin-sdk/go.mod
+          cache-dependency-path: plugin-sdk/go.sum
+      - run: make cover
+      - run: echo "Coverage \`$(go tool cover -func=coverage.out | tail -1 | awk '{print $NF}')\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # The generated gRPC code must be the committed one. buf runs through `go run`.
+  proto:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: plugin-sdk/go.mod
+          cache-dependency-path: plugin-sdk/go.sum
+      - run: make proto
+      - run: git diff --exit-code .

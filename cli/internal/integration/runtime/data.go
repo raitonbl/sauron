@@ -1,0 +1,185 @@
+package runtime
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/delfimarime/hecate/cli/internal/app/config"
+	"github.com/delfimarime/hecate/plugin-sdk/step"
+)
+
+// Source is what the data is read of: the State of a scenario.
+type Source interface {
+	Snapshot() map[string]any
+	GitRef() (step.GitRef, bool)
+	Workflow() (step.Workflow, bool)
+}
+
+// data is what dynamic values are filled from, as the State stands: one entry per
+// namespace, by its name and its alias. A namespace no action has produced yet, and a
+// field it does not have yet, are left out, so a template that uses them fails naming
+// them. Shared values are written out in the notation.
+func data(s Source, rc RunContext) (map[string]any, error) {
+	values, err := formattedValues(s)
+	if err != nil {
+		return nil, err
+	}
+	engine := map[string]any{"Name": rc.Engine.Name, "Kind": rc.Engine.Kind, "URL": rc.Engine.URL}
+	if rc.Engine.Namespace != "" {
+		engine["Namespace"] = rc.Engine.Namespace
+	}
+	parameters := make(map[string]any, len(rc.Parameters))
+	for k, v := range rc.Parameters {
+		parameters[k] = v
+	}
+	configuration := rc.Configuration
+	if configuration == nil {
+		configuration = map[string]any{}
+	}
+	out := map[string]any{
+		"Parameters":    parameters,
+		"Configuration": configuration,
+		"Config":        configuration,
+		"Repository":    map[string]any{"Kind": rc.Repository.Kind, "URL": rc.Repository.URL},
+		"Engine":        engine,
+		"Execution":     map[string]any{"Values": values},
+		"Values":        values,
+	}
+	if ref, ok := s.GitRef(); ok {
+		git := map[string]any{"Branch": ref.Branch}
+		if ref.SHA != "" {
+			git["Commit"] = map[string]any{"SHA": ref.SHA, "ShortSHA": short(ref.SHA)}
+		}
+		if ref.Event != "" {
+			git["Event"] = string(ref.Event)
+		}
+		if !ref.At.IsZero() {
+			git["At"] = ref.At.Format(time.RFC3339Nano)
+		}
+		out["Git"] = git
+		if mr := ref.MergeRequest; mr.ID != 0 {
+			out["MergeRequest"] = map[string]any{"ID": mr.ID, "URL": mr.URL}
+		}
+	}
+	if w, ok := s.Workflow(); ok {
+		out["Workflow"] = map[string]any{"ID": w.ID, "URL": w.URL}
+	}
+	return out, nil
+}
+
+func formattedValues(s Source) (map[string]any, error) {
+	snapshot := s.Snapshot()
+	out := make(map[string]any, len(snapshot))
+	for k, v := range snapshot {
+		text, err := Format(v)
+		if err != nil {
+			return nil, fmt.Errorf("runtime: value %q: %w", k, err)
+		}
+		out[k] = text
+	}
+	return out, nil
+}
+
+// short is a commit's short SHA, as Git hosts show it.
+func short(sha string) string {
+	if len(sha) > 8 {
+		return sha[:8]
+	}
+	return sha
+}
+
+// DynamicValue is a field a dynamic value may read, such as .Git.Branch. A segment in
+// angle brackets, such as <name>, stands for any key of its map.
+type DynamicValue struct {
+	Path        string
+	Description string
+}
+
+// dynamicValueDescriptions describe each path of the data but those under an alias.
+var dynamicValueDescriptions = map[string]string{
+	".Parameters.<name>":                                      "A test parameter of the run, given on the command line or in the environment, as text.",
+	".Configuration.repository.kind":                          "The repository's kind: gitlab or github.",
+	".Configuration.repository.url":                           "The repository's address.",
+	".Configuration.engines.<name>.kind":                      "The engine's kind, such as argo-workflows; empty for the repository's own CI.",
+	".Configuration.engines.<name>.url":                       "The engine's address, for an engine of its own.",
+	".Configuration.engines.<name>.namespace":                 "The namespace of an argo-workflows engine's workflow templates.",
+	".Configuration.engines.<name>.refParameter":              "The argo-workflows template parameter that receives the Git ref.",
+	".Configuration.engines.<name>.$ref":                      "repository when the engine is the repository's own CI, else empty.",
+	".Configuration.execution.concurrency":                    "How many units run at once.",
+	".Configuration.execution.scenario_timeout":               "How long each scenario may take, as a duration.",
+	".Configuration.execution.post_execution_cleanup.enabled": "Whether merge requests a scenario opened are closed after it.",
+	".Repository.Kind":                                        "The repository's kind: gitlab or github.",
+	".Repository.URL":                                         "The repository's address.",
+	".Engine.Name":                                            "The name of the engine the scenarios run on, as the configuration declares it.",
+	".Engine.Kind":                                            "The engine's kind; the repository's kind for its own CI.",
+	".Engine.URL":                                             "The engine's address; the repository's for its own CI.",
+	".Engine.Namespace":                                       "The namespace of an Argo Workflows engine; absent for any other.",
+	".Git.Branch":                                             "The branch the scenario works on, once a step names or creates it.",
+	".Git.Commit.SHA":                                         "The commit the scenario made, once it has pushed one.",
+	".Git.Commit.ShortSHA":                                    "The first 8 characters of .Git.Commit.SHA, as Git hosts show it.",
+	".Git.Event":                                              "The last Git event the scenario caused: push or merge_request.",
+	".Git.At":                                                 "When .Git.Event happened, by the host's clock, in RFC 3339.",
+	".MergeRequest.ID":                                        "The merge request the scenario works on or opened.",
+	".MergeRequest.URL":                                       "The address of that merge request.",
+	".Workflow.ID":                                            "The workflow run the last action started or caused.",
+	".Workflow.URL":                                           "The address of that workflow run.",
+	".Execution.Values.<key>":                                 "A value the scenario's steps and plugins share, written out in the notation.",
+}
+
+// aliases are the namespaces that repeat another, by the path of what they repeat.
+var aliases = map[string]string{".Config.": ".Configuration.", ".Values.": ".Execution.Values."}
+
+// DynamicValues are the fields of the data dynamic values are filled from, sorted by
+// path. They are read from the data as a scenario has it once every namespace is
+// produced, so no field is missed.
+func DynamicValues() []DynamicValue {
+	rc := RunContext{
+		Parameters:    map[string]string{"<name>": ""},
+		Configuration: config.Configuration{Engines: map[string]config.Engine{"<name>": {}}}.Public(),
+		Engine:        Engine{Namespace: "-"},
+	}
+	d, err := data(everySource{}, rc)
+	if err != nil {
+		panic(err) // everySource's values are all text
+	}
+	var out []DynamicValue
+	walk("", d, func(path string) {
+		key := path
+		for alias, of := range aliases {
+			if rest, ok := strings.CutPrefix(path, alias); ok {
+				key = of + rest
+			}
+		}
+		out = append(out, DynamicValue{Path: path, Description: dynamicValueDescriptions[key]})
+	})
+	slices.SortFunc(out, func(a, b DynamicValue) int { return strings.Compare(a.Path, b.Path) })
+	return out
+}
+
+func walk(prefix string, v any, leaf func(path string)) {
+	m, ok := v.(map[string]any)
+	if !ok {
+		leaf(prefix)
+		return
+	}
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		walk(prefix+"."+k, m[k], leaf)
+	}
+}
+
+// everySource is a Source that has produced every namespace and field.
+type everySource struct{}
+
+func (everySource) Snapshot() map[string]any { return map[string]any{"<key>": ""} }
+
+func (everySource) GitRef() (step.GitRef, bool) {
+	return step.GitRef{
+		Branch: "-", SHA: "-", Event: step.EventPush, At: time.Unix(0, 0),
+		MergeRequest: step.MergeRequest{ID: 1, URL: "-"},
+	}, true
+}
+
+func (everySource) Workflow() (step.Workflow, bool) { return step.Workflow{ID: "-", URL: "-"}, true }

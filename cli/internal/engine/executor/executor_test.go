@@ -1,131 +1,438 @@
 package executor
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"fmt"
-	"io"
-	"sync"
 	"testing"
+	"time"
 
-	messages "github.com/cucumber/messages/go/v34"
+	"github.com/cucumber/godog"
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
 )
 
-func parse(t *testing.T, path, content string) language.Feature {
+var (
+	errHook  = errors.New("hook failed")
+	errOpen  = errors.New("permission denied")
+	errWrite = errors.New("disk full")
+	errClose = errors.New("cannot close")
+)
+
+// newFeature parses content as the feature file at path.
+func newFeature(t *testing.T, path, content string) language.Feature {
 	t.Helper()
 	fs := afero.NewMemMapFs()
 	require.NoError(t, afero.WriteFile(fs, path, []byte(content), 0o600))
-	feature, err := language.Parse(fs, language.Source{Path: path, Rel: path})
+	feature, err := language.NewParser(fs, noop.NewTracerProvider()).Parse(t.Context(), language.Source{Path: path, Rel: path})
 	require.NoError(t, err)
 	return feature
 }
 
-// memoryLogs keeps each scenario's log in memory, by scenario name.
-type memoryLogs struct {
-	mu   sync.Mutex
-	logs map[string]*bytes.Buffer
+// write is one expected write to a log and the error it answers.
+type write struct {
+	text string
+	err  error
 }
 
-func (m *memoryLogs) Open(s language.Scenario) (io.WriteCloser, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	b := &bytes.Buffer{}
-	m.logs[s.Name] = b
-	return nopCloser{b}, nil
+// newLog returns a log that expects exactly writes, then one Close answering closeErr.
+func newLog(t *testing.T, closeErr error, writes ...write) *MockBasedWriteCloser {
+	t.Helper()
+	log := &MockBasedWriteCloser{}
+	for _, w := range writes {
+		log.On("Write", []byte(w.text)).Return(len(w.text), w.err).Once()
+	}
+	log.On("Close").Return(closeErr).Once()
+	t.Cleanup(func() { log.AssertExpectations(t) })
+	return log
 }
 
-func TestExecuteWithoutVocabulary(t *testing.T) {
-	a := parse(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n    Then c\n")
-	b := parse(t, "b.feature", "Feature: b\n  Scenario: three\n    Given d\n")
-	logs := &memoryLogs{logs: map[string]*bytes.Buffer{}}
+// named matches the scenario called name.
+func named(name string) any {
+	return mock.MatchedBy(func(s language.Scenario) bool { return s.Name == name })
+}
 
-	for _, concurrency := range []int{0, 3} {
-		t.Run(fmt.Sprintf("concurrency %d", concurrency), func(t *testing.T) {
-			report, err := New(zap.NewNop()).Execute(t.Context(), Execution{Features: []language.Feature{a, b}, Logs: logs, Concurrency: concurrency})
+// allow lets every hook pass and every log accept anything, for what a case does not
+// set itself; expectations set before it take precedence.
+func allow(logs *MockBasedLogs, hooks *MockBasedHooks) {
+	log := &MockBasedWriteCloser{}
+	log.On("Write", mock.Anything).Return(0, nil).Maybe()
+	log.On("Close").Return(nil).Maybe()
+	logs.On("Open", mock.Anything).Return(log, nil).Maybe()
+	for _, hook := range []string{"BeforeScenario", "BeforeStep"} {
+		hooks.On(hook, mock.Anything, mock.Anything).Return(nil).Maybe()
+	}
+	for _, hook := range []string{"AfterScenario", "AfterStep"} {
+		hooks.On(hook, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	}
+}
 
-			require.NoError(t, err)
-			require.Len(t, report.Scenarios, 3)
-			var names []string
-			for _, s := range report.Scenarios {
-				names = append(names, s.Scenario.Name)
-				assert.Equal(t, OutcomeErrored, s.Outcome)
-				assert.ErrorIs(t, s.Err, ErrNotImplemented)
+// hasDeadline matches a ctx that has a deadline, or none when want is false.
+func hasDeadline(want bool) func(context.Context) bool {
+	return func(ctx context.Context) bool {
+		_, ok := ctx.Deadline()
+		return ok == want
+	}
+}
+
+// want is the expected result of one scenario: its name, its outcome, the errors its
+// error wraps and the texts it contains.
+type want struct {
+	name     string
+	outcome  Outcome
+	errs     []error
+	contains []string
+}
+
+// assert checks one scenario's result against w.
+func (w want) assert(t *testing.T, got ScenarioResult) {
+	t.Helper()
+	assert.Equal(t, w.name, got.Scenario.Name)
+	assert.Equal(t, w.outcome, got.Outcome, w.name)
+	for _, e := range w.errs {
+		assert.ErrorIs(t, got.Err, e, w.name)
+	}
+	for _, c := range w.contains {
+		assert.ErrorContains(t, got.Err, c, w.name)
+	}
+}
+
+func TestExecute(t *testing.T) {
+	a := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n    Then c\n")
+	b := newFeature(t, "b.feature", "Feature: b\n  Scenario: three\n    Given d\n")
+	oneStep := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n")
+	stepless := newFeature(t, "empty.feature", "Feature: a\n  Scenario: empty\n")
+	mixed := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: empty\n  Scenario: two\n    Given b\n")
+	unrun := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n")
+	unrun.Pickles = append(unrun.Pickles, unrun.Pickles[0])
+
+	undefinedA := want{name: "one", outcome: OutcomeErrored, errs: []error{ErrNotImplemented}, contains: []string{`executor: step not implemented: "a"`}}
+	afterUndefinedA := func(contains string) []want {
+		w := undefinedA
+		w.contains = append([]string{contains}, w.contains...)
+		return []want{w}
+	}
+	setupErr := func(contains string) []want {
+		return []want{{name: "one", outcome: OutcomeErrored, errs: []error{errSetup}, contains: []string{contains}}}
+	}
+	steplessErr := func(contains string) []want {
+		return []want{{name: "empty", outcome: OutcomeErrored, errs: []error{ErrNoSteps, errSetup}, contains: []string{contains}}}
+	}
+
+	tests := []struct {
+		name        string
+		features    []language.Feature
+		concurrency int
+		timeout     time.Duration
+		withoutLogs bool
+		setup       func(t *testing.T, logs *MockBasedLogs, hooks *MockBasedHooks)
+		want        []want
+		wantErr     string
+	}{
+		{
+			name:     "nothing to run",
+			features: nil,
+			want:     nil,
+		},
+		{
+			name:     "every undefined step errors its scenario, in the order written",
+			features: []language.Feature{a, b},
+			want: []want{
+				undefinedA,
+				{name: "two", outcome: OutcomeErrored, errs: []error{ErrNotImplemented}, contains: []string{`executor: step not implemented: "b"`}},
+				{name: "three", outcome: OutcomeErrored, errs: []error{ErrNotImplemented}},
+			},
+		},
+		{
+			name:        "concurrent scenarios keep the order written",
+			features:    []language.Feature{a, b},
+			concurrency: 3,
+			want:        []want{{name: "one", outcome: OutcomeErrored}, {name: "two", outcome: OutcomeErrored}, {name: "three", outcome: OutcomeErrored}},
+		},
+		{
+			name:        "without logs, they are discarded",
+			features:    []language.Feature{oneStep, stepless},
+			withoutLogs: true,
+			want:        []want{undefinedA, {name: "empty", outcome: OutcomeErrored, errs: []error{ErrNoSteps}}},
+		},
+		{
+			name:     "logs each step and its status",
+			features: []language.Feature{oneStep},
+			setup: func(t *testing.T, logs *MockBasedLogs, _ *MockBasedHooks) {
+				logs.On("Open", named("one")).Return(newLog(t, nil, write{text: "step: a\n"}, write{text: "  undefined\n"}), nil).Once()
+			},
+			want: []want{undefinedA},
+		},
+		{
+			name:     "runs the hooks around the scenario and its step",
+			features: []language.Feature{oneStep},
+			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *MockBasedHooks) {
+				mock.InOrder(
+					hooks.On("BeforeScenario", mock.Anything, named("one")).Return(nil).Once(),
+					hooks.On("BeforeStep", mock.Anything, mock.Anything).Return(nil).Once(),
+					hooks.On("AfterStep", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once(),
+					hooks.On("AfterScenario", mock.Anything, named("one"), mock.Anything).Return(nil).Once(),
+				)
+			},
+			want: []want{undefinedA},
+		},
+		{
+			name:     "a before scenario hook fails the scenario",
+			features: []language.Feature{oneStep},
+			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *MockBasedHooks) {
+				hooks.On("BeforeScenario", mock.Anything, mock.Anything).Return(errHook).Once()
+			},
+			want: []want{{name: "one", outcome: OutcomeFailed, errs: []error{errHook}}},
+		},
+		{
+			name:     "a before step hook fails the scenario",
+			features: []language.Feature{oneStep},
+			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *MockBasedHooks) {
+				hooks.On("BeforeStep", mock.Anything, mock.Anything).Return(errHook).Once()
+			},
+			want: []want{{name: "one", outcome: OutcomeFailed, errs: []error{errHook}}},
+		},
+		{
+			name:     "an after step hook error is kept with the undefined step",
+			features: []language.Feature{oneStep},
+			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *MockBasedHooks) {
+				hooks.On("AfterStep", mock.Anything, mock.Anything, mock.Anything).Return(errHook).Once()
+			},
+			want: afterUndefinedA(errHook.Error()),
+		},
+		{
+			name:     "an after scenario hook error is kept with the undefined step",
+			features: []language.Feature{oneStep},
+			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *MockBasedHooks) {
+				hooks.On("AfterScenario", mock.Anything, mock.Anything, mock.Anything).Return(errHook).Once()
+			},
+			want: afterUndefinedA(errHook.Error()),
+		},
+		{
+			name:     "a log that cannot be opened errors the scenario",
+			features: []language.Feature{oneStep},
+			setup: func(_ *testing.T, logs *MockBasedLogs, _ *MockBasedHooks) {
+				logs.On("Open", named("one")).Return(nil, errOpen).Once()
+			},
+			want: setupErr(errOpen.Error()),
+		},
+		{
+			name:     "a step that cannot be logged errors the scenario",
+			features: []language.Feature{oneStep},
+			setup: func(t *testing.T, logs *MockBasedLogs, _ *MockBasedHooks) {
+				logs.On("Open", named("one")).Return(newLog(t, nil, write{text: "step: a\n", err: errWrite}, write{text: "  failed\n"}), nil).Once()
+			},
+			want: setupErr("write log: disk full"),
+		},
+		{
+			name:     "a step status that cannot be logged is kept with the undefined step",
+			features: []language.Feature{oneStep},
+			setup: func(t *testing.T, logs *MockBasedLogs, _ *MockBasedHooks) {
+				logs.On("Open", named("one")).Return(newLog(t, nil, write{text: "step: a\n"}, write{text: "  undefined\n", err: errWrite}), nil).Once()
+			},
+			want: afterUndefinedA("write log: disk full"),
+		},
+		{
+			name:     "a log that cannot be closed is kept with the undefined step",
+			features: []language.Feature{oneStep},
+			setup: func(t *testing.T, logs *MockBasedLogs, _ *MockBasedHooks) {
+				logs.On("Open", named("one")).Return(newLog(t, errClose, write{text: "step: a\n"}, write{text: "  undefined\n"}), nil).Once()
+			},
+			want: afterUndefinedA("close log: cannot close"),
+		},
+		{
+			name:     "a scenario without steps errors and is logged",
+			features: []language.Feature{stepless},
+			setup: func(t *testing.T, logs *MockBasedLogs, _ *MockBasedHooks) {
+				logs.On("Open", named("empty")).Return(newLog(t, nil, write{text: "no steps\n"}), nil).Once()
+			},
+			want: []want{{name: "empty", outcome: OutcomeErrored, errs: []error{ErrNoSteps}, contains: []string{`executor: scenario has no steps: "empty"`}}},
+		},
+		{
+			name:     "a scenario without steps keeps its place among the others",
+			features: []language.Feature{mixed},
+			want: []want{
+				undefinedA,
+				{name: "empty", outcome: OutcomeErrored, errs: []error{ErrNoSteps}},
+				{name: "two", outcome: OutcomeErrored, errs: []error{ErrNotImplemented}},
+			},
+		},
+		{
+			name:     "a scenario without steps whose log cannot be opened",
+			features: []language.Feature{stepless},
+			setup: func(_ *testing.T, logs *MockBasedLogs, _ *MockBasedHooks) {
+				logs.On("Open", named("empty")).Return(nil, errOpen).Once()
+			},
+			want: steplessErr(errOpen.Error()),
+		},
+		{
+			name:     "a scenario without steps whose log cannot be written",
+			features: []language.Feature{stepless},
+			setup: func(t *testing.T, logs *MockBasedLogs, _ *MockBasedHooks) {
+				logs.On("Open", named("empty")).Return(newLog(t, nil, write{text: "no steps\n", err: errWrite}), nil).Once()
+			},
+			want: steplessErr("write log: disk full"),
+		},
+		{
+			name:     "a scenario without steps whose log cannot be closed",
+			features: []language.Feature{stepless},
+			setup: func(t *testing.T, logs *MockBasedLogs, _ *MockBasedHooks) {
+				logs.On("Open", named("empty")).Return(newLog(t, errClose, write{text: "no steps\n"}), nil).Once()
+			},
+			want: steplessErr("close log: cannot close"),
+		},
+		{
+			name:     "a timeout bounds the scenario, not its AfterScenario hooks",
+			features: []language.Feature{oneStep},
+			timeout:  time.Hour,
+			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *MockBasedHooks) {
+				hooks.On("BeforeStep", mock.MatchedBy(hasDeadline(true)), mock.Anything).Return(nil).Once()
+				hooks.On("AfterScenario", mock.MatchedBy(func(ctx context.Context) bool {
+					return hasDeadline(false)(ctx) && ctx.Err() == nil
+				}), named("one"), mock.Anything).Return(nil).Once()
+			},
+			want: []want{undefinedA},
+		},
+		{
+			name:     "no timeout, no deadline",
+			features: []language.Feature{oneStep},
+			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *MockBasedHooks) {
+				hooks.On("BeforeStep", mock.MatchedBy(hasDeadline(false)), mock.Anything).Return(nil).Once()
+			},
+			want: []want{undefinedA},
+		},
+		{
+			name:     "a scenario godog did not run fails the execution",
+			features: []language.Feature{unrun},
+			wantErr:  "executor: godog ran 1 of 2 scenarios",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			logs, hooks := &MockBasedLogs{}, &MockBasedHooks{}
+			if tt.setup != nil {
+				tt.setup(t, logs, hooks)
 			}
-			assert.Equal(t, []string{"one", "two", "three"}, names, "the order of the features, whatever finished first")
-			assert.Equal(t, "a.feature", report.Scenarios[0].Scenario.Source.Path)
-			assert.EqualError(t, report.Scenarios[1].Err, `executor: step not implemented: "b"`)
-			assert.Equal(t, "step: b\n  undefined\nstep: c\n  undefined\n", logs.logs["two"].String())
+			allow(logs, hooks)
+			execution := Execution{Features: tt.features, Logs: logs, Hooks: hooks.Hooks(), Concurrency: tt.concurrency, Timeout: tt.timeout}
+			if tt.withoutLogs {
+				execution.Logs = nil
+			}
+
+			// Act
+			report, err := New(zap.NewNop()).Execute(t.Context(), execution)
+
+			// Assert
+			logs.AssertExpectations(t)
+			hooks.AssertExpectations(t)
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, report.Scenarios, len(tt.want))
+			for i, w := range tt.want {
+				w.assert(t, report.Scenarios[i])
+			}
 		})
 	}
 }
 
-func TestExecuteRunsHooks(t *testing.T) {
-	feature := parse(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n")
-	var (
-		mu     sync.Mutex
-		events []string
-	)
-	record := func(event string) {
-		mu.Lock()
-		defer mu.Unlock()
-		events = append(events, event)
+// TestExecuteCancelledBeforeStart covers a run cancelled before it began: every scenario
+// is skipped, without a log opened or a hook run.
+func TestExecuteCancelledBeforeStart(t *testing.T) {
+	// Arrange
+	a := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	logs, hooks := &MockBasedLogs{}, &MockBasedHooks{}
+	allow(logs, hooks)
+
+	// Act
+	report, err := New(zap.NewNop()).Execute(ctx, Execution{Features: []language.Feature{a}, Logs: logs, Hooks: hooks.Hooks()})
+
+	// Assert
+	require.NoError(t, err)
+	logs.AssertNotCalled(t, "Open", mock.Anything)
+	hooks.AssertNotCalled(t, "BeforeScenario", mock.Anything, mock.Anything)
+	hooks.AssertNotCalled(t, "AfterScenario", mock.Anything, mock.Anything, mock.Anything)
+	require.Len(t, report.Scenarios, 2)
+	for _, got := range report.Scenarios {
+		assert.Equal(t, OutcomeSkipped, got.Outcome, got.Scenario.Name)
+		assert.ErrorIs(t, got.Err, errSkipped)
+		assert.ErrorIs(t, got.Err, context.Canceled)
 	}
-	hooks := Hooks{
-		BeforeScenario: []BeforeScenarioHook{func(ctx context.Context, s language.Scenario) (context.Context, error) {
-			record("before scenario " + s.Name)
-			return ctx, nil
-		}},
-		BeforeStep: []BeforeStepHook{func(ctx context.Context, st *messages.PickleStep) (context.Context, error) {
-			record("before step " + st.Text)
-			return ctx, nil
-		}},
-		AfterStep: []AfterStepHook{func(ctx context.Context, st *messages.PickleStep, err error) (context.Context, error) {
-			record("after step " + st.Text)
-			return ctx, nil
-		}},
-		AfterScenario: []AfterScenarioHook{func(ctx context.Context, s language.Scenario, err error) (context.Context, error) {
-			record(fmt.Sprintf("after scenario %s (failed: %t)", s.Name, err != nil))
-			return ctx, nil
-		}},
+}
+
+// TestExecuteCancelledWhileRunning covers a run cancelled during its first scenario: that
+// scenario still runs its AfterScenario hooks on a ctx that is not cancelled, and the
+// scenarios that had not started are skipped.
+func TestExecuteCancelledWhileRunning(t *testing.T) {
+	// Arrange
+	feature := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	logs, hooks := &MockBasedLogs{}, &MockBasedHooks{}
+	hooks.On("BeforeScenario", mock.Anything, named("one")).Run(func(mock.Arguments) { cancel() }).Return(nil).Once()
+	hooks.On("AfterScenario", mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() == nil }), named("one"), mock.Anything).Return(nil).Once()
+	allow(logs, hooks)
+
+	// Act
+	report, err := New(zap.NewNop()).Execute(ctx, Execution{Features: []language.Feature{feature}, Logs: logs, Hooks: hooks.Hooks()})
+
+	// Assert
+	require.NoError(t, err)
+	hooks.AssertExpectations(t)
+	hooks.AssertNotCalled(t, "BeforeScenario", mock.Anything, named("two"))
+	require.Len(t, report.Scenarios, 2)
+	assert.Equal(t, OutcomeErrored, report.Scenarios[0].Outcome)
+	assert.Equal(t, OutcomeSkipped, report.Scenarios[1].Outcome)
+}
+
+// TestRecord covers the outcomes the empty vocabulary cannot reach through Execute yet:
+// a passing scenario and a pending step.
+func TestRecord(t *testing.T) {
+	errHook := errors.New("hook failed")
+	errStep := errors.New("assertion failed")
+	tests := []struct {
+		name    string
+		state   *scenarioState
+		err     error
+		want    Outcome
+		wantErr []error
+	}{
+		{name: "no error passes", want: OutcomePassed},
+		{name: "an undefined step names the step", state: &scenarioState{undefined: "a"}, err: godog.ErrUndefined, want: OutcomeErrored, wantErr: []error{ErrNotImplemented}},
+		{name: "an undefined step keeps the run's errors", state: &scenarioState{undefined: "a", errs: []error{errHook}}, err: godog.ErrUndefined, want: OutcomeErrored, wantErr: []error{ErrNotImplemented, errHook}},
+		{name: "undefined without state", err: godog.ErrUndefined, want: OutcomeErrored, wantErr: []error{godog.ErrUndefined}},
+		{name: "pending", err: godog.ErrPending, want: OutcomeErrored, wantErr: []error{godog.ErrPending}},
+		{name: "setup", err: errSetup, want: OutcomeErrored, wantErr: []error{errSetup}},
+		{name: "a cancelled run skips", err: errSkipped, want: OutcomeSkipped, wantErr: []error{errSkipped}},
+		{name: "any other error fails", err: errStep, want: OutcomeFailed, wantErr: []error{errStep}},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			r := newRun(Execution{})
 
-	_, err := New(zap.NewNop()).Execute(t.Context(), Execution{Features: []language.Feature{feature}, Hooks: hooks})
+			// Act
+			r.record(language.Scenario{}, tt.state, tt.err)
 
-	require.NoError(t, err)
-	assert.Equal(t, []string{"before scenario one", "before step a", "after step a", "after scenario one (failed: true)"}, events)
-}
-
-func TestExecuteBeforeScenarioHookFailsTheScenario(t *testing.T) {
-	feature := parse(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n")
-	errHook := errors.New("service unreachable")
-	hooks := Hooks{BeforeScenario: []BeforeScenarioHook{func(ctx context.Context, _ language.Scenario) (context.Context, error) {
-		return ctx, errHook
-	}}}
-
-	report, err := New(zap.NewNop()).Execute(t.Context(), Execution{Features: []language.Feature{feature}, Hooks: hooks})
-
-	require.NoError(t, err)
-	require.Len(t, report.Scenarios, 1)
-	assert.Equal(t, OutcomeFailed, report.Scenarios[0].Outcome)
-	assert.ErrorIs(t, report.Scenarios[0].Err, errHook)
-}
-
-func TestExecuteNothing(t *testing.T) {
-	report, err := New(zap.NewNop()).Execute(t.Context(), Execution{})
-	require.NoError(t, err)
-	assert.Empty(t, report.Scenarios)
-}
-
-func TestOutcomeString(t *testing.T) {
-	assert.Equal(t, "passed", OutcomePassed.String())
-	assert.Equal(t, "failed", OutcomeFailed.String())
-	assert.Equal(t, "errored", OutcomeErrored.String())
-	assert.Equal(t, "unknown", Outcome(0).String())
+			// Assert
+			require.Len(t, r.results, 1)
+			assert.Equal(t, tt.want, r.results[0].Outcome)
+			if tt.wantErr == nil {
+				assert.NoError(t, r.results[0].Err)
+			}
+			for _, e := range tt.wantErr {
+				assert.ErrorIs(t, r.results[0].Err, e)
+			}
+		})
+	}
 }

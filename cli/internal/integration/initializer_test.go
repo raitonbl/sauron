@@ -1,0 +1,223 @@
+package integration
+
+import (
+	"context"
+	"errors"
+	"io"
+	"reflect"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/cucumber/godog"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"go.uber.org/zap"
+
+	"github.com/delfimarime/hecate/cli/internal/app/config"
+	"github.com/delfimarime/hecate/cli/internal/integration/builtin"
+	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
+	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
+	servicemock "github.com/delfimarime/hecate/cli/internal/integration/service/mock"
+)
+
+const boundFeature = `Feature: bound
+  Scenario: push
+    Given the project "{{ .Parameters.project }}"
+    When a commit is pushed
+    And the workflow is started on the branch with the variables:
+      | name | value                    |
+      | ref  | {{ .Parameters.branch }} |
+    And the workflow is started on the commit
+    Then job "build" should exist
+    And job "build" should take at most {{ .Parameters.limit }}
+`
+
+// rc is the run context of the bound feature, whose parameters it uses.
+var rc = runtime.RunContext{Parameters: map[string]string{"project": "group/x", "branch": "main", "limit": "5m"}}
+
+// filled matches the variables of the bound feature, its dynamic value filled.
+func filled(vs []service.Variable) bool {
+	return len(vs) == 1 && vs[0] == service.Variable{Name: "ref", Value: "main"}
+}
+
+// detached matches the ctx of a cleanup: the scenario's, cut from its cancellation.
+func detached(ctx context.Context) bool {
+	return ctx.Done() == nil
+}
+
+// failingFeature is a scenario whose step fails.
+const failingFeature = `Feature: failing
+  Scenario: push
+    Given the project "group/x"
+`
+
+func TestNewInitializer(t *testing.T) {
+	errBoom := errors.New("boom")
+	enabled := config.Configuration{Execution: config.Execution{PostExecutionCleanup: config.Cleanup{Enabled: true}}}
+	tests := []struct {
+		name       string
+		cfg        config.Configuration
+		feature    string
+		plugins    func(t *testing.T, types runtime.Types) []Source
+		setup      func() (builtin.Driver, error)
+		wantStatus int
+	}{
+		{
+			name:    "a repository and an engine, cleaned up after the scenario",
+			cfg:     enabled,
+			feature: boundFeature,
+			setup: func() (builtin.Driver, error) {
+				repo := &servicemock.MockBasedRepository{}
+				repo.On("Project", mock.Anything, "group/x").Return(nil, nil).Once()
+				repo.On("CommitIsPushed", mock.Anything).Return(nil, nil).Once()
+				engine := &servicemock.MockBasedEngine{}
+				engine.On("WorkflowIsStartedOnBranch", mock.Anything, mock.MatchedBy(filled)).Return(nil, nil).Once()
+				engine.On("WorkflowIsStartedOnCommit", mock.Anything, []service.Variable(nil)).Return(nil, nil).Once()
+				engine.On("JobShouldExist", mock.Anything, "build").Return(nil).Once()
+				engine.On("JobShouldTakeAtMost", mock.Anything, "build", 5*time.Minute).Return(nil).Once()
+				c := &MockBasedCleaner{}
+				c.On("Cleanup", mock.MatchedBy(detached), lifecycle.UndoOptions{MergeRequests: true}).Return(nil).Once()
+				return struct {
+					service.Repository
+					service.Engine
+					Cleaner
+				}{repo, engine, c}, nil
+			},
+		},
+		{
+			name:    "the repository's CI, cleaned up without the merge requests when cleanup is off",
+			feature: boundFeature,
+			setup: func() (builtin.Driver, error) {
+				repo := &servicemock.MockBasedRepository{}
+				repo.On("Project", mock.Anything, "group/x").Return(nil, nil).Once()
+				repo.On("CommitIsPushed", mock.Anything).Return(nil, nil).Once()
+				git := &servicemock.MockBasedGitEngine{}
+				git.On("WorkflowIsStartedOnBranch", mock.Anything, mock.MatchedBy(filled)).Return(nil, nil).Once()
+				git.On("WorkflowIsStartedOnCommit", mock.Anything, []service.Variable(nil)).Return(nil, nil).Once()
+				git.On("JobShouldExist", mock.Anything, "build").Return(nil).Once()
+				git.On("JobShouldTakeAtMost", mock.Anything, "build", 5*time.Minute).Return(nil).Once()
+				c := &MockBasedCleaner{}
+				c.On("Cleanup", mock.MatchedBy(detached), lifecycle.UndoOptions{}).Return(nil).Once()
+				return struct {
+					service.Repository
+					service.GitEngine
+					Cleaner
+				}{repo, git, c}, nil
+			},
+		},
+		{
+			name:    "a failed scenario is cleaned up too",
+			cfg:     enabled,
+			feature: failingFeature,
+			setup: func() (builtin.Driver, error) {
+				repo := &servicemock.MockBasedRepository{}
+				repo.On("Project", mock.Anything, "group/x").Return(nil, errBoom).Once()
+				c := &MockBasedCleaner{}
+				c.On("Cleanup", mock.MatchedBy(detached), lifecycle.UndoOptions{MergeRequests: true}).Return(nil).Once()
+				return struct {
+					service.Repository
+					service.Engine
+					Cleaner
+				}{repo, &servicemock.MockBasedEngine{}, c}, nil
+			},
+			wantStatus: 1,
+		},
+		{
+			name:    "a cleanup that fails fails the scenario",
+			cfg:     enabled,
+			feature: boundFeature,
+			setup: func() (builtin.Driver, error) {
+				repo := &servicemock.MockBasedRepository{}
+				repo.On("Project", mock.Anything, "group/x").Return(nil, nil).Once()
+				repo.On("CommitIsPushed", mock.Anything).Return(nil, nil).Once()
+				engine := &servicemock.MockBasedEngine{}
+				engine.On("WorkflowIsStartedOnBranch", mock.Anything, mock.Anything).Return(nil, nil).Once()
+				engine.On("WorkflowIsStartedOnCommit", mock.Anything, mock.Anything).Return(nil, nil).Once()
+				engine.On("JobShouldExist", mock.Anything, "build").Return(nil).Once()
+				engine.On("JobShouldTakeAtMost", mock.Anything, "build", mock.Anything).Return(nil).Once()
+				c := &MockBasedCleaner{}
+				c.On("Cleanup", mock.Anything, mock.Anything).Return(errBoom).Once()
+				return struct {
+					service.Repository
+					service.Engine
+					Cleaner
+				}{repo, engine, c}, nil
+			},
+			wantStatus: 1,
+		},
+		{
+			name:    "no driver, so nothing to clean up",
+			cfg:     enabled,
+			feature: boundFeature,
+			setup: func() (builtin.Driver, error) {
+				return nil, errBoom
+			},
+			wantStatus: 1,
+		},
+		{
+			name:    "a sentence that cannot bind fails the scenario before its first step",
+			feature: boundFeature,
+			plugins: func(t *testing.T, types runtime.Types) []Source {
+				takesNothing := func(Scope) runtime.Invoker {
+					return runtime.Method(func(context.Context) error { return nil })
+				}
+				return []Source{sourceOf(t, declared(t, types, "misfit", takesNothing, "the misfit holds {string}"), nil)}
+			},
+			setup: func() (builtin.Driver, error) {
+				c := &MockBasedCleaner{}
+				c.On("Cleanup", mock.MatchedBy(detached), lifecycle.UndoOptions{}).Return(nil).Once()
+				return struct {
+					service.Repository
+					service.Engine
+					Cleaner
+				}{&servicemock.MockBasedRepository{}, &servicemock.MockBasedEngine{}, c}, nil
+			},
+			wantStatus: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			driver, err := tt.setup()
+			drivers := func(service.CIState) (builtin.Driver, error) { return driver, err }
+			sources := []Source{coreSource{}}
+			if tt.plugins != nil {
+				sources = append(sources, tt.plugins(t, typesOf(t, tt.cfg))...)
+			}
+			catalog := loaded(t, tt.cfg, sources...)
+			suite := godog.TestSuite{
+				ScenarioInitializer: newInitializer(zap.NewNop(), catalog, drivers, rc, tt.cfg),
+				Options: &godog.Options{
+					DefaultContext:  t.Context(),
+					Strict:          true,
+					Format:          "progress",
+					Output:          io.Discard,
+					FeatureContents: []godog.Feature{{Name: "bound.feature", Contents: []byte(tt.feature)}},
+					FS:              fstest.MapFS{},
+				},
+			}
+
+			// Act
+			status := suite.Run()
+
+			// Assert
+			assert.Equal(t, tt.wantStatus, status)
+			mock.AssertExpectationsForObjects(t, partsOf(driver)...)
+		})
+	}
+}
+
+// partsOf returns the values a test driver, a struct of interfaces, is made of.
+func partsOf(driver builtin.Driver) []any {
+	if driver == nil {
+		return nil
+	}
+	v := reflect.ValueOf(driver)
+	parts := make([]any, v.NumField())
+	for i := range parts {
+		parts[i] = v.Field(i).Interface()
+	}
+	return parts
+}

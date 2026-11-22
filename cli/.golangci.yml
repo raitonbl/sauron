@@ -21,6 +21,11 @@ linters:
     wrapcheck:
       ignore-package-globs:
         - github.com/delfimarime/hecate/cli/*
+        - github.com/delfimarime/hecate/plugin-sdk/*
+      # A gRPC status error is returned as is: wrapping it would hide its code from the client.
+      extra-ignore-sigs:
+        - status.Error(
+        - status.Errorf(
     depguard:
       rules:
         # Use cases implement behaviour and never know they are called from a command line.
@@ -45,39 +50,156 @@ linters:
               desc: the engine serves the use cases
             - pkg: github.com/delfimarime/hecate/cli/internal/usecase
               desc: the engine serves the use cases
+        # Integrations reach the outside systems, built in (builtin/) or out of process
+        # (plugin/); the engine and the commands sit above them.
+        integration:
+          files:
+            - "**/internal/integration/**"
+          deny:
+            - pkg: github.com/spf13/cobra
+              desc: integrations know nothing of the command line
+            - pkg: github.com/delfimarime/hecate/cli/internal/cmd
+              desc: integrations serve the engine, never the commands
+            - pkg: github.com/delfimarime/hecate/cli/internal/usecase
+              desc: integrations serve the engine, never the use cases
+            - pkg: github.com/delfimarime/hecate/cli/internal/engine
+              desc: the engine relies on integrations, not the reverse
+        # The service contract and its building blocks (lifecycle, expect) are godog-free
+        # and know nothing of what runs a step, wires them or sits beside them. They see
+        # the scenario's shared values only through the State roles declared in service.
+        service:
+          files:
+            - "**/internal/integration/service/**"
+          deny:
+            - pkg: github.com/cucumber/godog
+              desc: services and their building blocks know nothing of godog
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration$
+              desc: the integration root wires services, never the reverse
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/builtin
+              desc: the building blocks serve the services, never the reverse
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/plugin
+              desc: extensions are not services
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/runtime
+              desc: services see shared values only through the roles in service; runtime implements them
+        # The built-in providers implement the contract and take the State through its roles.
+        # Their tests may build a runtime State.
+        builtin:
+          files:
+            - "**/internal/integration/builtin/**"
+          deny:
+            - pkg: github.com/cucumber/godog
+              desc: providers know nothing of godog
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration$
+              desc: the integration root wires providers, never the reverse
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/plugin
+              desc: extensions are not providers
+        builtinruntime:
+          files:
+            - "**/internal/integration/builtin/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/runtime
+              desc: providers know nothing of how steps run or how dynamic values are filled
+        # Extensions are out of process; they bind sentences, never provide the contract.
+        plugin:
+          files:
+            - "**/internal/integration/plugin/**"
+          deny:
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/service
+              desc: extensions are not services
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/builtin
+              desc: extensions are not providers
+        # The runtime is generic: it knows godog and the language, and what it binds is
+        # injected by the initializer.
+        runtime:
+          files:
+            - "**/internal/integration/runtime/**"
+          deny:
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration$
+              desc: the integration root uses the runtime, never the reverse
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/service
+              desc: the runtime is generic; the initializer injects what is service-specific
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/builtin
+              desc: the runtime is generic; the initializer injects what is provider-specific
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration/plugin
+              desc: the runtime is generic; the initializer injects what is plugin-specific
+        # godog is the scenario runner's seam: only the engine, the integration root, the
+        # runtime and the plugin host touch it.
+        godog:
+          files:
+            - "$all"
+            - "!**/internal/engine/**"
+            - "!**/internal/integration/*.go"
+            - "!**/internal/integration/runtime/**"
+            - "!**/internal/integration/plugin/**"
+          deny:
+            - pkg: github.com/cucumber/godog
+              desc: godog is used only by the engine, the integration root, the runtime and the plugin host
+        # The page's renderer takes the document as data: it knows nothing of what builds it.
+        web:
+          files:
+            - "**/internal/cmd/web/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/spf13/cobra
+              desc: the page's renderer knows nothing of the command line
+            - pkg: github.com/delfimarime/hecate/cli/internal/app
+              desc: the page's renderer takes the document as data
+            - pkg: github.com/delfimarime/hecate/cli/internal/usecase
+              desc: the page's renderer takes the document as data
+            - pkg: github.com/delfimarime/hecate/cli/internal/engine
+              desc: the page's renderer takes the document as data
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration
+              desc: the page's renderer takes the document as data
+        # The application's core (lifecycle, configuration, telemetry, HTTP client) is the
+        # bottom of the stack: it knows nothing of what runs on it.
+        app:
+          files:
+            - "**/internal/app/**"
+          deny:
+            - pkg: github.com/spf13/cobra
+              desc: the application's core knows nothing of the command line
+            - pkg: github.com/delfimarime/hecate/cli/internal/cmd
+              desc: commands run the application, never the reverse
+            - pkg: github.com/delfimarime/hecate/cli/internal/usecase
+              desc: use cases are added to the application by the commands
+            - pkg: github.com/delfimarime/hecate/cli/internal/engine
+              desc: the engine is added to the application by the commands
+            - pkg: github.com/delfimarime/hecate/cli/internal/integration
+              desc: integrations take what the application provides by injection
+        # Only commands run the application; everything else takes its values by injection.
+        apprun:
+          files:
+            - "$all"
+            - "!**/internal/cmd/**"
+            - "!**/internal/app/**"
+          deny:
+            - pkg: github.com/delfimarime/hecate/cli/internal/app$
+              desc: only commands run the application (app.Execute/Invoke)
         language:
           files:
             - "**/internal/engine/language/**"
           deny:
             - pkg: github.com/delfimarime/hecate/cli/internal/engine$
               desc: language never imports its parent package
-        # pkg/ is importable by plugin authors and must not reach into internal/.
-        pkg:
-          files:
-            - "**/pkg/**"
-          deny:
-            - pkg: github.com/delfimarime/hecate/cli/internal
-              desc: pkg/ is public and never imports internal/
-        # Viper is an implementation detail of internal/config; everyone else takes a
+        # Viper is an implementation detail of internal/app/config; everyone else takes a
         # decoded config.Configuration.
         viper:
           files:
             - "$all"
-            - "!**/internal/config/**"
+            - "!**/internal/app/config/**"
           deny:
             - pkg: github.com/spf13/viper
-              desc: only internal/config uses viper; take a decoded config.Configuration
-        # Test doubles and testify stay out of the binary: only tests may import them.
+              desc: only internal/app/config uses viper; take a decoded config.Configuration
+        # testify is for tests and mock packages (<pkg>/mock), never linked into the binary.
         testonly:
           files:
             - "$all"
             - "!$test"
-            - "!**/internal/usecase/usecasetest/**"
+            - "!**/mock/**"
           deny:
             - pkg: github.com/stretchr/testify
-              desc: testify is for tests only; it must not be linked into the binary
-            - pkg: github.com/delfimarime/hecate/cli/internal/usecase/usecasetest
-              desc: test doubles are for tests only
+              desc: testify is for _test.go files and mock packages only
   exclusions:
     rules:
       - path: _test\.go
@@ -88,6 +210,6 @@ linters:
         linters:
           - forbidigo
       # Mocks hand back whatever error the test set, unwrapped.
-      - path: mock_based_.*\.go
+      - path: /mock/
         linters:
           - wrapcheck

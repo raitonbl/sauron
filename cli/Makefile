@@ -1,5 +1,6 @@
 APP_NAME ?= hecate
 APP_HASH ?= $(shell git rev-parse HEAD 2>/dev/null || echo none)
+GOOS     ?= $(shell go env GOOS)
 GOARCH   ?= $(shell go env GOARCH)
 
 # The build's version, <package.json version>-<kind>[.<build>]: CI passes VERSION_SUFFIX
@@ -18,21 +19,29 @@ TRIVY_VERSION         := 0.76.2
 require = @out="$$($(3) 2>&1)"; echo "$$out" | grep -Eq '(^|[^0-9.])$(subst .,\.,$(2))([^0-9.]|$$)' || \
 	{ echo "$(1) $(2) is required; found: $$(echo "$$out" | head -1)"; exit 1; }
 
-.PHONY: build build-linux sbom lint test cover
+.PHONY: build dist sbom scan lint test cover
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(APP_NAME) ./cmd
 
-build-linux:
-	CGO_ENABLED=0 GOOS=linux GOARCH=$(GOARCH) go build -trimpath -ldflags "$(LDFLAGS)" -o bin/linux_$(GOARCH)/$(APP_NAME) ./cmd
+# The binary for one platform, bin/<GOOS>_<GOARCH>/hecate. It is static (no cgo), so a
+# Linux binary runs on any distribution of its architecture.
+dist:
+	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(GOOS)_$(GOARCH)/$(APP_NAME) ./cmd
 
-# The bill of materials of the Linux binary, as CycloneDX JSON: the Go modules compiled
-# into it, read from the build information Go embeds (kept by -s -w).
-sbom: build-linux
+# The bill of materials of one platform's binary, as CycloneDX JSON: the Go modules
+# compiled into it, read from the build information Go embeds (kept by -s -w).
+SBOM := sbom/$(APP_NAME)-$(VERSION)-$(GOOS)_$(GOARCH).cdx.json
+
+sbom: dist
 	$(call require,trivy,$(TRIVY_VERSION),trivy --version)
 	@mkdir -p sbom
-	trivy rootfs --quiet --format cyclonedx --output sbom/$(APP_NAME)-$(VERSION).cdx.json bin/linux_$(GOARCH)/$(APP_NAME)
-	@echo "sbom/$(APP_NAME)-$(VERSION).cdx.json"
+	trivy rootfs --quiet --format cyclonedx --output $(SBOM) bin/$(GOOS)_$(GOARCH)/$(APP_NAME)
+	@echo "$(SBOM)"
+
+# Fails on a known HIGH or CRITICAL vulnerability in that platform's SBOM.
+scan: sbom
+	trivy sbom --quiet --severity HIGH,CRITICAL --exit-code 1 $(SBOM)
 
 lint:
 	$(call require,golangci-lint,$(GOLANGCI_LINT_VERSION),golangci-lint version)
@@ -41,8 +50,10 @@ lint:
 test:
 	go test -race ./...
 
+# The mocks (mock packages) are test code: they are left out of the coverage total.
 cover:
 	go test -race -coverprofile=coverage.out ./...
+	@grep -v '/mock/' coverage.out > coverage.tmp && mv coverage.tmp coverage.out
 	go tool cover -func=coverage.out | tail -1
 
 # make -s print-<VARIABLE> prints a variable, so CI reads tool versions from here.

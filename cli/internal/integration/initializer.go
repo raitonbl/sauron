@@ -1,0 +1,51 @@
+package integration
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/cucumber/godog"
+	"go.uber.org/zap"
+
+	"github.com/delfimarime/hecate/cli/internal/app/config"
+	"github.com/delfimarime/hecate/cli/internal/integration/builtin"
+	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
+	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
+)
+
+func newInitializer(
+	logger *zap.Logger, catalog Catalog,
+	driver builtin.DriverFactory, rc runtime.RunContext,
+	cfg config.Configuration,
+) Initializer {
+	return func(sc *godog.ScenarioContext) {
+		shared := runtime.NewState()
+		b := runtime.NewBinder(
+			runtime.NewResolver(shared, rc),
+			append(decoders(), runtime.WithStepScope(shared.Open, shared.Seal))...,
+		)
+		d, err := driver(shared)
+		if err == nil {
+			err = catalog.Bind(sc, b, Scope{Driver: d, Shared: shared})
+			sc.After(cleanup(d, lifecycle.UndoOptions{MergeRequests: cfg.Execution.PostExecutionCleanup.Enabled}))
+		}
+		if err != nil {
+			err = fmt.Errorf("integration: %w", err)
+			logger.Error("the scenario could not be bound", zap.Error(err))
+			sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) { return ctx, err })
+		}
+	}
+}
+
+// cleanup undoes what the scenario created once it has run, passed or not: always the
+// branches and the unfinished runs, the merge requests as opts says. Its ctx is cut from
+// the scenario's cancellation, so a scenario that ran out of time or was interrupted
+// still cleans up.
+func cleanup(d builtin.Driver, opts lifecycle.UndoOptions) godog.AfterScenarioHook {
+	return func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
+		if err := d.Cleanup(context.WithoutCancel(ctx), opts); err != nil {
+			return ctx, fmt.Errorf("integration: cleanup: %w", err)
+		}
+		return ctx, nil
+	}
+}

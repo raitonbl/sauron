@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"time"
 
 	messages "github.com/cucumber/messages/go/v34"
 
@@ -15,8 +16,12 @@ import (
 
 // ErrNotImplemented is the error of a step that no sentence of the vocabulary matches
 // yet. Until the vocabulary exists every step is one.
+//
+// ErrNoSteps is the error of a scenario without a step: it checks nothing, so it never
+// passes.
 var (
 	ErrNotImplemented = errors.New("executor: step not implemented")
+	ErrNoSteps        = errors.New("executor: scenario has no steps")
 )
 
 // Executor runs one execution and reports the outcome of each of its scenarios.
@@ -35,6 +40,10 @@ type Execution struct {
 	// Concurrency is how many scenarios run at once, across the features; below 1
 	// means 1, one after another.
 	Concurrency int
+	// Timeout bounds each scenario: its ctx has that deadline from the start of the
+	// scenario until its AfterScenario hooks, which run without it so that a scenario
+	// that ran out of time still cleans up. Zero means no deadline.
+	Timeout time.Duration
 }
 
 // Logs opens the execution log of one scenario. With a concurrency above 1, Open is

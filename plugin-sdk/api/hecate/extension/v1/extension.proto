@@ -1,0 +1,196 @@
+// The gRPC contract between Hecate and an external extension, served over HashiCorp
+// go-plugin. Hecate starts the plugin and calls Capabilities right after the
+// handshake, with no settings: a plugin's sentences are static. Only to run scenarios
+// does it then call Configure once with the extension's settings, and only then the
+// operations, which answer FAILED_PRECONDITION until Configure succeeds: the same order
+// as Terraform's GetProviderSchema and ConfigureProvider.
+//
+// An operation is any RPC a plugin serves with the signature
+//
+//   rpc Name(hecate.extension.v1.OperationRequest) returns (hecate.extension.v1.OperationResponse);
+//
+// in any service of its own. An Expression names it by its full path
+// ("/acme.registry.v1.RegistryService/ImageShouldExist"), and Hecate invokes that path.
+// A plugin's own .proto declaring operations breaks buf's RPC_REQUEST_STANDARD_NAME,
+// RPC_RESPONSE_STANDARD_NAME and RPC_REQUEST_RESPONSE_UNIQUE by design: every operation
+// shares these two messages.
+syntax = "proto3";
+
+package hecate.extension.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/delfimarime/hecate/plugin-sdk/protocol/extensionpb";
+
+service ExtensionService {
+  // Configure receives the extension's settings, once, before any operation. Settings
+  // the extension rejects come back as diagnostics, not as an RPC error.
+  rpc Configure(ConfigureRequest) returns (ConfigureResponse);
+  // Capabilities returns the sentences the extension adds to the vocabulary. It needs
+  // no Configure, and its answer is the same whatever the settings.
+  rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
+}
+
+message ConfigureRequest {
+  // The extensions.<name>.settings of the CLI configuration.
+  google.protobuf.Struct settings = 1;
+  // The go-plugin broker ID where Hecate serves the OTLP TraceService
+  // (opentelemetry.proto.collector.trace.v1): the plugin exports its spans there, and
+  // Hecate sends them on with its own. 0 when Hecate records no traces.
+  uint32 trace_broker_id = 2;
+}
+
+message ConfigureResponse {
+  // Empty when the settings are accepted.
+  repeated Diagnostic diagnostics = 1;
+}
+
+// Diagnostic is one reason the settings were rejected.
+message Diagnostic {
+  // The setting at fault, a dotted path such as "auth.token"; empty when the fault is
+  // not one setting's.
+  string key = 1;
+  string message = 2;
+}
+
+message CapabilitiesRequest {}
+
+message CapabilitiesResponse {
+  repeated Expression expressions = 1;
+}
+
+message Expression {
+  // The sentence in the placeholder notation, such as
+  // `the image {string} should exist in registry {string}`.
+  string pattern = 1;
+  // The full path of the operation that checks the sentence, such as
+  // "/acme.registry.v1.RegistryService/ImageShouldExist".
+  string operation = 2;
+  // What the sentence checks, in a sentence or two, for the vocabulary.
+  string description = 3;
+  // A step that matches the sentence, as written in a scenario without its keyword
+  // (a block's colon included), such as `the image "alpine" should exist in registry "docker.io"`.
+  string example = 4;
+}
+
+// OperationRequest is what every operation receives: one evaluation of a sentence.
+message OperationRequest {
+  Input input = 1;
+  // The sentence's values, one per placeholder in order, then its block.
+  repeated Argument arguments = 2;
+}
+
+// Argument is one value of a sentence, typed by its placeholder.
+message Argument {
+  oneof value {
+    // {string}, {regexp}, {glob}, {url}, {status} and {enum:...}.
+    string text = 1;
+    // {int}.
+    int64 integer = 2;
+    // {float}.
+    double number = 3;
+    // {bool}.
+    bool boolean = 4;
+    // {duration}.
+    google.protobuf.Duration duration = 5;
+    // {timestamp}.
+    google.protobuf.Timestamp timestamp = 6;
+    // {date}.
+    Date date = 7;
+    // {size}, in bytes.
+    int64 size = 8;
+    // {[]string}, {[]int}, {[]float} and {[]bool}.
+    ArgumentList list = 9;
+    // {table}.
+    Table table = 10;
+    // {docstring}.
+    DocString doc_string = 11;
+  }
+}
+
+message ArgumentList {
+  repeated Argument values = 1;
+}
+
+// Date is a calendar date, with no time of day or zone.
+message Date {
+  int32 year = 1;
+  int32 month = 2;
+  int32 day = 3;
+}
+
+// Table is a data table: the names of its columns, then its rows.
+message Table {
+  repeated string header = 1;
+  repeated TableRow rows = 2;
+}
+
+message TableRow {
+  repeated string cells = 1;
+}
+
+message DocString {
+  string content = 1;
+  // Empty when the step names none.
+  string media_type = 2;
+}
+
+// OperationResponse is what every operation returns.
+message OperationResponse {
+  reserved 1;
+  reserved "input";
+  // Why the check failed; empty when it held.
+  string error = 2;
+  // What the operation did to the scenario's shared values, in order. Hecate applies
+  // them before the step ends.
+  repeated ValueChange changes = 3;
+}
+
+// ValueChange is one change an operation made to the scenario's shared values.
+message ValueChange {
+  enum Action {
+    ACTION_UNSPECIFIED = 0;
+    ACTION_SET = 1;
+    ACTION_UNSET = 2;
+  }
+  // A name of letters, digits and underscores that does not start with a digit.
+  string key = 1;
+  // The value set; unset for ACTION_UNSET. A placeholder's type, never a table or a
+  // doc string.
+  Argument value = 2;
+  Action action = 3;
+}
+
+// Input is what an operation sees of its scenario.
+message Input {
+  reserved 2;
+  reserved "configuration";
+  // The scenario's shared values, each of a placeholder's type.
+  map<string, Argument> values = 1;
+  // Unset before the repository recorded any.
+  GitRef git_ref = 3;
+  // Unset before an action started or caused a workflow.
+  Workflow workflow = 4;
+}
+
+message GitRef {
+  reserved 3;
+  string branch = 1;
+  string sha = 2;
+  string event = 4;
+  google.protobuf.Timestamp at = 5;
+  // Unset when the scenario has no merge request.
+  MergeRequest merge_request = 6;
+}
+
+message MergeRequest {
+  int64 id = 1;
+  string url = 2;
+}
+
+message Workflow {
+  string id = 1;
+  string url = 2;
+}

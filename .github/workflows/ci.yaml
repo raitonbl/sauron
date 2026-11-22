@@ -19,7 +19,7 @@ jobs:
       run: ${{ steps.covered.outputs.run }}
       version-suffix: ${{ steps.version.outputs.suffix }}
       cli: ${{ steps.changes.outputs.cli }}
-      integration-test: ${{ steps.changes.outputs.integration-test }}
+      plugin-sdk: ${{ steps.changes.outputs.plugin-sdk }}
     steps:
       # A push to a branch with an open pull request stops here: the pull request's run
       # checks the same commit merged into its target. main always runs.
@@ -59,22 +59,38 @@ jobs:
       # private repository. The job uploads nothing, so the token never leaves it.
       - if: steps.covered.outputs.run == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The integration tests run the CLI binary, so a CLI change checks both.
+      # The CLI builds against plugin-sdk and the integration tests run the binary cli.yaml
+      # builds, so a plugin-sdk change checks all three, and a CLI or integration-test change
+      # checks the CLI and then the tests.
+      # A file counts when it matches a pattern and no negated one, so documentation
+      # (**/*.md) checks nothing.
       - id: changes
         if: steps.covered.outputs.run == 'true'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
+          predicate-quantifier: some-with-excludes
           filters: |
+            plugin-sdk:
+              - 'plugin-sdk/**'
+              - '.github/**'
+              - '!**/*.md'
             cli:
               - 'cli/**'
-              - '.github/**'
-            integration-test:
+              - 'plugin-sdk/**'
               - 'integration-test/**'
-              - 'cli/**'
               - '.github/**'
+              - '!**/*.md'
 
   # Each component's concurrency group holds one run per branch: a newer push cancels the
   # older run, except on main, where every run has its own group and finishes.
+  plugin-sdk:
+    needs: guard
+    if: needs.guard.outputs.run == 'true' && needs.guard.outputs['plugin-sdk'] == 'true'
+    concurrency:
+      group: ci-plugin-sdk-${{ github.ref_name == 'main' && github.run_id || github.head_ref || github.ref_name }}
+      cancel-in-progress: ${{ github.ref_name != 'main' }}
+    uses: ./.github/workflows/plugin-sdk.yaml
+
   cli:
     needs: guard
     if: needs.guard.outputs.run == 'true' && needs.guard.outputs.cli == 'true'
@@ -85,12 +101,14 @@ jobs:
     with:
       version-suffix: ${{ needs.guard.outputs.version-suffix }}
 
+  # After cli.yaml (lint, tests, build, scan), on the linux_amd64 binary it built.
   integration-test:
-    needs: guard
-    if: needs.guard.outputs.run == 'true' && needs.guard.outputs.integration-test == 'true'
+    needs: [guard, cli]
+    if: needs.guard.outputs.run == 'true' && needs.guard.outputs.cli == 'true'
     concurrency:
       group: ci-integration-test-${{ github.ref_name == 'main' && github.run_id || github.head_ref || github.ref_name }}
       cancel-in-progress: ${{ github.ref_name != 'main' }}
     uses: ./.github/workflows/integration-test.yaml
     with:
       version-suffix: ${{ needs.guard.outputs.version-suffix }}
+      binary-artifact: cli-binary-linux_amd64

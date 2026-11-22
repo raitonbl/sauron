@@ -1,0 +1,11 @@
+# make proto generates the gRPC code of the plugin contracts (buf.yaml's module). The
+# generators are pinned here and run with go run, so nothing needs installing; the code
+# lands where each file's go_package says, and is committed.
+version: v2
+plugins:
+  - local: ["go", "run", "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.11"]
+    out: .
+    opt: module=github.com/delfimarime/hecate/plugin-sdk
+  - local: ["go", "run", "google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1"]
+    out: .
+    opt: module=github.com/delfimarime/hecate/plugin-sdk
