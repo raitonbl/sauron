@@ -39,19 +39,19 @@ linters:
               desc: use cases know nothing of the command line
             - pkg: github.com/delfimarime/sauron/cli/internal/cmd
               desc: commands call use cases, never the reverse
-        # The engine serves the use cases; language never imports its parent.
-        engine:
+        # The service layer (internal/service) serves the use cases.
+        servicelayer:
           files:
-            - "**/internal/engine/**"
+            - "**/internal/service/**"
           deny:
             - pkg: github.com/spf13/cobra
-              desc: the engine knows nothing of the command line
+              desc: the service layer knows nothing of the command line
             - pkg: github.com/delfimarime/sauron/cli/internal/cmd
-              desc: the engine serves the use cases
+              desc: the service layer serves the use cases
             - pkg: github.com/delfimarime/sauron/cli/internal/usecase
-              desc: the engine serves the use cases
+              desc: the service layer serves the use cases
         # Integrations reach the outside systems, built in (builtin/) or out of process
-        # (plugin/); the engine and the commands sit above them.
+        # (plugin/); the service layer and the commands sit above them.
         integration:
           files:
             - "**/internal/integration/**"
@@ -59,11 +59,11 @@ linters:
             - pkg: github.com/spf13/cobra
               desc: integrations know nothing of the command line
             - pkg: github.com/delfimarime/sauron/cli/internal/cmd
-              desc: integrations serve the engine, never the commands
+              desc: integrations serve the service layer, never the commands
             - pkg: github.com/delfimarime/sauron/cli/internal/usecase
-              desc: integrations serve the engine, never the use cases
-            - pkg: github.com/delfimarime/sauron/cli/internal/engine
-              desc: the engine relies on integrations, not the reverse
+              desc: integrations serve the service layer, never the use cases
+            - pkg: github.com/delfimarime/sauron/cli/internal/service
+              desc: the service layer relies on integrations, not the reverse
         # The service contract and its building blocks (lifecycle, expect) are godog-free
         # and know nothing of what runs a step, wires them or sits beside them. They see
         # the scenario's shared values only through the State roles declared in service.
@@ -123,18 +123,18 @@ linters:
               desc: the runtime is generic; the initializer injects what is provider-specific
             - pkg: github.com/delfimarime/sauron/cli/internal/integration/plugin
               desc: the runtime is generic; the initializer injects what is plugin-specific
-        # godog is the scenario runner's seam: only the engine, the integration root, the
+        # godog is the scenario runner's seam: only the service layer, the integration root, the
         # runtime and the plugin host touch it.
         godog:
           files:
             - "$all"
-            - "!**/internal/engine/**"
+            - "!**/internal/service/**"
             - "!**/internal/integration/*.go"
             - "!**/internal/integration/runtime/**"
             - "!**/internal/integration/plugin/**"
           deny:
             - pkg: github.com/cucumber/godog
-              desc: godog is used only by the engine, the integration root, the runtime and the plugin host
+              desc: godog is used only by the service layer, the integration root, the runtime and the plugin host
         # The page's renderer takes the document as data: it knows nothing of what builds it.
         web:
           files:
@@ -147,7 +147,7 @@ linters:
               desc: the page's renderer takes the document as data
             - pkg: github.com/delfimarime/sauron/cli/internal/usecase
               desc: the page's renderer takes the document as data
-            - pkg: github.com/delfimarime/sauron/cli/internal/engine
+            - pkg: github.com/delfimarime/sauron/cli/internal/service
               desc: the page's renderer takes the document as data
             - pkg: github.com/delfimarime/sauron/cli/internal/integration
               desc: the page's renderer takes the document as data
@@ -163,8 +163,8 @@ linters:
               desc: commands run the application, never the reverse
             - pkg: github.com/delfimarime/sauron/cli/internal/usecase
               desc: use cases are added to the application by the commands
-            - pkg: github.com/delfimarime/sauron/cli/internal/engine
-              desc: the engine is added to the application by the commands
+            - pkg: github.com/delfimarime/sauron/cli/internal/service
+              desc: the service layer is added to the application by the commands
             - pkg: github.com/delfimarime/sauron/cli/internal/integration
               desc: integrations take what the application provides by injection
         # Only commands run the application; everything else takes its values by injection.
@@ -176,12 +176,6 @@ linters:
           deny:
             - pkg: github.com/delfimarime/sauron/cli/internal/app$
               desc: only commands run the application (app.Execute/Invoke)
-        language:
-          files:
-            - "**/internal/engine/language/**"
-          deny:
-            - pkg: github.com/delfimarime/sauron/cli/internal/engine$
-              desc: language never imports its parent package
         # Viper is an implementation detail of internal/app/config; everyone else takes a
         # decoded config.Configuration.
         viper:

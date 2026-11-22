@@ -18,18 +18,18 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/delfimarime/sauron/cli/internal/usecase"
 	usecasemock "github.com/delfimarime/sauron/cli/internal/usecase/mock"
-	vocabularycase "github.com/delfimarime/sauron/cli/internal/usecase/vocabulary"
 )
 
-var sampleVocabulary = &vocabularycase.Result{
+var sampleVocabulary = &usecase.VocabularyResult{
 	APIVersion: "sauron.delfimarime.github.io/v1alpha1",
 	Kind:       "Vocabulary",
-	Metadata:   vocabularycase.Metadata{CLI: vocabularycase.CLI{Version: "0.0.1-SNAPSHOT", Hash: "abc"}, Repository: "gitlab", Engine: "ci"},
-	Spec: vocabularycase.Spec{
-		Types:         []vocabularycase.Type{{Name: "string", Description: "Quoted text", Schema: map[string]any{"type": "string"}, Builtin: true}},
-		DynamicValues: []vocabularycase.DynamicValue{{Path: ".Git.Branch", Description: "the branch"}},
-		Sentences:     []vocabularycase.Sentence{{Keyword: "Given", Text: "a <branch>", Source: "core", Parameters: []vocabularycase.Parameter{}}},
+	Metadata:   usecase.VocabularyMetadata{CLI: usecase.VocabularyCLI{Version: "0.0.1-SNAPSHOT", Hash: "abc"}, Repository: "gitlab", Engine: "ci"},
+	Spec: usecase.VocabularySpec{
+		Types:         []usecase.VocabularyType{{Name: "string", Description: "Quoted text", Schema: map[string]any{"type": "string"}, Builtin: true}},
+		DynamicValues: []usecase.VocabularyDynamicValue{{Path: ".Git.Branch", Description: "the branch"}},
+		Sentences:     []usecase.VocabularySentence{{Keyword: "Given", Text: "a <branch>", Source: "core", Parameters: []usecase.VocabularyParameter{}}},
 	},
 }
 
@@ -182,13 +182,13 @@ func TestNewVocabularyCmdConfiguration(t *testing.T) {
 }
 
 // newVocabularyUseCase answers the sample, or err.
-func newVocabularyUseCase(err error) *usecasemock.MockBasedUseCase[vocabularycase.Request, *vocabularycase.Result] {
-	uc := &usecasemock.MockBasedUseCase[vocabularycase.Request, *vocabularycase.Result]{}
+func newVocabularyUseCase(err error) *usecasemock.MockBasedUseCase[usecase.VocabularyRequest, *usecase.VocabularyResult] {
+	uc := &usecasemock.MockBasedUseCase[usecase.VocabularyRequest, *usecase.VocabularyResult]{}
 	doc := sampleVocabulary
 	if err != nil {
 		doc = nil
 	}
-	uc.On("Execute", mock.Anything, vocabularycase.Request{}).Return(doc, err).Maybe()
+	uc.On("Execute", mock.Anything, usecase.VocabularyRequest{}).Return(doc, err).Maybe()
 	return uc
 }
 

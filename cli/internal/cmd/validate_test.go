@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/engine/language"
+	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/delfimarime/sauron/cli/internal/usecase"
 	usecasemock "github.com/delfimarime/sauron/cli/internal/usecase/mock"
-	validatecase "github.com/delfimarime/sauron/cli/internal/usecase/validate"
 )
 
 // TestNewValidateCmd drives the command from its flags to its output, through the real
@@ -25,8 +25,9 @@ func TestNewValidateCmd(t *testing.T) {
 		want    string
 		wantErr string
 	}{
-		{name: "reports a valid book", args: []string{"--config", w.cfg, "--set", "log.level=error", w.book}, want: "book smoke (" + w.book + "): valid"},
-		{name: "needs a path", wantErr: "requires at least 1 arg(s)"},
+		{name: "reports a valid book", args: []string{"--config", w.cfg, "--set", "log.level=error", w.book}, want: "ok       " + filepath.Join(w.book, "deploy.feature") + " (1 scenarios)"},
+		{name: "needs a path", wantErr: "accepts 1 arg(s), received 0"},
+		{name: "takes one path", args: []string{w.book, w.book}, wantErr: "accepts 1 arg(s), received 2"},
 		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", w.book}, wantErr: "unknown flag: --parameter"},
 		{name: "--repository-url is unknown", args: []string{"--repository-url", "u", w.book}, wantErr: "unknown flag: --repository-url"},
 		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.book}, wantErr: "config: read /absent.yaml"},
@@ -64,7 +65,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 
 		// Assert
 		require.NoError(t, err)
-		assert.Contains(t, out, "book smoke ("+w.book+"): valid")
+		assert.Contains(t, out, "ok       "+filepath.Join(w.book, "deploy.feature"))
 	})
 	t.Run("a bad override", func(t *testing.T) {
 		// Arrange
@@ -107,9 +108,9 @@ func TestNewValidateCmdEngine(t *testing.T) {
 		want    string
 		wantErr string
 	}{
-		{name: "no --engine: the default engine, the repository's CI", args: []string{"--config", cfg}, want: "valid"},
-		{name: "--engine selects a Git engine", args: []string{"--config", cfg, "--engine", "ci"}, want: "valid"},
-		{name: "--engine selects Argo: the Git-only sentence is reported", args: []string{"--config", cfg, "--engine", "argo"}, want: "invalid", wantErr: errInvalidFeatures.Error()},
+		{name: "no --engine: the default engine, the repository's CI", args: []string{"--config", cfg}, want: "ok       "},
+		{name: "--engine selects a Git engine", args: []string{"--config", cfg, "--engine", "ci"}, want: "ok       "},
+		{name: "--engine selects Argo: the Git-only sentence is reported", args: []string{"--config", cfg, "--engine", "argo"}, want: "invalid  ", wantErr: errInvalidFeatures.Error()},
 		{name: "--engine names no configured engine", args: []string{"--config", cfg, "--engine", "jenkins"}, wantErr: `engine "jenkins" is not configured`},
 	}
 	for _, tt := range tests {
@@ -132,37 +133,35 @@ func TestNewValidateCmdEngine(t *testing.T) {
 }
 
 func TestValidateWith(t *testing.T) {
-	src := language.Source{Path: "books/smoke/a.feature"}
-	valid := &validatecase.Result{Units: []validatecase.UnitReport{{Unit: book, Features: []validatecase.FeatureReport{
-		{Source: src, Scenarios: 2},
-	}}}}
+	src := service.Source{Path: "books/smoke/a.feature"}
+	valid := &usecase.ValidateResult{Features: []usecase.ValidateFeatureReport{{Source: src, Scenarios: 2}}}
 	tests := []struct {
 		name     string
-		result   *validatecase.Result
+		result   *usecase.ValidateResult
 		err      error
 		writeErr error
 		want     []string
 		wantErr  error
 	}{
 		{
-			name:   "every unit valid",
+			name:   "every feature file valid",
 			result: valid,
-			want:   []string{"book smoke (books/smoke): valid\n", "  ok       books/smoke/a.feature (2 scenarios)\n"},
+			want:   []string{"ok       books/smoke/a.feature (2 scenarios)\n"},
 		},
 		{
-			name: "an invalid feature makes its unit and the command invalid",
-			result: &validatecase.Result{Units: []validatecase.UnitReport{{Unit: feature, Features: []validatecase.FeatureReport{
+			name: "an invalid feature file makes the command invalid",
+			result: &usecase.ValidateResult{Features: []usecase.ValidateFeatureReport{
 				{Source: src, Err: errors.New("parser errors")},
-			}}}},
-			want:    []string{"feature single.feature: invalid\n", "  invalid  books/smoke/a.feature: parser errors\n"},
+			}},
+			want:    []string{"invalid  books/smoke/a.feature: parser errors\n"},
 			wantErr: errInvalidFeatures,
 		},
 		{
 			name: "each line of a joined error is indented under its feature",
-			result: &validatecase.Result{Units: []validatecase.UnitReport{{Unit: feature, Features: []validatecase.FeatureReport{
+			result: &usecase.ValidateResult{Features: []usecase.ValidateFeatureReport{
 				{Source: src, Err: errors.Join(errors.New("first"), errors.New("second"))},
-			}}}},
-			want:    []string{"  invalid  books/smoke/a.feature: first\n           second\n"},
+			}},
+			want:    []string{"invalid  books/smoke/a.feature: first\n         second\n"},
 			wantErr: errInvalidFeatures,
 		},
 		{name: "use case error", err: errBoom, wantErr: errBoom},
@@ -171,8 +170,8 @@ func TestValidateWith(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			req := validatecase.Request{Paths: []string{"books/smoke"}}
-			uc := &usecasemock.MockBasedUseCase[validatecase.Request, *validatecase.Result]{}
+			req := usecase.ValidateRequest{Path: "books/smoke"}
+			uc := &usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]{}
 			uc.On("Execute", mock.Anything, req).Return(tt.result, tt.err).Once()
 			out, written := newWriter(t, tt.writeErr)
 

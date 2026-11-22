@@ -13,15 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
 )
 
 const testConfigHeader = "apiVersion: sauron.delfimarime.github.io/v1alpha1\nkind: Configuration\n"
 
 var (
 	build    = config.BuildInfo{Name: "sauron", Version: "0.0.1-SNAPSHOT", Hash: "abc"}
-	book     = orchestrator.Unit{Book: "smoke", Path: "books/smoke"}
-	feature  = orchestrator.Unit{Path: "single.feature"}
 	errBoom  = errors.New("boom")
 	errWrite = errors.New("broken pipe")
 )
@@ -35,14 +32,15 @@ type workspace struct {
 }
 
 // newWorkspace writes a book of one feature file and a configuration file under a
-// temporary directory.
+// temporary directory. Its repository is a local port nothing listens on: a scenario
+// binds its steps against it, and one that calls it fails at once.
 func newWorkspace(t *testing.T) workspace {
 	t.Helper()
 	dir := t.TempDir()
 	w := workspace{book: filepath.Join(dir, "smoke"), cfg: filepath.Join(dir, "sauron.yaml"), logs: filepath.Join(dir, "logs")}
 	require.NoError(t, os.MkdirAll(w.book, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(w.book, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given a\n"), 0o600))
-	require.NoError(t, os.WriteFile(w.cfg, []byte(testConfigHeader+"spec:\n  execution:\n    concurrency: 2\n"), 0o600))
+	require.NoError(t, os.WriteFile(w.cfg, []byte(testConfigHeader+"spec:\n  repository:\n    kind: gitlab\n    url: http://127.0.0.1:1\n    token: unused\n  engines:\n    ci:\n      $ref: repository\n      default: true\n  execution:\n    concurrency: 2\n"), 0o600))
 	return w
 }
 
@@ -103,24 +101,4 @@ func assertErr(t *testing.T, want, err error) {
 		return
 	}
 	assert.ErrorContains(t, err, want.Error())
-}
-
-func TestUnitLabel(t *testing.T) {
-	tests := []struct {
-		name string
-		unit orchestrator.Unit
-		want string
-	}{
-		{name: "a book names itself and its directory", unit: book, want: "book smoke (books/smoke)"},
-		{name: "a feature file names its path", unit: feature, want: "feature single.feature"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Act
-			got := unitLabel(tt.unit)
-
-			// Assert
-			assert.Equal(t, tt.want, got)
-		})
-	}
 }

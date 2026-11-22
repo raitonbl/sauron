@@ -1,0 +1,13 @@
+# A repository on a local port nothing listens on: run binds the scenarios' steps against
+# it, and every step that calls it fails at once, so no test reaches the network.
+apiVersion: sauron.delfimarime.github.io/v1alpha1
+kind: Configuration
+spec:
+  repository:
+    kind: gitlab
+    url: http://127.0.0.1:1
+    token: unused
+  engines:
+    ci:
+      $ref: repository
+      default: true

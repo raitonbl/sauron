@@ -16,12 +16,12 @@ import (
 )
 
 // newFxOptions is the base graph every invocation shares: the build, the configuration
-// the command loaded, the operating system's filesystem, telemetry and the HTTP client.
-// What a command needs beyond it (the engine, its use case) comes as opts.
+// the command loaded, the operating system's filesystem, telemetry, the HTTP client and
+// the worker pool. What a command needs beyond it (the service layer, its use case) comes as opts.
 func newFxOptions(build config.BuildInfo, cfg config.Configuration, opts ...fx.Option) fx.Option {
 	return fx.Options(
 		fx.Supply(build, cfg),
-		fx.Provide(afero.NewOsFs, newHTTPClient),
+		fx.Provide(afero.NewOsFs, newHTTPClient, newPool),
 		telemetry.NewFxOptions(),
 		fx.Options(opts...),
 	)
@@ -40,14 +40,14 @@ func Execute[T any](ctx context.Context, build config.BuildInfo, cfg config.Conf
 // invoke runs fn in the fx application of graph.
 func invoke[T any](ctx context.Context, graph fx.Option, fn func(context.Context, T) error) error {
 	var (
-		t  T
-		tp trace.TracerProvider
+		t      T
+		tracer trace.Tracer
 	)
 	app := fx.New(graph, fx.Populate(&t), fx.Invoke(func(in struct {
 		fx.In
-		TracerProvider trace.TracerProvider `optional:"true"` // absent from a graph without telemetry
+		Tracer trace.Tracer `optional:"true"` // absent from a graph without telemetry
 	}) {
-		tp = in.TracerProvider
+		tracer = in.Tracer
 	}))
 	if err := app.Err(); err != nil {
 		return fmt.Errorf("%w", dig.RootCause(err))
@@ -55,10 +55,10 @@ func invoke[T any](ctx context.Context, graph fx.Option, fn func(context.Context
 	if err := app.Start(ctx); err != nil {
 		return fmt.Errorf("start: %w", err)
 	}
-	if tp == nil {
-		tp = noop.NewTracerProvider()
+	if tracer == nil {
+		tracer = noop.NewTracerProvider().Tracer("")
 	}
-	spanCtx, span := startCommand(ctx, tp)
+	spanCtx, span := startCommand(ctx, tracer)
 	err := fn(spanCtx, t)
 	telemetry.End(span, err)
 	if stopErr := app.Stop(context.WithoutCancel(ctx)); stopErr != nil {

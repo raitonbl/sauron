@@ -18,13 +18,13 @@ A fact or a rule lives in exactly one file: a fact in a README, a rule in a CONS
 
 ## Where code lives
 
-- **P1, the first rule that matches wins:**
+- **The first rule that matches wins:**
   1. A plugin author calls it or receives it → `plugin-sdk`, public.
   2. Host and plugin must both agree on it (the wire, the handshake, trace propagation, which Go type each parameter type delivers, how a table is read, what a legal shared value is) → `plugin-sdk`. It is public where cli must call it; otherwise it goes in `plugin-sdk/internal/...` (`wire`, `relay`).
   3. Everything else → `cli/internal`. That includes turning step text into values (capture regexps, fill modes, converters, `Resolver`, `Format`, decoders), git ref rules and all provider machinery.
 
   When workflow-provider plugins come, their contracts move into `plugin-sdk` by the same rule.
-- **P1c, the client stays with the host.** The SDK ships the shared wire and the plugin's server; Sauron's client and factory live in `cli`.
+- **The client stays with the host.** The SDK ships the shared wire and the plugin's server; Sauron's client and factory live in `cli`.
 - **No `cli/pkg`.** Nothing outside Sauron imports the CLI; a public library goes in `plugin-sdk/pkg` if it has no Sauron concept, or is not public at all.
 - **Dependency direction:** `cli` → `plugin-sdk`, never the reverse. `cli/go.mod` commits `replace github.com/delfimarime/sauron/plugin-sdk => ../plugin-sdk`, because `go.work` is git-ignored.
 - **No test dependency in any binary.** testify appears only in `_test.go` files and in `mock` packages (`**/mock/**`), so neither `sauron` nor a plugin binary links it. godog is never linked into a plugin binary. depguard enforces it in each module.

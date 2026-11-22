@@ -9,11 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 
-	"github.com/delfimarime/sauron/cli/internal/engine/executor"
-	"github.com/delfimarime/sauron/cli/internal/engine/language"
-	"github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
+	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/delfimarime/sauron/cli/internal/usecase"
 	usecasemock "github.com/delfimarime/sauron/cli/internal/usecase/mock"
-	runcase "github.com/delfimarime/sauron/cli/internal/usecase/run"
 )
 
 // TestNewRunCmd drives the command from its flags to its output, through the real
@@ -28,13 +26,14 @@ func TestNewRunCmd(t *testing.T) {
 		wantErr   string
 	}{
 		{
-			name:      "writes each scenario's log and fails with the skeleton engine",
+			name:      "writes each scenario's log and fails on an undefined step",
 			args:      []string{"--config", w.cfg, "--set", "log.level=error", "--output-dir", w.logs, w.book},
-			want:      []string{"book smoke (" + w.book + "): failed", executor.ErrNotImplemented.Error()},
+			want:      []string{"feature " + filepath.Join(w.book, "deploy.feature") + ": failed", service.ErrNotImplemented.Error()},
 			wantFiles: []string{filepath.Join(w.logs, "smoke", "deploy", "Deploy-waits.log")},
 			wantErr:   errScenariosFailed.Error(),
 		},
-		{name: "needs a path", wantErr: "requires at least 1 arg(s)"},
+		{name: "needs a path", wantErr: "accepts 1 arg(s), received 0"},
+		{name: "takes one path", args: []string{w.book, w.book}, wantErr: "accepts 1 arg(s), received 2"},
 		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.book}, wantErr: "config: read /absent.yaml"},
 	}
 	for _, tt := range tests {
@@ -87,38 +86,39 @@ func TestNewRunCmdConfiguration(t *testing.T) {
 }
 
 func TestRunWith(t *testing.T) {
-	scenario := func(name string) language.Scenario {
-		return language.Scenario{
-			Source: language.Source{Path: "books/smoke/a.feature"},
+	scenario := func(name string) service.Scenario {
+		return service.Scenario{
+			Source: service.Source{Path: "books/smoke/a.feature"},
 			Pickle: &messages.Pickle{Name: name, Location: &messages.Location{Line: 3}},
 		}
 	}
-	passed := &runcase.Result{Units: []orchestrator.UnitResult{{Unit: book, Scenarios: []executor.ScenarioResult{
-		{Scenario: scenario("deploys"), Outcome: executor.OutcomePassed},
+	smoke := service.Source{Path: "books/smoke/a.feature", Book: "smoke"}
+	passed := &usecase.RunResult{Features: []service.FeatureResult{{Source: smoke, Scenarios: []service.ScenarioResult{
+		{Scenario: scenario("deploys"), Outcome: service.OutcomePassed},
 	}}}}
 	tests := []struct {
 		name     string
-		result   *runcase.Result
+		result   *usecase.RunResult
 		err      error
 		writeErr error
 		want     []string
 		wantErr  error
 	}{
 		{
-			name:   "every unit passed",
+			name:   "every feature file passed",
 			result: passed,
-			want:   []string{"book smoke (books/smoke): passed\n", "  passed   books/smoke/a.feature:3 deploys\n"},
+			want:   []string{"feature books/smoke/a.feature: passed\n", "  passed   books/smoke/a.feature:3 deploys\n"},
 		},
 		{
-			name: "a failed scenario fails its unit and the command",
-			result: &runcase.Result{Units: []orchestrator.UnitResult{
-				{Unit: book, Scenarios: []executor.ScenarioResult{
-					{Scenario: scenario("deploys"), Outcome: executor.OutcomePassed},
-					{Scenario: scenario("waits"), Outcome: executor.OutcomeErrored, Err: executor.ErrNotImplemented},
+			name: "a failed scenario fails its feature file and the command",
+			result: &usecase.RunResult{Features: []service.FeatureResult{
+				{Source: smoke, Scenarios: []service.ScenarioResult{
+					{Scenario: scenario("deploys"), Outcome: service.OutcomePassed},
+					{Scenario: scenario("waits"), Outcome: service.OutcomeErrored, Err: service.ErrNotImplemented},
 				}},
-				{Unit: feature, Scenarios: []executor.ScenarioResult{{Scenario: scenario("x"), Outcome: executor.OutcomePassed}}},
+				{Source: service.Source{Path: "books/smoke/b.feature", Book: "smoke"}, Scenarios: []service.ScenarioResult{{Scenario: scenario("x"), Outcome: service.OutcomePassed}}},
 			}},
-			want:    []string{"book smoke (books/smoke): failed\n", "waits: executor: step not implemented\n", "feature single.feature: passed\n"},
+			want:    []string{"feature books/smoke/a.feature: failed\n", "waits: executor: step not implemented\n", "feature books/smoke/b.feature: passed\n"},
 			wantErr: errScenariosFailed,
 		},
 		{name: "use case error", err: errBoom, wantErr: errBoom},
@@ -127,8 +127,8 @@ func TestRunWith(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			req := runcase.Request{Paths: []string{"books/smoke"}}
-			uc := &usecasemock.MockBasedUseCase[runcase.Request, *runcase.Result]{}
+			req := usecase.RunRequest{Path: "books/smoke"}
+			uc := &usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult]{}
 			uc.On("Execute", mock.Anything, req).Return(tt.result, tt.err).Once()
 			out, written := newWriter(t, tt.writeErr)
 

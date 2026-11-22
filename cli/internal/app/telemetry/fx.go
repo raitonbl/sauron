@@ -16,6 +16,7 @@ func NewFxOptions() fx.Option {
 			newHTTPClientOption,
 			newTracer,
 			newTracerProvider,
+			newSpanTracer,
 		),
 		fx.WithLogger(NewFxEventLogger),
 	)

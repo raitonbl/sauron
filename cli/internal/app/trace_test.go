@@ -48,7 +48,7 @@ func TestStartCommand(t *testing.T) {
 		wantStatus codes.Code
 	}{
 		{name: "a command that succeeds", wantStatus: codes.Unset},
-		{name: "a command that fails", err: errors.New("one or more units did not pass"), wantStatus: codes.Error},
+		{name: "a command that fails", err: errors.New("one or more feature files did not pass"), wantStatus: codes.Error},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -58,7 +58,7 @@ func TestStartCommand(t *testing.T) {
 			ctx := WithCommand(t.Context(), "sauron run")
 
 			// Act
-			spanCtx, span := startCommand(ctx, tp)
+			spanCtx, span := startCommand(ctx, tp.Tracer(""))
 			telemetry.End(span, tt.err)
 
 			// Assert

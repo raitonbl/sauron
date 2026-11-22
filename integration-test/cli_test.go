@@ -17,6 +17,8 @@ import (
 const (
 	bookSmoke       = "testdata/book/smoke"
 	singletonBroken = "testdata/singleton/broken.feature"
+	// unreachable is a configuration whose repository is a local port nothing listens on.
+	unreachable = "testdata/sauron.yaml"
 )
 
 func binary(t *testing.T) string {
@@ -52,14 +54,14 @@ func TestValidate(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name: "book with .feature and .gherkin files",
+			name: "a book: each of its feature files",
 			args: []string{"validate", bookSmoke},
-			want: []string{"ok       " + bookSmoke + "/merge_request.feature", "ok       " + bookSmoke + "/release.gherkin"},
+			want: []string{"ok       " + bookSmoke + "/merge_request.feature", "ok       " + bookSmoke + "/release.feature"},
 		},
 		{
 			name: "one feature of a book given directly",
-			args: []string{"validate", bookSmoke + "/release.gherkin"},
-			want: []string{"ok       " + bookSmoke + "/release.gherkin (1 scenarios)"},
+			args: []string{"validate", bookSmoke + "/release.feature"},
+			want: []string{"ok       " + bookSmoke + "/release.feature (1 scenarios)"},
 		},
 		{
 			name:    "singleton feature with a syntax error",
@@ -68,9 +70,9 @@ func TestValidate(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "a book and a singleton together",
+			name:    "one path only",
 			args:    []string{"validate", bookSmoke, singletonBroken},
-			want:    []string{"ok       " + bookSmoke + "/merge_request.feature", "invalid  " + singletonBroken},
+			want:    []string{"accepts 1 arg(s), received 2"},
 			wantErr: true,
 		},
 	}
@@ -92,9 +94,9 @@ func TestValidate(t *testing.T) {
 func TestRunWritesOneLogPerScenario(t *testing.T) {
 	dir := t.TempDir()
 
-	out, err := sauron(t, "run", bookSmoke, "--output-dir", dir)
+	out, err := sauron(t, "run", "--config", unreachable, bookSmoke, "--output-dir", dir)
 
-	// The skeleton engine executes nothing yet, so every scenario errors.
+	// The repository is unreachable, so every scenario fails.
 	require.Error(t, err, out)
 	assert.FileExists(t, filepath.Join(dir, "smoke", "merge_request", "Deploy-waits-for-a-manual-trigger.log"))
 	assert.FileExists(t, filepath.Join(dir, "smoke", "release", "Release-publishes-the-version-from-the-commit.log"))

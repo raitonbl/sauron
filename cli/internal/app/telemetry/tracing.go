@@ -54,6 +54,12 @@ func newTracerProvider(t *tracer) trace.TracerProvider {
 	return t.provider
 }
 
+// newSpanTracer is the graph's one trace.Tracer, named after the build: whatever records
+// spans takes it, and only what instruments a transport takes the provider.
+func newSpanTracer(tp trace.TracerProvider, build config.BuildInfo) trace.Tracer {
+	return tp.Tracer(build.Name)
+}
+
 // newRelay sends the plugins' spans on with Sauron's own; nil with traces off. Plugins
 // start after the tracer, which they depend on through it, so it has its relay.
 func newRelay(t *tracer) Relay {

@@ -6,8 +6,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-const tracerName = "github.com/delfimarime/sauron/cli/internal/app"
-
 type commandKey struct{}
 
 // WithCommand records the command path ("sauron run") the root span is named after.
@@ -25,6 +23,6 @@ func commandOf(ctx context.Context) string {
 
 // startCommand opens the root span of the command in ctx: one trace per invocation,
 // under which every call the command makes nests.
-func startCommand(ctx context.Context, tp trace.TracerProvider) (context.Context, trace.Span) {
-	return tp.Tracer(tracerName).Start(ctx, commandOf(ctx))
+func startCommand(ctx context.Context, tracer trace.Tracer) (context.Context, trace.Span) {
+	return tracer.Start(ctx, commandOf(ctx))
 }

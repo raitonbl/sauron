@@ -1,6 +1,7 @@
-// Package usecase holds the one contract every use case implements. Each use case
-// lives in its own sub-package (run, validate, ...) with its request and output types,
-// and knows nothing of who calls it.
+// Package usecase holds what the commands run, knowing nothing of who calls them: the
+// one contract, UseCase, and the run, validate and vocabulary use cases that implement
+// it. types.go holds every request and result, fx.go the options that add each one to
+// a graph, and <name>_use_case.go each implementation; every name carries its use case.
 package usecase
 
 import "context"

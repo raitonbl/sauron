@@ -12,16 +12,16 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/delfimarime/sauron/cli/internal/usecase/vocabulary"
+	"github.com/delfimarime/sauron/cli/internal/usecase"
 )
 
-const samplePath = "../../usecase/vocabulary/testdata/sample.yaml"
+const samplePath = "../../usecase/testdata/vocabulary.yaml"
 
-func sample(t *testing.T) vocabulary.Vocabulary {
+func sample(t *testing.T) usecase.Vocabulary {
 	t.Helper()
 	b, err := os.ReadFile(samplePath)
 	require.NoError(t, err)
-	var doc vocabulary.Vocabulary
+	var doc usecase.Vocabulary
 	require.NoError(t, yaml.Unmarshal(b, &doc))
 	require.NotEmpty(t, doc.Spec.Sentences)
 	return doc

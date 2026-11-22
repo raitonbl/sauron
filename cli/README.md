@@ -4,7 +4,7 @@ The `sauron` binary (`github.com/delfimarime/sauron/cli`). What Sauron is, the o
 
 ## Layout
 
-- `cmd/main.go` is the entry point; everything else is under `internal/`: `app`, `cmd` (with the page's `web`), `engine`, `usecase` and `integration` (with `runtime`, `service`, `plugin` and `builtin`). See [Architecture](#architecture).
+- `cmd/main.go` is the entry point; everything else is under `internal/`: `app`, `cmd` (with the page's `web`), `service` (the service layer), `usecase` and `integration` (with `runtime`, `service`, `plugin` and `builtin`). See [Architecture](#architecture).
 - `api/vocabulary/<version>/vocabulary.schema.json` is the JSON Schema of the [vocabulary document](#the-vocabulary-document), one directory per `apiVersion` (`v1alpha1`).
 - It builds against the sibling `plugin-sdk/` (see the dependency rules in the root [Constitution](../CONSTITUTION.md)), so `go install …/cli/cmd@version` does not work; `make cli/build` is the build.
 
@@ -22,14 +22,14 @@ make cli/sbom               # CycloneDX SBOM of that platform's binary in cli/sb
 make cli/scan               # that SBOM scanned by trivy; fails on a HIGH or CRITICAL vulnerability
 ```
 
-To run a single test: `cd cli && go test -race -run 'TestUseCaseExecute$' ./internal/usecase/run/`.
+To run a single test: `cd cli && go test -race -run 'TestRunUseCaseExecute$' ./internal/usecase/`.
 
 ## Using Sauron
 
 ### Commands and flags
 
-- `sauron run <path>...` runs the scenarios and prints each unit's verdict and each scenario's outcome (`passed`, `failed`, `errored`, `skipped`). It exits non-zero when a unit did not pass.
-- `sauron validate <path>...` checks the feature files before anything runs. It calls no Git host or engine and needs no credentials, but it launches every declared plugin to read its sentences (it sends no settings and never calls `Configure`), so the plugin binaries must be there. It reports:
+- `sauron run <path>` runs the scenarios of one feature file or book (see [Units of test](#units-of-test)) and prints each feature file's verdict and each scenario's outcome (`passed`, `failed`, `errored`, `skipped`). It exits non-zero when a feature file did not pass.
+- `sauron validate <path>` checks the feature files of one feature file or book before anything runs, one verdict per feature file (`ok` or `invalid`). It calls no Git host or engine and needs no credentials, but it launches every declared plugin to read its sentences (it sends no settings and never calls `Configure`), so the plugin binaries must be there. It reports:
   - a file that does not parse;
   - each Git-only step, when the engine (the default one, or `--engine`) is not the repository's own CI;
   - each literal value that its placeholder's type refuses, whatever the type (built-in or [custom](#custom-placeholders), in Sauron's sentences or a plugin's), with the message the step would fail with when it runs (`validate: line 2: scenario "y": "deploy to \"Prod\"": {environment} "Prod": does not match ^[a-z]+$`). A value holding a dynamic value (`{{ }}`) is not checked. A step no sentence matches is not reported.
@@ -50,13 +50,12 @@ To run a single test: `cd cli && go test -race -run 'TestUseCaseExecute$' ./inte
 
 ### Units of test
 
-A path given to a command is either a **book** or a **feature file**.
+`run` and `validate` take one path: a **feature file** (`<feature>.feature`) or a **book** (`<book>/<feature>.feature`).
 
-- **A book** is a directory.
-  - Its feature files at the root, and those directly inside each immediate subdirectory, form one unit; deeper directories are ignored.
-  - A book passes or fails as a whole.
-  - Its logs go to `<dir>/<book>/[<subdir>/]<feature>/<scenario>.log`.
-- **A feature file** given directly is a unit on its own, logged to `<dir>/<feature>/<scenario>.log`.
+- **A feature file** must end in `.feature`; any other file is an error. Its logs go to `<dir>/<feature>/<scenario>.log`.
+- **A book** is a directory of tests: the `.feature` files directly inside it. Its subdirectories and other files are ignored, and a book with no feature file is an error. Its logs go to `<dir>/<book>/<feature>/<scenario>.log`.
+- **Each feature file is a unit of its own** with its own verdict: it passes when every one of its scenarios passes, and the run passes when every feature file does.
+- **Feature files run in parallel**, up to `execution.concurrency` at once, on the application's pool. **The scenarios of one feature file run one after another**, in the order written, so they never race on the repository they share.
 
 ### Configuration
 
@@ -133,7 +132,7 @@ spec:
 - With neither, the repository's own CI runs.
 
 **`execution`**
-- `concurrency`: scenarios run at once (default 1).
+- `concurrency`: feature files run at once (default 1; 0 or below means one per CPU, `GOMAXPROCS`); the scenarios of one feature file always run one after another.
 - `scenario_timeout`: how long a scenario may take (default 30m).
 - `post_execution_cleanup.enabled` (default true): whether the merge requests a scenario opened are closed once it has run; one it names with `the merge request {int} is open` is never closed. The rest of the cleanup always happens, passed or failed, timed out or interrupted: the new branches are deleted, and unfinished pipelines, workflow runs and Argo workflows are cancelled or stopped. A commit on an existing branch is never undone.
 
@@ -335,9 +334,9 @@ All paths below are under `cli/`.
 - **`cmd/main.go`** holds `AppName`, `AppVersion` and `AppHash` (defaults `sauron`, `dev`, `none`), set with `-ldflags`. `AppName` also sets the environment prefix.
   - It runs the root command with `ExecuteContext` on a `signal.NotifyContext` of SIGINT and SIGTERM. Once the first signal cancels it, the default handling is restored, so a second signal kills.
 - **`internal/app`** is the application's core: what every invocation shares, whatever runs on it.
-  - **The base graph** (`app.newFxOptions`): the `config.BuildInfo`, the loaded `config.Configuration` (supplied, never loaded by the graph), `afero.Fs` (`afero.NewOsFs`), telemetry and the `*http.Client`. The client starts plain, with no timeout of its own (the request's ctx bounds it), and every member of the graph's `http.client` group, a `func(*http.Client)`, configures it.
+  - **The base graph** (`app.newFxOptions`): the `config.BuildInfo`, the loaded `config.Configuration` (supplied, never loaded by the graph), `afero.Fs` (`afero.NewOsFs`), telemetry, the `*http.Client` and the worker pool. The pool (`newPool`, a `pond.Pool` from `github.com/alitto/pond/v2`) runs at most `execution.concurrency` tasks at once (1 below 1) and stops with the application once its running tasks finish; whatever runs in parallel runs on it. The client starts plain, with no timeout of its own (the request's ctx bounds it), and every member of the graph's `http.client` group, a `func(*http.Client)`, configures it.
   - **The lifecycle:** `app.Execute[T](ctx, build, cfg, fn, opts...)` takes the build, the loaded configuration `cfg` (supplied with `fx.Supply`), a function and extra `fx.Option`s. It creates the fx application of the base graph and those options, starts it, calls the function with the use case `T`, and stops it, even on failure, on a ctx cut from the command's cancellation. A constructor that fails is reported by its own error (`dig.RootCause`).
-  - **The root span:** the root command's `PersistentPreRun` records the command path (`app.WithCommand`), and `Execute` opens the root span with it, on the graph's `trace.TracerProvider` (a no-op when the graph has none), and ends it with `telemetry.End(span, err)`.
+  - **The root span:** the root command's `PersistentPreRun` records the command path (`app.WithCommand`), and `Execute` opens the root span with it, on the graph's `trace.Tracer` (a no-op when the graph has none), and ends it with `telemetry.End(span, err)`.
 - **`internal/app/config`** loads `Configuration`. A command calls it before the graph exists (see `internal/cmd`), so nothing in a graph loads it.
   - Its sources are `config.Option`s: `WithFile`, `WithOverrides`, `WithEngine`, `WithParameters`; `config.Load(fs, prefix, opts...)` reads them, and with none only the defaults and the environment are read.
   - `load.go`: `Load` checks the structure only. the file is read by a viper of its own (`readSpec`), which checks the header (`APIVersion`, `ConfigurationKind`) and the top-level keys, then `checkSpec` (`strict.go`) decodes its `spec` into a throwaway `Configuration` with no weak typing (hooks `durationText` and `wholeNumbers`) and refuses keys with no value (`checkValues`, plugin settings aside) and types with no definition. `mergeFile` merges that `spec` into the main viper, under the same keys as the defaults, the environment and `--set`. The final `Unmarshal` stays weak, so it is the path that parses environment and `--set` text.
@@ -346,10 +345,11 @@ All paths below are under `cli/`.
   - `types.go`: `Type` is a custom type (`Configuration.Types`, `spec.types`), the JSON Schema subset with its unknown keywords kept in a `,remain` field; `validate` checks it (names through `expression.CheckCustomName`), and `Type.Checker()` returns the check of one value (type, enum, length, pattern, bounds), the pattern compiled once. Numbers are compared as exact `*big.Float`s.
   - `Configuration.Engine()` returns the selected engine (`EngineName`).
   - `Configuration.Public()` is the credential-free view, tested to hold no token; it is the only view of the configuration templates see.
-- **What a command adds:** the engine (`engine.NewFxOptions`, for `run`) and its use case, passed as extra options to `app.Execute`; the configuration is the command's own, loaded before. fx builds everything else, and only what the use case needs.
+- **What a command adds:** the service layer (`service.NewFxOptions`, for `run` and `validate`) and its use case, passed as extra options to `app.Execute`; the configuration is the command's own, loaded before. fx builds everything else, and only what the use case needs.
 - **`internal/app/telemetry`**:
   - provides the `*zap.Logger` (ECS encoder, `go.elastic.co/ecszap`), which is also fx's event logger, logging fx events at debug;
   - provides the OpenTelemetry `trace.TracerProvider`. It is built with the graph; its batch processor and exporter are created when the application starts, with the start's ctx, and flushed when it stops. With traces off it is a no-op. It is injected, never installed as OpenTelemetry's global;
+  - provides the graph's one `trace.Tracer` (`newSpanTracer`), named after the build. Whatever records spans takes it; only what instruments a transport (the HTTP client, the plugins' gRPC) takes the provider;
   - provides the `telemetry.Relay` of the plugins' spans, which feeds the same processor (nil with traces off);
   - joins the `http.client` group with a `func(*http.Client)` that wraps the client's transport (`HTTPTransport`): each request records a span and is logged, inside that span;
   - offers `GRPCClientHandler` for the calls to plugins, `End(span, err)`, and `WithTrace(ctx, logger)`, which adds `trace.id`/`span.id` to a log line.
@@ -359,30 +359,31 @@ All paths below are under `cli/`.
 - **`internal/cmd`:** each command is a handler (`run`, `validate`, `vocabulary`) that receives the build and the loaded configuration and calls `app.Execute` with a sub-function (`runWith`, `validateWith`, `vocabularyWith`) and its use case; `run` and `validate` add the engine. The sub-function prints the use case's result.
   - **`config_flags.go`:** one `configFlags` bundle holds every flag that shapes the configuration, and each command binds only the ones it uses: `bindSource` (`--config`, `--set`), `bindEngine` (`--engine`), `bindRepositoryKind` (`--repository-kind`) and `bindTarget` (`--repository-{kind,url,token}`, `--engine`, `--parameter`; `run` only). `options()` turns them into `config.Option`s, the repository flags after `--set` so they win over it.
   - **`loadConfig(c, build, flags, needs...)`** is the one way a command loads the configuration: `config.Load`, then `Configuration.Require(needs...)`. A failure is the command's error, returned before any graph exists, so it prints one line and no fx event log. `run` passes `config.Credentials`; `validate` and `vocabulary` pass none; `version` loads nothing.
-  - **`vocabulary.go`** (`NewVocabularyCmd`): the graph is the base graph plus `vocabulary.NewFxOptions()` (the catalog, the plugins' launch and the use case; no engine, no godog). `vocabularyWith(ctx, out, uc, fs, o)` encodes the document (JSON indented, HTML escaping off; YAML with `go.yaml.in/yaml/v3`, indented by two) and writes it to the file through the injected `afero.Fs`, to the output, or, for a page with no file, to `serve`: a `net/http` server on `--addr` that shuts down on the command's cancellation, on a `context.WithoutCancel` with a 5s timeout.
+  - **`vocabulary.go`** (`NewVocabularyCmd`): the graph is the base graph plus `usecase.NewVocabularyFxOptions()` (the catalog, the plugins' launch and the use case; no engine, no godog). `vocabularyWith(ctx, out, uc, fs, o)` encodes the document (JSON indented, HTML escaping off; YAML with `go.yaml.in/yaml/v3`, indented by two) and writes it to the file through the injected `afero.Fs`, to the output, or, for a page with no file, to `serve`: a `net/http` server on `--addr` that shuts down on the command's cancellation, on a `context.WithoutCancel` with a 5s timeout.
   - **`web`** renders the page: `web.Render(w, doc)` embeds `index.html.tmpl`, `app.js` and `app.css` (`//go:embed`) and fills the template with the CSS and script inline and the document as JSON in `<script id="vocabulary" type="application/json">`. `<`, `>`, `&` and `/` are escaped in it, so the page holds no literal URL or `</script`. Go writes only the header's chips (version, repository, engine); the browser draws everything else from the embedded document, including the JSON and YAML downloads (the page's own YAML writer, not the CLI's). Its errors start with `web:`. A test checks the page holds no external reference (`http(s)://`, `<link`, `src=`, `@import`, `url(`).
-- **`internal/usecase`:** `usecase.UseCase[R, O]` is the one contract; each use case is in `internal/usecase/<name>`, with its `Request`/`Result` and a `NewUseCase`.
-  - The run use case hands its request to the orchestrator. Its `NewFxOptions` adds `plugin.NewFxOptions()` and `plugin.WithConfigure()`, so the application launches and configures the declared plugins at start; it does not yet include `integration.NewFxOptions()`, as the engine binds no sentences.
-  - The validate use case parses with the same `language.Parser` and `orchestrator.Discovery` as the orchestrator, and takes the `integration.Catalog` (its `NewFxOptions` is `integration.NewFxOptions()` plus `plugin.NewFxOptions()`, so the plugins launch with the application, without `plugin.WithConfigure()`). `checkSteps` passes every step to `Catalog.Check`: the one place that reports a sentence the engine cannot carry out (a Git-only one on another engine) and a literal value its type refuses, for every type. A step no definition matches is not reported. `validateWith` indents each further line of a feature's error under it.
-  - **`usecase/vocabulary`** builds the [vocabulary document](#the-vocabulary-document): `api.go` holds `Request` (empty), `Result = Vocabulary` and the document's types with their json and yaml tags; `use_case.go` returns `ErrNoEngine` when `Configuration.Engine()` finds none, takes the sentences from `Catalog.Definitions()` (those not `Unsupported`), the types from `runtime.Types.All()`, the dynamic values from `runtime.DynamicValues()`, and sorts the sentences; `types.go` only maps each `runtime.ParameterType` to the document's `Type`. `NewFxOptions` is `integration.NewFxOptions()`, `plugin.NewFxOptions()` and the use case.
-    - Its tests validate the output against the JSON Schema (with `github.com/santhosh-tekuri/jsonschema/v6`, a test-only dependency), and keep the golden `testdata/sample.yaml`, regenerated with `go test ./internal/usecase/vocabulary -run Sample -update`; the page's tests render that sample.
+- **`internal/usecase`:** `usecase.UseCase[R, O]` is the one contract; the package is flat and split by role: `types.go` holds every `<Name>Request`/`<Name>Result`, `fx.go` every `New<Name>FxOptions`, and `<name>_use_case.go` (`run_use_case.go`, `validate_use_case.go`, `vocabulary_use_case.go`) each implementation and its `New<Name>UseCase`.
+  - The run use case hands its request to the `ExecutionService`. `NewRunFxOptions` adds `integration.NewFxOptions()`, whose `integration.Initializer` the executor binds every scenario's steps with, and `plugin.NewFxOptions()` with `plugin.WithConfigure()`, so the application launches and configures the declared plugins at start. Building the providers needs a repository, so `run` fails without one.
+  - The validate use case parses with the same `service.Parser` and `service.DiscoveryService` as the `ExecutionService`, and takes the `integration.Catalog` (`NewValidateFxOptions` is `integration.NewFxOptions()` plus `plugin.NewFxOptions()`, so the plugins launch with the application, without `plugin.WithConfigure()`). `checkSteps` passes every step to `Catalog.Check`: the one place that reports a sentence the engine cannot carry out (a Git-only one on another engine) and a literal value its type refuses, for every type. A step no definition matches is not reported. `validateWith` indents each further line of a feature's error under it.
+  - **The vocabulary use case** (`vocabulary_use_case.go`) builds the [vocabulary document](#the-vocabulary-document): `types.go` holds `VocabularyRequest` (empty), `VocabularyResult = Vocabulary` and the document's types (each prefixed `Vocabulary`) with their json and yaml tags; the use case returns `ErrVocabularyNoEngine` when `Configuration.Engine()` finds none, takes the sentences from `Catalog.Definitions()` (those not `Unsupported`), the types from `runtime.Types.All()`, the dynamic values from `runtime.DynamicValues()`, and sorts the sentences; `vocabularyTypesOf` only maps each `runtime.ParameterType` to the document's `VocabularyType`. `NewVocabularyFxOptions` is `integration.NewFxOptions()`, `plugin.NewFxOptions()` and the use case.
+    - Its tests validate the output against the JSON Schema (with `github.com/santhosh-tekuri/jsonschema/v6`, a test-only dependency), and keep the golden `testdata/vocabulary.yaml`, regenerated with `go test ./internal/usecase -run TestVocabularyUseCaseExecuteMatchesTheSample -update`; the page's tests render that sample.
   - The validate and vocabulary use cases are the only importers of the integration root outside `internal/integration`.
 
-### Engine (`internal/engine`)
+### Service layer (`internal/service`)
 
-`engine.NewFxOptions` composes the language `Parser`, the orchestrator and the executor.
+One flat package, `service`: the service layer the use cases call. It is not `integration/service`, the contracts of the outside systems. It is split by role like the use cases: `api.go` holds the contracts (`ExecutionService`, `DiscoveryService`) and `ErrNotImplemented`, `types.go` every exported value (`ExecutionPlan`, `ExecutionResult`, `UnitResult`, `Unit`, `ScenarioResult`, `Outcome`, `Source`, `Feature`, `Scenario`), and each service's implementation is in `<service>_service_implementation.go`, with its parts in `<service>_service_implementation_<part>.go`. Only what `cmd` and `usecase` use is exported; the executor and its batch, hooks, logs and report are not. `NewFxOptions` provides the `Parser`, the executor, the `ExecutionService` and the `DiscoveryService`. Its spans share one tracer, named after the package. Errors start with the part that failed: `discovery:`, `execution:`, `executor:`, `parser:`.
 
-- **`orchestrator`** decides how paths run.
-  - A `Discovery` (`NewDiscovery(fs, tp)`) resolves paths into units (`orchestrator.Unit`).
-  - `Run` parses every feature before anything runs, writes the scenario logs, and hands each unit to the executor as one execution.
-- **`executor`** runs a collection of `language.Feature`s as one Gherkin execution on `cucumber/godog`.
-  - It handles the execution's hooks (before/after scenario and step), logs and concurrency, and knows nothing of books.
-  - It sets each scenario's deadline when the scenario starts, and lifts it for the AfterScenario hooks, which run on a ctx cut from the run's cancellation.
-  - Once the ctx is cancelled, a scenario that has not started is recorded as `OutcomeSkipped`, with no log and no hook.
-  - With no sentences wired into it yet, every scenario errors with `executor.ErrNotImplemented`.
-- **`language`** is the Gherkin model only: `Parser` (`NewParser(fs, tp)`) parses `.feature`/`.gherkin` files with `cucumber/gherkin`.
-  - A `language.Feature` is a file's contents and its pickles.
-  - A `language.Scenario` is a `*messages.Pickle` plus its `Source` (book and path).
+- **Tracing:** the `Parser` and the `DiscoveryService` take the graph's `trace.Tracer` (from `internal/app/telemetry`), never the provider.
+- **The `ExecutionService`** (`execution_service_implementation.go`) runs an `ExecutionPlan` (one `Path`): it discovers the feature files, parses every one before anything runs, and submits each to the executor as a batch of its own, through a group on the application's `pond.Pool`, so up to `execution.concurrency` feature files run at once. The group does not take the run's ctx: a batch that has not started when the run is cancelled still runs and records its scenarios as skipped. The `ExecutionResult` holds one `FeatureResult` per feature file, sorted by path.
+  - **Logs** (`…_logs.go`): `directoryLogs` writes `<LogDir>/[<book>/]<feature>/<scenario>.log`.
+  - **The batch** (`…_batch.go`): the executor's contract, `executor`, and what it runs, `batch`, with its `scenarioLogs` and `report`.
+  - **The executor** (`…_executor.go`, `godogExecutor`, `newExecutor(logger, initializer)`) runs a batch on `cucumber/godog`. Its `ScenarioInitializer` is the injected `integration.Initializer`, which binds the scenario's steps, wrapped by the run's decorators.
+  - **The decorators** (`…_decorators.go`): a `scenarioDecorator` is `func(next integration.Initializer) integration.Initializer`. It registers its Before hooks, calls `next`, then registers its After hooks; godog runs hooks in the order registered and calls the initializer once per scenario, so a decorator's hooks surround `next`'s and its closure holds the scenario's state. `decorate` applies them, the first outermost: `recording` (records the result from the error godog accumulated, the scenario's and every hook's), `skipping` (when the run is cancelled before the scenario starts, it does not call `next`: the scenario is `OutcomeSkipped`, with no log and no step bound), `logging` (opens the log, logs each step and its status, closes it), `deadline` (bounds the scenario by the batch's timeout; its After hook is registered before `next`'s, so the deadline is lifted and the ctx cut from the run's cancellation before the integration's cleanup runs).
+    - The executor runs godog at concurrency 1 so the scenarios run one after another in the order written, and knows nothing of books. Several batches run at once in one process; `TestExecutionServiceRunsGodogInParallel`, run with `-race`, guards that godog shares no state between them.
+    - A step no sentence matches errors its scenario with `ErrNotImplemented`, naming the step.
+- **The `DiscoveryService`** (`discovery_service_implementation.go`, `newDiscoveryService(fs, tracer)`) resolves one path into its feature files, one `Source` each: the file itself (`*.feature` only), or the `.feature` files directly inside a book, sorted (subdirectories are not read). The `ExecutionService` uses it, and so does the validate use case.
+- **The `Parser`** (`parser.go`, `NewParser(fs, tracer)`) is the Gherkin model only: it parses `.feature` files with `cucumber/gherkin`.
+  - A `Feature` is a file's contents and its pickles.
+  - A `Scenario` is a `*messages.Pickle` plus its `Source` (path, and book when it has one).
 
 ### Contracts (`internal/integration/service`)
 
@@ -491,7 +492,7 @@ The plugin's side, what a plugin author imports, is the `plugin-sdk` module ([pl
   - It resolves each plugin's file when the graph is built; `newLauncher` provides the function that makes each plugin's factory, which graph tests replace with `fx.Decorate`.
   - On fx start it runs two stages. **Launch:** every plugin in name order, `Launch` then `Capabilities`, keeping the sentences. **Configure:** only in a graph that has `plugin.WithConfigure()`, each launched plugin with its own `settings`, in name order, once all have launched. A plugin that does not start, or settings it refuses, fail the start, after closing every plugin already launched. On fx stop it closes every launched plugin, configured or not.
   - `Definitions(ctx, types)` declares each sentence against the given `runtime.Types` (a parameter type Sauron cannot capture, or a custom type the configuration does not define, fails the start, naming the plugin and the sentence). Each definition has keyword `Then` and the plugin's name as source, no columns, and a bind that is an `InvokerFunc` calling `Execute` with the operation, the filled values and the State's snapshot. It applies the response's changes to the State, in order, before the step ends; then the response's `Error` fails the step.
-  - `plugin.NewFxOptions()` provides the registry, launching with the application and sending no settings, and adds it to the catalog's sources; `plugin.WithConfigure()` adds the Configure stage and builds the registry even when nothing else in the graph needs it. `run`'s graph has both; the validate and vocabulary use cases have only the first (`validate`'s test plugin refuses `Configure`, which pins that). A graph includes `NewFxOptions` once.
+  - `plugin.NewFxOptions()` provides the registry, launching with the application and sending no settings, and adds it to the catalog's sources; `plugin.WithConfigure()` adds the Configure stage and builds the registry even when nothing else in the graph needs it. `run`'s graph has both; the validate and vocabulary use cases have only the first (validate's tests send the shared test plugin the setting it refuses, which pins that). A graph includes `NewFxOptions` once.
 - **Plugin traces are relayed through Sauron** (the plugin's half is in the SDK's [Protocol](../plugin-sdk/README.md#protocol)):
   - When Sauron records traces, its telemetry provides a `telemetry.Relay`. In `Configure`, the client serves the OTLP `TraceService` on a go-plugin broker ID (`trace_relay.go`) and sends that ID in `ConfigureRequest.trace_broker_id` (0 means traces are off). Plugins therefore send no spans before `Configure`: the launch stage is not traced by them.
   - Sauron converts the received OTLP spans and hands them to its own batch processor, so they are exported, flushed and formatted together with its own spans, on the console too.
