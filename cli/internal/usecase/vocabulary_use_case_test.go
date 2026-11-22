@@ -1,4 +1,4 @@
-package vocabulary
+package usecase
 
 import (
 	"bytes"
@@ -22,16 +22,15 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration"
 	integrationmock "github.com/delfimarime/sauron/cli/internal/integration/mock"
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
-	"github.com/delfimarime/sauron/cli/internal/usecase"
 	"github.com/delfimarime/sauron/plugin-sdk/extension"
 	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
-var update = flag.Bool("update", false, "rewrite testdata/sample.yaml")
+var update = flag.Bool("update", false, "rewrite testdata/vocabulary.yaml")
 
 const (
-	samplePath = "testdata/sample.yaml"
-	schemaPath = "../../../api/vocabulary/v1alpha1/vocabulary.schema.json"
+	vocabularySamplePath = "testdata/vocabulary.yaml"
+	vocabularySchemaPath = "../../api/vocabulary/v1alpha1/vocabulary.schema.json"
 )
 
 var build = config.BuildInfo{Name: "sauron", Version: "1.0.0", Hash: "0123abc"}
@@ -72,9 +71,9 @@ var pluginSentences = []pluginSentence{
 	}},
 }
 
-// newUseCase is the use case of cfg, on the graph's catalog and types with plugins'
+// newVocabularyUseCase is the use case of cfg, on the graph's catalog and types with plugins'
 // sentences, read once the application has started.
-func newUseCase(t *testing.T, cfg config.Configuration, plugins []pluginSentence) usecase.UseCase[Request, *Result] {
+func newVocabularyUseCase(t *testing.T, cfg config.Configuration, plugins []pluginSentence) UseCase[VocabularyRequest, *VocabularyResult] {
 	t.Helper()
 	types, err := runtime.NewTypes(cfg.Types)
 	require.NoError(t, err)
@@ -102,10 +101,10 @@ func newUseCase(t *testing.T, cfg config.Configuration, plugins []pluginSentence
 	app.RequireStart()
 	t.Cleanup(app.RequireStop)
 	source.AssertExpectations(t)
-	return NewUseCase(build, cfg, c, ts)
+	return NewVocabularyUseCase(build, cfg, c, ts)
 }
 
-func texts(sentences []Sentence) []string {
+func texts(sentences []VocabularySentence) []string {
 	out := make([]string, len(sentences))
 	for i, s := range sentences {
 		out[i] = s.Text
@@ -119,34 +118,34 @@ var gitOnly = []string{
 	"no workflow should be triggered",
 }
 
-func TestUseCaseExecute(t *testing.T) {
+func TestVocabularyUseCaseExecute(t *testing.T) {
 	tests := []struct {
 		name          string
 		cfg           config.Configuration
-		wantMetadata  Metadata
+		wantMetadata  VocabularyMetadata
 		wantGitEngine bool
 		wantErr       error
 	}{
 		{
 			name:          "the repository's own CI has the Git-only sentences",
 			cfg:           gitlab,
-			wantMetadata:  Metadata{CLI: CLI{Version: "1.0.0", Hash: "0123abc"}, Repository: "gitlab", Engine: "gitlab-ci"},
+			wantMetadata:  VocabularyMetadata{CLI: VocabularyCLI{Version: "1.0.0", Hash: "0123abc"}, Repository: "gitlab", Engine: "gitlab-ci"},
 			wantGitEngine: true,
 		},
 		{
 			name:         "another engine has none",
 			cfg:          argo,
-			wantMetadata: Metadata{CLI: CLI{Version: "1.0.0", Hash: "0123abc"}, Repository: "github", Engine: "argo"},
+			wantMetadata: VocabularyMetadata{CLI: VocabularyCLI{Version: "1.0.0", Hash: "0123abc"}, Repository: "github", Engine: "argo"},
 		},
-		{name: "no engine selected", cfg: config.Configuration{Repository: gitlab.Repository}, wantErr: ErrNoEngine},
+		{name: "no engine selected", cfg: config.Configuration{Repository: gitlab.Repository}, wantErr: ErrVocabularyNoEngine},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			uc := newUseCase(t, tt.cfg, nil)
+			uc := newVocabularyUseCase(t, tt.cfg, nil)
 
 			// Act
-			got, err := uc.Execute(t.Context(), Request{})
+			got, err := uc.Execute(t.Context(), VocabularyRequest{})
 
 			// Assert
 			if tt.wantErr != nil {
@@ -154,8 +153,8 @@ func TestUseCaseExecute(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, apiVersion, got.APIVersion)
-			assert.Equal(t, kind, got.Kind)
+			assert.Equal(t, vocabularyAPIVersion, got.APIVersion)
+			assert.Equal(t, vocabularyKind, got.Kind)
 			assert.Equal(t, tt.wantMetadata, got.Metadata)
 			for _, text := range gitOnly {
 				assert.Equal(t, tt.wantGitEngine, slices.Contains(texts(got.Spec.Sentences), text), text)
@@ -165,54 +164,54 @@ func TestUseCaseExecute(t *testing.T) {
 	}
 }
 
-func TestUseCaseExecuteDescribesEachSentence(t *testing.T) {
+func TestVocabularyUseCaseExecuteDescribesEachSentence(t *testing.T) {
 	tests := []struct {
 		name string
 		text string
-		want Sentence
+		want VocabularySentence
 	}{
 		{
 			name: "a core sentence with a table",
 			text: "the workflow is started on the branch with the variables {table}",
-			want: Sentence{
-				Keyword: "When", Text: "the workflow is started on the branch with the variables {table}", Source: "core", Parameters: []Parameter{},
-				Block: &Block{Kind: "table", Columns: []Column{{Name: "name", Required: true, Type: "string"}, {Name: "value", Type: "string"}}},
+			want: VocabularySentence{
+				Keyword: "When", Text: "the workflow is started on the branch with the variables {table}", Source: "core", Parameters: []VocabularyParameter{},
+				Block: &VocabularyBlock{Kind: "table", Columns: []VocabularyColumn{{Name: "name", Required: true, Type: "string"}, {Name: "value", Type: "string"}}},
 			},
 		},
 		{
 			name: "a core sentence with a doc string",
 			text: "the file {string} is staged with {docstring}",
-			want: Sentence{
+			want: VocabularySentence{
 				Keyword: "Given", Text: "the file {string} is staged with {docstring}", Source: "core",
-				Parameters: []Parameter{{Name: "string", Type: "string"}}, Block: &Block{Kind: "docstring"},
+				Parameters: []VocabularyParameter{{Name: "string", Type: "string"}}, Block: &VocabularyBlock{Kind: "docstring"},
 			},
 		},
 		{
 			name: "a plugin's sentence is an expectation with its custom type",
 			text: "the service is deployed to {environment}",
-			want: Sentence{
+			want: VocabularySentence{
 				Keyword: "Then", Text: "the service is deployed to {environment}", Source: "deployer",
 				Description: pluginSentences[0].Description, Example: pluginSentences[0].Example,
-				Parameters: []Parameter{{Name: "environment", Type: "environment"}},
+				Parameters: []VocabularyParameter{{Name: "environment", Type: "environment"}},
 			},
 		},
 		{
 			name: "a plugin's table has no columns",
 			text: "the image {string} should have the labels {table}",
-			want: Sentence{
+			want: VocabularySentence{
 				Keyword: "Then", Text: "the image {string} should have the labels {table}", Source: "registry",
 				Description: pluginSentences[1].Description, Example: pluginSentences[1].Example,
-				Parameters: []Parameter{{Name: "string", Type: "string"}}, Block: &Block{Kind: "table"},
+				Parameters: []VocabularyParameter{{Name: "string", Type: "string"}}, Block: &VocabularyBlock{Kind: "table"},
 			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			uc := newUseCase(t, gitlab, pluginSentences)
+			uc := newVocabularyUseCase(t, gitlab, pluginSentences)
 
 			// Act
-			got, err := uc.Execute(t.Context(), Request{})
+			got, err := uc.Execute(t.Context(), VocabularyRequest{})
 
 			// Assert
 			require.NoError(t, err)
@@ -229,12 +228,12 @@ func TestUseCaseExecuteDescribesEachSentence(t *testing.T) {
 	}
 }
 
-func TestUseCaseExecuteOrder(t *testing.T) {
+func TestVocabularyUseCaseExecuteOrder(t *testing.T) {
 	// Arrange
-	uc := newUseCase(t, gitlab, pluginSentences)
+	uc := newVocabularyUseCase(t, gitlab, pluginSentences)
 
 	// Act
-	got, err := uc.Execute(t.Context(), Request{})
+	got, err := uc.Execute(t.Context(), VocabularyRequest{})
 
 	// Assert
 	require.NoError(t, err)
@@ -243,10 +242,10 @@ func TestUseCaseExecuteOrder(t *testing.T) {
 		names = append(names, ty.Name)
 	}
 	assert.True(t, slices.IsSorted(names), names)
-	assert.Contains(t, got.Spec.Types, Type{Name: "environment", Description: "A deployment environment.", Schema: map[string]any{"type": "string", "enum": []any{"dev", "staging", "prod"}, "description": "A deployment environment."}})
-	sorted := slices.IsSortedFunc(got.Spec.Sentences, func(a, b Sentence) int {
+	assert.Contains(t, got.Spec.Types, VocabularyType{Name: "environment", Description: "A deployment environment.", Schema: map[string]any{"type": "string", "enum": []any{"dev", "staging", "prod"}, "description": "A deployment environment."}})
+	sorted := slices.IsSortedFunc(got.Spec.Sentences, func(a, b VocabularySentence) int {
 		if a.Keyword != b.Keyword {
-			return keywordOrder[a.Keyword] - keywordOrder[b.Keyword]
+			return vocabularyKeywordOrder[a.Keyword] - vocabularyKeywordOrder[b.Keyword]
 		}
 		return strings.Compare(a.Text, b.Text)
 	})
@@ -255,15 +254,15 @@ func TestUseCaseExecuteOrder(t *testing.T) {
 	assert.Equal(t, "Then", got.Spec.Sentences[len(got.Spec.Sentences)-1].Keyword)
 }
 
-// TestUseCaseExecuteMatchesTheSample keeps testdata/sample.yaml, the document of the
+// TestVocabularyUseCaseExecuteMatchesTheSample keeps testdata/vocabulary.yaml, the document of the
 // gitlab configuration with two plugins, in YAML indented by two spaces, which the
 // page's tests render. Run with -update to rewrite it.
-func TestUseCaseExecuteMatchesTheSample(t *testing.T) {
+func TestVocabularyUseCaseExecuteMatchesTheSample(t *testing.T) {
 	// Arrange
-	uc := newUseCase(t, gitlab, pluginSentences)
+	uc := newVocabularyUseCase(t, gitlab, pluginSentences)
 
 	// Act
-	got, err := uc.Execute(t.Context(), Request{})
+	got, err := uc.Execute(t.Context(), VocabularyRequest{})
 	require.NoError(t, err)
 	var out bytes.Buffer
 	enc := yaml.NewEncoder(&out)
@@ -273,15 +272,15 @@ func TestUseCaseExecuteMatchesTheSample(t *testing.T) {
 
 	// Assert
 	if *update {
-		require.NoError(t, os.WriteFile(samplePath, out.Bytes(), 0o600))
+		require.NoError(t, os.WriteFile(vocabularySamplePath, out.Bytes(), 0o600))
 	}
-	want, err := os.ReadFile(samplePath)
+	want, err := os.ReadFile(vocabularySamplePath)
 	require.NoError(t, err)
 	assert.Equal(t, string(want), out.String())
 }
 
-func TestUseCaseExecuteFollowsTheSchema(t *testing.T) {
-	schema := compileSchema(t)
+func TestVocabularyUseCaseExecuteFollowsTheSchema(t *testing.T) {
+	schema := compileVocabularySchema(t)
 	tests := []struct {
 		name    string
 		cfg     config.Configuration
@@ -293,8 +292,8 @@ func TestUseCaseExecuteFollowsTheSchema(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			uc := newUseCase(t, tt.cfg, tt.plugins)
-			got, err := uc.Execute(t.Context(), Request{})
+			uc := newVocabularyUseCase(t, tt.cfg, tt.plugins)
+			got, err := uc.Execute(t.Context(), VocabularyRequest{})
 			require.NoError(t, err)
 			out, err := json.Marshal(got)
 			require.NoError(t, err)
@@ -310,9 +309,9 @@ func TestUseCaseExecuteFollowsTheSchema(t *testing.T) {
 	}
 }
 
-// TestSchemaRefusesAnotherDocument checks the schema is not so loose it takes anything.
-func TestSchemaRefusesAnotherDocument(t *testing.T) {
-	schema := compileSchema(t)
+// TestVocabularySchemaRefusesAnotherDocument checks the schema is not so loose it takes anything.
+func TestVocabularySchemaRefusesAnotherDocument(t *testing.T) {
+	schema := compileVocabularySchema(t)
 	tests := []struct {
 		name     string
 		document string
@@ -336,11 +335,28 @@ func TestSchemaRefusesAnotherDocument(t *testing.T) {
 	}
 }
 
-func compileSchema(t *testing.T) *jsonschema.Schema {
+func compileVocabularySchema(t *testing.T) *jsonschema.Schema {
 	t.Helper()
-	path, err := filepath.Abs(schemaPath)
+	path, err := filepath.Abs(vocabularySchemaPath)
 	require.NoError(t, err)
 	schema, err := jsonschema.NewCompiler().Compile(path)
 	require.NoError(t, err)
 	return schema
+}
+
+func TestVocabularyTypesOf(t *testing.T) {
+	// Arrange
+	ts, err := runtime.NewTypes(map[string]config.Type{"environment": {Type: config.TypeString, Enum: []any{"dev"}, Description: "Where."}})
+	require.NoError(t, err)
+
+	// Act
+	got := vocabularyTypesOf(ts)
+
+	// Assert
+	require.Len(t, got, len(ts.All()))
+	for i, want := range ts.All() {
+		assert.Equal(t, VocabularyType{Name: want.Name, Description: want.Description, Schema: want.Schema, Builtin: want.Builtin}, got[i])
+	}
+	assert.Contains(t, got, VocabularyType{Name: "environment", Description: "Where.", Schema: map[string]any{"type": "string", "enum": []any{"dev"}, "description": "Where."}})
+	assert.Contains(t, got, VocabularyType{Name: "duration", Description: "A length of time, unquoted, in Go's notation, such as 90s or 1h30m.", Schema: map[string]any{"type": "string", "format": "duration"}, Builtin: true})
 }

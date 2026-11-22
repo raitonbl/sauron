@@ -14,7 +14,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/engine"
 	"github.com/delfimarime/sauron/cli/internal/usecase"
-	runcase "github.com/delfimarime/sauron/cli/internal/usecase/run"
 )
 
 var (
@@ -29,15 +28,15 @@ func NewRunCmd(build config.BuildInfo) *cobra.Command {
 		flags     configFlags
 	)
 	c := &cobra.Command{
-		Use:   "run <path>...",
-		Short: "Run the scenarios of feature files (.feature, .gherkin) or books (folders of feature files)",
-		Args:  cobra.MinimumNArgs(1),
+		Use:   "run <path>",
+		Short: "Run the scenarios of a feature file (.feature, .gherkin) or a book (a folder of feature files)",
+		Args:  cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			cfg, err := loadConfig(c, build, flags, config.Credentials)
 			if err != nil {
 				return err
 			}
-			return run(c.Context(), c.OutOrStdout(), build, cfg, runcase.Request{Paths: args, LogDir: outputDir})
+			return run(c.Context(), c.OutOrStdout(), build, cfg, usecase.RunRequest{Paths: args, LogDir: outputDir})
 		},
 	}
 	flags.bindSource(c.Flags(), build)
@@ -48,15 +47,15 @@ func NewRunCmd(build config.BuildInfo) *cobra.Command {
 
 // run executes the run use case of the fx application, the base graph with the
 // engine, the use case and opts, through runWith.
-func run(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req runcase.Request, opts ...fx.Option) error {
-	opts = append(opts, engine.NewFxOptions(), runcase.NewFxOptions())
-	return app.Execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[runcase.Request, *runcase.Result]) error {
+func run(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.RunRequest, opts ...fx.Option) error {
+	opts = append(opts, engine.NewFxOptions(), usecase.NewRunFxOptions())
+	return app.Execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.RunRequest, *usecase.RunResult]) error {
 		return runWith(ctx, out, uc, req)
 	}, opts...)
 }
 
 // runWith executes the injected run use case and prints the result of every unit.
-func runWith(ctx context.Context, out io.Writer, uc usecase.UseCase[runcase.Request, *runcase.Result], req runcase.Request) error {
+func runWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase.RunRequest, *usecase.RunResult], req usecase.RunRequest) error {
 	result, err := uc.Execute(ctx, req)
 	if err != nil {
 		return err

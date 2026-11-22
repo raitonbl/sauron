@@ -1,4 +1,4 @@
-package validate
+package usecase
 
 import (
 	"errors"
@@ -26,7 +26,7 @@ func passing() *integrationmock.MockBasedCatalog {
 
 // assertUnitReport checks a unit's report against want; an expected feature error is
 // matched by the text it contains.
-func assertUnitReport(t *testing.T, want, got UnitReport) {
+func assertUnitReport(t *testing.T, want, got ValidateUnitReport) {
 	t.Helper()
 	assert.Equal(t, want.Unit, got.Unit)
 	require.Len(t, got.Features, len(want.Features))
@@ -41,7 +41,7 @@ func assertUnitReport(t *testing.T, want, got UnitReport) {
 	}
 }
 
-func TestUseCaseExecute(t *testing.T) {
+func TestValidateUseCaseExecute(t *testing.T) {
 	errDiscover := errors.New("orchestrator: absent")
 	fs := afero.NewMemMapFs()
 	for path, content := range map[string]string{
@@ -57,13 +57,13 @@ func TestUseCaseExecute(t *testing.T) {
 		name    string
 		units   []orchestrator.Unit
 		err     error
-		want    *Result
+		want    *ValidateResult
 		wantErr error
 	}{
 		{
 			name:  "reports every feature of every unit",
 			units: []orchestrator.Unit{book},
-			want: &Result{Units: []UnitReport{{Unit: book, Features: []FeatureReport{
+			want: &ValidateResult{Units: []ValidateUnitReport{{Unit: book, Features: []ValidateFeatureReport{
 				{Source: broken, Err: errors.New("language: smoke/ch1/broken.gherkin")},
 				{Source: ok, Scenarios: 1},
 			}}}},
@@ -78,7 +78,7 @@ func TestUseCaseExecute(t *testing.T) {
 			discovery.On("Discover", mock.Anything, paths).Return(tt.units, tt.err).Once()
 
 			// Act
-			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, passing()).Execute(t.Context(), Request{Paths: paths})
+			got, err := NewValidateUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, passing()).Execute(t.Context(), ValidateRequest{Paths: paths})
 
 			// Assert
 			discovery.AssertExpectations(t)
@@ -95,7 +95,7 @@ func TestUseCaseExecute(t *testing.T) {
 	}
 }
 
-func TestUseCaseExecuteChecksGitEngineSentences(t *testing.T) {
+func TestValidateUseCaseExecuteChecksGitEngineSentences(t *testing.T) {
 	fs := afero.NewMemMapFs()
 	content := "Feature: x\n" +
 		"  Scenario: merge request\n" +
@@ -140,7 +140,7 @@ func TestUseCaseExecuteChecksGitEngineSentences(t *testing.T) {
 			tt.setup(catalog)
 
 			// Act
-			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, catalog).Execute(t.Context(), Request{Paths: []string{"git.feature"}})
+			got, err := NewValidateUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, catalog).Execute(t.Context(), ValidateRequest{Paths: []string{"git.feature"}})
 
 			// Assert
 			require.NoError(t, err)
@@ -161,7 +161,7 @@ func TestUseCaseExecuteChecksGitEngineSentences(t *testing.T) {
 	}
 }
 
-func TestUseCaseExecuteChecksValues(t *testing.T) {
+func TestValidateUseCaseExecuteChecksValues(t *testing.T) {
 	errRefused := errors.New(`{replicas} "9": greater than 5`)
 	fs := afero.NewMemMapFs()
 	content := "Feature: x\n" +
@@ -200,7 +200,7 @@ func TestUseCaseExecuteChecksValues(t *testing.T) {
 			tt.setup(catalog)
 
 			// Act
-			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, catalog).Execute(t.Context(), Request{Paths: []string{"deploy.feature"}})
+			got, err := NewValidateUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, catalog).Execute(t.Context(), ValidateRequest{Paths: []string{"deploy.feature"}})
 
 			// Assert
 			require.NoError(t, err)

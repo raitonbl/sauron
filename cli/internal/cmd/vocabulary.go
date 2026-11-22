@@ -20,7 +20,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/cmd/web"
 	"github.com/delfimarime/sauron/cli/internal/usecase"
-	vocabularycase "github.com/delfimarime/sauron/cli/internal/usecase/vocabulary"
 )
 
 // The formats of the vocabulary.
@@ -77,10 +76,10 @@ command is interrupted.`,
 // with the use case and opts, through vocabularyWith. The engine is not part of it:
 // no scenario runs.
 func vocabulary(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, o vocabularyOutput, opts ...fx.Option) error {
-	opts = append(opts, vocabularycase.NewFxOptions())
+	opts = append(opts, usecase.NewVocabularyFxOptions())
 	return app.Execute(ctx, build, cfg, func(ctx context.Context, in struct {
 		fx.In
-		UseCase usecase.UseCase[vocabularycase.Request, *vocabularycase.Result]
+		UseCase usecase.UseCase[usecase.VocabularyRequest, *usecase.VocabularyResult]
 		Fs      afero.Fs
 	}) error {
 		return vocabularyWith(ctx, out, in.UseCase, in.Fs, o)
@@ -90,11 +89,11 @@ func vocabulary(ctx context.Context, out io.Writer, build config.BuildInfo, cfg 
 // vocabularyWith executes the injected vocabulary use case and delivers the document:
 // to the file, to out, or, for an html page with no file, on the address until ctx is
 // done.
-func vocabularyWith(ctx context.Context, out io.Writer, uc usecase.UseCase[vocabularycase.Request, *vocabularycase.Result], fs afero.Fs, o vocabularyOutput) error {
+func vocabularyWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase.VocabularyRequest, *usecase.VocabularyResult], fs afero.Fs, o vocabularyOutput) error {
 	if err := o.check(); err != nil {
 		return err
 	}
-	doc, err := uc.Execute(ctx, vocabularycase.Request{})
+	doc, err := uc.Execute(ctx, usecase.VocabularyRequest{})
 	if err != nil {
 		return err
 	}
@@ -118,7 +117,7 @@ func vocabularyWith(ctx context.Context, out io.Writer, uc usecase.UseCase[vocab
 }
 
 // encode writes doc to w in format.
-func encode(w io.Writer, format string, doc *vocabularycase.Result) error {
+func encode(w io.Writer, format string, doc *usecase.VocabularyResult) error {
 	switch format {
 	case formatJSON:
 		enc := json.NewEncoder(w)

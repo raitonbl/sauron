@@ -12,8 +12,8 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/engine/executor"
 	"github.com/delfimarime/sauron/cli/internal/engine/language"
 	"github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
+	"github.com/delfimarime/sauron/cli/internal/usecase"
 	usecasemock "github.com/delfimarime/sauron/cli/internal/usecase/mock"
-	runcase "github.com/delfimarime/sauron/cli/internal/usecase/run"
 )
 
 // TestNewRunCmd drives the command from its flags to its output, through the real
@@ -34,7 +34,8 @@ func TestNewRunCmd(t *testing.T) {
 			wantFiles: []string{filepath.Join(w.logs, "smoke", "deploy", "Deploy-waits.log")},
 			wantErr:   errScenariosFailed.Error(),
 		},
-		{name: "needs a path", wantErr: "requires at least 1 arg(s)"},
+		{name: "needs a path", wantErr: "accepts 1 arg(s), received 0"},
+		{name: "takes one path", args: []string{w.book, w.book}, wantErr: "accepts 1 arg(s), received 2"},
 		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.book}, wantErr: "config: read /absent.yaml"},
 	}
 	for _, tt := range tests {
@@ -93,12 +94,12 @@ func TestRunWith(t *testing.T) {
 			Pickle: &messages.Pickle{Name: name, Location: &messages.Location{Line: 3}},
 		}
 	}
-	passed := &runcase.Result{Units: []orchestrator.UnitResult{{Unit: book, Scenarios: []executor.ScenarioResult{
+	passed := &usecase.RunResult{Units: []orchestrator.UnitResult{{Unit: book, Scenarios: []executor.ScenarioResult{
 		{Scenario: scenario("deploys"), Outcome: executor.OutcomePassed},
 	}}}}
 	tests := []struct {
 		name     string
-		result   *runcase.Result
+		result   *usecase.RunResult
 		err      error
 		writeErr error
 		want     []string
@@ -111,7 +112,7 @@ func TestRunWith(t *testing.T) {
 		},
 		{
 			name: "a failed scenario fails its unit and the command",
-			result: &runcase.Result{Units: []orchestrator.UnitResult{
+			result: &usecase.RunResult{Units: []orchestrator.UnitResult{
 				{Unit: book, Scenarios: []executor.ScenarioResult{
 					{Scenario: scenario("deploys"), Outcome: executor.OutcomePassed},
 					{Scenario: scenario("waits"), Outcome: executor.OutcomeErrored, Err: executor.ErrNotImplemented},
@@ -127,8 +128,8 @@ func TestRunWith(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			req := runcase.Request{Paths: []string{"books/smoke"}}
-			uc := &usecasemock.MockBasedUseCase[runcase.Request, *runcase.Result]{}
+			req := usecase.RunRequest{Paths: []string{"books/smoke"}}
+			uc := &usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult]{}
 			uc.On("Execute", mock.Anything, req).Return(tt.result, tt.err).Once()
 			out, written := newWriter(t, tt.writeErr)
 

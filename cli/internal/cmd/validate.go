@@ -14,7 +14,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/engine"
 	"github.com/delfimarime/sauron/cli/internal/usecase"
-	validatecase "github.com/delfimarime/sauron/cli/internal/usecase/validate"
 )
 
 var (
@@ -38,7 +37,7 @@ func NewValidateCmd(build config.BuildInfo) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return validate(c.Context(), c.OutOrStdout(), build, cfg, validatecase.Request{Paths: args})
+			return validate(c.Context(), c.OutOrStdout(), build, cfg, usecase.ValidateRequest{Paths: args})
 		},
 	}
 	flags.bindSource(c.Flags(), build)
@@ -48,16 +47,16 @@ func NewValidateCmd(build config.BuildInfo) *cobra.Command {
 
 // validate executes the validate use case of the fx application, the base graph with the
 // engine, the use case and opts, through validateWith.
-func validate(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req validatecase.Request, opts ...fx.Option) error {
-	opts = append(opts, engine.NewFxOptions(), validatecase.NewFxOptions())
-	return app.Execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[validatecase.Request, *validatecase.Result]) error {
+func validate(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.ValidateRequest, opts ...fx.Option) error {
+	opts = append(opts, engine.NewFxOptions(), usecase.NewValidateFxOptions())
+	return app.Execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult]) error {
 		return validateWith(ctx, out, uc, req)
 	}, opts...)
 }
 
 // validateWith executes the injected validate use case and prints the report of every
 // unit.
-func validateWith(ctx context.Context, out io.Writer, uc usecase.UseCase[validatecase.Request, *validatecase.Result], req validatecase.Request) error {
+func validateWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult], req usecase.ValidateRequest) error {
 	result, err := uc.Execute(ctx, req)
 	if err != nil {
 		return err

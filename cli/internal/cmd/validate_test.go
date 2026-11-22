@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/sauron/cli/internal/engine/language"
+	"github.com/delfimarime/sauron/cli/internal/usecase"
 	usecasemock "github.com/delfimarime/sauron/cli/internal/usecase/mock"
-	validatecase "github.com/delfimarime/sauron/cli/internal/usecase/validate"
 )
 
 // TestNewValidateCmd drives the command from its flags to its output, through the real
@@ -133,12 +133,12 @@ func TestNewValidateCmdEngine(t *testing.T) {
 
 func TestValidateWith(t *testing.T) {
 	src := language.Source{Path: "books/smoke/a.feature"}
-	valid := &validatecase.Result{Units: []validatecase.UnitReport{{Unit: book, Features: []validatecase.FeatureReport{
+	valid := &usecase.ValidateResult{Units: []usecase.ValidateUnitReport{{Unit: book, Features: []usecase.ValidateFeatureReport{
 		{Source: src, Scenarios: 2},
 	}}}}
 	tests := []struct {
 		name     string
-		result   *validatecase.Result
+		result   *usecase.ValidateResult
 		err      error
 		writeErr error
 		want     []string
@@ -151,7 +151,7 @@ func TestValidateWith(t *testing.T) {
 		},
 		{
 			name: "an invalid feature makes its unit and the command invalid",
-			result: &validatecase.Result{Units: []validatecase.UnitReport{{Unit: feature, Features: []validatecase.FeatureReport{
+			result: &usecase.ValidateResult{Units: []usecase.ValidateUnitReport{{Unit: feature, Features: []usecase.ValidateFeatureReport{
 				{Source: src, Err: errors.New("parser errors")},
 			}}}},
 			want:    []string{"feature single.feature: invalid\n", "  invalid  books/smoke/a.feature: parser errors\n"},
@@ -159,7 +159,7 @@ func TestValidateWith(t *testing.T) {
 		},
 		{
 			name: "each line of a joined error is indented under its feature",
-			result: &validatecase.Result{Units: []validatecase.UnitReport{{Unit: feature, Features: []validatecase.FeatureReport{
+			result: &usecase.ValidateResult{Units: []usecase.ValidateUnitReport{{Unit: feature, Features: []usecase.ValidateFeatureReport{
 				{Source: src, Err: errors.Join(errors.New("first"), errors.New("second"))},
 			}}}},
 			want:    []string{"  invalid  books/smoke/a.feature: first\n           second\n"},
@@ -171,8 +171,8 @@ func TestValidateWith(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			req := validatecase.Request{Paths: []string{"books/smoke"}}
-			uc := &usecasemock.MockBasedUseCase[validatecase.Request, *validatecase.Result]{}
+			req := usecase.ValidateRequest{Paths: []string{"books/smoke"}}
+			uc := &usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]{}
 			uc.On("Execute", mock.Anything, req).Return(tt.result, tt.err).Once()
 			out, written := newWriter(t, tt.writeErr)
 

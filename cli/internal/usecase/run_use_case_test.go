@@ -1,4 +1,4 @@
-package run
+package usecase
 
 import (
 	"errors"
@@ -12,7 +12,7 @@ import (
 	orchestratormock "github.com/delfimarime/sauron/cli/internal/engine/orchestrator/mock"
 )
 
-func TestUseCaseExecute(t *testing.T) {
+func TestRunUseCaseExecute(t *testing.T) {
 	errBoom := errors.New("boom")
 	plan := orchestrator.Plan{Paths: []string{"books/smoke"}, LogDir: "out"}
 	result := &orchestrator.Result{Units: []orchestrator.UnitResult{{Unit: orchestrator.Unit{Path: "books/smoke"}}}}
@@ -20,7 +20,7 @@ func TestUseCaseExecute(t *testing.T) {
 		name    string
 		result  *orchestrator.Result
 		err     error
-		want    *Result
+		want    *RunResult
 		wantErr error
 	}{
 		{name: "hands the request to the orchestrator", result: result, want: result},
@@ -33,7 +33,7 @@ func TestUseCaseExecute(t *testing.T) {
 			orch.On("Run", mock.Anything, plan).Return(tt.result, tt.err).Once()
 
 			// Act
-			got, err := NewUseCase(orch).Execute(t.Context(), Request{Paths: plan.Paths, LogDir: plan.LogDir})
+			got, err := NewRunUseCase(orch).Execute(t.Context(), RunRequest{Paths: plan.Paths, LogDir: plan.LogDir})
 
 			// Assert
 			orch.AssertExpectations(t)
