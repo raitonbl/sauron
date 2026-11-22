@@ -71,6 +71,10 @@ A path given to a command is either a **book** or a **feature file**.
 - `concurrency`: scenarios run at once (default 1).
 - `scenario_timeout`: how long a scenario may take (default 30m).
 
+**Parameters:** a run's own values, which scenarios read as `{{ .Parameters.<name> }}`.
+- Given with the repeatable `--parameter name=value`, or `HECATE_PARAMETER_<NAME>` (the name arrives in lower case); the flag wins.
+- A name is letters, digits and underscores. They are never in the configuration file: a `parameters` key there is rejected.
+
 **`log.level`:** default `info`; env `HECATE_LOG_LEVEL`.
 
 **`home`:** Hecate's own directory; default `~/.hecate`; env `HECATE_HOME` (the binary's name, upper case, then `_HOME`). A leading `~` is expanded.
@@ -97,6 +101,16 @@ plugins:
 - `execution.scenario_timeout` bounds each scenario. A scenario that runs out of time still cleans up.
 
 **Variables:** starting a workflow on the branch or the commit, and `a user triggers job`, each have a second sentence ending in `with the variables:` and a `| name | value |` table. GitHub dispatches them as inputs, GitLab as pipeline or job variables, Argo as the template's parameters or a suspended step's outputs. A push, a merge request and a start on the merge request take none.
+
+**Dynamic values:** any value of a sentence, a table cell or a docstring may hold a Go template, filled when the step runs, before its value is converted.
+- In a quoted value (`the project "{{ .Parameters.project }}"`) or bare where the placeholder is unquoted (`at most {{ .Parameters.limit }}`), except `{status}`, `{bool}` and an enum.
+- The namespaces:
+  - `.Parameters` (the run's parameters);
+  - `.Configuration`/`.Config` (repository, engines and execution, with no credentials);
+  - `.Repository` and `.Engine` (`Kind`, `URL`; the engine's `Name`, and `Namespace` for Argo);
+  - `.Git` (`Branch`, `Commit.SHA`/`ShortSHA`, `Event`, `At`), `.MergeRequest` (`ID`, `URL`) and `.Workflow` (`ID`, `URL`), once a step has produced them;
+  - `.Values`/`.Execution.Values`, the scenario's shared values.
+- No logic: only fields and the functions `trunc`, `lower`, `upper`, `replace`, `trimPrefix`, `trimSuffix`, `regexQuote` and `printf`. A missing value fails the step, naming it; there is no default. A literal `{{` is written `{{"{{"}}`.
 
 **Git-only sentences:** `the workflow is started on the merge request` and `a workflow should (not) be triggered` need the repository's own CI as the engine (`$ref: repository`). With another engine they fail and say so.
 
@@ -180,25 +194,30 @@ One file per role:
 - **`Engine`** (`engine.go`) runs workflows: `using workflow`, the starts on a branch or a commit, job triggers, and every expectation. `Not()` returns `NegatedEngine`.
 - **`GitEngine`** embeds `Engine` for the repository's own CI. It adds `started on the merge request`, `a workflow should be triggered`, and `NotGit()` for `NegatedGitEngine` (Go cannot narrow `Not()`'s result). Argo Workflows is a plain `Engine`.
 - **`RepositoryFactory`/`EngineFactory`** build each contract per scenario, for external providers.
-- **`plugin.State`** (`pkg/plugin/state.go`) is what a scenario's repository and engine share.
-  - It offers `Set`/`Get`, plus `WithGitRef`/`GitRef`.
-  - The repository records a `GitRef` (branch, commit, merge request, last Git event and its time), and the engine reads it.
-  - `workflow.NewState()` (`memory_based_state.go`) is the in-memory implementation; it stores JSON copies.
+- **The scenario's State** (`pkg/plugin/state.go`) is what a scenario's repository, engine and plugins share, seen through narrow roles:
+  - `Values` (`Get`/`Set`/`Unset`/`Snapshot`): flat values keyed by identifiers (`plugin.ValidKey`), of the placeholder types, last writer wins;
+  - `RepositoryState` adds `WithGitRef`: the repository records a `GitRef` (branch, commit, `MergeRequest{ID, URL}`, last Git event and its time);
+  - `EngineState` adds `WithWorkflow`/`Workflow` (`Workflow{ID, URL}`, recorded by `runs.Tracker` when a run starts or is found) and reads the `GitRef`;
+  - `CIState` is both, for the repository's own CI.
+  - Its one implementation is `internal/integration/state`; the kit's tests use the `MockBased{Values,RepositoryState,EngineState}` mocks.
 - **`tables.go`/`status.go`** hold the tables and the status model. `ReadVariables`/`ReadArtifacts` read the sentence tables for every provider.
 
 ### Integration (`internal/integration`)
 
 The root holds the language and binds it.
 
-- **`grammar.go`** declares every method's sentence (`Sentence*`) in the placeholder notation, such as `job {string} should take at most {duration}`. `helper.go` binds each with `sc.Step(SentenceX.Bind(method))`: `pkg/kit/notation` gives the regular expression and a step function that converts each value to the method's parameter (`time.Duration`, `int`, a named string type…). An action that can pass variables has two sentences, each bound to its own method:
+- **`grammar.go`** declares every method's sentence (`Sentence*`) in the placeholder notation, such as `job {string} should take at most {duration}`. `helper.go` binds each with `sc.Step(b.Bind(SentenceX, method))`, on the scenario's `notation.Binder`: `pkg/kit/notation` gives the regular expression and a step function that converts each value to the method's parameter (`time.Duration`, `int`, a named string type…). An action that can pass variables has two sentences, each bound to its own method:
   - `Sentence<X>`, bound to `<X>`;
   - `Sentence<X>WithVariables`, bound to `<X>WithVariables`, which takes the table.
 - **`helper.go`**: the `Initializer` gives each scenario:
-  - a `workflow.NewState()`;
+  - a `state.State`, sealed except while a step runs;
+  - a `notation.Binder` with the dynamic values' resolver and the State's step scope (`Open`/`Seal`);
   - one `builtin.Driver` from the `builtin.DriverFactory`, bound to every sentence;
   - the plugins' expressions (`plugin.Registry`).
 
   A scenario that cannot be bound fails before its first step, with the cause. With an engine that is not a `GitEngine`, the Git-only sentences fail with `integration.ErrNotGitEngine`.
+- **`state`** is the scenario's State: values cloned in and out, a write while no step runs fails with `plugin.ErrStateSealed`. `RunContext` (`NewRunContext(cfg)`, provided by the graph) is what every scenario of a run reads alike: the parameters, the credential-free configuration view, the repository and the engine. `Data(rc)` gives the templates their namespaces; one not produced yet is absent, so using it fails, naming it.
+- **`dynamic`** is the resolver: `text/template` with `missingkey=error`, the parse tree checked for logic and functions outside the allowed set, parsed templates cached.
 - **`builtin`** holds the built-in providers, compiled in and run in process.
   - `NewFxOptions` provides the Git hosts' clients. Each constructor runs, but only the one `repository.kind` names builds its client, on the graph's `*http.Client`; the other is nil.
   - `driver.go` defines `Driver`: a `workflow.Repository` and a `workflow.Engine` in one value. `newDriverFactory` builds each scenario's driver:
@@ -206,10 +225,10 @@ The root holds the language and binds it.
     - otherwise, the provider's `Repository` paired with Argo (`simpleDriverImplementation`, not a `GitEngine`). The Argo client is built once per run; each scenario gets its own engine.
   - It fails with `builtin.ErrNoRepository` when no repository is configured.
 - **Git providers** (`builtin/gitlab`, `builtin/github`):
-  - `Repository` (`NewRepository(client, state)`, `repository_*.go`) is a `worktree.Worktree` over the provider's `host`, with the client, the `plugin.State` and a private `State`.
+  - `Repository` (`NewRepository(client, state)`, `repository_*.go`) is a `worktree.Worktree` over the provider's `host`, with the client, the `plugin.RepositoryState` and a private `State`.
   - `CI` (`NewCI(client, state)`, `engine_*.go`) is the `workflow.GitEngine`. It embeds `*Repository` and `runs.Core`, read through its `source` and `finder`, so it shares the repository by construction.
   - GitLab holds client-go's `*gl.Client`; GitHub holds go-github's `*gh.Client` (`github.com/google/go-github/v93`).
-- **Argo** (`builtin/argo`) is an engine only (`NewEngine(client, state, refParameter)`).
+- **Argo** (`builtin/argo`) is an engine only (`NewEngine(client, state, refParameter, workflows)`). `workflows` is the UI's URL of the namespace's workflows (`<url>/workflows/<namespace>/`), which a workflow's URL extends.
   - It submits a WorkflowTemplate with the recorded branch or commit SHA in `refParameter`.
   - It reaches the Argo Server's REST API through its own `argo.Client` (`HTTPClient`), because the Go SDK would pull in Kubernetes.
   - Steps are the nodes that run (pods, suspends, retries). A suspend with no duration is a MANUAL step.
@@ -223,7 +242,7 @@ Helpers for any provider, built-in or plugin, so they stay public.
 - **Small helpers**
   - `table.Read` reads a sentence table by its header.
   - `pattern` checks and matches the language's globs, and names branches from them.
-  - `notation` reads a sentence declaration (`Parse`): the anchored regular expression, one capture group per placeholder, and each placeholder's `Type`, which converts the captured text to its Go value (`string`, `int64`, `float64`, `bool`, `time.Duration`, `time.Time`, `Date`, `Size`, a slice, or a `Table`/`DocString` for the block). `{docstring}` and `{table}` capture nothing: they end the declaration and stand for the step's colon. `Bind` gives godog a step function that takes only what godog itself passes (strings and the block) and converts each value for the function bound; a value that doesn't convert (a `{regexp}` that doesn't compile, a `{url}` that isn't absolute) fails the step. A parameter takes a value of its own type or of the same kind (an `int64` to an `int`, a `string` to a named string type); a `*godog.Table`/`*godog.DocString` parameter receives godog's block as is.
+  - `notation` reads a sentence declaration (`Parse`): the anchored regular expression, one capture group per placeholder, and each placeholder's `Type`, which converts the captured text to its Go value (`string`, `int64`, `float64`, `bool`, `time.Duration`, `time.Time`, `Date`, `Size`, a slice, or a `Table`/`DocString` for the block). `{docstring}` and `{table}` capture nothing: they end the declaration and stand for the step's colon. A `Binder` (`NewBinder(resolver, WithStepScope(begin, end))`) gives godog a step function that takes only what godog itself passes (strings and the block), fills each value's templates through the resolver (quoted values after unescaping, table cells and docstrings too) and converts it for the function bound, inside the step scope; a value that doesn't convert (a `{regexp}` that doesn't compile, a `{url}` that isn't absolute) fails the step. A parameter takes a value of its own type or of the same kind (an `int64` to an `int`, a `string` to a named string type); a `*godog.Table`/`*godog.DocString` parameter receives godog's block as is.
   - `watch.Until` polls until a condition holds or the ctx deadline passes.
   - `tracing` sets up OpenTelemetry:
     - **Hecate's side, injected:** the provider (`NewProvider`), the batch processor over the `OTEL_*` exporter (`NewProcessor`), the `Relay` that feeds it (`NewRelay`), and instrumentation on a given provider (`HTTPTransport`, `GRPCClientHandler`).
@@ -257,12 +276,13 @@ An external extension is configured the way Terraform configures a provider.
   - Every operation has one signature, `extension.Operation`: an `OperationRequest` in, an `OperationResponse` out.
   - An `Expression` names an operation by its full gRPC path, so Hecate invokes that path and gRPC routes it.
   - `WithService` serves a Go type's operation methods by reflection. An operation is `func(ctx, Request) (Response, error)`, optionally with the sentence's values as parameters after the `Request`, converted by `notation.Convert`. `Capabilities` refuses a sentence whose operation's parameters can't take its values.
+  - `Request.Input` carries the scenario's values as `*extension.Values` (a snapshot), the `GitRef` and the `Workflow`. An operation's `Set`/`Unset` on them, then its `Response.Changes`, travel back in order as `ValueChange`s; there is no other way to change Hecate's values. The protocol version is 2.
   - Arguments travel as the typed `Argument` message (a `oneof` per placeholder type, `google.protobuf.Duration`/`Timestamp`, `Table` as header plus rows, `DocString` with its media type); `Request.Arguments` holds them decoded, a list as `[]any`.
 - **`internal/integration/plugin`** is Hecate's side. `GrpcBasedExtensionFactory.New` starts the binary, with none of Hecate's environment, then calls its `Configure` RPC (which calls the plugin's Factory). It returns an `Extension` whose `Execute` invokes `Request.Method`.
 - **`GrpcRegistry`** (`registry.go`) is the `plugin.Registry`, built from the declared `plugins`:
   - It resolves each plugin's file when the graph is built.
   - On fx start, it starts every plugin in name order and reads its sentences (`Capabilities`). Each declaration is parsed by `notation`. A sentence claimed twice, a declaration that doesn't parse or a plugin that doesn't start fails the start, after closing the plugins already started. On fx stop, it closes them.
-  - `BindTo` binds each sentence in every scenario. Its step function has the declaration's `StepType` (built with `reflect.MakeFunc`, since godog has no variadic steps); it converts each value to its placeholder's type (`Declaration.Values`) and calls `Execute` with the operation and those values. The response's `Error` fails the step.
+  - `BindTo` binds each sentence in every scenario. Its step function has the declaration's `StepType` (built with `reflect.MakeFunc`, since godog has no variadic steps); it converts each value to its placeholder's type (`Declaration.Values`) and calls `Execute` with the operation, those values and the State's snapshot. It applies the response's changes to the State, in order, before the step ends; then the response's `Error` fails the step.
 - **Plugin traces are relayed through Hecate:**
   - When Hecate records traces, its telemetry provides a `tracing.Relay`. Before `Configure`, the client serves the OTLP `TraceService` on a go-plugin broker ID (`trace_relay.go`) and sends that ID in `ConfigureRequest.trace_broker_id` (0 means traces are off).
   - On the plugin side, `Configure` dials that ID and installs `tracing.Relayed`. Its exporter sends each span as it ends, with no retries, because go-plugin closes the broker before the plugin exits.

@@ -97,6 +97,8 @@ type Change struct {
 type MergeRequest struct {
 	// ID is what the language names it by: GitLab's IID, GitHub's number.
 	ID int64
+	// URL is its web page.
+	URL string
 	// SourceBranch is the branch it merges from.
 	SourceBranch string
 	// Open reports whether it is open; State is the host's word for its state.
@@ -126,7 +128,7 @@ type Config struct {
 // holds one scenario's state, so a scenario gets a new value.
 type Worktree struct {
 	host   Host
-	shared plugin.State
+	shared plugin.RepositoryState
 	cfg    Config
 	// branch is the branch the context named; nil when it named none.
 	branch *branch
@@ -138,8 +140,12 @@ type Worktree struct {
 	committed bool
 }
 
+func (mr MergeRequest) ref() plugin.MergeRequest {
+	return plugin.MergeRequest{ID: mr.ID, URL: mr.URL}
+}
+
 // New returns the Worktree of one scenario on host, recording Git refs in shared.
-func New(host Host, shared plugin.State, cfg Config) *Worktree {
+func New(host Host, shared plugin.RepositoryState, cfg Config) *Worktree {
 	return &Worktree{host: host, shared: shared, cfg: cfg}
 }
 
@@ -202,7 +208,7 @@ func (w *Worktree) MergeRequestIsOpen(ctx context.Context, id int) (context.Cont
 		return ctx, w.errorf(ErrBranchNamed, "%q, so the merge request's source branch cannot be", w.branch.name)
 	}
 	w.mergeRequest = &mr
-	return ctx, w.record(plugin.GitRef{Branch: mr.SourceBranch, MergeRequest: mr.ID})
+	return ctx, w.record(plugin.GitRef{Branch: mr.SourceBranch, MergeRequest: mr.ref()})
 }
 
 // Branch implements `And the branch {{.branch}}`: the scenario works on an existing
@@ -261,7 +267,7 @@ func (w *Worktree) CommitIsPushed(ctx context.Context) (context.Context, error) 
 	}
 	ref := plugin.GitRef{Branch: b.name, SHA: c.SHA, Event: plugin.EventPush, At: c.At}
 	if b.mergeRequest {
-		ref.MergeRequest, ref.Event = w.mergeRequest.ID, plugin.EventMergeRequest
+		ref.MergeRequest, ref.Event = w.mergeRequest.ref(), plugin.EventMergeRequest
 	}
 	return ctx, w.record(ref)
 }
@@ -288,7 +294,7 @@ func (w *Worktree) MergeRequestIsOpenedInto(ctx context.Context, into string) (c
 		return ctx, err //nolint:wrapcheck // the host's own error, already prefixed
 	}
 	w.mergeRequest = &mr
-	return ctx, w.record(plugin.GitRef{Branch: b.name, SHA: mr.SHA, MergeRequest: mr.ID, Event: plugin.EventMergeRequest, At: mr.At})
+	return ctx, w.record(plugin.GitRef{Branch: b.name, SHA: mr.SHA, MergeRequest: mr.ref(), Event: plugin.EventMergeRequest, At: mr.At})
 }
 
 // workingBranch returns the branch the scenario works on: the one the context named,

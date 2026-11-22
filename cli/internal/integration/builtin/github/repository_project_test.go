@@ -7,8 +7,6 @@ import (
 	gh "github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
 
 func TestRepositoryProject(t *testing.T) {
@@ -32,7 +30,7 @@ func TestRepositoryProject(t *testing.T) {
 			if tt.status != 0 {
 				f.on("GET", "", tt.status, map[string]any{"default_branch": "main"})
 			}
-			r := NewRepository(f.client, workflow.NewState())
+			r := NewRepository(f.client, openState(t))
 			ctx := t.Context()
 
 			// Act

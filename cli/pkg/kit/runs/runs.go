@@ -39,6 +39,8 @@ var (
 type Run[ID comparable] struct {
 	ID   ID
 	Name string
+	// URL is its web page.
+	URL string
 }
 
 // Recorder is what every provider does for Tracker. Its errors carry the provider's
@@ -80,7 +82,7 @@ type Tracker[ID comparable, T any] struct {
 	recorder Recorder[ID]
 	// finder is the recorder when it is a Finder; nil when Git events start no run.
 	finder  Finder[ID, T]
-	shared  plugin.State
+	shared  plugin.EngineState
 	negated bool
 	*track[ID, T]
 }
@@ -101,7 +103,7 @@ type track[ID comparable, T any] struct {
 
 // New returns the Tracker of one scenario, recording runs through recorder, which also
 // finds the runs Git events caused when it is a Finder.
-func New[ID comparable, T any](recorder Recorder[ID], shared plugin.State, cfg Config) Tracker[ID, T] {
+func New[ID comparable, T any](recorder Recorder[ID], shared plugin.EngineState, cfg Config) Tracker[ID, T] {
 	finder, _ := recorder.(Finder[ID, T])
 	return Tracker[ID, T]{cfg: cfg, recorder: recorder, finder: finder, shared: shared, track: &track[ID, T]{}}
 }
@@ -133,15 +135,19 @@ func (r Tracker[ID, T]) Selects(name string) bool {
 	return r.workflowName == "" || pattern.Matches(r.workflowName, name)
 }
 
-// Started makes id, a run of the workflow name that an action returned, the run the
-// expectations refer to, and spends the Git event before it. The run is recorded even
-// when it is not of the workflow the scenario uses, which fails the action.
-func (r Tracker[ID, T]) Started(id ID, name string) error {
+// Started makes id, a run of the workflow name at url that an action returned, the run
+// the expectations refer to, and spends the Git event before it. The run is recorded,
+// and becomes the scenario's workflow, even when it is not of the workflow the scenario
+// uses, which fails the action.
+func (r Tracker[ID, T]) Started(id ID, name, url string) error {
 	if err := r.spend(); err != nil {
 		return err
 	}
 	r.run, r.known, r.trigger = id, true, nil
 	r.recorder.Record(id)
+	if err := r.workflow(id, url); err != nil {
+		return err
+	}
 	if !r.Selects(name) {
 		return fmt.Errorf("%s: %w: run %v is of %q, not %q", r.cfg.Prefix, ErrOtherWorkflow, id, name, r.workflowName)
 	}
@@ -197,7 +203,8 @@ func (r Tracker[ID, T]) Current(ctx context.Context) (ID, error) {
 		names[i] = run.Name
 	}
 	var found []ID
-	for _, i := range r.matching(names) {
+	matching := r.matching(names)
+	for _, i := range matching {
 		found = append(found, runs[i].ID)
 	}
 	switch len(found) {
@@ -206,7 +213,7 @@ func (r Tracker[ID, T]) Current(ctx context.Context) (ID, error) {
 	case 1:
 		r.run, r.known, r.trigger = found[0], true, nil
 		r.recorder.Record(found[0])
-		return found[0], nil
+		return found[0], r.workflow(found[0], runs[matching[0]].URL)
 	default:
 		return zero, fmt.Errorf("%s: %w: runs %v", r.cfg.Prefix, ErrAmbiguousWorkflow, found)
 	}
@@ -281,6 +288,14 @@ func (r Tracker[ID, T]) WorkflowShouldBeTriggered(ctx context.Context) error {
 	default:
 		return nil
 	}
+}
+
+// workflow records the run id, at url, as the scenario's workflow.
+func (r Tracker[ID, T]) workflow(id ID, url string) error {
+	if err := r.shared.WithWorkflow(plugin.Workflow{ID: fmt.Sprint(id), URL: url}); err != nil {
+		return fmt.Errorf("%s: %w", r.cfg.Prefix, err)
+	}
+	return nil
 }
 
 // GitRef reads what the repository worked on from the scenario's shared state.

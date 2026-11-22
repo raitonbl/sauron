@@ -10,8 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
 
 const packageJSON = `{"name": "web", "version": "1.0.0"}`
@@ -23,7 +21,7 @@ func newStaterWorktree(t *testing.T) (*Worktree, *MockBasedStater) {
 	h.Test(t)
 	t.Cleanup(func() { h.AssertExpectations(t) })
 	h.On("Require").Return(nil).Maybe()
-	return New(h, workflow.NewState(), Config{Prefix: "acme"}), h
+	return New(h, newState(t), Config{Prefix: "acme"}), h
 }
 
 func TestWorktreeFileIsStagedWith(t *testing.T) {

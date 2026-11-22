@@ -14,6 +14,7 @@ import (
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin/argo"
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin/github"
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin/gitlab"
+	"github.com/delfimarime/hecate/cli/internal/integration/state"
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
 
@@ -100,7 +101,7 @@ func TestNewDriverFactory(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			d, err := factory(workflow.NewState())
+			d, err := factory(openState(t))
 			require.NoError(t, err)
 			tt.want(t, d)
 		})
@@ -148,4 +149,12 @@ func TestNewArgoClient(t *testing.T) {
 			}
 		})
 	}
+}
+
+// openState returns a scenario's State, open as while a step runs.
+func openState(t *testing.T) *state.State {
+	t.Helper()
+	s := state.New()
+	require.NoError(t, s.Open())
+	return s
 }

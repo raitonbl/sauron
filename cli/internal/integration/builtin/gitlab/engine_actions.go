@@ -43,7 +43,7 @@ func (e *CI) startOnBranch(ctx context.Context, variables *godog.Table) (context
 	if err != nil {
 		return ctx, err
 	}
-	return ctx, e.Started(p.ID, p.Name)
+	return ctx, e.Started(p.ID, p.Name, p.WebURL)
 }
 
 // WorkflowIsStartedOnCommit implements `When the workflow is started on the commit`.
@@ -72,7 +72,7 @@ func (e *CI) startOnCommit(ctx context.Context, variables *godog.Table) (context
 	if err != nil {
 		return ctx, err
 	}
-	if err := e.Started(p.ID, p.Name); err != nil {
+	if err := e.Started(p.ID, p.Name, p.WebURL); err != nil {
 		return ctx, err
 	}
 	return ctx, e.CheckHead(p.ID, p.SHA, ref.SHA)
@@ -88,14 +88,14 @@ func (e *CI) WorkflowIsStartedOnMergeRequest(ctx context.Context) (context.Conte
 	if err != nil {
 		return ctx, err
 	}
-	if ref.MergeRequest == 0 {
+	if ref.MergeRequest.ID == 0 {
 		return ctx, ErrNoMergeRequest
 	}
-	p, _, err := e.client.MergeRequests.CreateMergeRequestPipeline(e.state.project.ID, ref.MergeRequest, gl.WithContext(ctx))
+	p, _, err := e.client.MergeRequests.CreateMergeRequestPipeline(e.state.project.ID, ref.MergeRequest.ID, gl.WithContext(ctx))
 	if err != nil {
-		return ctx, fmt.Errorf("gitlab: pipeline of merge request !%d: %w", ref.MergeRequest, err)
+		return ctx, fmt.Errorf("gitlab: pipeline of merge request !%d: %w", ref.MergeRequest.ID, err)
 	}
-	return ctx, e.Started(p.ID, p.Name)
+	return ctx, e.Started(p.ID, p.Name, p.WebURL)
 }
 
 // createPipeline creates a pipeline on branch, with the variables.

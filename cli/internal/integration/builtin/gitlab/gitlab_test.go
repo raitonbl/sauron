@@ -13,6 +13,7 @@ import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 
+	"github.com/delfimarime/hecate/cli/internal/integration/state"
 	"github.com/delfimarime/hecate/cli/pkg/plugin"
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
@@ -25,7 +26,7 @@ const testPipeline int64 = 901
 // action yet, and the mocks behind it.
 func newRepository(t *testing.T) (*Repository, *gltest.TestClient) {
 	tc := gltest.NewTestClient(t)
-	api := NewRepository(tc.Client, workflow.NewState())
+	api := NewRepository(tc.Client, openState(t))
 	api.state.project = testProject
 	return api, tc
 }
@@ -34,7 +35,7 @@ func newRepository(t *testing.T) (*Repository, *gltest.TestClient) {
 // the mocks behind it.
 func newEngine(t *testing.T) (*CI, *gltest.TestClient) {
 	tc := gltest.NewTestClient(t)
-	api := NewCI(tc.Client, workflow.NewState())
+	api := NewCI(tc.Client, openState(t))
 	api.state.project = testProject
 	return api, tc
 }
@@ -43,7 +44,7 @@ func newEngine(t *testing.T) (*CI, *gltest.TestClient) {
 // testPipeline, and the mocks behind it.
 func newWorkflowEngine(t *testing.T) (*CI, *gltest.TestClient) {
 	api, tc := newEngine(t)
-	require.NoError(t, api.Started(testPipeline, ""))
+	require.NoError(t, api.Started(testPipeline, "", ""))
 	api.state.resources = nil // as if an earlier test step had created it
 	return api, tc
 }
@@ -92,7 +93,7 @@ func TestContracts(t *testing.T) {
 	client := gltest.NewTestClient(t).Client
 
 	// Act
-	r, c := NewRepository(client, workflow.NewState()), NewCI(client, workflow.NewState())
+	r, c := NewRepository(client, openState(t)), NewCI(client, openState(t))
 
 	// Assert
 	assert.Implements(t, (*workflow.Repository)(nil), r)
@@ -103,7 +104,7 @@ func TestContracts(t *testing.T) {
 
 func TestCINegatedSharesTheRepository(t *testing.T) {
 	// Arrange
-	c := NewCI(gltest.NewTestClient(t).Client, workflow.NewState())
+	c := NewCI(gltest.NewTestClient(t).Client, openState(t))
 
 	// Act
 	n := c.negated()
@@ -119,7 +120,7 @@ func TestNewRepositoryGivesEachValueItsOwnState(t *testing.T) {
 	client := gltest.NewTestClient(t).Client
 
 	// Act
-	a, b := NewRepository(client, workflow.NewState()), NewRepository(client, workflow.NewState())
+	a, b := NewRepository(client, openState(t)), NewRepository(client, openState(t))
 
 	// Assert
 	require.NotNil(t, a.state)
@@ -127,7 +128,7 @@ func TestNewRepositoryGivesEachValueItsOwnState(t *testing.T) {
 }
 
 func TestEngineNegated(t *testing.T) {
-	positive := NewCI(gltest.NewTestClient(t).Client, workflow.NewState())
+	positive := NewCI(gltest.NewTestClient(t).Client, openState(t))
 	tests := []struct {
 		name   string
 		negate func(*CI) any
@@ -157,7 +158,7 @@ func TestEngineNegated(t *testing.T) {
 
 func TestEngineNegatedOfANegatedValueIsItself(t *testing.T) {
 	// Arrange
-	negated := NewCI(gltest.NewTestClient(t).Client, workflow.NewState()).negated()
+	negated := NewCI(gltest.NewTestClient(t).Client, openState(t)).negated()
 
 	// Act
 	got := negated.negated()
@@ -168,7 +169,7 @@ func TestEngineNegatedOfANegatedValueIsItself(t *testing.T) {
 
 func TestEngineNegatedSharesWhatTheStateRecords(t *testing.T) {
 	// Arrange
-	api := NewCI(gltest.NewTestClient(t).Client, workflow.NewState())
+	api := NewCI(gltest.NewTestClient(t).Client, openState(t))
 	negated := api.negated()
 
 	// Act
@@ -176,4 +177,12 @@ func TestEngineNegatedSharesWhatTheStateRecords(t *testing.T) {
 
 	// Assert
 	assert.Equal(t, []Resource{branch}, api.state.Resources())
+}
+
+// openState returns a scenario's State, open as while a step runs.
+func openState(t *testing.T) *state.State {
+	t.Helper()
+	s := state.New()
+	require.NoError(t, s.Open())
+	return s
 }

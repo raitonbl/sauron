@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/cucumber/godog"
 	"github.com/stretchr/testify/assert"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin"
 	"github.com/delfimarime/hecate/cli/internal/integration/plugin"
+	"github.com/delfimarime/hecate/cli/internal/integration/state"
 	"github.com/delfimarime/hecate/cli/pkg/kit/notation"
 	sharedstate "github.com/delfimarime/hecate/cli/pkg/plugin"
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
@@ -127,8 +129,9 @@ func TestBind(t *testing.T) {
 			steps := recorder{}
 
 			// Act
-			bindToRepository(steps, repository)
-			bindToEngine(steps, engine)
+			b := binder{notation.NewBinder(nil)}
+			bindToRepository(steps, b, repository)
+			bindToEngine(steps, b, engine)
 
 			// Assert
 			want := 0
@@ -159,14 +162,23 @@ func plainEngine() *workflow.MockBasedEngine {
 
 const boundFeature = `Feature: bound
   Scenario: push
-    Given the project "group/x"
+    Given the project "{{ .Parameters.project }}"
     When a commit is pushed
     And the workflow is started on the branch with the variables:
-      | name | value |
-      | ref  | main  |
+      | name | value                    |
+      | ref  | {{ .Parameters.branch }} |
     And the workflow is started on the commit
     Then job "build" should exist
+    And job "build" should take at most {{ .Parameters.limit }}
 `
+
+// rc is the run context of the bound feature, whose parameters it uses.
+var rc = state.RunContext{Parameters: map[string]string{"project": "group/x", "branch": "main", "limit": "5m"}}
+
+// filled matches the variables table of the bound feature, its dynamic value filled.
+func filled(p *godog.Table) bool {
+	return len(p.Rows) == 2 && p.Rows[1].Cells[1].Value == "main"
+}
 
 func TestNewInitializer(t *testing.T) {
 	errBoom := errors.New("boom")
@@ -182,10 +194,11 @@ func TestNewInitializer(t *testing.T) {
 				repo.On("Project", mock.Anything, "group/x").Return(nil, nil).Once()
 				repo.On("CommitIsPushed", mock.Anything).Return(nil, nil).Once()
 				engine := plainEngine()
-				engine.On("WorkflowIsStartedOnBranchWithVariables", mock.Anything, mock.MatchedBy(func(p *godog.Table) bool { return len(p.Rows) == 2 })).Return(nil, nil).Once()
+				engine.On("WorkflowIsStartedOnBranchWithVariables", mock.Anything, mock.MatchedBy(filled)).Return(nil, nil).Once()
 				engine.On("WorkflowIsStartedOnCommit", mock.Anything).Return(nil, nil).Once()
 				engine.On("JobShouldExist", mock.Anything, "build").Return(nil).Once()
-				reg.On("BindTo", mock.Anything).Return(nil)
+				engine.On("JobShouldTakeAtMost", mock.Anything, "build", 5*time.Minute).Return(nil).Once()
+				reg.On("BindTo", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 				return struct {
 					workflow.Repository
 					workflow.Engine
@@ -201,10 +214,11 @@ func TestNewInitializer(t *testing.T) {
 				git := &workflow.MockBasedGitEngine{}
 				git.On("Not").Return(&workflow.MockBasedNegatedEngine{})
 				git.On("NotGit").Return(&workflow.MockBasedNegatedGitEngine{})
-				git.On("WorkflowIsStartedOnBranchWithVariables", mock.Anything, mock.Anything).Return(nil, nil).Once()
+				git.On("WorkflowIsStartedOnBranchWithVariables", mock.Anything, mock.MatchedBy(filled)).Return(nil, nil).Once()
 				git.On("WorkflowIsStartedOnCommit", mock.Anything).Return(nil, nil).Once()
 				git.On("JobShouldExist", mock.Anything, "build").Return(nil).Once()
-				reg.On("BindTo", mock.Anything).Return(nil)
+				git.On("JobShouldTakeAtMost", mock.Anything, "build", 5*time.Minute).Return(nil).Once()
+				reg.On("BindTo", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 				return struct {
 					workflow.Repository
 					workflow.GitEngine
@@ -214,7 +228,7 @@ func TestNewInitializer(t *testing.T) {
 		{
 			name: "no driver",
 			setup: func(reg *plugin.MockBasedRegistry) (builtin.Driver, error) {
-				reg.On("BindTo", mock.Anything).Return(nil)
+				reg.On("BindTo", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 				return nil, errBoom
 			},
 			wantStatus: 1,
@@ -222,7 +236,7 @@ func TestNewInitializer(t *testing.T) {
 		{
 			name: "plugins that cannot bind",
 			setup: func(reg *plugin.MockBasedRegistry) (builtin.Driver, error) {
-				reg.On("BindTo", mock.Anything).Return(errBoom)
+				reg.On("BindTo", mock.Anything, mock.Anything, mock.Anything).Return(errBoom)
 				return struct {
 					workflow.Repository
 					workflow.Engine
@@ -236,9 +250,9 @@ func TestNewInitializer(t *testing.T) {
 			// Arrange
 			registry := &plugin.MockBasedRegistry{}
 			driver, err := tt.setup(registry)
-			drivers := func(sharedstate.State) (builtin.Driver, error) { return driver, err }
+			drivers := func(sharedstate.CIState) (builtin.Driver, error) { return driver, err }
 			suite := godog.TestSuite{
-				ScenarioInitializer: newInitializer(zap.NewNop(), registry, drivers),
+				ScenarioInitializer: newInitializer(zap.NewNop(), registry, drivers, rc),
 				Options: &godog.Options{
 					DefaultContext:  t.Context(),
 					Strict:          true,

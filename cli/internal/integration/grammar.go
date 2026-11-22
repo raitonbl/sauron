@@ -12,11 +12,16 @@ func (s Sentence) Regexp() string {
 	return notation.MustParse(string(s)).Regexp
 }
 
-// Bind returns the regular expression and a step function that converts each value to
-// fn's parameter and calls fn, for sc.Step. fn must match the sentence: the grammar's
-// tests check every method.
-func (s Sentence) Bind(fn any) (string, any) {
-	return notation.MustBind(string(s), fn)
+// binder binds the grammar's sentences with the scenario's notation.Binder.
+type binder struct {
+	*notation.Binder
+}
+
+// Bind returns the regular expression of s and a step function that fills and converts
+// each value to fn's parameter and calls fn, for sc.Step. fn must match the sentence:
+// the grammar's tests check every method.
+func (b binder) Bind(s Sentence, fn any) (string, any) {
+	return b.MustBind(string(s), fn)
 }
 
 // The sentences of Repository.

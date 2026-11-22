@@ -81,7 +81,7 @@ func (e *Engine) submit(ctx context.Context, ref string, variables *godog.Table)
 	if err != nil {
 		return err //nolint:wrapcheck // the client's own error, already prefixed
 	}
-	return e.Started(wf.Metadata.Name, tmpl)
+	return e.Started(wf.Metadata.Name, tmpl, e.workflows+wf.Metadata.Name)
 }
 
 // template returns the one workflow template the scenario uses: the one `using

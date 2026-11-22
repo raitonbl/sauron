@@ -5,12 +5,16 @@ import (
 
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin"
 	"github.com/delfimarime/hecate/cli/internal/integration/plugin"
+	"github.com/delfimarime/hecate/cli/internal/integration/state"
 )
 
 func NewFxOptions() fx.Option {
 	return fx.Options(
 		plugin.NewFxOptions(),
 		builtin.NewFxOptions(),
-		fx.Provide(newInitializer),
+		fx.Provide(
+			newInitializer,
+			state.NewRunContext,
+		),
 	)
 }

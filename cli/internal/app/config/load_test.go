@@ -12,8 +12,9 @@ import (
 )
 
 const (
-	file        = "/etc/hecate.yaml"
-	pluginsFile = "/etc/plugins.yaml"
+	file           = "/etc/hecate.yaml"
+	pluginsFile    = "/etc/plugins.yaml"
+	parametersFile = "/etc/parameters.yaml"
 )
 
 // newFs returns an in-memory filesystem holding the configuration files.
@@ -47,6 +48,7 @@ plugins:
   nexus:
     file: /opt/nexus.plugin
 `), 0o600))
+	require.NoError(t, afero.WriteFile(fs, parametersFile, []byte("parameters:\n  version: 1.0\n"), 0o600))
 	return fs
 }
 
@@ -142,6 +144,17 @@ func TestLoad(t *testing.T) {
 				}, cfg.Plugins)
 			},
 		},
+		{
+			name: "parameters from the environment and the flag, the flag winning",
+			env:  map[string]string{"HECATE_PARAMETER_VERSION": "1.0", "HECATE_PARAMETER_ENV": "dev"},
+			opts: []Option{WithParameters("version=1.2.3", "extra=a=b")},
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Equal(t, map[string]string{"version": "1.2.3", "env": "dev", "extra": "a=b"}, cfg.Parameters)
+			},
+		},
+		{name: "a parameter that is not name=value", opts: []Option{WithParameters("version")}, wantErr: `config: invalid: parameter "version" is not name=value`},
+		{name: "a parameter name that is not a name", opts: []Option{WithParameters("my-version=1")}, wantErr: `config: invalid: parameter "my-version=1"`},
+		{name: "parameters in the file", opts: []Option{WithFile(parametersFile)}, wantErr: "config: invalid: parameters belong to a run"},
 		{name: "a plugin without a file", opts: []Option{WithOverrides("plugins.registry.settings.url=x")}, wantErr: `config: invalid: plugin "registry": file is required`},
 		{name: "missing file", opts: []Option{WithFile("/absent.yaml")}, wantErr: "config: read /absent.yaml"},
 		{name: "override without '='", opts: []Option{WithOverrides("execution.scenario_timeout")}, wantErr: `config: override "execution.scenario_timeout" is not key=value`},

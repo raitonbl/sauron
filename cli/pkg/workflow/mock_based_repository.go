@@ -98,7 +98,7 @@ type MockBasedRepositoryFactory struct {
 	mock.Mock
 }
 
-func (m *MockBasedRepositoryFactory) New(state plugin.State) (Repository, error) {
+func (m *MockBasedRepositoryFactory) New(state plugin.RepositoryState) (Repository, error) {
 	args := m.Called(state)
 	r, _ := args.Get(0).(Repository)
 	return r, args.Error(1)

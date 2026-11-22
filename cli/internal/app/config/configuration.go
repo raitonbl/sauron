@@ -8,6 +8,9 @@ type Configuration struct {
 	Repository Repository        `mapstructure:"repository"`
 	Engines    map[string]Engine `mapstructure:"engines"`
 	EngineName string            `mapstructure:"-"`
+	// Parameters are the test parameters given on the command line, as text. They
+	// belong to one run, never to the configuration file.
+	Parameters map[string]string `mapstructure:"-"`
 	Execution  Execution         `mapstructure:"execution"`
 	// Home is Hecate's own directory, from <APPNAME>_HOME, ~/.<appname> by default; its
 	// plugin/ subdirectory is where relative plugin files are.

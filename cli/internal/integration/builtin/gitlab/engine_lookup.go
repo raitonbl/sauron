@@ -47,7 +47,7 @@ func (f finder) Require() error {
 
 func (finder) Trigger(ref plugin.GitRef) trigger {
 	if ref.Event == plugin.EventMergeRequest {
-		return trigger{mergeRequest: ref.MergeRequest, after: ref.At}
+		return trigger{mergeRequest: ref.MergeRequest.ID, after: ref.At}
 	}
 	return trigger{sha: ref.SHA}
 }
@@ -77,7 +77,7 @@ func (f finder) Find(ctx context.Context, t trigger) ([]runs.Run[int64], error) 
 	}
 	out := make([]runs.Run[int64], 0, len(pipelines))
 	for _, p := range pipelines {
-		out = append(out, runs.Run[int64]{ID: p.ID, Name: p.Name})
+		out = append(out, runs.Run[int64]{ID: p.ID, Name: p.Name, URL: p.WebURL})
 	}
 	return out, nil
 }

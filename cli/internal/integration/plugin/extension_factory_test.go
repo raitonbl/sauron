@@ -44,7 +44,11 @@ func servedFactory() extension.Factory {
 	ext.On("Capabilities", mock.Anything).Return([]extension.Expression{{Pattern: `the image {string} should exist`, Operation: imagePath}}, nil)
 	ext.On("ImageShouldExist", mock.Anything, mock.Anything).Return(func(extension.Request) extension.Response {
 		secret, ok := os.LookupEnv(secretEnv)
-		return extension.Response{Values: map[string]any{"secret": secret, "seen": ok, "otel": os.Getenv(otelEnv)}}
+		return extension.Response{Changes: []extension.Change{
+			{Key: "secret", Value: secret, Action: extension.ActionSet},
+			{Key: "seen", Value: ok, Action: extension.ActionSet},
+			{Key: "otel", Value: os.Getenv(otelEnv), Action: extension.ActionSet},
+		}}
 	}, nil)
 	ext.On("Close").Return(nil)
 	factory := &extension.MockBasedFactory{}
@@ -94,7 +98,11 @@ func TestGrpcBasedExtensionFactoryNew(t *testing.T) {
 			assert.Equal(t, []extension.Expression{{Pattern: `the image {string} should exist`, Operation: imagePath}}, expressions)
 			resp, err := ext.Execute(t.Context(), extension.Request{Method: imagePath})
 			require.NoError(t, err)
-			assert.Equal(t, map[string]any{"secret": "", "seen": false, "otel": ""}, resp.Values, "the plugin inherits nothing of Hecate's environment")
+			assert.Equal(t, []extension.Change{
+				{Key: "secret", Value: "", Action: extension.ActionSet},
+				{Key: "seen", Value: false, Action: extension.ActionSet},
+				{Key: "otel", Value: "", Action: extension.ActionSet},
+			}, resp.Changes, "the plugin inherits nothing of Hecate's environment")
 			// otelgrpc ends the plugin's server span after the response is sent.
 			assert.Eventually(t, func() bool { return slices.Contains(relayed.names(), strings.TrimPrefix(imagePath, "/")) },
 				5*time.Second, 10*time.Millisecond, "the plugin's spans reach Hecate's relay")

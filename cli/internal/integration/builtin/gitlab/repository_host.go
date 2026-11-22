@@ -129,6 +129,7 @@ func toActions(changes []worktree.Change) []*gl.CommitActionOptions {
 func toMergeRequest(mr *gl.MergeRequest) worktree.MergeRequest {
 	return worktree.MergeRequest{
 		ID:           mr.IID,
+		URL:          mr.WebURL,
 		SourceBranch: mr.SourceBranch,
 		Open:         mr.State == "opened",
 		State:        mr.State,

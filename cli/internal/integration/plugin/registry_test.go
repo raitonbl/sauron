@@ -17,8 +17,10 @@ import (
 	"go.uber.org/fx/fxtest"
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
+	"github.com/delfimarime/hecate/cli/internal/integration/state"
 	"github.com/delfimarime/hecate/cli/pkg/extension"
 	"github.com/delfimarime/hecate/cli/pkg/kit/notation"
+	sharedplugin "github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
 func TestNewGrpcRegistry(t *testing.T) {
@@ -251,33 +253,68 @@ func (s steps) Step(expr, stepFunc any) {
 	s[expr.(string)] = stepFunc //nolint:forcetypeassert // the registry passes strings
 }
 
+// openBinder returns a binder that opens and seals shared around each step, as Hecate's.
+func openBinder(shared *state.State) *notation.Binder {
+	return notation.NewBinder(nil, notation.WithStepScope(shared.Open, shared.Seal))
+}
+
 func TestGrpcRegistryBindTo(t *testing.T) {
 	errBoom, errFailed := errors.New("boom"), errors.New("the image does not exist")
 	const declaration = `the image {string} should exist in registry {string}`
 	const pattern = `^the image "((?:[^"\\]|\\.)*)" should exist in registry "((?:[^"\\]|\\.)*)"$`
+	ref := sharedplugin.GitRef{Branch: "main", SHA: "abc"}
+	workflow := sharedplugin.Workflow{ID: "42", URL: "https://ci/42"}
 	tests := []struct {
-		name    string
-		resp    extension.Response
-		err     error
-		wantErr error
+		name       string
+		resp       extension.Response
+		err        error
+		wantErr    error
+		wantMsg    string
+		wantValues map[string]any
 	}{
-		{name: "the sentence holds"},
-		{name: "the sentence fails", resp: extension.Response{Error: errFailed}, wantErr: errFailed},
-		{name: "the plugin cannot check it", err: errBoom, wantErr: errBoom},
+		{name: "the sentence holds", wantValues: map[string]any{"tag": "1.0"}},
+		{name: "the sentence fails", resp: extension.Response{Error: errFailed}, wantErr: errFailed, wantValues: map[string]any{"tag": "1.0"}},
+		{name: "the plugin cannot check it", err: errBoom, wantErr: errBoom, wantValues: map[string]any{"tag": "1.0"}},
+		{
+			name: "its changes are applied in order",
+			resp: extension.Response{Changes: []extension.Change{
+				{Key: "digest", Value: "sha256:1", Action: extension.ActionSet},
+				{Key: "tag", Action: extension.ActionUnset},
+				{Key: "size", Value: int64(3), Action: extension.ActionSet},
+			}},
+			wantValues: map[string]any{"digest": "sha256:1", "size": int64(3)},
+		},
+		{
+			name:       "a change with a key that is not a name fails the step",
+			resp:       extension.Response{Changes: []extension.Change{{Key: "my-key", Value: "x", Action: extension.ActionSet}}},
+			wantErr:    sharedplugin.ErrKey,
+			wantMsg:    `plugin "registry"`,
+			wantValues: map[string]any{"tag": "1.0"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
+			shared := state.New()
+			require.NoError(t, shared.Open())
+			require.NoError(t, shared.Set("tag", "1.0"))
+			require.NoError(t, shared.WithGitRef(ref))
+			require.NoError(t, shared.WithWorkflow(workflow))
+			shared.Seal()
 			ext := &MockBasedExtension{}
-			ext.On("Execute", mock.Anything, extension.Request{Method: "/acme.v1.Registry/ImageShouldExist", Arguments: []any{"x:1", "internal"}}).Return(tt.resp, tt.err).Once()
+			ext.On("Execute", mock.Anything, extension.Request{
+				Input:     extension.Input{Values: extension.NewValues(map[string]any{"tag": "1.0"}), GitRef: &ref, Workflow: &workflow},
+				Method:    "/acme.v1.Registry/ImageShouldExist",
+				Arguments: []any{"x:1", "internal"},
+			}).Return(tt.resp, tt.err).Once()
 			r := &GrpcRegistry{expressions: []expression{{
-				Pattern: declaration, Operation: "/acme.v1.Registry/ImageShouldExist",
-				plugin: "registry", ext: ext, declaration: notation.MustParse(declaration),
+				Expression: extension.Expression{Pattern: declaration, Operation: "/acme.v1.Registry/ImageShouldExist"},
+				plugin:     "registry", ext: ext, declaration: notation.MustParse(declaration),
 			}}}
 			bound := steps{}
 
 			// Act
-			r.bind(bound)
+			r.bind(bound, openBinder(shared), shared)
 			stepFunc, ok := bound[pattern].(func(context.Context, string, string) (context.Context, error))
 			require.True(t, ok, "got %T", bound[pattern])
 			ctx, err := stepFunc(t.Context(), "x:1", "internal")
@@ -286,12 +323,44 @@ func TestGrpcRegistryBindTo(t *testing.T) {
 			assert.Equal(t, t.Context(), ctx)
 			if tt.wantErr != nil {
 				assert.ErrorIs(t, err, tt.wantErr)
+				assert.ErrorContains(t, err, tt.wantMsg)
 			} else {
 				assert.NoError(t, err)
 			}
+			values, err := shared.Snapshot()
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantValues, values)
+			assert.ErrorIs(t, shared.Set("late", "x"), sharedplugin.ErrStateSealed, "sealed once the step ends")
 			ext.AssertExpectations(t)
 		})
 	}
+}
+
+func TestGrpcRegistryBindToBeforeAnyAction(t *testing.T) {
+	// Arrange
+	const declaration = `the image {string} should exist`
+	shared := state.New()
+	ext := &MockBasedExtension{}
+	ext.On("Execute", mock.Anything, extension.Request{
+		Input:     extension.Input{Values: extension.NewValues(map[string]any{})},
+		Method:    "/acme.v1.Registry/ImageShouldExist",
+		Arguments: []any{"x:1"},
+	}).Return(extension.Response{}, nil).Once()
+	d := notation.MustParse(declaration)
+	r := &GrpcRegistry{expressions: []expression{{
+		Expression: extension.Expression{Pattern: declaration, Operation: "/acme.v1.Registry/ImageShouldExist"},
+		plugin:     "registry", ext: ext, declaration: d,
+	}}}
+	bound := steps{}
+
+	// Act
+	r.bind(bound, openBinder(shared), shared)
+	stepFunc, _ := bound[d.Regexp].(func(context.Context, string) (context.Context, error))
+	_, err := stepFunc(t.Context(), "x:1")
+
+	// Assert
+	require.NoError(t, err)
+	ext.AssertExpectations(t)
 }
 
 func write(t *testing.T, path string, perm os.FileMode) {
@@ -308,7 +377,7 @@ func TestGrpcRegistryBindToSendsTypedValues(t *testing.T) {
 		{Cells: []*messages.PickleTableCell{{Value: "internal"}}},
 	}}
 	ext := &MockBasedExtension{}
-	ext.On("Execute", mock.Anything, extension.Request{Method: "/acme.v1.Registry/ImageShouldBeAtMost", Arguments: []any{
+	ext.On("Execute", mock.Anything, extension.Request{Input: extension.Input{Values: extension.NewValues(map[string]any{})}, Method: "/acme.v1.Registry/ImageShouldBeAtMost", Arguments: []any{
 		"x:1", notation.Size(1_500_000), notation.Table{Header: []string{"registry"}, Rows: [][]string{{"internal"}}},
 	}}).Return(extension.Response{}, nil).Once()
 	d := notation.MustParse(declaration)
@@ -319,7 +388,8 @@ func TestGrpcRegistryBindToSendsTypedValues(t *testing.T) {
 	bound := steps{}
 
 	// Act
-	r.bind(bound)
+	shared := state.New()
+	r.bind(bound, openBinder(shared), shared)
 	stepFunc, ok := bound[d.Regexp].(func(context.Context, string, string, *godog.Table) (context.Context, error))
 	require.True(t, ok, "got %T", bound[d.Regexp])
 	_, err := stepFunc(t.Context(), "x:1", "1.5MB", table)
@@ -340,7 +410,8 @@ func TestGrpcRegistryBindToFailsAValueThatDoesNotConvert(t *testing.T) {
 	bound := steps{}
 
 	// Act
-	r.bind(bound)
+	shared := state.New()
+	r.bind(bound, openBinder(shared), shared)
 	stepFunc, _ := bound[d.Regexp].(func(context.Context, string) (context.Context, error))
 	_, err := stepFunc(t.Context(), "(unclosed")
 

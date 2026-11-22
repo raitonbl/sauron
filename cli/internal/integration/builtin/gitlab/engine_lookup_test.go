@@ -77,7 +77,7 @@ func TestFinderTrigger(t *testing.T) {
 		{name: "a push, by its commit", ref: plugin.GitRef{Branch: "develop", SHA: testSHA, Event: plugin.EventPush, At: opened}, want: trigger{sha: testSHA}},
 		{
 			name: "a merge request event, by its merge request and time",
-			ref:  plugin.GitRef{Branch: "feature", SHA: testSHA, MergeRequest: 12, Event: plugin.EventMergeRequest, At: opened},
+			ref:  plugin.GitRef{Branch: "feature", SHA: testSHA, MergeRequest: plugin.MergeRequest{ID: 12}, Event: plugin.EventMergeRequest, At: opened},
 			want: trigger{mergeRequest: 12, after: opened},
 		},
 	}

@@ -131,22 +131,58 @@ message DocString {
 
 // OperationResponse is what every operation returns.
 message OperationResponse {
-  Input input = 1;
+  reserved 1;
+  reserved "input";
   // Why the check failed; empty when it held.
   string error = 2;
+  // What the operation did to the scenario's shared values, in order. Hecate applies
+  // them before the step ends.
+  repeated ValueChange changes = 3;
 }
 
+// ValueChange is one change an operation made to the scenario's shared values.
+message ValueChange {
+  enum Action {
+    ACTION_UNSPECIFIED = 0;
+    ACTION_SET = 1;
+    ACTION_UNSET = 2;
+  }
+  // A name of letters, digits and underscores that does not start with a digit.
+  string key = 1;
+  // The value set; unset for ACTION_UNSET. A placeholder's type, never a table or a
+  // doc string.
+  Argument value = 2;
+  Action action = 3;
+}
+
+// Input is what an operation sees of its scenario.
 message Input {
-  google.protobuf.Struct values = 1;
-  google.protobuf.Struct configuration = 2;
+  reserved 2;
+  reserved "configuration";
+  // The scenario's shared values, each of a placeholder's type.
+  map<string, Argument> values = 1;
   // Unset before the repository recorded any.
   GitRef git_ref = 3;
+  // Unset before an action started or caused a workflow.
+  Workflow workflow = 4;
 }
 
 message GitRef {
+  reserved 3;
   string branch = 1;
   string sha = 2;
-  int64 merge_request = 3;
   string event = 4;
   google.protobuf.Timestamp at = 5;
+  // Unset when the scenario has no merge request.
+  MergeRequest merge_request = 6;
+}
+
+message MergeRequest {
+  int64 id = 1;
+  string url = 2;
+}
+
+message Workflow {
+  string id = 1;
+  string url = 2;
 }

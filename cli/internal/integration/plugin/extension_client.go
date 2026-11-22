@@ -108,7 +108,11 @@ func (c *extensionClient) Execute(ctx context.Context, req extension.Request) (e
 	if err := c.conn.Invoke(ctx, req.Method, in, out); err != nil {
 		return extension.Response{}, fmt.Errorf("plugin: %s: %w", req.Method, err)
 	}
-	return extension.DecodeResponse(out), nil
+	resp, err := extension.DecodeResponse(out)
+	if err != nil {
+		return extension.Response{}, fmt.Errorf("plugin: %s: %w", req.Method, err)
+	}
+	return resp, nil
 }
 
 // Close stops the plugin process.

@@ -8,12 +8,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/delfimarime/hecate/cli/pkg/extension/extensionpb"
 	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
 func TestEncodeRequest(t *testing.T) {
 	at := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
 	const path = "/acme.registry.v1.RegistryService/ImageShouldExist"
+	ref := &plugin.GitRef{Branch: "main", SHA: "abc", MergeRequest: plugin.MergeRequest{ID: 7, URL: "https://git/mr/7"}, Event: plugin.EventPush, At: at}
+	workflow := &plugin.Workflow{ID: "42", URL: "https://ci/42"}
 	tests := []struct {
 		name    string
 		req     Request
@@ -22,17 +25,25 @@ func TestEncodeRequest(t *testing.T) {
 	}{
 		{
 			name: "input and arguments round-trip; the method is the path",
-			req:  Request{Method: "ignored", Arguments: []any{"x:1.0", 3}, Input: Input{Values: map[string]any{"tag": "1.0"}, Configuration: map[string]any{"registry": "nexus"}, GitRef: &plugin.GitRef{Branch: "main", SHA: "abc", MergeRequest: 7, Event: plugin.EventPush, At: at}}},
-			want: Request{Method: path, Arguments: []any{"x:1.0", int64(3)}, Input: Input{Values: map[string]any{"tag": "1.0"}, Configuration: map[string]any{"registry": "nexus"}, GitRef: &plugin.GitRef{Branch: "main", SHA: "abc", MergeRequest: 7, Event: plugin.EventPush, At: at}}},
+			req: Request{Method: "ignored", Arguments: []any{"x:1.0", 3}, Input: Input{
+				Values: NewValues(map[string]any{"tag": "1.0", "limit": 5 * time.Minute}), GitRef: ref, Workflow: workflow,
+			}},
+			want: Request{Method: path, Arguments: []any{"x:1.0", int64(3)}, Input: Input{
+				Values: NewValues(map[string]any{"tag": "1.0", "limit": 5 * time.Minute}), GitRef: ref, Workflow: workflow,
+			}},
+		},
+		{
+			name: "a Git ref without a merge request",
+			req:  Request{Input: Input{GitRef: &plugin.GitRef{Branch: "main"}}},
+			want: Request{Method: path, Input: Input{Values: NewValues(map[string]any{}), GitRef: &plugin.GitRef{Branch: "main"}}},
 		},
 		{
 			name: "nothing yet",
 			req:  Request{},
-			want: Request{Method: path, Input: Input{Values: map[string]any{}, Configuration: map[string]any{}}},
+			want: Request{Method: path, Input: Input{Values: NewValues(map[string]any{})}},
 		},
 		{name: "an argument that is no placeholder's value", req: Request{Arguments: []any{make(chan int)}}, wantErr: true},
-		{name: "values that are not JSON", req: Request{Input: Input{Values: map[string]any{"ch": make(chan int)}}}, wantErr: true},
-		{name: "configuration that is not JSON", req: Request{Input: Input{Configuration: map[string]any{"ch": make(chan int)}}}, wantErr: true},
+		{name: "a value that is no placeholder's value", req: Request{Input: Input{Values: NewValues(map[string]any{"ch": make(chan int)})}}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -58,19 +69,28 @@ func TestEncodeResponse(t *testing.T) {
 		name    string
 		resp    Response
 		want    Response
-		wantErr bool
+		wantErr string
 	}{
 		{
-			name: "a check that holds",
-			resp: Response{Input: Input{Values: map[string]any{"digest": "sha256:1"}}},
-			want: Response{Input: Input{Values: map[string]any{"digest": "sha256:1"}, Configuration: map[string]any{}}},
+			name: "a check that holds, with its changes in order",
+			resp: Response{Changes: []Change{
+				{Key: "digest", Value: "sha256:1", Action: ActionSet},
+				{Key: "limit", Value: time.Minute, Action: ActionSet},
+				{Key: "tag", Action: ActionUnset},
+			}},
+			want: Response{Changes: []Change{
+				{Key: "digest", Value: "sha256:1", Action: ActionSet},
+				{Key: "limit", Value: time.Minute, Action: ActionSet},
+				{Key: "tag", Action: ActionUnset},
+			}},
 		},
 		{
 			name: "a check that fails",
 			resp: Response{Error: errors.New("no such image")},
-			want: Response{Input: Input{Values: map[string]any{}, Configuration: map[string]any{}}, Error: errors.New("no such image")},
+			want: Response{Error: errors.New("no such image")},
 		},
-		{name: "values that are not JSON", resp: Response{Input: Input{Values: map[string]any{"ch": make(chan int)}}}, wantErr: true},
+		{name: "a value that is no placeholder's value", resp: Response{Changes: []Change{{Key: "ch", Value: make(chan int), Action: ActionSet}}}, wantErr: `change 0 ("ch")`},
+		{name: "a change with no action", resp: Response{Changes: []Change{{Key: "x"}}}, wantErr: "no action"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -81,12 +101,25 @@ func TestEncodeResponse(t *testing.T) {
 			got, err := EncodeResponse(resp)
 
 			// Assert
-			if tt.wantErr {
-				require.Error(t, err)
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, DecodeResponse(got))
+			decoded, err := DecodeResponse(got)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, decoded)
 		})
 	}
+}
+
+func TestDecodeResponseRefusesAnUnknownAction(t *testing.T) {
+	// Arrange
+	resp := &extensionpb.OperationResponse{Changes: []*extensionpb.ValueChange{{Key: "x"}}}
+
+	// Act
+	_, err := DecodeResponse(resp)
+
+	// Assert
+	assert.ErrorContains(t, err, `change 0 ("x"): unknown action`)
 }

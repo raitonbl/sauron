@@ -108,7 +108,7 @@ func (e *CI) dispatch(ctx context.Context, branch, sha string, variables *godog.
 		return 0, fmt.Errorf("github: dispatch %q on %q: %w", wf.GetName(), branch, err)
 	}
 	if run := details.GetWorkflowRunID(); run != 0 {
-		return run, e.Started(run, wf.GetName())
+		return run, e.Started(run, wf.GetName(), details.GetHTMLURL())
 	}
 	t := trigger{event: eventDispatch, sha: sha, branch: branch, workflow: wf.GetID(), after: sent.Add(-dispatchSlack)}
 	return 0, e.Expect(t)

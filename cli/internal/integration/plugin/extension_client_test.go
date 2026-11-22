@@ -226,7 +226,8 @@ func TestExtensionClientCapabilities(t *testing.T) {
 
 func TestExtensionClientExecute(t *testing.T) {
 	at := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
-	ref := &pluginapi.GitRef{Branch: "release/1", SHA: "abc", MergeRequest: 7, Event: pluginapi.EventPush, At: at}
+	ref := &pluginapi.GitRef{Branch: "release/1", SHA: "abc", MergeRequest: pluginapi.MergeRequest{ID: 7}, Event: pluginapi.EventPush, At: at}
+	workflow := &pluginapi.Workflow{ID: "42", URL: "https://ci/42"}
 	tests := []struct {
 		name     string
 		req      extension.Request
@@ -236,13 +237,17 @@ func TestExtensionClientExecute(t *testing.T) {
 		wantErr  bool
 	}{
 		{
-			name: "the operation at the path receives the request; its response comes back",
-			req:  extension.Request{Method: imagePath, Arguments: []any{"x:1.0", "nexus"}, Input: extension.Input{Values: map[string]any{"tag": "1.0"}, Configuration: map[string]any{"registry": "nexus"}, GitRef: ref}},
+			name: "the operation at the path receives the request; its changes come back",
+			req:  extension.Request{Method: imagePath, Arguments: []any{"x:1.0", "nexus"}, Input: extension.Input{Values: extension.NewValues(map[string]any{"tag": "1.0"}), GitRef: ref, Workflow: workflow}},
 			setup: func(e *registry) {
-				e.On("ImageShouldExist", mock.Anything, extension.Request{Method: imagePath, Arguments: []any{"x:1.0", "nexus"}, Values: map[string]any{"tag": "1.0"}, Configuration: map[string]any{"registry": "nexus"}, GitRef: ref}).
-					Return(extension.Response{Values: map[string]any{"digest": "sha256:1"}, GitRef: ref}, nil)
+				e.On("ImageShouldExist", mock.Anything, extension.Request{Method: imagePath, Arguments: []any{"x:1.0", "nexus"}, Input: extension.Input{Values: extension.NewValues(map[string]any{"tag": "1.0"}), GitRef: ref, Workflow: workflow}}).
+					Run(func(args mock.Arguments) {
+						req := args.Get(1).(extension.Request) //nolint:forcetypeassert // the operation's request
+						_ = req.Values.Set("digest", "sha256:1")
+					}).
+					Return(extension.Response{}, nil)
 			},
-			want: extension.Response{Input: extension.Input{Values: map[string]any{"digest": "sha256:1"}, Configuration: map[string]any{}, GitRef: ref}},
+			want: extension.Response{Changes: []extension.Change{{Key: "digest", Value: "sha256:1", Action: extension.ActionSet}}},
 		},
 		{
 			name: "a check that fails",
@@ -250,7 +255,7 @@ func TestExtensionClientExecute(t *testing.T) {
 			setup: func(e *registry) {
 				e.On("ImageShouldExist", mock.Anything, mock.Anything).Return(extension.Response{Error: errors.New("no such image")}, nil)
 			},
-			want: extension.Response{Input: extension.Input{Values: map[string]any{}, Configuration: map[string]any{}}, Error: errors.New("no such image")},
+			want: extension.Response{Error: errors.New("no such image")},
 		},
 		{
 			name: "the operation errs",

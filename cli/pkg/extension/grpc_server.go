@@ -129,10 +129,12 @@ func (s *grpcServer) operate(ctx context.Context, path, name string, in *extensi
 	if err != nil {
 		return nil, err
 	}
-	resp, err := operation(ctx, ext, name, DecodeRequest(path, in))
+	req := DecodeRequest(path, in)
+	resp, err := operation(ctx, ext, name, req)
 	if err != nil {
 		return nil, status.Error(codes.Unknown, err.Error())
 	}
+	resp.Changes = append(req.Values.Changes(), resp.Changes...)
 	out, err := EncodeResponse(resp)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())

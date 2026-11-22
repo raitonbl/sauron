@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/delfimarime/hecate/cli/internal/integration/state"
 	"github.com/delfimarime/hecate/cli/pkg/plugin"
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
@@ -38,13 +39,13 @@ func newEngine(t *testing.T) (*Engine, *MockBasedClient) {
 	c := &MockBasedClient{}
 	c.Test(t)
 	t.Cleanup(func() { c.AssertExpectations(t) })
-	return NewEngine(c, workflow.NewState(), testRef), c
+	return NewEngine(c, openState(t), testRef, "https://argo.local/workflows/ci/"), c
 }
 
 // newWorkflowEngine returns an Engine whose scenario submitted testWorkflow.
 func newWorkflowEngine(t *testing.T) (*Engine, *MockBasedClient) {
 	e, c := newEngine(t)
-	require.NoError(t, e.Started(testWorkflow, ""))
+	require.NoError(t, e.Started(testWorkflow, "", ""))
 	e.state.resources = nil // as if an earlier test step had created it
 	return e, c
 }
@@ -59,7 +60,9 @@ func using(t *testing.T, e *Engine, name string) {
 // recordRef records ref in the engine's shared state, as a repository does.
 func recordRef(t *testing.T, e *Engine, ref plugin.GitRef) {
 	t.Helper()
-	require.NoError(t, e.shared.WithGitRef(ref))
+	s, ok := e.shared.(*state.State)
+	require.True(t, ok)
+	require.NoError(t, s.WithGitRef(ref))
 }
 
 // inBubble runs f on a fake clock, with a ctx that ends after a minute, so watches
@@ -175,4 +178,12 @@ func TestEngineIgnoresGitEvents(t *testing.T) {
 	require.NoError(t, err)
 	name, _ := e.Known()
 	assert.Equal(t, testWorkflow, name, "a push submits no workflow")
+}
+
+// openState returns a scenario's State, open as while a step runs.
+func openState(t *testing.T) *state.State {
+	t.Helper()
+	s := state.New()
+	require.NoError(t, s.Open())
+	return s
 }

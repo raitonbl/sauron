@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,7 +54,7 @@ func TestBind(t *testing.T) {
 			want: []any{42, status("OPEN")},
 		},
 		{
-			name:        "godog's own table as is",
+			name:        "godog's own table",
 			declaration: "the jobs should be {table}",
 			fn: func(_ context.Context, jobs *godog.Table) error {
 				got = []any{jobs}
@@ -110,7 +112,7 @@ func TestBind(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			got = nil
-			_, step, err := Bind(tt.declaration, tt.fn)
+			_, step, err := NewBinder(nil).Bind(tt.declaration, tt.fn)
 			require.NoError(t, err)
 			in := []any{t.Context()}
 
@@ -151,7 +153,7 @@ func TestBindRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			_, _, err := Bind(tt.declaration, tt.fn)
+			_, _, err := NewBinder(nil).Bind(tt.declaration, tt.fn)
 
 			// Assert
 			assert.ErrorContains(t, err, tt.wantErr)
@@ -159,11 +161,214 @@ func TestBindRefuses(t *testing.T) {
 	}
 }
 
-func TestMustBind(t *testing.T) {
-	expr, step := MustBind("a commit is pushed", func(context.Context) error { return nil })
+func TestBinderMustBind(t *testing.T) {
+	b := NewBinder(nil)
+	expr, step := b.MustBind("a commit is pushed", func(context.Context) error { return nil })
 	assert.Equal(t, "^a commit is pushed$", expr)
 	assert.NotNil(t, step)
-	assert.Panics(t, func() { MustBind("a commit is pushed", 42) })
+	assert.Panics(t, func() { b.MustBind("a commit is pushed", 42) })
+}
+
+// resolver fills {{ .k }} with values[k], and fails a template it does not know.
+func resolver(values map[string]string) Resolver {
+	return func(_ context.Context, text string) (string, error) {
+		for k, v := range values {
+			text = strings.ReplaceAll(text, "{{ ."+k+" }}", v)
+		}
+		if strings.Contains(text, "{{") {
+			return "", errors.New("no value")
+		}
+		return text, nil
+	}
+}
+
+func TestBinderFills(t *testing.T) {
+	table := &godog.Table{Rows: []*messages.PickleTableRow{
+		{Cells: []*messages.PickleTableCell{{Value: "name"}, {Value: "value"}}},
+		{Cells: []*messages.PickleTableCell{{Value: "ref"}, {Value: "{{ .branch }}"}}},
+	}}
+	filled := &godog.Table{Rows: []*messages.PickleTableRow{
+		{Cells: []*messages.PickleTableCell{{Value: "name"}, {Value: "value"}}},
+		{Cells: []*messages.PickleTableCell{{Value: "ref"}, {Value: "main"}}},
+	}}
+	values := map[string]string{"job": "build", "limit": "5m", "branch": "main", "sha": "abc", "pattern": `a"b`}
+	var got []any
+	tests := []struct {
+		name        string
+		declaration string
+		text        string
+		fn          any
+		args        []any
+		want        []any
+		wantErr     string
+	}{
+		{
+			name:        "a quoted value and a bare duration",
+			declaration: "job {string} should take at most {duration}",
+			text:        `job "{{ .job }}" should take at most {{ .limit }}`,
+			fn: func(_ context.Context, job string, limit time.Duration) error {
+				got = []any{job, limit}
+				return nil
+			},
+			want: []any{"build", 5 * time.Minute},
+		},
+		{
+			name:        "filled after the quotes' escapes are removed",
+			declaration: "log should contain {string}",
+			text:        `log should contain "built {{ .sha }}"`,
+			fn: func(_ context.Context, text string) error {
+				got = []any{text}
+				return nil
+			},
+			want: []any{"built abc"},
+		},
+		{
+			name:        "a filled value is still checked",
+			declaration: "log should match {regexp}",
+			text:        `log should match "({{ .job }}"`,
+			fn:          func(context.Context, string) error { return nil },
+			wantErr:     `{regexp} "({{ .job }}"`,
+		},
+		{
+			name:        "each table cell, godog's own table included",
+			declaration: "started with the variables {table}",
+			fn: func(_ context.Context, vars *godog.Table) error {
+				got = []any{vars}
+				return nil
+			},
+			args: []any{table},
+			want: []any{filled},
+		},
+		{
+			name:        "the doc string",
+			declaration: "the file {string} is staged with {docstring}",
+			fn: func(_ context.Context, path string, doc DocString) error {
+				got = []any{path, doc}
+				return nil
+			},
+			args: []any{"VERSION", &godog.DocString{Content: "{{ .sha }}"}},
+			want: []any{"VERSION", DocString{Content: "abc"}},
+		},
+		{
+			name:        "a value it cannot fill fails the step",
+			declaration: "job {string}",
+			fn:          func(context.Context, string) error { return nil },
+			args:        []any{"{{ .missing }}"},
+			wantErr:     "no value",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			got = nil
+			expr, step, err := NewBinder(resolver(values)).Bind(tt.declaration, tt.fn)
+			require.NoError(t, err)
+			args := tt.args
+			if tt.text != "" {
+				m := regexp.MustCompile(expr).FindStringSubmatch(tt.text)
+				require.NotNil(t, m, "%q does not match %q", tt.text, expr)
+				for _, c := range m[1:] {
+					args = append(args, c)
+				}
+			}
+
+			// Act
+			out := callStep(step, append([]any{t.Context()}, args...))
+
+			// Assert
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, out[1].(error), tt.wantErr)
+				return
+			}
+			assert.Nil(t, out[1])
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestBinderStepScope(t *testing.T) {
+	errBoom := errors.New("boom")
+	tests := []struct {
+		name     string
+		beginErr error
+		fn       any
+		args     []any
+		want     []string
+		wantErr  error
+	}{
+		{name: "around the function", fn: func(context.Context, string) error { return nil }, args: []any{"x"}, want: []string{"begin", "fill", "call", "end"}},
+		{name: "ends after a failure", fn: func(context.Context, string) error { return errBoom }, args: []any{"x"}, want: []string{"begin", "fill", "call", "end"}, wantErr: errBoom},
+		{name: "ends after a value that does not fill", fn: func(context.Context, string) error { return nil }, args: []any{"{{"}, want: []string{"begin", "fill", "end"}, wantErr: errBoom},
+		{name: "a begin that fails fails the step", beginErr: errBoom, fn: func(context.Context, string) error { return nil }, args: []any{"x"}, want: []string{"begin"}, wantErr: errBoom},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			var events []string
+			resolve := func(_ context.Context, text string) (string, error) {
+				events = append(events, "fill")
+				if text == "{{" {
+					return "", errBoom
+				}
+				return text, nil
+			}
+			b := NewBinder(resolve, WithStepScope(
+				func() error { events = append(events, "begin"); return tt.beginErr },
+				func() { events = append(events, "end") },
+			))
+			fn := reflect.ValueOf(tt.fn)
+			_, step := b.MustBind("job {string}", reflect.MakeFunc(fn.Type(), func(in []reflect.Value) []reflect.Value {
+				events = append(events, "call")
+				return fn.Call(in)
+			}).Interface())
+
+			// Act
+			out := callStep(step, append([]any{t.Context()}, tt.args...))
+
+			// Assert
+			assert.Equal(t, tt.want, events)
+			err, _ := out[1].(error)
+			assert.ErrorIs(t, err, tt.wantErr)
+		})
+	}
+}
+
+func TestBinderStepFunc(t *testing.T) {
+	errBoom := errors.New("boom")
+	tests := []struct {
+		name    string
+		args    []any
+		fnErr   error
+		want    []any
+		wantErr string
+	}{
+		{name: "the values, filled and converted", args: []any{"{{ .job }}", "{{ .limit }}"}, want: []any{"build", 5 * time.Minute}},
+		{name: "the function's error", args: []any{"x", "1m"}, fnErr: errBoom, want: []any{"x", time.Minute}, wantErr: "boom"},
+		{name: "a value that does not fill", args: []any{"{{ .missing }}", "1m"}, wantErr: "no value"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			var got []any
+			b := NewBinder(resolver(map[string]string{"job": "build", "limit": "5m"}))
+			step := b.StepFunc(MustParse("job {string} should take at most {duration}"), func(_ context.Context, values []any) error {
+				got = values
+				return tt.fnErr
+			})
+
+			// Act
+			out := callStep(step, append([]any{t.Context()}, tt.args...))
+
+			// Assert
+			assert.Equal(t, t.Context(), out[0])
+			assert.Equal(t, tt.want, got)
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, out[1].(error), tt.wantErr)
+				return
+			}
+			assert.Nil(t, out[1])
+		})
+	}
 }
 
 func TestCheck(t *testing.T) {

@@ -128,7 +128,7 @@ type MockBasedEngineFactory struct {
 	mock.Mock
 }
 
-func (m *MockBasedEngineFactory) New(state plugin.State) (Engine, error) {
+func (m *MockBasedEngineFactory) New(state plugin.EngineState) (Engine, error) {
 	args := m.Called(state)
 	e, _ := args.Get(0).(Engine)
 	return e, args.Error(1)

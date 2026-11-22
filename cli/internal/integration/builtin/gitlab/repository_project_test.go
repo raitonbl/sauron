@@ -4,7 +4,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	gl "gitlab.com/gitlab-org/api/client-go"
@@ -30,7 +29,7 @@ func TestRepositoryProject(t *testing.T) {
 			// Arrange
 			tc := gltest.NewTestClient(t)
 			tc.MockProjects.EXPECT().GetProject("group/x", nil, gomock.Any()).Return(tt.project, &gl.Response{}, tt.err)
-			api := NewRepository(tc.Client, workflow.NewState())
+			api := NewRepository(tc.Client, openState(t))
 			ctx := t.Context()
 
 			// Act

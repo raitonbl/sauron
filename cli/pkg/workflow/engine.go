@@ -8,7 +8,7 @@ import (
 	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
-type EngineFactory func(plugin.State) (Engine, error)
+type EngineFactory func(plugin.EngineState) (Engine, error)
 
 // Engine runs workflows: it starts one when the scenario says so, and checks the
 // workflow, its jobs, their logs and artifacts. It reads the branch, commit and merge

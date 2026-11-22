@@ -40,17 +40,21 @@ type Engine struct {
 	runs.Core[string, runs.None]
 
 	client Client
-	shared plugin.State
+	shared plugin.EngineState
 	// refParameter is the template parameter that receives the Git ref.
 	refParameter string
-	state        *State
+	// workflows is the web address of the namespace's workflows, a workflow's page
+	// once its name is appended.
+	workflows string
+	state     *State
 }
 
 // NewEngine returns an Engine that reaches Argo through client, reads the Git ref the
 // repository recorded in shared, and passes it to templates in refParameter. A
-// scenario gets a new value, so scenarios never share state.
-func NewEngine(client Client, shared plugin.State, refParameter string) *Engine {
-	e := &Engine{client: client, shared: shared, refParameter: refParameter, state: &State{}}
+// workflow's page is at workflows followed by its name. A scenario gets a new value,
+// so scenarios never share state.
+func NewEngine(client Client, shared plugin.EngineState, refParameter, workflows string) *Engine {
+	e := &Engine{client: client, shared: shared, refParameter: refParameter, workflows: workflows, state: &State{}}
 	e.Core = runs.NewCore(
 		expect.New("argo", source{e},
 			expect.WithoutStages(errStages),

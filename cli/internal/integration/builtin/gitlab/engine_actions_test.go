@@ -28,7 +28,7 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 	}{
 		{name: "on the default branch", want: &gl.CreatePipelineOptions{Ref: new("main")}},
 		{name: "on the branch the repository recorded", ref: &plugin.GitRef{Branch: "develop"}, want: &gl.CreatePipelineOptions{Ref: new("develop")}},
-		{name: "on the merge request's source branch", ref: &plugin.GitRef{Branch: "feature", MergeRequest: 42}, want: &gl.CreatePipelineOptions{Ref: new("feature")}},
+		{name: "on the merge request's source branch", ref: &plugin.GitRef{Branch: "feature", MergeRequest: plugin.MergeRequest{ID: 42}}, want: &gl.CreatePipelineOptions{Ref: new("feature")}},
 		{
 			name: "after a push, in place of the push's workflow",
 			ref:  &plugin.GitRef{Branch: "develop", SHA: testSHA, Event: plugin.EventPush},
@@ -129,7 +129,7 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 }
 
 func TestEngineWorkflowIsStartedOnMergeRequest(t *testing.T) {
-	mr := &plugin.GitRef{Branch: "feature", MergeRequest: 42}
+	mr := &plugin.GitRef{Branch: "feature", MergeRequest: plugin.MergeRequest{ID: 42}}
 	tests := []struct {
 		name    string
 		ref     *plugin.GitRef

@@ -20,7 +20,7 @@ func TestCoreNegated(t *testing.T) {
 	// Assert
 	assert.True(t, n.IsNegated())
 	assert.False(t, c.IsNegated(), "the positive form is left as it is")
-	require.NoError(t, n.Started(testRun, "ci"))
+	require.NoError(t, n.Started(testRun, "ci", ""))
 	id, known := c.Known()
 	assert.True(t, known, "both forms follow the same run")
 	assert.Equal(t, testRun, id)

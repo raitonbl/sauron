@@ -105,7 +105,7 @@ func TestTrackerCheckHead(t *testing.T) {
 
 func TestTrackerStartReadsABrokenState(t *testing.T) {
 	// Arrange
-	r := New[int64, plugin.GitRef](&MockBasedFinder{}, brokenState{}, Config{Prefix: "acme"})
+	r := New[int64, plugin.GitRef](&MockBasedFinder{}, brokenState(), Config{Prefix: "acme"})
 
 	// Act
 	_, errBranch := r.StartBranch(&MockBasedPending{}, "main")

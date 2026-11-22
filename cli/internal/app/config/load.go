@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/spf13/afero"
@@ -42,6 +43,9 @@ func load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) 
 		}
 		v.Set(key, value)
 	}
+	if v.InConfig("parameters") {
+		return Configuration{}, fmt.Errorf("%w: parameters belong to a run: give them with --parameter or %s_PARAMETER_<NAME>", ErrInvalid, envPrefix)
+	}
 	var cfg Configuration
 	if err := v.Unmarshal(&cfg); err != nil {
 		return Configuration{}, fmt.Errorf("config: decode: %w", err)
@@ -59,7 +63,33 @@ func load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) 
 		return Configuration{}, err
 	}
 	cfg.EngineName = name
+	if cfg.Parameters, err = parameters(envPrefix, os.Environ(), o.parameters); err != nil {
+		return Configuration{}, err
+	}
 	return cfg, nil
+}
+
+var parameterName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// parameters are the test parameters of environ's <envPrefix>_PARAMETER_<NAME>
+// variables, named in lower case, then of given, name=value, which win.
+func parameters(envPrefix string, environ, given []string) (map[string]string, error) {
+	out := map[string]string{}
+	prefix := envPrefix + "_PARAMETER_"
+	for _, kv := range environ {
+		key, value, _ := strings.Cut(kv, "=")
+		if name, ok := strings.CutPrefix(key, prefix); ok && name != "" {
+			out[strings.ToLower(name)] = value
+		}
+	}
+	for _, p := range given {
+		name, value, ok := strings.Cut(p, "=")
+		if !ok || !parameterName.MatchString(name) {
+			return nil, fmt.Errorf("%w: parameter %q is not name=value, with a name of letters, digits and underscores", ErrInvalid, p)
+		}
+		out[name] = value
+	}
+	return out, nil
 }
 
 // expandHome replaces a leading ~ with the user's home directory.

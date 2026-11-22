@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 
 	"github.com/cucumber/godog"
@@ -19,10 +18,6 @@ import (
 	"github.com/delfimarime/hecate/cli/pkg/extension"
 	"github.com/delfimarime/hecate/cli/pkg/kit/notation"
 	"github.com/delfimarime/hecate/cli/pkg/kit/tracing"
-)
-
-var (
-	typeOfError = reflect.TypeFor[error]()
 )
 
 // GrpcRegistry is the plugins the configuration declares. They start with the
@@ -119,39 +114,63 @@ func (r *GrpcRegistry) stop(context.Context) error {
 	return errors.Join(errs...)
 }
 
-func (r *GrpcRegistry) BindTo(sc *godog.ScenarioContext) {
-	r.bind(sc)
+func (r *GrpcRegistry) BindTo(sc *godog.ScenarioContext, b *notation.Binder, shared Shared) {
+	r.bind(sc, b, shared)
 }
 
-func (r *GrpcRegistry) bind(sc interface{ Step(expr, stepFunc any) }) {
+func (r *GrpcRegistry) bind(sc interface{ Step(expr, stepFunc any) }, b *notation.Binder, shared Shared) {
 	for _, e := range r.expressions {
-		sc.Step(e.declaration.Regexp, e.stepFunc())
+		sc.Step(e.declaration.Regexp, b.StepFunc(e.declaration, func(ctx context.Context, args []any) error {
+			return e.check(ctx, shared, args)
+		}))
 	}
 }
 
-// stepFunc returns a step function of the declaration's StepType: godog has no variadic
-// steps. It sends each value converted to its placeholder's type.
-func (e expression) stepFunc() any {
-	return reflect.MakeFunc(e.declaration.StepType(), func(in []reflect.Value) []reflect.Value {
-		ctx, _ := in[0].Interface().(context.Context)
-		out := reflect.Zero(typeOfError)
-		args, err := e.declaration.Values(in[1:])
-		if err == nil {
-			err = e.check(ctx, args)
-		}
-		if err != nil {
-			out = reflect.ValueOf(&err).Elem()
-		}
-		return []reflect.Value{in[0], out}
-	}).Interface()
-}
-
-func (e expression) check(ctx context.Context, args []any) error {
-	resp, err := e.ext.Execute(ctx, extension.Request{Method: e.Operation, Arguments: args})
+// check calls the plugin with args and the scenario's shared values, Git ref and
+// workflow, then applies the changes it made to the shared values, in order.
+func (e expression) check(ctx context.Context, shared Shared, args []any) error {
+	in, err := inputOf(shared)
 	if err != nil {
 		return fmt.Errorf("plugin %q: %w", e.plugin, err)
 	}
+	resp, err := e.ext.Execute(ctx, extension.Request{Input: in, Method: e.Operation, Arguments: args})
+	if err != nil {
+		return fmt.Errorf("plugin %q: %w", e.plugin, err)
+	}
+	for _, c := range resp.Changes {
+		if c.Action == extension.ActionUnset {
+			err = shared.Unset(c.Key)
+		} else {
+			err = shared.Set(c.Key, c.Value)
+		}
+		if err != nil {
+			return fmt.Errorf("plugin %q: %w", e.plugin, err)
+		}
+	}
 	return resp.Error
+}
+
+func inputOf(shared Shared) (extension.Input, error) {
+	values, err := shared.Snapshot()
+	if err != nil {
+		return extension.Input{}, err //nolint:wrapcheck // the State's own error
+	}
+	in := extension.Input{Values: extension.NewValues(values)}
+	ref, ok, err := shared.GitRef()
+	if err != nil {
+		return extension.Input{}, err //nolint:wrapcheck // the State's own error
+	}
+	if ok {
+		in.GitRef = &ref
+	}
+	w, ok, err := shared.Workflow()
+	if err != nil {
+		return extension.Input{}, err //nolint:wrapcheck // the State's own error
+	}
+	if ok {
+		in.Workflow = &w
+	}
+	return in, nil
 }
 
 type declaredPlugin struct {

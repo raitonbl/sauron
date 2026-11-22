@@ -36,17 +36,23 @@ type Operation func(context.Context, Request) (Response, error)
 type Expression struct {
 	// Pattern declares the sentence in the placeholder notation of the specification's
 	// Language reference, such as `the image {string} should exist in registry {string}`.
-	// Each placeholder's value reaches the operation as a string argument.
+	// Each placeholder's value reaches the operation filled in and of its placeholder's
+	// type.
 	Pattern string
 	// Operation is the operation's full gRPC path, such as
 	// "/acme.registry.v1.RegistryService/ImageShouldExist".
 	Operation string
 }
 
+// Input is what an operation sees of its scenario.
 type Input struct {
-	Values        map[string]any
-	Configuration map[string]any
-	GitRef        *plugin.GitRef
+	// Values are the scenario's shared values. Changes made through them come back to
+	// Hecate with the response and are applied before the step ends.
+	Values *Values
+	// GitRef is nil before the repository recorded any.
+	GitRef *plugin.GitRef
+	// Workflow is nil before an action started or caused one.
+	Workflow *plugin.Workflow
 }
 
 type Request struct {
@@ -61,6 +67,23 @@ type Request struct {
 }
 
 type Response struct {
-	Input
 	Error error
+	// Changes are what the operation did to the shared values, in order. The kit fills
+	// them from the request's Values; Hecate applies them.
+	Changes []Change
+}
+
+// Action is what a Change does.
+type Action int
+
+const (
+	ActionSet Action = iota + 1
+	ActionUnset
+)
+
+// Change is one change to the shared values. Value is unset for ActionUnset.
+type Change struct {
+	Key    string
+	Value  any
+	Action Action
 }

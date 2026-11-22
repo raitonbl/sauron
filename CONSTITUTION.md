@@ -39,11 +39,12 @@ These are not enforced by a tool, but are rules all the same:
 
 ## Language and binding
 
-- **No step interception.** Each bound method gets the scenario's ctx as it is. The only layer between godog and a method is `notation.Bind`, which converts each value to the method's parameter type; it neither wraps the ctx nor adds behaviour.
+- **No step interception.** Each bound method gets the scenario's ctx as it is. The only layer between godog and a method is the scenario's `notation.Binder`: it fills each value's dynamic values through its resolver, converts the value to the method's parameter type, and runs the call inside the State's step scope. It neither wraps the ctx nor adds other behaviour.
+- **Dynamic values are filled before the method, never by it.** No method or provider renders a template; it receives the filled, converted value.
 - **Timeouts belong to the scenario.** There is no `within`, and no per-job or per-workflow timeout in the configuration. A method waits for as long as the scenario's ctx allows.
 - **godog's argument rule:** godog calls a step function with only as many arguments as the step has. An optional table is therefore two sentences in the grammar (`Sentence<X>` and `Sentence<X>WithVariables`), each bound to its own method (`<X>` and `<X>WithVariables`), never an adapter or a hook.
 - **Sentences are declared, not written as regular expressions.** Every sentence, Hecate's or a plugin's, uses the placeholder notation (`pkg/kit/notation`). godog receives only what it converts itself (strings and the block); typed values come from the notation.
-- **One `sc.Step` line per sentence:** `sc.Step(SentenceX.Bind(method))`. Binding is explicit, with no step-type abstraction.
+- **One `sc.Step` line per sentence:** `sc.Step(b.Bind(SentenceX, method))`. Binding is explicit, with no step-type abstraction.
 - **Git-only sentences are always bound.** With an engine that is not a `GitEngine`, they fail with `integration.ErrNotGitEngine` rather than being left undefined.
 
 ## Providers
@@ -51,6 +52,8 @@ These are not enforced by a tool, but are rules all the same:
 - **Files are named by role,** without the package prefix; `<provider>.go` is the entry file. Git providers split into `repository_*.go` (the `Repository`) and `engine_*.go` (the `CI`).
 - **Unsupported is an error.** What a provider cannot do returns its `ErrUnsupported`, matching the specification's Service support tab.
 - **One state per scenario.** A provider value belongs to one scenario; scenarios never share state.
+- **The State changes only while a step runs.** It is sealed between steps, and a write then fails with `plugin.ErrStateSealed`; nothing writes to it from a goroutine that outlives its step. A plugin changes it only through the changes its response carries, applied before the step ends.
+- **Each role sees only its part of the State:** a repository gets `plugin.RepositoryState` (only it records the `GitRef`), an engine `plugin.EngineState` (only it records the `Workflow`), the repository's own CI `plugin.CIState`. Its one implementation is `internal/integration/state`.
 - **Sentences return the context they were given,** because godog refuses a nil one.
 
 ## Tests
@@ -64,7 +67,8 @@ These are not enforced by a tool, but are rules all the same:
   - `orchestrator.MockBased{Orchestrator,Discovery}`;
   - `argo.MockBasedClient`;
   - `workflow.MockBased{Repository,Engine,GitEngine,NegatedEngine,NegatedGitEngine}` and their factories;
-  - `plugin.MockBased{Registry,ExtensionFactory,Extension}`.
+  - `plugin.MockBased{Registry,ExtensionFactory,Extension}` (`internal/integration/plugin`);
+  - `plugin.MockBased{Values,RepositoryState,EngineState}` (`pkg/plugin`), which `pkg/kit` tests use, since they cannot import the State.
 - **Mocks of foreign interfaces** go in a `mock_based_<interface>_test.go` file of the one package that needs them (`orchestrator.MockBasedFs`, `executor.MockBasedWriteCloser`, `cmd.MockBasedWriter`).
 - **Commands** are tested through their sub-function, with `usecase.MockBasedUseCase`.
 - **Clients without interfaces of our own:**

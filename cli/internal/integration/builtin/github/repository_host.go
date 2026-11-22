@@ -141,6 +141,7 @@ func (h host) moveBranch(ctx context.Context, branch string, isNew bool, sha str
 func toMergeRequest(pr *gh.PullRequest) worktree.MergeRequest {
 	return worktree.MergeRequest{
 		ID:           int64(pr.GetNumber()),
+		URL:          pr.GetHTMLURL(),
 		SourceBranch: pr.GetHead().GetRef(),
 		Open:         pr.GetState() == "open",
 		State:        pr.GetState(),

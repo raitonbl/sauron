@@ -12,7 +12,6 @@ import (
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin/argo"
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin/github"
 	"github.com/delfimarime/hecate/cli/internal/integration/builtin/gitlab"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
 
 func TestNewFxOptions(t *testing.T) {
@@ -53,7 +52,7 @@ func TestNewFxOptions(t *testing.T) {
 				return
 			}
 			require.NoError(t, app.Err())
-			d, err := drivers(workflow.NewState())
+			d, err := drivers(openState(t))
 			require.NoError(t, err)
 			tt.want(t, d)
 		})

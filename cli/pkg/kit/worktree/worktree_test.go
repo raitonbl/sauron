@@ -13,7 +13,6 @@ import (
 
 	"github.com/delfimarime/hecate/cli/pkg/kit/pattern"
 	"github.com/delfimarime/hecate/cli/pkg/plugin"
-	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
 
 var (
@@ -31,15 +30,30 @@ func newWorktree(t *testing.T) (*Worktree, *MockBasedHost) {
 	h.Test(t)
 	t.Cleanup(func() { h.AssertExpectations(t) })
 	h.On("Require").Return(nil).Maybe()
-	return New(h, workflow.NewState(), Config{Prefix: "acme"}), h
+	return New(h, newState(t), Config{Prefix: "acme"}), h
 }
 
-// recorded returns the Git ref the worktree recorded, and whether it recorded one.
+// newState returns the State of a scenario that takes any Git ref.
+func newState(t *testing.T) *plugin.MockBasedRepositoryState {
+	s := &plugin.MockBasedRepositoryState{}
+	s.Test(t)
+	s.On("WithGitRef", mock.Anything).Return(nil).Maybe()
+	return s
+}
+
+// recorded returns the last Git ref the worktree recorded, and whether it recorded one.
 func recorded(t *testing.T, w *Worktree) (plugin.GitRef, bool) {
 	t.Helper()
-	ref, ok, err := w.shared.GitRef()
-	require.NoError(t, err)
-	return ref, ok
+	s, ok := w.shared.(*plugin.MockBasedRepositoryState)
+	require.True(t, ok)
+	var ref plugin.GitRef
+	found := false
+	for _, c := range s.Calls {
+		if c.Method == "WithGitRef" {
+			ref, found = c.Arguments.Get(0).(plugin.GitRef), true //nolint:forcetypeassert // WithGitRef's argument
+		}
+	}
+	return ref, found
 }
 
 // onBranch makes w work on the existing branch name.
@@ -82,7 +96,7 @@ func TestWorktreeRequiresTheProject(t *testing.T) {
 			h := &MockBasedHost{}
 			h.Test(t)
 			h.On("Require").Return(errNoProject)
-			w := New(h, workflow.NewState(), Config{Prefix: "acme"})
+			w := New(h, newState(t), Config{Prefix: "acme"})
 
 			// Act
 			err := tt.sentence(t.Context(), w)
@@ -101,7 +115,7 @@ func TestWorktreeMergeRequestIsOpen(t *testing.T) {
 		branch  bool
 		wantErr error
 	}{
-		{name: "an open merge request", mr: MergeRequest{ID: 42, SourceBranch: "feature", Open: true}},
+		{name: "an open merge request", mr: MergeRequest{ID: 42, URL: "https://git/mr/42", SourceBranch: "feature", Open: true}},
 		{name: "a merged one", mr: MergeRequest{ID: 42, State: "merged"}, wantErr: ErrMergeRequestNotOpen},
 		{name: "the context already names a branch", mr: MergeRequest{ID: 42, Open: true}, branch: true, wantErr: ErrBranchNamed},
 	}
@@ -129,7 +143,7 @@ func TestWorktreeMergeRequestIsOpen(t *testing.T) {
 				return
 			}
 			assert.Equal(t, &tt.mr, w.mergeRequest)
-			assert.Equal(t, plugin.GitRef{Branch: "feature", MergeRequest: 42}, ref, "the source branch, with no Git event")
+			assert.Equal(t, plugin.GitRef{Branch: "feature", MergeRequest: plugin.MergeRequest{ID: 42, URL: "https://git/mr/42"}}, ref, "the source branch, with no Git event")
 		})
 	}
 }
@@ -277,7 +291,7 @@ func TestWorktreeCommitIsPushed(t *testing.T) {
 				onMergeRequest(w, 42, "feature")
 				h.On("Commit", mock.Anything, "feature", "", staged).Return(made, nil)
 			},
-			wantRef: plugin.GitRef{Branch: "feature", SHA: made.SHA, MergeRequest: 42, Event: plugin.EventMergeRequest, At: at},
+			wantRef: plugin.GitRef{Branch: "feature", SHA: made.SHA, MergeRequest: plugin.MergeRequest{ID: 42}, Event: plugin.EventMergeRequest, At: at},
 		},
 	}
 	for _, tt := range tests {
@@ -351,7 +365,7 @@ func TestWorktreeCommitIsPushedRejections(t *testing.T) {
 }
 
 func TestWorktreeMergeRequestIsOpenedInto(t *testing.T) {
-	opened := MergeRequest{ID: 12, SourceBranch: "develop", Open: true, SHA: made.SHA, At: at.Add(time.Minute)}
+	opened := MergeRequest{ID: 12, URL: "https://git/mr/12", SourceBranch: "develop", Open: true, SHA: made.SHA, At: at.Add(time.Minute)}
 	tests := []struct {
 		name  string
 		setup func(*Worktree, *MockBasedHost)
@@ -392,7 +406,7 @@ func TestWorktreeMergeRequestIsOpenedInto(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, &opened, w.mergeRequest)
 			ref, _ := recorded(t, w)
-			assert.Equal(t, plugin.GitRef{Branch: "develop", SHA: made.SHA, MergeRequest: 12, Event: plugin.EventMergeRequest, At: opened.At}, ref)
+			assert.Equal(t, plugin.GitRef{Branch: "develop", SHA: made.SHA, MergeRequest: plugin.MergeRequest{ID: 12, URL: "https://git/mr/12"}, Event: plugin.EventMergeRequest, At: opened.At}, ref)
 		})
 	}
 }

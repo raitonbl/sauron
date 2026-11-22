@@ -14,6 +14,7 @@ type configFlags struct {
 	set        []string
 	repository repositoryFlags
 	engine     string
+	parameters []string
 }
 
 // repositoryFlags override the repository of the configuration.
@@ -30,6 +31,7 @@ func (f *configFlags) bind(flags *pflag.FlagSet, build config.BuildInfo) {
 	flags.StringVar(&f.repository.url, "repository-url", "", "repository URL, over the configuration")
 	flags.StringVar(&f.repository.token, "repository-token", "", "repository token, over the configuration; prefer "+build.EnvPrefix()+"_REPOSITORY_TOKEN, which stays out of shell history")
 	flags.StringVar(&f.engine, "engine", "", "name of the configured engine the scenarios run on, over the one marked default")
+	flags.StringArrayVar(&f.parameters, "parameter", nil, "test parameter name=value, repeatable, read as {{ .Parameters.name }}; over "+build.EnvPrefix()+"_PARAMETER_<NAME>")
 }
 
 // options are the configuration sources the flags name, handed to the graph. The
@@ -38,6 +40,7 @@ func (f *configFlags) bind(flags *pflag.FlagSet, build config.BuildInfo) {
 func (f *configFlags) options() []config.Option {
 	return []config.Option{
 		config.WithFile(f.file), config.WithOverrides(f.set...), config.WithOverrides(f.repository.overrides()...), config.WithEngine(f.engine),
+		config.WithParameters(f.parameters...),
 	}
 }
 

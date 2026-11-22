@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/delfimarime/hecate/cli/pkg/extension/extensionpb"
@@ -190,13 +191,31 @@ func TestGrpcServerOperate(t *testing.T) {
 		setup      func(*registry)
 		wantErr    string
 		wantCode   codes.Code
+		want       []*extensionpb.ValueChange
 	}{
 		{
 			name:       "a check that holds, with its arguments and path",
 			configured: true,
 			setup: func(e *registry) {
-				e.On("ImageShouldExist", mock.Anything, Request{Method: imagePath, Arguments: []any{"x:1.0"}, Values: map[string]any{}, Configuration: map[string]any{}}).
-					Return(Response{Values: map[string]any{"digest": "sha256:1"}}, nil)
+				e.On("ImageShouldExist", mock.Anything, Request{Method: imagePath, Arguments: []any{"x:1.0"}, Input: Input{Values: NewValues(map[string]any{})}}).
+					Return(Response{}, nil)
+			},
+		},
+		{
+			name:       "the changes it made to the values, in order",
+			configured: true,
+			setup: func(e *registry) {
+				e.On("ImageShouldExist", mock.Anything, mock.Anything).
+					Run(func(args mock.Arguments) {
+						req := args.Get(1).(Request) //nolint:forcetypeassert // the operation's request
+						_ = req.Values.Set("digest", "sha256:1")
+						_ = req.Values.Unset("tag")
+					}).
+					Return(Response{}, nil)
+			},
+			want: []*extensionpb.ValueChange{
+				{Key: "digest", Value: &extensionpb.Argument{Value: &extensionpb.Argument_Text{Text: "sha256:1"}}, Action: extensionpb.ValueChange_ACTION_SET},
+				{Key: "tag", Action: extensionpb.ValueChange_ACTION_UNSET},
 			},
 		},
 		{
@@ -217,7 +236,7 @@ func TestGrpcServerOperate(t *testing.T) {
 			name:       "a response that cannot be encoded",
 			configured: true,
 			setup: func(e *registry) {
-				e.On("ImageShouldExist", mock.Anything, mock.Anything).Return(Response{Values: map[string]any{"ch": make(chan int)}}, nil)
+				e.On("ImageShouldExist", mock.Anything, mock.Anything).Return(Response{Changes: []Change{{Key: "ch", Value: make(chan int), Action: ActionSet}}}, nil)
 			},
 			wantCode: codes.Internal,
 		},
@@ -244,6 +263,10 @@ func TestGrpcServerOperate(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantErr, resp.GetError())
+			assert.Len(t, resp.GetChanges(), len(tt.want))
+			for i, c := range tt.want {
+				assert.True(t, proto.Equal(c, resp.GetChanges()[i]), "change %d: %v", i, resp.GetChanges()[i])
+			}
 			ext.AssertExpectations(t)
 		})
 	}

@@ -66,7 +66,7 @@ func (f finder) Find(ctx context.Context, t trigger) ([]runs.Run[int64], error) 
 		if t.workflow != 0 && r.GetWorkflowID() != t.workflow || r.GetCreatedAt().Before(t.after) {
 			continue
 		}
-		found = append(found, runs.Run[int64]{ID: r.GetID(), Name: r.GetName()})
+		found = append(found, runs.Run[int64]{ID: r.GetID(), Name: r.GetName(), URL: r.GetHTMLURL()})
 	}
 	return found, nil
 }

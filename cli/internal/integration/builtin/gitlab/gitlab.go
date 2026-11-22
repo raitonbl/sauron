@@ -28,7 +28,7 @@ type Repository struct {
 	*worktree.Worktree
 
 	client *gl.Client
-	shared plugin.State
+	shared plugin.RepositoryState
 	state  *State
 }
 
@@ -39,13 +39,13 @@ type CI struct {
 	runs.Core[int64, trigger]
 }
 
-func NewRepository(client *gl.Client, shared plugin.State) *Repository {
+func NewRepository(client *gl.Client, shared plugin.RepositoryState) *Repository {
 	r := &Repository{client: client, shared: shared, state: &State{}}
 	r.Worktree = worktree.New(host{r}, shared, worktree.Config{Prefix: "gitlab"})
 	return r
 }
 
-func NewCI(client *gl.Client, shared plugin.State) *CI {
+func NewCI(client *gl.Client, shared plugin.CIState) *CI {
 	c := &CI{Repository: NewRepository(client, shared)}
 	c.Core = runs.NewCore(
 		expect.New("gitlab", source{c}),

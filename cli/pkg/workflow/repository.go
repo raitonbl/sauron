@@ -7,7 +7,7 @@ import (
 	"github.com/delfimarime/hecate/cli/pkg/plugin"
 )
 
-type RepositoryFactory func(plugin.State) (Repository, error)
+type RepositoryFactory func(plugin.RepositoryState) (Repository, error)
 
 // Repository is the one Git host every scenario works on, GitLab or GitHub: the
 // project, the branch the scenario works on, its merge request, its staged changes and

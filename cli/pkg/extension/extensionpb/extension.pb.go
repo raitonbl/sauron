@@ -22,15 +22,14 @@
 package extensionpb
 
 import (
-	reflect "reflect"
-	sync "sync"
-	unsafe "unsafe"
-
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"
 	structpb "google.golang.org/protobuf/types/known/structpb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
+	reflect "reflect"
+	sync "sync"
+	unsafe "unsafe"
 )
 
 const (
@@ -39,6 +38,55 @@ const (
 	// Verify that runtime/protoimpl is sufficiently up-to-date.
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
+
+type ValueChange_Action int32
+
+const (
+	ValueChange_ACTION_UNSPECIFIED ValueChange_Action = 0
+	ValueChange_ACTION_SET         ValueChange_Action = 1
+	ValueChange_ACTION_UNSET       ValueChange_Action = 2
+)
+
+// Enum value maps for ValueChange_Action.
+var (
+	ValueChange_Action_name = map[int32]string{
+		0: "ACTION_UNSPECIFIED",
+		1: "ACTION_SET",
+		2: "ACTION_UNSET",
+	}
+	ValueChange_Action_value = map[string]int32{
+		"ACTION_UNSPECIFIED": 0,
+		"ACTION_SET":         1,
+		"ACTION_UNSET":       2,
+	}
+)
+
+func (x ValueChange_Action) Enum() *ValueChange_Action {
+	p := new(ValueChange_Action)
+	*p = x
+	return p
+}
+
+func (x ValueChange_Action) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ValueChange_Action) Descriptor() protoreflect.EnumDescriptor {
+	return file_hecate_extension_v1_extension_proto_enumTypes[0].Descriptor()
+}
+
+func (ValueChange_Action) Type() protoreflect.EnumType {
+	return &file_hecate_extension_v1_extension_proto_enumTypes[0]
+}
+
+func (x ValueChange_Action) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ValueChange_Action.Descriptor instead.
+func (ValueChange_Action) EnumDescriptor() ([]byte, []int) {
+	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{14, 0}
+}
 
 type ConfigureRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -882,9 +930,11 @@ func (x *DocString) GetMediaType() string {
 // OperationResponse is what every operation returns.
 type OperationResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Input *Input                 `protobuf:"bytes,1,opt,name=input,proto3" json:"input,omitempty"`
 	// Why the check failed; empty when it held.
-	Error         string `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	Error string `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	// What the operation did to the scenario's shared values, in order. Hecate applies
+	// them before the step ends.
+	Changes       []*ValueChange `protobuf:"bytes,3,rep,name=changes,proto3" json:"changes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -919,13 +969,6 @@ func (*OperationResponse) Descriptor() ([]byte, []int) {
 	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{13}
 }
 
-func (x *OperationResponse) GetInput() *Input {
-	if x != nil {
-		return x.Input
-	}
-	return nil
-}
-
 func (x *OperationResponse) GetError() string {
 	if x != nil {
 		return x.Error
@@ -933,19 +976,93 @@ func (x *OperationResponse) GetError() string {
 	return ""
 }
 
+func (x *OperationResponse) GetChanges() []*ValueChange {
+	if x != nil {
+		return x.Changes
+	}
+	return nil
+}
+
+// ValueChange is one change an operation made to the scenario's shared values.
+type ValueChange struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A name of letters, digits and underscores that does not start with a digit.
+	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// The value set; unset for ACTION_UNSET. A placeholder's type, never a table or a
+	// doc string.
+	Value         *Argument          `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	Action        ValueChange_Action `protobuf:"varint,3,opt,name=action,proto3,enum=hecate.extension.v1.ValueChange_Action" json:"action,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ValueChange) Reset() {
+	*x = ValueChange{}
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ValueChange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ValueChange) ProtoMessage() {}
+
+func (x *ValueChange) ProtoReflect() protoreflect.Message {
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ValueChange.ProtoReflect.Descriptor instead.
+func (*ValueChange) Descriptor() ([]byte, []int) {
+	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *ValueChange) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *ValueChange) GetValue() *Argument {
+	if x != nil {
+		return x.Value
+	}
+	return nil
+}
+
+func (x *ValueChange) GetAction() ValueChange_Action {
+	if x != nil {
+		return x.Action
+	}
+	return ValueChange_ACTION_UNSPECIFIED
+}
+
+// Input is what an operation sees of its scenario.
 type Input struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Values        *structpb.Struct       `protobuf:"bytes,1,opt,name=values,proto3" json:"values,omitempty"`
-	Configuration *structpb.Struct       `protobuf:"bytes,2,opt,name=configuration,proto3" json:"configuration,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The scenario's shared values, each of a placeholder's type.
+	Values map[string]*Argument `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Unset before the repository recorded any.
-	GitRef        *GitRef `protobuf:"bytes,3,opt,name=git_ref,json=gitRef,proto3" json:"git_ref,omitempty"`
+	GitRef *GitRef `protobuf:"bytes,3,opt,name=git_ref,json=gitRef,proto3" json:"git_ref,omitempty"`
+	// Unset before an action started or caused a workflow.
+	Workflow      *Workflow `protobuf:"bytes,4,opt,name=workflow,proto3" json:"workflow,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Input) Reset() {
 	*x = Input{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[14]
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -957,7 +1074,7 @@ func (x *Input) String() string {
 func (*Input) ProtoMessage() {}
 
 func (x *Input) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[14]
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -970,19 +1087,12 @@ func (x *Input) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Input.ProtoReflect.Descriptor instead.
 func (*Input) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{14}
+	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{15}
 }
 
-func (x *Input) GetValues() *structpb.Struct {
+func (x *Input) GetValues() map[string]*Argument {
 	if x != nil {
 		return x.Values
-	}
-	return nil
-}
-
-func (x *Input) GetConfiguration() *structpb.Struct {
-	if x != nil {
-		return x.Configuration
 	}
 	return nil
 }
@@ -994,20 +1104,28 @@ func (x *Input) GetGitRef() *GitRef {
 	return nil
 }
 
+func (x *Input) GetWorkflow() *Workflow {
+	if x != nil {
+		return x.Workflow
+	}
+	return nil
+}
+
 type GitRef struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Branch        string                 `protobuf:"bytes,1,opt,name=branch,proto3" json:"branch,omitempty"`
-	Sha           string                 `protobuf:"bytes,2,opt,name=sha,proto3" json:"sha,omitempty"`
-	MergeRequest  int64                  `protobuf:"varint,3,opt,name=merge_request,json=mergeRequest,proto3" json:"merge_request,omitempty"`
-	Event         string                 `protobuf:"bytes,4,opt,name=event,proto3" json:"event,omitempty"`
-	At            *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=at,proto3" json:"at,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Branch string                 `protobuf:"bytes,1,opt,name=branch,proto3" json:"branch,omitempty"`
+	Sha    string                 `protobuf:"bytes,2,opt,name=sha,proto3" json:"sha,omitempty"`
+	Event  string                 `protobuf:"bytes,4,opt,name=event,proto3" json:"event,omitempty"`
+	At     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=at,proto3" json:"at,omitempty"`
+	// Unset when the scenario has no merge request.
+	MergeRequest  *MergeRequest `protobuf:"bytes,6,opt,name=merge_request,json=mergeRequest,proto3" json:"merge_request,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GitRef) Reset() {
 	*x = GitRef{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[15]
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1019,7 +1137,7 @@ func (x *GitRef) String() string {
 func (*GitRef) ProtoMessage() {}
 
 func (x *GitRef) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[15]
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1032,7 +1150,7 @@ func (x *GitRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitRef.ProtoReflect.Descriptor instead.
 func (*GitRef) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{15}
+	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *GitRef) GetBranch() string {
@@ -1049,13 +1167,6 @@ func (x *GitRef) GetSha() string {
 	return ""
 }
 
-func (x *GitRef) GetMergeRequest() int64 {
-	if x != nil {
-		return x.MergeRequest
-	}
-	return 0
-}
-
 func (x *GitRef) GetEvent() string {
 	if x != nil {
 		return x.Event
@@ -1068,6 +1179,117 @@ func (x *GitRef) GetAt() *timestamppb.Timestamp {
 		return x.At
 	}
 	return nil
+}
+
+func (x *GitRef) GetMergeRequest() *MergeRequest {
+	if x != nil {
+		return x.MergeRequest
+	}
+	return nil
+}
+
+type MergeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Url           string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MergeRequest) Reset() {
+	*x = MergeRequest{}
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MergeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MergeRequest) ProtoMessage() {}
+
+func (x *MergeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MergeRequest.ProtoReflect.Descriptor instead.
+func (*MergeRequest) Descriptor() ([]byte, []int) {
+	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *MergeRequest) GetId() int64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *MergeRequest) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+type Workflow struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Url           string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Workflow) Reset() {
+	*x = Workflow{}
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Workflow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Workflow) ProtoMessage() {}
+
+func (x *Workflow) ProtoReflect() protoreflect.Message {
+	mi := &file_hecate_extension_v1_extension_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Workflow.ProtoReflect.Descriptor instead.
+func (*Workflow) Descriptor() ([]byte, []int) {
+	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *Workflow) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Workflow) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
 }
 
 var File_hecate_extension_v1_extension_proto protoreflect.FileDescriptor
@@ -1123,20 +1345,38 @@ const file_hecate_extension_v1_extension_proto_rawDesc = "" +
 	"\tDocString\x12\x18\n" +
 	"\acontent\x18\x01 \x01(\tR\acontent\x12\x1d\n" +
 	"\n" +
-	"media_type\x18\x02 \x01(\tR\tmediaType\"[\n" +
-	"\x11OperationResponse\x120\n" +
-	"\x05input\x18\x01 \x01(\v2\x1a.hecate.extension.v1.InputR\x05input\x12\x14\n" +
-	"\x05error\x18\x02 \x01(\tR\x05error\"\xad\x01\n" +
-	"\x05Input\x12/\n" +
-	"\x06values\x18\x01 \x01(\v2\x17.google.protobuf.StructR\x06values\x12=\n" +
-	"\rconfiguration\x18\x02 \x01(\v2\x17.google.protobuf.StructR\rconfiguration\x124\n" +
-	"\agit_ref\x18\x03 \x01(\v2\x1b.hecate.extension.v1.GitRefR\x06gitRef\"\x99\x01\n" +
+	"media_type\x18\x02 \x01(\tR\tmediaType\"r\n" +
+	"\x11OperationResponse\x12\x14\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\x12:\n" +
+	"\achanges\x18\x03 \x03(\v2 .hecate.extension.v1.ValueChangeR\achangesJ\x04\b\x01\x10\x02R\x05input\"\xd9\x01\n" +
+	"\vValueChange\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x123\n" +
+	"\x05value\x18\x02 \x01(\v2\x1d.hecate.extension.v1.ArgumentR\x05value\x12?\n" +
+	"\x06action\x18\x03 \x01(\x0e2'.hecate.extension.v1.ValueChange.ActionR\x06action\"B\n" +
+	"\x06Action\x12\x16\n" +
+	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x0e\n" +
+	"\n" +
+	"ACTION_SET\x10\x01\x12\x10\n" +
+	"\fACTION_UNSET\x10\x02\"\xa7\x02\n" +
+	"\x05Input\x12>\n" +
+	"\x06values\x18\x01 \x03(\v2&.hecate.extension.v1.Input.ValuesEntryR\x06values\x124\n" +
+	"\agit_ref\x18\x03 \x01(\v2\x1b.hecate.extension.v1.GitRefR\x06gitRef\x129\n" +
+	"\bworkflow\x18\x04 \x01(\v2\x1d.hecate.extension.v1.WorkflowR\bworkflow\x1aX\n" +
+	"\vValuesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x123\n" +
+	"\x05value\x18\x02 \x01(\v2\x1d.hecate.extension.v1.ArgumentR\x05value:\x028\x01J\x04\b\x02\x10\x03R\rconfiguration\"\xc2\x01\n" +
 	"\x06GitRef\x12\x16\n" +
 	"\x06branch\x18\x01 \x01(\tR\x06branch\x12\x10\n" +
-	"\x03sha\x18\x02 \x01(\tR\x03sha\x12#\n" +
-	"\rmerge_request\x18\x03 \x01(\x03R\fmergeRequest\x12\x14\n" +
+	"\x03sha\x18\x02 \x01(\tR\x03sha\x12\x14\n" +
 	"\x05event\x18\x04 \x01(\tR\x05event\x12*\n" +
-	"\x02at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x02at2\xd3\x01\n" +
+	"\x02at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12F\n" +
+	"\rmerge_request\x18\x06 \x01(\v2!.hecate.extension.v1.MergeRequestR\fmergeRequestJ\x04\b\x03\x10\x04\"0\n" +
+	"\fMergeRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x10\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\",\n" +
+	"\bWorkflow\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url2\xd3\x01\n" +
 	"\x10ExtensionService\x12Z\n" +
 	"\tConfigure\x12%.hecate.extension.v1.ConfigureRequest\x1a&.hecate.extension.v1.ConfigureResponse\x12c\n" +
 	"\fCapabilities\x12(.hecate.extension.v1.CapabilitiesRequest\x1a).hecate.extension.v1.CapabilitiesResponseB=Z;github.com/delfimarime/hecate/cli/pkg/extension/extensionpbb\x06proto3"
@@ -1153,56 +1393,66 @@ func file_hecate_extension_v1_extension_proto_rawDescGZIP() []byte {
 	return file_hecate_extension_v1_extension_proto_rawDescData
 }
 
-var file_hecate_extension_v1_extension_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_hecate_extension_v1_extension_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_hecate_extension_v1_extension_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_hecate_extension_v1_extension_proto_goTypes = []any{
-	(*ConfigureRequest)(nil),      // 0: hecate.extension.v1.ConfigureRequest
-	(*ConfigureResponse)(nil),     // 1: hecate.extension.v1.ConfigureResponse
-	(*Diagnostic)(nil),            // 2: hecate.extension.v1.Diagnostic
-	(*CapabilitiesRequest)(nil),   // 3: hecate.extension.v1.CapabilitiesRequest
-	(*CapabilitiesResponse)(nil),  // 4: hecate.extension.v1.CapabilitiesResponse
-	(*Expression)(nil),            // 5: hecate.extension.v1.Expression
-	(*OperationRequest)(nil),      // 6: hecate.extension.v1.OperationRequest
-	(*Argument)(nil),              // 7: hecate.extension.v1.Argument
-	(*ArgumentList)(nil),          // 8: hecate.extension.v1.ArgumentList
-	(*Date)(nil),                  // 9: hecate.extension.v1.Date
-	(*Table)(nil),                 // 10: hecate.extension.v1.Table
-	(*TableRow)(nil),              // 11: hecate.extension.v1.TableRow
-	(*DocString)(nil),             // 12: hecate.extension.v1.DocString
-	(*OperationResponse)(nil),     // 13: hecate.extension.v1.OperationResponse
-	(*Input)(nil),                 // 14: hecate.extension.v1.Input
-	(*GitRef)(nil),                // 15: hecate.extension.v1.GitRef
-	(*structpb.Struct)(nil),       // 16: google.protobuf.Struct
-	(*durationpb.Duration)(nil),   // 17: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil), // 18: google.protobuf.Timestamp
+	(ValueChange_Action)(0),       // 0: hecate.extension.v1.ValueChange.Action
+	(*ConfigureRequest)(nil),      // 1: hecate.extension.v1.ConfigureRequest
+	(*ConfigureResponse)(nil),     // 2: hecate.extension.v1.ConfigureResponse
+	(*Diagnostic)(nil),            // 3: hecate.extension.v1.Diagnostic
+	(*CapabilitiesRequest)(nil),   // 4: hecate.extension.v1.CapabilitiesRequest
+	(*CapabilitiesResponse)(nil),  // 5: hecate.extension.v1.CapabilitiesResponse
+	(*Expression)(nil),            // 6: hecate.extension.v1.Expression
+	(*OperationRequest)(nil),      // 7: hecate.extension.v1.OperationRequest
+	(*Argument)(nil),              // 8: hecate.extension.v1.Argument
+	(*ArgumentList)(nil),          // 9: hecate.extension.v1.ArgumentList
+	(*Date)(nil),                  // 10: hecate.extension.v1.Date
+	(*Table)(nil),                 // 11: hecate.extension.v1.Table
+	(*TableRow)(nil),              // 12: hecate.extension.v1.TableRow
+	(*DocString)(nil),             // 13: hecate.extension.v1.DocString
+	(*OperationResponse)(nil),     // 14: hecate.extension.v1.OperationResponse
+	(*ValueChange)(nil),           // 15: hecate.extension.v1.ValueChange
+	(*Input)(nil),                 // 16: hecate.extension.v1.Input
+	(*GitRef)(nil),                // 17: hecate.extension.v1.GitRef
+	(*MergeRequest)(nil),          // 18: hecate.extension.v1.MergeRequest
+	(*Workflow)(nil),              // 19: hecate.extension.v1.Workflow
+	nil,                           // 20: hecate.extension.v1.Input.ValuesEntry
+	(*structpb.Struct)(nil),       // 21: google.protobuf.Struct
+	(*durationpb.Duration)(nil),   // 22: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil), // 23: google.protobuf.Timestamp
 }
 var file_hecate_extension_v1_extension_proto_depIdxs = []int32{
-	16, // 0: hecate.extension.v1.ConfigureRequest.settings:type_name -> google.protobuf.Struct
-	2,  // 1: hecate.extension.v1.ConfigureResponse.diagnostics:type_name -> hecate.extension.v1.Diagnostic
-	5,  // 2: hecate.extension.v1.CapabilitiesResponse.expressions:type_name -> hecate.extension.v1.Expression
-	14, // 3: hecate.extension.v1.OperationRequest.input:type_name -> hecate.extension.v1.Input
-	7,  // 4: hecate.extension.v1.OperationRequest.arguments:type_name -> hecate.extension.v1.Argument
-	17, // 5: hecate.extension.v1.Argument.duration:type_name -> google.protobuf.Duration
-	18, // 6: hecate.extension.v1.Argument.timestamp:type_name -> google.protobuf.Timestamp
-	9,  // 7: hecate.extension.v1.Argument.date:type_name -> hecate.extension.v1.Date
-	8,  // 8: hecate.extension.v1.Argument.list:type_name -> hecate.extension.v1.ArgumentList
-	10, // 9: hecate.extension.v1.Argument.table:type_name -> hecate.extension.v1.Table
-	12, // 10: hecate.extension.v1.Argument.doc_string:type_name -> hecate.extension.v1.DocString
-	7,  // 11: hecate.extension.v1.ArgumentList.values:type_name -> hecate.extension.v1.Argument
-	11, // 12: hecate.extension.v1.Table.rows:type_name -> hecate.extension.v1.TableRow
-	14, // 13: hecate.extension.v1.OperationResponse.input:type_name -> hecate.extension.v1.Input
-	16, // 14: hecate.extension.v1.Input.values:type_name -> google.protobuf.Struct
-	16, // 15: hecate.extension.v1.Input.configuration:type_name -> google.protobuf.Struct
-	15, // 16: hecate.extension.v1.Input.git_ref:type_name -> hecate.extension.v1.GitRef
-	18, // 17: hecate.extension.v1.GitRef.at:type_name -> google.protobuf.Timestamp
-	0,  // 18: hecate.extension.v1.ExtensionService.Configure:input_type -> hecate.extension.v1.ConfigureRequest
-	3,  // 19: hecate.extension.v1.ExtensionService.Capabilities:input_type -> hecate.extension.v1.CapabilitiesRequest
-	1,  // 20: hecate.extension.v1.ExtensionService.Configure:output_type -> hecate.extension.v1.ConfigureResponse
-	4,  // 21: hecate.extension.v1.ExtensionService.Capabilities:output_type -> hecate.extension.v1.CapabilitiesResponse
-	20, // [20:22] is the sub-list for method output_type
-	18, // [18:20] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	21, // 0: hecate.extension.v1.ConfigureRequest.settings:type_name -> google.protobuf.Struct
+	3,  // 1: hecate.extension.v1.ConfigureResponse.diagnostics:type_name -> hecate.extension.v1.Diagnostic
+	6,  // 2: hecate.extension.v1.CapabilitiesResponse.expressions:type_name -> hecate.extension.v1.Expression
+	16, // 3: hecate.extension.v1.OperationRequest.input:type_name -> hecate.extension.v1.Input
+	8,  // 4: hecate.extension.v1.OperationRequest.arguments:type_name -> hecate.extension.v1.Argument
+	22, // 5: hecate.extension.v1.Argument.duration:type_name -> google.protobuf.Duration
+	23, // 6: hecate.extension.v1.Argument.timestamp:type_name -> google.protobuf.Timestamp
+	10, // 7: hecate.extension.v1.Argument.date:type_name -> hecate.extension.v1.Date
+	9,  // 8: hecate.extension.v1.Argument.list:type_name -> hecate.extension.v1.ArgumentList
+	11, // 9: hecate.extension.v1.Argument.table:type_name -> hecate.extension.v1.Table
+	13, // 10: hecate.extension.v1.Argument.doc_string:type_name -> hecate.extension.v1.DocString
+	8,  // 11: hecate.extension.v1.ArgumentList.values:type_name -> hecate.extension.v1.Argument
+	12, // 12: hecate.extension.v1.Table.rows:type_name -> hecate.extension.v1.TableRow
+	15, // 13: hecate.extension.v1.OperationResponse.changes:type_name -> hecate.extension.v1.ValueChange
+	8,  // 14: hecate.extension.v1.ValueChange.value:type_name -> hecate.extension.v1.Argument
+	0,  // 15: hecate.extension.v1.ValueChange.action:type_name -> hecate.extension.v1.ValueChange.Action
+	20, // 16: hecate.extension.v1.Input.values:type_name -> hecate.extension.v1.Input.ValuesEntry
+	17, // 17: hecate.extension.v1.Input.git_ref:type_name -> hecate.extension.v1.GitRef
+	19, // 18: hecate.extension.v1.Input.workflow:type_name -> hecate.extension.v1.Workflow
+	23, // 19: hecate.extension.v1.GitRef.at:type_name -> google.protobuf.Timestamp
+	18, // 20: hecate.extension.v1.GitRef.merge_request:type_name -> hecate.extension.v1.MergeRequest
+	8,  // 21: hecate.extension.v1.Input.ValuesEntry.value:type_name -> hecate.extension.v1.Argument
+	1,  // 22: hecate.extension.v1.ExtensionService.Configure:input_type -> hecate.extension.v1.ConfigureRequest
+	4,  // 23: hecate.extension.v1.ExtensionService.Capabilities:input_type -> hecate.extension.v1.CapabilitiesRequest
+	2,  // 24: hecate.extension.v1.ExtensionService.Configure:output_type -> hecate.extension.v1.ConfigureResponse
+	5,  // 25: hecate.extension.v1.ExtensionService.Capabilities:output_type -> hecate.extension.v1.CapabilitiesResponse
+	24, // [24:26] is the sub-list for method output_type
+	22, // [22:24] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_hecate_extension_v1_extension_proto_init() }
@@ -1228,13 +1478,14 @@ func file_hecate_extension_v1_extension_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hecate_extension_v1_extension_proto_rawDesc), len(file_hecate_extension_v1_extension_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   16,
+			NumEnums:      1,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_hecate_extension_v1_extension_proto_goTypes,
 		DependencyIndexes: file_hecate_extension_v1_extension_proto_depIdxs,
+		EnumInfos:         file_hecate_extension_v1_extension_proto_enumTypes,
 		MessageInfos:      file_hecate_extension_v1_extension_proto_msgTypes,
 	}.Build()
 	File_hecate_extension_v1_extension_proto = out.File

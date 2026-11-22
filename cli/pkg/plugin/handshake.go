@@ -13,7 +13,7 @@ const (
 // Handshake is the configuration both sides must agree on before Hecate dispenses a
 // plugin. ProtocolVersion changes with any incompatible change to the gRPC contract.
 var Handshake = goplugin.HandshakeConfig{
-	ProtocolVersion:  1,
+	ProtocolVersion:  2,
 	MagicCookieValue: "hecate",
 	MagicCookieKey:   "HECATE_PLUGIN",
 }

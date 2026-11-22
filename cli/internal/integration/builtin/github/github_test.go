@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/delfimarime/hecate/cli/internal/integration/state"
 	"github.com/delfimarime/hecate/cli/pkg/plugin"
 	"github.com/delfimarime/hecate/cli/pkg/workflow"
 )
@@ -96,7 +97,7 @@ var notFound = map[string]string{"message": "Not Found"}
 // default branch, and the fake behind it.
 func newRepository(t *testing.T) (*Repository, *fakeGitHub) {
 	f := newFake(t)
-	r := NewRepository(f.client, workflow.NewState())
+	r := NewRepository(f.client, openState(t))
 	r.state.owner, r.state.name = testOwner, testName
 	r.state.project = &gh.Repository{DefaultBranch: new("main")}
 	return r, f
@@ -105,7 +106,7 @@ func newRepository(t *testing.T) (*Repository, *fakeGitHub) {
 // newEngine returns a CI whose scenario named acme/web and has no run yet.
 func newEngine(t *testing.T) (*CI, *fakeGitHub) {
 	f := newFake(t)
-	c := NewCI(f.client, workflow.NewState())
+	c := NewCI(f.client, openState(t))
 	c.state.owner, c.state.name = testOwner, testName
 	c.state.project = &gh.Repository{DefaultBranch: new("main")}
 	return c, f
@@ -114,7 +115,7 @@ func newEngine(t *testing.T) (*CI, *fakeGitHub) {
 // newWorkflowEngine returns an Engine whose scenario created testRun.
 func newWorkflowEngine(t *testing.T) (*CI, *fakeGitHub) {
 	e, f := newEngine(t)
-	require.NoError(t, e.Started(testRun, ""))
+	require.NoError(t, e.Started(testRun, "", ""))
 	e.state.resources = nil // as if an earlier test step had created it
 	return e, f
 }
@@ -169,7 +170,7 @@ func TestContracts(t *testing.T) {
 	client := newFake(t).client
 
 	// Act
-	r, c := NewRepository(client, workflow.NewState()), NewCI(client, workflow.NewState())
+	r, c := NewRepository(client, openState(t)), NewCI(client, openState(t))
 
 	// Assert
 	assert.Implements(t, (*workflow.Repository)(nil), r)
@@ -180,7 +181,7 @@ func TestContracts(t *testing.T) {
 
 func TestCINegatedSharesTheRepository(t *testing.T) {
 	// Arrange
-	c := NewCI(newFake(t).client, workflow.NewState())
+	c := NewCI(newFake(t).client, openState(t))
 
 	// Act
 	n := c.negated()
@@ -240,4 +241,12 @@ func TestIsNotFound(t *testing.T) {
 			assert.Equal(t, tt.want, isNotFound(resp, err))
 		})
 	}
+}
+
+// openState returns a scenario's State, open as while a step runs.
+func openState(t *testing.T) *state.State {
+	t.Helper()
+	s := state.New()
+	require.NoError(t, s.Open())
+	return s
 }
