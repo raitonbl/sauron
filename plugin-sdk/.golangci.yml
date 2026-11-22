@@ -1,0 +1,51 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - depguard
+    - errorlint
+    - forbidigo
+    - gocognit
+    - wrapcheck
+  settings:
+    gocognit:
+      min-complexity: 15
+    forbidigo:
+      forbid:
+        - pattern: ^context\.Background$
+          msg: take the context from the caller
+        - pattern: ^os\.Exit$
+          msg: a library never exits; return an error
+      analyze-types: true
+    wrapcheck:
+      ignore-package-globs:
+        - github.com/delfimarime/hecate/plugin-sdk/*
+      # A gRPC status error is returned as is: wrapping it would hide its code from the client.
+      extra-ignore-sigs:
+        - status.Error(
+        - status.Errorf(
+    depguard:
+      rules:
+        # The SDK is what plugin authors import; Hecate depends on it, never the reverse.
+        cli:
+          files:
+            - "$all"
+          deny:
+            - pkg: github.com/delfimarime/hecate/cli
+              desc: plugin-sdk never imports Hecate's cli module
+        # testify is for tests and mock packages, never linked into a plugin binary.
+        testonly:
+          files:
+            - "$all"
+            - "!$test"
+            - "!**/mock/**"
+          deny:
+            - pkg: github.com/stretchr/testify
+              desc: testify is for _test.go files and mock packages only
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - forbidigo
+          - wrapcheck
