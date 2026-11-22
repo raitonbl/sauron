@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	servicemock "github.com/delfimarime/hecate/cli/internal/integration/service/mock"
-	"github.com/delfimarime/hecate/plugin-sdk/pkg/watch"
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
+	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 const testRun int64 = 901

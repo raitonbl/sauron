@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 // Engine runs workflows: it starts one when the scenario says so, and checks the

@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 )
 
 // Cleaner is the cleanup half of builtin.Driver, which a test driver adds to its

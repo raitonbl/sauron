@@ -14,7 +14,7 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
-	"github.com/delfimarime/hecate/cli/internal/engine/language"
+	"github.com/delfimarime/sauron/cli/internal/engine/language"
 )
 
 var (

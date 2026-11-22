@@ -7,8 +7,8 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
-	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
 )
 
 // source reads a pipeline and its jobs from GitLab, for expect.Expectations.

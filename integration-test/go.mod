@@ -1,4 +1,4 @@
-module github.com/delfimarime/hecate/integration-test
+module github.com/delfimarime/sauron/integration-test
 
 go 1.27
 

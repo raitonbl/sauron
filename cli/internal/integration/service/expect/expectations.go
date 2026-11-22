@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
-	"github.com/delfimarime/hecate/plugin-sdk/pkg/watch"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
 )
 
 // Locator locates the run the expectations refer to. lifecycle.Runs is one. Its errors

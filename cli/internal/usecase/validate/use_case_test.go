@@ -10,11 +10,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace/noop"
 
-	"github.com/delfimarime/hecate/cli/internal/engine/language"
-	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
-	orchestratormock "github.com/delfimarime/hecate/cli/internal/engine/orchestrator/mock"
-	"github.com/delfimarime/hecate/cli/internal/integration"
-	integrationmock "github.com/delfimarime/hecate/cli/internal/integration/mock"
+	"github.com/delfimarime/sauron/cli/internal/engine/language"
+	"github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
+	orchestratormock "github.com/delfimarime/sauron/cli/internal/engine/orchestrator/mock"
+	"github.com/delfimarime/sauron/cli/internal/integration"
+	integrationmock "github.com/delfimarime/sauron/cli/internal/integration/mock"
 )
 
 // passing is a catalog that takes every step.

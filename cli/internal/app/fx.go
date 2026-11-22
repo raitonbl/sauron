@@ -11,8 +11,8 @@ import (
 	"go.uber.org/dig"
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
 )
 
 // newFxOptions is the base graph every invocation shares: the build, the configuration

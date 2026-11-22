@@ -13,7 +13,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace/noop"
 
-	"github.com/delfimarime/hecate/cli/internal/engine/language"
+	"github.com/delfimarime/sauron/cli/internal/engine/language"
 )
 
 func TestDiscover(t *testing.T) {
@@ -137,8 +137,8 @@ func TestDiscoverSpan(t *testing.T) {
 			require.Len(t, spans, 1)
 			assert.Equal(t, "discover", spans[0].Name())
 			assert.Equal(t, tt.wantStatus, spans[0].Status().Code)
-			assert.Contains(t, spans[0].Attributes(), attribute.StringSlice("hecate.paths", tt.paths))
-			assert.Contains(t, spans[0].Attributes(), attribute.Int("hecate.units", tt.wantUnits))
+			assert.Contains(t, spans[0].Attributes(), attribute.StringSlice("sauron.paths", tt.paths))
+			assert.Contains(t, spans[0].Attributes(), attribute.Int("sauron.units", tt.wantUnits))
 		})
 	}
 }

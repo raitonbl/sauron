@@ -12,9 +12,9 @@ import (
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
-	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
+	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 )
 
 var testProject = &gl.Project{ID: 7, PathWithNamespace: "group/x", DefaultBranch: "main"}

@@ -3,8 +3,8 @@ package builtin
 import (
 	"context"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
-	servicemock "github.com/delfimarime/hecate/cli/internal/integration/service/mock"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
+	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
 )
 
 // MockBasedCleanableEngine is the testify mock of cleanableEngine.

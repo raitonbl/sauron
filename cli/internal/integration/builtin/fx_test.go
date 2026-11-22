@@ -8,10 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/integration/builtin/argo"
-	"github.com/delfimarime/hecate/cli/internal/integration/builtin/github"
-	"github.com/delfimarime/hecate/cli/internal/integration/builtin/gitlab"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/argo"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/github"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/gitlab"
 )
 
 func TestNewFxOptions(t *testing.T) {

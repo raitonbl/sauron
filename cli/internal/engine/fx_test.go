@@ -12,10 +12,10 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/engine/executor"
-	"github.com/delfimarime/hecate/cli/internal/engine/language"
-	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/engine/executor"
+	"github.com/delfimarime/sauron/cli/internal/engine/language"
+	"github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
 )
 
 func TestNewFxOptions(t *testing.T) {

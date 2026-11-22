@@ -18,13 +18,13 @@ import (
 	"go.uber.org/fx/fxtest"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/integration"
-	integrationmock "github.com/delfimarime/hecate/cli/internal/integration/mock"
-	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
-	"github.com/delfimarime/hecate/cli/internal/usecase"
-	"github.com/delfimarime/hecate/plugin-sdk/extension"
-	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/integration"
+	integrationmock "github.com/delfimarime/sauron/cli/internal/integration/mock"
+	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
+	"github.com/delfimarime/sauron/cli/internal/usecase"
+	"github.com/delfimarime/sauron/plugin-sdk/extension"
+	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/sample.yaml")
@@ -34,7 +34,7 @@ const (
 	schemaPath = "../../../api/vocabulary/v1alpha1/vocabulary.schema.json"
 )
 
-var build = config.BuildInfo{Name: "hecate", Version: "1.0.0", Hash: "0123abc"}
+var build = config.BuildInfo{Name: "sauron", Version: "1.0.0", Hash: "0123abc"}
 
 // gitlab is a configuration whose engine is the repository's own CI, with a custom type.
 var gitlab = config.Configuration{
@@ -317,9 +317,9 @@ func TestSchemaRefusesAnotherDocument(t *testing.T) {
 		name     string
 		document string
 	}{
-		{name: "another kind", document: `{"apiVersion":"hecate.delfimarime.github.io/v1alpha1","kind":"Configuration","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]}}`},
-		{name: "an unknown key", document: `{"apiVersion":"hecate.delfimarime.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]},"extra":1}`},
-		{name: "a sentence without a keyword", document: `{"apiVersion":"hecate.delfimarime.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[{"text":"a","description":"","example":"a","source":"core","parameters":[]}]}}`},
+		{name: "another kind", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Configuration","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]}}`},
+		{name: "an unknown key", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]},"extra":1}`},
+		{name: "a sentence without a keyword", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[{"text":"a","description":"","example":"a","source":"core","parameters":[]}]}}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

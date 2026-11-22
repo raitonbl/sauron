@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
 var errApprovals = errors.New("acme: approvals take no variables")

@@ -40,7 +40,7 @@ func TestNewProvider(t *testing.T) {
 	global := otel.GetTracerProvider()
 
 	// Act
-	provider := NewProvider("hecate", "1.0.0")
+	provider := NewProvider("sauron", "1.0.0")
 
 	// Assert
 	assert.NotEqual(t, global, provider, "a provider of its own")

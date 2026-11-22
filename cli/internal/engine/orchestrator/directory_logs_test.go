@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/engine/executor"
-	"github.com/delfimarime/hecate/cli/internal/engine/language"
+	"github.com/delfimarime/sauron/cli/internal/engine/executor"
+	"github.com/delfimarime/sauron/cli/internal/engine/language"
 )
 
 // openAndClose opens the scenario's log and closes it.

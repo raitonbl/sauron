@@ -7,12 +7,12 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/integration/builtin/argo"
-	"github.com/delfimarime/hecate/cli/internal/integration/builtin/github"
-	"github.com/delfimarime/hecate/cli/internal/integration/builtin/gitlab"
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
-	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/argo"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/github"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/gitlab"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 )
 
 type DriverFactory func(service.CIState) (Driver, error)

@@ -3,7 +3,7 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
+	"github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
 )
 
 func unitLabel(u orchestrator.Unit) string {

@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
-	servicemock "github.com/delfimarime/hecate/cli/internal/integration/service/mock"
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 var (
@@ -203,11 +203,11 @@ func TestWorktreeNewBranch(t *testing.T) {
 	w, _ := newWorktree(t)
 
 	// Act
-	_, err := w.NewBranch(t.Context(), "hecate/feature", "main")
+	_, err := w.NewBranch(t.Context(), "sauron/feature", "main")
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, &branch{name: "hecate/feature", base: "main"}, w.branch)
+	assert.Equal(t, &branch{name: "sauron/feature", base: "main"}, w.branch)
 	_, ok := recorded(t, w)
 	assert.False(t, ok, "no ref until the branch exists")
 	assert.ErrorIs(t, w.RequireBranchCreated(), ErrBranchNotCreated)
@@ -219,8 +219,8 @@ func TestWorktreeNewBranchMatching(t *testing.T) {
 		glob    string
 		wantErr error
 	}{
-		{name: "a glob", glob: "hecate/*"},
-		{name: "no valid branch name", glob: "hecate/*/", wantErr: ErrInvalidBranch},
+		{name: "a glob", glob: "sauron/*"},
+		{name: "no valid branch name", glob: "sauron/*/", wantErr: ErrInvalidBranch},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -233,7 +233,7 @@ func TestWorktreeNewBranchMatching(t *testing.T) {
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
 			if tt.wantErr == nil {
-				assert.Regexp(t, `^hecate/[a-z0-9]{8}$`, w.branch.name)
+				assert.Regexp(t, `^sauron/[a-z0-9]{8}$`, w.branch.name)
 				assert.Equal(t, "main", w.branch.base)
 			}
 		})
@@ -282,11 +282,11 @@ func TestWorktreeCommitIsPushed(t *testing.T) {
 		{
 			name: "to a new branch, created from its base by the commit",
 			setup: func(w *Worktree, h *MockBasedWorktreeHost) {
-				onNewBranch(w, "hecate/feature", "main")
-				h.On("BranchExists", mock.Anything, "hecate/feature").Return(false, nil)
-				h.On("Commit", mock.Anything, "hecate/feature", "main", staged).Return(made, nil)
+				onNewBranch(w, "sauron/feature", "main")
+				h.On("BranchExists", mock.Anything, "sauron/feature").Return(false, nil)
+				h.On("Commit", mock.Anything, "sauron/feature", "main", staged).Return(made, nil)
 			},
-			wantRef: step.GitRef{Branch: "hecate/feature", SHA: made.SHA, Event: step.EventPush, At: at},
+			wantRef: step.GitRef{Branch: "sauron/feature", SHA: made.SHA, Event: step.EventPush, At: at},
 		},
 		{
 			name: "to the merge request's source branch",
@@ -338,9 +338,9 @@ func TestWorktreeCommitIsPushedRejections(t *testing.T) {
 		{
 			name: "a new branch that already exists",
 			setup: func(w *Worktree, h *MockBasedWorktreeHost) {
-				onNewBranch(w, "hecate/feature", "main")
+				onNewBranch(w, "sauron/feature", "main")
 				w.changes = staged
-				h.On("BranchExists", mock.Anything, "hecate/feature").Return(true, nil)
+				h.On("BranchExists", mock.Anything, "sauron/feature").Return(true, nil)
 			},
 			wantErr: errBranchExists,
 		},
@@ -457,8 +457,8 @@ func TestMergeRequestTitle(t *testing.T) {
 		source, target string
 		want           string
 	}{
-		{name: "a feature branch into main", source: "develop", target: "main", want: "Hecate: develop into main"},
-		{name: "a nested branch name", source: "feature/x", target: "release/1.0", want: "Hecate: feature/x into release/1.0"},
+		{name: "a feature branch into main", source: "develop", target: "main", want: "Sauron: develop into main"},
+		{name: "a nested branch name", source: "feature/x", target: "release/1.0", want: "Sauron: feature/x into release/1.0"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

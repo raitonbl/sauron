@@ -11,19 +11,19 @@ import (
 
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/integration/builtin"
-	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin"
+	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
-// sourceCore is the Source of Hecate's own sentences.
+// sourceCore is the Source of Sauron's own sentences.
 const sourceCore = "core"
 
 // Catalog is every sentence a scenario may use, from every Source, read once the
 // application has started.
 type Catalog interface {
-	// Definitions are the sentences in declaration order, Hecate's first, then each
+	// Definitions are the sentences in declaration order, Sauron's first, then each
 	// plugin's, plugins in name order. Those the configured engine cannot carry out
 	// are kept, marked Unsupported.
 	Definitions() []Definition
@@ -89,7 +89,7 @@ func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runt
 	return nil
 }
 
-// rank orders Hecate's sentences before the plugins'.
+// rank orders Sauron's sentences before the plugins'.
 func rank(source string) int {
 	if source == sourceCore {
 		return 0
@@ -139,7 +139,7 @@ func fails(err error) func(Scope) runtime.Invoker {
 	}
 }
 
-// Definition is a sentence a scenario may use, Hecate's or a plugin's, compiled against
+// Definition is a sentence a scenario may use, Sauron's or a plugin's, compiled against
 // the run's runtime.Types.
 type Definition struct {
 	Keyword     string
@@ -168,7 +168,7 @@ type Column struct {
 	Type     string
 }
 
-// Source discovers sentences: Hecate's own, or the launched plugins'.
+// Source discovers sentences: Sauron's own, or the launched plugins'.
 type Source interface {
 	// Definitions are the source's sentences in declaration order, each declared
 	// against types.

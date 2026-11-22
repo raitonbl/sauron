@@ -14,8 +14,8 @@ import (
 	"github.com/spf13/afero"
 	"go.uber.org/zap"
 
-	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
-	"github.com/delfimarime/hecate/cli/internal/engine/language"
+	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
+	"github.com/delfimarime/sauron/cli/internal/engine/language"
 )
 
 // executor runs executions on godog. Its vocabulary is still empty, so every step is
@@ -38,7 +38,7 @@ func (e *executor) Execute(ctx context.Context, execution Execution) (*Report, e
 		return run.report(), nil
 	}
 	suite := godog.TestSuite{
-		Name:                "hecate",
+		Name:                "sauron",
 		ScenarioInitializer: run.initialize,
 		Options: &godog.Options{
 			DefaultContext:  ctx,

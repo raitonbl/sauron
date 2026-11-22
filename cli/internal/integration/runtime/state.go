@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"sync"
 
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 // ErrSealed is returned by a write while no step runs: the State of a scenario changes

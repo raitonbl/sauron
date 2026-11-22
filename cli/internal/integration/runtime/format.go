@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 // Format writes a placeholder's value, as step.Value takes it, in the notation, so that

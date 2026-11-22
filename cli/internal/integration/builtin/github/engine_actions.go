@@ -8,7 +8,7 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
 var (
@@ -18,7 +18,7 @@ var (
 )
 
 // dispatchSlack is how far before a dispatch a run it caused may be stamped, when
-// GitHub does not return the run and Hecate has to find it.
+// GitHub does not return the run and Sauron has to find it.
 const dispatchSlack = time.Minute
 
 // WorkflowIsStartedOnBranch implements `When the workflow is started on the branch`:

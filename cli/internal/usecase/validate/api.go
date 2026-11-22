@@ -1,8 +1,8 @@
 package validate
 
 import (
-	"github.com/delfimarime/hecate/cli/internal/engine/language"
-	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
+	"github.com/delfimarime/sauron/cli/internal/engine/language"
+	"github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
 )
 
 // Request names what to validate.

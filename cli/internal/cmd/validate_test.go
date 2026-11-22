@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/engine/language"
-	usecasemock "github.com/delfimarime/hecate/cli/internal/usecase/mock"
-	validatecase "github.com/delfimarime/hecate/cli/internal/usecase/validate"
+	"github.com/delfimarime/sauron/cli/internal/engine/language"
+	usecasemock "github.com/delfimarime/sauron/cli/internal/usecase/mock"
+	validatecase "github.com/delfimarime/sauron/cli/internal/usecase/validate"
 )
 
 // TestNewValidateCmd drives the command from its flags to its output, through the real
@@ -83,7 +83,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 // selects, or the default one.
 func TestNewValidateCmdEngine(t *testing.T) {
 	dir := t.TempDir()
-	cfg := filepath.Join(dir, "hecate.yaml")
+	cfg := filepath.Join(dir, "sauron.yaml")
 	feature := filepath.Join(dir, "mr.feature")
 	require.NoError(t, os.WriteFile(cfg, []byte(testConfigHeader+`spec:
   repository:

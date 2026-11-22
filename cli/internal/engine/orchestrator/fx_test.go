@@ -11,10 +11,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/engine/executor"
-	executormock "github.com/delfimarime/hecate/cli/internal/engine/executor/mock"
-	"github.com/delfimarime/hecate/cli/internal/engine/language"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/engine/executor"
+	executormock "github.com/delfimarime/sauron/cli/internal/engine/executor/mock"
+	"github.com/delfimarime/sauron/cli/internal/engine/language"
 )
 
 func TestNewFxOptions(t *testing.T) {

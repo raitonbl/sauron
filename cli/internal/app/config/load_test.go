@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	file           = "/etc/hecate.yaml"
+	file           = "/etc/sauron.yaml"
 	pluginsFile    = "/etc/plugins.yaml"
 	parametersFile = "/etc/parameters.yaml"
 	headerOnlyFile = "/etc/header-only.yaml"
@@ -70,7 +70,7 @@ var refusedForms = []struct {
 	{"a list for a log", "/etc/refused-log-list.yaml", "log: [debug]\n", "'log' expected a map"},
 }
 
-const header = "apiVersion: hecate.delfimarime.github.io/v1alpha1\nkind: Configuration\n"
+const header = "apiVersion: sauron.delfimarime.github.io/v1alpha1\nkind: Configuration\n"
 
 // newFs returns an in-memory filesystem holding the configuration files.
 func newFs(t *testing.T) afero.Fs {
@@ -107,9 +107,9 @@ func newFs(t *testing.T) afero.Fs {
 		parametersFile: header + "spec:\n  parameters:\n    version: 1.0\n",
 		headerOnlyFile: header,
 		flatFile:       "execution:\n  concurrency: 2\n",
-		oldVersionFile: "apiVersion: hecate.delfimarime.github.io/v1alpha0\nkind: Configuration\nspec: {}\n",
-		otherKindFile:  "apiVersion: hecate.delfimarime.github.io/v1alpha1\nkind: Vocabulary\nspec: {}\n",
-		noKindFile:     "apiVersion: hecate.delfimarime.github.io/v1alpha1\nspec: {}\n",
+		oldVersionFile: "apiVersion: sauron.delfimarime.github.io/v1alpha0\nkind: Configuration\nspec: {}\n",
+		otherKindFile:  "apiVersion: sauron.delfimarime.github.io/v1alpha1\nkind: Vocabulary\nspec: {}\n",
+		noKindFile:     "apiVersion: sauron.delfimarime.github.io/v1alpha1\nspec: {}\n",
 		strayKeyFile:   header + "execution:\n  concurrency: 2\n",
 		scalarSpecFile: header + "spec: nope\n",
 		typesFile: header + `spec:
@@ -193,7 +193,7 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "repository from the environment, over the file",
-			env:  map[string]string{"HECATE_REPOSITORY_TOKEN": "from-env", "HECATE_REPOSITORY_URL": "https://other.local"},
+			env:  map[string]string{"SAURON_REPOSITORY_TOKEN": "from-env", "SAURON_REPOSITORY_URL": "https://other.local"},
 			opts: []Option{WithFile(file)},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://other.local", Token: "from-env"}, cfg.Repository)
@@ -201,14 +201,14 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "repository with no file at all",
-			env:  map[string]string{"HECATE_REPOSITORY_KIND": "github", "HECATE_REPOSITORY_TOKEN": "t"},
+			env:  map[string]string{"SAURON_REPOSITORY_KIND": "github", "SAURON_REPOSITORY_TOKEN": "t"},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, Repository{Kind: KindGitHub, Token: "t"}, cfg.Repository)
 			},
 		},
 		{
 			name: "environment under the application's prefix over the file",
-			env:  map[string]string{"HECATE_EXECUTION_SCENARIO_TIMEOUT": "45m", "HECATE_EXECUTION_POST_EXECUTION_CLEANUP_ENABLED": "false"},
+			env:  map[string]string{"SAURON_EXECUTION_SCENARIO_TIMEOUT": "45m", "SAURON_EXECUTION_POST_EXECUTION_CLEANUP_ENABLED": "false"},
 			opts: []Option{WithFile(file)},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, 45*time.Minute, cfg.Execution.ScenarioTimeout)
@@ -217,7 +217,7 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "overrides over the environment",
-			env:  map[string]string{"HECATE_EXECUTION_SCENARIO_TIMEOUT": "7m"},
+			env:  map[string]string{"SAURON_EXECUTION_SCENARIO_TIMEOUT": "7m"},
 			opts: []Option{WithOverrides("execution.scenario_timeout=9m")},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, 9*time.Minute, cfg.Execution.ScenarioTimeout)
@@ -237,14 +237,14 @@ func TestLoad(t *testing.T) {
 			want: func(t *testing.T, cfg Configuration) {
 				user, err := os.UserHomeDir()
 				require.NoError(t, err)
-				assert.Equal(t, filepath.Join(user, ".hecate"), cfg.Home)
-				assert.Equal(t, filepath.Join(user, ".hecate", "plugin"), cfg.PluginHome())
+				assert.Equal(t, filepath.Join(user, ".sauron"), cfg.Home)
+				assert.Equal(t, filepath.Join(user, ".sauron", "plugin"), cfg.PluginHome())
 			},
 		},
 		{
 			name: "home from the environment",
-			env:  map[string]string{"HECATE_HOME": "/opt/hecate"},
-			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, "/opt/hecate", cfg.Home) },
+			env:  map[string]string{"SAURON_HOME": "/opt/sauron"},
+			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, "/opt/sauron", cfg.Home) },
 		},
 		{
 			name: "declared plugins, keys in lower case",
@@ -258,7 +258,7 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "parameters from the environment and the flag, the flag winning",
-			env:  map[string]string{"HECATE_PARAMETER_VERSION": "1.0", "HECATE_PARAMETER_ENV": "dev"},
+			env:  map[string]string{"SAURON_PARAMETER_VERSION": "1.0", "SAURON_PARAMETER_ENV": "dev"},
 			opts: []Option{WithParameters("version=1.2.3", "extra=a=b")},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, map[string]string{"version": "1.2.3", "env": "dev", "extra": "a=b"}, cfg.Parameters)
@@ -273,15 +273,15 @@ func TestLoad(t *testing.T) {
 			opts: []Option{WithFile(headerOnlyFile)},
 			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, 30*time.Minute, cfg.Execution.ScenarioTimeout) },
 		},
-		{name: "a file without the header", opts: []Option{WithFile(flatFile)}, wantErr: `config: invalid: /etc/flat.yaml: apiVersion "" is not hecate.delfimarime.github.io/v1alpha1`},
-		{name: "another apiVersion", opts: []Option{WithFile(oldVersionFile)}, wantErr: `config: invalid: /etc/old-version.yaml: apiVersion "hecate.delfimarime.github.io/v1alpha0" is not hecate.delfimarime.github.io/v1alpha1`},
+		{name: "a file without the header", opts: []Option{WithFile(flatFile)}, wantErr: `config: invalid: /etc/flat.yaml: apiVersion "" is not sauron.delfimarime.github.io/v1alpha1`},
+		{name: "another apiVersion", opts: []Option{WithFile(oldVersionFile)}, wantErr: `config: invalid: /etc/old-version.yaml: apiVersion "sauron.delfimarime.github.io/v1alpha0" is not sauron.delfimarime.github.io/v1alpha1`},
 		{name: "another kind", opts: []Option{WithFile(otherKindFile)}, wantErr: `config: invalid: /etc/other-kind.yaml: kind "Vocabulary" is not Configuration`},
 		{name: "no kind", opts: []Option{WithFile(noKindFile)}, wantErr: `config: invalid: /etc/no-kind.yaml: kind "" is not Configuration`},
 		{name: "a setting outside spec", opts: []Option{WithFile(strayKeyFile)}, wantErr: `config: invalid: /etc/stray-key.yaml: execution is not apiVersion, kind or spec: every setting goes under spec`},
 		{name: "spec that is not a mapping", opts: []Option{WithFile(scalarSpecFile)}, wantErr: "config: invalid: /etc/scalar-spec.yaml: spec is not a mapping"},
 		{
 			name: "environment and overrides keep their paths, with no spec level",
-			env:  map[string]string{"HECATE_EXECUTION_CONCURRENCY": "3"},
+			env:  map[string]string{"SAURON_EXECUTION_CONCURRENCY": "3"},
 			opts: []Option{WithFile(file), WithOverrides("log.level=debug")},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, 3, cfg.Execution.Concurrency)
@@ -319,9 +319,9 @@ func TestLoad(t *testing.T) {
 		{
 			name: "numbers, booleans and durations as text, from the environment",
 			env: map[string]string{
-				"HECATE_TYPES_REPLICAS_MINIMUM": "3", "HECATE_TYPES_ENVIRONMENT_MINLENGTH": "2",
-				"HECATE_EXECUTION_CONCURRENCY": "2", "HECATE_EXECUTION_POST_EXECUTION_CLEANUP_ENABLED": "false",
-				"HECATE_EXECUTION_SCENARIO_TIMEOUT": "5m",
+				"SAURON_TYPES_REPLICAS_MINIMUM": "3", "SAURON_TYPES_ENVIRONMENT_MINLENGTH": "2",
+				"SAURON_EXECUTION_CONCURRENCY": "2", "SAURON_EXECUTION_POST_EXECUTION_CLEANUP_ENABLED": "false",
+				"SAURON_EXECUTION_SCENARIO_TIMEOUT": "5m",
 			},
 			opts: []Option{WithFile(typesFile)},
 			want: func(t *testing.T, cfg Configuration) {
@@ -341,7 +341,7 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "text keywords as text, from the environment",
-			env:  map[string]string{"HECATE_TYPES_X_TYPE": "string", "HECATE_TYPES_X_FORMAT": "false", "HECATE_TYPES_X_DESCRIPTION": "true", "HECATE_TYPES_Y_PATTERN": "123"},
+			env:  map[string]string{"SAURON_TYPES_X_TYPE": "string", "SAURON_TYPES_X_FORMAT": "false", "SAURON_TYPES_X_DESCRIPTION": "true", "SAURON_TYPES_Y_PATTERN": "123"},
 			opts: []Option{WithFile(textKeysFile)},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, Type{Type: TypeString, Format: "false", Description: "true"}, cfg.Types["x"])
@@ -366,18 +366,18 @@ func TestLoad(t *testing.T) {
 		{name: "text that is no number in a type, from the overrides", opts: []Option{WithFile(typesFile), WithOverrides("types.replicas.minimum=low")}, wantErr: "'types[replicas].minimum' cannot parse value as 'float64'"},
 		{
 			name:    "text that is no integer, from the environment",
-			env:     map[string]string{"HECATE_EXECUTION_CONCURRENCY": "many"},
+			env:     map[string]string{"SAURON_EXECUTION_CONCURRENCY": "many"},
 			wantErr: "'execution.concurrency' cannot parse value as 'int'",
 		},
 		{
 			name:    "text that is no integer in a type, from the environment",
-			env:     map[string]string{"HECATE_TYPES_ENVIRONMENT_MINLENGTH": "abc"},
+			env:     map[string]string{"SAURON_TYPES_ENVIRONMENT_MINLENGTH": "abc"},
 			opts:    []Option{WithFile(typesFile)},
 			wantErr: "'types[environment].minLength' cannot parse value as 'int'",
 		},
 		{
 			name:    "text that is no boolean, from the environment",
-			env:     map[string]string{"HECATE_EXECUTION_POST_EXECUTION_CLEANUP_ENABLED": "maybe"},
+			env:     map[string]string{"SAURON_EXECUTION_POST_EXECUTION_CLEANUP_ENABLED": "maybe"},
 			wantErr: "'execution.post_execution_cleanup.enabled' cannot parse value as 'bool'",
 		},
 		{
@@ -398,7 +398,7 @@ func TestLoad(t *testing.T) {
 			fs := newFs(t)
 
 			// Act
-			cfg, err := Load(fs, "HECATE", tt.opts...)
+			cfg, err := Load(fs, "SAURON", tt.opts...)
 
 			// Assert
 			if tt.wantErr != "" {
@@ -418,7 +418,7 @@ func TestLoadRefusesWrongTypes(t *testing.T) {
 			fs := newFs(t)
 
 			// Act
-			_, err := Load(fs, "HECATE", WithFile(tt.file))
+			_, err := Load(fs, "SAURON", WithFile(tt.file))
 
 			// Assert
 			require.ErrorIs(t, err, ErrInvalid)

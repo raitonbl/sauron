@@ -18,12 +18,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
 
-	usecasemock "github.com/delfimarime/hecate/cli/internal/usecase/mock"
-	vocabularycase "github.com/delfimarime/hecate/cli/internal/usecase/vocabulary"
+	usecasemock "github.com/delfimarime/sauron/cli/internal/usecase/mock"
+	vocabularycase "github.com/delfimarime/sauron/cli/internal/usecase/vocabulary"
 )
 
 var sampleVocabulary = &vocabularycase.Result{
-	APIVersion: "hecate.delfimarime.github.io/v1alpha1",
+	APIVersion: "sauron.delfimarime.github.io/v1alpha1",
 	Kind:       "Vocabulary",
 	Metadata:   vocabularycase.Metadata{CLI: vocabularycase.CLI{Version: "0.0.1-SNAPSHOT", Hash: "abc"}, Repository: "gitlab", Engine: "ci"},
 	Spec: vocabularycase.Spec{
@@ -38,7 +38,7 @@ var sampleVocabulary = &vocabularycase.Result{
 func newVocabularyWorkspace(t *testing.T) (cfg, dir string) {
 	t.Helper()
 	dir = t.TempDir()
-	cfg = filepath.Join(dir, "hecate.yaml")
+	cfg = filepath.Join(dir, "sauron.yaml")
 	require.NoError(t, os.WriteFile(cfg, []byte(testConfigHeader+`spec:
   repository:
     kind: gitlab
@@ -201,8 +201,8 @@ func TestVocabularyWithOutput(t *testing.T) {
 		want     []string
 		wantErr  string
 	}{
-		{name: "json goes to the output", output: vocabularyOutput{format: formatJSON}, want: []string{`"apiVersion": "hecate.delfimarime.github.io/v1alpha1"`, `"text": "a <branch>"`}},
-		{name: "yaml goes to the output", output: vocabularyOutput{format: formatYAML}, want: []string{"apiVersion: hecate.delfimarime.github.io/v1alpha1\n", "  engine: ci\n"}},
+		{name: "json goes to the output", output: vocabularyOutput{format: formatJSON}, want: []string{`"apiVersion": "sauron.delfimarime.github.io/v1alpha1"`, `"text": "a <branch>"`}},
+		{name: "yaml goes to the output", output: vocabularyOutput{format: formatYAML}, want: []string{"apiVersion: sauron.delfimarime.github.io/v1alpha1\n", "  engine: ci\n"}},
 		{name: "the output cannot be written", output: vocabularyOutput{format: formatJSON}, writeErr: errWrite, wantErr: "print vocabulary: broken pipe"},
 		{name: "an unknown format", output: vocabularyOutput{format: "xml"}, wantErr: `unknown format "xml"`},
 		{name: "use case error", output: vocabularyOutput{format: formatJSON}, ucErr: errBoom, wantErr: "boom"},

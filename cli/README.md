@@ -1,6 +1,6 @@
-# Hecate CLI
+# Sauron CLI
 
-The `hecate` binary (`github.com/delfimarime/hecate/cli`). What Hecate is, the other modules and the glossary are in the root [README](../README.md); the rules this module follows are in [CONSTITUTION.md](CONSTITUTION.md), on top of the root [CONSTITUTION](../CONSTITUTION.md).
+The `sauron` binary (`github.com/delfimarime/sauron/cli`). What Sauron is, the other modules and the glossary are in the root [README](../README.md); the rules this module follows are in [CONSTITUTION.md](CONSTITUTION.md), on top of the root [CONSTITUTION](../CONSTITUTION.md).
 
 ## Layout
 
@@ -13,30 +13,30 @@ The `hecate` binary (`github.com/delfimarime/hecate/cli`). What Hecate is, the o
 Run them from the repo root (the root `Makefile` delegates to `cli/Makefile`):
 
 ```sh
-make cli/build              # bin/hecate with ldflags (package.json version + VERSION_SUFFIX, git hash)
+make cli/build              # bin/sauron with ldflags (package.json version + VERSION_SUFFIX, git hash)
 make cli/test               # go test -race ./...
 make cli/cover              # coverage profile + total (mock packages are left out)
 make cli/lint               # golangci-lint 2.14.0
-make cli/dist               # bin/<GOOS>_<GOARCH>/hecate for one platform (GOOS, GOARCH default to the host's); static, no cgo
+make cli/dist               # bin/<GOOS>_<GOARCH>/sauron for one platform (GOOS, GOARCH default to the host's); static, no cgo
 make cli/sbom               # CycloneDX SBOM of that platform's binary in cli/sbom/ (trivy 0.76.2)
 make cli/scan               # that SBOM scanned by trivy; fails on a HIGH or CRITICAL vulnerability
 ```
 
 To run a single test: `cd cli && go test -race -run 'TestUseCaseExecute$' ./internal/usecase/run/`.
 
-## Using Hecate
+## Using Sauron
 
 ### Commands and flags
 
-- `hecate run <path>...` runs the scenarios and prints each unit's verdict and each scenario's outcome (`passed`, `failed`, `errored`, `skipped`). It exits non-zero when a unit did not pass.
-- `hecate validate <path>...` checks the feature files before anything runs. It calls no Git host or engine and needs no credentials, but it launches every declared plugin to read its sentences (it sends no settings and never calls `Configure`), so the plugin binaries must be there. It reports:
+- `sauron run <path>...` runs the scenarios and prints each unit's verdict and each scenario's outcome (`passed`, `failed`, `errored`, `skipped`). It exits non-zero when a unit did not pass.
+- `sauron validate <path>...` checks the feature files before anything runs. It calls no Git host or engine and needs no credentials, but it launches every declared plugin to read its sentences (it sends no settings and never calls `Configure`), so the plugin binaries must be there. It reports:
   - a file that does not parse;
   - each Git-only step, when the engine (the default one, or `--engine`) is not the repository's own CI;
-  - each literal value that its placeholder's type refuses, whatever the type (built-in or [custom](#custom-placeholders), in Hecate's sentences or a plugin's), with the message the step would fail with when it runs (`validate: line 2: scenario "y": "deploy to \"Prod\"": {environment} "Prod": does not match ^[a-z]+$`). A value holding a dynamic value (`{{ }}`) is not checked. A step no sentence matches is not reported.
+  - each literal value that its placeholder's type refuses, whatever the type (built-in or [custom](#custom-placeholders), in Sauron's sentences or a plugin's), with the message the step would fail with when it runs (`validate: line 2: scenario "y": "deploy to \"Prod\"": {environment} "Prod": does not match ^[a-z]+$`). A value holding a dynamic value (`{{ }}`) is not checked. A step no sentence matches is not reported.
 
   It exits non-zero when a file is invalid. A plugin that does not start, or whose sentence names a type the configuration does not define, fails it (`plugin "<p>": sentence "<s>": runtime: "<s>": {<name>} is not a type the configuration defines`).
-- `hecate vocabulary [file]` (alias `vocab`) shows what scenarios can be written with the configured repository, engine and plugins: see [The vocabulary](#the-vocabulary). It needs no credentials and sends the plugins no settings either.
-- `hecate version` prints the name, version and commit. A build without ldflags is `dev` (`none`).
+- `sauron vocabulary [file]` (alias `vocab`) shows what scenarios can be written with the configured repository, engine and plugins: see [The vocabulary](#the-vocabulary). It needs no credentials and sends the plugins no settings either.
+- `sauron version` prints the name, version and commit. A build without ldflags is `dev` (`none`).
 
 | Flag | `run` | `validate` | `vocabulary` |
 |---|---|---|---|
@@ -63,13 +63,13 @@ A path given to a command is either a **book** or a **feature file**.
 **The file** opens with a header, and every setting goes under `spec`:
 
 ```yaml
-apiVersion: hecate.delfimarime.github.io/v1alpha1
+apiVersion: sauron.delfimarime.github.io/v1alpha1
 kind: Configuration
 spec:
   repository:
     kind: gitlab
     url: https://gitlab.example.com
-    token: glpat-…            # prefer HECATE_REPOSITORY_TOKEN
+    token: glpat-…            # prefer SAURON_REPOSITORY_TOKEN
   engines:
     gitlab-ci:
       $ref: repository
@@ -86,7 +86,7 @@ spec:
       enabled: true
   log:
     level: info
-  home: ~/.hecate
+  home: ~/.sauron
   types:
     environment:
       type: string
@@ -99,13 +99,13 @@ spec:
         url: https://deploy.example.com
 ```
 
-- A missing or other `apiVersion` or `kind` is an error naming the expected value (`config: invalid: <file>: apiVersion "<got>" is not hecate.delfimarime.github.io/v1alpha1`, `… kind "<got>" is not Configuration`).
+- A missing or other `apiVersion` or `kind` is an error naming the expected value (`config: invalid: <file>: apiVersion "<got>" is not sauron.delfimarime.github.io/v1alpha1`, `… kind "<got>" is not Configuration`).
 - A top-level key other than `apiVersion`, `kind` and `spec` is an error (`… <key> is not apiVersion, kind or spec: every setting goes under spec`); `spec` must be a mapping. A header with no `spec` gives the defaults.
 - The header and the `spec` level exist only in the file. Every key path in this README (`execution.scenario_timeout`, `types.<name>`) is relative to `spec`, and is the path the environment and `--set` use.
 
 **Sources**
 - `--config` names a file, and `--set key=value` overrides single keys, with no `spec.` prefix (`--set execution.scenario_timeout=45m`); the `run`-only flags win over `--set`.
-- Environment variables use the `HECATE_` prefix: the binary's name in upper case (`HECATE_EXECUTION_SCENARIO_TIMEOUT`). They override only keys the file or the defaults already have, so they cannot declare a custom type or a plugin by themselves; `--set` can.
+- Environment variables use the `SAURON_` prefix: the binary's name in upper case (`SAURON_EXECUTION_SCENARIO_TIMEOUT`). They override only keys the file or the defaults already have, so they cannot declare a custom type or a plugin by themselves; `--set` can.
 - `run`, `validate` and `vocabulary` each load the configuration once, in the command, before anything else starts; `version` loads none. A bad `--config`, override or value is one error line on the standard error, with no event log of the application's graph.
 - An unknown key is rejected.
 
@@ -119,7 +119,7 @@ spec:
 - Environment variables and `--set` are text by nature and are parsed to the key's type (a number, a boolean, a duration, a list split on commas). Text that does not parse is an error naming the key and the type: `'execution.concurrency' cannot parse value as 'int'`.
 
 **`repository`:** exactly one, with `kind` (`gitlab` or `github`), `url` and `token`; only `run` requires the token ([Requirements per command](#configuration)).
-- Overridden by `--repository-{kind,url,token}` and `HECATE_REPOSITORY_*`.
+- Overridden by `--repository-{kind,url,token}` and `SAURON_REPOSITORY_*`.
 - GitLab with no `url` is gitlab.com.
 - GitHub with no `url`, `github.com` or `api.github.com` is the public service; any other url is GitHub Enterprise.
 
@@ -138,17 +138,17 @@ spec:
 - `post_execution_cleanup.enabled` (default true): whether the merge requests a scenario opened are closed once it has run; one it names with `the merge request {int} is open` is never closed. The rest of the cleanup always happens, passed or failed, timed out or interrupted: the new branches are deleted, and unfinished pipelines, workflow runs and Argo workflows are cancelled or stopped. A commit on an existing branch is never undone.
 
 **Parameters:** a run's own values, which scenarios read as `{{ .Parameters.<name> }}`.
-- Given with the repeatable `--parameter name=value`, or `HECATE_PARAMETER_<NAME>` (the name arrives in lower case); the flag wins.
+- Given with the repeatable `--parameter name=value`, or `SAURON_PARAMETER_<NAME>` (the name arrives in lower case); the flag wins.
 - A name is letters, digits and underscores. They are never in the configuration file: a `parameters` key under `spec` is rejected.
 
-**`log.level`:** default `info`; env `HECATE_LOG_LEVEL`.
+**`log.level`:** default `info`; env `SAURON_LOG_LEVEL`.
 
-**`home`:** Hecate's own directory; default `~/.hecate`; env `HECATE_HOME` (the binary's name, upper case, then `_HOME`). A leading `~` is expanded.
+**`home`:** Sauron's own directory; default `~/.sauron`; env `SAURON_HOME` (the binary's name, upper case, then `_HOME`). A leading `~` is expanded.
 
 **`plugins`:** every plugin must be declared, by name:
 
 ```yaml
-apiVersion: hecate.delfimarime.github.io/v1alpha1
+apiVersion: sauron.delfimarime.github.io/v1alpha1
 kind: Configuration
 spec:
   plugins:
@@ -166,7 +166,7 @@ spec:
 **`types`:** the custom placeholder types, by name, which plugins' sentences use as `{<name>}` ([Custom placeholders](#custom-placeholders)). Each is a subset of JSON Schema for one simple type:
 
 ```yaml
-apiVersion: hecate.delfimarime.github.io/v1alpha1
+apiVersion: sauron.delfimarime.github.io/v1alpha1
 kind: Configuration
 spec:
   types:
@@ -198,7 +198,7 @@ spec:
 
 ### The language
 
-Every sentence, with what it does, an example, its placeholders and their types, is listed by [`hecate vocabulary`](#the-vocabulary) for the configured repository, engine and plugins.
+Every sentence, with what it does, an example, its placeholders and their types, is listed by [`sauron vocabulary`](#the-vocabulary) for the configured repository, engine and plugins.
 
 **Engines and timing**
 - A scenario never names its engine or repository: the configuration does.
@@ -225,14 +225,14 @@ Every sentence, with what it does, an example, its placeholders and their types,
   - `.Values`/`.Execution.Values`, the scenario's shared values.
 - No logic: only fields and the functions `trunc`, `lower`, `upper`, `replace`, `trimPrefix`, `trimSuffix`, `regexQuote` and `printf`. A missing value fails the step, naming it; there is no default. A literal `{{` is written `{{"{{"}}`.
 
-<a id="custom-placeholders"></a>**Custom placeholders:** a plugin's sentence may name a type the configuration defines (`spec.types`, see [Configuration](#configuration)), such as `the service is deployed to {environment}`; Hecate's own sentences use built-in placeholders only.
+<a id="custom-placeholders"></a>**Custom placeholders:** a plugin's sentence may name a type the configuration defines (`spec.types`, see [Configuration](#configuration)), such as `the service is deployed to {environment}`; Sauron's own sentences use built-in placeholders only.
 - A value is written as the built-in placeholder of its type: a `string` quoted like `{string}`, with dynamic values; an `integer` like `{int}`, a `number` like `{float}`, a `boolean` like `{bool}`.
 - A `string` type with an `enum` is written bare, as one of its values (`deployed to staging`), and takes no dynamic value. A word outside the enum leaves the step undefined, which `validate` does not report. Integer, number and boolean enums are written like `{int}`/`{float}`/`{bool}` and fail the step with `not one of …`.
 - The value is checked against the type once its dynamic values are filled, before the plugin is called; a value the type refuses fails the step naming the placeholder (`{replicas} "9": greater than 5`, `{environment} "Prod": does not match ^[a-z]+$`). `validate` reports a refused literal value beforehand.
 - The plugin receives the base value: a string, an int64, a float64 or a bool.
 - A plugin's sentence that names a type the configuration does not define fails every command that launches the plugins.
 
-**Git-only sentences:** `the workflow is started on the merge request`, `a workflow should be triggered` and `no workflow should be triggered` need the repository's own CI as the engine (`$ref: repository`). With another engine they fail with `integration.ErrNotGitEngine` when they run. `hecate validate` reports each of them beforehand (`validate: line N: scenario "…": "…": integration: …`) when the engine is not the repository's own CI: the default engine (`default: true`), or the one `--engine` names, as in `run`; an unknown name is an error. With no default and no `--engine`, the repository's own CI runs and there is nothing to report.
+**Git-only sentences:** `the workflow is started on the merge request`, `a workflow should be triggered` and `no workflow should be triggered` need the repository's own CI as the engine (`$ref: repository`). With another engine they fail with `integration.ErrNotGitEngine` when they run. `sauron validate` reports each of them beforehand (`validate: line N: scenario "…": "…": integration: …`) when the engine is not the repository's own CI: the default engine (`default: true`), or the one `--engine` names, as in `run`; an unknown name is an error. With no default and no `--engine`, the repository's own CI runs and there is nothing to report.
 
 **What each provider does not support** (the specification's Service support tab):
 - GitHub: no stage, no job artifacts, no start on a pull request, approvals without variables.
@@ -241,7 +241,7 @@ Every sentence, with what it does, an example, its placeholders and their types,
 
 ### The vocabulary
 
-`hecate vocabulary [file]` (alias `vocab`) shows what scenarios can be written with the configuration: the sentences, every placeholder type and the dynamic values.
+`sauron vocabulary [file]` (alias `vocab`) shows what scenarios can be written with the configuration: the sentences, every placeholder type and the dynamic values.
 
 - **What it holds:**
   - the sentences usable with the configured repository and engine: the Git-only sentences are left out when the engine is not the repository's own CI, and every enabled plugin's sentences are added;
@@ -266,7 +266,7 @@ Every sentence, with what it does, an example, its placeholders and their types,
 #### The vocabulary document
 
 ```yaml
-apiVersion: hecate.delfimarime.github.io/v1alpha1
+apiVersion: sauron.delfimarime.github.io/v1alpha1
 kind: Vocabulary
 metadata:
   cli: {version: 1.0.0, hash: 0123abc}
@@ -305,7 +305,7 @@ spec:
   - `example` is a step as written in a scenario, without its keyword; a block follows on the next lines, indented by two spaces.
   - `source` is `core` or the plugin's name, kept for filtering and sorting.
   - A parameter's `name` and `type` are both the placeholder as written between its braces: a type in `types`, or `enum:<choices>` for the `enum` type. A column's `type` follows the same rule.
-  - `block.kind` is `table` or `docstring`. Hecate's tables list their columns; a plugin's table lists none.
+  - `block.kind` is `table` or `docstring`. Sauron's tables list their columns; a plugin's table lists none.
 
 ### Telemetry
 
@@ -318,13 +318,13 @@ spec:
 - `otlp`: over `OTEL_EXPORTER_OTLP_[TRACES_]PROTOCOL`, `grpc` or `http/protobuf` (the default). The exporters read the other `OTEL_EXPORTER_OTLP_*` themselves.
 - `console`: JSON on stderr.
 
-**Spans:** each command is one root span named by its path (`hecate run`). Nested under it:
+**Spans:** each command is one root span named by its path (`sauron run`). Nested under it:
 - `discover`;
 - `parse`, per file;
 - every HTTP request;
 - every gRPC call to a plugin.
 
-Plugins receive none of Hecate's environment, `OTEL_*` included. They continue the trace from each call's `traceparent` and send their spans back to Hecate, which exports them with its own (see [Plugins](#plugins-internalintegrationplugin)).
+Plugins receive none of Sauron's environment, `OTEL_*` included. They continue the trace from each call's `traceparent` and send their spans back to Sauron, which exports them with its own (see [Plugins](#plugins-internalintegrationplugin)).
 
 ## Architecture
 
@@ -332,7 +332,7 @@ All paths below are under `cli/`.
 
 ### Entry point and wiring
 
-- **`cmd/main.go`** holds `AppName`, `AppVersion` and `AppHash` (defaults `hecate`, `dev`, `none`), set with `-ldflags`. `AppName` also sets the environment prefix.
+- **`cmd/main.go`** holds `AppName`, `AppVersion` and `AppHash` (defaults `sauron`, `dev`, `none`), set with `-ldflags`. `AppName` also sets the environment prefix.
   - It runs the root command with `ExecuteContext` on a `signal.NotifyContext` of SIGINT and SIGTERM. Once the first signal cancels it, the default handling is restored, so a second signal kills.
 - **`internal/app`** is the application's core: what every invocation shares, whatever runs on it.
   - **The base graph** (`app.newFxOptions`): the `config.BuildInfo`, the loaded `config.Configuration` (supplied, never loaded by the graph), `afero.Fs` (`afero.NewOsFs`), telemetry and the `*http.Client`. The client starts plain, with no timeout of its own (the request's ctx bounds it), and every member of the graph's `http.client` group, a `func(*http.Client)`, configures it.
@@ -439,7 +439,7 @@ The root holds the language and binds it.
   - An action that can pass variables has two sentences, `sentence<X>` and `sentence<X>WithVariables`, bound to the same method: the first through `withoutVariables` (or a closure), which passes nil.
   - `versionIsStaged`/`versionInIsStaged` map each staging sentence to `VersionIsStaged` with its ecosystem.
   - `TestSentenceDeclarations` parses each declaration's keyword and example as a scenario with gherkin, binds every sentence through the catalog (a method that does not fit its declaration is an error there) and runs it through the real binder and decoders against a mock `GitEngine`: the example must convert, its block must be there exactly when the sentence takes one, and the method must be called once.
-- **`catalog.go`** is the one catalog of sentences, Hecate's and the plugins', read by `run`, `validate` and `vocabulary` alike.
+- **`catalog.go`** is the one catalog of sentences, Sauron's and the plugins', read by `run`, `validate` and `vocabulary` alike.
   - A `Definition{Keyword, Text, Description, Example, Source, Declaration, Columns, Requires, Unsupported, Bind}` is one sentence compiled against the run's `runtime.Types`: `Source` is `core` or the plugin's name, `Columns` a `{table}`'s columns and their placeholder types, `Requires` a `Requirement` (`GitEngine`; the zero value asks nothing), `Unsupported` why the configured engine cannot carry it out (`ErrNotGitEngine`) and `Bind` the `runtime.Invoker` a scenario's step calls, given the `Scope{Driver, Shared}`.
   - A `Source` (`Definitions(ctx, types)`) discovers definitions: `coreSource`, and `plugin.GrpcRegistry` for the launched plugins. `AsSource(constructor)` adds a source to the fx group `sources`.
   - The `Catalog` (`Definitions`, `Check`, `Bind`) reads every source once the application has started, after the plugins have launched. Definitions are in declaration order, core first, then plugins by name. It rejects a text declared twice, naming both sources (`integration: sentence "…" is declared by both "core" and "deployer"`). `Unsupported` is set from the configuration: an engine is selected and it is not `$ref: repository`.
@@ -456,7 +456,7 @@ The root holds the language and binds it.
 - **`runtime`** is how a step runs (`binder.go`, `declaration.go`, `types.go`, `decoder.go`, `godog.go`, `format.go`; dynamic values in `resolver.go`, `dynamic.go`, `data.go`, `run_context.go`; `state.go`). It is generic: what is service-specific is injected.
   - `Types` (`types.go`; `NewTypes(custom, opts...)`, `All()`, `WithCheck`) is the one registry of placeholder types, a `ParameterType{Name, Description, Schema, Builtin}` each. The built-ins (every `expression.Names()` entry and the blocks `table` and `docstring`) are defined once, with their capture pattern, where a dynamic value may be, conversion, description and JSON Schema side by side; a test requires one for every built-in name of the SDK. `All()` is every type by name, which is what the vocabulary lists.
   - `Declaration` is built by `Declare(expression, types)`, the only way to compile one: the anchored regular expression from the expression's words, with one capture group per parameter, using each type's pattern. `{docstring}` and `{table}` capture nothing: they stand for the step's colon. `Declare` fails on a parameter type with no capture. `Declaration.Check(captures)` checks the literal value of every parameter against its type's check, skipping any that holds `{{`.
-  - Custom placeholders: a custom type of the configuration decorates its base built-in type (`string`, `int`, `float`, `bool`, or `enum` for a string with an `enum`): it is written, filled and converted as the base and checked only by its `Type.Checker()`; its schema is the keywords the configuration sets. A `WithCheck` on a built-in does not carry over to custom types over that base. An undefined name fails as `runtime: "<text>": {name} is not a type the configuration defines`; Hecate's own sentences, declared against the built-ins alone in `TestSentenceDeclarations`, cannot use one.
+  - Custom placeholders: a custom type of the configuration decorates its base built-in type (`string`, `int`, `float`, `bool`, or `enum` for a string with an `enum`): it is written, filled and converted as the base and checked only by its `Type.Checker()`; its schema is the keywords the configuration sets. A `WithCheck` on a built-in does not carry over to custom types over that base. An undefined name fails as `runtime: "<text>": {name} is not a type the configuration defines`; Sauron's own sentences, declared against the built-ins alone in `TestSentenceDeclarations`, cannot use one.
   - `Binder` (`NewBinder(resolver, opts...)`, `StepFunc(declaration, invoker)`) has one path to godog: it gives a step function that takes only strings and the block (`godog.go` converts a godog table or doc string to `step.Table`/`step.DocString`), fills each value through the `Resolver`, and hands the values to an `Invoker` inside the step scope (`WithStepScope`). An `Invoker` is `runtime.Method(fn)`, which adapts a typed Go method (decoding with `WithDecoder` or converting with `step.Convert` to its parameters), or an `InvokerFunc(ctx, values)` that takes the filled values as they are, which is what a plugin's sentence is.
   - A value that does not convert or decode fails the step as `{placeholder}: …` before the function runs. A parameter takes a value of its own type, of the same basic kind (an `int64` to an `int`), or, from a string, a type that unmarshals text (`step.Glob`, `service.Status`). A defined type other than the value's, such as a named string, needs a decoder or `UnmarshalText`; binding refuses one with neither, and a method that does not fit its declaration, when a scenario is bound (it fails in `Before`, with the cause; `TestSentenceDeclarations` guarantees it never happens to a core sentence).
   - `Format` writes a value back as a step would write it, so it converts back to the same value; templates see shared values written this way.
@@ -480,21 +480,21 @@ The root holds the language and binds it.
   - Steps are the nodes that run (pods, suspends, retries). A suspend with no duration is a MANUAL step.
   - Logs come from the step's pod, named as Argo names it (`podname.go`).
   - `Cleanup` stops the workflows it submitted that have not finished (`Client.Stop`).
-- **`plugin`** is Hecate's side of the extensions, which run over HashiCorp go-plugin against `plugin-sdk` (see [Plugins](#plugins-internalintegrationplugin)).
+- **`plugin`** is Sauron's side of the extensions, which run over HashiCorp go-plugin against `plugin-sdk` (see [Plugins](#plugins-internalintegrationplugin)).
 
 ### Plugins (`internal/integration/plugin`)
 
 The plugin's side, what a plugin author imports, is the `plugin-sdk` module ([plugin-sdk/README.md](../plugin-sdk/README.md)).
 
-- **`internal/integration/plugin`** is Hecate's side, and owns the client. A plugin has two stages. `GrpcBasedExtensionFactory.Launch` starts the binary, with none of Hecate's environment, and shakes hands with `protocol.Handshake`; it does not configure. The `Extension` it returns reads `Capabilities` (the sentences, with each one's description and example) straight away, and `Configure(ctx, extension.Configuration)` sends the settings and the trace broker ID separately (the plugin's Factory builds its extension then); only after it `Execute` invokes `Request.Method`.
+- **`internal/integration/plugin`** is Sauron's side, and owns the client. A plugin has two stages. `GrpcBasedExtensionFactory.Launch` starts the binary, with none of Sauron's environment, and shakes hands with `protocol.Handshake`; it does not configure. The `Extension` it returns reads `Capabilities` (the sentences, with each one's description and example) straight away, and `Configure(ctx, extension.Configuration)` sends the settings and the trace broker ID separately (the plugin's Factory builds its extension then); only after it `Execute` invokes `Request.Method`.
 - **`GrpcRegistry`** (`registry.go`) is the plugins' `integration.Source`, built from the declared `plugins`:
   - It resolves each plugin's file when the graph is built; `newLauncher` provides the function that makes each plugin's factory, which graph tests replace with `fx.Decorate`.
   - On fx start it runs two stages. **Launch:** every plugin in name order, `Launch` then `Capabilities`, keeping the sentences. **Configure:** only in a graph that has `plugin.WithConfigure()`, each launched plugin with its own `settings`, in name order, once all have launched. A plugin that does not start, or settings it refuses, fail the start, after closing every plugin already launched. On fx stop it closes every launched plugin, configured or not.
-  - `Definitions(ctx, types)` declares each sentence against the given `runtime.Types` (a parameter type Hecate cannot capture, or a custom type the configuration does not define, fails the start, naming the plugin and the sentence). Each definition has keyword `Then` and the plugin's name as source, no columns, and a bind that is an `InvokerFunc` calling `Execute` with the operation, the filled values and the State's snapshot. It applies the response's changes to the State, in order, before the step ends; then the response's `Error` fails the step.
+  - `Definitions(ctx, types)` declares each sentence against the given `runtime.Types` (a parameter type Sauron cannot capture, or a custom type the configuration does not define, fails the start, naming the plugin and the sentence). Each definition has keyword `Then` and the plugin's name as source, no columns, and a bind that is an `InvokerFunc` calling `Execute` with the operation, the filled values and the State's snapshot. It applies the response's changes to the State, in order, before the step ends; then the response's `Error` fails the step.
   - `plugin.NewFxOptions()` provides the registry, launching with the application and sending no settings, and adds it to the catalog's sources; `plugin.WithConfigure()` adds the Configure stage and builds the registry even when nothing else in the graph needs it. `run`'s graph has both; the validate and vocabulary use cases have only the first (`validate`'s test plugin refuses `Configure`, which pins that). A graph includes `NewFxOptions` once.
-- **Plugin traces are relayed through Hecate** (the plugin's half is in the SDK's [Protocol](../plugin-sdk/README.md#protocol)):
-  - When Hecate records traces, its telemetry provides a `telemetry.Relay`. In `Configure`, the client serves the OTLP `TraceService` on a go-plugin broker ID (`trace_relay.go`) and sends that ID in `ConfigureRequest.trace_broker_id` (0 means traces are off). Plugins therefore send no spans before `Configure`: the launch stage is not traced by them.
-  - Hecate converts the received OTLP spans and hands them to its own batch processor, so they are exported, flushed and formatted together with its own spans, on the console too.
+- **Plugin traces are relayed through Sauron** (the plugin's half is in the SDK's [Protocol](../plugin-sdk/README.md#protocol)):
+  - When Sauron records traces, its telemetry provides a `telemetry.Relay`. In `Configure`, the client serves the OTLP `TraceService` on a go-plugin broker ID (`trace_relay.go`) and sends that ID in `ConfigureRequest.trace_broker_id` (0 means traces are off). Plugins therefore send no spans before `Configure`: the launch stage is not traced by them.
+  - Sauron converts the received OTLP spans and hands them to its own batch processor, so they are exported, flushed and formatted together with its own spans, on the console too.
 
 ## CI
 

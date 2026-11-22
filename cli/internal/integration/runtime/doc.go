@@ -7,7 +7,7 @@
 // function's parameter. Format writes a value back in the notation.
 //
 // Dynamic values are Go templates such as {{ .Git.Commit.ShortSHA | upper }}, filled
-// from a scenario's State by the Resolver NewResolver returns, the one Hecate binds
+// from a scenario's State by the Resolver NewResolver returns, the one Sauron binds
 // every sentence with. State is what the scenario's repository, engine and plugins
 // share; it is the only implementation of the State roles of package service.
 //

@@ -1,4 +1,4 @@
-module github.com/delfimarime/hecate/cli
+module github.com/delfimarime/sauron/cli
 
 go 1.27
 
@@ -6,7 +6,7 @@ require (
 	github.com/cucumber/gherkin/go/v42 v42.0.1
 	github.com/cucumber/godog v0.16.0
 	github.com/cucumber/messages/go/v34 v34.2.1
-	github.com/delfimarime/hecate/plugin-sdk v0.0.0
+	github.com/delfimarime/sauron/plugin-sdk v0.0.0
 	github.com/go-viper/mapstructure/v2 v2.5.0
 	github.com/google/go-github/v93 v93.0.0
 	github.com/hashicorp/go-hclog v1.6.3
@@ -80,4 +80,4 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261118221215-c8830f628b3f // indirect
 )
 
-replace github.com/delfimarime/hecate/plugin-sdk => ../plugin-sdk
+replace github.com/delfimarime/sauron/plugin-sdk => ../plugin-sdk

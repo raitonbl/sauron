@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
-	"github.com/delfimarime/hecate/plugin-sdk/extension"
+	"github.com/delfimarime/sauron/plugin-sdk/extension"
 )
 
 // MockBasedExtension is the testify mock of Extension.

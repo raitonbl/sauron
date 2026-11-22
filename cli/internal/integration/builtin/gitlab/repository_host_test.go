@@ -12,8 +12,8 @@ import (
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 const lastCommit = "c0ffee"
@@ -105,7 +105,7 @@ func TestHostOpenMergeRequest(t *testing.T) {
 	r, tc := newRepository(t)
 	tc.MockMergeRequests.EXPECT().
 		CreateMergeRequest(testProject.ID, &gl.CreateMergeRequestOptions{
-			Title:        new("Hecate: develop into main"),
+			Title:        new("Sauron: develop into main"),
 			SourceBranch: new("develop"),
 			TargetBranch: new("main"),
 		}, gomock.Any()).
@@ -255,9 +255,9 @@ func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
 	r, tc := newRepositoryOn(t, s)
 	tc.MockRepositoryFiles.EXPECT().GetFileMetaData(testProject.ID, "VERSION", &gl.GetFileMetaDataOptions{Ref: new("main")}, gomock.Any()).
 		Return(&gl.File{LastCommitID: lastCommit}, &gl.Response{}, nil)
-	tc.MockBranches.EXPECT().GetBranch(testProject.ID, "hecate/feature", gomock.Any()).Return(nil, &gl.Response{}, gl.ErrNotFound)
+	tc.MockBranches.EXPECT().GetBranch(testProject.ID, "sauron/feature", gomock.Any()).Return(nil, &gl.Response{}, gl.ErrNotFound)
 	want := &gl.CreateCommitOptions{
-		Branch:        new("hecate/feature"),
+		Branch:        new("sauron/feature"),
 		StartBranch:   new("main"),
 		CommitMessage: new(lifecycle.CommitMessage),
 		Actions:       []*gl.CommitActionOptions{{Action: gl.Ptr(gl.FileUpdate), FilePath: new("VERSION"), Content: new("2.0.0"), LastCommitID: new(lastCommit)}},
@@ -266,15 +266,15 @@ func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
 	ctx := t.Context()
 
 	// Act
-	_, err1 := r.NewBranch(ctx, "hecate/feature", "main")
+	_, err1 := r.NewBranch(ctx, "sauron/feature", "main")
 	_, err2 := r.FileIsStagedWith(ctx, "VERSION", step.DocString{Content: "2.0.0"})
 	_, err3 := r.CommitIsPushed(ctx)
 
 	// Assert
 	require.NoError(t, errors.Join(err1, err2, err3))
 	ref, _ := s.GitRef()
-	assert.Equal(t, step.GitRef{Branch: "hecate/feature", SHA: testSHA, Event: step.EventPush, At: created}, ref)
-	tc.MockBranches.EXPECT().DeleteBranch(testProject.ID, "hecate/feature", gomock.Any()).Return(&gl.Response{}, nil)
+	assert.Equal(t, step.GitRef{Branch: "sauron/feature", SHA: testSHA, Event: step.EventPush, At: created}, ref)
+	tc.MockBranches.EXPECT().DeleteBranch(testProject.ID, "sauron/feature", gomock.Any()).Return(&gl.Response{}, nil)
 	require.NoError(t, r.Cleanup(t.Context(), lifecycle.UndoOptions{}), "cleanup deletes the new branch")
 }
 

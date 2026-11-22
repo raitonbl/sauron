@@ -12,7 +12,7 @@ type Configuration struct {
 	// belong to one run, never to the configuration file.
 	Parameters map[string]string `mapstructure:"-"`
 	Execution  Execution         `mapstructure:"execution"`
-	// Home is Hecate's own directory, from <APPNAME>_HOME, ~/.<appname> by default; its
+	// Home is Sauron's own directory, from <APPNAME>_HOME, ~/.<appname> by default; its
 	// plugin/ subdirectory is where relative plugin files are.
 	Home    string            `mapstructure:"home"`
 	Plugins map[string]Plugin `mapstructure:"plugins"`
@@ -33,7 +33,7 @@ type Execution struct {
 	Concurrency int `mapstructure:"concurrency"`
 }
 
-// Cleanup controls whether Hecate, once a scenario has run, closes the merge requests
+// Cleanup controls whether Sauron, once a scenario has run, closes the merge requests
 // it opened. It is the only part of the cleanup that is optional: the branches a test
 // created are always deleted and the runs still going are always cancelled or stopped.
 // A commit on an existing branch is never undone.

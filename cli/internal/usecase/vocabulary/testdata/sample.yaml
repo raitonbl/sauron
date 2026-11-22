@@ -1,4 +1,4 @@
-apiVersion: hecate.delfimarime.github.io/v1alpha1
+apiVersion: sauron.delfimarime.github.io/v1alpha1
 kind: Vocabulary
 metadata:
   cli:
@@ -221,7 +221,7 @@ spec:
     - keyword: Given
       text: a new branch matching {glob} based on {string}
       description: 'Works on a new branch from the base, named from the glob: each * becomes random letters and digits and each ? one, so runs never collide. Like any new branch, the scenario''s commit or merge request creates it, and it is always deleted after the scenario.'
-      example: a new branch matching "hecate/*" based on "main"
+      example: a new branch matching "sauron/*" based on "main"
       source: core
       parameters:
         - name: glob
@@ -231,7 +231,7 @@ spec:
     - keyword: Given
       text: a new branch {string} based on {string}
       description: Works on a new branch from the base, created only by the scenario's commit or merge request; until then files are read from the base. The branch must not exist yet, and it is always deleted after the scenario.
-      example: a new branch "feature/hecate-login" based on "main"
+      example: a new branch "feature/sauron-login" based on "main"
       source: core
       parameters:
         - name: string
@@ -317,7 +317,7 @@ spec:
           type: string
     - keyword: Given
       text: the merge request {int} is open
-      description: Works on an existing merge request, which must be open; its source branch becomes the branch the scenario works on, so no branch sentence may be used with it. Hecate never closes it.
+      description: Works on an existing merge request, which must be open; its source branch becomes the branch the scenario works on, so no branch sentence may be used with it. Sauron never closes it.
       example: the merge request 128 is open
       source: core
       parameters:
@@ -351,7 +351,7 @@ spec:
           type: string
     - keyword: Given
       text: using workflow {glob}
-      description: 'Selects the workflow by a glob over its name (a GitLab pipeline name, a GitHub Actions workflow name, an Argo workflow template): the one a start starts and the run the expectations check. Hecate never picks one when several match; an empty glob selects every run.'
+      description: 'Selects the workflow by a glob over its name (a GitLab pipeline name, a GitHub Actions workflow name, an Argo workflow template): the one a start starts and the run the expectations check. Sauron never picks one when several match; an empty glob selects every run.'
       example: using workflow "release-*"
       source: core
       parameters:

@@ -4,10 +4,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/hecate/plugin-sdk/protocol/extensionpb"
+	"github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb"
 )
 
-// SettingError is a setting a Factory rejects. It reaches Hecate as a diagnostic that
+// SettingError is a setting a Factory rejects. It reaches Sauron as a diagnostic that
 // names the setting; any other error reaches it as a diagnostic without a key. Return
 // several with errors.Join.
 type SettingError struct {

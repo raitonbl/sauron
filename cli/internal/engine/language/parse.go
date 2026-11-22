@@ -11,10 +11,10 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
+	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
 )
 
-const tracerName = "github.com/delfimarime/hecate/cli/internal/engine/language"
+const tracerName = "github.com/delfimarime/sauron/cli/internal/engine/language"
 
 // Parser reads and parses feature files from a filesystem and records a span per file.
 type Parser struct {
@@ -31,7 +31,7 @@ func NewParser(fs afero.Fs, tp trace.TracerProvider) *Parser {
 // pickles. A syntax error names the file. The closed vocabulary is not checked yet.
 // It records a span per file under ctx's.
 func (p *Parser) Parse(ctx context.Context, src Source) (feature Feature, err error) {
-	_, span := p.tp.Tracer(tracerName).Start(ctx, "parse", trace.WithAttributes(attribute.String("hecate.feature.path", src.Path)))
+	_, span := p.tp.Tracer(tracerName).Start(ctx, "parse", trace.WithAttributes(attribute.String("sauron.feature.path", src.Path)))
 	defer func() { telemetry.End(span, err) }()
 	content, err := afero.ReadFile(p.fs, src.Path)
 	if err != nil {

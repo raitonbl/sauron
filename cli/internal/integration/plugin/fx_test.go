@@ -11,9 +11,9 @@ import (
 	"go.uber.org/fx/fxtest"
 	"go.uber.org/zap"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
-	"github.com/delfimarime/hecate/plugin-sdk/extension"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
+	"github.com/delfimarime/sauron/plugin-sdk/extension"
 )
 
 // graph is what the base graph gives the plugins, with cfg, and opts.

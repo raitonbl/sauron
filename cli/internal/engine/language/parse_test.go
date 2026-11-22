@@ -82,7 +82,7 @@ func TestParseSpan(t *testing.T) {
 			require.Len(t, spans, 1)
 			assert.Equal(t, "parse", spans[0].Name())
 			assert.Equal(t, tt.wantStatus, spans[0].Status().Code)
-			assert.Contains(t, spans[0].Attributes(), attribute.String("hecate.feature.path", "a.feature"))
+			assert.Contains(t, spans[0].Attributes(), attribute.String("sauron.feature.path", "a.feature"))
 		})
 	}
 }

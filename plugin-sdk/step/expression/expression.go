@@ -3,10 +3,10 @@
 //
 // Parse splits a declaration into its Words and its Parameters, each of a parameter type
 // that delivers one Go type (Names, GoType), or a custom placeholder (Custom) that
-// Hecate's configuration defines. A block placeholder, {docstring} or {table}, is no
+// Sauron's configuration defines. A block placeholder, {docstring} or {table}, is no
 // parameter: it ends the declaration, stands for the step's closing colon, and the
 // step's block is the last value. Accepts checks a function's parameters against a
-// declaration. Hecate turns a step's text into the values; a plugin declares its
+// declaration. Sauron turns a step's text into the values; a plugin declares its
 // sentences with Parse or MustParse.
 package expression
 
@@ -17,7 +17,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 // ErrExpression is returned for a declaration Parse cannot read.
@@ -92,7 +92,7 @@ func balanced(s string) bool {
 
 // Accepts reports whether params, in order, can take the declaration's values: one per
 // parameter, then the block when there is one. A custom placeholder's parameter must
-// take the value of {string}, {int}, {float} or {bool}: which one, only Hecate knows.
+// take the value of {string}, {int}, {float} or {bool}: which one, only Sauron knows.
 func (e Expression) Accepts(params []reflect.Type) error {
 	want := len(e.Parameters)
 	if e.Block != NoBlock {

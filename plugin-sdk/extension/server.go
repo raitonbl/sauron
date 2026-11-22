@@ -13,19 +13,19 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/delfimarime/hecate/plugin-sdk/internal/relay"
-	"github.com/delfimarime/hecate/plugin-sdk/internal/wire"
-	"github.com/delfimarime/hecate/plugin-sdk/protocol"
-	"github.com/delfimarime/hecate/plugin-sdk/protocol/extensionpb"
+	"github.com/delfimarime/sauron/plugin-sdk/internal/relay"
+	"github.com/delfimarime/sauron/plugin-sdk/internal/wire"
+	"github.com/delfimarime/sauron/plugin-sdk/protocol"
+	"github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb"
 )
 
 // Serve runs an extension plugin: the main of a plugin binary calls it with its Factory
 // and a WithService per service of operations. It returns at once when opts are wrong
 // or a capability's operation cannot take its sentence's values, and otherwise when
-// Hecate stops the plugin, once the Extension is closed.
+// Sauron stops the plugin, once the Extension is closed.
 //
-// Every call carries the trace context, and when Hecate records traces, the plugin's
-// spans (and those of the HTTP clients it builds with HTTPClient) go to Hecate,
+// Every call carries the trace context, and when Sauron records traces, the plugin's
+// spans (and those of the HTTP clients it builds with HTTPClient) go to Sauron,
 // which exports them with its own; the plugin needs no OTEL_* settings. They carry its
 // binary's name as service.name. ctx bounds the shutdown.
 func Serve(ctx context.Context, factory Factory, opts ...Option) error {
@@ -43,14 +43,14 @@ func Serve(ctx context.Context, factory Factory, opts ...Option) error {
 }
 
 // NewGRPCPlugin returns the go-plugin glue Serve serves, for serving factory in
-// process, as Hecate's tests do with go-plugin's in-process connection. A plugin's main
+// process, as Sauron's tests do with go-plugin's in-process connection. A plugin's main
 // calls Serve instead.
 func NewGRPCPlugin(factory Factory, opts ...Option) (goplugin.GRPCPlugin, error) {
 	return newGRPCPlugin(factory, opts...)
 }
 
 // grpcPlugin is the plugin side's go-plugin glue: it serves the ExtensionService of a
-// Factory and the services of its operations. Hecate dispenses the client with glue of
+// Factory and the services of its operations. Sauron dispenses the client with glue of
 // its own.
 type grpcPlugin struct {
 	goplugin.NetRPCUnsupportedPlugin
@@ -104,9 +104,9 @@ func (p *grpcPlugin) GRPCServer(broker *goplugin.GRPCBroker, s *grpc.Server) err
 	return nil
 }
 
-// GRPCClient is Hecate's side; a plugin only serves.
+// GRPCClient is Sauron's side; a plugin only serves.
 func (*grpcPlugin) GRPCClient(context.Context, *goplugin.GRPCBroker, *grpc.ClientConn) (any, error) {
-	return nil, errors.New("extension: a plugin serves; Hecate dispenses the client")
+	return nil, errors.New("extension: a plugin serves; Sauron dispenses the client")
 }
 
 // close closes the Extension the server built, if any, and stops relaying traces.
@@ -132,7 +132,7 @@ type grpcServer struct {
 	services     []service
 	ext          Extension
 	mu           sync.Mutex
-	// broker reaches Hecate's trace relay; name is the plugin's service.name.
+	// broker reaches Sauron's trace relay; name is the plugin's service.name.
 	broker      dialer
 	name        string
 	stopTracing relay.Shutdown
@@ -163,7 +163,7 @@ func (s *grpcServer) Configure(ctx context.Context, req *extensionpb.ConfigureRe
 	return &extensionpb.ConfigureResponse{}, nil
 }
 
-// relayTraces exports the plugin's spans to Hecate's relay at broker id; 0 means Hecate
+// relayTraces exports the plugin's spans to Sauron's relay at broker id; 0 means Sauron
 // records no traces. Only the spans that start after Configure are recorded.
 func (s *grpcServer) relayTraces(ctx context.Context, id uint32) error {
 	if id == 0 || s.stopTracing != nil {

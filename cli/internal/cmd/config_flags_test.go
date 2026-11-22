@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
 
 func TestConfigFlagsBind(t *testing.T) {
@@ -26,8 +26,8 @@ func TestConfigFlagsBind(t *testing.T) {
 		{
 			name:      "the source flags",
 			bind:      func(f *configFlags, set *pflag.FlagSet) { f.bindSource(set, build) },
-			args:      []string{"--config", "hecate.yaml", "--set", "a=1", "--set", "b=2"},
-			want:      configFlags{file: "hecate.yaml", set: []string{"a=1", "b=2"}},
+			args:      []string{"--config", "sauron.yaml", "--set", "a=1", "--set", "b=2"},
+			want:      configFlags{file: "sauron.yaml", set: []string{"a=1", "b=2"}},
 			wantFlags: []string{"config", "set"},
 		},
 		{
@@ -99,9 +99,9 @@ func TestConfigFlagsBindUsage(t *testing.T) {
 	flags.bindTarget(set, build)
 
 	// Assert
-	assert.Contains(t, set.Lookup("config").Usage, "HECATE_*")
-	assert.Contains(t, set.Lookup("repository-token").Usage, "HECATE_REPOSITORY_TOKEN")
-	assert.Contains(t, set.Lookup("parameter").Usage, "HECATE_PARAMETER_<NAME>")
+	assert.Contains(t, set.Lookup("config").Usage, "SAURON_*")
+	assert.Contains(t, set.Lookup("repository-token").Usage, "SAURON_REPOSITORY_TOKEN")
+	assert.Contains(t, set.Lookup("parameter").Usage, "SAURON_PARAMETER_<NAME>")
 }
 
 func TestConfigFlagsRepositoryOverrides(t *testing.T) {
@@ -131,7 +131,7 @@ func TestConfigFlagsRepositoryOverrides(t *testing.T) {
 
 func TestLoadConfig(t *testing.T) {
 	dir := t.TempDir()
-	file := filepath.Join(dir, "hecate.yaml")
+	file := filepath.Join(dir, "sauron.yaml")
 	require.NoError(t, os.WriteFile(file, []byte(testConfigHeader+"spec:\n  repository:\n    kind: gitlab\n    url: https://gitlab.local\n"), 0o600))
 	tests := []struct {
 		name      string
@@ -149,7 +149,7 @@ func TestLoadConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			t.Setenv("HECATE_REPOSITORY_TOKEN", "")
+			t.Setenv("SAURON_REPOSITORY_TOKEN", "")
 
 			// Act
 			cfg, err := loadConfig(&cobra.Command{}, build, tt.flags, tt.needs...)

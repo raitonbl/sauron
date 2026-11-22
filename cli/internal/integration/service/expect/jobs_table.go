@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
 // readsStart reports whether a row checks how a job starts.

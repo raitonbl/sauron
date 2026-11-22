@@ -1,5 +1,5 @@
-// The gRPC contract between Hecate and an external extension, served over HashiCorp
-// go-plugin. Hecate starts the plugin and calls Capabilities right after the
+// The gRPC contract between Sauron and an external extension, served over HashiCorp
+// go-plugin. Sauron starts the plugin and calls Capabilities right after the
 // handshake, with no settings: a plugin's sentences are static. Only to run scenarios
 // does it then call Configure once with the extension's settings, and only then the
 // operations, which answer FAILED_PRECONDITION until Configure succeeds: the same order
@@ -7,10 +7,10 @@
 //
 // An operation is any RPC a plugin serves with the signature
 //
-//   rpc Name(hecate.extension.v1.OperationRequest) returns (hecate.extension.v1.OperationResponse);
+//   rpc Name(sauron.extension.v1.OperationRequest) returns (sauron.extension.v1.OperationResponse);
 //
 // in any service of its own. An Expression names it by its full path
-// ("/acme.registry.v1.RegistryService/ImageShouldExist"), and Hecate invokes that path.
+// ("/acme.registry.v1.RegistryService/ImageShouldExist"), and Sauron invokes that path.
 // A plugin's own .proto declaring operations breaks buf's RPC_REQUEST_STANDARD_NAME,
 // RPC_RESPONSE_STANDARD_NAME and RPC_REQUEST_RESPONSE_UNIQUE by design: every operation
 // shares these two messages.
@@ -19,7 +19,7 @@
 // versions:
 // - protoc-gen-go-grpc v1.5.1
 // - protoc             (unknown)
-// source: hecate/extension/v1/extension.proto
+// source: sauron/extension/v1/extension.proto
 
 package extensionpb
 
@@ -36,8 +36,8 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ExtensionService_Configure_FullMethodName    = "/hecate.extension.v1.ExtensionService/Configure"
-	ExtensionService_Capabilities_FullMethodName = "/hecate.extension.v1.ExtensionService/Capabilities"
+	ExtensionService_Configure_FullMethodName    = "/sauron.extension.v1.ExtensionService/Configure"
+	ExtensionService_Capabilities_FullMethodName = "/sauron.extension.v1.ExtensionService/Capabilities"
 )
 
 // ExtensionServiceClient is the client API for ExtensionService service.
@@ -167,7 +167,7 @@ func _ExtensionService_Capabilities_Handler(srv interface{}, ctx context.Context
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var ExtensionService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "hecate.extension.v1.ExtensionService",
+	ServiceName: "sauron.extension.v1.ExtensionService",
 	HandlerType: (*ExtensionServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
@@ -180,5 +180,5 @@ var ExtensionService_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
-	Metadata: "hecate/extension/v1/extension.proto",
+	Metadata: "sauron/extension/v1/extension.proto",
 }

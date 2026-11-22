@@ -9,7 +9,7 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 )
 
 // host carries out the repository sentences' calls on GitLab, for the worktree. It is

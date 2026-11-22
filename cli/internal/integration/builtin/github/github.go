@@ -10,9 +10,9 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
-	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
-	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 )
 
 var (

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 // Resolver fills the dynamic values of a text, such as {{ .Values.version }}.

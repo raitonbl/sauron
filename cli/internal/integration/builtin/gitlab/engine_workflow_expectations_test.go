@@ -11,10 +11,10 @@ import (
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
-	"github.com/delfimarime/hecate/cli/internal/integration/service/expect"
-	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
-	"github.com/delfimarime/hecate/plugin-sdk/pkg/watch"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
+	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
 )
 
 // expectPipeline makes each read of testPipeline return the next poll, then the last

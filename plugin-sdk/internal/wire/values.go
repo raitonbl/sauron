@@ -5,15 +5,15 @@ import (
 	"fmt"
 	"maps"
 
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-// errNoValues is a change to a nil *Values: one Hecate did not send.
-var errNoValues = errors.New("wire: no values: the request did not come from Hecate")
+// errNoValues is a change to a nil *Values: one Sauron did not send.
+var errNoValues = errors.New("wire: no values: the request did not come from Sauron")
 
 // Values are the shared values an operation receives: the scenario's, as they stood
 // when the step called it. It records every Set and Unset, in order, and they reach
-// Hecate ahead of the Changes of the operation's response. A nil *Values has no value
+// Sauron ahead of the Changes of the operation's response. A nil *Values has no value
 // and refuses changes.
 type Values struct {
 	values map[string]any

@@ -15,11 +15,11 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
-	"github.com/delfimarime/hecate/plugin-sdk/extension"
-	"github.com/delfimarime/hecate/plugin-sdk/protocol"
-	"github.com/delfimarime/hecate/plugin-sdk/step"
-	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
+	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
+	"github.com/delfimarime/sauron/plugin-sdk/extension"
+	"github.com/delfimarime/sauron/plugin-sdk/protocol"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
 const (
@@ -46,7 +46,7 @@ func (r *registry) ImageShouldExist(ctx context.Context, req extension.Request) 
 	return resp, args.Error(1)
 }
 
-// bothSides is the plugin's server glue and Hecate's client glue in one, for go-plugin's
+// bothSides is the plugin's server glue and Sauron's client glue in one, for go-plugin's
 // in-process connection, which serves and dispenses from the same plugin.
 type bothSides struct {
 	goplugin.NetRPCUnsupportedPlugin
@@ -64,20 +64,20 @@ func (b *bothSides) GRPCClient(ctx context.Context, broker *goplugin.GRPCBroker,
 }
 
 // connect serves factory in process with the registry service, as a plugin binary
-// would, and returns the client Hecate would dispense.
+// would, and returns the client Sauron would dispense.
 func connect(t *testing.T, factory extension.Factory) *extensionClient {
 	t.Helper()
 	return connectRelaying(t, factory, nil)
 }
 
-// connectRelaying is connect with Hecate relaying the plugin's spans to relay.
+// connectRelaying is connect with Sauron relaying the plugin's spans to relay.
 func connectRelaying(t *testing.T, factory extension.Factory, relay telemetry.Relay) *extensionClient {
 	t.Helper()
 	return serve(t, factory, relay, extension.WithService(registryService, (*registry)(nil)))
 }
 
 // serve serves factory in process with the services opts name, as a plugin binary
-// would, and returns the client Hecate would dispense, relaying the spans to relay.
+// would, and returns the client Sauron would dispense, relaying the spans to relay.
 func serve(t *testing.T, factory extension.Factory, relay telemetry.Relay, opts ...extension.Option) *extensionClient {
 	t.Helper()
 	server, err := extension.NewGRPCPlugin(factory, opts...)
@@ -176,7 +176,7 @@ func TestExtensionClientConfigureRelaysTraces(t *testing.T) {
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, []string{"lookup"}, relayed.names(), "the plugin's span reached Hecate's relay as it ended")
+	assert.Equal(t, []string{"lookup"}, relayed.names(), "the plugin's span reached Sauron's relay as it ended")
 }
 
 // settingKeys returns the keys of the SettingErrors joined in err.
@@ -218,7 +218,7 @@ func TestExtensionClientCapabilities(t *testing.T) {
 		},
 		{name: "none", want: []extension.Capability{}},
 		{
-			name:         "a sentence Hecate cannot read",
+			name:         "a sentence Sauron cannot read",
 			capabilities: []extension.Capability{{Expression: expression.Expression{Text: `job {Name}`}, Operation: "/acme.v1.Other/Job"}},
 			wantErr:      `plugin: capabilities: sentence "job {Name}": expression: invalid declaration`,
 		},
@@ -369,7 +369,7 @@ func TestExtensionPluginGRPCServer(t *testing.T) {
 	tests := []struct {
 		name string
 	}{
-		{name: "Hecate only dispenses"},
+		{name: "Sauron only dispenses"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

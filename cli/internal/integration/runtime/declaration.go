@@ -7,11 +7,11 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/delfimarime/hecate/plugin-sdk/step"
-	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
-// Declaration is a sentence declaration as Hecate reads a step: its expression, the
+// Declaration is a sentence declaration as Sauron reads a step: its expression, the
 // regular expression a step's text must match, with one group per parameter, and the
 // type of each parameter, which turns its captured text into its value.
 type Declaration struct {
@@ -23,7 +23,7 @@ type Declaration struct {
 }
 
 // Declare builds e's Declaration, resolving each placeholder in types. It fails on a
-// parameter type Hecate cannot capture and on a custom placeholder types lacks.
+// parameter type Sauron cannot capture and on a custom placeholder types lacks.
 func Declare(e expression.Expression, types Types) (Declaration, error) {
 	if len(e.Words) != len(e.Parameters)+1 {
 		return Declaration{}, fmt.Errorf("runtime: %q: %d words around %d parameters", e.Text, len(e.Words), len(e.Parameters))

@@ -11,7 +11,7 @@ import (
 
 	messages "github.com/cucumber/messages/go/v34"
 
-	"github.com/delfimarime/hecate/cli/internal/engine/language"
+	"github.com/delfimarime/sauron/cli/internal/engine/language"
 )
 
 // ErrNotImplemented is the error of a step that no sentence of the vocabulary matches

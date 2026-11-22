@@ -1,5 +1,5 @@
-// The gRPC contract between Hecate and an external extension, served over HashiCorp
-// go-plugin. Hecate starts the plugin and calls Capabilities right after the
+// The gRPC contract between Sauron and an external extension, served over HashiCorp
+// go-plugin. Sauron starts the plugin and calls Capabilities right after the
 // handshake, with no settings: a plugin's sentences are static. Only to run scenarios
 // does it then call Configure once with the extension's settings, and only then the
 // operations, which answer FAILED_PRECONDITION until Configure succeeds: the same order
@@ -7,10 +7,10 @@
 //
 // An operation is any RPC a plugin serves with the signature
 //
-//   rpc Name(hecate.extension.v1.OperationRequest) returns (hecate.extension.v1.OperationResponse);
+//   rpc Name(sauron.extension.v1.OperationRequest) returns (sauron.extension.v1.OperationResponse);
 //
 // in any service of its own. An Expression names it by its full path
-// ("/acme.registry.v1.RegistryService/ImageShouldExist"), and Hecate invokes that path.
+// ("/acme.registry.v1.RegistryService/ImageShouldExist"), and Sauron invokes that path.
 // A plugin's own .proto declaring operations breaks buf's RPC_REQUEST_STANDARD_NAME,
 // RPC_RESPONSE_STANDARD_NAME and RPC_REQUEST_RESPONSE_UNIQUE by design: every operation
 // shares these two messages.
@@ -19,7 +19,7 @@
 // versions:
 // 	protoc-gen-go v1.36.11
 // 	protoc        (unknown)
-// source: hecate/extension/v1/extension.proto
+// source: sauron/extension/v1/extension.proto
 
 package extensionpb
 
@@ -74,11 +74,11 @@ func (x ValueChange_Action) String() string {
 }
 
 func (ValueChange_Action) Descriptor() protoreflect.EnumDescriptor {
-	return file_hecate_extension_v1_extension_proto_enumTypes[0].Descriptor()
+	return file_sauron_extension_v1_extension_proto_enumTypes[0].Descriptor()
 }
 
 func (ValueChange_Action) Type() protoreflect.EnumType {
-	return &file_hecate_extension_v1_extension_proto_enumTypes[0]
+	return &file_sauron_extension_v1_extension_proto_enumTypes[0]
 }
 
 func (x ValueChange_Action) Number() protoreflect.EnumNumber {
@@ -87,16 +87,16 @@ func (x ValueChange_Action) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ValueChange_Action.Descriptor instead.
 func (ValueChange_Action) EnumDescriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{14, 0}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{14, 0}
 }
 
 type ConfigureRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The extensions.<name>.settings of the CLI configuration.
 	Settings *structpb.Struct `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
-	// The go-plugin broker ID where Hecate serves the OTLP TraceService
+	// The go-plugin broker ID where Sauron serves the OTLP TraceService
 	// (opentelemetry.proto.collector.trace.v1): the plugin exports its spans there, and
-	// Hecate sends them on with its own. 0 when Hecate records no traces.
+	// Sauron sends them on with its own. 0 when Sauron records no traces.
 	TraceBrokerId uint32 `protobuf:"varint,2,opt,name=trace_broker_id,json=traceBrokerId,proto3" json:"trace_broker_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -104,7 +104,7 @@ type ConfigureRequest struct {
 
 func (x *ConfigureRequest) Reset() {
 	*x = ConfigureRequest{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[0]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -116,7 +116,7 @@ func (x *ConfigureRequest) String() string {
 func (*ConfigureRequest) ProtoMessage() {}
 
 func (x *ConfigureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[0]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -129,7 +129,7 @@ func (x *ConfigureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigureRequest.ProtoReflect.Descriptor instead.
 func (*ConfigureRequest) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{0}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *ConfigureRequest) GetSettings() *structpb.Struct {
@@ -156,7 +156,7 @@ type ConfigureResponse struct {
 
 func (x *ConfigureResponse) Reset() {
 	*x = ConfigureResponse{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[1]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -168,7 +168,7 @@ func (x *ConfigureResponse) String() string {
 func (*ConfigureResponse) ProtoMessage() {}
 
 func (x *ConfigureResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[1]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -181,7 +181,7 @@ func (x *ConfigureResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigureResponse.ProtoReflect.Descriptor instead.
 func (*ConfigureResponse) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{1}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *ConfigureResponse) GetDiagnostics() []*Diagnostic {
@@ -204,7 +204,7 @@ type Diagnostic struct {
 
 func (x *Diagnostic) Reset() {
 	*x = Diagnostic{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[2]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -216,7 +216,7 @@ func (x *Diagnostic) String() string {
 func (*Diagnostic) ProtoMessage() {}
 
 func (x *Diagnostic) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[2]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -229,7 +229,7 @@ func (x *Diagnostic) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Diagnostic.ProtoReflect.Descriptor instead.
 func (*Diagnostic) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{2}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Diagnostic) GetKey() string {
@@ -254,7 +254,7 @@ type CapabilitiesRequest struct {
 
 func (x *CapabilitiesRequest) Reset() {
 	*x = CapabilitiesRequest{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[3]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -266,7 +266,7 @@ func (x *CapabilitiesRequest) String() string {
 func (*CapabilitiesRequest) ProtoMessage() {}
 
 func (x *CapabilitiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[3]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -279,7 +279,7 @@ func (x *CapabilitiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CapabilitiesRequest.ProtoReflect.Descriptor instead.
 func (*CapabilitiesRequest) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{3}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{3}
 }
 
 type CapabilitiesResponse struct {
@@ -291,7 +291,7 @@ type CapabilitiesResponse struct {
 
 func (x *CapabilitiesResponse) Reset() {
 	*x = CapabilitiesResponse{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[4]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -303,7 +303,7 @@ func (x *CapabilitiesResponse) String() string {
 func (*CapabilitiesResponse) ProtoMessage() {}
 
 func (x *CapabilitiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[4]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -316,7 +316,7 @@ func (x *CapabilitiesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CapabilitiesResponse.ProtoReflect.Descriptor instead.
 func (*CapabilitiesResponse) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{4}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *CapabilitiesResponse) GetExpressions() []*Expression {
@@ -345,7 +345,7 @@ type Expression struct {
 
 func (x *Expression) Reset() {
 	*x = Expression{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[5]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -357,7 +357,7 @@ func (x *Expression) String() string {
 func (*Expression) ProtoMessage() {}
 
 func (x *Expression) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[5]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -370,7 +370,7 @@ func (x *Expression) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Expression.ProtoReflect.Descriptor instead.
 func (*Expression) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{5}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Expression) GetPattern() string {
@@ -413,7 +413,7 @@ type OperationRequest struct {
 
 func (x *OperationRequest) Reset() {
 	*x = OperationRequest{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[6]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -425,7 +425,7 @@ func (x *OperationRequest) String() string {
 func (*OperationRequest) ProtoMessage() {}
 
 func (x *OperationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[6]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -438,7 +438,7 @@ func (x *OperationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OperationRequest.ProtoReflect.Descriptor instead.
 func (*OperationRequest) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{6}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *OperationRequest) GetInput() *Input {
@@ -478,7 +478,7 @@ type Argument struct {
 
 func (x *Argument) Reset() {
 	*x = Argument{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[7]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -490,7 +490,7 @@ func (x *Argument) String() string {
 func (*Argument) ProtoMessage() {}
 
 func (x *Argument) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[7]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -503,7 +503,7 @@ func (x *Argument) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Argument.ProtoReflect.Descriptor instead.
 func (*Argument) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{7}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Argument) GetValue() isArgument_Value {
@@ -702,7 +702,7 @@ type ArgumentList struct {
 
 func (x *ArgumentList) Reset() {
 	*x = ArgumentList{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[8]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -714,7 +714,7 @@ func (x *ArgumentList) String() string {
 func (*ArgumentList) ProtoMessage() {}
 
 func (x *ArgumentList) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[8]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -727,7 +727,7 @@ func (x *ArgumentList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArgumentList.ProtoReflect.Descriptor instead.
 func (*ArgumentList) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{8}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ArgumentList) GetValues() []*Argument {
@@ -749,7 +749,7 @@ type Date struct {
 
 func (x *Date) Reset() {
 	*x = Date{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[9]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -761,7 +761,7 @@ func (x *Date) String() string {
 func (*Date) ProtoMessage() {}
 
 func (x *Date) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[9]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -774,7 +774,7 @@ func (x *Date) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Date.ProtoReflect.Descriptor instead.
 func (*Date) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{9}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Date) GetYear() int32 {
@@ -809,7 +809,7 @@ type Table struct {
 
 func (x *Table) Reset() {
 	*x = Table{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[10]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -821,7 +821,7 @@ func (x *Table) String() string {
 func (*Table) ProtoMessage() {}
 
 func (x *Table) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[10]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -834,7 +834,7 @@ func (x *Table) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Table.ProtoReflect.Descriptor instead.
 func (*Table) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{10}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Table) GetHeader() []string {
@@ -860,7 +860,7 @@ type TableRow struct {
 
 func (x *TableRow) Reset() {
 	*x = TableRow{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[11]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -872,7 +872,7 @@ func (x *TableRow) String() string {
 func (*TableRow) ProtoMessage() {}
 
 func (x *TableRow) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[11]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -885,7 +885,7 @@ func (x *TableRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TableRow.ProtoReflect.Descriptor instead.
 func (*TableRow) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{11}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *TableRow) GetCells() []string {
@@ -906,7 +906,7 @@ type DocString struct {
 
 func (x *DocString) Reset() {
 	*x = DocString{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[12]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -918,7 +918,7 @@ func (x *DocString) String() string {
 func (*DocString) ProtoMessage() {}
 
 func (x *DocString) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[12]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -931,7 +931,7 @@ func (x *DocString) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DocString.ProtoReflect.Descriptor instead.
 func (*DocString) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{12}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *DocString) GetContent() string {
@@ -953,7 +953,7 @@ type OperationResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Why the check failed; empty when it held.
 	Error string `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
-	// What the operation did to the scenario's shared values, in order. Hecate applies
+	// What the operation did to the scenario's shared values, in order. Sauron applies
 	// them before the step ends.
 	Changes       []*ValueChange `protobuf:"bytes,3,rep,name=changes,proto3" json:"changes,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -962,7 +962,7 @@ type OperationResponse struct {
 
 func (x *OperationResponse) Reset() {
 	*x = OperationResponse{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[13]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -974,7 +974,7 @@ func (x *OperationResponse) String() string {
 func (*OperationResponse) ProtoMessage() {}
 
 func (x *OperationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[13]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -987,7 +987,7 @@ func (x *OperationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OperationResponse.ProtoReflect.Descriptor instead.
 func (*OperationResponse) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{13}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *OperationResponse) GetError() string {
@@ -1012,14 +1012,14 @@ type ValueChange struct {
 	// The value set; unset for ACTION_UNSET. A placeholder's type, never a table or a
 	// doc string.
 	Value         *Argument          `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
-	Action        ValueChange_Action `protobuf:"varint,3,opt,name=action,proto3,enum=hecate.extension.v1.ValueChange_Action" json:"action,omitempty"`
+	Action        ValueChange_Action `protobuf:"varint,3,opt,name=action,proto3,enum=sauron.extension.v1.ValueChange_Action" json:"action,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ValueChange) Reset() {
 	*x = ValueChange{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[14]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1031,7 +1031,7 @@ func (x *ValueChange) String() string {
 func (*ValueChange) ProtoMessage() {}
 
 func (x *ValueChange) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[14]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1044,7 +1044,7 @@ func (x *ValueChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValueChange.ProtoReflect.Descriptor instead.
 func (*ValueChange) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{14}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ValueChange) GetKey() string {
@@ -1083,7 +1083,7 @@ type Input struct {
 
 func (x *Input) Reset() {
 	*x = Input{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[15]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1095,7 +1095,7 @@ func (x *Input) String() string {
 func (*Input) ProtoMessage() {}
 
 func (x *Input) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[15]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1108,7 +1108,7 @@ func (x *Input) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Input.ProtoReflect.Descriptor instead.
 func (*Input) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{15}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Input) GetValues() map[string]*Argument {
@@ -1146,7 +1146,7 @@ type GitRef struct {
 
 func (x *GitRef) Reset() {
 	*x = GitRef{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[16]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1158,7 +1158,7 @@ func (x *GitRef) String() string {
 func (*GitRef) ProtoMessage() {}
 
 func (x *GitRef) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[16]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1171,7 +1171,7 @@ func (x *GitRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitRef.ProtoReflect.Descriptor instead.
 func (*GitRef) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{16}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *GitRef) GetBranch() string {
@@ -1219,7 +1219,7 @@ type MergeRequest struct {
 
 func (x *MergeRequest) Reset() {
 	*x = MergeRequest{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[17]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1231,7 +1231,7 @@ func (x *MergeRequest) String() string {
 func (*MergeRequest) ProtoMessage() {}
 
 func (x *MergeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[17]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1244,7 +1244,7 @@ func (x *MergeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeRequest.ProtoReflect.Descriptor instead.
 func (*MergeRequest) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{17}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *MergeRequest) GetId() int64 {
@@ -1271,7 +1271,7 @@ type Workflow struct {
 
 func (x *Workflow) Reset() {
 	*x = Workflow{}
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[18]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1283,7 +1283,7 @@ func (x *Workflow) String() string {
 func (*Workflow) ProtoMessage() {}
 
 func (x *Workflow) ProtoReflect() protoreflect.Message {
-	mi := &file_hecate_extension_v1_extension_proto_msgTypes[18]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1296,7 +1296,7 @@ func (x *Workflow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Workflow.ProtoReflect.Descriptor instead.
 func (*Workflow) Descriptor() ([]byte, []int) {
-	return file_hecate_extension_v1_extension_proto_rawDescGZIP(), []int{18}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Workflow) GetId() string {
@@ -1313,23 +1313,23 @@ func (x *Workflow) GetUrl() string {
 	return ""
 }
 
-var File_hecate_extension_v1_extension_proto protoreflect.FileDescriptor
+var File_sauron_extension_v1_extension_proto protoreflect.FileDescriptor
 
-const file_hecate_extension_v1_extension_proto_rawDesc = "" +
+const file_sauron_extension_v1_extension_proto_rawDesc = "" +
 	"\n" +
-	"#hecate/extension/v1/extension.proto\x12\x13hecate.extension.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"o\n" +
+	"#sauron/extension/v1/extension.proto\x12\x13sauron.extension.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"o\n" +
 	"\x10ConfigureRequest\x123\n" +
 	"\bsettings\x18\x01 \x01(\v2\x17.google.protobuf.StructR\bsettings\x12&\n" +
 	"\x0ftrace_broker_id\x18\x02 \x01(\rR\rtraceBrokerId\"V\n" +
 	"\x11ConfigureResponse\x12A\n" +
-	"\vdiagnostics\x18\x01 \x03(\v2\x1f.hecate.extension.v1.DiagnosticR\vdiagnostics\"8\n" +
+	"\vdiagnostics\x18\x01 \x03(\v2\x1f.sauron.extension.v1.DiagnosticR\vdiagnostics\"8\n" +
 	"\n" +
 	"Diagnostic\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\"\x15\n" +
 	"\x13CapabilitiesRequest\"Y\n" +
 	"\x14CapabilitiesResponse\x12A\n" +
-	"\vexpressions\x18\x01 \x03(\v2\x1f.hecate.extension.v1.ExpressionR\vexpressions\"\x80\x01\n" +
+	"\vexpressions\x18\x01 \x03(\v2\x1f.sauron.extension.v1.ExpressionR\vexpressions\"\x80\x01\n" +
 	"\n" +
 	"Expression\x12\x18\n" +
 	"\apattern\x18\x01 \x01(\tR\apattern\x12\x1c\n" +
@@ -1337,8 +1337,8 @@ const file_hecate_extension_v1_extension_proto_rawDesc = "" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x18\n" +
 	"\aexample\x18\x04 \x01(\tR\aexample\"\x81\x01\n" +
 	"\x10OperationRequest\x120\n" +
-	"\x05input\x18\x01 \x01(\v2\x1a.hecate.extension.v1.InputR\x05input\x12;\n" +
-	"\targuments\x18\x02 \x03(\v2\x1d.hecate.extension.v1.ArgumentR\targuments\"\xe5\x03\n" +
+	"\x05input\x18\x01 \x01(\v2\x1a.sauron.extension.v1.InputR\x05input\x12;\n" +
+	"\targuments\x18\x02 \x03(\v2\x1d.sauron.extension.v1.ArgumentR\targuments\"\xe5\x03\n" +
 	"\bArgument\x12\x14\n" +
 	"\x04text\x18\x01 \x01(\tH\x00R\x04text\x12\x1a\n" +
 	"\ainteger\x18\x02 \x01(\x03H\x00R\ainteger\x12\x18\n" +
@@ -1346,23 +1346,23 @@ const file_hecate_extension_v1_extension_proto_rawDesc = "" +
 	"\aboolean\x18\x04 \x01(\bH\x00R\aboolean\x127\n" +
 	"\bduration\x18\x05 \x01(\v2\x19.google.protobuf.DurationH\x00R\bduration\x12:\n" +
 	"\ttimestamp\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\ttimestamp\x12/\n" +
-	"\x04date\x18\a \x01(\v2\x19.hecate.extension.v1.DateH\x00R\x04date\x12\x14\n" +
+	"\x04date\x18\a \x01(\v2\x19.sauron.extension.v1.DateH\x00R\x04date\x12\x14\n" +
 	"\x04size\x18\b \x01(\x03H\x00R\x04size\x127\n" +
-	"\x04list\x18\t \x01(\v2!.hecate.extension.v1.ArgumentListH\x00R\x04list\x122\n" +
+	"\x04list\x18\t \x01(\v2!.sauron.extension.v1.ArgumentListH\x00R\x04list\x122\n" +
 	"\x05table\x18\n" +
-	" \x01(\v2\x1a.hecate.extension.v1.TableH\x00R\x05table\x12?\n" +
+	" \x01(\v2\x1a.sauron.extension.v1.TableH\x00R\x05table\x12?\n" +
 	"\n" +
-	"doc_string\x18\v \x01(\v2\x1e.hecate.extension.v1.DocStringH\x00R\tdocStringB\a\n" +
+	"doc_string\x18\v \x01(\v2\x1e.sauron.extension.v1.DocStringH\x00R\tdocStringB\a\n" +
 	"\x05value\"E\n" +
 	"\fArgumentList\x125\n" +
-	"\x06values\x18\x01 \x03(\v2\x1d.hecate.extension.v1.ArgumentR\x06values\"B\n" +
+	"\x06values\x18\x01 \x03(\v2\x1d.sauron.extension.v1.ArgumentR\x06values\"B\n" +
 	"\x04Date\x12\x12\n" +
 	"\x04year\x18\x01 \x01(\x05R\x04year\x12\x14\n" +
 	"\x05month\x18\x02 \x01(\x05R\x05month\x12\x10\n" +
 	"\x03day\x18\x03 \x01(\x05R\x03day\"R\n" +
 	"\x05Table\x12\x16\n" +
 	"\x06header\x18\x01 \x03(\tR\x06header\x121\n" +
-	"\x04rows\x18\x02 \x03(\v2\x1d.hecate.extension.v1.TableRowR\x04rows\" \n" +
+	"\x04rows\x18\x02 \x03(\v2\x1d.sauron.extension.v1.TableRowR\x04rows\" \n" +
 	"\bTableRow\x12\x14\n" +
 	"\x05cells\x18\x01 \x03(\tR\x05cells\"D\n" +
 	"\tDocString\x12\x18\n" +
@@ -1371,29 +1371,29 @@ const file_hecate_extension_v1_extension_proto_rawDesc = "" +
 	"media_type\x18\x02 \x01(\tR\tmediaType\"r\n" +
 	"\x11OperationResponse\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\x12:\n" +
-	"\achanges\x18\x03 \x03(\v2 .hecate.extension.v1.ValueChangeR\achangesJ\x04\b\x01\x10\x02R\x05input\"\xd9\x01\n" +
+	"\achanges\x18\x03 \x03(\v2 .sauron.extension.v1.ValueChangeR\achangesJ\x04\b\x01\x10\x02R\x05input\"\xd9\x01\n" +
 	"\vValueChange\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x123\n" +
-	"\x05value\x18\x02 \x01(\v2\x1d.hecate.extension.v1.ArgumentR\x05value\x12?\n" +
-	"\x06action\x18\x03 \x01(\x0e2'.hecate.extension.v1.ValueChange.ActionR\x06action\"B\n" +
+	"\x05value\x18\x02 \x01(\v2\x1d.sauron.extension.v1.ArgumentR\x05value\x12?\n" +
+	"\x06action\x18\x03 \x01(\x0e2'.sauron.extension.v1.ValueChange.ActionR\x06action\"B\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
 	"ACTION_SET\x10\x01\x12\x10\n" +
 	"\fACTION_UNSET\x10\x02\"\xa7\x02\n" +
 	"\x05Input\x12>\n" +
-	"\x06values\x18\x01 \x03(\v2&.hecate.extension.v1.Input.ValuesEntryR\x06values\x124\n" +
-	"\agit_ref\x18\x03 \x01(\v2\x1b.hecate.extension.v1.GitRefR\x06gitRef\x129\n" +
-	"\bworkflow\x18\x04 \x01(\v2\x1d.hecate.extension.v1.WorkflowR\bworkflow\x1aX\n" +
+	"\x06values\x18\x01 \x03(\v2&.sauron.extension.v1.Input.ValuesEntryR\x06values\x124\n" +
+	"\agit_ref\x18\x03 \x01(\v2\x1b.sauron.extension.v1.GitRefR\x06gitRef\x129\n" +
+	"\bworkflow\x18\x04 \x01(\v2\x1d.sauron.extension.v1.WorkflowR\bworkflow\x1aX\n" +
 	"\vValuesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x123\n" +
-	"\x05value\x18\x02 \x01(\v2\x1d.hecate.extension.v1.ArgumentR\x05value:\x028\x01J\x04\b\x02\x10\x03R\rconfiguration\"\xc2\x01\n" +
+	"\x05value\x18\x02 \x01(\v2\x1d.sauron.extension.v1.ArgumentR\x05value:\x028\x01J\x04\b\x02\x10\x03R\rconfiguration\"\xc2\x01\n" +
 	"\x06GitRef\x12\x16\n" +
 	"\x06branch\x18\x01 \x01(\tR\x06branch\x12\x10\n" +
 	"\x03sha\x18\x02 \x01(\tR\x03sha\x12\x14\n" +
 	"\x05event\x18\x04 \x01(\tR\x05event\x12*\n" +
 	"\x02at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12F\n" +
-	"\rmerge_request\x18\x06 \x01(\v2!.hecate.extension.v1.MergeRequestR\fmergeRequestJ\x04\b\x03\x10\x04\"0\n" +
+	"\rmerge_request\x18\x06 \x01(\v2!.sauron.extension.v1.MergeRequestR\fmergeRequestJ\x04\b\x03\x10\x04\"0\n" +
 	"\fMergeRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\",\n" +
@@ -1401,76 +1401,76 @@ const file_hecate_extension_v1_extension_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url2\xd3\x01\n" +
 	"\x10ExtensionService\x12Z\n" +
-	"\tConfigure\x12%.hecate.extension.v1.ConfigureRequest\x1a&.hecate.extension.v1.ConfigureResponse\x12c\n" +
-	"\fCapabilities\x12(.hecate.extension.v1.CapabilitiesRequest\x1a).hecate.extension.v1.CapabilitiesResponseB?Z=github.com/delfimarime/hecate/plugin-sdk/protocol/extensionpbb\x06proto3"
+	"\tConfigure\x12%.sauron.extension.v1.ConfigureRequest\x1a&.sauron.extension.v1.ConfigureResponse\x12c\n" +
+	"\fCapabilities\x12(.sauron.extension.v1.CapabilitiesRequest\x1a).sauron.extension.v1.CapabilitiesResponseB?Z=github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpbb\x06proto3"
 
 var (
-	file_hecate_extension_v1_extension_proto_rawDescOnce sync.Once
-	file_hecate_extension_v1_extension_proto_rawDescData []byte
+	file_sauron_extension_v1_extension_proto_rawDescOnce sync.Once
+	file_sauron_extension_v1_extension_proto_rawDescData []byte
 )
 
-func file_hecate_extension_v1_extension_proto_rawDescGZIP() []byte {
-	file_hecate_extension_v1_extension_proto_rawDescOnce.Do(func() {
-		file_hecate_extension_v1_extension_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_hecate_extension_v1_extension_proto_rawDesc), len(file_hecate_extension_v1_extension_proto_rawDesc)))
+func file_sauron_extension_v1_extension_proto_rawDescGZIP() []byte {
+	file_sauron_extension_v1_extension_proto_rawDescOnce.Do(func() {
+		file_sauron_extension_v1_extension_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_sauron_extension_v1_extension_proto_rawDesc), len(file_sauron_extension_v1_extension_proto_rawDesc)))
 	})
-	return file_hecate_extension_v1_extension_proto_rawDescData
+	return file_sauron_extension_v1_extension_proto_rawDescData
 }
 
-var file_hecate_extension_v1_extension_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_hecate_extension_v1_extension_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
-var file_hecate_extension_v1_extension_proto_goTypes = []any{
-	(ValueChange_Action)(0),       // 0: hecate.extension.v1.ValueChange.Action
-	(*ConfigureRequest)(nil),      // 1: hecate.extension.v1.ConfigureRequest
-	(*ConfigureResponse)(nil),     // 2: hecate.extension.v1.ConfigureResponse
-	(*Diagnostic)(nil),            // 3: hecate.extension.v1.Diagnostic
-	(*CapabilitiesRequest)(nil),   // 4: hecate.extension.v1.CapabilitiesRequest
-	(*CapabilitiesResponse)(nil),  // 5: hecate.extension.v1.CapabilitiesResponse
-	(*Expression)(nil),            // 6: hecate.extension.v1.Expression
-	(*OperationRequest)(nil),      // 7: hecate.extension.v1.OperationRequest
-	(*Argument)(nil),              // 8: hecate.extension.v1.Argument
-	(*ArgumentList)(nil),          // 9: hecate.extension.v1.ArgumentList
-	(*Date)(nil),                  // 10: hecate.extension.v1.Date
-	(*Table)(nil),                 // 11: hecate.extension.v1.Table
-	(*TableRow)(nil),              // 12: hecate.extension.v1.TableRow
-	(*DocString)(nil),             // 13: hecate.extension.v1.DocString
-	(*OperationResponse)(nil),     // 14: hecate.extension.v1.OperationResponse
-	(*ValueChange)(nil),           // 15: hecate.extension.v1.ValueChange
-	(*Input)(nil),                 // 16: hecate.extension.v1.Input
-	(*GitRef)(nil),                // 17: hecate.extension.v1.GitRef
-	(*MergeRequest)(nil),          // 18: hecate.extension.v1.MergeRequest
-	(*Workflow)(nil),              // 19: hecate.extension.v1.Workflow
-	nil,                           // 20: hecate.extension.v1.Input.ValuesEntry
+var file_sauron_extension_v1_extension_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_sauron_extension_v1_extension_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_sauron_extension_v1_extension_proto_goTypes = []any{
+	(ValueChange_Action)(0),       // 0: sauron.extension.v1.ValueChange.Action
+	(*ConfigureRequest)(nil),      // 1: sauron.extension.v1.ConfigureRequest
+	(*ConfigureResponse)(nil),     // 2: sauron.extension.v1.ConfigureResponse
+	(*Diagnostic)(nil),            // 3: sauron.extension.v1.Diagnostic
+	(*CapabilitiesRequest)(nil),   // 4: sauron.extension.v1.CapabilitiesRequest
+	(*CapabilitiesResponse)(nil),  // 5: sauron.extension.v1.CapabilitiesResponse
+	(*Expression)(nil),            // 6: sauron.extension.v1.Expression
+	(*OperationRequest)(nil),      // 7: sauron.extension.v1.OperationRequest
+	(*Argument)(nil),              // 8: sauron.extension.v1.Argument
+	(*ArgumentList)(nil),          // 9: sauron.extension.v1.ArgumentList
+	(*Date)(nil),                  // 10: sauron.extension.v1.Date
+	(*Table)(nil),                 // 11: sauron.extension.v1.Table
+	(*TableRow)(nil),              // 12: sauron.extension.v1.TableRow
+	(*DocString)(nil),             // 13: sauron.extension.v1.DocString
+	(*OperationResponse)(nil),     // 14: sauron.extension.v1.OperationResponse
+	(*ValueChange)(nil),           // 15: sauron.extension.v1.ValueChange
+	(*Input)(nil),                 // 16: sauron.extension.v1.Input
+	(*GitRef)(nil),                // 17: sauron.extension.v1.GitRef
+	(*MergeRequest)(nil),          // 18: sauron.extension.v1.MergeRequest
+	(*Workflow)(nil),              // 19: sauron.extension.v1.Workflow
+	nil,                           // 20: sauron.extension.v1.Input.ValuesEntry
 	(*structpb.Struct)(nil),       // 21: google.protobuf.Struct
 	(*durationpb.Duration)(nil),   // 22: google.protobuf.Duration
 	(*timestamppb.Timestamp)(nil), // 23: google.protobuf.Timestamp
 }
-var file_hecate_extension_v1_extension_proto_depIdxs = []int32{
-	21, // 0: hecate.extension.v1.ConfigureRequest.settings:type_name -> google.protobuf.Struct
-	3,  // 1: hecate.extension.v1.ConfigureResponse.diagnostics:type_name -> hecate.extension.v1.Diagnostic
-	6,  // 2: hecate.extension.v1.CapabilitiesResponse.expressions:type_name -> hecate.extension.v1.Expression
-	16, // 3: hecate.extension.v1.OperationRequest.input:type_name -> hecate.extension.v1.Input
-	8,  // 4: hecate.extension.v1.OperationRequest.arguments:type_name -> hecate.extension.v1.Argument
-	22, // 5: hecate.extension.v1.Argument.duration:type_name -> google.protobuf.Duration
-	23, // 6: hecate.extension.v1.Argument.timestamp:type_name -> google.protobuf.Timestamp
-	10, // 7: hecate.extension.v1.Argument.date:type_name -> hecate.extension.v1.Date
-	9,  // 8: hecate.extension.v1.Argument.list:type_name -> hecate.extension.v1.ArgumentList
-	11, // 9: hecate.extension.v1.Argument.table:type_name -> hecate.extension.v1.Table
-	13, // 10: hecate.extension.v1.Argument.doc_string:type_name -> hecate.extension.v1.DocString
-	8,  // 11: hecate.extension.v1.ArgumentList.values:type_name -> hecate.extension.v1.Argument
-	12, // 12: hecate.extension.v1.Table.rows:type_name -> hecate.extension.v1.TableRow
-	15, // 13: hecate.extension.v1.OperationResponse.changes:type_name -> hecate.extension.v1.ValueChange
-	8,  // 14: hecate.extension.v1.ValueChange.value:type_name -> hecate.extension.v1.Argument
-	0,  // 15: hecate.extension.v1.ValueChange.action:type_name -> hecate.extension.v1.ValueChange.Action
-	20, // 16: hecate.extension.v1.Input.values:type_name -> hecate.extension.v1.Input.ValuesEntry
-	17, // 17: hecate.extension.v1.Input.git_ref:type_name -> hecate.extension.v1.GitRef
-	19, // 18: hecate.extension.v1.Input.workflow:type_name -> hecate.extension.v1.Workflow
-	23, // 19: hecate.extension.v1.GitRef.at:type_name -> google.protobuf.Timestamp
-	18, // 20: hecate.extension.v1.GitRef.merge_request:type_name -> hecate.extension.v1.MergeRequest
-	8,  // 21: hecate.extension.v1.Input.ValuesEntry.value:type_name -> hecate.extension.v1.Argument
-	1,  // 22: hecate.extension.v1.ExtensionService.Configure:input_type -> hecate.extension.v1.ConfigureRequest
-	4,  // 23: hecate.extension.v1.ExtensionService.Capabilities:input_type -> hecate.extension.v1.CapabilitiesRequest
-	2,  // 24: hecate.extension.v1.ExtensionService.Configure:output_type -> hecate.extension.v1.ConfigureResponse
-	5,  // 25: hecate.extension.v1.ExtensionService.Capabilities:output_type -> hecate.extension.v1.CapabilitiesResponse
+var file_sauron_extension_v1_extension_proto_depIdxs = []int32{
+	21, // 0: sauron.extension.v1.ConfigureRequest.settings:type_name -> google.protobuf.Struct
+	3,  // 1: sauron.extension.v1.ConfigureResponse.diagnostics:type_name -> sauron.extension.v1.Diagnostic
+	6,  // 2: sauron.extension.v1.CapabilitiesResponse.expressions:type_name -> sauron.extension.v1.Expression
+	16, // 3: sauron.extension.v1.OperationRequest.input:type_name -> sauron.extension.v1.Input
+	8,  // 4: sauron.extension.v1.OperationRequest.arguments:type_name -> sauron.extension.v1.Argument
+	22, // 5: sauron.extension.v1.Argument.duration:type_name -> google.protobuf.Duration
+	23, // 6: sauron.extension.v1.Argument.timestamp:type_name -> google.protobuf.Timestamp
+	10, // 7: sauron.extension.v1.Argument.date:type_name -> sauron.extension.v1.Date
+	9,  // 8: sauron.extension.v1.Argument.list:type_name -> sauron.extension.v1.ArgumentList
+	11, // 9: sauron.extension.v1.Argument.table:type_name -> sauron.extension.v1.Table
+	13, // 10: sauron.extension.v1.Argument.doc_string:type_name -> sauron.extension.v1.DocString
+	8,  // 11: sauron.extension.v1.ArgumentList.values:type_name -> sauron.extension.v1.Argument
+	12, // 12: sauron.extension.v1.Table.rows:type_name -> sauron.extension.v1.TableRow
+	15, // 13: sauron.extension.v1.OperationResponse.changes:type_name -> sauron.extension.v1.ValueChange
+	8,  // 14: sauron.extension.v1.ValueChange.value:type_name -> sauron.extension.v1.Argument
+	0,  // 15: sauron.extension.v1.ValueChange.action:type_name -> sauron.extension.v1.ValueChange.Action
+	20, // 16: sauron.extension.v1.Input.values:type_name -> sauron.extension.v1.Input.ValuesEntry
+	17, // 17: sauron.extension.v1.Input.git_ref:type_name -> sauron.extension.v1.GitRef
+	19, // 18: sauron.extension.v1.Input.workflow:type_name -> sauron.extension.v1.Workflow
+	23, // 19: sauron.extension.v1.GitRef.at:type_name -> google.protobuf.Timestamp
+	18, // 20: sauron.extension.v1.GitRef.merge_request:type_name -> sauron.extension.v1.MergeRequest
+	8,  // 21: sauron.extension.v1.Input.ValuesEntry.value:type_name -> sauron.extension.v1.Argument
+	1,  // 22: sauron.extension.v1.ExtensionService.Configure:input_type -> sauron.extension.v1.ConfigureRequest
+	4,  // 23: sauron.extension.v1.ExtensionService.Capabilities:input_type -> sauron.extension.v1.CapabilitiesRequest
+	2,  // 24: sauron.extension.v1.ExtensionService.Configure:output_type -> sauron.extension.v1.ConfigureResponse
+	5,  // 25: sauron.extension.v1.ExtensionService.Capabilities:output_type -> sauron.extension.v1.CapabilitiesResponse
 	24, // [24:26] is the sub-list for method output_type
 	22, // [22:24] is the sub-list for method input_type
 	22, // [22:22] is the sub-list for extension type_name
@@ -1478,12 +1478,12 @@ var file_hecate_extension_v1_extension_proto_depIdxs = []int32{
 	0,  // [0:22] is the sub-list for field type_name
 }
 
-func init() { file_hecate_extension_v1_extension_proto_init() }
-func file_hecate_extension_v1_extension_proto_init() {
-	if File_hecate_extension_v1_extension_proto != nil {
+func init() { file_sauron_extension_v1_extension_proto_init() }
+func file_sauron_extension_v1_extension_proto_init() {
+	if File_sauron_extension_v1_extension_proto != nil {
 		return
 	}
-	file_hecate_extension_v1_extension_proto_msgTypes[7].OneofWrappers = []any{
+	file_sauron_extension_v1_extension_proto_msgTypes[7].OneofWrappers = []any{
 		(*Argument_Text)(nil),
 		(*Argument_Integer)(nil),
 		(*Argument_Number)(nil),
@@ -1500,18 +1500,18 @@ func file_hecate_extension_v1_extension_proto_init() {
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
-			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hecate_extension_v1_extension_proto_rawDesc), len(file_hecate_extension_v1_extension_proto_rawDesc)),
+			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sauron_extension_v1_extension_proto_rawDesc), len(file_sauron_extension_v1_extension_proto_rawDesc)),
 			NumEnums:      1,
 			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
-		GoTypes:           file_hecate_extension_v1_extension_proto_goTypes,
-		DependencyIndexes: file_hecate_extension_v1_extension_proto_depIdxs,
-		EnumInfos:         file_hecate_extension_v1_extension_proto_enumTypes,
-		MessageInfos:      file_hecate_extension_v1_extension_proto_msgTypes,
+		GoTypes:           file_sauron_extension_v1_extension_proto_goTypes,
+		DependencyIndexes: file_sauron_extension_v1_extension_proto_depIdxs,
+		EnumInfos:         file_sauron_extension_v1_extension_proto_enumTypes,
+		MessageInfos:      file_sauron_extension_v1_extension_proto_msgTypes,
 	}.Build()
-	File_hecate_extension_v1_extension_proto = out.File
-	file_hecate_extension_v1_extension_proto_goTypes = nil
-	file_hecate_extension_v1_extension_proto_depIdxs = nil
+	File_sauron_extension_v1_extension_proto = out.File
+	file_sauron_extension_v1_extension_proto_goTypes = nil
+	file_sauron_extension_v1_extension_proto_depIdxs = nil
 }

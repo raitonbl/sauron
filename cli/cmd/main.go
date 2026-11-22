@@ -6,12 +6,12 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/delfimarime/hecate/cli/internal/cmd"
+	"github.com/delfimarime/sauron/cli/internal/cmd"
 )
 
 var (
 	AppHash    = "none"
-	AppName    = "hecate"
+	AppName    = "sauron"
 	AppVersion = "dev"
 )
 

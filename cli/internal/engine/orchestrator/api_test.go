@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/delfimarime/hecate/cli/internal/engine/executor"
+	"github.com/delfimarime/sauron/cli/internal/engine/executor"
 )
 
 func TestResultPassed(t *testing.T) {

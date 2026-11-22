@@ -1,4 +1,4 @@
-# Runs the integration tests against a hecate binary built from this commit. ci.yaml calls
+# Runs the integration tests against a sauron binary built from this commit. ci.yaml calls
 # it after cli.yaml, with the linux_amd64 binary that cli.yaml built and scanned; run on its
 # own from the Actions tab, it builds one. A failure reproduces with
 # `make cli/build integration-test/test`.
@@ -12,7 +12,7 @@ on:
         type: string
         default: SNAPSHOT
       binary-artifact:
-        description: The artifact holding the linux_amd64 hecate binary; empty builds one.
+        description: The artifact holding the linux_amd64 sauron binary; empty builds one.
         type: string
         default: ''
   workflow_dispatch:
@@ -49,7 +49,7 @@ jobs:
           path: cli/bin
       # Artifacts drop file modes.
       - if: inputs.binary-artifact != ''
-        run: chmod +x cli/bin/hecate
+        run: chmod +x cli/bin/sauron
       - if: inputs.binary-artifact == ''
         run: make cli/build
       - run: make integration-test/test

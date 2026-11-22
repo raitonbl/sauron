@@ -13,7 +13,7 @@ func TestNewVersionCmd(t *testing.T) {
 		want    string
 		wantErr string
 	}{
-		{name: "prints the build", want: "hecate 0.0.1-SNAPSHOT (abc)\n"},
+		{name: "prints the build", want: "sauron 0.0.1-SNAPSHOT (abc)\n"},
 		{name: "takes no argument", args: []string{"extra"}, wantErr: `unknown command "extra"`},
 	}
 	for _, tt := range tests {
@@ -42,7 +42,7 @@ func TestVersion(t *testing.T) {
 		want     string
 		wantErr  error
 	}{
-		{name: "prints the name, the version and the hash", want: "hecate 0.0.1-SNAPSHOT (abc)\n"},
+		{name: "prints the name, the version and the hash", want: "sauron 0.0.1-SNAPSHOT (abc)\n"},
 		{name: "reports an output that cannot be written", writeErr: errWrite, wantErr: errWrite},
 	}
 	for _, tt := range tests {

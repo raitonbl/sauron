@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 // Parameter is a scalar or list placeholder of a declaration.
@@ -26,12 +26,12 @@ type Parameter struct {
 }
 
 // GoType is the type of the value the parameter delivers; nil for a custom placeholder,
-// whose type only Hecate knows.
+// whose type only Sauron knows.
 func (p Parameter) GoType() reflect.Type { return goTypes[p.Type] }
 
 // Custom is the parameter type of a custom placeholder, such as {environment}: a
-// lowercase identifier that is no built-in placeholder. Hecate's configuration defines
-// it, which the plugin cannot see, so Hecate resolves it when it reads the sentence.
+// lowercase identifier that is no built-in placeholder. Sauron's configuration defines
+// it, which the plugin cannot see, so Sauron resolves it when it reads the sentence.
 const Custom = "custom"
 
 // customBases are the Go types a custom placeholder's value may be: those of {string},

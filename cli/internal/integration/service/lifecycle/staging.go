@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service"
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 // The staging sentences read the files they change from the branch the scenario works

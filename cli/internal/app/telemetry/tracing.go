@@ -11,13 +11,13 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
 
 // errNotStarted is the Relay's answer before the tracer started.
 var errNotStarted = errors.New("telemetry: tracing has not started")
 
-// tracer is Hecate's OpenTelemetry tracer provider and, once started, the relay that
+// tracer is Sauron's OpenTelemetry tracer provider and, once started, the relay that
 // feeds the span processor its spans are batched by. With traces off the provider is a
 // no-op and there is no relay.
 type tracer struct {
@@ -54,7 +54,7 @@ func newTracerProvider(t *tracer) trace.TracerProvider {
 	return t.provider
 }
 
-// newRelay sends the plugins' spans on with Hecate's own; nil with traces off. Plugins
+// newRelay sends the plugins' spans on with Sauron's own; nil with traces off. Plugins
 // start after the tracer, which they depend on through it, so it has its relay.
 func newRelay(t *tracer) Relay {
 	if t.off {

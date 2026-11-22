@@ -15,15 +15,15 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
-	"github.com/delfimarime/hecate/cli/internal/engine/language"
-	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
-	orchestratormock "github.com/delfimarime/hecate/cli/internal/engine/orchestrator/mock"
-	"github.com/delfimarime/hecate/cli/internal/usecase"
-	"github.com/delfimarime/hecate/plugin-sdk/extension"
-	"github.com/delfimarime/hecate/plugin-sdk/protocol"
-	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
+	"github.com/delfimarime/sauron/cli/internal/engine/language"
+	"github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
+	orchestratormock "github.com/delfimarime/sauron/cli/internal/engine/orchestrator/mock"
+	"github.com/delfimarime/sauron/cli/internal/usecase"
+	"github.com/delfimarime/sauron/plugin-sdk/extension"
+	"github.com/delfimarime/sauron/plugin-sdk/protocol"
+	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
 const deployerService = "acme.deployer.v1.DeployerService"
@@ -51,7 +51,7 @@ func (deployerFactory) New(context.Context, extension.Configuration) (extension.
 	return nil, errConfigured
 }
 
-// TestMain makes the test binary a plugin: started by Hecate, it finds go-plugin's
+// TestMain makes the test binary a plugin: started by Sauron, it finds go-plugin's
 // magic cookie and serves the deployer instead of running the tests.
 func TestMain(m *testing.M) {
 	if os.Getenv(protocol.Handshake.MagicCookieKey) == protocol.Handshake.MagicCookieValue {
@@ -172,7 +172,7 @@ func TestNewFxOptionsChecksCustomValues(t *testing.T) {
 	}
 }
 
-// TestNewFxOptionsChecksCoreSentences runs validate end to end on Hecate's own
+// TestNewFxOptionsChecksCoreSentences runs validate end to end on Sauron's own
 // sentences: a literal value of a built-in type is checked like a custom one, and a
 // Git-only sentence is reported when the engine is not the repository's own CI.
 func TestNewFxOptionsChecksCoreSentences(t *testing.T) {

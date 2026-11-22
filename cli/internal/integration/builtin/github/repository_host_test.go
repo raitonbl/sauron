@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/hecate/cli/internal/integration/service/lifecycle"
-	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 const (
@@ -181,7 +181,7 @@ func TestHostOpenMergeRequest(t *testing.T) {
 	f.handle("POST", "/pulls", func(w http.ResponseWriter, req *http.Request) {
 		var body gh.CreatePullRequest
 		decode(t, req, &body)
-		assert.Equal(t, gh.CreatePullRequest{Title: new("Hecate: develop into main"), Head: "develop", Base: "main"}, body)
+		assert.Equal(t, gh.CreatePullRequest{Title: new("Sauron: develop into main"), Head: "develop", Base: "main"}, body)
 		reply(w, http.StatusCreated, map[string]any{"number": 12, "state": "open", "created_at": committed, "head": map[string]any{"ref": "develop", "sha": testSHA}})
 	})
 
@@ -289,21 +289,21 @@ func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
 	// Arrange
 	s := openState(t)
 	r, f := newRepositoryOn(t, s)
-	expectBranch(f, "hecate/feature", false)
+	expectBranch(f, "sauron/feature", false)
 	expectCommit(t, f, "main", []lifecycle.Change{{Path: "VERSION", Content: "2.0.0"}})
-	expectNewRef(t, f, "hecate/feature")
+	expectNewRef(t, f, "sauron/feature")
 	ctx := t.Context()
 
 	// Act
-	_, err1 := r.NewBranch(ctx, "hecate/feature", "main")
+	_, err1 := r.NewBranch(ctx, "sauron/feature", "main")
 	_, err2 := r.FileIsStagedWith(ctx, "VERSION", step.DocString{Content: "2.0.0"})
 	_, err3 := r.CommitIsPushed(ctx)
 
 	// Assert
 	require.NoError(t, errors.Join(err1, err2, err3))
 	ref, _ := s.GitRef()
-	assert.Equal(t, step.GitRef{Branch: "hecate/feature", SHA: testSHA, Event: step.EventPush, At: committed}, ref)
-	f.on("DELETE", "/git/refs/heads/hecate/feature", http.StatusNoContent, nil)
+	assert.Equal(t, step.GitRef{Branch: "sauron/feature", SHA: testSHA, Event: step.EventPush, At: committed}, ref)
+	f.on("DELETE", "/git/refs/heads/sauron/feature", http.StatusNoContent, nil)
 	require.NoError(t, r.Cleanup(t.Context(), lifecycle.UndoOptions{}), "cleanup deletes the new branch")
 }
 

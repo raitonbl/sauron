@@ -13,13 +13,13 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
-	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
-	orchestratormock "github.com/delfimarime/hecate/cli/internal/engine/orchestrator/mock"
-	"github.com/delfimarime/hecate/cli/internal/usecase"
-	"github.com/delfimarime/hecate/plugin-sdk/extension"
-	"github.com/delfimarime/hecate/plugin-sdk/protocol"
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
+	"github.com/delfimarime/sauron/cli/internal/engine/orchestrator"
+	orchestratormock "github.com/delfimarime/sauron/cli/internal/engine/orchestrator/mock"
+	"github.com/delfimarime/sauron/cli/internal/usecase"
+	"github.com/delfimarime/sauron/plugin-sdk/extension"
+	"github.com/delfimarime/sauron/plugin-sdk/protocol"
 )
 
 const testService = "acme.test.v1.TestService"
@@ -48,7 +48,7 @@ func (noop) Check(context.Context, extension.Request) (extension.Response, error
 	return extension.Response{}, nil
 }
 
-// TestMain makes the test binary a plugin: started by Hecate, it finds go-plugin's
+// TestMain makes the test binary a plugin: started by Sauron, it finds go-plugin's
 // magic cookie and serves refusingFactory instead of running the tests.
 func TestMain(m *testing.M) {
 	if os.Getenv(protocol.Handshake.MagicCookieKey) == protocol.Handshake.MagicCookieValue {
