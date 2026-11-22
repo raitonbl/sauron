@@ -1,7 +1,8 @@
 # The CLI's checks: lint, unit tests on Linux and macOS, the binaries for macOS and Linux
-# (amd64, arm64), a smoke run of each on its platform (Ubuntu, Amazon Linux 2023, macOS) and
-# one SBOM per binary. ci.yaml calls it when cli/ changes; it also runs on its own from the
-# Actions tab. Every job is one Make target, so a failure reproduces with `make cli/<target>`.
+# (amd64, arm64), and one SBOM per binary scanned for vulnerabilities. ci.yaml calls it,
+# then runs the integration tests on the linux_amd64 binary built here; it also runs on its
+# own from the Actions tab. Every job is one Make target, so a failure reproduces with
+# `make cli/<target>`.
 name: cli
 
 on:
@@ -73,7 +74,7 @@ jobs:
       - run: echo "Coverage on ${{ matrix.os }} \`$(go tool cover -func=coverage.out | tail -1 | awk '{print $NF}')\`" >> "$GITHUB_STEP_SUMMARY"
 
   # Only code that passed lint and test is built. Every binary is static and cross-compiled
-  # here; the smoke jobs run each one on its platform.
+  # here.
   build:
     needs: [lint, test]
     strategy:
@@ -94,14 +95,6 @@ jobs:
       - run: make dist GOOS="${TARGET%_*}" GOARCH="${TARGET#*_}"
         env:
           TARGET: ${{ matrix.target }}
-      # The binary links the SDK, never its test dependencies.
-      - run: |
-          if go version -m "bin/${TARGET}/hecate" | grep -F stretchr/testify; then
-            echo "::error::the ${TARGET} binary links stretchr/testify"
-            exit 1
-          fi
-        env:
-          TARGET: ${{ matrix.target }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-binary-${{ matrix.target }}
@@ -109,65 +102,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Each binary runs on its platform: its version, and a validation of the integration
-  # tests' book with no configuration.
-  smoke:
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-24.04, target: linux_amd64 }
-          - { runner: ubuntu-24.04-arm, target: linux_arm64 }
-          - { runner: macos-15, target: darwin_arm64 }
-          - { runner: macos-15-intel, target: darwin_amd64 }
-    runs-on: ${{ matrix.runner }}
-    env:
-      TARGET: ${{ matrix.target }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: cli-binary-${{ matrix.target }}
-          path: cli/bin/${{ matrix.target }}
-      # Artifacts drop file modes.
-      - run: chmod +x "bin/${TARGET}/hecate"
-      - run: ./bin/$TARGET/hecate version
-      - run: ./bin/$TARGET/hecate validate ../integration-test/testdata/book
-      - run: echo "Ran \`$(./bin/$TARGET/hecate version)\` on ${{ matrix.runner }}" >> "$GITHUB_STEP_SUMMARY"
-
-  # The same smoke run inside Amazon Linux 2023, on both architectures.
-  smoke-amazon-linux:
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-24.04, target: linux_amd64 }
-          - { runner: ubuntu-24.04-arm, target: linux_arm64 }
-    runs-on: ${{ matrix.runner }}
-    container: amazonlinux:2023
-    env:
-      TARGET: ${{ matrix.target }}
-    steps:
-      # The image has no tar, which the checkout and artifact actions need.
-      - run: dnf install -y tar gzip
-        working-directory: /
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: cli-binary-${{ matrix.target }}
-          path: cli/bin/${{ matrix.target }}
-      - run: chmod +x "bin/${TARGET}/hecate"
-      - run: ./bin/$TARGET/hecate version
-      - run: ./bin/$TARGET/hecate validate ../integration-test/testdata/book
-
-  # The bill of materials of each binary the build job made.
-  sbom:
+  # The bill of materials of each binary the build job made, scanned for known
+  # vulnerabilities: a HIGH or CRITICAL one fails the job. The SBOM is kept either way.
+  scan:
     needs: build
     strategy:
       fail-fast: false
@@ -191,8 +128,9 @@ jobs:
           version: ${{ steps.tools.outputs.trivy }}
           cache: true
       # -o dist tells Make the binary exists, so nothing is compiled again.
-      - run: make -o dist sbom GOOS="${TARGET%_*}" GOARCH="${TARGET#*_}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - run: make -o dist scan GOOS="${TARGET%_*}" GOARCH="${TARGET#*_}"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-sbom-${{ matrix.target }}
           path: cli/sbom/

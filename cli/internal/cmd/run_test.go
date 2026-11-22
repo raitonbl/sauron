@@ -35,7 +35,6 @@ func TestNewRunCmd(t *testing.T) {
 			wantErr:   errScenariosFailed.Error(),
 		},
 		{name: "needs a path", wantErr: "requires at least 1 arg(s)"},
-		{name: "a bad override fails by its own error", args: []string{"--set", "no-equals", w.book}, wantErr: `config: override "no-equals" is not key=value`},
 		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.book}, wantErr: "config: read /absent.yaml"},
 	}
 	for _, tt := range tests {
@@ -54,6 +53,35 @@ func TestNewRunCmd(t *testing.T) {
 			for _, f := range tt.wantFiles {
 				assert.FileExists(t, f)
 			}
+		})
+	}
+}
+
+// TestNewRunCmdConfiguration checks run declares the credentials: it fails without the
+// repository's token, with one error line.
+func TestNewRunCmdConfiguration(t *testing.T) {
+	w := newWorkspace(t)
+	noToken := newTokenlessConfig(t)
+	tests := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{name: "no repository token", args: []string{"--config", noToken, w.book}, wantErr: "config: invalid: repository: a token is required: set repository.token, --repository-token or the REPOSITORY_TOKEN environment variable"},
+		{name: "a bad override", args: []string{"--set", "no-equals", w.book}, wantErr: `config: override "no-equals" is not key=value`},
+		{name: "a malformed configuration", args: []string{"--repository-kind", "bitbucket", w.book}, wantErr: `config: invalid: repository: kind "bitbucket" is not gitlab or github`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			c := NewRunCmd(build)
+			c.SilenceUsage = true
+
+			// Act
+			_, errOut, err := executeWithErr(t, c, tt.args...)
+
+			// Assert
+			assertOneLineError(t, errOut, err, tt.wantErr)
 		})
 	}
 }

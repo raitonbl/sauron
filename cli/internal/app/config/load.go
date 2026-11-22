@@ -13,12 +13,13 @@ import (
 	"github.com/spf13/viper"
 )
 
-// load decodes the Configuration from, by increasing precedence: the defaults, the
+// Load decodes the Configuration from, by increasing precedence: the defaults, the
 // optional configuration file read from fs (its spec), <envPrefix>_* environment variables
 // (execution.scenario_timeout ⇒ HECATE_EXECUTION_SCENARIO_TIMEOUT) and key=value overrides, and
-// selects the engine the scenarios run on.
+// selects the engine the scenarios run on. It checks the structure only: what a
+// command needs beyond it, such as credentials, is Require's.
 // Viper is an implementation detail and never leaves this package.
-func load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) {
+func Load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) {
 	var o options
 	for _, opt := range opts {
 		opt(&o)

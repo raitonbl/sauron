@@ -27,7 +27,6 @@ func TestNewValidateCmd(t *testing.T) {
 	}{
 		{name: "reports a valid book", args: []string{"--config", w.cfg, "--set", "log.level=error", w.book}, want: "book smoke (" + w.book + "): valid"},
 		{name: "needs a path", wantErr: "requires at least 1 arg(s)"},
-		{name: "a bad override fails by its own error", args: []string{"--set", "no-equals", w.book}, wantErr: `config: override "no-equals" is not key=value`},
 		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", w.book}, wantErr: "unknown flag: --parameter"},
 		{name: "--repository-url is unknown", args: []string{"--repository-url", "u", w.book}, wantErr: "unknown flag: --repository-url"},
 		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.book}, wantErr: "config: read /absent.yaml"},
@@ -49,6 +48,35 @@ func TestNewValidateCmd(t *testing.T) {
 			assert.Contains(t, out, tt.want)
 		})
 	}
+}
+
+// TestNewValidateCmdConfiguration checks validate declares no requirement, so a
+// repository with no token is fine, and a bad configuration is one error line.
+func TestNewValidateCmdConfiguration(t *testing.T) {
+	w := newWorkspace(t)
+	noToken := newTokenlessConfig(t)
+	t.Run("no repository token", func(t *testing.T) {
+		// Arrange
+		c := NewValidateCmd(build)
+
+		// Act
+		out, err := execute(t, c, "--config", noToken, w.book)
+
+		// Assert
+		require.NoError(t, err)
+		assert.Contains(t, out, "book smoke ("+w.book+"): valid")
+	})
+	t.Run("a bad override", func(t *testing.T) {
+		// Arrange
+		c := NewValidateCmd(build)
+		c.SilenceUsage = true
+
+		// Act
+		_, errOut, err := executeWithErr(t, c, "--set", "no-equals", w.book)
+
+		// Assert
+		assertOneLineError(t, errOut, err, `config: override "no-equals" is not key=value`)
+	})
 }
 
 // TestNewValidateCmdEngine checks the Git-only sentences against the engine --engine

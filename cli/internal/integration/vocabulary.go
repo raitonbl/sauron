@@ -1,12 +1,14 @@
 package integration
 
 import (
-	"regexp"
-	"sync"
+	"context"
+	"fmt"
+	"strings"
 
 	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
 	"github.com/delfimarime/hecate/cli/internal/integration/service"
 	"github.com/delfimarime/hecate/plugin-sdk/step"
+	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
 )
 
 // keyword is the Gherkin keyword a sentence is usually written with; godog accepts any.
@@ -18,7 +20,7 @@ const (
 	keywordThen  keyword = "Then"
 )
 
-// sentence declares one sentence of the language, and is bound to the workflow method
+// sentence declares one sentence of the language, and binds it to the workflow method
 // that implements it, or to a closure that only maps its arguments to that method's.
 // Only Hecate binds sentences; the providers implement the methods of
 // integration/service and never see the vocabulary.
@@ -33,16 +35,11 @@ type sentence struct {
 	example string
 	// table is the columns of the sentence's {table}, which its decoder reads.
 	table []step.Column
-}
-
-// regexp is the regular expression godog binds for s.
-func (s sentence) regexp() string {
-	return runtime.MustParse(s.text).Regexp
-}
-
-// binder binds the vocabulary's sentences with the scenario's runtime.Binder.
-type binder struct {
-	*runtime.Binder
+	// requires is what the engine must be to carry the sentence out.
+	requires Requirement
+	// bind is the scenario's method the sentence calls; the vocabulary's tests check
+	// each method fits its sentence.
+	bind func(Scope) runtime.Invoker
 }
 
 // decoders read the language's tables into the types the methods of
@@ -56,13 +53,6 @@ func decoders() []runtime.Option {
 	}
 }
 
-// Bind returns the regular expression of s and a step function that fills and converts
-// each value to fn's parameter and calls fn, for sc.Step. fn must match the sentence:
-// the vocabulary's tests check every method.
-func (b binder) Bind(s sentence, fn any) (string, any) {
-	return b.MustBind(s.text, fn)
-}
-
 // The sentences of Repository.
 var (
 	// sentenceProject is implemented by Repository.Project.
@@ -71,6 +61,7 @@ var (
 		keyword:     keywordGiven,
 		description: "Names the project on the Git host the scenario works on: a GitLab project path or a GitHub owner/repository. Every other repository sentence needs it first.",
 		example:     `the project "platform/payments-api"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.Project) },
 	}
 	// sentenceMergeRequestIsOpen is implemented by Repository.MergeRequestIsOpen.
 	sentenceMergeRequestIsOpen = sentence{
@@ -78,6 +69,7 @@ var (
 		keyword:     keywordGiven,
 		description: "Works on an existing merge request, which must be open; its source branch becomes the branch the scenario works on, so no branch sentence may be used with it. Hecate never closes it.",
 		example:     "the merge request 128 is open",
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.MergeRequestIsOpen) },
 	}
 	// sentenceBranch is implemented by Repository.Branch.
 	sentenceBranch = sentence{
@@ -85,6 +77,7 @@ var (
 		keyword:     keywordGiven,
 		description: "Works on an existing branch, in place: the scenario's commit stays in its history and the branch is never deleted. Fails if the branch does not exist.",
 		example:     `the branch "develop"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.Branch) },
 	}
 	// sentenceNewBranch is implemented by Repository.NewBranch.
 	sentenceNewBranch = sentence{
@@ -92,6 +85,7 @@ var (
 		keyword:     keywordGiven,
 		description: "Works on a new branch from the base, created only by the scenario's commit or merge request; until then files are read from the base. The branch must not exist yet, and it is always deleted after the scenario.",
 		example:     `a new branch "feature/hecate-login" based on "main"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.NewBranch) },
 	}
 	// sentenceNewBranchMatching is implemented by Repository.NewBranchMatching.
 	sentenceNewBranchMatching = sentence{
@@ -99,6 +93,7 @@ var (
 		keyword:     keywordGiven,
 		description: "Works on a new branch from the base, named from the glob: each * becomes random letters and digits and each ? one, so runs never collide. Like any new branch, the scenario's commit or merge request creates it, and it is always deleted after the scenario.",
 		example:     `a new branch matching "hecate/*" based on "main"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.NewBranchMatching) },
 	}
 
 	// sentenceFileIsStagedWith is implemented by Repository.FileIsStagedWith.
@@ -111,6 +106,7 @@ var (
   replicas: 2
   logLevel: debug
   """`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.FileIsStagedWith) },
 	}
 	// sentenceNpmPackageVersionIsStagedAs is implemented by Repository.VersionIsStaged.
 	sentenceNpmPackageVersionIsStagedAs = sentence{
@@ -118,6 +114,7 @@ var (
 		keyword:     keywordGiven,
 		description: "Sets the version of the root package.json and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.",
 		example:     `the npm package version is staged as "1.4.0"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(versionIsStaged(s.Driver, service.EcosystemNPM)) },
 	}
 	// sentenceNpmPackageVersionInIsStagedAs is implemented by Repository.VersionIsStaged.
 	sentenceNpmPackageVersionInIsStagedAs = sentence{
@@ -125,6 +122,9 @@ var (
 		keyword:     keywordGiven,
 		description: "Sets the version of the package.json at the path and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.",
 		example:     `the npm package version in "packages/web/package.json" is staged as "1.4.0"`,
+		bind: func(s Scope) runtime.Invoker {
+			return runtime.Method(versionInIsStaged(s.Driver, service.EcosystemNPM))
+		},
 	}
 	// sentenceMavenProjectVersionIsStagedAs is implemented by Repository.VersionIsStaged.
 	sentenceMavenProjectVersionIsStagedAs = sentence{
@@ -132,6 +132,9 @@ var (
 		keyword:     keywordGiven,
 		description: "Sets the project version of the root pom.xml and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.",
 		example:     `the maven project version is staged as "2.1.0-SNAPSHOT"`,
+		bind: func(s Scope) runtime.Invoker {
+			return runtime.Method(versionIsStaged(s.Driver, service.EcosystemMaven))
+		},
 	}
 	// sentenceMavenProjectVersionInIsStagedAs is implemented by Repository.VersionIsStaged.
 	sentenceMavenProjectVersionInIsStagedAs = sentence{
@@ -139,6 +142,9 @@ var (
 		keyword:     keywordGiven,
 		description: "Sets the project version of the pom.xml at the path and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.",
 		example:     `the maven project version in "services/billing/pom.xml" is staged as "2.1.0"`,
+		bind: func(s Scope) runtime.Invoker {
+			return runtime.Method(versionInIsStaged(s.Driver, service.EcosystemMaven))
+		},
 	}
 	// sentenceGoVersionIsStagedAs is implemented by Repository.VersionIsStaged.
 	sentenceGoVersionIsStagedAs = sentence{
@@ -146,6 +152,7 @@ var (
 		keyword:     keywordGiven,
 		description: "Sets the go directive of the root go.mod and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.",
 		example:     `the go version is staged as "1.24"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(versionIsStaged(s.Driver, service.EcosystemGo)) },
 	}
 	// sentenceGoVersionInIsStagedAs is implemented by Repository.VersionIsStaged.
 	sentenceGoVersionInIsStagedAs = sentence{
@@ -153,6 +160,7 @@ var (
 		keyword:     keywordGiven,
 		description: "Sets the go directive of the go.mod at the path and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.",
 		example:     `the go version in "tools/go.mod" is staged as "1.24"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(versionInIsStaged(s.Driver, service.EcosystemGo)) },
 	}
 	// sentenceGoToolchainIsStagedAs is implemented by Repository.VersionIsStaged.
 	sentenceGoToolchainIsStagedAs = sentence{
@@ -160,6 +168,9 @@ var (
 		keyword:     keywordGiven,
 		description: "Sets the toolchain directive of the root go.mod and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.",
 		example:     `the go toolchain is staged as "go1.24.2"`,
+		bind: func(s Scope) runtime.Invoker {
+			return runtime.Method(versionIsStaged(s.Driver, service.EcosystemGoToolchain))
+		},
 	}
 	// sentenceGoToolchainInIsStagedAs is implemented by Repository.VersionIsStaged.
 	sentenceGoToolchainInIsStagedAs = sentence{
@@ -167,6 +178,9 @@ var (
 		keyword:     keywordGiven,
 		description: "Sets the toolchain directive of the go.mod at the path and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.",
 		example:     `the go toolchain in "tools/go.mod" is staged as "go1.24.2"`,
+		bind: func(s Scope) runtime.Invoker {
+			return runtime.Method(versionInIsStaged(s.Driver, service.EcosystemGoToolchain))
+		},
 	}
 
 	// sentenceCommitIsPushed is implemented by Repository.CommitIsPushed.
@@ -175,6 +189,7 @@ var (
 		keyword:     keywordWhen,
 		description: "Makes the scenario's one commit of everything staged and pushes it to the branch the scenario works on, creating a new branch first; at least one change must be staged. On a merge request's source branch the Git event is a merge request event, otherwise a push.",
 		example:     "a commit is pushed",
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.CommitIsPushed) },
 	}
 
 	// sentenceMergeRequestIsOpenedInto is implemented by Repository.MergeRequestIsOpenedInto.
@@ -183,6 +198,7 @@ var (
 		keyword:     keywordWhen,
 		description: "Opens a merge request (a pull request on GitHub) from the branch the scenario works on into the target, committing any staged changes first; a new branch needs some. It is closed after the scenario unless execution.post_execution_cleanup.enabled is false.",
 		example:     `a merge request is opened into "main"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.MergeRequestIsOpenedInto) },
 	}
 )
 
@@ -194,6 +210,7 @@ var (
 		keyword:     keywordGiven,
 		description: "Selects the workflow by a glob over its name (a GitLab pipeline name, a GitHub Actions workflow name, an Argo workflow template): the one a start starts and the run the expectations check. Hecate never picks one when several match; an empty glob selects every run.",
 		example:     `using workflow "release-*"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.UsingWorkflow) },
 	}
 
 	// sentenceWorkflowIsStartedOnBranch is implemented by Engine.WorkflowIsStartedOnBranch.
@@ -202,6 +219,9 @@ var (
 		keyword:     keywordWhen,
 		description: "Starts the workflow on the branch the scenario works on, or on the repository's default branch when it names none (Argo needs a named branch). A new branch must have been created by a commit or a merge request first; a run still going after the scenario is canceled.",
 		example:     "the workflow is started on the branch",
+		bind: func(s Scope) runtime.Invoker {
+			return runtime.Method(withoutVariables(s.Driver.WorkflowIsStartedOnBranch))
+		},
 	}
 	// sentenceWorkflowIsStartedOnBranchWithVariables is implemented by Engine.WorkflowIsStartedOnBranch.
 	sentenceWorkflowIsStartedOnBranchWithVariables = sentence{
@@ -213,6 +233,7 @@ var (
   | name        | value   |
   | ENVIRONMENT | staging |
   | DRY_RUN     | true    |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowIsStartedOnBranch) },
 	}
 
 	// sentenceWorkflowIsStartedOnCommit is implemented by Engine.WorkflowIsStartedOnCommit.
@@ -221,6 +242,9 @@ var (
 		keyword:     keywordWhen,
 		description: "Starts the workflow on the commit the scenario made. GitLab and GitHub start it on the commit's branch and fail if the branch has moved past the commit; Argo receives the commit's SHA.",
 		example:     "the workflow is started on the commit",
+		bind: func(s Scope) runtime.Invoker {
+			return runtime.Method(withoutVariables(s.Driver.WorkflowIsStartedOnCommit))
+		},
 	}
 	// sentenceWorkflowIsStartedOnCommitWithVariables is implemented by Engine.WorkflowIsStartedOnCommit.
 	sentenceWorkflowIsStartedOnCommitWithVariables = sentence{
@@ -231,6 +255,7 @@ var (
 		example: `the workflow is started on the commit with the variables:
   | name        | value   |
   | ENVIRONMENT | staging |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowIsStartedOnCommit) },
 	}
 
 	// sentenceUserTriggersJob is implemented by Engine.UserTriggersJob.
@@ -239,6 +264,7 @@ var (
 		keyword:     keywordWhen,
 		description: "Starts a job that waits for a person: GitLab plays the manual job, GitHub approves its deployment, Argo resumes the suspended step. It waits until the job is WAITING, and fails at once if the job reaches a final status first.",
 		example:     `a user triggers job "deploy-production"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(userTriggersJob(s.Driver)) },
 	}
 	// sentenceUserTriggersJobWithVariables is implemented by Engine.UserTriggersJob.
 	sentenceUserTriggersJobWithVariables = sentence{
@@ -249,6 +275,7 @@ var (
 		example: `a user triggers job "deploy-production" with the variables:
   | name    | value |
   | VERSION | 1.4.0 |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.UserTriggersJob) },
 	}
 
 	// sentenceWorkflowStatusShouldBe is implemented by Engine.WorkflowStatusShouldBe.
@@ -257,6 +284,7 @@ var (
 		keyword:     keywordThen,
 		description: "Waits until the workflow has the status, up to the scenario timeout. It fails at once when the workflow ends with another status, or stops at WAITING for a person when another status is expected.",
 		example:     "the workflow status should be SUCCEEDED",
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowStatusShouldBe) },
 	}
 	// sentenceWorkflowShouldTakeAtMost is implemented by Engine.WorkflowShouldTakeAtMost.
 	sentenceWorkflowShouldTakeAtMost = sentence{
@@ -264,6 +292,7 @@ var (
 		keyword:     keywordThen,
 		description: "Waits until the workflow has finished, then checks it took no longer than the duration.",
 		example:     "the workflow should take at most 15m",
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowShouldTakeAtMost) },
 	}
 	// sentenceWorkflowShouldTakeAtLeast is implemented by Engine.WorkflowShouldTakeAtLeast.
 	sentenceWorkflowShouldTakeAtLeast = sentence{
@@ -271,6 +300,7 @@ var (
 		keyword:     keywordThen,
 		description: "Waits until the workflow has finished, then checks it took at least the duration.",
 		example:     "the workflow should take at least 30s",
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowShouldTakeAtLeast) },
 	}
 	// sentenceWorkflowShouldHaveAnArtifact is implemented by Engine.WorkflowShouldHaveAnArtifact.
 	sentenceWorkflowShouldHaveAnArtifact = sentence{
@@ -278,6 +308,7 @@ var (
 		keyword:     keywordThen,
 		description: "Waits until the workflow has finished, then checks it has an artifact with the name (on Argo, a global output, which needs an artifact repository). GitLab keeps artifacts on jobs, so it fails there.",
 		example:     `the workflow should have an artifact "test-report"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowShouldHaveAnArtifact) },
 	}
 	// sentenceWorkflowShouldHaveTheArtifacts is implemented by Engine.WorkflowShouldHaveTheArtifacts.
 	sentenceWorkflowShouldHaveTheArtifacts = sentence{
@@ -289,6 +320,7 @@ var (
   | artifact      |
   | test-report   |
   | coverage-html |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowShouldHaveTheArtifacts) },
 	}
 
 	// sentenceJobsShouldBe is implemented by Engine.JobsShouldBe.
@@ -302,6 +334,7 @@ var (
   | build  |             | AUTO   | SUCCEEDED |
   | test   | build       | AUTO   | SUCCEEDED |
   | deploy | build, test | MANUAL | WAITING   |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobsShouldBe) },
 	}
 	// sentenceJobsShouldBeExactly is implemented by Engine.JobsShouldBeExactly.
 	sentenceJobsShouldBeExactly = sentence{
@@ -313,6 +346,7 @@ var (
   | name  | status    |
   | lint  | SUCCEEDED |
   | build | SUCCEEDED |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobsShouldBeExactly) },
 	}
 
 	// sentenceJobShouldExist is implemented by Engine.JobShouldExist.
@@ -321,6 +355,7 @@ var (
 		keyword:     keywordThen,
 		description: "Waits until the workflow has a job with the name. A matrix job's name covers every member; \"unit-test[linux, 18]\" names one.",
 		example:     `job "unit-test" should exist`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobShouldExist) },
 	}
 	// sentenceNoJobShouldExist is implemented by Engine.NoJobShouldExist.
 	sentenceNoJobShouldExist = sentence{
@@ -328,6 +363,7 @@ var (
 		keyword:     keywordThen,
 		description: "Waits for the workflow, then checks once that it has no job with the name, since the engine creates a workflow's jobs with it.",
 		example:     `no job "deploy-production" should exist`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.NoJobShouldExist) },
 	}
 	// sentenceJobStatusShouldBe is implemented by Engine.JobStatusShouldBe.
 	sentenceJobStatusShouldBe = sentence{
@@ -335,6 +371,7 @@ var (
 		keyword:     keywordThen,
 		description: "Waits until the job has the status, failing at once when it ends with another or stops at WAITING for a person. Every member of a matrix job must reach it; \"unit-test[linux, 18]\" names one member.",
 		example:     `job "unit-test" status should be SUCCEEDED`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobStatusShouldBe) },
 	}
 	// sentenceJobShouldTakeAtMost is implemented by Engine.JobShouldTakeAtMost.
 	sentenceJobShouldTakeAtMost = sentence{
@@ -342,6 +379,7 @@ var (
 		keyword:     keywordThen,
 		description: "Waits until the job, every member of a matrix job, has finished, then checks it took no longer than the duration.",
 		example:     `job "build" should take at most 5m`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobShouldTakeAtMost) },
 	}
 	// sentenceJobShouldTakeAtLeast is implemented by Engine.JobShouldTakeAtLeast.
 	sentenceJobShouldTakeAtLeast = sentence{
@@ -349,6 +387,7 @@ var (
 		keyword:     keywordThen,
 		description: "Waits until the job, every member of a matrix job, has finished, then checks it took at least the duration.",
 		example:     `job "integration-test" should take at least 1m`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobShouldTakeAtLeast) },
 	}
 	// sentenceJobLogShouldContain is implemented by Engine.JobLogShouldContain.
 	sentenceJobLogShouldContain = sentence{
@@ -356,6 +395,7 @@ var (
 		keyword:     keywordThen,
 		description: "Holds as soon as the job's log contains the text, and fails if the job finishes without it.",
 		example:     `job "publish" log should contain "Published 1.4.0"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobLogShouldContain) },
 	}
 	// sentenceJobLogShouldNotContain is implemented by Engine.JobLogShouldNotContain.
 	sentenceJobLogShouldNotContain = sentence{
@@ -363,6 +403,7 @@ var (
 		keyword:     keywordThen,
 		description: "Fails as soon as the job's log contains the text, and holds once the job has finished without it.",
 		example:     `job "unit-test" log should not contain "FAIL"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobLogShouldNotContain) },
 	}
 	// sentenceJobLogShouldMatch is implemented by Engine.JobLogShouldMatch.
 	sentenceJobLogShouldMatch = sentence{
@@ -370,6 +411,7 @@ var (
 		keyword:     keywordThen,
 		description: "Holds as soon as the job's log matches the regular expression (Go RE2 syntax), and fails if the job finishes without a match.",
 		example:     `job "unit-test" log should match "coverage: \d+\.\d+% of statements"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobLogShouldMatch) },
 	}
 	// sentenceJobLogShouldNotMatch is implemented by Engine.JobLogShouldNotMatch.
 	sentenceJobLogShouldNotMatch = sentence{
@@ -377,6 +419,7 @@ var (
 		keyword:     keywordThen,
 		description: "Fails as soon as the job's log matches the regular expression (Go RE2 syntax), and holds once the job has finished without a match.",
 		example:     `job "unit-test" log should not match "panic: .+"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobLogShouldNotMatch) },
 	}
 	// sentenceJobShouldHaveAnArtifact is implemented by Engine.JobShouldHaveAnArtifact.
 	sentenceJobShouldHaveAnArtifact = sentence{
@@ -384,6 +427,7 @@ var (
 		keyword:     keywordThen,
 		description: "Waits until the job has finished, then checks it has the artifact: a file path among its artifacts on GitLab, an output artifact on Argo. GitHub ties artifacts to the workflow, so it fails there.",
 		example:     `job "build" should have an artifact "dist/app.tar.gz"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobShouldHaveAnArtifact) },
 	}
 	// sentenceJobShouldHaveTheArtifacts is implemented by Engine.JobShouldHaveTheArtifacts.
 	sentenceJobShouldHaveTheArtifacts = sentence{
@@ -395,6 +439,7 @@ var (
   | artifact        |
   | dist/app.tar.gz |
   | dist/checksums  |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobShouldHaveTheArtifacts) },
 	}
 )
 
@@ -406,6 +451,8 @@ var (
 		keyword:     keywordWhen,
 		description: "Starts a merge request pipeline for the scenario's merge request, opened or named before. Git engines only, the repository's own CI; GitHub cannot start a run on a pull request, so push a commit to it instead.",
 		example:     "the workflow is started on the merge request",
+		requires:    GitEngine,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(gitEngine(s).WorkflowIsStartedOnMergeRequest) },
 	}
 	// sentenceWorkflowShouldBeTriggered is implemented by GitEngine.WorkflowShouldBeTriggered.
 	sentenceWorkflowShouldBeTriggered = sentence{
@@ -413,6 +460,8 @@ var (
 		keyword:     keywordThen,
 		description: "Waits until the engine has started a workflow on the scenario's last Git event, a push or a merge request, up to the scenario timeout. Git engines only, the repository's own CI.",
 		example:     "a workflow should be triggered",
+		requires:    GitEngine,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(gitEngine(s).WorkflowShouldBeTriggered) },
 	}
 	// sentenceNoWorkflowShouldBeTriggered is implemented by GitEngine.NoWorkflowShouldBeTriggered.
 	sentenceNoWorkflowShouldBeTriggered = sentence{
@@ -420,39 +469,131 @@ var (
 		keyword:     keywordThen,
 		description: "Holds when no workflow appears on the scenario's last Git event before the scenario timeout, so it waits out the remaining time; it fails as soon as one appears. Git engines only, the repository's own CI.",
 		example:     "no workflow should be triggered",
+		requires:    GitEngine,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(gitEngine(s).NoWorkflowShouldBeTriggered) },
 	}
 )
 
-// gitBinding declares a sentence of GitEngine, which only the repository's own CI
-// carries out, and how it binds on one. With another engine it is bound all the same,
-// and fails with ErrNotGitEngine.
-type gitBinding struct {
-	sentence sentence
-	bind     func(service.GitEngine) any
+// core is every sentence of the language, in declaration order.
+var core = []sentence{
+	sentenceProject,
+	sentenceMergeRequestIsOpen,
+	sentenceBranch,
+	sentenceNewBranch,
+	sentenceNewBranchMatching,
+	sentenceFileIsStagedWith,
+	sentenceNpmPackageVersionIsStagedAs,
+	sentenceNpmPackageVersionInIsStagedAs,
+	sentenceMavenProjectVersionIsStagedAs,
+	sentenceMavenProjectVersionInIsStagedAs,
+	sentenceGoVersionIsStagedAs,
+	sentenceGoVersionInIsStagedAs,
+	sentenceGoToolchainIsStagedAs,
+	sentenceGoToolchainInIsStagedAs,
+	sentenceCommitIsPushed,
+	sentenceMergeRequestIsOpenedInto,
+	sentenceUsingWorkflow,
+	sentenceWorkflowIsStartedOnBranch,
+	sentenceWorkflowIsStartedOnBranchWithVariables,
+	sentenceWorkflowIsStartedOnCommit,
+	sentenceWorkflowIsStartedOnCommitWithVariables,
+	sentenceUserTriggersJob,
+	sentenceUserTriggersJobWithVariables,
+	sentenceWorkflowStatusShouldBe,
+	sentenceWorkflowShouldTakeAtMost,
+	sentenceWorkflowShouldTakeAtLeast,
+	sentenceWorkflowShouldHaveAnArtifact,
+	sentenceWorkflowShouldHaveTheArtifacts,
+	sentenceJobsShouldBe,
+	sentenceJobsShouldBeExactly,
+	sentenceJobShouldExist,
+	sentenceNoJobShouldExist,
+	sentenceJobStatusShouldBe,
+	sentenceJobShouldTakeAtMost,
+	sentenceJobShouldTakeAtLeast,
+	sentenceJobLogShouldContain,
+	sentenceJobLogShouldNotContain,
+	sentenceJobLogShouldMatch,
+	sentenceJobLogShouldNotMatch,
+	sentenceJobShouldHaveAnArtifact,
+	sentenceJobShouldHaveTheArtifacts,
+	sentenceWorkflowIsStartedOnMergeRequest,
+	sentenceWorkflowShouldBeTriggered,
+	sentenceNoWorkflowShouldBeTriggered,
 }
 
-// gitBindings are the sentences of GitEngine, each declared once; GitOnly matches them.
-var gitBindings = []gitBinding{
-	{sentenceWorkflowIsStartedOnMergeRequest, func(g service.GitEngine) any { return g.WorkflowIsStartedOnMergeRequest }},
-	{sentenceWorkflowShouldBeTriggered, func(g service.GitEngine) any { return g.WorkflowShouldBeTriggered }},
-	{sentenceNoWorkflowShouldBeTriggered, func(g service.GitEngine) any { return g.NoWorkflowShouldBeTriggered }},
-}
+// coreSource is the Source of Hecate's own sentences.
+type coreSource struct{}
 
-var gitRegexps = sync.OnceValue(func() []*regexp.Regexp {
-	out := make([]*regexp.Regexp, len(gitBindings))
-	for i, gb := range gitBindings {
-		out[i] = regexp.MustCompile(gb.sentence.regexp())
-	}
-	return out
-})
-
-// GitOnly reports whether a step's text, without its keyword, is one of the sentences
-// only the repository's own CI carries out.
-func GitOnly(text string) bool {
-	for _, re := range gitRegexps() {
-		if re.MatchString(text) {
-			return true
+func (coreSource) Definitions(_ context.Context, types runtime.Types) ([]Definition, error) {
+	columns := columnTypes()
+	out := make([]Definition, 0, len(core))
+	for _, s := range core {
+		e, err := expression.Parse(s.text)
+		if err != nil {
+			return nil, fmt.Errorf("integration: %w", err)
 		}
+		d, err := runtime.Declare(e, types)
+		if err != nil {
+			return nil, fmt.Errorf("integration: %w", err)
+		}
+		def := Definition{
+			Keyword: string(s.keyword), Text: s.text, Description: s.description, Example: s.example,
+			Source: sourceCore, Declaration: d, Requires: s.requires, Bind: s.bind,
+		}
+		for _, c := range s.table {
+			t, ok := columns[c.Name]
+			if !ok {
+				t = "string"
+			}
+			def.Columns = append(def.Columns, Column{Name: c.Name, Required: c.Required, Type: t})
+		}
+		out = append(out, def)
 	}
-	return false
+	return out, nil
+}
+
+// columnTypes are the placeholder types of the table columns whose cells the decoders
+// check; every other column is text.
+func columnTypes() map[string]string {
+	modes := make([]string, len(service.StartModes))
+	for i, m := range service.StartModes {
+		modes[i] = string(m)
+	}
+	return map[string]string{"start": "enum:" + strings.Join(modes, ","), "status": "status"}
+}
+
+// gitEngine is s's engine as a GitEngine; Catalog.Bind binds a sentence that requires
+// one only to an engine that is.
+func gitEngine(s Scope) service.GitEngine {
+	g, _ := s.Driver.(service.GitEngine)
+	return g
+}
+
+// versionIsStaged binds a staging sentence that names no path: the root manifest.
+func versionIsStaged(r service.Repository, eco service.Ecosystem) func(context.Context, string) (context.Context, error) {
+	return func(ctx context.Context, version string) (context.Context, error) {
+		return r.VersionIsStaged(ctx, eco, "", version)
+	}
+}
+
+// versionInIsStaged binds a staging sentence that names the manifest's path.
+func versionInIsStaged(r service.Repository, eco service.Ecosystem) func(context.Context, string, string) (context.Context, error) {
+	return func(ctx context.Context, path, version string) (context.Context, error) {
+		return r.VersionIsStaged(ctx, eco, path, version)
+	}
+}
+
+// withoutVariables binds the form of an action whose sentence has no variables table.
+func withoutVariables(action func(context.Context, []service.Variable) (context.Context, error)) func(context.Context) (context.Context, error) {
+	return func(ctx context.Context) (context.Context, error) {
+		return action(ctx, nil)
+	}
+}
+
+// userTriggersJob binds the form of a trigger with no variables table.
+func userTriggersJob(e service.Engine) func(context.Context, string) (context.Context, error) {
+	return func(ctx context.Context, job string) (context.Context, error) {
+		return e.UserTriggersJob(ctx, job, nil)
+	}
 }

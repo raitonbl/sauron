@@ -20,8 +20,9 @@ import (
 )
 
 // Serve runs an extension plugin: the main of a plugin binary calls it with its Factory
-// and a WithService per service of operations. It returns at once when opts are wrong,
-// and otherwise when Hecate stops the plugin, once the Extension is closed.
+// and a WithService per service of operations. It returns at once when opts are wrong
+// or a capability's operation cannot take its sentence's values, and otherwise when
+// Hecate stops the plugin, once the Extension is closed.
 //
 // Every call carries the trace context, and when Hecate records traces, the plugin's
 // spans (and those of the HTTP clients it builds with HTTPClient) go to Hecate,
@@ -53,13 +54,15 @@ func NewGRPCPlugin(factory Factory, opts ...Option) (goplugin.GRPCPlugin, error)
 // its own.
 type grpcPlugin struct {
 	goplugin.NetRPCUnsupportedPlugin
-	factory  Factory
-	services []service
-	server   *grpcServer
-	name     string
+	factory      Factory
+	capabilities []Capability
+	services     []service
+	server       *grpcServer
+	name         string
 }
 
-// newGRPCPlugin needs at least one WithService for the extension to have operations.
+// newGRPCPlugin needs at least one WithService for the extension to have operations,
+// and every capability's operation to take its sentence's values.
 func newGRPCPlugin(factory Factory, opts ...Option) (*grpcPlugin, error) {
 	var o options
 	for _, opt := range opts {
@@ -71,12 +74,29 @@ func newGRPCPlugin(factory Factory, opts ...Option) (*grpcPlugin, error) {
 	if err := errors.Join(o.errs...); err != nil {
 		return nil, err
 	}
-	return &grpcPlugin{factory: factory, services: o.services, name: filepath.Base(os.Args[0])}, nil
+	capabilities := factory.Capabilities()
+	if err := accepts(o.services, capabilities); err != nil {
+		return nil, err
+	}
+	return &grpcPlugin{factory: factory, capabilities: capabilities, services: o.services, name: filepath.Base(os.Args[0])}, nil
+}
+
+// accepts tells whether the operation of every capability takes its sentence's values.
+func accepts(services []service, capabilities []Capability) error {
+	var errs []error
+	for _, c := range capabilities {
+		for _, svc := range services {
+			if err := svc.accepts(c.Operation, c.Expression); err != nil {
+				errs = append(errs, fmt.Errorf("extension: sentence %q: %w", c.Expression.Text, err))
+			}
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // GRPCServer registers the ExtensionService and the services of the operations.
 func (p *grpcPlugin) GRPCServer(broker *goplugin.GRPCBroker, s *grpc.Server) error {
-	p.server = &grpcServer{factory: p.factory, services: p.services, broker: broker, name: p.name}
+	p.server = &grpcServer{factory: p.factory, capabilities: p.capabilities, services: p.services, broker: broker, name: p.name}
 	extensionpb.RegisterExtensionServiceServer(s, p.server)
 	for _, svc := range p.services {
 		s.RegisterService(svc.desc(p.server), p.server)
@@ -103,14 +123,15 @@ func newGRPCServer(opts []grpc.ServerOption) *grpc.Server {
 	return grpc.NewServer(append(opts, grpc.StatsHandler(relay.ServerHandler()))...)
 }
 
-// grpcServer serves a plugin author's Factory: Configure builds the Extension once,
-// Capabilities asks it, and each operation's RPC calls its method.
+// grpcServer serves a plugin author's Factory: Capabilities answers from the start,
+// Configure builds the Extension once, and each operation's RPC calls its method.
 type grpcServer struct {
 	extensionpb.UnimplementedExtensionServiceServer
-	factory  Factory
-	services []service
-	ext      Extension
-	mu       sync.Mutex
+	factory      Factory
+	capabilities []Capability
+	services     []service
+	ext          Extension
+	mu           sync.Mutex
 	// broker reaches Hecate's trace relay; name is the plugin's service.name.
 	broker      dialer
 	name        string
@@ -173,22 +194,11 @@ func (s *grpcServer) check(ext Extension) error {
 	return nil
 }
 
-func (s *grpcServer) Capabilities(ctx context.Context, _ *extensionpb.CapabilitiesRequest) (*extensionpb.CapabilitiesResponse, error) {
-	ext, err := s.configured()
-	if err != nil {
-		return nil, err
-	}
-	capabilities, err := ext.Capabilities(ctx)
-	if err != nil {
-		return nil, status.Error(codes.Unknown, err.Error())
-	}
-	out := make([]*extensionpb.Expression, 0, len(capabilities))
-	for _, c := range capabilities {
-		for _, svc := range s.services {
-			if err := svc.accepts(c.Operation, c.Expression); err != nil {
-				return nil, status.Error(codes.FailedPrecondition, err.Error())
-			}
-		}
+// Capabilities needs no Configure: the sentences are the Factory's, the same whatever
+// the settings.
+func (s *grpcServer) Capabilities(context.Context, *extensionpb.CapabilitiesRequest) (*extensionpb.CapabilitiesResponse, error) {
+	out := make([]*extensionpb.Expression, 0, len(s.capabilities))
+	for _, c := range s.capabilities {
 		out = append(out, &extensionpb.Expression{
 			Pattern: c.Expression.Text, Operation: c.Operation, Description: c.Description, Example: c.Example,
 		})

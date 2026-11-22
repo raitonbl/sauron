@@ -15,6 +15,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace/noop"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/delfimarime/hecate/plugin-sdk/extension"
 	"github.com/delfimarime/hecate/plugin-sdk/protocol"
@@ -38,11 +40,11 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
-// servedFactory accepts settings with a url and rejects the rest. Its operation
-// reports, as the "secret" value, what the plugin process sees of secretEnv.
+// servedFactory declares one sentence, accepts settings with a url and rejects the
+// rest. Its operation reports, as the "secret" value, what the plugin process sees of
+// secretEnv.
 func servedFactory() extension.Factory {
 	ext := &registry{}
-	ext.On("Capabilities", mock.Anything).Return([]extension.Capability{{Expression: expression.MustParse(`the image {string} should exist`), Operation: imagePath}}, nil)
 	ext.On("ImageShouldExist", mock.Anything, mock.Anything).Return(func(extension.Request) extension.Response {
 		secret, ok := os.LookupEnv(secretEnv)
 		return extension.Response{Changes: []extension.Change{
@@ -53,24 +55,71 @@ func servedFactory() extension.Factory {
 	}, nil)
 	ext.On("Close").Return(nil)
 	factory := &MockBasedFactory{}
+	factory.On("Capabilities").Return([]extension.Capability{{Expression: expression.MustParse(`the image {string} should exist`), Operation: imagePath}})
 	factory.On("New", mock.Anything, mock.MatchedBy(func(c extension.Configuration) bool { return c.Settings["url"] != nil })).Return(ext, nil)
 	factory.On("New", mock.Anything, mock.Anything).Return(nil, &extension.SettingError{Key: "url", Err: errors.New("required")})
 	return factory
 }
 
-func TestGrpcBasedExtensionFactoryNew(t *testing.T) {
+func TestGrpcBasedExtensionFactoryLaunch(t *testing.T) {
+	self, err := os.Executable()
+	require.NoError(t, err)
+	tests := []struct {
+		name string
+		path string
+		// hostVersion, when set, is the protocol version this process speaks; the plugin
+		// keeps the SDK's.
+		hostVersion uint
+		wantErr     string
+	}{
+		{name: "a plugin, which declares its sentences and refuses operations before Configure", path: self},
+		{name: "no such binary", path: filepath.Join(t.TempDir(), "missing"), wantErr: "plugin: start"},
+		{
+			name:        "a host of protocol 2, which configured before reading the sentences",
+			path:        self,
+			hostVersion: 2,
+			wantErr:     "Plugin version: 3, Client versions: [2]",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			if tt.hostVersion != 0 {
+				saved := protocol.Handshake
+				t.Cleanup(func() { protocol.Handshake = saved })
+				protocol.Handshake.ProtocolVersion = tt.hostVersion
+			}
+			f := NewGrpcBasedExtensionFactory(tt.path, hclog.NewNullLogger(), nil, noop.NewTracerProvider())
+
+			// Act
+			ext, err := f.Launch()
+
+			// Assert
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = ext.Close() })
+			capabilities, err := ext.Capabilities(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, []extension.Capability{{Expression: expression.MustParse(`the image {string} should exist`), Operation: imagePath}}, capabilities)
+			_, err = ext.Execute(t.Context(), extension.Request{Method: imagePath})
+			assert.Equal(t, codes.FailedPrecondition, status.Code(errors.Unwrap(err)))
+		})
+	}
+}
+
+func TestGrpcBasedExtensionFactoryLaunchThenConfigure(t *testing.T) {
 	self, err := os.Executable()
 	require.NoError(t, err)
 	tests := []struct {
 		name    string
-		path    string
 		cfg     extension.Configuration
 		wantKey string
-		wantErr bool
 	}{
-		{name: "a configured plugin", path: self, cfg: extension.Configuration{Settings: map[string]any{"url": "https://nexus.local"}}},
-		{name: "settings the plugin rejects", path: self, cfg: extension.Configuration{Settings: map[string]any{}}, wantKey: "url", wantErr: true},
-		{name: "no such binary", path: filepath.Join(t.TempDir(), "missing"), wantErr: true},
+		{name: "settings the plugin accepts", cfg: extension.Configuration{Settings: map[string]any{"url": "https://nexus.local"}}},
+		{name: "settings the plugin rejects", cfg: extension.Configuration{Settings: map[string]any{}}, wantKey: "url"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -78,25 +127,22 @@ func TestGrpcBasedExtensionFactoryNew(t *testing.T) {
 			t.Setenv(secretEnv, "token")
 			t.Setenv(otelEnv, "authorization=secret")
 			relayed := &relayedSpans{}
-			f := NewGrpcBasedExtensionFactory(tt.path, hclog.NewNullLogger(), relayed.relay, noop.NewTracerProvider())
+			ext, err := NewGrpcBasedExtensionFactory(self, hclog.NewNullLogger(), relayed.relay, noop.NewTracerProvider()).Launch()
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = ext.Close() })
 
 			// Act
-			ext, err := f.New(t.Context(), tt.cfg)
+			err = ext.Configure(t.Context(), tt.cfg)
 
 			// Assert
-			if tt.wantErr {
-				require.Error(t, err)
+			if tt.wantKey != "" {
 				var setting *extension.SettingError
-				if tt.wantKey != "" && assert.ErrorAs(t, err, &setting) {
+				if assert.ErrorAs(t, err, &setting) {
 					assert.Equal(t, tt.wantKey, setting.Key)
 				}
 				return
 			}
 			require.NoError(t, err)
-			t.Cleanup(func() { _ = ext.Close() })
-			expressions, err := ext.Capabilities(t.Context())
-			require.NoError(t, err)
-			assert.Equal(t, []extension.Capability{{Expression: expression.MustParse(`the image {string} should exist`), Operation: imagePath}}, expressions)
 			resp, err := ext.Execute(t.Context(), extension.Request{Method: imagePath})
 			require.NoError(t, err)
 			assert.Equal(t, []extension.Change{

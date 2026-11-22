@@ -74,7 +74,7 @@ func (s service) accepts(path string, e expression.Expression) error {
 		return nil
 	}
 	if err := e.Accepts(params); err != nil {
-		return fmt.Errorf("extension: operation %s: %w", path, err)
+		return fmt.Errorf("operation %s: %w", path, err)
 	}
 	return nil
 }

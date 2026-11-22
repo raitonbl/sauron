@@ -1,6 +1,7 @@
 # Runs the integration tests against a hecate binary built from this commit. ci.yaml calls
-# it when integration-test/ or cli/ changes; it also runs on its own from the Actions tab.
-# A failure reproduces with `make cli/build integration-test/test`.
+# it after cli.yaml, with the linux_amd64 binary that cli.yaml built and scanned; run on its
+# own from the Actions tab, it builds one. A failure reproduces with
+# `make cli/build integration-test/test`.
 name: integration-test
 
 on:
@@ -10,6 +11,10 @@ on:
         description: RELEASE, PRE-RELEASE.<n> or SNAPSHOT.<n>; ci.yaml derives it from the branch.
         type: string
         default: SNAPSHOT
+      binary-artifact:
+        description: The artifact holding the linux_amd64 hecate binary; empty builds one.
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       version-suffix:
@@ -37,5 +42,14 @@ jobs:
             cli/go.sum
             plugin-sdk/go.sum
             integration-test/go.sum
-      - run: make cli/build
+      - if: inputs.binary-artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.binary-artifact }}
+          path: cli/bin
+      # Artifacts drop file modes.
+      - if: inputs.binary-artifact != ''
+        run: chmod +x cli/bin/hecate
+      - if: inputs.binary-artifact == ''
+        run: make cli/build
       - run: make integration-test/test

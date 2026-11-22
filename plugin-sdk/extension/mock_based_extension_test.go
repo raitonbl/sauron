@@ -1,8 +1,6 @@
 package extension
 
 import (
-	"context"
-
 	"github.com/stretchr/testify/mock"
 )
 
@@ -14,10 +12,4 @@ type MockBasedExtension struct {
 
 func (m *MockBasedExtension) Close() error {
 	return m.Called().Error(0)
-}
-
-func (m *MockBasedExtension) Capabilities(ctx context.Context) ([]Capability, error) {
-	args := m.Called(ctx)
-	expressions, _ := args.Get(0).([]Capability)
-	return expressions, args.Error(1)
 }

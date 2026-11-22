@@ -3,8 +3,10 @@
 // process; the engine relies on both. The plugin's side is public, in the plugin-sdk
 // module.
 //
-// GrpcBasedExtensionFactory is the factory of an extension plugin binary: New starts it
-// with none of Hecate's environment, shakes hands with protocol.Handshake, and calls
-// its Configure RPC before handing back the Extension, a client whose Execute invokes
-// the operation at a Request's Method and whose Close stops the process.
+// Each declared plugin goes through two stages. Launch (GrpcBasedExtensionFactory)
+// starts the binary with none of Hecate's environment and shakes hands with
+// protocol.Handshake; the GrpcRegistry then reads its sentences (Capabilities), with no
+// settings. Configure sends the settings and the trace relay's broker ID; only a graph
+// built with WithConfigure does it, since only Execute, which invokes the operation at
+// a Request's Method, needs it. Close stops the process either way.
 package plugin

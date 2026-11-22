@@ -99,11 +99,27 @@ func TestExecute(t *testing.T) {
 			}
 
 			// Act
-			err := Execute(t.Context(), build, call, opts)
+			err := Execute(t.Context(), build, config.Configuration{}, call, opts)
 
 			// Assert
 			assert.ErrorIs(t, err, tt.callErr)
 			assert.Equal(t, []string{"start", "call", "stop"}, events)
 		})
 	}
+}
+
+func TestExecuteSuppliesTheConfiguration(t *testing.T) {
+	// Arrange
+	want := config.Configuration{EngineName: "ci", Log: config.Log{Level: "error"}}
+	var got config.Configuration
+
+	// Act
+	err := Execute(t.Context(), build, want, func(_ context.Context, cfg config.Configuration) error {
+		got = cfg
+		return nil
+	})
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
 }

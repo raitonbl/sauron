@@ -126,7 +126,6 @@ func TestNewVocabularyCmd(t *testing.T) {
 		{name: "no engine is an error", args: []string{"--format", "json"}, wantErr: "the vocabulary depends on the engine; set --engine"},
 		{name: "an unknown format is an error", args: []string{"--config", cfg, "--format", "xml"}, wantErr: `unknown format "xml": use html, json or yaml`},
 		{name: "two files are too many", args: []string{"--config", cfg, "a", "b"}, wantErr: "accepts at most 1 arg(s)"},
-		{name: "a bad override fails by its own error", args: []string{"--set", "no-equals"}, wantErr: `config: override "no-equals" is not key=value`},
 		{name: "--parameter is unknown", args: []string{"--parameter", "a=b"}, wantErr: "unknown flag: --parameter"},
 		{name: "--repository-url is unknown", args: []string{"--repository-url", "u"}, wantErr: "unknown flag: --repository-url"},
 	}
@@ -152,6 +151,34 @@ func TestNewVocabularyCmd(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestNewVocabularyCmdConfiguration checks vocabulary declares no requirement, so a
+// repository with no token is fine, and a bad configuration is one error line.
+func TestNewVocabularyCmdConfiguration(t *testing.T) {
+	noToken := newTokenlessConfig(t)
+	t.Run("no repository token", func(t *testing.T) {
+		// Arrange
+		c := NewVocabularyCmd(build)
+
+		// Act
+		out, err := execute(t, c, "--config", noToken, "--format", "json")
+
+		// Assert
+		require.NoError(t, err)
+		assert.Contains(t, out, `"kind": "Vocabulary"`)
+	})
+	t.Run("a bad override", func(t *testing.T) {
+		// Arrange
+		c := NewVocabularyCmd(build)
+		c.SilenceUsage = true
+
+		// Act
+		_, errOut, err := executeWithErr(t, c, "--set", "no-equals")
+
+		// Assert
+		assertOneLineError(t, errOut, err, `config: override "no-equals" is not key=value`)
+	})
 }
 
 // newVocabularyUseCase answers the sample, or err.

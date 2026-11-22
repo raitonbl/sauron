@@ -37,12 +37,6 @@ func (r *registry) Close() error {
 	return r.Called().Error(0)
 }
 
-func (r *registry) Capabilities(ctx context.Context) ([]extension.Capability, error) {
-	args := r.Called(ctx)
-	expressions, _ := args.Get(0).([]extension.Capability)
-	return expressions, args.Error(1)
-}
-
 func (r *registry) ImageShouldExist(ctx context.Context, req extension.Request) (extension.Response, error) {
 	args := r.Called(ctx, req)
 	if f, ok := args.Get(0).(func(extension.Request) extension.Response); ok {
@@ -100,14 +94,13 @@ func serve(t *testing.T, factory extension.Factory, relay telemetry.Relay, opts 
 	return c
 }
 
-// configured connects to a plugin whose Factory builds ext, and configures it.
-func configured(t *testing.T, ext *registry) *extensionClient {
-	t.Helper()
+// factoryOf is a plugin's Factory with capabilities, which New, if called, builds ext
+// with.
+func factoryOf(ext extension.Extension, capabilities ...extension.Capability) *MockBasedFactory {
 	factory := &MockBasedFactory{}
-	factory.On("New", mock.Anything, mock.Anything).Return(ext, nil)
-	c := connect(t, factory)
-	require.NoError(t, c.configure(t.Context(), extension.Configuration{}))
-	return c
+	factory.On("Capabilities").Return(capabilities)
+	factory.On("New", mock.Anything, mock.Anything).Return(ext, nil).Maybe()
+	return factory
 }
 
 func TestExtensionClientConfigure(t *testing.T) {
@@ -145,11 +138,12 @@ func TestExtensionClientConfigure(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			factory := &MockBasedFactory{}
+			factory.On("Capabilities").Return(nil)
 			tt.setup(factory)
 			c := connect(t, factory)
 
 			// Act
-			err := c.configure(t.Context(), tt.cfg)
+			err := c.Configure(t.Context(), tt.cfg)
 
 			// Assert
 			if !tt.wantErr {
@@ -173,13 +167,11 @@ func TestExtensionClientConfigureRelaysTraces(t *testing.T) {
 		span.End()
 		return extension.Response{}
 	}, nil)
-	factory := &MockBasedFactory{}
-	factory.On("New", mock.Anything, mock.Anything).Return(ext, nil)
 	relayed := &relayedSpans{}
-	c := connectRelaying(t, factory, relayed.relay)
+	c := connectRelaying(t, factoryOf(ext), relayed.relay)
 
 	// Act
-	require.NoError(t, c.configure(t.Context(), extension.Configuration{}))
+	require.NoError(t, c.Configure(t.Context(), extension.Configuration{}))
 	_, err := c.Execute(t.Context(), extension.Request{Method: imagePath})
 
 	// Assert
@@ -204,21 +196,19 @@ func settingKeys(err error) []string {
 
 func TestExtensionClientCapabilities(t *testing.T) {
 	tests := []struct {
-		name    string
-		setup   func(*registry)
-		want    []extension.Capability
-		wantErr string
+		name         string
+		capabilities []extension.Capability
+		want         []extension.Capability
+		wantErr      string
 	}{
 		{
-			name: "the plugin's capabilities",
-			setup: func(e *registry) {
-				e.On("Capabilities", mock.Anything).Return([]extension.Capability{{
-					Expression:  expression.MustParse(`the image {string} should exist`),
-					Operation:   imagePath,
-					Description: "The image exists.",
-					Example:     `the image "alpine" should exist`,
-				}}, nil)
-			},
+			name: "the plugin's capabilities, before Configure",
+			capabilities: []extension.Capability{{
+				Expression:  expression.MustParse(`the image {string} should exist`),
+				Operation:   imagePath,
+				Description: "The image exists.",
+				Example:     `the image "alpine" should exist`,
+			}},
 			want: []extension.Capability{{
 				Expression:  expression.MustParse(`the image {string} should exist`),
 				Operation:   imagePath,
@@ -226,30 +216,24 @@ func TestExtensionClientCapabilities(t *testing.T) {
 				Example:     `the image "alpine" should exist`,
 			}},
 		},
+		{name: "none", want: []extension.Capability{}},
 		{
-			name: "a sentence Hecate cannot read",
-			setup: func(e *registry) {
-				e.On("Capabilities", mock.Anything).Return([]extension.Capability{{Expression: expression.Expression{Text: `job {Name}`}, Operation: "/acme.v1.Other/Job"}}, nil)
-			},
-			wantErr: `plugin: capabilities: sentence "job {Name}": expression: invalid declaration`,
-		},
-		{
-			name:    "the plugin fails",
-			setup:   func(e *registry) { e.On("Capabilities", mock.Anything).Return(nil, errBoom) },
-			wantErr: "boom",
+			name:         "a sentence Hecate cannot read",
+			capabilities: []extension.Capability{{Expression: expression.Expression{Text: `job {Name}`}, Operation: "/acme.v1.Other/Job"}},
+			wantErr:      `plugin: capabilities: sentence "job {Name}": expression: invalid declaration`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			ext := &registry{}
-			tt.setup(ext)
-			c := configured(t, ext)
+			factory := factoryOf(&registry{}, tt.capabilities...)
+			c := connect(t, factory)
 
 			// Act
 			got, err := c.Capabilities(t.Context())
 
 			// Assert
+			factory.AssertNotCalled(t, "New", mock.Anything, mock.Anything)
 			if tt.wantErr != "" {
 				assert.ErrorContains(t, err, tt.wantErr)
 				return
@@ -265,12 +249,13 @@ func TestExtensionClientExecute(t *testing.T) {
 	ref := &step.GitRef{Branch: "release/1", SHA: "abc", MergeRequest: step.MergeRequest{ID: 7}, Event: step.EventPush, At: at}
 	workflow := &step.Workflow{ID: "42", URL: "https://ci/42"}
 	tests := []struct {
-		name     string
-		req      extension.Request
-		setup    func(*registry)
-		want     extension.Response
-		wantCode codes.Code
-		wantErr  bool
+		name         string
+		req          extension.Request
+		setup        func(*registry)
+		unconfigured bool
+		want         extension.Response
+		wantCode     codes.Code
+		wantErr      bool
 	}{
 		{
 			name: "the operation at the path receives the request; its changes come back",
@@ -310,6 +295,14 @@ func TestExtensionClientExecute(t *testing.T) {
 			wantErr:  true,
 		},
 		{
+			name:         "before Configure",
+			req:          extension.Request{Method: imagePath},
+			setup:        func(*registry) {},
+			unconfigured: true,
+			wantCode:     codes.FailedPrecondition,
+			wantErr:      true,
+		},
+		{
 			name:    "a request that cannot be encoded",
 			req:     extension.Request{Method: imagePath, Arguments: []any{make(chan int)}},
 			setup:   func(*registry) {},
@@ -321,7 +314,10 @@ func TestExtensionClientExecute(t *testing.T) {
 			// Arrange
 			ext := &registry{}
 			tt.setup(ext)
-			c := configured(t, ext)
+			c := connect(t, factoryOf(ext))
+			if !tt.unconfigured {
+				require.NoError(t, c.Configure(t.Context(), extension.Configuration{}))
+			}
 
 			// Act
 			got, err := c.Execute(t.Context(), tt.req)

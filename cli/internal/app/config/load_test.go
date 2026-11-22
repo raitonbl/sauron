@@ -380,6 +380,13 @@ func TestLoad(t *testing.T) {
 			env:     map[string]string{"HECATE_EXECUTION_POST_EXECUTION_CLEANUP_ENABLED": "maybe"},
 			wantErr: "'execution.post_execution_cleanup.enabled' cannot parse value as 'bool'",
 		},
+		{
+			name: "a repository without token loads: credentials are a command's requirement",
+			opts: []Option{WithOverrides("repository.kind=gitlab", "repository.url=https://gitlab.local")},
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://gitlab.local"}, cfg.Repository)
+			},
+		},
 		{name: "a malformed engine", opts: []Option{WithFile(file), WithOverrides("engines.argo-prod.refParameter=")}, wantErr: `config: invalid: engine "argo-prod": refParameter is required`},
 	}
 	for _, tt := range tests {
@@ -391,7 +398,7 @@ func TestLoad(t *testing.T) {
 			fs := newFs(t)
 
 			// Act
-			cfg, err := load(fs, "HECATE", tt.opts...)
+			cfg, err := Load(fs, "HECATE", tt.opts...)
 
 			// Assert
 			if tt.wantErr != "" {
@@ -411,7 +418,7 @@ func TestLoadRefusesWrongTypes(t *testing.T) {
 			fs := newFs(t)
 
 			// Act
-			_, err := load(fs, "HECATE", WithFile(tt.file))
+			_, err := Load(fs, "HECATE", WithFile(tt.file))
 
 			// Assert
 			require.ErrorIs(t, err, ErrInvalid)

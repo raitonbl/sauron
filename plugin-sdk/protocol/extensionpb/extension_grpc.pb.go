@@ -1,7 +1,9 @@
 // The gRPC contract between Hecate and an external extension, served over HashiCorp
-// go-plugin. Hecate starts the plugin, calls Configure once with the extension's
-// settings, and only then Capabilities and the operations: the same order as
-// Terraform's ConfigureProvider.
+// go-plugin. Hecate starts the plugin and calls Capabilities right after the
+// handshake, with no settings: a plugin's sentences are static. Only to run scenarios
+// does it then call Configure once with the extension's settings, and only then the
+// operations, which answer FAILED_PRECONDITION until Configure succeeds: the same order
+// as Terraform's GetProviderSchema and ConfigureProvider.
 //
 // An operation is any RPC a plugin serves with the signature
 //
@@ -42,10 +44,11 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type ExtensionServiceClient interface {
-	// Configure receives the extension's settings before anything else. Settings the
-	// extension rejects come back as diagnostics, not as an RPC error.
+	// Configure receives the extension's settings, once, before any operation. Settings
+	// the extension rejects come back as diagnostics, not as an RPC error.
 	Configure(ctx context.Context, in *ConfigureRequest, opts ...grpc.CallOption) (*ConfigureResponse, error)
-	// Capabilities returns the sentences the extension adds to the vocabulary.
+	// Capabilities returns the sentences the extension adds to the vocabulary. It needs
+	// no Configure, and its answer is the same whatever the settings.
 	Capabilities(ctx context.Context, in *CapabilitiesRequest, opts ...grpc.CallOption) (*CapabilitiesResponse, error)
 }
 
@@ -81,10 +84,11 @@ func (c *extensionServiceClient) Capabilities(ctx context.Context, in *Capabilit
 // All implementations must embed UnimplementedExtensionServiceServer
 // for forward compatibility.
 type ExtensionServiceServer interface {
-	// Configure receives the extension's settings before anything else. Settings the
-	// extension rejects come back as diagnostics, not as an RPC error.
+	// Configure receives the extension's settings, once, before any operation. Settings
+	// the extension rejects come back as diagnostics, not as an RPC error.
 	Configure(context.Context, *ConfigureRequest) (*ConfigureResponse, error)
-	// Capabilities returns the sentences the extension adds to the vocabulary.
+	// Capabilities returns the sentences the extension adds to the vocabulary. It needs
+	// no Configure, and its answer is the same whatever the settings.
 	Capabilities(context.Context, *CapabilitiesRequest) (*CapabilitiesResponse, error)
 	mustEmbedUnimplementedExtensionServiceServer()
 }

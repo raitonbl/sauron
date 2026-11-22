@@ -23,7 +23,7 @@ func TestConfigurationValidate(t *testing.T) {
 		{name: "an argo-workflows engine with a token", engines: map[string]Engine{"argo": {Kind: KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref", Token: "t"}}},
 		{name: "an unknown repository kind", repository: Repository{Kind: "bitbucket", Token: "t"}, wantErr: `repository: kind "bitbucket" is not gitlab or github`},
 		{name: "a repository without kind", repository: Repository{URL: "https://gitlab.local", Token: "t"}, wantErr: `repository: kind "" is not gitlab or github`},
-		{name: "a repository without token", repository: Repository{Kind: KindGitLab}, wantErr: "repository: a token is required"},
+		{name: "a repository without token is structurally fine", repository: Repository{Kind: KindGitLab}},
 		{name: "an engine without kind", repository: gitlab, engines: map[string]Engine{"x": {}}, wantErr: `engine "x": a kind or $ref: repository is required`},
 		{name: "the repository's CI by kind", repository: gitlab, engines: map[string]Engine{"x": {Kind: KindGitLab}}, wantErr: `engine "x": kind gitlab is the repository's own CI: write $ref: repository`},
 		{name: "an unknown engine kind", engines: map[string]Engine{"x": {Kind: "jenkins"}}, wantErr: `engine "x": unknown kind "jenkins"`},

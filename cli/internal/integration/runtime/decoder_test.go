@@ -134,7 +134,7 @@ func TestBinderDecodes(t *testing.T) {
 			// Arrange
 			got = nil
 			b := NewBinder(resolver(map[string]string{"branch": "main"}), WithDecoder(readVariables), WithDecoder(parsePhase), WithDecoder(readVersion))
-			_, step, err := b.Bind(tt.declaration, tt.fn)
+			_, step, err := bind(t, b, tt.declaration, tt.fn)
 			require.NoError(t, err)
 
 			// Act
@@ -153,7 +153,7 @@ func TestBinderDecodes(t *testing.T) {
 	}
 }
 
-func TestBindRefusesATypeWithoutADecoder(t *testing.T) {
+func TestMethodRefusesATypeWithoutADecoder(t *testing.T) {
 	tests := []struct {
 		name    string
 		opts    []Option
@@ -169,7 +169,7 @@ func TestBindRefusesATypeWithoutADecoder(t *testing.T) {
 			b := NewBinder(nil, tt.opts...)
 
 			// Act
-			_, _, err := b.Bind("started with the variables {table}", func(context.Context, []variable) error { return nil })
+			_, _, err := bind(t, b, "started with the variables {table}", func(context.Context, []variable) error { return nil })
 
 			// Assert
 			if tt.wantErr == "" {

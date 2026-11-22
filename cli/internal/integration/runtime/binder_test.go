@@ -37,7 +37,16 @@ func (s *status) UnmarshalText(text []byte) error {
 	}
 }
 
-func TestBind(t *testing.T) {
+// bind is the regular expression of declaration and the step function b gives godog
+// for fn.
+func bind(t *testing.T, b *Binder, declaration string, fn any) (string, any, error) {
+	t.Helper()
+	d := declare(t, declaration, builtinTypes(t))
+	step, err := b.StepFunc(d, Method(fn))
+	return d.Regexp, step, err
+}
+
+func TestMethod(t *testing.T) {
 	errBoom := errors.New("boom")
 	table := &godog.Table{Rows: []*messages.PickleTableRow{
 		{Cells: []*messages.PickleTableCell{{Value: "name"}, {Value: "status"}}},
@@ -156,7 +165,7 @@ func TestBind(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			got = nil
-			_, step, err := NewBinder(nil).Bind(tt.declaration, tt.fn)
+			_, step, err := bind(t, NewBinder(nil), tt.declaration, tt.fn)
 			require.NoError(t, err)
 			in := []any{t.Context()}
 
@@ -181,15 +190,14 @@ func TestBind(t *testing.T) {
 	}
 }
 
-func TestBindRefuses(t *testing.T) {
+func TestMethodRefuses(t *testing.T) {
 	tests := []struct {
 		name        string
 		declaration string
 		fn          any
 		wantErr     string
 	}{
-		{"a bad declaration", "job {Name}", func(context.Context, string) error { return nil }, "unknown placeholder {Name}"},
-		{"a custom placeholder", "job {name}", func(context.Context, string) error { return nil }, "{name} is not a type the configuration defines"},
+		{"no function", "a commit is pushed", nil, `runtime: "a commit is pushed": no function`},
 		{"not a function", "a commit is pushed", 42, "does not take a context first"},
 		{"no context first", "job {string}", func(string) error { return nil }, "does not take a context first"},
 		{"another result", "a commit is pushed", func(context.Context) bool { return true }, "returns neither error nor (context.Context, error)"},
@@ -205,20 +213,12 @@ func TestBindRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			_, _, err := NewBinder(nil).Bind(tt.declaration, tt.fn)
+			_, _, err := bind(t, NewBinder(nil), tt.declaration, tt.fn)
 
 			// Assert
 			assert.ErrorContains(t, err, tt.wantErr)
 		})
 	}
-}
-
-func TestBinderMustBind(t *testing.T) {
-	b := NewBinder(nil)
-	expr, step := b.MustBind("a commit is pushed", func(context.Context) error { return nil })
-	assert.Equal(t, "^a commit is pushed$", expr)
-	assert.NotNil(t, step)
-	assert.Panics(t, func() { b.MustBind("a commit is pushed", 42) })
 }
 
 // resolver fills {{ .k }} with values[k], and fails a template it does not know.
@@ -317,7 +317,7 @@ func TestBinderFills(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			got = nil
-			expr, step, err := NewBinder(resolver(values)).Bind(tt.declaration, tt.fn)
+			expr, step, err := bind(t, NewBinder(resolver(values)), tt.declaration, tt.fn)
 			require.NoError(t, err)
 			args := tt.args
 			if tt.text != "" {
@@ -373,23 +373,24 @@ func TestBinderStepScope(t *testing.T) {
 				func() { events = append(events, "end") },
 			))
 			fn := reflect.ValueOf(tt.fn)
-			_, step := b.MustBind("job {string}", reflect.MakeFunc(fn.Type(), func(in []reflect.Value) []reflect.Value {
+			_, step, err := bind(t, b, "job {string}", reflect.MakeFunc(fn.Type(), func(in []reflect.Value) []reflect.Value {
 				events = append(events, "call")
 				return fn.Call(in)
 			}).Interface())
+			require.NoError(t, err)
 
 			// Act
 			out := callStep(step, append([]any{t.Context()}, tt.args...))
 
 			// Assert
 			assert.Equal(t, tt.want, events)
-			err, _ := out[1].(error)
+			err, _ = out[1].(error)
 			assert.ErrorIs(t, err, tt.wantErr)
 		})
 	}
 }
 
-func TestBinderStepFunc(t *testing.T) {
+func TestInvokerFunc(t *testing.T) {
 	errBoom := errors.New("boom")
 	tests := []struct {
 		name    string
@@ -407,10 +408,11 @@ func TestBinderStepFunc(t *testing.T) {
 			// Arrange
 			var got []any
 			b := NewBinder(resolver(map[string]string{"job": "build", "limit": "5m"}))
-			step := b.StepFunc(MustParse("job {string} should take at most {duration}"), func(_ context.Context, values []any) error {
+			step, err := b.StepFunc(declare(t, "job {string} should take at most {duration}", builtinTypes(t)), InvokerFunc(func(_ context.Context, values []any) error {
 				got = values
 				return tt.fnErr
-			})
+			}))
+			require.NoError(t, err)
 
 			// Act
 			out := callStep(step, append([]any{t.Context()}, tt.args...))

@@ -8,11 +8,15 @@ import (
 	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
 )
 
-// Factory configures an Extension. A plugin author implements it and hands it to
-// Serve; Hecate's own Factory for a plugin binary starts the process and sends it the
-// Configuration over the Configure RPC, which calls this one, as Terraform configures a
+// Factory declares an extension's sentences and configures its Extension. A plugin
+// author implements it and hands it to Serve. Hecate reads Capabilities right after it
+// starts the plugin, before any settings, and sends the Configuration over the
+// Configure RPC, which calls New, only to run scenarios: as Terraform configures a
 // provider.
 type Factory interface {
+	// Capabilities returns the sentences the extension checks, each naming the full
+	// path of the operation that checks it. They are the same whatever the settings.
+	Capabilities() []Capability
 	New(context.Context, Configuration) (Extension, error)
 }
 
@@ -21,14 +25,10 @@ type Configuration struct {
 	Settings map[string]any
 }
 
-// Extension is what a Factory builds. Besides these methods it has its operations:
-// methods of the Operation signature, served as RPCs by the services WithService
-// declares.
+// Extension is what a Factory builds. Besides Close it has its operations: methods of
+// the Operation signature, served as RPCs by the services WithService declares.
 type Extension interface {
 	io.Closer
-	// Capabilities returns the sentences the extension checks, each naming the full
-	// path of the operation that checks it.
-	Capabilities(ctx context.Context) ([]Capability, error)
 }
 
 // Operation is the signature of every operation: one evaluation of a sentence.

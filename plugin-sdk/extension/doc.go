@@ -11,12 +11,15 @@
 // An external extension is configured the way Terraform configures a provider:
 //
 //   - a plugin's main calls Serve with its Factory and a WithService per service of
-//     operations;
-//   - Hecate starts the binary and calls the Configure RPC with the extension's
-//     settings, which calls that Factory. Settings it rejects come back as diagnostics,
-//     which Hecate turns back into the errors the Factory returned (SettingError names
-//     the setting);
-//   - Capabilities is then a call to the Extension the Factory built.
+//     operations; Serve refuses a capability whose operation cannot take its
+//     sentence's values;
+//   - Hecate starts the binary and calls the Capabilities RPC, which answers with the
+//     Factory's Capabilities, before any settings;
+//   - only to run scenarios, Hecate then calls the Configure RPC with the extension's
+//     settings, which calls the Factory's New. Settings it rejects come back as
+//     diagnostics, which Hecate turns back into the errors the Factory returned
+//     (SettingError names the setting). The operations answer FailedPrecondition until
+//     Configure succeeds.
 //
 // Every operation has the same signature, Operation, so Hecate needs no routing: a
 // Capability names its operation by full gRPC path, Hecate invokes that path with an

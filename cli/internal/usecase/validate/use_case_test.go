@@ -10,19 +10,18 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace/noop"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
 	orchestratormock "github.com/delfimarime/hecate/cli/internal/engine/orchestrator/mock"
 	"github.com/delfimarime/hecate/cli/internal/integration"
-	pluginmock "github.com/delfimarime/hecate/cli/internal/integration/plugin/mock"
+	integrationmock "github.com/delfimarime/hecate/cli/internal/integration/mock"
 )
 
-// passing is a registry whose plugins' types take every value.
-func passing() *pluginmock.MockBasedRegistry {
-	plugins := &pluginmock.MockBasedRegistry{}
-	plugins.On("Check", mock.Anything).Return(nil)
-	return plugins
+// passing is a catalog that takes every step.
+func passing() *integrationmock.MockBasedCatalog {
+	catalog := &integrationmock.MockBasedCatalog{}
+	catalog.On("Check", mock.Anything).Return(nil)
+	return catalog
 }
 
 // assertUnitReport checks a unit's report against want; an expected feature error is
@@ -79,7 +78,7 @@ func TestUseCaseExecute(t *testing.T) {
 			discovery.On("Discover", mock.Anything, paths).Return(tt.units, tt.err).Once()
 
 			// Act
-			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, config.Configuration{}, passing()).Execute(t.Context(), Request{Paths: paths})
+			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, passing()).Execute(t.Context(), Request{Paths: paths})
 
 			// Assert
 			discovery.AssertExpectations(t)
@@ -96,7 +95,7 @@ func TestUseCaseExecute(t *testing.T) {
 	}
 }
 
-func TestUseCaseExecuteChecksGitOnlySentences(t *testing.T) {
+func TestUseCaseExecuteChecksGitEngineSentences(t *testing.T) {
 	fs := afero.NewMemMapFs()
 	content := "Feature: x\n" +
 		"  Scenario: merge request\n" +
@@ -107,37 +106,45 @@ func TestUseCaseExecuteChecksGitOnlySentences(t *testing.T) {
 	require.NoError(t, afero.WriteFile(fs, "git.feature", []byte(content), 0o600))
 	src := language.Source{Path: "git.feature", Rel: "git.feature"}
 	unit := orchestrator.Unit{Path: "git.feature", Sources: []language.Source{src}}
+	gitOnly := []string{"the workflow is started on the merge request", "a workflow should be triggered", "no workflow should be triggered"}
 	tests := []struct {
 		name    string
-		cfg     config.Configuration
+		setup   func(*integrationmock.MockBasedCatalog)
 		wantErr []string
 	}{
 		{
-			name: "the repository's CI carries them out",
-			cfg:  config.Configuration{Engines: map[string]config.Engine{"ci": {Ref: config.RefRepository}}, EngineName: "ci"},
+			name:  "the engine carries them out",
+			setup: func(c *integrationmock.MockBasedCatalog) { c.On("Check", mock.Anything).Return(nil).Times(4) },
 		},
 		{
-			name: "Argo Workflows reports each one",
-			cfg:  config.Configuration{Engines: map[string]config.Engine{"argo": {Kind: config.KindArgoWorkflows}}, EngineName: "argo"},
+			name: "an engine that does not reports each one",
+			setup: func(c *integrationmock.MockBasedCatalog) {
+				c.On("Check", `the project "group/x"`).Return(nil).Once()
+				for _, text := range gitOnly {
+					c.On("Check", text).Return(integration.ErrNotGitEngine).Once()
+				}
+			},
 			wantErr: []string{
 				`validate: line 2: scenario "merge request": "the workflow is started on the merge request": integration: the sentence needs`,
 				`validate: line 2: scenario "merge request": "a workflow should be triggered"`,
 				`validate: line 2: scenario "merge request": "no workflow should be triggered"`,
 			},
 		},
-		{name: "no engine selected skips the check", cfg: config.Configuration{Engines: map[string]config.Engine{"argo": {Kind: config.KindArgoWorkflows}}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			discovery := &orchestratormock.MockBasedDiscovery{}
 			discovery.On("Discover", mock.Anything, []string{"git.feature"}).Return([]orchestrator.Unit{unit}, nil).Once()
+			catalog := &integrationmock.MockBasedCatalog{}
+			tt.setup(catalog)
 
 			// Act
-			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, tt.cfg, passing()).Execute(t.Context(), Request{Paths: []string{"git.feature"}})
+			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, catalog).Execute(t.Context(), Request{Paths: []string{"git.feature"}})
 
 			// Assert
 			require.NoError(t, err)
+			catalog.AssertExpectations(t)
 			require.Len(t, got.Units, 1)
 			require.Len(t, got.Units[0].Features, 1)
 			feature := got.Units[0].Features[0]
@@ -154,7 +161,7 @@ func TestUseCaseExecuteChecksGitOnlySentences(t *testing.T) {
 	}
 }
 
-func TestUseCaseExecuteChecksCustomValues(t *testing.T) {
+func TestUseCaseExecuteChecksValues(t *testing.T) {
 	errRefused := errors.New(`{replicas} "9": greater than 5`)
 	fs := afero.NewMemMapFs()
 	content := "Feature: x\n" +
@@ -166,18 +173,20 @@ func TestUseCaseExecuteChecksCustomValues(t *testing.T) {
 	unit := orchestrator.Unit{Path: "deploy.feature", Sources: []language.Source{src}}
 	tests := []struct {
 		name    string
-		setup   func(*pluginmock.MockBasedRegistry)
+		setup   func(*integrationmock.MockBasedCatalog)
 		wantErr string
 	}{
 		{
-			name:  "every value the plugins' types take",
-			setup: func(plugins *pluginmock.MockBasedRegistry) { plugins.On("Check", mock.Anything).Return(nil).Twice() },
+			name: "every value the plugins' types take",
+			setup: func(catalog *integrationmock.MockBasedCatalog) {
+				catalog.On("Check", mock.Anything).Return(nil).Twice()
+			},
 		},
 		{
 			name: "a value a plugin's type refuses, at its scenario",
-			setup: func(plugins *pluginmock.MockBasedRegistry) {
-				plugins.On("Check", `the project "group/x"`).Return(nil).Once()
-				plugins.On("Check", `"api" is deployed to prod with 9 replicas`).Return(errRefused).Once()
+			setup: func(catalog *integrationmock.MockBasedCatalog) {
+				catalog.On("Check", `the project "group/x"`).Return(nil).Once()
+				catalog.On("Check", `"api" is deployed to prod with 9 replicas`).Return(errRefused).Once()
 			},
 			wantErr: `validate: line 2: scenario "deploy": "\"api\" is deployed to prod with 9 replicas": {replicas} "9": greater than 5`,
 		},
@@ -187,15 +196,15 @@ func TestUseCaseExecuteChecksCustomValues(t *testing.T) {
 			// Arrange
 			discovery := &orchestratormock.MockBasedDiscovery{}
 			discovery.On("Discover", mock.Anything, []string{"deploy.feature"}).Return([]orchestrator.Unit{unit}, nil).Once()
-			plugins := &pluginmock.MockBasedRegistry{}
-			tt.setup(plugins)
+			catalog := &integrationmock.MockBasedCatalog{}
+			tt.setup(catalog)
 
 			// Act
-			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, config.Configuration{}, plugins).Execute(t.Context(), Request{Paths: []string{"deploy.feature"}})
+			got, err := NewUseCase(language.NewParser(fs, noop.NewTracerProvider()), discovery, catalog).Execute(t.Context(), Request{Paths: []string{"deploy.feature"}})
 
 			// Assert
 			require.NoError(t, err)
-			plugins.AssertExpectations(t)
+			catalog.AssertExpectations(t)
 			require.Len(t, got.Units, 1)
 			require.Len(t, got.Units[0].Features, 1)
 			feature := got.Units[0].Features[0]

@@ -65,8 +65,8 @@ func (e Engine) IsRepository() bool {
 	return e.Ref == RefRepository
 }
 
-// validate checks the shape of what the configuration names: a known repository kind
-// with its token, engines that either point at the repository or are a known kind
+// validate checks the shape of what the configuration names: a known repository kind,
+// engines that either point at the repository or are a known kind
 // with the keys it needs, and at most one default engine. Whether a repository or an
 // engine is needed at all is left to the command that runs scenarios.
 func (c Configuration) validate() error {
@@ -119,8 +119,6 @@ func (r Repository) validate() error {
 		return nil
 	case r.Kind != KindGitLab && r.Kind != KindGitHub:
 		return fmt.Errorf("repository: kind %q is not %s or %s", r.Kind, KindGitLab, KindGitHub)
-	case r.Token == "":
-		return errors.New("repository: a token is required: set repository.token, --repository-token or the REPOSITORY_TOKEN environment variable")
 	default:
 		return nil
 	}

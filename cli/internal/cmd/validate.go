@@ -27,28 +27,30 @@ var (
 // selects the engine whose sentences the feature files are checked against.
 func NewValidateCmd(build config.BuildInfo) *cobra.Command {
 	var (
-		source   sourceFlags
-		selected engineFlag
+		flags configFlags
 	)
 	c := &cobra.Command{
 		Use:   "validate <path>...",
 		Short: "Check feature files (.feature, .gherkin) or books (folders of feature files) without running them",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			req := validatecase.Request{Paths: args}
-			return validate(c.Context(), c.OutOrStdout(), build, req, config.WithSources(append(source.options(), selected.option())...))
+			cfg, err := loadConfig(c, build, flags)
+			if err != nil {
+				return err
+			}
+			return validate(c.Context(), c.OutOrStdout(), build, cfg, validatecase.Request{Paths: args})
 		},
 	}
-	source.bind(c.Flags(), build)
-	selected.bind(c.Flags())
+	flags.bindSource(c.Flags(), build)
+	flags.bindEngine(c.Flags())
 	return c
 }
 
 // validate executes the validate use case of the fx application, the base graph with the
 // engine, the use case and opts, through validateWith.
-func validate(ctx context.Context, out io.Writer, build config.BuildInfo, req validatecase.Request, opts ...fx.Option) error {
+func validate(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req validatecase.Request, opts ...fx.Option) error {
 	opts = append(opts, engine.NewFxOptions(), validatecase.NewFxOptions())
-	return app.Execute(ctx, build, func(ctx context.Context, uc usecase.UseCase[validatecase.Request, *validatecase.Result]) error {
+	return app.Execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[validatecase.Request, *validatecase.Result]) error {
 		return validateWith(ctx, out, uc, req)
 	}, opts...)
 }

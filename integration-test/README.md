@@ -23,4 +23,4 @@ make integration-test/test  # needs make cli/build first, or HECATE_BINARY=<path
 
 ## CI
 
-`ci.yaml` calls `.github/workflows/integration-test.yaml` (see the root [CI](../README.md#ci) for when): it builds the CLI, then runs the integration tests.
+`ci.yaml` calls `.github/workflows/integration-test.yaml` (see the root [CI](../README.md#ci) for when): after `cli.yaml`, it runs the integration tests on the `linux_amd64` binary `cli.yaml` built and scanned (the `binary-artifact` input). Started on its own from the Actions tab, it builds the CLI first.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	goplugin "github.com/hashicorp/go-plugin"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
@@ -34,10 +35,14 @@ func (p extensionPlugin) GRPCClient(_ context.Context, broker *goplugin.GRPCBrok
 	return &extensionClient{rpc: extensionpb.NewExtensionServiceClient(conn), conn: conn, broker: broker, relay: p.relay}, nil
 }
 
-// Extension is an extension as Hecate holds it: what the plugin's Extension offers,
-// plus Execute, which invokes the operation a Request names.
+// Extension is a launched plugin as Hecate holds it. Capabilities needs no Configure;
+// Execute fails until Configure succeeds. Close stops the process, configured or not.
 type Extension interface {
-	extension.Extension
+	io.Closer
+	Capabilities(ctx context.Context) ([]extension.Capability, error)
+	// Configure sends the settings, and the broker ID of Hecate's trace relay; the
+	// settings the plugin rejects come back as the errors its Factory returned.
+	Configure(ctx context.Context, cfg extension.Configuration) error
 	// Execute invokes the operation at req.Method, the full gRPC path a Capability
 	// names; gRPC routes it to the plugin's method.
 	Execute(ctx context.Context, req extension.Request) (extension.Response, error)
@@ -59,9 +64,7 @@ type acceptor interface {
 	AcceptAndServe(id uint32, newServer func([]grpc.ServerOption) *grpc.Server)
 }
 
-// configure sends the Configuration; the settings the plugin rejects come back as the
-// errors its Factory returned.
-func (c *extensionClient) configure(ctx context.Context, cfg extension.Configuration) error {
+func (c *extensionClient) Configure(ctx context.Context, cfg extension.Configuration) error {
 	settings, err := structpb.NewStruct(cfg.Settings)
 	if err != nil {
 		return fmt.Errorf("plugin: encode settings: %w", err)

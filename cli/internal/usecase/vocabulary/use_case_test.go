@@ -12,12 +12,17 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/fx"
+	"go.uber.org/fx/fxtest"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
-	"github.com/delfimarime/hecate/cli/internal/integration/plugin"
-	pluginmock "github.com/delfimarime/hecate/cli/internal/integration/plugin/mock"
+	"github.com/delfimarime/hecate/cli/internal/integration"
+	integrationmock "github.com/delfimarime/hecate/cli/internal/integration/mock"
+	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
+	"github.com/delfimarime/hecate/cli/internal/usecase"
 	"github.com/delfimarime/hecate/plugin-sdk/extension"
 	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
 )
@@ -48,23 +53,56 @@ var argo = config.Configuration{
 	EngineName: "argo",
 }
 
-var pluginSentences = []plugin.Sentence{
-	{Plugin: "deployer", Capability: extension.Capability{
+// pluginSentence is a sentence a plugin declares.
+type pluginSentence struct {
+	plugin string
+	extension.Capability
+}
+
+var pluginSentences = []pluginSentence{
+	{plugin: "deployer", Capability: extension.Capability{
 		Expression:  expression.MustParse(`the service is deployed to {environment}`),
 		Description: "Checks the service's last deployment went to the environment.",
 		Example:     `the service is deployed to staging`,
 	}},
-	{Plugin: "registry", Capability: extension.Capability{
+	{plugin: "registry", Capability: extension.Capability{
 		Expression:  expression.MustParse(`the image {string} should have the labels {table}`),
 		Description: "Checks the image carries every label of the table.",
 		Example:     "the image \"api:1.4.0\" should have the labels:\n  | name | value |\n  | team | core  |",
 	}},
 }
 
-func registry(sentences []plugin.Sentence) *pluginmock.MockBasedRegistry {
-	r := &pluginmock.MockBasedRegistry{}
-	r.On("Sentences").Return(sentences)
-	return r
+// newUseCase is the use case of cfg, on the graph's catalog and types with plugins'
+// sentences, read once the application has started.
+func newUseCase(t *testing.T, cfg config.Configuration, plugins []pluginSentence) usecase.UseCase[Request, *Result] {
+	t.Helper()
+	types, err := runtime.NewTypes(cfg.Types)
+	require.NoError(t, err)
+	definitions := make([]integration.Definition, len(plugins))
+	for i, p := range plugins {
+		d, err := runtime.Declare(p.Expression, types)
+		require.NoError(t, err)
+		definitions[i] = integration.Definition{
+			Keyword: "Then", Text: p.Expression.Text, Description: p.Description, Example: p.Example, Source: p.plugin, Declaration: d,
+		}
+	}
+	source := &integrationmock.MockBasedSource{}
+	source.On("Definitions", mock.Anything, mock.Anything).Return(definitions, nil).Once()
+	var (
+		c  integration.Catalog
+		ts runtime.Types
+	)
+	app := fxtest.New(t,
+		fx.NopLogger,
+		fx.Supply(cfg),
+		integration.NewFxOptions(),
+		integration.AsSource(func() *integrationmock.MockBasedSource { return source }),
+		fx.Populate(&c, &ts),
+	)
+	app.RequireStart()
+	t.Cleanup(app.RequireStop)
+	source.AssertExpectations(t)
+	return NewUseCase(build, cfg, c, ts)
 }
 
 func texts(sentences []Sentence) []string {
@@ -83,17 +121,17 @@ var gitOnly = []string{
 
 func TestUseCaseExecute(t *testing.T) {
 	tests := []struct {
-		name         string
-		cfg          config.Configuration
-		wantMetadata Metadata
-		wantGitOnly  bool
-		wantErr      error
+		name          string
+		cfg           config.Configuration
+		wantMetadata  Metadata
+		wantGitEngine bool
+		wantErr       error
 	}{
 		{
-			name:         "the repository's own CI has the Git-only sentences",
-			cfg:          gitlab,
-			wantMetadata: Metadata{CLI: CLI{Version: "1.0.0", Hash: "0123abc"}, Repository: "gitlab", Engine: "gitlab-ci"},
-			wantGitOnly:  true,
+			name:          "the repository's own CI has the Git-only sentences",
+			cfg:           gitlab,
+			wantMetadata:  Metadata{CLI: CLI{Version: "1.0.0", Hash: "0123abc"}, Repository: "gitlab", Engine: "gitlab-ci"},
+			wantGitEngine: true,
 		},
 		{
 			name:         "another engine has none",
@@ -105,7 +143,7 @@ func TestUseCaseExecute(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			uc := NewUseCase(build, tt.cfg, registry(nil))
+			uc := newUseCase(t, tt.cfg, nil)
 
 			// Act
 			got, err := uc.Execute(t.Context(), Request{})
@@ -120,7 +158,7 @@ func TestUseCaseExecute(t *testing.T) {
 			assert.Equal(t, kind, got.Kind)
 			assert.Equal(t, tt.wantMetadata, got.Metadata)
 			for _, text := range gitOnly {
-				assert.Equal(t, tt.wantGitOnly, slices.Contains(texts(got.Spec.Sentences), text), text)
+				assert.Equal(t, tt.wantGitEngine, slices.Contains(texts(got.Spec.Sentences), text), text)
 			}
 			assert.NotEmpty(t, got.Spec.DynamicValues)
 		})
@@ -171,7 +209,7 @@ func TestUseCaseExecuteDescribesEachSentence(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			uc := NewUseCase(build, gitlab, registry(pluginSentences))
+			uc := newUseCase(t, gitlab, pluginSentences)
 
 			// Act
 			got, err := uc.Execute(t.Context(), Request{})
@@ -181,7 +219,7 @@ func TestUseCaseExecuteDescribesEachSentence(t *testing.T) {
 			i := slices.Index(texts(got.Spec.Sentences), tt.text)
 			require.GreaterOrEqual(t, i, 0)
 			s := got.Spec.Sentences[i]
-			if tt.want.Source == sourceCore {
+			if tt.want.Source == "core" {
 				assert.NotEmpty(t, s.Description)
 				assert.NotEmpty(t, s.Example)
 				s.Description, s.Example = "", ""
@@ -193,7 +231,7 @@ func TestUseCaseExecuteDescribesEachSentence(t *testing.T) {
 
 func TestUseCaseExecuteOrder(t *testing.T) {
 	// Arrange
-	uc := NewUseCase(build, gitlab, registry(pluginSentences))
+	uc := newUseCase(t, gitlab, pluginSentences)
 
 	// Act
 	got, err := uc.Execute(t.Context(), Request{})
@@ -205,7 +243,7 @@ func TestUseCaseExecuteOrder(t *testing.T) {
 		names = append(names, ty.Name)
 	}
 	assert.True(t, slices.IsSorted(names), names)
-	assert.Contains(t, got.Spec.Types, Type{Name: "environment", Description: "A deployment environment.", Schema: customSchema(gitlab.Types["environment"])})
+	assert.Contains(t, got.Spec.Types, Type{Name: "environment", Description: "A deployment environment.", Schema: map[string]any{"type": "string", "enum": []any{"dev", "staging", "prod"}, "description": "A deployment environment."}})
 	sorted := slices.IsSortedFunc(got.Spec.Sentences, func(a, b Sentence) int {
 		if a.Keyword != b.Keyword {
 			return keywordOrder[a.Keyword] - keywordOrder[b.Keyword]
@@ -222,7 +260,7 @@ func TestUseCaseExecuteOrder(t *testing.T) {
 // page's tests render. Run with -update to rewrite it.
 func TestUseCaseExecuteMatchesTheSample(t *testing.T) {
 	// Arrange
-	uc := NewUseCase(build, gitlab, registry(pluginSentences))
+	uc := newUseCase(t, gitlab, pluginSentences)
 
 	// Act
 	got, err := uc.Execute(t.Context(), Request{})
@@ -245,16 +283,17 @@ func TestUseCaseExecuteMatchesTheSample(t *testing.T) {
 func TestUseCaseExecuteFollowsTheSchema(t *testing.T) {
 	schema := compileSchema(t)
 	tests := []struct {
-		name string
-		cfg  config.Configuration
+		name    string
+		cfg     config.Configuration
+		plugins []pluginSentence
 	}{
-		{name: "gitlab with its own CI and plugins", cfg: gitlab},
-		{name: "argo", cfg: argo},
+		{name: "gitlab with its own CI and plugins", cfg: gitlab, plugins: pluginSentences},
+		{name: "argo", cfg: argo, plugins: pluginSentences[1:]},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			uc := NewUseCase(build, tt.cfg, registry(pluginSentences))
+			uc := newUseCase(t, tt.cfg, tt.plugins)
 			got, err := uc.Execute(t.Context(), Request{})
 			require.NoError(t, err)
 			out, err := json.Marshal(got)

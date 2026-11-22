@@ -1,9 +1,10 @@
-// Package runtime is how a step runs. A Declaration reads a step's text: the regular
+// Package runtime is how a step runs. Types are the placeholder types, built-in and
+// custom (NewTypes); a Declaration reads a step's text against them: the regular
 // expression of its sentence and how each captured text becomes its parameter's value
-// (Parse, Declare). A Binder gives godog a step function per declaration that fills
-// each value's dynamic values, decodes (WithDecoder) or converts them to the bound
-// function's parameters, and calls it inside the scenario's step scope. Format writes
-// a value back in the notation.
+// (Declare). A Binder gives godog a step function per declaration that fills each
+// value's dynamic values, converts them, and calls an Invoker with them inside the
+// scenario's step scope: Method decodes (WithDecoder) or converts each value to a typed
+// function's parameter. Format writes a value back in the notation.
 //
 // Dynamic values are Go templates such as {{ .Git.Commit.ShortSHA | upper }}, filled
 // from a scenario's State by the Resolver NewResolver returns, the one Hecate binds

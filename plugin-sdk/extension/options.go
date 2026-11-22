@@ -18,10 +18,11 @@ type options struct {
 //	func (r *Registry) ImageShouldExist(ctx context.Context, req Request, image string, max Size) (Response, error)
 //
 // each converted from its placeholder's type (an int64 to an int, a string to a named
-// string type, a text to a Glob or a *regexp.Regexp, a list to a slice). Capabilities
-// checks those parameters against each sentence the operation declares. extension is a
-// nil pointer of the type Factory.New returns, such as (*Registry)(nil); gRPC services
-// are registered when the plugin starts, before Configure builds the instance.
+// string type, a text to a Glob or a *regexp.Regexp, a list to a slice). Serve checks
+// those parameters against each sentence of the Factory's Capabilities that names the
+// operation. extension is a nil pointer of the type Factory.New returns, such as
+// (*Registry)(nil); gRPC services are registered when the plugin starts, before
+// Configure builds the instance.
 func WithService(name string, extension Extension) Option {
 	return func(o *options) {
 		s, err := newService(name, reflect.TypeOf(extension))

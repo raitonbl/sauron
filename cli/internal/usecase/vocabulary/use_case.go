@@ -12,7 +12,6 @@ import (
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
 	"github.com/delfimarime/hecate/cli/internal/integration"
-	"github.com/delfimarime/hecate/cli/internal/integration/plugin"
 	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
 	"github.com/delfimarime/hecate/cli/internal/usecase"
 	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
@@ -25,19 +24,19 @@ var ErrNoEngine = errors.New("vocabulary: the vocabulary depends on the engine; 
 type useCase struct {
 	build   config.BuildInfo
 	cfg     config.Configuration
-	plugins plugin.Registry
+	catalog integration.Catalog
+	types   runtime.Types
 }
 
 // NewUseCase returns the vocabulary use case: the document of cfg's repository and
-// engine, the sentences of the started plugins, and cfg's custom types. It calls no
-// service.
-func NewUseCase(build config.BuildInfo, cfg config.Configuration, plugins plugin.Registry) usecase.UseCase[Request, *Result] {
-	return &useCase{build: build, cfg: cfg, plugins: plugins}
+// engine, the catalog's sentences the engine carries out and every placeholder type of
+// types. It calls no service.
+func NewUseCase(build config.BuildInfo, cfg config.Configuration, catalog integration.Catalog, types runtime.Types) usecase.UseCase[Request, *Result] {
+	return &useCase{build: build, cfg: cfg, catalog: catalog, types: types}
 }
 
 func (u *useCase) Execute(context.Context, Request) (*Result, error) {
-	engine, ok := u.cfg.Engine()
-	if !ok {
+	if _, ok := u.cfg.Engine(); !ok {
 		return nil, ErrNoEngine
 	}
 	return &Vocabulary{
@@ -49,25 +48,11 @@ func (u *useCase) Execute(context.Context, Request) (*Result, error) {
 			Engine:     u.cfg.EngineName,
 		},
 		Spec: Spec{
-			Types:         u.types(),
+			Types:         typesOf(u.types),
 			DynamicValues: dynamicValues(),
-			Sentences:     u.sentences(engine.IsRepository()),
+			Sentences:     u.sentences(),
 		},
 	}, nil
-}
-
-// types are every built-in type and the configuration's, by name.
-func (u *useCase) types() []Type {
-	all := builtins()
-	out := make([]Type, 0, len(all)+len(u.cfg.Types))
-	for name, b := range all {
-		out = append(out, Type{Name: name, Description: b.description, Schema: b.schema, Builtin: true})
-	}
-	for name, t := range u.cfg.Types {
-		out = append(out, Type{Name: name, Description: t.Description, Schema: customSchema(t)})
-	}
-	slices.SortFunc(out, func(a, b Type) int { return strings.Compare(a.Name, b.Name) })
-	return out
 }
 
 func dynamicValues() []DynamicValue {
@@ -79,21 +64,17 @@ func dynamicValues() []DynamicValue {
 	return out
 }
 
-// sentences are Hecate's, without the Git-only ones unless gitEngine, and the plugins',
-// which are expectations, so Then.
-func (u *useCase) sentences(gitEngine bool) []Sentence {
+// sentences are the catalog's, those the engine cannot carry out left out.
+func (u *useCase) sentences() []Sentence {
 	var out []Sentence
-	for _, s := range integration.Sentences(gitEngine) {
+	for _, d := range u.catalog.Definitions() {
+		if d.Unsupported != nil {
+			continue
+		}
+		e := d.Declaration.Expression
 		out = append(out, Sentence{
-			Keyword: s.Keyword, Text: s.Text, Description: s.Description, Example: s.Example,
-			Source: sourceCore, Parameters: parameters(s.Expression), Block: blockOf(s.Expression.Block, s.Columns),
-		})
-	}
-	for _, s := range u.plugins.Sentences() {
-		e := s.Expression
-		out = append(out, Sentence{
-			Keyword: "Then", Text: e.Text, Description: s.Description, Example: s.Example,
-			Source: s.Plugin, Parameters: parameters(e), Block: blockOf(e.Block, nil),
+			Keyword: d.Keyword, Text: d.Text, Description: d.Description, Example: d.Example,
+			Source: d.Source, Parameters: parameters(e), Block: blockOf(e.Block, d.Columns),
 		})
 	}
 	slices.SortFunc(out, func(a, b Sentence) int {

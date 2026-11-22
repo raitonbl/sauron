@@ -17,9 +17,10 @@ What each holds:
 
 - **`plugin-sdk/extension`** is what a plugin's `main` and its operations use (`extension.go`, `values.go`, `options.go`, `server.go`, `service.go`, `diagnostics.go`, `http.go`).
   - A plugin's `main` calls `extension.Serve(ctx, …)` with its `extension.Factory` and one `WithService` per service. `NewGRPCPlugin` serves in process, for tests.
+  - The `Factory` declares the sentences (`Capabilities() []Capability`, static) and builds the `Extension` from the settings (`New`). The `Extension` holds the operations and `Close`, and no `Capabilities`.
   - Every operation has one signature, `extension.Operation`: a `Request` in, a `Response` out.
-  - A `Capability` declares a sentence (`Expression: expression.MustParse("…")`) and names its operation by its full gRPC path, so Hecate invokes that path and gRPC routes it. Its `Description` and `Example` are what `hecate vocabulary` shows for the sentence ([Describing a sentence](#describing-a-sentence)).
-  - `WithService` serves a Go type's operation methods by reflection. An operation is `func(ctx, Request) (Response, error)`, optionally with the sentence's values as parameters after the `Request`, converted by `step.Convert` (a text becomes a `Glob` or a `*regexp.Regexp` through the `TextUnmarshaler` rule). A parameter of a defined type takes a value of another type only from a string, and only when it or its pointer implements `encoding.TextUnmarshaler`; a basic type takes one of the same kind (`int64` to `int`). `Capabilities` refuses a sentence whose operation's parameters can't take its values (`expression.Accepts`).
+  - A `Capability`, returned by the `Factory`, declares a sentence (`Expression: expression.MustParse("…")`) and names its operation by its full gRPC path, so Hecate invokes that path and gRPC routes it. Its `Description` and `Example` are what `hecate vocabulary` shows for the sentence ([Describing a sentence](#describing-a-sentence)).
+  - `WithService` serves a Go type's operation methods by reflection. An operation is `func(ctx, Request) (Response, error)`, optionally with the sentence's values as parameters after the `Request`, converted by `step.Convert` (a text becomes a `Glob` or a `*regexp.Regexp` through the `TextUnmarshaler` rule). A parameter of a defined type takes a value of another type only from a string, and only when it or its pointer implements `encoding.TextUnmarshaler`; a basic type takes one of the same kind (`int64` to `int`). `Serve` refuses a sentence whose operation's parameters can't take its values (`expression.Accepts`), when the plugin starts, naming the sentence.
   - `Request.Input` carries the scenario's values as `*extension.Values` (a snapshot), the `GitRef` and the `Workflow`. An operation's `Set`/`Unset` on them, then its `Response.Changes`, travel back in order as changes; there is no other way to change Hecate's values.
   - `SettingError` names a setting the Factory rejects; `HTTPClient` is an HTTP client that propagates the trace.
   - It re-exports the step types a plugin needs (`Glob`, `Table`, `DocString`, `Date`, `Size`).
@@ -50,6 +51,15 @@ const service = "acme.greeter.v1.GreeterService"
 
 type factory struct{}
 
+func (factory) Capabilities() []extension.Capability {
+	return []extension.Capability{{
+		Expression:  expression.MustParse(`the greeting {string} should be polite`),
+		Operation:   "/" + service + "/GreetingShouldBePolite",
+		Description: "Checks the greeting starts with the configured salutation.",
+		Example:     `the greeting "Good morning, Ada" should be polite`,
+	}}
+}
+
 func (factory) New(_ context.Context, cfg extension.Configuration) (extension.Extension, error) {
 	salutation, _ := cfg.Settings["salutation"].(string)
 	if salutation == "" {
@@ -63,15 +73,6 @@ type Greeter struct {
 }
 
 func (*Greeter) Close() error { return nil }
-
-func (*Greeter) Capabilities(context.Context) ([]extension.Capability, error) {
-	return []extension.Capability{{
-		Expression:  expression.MustParse(`the greeting {string} should be polite`),
-		Operation:   "/" + service + "/GreetingShouldBePolite",
-		Description: "Checks the greeting starts with the configured salutation.",
-		Example:     `the greeting "Good morning, Ada" should be polite`,
-	}}, nil
-}
 
 func (g *Greeter) GreetingShouldBePolite(_ context.Context, _ extension.Request, greeting string) (extension.Response, error) {
 	if !strings.HasPrefix(greeting, g.salutation) {
@@ -88,7 +89,9 @@ func main() {
 }
 ```
 
+- The sentences are the `Factory`'s `Capabilities`: static, the same whatever the settings, so Hecate reads them before it sends any. `New` receives the settings only when Hecate runs scenarios (`Configure`).
 - `WithService` serves `GreetingShouldBePolite` as the RPC `/acme.greeter.v1.GreeterService/GreetingShouldBePolite`, the path the `Capability` names; the `{string}` value arrives as the `greeting` parameter.
+- `Serve` checks every capability against the services when the plugin starts: one whose operation's parameters cannot take its sentence's values (`expression.Accepts`) makes it return at once, naming the sentence.
 - A check that does not hold returns its failure in `Response.Error`, which fails the step.
 - Built with `go build`, the binary is declared in Hecate's configuration:
 
@@ -126,14 +129,19 @@ func (d *Deployer) ServiceIsDeployedTo(ctx context.Context, _ extension.Request,
 ```
 
 - **The name** is a lowercase identifier (`[a-z][a-z0-9_]*`) that is no built-in placeholder or block (`CheckCustomName`). `{Name}`, `{my-type}` and `{enum}` stay "unknown placeholder" errors.
-- **The operation's parameter** must take the value of `{string}`, `{int}`, `{float}` or `{bool}` (a string, int64, float64 or bool, under the `step.Convert` rules), since only Hecate knows which; `Accepts`, and so `Capabilities`, refuses one that takes none of them, such as a `time.Duration`, a `[]string` or a named string without `UnmarshalText`.
+- **The operation's parameter** must take the value of `{string}`, `{int}`, `{float}` or `{bool}` (a string, int64, float64 or bool, under the `step.Convert` rules), since only Hecate knows which; `Accepts`, and so `Serve`, refuses one that takes none of them, such as a `time.Duration`, a `[]string` or a named string without `UnmarshalText`.
 - **What arrives** is the base value, already checked against the type: an invalid value fails the step before the operation is called.
-- **Hecate resolves the name** when it starts the plugin; a name the configuration does not define fails the start, and `hecate validate`, naming the plugin and the sentence.
+- **Hecate resolves the name** when it launches the plugin, before it configures it; a name the configuration does not define fails the start, and `hecate validate`, naming the plugin and the sentence.
 
 ## Protocol
 
-- **`plugin-sdk/protocol`** is what Hecate and a plugin agree on: `Handshake` (protocol version 2), `Kind`, `Propagator`, the generated `extensionpb`, and the host's half of the codec (`EncodeRequest`, `DecodeResponse`).
+- **`plugin-sdk/protocol`** is what Hecate and a plugin agree on: `Handshake` (protocol version 3), `Kind`, `Propagator`, the generated `extensionpb`, and the host's half of the codec (`EncodeRequest`, `DecodeResponse`).
+  - Version 3 moved the sentences before `Configure`. A host of another version is refused at the handshake (`incompatible API version … Plugin version: 3, Client versions: [2]`).
   - Arguments travel as the typed `Argument` message (a `oneof` per parameter type, `google.protobuf.Duration`/`Timestamp`, `Table` as header plus rows, `DocString` with its media type, any `encoding.TextMarshaler` as text); `Request.Arguments` holds them decoded, a list as `[]any`.
+- **The order of the calls**, as Terraform reads a provider's schema before it configures it:
+  1. after the handshake, Hecate calls `Capabilities`, which `Serve` answers from the `Factory`, with no settings; every command that needs the sentences (`run`, `validate`, `vocabulary`) does this;
+  2. only to run scenarios, Hecate calls `Configure` once with the settings and the trace broker ID, which calls the `Factory`'s `New`; settings it rejects come back as diagnostics;
+  3. the operations answer `FailedPrecondition` until `Configure` has succeeded.
 - **`plugin-sdk/api/`** holds the protobuf contracts: one buf module (`buf.yaml`, STANDARD lint), laid out by package (`api/hecate/extension/v1`). The code is generated where each `go_package` says (`protocol/extensionpb`).
 - **Generating the code:** after changing a contract under `api/`, run `make plugin-sdk/proto` ([Commands](#commands)).
 - **Plugin traces are relayed through Hecate** (Hecate's half is in the CLI's [Plugins](../cli/README.md#plugins-internalintegrationplugin)):

@@ -46,17 +46,43 @@ func newWorkspace(t *testing.T) workspace {
 	return w
 }
 
+// newTokenlessConfig writes a configuration whose repository has no token and whose
+// engine is its own CI, and returns its path. The environment's token is cleared so it stays so.
+func newTokenlessConfig(t *testing.T) string {
+	t.Helper()
+	t.Setenv("HECATE_REPOSITORY_TOKEN", "")
+	path := filepath.Join(t.TempDir(), "hecate.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(testConfigHeader+"spec:\n  repository:\n    kind: gitlab\n    url: https://gitlab.local\n  engines:\n    ci:\n      $ref: repository\n      default: true\n"), 0o600))
+	return path
+}
+
+// assertOneLineError checks the command failed with err alone: one line on its error
+// output, with no usage and no trace of the graph (Fx's event log).
+func assertOneLineError(t *testing.T, errOut string, err error, want string) {
+	t.Helper()
+	assert.ErrorContains(t, err, want)
+	assert.Equal(t, "Error: "+err.Error()+"\n", errOut)
+	assert.NotContains(t, errOut, "[Fx]")
+}
+
 // execute runs the command c with args, as the binary would, and returns its output.
 // The logger only reports errors, to keep the test's output readable.
 func execute(t *testing.T, c *cobra.Command, args ...string) (string, error) {
 	t.Helper()
+	out, _, err := executeWithErr(t, c, args...)
+	return out, err
+}
+
+// executeWithErr is execute that also returns what the command wrote to its error output.
+func executeWithErr(t *testing.T, c *cobra.Command, args ...string) (out, errOut string, err error) {
+	t.Helper()
 	t.Setenv("HECATE_LOG_LEVEL", "error")
-	var out bytes.Buffer
-	c.SetOut(&out)
-	c.SetErr(&bytes.Buffer{})
+	var stdout, stderr bytes.Buffer
+	c.SetOut(&stdout)
+	c.SetErr(&stderr)
 	c.SetArgs(args)
-	err := c.ExecuteContext(t.Context())
-	return out.String(), err
+	err = c.ExecuteContext(t.Context())
+	return stdout.String(), stderr.String(), err
 }
 
 // newWriter returns an output that keeps what is written to it and answers err.

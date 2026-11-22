@@ -1,7 +1,7 @@
 // Package validate is the use case that checks feature files before anything runs:
-// Gherkin syntax, the literal values of plugins' custom placeholders, and the Git-only
-// sentences when the engine is not the repository's own CI; the closed vocabulary and
-// the order of dynamic values once the language layer has them.
+// Gherkin syntax, and each step against the catalog: the literal values its types
+// refuse, and the sentences the configured engine cannot carry out; the closed
+// vocabulary and the order of dynamic values once the language layer has them.
 package validate
 
 import (
@@ -9,29 +9,22 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/hecate/cli/internal/app/config"
 	"github.com/delfimarime/hecate/cli/internal/engine/language"
 	"github.com/delfimarime/hecate/cli/internal/engine/orchestrator"
 	"github.com/delfimarime/hecate/cli/internal/integration"
-	"github.com/delfimarime/hecate/cli/internal/integration/plugin"
 	"github.com/delfimarime/hecate/cli/internal/usecase"
 )
 
 type useCase struct {
 	parser    *language.Parser
 	discovery orchestrator.Discovery
-	plugins   plugin.Registry
-	// notGit is set when the configuration selects an engine that is not the
-	// repository's own CI; with none selected, the Git-only sentences are not checked.
-	notGit bool
+	catalog   integration.Catalog
 }
 
 // NewUseCase returns the validate use case: it finds units with discovery, parses their
-// feature files with parser and checks each step's custom values with plugins, the
-// started plugins' sentences. It calls no service.
-func NewUseCase(parser *language.Parser, discovery orchestrator.Discovery, cfg config.Configuration, plugins plugin.Registry) usecase.UseCase[Request, *Result] {
-	e, ok := cfg.Engine()
-	return &useCase{parser: parser, discovery: discovery, plugins: plugins, notGit: ok && !e.IsRepository()}
+// feature files with parser and checks each step with catalog. It calls no service.
+func NewUseCase(parser *language.Parser, discovery orchestrator.Discovery, catalog integration.Catalog) usecase.UseCase[Request, *Result] {
+	return &useCase{parser: parser, discovery: discovery, catalog: catalog}
 }
 
 // Execute fails only when the paths cannot be resolved; an invalid feature file is
@@ -60,19 +53,13 @@ func (u *useCase) Execute(ctx context.Context, req Request) (*Result, error) {
 	return result, nil
 }
 
-// checkSteps reports, at its scenario, each step of feature with a custom value a
-// plugin's type refuses, and, when notGit, each step only the repository's own CI
-// carries out.
+// checkSteps reports, at its scenario, each step of feature the catalog refuses.
 func (u *useCase) checkSteps(feature language.Feature) error {
 	var errs []error
 	for _, p := range feature.Pickles {
 		sc := language.Scenario{Source: feature.Source, Pickle: p}
 		for _, s := range p.Steps {
-			err := u.plugins.Check(s.Text)
-			if err == nil && u.notGit && integration.GitOnly(s.Text) {
-				err = integration.ErrNotGitEngine
-			}
-			if err != nil {
+			if err := u.catalog.Check(s.Text); err != nil {
 				errs = append(errs, fmt.Errorf("validate: line %d: scenario %q: %q: %w", sc.Line(), p.Name, s.Text, err))
 			}
 		}

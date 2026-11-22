@@ -1,81 +1,84 @@
 package cmd
 
 import (
+	"github.com/spf13/afero"
+	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
 )
 
-// sourceFlags name where the CLI configuration is read from; every command that reads
-// it has them.
-type sourceFlags struct {
-	file string
-	set  []string
+// configFlags are the flags that shape the configuration. A command registers only the
+// ones it uses, through the bind methods; the rest stay empty and change nothing.
+type configFlags struct {
+	file            string
+	set             []string
+	engine          string
+	repositoryKind  string
+	repositoryURL   string
+	repositoryToken string
+	parameters      []string
 }
 
-func (f *sourceFlags) bind(flags *pflag.FlagSet, build config.BuildInfo) {
+// bindSource adds where the configuration is read from.
+func (f *configFlags) bindSource(flags *pflag.FlagSet, build config.BuildInfo) {
 	flags.StringVar(&f.file, "config", "", "configuration file (YAML); environment variables "+build.EnvPrefix()+"_* override it")
 	flags.StringArrayVar(&f.set, "set", nil, "key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)")
 }
 
-func (f *sourceFlags) options() []config.Option {
-	return []config.Option{config.WithFile(f.file), config.WithOverrides(f.set...)}
+// bindEngine adds the choice among the configured engines.
+func (f *configFlags) bindEngine(flags *pflag.FlagSet) {
+	flags.StringVar(&f.engine, "engine", "", "name of the configured engine the scenarios run on, over the one marked default")
 }
 
-// engineFlag selects among the configured engines; the commands that check or run
-// scenarios have it.
-type engineFlag struct {
-	name string
+// bindRepositoryKind adds the repository kind alone, for a command that calls no service.
+func (f *configFlags) bindRepositoryKind(flags *pflag.FlagSet) {
+	flags.StringVar(&f.repositoryKind, "repository-kind", "", "repository kind (gitlab or github), over the configuration")
 }
 
-func (f *engineFlag) bind(flags *pflag.FlagSet) {
-	flags.StringVar(&f.name, "engine", "", "name of the configured engine the scenarios run on, over the one marked default")
-}
-
-func (f engineFlag) option() config.Option {
-	return config.WithEngine(f.name)
-}
-
-// targetFlags choose what the scenarios run against; only the commands that run them
-// have them.
-type targetFlags struct {
-	repository repositoryFlags
-	engine     engineFlag
-	parameters []string
-}
-
-// repositoryFlags override the repository of the configuration.
-type repositoryFlags struct {
-	kind  string
-	url   string
-	token string
-}
-
-func (f *targetFlags) bind(flags *pflag.FlagSet, build config.BuildInfo) {
-	f.repository.bindKind(flags)
-	flags.StringVar(&f.repository.url, "repository-url", "", "repository URL, over the configuration")
-	flags.StringVar(&f.repository.token, "repository-token", "", "repository token, over the configuration; prefer "+build.EnvPrefix()+"_REPOSITORY_TOKEN, which stays out of shell history")
-	f.engine.bind(flags)
+// bindTarget adds what the scenarios run against: the repository, the engine and the
+// test parameters.
+func (f *configFlags) bindTarget(flags *pflag.FlagSet, build config.BuildInfo) {
+	f.bindRepositoryKind(flags)
+	flags.StringVar(&f.repositoryURL, "repository-url", "", "repository URL, over the configuration")
+	flags.StringVar(&f.repositoryToken, "repository-token", "", "repository token, over the configuration; prefer "+build.EnvPrefix()+"_REPOSITORY_TOKEN, which stays out of shell history")
+	f.bindEngine(flags)
 	flags.StringArrayVar(&f.parameters, "parameter", nil, "test parameter name=value, repeatable, read as {{ .Parameters.name }}; over "+build.EnvPrefix()+"_PARAMETER_<NAME>")
 }
 
-// options come after the source flags', so the --repository-* flags win over --set;
-// --engine selects among the engines they configure.
-func (f *targetFlags) options() []config.Option {
-	return []config.Option{config.WithOverrides(f.repository.overrides()...), f.engine.option(), config.WithParameters(f.parameters...)}
+// options put the --repository-* flags after --set, so they win over it; --engine
+// selects among the engines both configure.
+func (f configFlags) options() []config.Option {
+	return []config.Option{
+		config.WithFile(f.file),
+		config.WithOverrides(f.set...),
+		config.WithOverrides(f.repositoryOverrides()...),
+		config.WithEngine(f.engine),
+		config.WithParameters(f.parameters...),
+	}
 }
 
-func (r *repositoryFlags) bindKind(flags *pflag.FlagSet) {
-	flags.StringVar(&r.kind, "repository-kind", "", "repository kind (gitlab or github), over the configuration")
-}
-
-// overrides are the key=value overrides of the repository flags that were given.
-func (r repositoryFlags) overrides() []string {
+// repositoryOverrides are the key=value overrides of the repository flags that were given.
+func (f configFlags) repositoryOverrides() []string {
 	var out []string
-	for _, o := range []struct{ key, value string }{{"repository.kind", r.kind}, {"repository.url", r.url}, {"repository.token", r.token}} {
+	for _, o := range []struct{ key, value string }{{"repository.kind", f.repositoryKind}, {"repository.url", f.repositoryURL}, {"repository.token", f.repositoryToken}} {
 		if o.value != "" {
 			out = append(out, o.key+"="+o.value)
 		}
 	}
 	return out
+}
+
+// loadConfig loads the configuration from the flags, the environment and the file, and
+// checks what the command needs of it. The configuration is loaded before the graph,
+// so its failure is the command's own error, with no event log of the graph's.
+func loadConfig(_ *cobra.Command, build config.BuildInfo, f configFlags, needs ...config.Requirement) (config.Configuration, error) {
+	cfg, err := config.Load(afero.NewOsFs(), build.EnvPrefix(), f.options()...)
+	if err != nil {
+		return config.Configuration{}, err
+	}
+	if err := cfg.Require(needs...); err != nil {
+		return config.Configuration{}, err
+	}
+	return cfg, nil
 }

@@ -56,10 +56,10 @@ Run them from the repo root; the root `Makefile` delegates `make <component>/<ta
 | Sentence | A step of the closed language, declared as an expression. |
 | Expression | How a sentence is written: words and typed placeholders, such as `job {string} should take at most {duration}` (`step/expression`). |
 | Parameter type | A placeholder's type (`string`, `glob`, `regexp`, `status`, `duration`…), which names the one Go type its value delivers; `{table}` and `{docstring}` are blocks, not parameters. |
-| Custom type | A placeholder type the configuration defines (`spec.types.<name>`, a JSON Schema of one simple type), which a plugin's sentence names as `{<name>}`; Hecate resolves and checks it, and the plugin receives the base value. |
+| Custom type | A placeholder type the configuration defines (`spec.types.<name>`, a JSON Schema of one simple type), which a plugin's sentence names as `{<name>}`; Hecate resolves it (`runtime.Types`) and checks it, and the plugin receives the base value. |
 | Vocabulary | The sentences a scenario may use with the configured repository, engine and plugins, every placeholder type and the dynamic values; `hecate vocabulary` shows it as a page, or as the versioned `Vocabulary` document in JSON or YAML. |
 | Runtime | How a step runs: the binder, the dynamic values and the State (`integration/runtime`). Generic: what is service-specific is injected. |
-| Binder | What turns a step's text into a typed call: it captures each value, fills its dynamic values, decodes or converts it, and calls the bound method (`runtime.Binder`). |
+| Binder | What turns a step's text into a typed call: it captures each value, fills its dynamic values, decodes or converts it, and calls what the sentence is bound to, a Hecate method or a plugin's operation (`runtime.Binder`, `runtime.Invoker`). |
 | Repository | The Git host project a scenario changes: branches, staged files, commits, merge requests. |
 | Engine | What runs workflows and is asserted on: jobs, logs, artifacts, status. |
 | CI | An engine that is the repository's own (GitLab CI, GitHub Actions); it reacts to Git events. |
@@ -81,4 +81,4 @@ Run them from the repo root; the root `Makefile` delegates `make <component>/<ta
 
 `.github/workflows/ci.yaml` filters the changed paths and calls one workflow per module, each described in its module's README: `plugin-sdk.yaml`, `cli.yaml`, `integration-test.yaml`.
 
-A change to `plugin-sdk/` runs all three; a change to `cli/` runs `cli.yaml` and the integration tests; a change to `integration-test/` runs only the integration tests; a change to `.github/` runs all three. A documentation-only change (`**/*.md`) runs none of them.
+A change to `plugin-sdk/` or `.github/` runs all three; a change to `cli/` or `integration-test/` runs `cli.yaml` and then the integration tests, which run on the `linux_amd64` binary `cli.yaml` built and scanned. A documentation-only change (`**/*.md`) runs none of them.

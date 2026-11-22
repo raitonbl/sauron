@@ -70,9 +70,6 @@ type Sentence struct {
 	Block      *Block      `json:"block,omitempty" yaml:"block,omitempty"`
 }
 
-// sourceCore is the source of Hecate's own sentences.
-const sourceCore = "core"
-
 // Parameter is a placeholder of a sentence. Name is the placeholder as written between
 // its braces, and so is Type: a name in Types, or enum:<choices> for the enum type.
 type Parameter struct {

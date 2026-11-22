@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"fmt"
 	"reflect"
 	"regexp"
 	"slices"
@@ -10,12 +11,15 @@ import (
 	"time"
 
 	gherkin "github.com/cucumber/gherkin/go/v42"
+	"github.com/cucumber/godog"
 	messages "github.com/cucumber/messages/go/v34"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
 	"github.com/delfimarime/hecate/cli/internal/integration/service"
+	servicemock "github.com/delfimarime/hecate/cli/internal/integration/service/mock"
 	"github.com/delfimarime/hecate/plugin-sdk/step"
 	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
 )
@@ -33,6 +37,20 @@ func globOf(s string) step.Glob {
 		panic(err)
 	}
 	return g
+}
+
+// regexp is the regular expression godog binds for s, which declares with the
+// built-in types alone, as every core sentence must.
+func (s sentence) regexp() string {
+	types, err := runtime.NewTypes(nil)
+	if err != nil {
+		panic(err)
+	}
+	d, err := runtime.Declare(expression.MustParse(s.text), types)
+	if err != nil {
+		panic(err)
+	}
+	return d.Regexp
 }
 
 // sentenceCase pairs a sentence with the method that implements it, the arguments
@@ -140,45 +158,121 @@ func coveredMethods(api reflect.Type) map[string]bool {
 	return covered
 }
 
-func TestGitBindingsAreTheGitEngines(t *testing.T) {
-	// Arrange
-	var want []sentence
+func TestCoreRequiresAGitEngineForItsSentences(t *testing.T) {
 	for _, tc := range sentenceCases {
-		if tc.api == typeOfGitEngine {
-			want = append(want, tc.sentence)
-		}
+		t.Run(tc.sentence.text, func(t *testing.T) {
+			// Arrange
+			var want Requirement
+			if tc.api == typeOfGitEngine {
+				want = GitEngine
+			}
+
+			// Act
+			got := tc.sentence.requires
+
+			// Assert
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
+func TestCoreIsEverySentence(t *testing.T) {
+	// Arrange
+	var want []string
+	for _, tc := range sentenceCases {
+		want = append(want, tc.sentence.text)
 	}
 
 	// Act
-	var got []sentence
-	for _, gb := range gitBindings {
-		got = append(got, gb.sentence)
+	var got []string
+	for _, s := range core {
+		got = append(got, s.text)
 	}
 
 	// Assert
 	assert.ElementsMatch(t, want, got)
 }
 
-func TestGitOnly(t *testing.T) {
+func TestCoreSourceDefinitions(t *testing.T) {
 	tests := []struct {
 		name string
 		text string
-		want bool
+		want Definition
 	}{
-		{name: "start on the merge request", text: "the workflow is started on the merge request", want: true},
-		{name: "workflow triggered", text: "a workflow should be triggered", want: true},
-		{name: "no workflow triggered", text: "no workflow should be triggered", want: true},
-		{name: "a sentence every engine carries out", text: "the workflow is started on the branch"},
-		{name: "a Git-only sentence inside another text", text: "then a workflow should be triggered twice"},
-		{name: "not a sentence", text: "anything"},
+		{
+			name: "a sentence without a block",
+			text: sentenceJobStatusShouldBe.text,
+			want: Definition{
+				Keyword: "Then", Text: sentenceJobStatusShouldBe.text,
+				Description: sentenceJobStatusShouldBe.description, Example: sentenceJobStatusShouldBe.example, Source: "core",
+			},
+		},
+		{
+			name: "a table's columns, each with its type",
+			text: sentenceJobsShouldBe.text,
+			want: Definition{
+				Keyword: "Then", Text: sentenceJobsShouldBe.text,
+				Description: sentenceJobsShouldBe.description, Example: sentenceJobsShouldBe.example, Source: "core",
+				Columns: []Column{
+					{Name: "name", Required: true, Type: "string"},
+					{Name: "runs after", Type: "string"},
+					{Name: "stage", Type: "string"},
+					{Name: "start", Type: "enum:AUTO,MANUAL"},
+					{Name: "status", Type: "status"},
+				},
+			},
+		},
+		{
+			name: "a Git-only sentence",
+			text: sentenceWorkflowShouldBeTriggered.text,
+			want: Definition{
+				Keyword: "Then", Text: sentenceWorkflowShouldBeTriggered.text,
+				Description: sentenceWorkflowShouldBeTriggered.description, Example: sentenceWorkflowShouldBeTriggered.example, Source: "core",
+				Requires: GitEngine,
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			types, err := runtime.NewTypes(nil)
+			require.NoError(t, err)
+
 			// Act
-			got := GitOnly(tt.text)
+			got, err := coreSource{}.Definitions(t.Context(), types)
 
 			// Assert
-			assert.Equal(t, tt.want, got)
+			require.NoError(t, err)
+			i := slices.IndexFunc(got, func(d Definition) bool { return d.Text == tt.text })
+			require.GreaterOrEqual(t, i, 0)
+			d := got[i]
+			assert.Equal(t, expression.MustParse(tt.text), d.Declaration.Expression)
+			assert.NotNil(t, d.Bind)
+			d.Declaration, d.Bind = runtime.Declaration{}, nil
+			assert.Equal(t, tt.want, d)
+		})
+	}
+}
+
+// TestSentenceTablesAreTheDecoders checks a sentence declares columns exactly when it
+// takes a table, and that its test table's header has only those columns.
+func TestSentenceTablesAreTheDecoders(t *testing.T) {
+	for _, tc := range sentenceCases {
+		t.Run(tc.sentence.text, func(t *testing.T) {
+			// Arrange
+			block := expression.MustParse(tc.sentence.text).Block
+
+			// Act
+			var names []string
+			for _, c := range tc.sentence.table {
+				names = append(names, c.Name)
+			}
+
+			// Assert
+			assert.Equal(t, block == expression.TableBlock, len(names) > 0)
+			if tc.table != nil {
+				assert.Subset(t, names, tc.table[0])
+			}
 		})
 	}
 }
@@ -300,15 +394,14 @@ func TestSentenceDeclarations(t *testing.T) {
 			s := tc.sentence
 			repository, engine, mocks := contracts(true)
 			steps := recorder{}
-			b := binder{runtime.NewBinder(nil, decoders()...)}
-			bindToRepository(steps, b, repository)
-			bindToEngine(steps, b, engine)
+			bindErr := loaded(t, gitCI, coreSource{}).Bind(steps, runtime.NewBinder(nil, decoders()...), Scope{Driver: driverOf(repository, engine)})
 
 			// Act
 			pickle := exampleStep(t, s)
 			err := callExample(t, s, steps[s.regexp()], pickle)
 
 			// Assert
+			require.NoError(t, bindErr, "every method fits its sentence")
 			assert.Contains(t, []keyword{keywordGiven, keywordWhen, keywordThen}, s.keyword)
 			assert.NotEmpty(t, s.description)
 			require.NoError(t, err)
@@ -364,4 +457,188 @@ func callExample(t *testing.T, s sentence, stepFunc any, step *messages.PickleSt
 	out := reflect.ValueOf(stepFunc).Call(in)
 	err, _ := out[len(out)-1].Interface().(error)
 	return err
+}
+
+// recorder is a StepRegistry that keeps the step function of every sentence.
+type recorder map[string]any
+
+func (r recorder) Step(expr, stepFunc any) {
+	r[expr.(string)] = stepFunc //nolint:forcetypeassert // the binders pass strings
+}
+
+// expectEvery lets m answer every method of api.
+func expectEvery(m *mock.Mock, api reflect.Type) {
+	for method := range api.Methods() {
+		args := make([]any, method.Type.NumIn())
+		for i := range args {
+			args[i] = mock.Anything
+		}
+		call := m.On(method.Name, args...)
+		if method.Type.NumOut() == 2 {
+			call.Return(nil, nil)
+		} else {
+			call.Return(nil)
+		}
+	}
+}
+
+// samples are a valid text of each placeholder the grammar uses but the textual ones,
+// whose sample is v<n> for the n-th placeholder, so each argument can be told apart.
+var samples = map[string]string{"int": "1", "status": "SUCCEEDED", "duration": "1m"}
+
+// call calls stepFunc, bound to tc's sentence, with t's ctx, a sample of each
+// placeholder and tc's table, and returns its error.
+func call(t *testing.T, tc sentenceCase, stepFunc any) error {
+	t.Helper()
+	typ := reflect.TypeOf(stepFunc)
+	in := []reflect.Value{reflect.ValueOf(t.Context())}
+	for i, p := range expression.MustParse(tc.sentence.text).Parameters {
+		sample, ok := samples[p.Type]
+		if p.Type == "string" || p.Type == "glob" || p.Type == "regexp" {
+			sample, ok = fmt.Sprintf("v%d", i+1), true
+		}
+		require.True(t, ok, "no sample of {%s}", p.Name)
+		in = append(in, reflect.ValueOf(sample))
+	}
+	if tc.table != nil {
+		in = append(in, reflect.ValueOf(godogTable(tc.table)))
+	}
+	for i := len(in); i < typ.NumIn(); i++ {
+		in = append(in, reflect.Zero(typ.In(i)))
+	}
+	out := reflect.ValueOf(stepFunc).Call(in)
+	err, _ := out[len(out)-1].Interface().(error)
+	return err
+}
+
+// contracts returns a repository and an engine (a GitEngine when git) that answer
+// every method, and the mock that answers each contract's methods.
+func contracts(git bool) (service.Repository, service.Engine, map[reflect.Type]*mock.Mock) {
+	repository := &servicemock.MockBasedRepository{}
+	expectEvery(&repository.Mock, typeOfRepository)
+	mocks := map[reflect.Type]*mock.Mock{typeOfRepository: &repository.Mock}
+	if !git {
+		e := &servicemock.MockBasedEngine{}
+		expectEvery(&e.Mock, typeOfEngine)
+		mocks[typeOfEngine] = &e.Mock
+		return repository, e, mocks
+	}
+	e := &servicemock.MockBasedGitEngine{}
+	expectEvery(&e.Mock, typeOfGitEngine)
+	mocks[typeOfEngine], mocks[typeOfGitEngine] = &e.Mock, &e.Mock
+	return repository, e, mocks
+}
+
+// godogTable is rows as godog passes a step's table, the header first.
+func godogTable(rows [][]string) *godog.Table {
+	t := &godog.Table{}
+	for _, r := range rows {
+		cells := make([]*messages.PickleTableCell, len(r))
+		for i, c := range r {
+			cells[i] = &messages.PickleTableCell{Value: c}
+		}
+		t.Rows = append(t.Rows, &messages.PickleTableRow{Cells: cells})
+	}
+	return t
+}
+
+// assertCalls asserts that calling stepFunc calls tc's method on want with tc's args
+// after ctx, and nothing else.
+func assertCalls(t *testing.T, tc sentenceCase, stepFunc any, want *mock.Mock, mocks map[reflect.Type]*mock.Mock) {
+	t.Helper()
+	method := tc.method
+	for _, m := range mocks {
+		m.Calls = nil
+	}
+	assert.NoError(t, call(t, tc, stepFunc), method)
+	calls := 0
+	seen := map[*mock.Mock]bool{}
+	for _, m := range mocks {
+		if !seen[m] { // the GitEngine mock answers two contracts
+			seen[m] = true
+			calls += len(m.Calls)
+		}
+	}
+	assert.Equal(t, 1, calls, method)
+	if assert.Len(t, want.Calls, 1, method) {
+		assert.Equal(t, method, want.Calls[0].Method)
+		assert.Equal(t, tc.args, []any(want.Calls[0].Arguments[1:]), method)
+	}
+}
+
+func TestCoreBinds(t *testing.T) {
+	tests := []struct {
+		name string
+		git  bool
+	}{
+		{name: "a plain engine"},
+		{name: "the repository's CI", git: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			repository, engine, mocks := contracts(tt.git)
+			steps := recorder{}
+
+			// Act
+			err := loaded(t, gitCI, coreSource{}).Bind(steps, runtime.NewBinder(nil, decoders()...), Scope{Driver: driverOf(repository, engine)})
+
+			// Assert
+			require.NoError(t, err)
+			want := 0
+			for _, tc := range sentenceCases {
+				m, ok := mocks[tc.api]
+				stepFunc, bound := steps[tc.sentence.regexp()]
+				want++
+				if !assert.True(t, bound, "%s.%s is not bound", tc.api.Name(), tc.method) {
+					continue
+				}
+				if !ok { // a Git-only sentence on a plain engine
+					assert.ErrorIs(t, call(t, tc, stepFunc), ErrNotGitEngine, "%s.%s", tc.api.Name(), tc.method)
+					continue
+				}
+				assertCalls(t, tc, stepFunc, m, mocks)
+			}
+			assert.Len(t, steps, want, "no sentence beyond the grammar")
+		})
+	}
+}
+
+func TestCoreRejectsBeforeTheMethod(t *testing.T) {
+	tests := []struct {
+		name     string
+		sentence sentence
+		args     []any
+		wantErr  error
+		wantMsg  string
+	}{
+		{"an unknown workflow status", sentenceWorkflowStatusShouldBe, []any{"DONE"}, service.ErrUnknownStatus, `{status} "DONE": service: unknown status: "DONE"`},
+		{"an unknown job status", sentenceJobStatusShouldBe, []any{"build", "DONE"}, service.ErrUnknownStatus, ""},
+		{"variables without a name column", sentenceWorkflowIsStartedOnBranchWithVariables, []any{godogTable([][]string{{"key", "value"}})}, step.ErrTable, ""},
+		{"artifacts without an artifact column", sentenceWorkflowShouldHaveTheArtifacts, []any{godogTable([][]string{{"name"}, {"report"}})}, step.ErrTable, ""},
+		{"a jobs row with an unknown status", sentenceJobsShouldBe, []any{godogTable([][]string{{"name", "status"}, {"build", "DONE"}})}, service.ErrUnknownStatus, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			repository, engine, mocks := contracts(false)
+			steps := recorder{}
+			require.NoError(t, loaded(t, argo, coreSource{}).Bind(steps, runtime.NewBinder(nil, decoders()...), Scope{Driver: driverOf(repository, engine)}))
+			in := []reflect.Value{reflect.ValueOf(t.Context())}
+			for _, a := range tt.args {
+				in = append(in, reflect.ValueOf(a))
+			}
+
+			// Act
+			out := reflect.ValueOf(steps[tt.sentence.regexp()]).Call(in)
+
+			// Assert
+			err, _ := out[len(out)-1].Interface().(error)
+			require.ErrorIs(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.EqualError(t, err, tt.wantMsg)
+			}
+			assert.Empty(t, mocks[typeOfEngine].Calls)
+		})
+	}
 }

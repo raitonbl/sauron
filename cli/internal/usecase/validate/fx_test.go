@@ -2,6 +2,7 @@ package validate
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 
@@ -32,18 +33,22 @@ type deployer struct{}
 
 func (*deployer) Close() error { return nil }
 
-func (*deployer) Capabilities(context.Context) ([]extension.Capability, error) {
-	return []extension.Capability{{Expression: expression.MustParse(`deploy to {environment}`), Operation: "/" + deployerService + "/Deploy"}}, nil
-}
-
 func (*deployer) Deploy(context.Context, extension.Request, string) (extension.Response, error) {
 	return extension.Response{}, nil
 }
 
+// errConfigured fails the plugin's Configure, so validate's graph fails to start if
+// it ever sends settings.
+var errConfigured = errors.New("validate must not configure the plugins")
+
 type deployerFactory struct{}
 
+func (deployerFactory) Capabilities() []extension.Capability {
+	return []extension.Capability{{Expression: expression.MustParse(`deploy to {environment}`), Operation: "/" + deployerService + "/Deploy"}}
+}
+
 func (deployerFactory) New(context.Context, extension.Configuration) (extension.Extension, error) {
-	return &deployer{}, nil
+	return nil, errConfigured
 }
 
 // TestMain makes the test binary a plugin: started by Hecate, it finds go-plugin's
@@ -85,7 +90,8 @@ func TestNewFxOptions(t *testing.T) {
 }
 
 // TestNewFxOptionsStartsThePlugins checks validate starts the plugins, so their
-// sentences are resolved against the configuration's custom types.
+// sentences are resolved against the configuration's custom types, without
+// configuring them.
 func TestNewFxOptionsStartsThePlugins(t *testing.T) {
 	self, err := os.Executable()
 	require.NoError(t, err)
@@ -162,6 +168,55 @@ func TestNewFxOptionsChecksCustomValues(t *testing.T) {
 				return
 			}
 			assert.EqualError(t, got.Units[0].Features[0].Err, tt.wantErr)
+		})
+	}
+}
+
+// TestNewFxOptionsChecksCoreSentences runs validate end to end on Hecate's own
+// sentences: a literal value of a built-in type is checked like a custom one, and a
+// Git-only sentence is reported when the engine is not the repository's own CI.
+func TestNewFxOptionsChecksCoreSentences(t *testing.T) {
+	argo := config.Configuration{
+		Engines:    map[string]config.Engine{"argo": {Kind: config.KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "revision"}},
+		EngineName: "argo",
+	}
+	tests := []struct {
+		name    string
+		cfg     config.Configuration
+		step    string
+		wantErr string
+	}{
+		{name: "a status it takes", step: "the workflow status should be SUCCEEDED"},
+		{name: "a status it refuses", step: "the workflow status should be DONE", wantErr: `validate: line 2: scenario "y": "the workflow status should be DONE": {status} "DONE": service: unknown status: "DONE"`},
+		{name: "a Git-only step on the repository's own CI", step: "a workflow should be triggered"},
+		{name: "a Git-only step on another engine", cfg: argo, step: "a workflow should be triggered", wantErr: `validate: line 2: scenario "y": "a workflow should be triggered": integration: `},
+		{name: "a step no sentence matches", step: "anything at all"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			fs := afero.NewMemMapFs()
+			require.NoError(t, afero.WriteFile(fs, "a.feature", []byte("Feature: x\n  Scenario: y\n    Then "+tt.step+"\n"), 0o600))
+			src := language.Source{Path: "a.feature", Rel: "a.feature"}
+			discovery := &orchestratormock.MockBasedDiscovery{}
+			discovery.On("Discover", mock.Anything, []string{"a.feature"}).Return([]orchestrator.Unit{{Path: "a.feature", Sources: []language.Source{src}}}, nil).Once()
+			var uc usecase.UseCase[Request, *Result]
+			app := fx.New(graph(tt.cfg, fs, discovery), NewFxOptions(), fx.Populate(&uc))
+			require.NoError(t, app.Start(t.Context()))
+			t.Cleanup(func() { assert.NoError(t, app.Stop(context.WithoutCancel(t.Context()))) })
+
+			// Act
+			got, err := uc.Execute(t.Context(), Request{Paths: []string{"a.feature"}})
+
+			// Assert
+			require.NoError(t, err)
+			require.Len(t, got.Units, 1)
+			require.Len(t, got.Units[0].Features, 1)
+			if tt.wantErr == "" {
+				assert.NoError(t, got.Units[0].Features[0].Err)
+				return
+			}
+			assert.ErrorContains(t, got.Units[0].Features[0].Err, tt.wantErr)
 		})
 	}
 }

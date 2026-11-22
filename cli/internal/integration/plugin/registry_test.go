@@ -9,14 +9,13 @@ import (
 
 	"github.com/cucumber/godog"
 	messages "github.com/cucumber/messages/go/v34"
-	"github.com/hashicorp/go-hclog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/trace/noop"
-	"go.uber.org/fx/fxtest"
+	"go.uber.org/fx"
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
+	"github.com/delfimarime/hecate/cli/internal/integration"
 	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
 	"github.com/delfimarime/hecate/plugin-sdk/extension"
 	"github.com/delfimarime/hecate/plugin-sdk/step"
@@ -96,10 +95,10 @@ func TestNewGrpcRegistry(t *testing.T) {
 			// Arrange
 			home, elsewhere := t.TempDir(), t.TempDir()
 			cfg := config.Configuration{Home: home, Plugins: tt.setup(t, home, elsewhere), Types: map[string]config.Type{"environment": {Type: config.TypeString}}}
+			var r *GrpcRegistry
 
 			// Act
-			lc := fxtest.NewLifecycle(t)
-			registry, err := newGrpcRegistry(lc, hclog.NewNullLogger(), nil, noop.NewTracerProvider(), cfg)
+			err := fx.New(graph(cfg), fx.Populate(&r)).Err()
 
 			// Assert
 			if tt.wantErr != "" {
@@ -107,8 +106,6 @@ func TestNewGrpcRegistry(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			r, ok := registry.(*GrpcRegistry)
-			require.True(t, ok, "got %T", registry)
 			got := make(map[string]string, len(r.plugins))
 			for name, p := range r.plugins {
 				f, ok := p.factory.(*GrpcBasedExtensionFactory)
@@ -117,52 +114,35 @@ func TestNewGrpcRegistry(t *testing.T) {
 				assert.Equal(t, extension.Configuration{Settings: cfg.Plugins[name].Settings}, p.settings, name)
 			}
 			assert.Equal(t, tt.want(home, elsewhere), got)
-			assert.Contains(t, r.types, "environment", "the configuration's types resolve the custom placeholders")
-		})
-	}
-}
-
-func TestCustomTypes(t *testing.T) {
-	tests := []struct {
-		name     string
-		typ      config.Type
-		wantBase expression.Parameter
-		valid    any
-		invalid  any
-	}{
-		{name: "a string", typ: config.Type{Type: config.TypeString, MaxLength: ptr(3)}, wantBase: expression.Parameter{Type: "string"}, valid: "api", invalid: "frontend"},
-		{name: "a string with an enum, by its values", typ: config.Type{Type: config.TypeString, Enum: []any{"dev", "prod"}}, wantBase: expression.Parameter{Type: "enum", Choices: []string{"dev", "prod"}}, valid: "dev", invalid: "qa"},
-		{name: "an integer", typ: config.Type{Type: config.TypeInteger, Maximum: ptr(5.0)}, wantBase: expression.Parameter{Type: "int"}, valid: int64(5), invalid: int64(6)},
-		{name: "a number", typ: config.Type{Type: config.TypeNumber, Minimum: ptr(0.5)}, wantBase: expression.Parameter{Type: "float"}, valid: 0.5, invalid: 0.4},
-		{name: "a boolean", typ: config.Type{Type: config.TypeBoolean, Enum: []any{true}}, wantBase: expression.Parameter{Type: "bool"}, valid: true, invalid: false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Act
-			got := customTypes(map[string]config.Type{"custom": tt.typ})
-
-			// Assert
-			assert.Equal(t, tt.wantBase, got["custom"].Base)
-			assert.NoError(t, got["custom"].Check(tt.valid))
-			assert.Error(t, got["custom"].Check(tt.invalid))
+			assert.False(t, r.configure, "a graph without WithConfigure only launches")
 		})
 	}
 }
 
 func ptr[T any](v T) *T { return &v }
 
-// started returns a registry whose plugins, by name, start as exts, but those newErr
-// fails.
-func started(t *testing.T, exts map[string]*MockBasedExtension, newErr map[string]error) *GrpcRegistry {
+// started returns a registry whose plugins, by name, launch as exts, but those
+// launchErr fails, each with the settings {name: <name>}.
+func started(t *testing.T, exts map[string]*MockBasedExtension, launchErr map[string]error) *GrpcRegistry {
 	t.Helper()
 	r := &GrpcRegistry{plugins: map[string]declaredPlugin{}}
 	for name, ext := range exts {
 		f := &MockBasedExtensionFactory{}
-		settings := extension.Configuration{Settings: map[string]any{"name": name}}
-		f.On("New", mock.Anything, settings).Return(ext, newErr[name])
-		r.plugins[name] = declaredPlugin{factory: f, settings: settings}
+		f.On("Launch").Return(ext, launchErr[name])
+		r.plugins[name] = declaredPlugin{factory: f, settings: settingsOf(name)}
 	}
 	return r
+}
+
+func settingsOf(name string) extension.Configuration {
+	return extension.Configuration{Settings: map[string]any{"name": name}}
+}
+
+// configurable is capable, and accepts its settings once, or fails with err.
+func configurable(name string, err error, patterns ...string) *MockBasedExtension {
+	ext := capable(patterns...)
+	ext.On("Configure", mock.Anything, settingsOf(name)).Return(err).Once()
+	return ext
 }
 
 func capable(patterns ...string) *MockBasedExtension {
@@ -189,11 +169,13 @@ func TestGrpcRegistryStart(t *testing.T) {
 	tests := []struct {
 		name         string
 		exts         func() map[string]*MockBasedExtension
-		newErr       map[string]error
-		types        map[string]config.Type
+		launchErr    map[string]error
+		configure    bool
 		wantPatterns []string
-		wantErr      string
-		wantClosed   []string
+		// wantConfigures is how many times each plugin is configured.
+		wantConfigures int
+		wantErr        string
+		wantClosed     []string
 	}{
 		{
 			name: "every plugin's sentences, plugins in name order",
@@ -203,44 +185,29 @@ func TestGrpcRegistryStart(t *testing.T) {
 			wantPatterns: []string{`the package {string} should have version {string}`, `the image {string} should exist`},
 		},
 		{
-			name: "a sentence claimed twice stops the started plugins",
+			name: "every plugin configured with its settings once all launched",
 			exts: func() map[string]*MockBasedExtension {
-				return map[string]*MockBasedExtension{"a": capable(`x`), "b": capable(`x`)}
+				return map[string]*MockBasedExtension{"registry": configurable("registry", nil, `the image {string} should exist`), "nexus": configurable("nexus", nil, `x`)}
 			},
-			wantErr:    `plugin "b": sentence "x" is already claimed by plugin "a"`,
+			configure:      true,
+			wantPatterns:   []string{`x`, `the image {string} should exist`},
+			wantConfigures: 1,
+		},
+		{
+			name: "settings a plugin rejects stop every launched plugin",
+			exts: func() map[string]*MockBasedExtension {
+				return map[string]*MockBasedExtension{"a": configurable("a", errBoom, `x`), "b": capable(`y`)}
+			},
+			configure:  true,
+			wantErr:    `plugin "a": boom`,
 			wantClosed: []string{"a", "b"},
-		},
-		{
-			name: "a parameter type Hecate cannot capture",
-			exts: func() map[string]*MockBasedExtension {
-				unknown := expression.Expression{Text: `job {name} exists`, Words: []string{"job ", " exists"}, Parameters: []expression.Parameter{{Name: "name", Type: "name"}}}
-				return map[string]*MockBasedExtension{"a": capableOf(unknown)}
-			},
-			wantErr:    `plugin "a": sentence "job {name} exists": runtime: "job {name} exists": {name} has no capture`,
-			wantClosed: []string{"a"},
-		},
-		{
-			name: "a custom placeholder the configuration defines",
-			exts: func() map[string]*MockBasedExtension {
-				return map[string]*MockBasedExtension{"deployer": capable(`deploy to {environment}`)}
-			},
-			types:        map[string]config.Type{"environment": {Type: config.TypeString}},
-			wantPatterns: []string{`deploy to {environment}`},
-		},
-		{
-			name: "a custom placeholder the configuration does not define",
-			exts: func() map[string]*MockBasedExtension {
-				return map[string]*MockBasedExtension{"deployer": capable(`deploy to {environment}`)}
-			},
-			wantErr:    `plugin "deployer": sentence "deploy to {environment}": runtime: "deploy to {environment}": {environment} is not a type the configuration defines`,
-			wantClosed: []string{"deployer"},
 		},
 		{
 			name: "a plugin that does not start",
 			exts: func() map[string]*MockBasedExtension {
 				return map[string]*MockBasedExtension{"a": capable(`x`), "b": nil}
 			},
-			newErr:     map[string]error{"b": errBoom},
+			launchErr:  map[string]error{"b": errBoom},
 			wantErr:    `plugin "b": boom`,
 			wantClosed: []string{"a"},
 		},
@@ -260,8 +227,8 @@ func TestGrpcRegistryStart(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			exts := tt.exts()
-			r := started(t, exts, tt.newErr)
-			r.types = customTypes(tt.types)
+			r := started(t, exts, tt.launchErr)
+			r.configure = tt.configure
 
 			// Act
 			err := r.start(t.Context())
@@ -272,17 +239,27 @@ func TestGrpcRegistryStart(t *testing.T) {
 				for _, name := range tt.wantClosed {
 					exts[name].AssertCalled(t, "Close")
 				}
-				assert.Empty(t, r.expressions)
+				assert.Empty(t, r.launched)
 				return
 			}
 			require.NoError(t, err)
-			var patterns []string
-			for _, e := range r.expressions {
-				patterns = append(patterns, e.Expression.Text)
+			for _, ext := range exts {
+				ext.AssertNumberOfCalls(t, "Configure", tt.wantConfigures)
 			}
-			assert.Equal(t, tt.wantPatterns, patterns)
+			assert.Equal(t, tt.wantPatterns, launchedTexts(r))
 		})
 	}
+}
+
+// launchedTexts are the sentences r's launched plugins declare, in order.
+func launchedTexts(r *GrpcRegistry) []string {
+	var out []string
+	for _, p := range r.launched {
+		for _, c := range p.capabilities {
+			out = append(out, c.Expression.Text)
+		}
+	}
+	return out
 }
 
 func TestGrpcRegistryStop(t *testing.T) {
@@ -291,7 +268,7 @@ func TestGrpcRegistryStop(t *testing.T) {
 	a, b := &MockBasedExtension{}, &MockBasedExtension{}
 	a.On("Close").Return(errBoom).Once()
 	b.On("Close").Return(nil).Once()
-	r := &GrpcRegistry{extensions: []Extension{a, b}, expressions: []capability{{}}}
+	r := &GrpcRegistry{launched: []launchedPlugin{{name: "a", ext: a}, {name: "b", ext: b}}}
 
 	// Act
 	err := r.stop(t.Context())
@@ -299,46 +276,75 @@ func TestGrpcRegistryStop(t *testing.T) {
 	// Assert
 	assert.ErrorIs(t, err, errBoom)
 	mock.AssertExpectationsForObjects(t, a, b)
-	assert.Empty(t, r.extensions)
-	assert.Empty(t, r.expressions)
+	assert.Empty(t, r.launched)
 }
 
-func TestGrpcRegistrySentences(t *testing.T) {
-	deployer := &MockBasedExtension{}
-	deployer.On("Capabilities", mock.Anything).Return([]extension.Capability{{
-		Expression: expression.MustParse(`deploy to {string}`), Operation: "/acme.v1.Service/Deploy",
+// typesOf are the built-in types and custom.
+func typesOf(t *testing.T, custom map[string]config.Type) runtime.Types {
+	t.Helper()
+	types, err := runtime.NewTypes(custom)
+	require.NoError(t, err)
+	return types
+}
+
+func TestGrpcRegistryDefinitions(t *testing.T) {
+	deploy := extension.Capability{
+		Expression: expression.MustParse(`deploy to {environment}`), Operation: "/acme.v1.Service/Deploy",
 		Description: "Deploys.", Example: `deploy to "prod"`,
-	}}, nil)
+	}
+	unknown := extension.Capability{Expression: expression.Expression{Text: `job {name} exists`, Words: []string{"job ", " exists"}, Parameters: []expression.Parameter{{Name: "name", Type: "name"}}}}
+	exists := extension.Capability{Expression: expression.MustParse(`the image {string} should exist`)}
+	environment := map[string]config.Type{"environment": {Type: config.TypeString}}
 	tests := []struct {
-		name  string
-		start bool
-		want  []Sentence
+		name     string
+		launched []launchedPlugin
+		types    map[string]config.Type
+		want     []integration.Definition
+		wantErr  string
 	}{
-		{name: "before the plugins start"},
+		{name: "before the plugins launch"},
 		{
-			name:  "every started plugin's sentence, with its plugin",
-			start: true,
-			want: []Sentence{
-				{Plugin: "deployer", Capability: extension.Capability{
-					Expression: expression.MustParse(`deploy to {string}`), Operation: "/acme.v1.Service/Deploy",
-					Description: "Deploys.", Example: `deploy to "prod"`,
-				}},
-				{Plugin: "registry", Capability: extension.Capability{Expression: expression.MustParse(`the image {string} should exist`), Operation: "/acme.v1.Service/the image {string} should exist"}},
+			name: "every launched plugin's sentence, an expectation from its plugin",
+			launched: []launchedPlugin{
+				{name: "deployer", capabilities: []extension.Capability{deploy}},
+				{name: "registry", capabilities: []extension.Capability{exists}},
 			},
+			types: environment,
+			want: []integration.Definition{
+				{Keyword: "Then", Text: `deploy to {environment}`, Description: "Deploys.", Example: `deploy to "prod"`, Source: "deployer"},
+				{Keyword: "Then", Text: `the image {string} should exist`, Source: "registry"},
+			},
+		},
+		{
+			name:     "a custom placeholder the configuration does not define",
+			launched: []launchedPlugin{{name: "deployer", capabilities: []extension.Capability{deploy}}},
+			wantErr:  `plugin "deployer": sentence "deploy to {environment}": runtime: "deploy to {environment}": {environment} is not a type the configuration defines`,
+		},
+		{
+			name:     "a parameter type Hecate cannot capture",
+			launched: []launchedPlugin{{name: "a", capabilities: []extension.Capability{unknown}}},
+			wantErr:  `plugin "a": sentence "job {name} exists": runtime: "job {name} exists": {name} has no capture`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r := started(t, map[string]*MockBasedExtension{"deployer": deployer, "registry": capable(`the image {string} should exist`)}, nil)
-			if tt.start {
-				require.NoError(t, r.start(t.Context()))
-			}
+			r := &GrpcRegistry{launched: tt.launched}
 
 			// Act
-			got := r.Sentences()
+			got, err := r.Definitions(t.Context(), typesOf(t, tt.types))
 
 			// Assert
+			if tt.wantErr != "" {
+				assert.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			for i := range got {
+				assert.Equal(t, got[i].Text, got[i].Declaration.Text)
+				assert.NotNil(t, got[i].Bind)
+				got[i].Declaration, got[i].Bind = runtime.Declaration{}, nil
+			}
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -351,12 +357,31 @@ func (s steps) Step(expr, stepFunc any) {
 	s[expr.(string)] = stepFunc //nolint:forcetypeassert // the registry passes strings
 }
 
-// openBinder returns a binder that opens and seals shared around each step, as Hecate's.
-func openBinder(shared *runtime.State) *runtime.Binder {
-	return runtime.NewBinder(nil, runtime.WithStepScope(shared.Open, shared.Seal))
+// bindAll binds r's sentences, declared against types, as the catalog does, with a
+// binder that opens and seals shared around each step, as Hecate's.
+func bindAll(t *testing.T, r *GrpcRegistry, types runtime.Types, shared *runtime.State) steps {
+	t.Helper()
+	definitions, err := r.Definitions(t.Context(), types)
+	require.NoError(t, err)
+	b := runtime.NewBinder(nil, runtime.WithStepScope(shared.Open, shared.Seal))
+	bound := steps{}
+	for _, d := range definitions {
+		stepFunc, err := b.StepFunc(d.Declaration, d.Bind(integration.Scope{Shared: shared}))
+		require.NoError(t, err)
+		bound.Step(d.Declaration.Regexp, stepFunc)
+	}
+	return bound
 }
 
-func TestGrpcRegistryBindTo(t *testing.T) {
+// launched is a registry whose one plugin, name, has launched as ext with a sentence
+// declaration invoking operation.
+func launched(name string, ext Extension, declaration, operation string) *GrpcRegistry {
+	return &GrpcRegistry{launched: []launchedPlugin{{name: name, ext: ext, capabilities: []extension.Capability{
+		{Expression: expression.MustParse(declaration), Operation: operation},
+	}}}}
+}
+
+func TestGrpcRegistryDefinitionsBind(t *testing.T) {
 	errBoom, errFailed := errors.New("boom"), errors.New("the image does not exist")
 	const declaration = `the image {string} should exist in registry {string}`
 	const pattern = `^the image "((?:[^"\\]|\\.)*)" should exist in registry "((?:[^"\\]|\\.)*)"$`
@@ -405,14 +430,10 @@ func TestGrpcRegistryBindTo(t *testing.T) {
 				Method:    "/acme.v1.Registry/ImageShouldExist",
 				Arguments: []any{"x:1", "internal"},
 			}).Return(tt.resp, tt.err).Once()
-			r := &GrpcRegistry{expressions: []capability{{
-				Capability: extension.Capability{Expression: expression.MustParse(declaration), Operation: "/acme.v1.Registry/ImageShouldExist"},
-				plugin:     "registry", ext: ext, declaration: runtime.MustParse(declaration),
-			}}}
-			bound := steps{}
+			r := launched("registry", ext, declaration, "/acme.v1.Registry/ImageShouldExist")
 
 			// Act
-			r.bind(bound, openBinder(shared), shared)
+			bound := bindAll(t, r, typesOf(t, nil), shared)
 			stepFunc, ok := bound[pattern].(func(context.Context, string, string) (context.Context, error))
 			require.True(t, ok, "got %T", bound[pattern])
 			ctx, err := stepFunc(t.Context(), "x:1", "internal")
@@ -432,7 +453,7 @@ func TestGrpcRegistryBindTo(t *testing.T) {
 	}
 }
 
-func TestGrpcRegistryBindToBeforeAnyAction(t *testing.T) {
+func TestGrpcRegistryDefinitionsBindBeforeAnyAction(t *testing.T) {
 	// Arrange
 	const declaration = `the image {string} should exist`
 	shared := runtime.NewState()
@@ -442,16 +463,11 @@ func TestGrpcRegistryBindToBeforeAnyAction(t *testing.T) {
 		Method:    "/acme.v1.Registry/ImageShouldExist",
 		Arguments: []any{"x:1"},
 	}).Return(extension.Response{}, nil).Once()
-	d := runtime.MustParse(declaration)
-	r := &GrpcRegistry{expressions: []capability{{
-		Capability: extension.Capability{Expression: expression.MustParse(declaration), Operation: "/acme.v1.Registry/ImageShouldExist"},
-		plugin:     "registry", ext: ext, declaration: d,
-	}}}
-	bound := steps{}
+	r := launched("registry", ext, declaration, "/acme.v1.Registry/ImageShouldExist")
 
 	// Act
-	r.bind(bound, openBinder(shared), shared)
-	stepFunc, _ := bound[d.Regexp].(func(context.Context, string) (context.Context, error))
+	bound := bindAll(t, r, typesOf(t, nil), shared)
+	stepFunc, _ := bound[`^the image "((?:[^"\\]|\\.)*)" should exist$`].(func(context.Context, string) (context.Context, error))
 	_, err := stepFunc(t.Context(), "x:1")
 
 	// Assert
@@ -465,7 +481,7 @@ func write(t *testing.T, path string, perm os.FileMode) {
 	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"), perm))
 }
 
-func TestGrpcRegistryBindToSendsTypedValues(t *testing.T) {
+func TestGrpcRegistryDefinitionsSendTypedValues(t *testing.T) {
 	// Arrange
 	const declaration = `the image {string} should be at most {size} in {table}`
 	table := &godog.Table{Rows: []*messages.PickleTableRow{
@@ -476,18 +492,16 @@ func TestGrpcRegistryBindToSendsTypedValues(t *testing.T) {
 	ext.On("Execute", mock.Anything, extension.Request{Input: extension.Input{Values: extension.NewValues(map[string]any{})}, Method: "/acme.v1.Registry/ImageShouldBeAtMost", Arguments: []any{
 		"x:1", step.Size(1_500_000), step.Table{Header: []string{"registry"}, Rows: [][]string{{"internal"}}},
 	}}).Return(extension.Response{}, nil).Once()
-	d := runtime.MustParse(declaration)
-	r := &GrpcRegistry{expressions: []capability{{
-		Capability: extension.Capability{Expression: expression.MustParse(declaration), Operation: "/acme.v1.Registry/ImageShouldBeAtMost"},
-		plugin:     "registry", ext: ext, declaration: d,
-	}}}
-	bound := steps{}
+	r := launched("registry", ext, declaration, "/acme.v1.Registry/ImageShouldBeAtMost")
 
 	// Act
-	shared := runtime.NewState()
-	r.bind(bound, openBinder(shared), shared)
-	stepFunc, ok := bound[d.Regexp].(func(context.Context, string, string, *godog.Table) (context.Context, error))
-	require.True(t, ok, "got %T", bound[d.Regexp])
+	bound := bindAll(t, r, typesOf(t, nil), runtime.NewState())
+	require.Len(t, bound, 1)
+	var stepFunc func(context.Context, string, string, *godog.Table) (context.Context, error)
+	for _, f := range bound {
+		stepFunc, _ = f.(func(context.Context, string, string, *godog.Table) (context.Context, error))
+	}
+	require.NotNil(t, stepFunc)
 	_, err := stepFunc(t.Context(), "x:1", "1.5MB", table)
 
 	// Assert
@@ -495,20 +509,14 @@ func TestGrpcRegistryBindToSendsTypedValues(t *testing.T) {
 	ext.AssertExpectations(t)
 }
 
-func TestGrpcRegistryBindToFailsAValueThatDoesNotConvert(t *testing.T) {
+func TestGrpcRegistryDefinitionsFailAValueThatDoesNotConvert(t *testing.T) {
 	// Arrange
 	const declaration = `the log should match {regexp}`
-	d := runtime.MustParse(declaration)
-	r := &GrpcRegistry{expressions: []capability{{
-		Capability: extension.Capability{Expression: expression.MustParse(declaration), Operation: "/acme.v1.Logs/Match"},
-		plugin:     "logs", ext: &MockBasedExtension{}, declaration: d,
-	}}}
-	bound := steps{}
+	r := launched("logs", &MockBasedExtension{}, declaration, "/acme.v1.Logs/Match")
 
 	// Act
-	shared := runtime.NewState()
-	r.bind(bound, openBinder(shared), shared)
-	stepFunc, _ := bound[d.Regexp].(func(context.Context, string) (context.Context, error))
+	bound := bindAll(t, r, typesOf(t, nil), runtime.NewState())
+	stepFunc, _ := bound[`^the log should match "((?:[^"\\]|\\.)*)"$`].(func(context.Context, string) (context.Context, error))
 	_, err := stepFunc(t.Context(), "(unclosed")
 
 	// Assert
@@ -524,13 +532,6 @@ type deployer struct {
 }
 
 func (d *deployer) Close() error { return nil }
-
-func (d *deployer) Capabilities(context.Context) ([]extension.Capability, error) {
-	return []extension.Capability{{
-		Expression: expression.MustParse(`{service} is deployed to {environment} with {replicas} replicas`),
-		Operation:  "/" + deployerService + "/Deploy",
-	}}, nil
-}
 
 func (d *deployer) Deploy(_ context.Context, _ extension.Request, service, environment string, replicas int) (extension.Response, error) {
 	return extension.Response{}, d.Called(service, environment, replicas).Error(0)
@@ -575,18 +576,17 @@ func TestGrpcRegistryCustomTypes(t *testing.T) {
 			// Arrange
 			d := &deployer{}
 			tt.setup(d)
-			factory := &MockBasedFactory{}
-			factory.On("New", mock.Anything, mock.Anything).Return(d, nil)
+			factory := factoryOf(d, extension.Capability{
+				Expression: expression.MustParse(`{service} is deployed to {environment} with {replicas} replicas`),
+				Operation:  "/" + deployerService + "/Deploy",
+			})
 			client := serve(t, factory, nil, extension.WithService(deployerService, (*deployer)(nil)))
-			require.NoError(t, client.configure(t.Context(), extension.Configuration{}))
 			plugins := &MockBasedExtensionFactory{}
-			plugins.On("New", mock.Anything, mock.Anything).Return(client, nil)
-			r := &GrpcRegistry{plugins: map[string]declaredPlugin{"deployer": {factory: plugins}}, types: customTypes(types)}
+			plugins.On("Launch").Return(client, nil)
+			r := &GrpcRegistry{plugins: map[string]declaredPlugin{"deployer": {factory: plugins}}, configure: true}
 			require.NoError(t, r.start(t.Context()))
 			t.Cleanup(func() { _ = r.stop(t.Context()) })
-			shared := runtime.NewState()
-			bound := steps{}
-			r.bind(bound, openBinder(shared), shared)
+			bound := bindAll(t, r, typesOf(t, types), runtime.NewState())
 			stepFunc, ok := bound[pattern].(func(context.Context, string, string, string) (context.Context, error))
 			require.True(t, ok, "got %v", bound)
 
@@ -600,43 +600,6 @@ func TestGrpcRegistryCustomTypes(t *testing.T) {
 				assert.NoError(t, err)
 			}
 			d.AssertExpectations(t)
-		})
-	}
-}
-
-func TestGrpcRegistryCheck(t *testing.T) {
-	types := map[string]config.Type{
-		"service":  {Type: config.TypeString, Pattern: "^[a-z]+$"},
-		"replicas": {Type: config.TypeInteger, Minimum: ptr(1.0), Maximum: ptr(5.0)},
-	}
-	tests := []struct {
-		name    string
-		text    string
-		wantErr []string
-	}{
-		{name: "values its types take", text: `"api" is deployed with 3 replicas`},
-		{name: "each value its types refuse", text: `"API" is deployed with 9 replicas`, wantErr: []string{`{service} "API": does not match ^[a-z]+$`, `{replicas} "9": greater than 5`}},
-		{name: "a dynamic value is known only when the step runs", text: `"api" is deployed with {{ .Values.n }} replicas`},
-		{name: "a step no plugin's sentence matches", text: `the image "API" should exist`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			r := started(t, map[string]*MockBasedExtension{"deployer": capable(`{service} is deployed with {replicas} replicas`)}, nil)
-			r.types = customTypes(types)
-			require.NoError(t, r.start(t.Context()))
-
-			// Act
-			err := r.Check(tt.text)
-
-			// Assert
-			if tt.wantErr == nil {
-				assert.NoError(t, err)
-				return
-			}
-			for _, want := range tt.wantErr {
-				assert.ErrorContains(t, err, want)
-			}
 		})
 	}
 }

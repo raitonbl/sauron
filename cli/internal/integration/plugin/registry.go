@@ -7,38 +7,52 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 
-	"github.com/cucumber/godog"
 	"github.com/hashicorp/go-hclog"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/fx"
 
 	"github.com/delfimarime/hecate/cli/internal/app/config"
 	"github.com/delfimarime/hecate/cli/internal/app/telemetry"
+	"github.com/delfimarime/hecate/cli/internal/integration"
 	"github.com/delfimarime/hecate/cli/internal/integration/runtime"
 	"github.com/delfimarime/hecate/plugin-sdk/extension"
-	"github.com/delfimarime/hecate/plugin-sdk/step/expression"
 )
 
-// GrpcRegistry is the plugins the configuration declares. They start with the
-// application, so their sentences are known before any scenario runs; every scenario
-// binds those sentences; they stop with the application.
+// GrpcRegistry is the plugins the configuration declares, and the integration.Source
+// of their sentences. They launch with the application, so their sentences are known
+// before any scenario runs, and are configured then too when the graph asks for it
+// (WithConfigure); they stop with the application.
 type GrpcRegistry struct {
-	extensions  []Extension
-	expressions []capability
-	plugins     map[string]declaredPlugin
-	// types resolve the custom placeholders of the plugins' sentences.
-	types map[string]runtime.Custom
+	plugins   map[string]declaredPlugin
+	configure bool
+	// launched are the plugins started, in name order, configured or not.
+	launched []launchedPlugin
+}
+
+// configuring is true in a graph built with WithConfigure.
+type configuring bool
+
+// launcher returns the factory of the plugin name, whose binary is at path.
+type launcher func(name, path string) ExtensionFactory
+
+func newLauncher(logger hclog.Logger, relay telemetry.Relay, tp trace.TracerProvider) launcher {
+	return func(name, path string) ExtensionFactory {
+		return NewGrpcBasedExtensionFactory(path, logger.Named(name), relay, tp)
+	}
 }
 
 // newGrpcRegistry resolves the declared plugins' files on the OS filesystem, not afero:
 // the factory executes what it finds there.
-func newGrpcRegistry(
-	lc fx.Lifecycle, logger hclog.Logger,
-	relay telemetry.Relay, tp trace.TracerProvider, cfg config.Configuration,
-) (Registry, error) {
+func newGrpcRegistry(in struct {
+	fx.In
+	Lifecycle fx.Lifecycle
+	Config    config.Configuration
+	Launch    launcher
+	Configure configuring `optional:"true"`
+}) (*GrpcRegistry, error) {
+	cfg := in.Config
 	plugins := make(map[string]declaredPlugin, len(cfg.Plugins))
 	for name, p := range cfg.Plugins {
 		path, err := determineFileNameFrom(cfg.PluginHome(), p.File)
@@ -47,35 +61,12 @@ func newGrpcRegistry(
 		}
 		plugins[name] = declaredPlugin{
 			settings: extension.Configuration{Settings: p.Settings},
-			factory:  NewGrpcBasedExtensionFactory(path, logger.Named(name), relay, tp),
+			factory:  in.Launch(name, path),
 		}
 	}
-	r := &GrpcRegistry{plugins: plugins, types: customTypes(cfg.Types)}
-	lc.Append(fx.Hook{OnStart: r.start, OnStop: r.stop})
+	r := &GrpcRegistry{plugins: plugins, configure: bool(in.Configure)}
+	in.Lifecycle.Append(fx.Hook{OnStart: r.start, OnStop: r.stop})
 	return r, nil
-}
-
-// bases are the built-in placeholders each JSON Schema type of a custom type is written
-// and delivered as.
-var bases = map[string]string{
-	config.TypeString: "string", config.TypeInteger: "int", config.TypeNumber: "float", config.TypeBoolean: "bool",
-}
-
-// customTypes are the configuration's types as the runtime captures them: a string with
-// an enum by its values, like {enum:…}; any other type as its built-in placeholder.
-func customTypes(types map[string]config.Type) map[string]runtime.Custom {
-	out := make(map[string]runtime.Custom, len(types))
-	for name, t := range types {
-		base := expression.Parameter{Type: bases[t.Type]}
-		if t.Type == config.TypeString && len(t.Enum) > 0 {
-			base.Type = "enum"
-			for _, e := range t.Enum {
-				base.Choices = append(base.Choices, fmt.Sprint(e))
-			}
-		}
-		out[name] = runtime.Custom{Base: base, Check: t.Checker()}
-	}
-	return out
 }
 
 func determineFileNameFrom(home, file string) (string, error) {
@@ -96,87 +87,99 @@ func determineFileNameFrom(home, file string) (string, error) {
 	return path, nil
 }
 
-// start starts every plugin and collects its sentences. On error it stops the plugins
-// it started, since fx does not stop a hook whose start failed.
+// start launches every plugin and collects its sentences, then configures them all
+// when the graph asks for it. On error it stops every plugin it launched, since fx does
+// not stop a hook whose start failed.
 func (r *GrpcRegistry) start(ctx context.Context) error {
-	cache := map[string]string{} // sentence ⇒ plugin
+	err := r.launch(ctx)
+	if err == nil && r.configure {
+		err = r.configureAll(ctx)
+	}
+	if err != nil {
+		return errors.Join(err, r.stop(ctx))
+	}
+	return nil
+}
+
+func (r *GrpcRegistry) launch(ctx context.Context) error {
 	for _, name := range slices.Sorted(maps.Keys(r.plugins)) {
-		if err := r.startPlugin(ctx, cache, name, r.plugins[name]); err != nil {
-			return errors.Join(fmt.Errorf("plugin %q: %w", name, err), r.stop(ctx))
+		if err := r.launchPlugin(ctx, name); err != nil {
+			return fmt.Errorf("plugin %q: %w", name, err)
 		}
 	}
 	return nil
 }
 
-func (r *GrpcRegistry) startPlugin(ctx context.Context, cache map[string]string, name string, p declaredPlugin) error {
-	ext, err := p.factory.New(ctx, p.settings)
+func (r *GrpcRegistry) launchPlugin(ctx context.Context, name string) error {
+	ext, err := r.plugins[name].factory.Launch()
 	if err != nil {
 		return err
 	}
-	r.extensions = append(r.extensions, ext)
+	r.launched = append(r.launched, launchedPlugin{name: name, ext: ext})
 	capabilities, err := ext.Capabilities(ctx)
 	if err != nil {
 		return err
 	}
-	for _, c := range capabilities {
-		text := c.Expression.Text
-		if other, ok := cache[text]; ok {
-			return fmt.Errorf("sentence %q is already claimed by plugin %q", text, other)
+	r.launched[len(r.launched)-1].capabilities = capabilities
+	return nil
+}
+
+// configureAll sends each launched plugin its settings, in name order.
+func (r *GrpcRegistry) configureAll(ctx context.Context) error {
+	for _, p := range r.launched {
+		if err := p.ext.Configure(ctx, r.plugins[p.name].settings); err != nil {
+			return fmt.Errorf("plugin %q: %w", p.name, err)
 		}
-		d, err := runtime.Declare(c.Expression, r.types)
-		if err != nil {
-			return fmt.Errorf("sentence %q: %w", text, err)
-		}
-		cache[text] = name
-		r.expressions = append(r.expressions, capability{Capability: c, plugin: name, ext: ext, declaration: d, match: regexp.MustCompile(d.Regexp)})
 	}
 	return nil
 }
 
 func (r *GrpcRegistry) stop(context.Context) error {
 	var errs []error
-	for _, ext := range r.extensions {
-		errs = append(errs, ext.Close())
+	for _, p := range r.launched {
+		errs = append(errs, p.ext.Close())
 	}
-	r.extensions, r.expressions = nil, nil
+	r.launched = nil
 	return errors.Join(errs...)
 }
 
-func (r *GrpcRegistry) Check(text string) error {
-	for _, e := range r.expressions {
-		if m := e.match.FindStringSubmatch(text); m != nil {
-			return e.declaration.CheckCustom(m[1:])
+// Definitions are the launched plugins' sentences, each plugin's in the order it
+// declares them, plugins in name order. Each is an expectation, so Then, and calls its
+// plugin's operation.
+func (r *GrpcRegistry) Definitions(_ context.Context, types runtime.Types) ([]integration.Definition, error) {
+	var out []integration.Definition
+	for _, p := range r.launched {
+		for _, c := range p.capabilities {
+			d, err := runtime.Declare(c.Expression, types)
+			if err != nil {
+				return nil, fmt.Errorf("plugin %q: sentence %q: %w", p.name, c.Expression.Text, err)
+			}
+			op := operation{plugin: p.name, ext: p.ext, method: c.Operation}
+			out = append(out, integration.Definition{
+				Keyword: "Then", Text: c.Expression.Text, Description: c.Description, Example: c.Example,
+				Source: p.name, Declaration: d,
+				Bind: func(s integration.Scope) runtime.Invoker {
+					return runtime.InvokerFunc(func(ctx context.Context, args []any) error { return op.execute(ctx, s.Shared, args) })
+				},
+			})
 		}
 	}
-	return nil
+	return out, nil
 }
 
-func (r *GrpcRegistry) Sentences() []Sentence {
-	var out []Sentence
-	for _, e := range r.expressions {
-		out = append(out, Sentence{Plugin: e.plugin, Capability: e.Capability})
-	}
-	return out
+// operation is the operation a plugin's sentence invokes.
+type operation struct {
+	plugin string
+	ext    Extension
+	method string
 }
 
-func (r *GrpcRegistry) BindTo(sc *godog.ScenarioContext, b *runtime.Binder, shared Shared) {
-	r.bind(sc, b, shared)
-}
-
-func (r *GrpcRegistry) bind(sc interface{ Step(expr, stepFunc any) }, b *runtime.Binder, shared Shared) {
-	for _, e := range r.expressions {
-		sc.Step(e.declaration.Regexp, b.StepFunc(e.declaration, func(ctx context.Context, args []any) error {
-			return e.check(ctx, shared, args)
-		}))
-	}
-}
-
-// check calls the plugin with args and the scenario's shared values, Git ref and
+// execute calls the plugin with args and the scenario's shared values, Git ref and
 // workflow, then applies the changes it made to the shared values, in order.
-func (e capability) check(ctx context.Context, shared Shared, args []any) error {
-	resp, err := e.ext.Execute(ctx, extension.Request{Input: inputOf(shared), Method: e.Operation, Arguments: args})
+func (o operation) execute(ctx context.Context, shared Shared, args []any) error {
+	resp, err := o.ext.Execute(ctx, extension.Request{Input: inputOf(shared), Method: o.method, Arguments: args})
 	if err != nil {
-		return fmt.Errorf("plugin %q: %w", e.plugin, err)
+		return fmt.Errorf("plugin %q: %w", o.plugin, err)
 	}
 	for _, c := range resp.Changes {
 		if c.Action == extension.ActionUnset {
@@ -185,7 +188,7 @@ func (e capability) check(ctx context.Context, shared Shared, args []any) error 
 			err = shared.Set(c.Key, c.Value)
 		}
 		if err != nil {
-			return fmt.Errorf("plugin %q: %w", e.plugin, err)
+			return fmt.Errorf("plugin %q: %w", o.plugin, err)
 		}
 	}
 	return resp.Error
@@ -207,11 +210,8 @@ type declaredPlugin struct {
 	settings extension.Configuration
 }
 
-// capability is a sentence a started plugin checks.
-type capability struct {
-	declaration runtime.Declaration
-	match       *regexp.Regexp
-	plugin      string
-	ext         Extension
-	extension.Capability
+type launchedPlugin struct {
+	name         string
+	ext          Extension
+	capabilities []extension.Capability
 }

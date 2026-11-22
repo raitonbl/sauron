@@ -10,7 +10,7 @@ const KindExtension Kind = "extension"
 // Handshake is the configuration both sides must agree on before Hecate dispenses a
 // plugin. ProtocolVersion changes with any incompatible change to the gRPC contract.
 var Handshake = goplugin.HandshakeConfig{
-	ProtocolVersion:  2,
+	ProtocolVersion:  3,
 	MagicCookieValue: "hecate",
 	MagicCookieKey:   "HECATE_PLUGIN",
 }

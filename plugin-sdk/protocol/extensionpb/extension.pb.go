@@ -1,7 +1,9 @@
 // The gRPC contract between Hecate and an external extension, served over HashiCorp
-// go-plugin. Hecate starts the plugin, calls Configure once with the extension's
-// settings, and only then Capabilities and the operations: the same order as
-// Terraform's ConfigureProvider.
+// go-plugin. Hecate starts the plugin and calls Capabilities right after the
+// handshake, with no settings: a plugin's sentences are static. Only to run scenarios
+// does it then call Configure once with the extension's settings, and only then the
+// operations, which answer FAILED_PRECONDITION until Configure succeeds: the same order
+// as Terraform's GetProviderSchema and ConfigureProvider.
 //
 // An operation is any RPC a plugin serves with the signature
 //

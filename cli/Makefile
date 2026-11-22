@@ -19,7 +19,7 @@ TRIVY_VERSION         := 0.76.2
 require = @out="$$($(3) 2>&1)"; echo "$$out" | grep -Eq '(^|[^0-9.])$(subst .,\.,$(2))([^0-9.]|$$)' || \
 	{ echo "$(1) $(2) is required; found: $$(echo "$$out" | head -1)"; exit 1; }
 
-.PHONY: build dist sbom lint test cover
+.PHONY: build dist sbom scan lint test cover
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(APP_NAME) ./cmd
@@ -31,11 +31,17 @@ dist:
 
 # The bill of materials of one platform's binary, as CycloneDX JSON: the Go modules
 # compiled into it, read from the build information Go embeds (kept by -s -w).
+SBOM := sbom/$(APP_NAME)-$(VERSION)-$(GOOS)_$(GOARCH).cdx.json
+
 sbom: dist
 	$(call require,trivy,$(TRIVY_VERSION),trivy --version)
 	@mkdir -p sbom
-	trivy rootfs --quiet --format cyclonedx --output sbom/$(APP_NAME)-$(VERSION)-$(GOOS)_$(GOARCH).cdx.json bin/$(GOOS)_$(GOARCH)/$(APP_NAME)
-	@echo "sbom/$(APP_NAME)-$(VERSION)-$(GOOS)_$(GOARCH).cdx.json"
+	trivy rootfs --quiet --format cyclonedx --output $(SBOM) bin/$(GOOS)_$(GOARCH)/$(APP_NAME)
+	@echo "$(SBOM)"
+
+# Fails on a known HIGH or CRITICAL vulnerability in that platform's SBOM.
+scan: sbom
+	trivy sbom --quiet --severity HIGH,CRITICAL --exit-code 1 $(SBOM)
 
 lint:
 	$(call require,golangci-lint,$(GOLANGCI_LINT_VERSION),golangci-lint version)
