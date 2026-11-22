@@ -49,6 +49,8 @@ func TestData(t *testing.T) {
 				_ = s.WithWorkflow(step.Workflow{ID: "42", URL: "https://gitlab.local/p/42"})
 				_ = s.Set("limit", 5*time.Minute)
 				_ = s.Set("tags", []string{"a", "b"})
+				s.WithDir("/tmp/s")
+				_ = s.SetFile("report", "report.json")
 			},
 			want: map[string]any{
 				"Parameters":    map[string]any{"version": "1.2.3"},
@@ -64,6 +66,7 @@ func TestData(t *testing.T) {
 				},
 				"MergeRequest": map[string]any{"ID": int64(4), "URL": "https://gitlab.local/mr/4"},
 				"Workflow":     map[string]any{"ID": "42", "URL": "https://gitlab.local/p/42"},
+				"Files":        map[string]any{"report": "/tmp/s/report.json"},
 				"Execution":    map[string]any{"Values": map[string]any{"limit": "5m0s", "tags": "a, b"}},
 				"Values":       map[string]any{"limit": "5m0s", "tags": "a, b"},
 			},
@@ -118,7 +121,7 @@ func TestDynamicValues(t *testing.T) {
 	for _, want := range []string{
 		".Parameters.<name>", ".Values.<key>", ".Execution.Values.<key>",
 		".Git.Branch", ".Git.Commit.SHA", ".Git.Commit.ShortSHA", ".Git.Event", ".Git.At",
-		".MergeRequest.ID", ".MergeRequest.URL", ".Workflow.ID", ".Workflow.URL",
+		".MergeRequest.ID", ".MergeRequest.URL", ".Workflow.ID", ".Workflow.URL", ".Files.<name>",
 		".Repository.Kind", ".Engine.Namespace", ".Configuration.repository.url", ".Config.engines.<name>.kind",
 	} {
 		assert.Contains(t, paths, want)

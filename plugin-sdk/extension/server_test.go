@@ -299,7 +299,7 @@ func TestGrpcServerOperate(t *testing.T) {
 			name:       "a check that holds, with its arguments and path",
 			configured: true,
 			setup: func(e *registry) {
-				e.On("ImageShouldExist", mock.Anything, Request{Method: imagePath, Arguments: []any{"x:1.0"}, Input: Input{Values: NewValues(map[string]any{})}}).
+				e.On("ImageShouldExist", mock.Anything, Request{Method: imagePath, Arguments: []any{"x:1.0"}, Input: Input{Values: NewValues(map[string]any{}), Files: NewFiles("", nil)}}).
 					Return(Response{}, nil)
 			},
 		},

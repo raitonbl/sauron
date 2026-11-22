@@ -2,6 +2,8 @@ package service
 
 import (
 	"errors"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/integration"
 )
 
 const (
@@ -44,7 +47,7 @@ func newPool(t *testing.T, size int) pond.Pool {
 // batchFor matches the batch of the one feature file at path, with or without logs.
 func batchFor(path string, logs bool) any {
 	return mock.MatchedBy(func(b batch) bool {
-		return len(b.Features) == 1 && b.Features[0].Source.Path == path && (b.Logs != nil) == logs && b.Timeout == 30*time.Minute
+		return b.Feature.Source.Path == path && b.Root != "" && (b.Logs != nil) == logs && b.Timeout == 30*time.Minute
 	})
 }
 
@@ -170,7 +173,21 @@ func TestExecutionServiceRunsGodogInParallel(t *testing.T) {
 	// Arrange
 	feature := "Feature: x\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n  Scenario: three\n    Given c\n"
 	fs := newFs(t, map[string]string{"smoke/a.feature": feature, "smoke/b.feature": feature, "smoke/c.feature": feature})
-	svc := newExecutionService(fs, NewParser(fs, noop.NewTracerProvider().Tracer("")), newDiscoveryService(fs, noop.NewTracerProvider().Tracer("")), newExecutor(zap.NewNop(), func(*godog.ScenarioContext) {}), newPool(t, 3), config.Configuration{})
+	var (
+		mu   sync.Mutex
+		dirs = map[string]string{}
+	)
+	// Each scenario sees its feature file's folder, which exists while the scenario runs.
+	initializer := func(f integration.Feature, _ *godog.ScenarioContext) {
+		mu.Lock()
+		defer mu.Unlock()
+		assert.DirExists(t, f.Dir)
+		if seen, ok := dirs[f.Path]; ok {
+			assert.Equal(t, seen, f.Dir, "the scenarios of %s share its folder", f.Path)
+		}
+		dirs[f.Path] = f.Dir
+	}
+	svc := newExecutionService(fs, NewParser(fs, noop.NewTracerProvider().Tracer("")), newDiscoveryService(fs, noop.NewTracerProvider().Tracer("")), newExecutor(zap.NewNop(), initializer), newPool(t, 3), config.Configuration{})
 
 	// Act
 	got, err := svc.Run(t.Context(), ExecutionPlan{Path: "smoke", LogDir: "out"})
@@ -178,6 +195,13 @@ func TestExecutionServiceRunsGodogInParallel(t *testing.T) {
 	// Assert
 	require.NoError(t, err)
 	require.Len(t, got.Features, 3)
+	require.Len(t, dirs, 3)
+	for path, dir := range dirs {
+		assert.True(t, strings.HasPrefix(filepath.Base(dir), featureName(path)+"-"), "%s is named after %s", dir, path)
+		assert.True(t, strings.HasPrefix(filepath.Base(filepath.Dir(dir)), "sauron-"), "%s is in the run's folder", dir)
+		assert.NoDirExists(t, dir, "the feature's folder is removed after it")
+		assert.NoDirExists(t, filepath.Dir(dir), "the run's folder is removed after it")
+	}
 	for _, f := range got.Features {
 		names := make([]string, 0, len(f.Scenarios))
 		for _, s := range f.Scenarios {

@@ -146,6 +146,9 @@ message OperationResponse {
   // What the operation did to the scenario's shared values, in order. Sauron applies
   // them before the step ends.
   repeated ValueChange changes = 3;
+  // What the operation did to the scenario's files, in order. Sauron applies them after
+  // the value changes, before the step ends.
+  repeated FileChange file_changes = 4;
 }
 
 // ValueChange is one change an operation made to the scenario's shared values.
@@ -163,6 +166,22 @@ message ValueChange {
   Action action = 3;
 }
 
+// FileChange is one change an operation made to the scenario's files. The file itself is
+// on disk: the operation writes it in Input.files_dir, then names it here.
+message FileChange {
+  enum Action {
+    ACTION_UNSPECIFIED = 0;
+    ACTION_SET = 1;
+    ACTION_UNSET = 2;
+  }
+  // A name of letters, digits and underscores that does not start with a digit.
+  string name = 1;
+  // The file's path, absolute or relative to Input.files_dir, and inside it; unset for
+  // ACTION_UNSET.
+  string path = 2;
+  Action action = 3;
+}
+
 // Input is what an operation sees of its scenario.
 message Input {
   reserved 2;
@@ -173,6 +192,11 @@ message Input {
   GitRef git_ref = 3;
   // Unset before an action started or caused a workflow.
   Workflow workflow = 4;
+  // The scenario's files: each name and the absolute path of its file.
+  map<string, string> files = 5;
+  // The scenario's folder, where an operation writes the files it sets. Sauron removes
+  // it, and every file in it, once the scenario ends.
+  string files_dir = 6;
 }
 
 message GitRef {

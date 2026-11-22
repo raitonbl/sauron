@@ -30,3 +30,14 @@ type (
 	Table     = step.Table
 	DocString = step.DocString
 )
+
+// The scenario's files as an operation reads and changes them, and one change.
+type (
+	Files      = wire.Files
+	FileChange = wire.FileChange
+)
+
+// NewFiles returns the Files of the scenario's folder dir, holding a copy of files.
+func NewFiles(dir string, files map[string]string) *Files {
+	return wire.NewFiles(dir, files)
+}

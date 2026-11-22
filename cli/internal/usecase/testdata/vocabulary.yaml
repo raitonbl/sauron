@@ -191,6 +191,8 @@ spec:
       description: The engine's address; the repository's for its own CI.
     - path: .Execution.Values.<key>
       description: A value the scenario's steps and plugins share, written out in the notation.
+    - path: .Files.<name>
+      description: The absolute path of a file the scenario's steps and plugins share, once one sets it.
     - path: .Git.At
       description: When .Git.Event happened, by the host's clock, in RFC 3339.
     - path: .Git.Branch

@@ -259,9 +259,9 @@ func TestExtensionClientExecute(t *testing.T) {
 	}{
 		{
 			name: "the operation at the path receives the request; its changes come back",
-			req:  extension.Request{Method: imagePath, Arguments: []any{"x:1.0", "nexus"}, Input: extension.Input{Values: extension.NewValues(map[string]any{"tag": "1.0"}), GitRef: ref, Workflow: workflow}},
+			req:  extension.Request{Method: imagePath, Arguments: []any{"x:1.0", "nexus"}, Input: extension.Input{Values: extension.NewValues(map[string]any{"tag": "1.0"}), GitRef: ref, Workflow: workflow, Files: extension.NewFiles("/tmp/s", map[string]string{"report": "/tmp/s/report.json"})}},
 			setup: func(e *registry) {
-				e.On("ImageShouldExist", mock.Anything, extension.Request{Method: imagePath, Arguments: []any{"x:1.0", "nexus"}, Input: extension.Input{Values: extension.NewValues(map[string]any{"tag": "1.0"}), GitRef: ref, Workflow: workflow}}).
+				e.On("ImageShouldExist", mock.Anything, extension.Request{Method: imagePath, Arguments: []any{"x:1.0", "nexus"}, Input: extension.Input{Values: extension.NewValues(map[string]any{"tag": "1.0"}), GitRef: ref, Workflow: workflow, Files: extension.NewFiles("/tmp/s", map[string]string{"report": "/tmp/s/report.json"})}}).
 					Run(func(args mock.Arguments) {
 						req := args.Get(1).(extension.Request) //nolint:forcetypeassert // the operation's request
 						_ = req.Values.Set("digest", "sha256:1")

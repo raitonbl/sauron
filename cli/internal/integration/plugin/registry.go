@@ -174,8 +174,9 @@ type operation struct {
 	method string
 }
 
-// execute calls the plugin with args and the scenario's shared values, Git ref and
-// workflow, then applies the changes it made to the shared values, in order.
+// execute calls the plugin with args and the scenario's shared values, files, Git ref
+// and workflow, then applies the changes it made to the shared values, then those it
+// made to the files, each in order.
 func (o operation) execute(ctx context.Context, shared Shared, args []any) error {
 	resp, err := o.ext.Execute(ctx, extension.Request{Input: inputOf(shared), Method: o.method, Arguments: args})
 	if err != nil {
@@ -191,11 +192,24 @@ func (o operation) execute(ctx context.Context, shared Shared, args []any) error
 			return fmt.Errorf("plugin %q: %w", o.plugin, err)
 		}
 	}
+	for _, c := range resp.FileChanges {
+		if c.Action == extension.ActionUnset {
+			err = shared.UnsetFile(c.Name)
+		} else {
+			err = shared.SetFile(c.Name, c.Path)
+		}
+		if err != nil {
+			return fmt.Errorf("plugin %q: %w", o.plugin, err)
+		}
+	}
 	return resp.Error
 }
 
 func inputOf(shared Shared) extension.Input {
-	in := extension.Input{Values: extension.NewValues(shared.Snapshot())}
+	in := extension.Input{
+		Values: extension.NewValues(shared.Snapshot()),
+		Files:  extension.NewFiles(shared.Dir(), shared.Files()),
+	}
 	if ref, ok := shared.GitRef(); ok {
 		in.GitRef = &ref
 	}

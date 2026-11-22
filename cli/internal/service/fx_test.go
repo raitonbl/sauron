@@ -30,7 +30,7 @@ func TestNewFxOptions(t *testing.T) {
 		fx.Supply(fx.Annotate(noop.NewTracerProvider().Tracer(""), fx.As(new(trace.Tracer)))),
 		fx.NopLogger,
 		fx.Supply(zap.NewNop(), config.Configuration{}),
-		fx.Provide(afero.NewMemMapFs, func() pond.Pool { return pond.NewPool(1) }, func() integration.Initializer { return func(*godog.ScenarioContext) {} }),
+		fx.Provide(afero.NewMemMapFs, func() pond.Pool { return pond.NewPool(1) }, func() integration.Initializer { return func(integration.Feature, *godog.ScenarioContext) {} }),
 		NewFxOptions(),
 		fx.Populate(&executions, &discovery, &exec, &parser),
 	)

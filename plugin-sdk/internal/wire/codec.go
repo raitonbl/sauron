@@ -63,6 +63,18 @@ func EncodeResponse(req Request, resp Response) (*extensionpb.OperationResponse,
 		}
 		out.Changes = append(out.Changes, change)
 	}
+	for i, c := range slices.Concat(req.Files.changes(), resp.FileChanges) {
+		change := &extensionpb.FileChange{Name: c.Name}
+		switch c.Action {
+		case ActionSet:
+			change.Path, change.Action = c.Path, extensionpb.FileChange_ACTION_SET
+		case ActionUnset:
+			change.Action = extensionpb.FileChange_ACTION_UNSET
+		default:
+			return nil, fmt.Errorf("wire: file change %d (%q): no action", i, c.Name)
+		}
+		out.FileChanges = append(out.FileChanges, change)
+	}
 	return out, nil
 }
 
@@ -84,12 +96,27 @@ func DecodeResponse(resp *extensionpb.OperationResponse) (Response, error) {
 		}
 		out.Changes = append(out.Changes, change)
 	}
+	for i, c := range resp.GetFileChanges() {
+		change := FileChange{Name: c.GetName()}
+		switch c.GetAction() {
+		case extensionpb.FileChange_ACTION_SET:
+			change.Path, change.Action = c.GetPath(), ActionSet
+		case extensionpb.FileChange_ACTION_UNSET:
+			change.Action = ActionUnset
+		default:
+			return Response{}, fmt.Errorf("wire: file change %d (%q): unknown action %v", i, c.GetName(), c.GetAction())
+		}
+		out.FileChanges = append(out.FileChanges, change)
+	}
 	return out, nil
 }
 
 func encodeInput(in Input) (*extensionpb.Input, error) {
 	snapshot := in.Values.Snapshot()
-	out := &extensionpb.Input{GitRef: encodeGitRef(in.GitRef), Workflow: encodeWorkflow(in.Workflow)}
+	out := &extensionpb.Input{GitRef: encodeGitRef(in.GitRef), Workflow: encodeWorkflow(in.Workflow), FilesDir: in.Files.Dir()}
+	if files := in.Files.Files(); len(files) > 0 {
+		out.Files = files
+	}
 	if len(snapshot) > 0 {
 		out.Values = make(map[string]*extensionpb.Argument, len(snapshot))
 	}
@@ -107,7 +134,12 @@ func decodeInput(in *extensionpb.Input) Input {
 	for k, v := range in.GetValues() {
 		values[k] = decodeArgument(v)
 	}
-	return Input{Values: NewValues(values), GitRef: decodeGitRef(in.GetGitRef()), Workflow: decodeWorkflow(in.GetWorkflow())}
+	return Input{
+		Values:   NewValues(values),
+		GitRef:   decodeGitRef(in.GetGitRef()),
+		Workflow: decodeWorkflow(in.GetWorkflow()),
+		Files:    NewFiles(in.GetFilesDir(), in.GetFiles()),
+	}
 }
 
 func encodeGitRef(ref *step.GitRef) *extensionpb.GitRef {

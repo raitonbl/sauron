@@ -5,6 +5,8 @@ import (
 
 	"github.com/cucumber/godog"
 	"github.com/stretchr/testify/mock"
+
+	"github.com/delfimarime/sauron/cli/internal/integration"
 )
 
 // MockBasedInitializer is the testify mock of integration.Initializer (the executor's innermost initializer): Initialize
@@ -15,7 +17,7 @@ type MockBasedInitializer struct {
 	mock.Mock
 }
 
-func (m *MockBasedInitializer) Initialize(sc *godog.ScenarioContext) {
+func (m *MockBasedInitializer) Initialize(_ integration.Feature, sc *godog.ScenarioContext) {
 	sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 		return ctx, m.BeforeScenario(ctx, p.Name)
 	})

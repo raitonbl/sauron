@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 
 	"github.com/alitto/pond/v2"
 	"github.com/spf13/afero"
@@ -27,7 +29,7 @@ func newExecutionService(
 	return &executionService{fs: fs, parser: parser, discovery: discovery, executor: exec, pool: pool, cfg: cfg}
 }
 
-func (s *executionService) Run(ctx context.Context, plan ExecutionPlan) (*ExecutionResult, error) {
+func (s *executionService) Run(ctx context.Context, plan ExecutionPlan) (_ *ExecutionResult, err error) {
 	sources, err := s.discovery.Discover(ctx, plan.Path)
 	if err != nil {
 		return nil, fmt.Errorf("execution: %w", err)
@@ -43,6 +45,18 @@ func (s *executionService) Run(ctx context.Context, plan ExecutionPlan) (*Execut
 		features = append(features, feature)
 	}
 
+	// The run's folder holds a folder per feature file, which holds a folder per
+	// scenario: the files the scenarios share with their plugins.
+	root, err := os.MkdirTemp("", "sauron-*")
+	if err != nil {
+		return nil, fmt.Errorf("execution: run dir: %w", err)
+	}
+	defer func() {
+		if rmErr := os.RemoveAll(root); rmErr != nil {
+			err = errors.Join(err, fmt.Errorf("execution: remove run dir: %w", rmErr))
+		}
+	}()
+
 	var logs scenarioLogs
 	if plan.LogDir != "" {
 		logs = newDirectoryLogs(s.fs, plan.LogDir)
@@ -57,9 +71,10 @@ func (s *executionService) Run(ctx context.Context, plan ExecutionPlan) (*Execut
 	for i, feature := range features {
 		wg.SubmitErr(func() error {
 			report, err := s.executor.Execute(ctx, batch{
-				Logs:     logs,
-				Features: []Feature{feature},
-				Timeout:  s.cfg.Execution.ScenarioTimeout,
+				Logs:    logs,
+				Feature: feature,
+				Root:    root,
+				Timeout: s.cfg.Execution.ScenarioTimeout,
 			})
 			if err != nil {
 				return fmt.Errorf("%s: %w", feature.Source.Path, err)
