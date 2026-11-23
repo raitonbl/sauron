@@ -149,6 +149,32 @@ func TestHostRead(t *testing.T) {
 	}
 }
 
+func TestHostReadFailures(t *testing.T) {
+	tests := []struct {
+		name    string
+		err     error
+		wantErr error
+	}{
+		{name: "a file that does not exist", err: gl.ErrNotFound, wantErr: lifecycle.ErrFileNotFound},
+		{name: "a server error", err: errGitLab, wantErr: errGitLab},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			r, tc := newRepository(t)
+			tc.MockRepositoryFiles.EXPECT().GetFile(testProject.ID, "VERSION", gomock.Any(), gomock.Any()).
+				Return(nil, &gl.Response{}, tt.err)
+
+			// Act
+			_, err := host{r}.Read(t.Context(), "VERSION", "develop")
+
+			// Assert
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, errors.Is(tt.err, gl.ErrNotFound), errors.Is(err, lifecycle.ErrFileNotFound))
+		})
+	}
+}
+
 func TestHostReadRejectsBadBase64(t *testing.T) {
 	// Arrange
 	r, tc := newRepository(t)

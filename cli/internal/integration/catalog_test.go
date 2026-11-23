@@ -28,9 +28,6 @@ var (
 	replicas = map[string]config.Type{"replicas": {Type: config.TypeInteger, Maximum: new(5.0)}}
 )
 
-//go:fix inline
-func ptr[T any](v T) *T { return new(v) }
-
 // typesOf are the runtime.Types of cfg, as the graph builds them.
 func typesOf(t *testing.T, cfg config.Configuration) runtime.Types {
 	t.Helper()

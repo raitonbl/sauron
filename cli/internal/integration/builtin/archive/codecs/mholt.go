@@ -11,7 +11,6 @@ import (
 	"github.com/klauspost/compress/zstd"
 	mholt "github.com/mholt/archives"
 	fastxz "github.com/mikelolasagasti/xz"
-
 )
 
 const (

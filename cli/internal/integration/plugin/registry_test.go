@@ -119,9 +119,6 @@ func TestNewGrpcRegistry(t *testing.T) {
 	}
 }
 
-//go:fix inline
-func ptr[T any](v T) *T { return new(v) }
-
 // started returns a registry whose plugins, by name, launch as exts, but those
 // launchErr fails, each with the settings {name: <name>}.
 func started(t *testing.T, exts map[string]*MockBasedExtension, launchErr map[string]error) *GrpcRegistry {

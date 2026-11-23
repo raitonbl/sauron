@@ -197,32 +197,53 @@ func TestHostOpenMergeRequest(t *testing.T) {
 
 func TestHostRead(t *testing.T) {
 	tests := []struct {
-		name    string
-		body    any
-		want    lifecycle.File
-		wantErr error
+		name     string
+		status   int
+		body     any
+		want     lifecycle.File
+		wantErr  error
+		wantFail bool
 	}{
 		{
 			name: "a file",
 			body: map[string]any{"type": "file", "path": "VERSION", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte("1.0.0"))},
 			want: lifecycle.File{Exists: true, Content: "1.0.0"},
 		},
-		{name: "a directory", body: []map[string]any{{"type": "file", "path": "VERSION/a"}}, wantErr: lifecycle.ErrNotAFile},
+		{name: "a directory", body: []map[string]any{{"type": "file", "path": "VERSION/a"}}, wantErr: lifecycle.ErrNotAFile, wantFail: true},
+		{name: "a file that does not exist", status: http.StatusNotFound, body: map[string]any{"message": "Not Found"}, wantErr: lifecycle.ErrFileNotFound},
+		{name: "a server error", status: http.StatusBadGateway, body: map[string]any{"message": "bad gateway"}, wantFail: true},
+		{
+			name:     "a file too large for its content to come with it",
+			body:     map[string]any{"type": "file", "path": "VERSION", "encoding": "none", "content": ""},
+			wantFail: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			r, f := newRepository(t)
+			status := tt.status
+			if status == 0 {
+				status = http.StatusOK
+			}
 			f.handle("GET", "/contents/VERSION", func(w http.ResponseWriter, req *http.Request) {
 				assert.Equal(t, "develop", req.URL.Query().Get("ref"))
-				reply(w, http.StatusOK, tt.body)
+				reply(w, status, tt.body)
 			})
 
 			// Act
 			got, err := host{r}.Read(t.Context(), "VERSION", "develop")
 
 			// Assert
-			require.ErrorIs(t, err, tt.wantErr)
+			switch {
+			case tt.wantFail:
+				require.Error(t, err)
+				assert.NotErrorIs(t, err, lifecycle.ErrFileNotFound)
+			case tt.wantErr != nil:
+				require.ErrorIs(t, err, tt.wantErr)
+			default:
+				require.NoError(t, err)
+			}
 			assert.Equal(t, tt.want, got)
 		})
 	}

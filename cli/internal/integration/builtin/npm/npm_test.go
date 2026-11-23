@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
@@ -133,7 +134,7 @@ func (fetcher) DownloadAuthorized(ctx context.Context, url, authorization string
 }
 
 // newTestRegistry reads packuments through dl, or over HTTP when it is nil.
-func newTestRegistry(t *testing.T, cfg config.Registry, servers map[string]config.Server, dl downloader, url string) *Registry {
+func newTestRegistry(t *testing.T, cfg config.NpmRegistry, servers map[string]config.Server, dl downloader, url string) *Registry {
 	t.Helper()
 	t.Setenv("NPM_CONFIG_USERCONFIG", "/home/.npmrc")
 	if url != "" {
@@ -142,7 +143,7 @@ func newTestRegistry(t *testing.T, cfg config.Registry, servers map[string]confi
 	if dl == nil {
 		dl = fetcher{}
 	}
-	r, err := New(cfg, servers, dl, afero.NewMemMapFs())
+	r, err := New(cfg, servers, dl, afero.NewMemMapFs(), zap.NewNop())
 	require.NoError(t, err)
 	return r
 }
@@ -213,7 +214,7 @@ func TestRegistryResolve(t *testing.T) {
 			// Arrange
 			srv := newRegistry(t)
 			srv.packuments = tt.packuments(srv.URL)
-			r := newTestRegistry(t, config.Registry{}, nil, nil, srv.URL)
+			r := newTestRegistry(t, config.NpmRegistry{}, nil, nil, srv.URL)
 
 			// Act
 			got, err := r.Resolve(t.Context(), tt.coordinate)
@@ -257,7 +258,7 @@ func TestResolvedVerify(t *testing.T) {
 			srv := newRegistry(t)
 			tt.dist.Tarball = srv.URL + "/tool.tgz"
 			srv.packuments["/tool"] = map[string]dist{"1.0.0": tt.dist}
-			r := newTestRegistry(t, config.Registry{}, nil, nil, srv.URL)
+			r := newTestRegistry(t, config.NpmRegistry{}, nil, nil, srv.URL)
 			got, err := r.Resolve(t.Context(), "tool@1.0.0")
 			require.NoError(t, err)
 			require.NotNil(t, got.Verify)
@@ -280,7 +281,7 @@ func TestRegistryResolveSendsCredentials(t *testing.T) {
 	fs := afero.NewMemMapFs()
 	host := srv.Listener.Addr().String()
 	require.NoError(t, afero.WriteFile(fs, "/home/.npmrc", []byte("registry="+srv.URL+"/\n//"+host+"/:_authToken=tok\n"), 0o600))
-	r, err := New(config.Registry{}, nil, fetcher{}, fs)
+	r, err := New(config.NpmRegistry{}, nil, fetcher{}, fs, zap.NewNop())
 	require.NoError(t, err)
 
 	// Act
@@ -317,7 +318,7 @@ func TestRegistryResolveThroughAServer(t *testing.T) {
 			dl.On("DownloadAuthorized", mock.Anything, "https://npm.example.com/repo/@acme%2Ftool", "", mock.Anything, mock.Anything).
 				Run(func(args mock.Arguments) { _, _ = io.WriteString(args.Get(4).(io.Writer), tt.body) }).
 				Return(tt.err)
-			r := newTestRegistry(t, config.Registry{Server: "internal"}, servers, dl, "")
+			r := newTestRegistry(t, config.NpmRegistry{Server: "internal"}, servers, dl, "")
 
 			// Act
 			got, err := r.Resolve(t.Context(), tt.coord)
@@ -338,7 +339,7 @@ func TestRegistryResolveThroughAServer(t *testing.T) {
 
 func TestNewRefusesAnUnknownServer(t *testing.T) {
 	// Act
-	_, err := New(config.Registry{Server: "ghost"}, nil, nil, afero.NewMemMapFs())
+	_, err := New(config.NpmRegistry{Server: "ghost"}, nil, nil, afero.NewMemMapFs(), zap.NewNop())
 
 	// Assert
 	require.Error(t, err)
@@ -355,7 +356,7 @@ func TestRegistryResolveReadsTheNpmrcPackumentThroughTheDownloader(t *testing.T)
 	dl.On("DownloadAuthorized", mock.Anything, "https://npm.example.com/repo/@acme%2Ftool", "Bearer tok", accept, mock.Anything).
 		Run(func(args mock.Arguments) { _, _ = io.WriteString(args.Get(4).(io.Writer), body) }).
 		Return(nil)
-	r, err := New(config.Registry{}, nil, dl, fs)
+	r, err := New(config.NpmRegistry{}, nil, dl, fs, zap.NewNop())
 	require.NoError(t, err)
 
 	// Act
@@ -367,6 +368,42 @@ func TestRegistryResolveReadsTheNpmrcPackumentThroughTheDownloader(t *testing.T)
 	dl.AssertExpectations(t)
 }
 
+func TestRegistryResolveUsesTheCredentialOfThePackagesScope(t *testing.T) {
+	// Arrange
+	fs := afero.NewMemMapFs()
+	require.NoError(t, afero.WriteFile(fs, "/home/.yarnrc.yml", []byte("npmRegistryServer: \"https://npm.example.com/\"\nnpmAuthToken: corp\nnpmScopes:\n  oss:\n    npmAuthToken: oss\n"), 0o600))
+	t.Setenv("NPM_CONFIG_USERCONFIG", "/home/.npmrc")
+	t.Setenv("HOME", "/home")
+	body := `{"versions":{"1.0.0":{"dist":{"tarball":"https://npm.example.com/tool.tgz"}}}}`
+	tests := []struct {
+		name       string
+		coordinate string
+		url        string
+		want       string
+	}{
+		{name: "a scoped package", coordinate: "@oss/tool@1.0.0", url: "https://npm.example.com/@oss%2Ftool", want: "Bearer oss"},
+		{name: "an unscoped package", coordinate: "tool@1.0.0", url: "https://npm.example.com/tool", want: "Bearer corp"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dl := new(MockBasedDownloader)
+			dl.On("DownloadAuthorized", mock.Anything, tt.url, tt.want, mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) { _, _ = io.WriteString(args.Get(4).(io.Writer), body) }).
+				Return(nil)
+			r, err := New(config.NpmRegistry{Client: config.ClientYarn}, nil, dl, fs, zap.NewNop())
+			require.NoError(t, err)
+
+			// Act
+			got, err := r.Resolve(t.Context(), tt.coordinate)
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got.Authorization)
+			dl.AssertExpectations(t)
+		})
+	}
+}
+
 func TestRegistryResolveRefusesAPackumentOverTheLimitOnEitherBranch(t *testing.T) {
 	// Arrange
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -376,10 +413,10 @@ func TestRegistryResolveRefusesAPackumentOverTheLimitOnEitherBranch(t *testing.T
 	servers := map[string]config.Server{"internal": {URL: srv.URL}}
 	tests := []struct {
 		name string
-		cfg  config.Registry
+		cfg  config.NpmRegistry
 	}{
-		{name: "an http.servers entry", cfg: config.Registry{Server: "internal"}},
-		{name: ".npmrc", cfg: config.Registry{}},
+		{name: "an http.servers entry", cfg: config.NpmRegistry{Registry: config.Registry{Server: "internal"}}},
+		{name: ".npmrc", cfg: config.NpmRegistry{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -393,4 +430,52 @@ func TestRegistryResolveRefusesAPackumentOverTheLimitOnEitherBranch(t *testing.T
 			assert.ErrorContains(t, err, "larger than")
 		})
 	}
+}
+
+func TestRegistryServerWinsOverEveryFile(t *testing.T) {
+	// Arrange
+	fs := hostFiles(t, map[string]string{
+		"/home/.npmrc":      "registry=https://npmrc.example.com/\n//npm.example.com/repo/:_authToken=npmrc\n",
+		"/home/.yarnrc.yml": "npmRegistryServer: \"https://berry.example.com/\"\nnpmAuthToken: berry\n",
+	})
+	body := `{"versions":{"1.0.0":{"dist":{"tarball":"https://npm.example.com/repo/tool.tgz"}}}}`
+	dl := new(MockBasedDownloader)
+	dl.On("DownloadAuthorized", mock.Anything, "https://npm.example.com/repo/tool", "", mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) { _, _ = io.WriteString(args.Get(4).(io.Writer), body) }).
+		Return(nil)
+	cfg := config.NpmRegistry{Server: "internal", Client: config.ClientAuto}
+	servers := map[string]config.Server{"internal": {URL: "https://npm.example.com/repo/"}}
+	r, err := New(cfg, servers, dl, fs, zap.NewNop())
+	require.NoError(t, err)
+
+	// Act
+	got, err := r.Resolve(t.Context(), "tool@1.0.0")
+
+	// Assert
+	require.NoError(t, err)
+	assert.Empty(t, got.Authorization)
+	dl.AssertExpectations(t)
+}
+
+func TestRegistryResolveReadsTheClientsFiles(t *testing.T) {
+	// Arrange
+	fs := hostFiles(t, map[string]string{
+		"/home/.yarnrc.yml": "npmRegistryServer: \"https://npm.example.com/repo\"\nnpmRegistries:\n  \"//npm.example.com/repo\":\n    npmAuthToken: berry\n",
+	})
+	accept := []service.Header{{Name: "Accept", Value: "application/vnd.npm.install-v1+json"}}
+	body := `{"versions":{"1.0.0":{"dist":{"tarball":"https://npm.example.com/repo/tool.tgz"}}}}`
+	dl := new(MockBasedDownloader)
+	dl.On("DownloadAuthorized", mock.Anything, "https://npm.example.com/repo/tool", "Bearer berry", accept, mock.Anything).
+		Run(func(args mock.Arguments) { _, _ = io.WriteString(args.Get(4).(io.Writer), body) }).
+		Return(nil)
+	r, err := New(config.NpmRegistry{Client: config.ClientYarn}, nil, dl, fs, zap.NewNop())
+	require.NoError(t, err)
+
+	// Act
+	got, err := r.Resolve(t.Context(), "tool@1.0.0")
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, "Bearer berry", got.Authorization)
+	dl.AssertExpectations(t)
 }

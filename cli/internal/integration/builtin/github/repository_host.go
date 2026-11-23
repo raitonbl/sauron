@@ -62,7 +62,10 @@ func (h host) closePullRequest(owner, name string, number int) func(context.Cont
 }
 
 func (h host) Read(ctx context.Context, path, ref string) (lifecycle.File, error) {
-	f, _, _, err := h.r.client.Repositories.GetContents(ctx, h.r.state.owner, h.r.state.name, path, &gh.RepositoryContentGetOptions{Ref: ref})
+	f, _, resp, err := h.r.client.Repositories.GetContents(ctx, h.r.state.owner, h.r.state.name, path, &gh.RepositoryContentGetOptions{Ref: ref})
+	if isNotFound(resp, err) {
+		return lifecycle.File{}, fmt.Errorf("file %q on %q: %w", path, ref, lifecycle.ErrFileNotFound)
+	}
 	if err != nil {
 		return lifecycle.File{}, fmt.Errorf("file %q on %q: %w", path, ref, err)
 	}

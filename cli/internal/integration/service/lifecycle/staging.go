@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -68,28 +69,64 @@ func (w *Worktree) VersionIsStaged(ctx context.Context, eco service.Ecosystem, p
 	return ctx, w.stageVersion(ctx, e, path, version)
 }
 
-// stageVersion stages the manifest at path with its version set by e. The manifest
-// must exist: it is read as staged, or else from the branch.
-func (w *Worktree) stageVersion(ctx context.Context, e ManifestEditor, path, version string) error {
+// stageVersion stages the manifest at manifest with its version set by e, and each
+// companion file of e that exists beside it. The manifest must exist; either is read as
+// staged, or else from the branch. Nothing is staged unless every edit succeeds.
+func (w *Worktree) stageVersion(ctx context.Context, e ManifestEditor, manifest, version string) error {
 	ref, err := w.stagingRef()
 	if err != nil {
 		return err
 	}
-	c, ok := w.staged(path)
+	changes, err := w.edits(ctx, e, manifest, ref, version, true)
+	if err != nil {
+		return err
+	}
+	for _, c := range changes {
+		w.withChange(c)
+	}
+	return nil
+}
+
+// edits returns the changes that set version in the file at p with e, then in the files
+// of e's companions. An optional file that does not exist is skipped, with its companions.
+func (w *Worktree) edits(ctx context.Context, e ManifestEditor, p, ref, version string, required bool) ([]Change, error) {
+	c, ok, err := w.load(ctx, p, ref, required)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %s: %w", w.cfg.Prefix, e.Name, err)
+	}
 	if !ok {
-		f, err := w.host.Read(ctx, path, ref)
-		if err != nil {
-			return fmt.Errorf("%s: %s: %w", w.cfg.Prefix, e.Name, err)
-		}
-		c = Change{Path: path, Content: f.Content, Exists: true, Version: f.Version}
+		return nil, nil
 	}
 	edited, err := e.Edit([]byte(c.Content), version)
 	if err != nil {
-		return fmt.Errorf("%s: %s in %q: %w", w.cfg.Prefix, e.Name, path, err)
+		return nil, fmt.Errorf("%s: %s in %q: %w", w.cfg.Prefix, e.Name, p, err)
 	}
 	c.Content = string(edited)
-	w.withChange(c)
-	return nil
+	changes := []Change{c}
+	for _, o := range e.Companions {
+		more, err := w.edits(ctx, o, beside(p, o.Path), ref, version, false)
+		if err != nil {
+			return nil, err
+		}
+		changes = append(changes, more...)
+	}
+	return changes, nil
+}
+
+// load returns the file at p as staged, or else as read from ref. A file the host cannot
+// read is an error, unless it is not required and the host says it does not exist.
+func (w *Worktree) load(ctx context.Context, p, ref string, required bool) (Change, bool, error) {
+	if c, ok := w.staged(p); ok {
+		return c, true, nil
+	}
+	f, err := w.host.Read(ctx, p, ref)
+	if err != nil {
+		if !required && errors.Is(err, ErrFileNotFound) {
+			return Change{}, false, nil
+		}
+		return Change{}, false, err //nolint:wrapcheck // the host's own error, already prefixed
+	}
+	return Change{Path: p, Content: f.Content, Exists: true, Version: f.Version}, true, nil
 }
 
 // stagingRef is the ref staged files are read from.

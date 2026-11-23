@@ -193,6 +193,7 @@ func newFs(t *testing.T) afero.Fs {
       pull_wait: 5m
     npm:
       server: npm_internal
+      client: pnpm
     container:
       provider: podman
       pull_wait: 2m
@@ -520,7 +521,7 @@ func TestLoad(t *testing.T) {
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, Registries{
 					Maven:     Registry{PullWait: time.Minute},
-					Npm:       Registry{PullWait: time.Minute},
+					Npm:       NpmRegistry{Registry: Registry{PullWait: time.Minute}, Client: ClientAuto},
 					Container: ContainerRegistry{Provider: ProviderDocker, PullWait: time.Minute, Platform: "linux/" + runtime.GOARCH},
 				}, cfg.Registries)
 				assert.Equal(t, Commands{Environment: []string{}, MaxOutput: 1 << 20}, cfg.Execution.Commands)
@@ -532,7 +533,7 @@ func TestLoad(t *testing.T) {
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, Registries{
 					Maven:     Registry{Server: "nexus", PullWait: 5 * time.Minute},
-					Npm:       Registry{Server: "npm_internal", PullWait: time.Minute},
+					Npm:       NpmRegistry{Registry: Registry{Server: "npm_internal", PullWait: time.Minute}, Client: ClientPnpm},
 					Container: ContainerRegistry{Provider: ProviderPodman, PullWait: 2 * time.Minute, Platform: "linux/arm64"},
 				}, cfg.Registries)
 				assert.Equal(t, Commands{Environment: []string{"JAVA_HOME"}, MaxOutput: 2 << 20}, cfg.Execution.Commands)
@@ -564,6 +565,10 @@ func TestLoad(t *testing.T) {
 			},
 		},
 		{name: "a registry server not declared", opts: []Option{WithOverrides("registries.maven.server=nexus")}, wantErr: `config: invalid: registries.maven.server "nexus": not a server of http.servers`},
+		{name: "the npm client from the environment", env: map[string]string{"SAURON_REGISTRIES_NPM_CLIENT": "yarn"}, want: func(t *testing.T, cfg Configuration) {
+			assert.Equal(t, ClientYarn, cfg.Registries.Npm.Client)
+		}},
+		{name: "another npm client", opts: []Option{WithOverrides("registries.npm.client=bun")}, wantErr: `config: invalid: registries.npm.client "bun" is not auto, npm, pnpm or yarn`},
 		{name: "another container provider", opts: []Option{WithOverrides("registries.container.provider=nerdctl")}, wantErr: `config: invalid: registries.container.provider "nerdctl" is not docker or podman`},
 		{name: "a variable of Sauron's own passed to commands", opts: []Option{WithOverrides("execution.commands.environment=SAURON_REPOSITORY_TOKEN")}, wantErr: `config: invalid: execution.commands.environment "SAURON_REPOSITORY_TOKEN": a SAURON_ variable is never passed to a command`},
 		{name: "a maven server with no settings.xml id", opts: []Option{WithFile(registriesFile), WithOverrides("http.servers.nexus.security.server=")}, wantErr: `config: invalid: http.servers "nexus": security maven needs server`},

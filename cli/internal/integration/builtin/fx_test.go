@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
+	"go.uber.org/zap"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/argo"
@@ -49,7 +50,7 @@ func TestNewFxOptions(t *testing.T) {
 			// Act
 			app := fx.New(
 				fx.NopLogger,
-				fx.Supply(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, fx.Annotate(afero.NewMemMapFs(), fx.As(new(afero.Fs)))),
+				fx.Supply(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, zap.NewNop(), fx.Annotate(afero.NewMemMapFs(), fx.As(new(afero.Fs)))),
 				NewFxOptions(),
 				fx.Populate(&drivers, &tools),
 			)

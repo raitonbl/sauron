@@ -171,6 +171,8 @@ spec:
       description: How long a Maven package the registry does not have yet is waited for, as a duration.
     - path: .Config.registries.maven.server
       description: The http.servers entry that is the Maven registry; empty for Maven Central.
+    - path: .Config.registries.npm.client
+      description: 'Whose configuration files the npm registry and its credentials are read from: auto, npm, pnpm or yarn.'
     - path: .Config.registries.npm.pull_wait
       description: How long an npm package the registry does not have yet is waited for, as a duration.
     - path: .Config.registries.npm.server
@@ -209,6 +211,8 @@ spec:
       description: How long a Maven package the registry does not have yet is waited for, as a duration.
     - path: .Configuration.registries.maven.server
       description: The http.servers entry that is the Maven registry; empty for Maven Central.
+    - path: .Configuration.registries.npm.client
+      description: 'Whose configuration files the npm registry and its credentials are read from: auto, npm, pnpm or yarn.'
     - path: .Configuration.registries.npm.pull_wait
       description: How long an npm package the registry does not have yet is waited for, as a duration.
     - path: .Configuration.registries.npm.server
@@ -363,7 +367,7 @@ spec:
           type: int
     - keyword: Given
       text: the npm package version in "{string}" is staged as "{string}"
-      description: Sets the version of the package.json at the path and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.
+      description: Sets the version of the package.json at the path and stages the file for the scenario's one commit, leaving the rest unchanged. The package-lock.json or npm-shrinkwrap.json beside it, when present, gets the same version and is staged with it. The file must exist on the branch, which must be named first.
       example: the npm package version in "packages/web/package.json" is staged as "1.4.0"
       source: core
       parameters:
@@ -373,7 +377,7 @@ spec:
           type: string
     - keyword: Given
       text: the npm package version is staged as "{string}"
-      description: Sets the version of the root package.json and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.
+      description: Sets the version of the root package.json and stages the file for the scenario's one commit, leaving the rest unchanged. The package-lock.json or npm-shrinkwrap.json beside it, when present, gets the same version and is staged with it. The file must exist on the branch, which must be named first.
       example: the npm package version is staged as "1.4.0"
       source: core
       parameters:

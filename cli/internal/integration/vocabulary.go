@@ -115,7 +115,7 @@ var (
 	sentenceNpmPackageVersionIsStagedAs = sentence{
 		text:        `the npm package version is staged as "{string}"`,
 		keyword:     keywordGiven,
-		description: "Sets the version of the root package.json and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.",
+		description: "Sets the version of the root package.json and stages the file for the scenario's one commit, leaving the rest unchanged. The package-lock.json or npm-shrinkwrap.json beside it, when present, gets the same version and is staged with it. The file must exist on the branch, which must be named first.",
 		example:     `the npm package version is staged as "1.4.0"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(versionIsStaged(s.Driver, service.EcosystemNPM)) },
 	}
@@ -123,7 +123,7 @@ var (
 	sentenceNpmPackageVersionInIsStagedAs = sentence{
 		text:        `the npm package version in "{string}" is staged as "{string}"`,
 		keyword:     keywordGiven,
-		description: "Sets the version of the package.json at the path and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.",
+		description: "Sets the version of the package.json at the path and stages the file for the scenario's one commit, leaving the rest unchanged. The package-lock.json or npm-shrinkwrap.json beside it, when present, gets the same version and is staged with it. The file must exist on the branch, which must be named first.",
 		example:     `the npm package version in "packages/web/package.json" is staged as "1.4.0"`,
 		bind: func(s Scope) runtime.Invoker {
 			return runtime.Method(versionInIsStaged(s.Driver, service.EcosystemNPM))

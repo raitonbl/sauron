@@ -105,9 +105,6 @@ func TestNewTypesHasTheBlocks(t *testing.T) {
 	}
 }
 
-//go:fix inline
-func ptr[T any](v T) *T { return new(v) }
-
 func TestNewTypesCustom(t *testing.T) {
 	tests := []struct {
 		name       string

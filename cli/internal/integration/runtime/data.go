@@ -130,6 +130,7 @@ var dynamicValueDescriptions = map[string]string{
 	".Configuration.registries.maven.pull_wait":               "How long a Maven package the registry does not have yet is waited for, as a duration.",
 	".Configuration.registries.npm.server":                    "The http.servers entry that is the npm registry; empty for the one ~/.npmrc names, else registry.npmjs.org.",
 	".Configuration.registries.npm.pull_wait":                 "How long an npm package the registry does not have yet is waited for, as a duration.",
+	".Configuration.registries.npm.client":                    "Whose configuration files the npm registry and its credentials are read from: auto, npm, pnpm or yarn.",
 	".Configuration.registries.container.provider":            "The CLI containers run with: docker or podman.",
 	".Configuration.registries.container.pull_wait":           "How long an image the registry does not have yet is waited for, as a duration.",
 	".Configuration.registries.container.platform":            "The os/arch an image's labels are read for.",

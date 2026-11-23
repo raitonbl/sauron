@@ -31,6 +31,7 @@ var defaults = map[string]any{
 	"registries.maven.pull_wait":               "1m",
 	"registries.npm.server":                    "",
 	"registries.npm.pull_wait":                 "1m",
+	"registries.npm.client":                    ClientAuto,
 	"registries.container.provider":            ProviderDocker,
 	"registries.container.pull_wait":           "1m",
 	"registries.container.platform":            "linux/" + runtime.GOARCH,

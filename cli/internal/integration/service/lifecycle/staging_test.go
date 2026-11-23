@@ -110,8 +110,6 @@ func TestWorktreeVersionIsStaged(t *testing.T) {
 		read     string
 		want     string
 	}{
-		{name: "the npm package version", eco: service.EcosystemNPM, readPath: "package.json", version: "2.0.0", read: stagedPackageJSON, want: `{"name": "web", "version": "2.0.0"}`},
-		{name: "the npm package version in a path", eco: service.EcosystemNPM, path: "web/package.json", readPath: "web/package.json", version: "2.0.0", read: stagedPackageJSON, want: `{"name": "web", "version": "2.0.0"}`},
 		{name: "the maven project version", eco: service.EcosystemMaven, readPath: "pom.xml", version: "2.0.0", read: "<project><version>1.0.0</version></project>", want: "<project><version>2.0.0</version></project>"},
 		{name: "the maven project version in a path", eco: service.EcosystemMaven, path: "core/pom.xml", readPath: "core/pom.xml", version: "2.0.0", read: "<project><version>1.0.0</version></project>", want: "<project><version>2.0.0</version></project>"},
 		{name: "the go version", eco: service.EcosystemGo, readPath: "go.mod", version: "1.24", read: "module m\n\ngo 1.22\n", want: "module m\n\ngo 1.24\n"},
@@ -134,6 +132,144 @@ func TestWorktreeVersionIsStaged(t *testing.T) {
 			assert.Equal(t, ctx, got)
 			require.NoError(t, err)
 			assert.Equal(t, []Change{{Path: tt.readPath, Content: tt.want, Exists: true, Version: "c1"}}, w.changes)
+		})
+	}
+}
+
+const (
+	lockfileV3  = "{\n  \"name\": \"web\",\n  \"version\": \"1.0.0\",\n  \"lockfileVersion\": 3,\n  \"packages\": {\n    \"\": {\n      \"name\": \"web\",\n      \"version\": \"1.0.0\"\n    },\n    \"node_modules/dep\": {\n      \"version\": \"1.0.0\"\n    }\n  }\n}\n"
+	lockfileV3b = "{\n  \"name\": \"web\",\n  \"version\": \"2.0.0\",\n  \"lockfileVersion\": 3,\n  \"packages\": {\n    \"\": {\n      \"name\": \"web\",\n      \"version\": \"2.0.0\"\n    },\n    \"node_modules/dep\": {\n      \"version\": \"1.0.0\"\n    }\n  }\n}\n"
+	lockfileV1  = "{\n  \"name\": \"web\",\n  \"version\": \"1.0.0\",\n  \"lockfileVersion\": 1,\n  \"dependencies\": {\n    \"dep\": { \"version\": \"1.0.0\" }\n  }\n}\n"
+	lockfileV1b = "{\n  \"name\": \"web\",\n  \"version\": \"2.0.0\",\n  \"lockfileVersion\": 1,\n  \"dependencies\": {\n    \"dep\": { \"version\": \"1.0.0\" }\n  }\n}\n"
+)
+
+func TestWorktreeVersionIsStagedNPM(t *testing.T) {
+	const packageJSON2 = `{"name": "web", "version": "2.0.0"}`
+	tests := []struct {
+		name      string
+		path      string
+		files     map[string]string
+		untouched []string
+		want      []Change
+	}{
+		{
+			name: "no lockfile", files: map[string]string{"package.json": stagedPackageJSON},
+			want: []Change{{Path: "package.json", Content: packageJSON2, Exists: true, Version: "c1"}},
+		},
+		{
+			name: "a v3 lockfile in the same commit", files: map[string]string{"package.json": stagedPackageJSON, "package-lock.json": lockfileV3},
+			want: []Change{
+				{Path: "package.json", Content: packageJSON2, Exists: true, Version: "c1"},
+				{Path: "package-lock.json", Content: lockfileV3b, Exists: true, Version: "c1"},
+			},
+		},
+		{
+			name: "a v1 lockfile", files: map[string]string{"package.json": stagedPackageJSON, "package-lock.json": lockfileV1},
+			want: []Change{
+				{Path: "package.json", Content: packageJSON2, Exists: true, Version: "c1"},
+				{Path: "package-lock.json", Content: lockfileV1b, Exists: true, Version: "c1"},
+			},
+		},
+		{
+			name: "a shrinkwrap", files: map[string]string{"package.json": stagedPackageJSON, "npm-shrinkwrap.json": lockfileV3},
+			want: []Change{
+				{Path: "package.json", Content: packageJSON2, Exists: true, Version: "c1"},
+				{Path: "npm-shrinkwrap.json", Content: lockfileV3b, Exists: true, Version: "c1"},
+			},
+		},
+		{
+			name: "a lockfile and a shrinkwrap", files: map[string]string{"package.json": stagedPackageJSON, "package-lock.json": lockfileV3, "npm-shrinkwrap.json": lockfileV1},
+			want: []Change{
+				{Path: "package.json", Content: packageJSON2, Exists: true, Version: "c1"},
+				{Path: "package-lock.json", Content: lockfileV3b, Exists: true, Version: "c1"},
+				{Path: "npm-shrinkwrap.json", Content: lockfileV1b, Exists: true, Version: "c1"},
+			},
+		},
+		{
+			name: "a path in a subfolder", path: "web/package.json", files: map[string]string{"web/package.json": stagedPackageJSON, "web/package-lock.json": lockfileV3},
+			untouched: []string{"package-lock.json"},
+			want: []Change{
+				{Path: "web/package.json", Content: packageJSON2, Exists: true, Version: "c1"},
+				{Path: "web/package-lock.json", Content: lockfileV3b, Exists: true, Version: "c1"},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			w, h := newWorktree(t)
+			onBranch(w, "develop")
+			for _, p := range []string{"package.json", "package-lock.json", "npm-shrinkwrap.json", "web/package.json", "web/package-lock.json", "web/npm-shrinkwrap.json"} {
+				if content, ok := tt.files[p]; ok {
+					h.On("Read", mock.Anything, p, "develop").Return(File{Exists: true, Content: content, Version: "c1"}, nil)
+					continue
+				}
+				h.On("Read", mock.Anything, p, "develop").Return(nil, ErrFileNotFound).Maybe()
+			}
+
+			// Act
+			_, err := w.VersionIsStaged(t.Context(), service.EcosystemNPM, tt.path, "2.0.0")
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, w.changes)
+			for _, p := range tt.untouched {
+				h.AssertNotCalled(t, "Read", mock.Anything, p, "develop")
+			}
+		})
+	}
+}
+
+func TestWorktreeNPMLockfileBuildsOnWhatIsStaged(t *testing.T) {
+	// Arrange
+	w, h := newWorktree(t)
+	onBranch(w, "develop")
+	w.changes = []Change{{Path: "package-lock.json", Content: lockfileV3, Exists: true, Version: "c0"}}
+	h.On("Read", mock.Anything, "package.json", "develop").Return(File{Exists: true, Content: stagedPackageJSON, Version: "c1"}, nil)
+	h.On("Read", mock.Anything, "npm-shrinkwrap.json", "develop").Return(nil, ErrFileNotFound)
+
+	// Act
+	_, err := w.VersionIsStaged(t.Context(), service.EcosystemNPM, "", "2.0.0")
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, []Change{
+		{Path: "package-lock.json", Content: lockfileV3b, Exists: true, Version: "c0"},
+		{Path: "package.json", Content: `{"name": "web", "version": "2.0.0"}`, Exists: true, Version: "c1"},
+	}, w.changes)
+}
+
+func TestWorktreeNPMLockfileRejections(t *testing.T) {
+	tests := []struct {
+		name     string
+		lockfile string
+		hostFail bool
+		wantErr  error
+	}{
+		{name: "not JSON", lockfile: "{", wantErr: ErrInvalidManifest},
+		{name: "a root version that is not a string", lockfile: `{"version": 1}`, wantErr: ErrInvalidManifest},
+		{name: "a package root version that is not a string", lockfile: `{"packages": {"": {"version": 1}}}`, wantErr: ErrInvalidManifest},
+		{name: "a host that fails to read it", hostFail: true, wantErr: errHost},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			w, h := newWorktree(t)
+			onBranch(w, "develop")
+			h.On("Read", mock.Anything, "package.json", "develop").Return(File{Exists: true, Content: stagedPackageJSON}, nil)
+			if tt.hostFail {
+				h.On("Read", mock.Anything, "package-lock.json", "develop").Return(nil, errHost)
+			} else {
+				h.On("Read", mock.Anything, "package-lock.json", "develop").Return(File{Exists: true, Content: tt.lockfile}, nil)
+				h.On("Read", mock.Anything, "npm-shrinkwrap.json", "develop").Return(nil, ErrFileNotFound).Maybe()
+			}
+
+			// Act
+			_, err := w.VersionIsStaged(t.Context(), service.EcosystemNPM, "", "2.0.0")
+
+			// Assert
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Empty(t, w.changes, "package.json is not staged without its lockfile")
 		})
 	}
 }

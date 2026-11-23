@@ -72,6 +72,9 @@ func (h host) closeMergeRequest(project, iid int64) func(context.Context) error 
 
 func (h host) Read(ctx context.Context, path, ref string) (lifecycle.File, error) {
 	f, _, err := h.r.client.RepositoryFiles.GetFile(h.r.state.project.ID, path, &gl.GetFileOptions{Ref: new(ref)}, gl.WithContext(ctx))
+	if errors.Is(err, gl.ErrNotFound) {
+		return lifecycle.File{}, fmt.Errorf("file %q on %q: %w", path, ref, lifecycle.ErrFileNotFound)
+	}
 	if err != nil {
 		return lifecycle.File{}, fmt.Errorf("file %q on %q: %w", path, ref, err)
 	}

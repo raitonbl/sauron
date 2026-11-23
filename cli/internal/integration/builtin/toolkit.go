@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/spf13/afero"
+	"go.uber.org/zap"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive"
@@ -118,12 +119,12 @@ type containers interface {
 
 // newToolkitFactory builds the tools once; each scenario's Toolkit shares them, and has
 // containers of its own.
-func newToolkitFactory(cfg config.Configuration, build config.BuildInfo, hc *nethttp.Client, fs afero.Fs) (ToolkitFactory, error) {
+func newToolkitFactory(cfg config.Configuration, build config.BuildInfo, hc *nethttp.Client, fs afero.Fs, log *zap.Logger) (ToolkitFactory, error) {
 	d, err := http.New(cfg, hc, fs)
 	if err != nil {
 		return nil, err
 	}
-	npmRegistry, err := npm.New(cfg.Registries.Npm, cfg.HTTP.Servers, d, fs)
+	npmRegistry, err := npm.New(cfg.Registries.Npm, cfg.HTTP.Servers, d, fs, log)
 	if err != nil {
 		return nil, err
 	}

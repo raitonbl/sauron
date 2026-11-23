@@ -2,143 +2,88 @@ package npm
 
 import (
 	"encoding/base64"
-	"errors"
 	"fmt"
-	"net/url"
-	"os"
-	"path/filepath"
-	"regexp"
 	"strings"
-
-	"github.com/spf13/afero"
 )
 
-const defaultRegistry = "https://registry.npmjs.org/"
-
-var envVar = regexp.MustCompile(`\$\{([^}]*)\}`)
-
-// npmrc is the user's npm configuration, $NPM_CONFIG_USERCONFIG or else ~/.npmrc: its
-// key=value lines, with ${ENV} left to expand when a value is used.
-type npmrc struct {
-	entries map[string]string
-}
-
-// readNpmrc reads the file through fs; a missing file is an empty configuration.
-func readNpmrc(fs afero.Fs) (npmrc, error) {
-	p := os.Getenv("NPM_CONFIG_USERCONFIG")
-	if p == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return npmrc{}, fmt.Errorf("npmrc: %w", err)
-		}
-		p = filepath.Join(home, ".npmrc")
-	}
-	data, err := afero.ReadFile(fs, p)
-	if errors.Is(err, os.ErrNotExist) {
-		return npmrc{}, nil
-	}
-	if err != nil {
-		return npmrc{}, fmt.Errorf("npmrc %q: %w", p, err)
-	}
-	return parseNpmrc(string(data)), nil
-}
-
-func parseNpmrc(data string) npmrc {
-	rc := npmrc{entries: map[string]string{}}
+// parseNpmrc is the key=value lines of an .npmrc, which pnpm's rc and Yarn's classic
+// .npmrc reads share.
+func parseNpmrc(data string) map[string]string {
+	entries := map[string]string{}
 	for line := range strings.SplitSeq(data, "\n") {
 		line = strings.TrimSpace(line)
 		key, value, ok := strings.Cut(line, "=")
 		if !ok || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "#") {
 			continue
 		}
-		value = strings.TrimSpace(value)
-		if n := len(value); n >= 2 && (value[0] == '"' || value[0] == '\'') && value[n-1] == value[0] {
-			value = value[1 : n-1]
-		}
-		rc.entries[strings.TrimSpace(key)] = value
+		entries[strings.TrimSpace(key)] = unquote(strings.TrimSpace(value))
 	}
-	return rc
+	return entries
 }
 
-// registry is where a package of scope ("" for none) is: the scope's, else
-// $NPM_CONFIG_REGISTRY, else the file's, else the public registry.
-func (rc npmrc) registry(scope string) (string, error) {
-	if scope != "" {
-		if v, ok := rc.entries[scope+":registry"]; ok {
-			return expand(v)
-		}
+func unquote(v string) string {
+	if n := len(v); n >= 2 && (v[0] == '"' || v[0] == '\'') && v[n-1] == v[0] {
+		return v[1 : n-1]
 	}
-	if v := os.Getenv("NPM_CONFIG_REGISTRY"); v != "" {
-		return v, nil
-	}
-	if v, ok := rc.entries["registry"]; ok {
-		return expand(v)
-	}
-	return defaultRegistry, nil
+	return v
 }
 
-// authorization is the Authorization header value the credentials of rawURL's host give,
-// from the most specific path to the host; "" when none match.
-func (rc npmrc) authorization(rawURL string) (string, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return "", fmt.Errorf("npmrc: %w", err)
+// entriesSource is the source of the entries of an npm-style file (.npmrc, pnpm's rc,
+// Yarn's classic .yarnrc): registry, @scope:registry and //host/path/:_authToken, :_auth
+// or :username with :_password. registryEnv, when set, is the default registry over the
+// file's, never over a scope's.
+func entriesSource(name string, entries map[string]string, registryEnv string) source {
+	s := newSource(name)
+	s.registry = entries["registry"]
+	if registryEnv != "" {
+		s.registry = registryEnv
 	}
-	segments := strings.Split(strings.Trim(u.Path, "/"), "/")
-	for i := len(segments); i >= 0; i-- {
-		prefix := "//" + u.Host + "/"
-		if i > 0 {
-			prefix += strings.Join(segments[:i], "/") + "/"
-		}
-		if v, err := rc.credential(prefix); v != "" || err != nil {
-			return v, err
+	seen := map[string]bool{}
+	for key, v := range entries {
+		i := strings.LastIndex(key, ":")
+		switch {
+		case i < 0:
+		case strings.HasPrefix(key, "@") && key[i+1:] == "registry":
+			s.scopes[key[:i]] = v
+		case strings.HasPrefix(key, "//"):
+			if c := npmrcCredential(entries, key[:i]); c != nil && !seen[key[:i]] {
+				seen[key[:i]] = true
+				s.credentials = append(s.credentials, registryCredential{registry: key[:i], cred: c})
+			}
 		}
 	}
-	return "", nil
+	return s
 }
 
-func (rc npmrc) credential(prefix string) (string, error) {
-	if v, ok := rc.entries[prefix+":_authToken"]; ok {
-		token, err := expand(v)
-		return "Bearer " + token, err
+// npmrcCredential is the credential the entries of prefix hold: _authToken, else _auth,
+// else username with _password; nil when it has none.
+func npmrcCredential(entries map[string]string, prefix string) credential {
+	if v, ok := entries[prefix+":_authToken"]; ok {
+		return bearer(v)
 	}
-	if v, ok := rc.entries[prefix+":_auth"]; ok {
-		auth, err := expand(v)
-		return "Basic " + auth, err
+	if v, ok := entries[prefix+":_auth"]; ok {
+		return basic(v)
 	}
-	user, ok := rc.entries[prefix+":username"]
+	user, ok := entries[prefix+":username"]
 	if !ok {
-		return "", nil
+		return nil
 	}
-	encoded, ok := rc.entries[prefix+":_password"]
-	if !ok {
-		return "", fmt.Errorf("npmrc: %s:username has no %s:_password", prefix, prefix)
-	}
-	user, err := expand(user)
-	if err != nil {
-		return "", err
-	}
-	encoded, err = expand(encoded)
-	if err != nil {
-		return "", err
-	}
-	password, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		return "", fmt.Errorf("npmrc: %s:_password is not base64", prefix)
-	}
-	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+string(password))), nil
-}
-
-// expand replaces each ${NAME} by the environment's; an unset one is an error.
-func expand(v string) (string, error) {
-	var missing error
-	out := envVar.ReplaceAllStringFunc(v, func(m string) string {
-		name := m[2 : len(m)-1]
-		val, ok := os.LookupEnv(name)
+	return func() (string, error) {
+		encoded, ok := entries[prefix+":_password"]
 		if !ok {
-			missing = fmt.Errorf("npmrc: ${%s} is not set", name)
+			return "", fmt.Errorf("%s:username has no %s:_password", prefix, prefix)
 		}
-		return val
-	})
-	return out, missing
+		user, err := expand(user)
+		if err != nil {
+			return "", err
+		}
+		if encoded, err = expand(encoded); err != nil {
+			return "", err
+		}
+		password, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			return "", fmt.Errorf("%s:_password is not base64", prefix)
+		}
+		return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+string(password))), nil
+	}
 }

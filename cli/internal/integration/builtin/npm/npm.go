@@ -1,6 +1,6 @@
 // Package npm resolves an npm coordinate, name@version, to the tarball its registry
 // serves and the integrity it must have. The registry and its credentials are those of
-// an http.servers entry, or else the host's ~/.npmrc.
+// an http.servers entry, or else those of the host's npm, pnpm or Yarn configuration.
 package npm
 
 import (
@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/spf13/afero"
+	"go.uber.org/zap"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
@@ -49,13 +50,14 @@ type downloader interface {
 
 // Registry resolves npm coordinates against one registry configuration.
 type Registry struct {
-	rc     npmrc
+	files  chain
 	server string
 	dl     downloader
 }
 
-// New reads ~/.npmrc through fs once, unless cfg names an http.servers entry.
-func New(cfg config.Registry, servers map[string]config.Server, dl downloader, fs afero.Fs) (*Registry, error) {
+// New reads the files of cfg.Client through fs once, unless cfg names an http.servers
+// entry.
+func New(cfg config.NpmRegistry, servers map[string]config.Server, dl downloader, fs afero.Fs, log *zap.Logger) (*Registry, error) {
 	r := &Registry{dl: dl}
 	if cfg.Server != "" {
 		s, ok := servers[cfg.Server]
@@ -65,11 +67,11 @@ func New(cfg config.Registry, servers map[string]config.Server, dl downloader, f
 		r.server = s.URL
 		return r, nil
 	}
-	rc, err := readNpmrc(fs)
+	files, err := readChain(cfg.Client, fs, log)
 	if err != nil {
 		return nil, err
 	}
-	r.rc = rc
+	r.files = files
 	return r, nil
 }
 
@@ -80,17 +82,17 @@ func (r *Registry) Resolve(ctx context.Context, coordinate string) (service.Reso
 	if err != nil {
 		return service.Resolved{}, err
 	}
+	scope, _, _ := strings.Cut(name, "/")
+	if !strings.HasPrefix(scope, "@") {
+		scope = ""
+	}
 	base := r.server
 	if base == "" {
-		scope, _, _ := strings.Cut(name, "/")
-		if !strings.HasPrefix(scope, "@") {
-			scope = ""
-		}
-		if base, err = r.rc.registry(scope); err != nil {
+		if base, err = r.files.registry(scope); err != nil {
 			return service.Resolved{}, err
 		}
 	}
-	body, err := r.packument(ctx, strings.TrimSuffix(base, "/")+"/"+url.PathEscape(name))
+	body, err := r.packument(ctx, scope, strings.TrimSuffix(base, "/")+"/"+url.PathEscape(name))
 	if err != nil {
 		return service.Resolved{}, fmt.Errorf("npm: %s: %w", coordinate, err)
 	}
@@ -109,27 +111,27 @@ func (r *Registry) Resolve(ctx context.Context, coordinate string) (service.Reso
 	if v.Dist.Tarball == "" {
 		return service.Resolved{}, fmt.Errorf("%w of %s: version has no dist.tarball", errPackument, coordinate)
 	}
-	auth, err := r.authorization(v.Dist.Tarball)
+	auth, err := r.authorization(scope, v.Dist.Tarball)
 	if err != nil {
 		return service.Resolved{}, err
 	}
 	return service.Resolved{URL: v.Dist.Tarball, Name: path.Base(v.Dist.Tarball), Authorization: auth, Verify: v.Dist.verify()}, nil
 }
 
-// authorization is the header value the tarball at rawURL needs from ~/.npmrc; "" for a
-// registry that is an http.servers entry, whose credentials the downloader applies, and
-// when none match.
-func (r *Registry) authorization(rawURL string) (string, error) {
+// authorization is the header value that a request of a package of scope to rawURL needs
+// from the host's configuration files; "" for a registry that is an http.servers entry,
+// whose credentials the downloader applies, and when none match.
+func (r *Registry) authorization(scope, rawURL string) (string, error) {
 	if r.server != "" {
 		return "", nil
 	}
-	return r.rc.authorization(rawURL)
+	return r.files.authorization(scope, rawURL)
 }
 
-// packument reads the packument at u: with the credentials of the http.servers entry that
-// matches, else of ~/.npmrc.
-func (r *Registry) packument(ctx context.Context, u string) ([]byte, error) {
-	auth, err := r.authorization(u)
+// packument reads the packument at u of a package of scope: with the credentials of the
+// http.servers entry that matches, else of the host's configuration files.
+func (r *Registry) packument(ctx context.Context, scope, u string) ([]byte, error) {
+	auth, err := r.authorization(scope, u)
 	if err != nil {
 		return nil, err
 	}

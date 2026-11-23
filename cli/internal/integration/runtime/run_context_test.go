@@ -22,7 +22,7 @@ func TestNewRunContext(t *testing.T) {
 		},
 		Registries: config.Registries{
 			Maven:     config.Registry{Server: "nexus", PullWait: 5 * time.Minute},
-			Npm:       config.Registry{PullWait: time.Minute},
+			Npm:       config.NpmRegistry{Registry: config.Registry{PullWait: time.Minute}, Client: config.ClientAuto},
 			Container: config.ContainerRegistry{Provider: config.ProviderDocker, PullWait: time.Minute, Platform: "linux/amd64"},
 		},
 		Plugins:    map[string]config.Plugin{"registry": {Settings: map[string]any{"token": "secret"}}},
@@ -40,7 +40,7 @@ func TestNewRunContext(t *testing.T) {
 		},
 		"registries": map[string]any{
 			"maven":     map[string]any{"server": "nexus", "pull_wait": "5m0s"},
-			"npm":       map[string]any{"server": "", "pull_wait": "1m0s"},
+			"npm":       map[string]any{"server": "", "pull_wait": "1m0s", "client": "auto"},
 			"container": map[string]any{"provider": "docker", "pull_wait": "1m0s", "platform": "linux/amd64"},
 		},
 	}

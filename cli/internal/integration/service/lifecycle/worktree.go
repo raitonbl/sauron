@@ -43,6 +43,9 @@ var (
 	// ErrNotAFile is returned by a WorktreeHost's Read when path is not a file, such as a
 	// directory.
 	ErrNotAFile = errors.New("not a file")
+	// ErrFileNotFound is wrapped by a WorktreeHost's Read when the host answers that the
+	// file does not exist, and by no other failure.
+	ErrFileNotFound = errors.New("file not found")
 )
 
 // CommitMessage is the message of the commit a scenario makes.
@@ -65,7 +68,8 @@ type WorktreeHost interface {
 	MergeRequest(ctx context.Context, id int64) (MergeRequest, error)
 	// OpenMergeRequest opens a merge request from source into target.
 	OpenMergeRequest(ctx context.Context, source, target string) (MergeRequest, error)
-	// Read reads the file at path on ref, with its content.
+	// Read reads the file at path on ref, with its content. A file that does not exist
+	// wraps ErrFileNotFound.
 	Read(ctx context.Context, path, ref string) (File, error)
 	// Commit makes one commit of changes on branch. When start is not empty, branch is
 	// new: the host creates it from start with the commit.

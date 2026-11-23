@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/container"
@@ -925,7 +926,7 @@ func TestNewToolkitFactory(t *testing.T) {
 				Archive: config.Archive{MaxEntries: 10},
 				Registries: config.Registries{
 					Maven:     config.Registry{PullWait: time.Minute},
-					Npm:       config.Registry{PullWait: 2 * time.Minute},
+					Npm:       config.NpmRegistry{Registry: config.Registry{PullWait: 2 * time.Minute}},
 					Container: config.ContainerRegistry{Provider: config.ProviderPodman, PullWait: 3 * time.Minute},
 				},
 			},
@@ -944,7 +945,7 @@ func TestNewToolkitFactory(t *testing.T) {
 			ws := workspace.New(s, workspace.Options{})
 
 			// Act
-			factory, err := newToolkitFactory(tt.cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, afero.NewMemMapFs())
+			factory, err := newToolkitFactory(tt.cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, afero.NewMemMapFs(), zap.NewNop())
 
 			// Assert
 			if tt.wantErr {
@@ -1104,7 +1105,7 @@ func archiveToolkit(t *testing.T, limits config.Archive, file string, content []
 	p := filepath.Join(s.Dir(), file)
 	require.NoError(t, os.WriteFile(p, content, 0o600))
 	require.NoError(t, s.SetFile("dist", p))
-	factory, err := newToolkitFactory(config.Configuration{Archive: limits}, config.BuildInfo{Name: "sauron"}, &http.Client{}, afero.NewMemMapFs())
+	factory, err := newToolkitFactory(config.Configuration{Archive: limits}, config.BuildInfo{Name: "sauron"}, &http.Client{}, afero.NewMemMapFs(), zap.NewNop())
 	require.NoError(t, err)
 	tk, ok := factory(workspace.New(s, workspace.Options{MaxAttempts: 1}), s, s, &servicemock.MockBasedArtifactSource{}).(*toolkit)
 	require.True(t, ok)
@@ -1505,7 +1506,7 @@ func TestToolkitEndToEnd(t *testing.T) {
 			if tt.java && !javaRuns(t, cfg.Execution.Commands) {
 				t.Skip("no java runs on this host")
 			}
-			factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, srv.Client(), afero.NewMemMapFs())
+			factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, srv.Client(), afero.NewMemMapFs(), zap.NewNop())
 			require.NoError(t, err)
 			s := openState(t)
 			s.WithDir(t.TempDir())
