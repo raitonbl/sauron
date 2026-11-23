@@ -119,7 +119,8 @@ func TestNewGrpcRegistry(t *testing.T) {
 	}
 }
 
-func ptr[T any](v T) *T { return &v }
+//go:fix inline
+func ptr[T any](v T) *T { return new(v) }
 
 // started returns a registry whose plugins, by name, launch as exts, but those
 // launchErr fails, each with the settings {name: <name>}.
@@ -452,10 +453,8 @@ func TestGrpcRegistryDefinitionsBind(t *testing.T) {
 			shared.Seal()
 			ext := &MockBasedExtension{}
 			ext.On("Execute", mock.Anything, extension.Request{
-				Input: extension.Input{
-					Values: extension.NewValues(map[string]any{"tag": "1.0"}), GitRef: &ref, Workflow: &workflow,
-					Files: extension.NewFiles("/tmp/s", map[string]string{"report": "/tmp/s/report.json"}),
-				},
+				Values: extension.NewValues(map[string]any{"tag": "1.0"}), GitRef: &ref, Workflow: &workflow,
+				Files:     extension.NewFiles("/tmp/s", map[string]string{"report": "/tmp/s/report.json"}),
 				Method:    "/acme.v1.Registry/ImageShouldExist",
 				Arguments: []any{"x:1", "internal"},
 			}).Return(tt.resp, tt.err).Once()
@@ -489,7 +488,7 @@ func TestGrpcRegistryDefinitionsBindBeforeAnyAction(t *testing.T) {
 	shared := runtime.NewState()
 	ext := &MockBasedExtension{}
 	ext.On("Execute", mock.Anything, extension.Request{
-		Input:     extension.Input{Values: extension.NewValues(map[string]any{}), Files: extension.NewFiles("", nil)},
+		Values: extension.NewValues(map[string]any{}), Files: extension.NewFiles("", nil),
 		Method:    "/acme.v1.Registry/ImageShouldExist",
 		Arguments: []any{"x:1"},
 	}).Return(extension.Response{}, nil).Once()
@@ -519,7 +518,7 @@ func TestGrpcRegistryDefinitionsSendTypedValues(t *testing.T) {
 		{Cells: []*messages.PickleTableCell{{Value: "internal"}}},
 	}}
 	ext := &MockBasedExtension{}
-	ext.On("Execute", mock.Anything, extension.Request{Input: extension.Input{Values: extension.NewValues(map[string]any{}), Files: extension.NewFiles("", nil)}, Method: "/acme.v1.Registry/ImageShouldBeAtMost", Arguments: []any{
+	ext.On("Execute", mock.Anything, extension.Request{Values: extension.NewValues(map[string]any{}), Files: extension.NewFiles("", nil), Method: "/acme.v1.Registry/ImageShouldBeAtMost", Arguments: []any{
 		"x:1", step.Size(1_500_000), step.Table{Header: []string{"registry"}, Rows: [][]string{{"internal"}}},
 	}}).Return(extension.Response{}, nil).Once()
 	r := launched("registry", ext, declaration, "/acme.v1.Registry/ImageShouldBeAtMost")
@@ -575,7 +574,7 @@ func TestGrpcRegistryCustomTypes(t *testing.T) {
 	types := map[string]config.Type{
 		"service":     {Type: config.TypeString, Pattern: "^[a-z]+$"},
 		"environment": {Type: config.TypeString, Enum: []any{"dev", "prod"}},
-		"replicas":    {Type: config.TypeInteger, Minimum: ptr(1.0), Maximum: ptr(5.0)},
+		"replicas":    {Type: config.TypeInteger, Minimum: new(1.0), Maximum: new(5.0)},
 	}
 	tests := []struct {
 		name     string

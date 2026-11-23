@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,7 @@ const (
 	emptyEnumFile  = "/etc/empty-enum.yaml"
 	textKeysFile   = "/etc/text-keys.yaml"
 	httpFile       = "/etc/http.yaml"
+	registriesFile = "/etc/registries.yaml"
 )
 
 // refusedForms are the files whose spec says a value in another type than its field
@@ -74,6 +76,10 @@ var refusedForms = []struct {
 	{"a size without unit", "/etc/refused-size-unit.yaml", "http:\n  download:\n    max_size: \"1024\"\n", `'http.download.max_size' "1024" is not a size`},
 	{"text for a max_attempts", "/etc/refused-attempts-text.yaml", "http:\n  download:\n    max_attempts: \"3\"\n", "'http.download.max_attempts' expected type 'int', got unconvertible type 'string'"},
 	{"a list for servers", "/etc/refused-servers-list.yaml", "http:\n  servers: [a]\n", "'http.servers' expected type 'map[string]config.Server', got unconvertible type '[]interface {}'"},
+	{"a number for a pull_wait", "/etc/refused-pull-wait-number.yaml", "registries:\n  maven:\n    pull_wait: 60\n", "'registries.maven.pull_wait' expected a duration written as text, such as 30m, got 60"},
+	{"a boolean for a provider", "/etc/refused-provider-bool.yaml", "registries:\n  container:\n    provider: true\n", "'registries.container.provider' expected type 'string', got unconvertible type 'bool'"},
+	{"text for an environment", "/etc/refused-environment-text.yaml", "execution:\n  commands:\n    environment: JAVA_HOME\n", "'execution.commands.environment' source data must be an array or slice, got string"},
+	{"a number for a max_output", "/etc/refused-max-output-number.yaml", "execution:\n  commands:\n    max_output: 1024\n", "'execution.commands.max_output' expected a size written as text, such as 1GiB, got 1024"},
 }
 
 const header = "apiVersion: sauron.delfimarime.github.io/v1alpha1\nkind: Configuration\n"
@@ -179,6 +185,33 @@ func newFs(t *testing.T) afero.Fs {
   archive:
     max_extracted_size: 1GB
     max_entries: 10
+`,
+		registriesFile: header + `spec:
+  registries:
+    maven:
+      server: nexus
+      pull_wait: 5m
+    npm:
+      server: npm_internal
+    container:
+      provider: podman
+      pull_wait: 2m
+      platform: linux/arm64
+  execution:
+    commands:
+      environment: [JAVA_HOME]
+      max_output: 2MiB
+  http:
+    servers:
+      nexus:
+        url: https://nexus.local/repository/maven-public/
+        security:
+          type: maven
+          server: nexus-releases
+      npm_internal:
+        url: https://npm.local/
+        security:
+          type: bearer
 `,
 	}
 	for _, f := range refusedForms {
@@ -330,8 +363,8 @@ func TestLoad(t *testing.T) {
 			opts: []Option{WithFile(typesFile), WithOverrides("types.replicas.maximum=5")},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, map[string]Type{
-					"environment": {Type: TypeString, Enum: []any{"dev", "prod"}, MinLength: ptr(3), Description: "Where the service runs.", Examples: []any{"dev"}},
-					"replicas":    {Type: TypeInteger, Minimum: ptr(1.0), Maximum: ptr(5.0), ExclusiveMaximum: ptr(10.0)},
+					"environment": {Type: TypeString, Enum: []any{"dev", "prod"}, MinLength: new(3), Description: "Where the service runs.", Examples: []any{"dev"}},
+					"replicas":    {Type: TypeInteger, Minimum: new(1.0), Maximum: new(5.0), ExclusiveMaximum: new(10.0)},
 				}, cfg.Types)
 			},
 		},
@@ -348,8 +381,8 @@ func TestLoad(t *testing.T) {
 			name: "numbers as text, from the overrides",
 			opts: []Option{WithFile(typesFile), WithOverrides("types.replicas.minimum=3", "types.environment.minlength=2", "execution.concurrency=2")},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, ptr(3.0), cfg.Types["replicas"].Minimum)
-				assert.Equal(t, ptr(2), cfg.Types["environment"].MinLength)
+				assert.Equal(t, new(3.0), cfg.Types["replicas"].Minimum)
+				assert.Equal(t, new(2), cfg.Types["environment"].MinLength)
 				assert.Equal(t, 2, cfg.Execution.Concurrency)
 			},
 		},
@@ -362,8 +395,8 @@ func TestLoad(t *testing.T) {
 			},
 			opts: []Option{WithFile(typesFile)},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, ptr(3.0), cfg.Types["replicas"].Minimum)
-				assert.Equal(t, ptr(2), cfg.Types["environment"].MinLength)
+				assert.Equal(t, new(3.0), cfg.Types["replicas"].Minimum)
+				assert.Equal(t, new(2), cfg.Types["environment"].MinLength)
 				assert.Equal(t, 2, cfg.Execution.Concurrency)
 				assert.False(t, cfg.Execution.PostExecutionCleanup.Enabled)
 				assert.Equal(t, 5*time.Minute, cfg.Execution.ScenarioTimeout)
@@ -482,6 +515,58 @@ func TestLoad(t *testing.T) {
 		{name: "a size that is no size, from the environment", env: map[string]string{"SAURON_HTTP_DOWNLOAD_MAX_SIZE": "big"}, wantErr: `'http.download.max_size' "big" is not a size`},
 		{name: "no attempt, from the overrides", opts: []Option{WithOverrides("http.download.max_attempts=0")}, wantErr: "config: invalid: http.download.max_attempts 0: at least 1"},
 		{name: "a CA file that is not there", opts: []Option{WithOverrides("http.tls.ca_file=/absent.pem")}, wantErr: `config: invalid: http.tls.ca_file "/absent.pem"`},
+		{
+			name: "registries and commands defaults",
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Equal(t, Registries{
+					Maven:     Registry{PullWait: time.Minute},
+					Npm:       Registry{PullWait: time.Minute},
+					Container: ContainerRegistry{Provider: ProviderDocker, PullWait: time.Minute, Platform: "linux/" + runtime.GOARCH},
+				}, cfg.Registries)
+				assert.Equal(t, Commands{Environment: []string{}, MaxOutput: 1 << 20}, cfg.Execution.Commands)
+			},
+		},
+		{
+			name: "registries and commands from the file",
+			opts: []Option{WithFile(registriesFile)},
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Equal(t, Registries{
+					Maven:     Registry{Server: "nexus", PullWait: 5 * time.Minute},
+					Npm:       Registry{Server: "npm_internal", PullWait: time.Minute},
+					Container: ContainerRegistry{Provider: ProviderPodman, PullWait: 2 * time.Minute, Platform: "linux/arm64"},
+				}, cfg.Registries)
+				assert.Equal(t, Commands{Environment: []string{"JAVA_HOME"}, MaxOutput: 2 << 20}, cfg.Execution.Commands)
+				assert.Equal(t, Security{Type: SecurityMaven, Server: "nexus-releases"}, cfg.HTTP.Servers["nexus"].Security)
+			},
+		},
+		{
+			name: "registries and commands from the environment",
+			env: map[string]string{
+				"SAURON_REGISTRIES_MAVEN_PULL_WAIT": "10m", "SAURON_REGISTRIES_CONTAINER_PROVIDER": "podman",
+				"SAURON_EXECUTION_COMMANDS_ENVIRONMENT": "JAVA_HOME,M2_HOME", "SAURON_EXECUTION_COMMANDS_MAX_OUTPUT": "4KiB",
+				"SAURON_HTTP_SERVERS_NEXUS_SECURITY_SERVER": "central-mirror",
+			},
+			opts: []Option{WithFile(registriesFile)},
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Equal(t, 10*time.Minute, cfg.Registries.Maven.PullWait)
+				assert.Equal(t, ProviderPodman, cfg.Registries.Container.Provider)
+				assert.Equal(t, Commands{Environment: []string{"JAVA_HOME", "M2_HOME"}, MaxOutput: 4 << 10}, cfg.Execution.Commands)
+				assert.Equal(t, "central-mirror", cfg.HTTP.Servers["nexus"].Security.Server)
+			},
+		},
+		{
+			name: "registries and commands from the overrides",
+			opts: []Option{WithOverrides("registries.npm.pull_wait=0s", "registries.container.platform=linux/amd64", "execution.commands.environment=JAVA_HOME")},
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Equal(t, time.Duration(0), cfg.Registries.Npm.PullWait)
+				assert.Equal(t, "linux/amd64", cfg.Registries.Container.Platform)
+				assert.Equal(t, []string{"JAVA_HOME"}, cfg.Execution.Commands.Environment)
+			},
+		},
+		{name: "a registry server not declared", opts: []Option{WithOverrides("registries.maven.server=nexus")}, wantErr: `config: invalid: registries.maven.server "nexus": not a server of http.servers`},
+		{name: "another container provider", opts: []Option{WithOverrides("registries.container.provider=nerdctl")}, wantErr: `config: invalid: registries.container.provider "nerdctl" is not docker or podman`},
+		{name: "a variable of Sauron's own passed to commands", opts: []Option{WithOverrides("execution.commands.environment=SAURON_REPOSITORY_TOKEN")}, wantErr: `config: invalid: execution.commands.environment "SAURON_REPOSITORY_TOKEN": a SAURON_ variable is never passed to a command`},
+		{name: "a maven server with no settings.xml id", opts: []Option{WithFile(registriesFile), WithOverrides("http.servers.nexus.security.server=")}, wantErr: `config: invalid: http.servers "nexus": security maven needs server`},
 		{name: "a malformed engine", opts: []Option{WithFile(file), WithOverrides("engines.argo-prod.refParameter=")}, wantErr: `config: invalid: engine "argo-prod": refParameter is required`},
 	}
 	for _, tt := range tests {

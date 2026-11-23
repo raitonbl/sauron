@@ -31,8 +31,11 @@ func newInitializer(
 		d, err := driver(shared)
 		if err == nil {
 			ws := workspace.New(shared, downloads(cfg.HTTP.Download))
-			err = catalog.Bind(sc, b, Scope{Driver: d, Tools: tools(ws, shared, shared, d), Shared: shared})
-			sc.After(cleanup(d, lifecycle.UndoOptions{MergeRequests: cfg.Execution.PostExecutionCleanup.Enabled}))
+			tk := tools(ws, shared, shared, d)
+			err = catalog.Bind(sc, b, Scope{Driver: d, Tools: tk, Shared: shared})
+			opts := lifecycle.UndoOptions{MergeRequests: cfg.Execution.PostExecutionCleanup.Enabled}
+			sc.After(cleanup(func(ctx context.Context) error { return d.Cleanup(ctx, opts) }))
+			sc.After(cleanup(tk.Cleanup))
 		}
 		if err != nil {
 			err = fmt.Errorf("integration: %w", err)
@@ -75,13 +78,13 @@ func removeDir(shared *runtime.State) godog.AfterScenarioHook {
 	}
 }
 
-// cleanup undoes what the scenario created once it has run, passed or not: always the
-// branches and the unfinished runs, the merge requests as opts says. Its ctx is cut from
-// the scenario's cancellation, so a scenario that ran out of time or was interrupted
-// still cleans up.
-func cleanup(d builtin.Driver, opts lifecycle.UndoOptions) godog.AfterScenarioHook {
+// cleanup undoes what the scenario created once it has run, passed or not: the driver's
+// branches and unfinished runs (the merge requests as post_execution_cleanup says), the
+// toolkit's containers. Its ctx is cut from the scenario's cancellation, so a scenario
+// that ran out of time or was interrupted still cleans up.
+func cleanup(undo func(context.Context) error) godog.AfterScenarioHook {
 	return func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
-		if err := d.Cleanup(context.WithoutCancel(ctx), opts); err != nil {
+		if err := undo(context.WithoutCancel(ctx)); err != nil {
 			return ctx, fmt.Errorf("integration: cleanup: %w", err)
 		}
 		return ctx, nil

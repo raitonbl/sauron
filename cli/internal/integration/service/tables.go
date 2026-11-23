@@ -21,6 +21,7 @@ const (
 	columnSize      = "size"
 	columnSHA256    = "sha256"
 	columnHeader    = "header"
+	columnLabel     = "label"
 )
 
 // The tables of the language: the columns each may have.
@@ -42,6 +43,8 @@ var (
 	EntriesTable = []step.Column{{Name: columnEntry, Required: true}, {Name: columnSize}, {Name: columnSHA256}}
 	// HeadersTable is the `with the headers` table of a download.
 	HeadersTable = []step.Column{{Name: columnHeader, Required: true}, {Name: columnValue}}
+	// LabelsTable is the table of an image's `should have the labels` check.
+	LabelsTable = []step.Column{{Name: columnLabel, Required: true}, {Name: columnValue}}
 )
 
 var sha256Text = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -145,6 +148,19 @@ func ReadHeaders(t step.Table) ([]Header, error) {
 		headers = append(headers, Header{Name: r.Value(columnHeader), Value: r.Value(columnValue)})
 	}
 	return headers, nil
+}
+
+// ReadLabels reads a labels table, in its order.
+func ReadLabels(t step.Table) ([]Label, error) {
+	rows, err := t.Read(LabelsTable...)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the binder names the table
+	}
+	labels := make([]Label, 0, len(rows))
+	for _, r := range rows {
+		labels = append(labels, Label{Name: r.Value(columnLabel), Value: r.Value(columnValue)})
+	}
+	return labels, nil
 }
 
 // ReadEntries reads an entries table, in its order, and checks each glob, size and

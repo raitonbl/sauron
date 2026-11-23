@@ -171,7 +171,7 @@ func everyBase(t *testing.T) Types {
 	types, err := NewTypes(map[string]config.Type{
 		"service":     {Type: config.TypeString, Pattern: "^(api|web)$"},
 		"environment": {Type: config.TypeString, Enum: []any{"dev", "prod"}},
-		"replicas":    {Type: config.TypeInteger, Maximum: ptr(5.0)},
+		"replicas":    {Type: config.TypeInteger, Maximum: new(5.0)},
 		"ratio":       {Type: config.TypeNumber},
 		"dry_run":     {Type: config.TypeBoolean},
 	})

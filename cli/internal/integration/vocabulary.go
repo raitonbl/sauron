@@ -52,6 +52,7 @@ func decoders() []runtime.Option {
 		runtime.WithDecoder(service.ReadJobRows),
 		runtime.WithDecoder(service.ReadEntries),
 		runtime.WithDecoder(service.ReadHeaders),
+		runtime.WithDecoder(service.ReadLabels),
 	}
 }
 
@@ -882,6 +883,274 @@ var (
 	}
 )
 
+// ecosystem is the placeholder of a package registry's ecosystem.
+var ecosystem = "{enum:" + strings.Join(ecosystemNames(), ",") + "}"
+
+func ecosystemNames() []string {
+	names := make([]string, len(service.PackageEcosystems))
+	for i, e := range service.PackageEcosystems {
+		names[i] = string(e)
+	}
+	return names
+}
+
+// The sentences of Packages.
+var (
+	// sentencePackageShouldExist is implemented by Packages.PackageShouldExist.
+	sentencePackageShouldExist = sentence{
+		text:        `the ` + ecosystem + ` package "{string}" should exist`,
+		keyword:     keywordThen,
+		description: "Checks the registry has the package at exactly that version: groupId:artifactId[:extension[:classifier]]:version for Maven (extension jar by default; a -SNAPSHOT version is its newest build), name@version for npm, whose version must be semver. While the registry answers not found it waits, up to registries.<ecosystem>.pull_wait; any other error fails at once. The registry is registries.<ecosystem>.server, else Maven Central, or for npm the one ~/.npmrc names, else registry.npmjs.org.",
+		example:     `the maven package "org.example:payments-api:1.4.0" should exist`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.PackageShouldExist) },
+	}
+	// sentenceNoPackageShouldExist is implemented by Packages.PackageShouldNotExist.
+	sentenceNoPackageShouldExist = sentence{
+		text:        `no ` + ecosystem + ` package "{string}" should exist`,
+		keyword:     keywordThen,
+		description: "Checks, once, that the registry does not have the package at that version.",
+		example:     `no npm package "@example/payments-ui@1.4.0-rc.1" should exist`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.PackageShouldNotExist) },
+	}
+	// sentencePackageIsDownloaded is implemented by Packages.PackageIsDownloaded.
+	sentencePackageIsDownloaded = sentence{
+		text:        `the ` + ecosystem + ` package "{string}" is downloaded as "{string}"`,
+		keyword:     keywordWhen,
+		description: "Waits for the package as the existence check does, then downloads its file (a Maven artifact, an npm tarball) as a scenario file named by the alias, keeping the registry's file name, so the archive and checksum sentences apply to it. The file is verified while it downloads: against Maven's .sha512, .sha256 or .sha1 file, the first the registry has, or npm's dist.integrity. A package the scenario has downloaded is reused, unless its SNAPSHOT has a newer build.",
+		example:     `the maven package "org.example:payments-api:jar:1.4.0" is downloaded as "api"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.PackageIsDownloaded) },
+	}
+)
+
+// The sentences of Files.
+var (
+	// sentenceFileShouldContain is implemented by Files.FileShouldContain.
+	sentenceFileShouldContain = sentence{
+		text:        `file "{string}" should contain "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the content of the scenario file named by the alias contains the text.",
+		example:     `file "changelog" should contain "## 1.4.0"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.FileShouldContain) },
+	}
+	// sentenceFileShouldNotContain is implemented by Files.FileShouldNotContain.
+	sentenceFileShouldNotContain = sentence{
+		text:        `file "{string}" should not contain "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the content of the scenario file does not contain the text.",
+		example:     `file "changelog" should not contain "SNAPSHOT"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.FileShouldNotContain) },
+	}
+	// sentenceFileShouldMatch is implemented by Files.FileShouldMatch.
+	sentenceFileShouldMatch = sentence{
+		text:        `file "{string}" should match "{regexp}"`,
+		keyword:     keywordThen,
+		description: "Checks the content of the scenario file matches the regular expression (Go RE2, unanchored).",
+		example:     `file "changelog" should match "## \d+\.\d+\.\d+"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.FileShouldMatch) },
+	}
+	// sentenceFileShouldNotMatch is implemented by Files.FileShouldNotMatch.
+	sentenceFileShouldNotMatch = sentence{
+		text:        `file "{string}" should not match "{regexp}"`,
+		keyword:     keywordThen,
+		description: "Checks the content of the scenario file does not match the regular expression.",
+		example:     `file "changelog" should not match "(?i)todo"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.FileShouldNotMatch) },
+	}
+)
+
+// The sentences of Images.
+var (
+	// sentenceImageShouldExist is implemented by Images.ImageShouldExist.
+	sentenceImageShouldExist = sentence{
+		text:        `the image "{string}" should exist`,
+		keyword:     keywordThen,
+		description: "Checks the registry has the image, a reference with a tag or a digest (an image with neither is refused: there is no implicit latest). Only the registry is asked, with the host's credentials (Docker's config.json and credential helpers, Podman's auth.json); no daemon is needed. While the registry answers not found it waits, up to registries.container.pull_wait.",
+		example:     `the image "registry.example.com/payments-api:1.4.0" should exist`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ImageShouldExist) },
+	}
+	// sentenceNoImageShouldExist is implemented by Images.ImageShouldNotExist.
+	sentenceNoImageShouldExist = sentence{
+		text:        `no image "{string}" should exist`,
+		keyword:     keywordThen,
+		description: "Checks, once, that the registry does not have the image.",
+		example:     `no image "registry.example.com/payments-api:1.4.0-rc.1" should exist`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ImageShouldNotExist) },
+	}
+	// sentenceImageShouldHaveLabels is implemented by Images.ImageShouldHaveLabels.
+	sentenceImageShouldHaveLabels = sentence{
+		text:        `the image "{string}" should have the labels {table}`,
+		keyword:     keywordThen,
+		table:       service.LabelsTable,
+		description: "Checks the image's config has each label of the table with its value, for the platform registries.container.platform names (the host's linux architecture by default). The label column is required.",
+		example: `the image "registry.example.com/payments-api:1.4.0" should have the labels:
+  | label                            | value |
+  | org.opencontainers.image.version | 1.4.0 |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ImageShouldHaveLabels) },
+	}
+	// sentenceImageShouldBeImage is implemented by Images.ImageShouldBeImage.
+	sentenceImageShouldBeImage = sentence{
+		text:        `the image "{string}" should be the image "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks both references have the same digest as published, an index's for a multi-arch tag: a tag that points at the same image as another.",
+		example:     `the image "registry.example.com/payments-api:latest" should be the image "registry.example.com/payments-api:1.4.0"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ImageShouldBeImage) },
+	}
+	// sentenceImageDigestIsSaved is implemented by Images.ImageDigestIsSaved.
+	sentenceImageDigestIsSaved = sentence{
+		text:        `the image "{string}" digest is saved as "{string}"`,
+		keyword:     keywordWhen,
+		description: "Saves the image's digest as published (sha256:…), an index's for a multi-arch tag, as the value, which later steps read as {{ .Values.<name> }}.",
+		example:     `the image "registry.example.com/payments-api:1.4.0" digest is saved as "apiDigest"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ImageDigestIsSaved) },
+	}
+)
+
+// The sentences of Runs.
+var (
+	// sentenceFileIsRun is implemented by Runs.FileIsRun.
+	sentenceFileIsRun = sentence{
+		text:        `file "{string}" is run`,
+		keyword:     keywordWhen,
+		description: "Runs the scenario file named by the alias as a program, made executable, in a new empty folder, with stdin closed and only PATH, HOME, TMPDIR, LANG, LC_ALL and execution.commands.environment from the host's environment. Its exit code, output and error output become the last result; it fails only when it cannot start, an output exceeds execution.commands.max_output or the scenario ends.",
+		example:     `file "cli" is run`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(withoutArguments(s.Tools.FileIsRun)) },
+	}
+	// sentenceFileIsRunWithArguments is implemented by Runs.FileIsRun.
+	sentenceFileIsRunWithArguments = sentence{
+		text:        `file "{string}" is run with the arguments ["{[]string}"]`,
+		keyword:     keywordWhen,
+		description: "Runs the scenario file as the sentence without arguments does, with the arguments, each quoted, between brackets.",
+		example:     `file "cli" is run with the arguments ["--version"]`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.FileIsRun) },
+	}
+	// sentenceJarIsRun is implemented by Runs.JarIsRun.
+	sentenceJarIsRun = sentence{
+		text:        `jar "{string}" is run`,
+		keyword:     keywordWhen,
+		description: "Runs the scenario file named by the alias with java -jar, as a file is run: $JAVA_HOME/bin/java when execution.commands.environment passes JAVA_HOME, else java on PATH; a missing java fails, naming it.",
+		example:     `jar "api" is run`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(withoutArguments(s.Tools.JarIsRun)) },
+	}
+	// sentenceJarIsRunWithArguments is implemented by Runs.JarIsRun.
+	sentenceJarIsRunWithArguments = sentence{
+		text:        `jar "{string}" is run with the arguments ["{[]string}"]`,
+		keyword:     keywordWhen,
+		description: "Runs the jar as the sentence without arguments does, with the arguments, each quoted, between brackets.",
+		example:     `jar "api" is run with the arguments ["--spring.main.web-application-type=none", "--version"]`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JarIsRun) },
+	}
+	// sentenceExitCodeShouldBe is implemented by Runs.ExitCodeShouldBe.
+	sentenceExitCodeShouldBe = sentence{
+		text:        `the exit code should be {int}`,
+		keyword:     keywordThen,
+		description: "Checks the exit code of the last run, a file's, a jar's or a container's. It fails when nothing has run yet.",
+		example:     "the exit code should be 0",
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ExitCodeShouldBe) },
+	}
+	// sentenceOutputShouldContain is implemented by Runs.OutputShouldContain.
+	sentenceOutputShouldContain = sentence{
+		text:        `the output should contain "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the standard output of the last run contains the text.",
+		example:     `the output should contain "1.4.0"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.OutputShouldContain) },
+	}
+	// sentenceOutputShouldNotContain is implemented by Runs.OutputShouldNotContain.
+	sentenceOutputShouldNotContain = sentence{
+		text:        `the output should not contain "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the standard output of the last run does not contain the text.",
+		example:     `the output should not contain "ERROR"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.OutputShouldNotContain) },
+	}
+	// sentenceOutputShouldMatch is implemented by Runs.OutputShouldMatch.
+	sentenceOutputShouldMatch = sentence{
+		text:        `the output should match "{regexp}"`,
+		keyword:     keywordThen,
+		description: "Checks the standard output of the last run matches the regular expression (Go RE2, unanchored).",
+		example:     `the output should match "v?\d+\.\d+\.\d+"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.OutputShouldMatch) },
+	}
+	// sentenceOutputShouldNotMatch is implemented by Runs.OutputShouldNotMatch.
+	sentenceOutputShouldNotMatch = sentence{
+		text:        `the output should not match "{regexp}"`,
+		keyword:     keywordThen,
+		description: "Checks the standard output of the last run does not match the regular expression.",
+		example:     `the output should not match "(?i)exception"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.OutputShouldNotMatch) },
+	}
+	// sentenceErrorOutputShouldContain is implemented by Runs.ErrorOutputShouldContain.
+	sentenceErrorOutputShouldContain = sentence{
+		text:        `the error output should contain "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the standard error of the last run contains the text.",
+		example:     `the error output should contain "deprecated"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ErrorOutputShouldContain) },
+	}
+	// sentenceErrorOutputShouldNotContain is implemented by Runs.ErrorOutputShouldNotContain.
+	sentenceErrorOutputShouldNotContain = sentence{
+		text:        `the error output should not contain "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the standard error of the last run does not contain the text.",
+		example:     `the error output should not contain "panic:"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ErrorOutputShouldNotContain) },
+	}
+	// sentenceErrorOutputShouldMatch is implemented by Runs.ErrorOutputShouldMatch.
+	sentenceErrorOutputShouldMatch = sentence{
+		text:        `the error output should match "{regexp}"`,
+		keyword:     keywordThen,
+		description: "Checks the standard error of the last run matches the regular expression (Go RE2, unanchored).",
+		example:     `the error output should match "WARN\s+\w+"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ErrorOutputShouldMatch) },
+	}
+	// sentenceErrorOutputShouldNotMatch is implemented by Runs.ErrorOutputShouldNotMatch.
+	sentenceErrorOutputShouldNotMatch = sentence{
+		text:        `the error output should not match "{regexp}"`,
+		keyword:     keywordThen,
+		description: "Checks the standard error of the last run does not match the regular expression.",
+		example:     `the error output should not match "(?i)error"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ErrorOutputShouldNotMatch) },
+	}
+)
+
+// The sentences of Containers.
+var (
+	// sentenceContainerIsRun is implemented by Containers.ContainerIsRun.
+	sentenceContainerIsRun = sentence{
+		text:        `container "{string}" is run from the image "{string}"`,
+		keyword:     keywordWhen,
+		description: "Runs a container of the image to completion with registries.container.provider (docker or podman), pulling the image first and removing the container after; it gets none of the host's environment. Its exit code, output and error output become the last result.",
+		example:     `container "migrate" is run from the image "registry.example.com/payments-migrations:1.4.0"`,
+		bind: func(s Scope) runtime.Invoker {
+			return runtime.Method(withoutContainerArguments(s.Tools.ContainerIsRun))
+		},
+	}
+	// sentenceContainerIsRunWithArguments is implemented by Containers.ContainerIsRun.
+	sentenceContainerIsRunWithArguments = sentence{
+		text:        `container "{string}" is run from the image "{string}" with the arguments ["{[]string}"]`,
+		keyword:     keywordWhen,
+		description: "Runs a container of the image as the sentence without arguments does, passing the arguments, each quoted, between brackets, to its entrypoint.",
+		example:     `container "migrate" is run from the image "registry.example.com/payments-migrations:1.4.0" with the arguments ["--dry-run"]`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ContainerIsRun) },
+	}
+	// sentenceContainerIsStarted is implemented by Containers.ContainerIsStarted.
+	sentenceContainerIsStarted = sentence{
+		text:        `container "{string}" is started from the image "{string}"`,
+		keyword:     keywordWhen,
+		description: "Starts a container of the image in the background, pulling the image first, named by the alias within the scenario; it gets none of the host's environment and is removed, with its volumes, when the scenario ends.",
+		example:     `container "db" is started from the image "postgres:16"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ContainerIsStarted) },
+	}
+	// sentenceContainerRuns is implemented by Containers.ContainerRuns.
+	sentenceContainerRuns = sentence{
+		text:        `container "{string}" runs ["{[]string}"]`,
+		keyword:     keywordWhen,
+		description: "Runs the command, each word quoted, between brackets, inside a container the scenario started, named by its alias; an alias the scenario has not started fails, naming it. Its exit code, output and error output become the last result.",
+		example:     `container "db" runs ["pg_isready", "-U", "postgres"]`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ContainerRuns) },
+	}
+)
+
 // core is every sentence of the language, in declaration order.
 var core = []sentence{
 	sentenceProject,
@@ -968,6 +1237,35 @@ var core = []sentence{
 	sentenceJobArtifactShouldHaveChecksum,
 	sentenceJobArtifactShouldMatchChecksumFile,
 	sentenceJobArtifactShouldMatchChecksumArtifact,
+	sentencePackageShouldExist,
+	sentenceNoPackageShouldExist,
+	sentencePackageIsDownloaded,
+	sentenceFileShouldContain,
+	sentenceFileShouldNotContain,
+	sentenceFileShouldMatch,
+	sentenceFileShouldNotMatch,
+	sentenceImageShouldExist,
+	sentenceNoImageShouldExist,
+	sentenceImageShouldHaveLabels,
+	sentenceImageShouldBeImage,
+	sentenceImageDigestIsSaved,
+	sentenceFileIsRun,
+	sentenceFileIsRunWithArguments,
+	sentenceJarIsRun,
+	sentenceJarIsRunWithArguments,
+	sentenceExitCodeShouldBe,
+	sentenceOutputShouldContain,
+	sentenceOutputShouldNotContain,
+	sentenceOutputShouldMatch,
+	sentenceOutputShouldNotMatch,
+	sentenceErrorOutputShouldContain,
+	sentenceErrorOutputShouldNotContain,
+	sentenceErrorOutputShouldMatch,
+	sentenceErrorOutputShouldNotMatch,
+	sentenceContainerIsRun,
+	sentenceContainerIsRunWithArguments,
+	sentenceContainerIsStarted,
+	sentenceContainerRuns,
 }
 
 // coreSource is the Source of Sauron's own sentences.
@@ -1043,6 +1341,21 @@ func withoutVariables(action func(context.Context, []service.Variable) (context.
 func withoutHeaders(download func(context.Context, string, string, []service.Header) (context.Context, error)) func(context.Context, string, string) (context.Context, error) {
 	return func(ctx context.Context, url, alias string) (context.Context, error) {
 		return download(ctx, url, alias, nil)
+	}
+}
+
+// withoutArguments binds the form of a run whose sentence has no arguments.
+func withoutArguments(run func(context.Context, string, []string) (context.Context, error)) func(context.Context, string) (context.Context, error) {
+	return func(ctx context.Context, file string) (context.Context, error) {
+		return run(ctx, file, nil)
+	}
+}
+
+// withoutContainerArguments binds the form of a container run whose sentence has no
+// arguments.
+func withoutContainerArguments(run func(context.Context, string, string, []string) (context.Context, error)) func(context.Context, string, string) (context.Context, error) {
+	return func(ctx context.Context, alias, image string) (context.Context, error) {
+		return run(ctx, alias, image, nil)
 	}
 }
 

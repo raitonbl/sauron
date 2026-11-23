@@ -58,7 +58,7 @@ func Load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) 
 		return Configuration{}, err
 	}
 	cfg.Home = home
-	if err := cfg.validate(fs); err != nil {
+	if err := cfg.validate(fs, envPrefix); err != nil {
 		return Configuration{}, err
 	}
 	name, err := cfg.selectEngine(o.engine)

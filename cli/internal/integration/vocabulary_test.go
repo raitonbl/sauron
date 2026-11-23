@@ -34,11 +34,17 @@ var (
 	typeOfChecksum   = reflect.TypeFor[service.Checksum]()
 	typeOfArchive    = reflect.TypeFor[service.Archive]()
 	typeOfArtifacts  = reflect.TypeFor[service.Artifacts]()
+	typeOfPackages   = reflect.TypeFor[service.Packages]()
+	typeOfFiles      = reflect.TypeFor[service.Files]()
+	typeOfImages     = reflect.TypeFor[service.Images]()
+	typeOfRuns       = reflect.TypeFor[service.Runs]()
+	typeOfContainers = reflect.TypeFor[service.Containers]()
 )
 
 // contractTypes are every contract whose methods the vocabulary binds.
 var contractTypes = []reflect.Type{
 	typeOfRepository, typeOfEngine, typeOfGitEngine, typeOfDownloader, typeOfChecksum, typeOfArchive, typeOfArtifacts,
+	typeOfPackages, typeOfFiles, typeOfImages, typeOfRuns, typeOfContainers,
 }
 
 // globOf is s as a step.Glob, which it must be.
@@ -82,11 +88,13 @@ var (
 
 	headersTable = [][]string{{"header", "value"}, {"Accept", "application/zip"}}
 	entriesTable = [][]string{{"entry", "size", "sha256"}, {"bin/*", "1KiB", strings.Repeat("AB", 32)}}
+	labelsTable  = [][]string{{"label", "value"}, {"org.opencontainers.image.version", "1.4.0"}}
 
 	variables = []service.Variable{{Name: "TARGET", Value: "staging"}}
 	jobRows   = []service.JobRow{{Name: "deploy", RunsAfter: []string{"lint", "test"}, Start: service.StartManual, Status: service.StatusWaiting}}
 	headers   = []service.Header{{Name: "Accept", Value: "application/zip"}}
 	entries   = []service.Entry{{Glob: globOf("bin/*"), Size: sizeOf("1KiB"), SHA256: strings.Repeat("ab", 32)}}
+	labels    = []service.Label{{Name: "org.opencontainers.image.version", Value: "1.4.0"}}
 )
 
 // sizeOf is s as a step.Size, which it must be.
@@ -184,6 +192,35 @@ var sentenceCases = []sentenceCase{
 	{sentenceJobArtifactShouldHaveChecksum, typeOfArtifacts, "JobArtifactShouldHaveChecksum", []any{"v1", "v2", service.AlgorithmMD5, "v4"}, nil},
 	{sentenceJobArtifactShouldMatchChecksumFile, typeOfArtifacts, "JobArtifactShouldMatchChecksumFile", []any{"v1", "v2", service.FileRef{Alias: "v3"}}, nil},
 	{sentenceJobArtifactShouldMatchChecksumArtifact, typeOfArtifacts, "JobArtifactShouldMatchChecksumArtifact", []any{"v1", "v2", "v3"}, nil},
+	{sentencePackageShouldExist, typeOfPackages, "PackageShouldExist", []any{service.EcosystemMaven, "v2"}, nil},
+	{sentenceNoPackageShouldExist, typeOfPackages, "PackageShouldNotExist", []any{service.EcosystemMaven, "v2"}, nil},
+	{sentencePackageIsDownloaded, typeOfPackages, "PackageIsDownloaded", []any{service.EcosystemMaven, "v2", "v3"}, nil},
+	{sentenceFileShouldContain, typeOfFiles, "FileShouldContain", []any{"v1", "v2"}, nil},
+	{sentenceFileShouldNotContain, typeOfFiles, "FileShouldNotContain", []any{"v1", "v2"}, nil},
+	{sentenceFileShouldMatch, typeOfFiles, "FileShouldMatch", []any{"v1", regexp.MustCompile("v2")}, nil},
+	{sentenceFileShouldNotMatch, typeOfFiles, "FileShouldNotMatch", []any{"v1", regexp.MustCompile("v2")}, nil},
+	{sentenceImageShouldExist, typeOfImages, "ImageShouldExist", []any{"v1"}, nil},
+	{sentenceNoImageShouldExist, typeOfImages, "ImageShouldNotExist", []any{"v1"}, nil},
+	{sentenceImageShouldHaveLabels, typeOfImages, "ImageShouldHaveLabels", []any{"v1", labels}, labelsTable},
+	{sentenceImageShouldBeImage, typeOfImages, "ImageShouldBeImage", []any{"v1", "v2"}, nil},
+	{sentenceImageDigestIsSaved, typeOfImages, "ImageDigestIsSaved", []any{"v1", "v2"}, nil},
+	{sentenceFileIsRun, typeOfRuns, "FileIsRun", []any{"v1", []string(nil)}, nil},
+	{sentenceFileIsRunWithArguments, typeOfRuns, "FileIsRun", []any{"v1", []string{"v2"}}, nil},
+	{sentenceJarIsRun, typeOfRuns, "JarIsRun", []any{"v1", []string(nil)}, nil},
+	{sentenceJarIsRunWithArguments, typeOfRuns, "JarIsRun", []any{"v1", []string{"v2"}}, nil},
+	{sentenceExitCodeShouldBe, typeOfRuns, "ExitCodeShouldBe", []any{1}, nil},
+	{sentenceOutputShouldContain, typeOfRuns, "OutputShouldContain", []any{"v1"}, nil},
+	{sentenceOutputShouldNotContain, typeOfRuns, "OutputShouldNotContain", []any{"v1"}, nil},
+	{sentenceOutputShouldMatch, typeOfRuns, "OutputShouldMatch", []any{regexp.MustCompile("v1")}, nil},
+	{sentenceOutputShouldNotMatch, typeOfRuns, "OutputShouldNotMatch", []any{regexp.MustCompile("v1")}, nil},
+	{sentenceErrorOutputShouldContain, typeOfRuns, "ErrorOutputShouldContain", []any{"v1"}, nil},
+	{sentenceErrorOutputShouldNotContain, typeOfRuns, "ErrorOutputShouldNotContain", []any{"v1"}, nil},
+	{sentenceErrorOutputShouldMatch, typeOfRuns, "ErrorOutputShouldMatch", []any{regexp.MustCompile("v1")}, nil},
+	{sentenceErrorOutputShouldNotMatch, typeOfRuns, "ErrorOutputShouldNotMatch", []any{regexp.MustCompile("v1")}, nil},
+	{sentenceContainerIsRun, typeOfContainers, "ContainerIsRun", []any{"v1", "v2", []string(nil)}, nil},
+	{sentenceContainerIsRunWithArguments, typeOfContainers, "ContainerIsRun", []any{"v1", "v2", []string{"v3"}}, nil},
+	{sentenceContainerIsStarted, typeOfContainers, "ContainerIsStarted", []any{"v1", "v2"}, nil},
+	{sentenceContainerRuns, typeOfContainers, "ContainerRuns", []any{"v1", []string{"v2"}}, nil},
 }
 
 // urlSample is the sample of a {url} that is the n-th placeholder of its sentence.
@@ -306,6 +343,15 @@ func TestCoreSourceDefinitions(t *testing.T) {
 			},
 		},
 		{
+			name: "a labels table",
+			text: sentenceImageShouldHaveLabels.text,
+			want: Definition{
+				Keyword: "Then", Text: sentenceImageShouldHaveLabels.text,
+				Description: sentenceImageShouldHaveLabels.description, Example: sentenceImageShouldHaveLabels.example, Source: "core",
+				Columns: []Column{{Name: "label", Required: true, Type: "string"}, {Name: "value", Type: "string"}},
+			},
+		},
+		{
 			name: "a Git-only sentence",
 			text: sentenceWorkflowShouldBeTriggered.text,
 			want: Definition{
@@ -412,6 +458,9 @@ func TestSentenceMatchesTheLanguageReference(t *testing.T) {
 		{"no job", sentenceNoJobShouldExist, `no job "deploy" should exist`, []string{"deploy"}},
 		{"log does not contain", sentenceJobLogShouldNotContain, `job "unit-test" log should not contain "FAIL"`, []string{"unit-test", "FAIL"}},
 		{"log does not match", sentenceJobLogShouldNotMatch, `job "unit-test" log should not match "panic:"`, []string{"unit-test", "panic:"}},
+		{"an npm package", sentencePackageShouldExist, `the npm package "@acme/ui@2.0.0" should exist`, []string{"npm", "@acme/ui@2.0.0"}},
+		{"arguments in brackets", sentenceFileIsRunWithArguments, `file "cli" is run with the arguments ["--version", "-v"]`, []string{"cli", `"--version", "-v"`}},
+		{"a command in brackets", sentenceContainerRuns, `container "db" runs ["pg_isready", "-U", "postgres"]`, []string{"db", `"pg_isready", "-U", "postgres"`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -461,6 +510,12 @@ func TestSentenceRejectsAnotherForm(t *testing.T) {
 		{"a download without headers takes no table", sentenceFileIsDownloaded, `the file "https://files.local/a.zip" is downloaded as "a" with the headers:`},
 		{"an algorithm Sauron does not have", sentenceFileShouldHaveChecksum, `file "app" should have the crc32 checksum "cbf43926"`},
 		{"a job artifact is not the job's artifacts", sentenceJobArtifactsShouldContain, `job "build" artifact "dist/app.zip" should contain:`},
+		{"an ecosystem with no package registry", sentencePackageShouldExist, `the go package "golang.org/x/mod@v0.20.0" should exist`},
+		{"arguments outside brackets", sentenceFileIsRunWithArguments, `file "cli" is run with the arguments "--version"`},
+		{"a run without arguments takes none", sentenceFileIsRun, `file "cli" is run with the arguments ["--version"]`},
+		{"a container's command needs brackets", sentenceContainerRuns, `container "db" runs "pg_isready"`},
+		{"the output is not the error output", sentenceOutputShouldContain, `the error output should contain "WARN"`},
+		{"a file check is not a checksum file check", sentenceFileShouldMatch, `file "app" should match the checksum file "sums"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -529,7 +584,7 @@ func TestSentenceExampleAliasIsAKey(t *testing.T) {
 
 // pluginSentences are plugin sentences beside the core ones, each with its example.
 var pluginSentences = []struct{ text, example string }{
-	{`the image "{string}" should exist`, `the image "alpine:3" should exist`},
+	{`the release "{string}" should exist`, `the release "v1.4.0" should exist`},
 	{`the package {string} should have version "{string}"`, `the package lodash should have version "4.17.21"`},
 	{`job "{string}" should run on {replicas} runners`, `job "build" should run on {{ .Values.n }} runners`},
 	{`the service "{[]string}" should be up`, `the service "api", "web" should be up`},
@@ -650,6 +705,8 @@ func call(t *testing.T, tc sentenceCase, stepFunc any) error {
 			sample, ok = fmt.Sprintf("v%d", i+1), true
 		case "url":
 			sample, ok = urlSample(i+1), true
+		case "[]string":
+			sample, ok = fmt.Sprintf(`"v%d"`, i+1), true
 		case "enum":
 			sample, ok = p.Choices[0], true
 		}
@@ -677,12 +734,22 @@ func scopeOf(git bool) (Scope, map[reflect.Type]*mock.Mock) {
 	expectEvery(&tools.MockBasedChecksum.Mock, typeOfChecksum)
 	expectEvery(&tools.MockBasedArchive.Mock, typeOfArchive)
 	expectEvery(&tools.MockBasedArtifacts.Mock, typeOfArtifacts)
+	expectEvery(&tools.MockBasedPackages.Mock, typeOfPackages)
+	expectEvery(&tools.MockBasedFiles.Mock, typeOfFiles)
+	expectEvery(&tools.MockBasedImages.Mock, typeOfImages)
+	expectEvery(&tools.MockBasedRuns.Mock, typeOfRuns)
+	expectEvery(&tools.MockBasedContainers.Mock, typeOfContainers)
 	mocks := map[reflect.Type]*mock.Mock{
 		typeOfRepository: &repository.Mock,
 		typeOfDownloader: &tools.MockBasedDownloader.Mock,
 		typeOfChecksum:   &tools.MockBasedChecksum.Mock,
 		typeOfArchive:    &tools.MockBasedArchive.Mock,
 		typeOfArtifacts:  &tools.MockBasedArtifacts.Mock,
+		typeOfPackages:   &tools.MockBasedPackages.Mock,
+		typeOfFiles:      &tools.MockBasedFiles.Mock,
+		typeOfImages:     &tools.MockBasedImages.Mock,
+		typeOfRuns:       &tools.MockBasedRuns.Mock,
+		typeOfContainers: &tools.MockBasedContainers.Mock,
 	}
 	if !git {
 		e := &servicemock.MockBasedEngine{}
@@ -788,6 +855,7 @@ func TestCoreRejectsBeforeTheMethod(t *testing.T) {
 		{"an entry with a size that is not one", sentenceArchiveShouldContain, []any{"a", godogTable([][]string{{"entry", "size"}, {"bin/*", "big"}})}, step.ErrTable, ""},
 		{"an entry with a digest that is not sha256", sentenceArchiveShouldContain, []any{"a", godogTable([][]string{{"entry", "sha256"}, {"bin/*", "abc"}})}, step.ErrTable, ""},
 		{"a checksum file URL with credentials", sentenceFileShouldMatchChecksumFile, []any{"a", "https://u:p@files.local/SUMS"}, service.ErrFileRef, ""},
+		{"labels without a label column", sentenceImageShouldHaveLabels, []any{"alpine:3", godogTable([][]string{{"name", "value"}, {"a", "b"}})}, step.ErrTable, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

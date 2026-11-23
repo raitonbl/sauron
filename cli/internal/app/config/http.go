@@ -61,6 +61,8 @@ type Security struct {
 	Token    string `mapstructure:"token"`
 	Header   string `mapstructure:"header"`
 	Value    string `mapstructure:"value"`
+	// Server is the id of the settings.xml <server> whose credentials a maven server sends.
+	Server string `mapstructure:"server"`
 }
 
 // The security types of a server.
@@ -70,6 +72,7 @@ const (
 	SecurityHeader     = "header"
 	SecurityRepository = "repository"
 	SecurityNetrc      = "netrc"
+	SecurityMaven      = "maven"
 )
 
 // Archive bounds what an archive may expand to.
@@ -131,9 +134,13 @@ func (s Security) validate(repository Repository) error {
 		if repository.Kind != KindGitLab && repository.Kind != KindGitHub {
 			return fmt.Errorf("security %s needs a %s or %s repository", SecurityRepository, KindGitLab, KindGitHub)
 		}
+	case SecurityMaven:
+		if s.Server == "" {
+			return fmt.Errorf("security %s needs server: the id of a <server> in settings.xml", s.Type)
+		}
 	case SecurityBasic, SecurityBearer, SecurityNetrc:
 	default:
-		return fmt.Errorf("security type %q is not %s, %s, %s, %s or %s", s.Type, SecurityBasic, SecurityBearer, SecurityHeader, SecurityRepository, SecurityNetrc)
+		return fmt.Errorf("security type %q is not %s, %s, %s, %s, %s or %s", s.Type, SecurityBasic, SecurityBearer, SecurityHeader, SecurityRepository, SecurityNetrc, SecurityMaven)
 	}
 	return nil
 }

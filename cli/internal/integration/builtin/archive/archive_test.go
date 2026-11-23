@@ -164,7 +164,8 @@ func row(t *testing.T, glob string, size *int64, sha string) service.Entry {
 	return e
 }
 
-func ptr(n int64) *int64 { return &n }
+//go:fix inline
+func ptr(n int64) *int64 { return new(n) }
 
 func TestArchiverSafety(t *testing.T) {
 	readme := member{name: "README.md", body: "x"}
@@ -298,11 +299,11 @@ func TestArchiverDetect(t *testing.T) {
 		{name: "the first format that accepts", formats: []Format{listing, empty}},
 		{name: "in the order given", formats: []Format{empty, listing}, wantErr: expect.ErrNotMet},
 		{name: "a format that refuses is skipped", formats: []Format{fake{name: "other", magic: "Z"}, listing}},
-		{name: "the whole file once no head is accepted", formats: []Format{fake{name: "other", magic: "Z"}, tail{fake: fake{name: "tail", magic: "Z", members: standard}, accept: true}}},
-		{name: "every head before the whole file", formats: []Format{tail{fake: fake{name: "tail", magic: "Z"}, accept: true}, listing}},
+		{name: "the whole file once no head is accepted", formats: []Format{fake{name: "other", magic: "Z"}, tail{name: "tail", magic: "Z", members: standard, accept: true}}},
+		{name: "every head before the whole file", formats: []Format{tail{name: "tail", magic: "Z", accept: true}, listing}},
 		{
 			name:    "a whole file no format accepts",
-			formats: []Format{tail{fake: fake{name: "zip", magic: "Z"}}, fake{name: "tar", magic: "T"}},
+			formats: []Format{tail{name: "zip", magic: "Z"}, fake{name: "tar", magic: "T"}},
 			wantErr: errUnsupported, wantMsg: "not a supported archive (zip, tar)",
 		},
 		{

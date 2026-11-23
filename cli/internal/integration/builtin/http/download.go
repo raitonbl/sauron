@@ -46,45 +46,93 @@ var refused = []string{"Authorization", "Proxy-Authorization", "Cookie"}
 type Downloader struct {
 	client *http.Client
 	// servers are sorted by the length of their prefix, the longest first.
-	servers        []server
-	connectTimeout time.Duration
-	readTimeout    time.Duration
+	servers         []server
+	connectTimeout  time.Duration
+	readTimeout     time.Duration
+	mavenRepository string
 }
 
-// New reads the netrc file through fs once, when a server's security is netrc.
+// New reads the netrc file and the Maven settings file through fs once, when a server's
+// security is netrc or maven, and the settings file for the mirror of Maven Central when
+// registries.maven names no server.
 func New(cfg config.Configuration, client *http.Client, fs afero.Fs) (*Downloader, error) {
 	d := &Downloader{
 		client:         client,
 		connectTimeout: cfg.HTTP.Download.ConnectTimeout,
 		readTimeout:    cfg.HTTP.Download.ReadTimeout,
 	}
-	var rc *netrcFile
-	netrc := func() (*netrcFile, error) {
-		if rc == nil {
-			f, err := readNetrc(fs)
-			if err != nil {
-				return nil, err
-			}
-			rc = f
-		}
-		return rc, nil
-	}
+	files := &hostFiles{fs: fs}
 	for _, name := range slices.Sorted(maps.Keys(cfg.HTTP.Servers)) {
-		s, err := newServer(name, cfg.HTTP.Servers[name], cfg.Repository.Token, netrc)
+		s, err := newServer(name, cfg.HTTP.Servers[name], cfg.Repository.Token, files)
 		if err != nil {
 			return nil, fmt.Errorf("http: server %q: %w", name, err)
 		}
 		d.servers = append(d.servers, s)
 	}
+	if name := cfg.Registries.Maven.Server; name != "" {
+		d.mavenRepository = cfg.HTTP.Servers[name].URL
+	} else if err := d.useMirror(files); err != nil {
+		return nil, err
+	}
 	slices.SortStableFunc(d.servers, func(a, b server) int { return cmp.Compare(len(b.prefix), len(a.prefix)) })
 	return d, nil
 }
 
+// MavenRepository is the URL of the Maven repository the host uses: the server of
+// registries.maven, else the mirror of Maven Central in the settings file, else "".
+func (d *Downloader) MavenRepository() string { return d.mavenRepository }
+
+// useMirror makes the settings file's mirror of Maven Central the Maven repository, with
+// the credentials of the <server> of its id when there is one. No settings file is no mirror.
+func (d *Downloader) useMirror(files *hostFiles) error {
+	f, err := files.settingsFile()
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	m, ok, err := f.mirror()
+	if err != nil {
+		return fmt.Errorf("maven settings file %q: %w", f.path, err)
+	}
+	if !ok {
+		return nil
+	}
+	if _, err := parseURL(m.url); err != nil {
+		return fmt.Errorf("maven settings file %q: <mirror> %q: %w", f.path, m.id, err)
+	}
+	s, err := serverAt("mirror "+m.id, m.url)
+	if err != nil {
+		return err
+	}
+	c, err := f.credential(m.id)
+	switch {
+	case errors.Is(err, errNoServer):
+	case err != nil:
+		return err
+	default:
+		s.value = basic(c.login, c.password)
+		d.servers = append(d.servers, s)
+	}
+	d.mavenRepository = m.url
+	return nil
+}
+
 // Download makes one attempt: a GET of url, with headers, streamed to w.
 func (d *Downloader) Download(ctx context.Context, rawURL string, headers []service.Header, w io.Writer) error {
+	return d.DownloadAuthorized(ctx, rawURL, "", headers, w)
+}
+
+// DownloadAuthorized is Download with the Authorization a tool read from the host's own
+// files, such as ~/.npmrc: never a step's. A server of http.servers that matches wins.
+func (d *Downloader) DownloadAuthorized(ctx context.Context, rawURL, authorization string, headers []service.Header, w io.Writer) error {
 	u, err := parseURL(rawURL)
 	if err != nil {
 		return err
+	}
+	if !httpguts.ValidHeaderFieldValue(authorization) {
+		return errors.New("http: the registry's credential is not a valid header value")
 	}
 	srv := d.match(u)
 	if err := checkHeaders(headers, srv); err != nil {
@@ -111,8 +159,11 @@ func (d *Downloader) Download(ctx context.Context, rawURL string, headers []serv
 	for _, h := range headers {
 		req.Header.Add(h.Name, h.Value)
 	}
-	if srv != nil {
+	switch {
+	case srv != nil:
 		req.Header.Set(srv.header, srv.value)
+	case authorization != "":
+		req.Header.Set("Authorization", authorization)
 	}
 
 	res, err := d.clientFor(srv).Do(req)
@@ -122,8 +173,11 @@ func (d *Downloader) Download(ctx context.Context, rawURL string, headers []serv
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		err := fmt.Errorf("%s: %s", what, res.Status)
-		if workspace.RetryableStatus(res.StatusCode) {
+		switch {
+		case workspace.RetryableStatus(res.StatusCode):
 			return workspace.Retryable(err)
+		case res.StatusCode == http.StatusNotFound:
+			return fmt.Errorf("%w: %w", err, service.ErrNotFound)
 		}
 		return err
 	}
@@ -222,15 +276,15 @@ func failed(ctx, attempt context.Context, what string, err error) error {
 type server struct {
 	name                 string
 	scheme, host, prefix string
+	hostname             string
 	header, value        string
 }
 
-func newServer(name string, cfg config.Server, repoToken string, netrc func() (*netrcFile, error)) (server, error) {
-	u, err := url.Parse(cfg.URL)
+func newServer(name string, cfg config.Server, repoToken string, files *hostFiles) (server, error) {
+	s, err := serverAt(name, cfg.URL)
 	if err != nil {
-		return server{}, errors.New("url: not an absolute URL")
+		return server{}, err
 	}
-	s := server{name: name, scheme: u.Scheme, host: u.Host, prefix: strings.TrimSuffix(u.Path, "/"), header: "Authorization"}
 	sec := cfg.Security
 	switch sec.Type {
 	case config.SecurityBasic:
@@ -242,11 +296,21 @@ func newServer(name string, cfg config.Server, repoToken string, netrc func() (*
 	case config.SecurityRepository:
 		s.value = "Bearer " + repoToken
 	case config.SecurityNetrc:
-		f, err := netrc()
+		f, err := files.netrcFile()
 		if err != nil {
 			return server{}, err
 		}
-		c, err := f.credential(u.Hostname())
+		c, err := f.credential(s.hostname)
+		if err != nil {
+			return server{}, err
+		}
+		s.value = basic(c.login, c.password)
+	case config.SecurityMaven:
+		f, err := files.settingsFile()
+		if err != nil {
+			return server{}, err
+		}
+		c, err := f.credential(sec.Server)
 		if err != nil {
 			return server{}, err
 		}
@@ -255,6 +319,15 @@ func newServer(name string, cfg config.Server, repoToken string, netrc func() (*
 		return server{}, fmt.Errorf("security type %q is unknown", sec.Type)
 	}
 	return s, nil
+}
+
+// serverAt is the server at rawURL, with no credential yet.
+func serverAt(name, rawURL string) (server, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return server{}, errors.New("url: not an absolute URL")
+	}
+	return server{name: name, scheme: u.Scheme, host: u.Host, hostname: u.Hostname(), prefix: strings.TrimSuffix(u.Path, "/"), header: "Authorization"}, nil
 }
 
 // matches compares the scheme and the host, and the path on a / boundary.
@@ -267,6 +340,35 @@ func (s *server) matches(u *url.URL) bool {
 
 func basic(username, password string) string {
 	return "Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+password))
+}
+
+// hostFiles reads the host's credential files, each once and only when asked.
+type hostFiles struct {
+	fs       afero.Fs
+	netrc    *netrcFile
+	settings *settingsFile
+}
+
+func (h *hostFiles) netrcFile() (*netrcFile, error) {
+	if h.netrc == nil {
+		f, err := readNetrc(h.fs)
+		if err != nil {
+			return nil, err
+		}
+		h.netrc = f
+	}
+	return h.netrc, nil
+}
+
+func (h *hostFiles) settingsFile() (*settingsFile, error) {
+	if h.settings == nil {
+		f, err := readSettings(h.fs)
+		if err != nil {
+			return nil, err
+		}
+		h.settings = f
+	}
+	return h.settings, nil
 }
 
 // netrcFile is the netrc file, $NETRC or else ~/.netrc, and its credentials.

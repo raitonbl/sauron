@@ -151,12 +151,30 @@ spec:
       description: The argo-workflows template parameter that receives the Git ref.
     - path: .Config.engines.<name>.url
       description: The engine's address, for an engine of its own.
+    - path: .Config.execution.commands.environment
+      description: The host's variables a local run is given, beside PATH, HOME, TMPDIR, LANG and LC_ALL.
+    - path: .Config.execution.commands.max_output
+      description: The bytes each output stream of a run may hold.
     - path: .Config.execution.concurrency
       description: How many feature files run at once.
     - path: .Config.execution.post_execution_cleanup.enabled
       description: Whether merge requests a scenario opened are closed after it.
     - path: .Config.execution.scenario_timeout
       description: How long each scenario may take, as a duration.
+    - path: .Config.registries.container.platform
+      description: The os/arch an image's labels are read for.
+    - path: .Config.registries.container.provider
+      description: 'The CLI containers run with: docker or podman.'
+    - path: .Config.registries.container.pull_wait
+      description: How long an image the registry does not have yet is waited for, as a duration.
+    - path: .Config.registries.maven.pull_wait
+      description: How long a Maven package the registry does not have yet is waited for, as a duration.
+    - path: .Config.registries.maven.server
+      description: The http.servers entry that is the Maven registry; empty for Maven Central.
+    - path: .Config.registries.npm.pull_wait
+      description: How long an npm package the registry does not have yet is waited for, as a duration.
+    - path: .Config.registries.npm.server
+      description: The http.servers entry that is the npm registry; empty for the one ~/.npmrc names, else registry.npmjs.org.
     - path: .Config.repository.kind
       description: 'The repository''s kind: gitlab or github.'
     - path: .Config.repository.url
@@ -171,12 +189,30 @@ spec:
       description: The argo-workflows template parameter that receives the Git ref.
     - path: .Configuration.engines.<name>.url
       description: The engine's address, for an engine of its own.
+    - path: .Configuration.execution.commands.environment
+      description: The host's variables a local run is given, beside PATH, HOME, TMPDIR, LANG and LC_ALL.
+    - path: .Configuration.execution.commands.max_output
+      description: The bytes each output stream of a run may hold.
     - path: .Configuration.execution.concurrency
       description: How many feature files run at once.
     - path: .Configuration.execution.post_execution_cleanup.enabled
       description: Whether merge requests a scenario opened are closed after it.
     - path: .Configuration.execution.scenario_timeout
       description: How long each scenario may take, as a duration.
+    - path: .Configuration.registries.container.platform
+      description: The os/arch an image's labels are read for.
+    - path: .Configuration.registries.container.provider
+      description: 'The CLI containers run with: docker or podman.'
+    - path: .Configuration.registries.container.pull_wait
+      description: How long an image the registry does not have yet is waited for, as a duration.
+    - path: .Configuration.registries.maven.pull_wait
+      description: How long a Maven package the registry does not have yet is waited for, as a duration.
+    - path: .Configuration.registries.maven.server
+      description: The http.servers entry that is the Maven registry; empty for Maven Central.
+    - path: .Configuration.registries.npm.pull_wait
+      description: How long an npm package the registry does not have yet is waited for, as a duration.
+    - path: .Configuration.registries.npm.server
+      description: The http.servers entry that is the npm registry; empty for the one ~/.npmrc names, else registry.npmjs.org.
     - path: .Configuration.repository.kind
       description: 'The repository''s kind: gitlab or github.'
     - path: .Configuration.repository.url
@@ -426,6 +462,84 @@ spec:
         - name: string
           type: string
     - keyword: When
+      text: container "{string}" is run from the image "{string}"
+      description: Runs a container of the image to completion with registries.container.provider (docker or podman), pulling the image first and removing the container after; it gets none of the host's environment. Its exit code, output and error output become the last result.
+      example: container "migrate" is run from the image "registry.example.com/payments-migrations:1.4.0"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: When
+      text: container "{string}" is run from the image "{string}" with the arguments ["{[]string}"]
+      description: Runs a container of the image as the sentence without arguments does, passing the arguments, each quoted, between brackets, to its entrypoint.
+      example: container "migrate" is run from the image "registry.example.com/payments-migrations:1.4.0" with the arguments ["--dry-run"]
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+        - name: '[]string'
+          type: '[]string'
+    - keyword: When
+      text: container "{string}" is started from the image "{string}"
+      description: Starts a container of the image in the background, pulling the image first, named by the alias within the scenario; it gets none of the host's environment and is removed, with its volumes, when the scenario ends.
+      example: container "db" is started from the image "postgres:16"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: When
+      text: container "{string}" runs ["{[]string}"]
+      description: Runs the command, each word quoted, between brackets, inside a container the scenario started, named by its alias; an alias the scenario has not started fails, naming it. Its exit code, output and error output become the last result.
+      example: container "db" runs ["pg_isready", "-U", "postgres"]
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: '[]string'
+          type: '[]string'
+    - keyword: When
+      text: file "{string}" is run
+      description: Runs the scenario file named by the alias as a program, made executable, in a new empty folder, with stdin closed and only PATH, HOME, TMPDIR, LANG, LC_ALL and execution.commands.environment from the host's environment. Its exit code, output and error output become the last result; it fails only when it cannot start, an output exceeds execution.commands.max_output or the scenario ends.
+      example: file "cli" is run
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: When
+      text: file "{string}" is run with the arguments ["{[]string}"]
+      description: Runs the scenario file as the sentence without arguments does, with the arguments, each quoted, between brackets.
+      example: file "cli" is run with the arguments ["--version"]
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: '[]string'
+          type: '[]string'
+    - keyword: When
+      text: jar "{string}" is run
+      description: 'Runs the scenario file named by the alias with java -jar, as a file is run: $JAVA_HOME/bin/java when execution.commands.environment passes JAVA_HOME, else java on PATH; a missing java fails, naming it.'
+      example: jar "api" is run
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: When
+      text: jar "{string}" is run with the arguments ["{[]string}"]
+      description: Runs the jar as the sentence without arguments does, with the arguments, each quoted, between brackets.
+      example: jar "api" is run with the arguments ["--spring.main.web-application-type=none", "--version"]
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: '[]string'
+          type: '[]string'
+    - keyword: When
       text: job "{string}" artifact "{string}" is downloaded again as "{string}"
       description: Downloads the file of the job's artifacts again, into a new file the alias then names, even when the scenario has downloaded it before. GitLab only.
       example: job "build" artifact "dist/app.zip" is downloaded again as "app_again"
@@ -534,6 +648,16 @@ spec:
             required: false
             type: string
     - keyword: When
+      text: the image "{string}" digest is saved as "{string}"
+      description: Saves the image's digest as published (sha256:…), an index's for a multi-arch tag, as the value, which later steps read as {{ .Values.<name> }}.
+      example: the image "registry.example.com/payments-api:1.4.0" digest is saved as "apiDigest"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: When
       text: the workflow artifact "{string}" is downloaded again as "{string}"
       description: Downloads the workflow's artifact again, into a new file the alias then names, even when the scenario has downloaded it before. GitHub only.
       example: the workflow artifact "dist" is downloaded again as "dist_again"
@@ -608,6 +732,18 @@ spec:
       example: the workflow is started on the merge request
       source: core
       parameters: []
+    - keyword: When
+      text: the {enum:maven,npm} package "{string}" is downloaded as "{string}"
+      description: 'Waits for the package as the existence check does, then downloads its file (a Maven artifact, an npm tarball) as a scenario file named by the alias, keeping the registry''s file name, so the archive and checksum sentences apply to it. The file is verified while it downloads: against Maven''s .sha512, .sha256 or .sha1 file, the first the registry has, or npm''s dist.integrity. A package the scenario has downloaded is reused, unless its SNAPSHOT has a newer build.'
+      example: the maven package "org.example:payments-api:jar:1.4.0" is downloaded as "api"
+      source: core
+      parameters:
+        - name: enum:maven,npm
+          type: enum:maven,npm
+        - name: string
+          type: string
+        - name: string
+          type: string
     - keyword: When
       text: the {enum:md5,sha1,sha256,sha512} checksum of file "{string}" is saved as "{string}"
       description: Saves the lowercase hex digest of the scenario file, computed with the algorithm, as the value, which later steps read as {{ .Values.<name> }}.
@@ -767,6 +903,16 @@ spec:
             required: false
             type: string
     - keyword: Then
+      text: file "{string}" should contain "{string}"
+      description: Checks the content of the scenario file named by the alias contains the text.
+      example: file "changelog" should contain "## 1.4.0"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Then
       text: file "{string}" should have the {enum:md5,sha1,sha256,sha512} checksum "{string}"
       description: Checks the scenario file named by the alias has the digest, computed with the algorithm; the digest is hex, in any case.
       example: file "app" should have the sha256 checksum "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
@@ -779,6 +925,16 @@ spec:
         - name: string
           type: string
     - keyword: Then
+      text: file "{string}" should match "{regexp}"
+      description: Checks the content of the scenario file matches the regular expression (Go RE2, unanchored).
+      example: file "changelog" should match "## \d+\.\d+\.\d+"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: regexp
+          type: regexp
+    - keyword: Then
       text: file "{string}" should match the checksum file "{string}"
       description: 'Checks the scenario file against a checksum file, named by its alias or by a URL downloaded on first use: a bare digest, sha256sum lines or the BSD form, matched on the file''s original name. The digest''s length gives the algorithm.'
       example: file "app" should match the checksum file "https://downloads.example.com/app/1.4.0/SHA256SUMS"
@@ -788,6 +944,26 @@ spec:
           type: string
         - name: string
           type: string
+    - keyword: Then
+      text: file "{string}" should not contain "{string}"
+      description: Checks the content of the scenario file does not contain the text.
+      example: file "changelog" should not contain "SNAPSHOT"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Then
+      text: file "{string}" should not match "{regexp}"
+      description: Checks the content of the scenario file does not match the regular expression.
+      example: file "changelog" should not match "(?i)todo"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: regexp
+          type: regexp
     - keyword: Then
       text: job "{string}" artifact "{string}" should contain exactly {table}
       description: Checks the file of the job's artifacts as its entries table does, and fails when a file entry matches no row. GitLab only.
@@ -1079,6 +1255,14 @@ spec:
         - name: status
           type: status
     - keyword: Then
+      text: no image "{string}" should exist
+      description: Checks, once, that the registry does not have the image.
+      example: no image "registry.example.com/payments-api:1.4.0-rc.1" should exist
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: Then
       text: no job "{string}" should exist
       description: Waits for the workflow, then checks once that it has no job with the name, since the engine creates a workflow's jobs with it.
       example: no job "deploy-production" should exist
@@ -1092,6 +1276,56 @@ spec:
       example: no workflow should be triggered
       source: core
       parameters: []
+    - keyword: Then
+      text: no {enum:maven,npm} package "{string}" should exist
+      description: Checks, once, that the registry does not have the package at that version.
+      example: no npm package "@example/payments-ui@1.4.0-rc.1" should exist
+      source: core
+      parameters:
+        - name: enum:maven,npm
+          type: enum:maven,npm
+        - name: string
+          type: string
+    - keyword: Then
+      text: the error output should contain "{string}"
+      description: Checks the standard error of the last run contains the text.
+      example: the error output should contain "deprecated"
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: Then
+      text: the error output should match "{regexp}"
+      description: Checks the standard error of the last run matches the regular expression (Go RE2, unanchored).
+      example: the error output should match "WARN\s+\w+"
+      source: core
+      parameters:
+        - name: regexp
+          type: regexp
+    - keyword: Then
+      text: the error output should not contain "{string}"
+      description: Checks the standard error of the last run does not contain the text.
+      example: the error output should not contain "panic:"
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: Then
+      text: the error output should not match "{regexp}"
+      description: Checks the standard error of the last run does not match the regular expression.
+      example: the error output should not match "(?i)error"
+      source: core
+      parameters:
+        - name: regexp
+          type: regexp
+    - keyword: Then
+      text: the exit code should be {int}
+      description: Checks the exit code of the last run, a file's, a jar's or a container's. It fails when nothing has run yet.
+      example: the exit code should be 0
+      source: core
+      parameters:
+        - name: int
+          type: int
     - keyword: Then
       text: the file "{url}" downloaded as "{string}" should contain exactly {table}
       description: Downloads the URL as the alias, as the download sentence does, then checks the archive as the exact entries table does.
@@ -1144,18 +1378,43 @@ spec:
             required: false
             type: string
     - keyword: Then
+      text: the image "{string}" should be the image "{string}"
+      description: 'Checks both references have the same digest as published, an index''s for a multi-arch tag: a tag that points at the same image as another.'
+      example: the image "registry.example.com/payments-api:latest" should be the image "registry.example.com/payments-api:1.4.0"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Then
+      text: the image "{string}" should exist
+      description: 'Checks the registry has the image, a reference with a tag or a digest (an image with neither is refused: there is no implicit latest). Only the registry is asked, with the host''s credentials (Docker''s config.json and credential helpers, Podman''s auth.json); no daemon is needed. While the registry answers not found it waits, up to registries.container.pull_wait.'
+      example: the image "registry.example.com/payments-api:1.4.0" should exist
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: Then
       text: the image "{string}" should have the labels {table}
-      description: Checks the image carries every label of the table.
+      description: Checks the image's config has each label of the table with its value, for the platform registries.container.platform names (the host's linux architecture by default). The label column is required.
       example: |-
-        the image "api:1.4.0" should have the labels:
-          | name | value |
-          | team | core  |
-      source: registry
+        the image "registry.example.com/payments-api:1.4.0" should have the labels:
+          | label                            | value |
+          | org.opencontainers.image.version | 1.4.0 |
+      source: core
       parameters:
         - name: string
           type: string
       block:
         kind: table
+        columns:
+          - name: label
+            required: true
+            type: string
+          - name: value
+            required: false
+            type: string
     - keyword: Then
       text: the jobs should be exactly {table}
       description: Checks the jobs as the jobs table does, and fails when the workflow has a job no row names.
@@ -1213,6 +1472,51 @@ spec:
           - name: status
             required: false
             type: status
+    - keyword: Then
+      text: the output should contain "{string}"
+      description: Checks the standard output of the last run contains the text.
+      example: the output should contain "1.4.0"
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: Then
+      text: the output should match "{regexp}"
+      description: Checks the standard output of the last run matches the regular expression (Go RE2, unanchored).
+      example: the output should match "v?\d+\.\d+\.\d+"
+      source: core
+      parameters:
+        - name: regexp
+          type: regexp
+    - keyword: Then
+      text: the output should not contain "{string}"
+      description: Checks the standard output of the last run does not contain the text.
+      example: the output should not contain "ERROR"
+      source: core
+      parameters:
+        - name: string
+          type: string
+    - keyword: Then
+      text: the output should not match "{regexp}"
+      description: Checks the standard output of the last run does not match the regular expression.
+      example: the output should not match "(?i)exception"
+      source: core
+      parameters:
+        - name: regexp
+          type: regexp
+    - keyword: Then
+      text: the release "{string}" should have the tags {table}
+      description: Checks the release carries every tag of the table.
+      example: |-
+        the release "api:1.4.0" should have the tags:
+          | name | value |
+          | team | core  |
+      source: auditor
+      parameters:
+        - name: string
+          type: string
+      block:
+        kind: table
     - keyword: Then
       text: the service is deployed to {environment}
       description: Checks the service's last deployment went to the environment.
@@ -1361,3 +1665,13 @@ spec:
       parameters:
         - name: status
           type: status
+    - keyword: Then
+      text: the {enum:maven,npm} package "{string}" should exist
+      description: 'Checks the registry has the package at exactly that version: groupId:artifactId[:extension[:classifier]]:version for Maven (extension jar by default; a -SNAPSHOT version is its newest build), name@version for npm, whose version must be semver. While the registry answers not found it waits, up to registries.<ecosystem>.pull_wait; any other error fails at once. The registry is registries.<ecosystem>.server, else Maven Central, or for npm the one ~/.npmrc names, else registry.npmjs.org.'
+      example: the maven package "org.example:payments-api:1.4.0" should exist
+      source: core
+      parameters:
+        - name: enum:maven,npm
+          type: enum:maven,npm
+        - name: string
+          type: string

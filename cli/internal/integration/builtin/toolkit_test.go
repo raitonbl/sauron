@@ -11,10 +11,14 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
@@ -22,6 +26,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/container"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/image"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/maven"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/npm"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/process"
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
@@ -40,6 +49,10 @@ type toolkitMocks struct {
 	hasher     *MockBasedHasher
 	archiver   *MockBasedArchiver
 	source     *servicemock.MockBasedArtifactSource
+	maven, npm *MockBasedResolver
+	images     *MockBasedImageReader
+	runner     *MockBasedRunner
+	containers *MockBasedContainers
 }
 
 // toolkitCase is a case of the toolkit's tests: setup sets the mocks' expectations and
@@ -47,49 +60,62 @@ type toolkitMocks struct {
 type toolkitCase struct {
 	name    string
 	maxSize int64
-	setup   func(m toolkitMocks, s *runtime.State)
-	act     func(ctx context.Context, tk *toolkit) error
-	wantErr error
-	wantMsg string
-	check   func(t *testing.T, s *runtime.State)
+	// pullWait is every registry's.
+	pullWait time.Duration
+	setup    func(m toolkitMocks, s *runtime.State)
+	act      func(ctx context.Context, tk *toolkit) error
+	wantErr  error
+	wantMsg  string
+	check    func(t *testing.T, s *runtime.State)
 }
 
 // run runs each case on a toolkit of mocks and a scenario's open State, in a folder of
-// its own.
+// its own. Each case runs in a synctest bubble, so a wait takes no real time.
 func run(t *testing.T, tests []toolkitCase) {
 	t.Helper()
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			s := openState(t)
-			s.WithDir(t.TempDir())
-			m := toolkitMocks{&MockBasedDownloader{}, &MockBasedHasher{}, &MockBasedArchiver{}, &servicemock.MockBasedArtifactSource{}}
-			if tt.setup != nil {
-				tt.setup(m, s)
-			}
-			tk := &toolkit{
-				downloader: m.downloader, hasher: m.hasher, archiver: m.archiver, maxSize: tt.maxSize,
-				ws: workspace.New(s, workspace.Options{MaxAttempts: 1}), files: s, values: s, source: m.source,
-			}
+		t.Run(tt.name, func(t *testing.T) { synctest.Test(t, func(t *testing.T) { runCase(t, tt) }) })
+	}
+}
 
-			// Act
-			err := tt.act(t.Context(), tk)
+func runCase(t *testing.T, tt toolkitCase) {
+	t.Helper()
+	// Arrange
+	s := openState(t)
+	s.WithDir(t.TempDir())
+	m := toolkitMocks{
+		&MockBasedDownloader{}, &MockBasedHasher{}, &MockBasedArchiver{}, &servicemock.MockBasedArtifactSource{},
+		&MockBasedResolver{}, &MockBasedResolver{}, &MockBasedImageReader{}, &MockBasedRunner{}, &MockBasedContainers{},
+	}
+	if tt.setup != nil {
+		tt.setup(m, s)
+	}
+	tk := &toolkit{
+		downloader: m.downloader, hasher: m.hasher, archiver: m.archiver, maxSize: tt.maxSize,
+		registries: map[service.Ecosystem]registry{
+			service.EcosystemMaven: {resolver: m.maven, pullWait: tt.pullWait},
+			service.EcosystemNPM:   {resolver: m.npm, pullWait: tt.pullWait},
+		},
+		images: m.images, imageWait: tt.pullWait, runner: m.runner, containers: m.containers, java: "java",
+		ws: workspace.New(s, workspace.Options{MaxAttempts: 1}), files: s, values: s, source: m.source,
+	}
 
-			// Assert
-			mock.AssertExpectationsForObjects(t, m.downloader, m.hasher, m.archiver, m.source)
-			switch {
-			case tt.wantErr != nil:
-				require.ErrorIs(t, err, tt.wantErr)
-			case tt.wantMsg == "":
-				require.NoError(t, err)
-			}
-			if tt.wantMsg != "" {
-				assert.EqualError(t, err, tt.wantMsg)
-			}
-			if tt.check != nil {
-				tt.check(t, s)
-			}
-		})
+	// Act
+	err := tt.act(t.Context(), tk)
+
+	// Assert
+	mock.AssertExpectationsForObjects(t, m.downloader, m.hasher, m.archiver, m.source, m.maven, m.npm, m.images, m.runner, m.containers)
+	switch {
+	case tt.wantErr != nil:
+		require.ErrorIs(t, err, tt.wantErr)
+	case tt.wantMsg == "":
+		require.NoError(t, err)
+	}
+	if tt.wantMsg != "" {
+		assert.EqualError(t, err, tt.wantMsg)
+	}
+	if tt.check != nil {
+		tt.check(t, s)
 	}
 }
 
@@ -889,10 +915,26 @@ func TestToolkitJobArtifacts(t *testing.T) {
 
 func TestNewToolkitFactory(t *testing.T) {
 	tests := []struct {
-		name string
-		cfg  config.Configuration
+		name    string
+		cfg     config.Configuration
+		wantErr bool
 	}{
-		{name: "the tools of the configuration", cfg: config.Configuration{Archive: config.Archive{MaxEntries: 10}}},
+		{
+			name: "the tools of the configuration",
+			cfg: config.Configuration{
+				Archive: config.Archive{MaxEntries: 10},
+				Registries: config.Registries{
+					Maven:     config.Registry{PullWait: time.Minute},
+					Npm:       config.Registry{PullWait: 2 * time.Minute},
+					Container: config.ContainerRegistry{Provider: config.ProviderPodman, PullWait: 3 * time.Minute},
+				},
+			},
+		},
+		{
+			name:    "a platform that does not parse",
+			cfg:     config.Configuration{Registries: config.Registries{Container: config.ContainerRegistry{Platform: "linux"}}},
+			wantErr: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -902,17 +944,74 @@ func TestNewToolkitFactory(t *testing.T) {
 			ws := workspace.New(s, workspace.Options{})
 
 			// Act
-			factory, err := newToolkitFactory(tt.cfg, &http.Client{}, afero.NewMemMapFs())
+			factory, err := newToolkitFactory(tt.cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, afero.NewMemMapFs())
 
 			// Assert
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
 			require.NoError(t, err)
 			tk, ok := factory(ws, s, s, source).(*toolkit)
+			require.True(t, ok)
+			other, ok := factory(ws, s, s, source).(*toolkit)
 			require.True(t, ok)
 			assert.Same(t, ws, tk.ws)
 			assert.Equal(t, source, tk.source)
 			assert.NotNil(t, tk.downloader)
 			assert.NotNil(t, tk.hasher)
 			assert.NotNil(t, tk.archiver)
+			assert.IsType(t, &maven.Resolver{}, tk.registries[service.EcosystemMaven].resolver)
+			assert.Equal(t, time.Minute, tk.registries[service.EcosystemMaven].pullWait)
+			assert.IsType(t, &npm.Registry{}, tk.registries[service.EcosystemNPM].resolver)
+			assert.Equal(t, 2*time.Minute, tk.registries[service.EcosystemNPM].pullWait)
+			assert.IsType(t, &image.Reader{}, tk.images)
+			assert.Equal(t, 3*time.Minute, tk.imageWait)
+			assert.IsType(t, &process.Runner{}, tk.runner)
+			assert.Same(t, tk.runner, other.runner, "the tools are built once")
+			assert.IsType(t, &container.Containers{}, tk.containers)
+			assert.NotSame(t, tk.containers, other.containers, "each scenario has its containers")
+		})
+	}
+}
+
+func TestToolkitCleanup(t *testing.T) {
+	errOther := errors.New("other")
+	tests := []struct {
+		name    string
+		undos   []error
+		wantErr []error
+	}{
+		{name: "nothing started"},
+		{name: "every undo, the last pushed first", undos: []error{nil, nil}},
+		{name: "a failed undo stops none of the others", undos: []error{errBoom, nil, errOther}, wantErr: []error{errBoom, errOther}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			tk := &toolkit{}
+			var ran []int
+			for i, err := range tt.undos {
+				tk.undo.Push(func(context.Context) error { ran = append(ran, i); return err })
+			}
+
+			// Act
+			err := tk.Cleanup(t.Context())
+			again := tk.Cleanup(t.Context())
+
+			// Assert
+			for _, want := range tt.wantErr {
+				assert.ErrorIs(t, err, want)
+			}
+			if tt.wantErr == nil {
+				require.NoError(t, err)
+			}
+			require.NoError(t, again, "each undo runs once")
+			want := []int{}
+			for i := range slices.Backward(tt.undos) {
+				want = append(want, i)
+			}
+			assert.Equal(t, want, append([]int{}, ran...))
 		})
 	}
 }
@@ -1005,7 +1104,7 @@ func archiveToolkit(t *testing.T, limits config.Archive, file string, content []
 	p := filepath.Join(s.Dir(), file)
 	require.NoError(t, os.WriteFile(p, content, 0o600))
 	require.NoError(t, s.SetFile("dist", p))
-	factory, err := newToolkitFactory(config.Configuration{Archive: limits}, &http.Client{}, afero.NewMemMapFs())
+	factory, err := newToolkitFactory(config.Configuration{Archive: limits}, config.BuildInfo{Name: "sauron"}, &http.Client{}, afero.NewMemMapFs())
 	require.NoError(t, err)
 	tk, ok := factory(workspace.New(s, workspace.Options{MaxAttempts: 1}), s, s, &servicemock.MockBasedArtifactSource{}).(*toolkit)
 	require.True(t, ok)
@@ -1267,4 +1366,165 @@ func TestToolkitArchiveUnreadBytes(t *testing.T) {
 			require.ErrorContains(t, err, tt.wantMsg)
 		})
 	}
+}
+
+// helloClass is the class file of `class Hello`, whose main prints "hello", written by
+// hand so no JDK builds the tests: version 52 (Java 8), no constructor, no branch, so
+// it needs no stack map.
+func helloClass() []byte {
+	var b bytes.Buffer
+	u2 := func(v int) { b.WriteByte(byte(v >> 8)); b.WriteByte(byte(v)) }
+	utf8 := func(s string) { b.WriteByte(1); u2(len(s)); b.WriteString(s) }
+	ref := func(tag byte, refs ...int) {
+		b.WriteByte(tag)
+		for _, r := range refs {
+			u2(r)
+		}
+	}
+	const classTag, stringTag, fieldTag, methodTag, nameTypeTag = 7, 8, 9, 10, 12
+	b.Write([]byte{0xca, 0xfe, 0xba, 0xbe})
+	u2(0)
+	u2(52)
+	u2(22)
+	ref(classTag, 2)                                        // #1
+	utf8("Hello")                                           // #2
+	ref(classTag, 4)                                        // #3
+	utf8("java/lang/Object")                                // #4
+	utf8("main")                                            // #5
+	utf8("([Ljava/lang/String;)V")                          // #6
+	utf8("Code")                                            // #7
+	ref(fieldTag, 9, 11)                                    // #8 System.out
+	ref(classTag, 10)                                       // #9
+	utf8("java/lang/System")                                // #10
+	ref(nameTypeTag, 12, 13)                                // #11
+	utf8("out")                                             // #12
+	utf8("Ljava/io/PrintStream;")                           // #13
+	ref(stringTag, 15)                                      // #14
+	utf8("hello")                                           // #15
+	ref(methodTag, 17, 19)                                  // #16 PrintStream.println
+	ref(classTag, 18)                                       // #17
+	utf8("java/io/PrintStream")                             // #18
+	ref(nameTypeTag, 20, 21)                                // #19
+	utf8("println")                                         // #20
+	utf8("(Ljava/lang/String;)V")                           // #21
+	u2(0x0021)                                              // public super
+	u2(1)                                                   // this
+	u2(3)                                                   // super
+	u2(0)                                                   // interfaces
+	u2(0)                                                   // fields
+	u2(1)                                                   // methods
+	u2(0x0009)                                              // public static
+	u2(5)                                                   // main
+	u2(6)                                                   // ([Ljava/lang/String;)V
+	u2(1)                                                   // attributes
+	u2(7)                                                   // Code
+	code := []byte{0xb2, 0, 8, 0x12, 14, 0xb6, 0, 16, 0xb1} // getstatic #8, ldc #14, invokevirtual #16, return
+	u2(0)                                                   // attribute length, a u4
+	u2(2 + 2 + 4 + len(code) + 2 + 2)                       //
+	u2(2)                                                   // max stack
+	u2(1)                                                   // max locals
+	u2(0)                                                   // code length, a u4
+	u2(len(code))                                           //
+	b.Write(code)
+	u2(0) // exception table
+	u2(0) // code attributes
+	u2(0) // class attributes
+	return b.Bytes()
+}
+
+// mavenRepository serves the jar org.example:hello:1.0.0 and its .sha256, and nothing else.
+func mavenRepository(t *testing.T, jar []byte) *httptest.Server {
+	t.Helper()
+	const path = "/org/example/hello/1.0.0/hello-1.0.0.jar"
+	sum := sha256.Sum256(jar)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(jar) })
+	mux.HandleFunc("GET "+path+".sha256", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, hex.EncodeToString(sum[:])+"  hello-1.0.0.jar\n")
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// javaRuns reports whether a java on PATH runs, as macOS's stub does not without a JDK.
+func javaRuns(t *testing.T, cfg config.Commands) bool {
+	t.Helper()
+	res, err := process.New(cfg, "SAURON").Run(t.Context(), service.Command{Path: "java", Args: []string{"-version"}})
+	return err == nil && res.ExitCode == 0
+}
+
+func TestToolkitEndToEnd(t *testing.T) {
+	jar := zipOf(t, member{name: "META-INF/MANIFEST.MF", body: "Manifest-Version: 1.0\r\nMain-Class: Hello\r\n\r\n"}, member{name: "Hello.class", body: string(helloClass())})
+	tests := []struct {
+		name  string
+		java  bool
+		setup func(s *runtime.State)
+		act   func(ctx context.Context, tk Toolkit) error
+	}{
+		{
+			name: "a jar of a Maven repository, fetched and run with java",
+			java: true,
+			act: func(ctx context.Context, tk Toolkit) error {
+				const hello = "org.example:hello:1.0.0"
+				return errors.Join(
+					tk.PackageShouldExist(ctx, service.EcosystemMaven, hello),
+					tk.PackageShouldNotExist(ctx, service.EcosystemMaven, "org.example:hello:2.0.0"),
+					second(tk.PackageIsDownloaded(ctx, service.EcosystemMaven, hello, "hello")),
+					tk.ArchiveShouldContainEntry(ctx, "hello", "Hello.class"),
+					second(tk.JarIsRun(ctx, "hello", nil)),
+					tk.ExitCodeShouldBe(ctx, 0),
+					tk.OutputShouldContain(ctx, "hello"),
+				)
+			},
+		},
+		{
+			name: "a script run in a new folder, its exit code and outputs kept",
+			setup: func(s *runtime.State) {
+				scenarioFile(s, "cli", "#!/bin/sh\n[ -z \"$(ls -A)\" ] && echo \"empty $1\"\necho oops >&2\nexit 3\n")
+			},
+			act: func(ctx context.Context, tk Toolkit) error {
+				return errors.Join(
+					second(tk.FileIsRun(ctx, "cli", []string{"folder"})),
+					tk.ExitCodeShouldBe(ctx, 3),
+					tk.OutputShouldContain(ctx, "empty folder"),
+					tk.ErrorOutputShouldContain(ctx, "oops"),
+				)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			srv := mavenRepository(t, jar)
+			cfg := config.Configuration{
+				HTTP:       config.HTTP{Servers: map[string]config.Server{"repo": {URL: srv.URL, Security: config.Security{Type: config.SecurityBearer, Token: "t"}}}},
+				Registries: config.Registries{Maven: config.Registry{Server: "repo"}, Container: config.ContainerRegistry{Provider: config.ProviderDocker}},
+				Execution:  config.Execution{Commands: config.Commands{MaxOutput: 1 << 20}},
+			}
+			if tt.java && !javaRuns(t, cfg.Execution.Commands) {
+				t.Skip("no java runs on this host")
+			}
+			factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, srv.Client(), afero.NewMemMapFs())
+			require.NoError(t, err)
+			s := openState(t)
+			s.WithDir(t.TempDir())
+			if tt.setup != nil {
+				tt.setup(s)
+			}
+			tk := factory(workspace.New(s, workspace.Options{MaxAttempts: 1}), s, s, &servicemock.MockBasedArtifactSource{})
+
+			// Act
+			err = tt.act(t.Context(), tk)
+
+			// Assert
+			require.NoError(t, err)
+			require.NoError(t, tk.Cleanup(t.Context()))
+		})
+	}
+}
+
+// second is the error of a sentence that also returns its ctx.
+func second(_ context.Context, err error) error {
+	return err
 }

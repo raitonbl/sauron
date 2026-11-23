@@ -66,8 +66,7 @@ func Retryable(err error) error {
 // whole in its message: a signed URL carries its signature in the query. A wrapping error
 // keeps the message it was made with, so Redact goes before any wrapping.
 func Redact(err error) error {
-	var ue *url.Error
-	if errors.As(err, &ue) {
+	if ue, ok := errors.AsType[*url.Error](err); ok {
 		ue.URL = RedactURL(ue.URL)
 	}
 	return err

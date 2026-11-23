@@ -2,9 +2,16 @@ package service
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"slices"
 
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
+
+// ErrUnknownEcosystem is returned when a package sentence names an ecosystem with no
+// package registry.
+var ErrUnknownEcosystem = errors.New("service: unknown package ecosystem")
 
 // Repository is the one Git host every scenario works on, GitLab or GitHub: the
 // project, the branch the scenario works on, its merge request, its staged changes and
@@ -47,7 +54,8 @@ type Repository interface {
 	MergeRequestIsOpenedInto(ctx context.Context, into string) (context.Context, error)
 }
 
-// Ecosystem names the version a staging sentence sets, and so the manifest it edits.
+// Ecosystem names the version a staging sentence sets, and so the manifest it edits, or
+// the registry a package sentence reads.
 type Ecosystem string
 
 // The ecosystems a staging sentence names.
@@ -61,3 +69,16 @@ const (
 	// EcosystemGoToolchain is the toolchain directive of a go.mod.
 	EcosystemGoToolchain Ecosystem = "go toolchain"
 )
+
+// PackageEcosystems are the ecosystems that have a package registry, the ones a package
+// sentence names.
+var PackageEcosystems = []Ecosystem{EcosystemMaven, EcosystemNPM}
+
+// UnmarshalText reads a package sentence's ecosystem, one of PackageEcosystems.
+func (e *Ecosystem) UnmarshalText(text []byte) error {
+	if !slices.Contains(PackageEcosystems, Ecosystem(text)) {
+		return fmt.Errorf("%w: %q", ErrUnknownEcosystem, text)
+	}
+	*e = Ecosystem(text)
+	return nil
+}

@@ -69,9 +69,10 @@ func (e Engine) IsRepository() bool {
 
 // validate checks the shape of what the configuration names: a known repository kind,
 // engines that either point at the repository or are a known kind
-// with the keys it needs, at most one default engine, and the HTTP settings. Whether a repository or an
+// with the keys it needs, at most one default engine, the HTTP settings, the registries and
+// what commands are passed. Whether a repository or an
 // engine is needed at all is left to the command that runs scenarios.
-func (c Configuration) validate(fs afero.Fs) error {
+func (c Configuration) validate(fs afero.Fs, envPrefix string) error {
 	errs := []error{c.Repository.validate()}
 	var defaults []string
 	for _, name := range c.engineNames() {
@@ -86,7 +87,8 @@ func (c Configuration) validate(fs afero.Fs) error {
 	if len(defaults) > 1 {
 		errs = append(errs, fmt.Errorf("engines %s are all default: mark at most one default: true", strings.Join(defaults, ", ")))
 	}
-	errs = append(errs, c.validatePlugins(), c.validateTypes(), c.HTTP.validate(fs, c.Repository))
+	errs = append(errs, c.validatePlugins(), c.validateTypes(), c.HTTP.validate(fs, c.Repository),
+		c.Registries.validate(c.HTTP.Servers), c.Execution.Commands.validate(envPrefix))
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}

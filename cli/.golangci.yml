@@ -109,6 +109,11 @@ linters:
             - "**/internal/integration/builtin/http/**"
             - "**/internal/integration/builtin/checksum/**"
             - "**/internal/integration/builtin/archive/**"
+            - "**/internal/integration/builtin/image/**"
+            - "**/internal/integration/builtin/maven/**"
+            - "**/internal/integration/builtin/npm/**"
+            - "**/internal/integration/builtin/process/**"
+            - "**/internal/integration/builtin/container/**"
           deny:
             - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/github
               desc: the tools never see a provider; the toolkit hands them its artifacts
@@ -131,6 +136,14 @@ linters:
               desc: only builtin/archive/codecs configures the library's decoders
             - pkg: github.com/ulikunitz/xz
               desc: only builtin/archive/codecs configures the library's decoders
+        # builtin/image alone calls github.com/google/go-containerregistry.
+        images:
+          files:
+            - "$all"
+            - "!**/internal/integration/builtin/image/**"
+          deny:
+            - pkg: github.com/google/go-containerregistry
+              desc: only builtin/image calls the library
         providers:
           files:
             - "**/internal/integration/builtin/github/**"
@@ -237,6 +250,17 @@ linters:
           deny:
             - pkg: github.com/stretchr/testify
               desc: testify is for _test.go files and mock packages only
+        # builtin/process alone starts a scenario's programs, so every run gets its closed
+        # stdin, allowlisted environment, output caps and group kill. The plugin factory
+        # starts the plugins' binaries through go-plugin.
+        exec:
+          files:
+            - "$all"
+            - "!**/internal/integration/builtin/process/**"
+            - "!**/internal/integration/plugin/extension_factory.go"
+          deny:
+            - pkg: os/exec
+              desc: only builtin/process starts a scenario's programs
   exclusions:
     rules:
       - path: _test\.go

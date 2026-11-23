@@ -3,6 +3,7 @@ package builtin
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/spf13/afero"
@@ -24,10 +26,17 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive/tar"
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive/zip"
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/checksum"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/container"
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/http"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/image"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/maven"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/npm"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/process"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
+	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
 )
 
 var (
@@ -35,22 +44,31 @@ var (
 	errDigest      = errors.New("builtin: artifact digest")
 )
 
-// Toolkit is a scenario's built-in tools. The tools (http, checksum, archive) and the
-// providers never see each other: they meet only here, the providers through
-// service.ArtifactSource.
+// Toolkit is a scenario's built-in tools. The tools (http, checksum, archive, maven, npm,
+// image, process, container) and the providers never see each other: they meet only
+// here, the providers through service.ArtifactSource.
 type Toolkit interface {
 	service.Downloader
 	service.Checksum
 	service.Archive
 	service.Artifacts
+	service.Packages
+	service.Files
+	service.Images
+	service.Runs
+	service.Containers
+	// Cleanup undoes what the scenario's steps started, such as its containers.
+	Cleanup(ctx context.Context) error
 }
 
 // ToolkitFactory builds a scenario's Toolkit on its workspace, its State and its Driver.
 type ToolkitFactory func(ws *workspace.Workspace, files service.FileState, values service.ValueState, source service.ArtifactSource) Toolkit
 
 // downloader is builtin/http: one attempt of a GET, retryable errors marked.
+// DownloadAuthorized adds the credential a package's registry resolved with it.
 type downloader interface {
 	Download(ctx context.Context, url string, headers []service.Header, w io.Writer) error
+	DownloadAuthorized(ctx context.Context, url, authorization string, headers []service.Header, w io.Writer) error
 }
 
 // hasher is builtin/checksum.
@@ -71,16 +89,65 @@ type archiver interface {
 	Extract(ctx context.Context, path, entry string, w io.Writer) error
 }
 
-// newToolkitFactory builds the tools once; each scenario's Toolkit shares them.
-func newToolkitFactory(cfg config.Configuration, hc *nethttp.Client, fs afero.Fs) (ToolkitFactory, error) {
+// resolver is builtin/maven and builtin/npm, chosen by the package sentence's ecosystem:
+// the file a coordinate names, or an error wrapping service.ErrNotFound while the
+// registry does not have it.
+type resolver interface {
+	Resolve(ctx context.Context, coordinate string) (service.Resolved, error)
+}
+
+// imageReader is builtin/image. An image the registry does not have wraps
+// service.ErrNotFound.
+type imageReader interface {
+	Digest(ctx context.Context, image string) (string, error)
+	Labels(ctx context.Context, image string) (map[string]string, error)
+}
+
+// runner is builtin/process. A non-zero exit is a result, not an error.
+type runner interface {
+	Run(ctx context.Context, cmd service.Command) (service.RunResult, error)
+}
+
+// containers is builtin/container for one scenario: containers by alias, each one it
+// starts pushed on the toolkit's undo.
+type containers interface {
+	Run(ctx context.Context, alias, image string, args []string) (service.RunResult, error)
+	Start(ctx context.Context, alias, image string) error
+	Exec(ctx context.Context, alias string, args []string) (service.RunResult, error)
+}
+
+// newToolkitFactory builds the tools once; each scenario's Toolkit shares them, and has
+// containers of its own.
+func newToolkitFactory(cfg config.Configuration, build config.BuildInfo, hc *nethttp.Client, fs afero.Fs) (ToolkitFactory, error) {
 	d, err := http.New(cfg, hc, fs)
 	if err != nil {
 		return nil, err
 	}
+	npmRegistry, err := npm.New(cfg.Registries.Npm, cfg.HTTP.Servers, d, fs)
+	if err != nil {
+		return nil, err
+	}
+	images, err := image.New(hc.Transport, cfg.Registries.Container.Platform)
+	if err != nil {
+		return nil, err
+	}
+	registries := map[service.Ecosystem]registry{
+		service.EcosystemMaven: {resolver: maven.New(d.MavenRepository(), d), pullWait: cfg.Registries.Maven.PullWait},
+		service.EcosystemNPM:   {resolver: npmRegistry, pullWait: cfg.Registries.Npm.PullWait},
+	}
 	h, a := checksum.New(), newArchiver(cfg.Archive)
+	r := process.New(cfg.Execution.Commands, build.EnvPrefix())
+	provider, imageWait, java := cfg.Registries.Container.Provider, cfg.Registries.Container.PullWait, javaOf(cfg.Execution.Commands)
 	maxSize := int64(cfg.HTTP.Download.MaxSize)
 	return func(ws *workspace.Workspace, files service.FileState, values service.ValueState, source service.ArtifactSource) Toolkit {
-		return &toolkit{downloader: d, hasher: h, archiver: a, maxSize: maxSize, ws: ws, files: files, values: values, source: source}
+		t := &toolkit{
+			downloader: d, hasher: h, archiver: a, registries: registries, images: images, imageWait: imageWait,
+			runner: r, java: java, maxSize: maxSize, ws: ws, files: files, values: values, source: source,
+		}
+		// A random id names the scenario's containers and labels them, so two runs on one
+		// host never share one.
+		t.containers = container.New(provider, rand.Text(), r, t.undo.Push)
+		return t
 	}, nil
 }
 
@@ -93,15 +160,108 @@ func newArchiver(limits config.Archive) *archive.Archiver {
 	return archive.New(limits, formats...)
 }
 
+// registry is the resolver of an ecosystem's packages and how long one is waited for.
+type registry struct {
+	resolver resolver
+	pullWait time.Duration
+}
+
 type toolkit struct {
 	downloader downloader
 	hasher     hasher
 	archiver   archiver
+	registries map[service.Ecosystem]registry
+	images     imageReader
+	imageWait  time.Duration
+	runner     runner
+	// java is the program a jar runs with.
+	java       string
+	containers containers
 	maxSize    int64
 	ws         *workspace.Workspace
 	files      service.FileState
 	values     service.ValueState
 	source     service.ArtifactSource
+	undo       lifecycle.Undo
+	// last is the result of the latest run, nil before the first or after one that failed.
+	last *service.RunResult
+}
+
+func (t *toolkit) Cleanup(ctx context.Context) error {
+	return t.undo.Run(ctx, lifecycle.UndoOptions{})
+}
+
+// await calls probe until it finds what it reads, for at most wait, or once when wait is
+// 0. It keeps waiting while the registry does not have it (service.ErrNotFound) or fails
+// in a way another attempt may not meet (workspace.ErrRetryable); any other failure ends
+// it at once. The scenario's ctx still bounds it.
+func await[T any](ctx context.Context, wait time.Duration, probe func(context.Context) (T, error)) (T, error) {
+	if wait <= 0 {
+		return probe(ctx)
+	}
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	var pending error
+	v, err := watch.Until(ctx, func(ctx context.Context) (T, bool, error) {
+		v, err := probe(ctx)
+		if errors.Is(err, service.ErrNotFound) || errors.Is(err, workspace.ErrRetryable) {
+			pending = err
+			return v, false, nil
+		}
+		return v, err == nil, err
+	})
+	// The wait ended while the registry still did not answer.
+	if err != nil && pending != nil && ctx.Err() != nil {
+		return v, fmt.Errorf("%w: %w", pending, err)
+	}
+	return v, err
+}
+
+// A textCheck says what content fails to do, "" when it holds.
+type textCheck func(content []byte) string
+
+func contains(text string) textCheck {
+	return func(content []byte) string {
+		if bytes.Contains(content, []byte(text)) {
+			return ""
+		}
+		return fmt.Sprintf("does not contain %q", text)
+	}
+}
+
+func notContains(text string) textCheck {
+	return func(content []byte) string {
+		if !bytes.Contains(content, []byte(text)) {
+			return ""
+		}
+		return fmt.Sprintf("contains %q", text)
+	}
+}
+
+func matches(re *regexp.Regexp) textCheck {
+	return func(content []byte) string {
+		if re.Match(content) {
+			return ""
+		}
+		return "does not match `" + re.String() + "`"
+	}
+}
+
+func notMatches(re *regexp.Regexp) textCheck {
+	return func(content []byte) string {
+		if !re.Match(content) {
+			return ""
+		}
+		return "matches `" + re.String() + "`"
+	}
+}
+
+// checkText fails, as an expectation not met, when content fails check; what names it.
+func checkText(what string, content []byte, check textCheck) error {
+	if failure := check(content); failure != "" {
+		return fmt.Errorf("%w: %s %s", expect.ErrNotMet, what, failure)
+	}
+	return nil
 }
 
 func (t *toolkit) FileIsDownloaded(ctx context.Context, rawURL, alias string, headers []service.Header) (context.Context, error) {
@@ -195,54 +355,31 @@ func (t *toolkit) ArchiveShouldNotContain(ctx context.Context, archive string, e
 	return t.onFile(archive, func(p string) error { return t.archiver.ShouldNotContain(ctx, p, entries) })
 }
 
-// onEntry checks the content of entry; a failed check says what the entry fails to do.
-func (t *toolkit) onEntry(ctx context.Context, archive, entry string, fails func(content []byte) string) error {
+// onEntry checks the content of entry.
+func (t *toolkit) onEntry(ctx context.Context, archive, entry string, check textCheck) error {
 	return t.onFile(archive, func(p string) error {
 		content, err := t.archiver.Read(ctx, p, entry)
 		if err != nil {
 			return err
 		}
-		if failure := fails(content); failure != "" {
-			return fmt.Errorf("%w: archive %s entry %s %s", expect.ErrNotMet, archive, entry, failure)
-		}
-		return nil
+		return checkText("archive "+archive+" entry "+entry, content, check)
 	})
 }
 
 func (t *toolkit) ArchiveEntryShouldContain(ctx context.Context, archive, entry, text string) error {
-	return t.onEntry(ctx, archive, entry, func(content []byte) string {
-		if bytes.Contains(content, []byte(text)) {
-			return ""
-		}
-		return fmt.Sprintf("does not contain %q", text)
-	})
+	return t.onEntry(ctx, archive, entry, contains(text))
 }
 
 func (t *toolkit) ArchiveEntryShouldNotContain(ctx context.Context, archive, entry, text string) error {
-	return t.onEntry(ctx, archive, entry, func(content []byte) string {
-		if !bytes.Contains(content, []byte(text)) {
-			return ""
-		}
-		return fmt.Sprintf("contains %q", text)
-	})
+	return t.onEntry(ctx, archive, entry, notContains(text))
 }
 
 func (t *toolkit) ArchiveEntryShouldMatch(ctx context.Context, archive, entry string, re *regexp.Regexp) error {
-	return t.onEntry(ctx, archive, entry, func(content []byte) string {
-		if re.Match(content) {
-			return ""
-		}
-		return "does not match `" + re.String() + "`"
-	})
+	return t.onEntry(ctx, archive, entry, matches(re))
 }
 
 func (t *toolkit) ArchiveEntryShouldNotMatch(ctx context.Context, archive, entry string, re *regexp.Regexp) error {
-	return t.onEntry(ctx, archive, entry, func(content []byte) string {
-		if !re.Match(content) {
-			return ""
-		}
-		return "matches `" + re.String() + "`"
-	})
+	return t.onEntry(ctx, archive, entry, notMatches(re))
 }
 
 func (t *toolkit) ArchiveEntryIsSaved(ctx context.Context, archive, entry, key string) (context.Context, error) {

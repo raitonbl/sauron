@@ -105,7 +105,8 @@ func TestNewTypesHasTheBlocks(t *testing.T) {
 	}
 }
 
-func ptr[T any](v T) *T { return &v }
+//go:fix inline
+func ptr[T any](v T) *T { return new(v) }
 
 func TestNewTypesCustom(t *testing.T) {
 	tests := []struct {
@@ -119,12 +120,12 @@ func TestNewTypesCustom(t *testing.T) {
 		wantSchema map[string]any
 	}{
 		{
-			name: "a string, quoted, checked by its type", typ: config.Type{Type: config.TypeString, MaxLength: ptr(3), Description: "A service."},
+			name: "a string, quoted, checked by its type", typ: config.Type{Type: config.TypeString, MaxLength: new(3), Description: "A service."},
 			decl: `"{custom}"`, text: `"api"`, want: "api", refused: `"frontend"`, wantErr: `{custom} "frontend": longer than 3 characters`,
 			wantSchema: map[string]any{"type": "string", "maxLength": 3, "description": "A service."},
 		},
 		{
-			name: "a string, bare", typ: config.Type{Type: config.TypeString, MaxLength: ptr(3)},
+			name: "a string, bare", typ: config.Type{Type: config.TypeString, MaxLength: new(3)},
 			text: "api", want: "api", refused: "frontend", wantErr: `{custom} "frontend": longer than 3 characters`,
 			wantSchema: map[string]any{"type": "string", "maxLength": 3},
 		},
@@ -134,12 +135,12 @@ func TestNewTypesCustom(t *testing.T) {
 			wantSchema: map[string]any{"type": "string", "enum": []any{"dev", "prod"}},
 		},
 		{
-			name: "an integer", typ: config.Type{Type: config.TypeInteger, Maximum: ptr(5.0)},
+			name: "an integer", typ: config.Type{Type: config.TypeInteger, Maximum: new(5.0)},
 			text: "5", want: int64(5), refused: "6", wantErr: `{custom} "6": greater than 5`,
 			wantSchema: map[string]any{"type": "integer", "maximum": 5.0},
 		},
 		{
-			name: "a number", typ: config.Type{Type: config.TypeNumber, Minimum: ptr(0.5)},
+			name: "a number", typ: config.Type{Type: config.TypeNumber, Minimum: new(0.5)},
 			text: "0.5", want: 0.5, refused: "0.4", wantErr: `{custom} "0.4": less than 0.5`,
 			wantSchema: map[string]any{"type": "number", "minimum": 0.5},
 		},

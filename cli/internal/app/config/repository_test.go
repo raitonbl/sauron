@@ -62,10 +62,10 @@ func TestConfigurationValidate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			cfg := Configuration{Repository: tt.repository, Engines: tt.engines, HTTP: HTTP{Download: Download{MaxAttempts: 1}}}
+			cfg := Configuration{Repository: tt.repository, Engines: tt.engines, HTTP: HTTP{Download: Download{MaxAttempts: 1}}, Registries: Registries{Container: ContainerRegistry{Provider: ProviderDocker}}}
 
 			// Act
-			err := cfg.validate(afero.NewMemMapFs())
+			err := cfg.validate(afero.NewMemMapFs(), "SAURON")
 
 			// Assert
 			if tt.wantErr == "" {

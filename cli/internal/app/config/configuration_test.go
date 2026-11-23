@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestConfigurationEngine(t *testing.T) {
@@ -51,7 +52,9 @@ func TestConfigurationPublic(t *testing.T) {
 					"concurrency":            0,
 					"scenario_timeout":       "0s",
 					"post_execution_cleanup": map[string]any{"enabled": false},
+					"commands":               map[string]any{"environment": []string{}, "max_output": int64(0)},
 				},
+				"registries": Registries{}.public(),
 			},
 		},
 		{
@@ -62,8 +65,12 @@ func TestConfigurationPublic(t *testing.T) {
 					"gitlab-ci": {Ref: RefRepository},
 					"argo-prod": {Kind: KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref", Token: secret},
 				},
-				Execution: Execution{ScenarioTimeout: 30 * time.Minute, Concurrency: 1, PostExecutionCleanup: Cleanup{Enabled: true}},
-				Plugins:   map[string]Plugin{"registry": {Settings: map[string]any{"token": secret}}},
+				Execution: Execution{
+					ScenarioTimeout: 30 * time.Minute, Concurrency: 1, PostExecutionCleanup: Cleanup{Enabled: true},
+					Commands: Commands{Environment: []string{"JAVA_HOME"}, MaxOutput: 1 << 20},
+				},
+				Registries: Registries{Maven: Registry{Server: "nexus", PullWait: time.Minute}, Container: ContainerRegistry{Provider: ProviderDocker}},
+				Plugins:    map[string]Plugin{"registry": {Settings: map[string]any{"token": secret}}},
 				HTTP: HTTP{
 					Proxy:   Proxy{URL: "http://proxy.local", Username: "u", Password: secret},
 					Servers: map[string]Server{"nexus": {URL: "https://nexus.local", Security: Security{Type: SecurityBearer, Token: secret}}},
@@ -80,7 +87,9 @@ func TestConfigurationPublic(t *testing.T) {
 					"concurrency":            1,
 					"scenario_timeout":       "30m0s",
 					"post_execution_cleanup": map[string]any{"enabled": true},
+					"commands":               map[string]any{"environment": []string{"JAVA_HOME"}, "max_output": int64(1 << 20)},
 				},
+				"registries": Registries{Maven: Registry{Server: "nexus", PullWait: time.Minute}, Container: ContainerRegistry{Provider: ProviderDocker}}.public(),
 			},
 		},
 	}
@@ -96,6 +105,41 @@ func TestConfigurationPublic(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 			assert.NotContains(t, fmt.Sprint(got), secret)
 			assert.NotContains(t, fmt.Sprint(got), "token")
+		})
+	}
+}
+
+func TestCommandsValidate(t *testing.T) {
+	tests := []struct {
+		name        string
+		environment []string
+		wantErr     []string
+	}{
+		{name: "no variable"},
+		{name: "variable names", environment: []string{"JAVA_HOME", "MAVEN_OPTS", "_private", "lower_case1"}},
+		{name: "a name that is not one", environment: []string{"MY-VAR"}, wantErr: []string{`execution.commands.environment "MY-VAR": not a variable name`}},
+		{name: "a name starting with a digit", environment: []string{"1PATH"}, wantErr: []string{`execution.commands.environment "1PATH": not a variable name`}},
+		{name: "an empty name", environment: []string{""}, wantErr: []string{`execution.commands.environment "": not a variable name`}},
+		{name: "a name of Sauron's own", environment: []string{"SAURON_REPOSITORY_TOKEN"}, wantErr: []string{`execution.commands.environment "SAURON_REPOSITORY_TOKEN": a SAURON_ variable is never passed to a command`}},
+		{name: "a name of Sauron's own, in lower case", environment: []string{"sauron_home"}, wantErr: []string{`execution.commands.environment "sauron_home": a SAURON_ variable is never passed to a command`}},
+		{name: "every failure is reported", environment: []string{"A-B", "SAURON_X"}, wantErr: []string{`"A-B"`, `"SAURON_X"`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			c := Commands{Environment: tt.environment}
+
+			// Act
+			err := c.validate("SAURON")
+
+			// Assert
+			if len(tt.wantErr) == 0 {
+				require.NoError(t, err)
+				return
+			}
+			for _, want := range tt.wantErr {
+				assert.ErrorContains(t, err, want)
+			}
 		})
 	}
 }

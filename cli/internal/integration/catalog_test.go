@@ -25,10 +25,11 @@ var (
 	// argo selects an engine that is not the repository's own CI.
 	argo = config.Configuration{Engines: map[string]config.Engine{"argo": {Kind: config.KindArgoWorkflows}}, EngineName: "argo"}
 	// replicas defines a custom type for the plugins' sentences.
-	replicas = map[string]config.Type{"replicas": {Type: config.TypeInteger, Maximum: ptr(5.0)}}
+	replicas = map[string]config.Type{"replicas": {Type: config.TypeInteger, Maximum: new(5.0)}}
 )
 
-func ptr[T any](v T) *T { return &v }
+//go:fix inline
+func ptr[T any](v T) *T { return new(v) }
 
 // typesOf are the runtime.Types of cfg, as the graph builds them.
 func typesOf(t *testing.T, cfg config.Configuration) runtime.Types {
@@ -90,7 +91,7 @@ func TestCatalogDefinitions(t *testing.T) {
 			// Arrange
 			types := typesOf(t, tt.cfg)
 			sources := []Source{
-				sourceOf(t, declared(t, types, "registry", nil, `the image "{string}" should exist`), nil),
+				sourceOf(t, declared(t, types, "releases", nil, `the release "{string}" should exist`), nil),
 				coreSource{},
 				sourceOf(t, declared(t, types, "deployer", nil, "the service is deployed", "the service is up"), nil),
 			}
@@ -109,8 +110,8 @@ func TestCatalogDefinitions(t *testing.T) {
 					assert.NoError(t, got[i].Unsupported)
 				}
 			}
-			assert.Equal(t, []string{"the service is deployed", "the service is up", `the image "{string}" should exist`}, textsOf(got[len(core):]))
-			assert.Equal(t, []string{"deployer", "deployer", "registry"}, []string{got[len(core)].Source, got[len(core)+1].Source, got[len(core)+2].Source})
+			assert.Equal(t, []string{"the service is deployed", "the service is up", `the release "{string}" should exist`}, textsOf(got[len(core):]))
+			assert.Equal(t, []string{"deployer", "deployer", "releases"}, []string{got[len(core)].Source, got[len(core)+1].Source, got[len(core)+2].Source})
 		})
 	}
 }

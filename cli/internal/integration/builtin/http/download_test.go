@@ -25,10 +25,12 @@ import (
 )
 
 const (
-	netrcPath  = "/etc/sauron/netrc"
-	netrcData  = "machine 127.0.0.1 login ann password one\n"
-	repoToken  = "repo-token"
-	secretWord = "s3cr3t"
+	netrcPath = "/etc/sauron/netrc"
+	netrcData = "machine 127.0.0.1 login ann password one\n"
+
+	settingsPath = "/etc/sauron/settings.xml"
+	repoToken    = "repo-token"
+	secretWord   = "s3cr3t"
 )
 
 var errDisk = errors.New("disk full")
@@ -157,6 +159,40 @@ func TestNew(t *testing.T) {
 			wantErr:  `http: server "nexus": netrc file "/etc/sauron/netrc": machine "nexus.local" has no login`,
 		},
 		{
+			name:      "reads the settings file MAVEN_SETTINGS names",
+			env:       map[string]string{"MAVEN_SETTINGS": settingsPath},
+			files:     map[string]string{settingsPath: serverSettings("nexus-releases", "ann", "one")},
+			security:  config.Security{Type: config.SecurityMaven, Server: "nexus-releases"},
+			wantValue: basicAuth("ann", "one"),
+		},
+		{
+			name:      "reads ~/.m2/settings.xml without MAVEN_SETTINGS",
+			env:       map[string]string{"MAVEN_SETTINGS": "", "HOME": "/home/ann"},
+			files:     map[string]string{"/home/ann/.m2/settings.xml": serverSettings("nexus-releases", "ann", "two")},
+			security:  config.Security{Type: config.SecurityMaven, Server: "nexus-releases"},
+			wantValue: basicAuth("ann", "two"),
+		},
+		{
+			name:     "a missing settings file",
+			env:      map[string]string{"MAVEN_SETTINGS": settingsPath},
+			security: config.Security{Type: config.SecurityMaven, Server: "nexus-releases"},
+			wantErr:  `http: server "nexus": maven settings file "/etc/sauron/settings.xml"`,
+		},
+		{
+			name:     "no <server> with the id",
+			env:      map[string]string{"MAVEN_SETTINGS": settingsPath},
+			files:    map[string]string{settingsPath: serverSettings("other", "ann", "one")},
+			security: config.Security{Type: config.SecurityMaven, Server: "nexus-releases"},
+			wantErr:  `http: server "nexus": maven settings file "/etc/sauron/settings.xml": no <server> "nexus-releases"`,
+		},
+		{
+			name:     "an encrypted password",
+			env:      map[string]string{"MAVEN_SETTINGS": settingsPath},
+			files:    map[string]string{settingsPath: serverSettings("nexus-releases", "ann", "{one}")},
+			security: config.Security{Type: config.SecurityMaven, Server: "nexus-releases"},
+			wantErr:  "encrypted password",
+		},
+		{
 			name:      "reads no netrc file when no server needs it",
 			env:       map[string]string{"NETRC": netrcPath},
 			security:  config.Security{Type: config.SecurityBearer, Token: secretWord},
@@ -191,6 +227,114 @@ func TestNew(t *testing.T) {
 	}
 }
 
+func serverSettings(id, username, password string) string {
+	return "<settings><servers><server><id>" + id + "</id><username>" + username + "</username><password>" + password + "</password></server></servers></settings>"
+}
+
+func TestMavenRepository(t *testing.T) {
+	const mirrorXML = `<settings><mirrors><mirror><id>nexus-mirror</id><mirrorOf>*</mirrorOf><url>https://mirror.local/maven</url></mirror></mirrors>` +
+		`<servers><server><id>nexus-mirror</id><username>ann</username><password>one</password></server></servers></settings>`
+	tests := []struct {
+		name        string
+		settings    string
+		configure   func(*config.Configuration)
+		want        string
+		wantServers int
+		wantValue   string
+		wantErr     string
+	}{
+		{name: "Maven Central without a server or a settings file"},
+		{
+			name: "the server of registries.maven",
+			configure: func(cfg *config.Configuration) {
+				withServer("nexus", "https://nexus.local/maven", config.Security{Type: config.SecurityBearer, Token: "t"})(cfg)
+				cfg.Registries.Maven.Server = "nexus"
+			},
+			want: "https://nexus.local/maven", wantServers: 1, wantValue: "Bearer t",
+		},
+		{
+			name:        "the mirror of Maven Central, with the credentials of its server",
+			settings:    mirrorXML,
+			want:        "https://mirror.local/maven",
+			wantServers: 1, wantValue: basicAuth("ann", "one"),
+		},
+		{
+			name:     "a mirror without a server of the same id is anonymous",
+			settings: `<settings><mirrors><mirror><id>m</id><mirrorOf>central</mirrorOf><url>https://mirror.local/maven</url></mirror></mirrors></settings>`,
+			want:     "https://mirror.local/maven",
+		},
+		{
+			name:     "another repository's mirror is ignored",
+			settings: `<settings><mirrors><mirror><id>m</id><mirrorOf>snapshots</mirrorOf><url>https://mirror.local/maven</url></mirror></mirrors></settings>`,
+		},
+		{
+			name:     "a configured server wins over the mirror",
+			settings: mirrorXML,
+			configure: func(cfg *config.Configuration) {
+				withServer("nexus", "https://nexus.local/maven", config.Security{Type: config.SecurityBearer, Token: "t"})(cfg)
+				cfg.Registries.Maven.Server = "nexus"
+			},
+			want:        "https://nexus.local/maven",
+			wantServers: 1, wantValue: "Bearer t",
+		},
+		{
+			name:     "the password of the mirror's server encrypted",
+			settings: strings.Replace(mirrorXML, "<password>one</password>", "<password>{one}</password>", 1),
+			wantErr:  "encrypted password",
+		},
+		{name: "a settings file that is not XML", settings: "<settings>", wantErr: "maven settings file"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			t.Setenv("MAVEN_SETTINGS", settingsPath)
+			fs := afero.NewMemMapFs()
+			if tt.settings != "" {
+				require.NoError(t, afero.WriteFile(fs, settingsPath, []byte(tt.settings), 0o600))
+			}
+			cfg := newConfig()
+			if tt.configure != nil {
+				tt.configure(&cfg)
+			}
+
+			// Act
+			d, err := New(cfg, http.DefaultClient, fs)
+
+			// Assert
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.NotContains(t, err.Error(), "one")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, d.MavenRepository())
+			require.Len(t, d.servers, tt.wantServers)
+			if tt.wantServers > 0 {
+				assert.Equal(t, tt.wantValue, d.servers[0].value)
+			}
+		})
+	}
+}
+
+func TestDownloadMirrorCredentials(t *testing.T) {
+	// Arrange
+	rec, srv := newRecorder(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "jar") })
+	t.Setenv("MAVEN_SETTINGS", settingsPath)
+	fs := afero.NewMemMapFs()
+	data := `<settings><mirrors><mirror><id>m</id><mirrorOf>*</mirrorOf><url>` + srv.URL + `/maven</url></mirror></mirrors>` +
+		`<servers><server><id>m</id><username>ann</username><password>one</password></server></servers></settings>`
+	require.NoError(t, afero.WriteFile(fs, settingsPath, []byte(data), 0o600))
+	d, err := New(newConfig(), srv.Client(), fs)
+	require.NoError(t, err)
+
+	// Act
+	err = d.Download(t.Context(), d.MavenRepository()+"/org/acme/app/1.0/app-1.0.jar", nil, io.Discard)
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, basicAuth("ann", "one"), rec.last().Get("Authorization"))
+}
+
 func TestDownload(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -203,6 +347,7 @@ func TestDownload(t *testing.T) {
 		wantHeader    http.Header
 		wantErr       string
 		wantRetryable bool
+		wantNotFound  bool
 		wantHits      int32
 	}{
 		{
@@ -219,10 +364,11 @@ func TestDownload(t *testing.T) {
 			wantHits:   1,
 		},
 		{
-			name:     "a 404 is not retried",
-			handler:  func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) },
-			wantErr:  "/releases/app.zip: 404 Not Found",
-			wantHits: 1,
+			name:         "a 404 is not retried and is not found",
+			handler:      func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) },
+			wantErr:      "/releases/app.zip: 404 Not Found",
+			wantNotFound: true,
+			wantHits:     1,
 		},
 		{
 			name:     "a 401 names the server, not retried",
@@ -362,6 +508,7 @@ func TestDownload(t *testing.T) {
 
 			// Assert
 			requireDownloadError(t, err, tt.wantErr, tt.wantRetryable)
+			assert.Equal(t, tt.wantNotFound, errors.Is(err, service.ErrNotFound))
 			assert.Equal(t, tt.wantHits, rec.hits.Load())
 			assert.Equal(t, tt.wantBody, buf.String())
 			assert.Subset(t, rec.last(), tt.wantHeader)
@@ -687,4 +834,51 @@ func TestDownloadStall(t *testing.T) {
 			assert.Equal(t, tt.wantRetryable, errors.Is(err, workspace.ErrRetryable))
 		})
 	}
+}
+
+func TestDownloadAuthorized(t *testing.T) {
+	tests := []struct {
+		name          string
+		server        *config.Security
+		authorization string
+		want          string
+	}{
+		{name: "the tool's credential is sent", authorization: "Bearer tool", want: "Bearer tool"},
+		{name: "no credential", want: ""},
+		{name: "a matching server wins", server: &config.Security{Type: config.SecurityBearer, Token: secretWord}, authorization: "Bearer tool", want: "Bearer " + secretWord},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			rec, srv := newRecorder(t, func(http.ResponseWriter, *http.Request) {})
+			cfg := newConfig()
+			if tt.server != nil {
+				cfg = newConfig(withServer("npm", srv.URL, *tt.server))
+			}
+			d, err := New(cfg, srv.Client(), afero.NewMemMapFs())
+			require.NoError(t, err)
+
+			// Act
+			err = d.DownloadAuthorized(t.Context(), srv.URL+"/tool.tgz", tt.authorization, nil, io.Discard)
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, rec.last().Get("Authorization"))
+		})
+	}
+}
+
+func TestDownloadAuthorizedRefusesAnInvalidValue(t *testing.T) {
+	// Arrange
+	rec, srv := newRecorder(t, func(http.ResponseWriter, *http.Request) {})
+	d, err := New(newConfig(), srv.Client(), afero.NewMemMapFs())
+	require.NoError(t, err)
+
+	// Act
+	err = d.DownloadAuthorized(t.Context(), srv.URL+"/tool.tgz", "Bearer "+secretWord+"\nX: y", nil, io.Discard)
+
+	// Assert
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), secretWord)
+	assert.Zero(t, rec.hits.Load())
 }

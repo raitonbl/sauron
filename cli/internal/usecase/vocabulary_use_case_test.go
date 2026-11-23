@@ -59,16 +59,14 @@ type pluginSentence struct {
 }
 
 var pluginSentences = []pluginSentence{
-	{plugin: "deployer", Capability: extension.Capability{
+	{plugin: "deployer",
 		Expression:  expression.MustParse(`the service is deployed to {environment}`),
 		Description: "Checks the service's last deployment went to the environment.",
-		Example:     `the service is deployed to staging`,
-	}},
-	{plugin: "registry", Capability: extension.Capability{
-		Expression:  expression.MustParse(`the image "{string}" should have the labels {table}`),
-		Description: "Checks the image carries every label of the table.",
-		Example:     "the image \"api:1.4.0\" should have the labels:\n  | name | value |\n  | team | core  |",
-	}},
+		Example:     `the service is deployed to staging`},
+	{plugin: "auditor",
+		Expression:  expression.MustParse(`the release "{string}" should have the tags {table}`),
+		Description: "Checks the release carries every tag of the table.",
+		Example:     "the release \"api:1.4.0\" should have the tags:\n  | name | value |\n  | team | core  |"},
 }
 
 // newVocabularyUseCase is the use case of cfg, on the graph's catalog and types with plugins'
@@ -197,9 +195,9 @@ func TestVocabularyUseCaseExecuteDescribesEachSentence(t *testing.T) {
 		},
 		{
 			name: "a plugin's table has no columns",
-			text: `the image "{string}" should have the labels {table}`,
+			text: `the release "{string}" should have the tags {table}`,
 			want: VocabularySentence{
-				Keyword: "Then", Text: `the image "{string}" should have the labels {table}`, Source: "registry",
+				Keyword: "Then", Text: `the release "{string}" should have the tags {table}`, Source: "auditor",
 				Description: pluginSentences[1].Description, Example: pluginSentences[1].Example,
 				Parameters: []VocabularyParameter{{Name: "string", Type: "string"}}, Block: &VocabularyBlock{Kind: "table"},
 			},

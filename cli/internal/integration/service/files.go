@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash"
 	"net/url"
 	"regexp"
 	"slices"
@@ -15,6 +16,9 @@ var (
 	ErrUnknownAlgorithm = errors.New("service: unknown checksum algorithm")
 	// ErrFileRef is returned for a file reference that is neither an alias nor an http(s) URL.
 	ErrFileRef = errors.New("service: file reference")
+	// ErrNotFound is wrapped by a registry tool when the registry answers that it does not
+	// have the package or the image, so a sentence that waits for one tries again.
+	ErrNotFound = errors.New("service: not found")
 )
 
 // Algorithm is the algorithm of a checksum.
@@ -78,6 +82,39 @@ func (r FileRef) String() string {
 // credential.
 type Header struct {
 	Name, Value string
+}
+
+// Label is one row of a `should have the labels {table}` table: an image label.
+type Label struct {
+	Name, Value string
+}
+
+// Resolved is the file a package coordinate names in its registry.
+type Resolved struct {
+	URL string
+	// Name is the registry's name of the file, which the downloaded file keeps.
+	Name string
+	// Authorization is the Authorization header the registry's host file gives for URL,
+	// such as ~/.npmrc's token; "" when http.servers holds the credentials, or none do.
+	Authorization string
+	// Verify starts the integrity check of one attempt: the bytes fetched from URL are
+	// written to the hash, whose sum must be want. nil checks nothing.
+	Verify func() (h hash.Hash, want []byte)
+}
+
+// Command is a program a run starts: Path with Args, in Dir. Env is NAME=value pairs
+// added to the host's allowlisted variables.
+type Command struct {
+	Path string
+	Args []string
+	Dir  string
+	Env  []string
+}
+
+// RunResult is what a finished run left: its exit code and each output stream.
+type RunResult struct {
+	ExitCode       int
+	Stdout, Stderr []byte
 }
 
 // The file contracts are the built-in tools a scenario's steps use: they download files,
@@ -221,4 +258,101 @@ type Artifacts interface {
 	// "{string}" should match the checksum artifact "{string}"`: sums is another file of
 	// the same job's artifacts.
 	JobArtifactShouldMatchChecksumArtifact(ctx context.Context, job, path, sums string) error
+}
+
+// Packages checks and fetches the packages of a Maven or an npm registry, each named by
+// an exact coordinate: groupId:artifactId[:extension[:classifier]]:version for Maven,
+// name@version for npm. A coordinate that does not parse fails, naming the expected form.
+type Packages interface {
+	// PackageShouldExist implements `Then the {enum:maven,npm} package "{string}" should
+	// exist`: it waits while the registry answers not found, up to registries.<eco>.pull_wait.
+	PackageShouldExist(ctx context.Context, eco Ecosystem, coordinate string) error
+	// PackageShouldNotExist implements `Then no {enum:maven,npm} package "{string}"
+	// should exist`, checked once.
+	PackageShouldNotExist(ctx context.Context, eco Ecosystem, coordinate string) error
+	// PackageIsDownloaded implements `When the {enum:maven,npm} package "{string}" is
+	// downloaded as "{string}"`: it waits as PackageShouldExist does, then fetches the
+	// file, verified against the registry's checksum, as a scenario file.
+	PackageIsDownloaded(ctx context.Context, eco Ecosystem, coordinate, alias string) (context.Context, error)
+}
+
+// Files checks the text of scenario files.
+type Files interface {
+	// FileShouldContain implements `Then file "{string}" should contain "{string}"`.
+	FileShouldContain(ctx context.Context, file, text string) error
+	// FileShouldNotContain implements `Then file "{string}" should not contain "{string}"`.
+	FileShouldNotContain(ctx context.Context, file, text string) error
+	// FileShouldMatch implements `Then file "{string}" should match "{regexp}"`.
+	FileShouldMatch(ctx context.Context, file string, re *regexp.Regexp) error
+	// FileShouldNotMatch implements `Then file "{string}" should not match "{regexp}"`.
+	FileShouldNotMatch(ctx context.Context, file string, re *regexp.Regexp) error
+}
+
+// Images checks OCI images in their registry, reading only their manifest and config,
+// with no daemon. An image is a reference with a tag or a digest; one with neither is
+// refused.
+type Images interface {
+	// ImageShouldExist implements `Then the image "{string}" should exist`: it waits
+	// while the registry answers not found, up to registries.container.pull_wait.
+	ImageShouldExist(ctx context.Context, image string) error
+	// ImageShouldNotExist implements `Then no image "{string}" should exist`, checked once.
+	ImageShouldNotExist(ctx context.Context, image string) error
+	// ImageShouldHaveLabels implements `Then the image "{string}" should have the labels
+	// {table}`, read from the config of registries.container.platform.
+	ImageShouldHaveLabels(ctx context.Context, image string, labels []Label) error
+	// ImageShouldBeImage implements `Then the image "{string}" should be the image
+	// "{string}"`: both references have the same digest.
+	ImageShouldBeImage(ctx context.Context, image, other string) error
+	// ImageDigestIsSaved implements `When the image "{string}" digest is saved as
+	// "{string}"`: the digest as published, an index's for a multi-arch tag.
+	ImageDigestIsSaved(ctx context.Context, image, key string) (context.Context, error)
+}
+
+// Runs runs scenario files and checks the last result: every run, a container's
+// included, replaces it. A run fails only when its program cannot start, an output
+// stream exceeds execution.commands.max_output or the scenario ends; its exit code is
+// for the assertions, which fail when nothing has run yet.
+type Runs interface {
+	// FileIsRun implements `When file "{string}" is run [with the arguments
+	// ["{[]string}"]]`. args is nil when the sentence has none.
+	FileIsRun(ctx context.Context, file string, args []string) (context.Context, error)
+	// JarIsRun implements `When jar "{string}" is run [with the arguments
+	// ["{[]string}"]]` with java -jar.
+	JarIsRun(ctx context.Context, jar string, args []string) (context.Context, error)
+	// ExitCodeShouldBe implements `Then the exit code should be {int}`.
+	ExitCodeShouldBe(ctx context.Context, code int) error
+	// OutputShouldContain implements `Then the output should contain "{string}"`.
+	OutputShouldContain(ctx context.Context, text string) error
+	// OutputShouldNotContain implements `Then the output should not contain "{string}"`.
+	OutputShouldNotContain(ctx context.Context, text string) error
+	// OutputShouldMatch implements `Then the output should match "{regexp}"`.
+	OutputShouldMatch(ctx context.Context, re *regexp.Regexp) error
+	// OutputShouldNotMatch implements `Then the output should not match "{regexp}"`.
+	OutputShouldNotMatch(ctx context.Context, re *regexp.Regexp) error
+	// ErrorOutputShouldContain implements `Then the error output should contain "{string}"`.
+	ErrorOutputShouldContain(ctx context.Context, text string) error
+	// ErrorOutputShouldNotContain implements `Then the error output should not contain
+	// "{string}"`.
+	ErrorOutputShouldNotContain(ctx context.Context, text string) error
+	// ErrorOutputShouldMatch implements `Then the error output should match "{regexp}"`.
+	ErrorOutputShouldMatch(ctx context.Context, re *regexp.Regexp) error
+	// ErrorOutputShouldNotMatch implements `Then the error output should not match
+	// "{regexp}"`.
+	ErrorOutputShouldNotMatch(ctx context.Context, re *regexp.Regexp) error
+}
+
+// Containers runs containers with registries.container.provider, pulling the image each
+// time and passing none of the host's environment. A container is named by its alias
+// within the scenario; every one started is removed when the scenario ends.
+type Containers interface {
+	// ContainerIsRun implements `When container "{string}" is run from the image
+	// "{string}" [with the arguments ["{[]string}"]]`, to completion. args is nil when
+	// the sentence has none.
+	ContainerIsRun(ctx context.Context, alias, image string, args []string) (context.Context, error)
+	// ContainerIsStarted implements `When container "{string}" is started from the image
+	// "{string}"`, in the background.
+	ContainerIsStarted(ctx context.Context, alias, image string) (context.Context, error)
+	// ContainerRuns implements `When container "{string}" runs ["{[]string}"]` in a
+	// container the scenario started.
+	ContainerRuns(ctx context.Context, alias string, args []string) (context.Context, error)
 }

@@ -1,5 +1,7 @@
 package config
 
+import "runtime"
+
 // defaults are the built-in values of the keys the specification gives one.
 // The repository keys default to empty so that the environment
 // (<PREFIX>_REPOSITORY_KIND, _URL, _TOKEN) can set them: viper reads the environment
@@ -25,10 +27,19 @@ var defaults = map[string]any{
 	"http.download.read_timeout":               "30s",
 	"archive.max_extracted_size":               "2GiB",
 	"archive.max_entries":                      100000,
+	"registries.maven.server":                  "",
+	"registries.maven.pull_wait":               "1m",
+	"registries.npm.server":                    "",
+	"registries.npm.pull_wait":                 "1m",
+	"registries.container.provider":            ProviderDocker,
+	"registries.container.pull_wait":           "1m",
+	"registries.container.platform":            "linux/" + runtime.GOARCH,
+	"execution.commands.environment":           []string{},
+	"execution.commands.max_output":            "1MiB",
 }
 
 // serverKeys are the keys of each server the file declares, defaulted to empty so the
 // environment can set them (<PREFIX>_HTTP_SERVERS_<NAME>_SECURITY_PASSWORD).
 var serverKeys = []string{
-	"url", "security.type", "security.username", "security.password", "security.token", "security.header", "security.value",
+	"url", "security.type", "security.username", "security.password", "security.token", "security.header", "security.value", "security.server",
 }

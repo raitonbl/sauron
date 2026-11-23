@@ -183,6 +183,37 @@ func TestReadHeaders(t *testing.T) {
 	}
 }
 
+func TestReadLabels(t *testing.T) {
+	tests := []struct {
+		name    string
+		table   step.Table
+		want    []Label
+		wantErr error
+	}{
+		{
+			name:  "rows in order",
+			table: gherkinTable([]string{"label", "value"}, []string{"org.opencontainers.image.version", "1.4.0"}, []string{"maintainer", "platform"}),
+			want:  []Label{{"org.opencontainers.image.version", "1.4.0"}, {"maintainer", "platform"}},
+		},
+		{name: "a label with no value", table: gherkinTable([]string{"label"}, []string{"stable"}), want: []Label{{Name: "stable"}}},
+		{name: "no label column", table: gherkinTable([]string{"name", "value"}), wantErr: step.ErrTable},
+		{name: "no table", wantErr: step.ErrTable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			labels := tt.table
+
+			// Act
+			got, err := ReadLabels(labels)
+
+			// Assert
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 // globOf is s as a step.Glob, which it must be.
 func globOf(t *testing.T, s string) step.Glob {
 	t.Helper()

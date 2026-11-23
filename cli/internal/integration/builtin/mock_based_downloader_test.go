@@ -17,3 +17,7 @@ type MockBasedDownloader struct {
 func (m *MockBasedDownloader) Download(ctx context.Context, url string, headers []service.Header, w io.Writer) error {
 	return m.Called(ctx, url, headers, w).Error(0)
 }
+
+func (m *MockBasedDownloader) DownloadAuthorized(ctx context.Context, url, authorization string, headers []service.Header, w io.Writer) error {
+	return m.Called(ctx, url, authorization, headers, w).Error(0)
+}
