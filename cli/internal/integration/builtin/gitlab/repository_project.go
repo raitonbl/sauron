@@ -7,7 +7,7 @@ import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 )
 
-// Project implements `Given the project {string}`. It reads the project, by path
+// Project implements `Given the project "{string}"`. It reads the project, by path
 // or ID, and keeps it for the rest of the scenario.
 func (r *Repository) Project(ctx context.Context, project string) (context.Context, error) {
 	p, _, err := r.client.Projects.GetProject(project, nil, gl.WithContext(ctx))

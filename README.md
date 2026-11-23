@@ -55,7 +55,7 @@ Run them from the repo root; the root `Makefile` delegates `make <component>/<ta
 | Book | A directory of tests: the feature files directly inside it. `run` and `validate` take one path, a feature file or a book. |
 | Step | One sentence of a scenario, with its block (a table or a doc string). The SDK's `step` package holds what a step works with: the value types and the run so far. |
 | Sentence | A step of the closed language, declared as an expression. |
-| Expression | How a sentence is written: words and typed placeholders, such as `job {string} should take at most {duration}` (`step/expression`). |
+| Expression | How a sentence is written: words and typed placeholders, such as `job "{string}" should take at most {duration}` (`step/expression`). Quotes around a text placeholder make its value quoted in a step; without them it is bare. |
 | Parameter type | A placeholder's type (`string`, `glob`, `regexp`, `status`, `duration`…), which names the one Go type its value delivers; `{table}` and `{docstring}` are blocks, not parameters. |
 | Custom type | A placeholder type the configuration defines (`spec.types.<name>`, a JSON Schema of one simple type), which a plugin's sentence names as `{<name>}`; Sauron resolves it (`runtime.Types`) and checks it, and the plugin receives the base value. |
 | Vocabulary | The sentences a scenario may use with the configured repository, engine and plugins, every placeholder type and the dynamic values; `sauron vocabulary` shows it as a page, or as the versioned `Vocabulary` document in JSON or YAML. |

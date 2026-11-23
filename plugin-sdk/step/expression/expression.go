@@ -1,9 +1,10 @@
 // Package expression reads how a sentence is written: words and typed placeholders such
-// as `job {string} should take at most {duration}`.
+// as `job "{string}" should take at most {duration}`.
 //
 // Parse splits a declaration into its Words and its Parameters, each of a parameter type
 // that delivers one Go type (Names, GoType), or a custom placeholder (Custom) that
-// Sauron's configuration defines. A block placeholder, {docstring} or {table}, is no
+// Sauron's configuration defines. Quotes directly around a placeholder belong to it, not
+// to the words: they make it Quoted. A block placeholder, {docstring} or {table}, is no
 // parameter: it ends the declaration, stands for the step's closing colon, and the
 // step's block is the last value. Accepts checks a function's parameters against a
 // declaration. Sauron turns a step's text into the values; a plugin declares its
@@ -55,25 +56,43 @@ func Parse(declaration string) (Expression, error) {
 	e := Expression{Text: declaration}
 	last := 0
 	for _, loc := range placeholder.FindAllStringSubmatchIndex(declaration, -1) {
-		words, name := declaration[last:loc[0]], declaration[loc[2]:loc[3]]
-		last = loc[1]
+		start, end, name := loc[0], loc[1], declaration[loc[2]:loc[3]]
 		if block, ok := blocks[name]; ok {
-			if last != len(declaration) {
+			if end != len(declaration) {
 				return Expression{}, fmt.Errorf("%w: %q: {%s} must end the declaration", ErrExpression, declaration, name)
 			}
 			e.Block = block
-			e.Words = append(e.Words, words)
+			e.Words = append(e.Words, declaration[last:start])
 			return e, nil
 		}
-		p, err := parameterOf(name)
+		p, start, end, err := parameterAt(declaration, start, end, last, name)
 		if err != nil {
 			return Expression{}, fmt.Errorf("%w: %q: %w", ErrExpression, declaration, err)
 		}
-		e.Words = append(e.Words, words)
+		e.Words = append(e.Words, declaration[last:start])
 		e.Parameters = append(e.Parameters, p)
+		last = end
 	}
 	e.Words = append(e.Words, declaration[last:])
 	return e, nil
+}
+
+// parameterAt reads the placeholder name, found at [start, end) of declaration, and
+// widens that span over the quotes directly around it. A quote that closed the previous
+// placeholder, which ends at last, cannot open this one.
+func parameterAt(declaration string, start, end, last int, name string) (Parameter, int, int, error) {
+	p, err := parameterOf(name)
+	if err != nil {
+		return Parameter{}, 0, 0, err
+	}
+	if start <= last || end >= len(declaration) || declaration[start-1] != '"' || declaration[end] != '"' {
+		return p, start, end, nil
+	}
+	if p.Type != Custom && !Quotable(p.Type) {
+		return Parameter{}, 0, 0, fmt.Errorf("{%s} cannot be quoted", name)
+	}
+	p.Quoted = true
+	return p, start - 1, end + 1, nil
 }
 
 // MustParse is Parse for declarations known to be valid.

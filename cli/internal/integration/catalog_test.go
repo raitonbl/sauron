@@ -89,7 +89,7 @@ func TestCatalogDefinitions(t *testing.T) {
 			// Arrange
 			types := typesOf(t, tt.cfg)
 			sources := []Source{
-				sourceOf(t, declared(t, types, "registry", nil, "the image {string} should exist"), nil),
+				sourceOf(t, declared(t, types, "registry", nil, `the image "{string}" should exist`), nil),
 				coreSource{},
 				sourceOf(t, declared(t, types, "deployer", nil, "the service is deployed", "the service is up"), nil),
 			}
@@ -108,7 +108,7 @@ func TestCatalogDefinitions(t *testing.T) {
 					assert.NoError(t, got[i].Unsupported)
 				}
 			}
-			assert.Equal(t, []string{"the service is deployed", "the service is up", "the image {string} should exist"}, textsOf(got[len(core):]))
+			assert.Equal(t, []string{"the service is deployed", "the service is up", `the image "{string}" should exist`}, textsOf(got[len(core):]))
 			assert.Equal(t, []string{"deployer", "deployer", "registry"}, []string{got[len(core)].Source, got[len(core)+1].Source, got[len(core)+2].Source})
 		})
 	}
@@ -237,9 +237,9 @@ func TestCatalogBind(t *testing.T) {
 		{
 			name: "a method that does not fit its sentence is reported, the others bound",
 			setup: func(t *testing.T, types runtime.Types) []Source {
-				return []Source{sourceOf(t, declared(t, types, "misfit", takesNothing, "the misfit holds {string}"), nil)}
+				return []Source{sourceOf(t, declared(t, types, "misfit", takesNothing, `the misfit holds "{string}"`), nil)}
 			},
-			text: "a commit is pushed", wantBad: `expression: "the misfit holds {string}" has 1 values, the function takes 0`,
+			text: "a commit is pushed", wantBad: `expression: "the misfit holds \"{string}\"" has 1 values, the function takes 0`,
 		},
 	}
 	for _, tt := range tests {

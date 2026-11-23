@@ -35,7 +35,7 @@ func (*deployer) Deploy(context.Context, extension.Request, string) (extension.R
 type deployerFactory struct{}
 
 func (deployerFactory) Capabilities() []extension.Capability {
-	return []extension.Capability{{Expression: expression.MustParse(`deploy to {environment}`), Operation: "/" + deployerService + "/Deploy"}}
+	return []extension.Capability{{Expression: expression.MustParse(`deploy to "{environment}"`), Operation: "/" + deployerService + "/Deploy"}}
 }
 
 func (deployerFactory) New(_ context.Context, c extension.Configuration) (extension.Extension, error) {

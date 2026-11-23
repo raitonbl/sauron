@@ -18,17 +18,26 @@ func TestParse(t *testing.T) {
 		declaration string
 		wantWords   []string
 		wantTypes   []string
+		wantQuoted  []bool
 		wantBlock   Block
 	}{
 		{name: "words only", declaration: "a commit is pushed", wantWords: []string{"a commit is pushed"}},
-		{name: "a parameter", declaration: "the project {string}", wantWords: []string{"the project ", ""}, wantTypes: []string{"string"}},
-		{name: "parameters between words", declaration: "job {string} should take at most {duration} now", wantWords: []string{"job ", " should take at most ", " now"}, wantTypes: []string{"string", "duration"}},
-		{name: "adjacent parameters", declaration: "{int}{bool}", wantWords: []string{"", "", ""}, wantTypes: []string{"int", "bool"}},
-		{name: "an enum", declaration: "start {enum:AUTO,MANUAL}", wantWords: []string{"start ", ""}, wantTypes: []string{"enum"}},
-		{name: "a custom placeholder", declaration: "deploy to {environment}", wantWords: []string{"deploy to ", ""}, wantTypes: []string{"custom"}},
+		{name: "a parameter", declaration: "the project {string}", wantWords: []string{"the project ", ""}, wantTypes: []string{"string"}, wantQuoted: []bool{false}},
+		{name: "parameters between words", declaration: `job "{string}" should take at most {duration} now`, wantWords: []string{"job ", " should take at most ", " now"}, wantTypes: []string{"string", "duration"}, wantQuoted: []bool{true, false}},
+		{name: "adjacent parameters", declaration: "{int}{bool}", wantWords: []string{"", "", ""}, wantTypes: []string{"int", "bool"}, wantQuoted: []bool{false, false}},
+		{name: "an enum", declaration: "start {enum:AUTO,MANUAL}", wantWords: []string{"start ", ""}, wantTypes: []string{"enum"}, wantQuoted: []bool{false}},
+		{name: "a custom placeholder", declaration: "deploy to {environment}", wantWords: []string{"deploy to ", ""}, wantTypes: []string{"custom"}, wantQuoted: []bool{false}},
 		{name: "words are as written", declaration: "job (a) costs 1.5$", wantWords: []string{"job (a) costs 1.5$"}},
 		{name: "a table ends the words", declaration: "the jobs should be {table}", wantWords: []string{"the jobs should be "}, wantBlock: TableBlock},
-		{name: "a doc string after a parameter", declaration: "the file {string} is staged with {docstring}", wantWords: []string{"the file ", " is staged with "}, wantTypes: []string{"string"}, wantBlock: DocStringBlock},
+		{name: "a doc string after a parameter", declaration: `the file "{string}" is staged with {docstring}`, wantWords: []string{"the file ", " is staged with "}, wantTypes: []string{"string"}, wantQuoted: []bool{true}, wantBlock: DocStringBlock},
+		{name: "a quoted parameter at both ends", declaration: `"{string}"`, wantWords: []string{"", ""}, wantTypes: []string{"string"}, wantQuoted: []bool{true}},
+		{name: "every text type quoted", declaration: `"{url}" "{glob}" "{regexp}" "{[]string}"`, wantWords: []string{"", " ", " ", " ", ""}, wantTypes: []string{"url", "glob", "regexp", "[]string"}, wantQuoted: []bool{true, true, true, true}},
+		{name: "adjacent quoted parameters", declaration: `"{string}""{url}"`, wantWords: []string{"", "", ""}, wantTypes: []string{"string", "url"}, wantQuoted: []bool{true, true}},
+		{name: "a quote serves one parameter", declaration: `"{string}"{string}"`, wantWords: []string{"", "", `"`}, wantTypes: []string{"string", "string"}, wantQuoted: []bool{true, false}},
+		{name: "a custom placeholder quoted", declaration: `deploy to "{environment}"`, wantWords: []string{"deploy to ", ""}, wantTypes: []string{"custom"}, wantQuoted: []bool{true}},
+		{name: "a quote on one side stays a word", declaration: `job "{string} ends`, wantWords: []string{`job "`, " ends"}, wantTypes: []string{"string"}, wantQuoted: []bool{false}},
+		{name: "quotes away from a parameter stay words", declaration: `say "hi" to {string}`, wantWords: []string{`say "hi" to `, ""}, wantTypes: []string{"string"}, wantQuoted: []bool{false}},
+		{name: "a backslash escapes nothing", declaration: `say "{string}\"`, wantWords: []string{`say "`, `\"`}, wantTypes: []string{"string"}, wantQuoted: []bool{false}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -40,10 +49,13 @@ func TestParse(t *testing.T) {
 			assert.Equal(t, tt.declaration, got.Text)
 			assert.Equal(t, tt.wantWords, got.Words)
 			var types []string
+			var quoted []bool
 			for _, p := range got.Parameters {
 				types = append(types, p.Type)
+				quoted = append(quoted, p.Quoted)
 			}
 			assert.Equal(t, tt.wantTypes, types)
+			assert.Equal(t, tt.wantQuoted, quoted)
 			assert.Equal(t, tt.wantBlock, got.Block)
 		})
 	}
@@ -60,6 +72,15 @@ func TestParseRejectsTheDeclaration(t *testing.T) {
 		{"empty enum value", "start {enum:AUTO,}", "{enum} has an empty value"},
 		{"stray brace", "job } exists", "a brace outside a placeholder"},
 		{"unclosed brace", "job {string exists", "a brace outside a placeholder"},
+		{"a quoted int", `job "{int}" exists`, "{int} cannot be quoted"},
+		{"a quoted duration", `took "{duration}"`, "{duration} cannot be quoted"},
+		{"a quoted bool", `dry run "{bool}"`, "{bool} cannot be quoted"},
+		{"a quoted status", `status "{status}"`, "{status} cannot be quoted"},
+		{"a quoted enum", `start "{enum:AUTO,MANUAL}"`, "{enum:AUTO,MANUAL} cannot be quoted"},
+		{"a quoted float", `ratio "{float}"`, "{float} cannot be quoted"},
+		{"a quoted size", `at most "{size}"`, "{size} cannot be quoted"},
+		{"a quoted list of ints", `ports "{[]int}"`, "{[]int} cannot be quoted"},
+		{"a quoted table", `the jobs "{table}"`, "{table} must end the declaration"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -74,8 +95,9 @@ func TestParseRejectsTheDeclaration(t *testing.T) {
 }
 
 func TestMustParse(t *testing.T) {
-	assert.Equal(t, []string{"the project ", ""}, MustParse("the project {string}").Words)
+	assert.Equal(t, []string{"the project ", ""}, MustParse(`the project "{string}"`).Words)
 	assert.Panics(t, func() { MustParse("job {Name}") })
+	assert.Panics(t, func() { MustParse(`job "{int}"`) })
 }
 
 // status is a named string with no decoding of its own; phase unmarshals from text.

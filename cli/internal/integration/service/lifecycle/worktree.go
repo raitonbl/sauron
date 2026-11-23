@@ -221,7 +221,7 @@ func (w *Worktree) MergeRequestIsOpen(ctx context.Context, id int) (context.Cont
 	return ctx, w.record(step.GitRef{Branch: mr.SourceBranch, MergeRequest: mr.ref()})
 }
 
-// Branch implements `And the branch {string}`: the scenario works on an existing
+// Branch implements `And the branch "{string}"`: the scenario works on an existing
 // branch, in place. Commits stay in its history; it is never deleted.
 func (w *Worktree) Branch(ctx context.Context, name string) (context.Context, error) {
 	if err := w.beforeBranch(); err != nil {
@@ -238,7 +238,7 @@ func (w *Worktree) Branch(ctx context.Context, name string) (context.Context, er
 	return ctx, w.record(step.GitRef{Branch: name})
 }
 
-// NewBranch implements `And a new branch {string} based on {string}`. The branch is
+// NewBranch implements `And a new branch "{string}" based on "{string}"`. The branch is
 // created lazily, by the commit or merge request that needs it, and removed by
 // cleanup. Files are read from base until then, and no Git ref is recorded: an engine
 // cannot start on a branch that does not exist.
@@ -250,8 +250,8 @@ func (w *Worktree) NewBranch(ctx context.Context, name, base string) (context.Co
 	return ctx, nil
 }
 
-// NewBranchMatching implements `And a new branch matching {glob} based on
-// {string}`: a new branch named from the glob.
+// NewBranchMatching implements `And a new branch matching "{glob}" based on
+// "{string}"`: a new branch named from the glob.
 func (w *Worktree) NewBranchMatching(ctx context.Context, glob step.Glob, base string) (context.Context, error) {
 	name, err := branchName(glob)
 	if err != nil {
@@ -283,7 +283,7 @@ func (w *Worktree) CommitIsPushed(ctx context.Context) (context.Context, error) 
 }
 
 // MergeRequestIsOpenedInto implements `When a merge request is opened into
-// {string}`, from the branch the scenario works on. Staged changes are committed
+// "{string}"`, from the branch the scenario works on. Staged changes are committed
 // first; a new branch needs them, since it would not differ from its base. With none,
 // on an existing branch, the merge request is opened in place on its last commit.
 func (w *Worktree) MergeRequestIsOpenedInto(ctx context.Context, into string) (context.Context, error) {

@@ -65,7 +65,7 @@ var pluginSentences = []pluginSentence{
 		Example:     `the service is deployed to staging`,
 	}},
 	{plugin: "registry", Capability: extension.Capability{
-		Expression:  expression.MustParse(`the image {string} should have the labels {table}`),
+		Expression:  expression.MustParse(`the image "{string}" should have the labels {table}`),
 		Description: "Checks the image carries every label of the table.",
 		Example:     "the image \"api:1.4.0\" should have the labels:\n  | name | value |\n  | team | core  |",
 	}},
@@ -180,9 +180,9 @@ func TestVocabularyUseCaseExecuteDescribesEachSentence(t *testing.T) {
 		},
 		{
 			name: "a core sentence with a doc string",
-			text: "the file {string} is staged with {docstring}",
+			text: `the file "{string}" is staged with {docstring}`,
 			want: VocabularySentence{
-				Keyword: "Given", Text: "the file {string} is staged with {docstring}", Source: "core",
+				Keyword: "Given", Text: `the file "{string}" is staged with {docstring}`, Source: "core",
 				Parameters: []VocabularyParameter{{Name: "string", Type: "string"}}, Block: &VocabularyBlock{Kind: "docstring"},
 			},
 		},
@@ -197,9 +197,9 @@ func TestVocabularyUseCaseExecuteDescribesEachSentence(t *testing.T) {
 		},
 		{
 			name: "a plugin's table has no columns",
-			text: "the image {string} should have the labels {table}",
+			text: `the image "{string}" should have the labels {table}`,
 			want: VocabularySentence{
-				Keyword: "Then", Text: "the image {string} should have the labels {table}", Source: "registry",
+				Keyword: "Then", Text: `the image "{string}" should have the labels {table}`, Source: "registry",
 				Description: pluginSentences[1].Description, Example: pluginSentences[1].Example,
 				Parameters: []VocabularyParameter{{Name: "string", Type: "string"}}, Block: &VocabularyBlock{Kind: "table"},
 			},
@@ -358,5 +358,5 @@ func TestVocabularyTypesOf(t *testing.T) {
 		assert.Equal(t, VocabularyType{Name: want.Name, Description: want.Description, Schema: want.Schema, Builtin: want.Builtin}, got[i])
 	}
 	assert.Contains(t, got, VocabularyType{Name: "environment", Description: "Where.", Schema: map[string]any{"type": "string", "enum": []any{"dev"}, "description": "Where."}})
-	assert.Contains(t, got, VocabularyType{Name: "duration", Description: "A length of time, unquoted, in Go's notation, such as 90s or 1h30m.", Schema: map[string]any{"type": "string", "format": "duration"}, Builtin: true})
+	assert.Contains(t, got, VocabularyType{Name: "duration", Description: "A length of time, always bare, in Go's notation, such as 90s or 1h30m.", Schema: map[string]any{"type": "string", "format": "duration"}, Builtin: true})
 }

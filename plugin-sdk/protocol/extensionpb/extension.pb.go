@@ -378,7 +378,7 @@ func (x *CapabilitiesResponse) GetExpressions() []*Expression {
 type Expression struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The sentence in the placeholder notation, such as
-	// `the image {string} should exist in registry {string}`.
+	// `the image "{string}" should exist in registry "{string}"`.
 	Pattern string `protobuf:"bytes,1,opt,name=pattern,proto3" json:"pattern,omitempty"`
 	// The full path of the operation that checks the sentence, such as
 	// "/acme.registry.v1.RegistryService/ImageShouldExist".

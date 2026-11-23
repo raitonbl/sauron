@@ -101,7 +101,7 @@ func NewRunsWithFinder[ID comparable, T any](finder RunFinder[ID, T], shared ser
 	return &Runs[ID, T]{cfg: cfg, recorder: finder, finder: finder, shared: shared}
 }
 
-// UsingWorkflow implements `Given using workflow {glob}`: the glob selects the
+// UsingWorkflow implements `Given using workflow "{glob}"`: the glob selects the
 // workflow among the runs an action caused, and what a start starts. An empty glob
 // selects none, so every run matches.
 func (r *Runs[ID, T]) UsingWorkflow(ctx context.Context, workflow step.Glob) (context.Context, error) {

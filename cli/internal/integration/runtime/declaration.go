@@ -20,15 +20,19 @@ type Declaration struct {
 	// stands for the step's closing colon.
 	Regexp string
 	types  []ParameterType
+	// refills are what each parameter's text must match once filled; nil where any
+	// text does.
+	refills []*regexp.Regexp
 }
 
 // Declare builds e's Declaration, resolving each placeholder in types. It fails on a
-// parameter type Sauron cannot capture and on a custom placeholder types lacks.
+// parameter type Sauron cannot capture, on a custom placeholder types lacks and on a
+// quoted placeholder whose type is not text.
 func Declare(e expression.Expression, types Types) (Declaration, error) {
 	if len(e.Words) != len(e.Parameters)+1 {
 		return Declaration{}, fmt.Errorf("runtime: %q: %d words around %d parameters", e.Text, len(e.Words), len(e.Parameters))
 	}
-	d := Declaration{Expression: e, types: make([]ParameterType, len(e.Parameters))}
+	d := Declaration{Expression: e, types: make([]ParameterType, len(e.Parameters)), refills: make([]*regexp.Regexp, len(e.Parameters))}
 	var b strings.Builder
 	b.WriteString("^")
 	for i, p := range e.Parameters {
@@ -36,7 +40,10 @@ func Declare(e expression.Expression, types Types) (Declaration, error) {
 		if err != nil {
 			return Declaration{}, fmt.Errorf("runtime: %q: %w", e.Text, err)
 		}
-		d.types[i] = t
+		if p.Quoted && !t.quotable {
+			return Declaration{}, fmt.Errorf("runtime: %q: {%s} cannot be quoted", e.Text, p.Name)
+		}
+		d.types[i], d.refills[i] = t, t.refill(p)
 		b.WriteString(regexp.QuoteMeta(e.Words[i]))
 		b.WriteString(t.pattern(p))
 	}
@@ -52,18 +59,26 @@ func Declare(e expression.Expression, types Types) (Declaration, error) {
 
 // Check converts the literal value of each parameter in captures, one text per
 // parameter, and reports those its type refuses. A value holding a dynamic value is
-// skipped: it is known only when the step runs.
+// known only when the step runs, so only its templates are checked.
 func (d Declaration) Check(captures []string) error {
 	var errs []error
 	for i, p := range d.Parameters {
+		var err error
 		if strings.Contains(captures[i], "{{") {
-			continue
+			err = d.types[i].templates(p, captures[i])
+		} else {
+			_, err = d.value(i, captures[i], nil)
 		}
-		if _, err := d.types[i].value(p, captures[i], nil); err != nil {
+		if err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// value converts raw, the text captured for the i-th parameter, filling it with fill.
+func (d Declaration) value(i int, raw string, fill filler) (any, error) {
+	return d.types[i].value(d.Parameters[i], raw, fill, d.refills[i])
 }
 
 // Values converts a step's captures, one text per parameter, and its block, a
@@ -76,8 +91,8 @@ func (d Declaration) Values(ctx context.Context, captures []string, block any, r
 		fill = func(text string) (string, error) { return resolve(ctx, text) }
 	}
 	out := make([]any, 0, len(captures)+1)
-	for i, p := range d.Parameters {
-		v, err := d.types[i].value(p, captures[i], fill)
+	for i := range d.Parameters {
+		v, err := d.value(i, captures[i], fill)
 		if err != nil {
 			return nil, err
 		}

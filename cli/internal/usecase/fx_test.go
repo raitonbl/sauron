@@ -122,7 +122,7 @@ func TestNewValidateFxOptionsStartsThePlugins(t *testing.T) {
 		wantErr string
 	}{
 		{name: "the configuration defines the plugin's custom type", types: map[string]config.Type{"environment": {Type: config.TypeString}}},
-		{name: "the configuration does not define it", wantErr: `plugin "deployer": sentence "deploy to {environment}": runtime: "deploy to {environment}": {environment} is not a type the configuration defines`},
+		{name: "the configuration does not define it", wantErr: `plugin "deployer": sentence "deploy to \"{environment}\"": runtime: "deploy to \"{environment}\"": {environment} is not a type the configuration defines`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

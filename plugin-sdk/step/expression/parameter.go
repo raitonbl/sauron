@@ -23,6 +23,10 @@ type Parameter struct {
 	Type string
 	// Choices are the words an enum takes, in order; nil for another type.
 	Choices []string
+	// Quoted is set when the declaration writes the placeholder between quotes, as in
+	// "{string}". Only a Quotable type may be quoted; for a custom placeholder, whose
+	// type only Sauron knows, Sauron checks it.
+	Quoted bool
 }
 
 // GoType is the type of the value the parameter delivers; nil for a custom placeholder,
@@ -85,6 +89,12 @@ var goTypes = map[string]reflect.Type{
 	"[]bool":    reflect.TypeFor[[]bool](),
 	enum:        reflect.TypeFor[string](),
 }
+
+// quotable are the text types, the only ones a declaration may quote.
+var quotable = []string{"string", "url", "glob", "regexp", "[]string"}
+
+// Quotable reports whether a parameter of type name may be quoted.
+func Quotable(name string) bool { return slices.Contains(quotable, name) }
 
 // Names are the parameter types, sorted.
 func Names() []string { return slices.Sorted(maps.Keys(goTypes)) }

@@ -10,7 +10,7 @@ import (
 // ErrInvalidProject is returned for a project that is not owner/name.
 var ErrInvalidProject = errors.New("github: the project is owner/name")
 
-// Project implements `Given the project {string}`: the repository owner/name,
+// Project implements `Given the project "{string}"`: the repository owner/name,
 // read once and kept for the rest of the scenario.
 func (r *Repository) Project(ctx context.Context, project string) (context.Context, error) {
 	owner, name, ok := strings.Cut(project, "/")

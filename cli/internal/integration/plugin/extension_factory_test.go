@@ -55,7 +55,7 @@ func servedFactory() extension.Factory {
 	}, nil)
 	ext.On("Close").Return(nil)
 	factory := &MockBasedFactory{}
-	factory.On("Capabilities").Return([]extension.Capability{{Expression: expression.MustParse(`the image {string} should exist`), Operation: imagePath}})
+	factory.On("Capabilities").Return([]extension.Capability{{Expression: expression.MustParse(`the image "{string}" should exist`), Operation: imagePath}})
 	factory.On("New", mock.Anything, mock.MatchedBy(func(c extension.Configuration) bool { return c.Settings["url"] != nil })).Return(ext, nil)
 	factory.On("New", mock.Anything, mock.Anything).Return(nil, &extension.SettingError{Key: "url", Err: errors.New("required")})
 	return factory
@@ -103,7 +103,7 @@ func TestGrpcBasedExtensionFactoryLaunch(t *testing.T) {
 			t.Cleanup(func() { _ = ext.Close() })
 			capabilities, err := ext.Capabilities(t.Context())
 			require.NoError(t, err)
-			assert.Equal(t, []extension.Capability{{Expression: expression.MustParse(`the image {string} should exist`), Operation: imagePath}}, capabilities)
+			assert.Equal(t, []extension.Capability{{Expression: expression.MustParse(`the image "{string}" should exist`), Operation: imagePath}}, capabilities)
 			_, err = ext.Execute(t.Context(), extension.Request{Method: imagePath})
 			assert.Equal(t, codes.FailedPrecondition, status.Code(errors.Unwrap(err)))
 		})

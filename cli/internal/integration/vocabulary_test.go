@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
@@ -408,6 +409,42 @@ func TestSentenceDeclarations(t *testing.T) {
 			if assert.Len(t, mocks[tc.api].Calls, 1) {
 				assert.Equal(t, tc.method, mocks[tc.api].Calls[0].Method)
 			}
+		})
+	}
+}
+
+// pluginSentences are plugin sentences beside the core ones, each with its example.
+var pluginSentences = []struct{ text, example string }{
+	{`the image "{string}" should exist`, `the image "alpine:3" should exist`},
+	{`the package {string} should have version "{string}"`, `the package lodash should have version "4.17.21"`},
+	{`job "{string}" should run on {replicas} runners`, `job "build" should run on {{ .Values.n }} runners`},
+	{`the service "{[]string}" should be up`, `the service "api", "web" should be up`},
+}
+
+func TestSentenceExampleMatchesOneSentence(t *testing.T) {
+	types := typesOf(t, config.Configuration{Types: replicas})
+	definitions, err := coreSource{}.Definitions(t.Context(), types)
+	require.NoError(t, err)
+	for _, p := range pluginSentences {
+		d := declared(t, types, "plugin", nil, p.text)[0]
+		d.Example = p.example
+		definitions = append(definitions, d)
+	}
+	for _, d := range definitions {
+		t.Run(d.Text, func(t *testing.T) {
+			// Arrange
+			text := exampleStep(t, sentence{keyword: keyword(d.Keyword), example: d.Example}).Text
+
+			// Act
+			var matched []string
+			for _, other := range definitions {
+				if regexp.MustCompile(other.Declaration.Regexp).MatchString(text) {
+					matched = append(matched, other.Text)
+				}
+			}
+
+			// Assert
+			assert.Equal(t, []string{d.Text}, matched, "example %q", text)
 		})
 	}
 }

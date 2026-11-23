@@ -29,7 +29,7 @@ func TestFormatConvertsBack(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.placeholder, func(t *testing.T) {
 			// Arrange
-			c, p := parameter(t, tt.placeholder)
+			d := single(t, "{"+tt.placeholder+"}")
 
 			// Act
 			got, err := Format(tt.value)
@@ -37,7 +37,7 @@ func TestFormatConvertsBack(t *testing.T) {
 			// Assert
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
-			back, err := c.value(p, got, nil)
+			back, err := d.value(0, got, nil)
 			require.NoError(t, err)
 			assert.Equal(t, tt.value, back)
 		})

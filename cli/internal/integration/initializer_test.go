@@ -167,7 +167,7 @@ func TestNewInitializer(t *testing.T) {
 				takesNothing := func(Scope) runtime.Invoker {
 					return runtime.Method(func(context.Context) error { return nil })
 				}
-				return []Source{sourceOf(t, declared(t, types, "misfit", takesNothing, "the misfit holds {string}"), nil)}
+				return []Source{sourceOf(t, declared(t, types, "misfit", takesNothing, `the misfit holds "{string}"`), nil)}
 			},
 			setup: func() (builtin.Driver, error) {
 				c := &MockBasedCleaner{}

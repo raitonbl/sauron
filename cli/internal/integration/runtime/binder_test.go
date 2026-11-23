@@ -64,7 +64,7 @@ func TestMethod(t *testing.T) {
 	}{
 		{
 			name:        "converts each value",
-			declaration: "job {string} should take at most {duration}",
+			declaration: `job "{string}" should take at most {duration}`,
 			fn: func(_ context.Context, job string, limit time.Duration) error {
 				got = []any{job, limit}
 				return nil
@@ -94,7 +94,7 @@ func TestMethod(t *testing.T) {
 		},
 		{
 			name:        "a DocString",
-			declaration: "the file {string} is staged with {docstring}",
+			declaration: `the file "{string}" is staged with {docstring}`,
 			fn: func(_ context.Context, path string, content step.DocString) error {
 				got = []any{path, content}
 				return nil
@@ -104,7 +104,7 @@ func TestMethod(t *testing.T) {
 		},
 		{
 			name:        "returns the function's context",
-			declaration: "the project {string}",
+			declaration: `the project "{string}"`,
 			fn: func(ctx context.Context, project string) (context.Context, error) {
 				got = []any{project}
 				return context.WithValue(ctx, ctxKey{}, project), nil
@@ -121,7 +121,7 @@ func TestMethod(t *testing.T) {
 		},
 		{
 			name:        "a glob",
-			declaration: "a branch matching {glob}",
+			declaration: `a branch matching "{glob}"`,
 			fn: func(_ context.Context, g step.Glob) error {
 				got = []any{g.String()}
 				return nil
@@ -131,7 +131,7 @@ func TestMethod(t *testing.T) {
 		},
 		{
 			name:        "a regexp",
-			declaration: "log should match {regexp}",
+			declaration: `log should match "{regexp}"`,
 			fn: func(_ context.Context, re *regexp.Regexp) error {
 				got = []any{re.String()}
 				return nil
@@ -141,7 +141,7 @@ func TestMethod(t *testing.T) {
 		},
 		{
 			name:        "a value that does not convert fails the step",
-			declaration: "log should match {regexp}",
+			declaration: `log should match "{regexp}"`,
 			fn:          func(context.Context, *regexp.Regexp) error { panic("not called") },
 			args:        []any{"(unclosed"},
 			wantErr:     `{regexp} "(unclosed"`,
@@ -155,7 +155,7 @@ func TestMethod(t *testing.T) {
 		},
 		{
 			name:        "a glob that does not convert fails the step",
-			declaration: "a branch matching {glob}",
+			declaration: `a branch matching "{glob}"`,
 			fn:          func(context.Context, step.Glob) error { panic("not called") },
 			args:        []any{"release/[ab]"},
 			wantErr:     `{glob} "release/[ab]": step: unsupported glob`,
@@ -199,13 +199,13 @@ func TestMethodRefuses(t *testing.T) {
 	}{
 		{"no function", "a commit is pushed", nil, `runtime: "a commit is pushed": no function`},
 		{"not a function", "a commit is pushed", 42, "does not take a context first"},
-		{"no context first", "job {string}", func(string) error { return nil }, "does not take a context first"},
+		{"no context first", `job "{string}"`, func(string) error { return nil }, "does not take a context first"},
 		{"another result", "a commit is pushed", func(context.Context) bool { return true }, "returns neither error nor (context.Context, error)"},
-		{"more parameters than values", "job {string}", func(context.Context, string, string) error { return nil }, "has 1 values, the function takes 2"},
+		{"more parameters than values", `job "{string}"`, func(context.Context, string, string) error { return nil }, "has 1 values, the function takes 2"},
 		{"a parameter of another type", "took {duration}", func(context.Context, string) error { return nil }, "{duration} cannot be a string"},
-		{"a glob is not a string", "branch {glob}", func(context.Context, string) error { return nil }, "{glob} cannot be a string"},
+		{"a glob is not a string", `branch "{glob}"`, func(context.Context, string) error { return nil }, "{glob} cannot be a string"},
 		{"a named type with no decoder", "the merge request is {status}", func(context.Context, label) error { return nil }, "{status} cannot be a runtime.label"},
-		{"a string to a named type with no decoder", "the project {string}", func(context.Context, label) error { return nil }, "{string} cannot be a runtime.label"},
+		{"a string to a named type with no decoder", `the project "{string}"`, func(context.Context, label) error { return nil }, "{string} cannot be a runtime.label"},
 		{"godog's own table", "the jobs should be {table}", func(context.Context, *godog.Table) error { return nil }, "its block cannot be a *messages.PickleTable"},
 		{"godog's own doc string", "staged with {docstring}", func(context.Context, *godog.DocString) error { return nil }, "its block cannot be a *messages.PickleDocString"},
 		{"a table for a doc string", "staged with {docstring}", func(context.Context, step.Table) error { return nil }, "its block cannot be a step.Table"},
@@ -253,7 +253,7 @@ func TestBinderFills(t *testing.T) {
 	}{
 		{
 			name:        "a quoted value and a bare duration",
-			declaration: "job {string} should take at most {duration}",
+			declaration: `job "{string}" should take at most {duration}`,
 			text:        `job "{{ .job }}" should take at most {{ .limit }}`,
 			fn: func(_ context.Context, job string, limit time.Duration) error {
 				got = []any{job, limit}
@@ -263,7 +263,7 @@ func TestBinderFills(t *testing.T) {
 		},
 		{
 			name:        "filled after the quotes' escapes are removed",
-			declaration: "log should contain {string}",
+			declaration: `log should contain "{string}"`,
 			text:        `log should contain "built {{ .sha }}"`,
 			fn: func(_ context.Context, text string) error {
 				got = []any{text}
@@ -273,14 +273,14 @@ func TestBinderFills(t *testing.T) {
 		},
 		{
 			name:        "a filled value is still checked",
-			declaration: "log should match {regexp}",
+			declaration: `log should match "{regexp}"`,
 			text:        `log should match "({{ .job }}"`,
 			fn:          func(context.Context, *regexp.Regexp) error { panic("not called") },
 			wantErr:     `{regexp} "({{ .job }}"`,
 		},
 		{
 			name:        "a glob is checked once filled",
-			declaration: "a branch matching {glob}",
+			declaration: `a branch matching "{glob}"`,
 			text:        `a branch matching "{{ .pattern }}/*"`,
 			fn:          func(context.Context, step.Glob) error { panic("not called") },
 			wantErr:     `{glob} "{{ .pattern }}/*": step: unsupported glob`,
@@ -297,7 +297,7 @@ func TestBinderFills(t *testing.T) {
 		},
 		{
 			name:        "the doc string",
-			declaration: "the file {string} is staged with {docstring}",
+			declaration: `the file "{string}" is staged with {docstring}`,
 			fn: func(_ context.Context, path string, doc step.DocString) error {
 				got = []any{path, doc}
 				return nil
@@ -307,7 +307,7 @@ func TestBinderFills(t *testing.T) {
 		},
 		{
 			name:        "a value it cannot fill fails the step",
-			declaration: "job {string}",
+			declaration: `job "{string}"`,
 			fn:          func(context.Context, string) error { return nil },
 			args:        []any{"{{ .missing }}"},
 			wantErr:     "no value",
@@ -373,7 +373,7 @@ func TestBinderStepScope(t *testing.T) {
 				func() { events = append(events, "end") },
 			))
 			fn := reflect.ValueOf(tt.fn)
-			_, step, err := bind(t, b, "job {string}", reflect.MakeFunc(fn.Type(), func(in []reflect.Value) []reflect.Value {
+			_, step, err := bind(t, b, `job "{string}"`, reflect.MakeFunc(fn.Type(), func(in []reflect.Value) []reflect.Value {
 				events = append(events, "call")
 				return fn.Call(in)
 			}).Interface())
@@ -408,7 +408,7 @@ func TestInvokerFunc(t *testing.T) {
 			// Arrange
 			var got []any
 			b := NewBinder(resolver(map[string]string{"job": "build", "limit": "5m"}))
-			step, err := b.StepFunc(declare(t, "job {string} should take at most {duration}", builtinTypes(t)), InvokerFunc(func(_ context.Context, values []any) error {
+			step, err := b.StepFunc(declare(t, `job "{string}" should take at most {duration}`, builtinTypes(t)), InvokerFunc(func(_ context.Context, values []any) error {
 				got = values
 				return tt.fnErr
 			}))

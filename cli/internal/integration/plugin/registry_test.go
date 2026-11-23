@@ -180,17 +180,17 @@ func TestGrpcRegistryStart(t *testing.T) {
 		{
 			name: "every plugin's sentences, plugins in name order",
 			exts: func() map[string]*MockBasedExtension {
-				return map[string]*MockBasedExtension{"registry": capable(`the image {string} should exist`), "nexus": capable(`the package {string} should have version {string}`)}
+				return map[string]*MockBasedExtension{"registry": capable(`the image "{string}" should exist`), "nexus": capable(`the package "{string}" should have version "{string}"`)}
 			},
-			wantPatterns: []string{`the package {string} should have version {string}`, `the image {string} should exist`},
+			wantPatterns: []string{`the package "{string}" should have version "{string}"`, `the image "{string}" should exist`},
 		},
 		{
 			name: "every plugin configured with its settings once all launched",
 			exts: func() map[string]*MockBasedExtension {
-				return map[string]*MockBasedExtension{"registry": configurable("registry", nil, `the image {string} should exist`), "nexus": configurable("nexus", nil, `x`)}
+				return map[string]*MockBasedExtension{"registry": configurable("registry", nil, `the image "{string}" should exist`), "nexus": configurable("nexus", nil, `x`)}
 			},
 			configure:      true,
-			wantPatterns:   []string{`x`, `the image {string} should exist`},
+			wantPatterns:   []string{`x`, `the image "{string}" should exist`},
 			wantConfigures: 1,
 		},
 		{
@@ -293,7 +293,7 @@ func TestGrpcRegistryDefinitions(t *testing.T) {
 		Description: "Deploys.", Example: `deploy to "prod"`,
 	}
 	unknown := extension.Capability{Expression: expression.Expression{Text: `job {name} exists`, Words: []string{"job ", " exists"}, Parameters: []expression.Parameter{{Name: "name", Type: "name"}}}}
-	exists := extension.Capability{Expression: expression.MustParse(`the image {string} should exist`)}
+	exists := extension.Capability{Expression: expression.MustParse(`the image "{string}" should exist`)}
 	environment := map[string]config.Type{"environment": {Type: config.TypeString}}
 	tests := []struct {
 		name     string
@@ -312,7 +312,7 @@ func TestGrpcRegistryDefinitions(t *testing.T) {
 			types: environment,
 			want: []integration.Definition{
 				{Keyword: "Then", Text: `deploy to {environment}`, Description: "Deploys.", Example: `deploy to "prod"`, Source: "deployer"},
-				{Keyword: "Then", Text: `the image {string} should exist`, Source: "registry"},
+				{Keyword: "Then", Text: `the image "{string}" should exist`, Source: "registry"},
 			},
 		},
 		{
@@ -383,8 +383,8 @@ func launched(name string, ext Extension, declaration, operation string) *GrpcRe
 
 func TestGrpcRegistryDefinitionsBind(t *testing.T) {
 	errBoom, errFailed := errors.New("boom"), errors.New("the image does not exist")
-	const declaration = `the image {string} should exist in registry {string}`
-	const pattern = `^the image "((?:[^"\\]|\\.)*)" should exist in registry "((?:[^"\\]|\\.)*)"$`
+	const declaration = `the image "{string}" should exist in registry "{string}"`
+	const pattern = `^the image "((?:[^\s,"{}]*\{\{(?:[^}]|\}[^}])*\}\})+[^\s,"{}]*|(?:[^"\\]|\\.)*)" should exist in registry "((?:[^\s,"{}]*\{\{(?:[^}]|\}[^}])*\}\})+[^\s,"{}]*|(?:[^"\\]|\\.)*)"$`
 	ref := step.GitRef{Branch: "main", SHA: "abc"}
 	workflow := step.Workflow{ID: "42", URL: "https://ci/42"}
 	tests := []struct {
@@ -485,7 +485,7 @@ func TestGrpcRegistryDefinitionsBind(t *testing.T) {
 
 func TestGrpcRegistryDefinitionsBindBeforeAnyAction(t *testing.T) {
 	// Arrange
-	const declaration = `the image {string} should exist`
+	const declaration = `the image "{string}" should exist`
 	shared := runtime.NewState()
 	ext := &MockBasedExtension{}
 	ext.On("Execute", mock.Anything, extension.Request{
@@ -497,7 +497,7 @@ func TestGrpcRegistryDefinitionsBindBeforeAnyAction(t *testing.T) {
 
 	// Act
 	bound := bindAll(t, r, typesOf(t, nil), shared)
-	stepFunc, _ := bound[`^the image "((?:[^"\\]|\\.)*)" should exist$`].(func(context.Context, string) (context.Context, error))
+	stepFunc, _ := bound[`^the image "((?:[^\s,"{}]*\{\{(?:[^}]|\}[^}])*\}\})+[^\s,"{}]*|(?:[^"\\]|\\.)*)" should exist$`].(func(context.Context, string) (context.Context, error))
 	_, err := stepFunc(t.Context(), "x:1")
 
 	// Assert
@@ -513,7 +513,7 @@ func write(t *testing.T, path string, perm os.FileMode) {
 
 func TestGrpcRegistryDefinitionsSendTypedValues(t *testing.T) {
 	// Arrange
-	const declaration = `the image {string} should be at most {size} in {table}`
+	const declaration = `the image "{string}" should be at most {size} in {table}`
 	table := &godog.Table{Rows: []*messages.PickleTableRow{
 		{Cells: []*messages.PickleTableCell{{Value: "registry"}}},
 		{Cells: []*messages.PickleTableCell{{Value: "internal"}}},
@@ -541,12 +541,12 @@ func TestGrpcRegistryDefinitionsSendTypedValues(t *testing.T) {
 
 func TestGrpcRegistryDefinitionsFailAValueThatDoesNotConvert(t *testing.T) {
 	// Arrange
-	const declaration = `the log should match {regexp}`
+	const declaration = `the log should match "{regexp}"`
 	r := launched("logs", &MockBasedExtension{}, declaration, "/acme.v1.Logs/Match")
 
 	// Act
 	bound := bindAll(t, r, typesOf(t, nil), runtime.NewState())
-	stepFunc, _ := bound[`^the log should match "((?:[^"\\]|\\.)*)"$`].(func(context.Context, string) (context.Context, error))
+	stepFunc, _ := bound[`^the log should match "((?:[^\s,"{}]*\{\{(?:[^}]|\}[^}])*\}\})+[^\s,"{}]*|(?:[^"\\]|\\.)*)"$`].(func(context.Context, string) (context.Context, error))
 	_, err := stepFunc(t.Context(), "(unclosed")
 
 	// Assert
@@ -571,7 +571,7 @@ func (d *deployer) Deploy(_ context.Context, _ extension.Request, service, envir
 // end: the plugin served in process, the registry resolving them against the
 // configuration's types, the binder checking each value before the operation.
 func TestGrpcRegistryCustomTypes(t *testing.T) {
-	const pattern = `^"((?:[^"\\]|\\.)*)" is deployed to (dev|prod) with (-?\d+|\{\{.+?\}\}) replicas$`
+	const pattern = `^"((?:[^\s,"{}]*\{\{(?:[^}]|\}[^}])*\}\})+[^\s,"{}]*|(?:[^"\\]|\\.)*)" is deployed to ((?:dev|prod|(?:[^\s,"{}]*\{\{(?:[^}]|\}[^}])*\}\})+[^\s,"{}]*)) with ((?:-?\d+|(?:[^\s,"{}]*\{\{(?:[^}]|\}[^}])*\}\})+[^\s,"{}]*)) replicas$`
 	types := map[string]config.Type{
 		"service":     {Type: config.TypeString, Pattern: "^[a-z]+$"},
 		"environment": {Type: config.TypeString, Enum: []any{"dev", "prod"}},
@@ -607,7 +607,7 @@ func TestGrpcRegistryCustomTypes(t *testing.T) {
 			d := &deployer{}
 			tt.setup(d)
 			factory := factoryOf(d, extension.Capability{
-				Expression: expression.MustParse(`{service} is deployed to {environment} with {replicas} replicas`),
+				Expression: expression.MustParse(`"{service}" is deployed to {environment} with {replicas} replicas`),
 				Operation:  "/" + deployerService + "/Deploy",
 			})
 			client := serve(t, factory, nil, extension.WithService(deployerService, (*deployer)(nil)))

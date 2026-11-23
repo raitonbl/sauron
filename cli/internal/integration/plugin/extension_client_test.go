@@ -204,13 +204,13 @@ func TestExtensionClientCapabilities(t *testing.T) {
 		{
 			name: "the plugin's capabilities, before Configure",
 			capabilities: []extension.Capability{{
-				Expression:  expression.MustParse(`the image {string} should exist`),
+				Expression:  expression.MustParse(`the image "{string}" should exist`),
 				Operation:   imagePath,
 				Description: "The image exists.",
 				Example:     `the image "alpine" should exist`,
 			}},
 			want: []extension.Capability{{
-				Expression:  expression.MustParse(`the image {string} should exist`),
+				Expression:  expression.MustParse(`the image "{string}" should exist`),
 				Operation:   imagePath,
 				Description: "The image exists.",
 				Example:     `the image "alpine" should exist`,

@@ -17,7 +17,7 @@ import (
 // variables to the workflow or the job takes the rows of its `with the variables {table}`;
 // nil when the sentence has none.
 type Engine interface {
-	// UsingWorkflow implements `And using workflow {glob}`: a glob matched against
+	// UsingWorkflow implements `And using workflow "{glob}"`: a glob matched against
 	// the workflow's name.
 	UsingWorkflow(ctx context.Context, workflow step.Glob) (context.Context, error)
 
@@ -27,7 +27,7 @@ type Engine interface {
 	// WorkflowIsStartedOnCommit implements `When the workflow is started on the commit
 	// [with the variables {table}]`: the workflow runs on the commit the scenario made.
 	WorkflowIsStartedOnCommit(ctx context.Context, variables []Variable) (context.Context, error)
-	// UserTriggersJob implements `When a user triggers job {string}
+	// UserTriggersJob implements `When a user triggers job "{string}"
 	// [with the variables {table}]`: a person starts a manual job that is waiting for
 	// them; the automation never starts it on its own. It waits until the job exists and
 	// is StatusWaiting, until ctx is done, and fails at once if the job reaches a final
@@ -39,7 +39,7 @@ type Engine interface {
 	WorkflowShouldTakeAtMost(ctx context.Context, limit time.Duration) error
 	// WorkflowShouldTakeAtLeast implements `Then the workflow should take at least {duration}`.
 	WorkflowShouldTakeAtLeast(ctx context.Context, limit time.Duration) error
-	// WorkflowShouldHaveAnArtifact implements `Then the workflow should have an artifact {string}`.
+	// WorkflowShouldHaveAnArtifact implements `Then the workflow should have an artifact "{string}"`.
 	WorkflowShouldHaveAnArtifact(ctx context.Context, artifact string) error
 	// WorkflowShouldHaveTheArtifacts implements `Then the workflow should have the artifacts {table}`.
 	WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts []string) error
@@ -50,27 +50,27 @@ type Engine interface {
 	// JobsShouldBeExactly implements `Then the jobs should be exactly:`: no other jobs may exist.
 	JobsShouldBeExactly(ctx context.Context, jobs []JobRow) error
 
-	// JobShouldExist implements `Then job {string} should exist`.
+	// JobShouldExist implements `Then job "{string}" should exist`.
 	JobShouldExist(ctx context.Context, job string) error
-	// NoJobShouldExist implements `Then no job {string} should exist`.
+	// NoJobShouldExist implements `Then no job "{string}" should exist`.
 	NoJobShouldExist(ctx context.Context, job string) error
-	// JobStatusShouldBe implements `Then job {string} status should be {status}`.
+	// JobStatusShouldBe implements `Then job "{string}" status should be {status}`.
 	JobStatusShouldBe(ctx context.Context, job string, status Status) error
-	// JobShouldTakeAtMost implements `Then job {string} should take at most {duration}`.
+	// JobShouldTakeAtMost implements `Then job "{string}" should take at most {duration}`.
 	JobShouldTakeAtMost(ctx context.Context, job string, limit time.Duration) error
-	// JobShouldTakeAtLeast implements `Then job {string} should take at least {duration}`.
+	// JobShouldTakeAtLeast implements `Then job "{string}" should take at least {duration}`.
 	JobShouldTakeAtLeast(ctx context.Context, job string, limit time.Duration) error
-	// JobLogShouldContain implements `Then job {string} log should contain {string}`.
+	// JobLogShouldContain implements `Then job "{string}" log should contain "{string}"`.
 	JobLogShouldContain(ctx context.Context, job, text string) error
-	// JobLogShouldNotContain implements `Then job {string} log should not contain {string}`.
+	// JobLogShouldNotContain implements `Then job "{string}" log should not contain "{string}"`.
 	JobLogShouldNotContain(ctx context.Context, job, text string) error
-	// JobLogShouldMatch implements `Then job {string} log should match {regexp}`.
+	// JobLogShouldMatch implements `Then job "{string}" log should match "{regexp}"`.
 	JobLogShouldMatch(ctx context.Context, job string, re *regexp.Regexp) error
-	// JobLogShouldNotMatch implements `Then job {string} log should not match {regexp}`.
+	// JobLogShouldNotMatch implements `Then job "{string}" log should not match "{regexp}"`.
 	JobLogShouldNotMatch(ctx context.Context, job string, re *regexp.Regexp) error
-	// JobShouldHaveAnArtifact implements `Then job {string} should have an artifact {string}`.
+	// JobShouldHaveAnArtifact implements `Then job "{string}" should have an artifact "{string}"`.
 	JobShouldHaveAnArtifact(ctx context.Context, job, artifact string) error
-	// JobShouldHaveTheArtifacts implements `Then job {string} should have the artifacts {table}`.
+	// JobShouldHaveTheArtifacts implements `Then job "{string}" should have the artifacts {table}`.
 	JobShouldHaveTheArtifacts(ctx context.Context, job string, artifacts []string) error
 }
 
