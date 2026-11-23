@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestValidKey(t *testing.T) {
+func TestCheckKey(t *testing.T) {
 	tests := []struct {
 		key     string
 		wantErr bool
@@ -22,7 +22,7 @@ func TestValidKey(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.key, func(t *testing.T) {
 			// Act
-			err := validKey(tt.key)
+			err := CheckKey(tt.key)
 
 			// Assert
 			if tt.wantErr {

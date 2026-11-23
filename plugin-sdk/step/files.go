@@ -36,7 +36,7 @@ type Files interface {
 // unless absolute. It returns ErrOutsideDir unless the path is inside dir. The check is
 // lexical: symbolic links are not followed.
 func ResolveFile(dir, name, path string) (string, error) {
-	if err := validKey(name); err != nil {
+	if err := CheckKey(name); err != nil {
 		return "", err
 	}
 	if !filepath.IsAbs(path) {

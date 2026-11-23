@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/delfimarime/sauron/plugin-sdk/step"
@@ -16,6 +17,10 @@ const (
 	columnStage     = "stage"
 	columnStart     = "start"
 	columnStatus    = "status"
+	columnEntry     = "entry"
+	columnSize      = "size"
+	columnSHA256    = "sha256"
+	columnHeader    = "header"
 )
 
 // The tables of the language: the columns each may have.
@@ -33,7 +38,13 @@ var (
 		{Name: columnStart},
 		{Name: columnStatus},
 	}
+	// EntriesTable is the table of the archive and artifact `should contain` checks.
+	EntriesTable = []step.Column{{Name: columnEntry, Required: true}, {Name: columnSize}, {Name: columnSHA256}}
+	// HeadersTable is the `with the headers` table of a download.
+	HeadersTable = []step.Column{{Name: columnHeader, Required: true}, {Name: columnValue}}
 )
+
+var sha256Text = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Variable is one row of a `with the variables:` table.
 type Variable struct {
@@ -48,6 +59,15 @@ type JobRow struct {
 	Stage     string
 	Start     StartMode
 	Status    Status
+}
+
+// Entry is one row of an entries table: a glob matched against the file entries of an
+// archive, and the size and SHA-256 its matches must have. nil Size and empty SHA256
+// are not checked.
+type Entry struct {
+	Glob   step.Glob
+	Size   *step.Size
+	SHA256 string
 }
 
 // ReadVariables reads a `with the variables:` table, in its order.
@@ -112,4 +132,56 @@ func readJobRow(c step.Row) (JobRow, error) {
 		r.Status, err = ParseStatus(s)
 	}
 	return r, err
+}
+
+// ReadHeaders reads a `with the headers` table, in its order.
+func ReadHeaders(t step.Table) ([]Header, error) {
+	rows, err := t.Read(HeadersTable...)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the binder names the table
+	}
+	headers := make([]Header, 0, len(rows))
+	for _, r := range rows {
+		headers = append(headers, Header{Name: r.Value(columnHeader), Value: r.Value(columnValue)})
+	}
+	return headers, nil
+}
+
+// ReadEntries reads an entries table, in its order, and checks each glob, size and
+// SHA-256, which it lowercases.
+func ReadEntries(t step.Table) ([]Entry, error) {
+	cells, err := t.Read(EntriesTable...)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the binder names the table
+	}
+	entries := make([]Entry, 0, len(cells))
+	for _, c := range cells {
+		e, err := readEntry(c)
+		if err != nil {
+			return nil, fmt.Errorf("%w: entry %s: %w", step.ErrTable, c.Value(columnEntry), err)
+		}
+		entries = append(entries, e)
+	}
+	return entries, nil
+}
+
+func readEntry(c step.Row) (Entry, error) {
+	var e Entry
+	var err error
+	if e.Glob, err = step.ParseGlob(c.Value(columnEntry)); err != nil {
+		return e, err //nolint:wrapcheck // ReadEntries names the entry
+	}
+	if s := c.Value(columnSize); s != "" {
+		size, err := step.ParseSize(s)
+		if err != nil {
+			return e, fmt.Errorf("size: %w", err)
+		}
+		e.Size = &size
+	}
+	if s := c.Value(columnSHA256); s != "" {
+		if e.SHA256 = strings.ToLower(s); !sha256Text.MatchString(e.SHA256) {
+			return e, fmt.Errorf("sha256 %q: not 64 hex digits", s)
+		}
+	}
+	return e, nil
 }

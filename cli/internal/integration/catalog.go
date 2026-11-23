@@ -178,6 +178,7 @@ type Source interface {
 // Scope is what one scenario's sentences are bound to.
 type Scope struct {
 	Driver builtin.Driver
+	Tools  builtin.Toolkit
 	Shared *runtime.State
 }
 

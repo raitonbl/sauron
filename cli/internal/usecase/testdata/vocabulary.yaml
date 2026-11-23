@@ -402,6 +402,158 @@ spec:
             required: false
             type: string
     - keyword: When
+      text: archive "{string}" entry "{string}" is extracted as "{string}"
+      description: Extracts the zip archive's entry as a scenario file named by the alias, which later steps, {{ .Files.<alias> }} and plugins use.
+      example: archive "app" entry "bin/app" is extracted as "binary"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: When
+      text: archive "{string}" entry "{string}" is saved as "{string}"
+      description: Saves the content of the zip archive's entry, which must be UTF-8 text no larger than archive.max_extracted_size, as the value, which later steps read as {{ .Values.<name> }}.
+      example: archive "app" entry "VERSION" is saved as "appVersion"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: When
+      text: job "{string}" artifact "{string}" is downloaded again as "{string}"
+      description: Downloads the file of the job's artifacts again, into a new file the alias then names, even when the scenario has downloaded it before. GitLab only.
+      example: job "build" artifact "dist/app.zip" is downloaded again as "app_again"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: When
+      text: job "{string}" artifact "{string}" is downloaded as "{string}"
+      description: 'Waits until the job has finished, then downloads the file at the path in its artifacts as a scenario file named by the alias; it is reused afterwards. The name must select one job, not several matrix members. GitLab only: GitHub ties artifacts to the workflow, and Argo cannot serve them.'
+      example: job "build" artifact "dist/app.zip" is downloaded as "app"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: When
+      text: job "{string}" artifacts are downloaded again as "{string}"
+      description: Downloads the job's artifacts archive again, into a new file the alias then names, even when the scenario has downloaded it before. GitLab only.
+      example: job "build" artifacts are downloaded again as "build_again"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: When
+      text: job "{string}" artifacts are downloaded as "{string}"
+      description: Waits until the job has finished, then downloads its whole artifacts archive, a zip, as a scenario file named by the alias; it is reused afterwards. The name must select one job, not several matrix members. GitLab only.
+      example: job "build" artifacts are downloaded as "build"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: When
+      text: the file "{url}" is downloaded again as "{string}"
+      description: 'Downloads the URL again, into a new file the alias then names, even when the scenario has downloaded it before: for a file that changes during the scenario.'
+      example: the file "https://downloads.example.com/app/latest/app.zip" is downloaded again as "latest"
+      source: core
+      parameters:
+        - name: url
+          type: url
+        - name: string
+          type: string
+    - keyword: When
+      text: the file "{url}" is downloaded again as "{string}" with the headers {table}
+      description: Downloads the URL again, as the sentence without headers does, sending each row of the table as a request header. The header column is required, and credentials are refused.
+      example: |-
+        the file "https://downloads.example.com/app/latest/app.zip" is downloaded again as "latest" with the headers:
+          | header | value           |
+          | Accept | application/zip |
+      source: core
+      parameters:
+        - name: url
+          type: url
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: header
+            required: true
+            type: string
+          - name: value
+            required: false
+            type: string
+    - keyword: When
+      text: the file "{url}" is downloaded as "{string}"
+      description: Downloads the URL as a scenario file named by the alias, which later steps, {{ .Files.<alias> }} and plugins use. A URL the scenario has already downloaded is reused; the matching server of http.servers gives the credentials, and transport errors, 5xx and 429 are retried up to http.download.max_attempts.
+      example: the file "https://downloads.example.com/app/1.4.0/app-linux-amd64.zip" is downloaded as "app"
+      source: core
+      parameters:
+        - name: url
+          type: url
+        - name: string
+          type: string
+    - keyword: When
+      text: the file "{url}" is downloaded as "{string}" with the headers {table}
+      description: 'Downloads the URL as the sentence without headers does, sending each row of the table as a request header; the same URL with other headers is another download. The header column is required, and credentials are refused: Authorization, Proxy-Authorization, Cookie and any header the server''s security sets.'
+      example: |-
+        the file "https://downloads.example.com/app/1.4.0/app.zip" is downloaded as "app" with the headers:
+          | header | value           |
+          | Accept | application/zip |
+      source: core
+      parameters:
+        - name: url
+          type: url
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: header
+            required: true
+            type: string
+          - name: value
+            required: false
+            type: string
+    - keyword: When
+      text: the workflow artifact "{string}" is downloaded again as "{string}"
+      description: Downloads the workflow's artifact again, into a new file the alias then names, even when the scenario has downloaded it before. GitHub only.
+      example: the workflow artifact "dist" is downloaded again as "dist_again"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: When
+      text: the workflow artifact "{string}" is downloaded as "{string}"
+      description: 'Waits until the workflow has finished, then downloads its artifact with the name, the newest that has not expired, as a scenario file named by the alias; it is reused afterwards. GitHub only: GitLab keeps artifacts on jobs, and Argo cannot serve them.'
+      example: the workflow artifact "dist" is downloaded as "dist"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: When
       text: the workflow is started on the branch
       description: Starts the workflow on the branch the scenario works on, or on the repository's default branch when it names none (Argo needs a named branch). A new branch must have been created by a commit or a merge request first; a run still going after the scenario is canceled.
       example: the workflow is started on the branch
@@ -456,12 +608,370 @@ spec:
       example: the workflow is started on the merge request
       source: core
       parameters: []
+    - keyword: When
+      text: the {enum:md5,sha1,sha256,sha512} checksum of file "{string}" is saved as "{string}"
+      description: Saves the lowercase hex digest of the scenario file, computed with the algorithm, as the value, which later steps read as {{ .Values.<name> }}.
+      example: the sha256 checksum of file "app" is saved as "appDigest"
+      source: core
+      parameters:
+        - name: enum:md5,sha1,sha256,sha512
+          type: enum:md5,sha1,sha256,sha512
+        - name: string
+          type: string
+        - name: string
+          type: string
     - keyword: Then
       text: a workflow should be triggered
       description: Waits until the engine has started a workflow on the scenario's last Git event, a push or a merge request, up to the scenario timeout. Git engines only, the repository's own CI.
       example: a workflow should be triggered
       source: core
       parameters: []
+    - keyword: Then
+      text: archive "{string}" entry "{string}" should contain "{string}"
+      description: Checks the content of the zip archive's entry, read up to archive.max_extracted_size, contains the text.
+      example: archive "app" entry "VERSION" should contain "1.4.0"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Then
+      text: archive "{string}" entry "{string}" should match "{regexp}"
+      description: Checks the content of the zip archive's entry matches the regular expression (Go RE2 syntax).
+      example: archive "app" entry "VERSION" should match "^\d+\.\d+\.\d+$"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+        - name: regexp
+          type: regexp
+    - keyword: Then
+      text: archive "{string}" entry "{string}" should not contain "{string}"
+      description: Checks the content of the zip archive's entry does not contain the text.
+      example: archive "app" entry "config/app.yaml" should not contain "SNAPSHOT"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Then
+      text: archive "{string}" entry "{string}" should not match "{regexp}"
+      description: Checks the content of the zip archive's entry does not match the regular expression (Go RE2 syntax).
+      example: 'archive "app" entry "config/app.yaml" should not match "password: .+"'
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+        - name: regexp
+          type: regexp
+    - keyword: Then
+      text: archive "{string}" should contain "{string}"
+      description: Checks the zip archive, a scenario file named by its alias, has a file entry with exactly the path. Directory entries are ignored, and an archive with an entry that leaves it (.., an absolute path, a symbolic link) is refused.
+      example: archive "app" should contain "bin/app"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Then
+      text: archive "{string}" should contain exactly {table}
+      description: Checks the zip archive as the entries table does, and fails when a file entry matches no row.
+      example: |-
+        archive "app" should contain exactly:
+          | entry     |
+          | bin/app   |
+          | README.md |
+      source: core
+      parameters:
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: entry
+            required: true
+            type: glob
+          - name: size
+            required: false
+            type: size
+          - name: sha256
+            required: false
+            type: string
+    - keyword: Then
+      text: archive "{string}" should contain {table}
+      description: 'Checks each row of the table matches at least one file entry of the zip archive: one whose path the entry glob matches and, when the cells are filled, with that size and sha256. Only entry is required; directory entries are ignored, and archive.max_entries and archive.max_extracted_size bound what is read.'
+      example: |-
+        archive "app" should contain:
+          | entry          | size  |
+          | bin/app        | 12MiB |
+          | config/*.yaml  |       |
+      source: core
+      parameters:
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: entry
+            required: true
+            type: glob
+          - name: size
+            required: false
+            type: size
+          - name: sha256
+            required: false
+            type: string
+    - keyword: Then
+      text: archive "{string}" should not contain "{string}"
+      description: Checks the zip archive, a scenario file named by its alias, has no file entry with the path.
+      example: archive "app" should not contain ".env"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Then
+      text: archive "{string}" should not contain {table}
+      description: Checks no file entry of the zip archive matches a row of the table.
+      example: |-
+        archive "app" should not contain:
+          | entry   |
+          | **/.env |
+          | *.pem   |
+      source: core
+      parameters:
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: entry
+            required: true
+            type: glob
+          - name: size
+            required: false
+            type: size
+          - name: sha256
+            required: false
+            type: string
+    - keyword: Then
+      text: file "{string}" should have the {enum:md5,sha1,sha256,sha512} checksum "{string}"
+      description: Checks the scenario file named by the alias has the digest, computed with the algorithm; the digest is hex, in any case.
+      example: file "app" should have the sha256 checksum "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: enum:md5,sha1,sha256,sha512
+          type: enum:md5,sha1,sha256,sha512
+        - name: string
+          type: string
+    - keyword: Then
+      text: file "{string}" should match the checksum file "{string}"
+      description: 'Checks the scenario file against a checksum file, named by its alias or by a URL downloaded on first use: a bare digest, sha256sum lines or the BSD form, matched on the file''s original name. The digest''s length gives the algorithm.'
+      example: file "app" should match the checksum file "https://downloads.example.com/app/1.4.0/SHA256SUMS"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Then
+      text: job "{string}" artifact "{string}" should contain exactly {table}
+      description: Checks the file of the job's artifacts as its entries table does, and fails when a file entry matches no row. GitLab only.
+      example: |-
+        job "build" artifact "dist/app.zip" should contain exactly:
+          | entry     |
+          | bin/app   |
+          | README.md |
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: entry
+            required: true
+            type: glob
+          - name: size
+            required: false
+            type: size
+          - name: sha256
+            required: false
+            type: string
+    - keyword: Then
+      text: job "{string}" artifact "{string}" should contain {table}
+      description: Downloads the file at the path in the job's artifacts on first use, then checks it, a zip archive, as the entries table of an archive does; every member of a matrix job is checked. GitLab only.
+      example: |-
+        job "build" artifact "dist/app.zip" should contain:
+          | entry   |
+          | bin/app |
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: entry
+            required: true
+            type: glob
+          - name: size
+            required: false
+            type: size
+          - name: sha256
+            required: false
+            type: string
+    - keyword: Then
+      text: job "{string}" artifact "{string}" should have the {enum:md5,sha1,sha256,sha512} checksum "{string}"
+      description: Downloads the file at the path in the job's artifacts on first use, then checks it has the digest, computed with the algorithm; the digest is hex, in any case. The name must select one job. GitLab only.
+      example: job "build" artifact "dist/app.zip" should have the sha256 checksum "{{ .Values.appDigest }}"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+        - name: enum:md5,sha1,sha256,sha512
+          type: enum:md5,sha1,sha256,sha512
+        - name: string
+          type: string
+    - keyword: Then
+      text: job "{string}" artifact "{string}" should match the checksum artifact "{string}"
+      description: Checks the file at the path in the job's artifacts against a checksum file at another path of the same job's artifacts, both downloaded on first use. GitLab only.
+      example: job "build" artifact "dist/app.zip" should match the checksum artifact "dist/SHA256SUMS"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Then
+      text: job "{string}" artifact "{string}" should match the checksum file "{string}"
+      description: Downloads the file at the path in the job's artifacts on first use, then checks it against a checksum file, named by its alias or by a URL, as a scenario file's checksum file check does. GitLab only.
+      example: job "build" artifact "dist/app.zip" should match the checksum file "sums"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Then
+      text: job "{string}" artifact "{string}" should not contain {table}
+      description: Checks no file entry of the file of the job's artifacts matches a row of the table. GitLab only.
+      example: |-
+        job "build" artifact "dist/app.zip" should not contain:
+          | entry |
+          | *.pem |
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: entry
+            required: true
+            type: glob
+          - name: size
+            required: false
+            type: size
+          - name: sha256
+            required: false
+            type: string
+    - keyword: Then
+      text: job "{string}" artifacts should contain exactly {table}
+      description: Checks the job's artifacts archive as its entries table does, and fails when a file entry matches no row. GitLab only.
+      example: |-
+        job "build" artifacts should contain exactly:
+          | entry  |
+          | dist/* |
+      source: core
+      parameters:
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: entry
+            required: true
+            type: glob
+          - name: size
+            required: false
+            type: size
+          - name: sha256
+            required: false
+            type: string
+    - keyword: Then
+      text: job "{string}" artifacts should contain {table}
+      description: Downloads the job's artifacts archive on first use, then checks it as the entries table of an archive does; every member of a matrix job is checked. GitLab only.
+      example: |-
+        job "build" artifacts should contain:
+          | entry        | size |
+          | dist/app.zip |      |
+          | dist/SUMS    | 1KiB |
+      source: core
+      parameters:
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: entry
+            required: true
+            type: glob
+          - name: size
+            required: false
+            type: size
+          - name: sha256
+            required: false
+            type: string
+    - keyword: Then
+      text: job "{string}" artifacts should not contain {table}
+      description: Checks no file entry of the job's artifacts archive matches a row of the table. GitLab only.
+      example: |-
+        job "build" artifacts should not contain:
+          | entry       |
+          | **/*.log    |
+      source: core
+      parameters:
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: entry
+            required: true
+            type: glob
+          - name: size
+            required: false
+            type: size
+          - name: sha256
+            required: false
+            type: string
     - keyword: Then
       text: job "{string}" log should contain "{string}"
       description: Holds as soon as the job's log contains the text, and fails if the job finishes without it.
@@ -583,6 +1093,57 @@ spec:
       source: core
       parameters: []
     - keyword: Then
+      text: the file "{url}" downloaded as "{string}" should contain exactly {table}
+      description: Downloads the URL as the alias, as the download sentence does, then checks the zip archive as the exact entries table does.
+      example: |-
+        the file "https://downloads.example.com/app/1.4.0/app.zip" downloaded as "app" should contain exactly:
+          | entry     |
+          | bin/app   |
+          | README.md |
+      source: core
+      parameters:
+        - name: url
+          type: url
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: entry
+            required: true
+            type: glob
+          - name: size
+            required: false
+            type: size
+          - name: sha256
+            required: false
+            type: string
+    - keyword: Then
+      text: the file "{url}" downloaded as "{string}" should contain {table}
+      description: Downloads the URL as the alias, as the download sentence does and reusing an earlier download, then checks the zip archive as the entries table does.
+      example: |-
+        the file "https://downloads.example.com/app/1.4.0/app.zip" downloaded as "app" should contain:
+          | entry   | size  |
+          | bin/app | 12MiB |
+      source: core
+      parameters:
+        - name: url
+          type: url
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: entry
+            required: true
+            type: glob
+          - name: size
+            required: false
+            type: size
+          - name: sha256
+            required: false
+            type: string
+    - keyword: Then
       text: the image "{string}" should have the labels {table}
       description: Checks the image carries every label of the table.
       example: |-
@@ -660,6 +1221,98 @@ spec:
       parameters:
         - name: environment
           type: environment
+    - keyword: Then
+      text: the workflow artifact "{string}" should contain exactly {table}
+      description: Checks the workflow's artifact as its entries table does, and fails when a file entry matches no row. GitHub only.
+      example: |-
+        the workflow artifact "dist" should contain exactly:
+          | entry           |
+          | app-linux.zip   |
+          | app-darwin.zip  |
+      source: core
+      parameters:
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: entry
+            required: true
+            type: glob
+          - name: size
+            required: false
+            type: size
+          - name: sha256
+            required: false
+            type: string
+    - keyword: Then
+      text: the workflow artifact "{string}" should contain {table}
+      description: Downloads the workflow's artifact on first use, then checks it, a zip archive, as the entries table of an archive does. GitHub only.
+      example: |-
+        the workflow artifact "dist" should contain:
+          | entry         |
+          | app-linux.zip |
+      source: core
+      parameters:
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: entry
+            required: true
+            type: glob
+          - name: size
+            required: false
+            type: size
+          - name: sha256
+            required: false
+            type: string
+    - keyword: Then
+      text: the workflow artifact "{string}" should have the {enum:md5,sha1,sha256,sha512} checksum "{string}"
+      description: Downloads the workflow's artifact on first use, then checks it has the digest, computed with the algorithm; the digest is hex, in any case. GitHub only.
+      example: the workflow artifact "dist" should have the sha256 checksum "{{ .Values.distDigest }}"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: enum:md5,sha1,sha256,sha512
+          type: enum:md5,sha1,sha256,sha512
+        - name: string
+          type: string
+    - keyword: Then
+      text: the workflow artifact "{string}" should match the checksum file "{string}"
+      description: Downloads the workflow's artifact on first use, then checks it against a checksum file, named by its alias or by a URL, as a scenario file's checksum file check does. GitHub only.
+      example: the workflow artifact "dist" should match the checksum file "sums"
+      source: core
+      parameters:
+        - name: string
+          type: string
+        - name: string
+          type: string
+    - keyword: Then
+      text: the workflow artifact "{string}" should not contain {table}
+      description: Checks no file entry of the workflow's artifact matches a row of the table. GitHub only.
+      example: |-
+        the workflow artifact "dist" should not contain:
+          | entry  |
+          | *.tmp  |
+      source: core
+      parameters:
+        - name: string
+          type: string
+      block:
+        kind: table
+        columns:
+          - name: entry
+            required: true
+            type: glob
+          - name: size
+            required: false
+            type: size
+          - name: sha256
+            required: false
+            type: string
     - keyword: Then
       text: the workflow should have an artifact "{string}"
       description: Waits until the workflow has finished, then checks it has an artifact with the name (on Argo, a global output, which needs an artifact repository). GitLab keeps artifacts on jobs, so it fails there.

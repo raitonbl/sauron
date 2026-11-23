@@ -50,6 +50,8 @@ func decoders() []runtime.Option {
 		runtime.WithDecoder(service.ReadVariables),
 		runtime.WithDecoder(service.ReadArtifacts),
 		runtime.WithDecoder(service.ReadJobRows),
+		runtime.WithDecoder(service.ReadEntries),
+		runtime.WithDecoder(service.ReadHeaders),
 	}
 }
 
@@ -474,6 +476,412 @@ var (
 	}
 )
 
+// algorithm is the placeholder of a checksum algorithm.
+var algorithm = "{enum:" + strings.Join(algorithmNames(), ",") + "}"
+
+func algorithmNames() []string {
+	names := make([]string, len(service.Algorithms))
+	for i, a := range service.Algorithms {
+		names[i] = string(a)
+	}
+	return names
+}
+
+// The sentences of Downloader.
+var (
+	// sentenceFileIsDownloaded is implemented by Downloader.FileIsDownloaded.
+	sentenceFileIsDownloaded = sentence{
+		text:        `the file "{url}" is downloaded as "{string}"`,
+		keyword:     keywordWhen,
+		description: "Downloads the URL as a scenario file named by the alias, which later steps, {{ .Files.<alias> }} and plugins use. A URL the scenario has already downloaded is reused; the matching server of http.servers gives the credentials, and transport errors, 5xx and 429 are retried up to http.download.max_attempts.",
+		example:     `the file "https://downloads.example.com/app/1.4.0/app-linux-amd64.zip" is downloaded as "app"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(withoutHeaders(s.Tools.FileIsDownloaded)) },
+	}
+	// sentenceFileIsDownloadedWithHeaders is implemented by Downloader.FileIsDownloaded.
+	sentenceFileIsDownloadedWithHeaders = sentence{
+		text:        `the file "{url}" is downloaded as "{string}" with the headers {table}`,
+		keyword:     keywordWhen,
+		table:       service.HeadersTable,
+		description: "Downloads the URL as the sentence without headers does, sending each row of the table as a request header; the same URL with other headers is another download. The header column is required, and credentials are refused: Authorization, Proxy-Authorization, Cookie and any header the server's security sets.",
+		example: `the file "https://downloads.example.com/app/1.4.0/app.zip" is downloaded as "app" with the headers:
+  | header | value           |
+  | Accept | application/zip |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.FileIsDownloaded) },
+	}
+	// sentenceFileIsDownloadedAgain is implemented by Downloader.FileIsDownloadedAgain.
+	sentenceFileIsDownloadedAgain = sentence{
+		text:        `the file "{url}" is downloaded again as "{string}"`,
+		keyword:     keywordWhen,
+		description: "Downloads the URL again, into a new file the alias then names, even when the scenario has downloaded it before: for a file that changes during the scenario.",
+		example:     `the file "https://downloads.example.com/app/latest/app.zip" is downloaded again as "latest"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(withoutHeaders(s.Tools.FileIsDownloadedAgain)) },
+	}
+	// sentenceFileIsDownloadedAgainWithHeaders is implemented by Downloader.FileIsDownloadedAgain.
+	sentenceFileIsDownloadedAgainWithHeaders = sentence{
+		text:        `the file "{url}" is downloaded again as "{string}" with the headers {table}`,
+		keyword:     keywordWhen,
+		table:       service.HeadersTable,
+		description: "Downloads the URL again, as the sentence without headers does, sending each row of the table as a request header. The header column is required, and credentials are refused.",
+		example: `the file "https://downloads.example.com/app/latest/app.zip" is downloaded again as "latest" with the headers:
+  | header | value           |
+  | Accept | application/zip |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.FileIsDownloadedAgain) },
+	}
+)
+
+// The sentences of Checksum.
+var (
+	// sentenceFileShouldHaveChecksum is implemented by Checksum.FileShouldHaveChecksum.
+	sentenceFileShouldHaveChecksum = sentence{
+		text:        `file "{string}" should have the ` + algorithm + ` checksum "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the scenario file named by the alias has the digest, computed with the algorithm; the digest is hex, in any case.",
+		example:     `file "app" should have the sha256 checksum "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.FileShouldHaveChecksum) },
+	}
+	// sentenceFileShouldMatchChecksumFile is implemented by Checksum.FileShouldMatchChecksumFile.
+	sentenceFileShouldMatchChecksumFile = sentence{
+		text:        `file "{string}" should match the checksum file "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the scenario file against a checksum file, named by its alias or by a URL downloaded on first use: a bare digest, sha256sum lines or the BSD form, matched on the file's original name. The digest's length gives the algorithm.",
+		example:     `file "app" should match the checksum file "https://downloads.example.com/app/1.4.0/SHA256SUMS"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.FileShouldMatchChecksumFile) },
+	}
+	// sentenceChecksumIsSaved is implemented by Checksum.ChecksumIsSaved.
+	sentenceChecksumIsSaved = sentence{
+		text:        `the ` + algorithm + ` checksum of file "{string}" is saved as "{string}"`,
+		keyword:     keywordWhen,
+		description: "Saves the lowercase hex digest of the scenario file, computed with the algorithm, as the value, which later steps read as {{ .Values.<name> }}.",
+		example:     `the sha256 checksum of file "app" is saved as "appDigest"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ChecksumIsSaved) },
+	}
+)
+
+// The sentences of Archive.
+var (
+	// sentenceArchiveShouldContainEntry is implemented by Archive.ArchiveShouldContainEntry.
+	sentenceArchiveShouldContainEntry = sentence{
+		text:        `archive "{string}" should contain "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the zip archive, a scenario file named by its alias, has a file entry with exactly the path. Directory entries are ignored, and an archive with an entry that leaves it (.., an absolute path, a symbolic link) is refused.",
+		example:     `archive "app" should contain "bin/app"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveShouldContainEntry) },
+	}
+	// sentenceArchiveShouldNotContainEntry is implemented by Archive.ArchiveShouldNotContainEntry.
+	sentenceArchiveShouldNotContainEntry = sentence{
+		text:        `archive "{string}" should not contain "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the zip archive, a scenario file named by its alias, has no file entry with the path.",
+		example:     `archive "app" should not contain ".env"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveShouldNotContainEntry) },
+	}
+	// sentenceArchiveShouldContain is implemented by Archive.ArchiveShouldContain.
+	sentenceArchiveShouldContain = sentence{
+		text:        `archive "{string}" should contain {table}`,
+		keyword:     keywordThen,
+		table:       service.EntriesTable,
+		description: "Checks each row of the table matches at least one file entry of the zip archive: one whose path the entry glob matches and, when the cells are filled, with that size and sha256. Only entry is required; directory entries are ignored, and archive.max_entries and archive.max_extracted_size bound what is read.",
+		example: `archive "app" should contain:
+  | entry          | size  |
+  | bin/app        | 12MiB |
+  | config/*.yaml  |       |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveShouldContain) },
+	}
+	// sentenceArchiveShouldContainExactly is implemented by Archive.ArchiveShouldContainExactly.
+	sentenceArchiveShouldContainExactly = sentence{
+		text:        `archive "{string}" should contain exactly {table}`,
+		keyword:     keywordThen,
+		table:       service.EntriesTable,
+		description: "Checks the zip archive as the entries table does, and fails when a file entry matches no row.",
+		example: `archive "app" should contain exactly:
+  | entry     |
+  | bin/app   |
+  | README.md |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveShouldContainExactly) },
+	}
+	// sentenceArchiveShouldNotContain is implemented by Archive.ArchiveShouldNotContain.
+	sentenceArchiveShouldNotContain = sentence{
+		text:        `archive "{string}" should not contain {table}`,
+		keyword:     keywordThen,
+		table:       service.EntriesTable,
+		description: "Checks no file entry of the zip archive matches a row of the table.",
+		example: `archive "app" should not contain:
+  | entry   |
+  | **/.env |
+  | *.pem   |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveShouldNotContain) },
+	}
+	// sentenceArchiveEntryShouldContain is implemented by Archive.ArchiveEntryShouldContain.
+	sentenceArchiveEntryShouldContain = sentence{
+		text:        `archive "{string}" entry "{string}" should contain "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the content of the zip archive's entry, read up to archive.max_extracted_size, contains the text.",
+		example:     `archive "app" entry "VERSION" should contain "1.4.0"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryShouldContain) },
+	}
+	// sentenceArchiveEntryShouldNotContain is implemented by Archive.ArchiveEntryShouldNotContain.
+	sentenceArchiveEntryShouldNotContain = sentence{
+		text:        `archive "{string}" entry "{string}" should not contain "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the content of the zip archive's entry does not contain the text.",
+		example:     `archive "app" entry "config/app.yaml" should not contain "SNAPSHOT"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryShouldNotContain) },
+	}
+	// sentenceArchiveEntryShouldMatch is implemented by Archive.ArchiveEntryShouldMatch.
+	sentenceArchiveEntryShouldMatch = sentence{
+		text:        `archive "{string}" entry "{string}" should match "{regexp}"`,
+		keyword:     keywordThen,
+		description: "Checks the content of the zip archive's entry matches the regular expression (Go RE2 syntax).",
+		example:     `archive "app" entry "VERSION" should match "^\d+\.\d+\.\d+$"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryShouldMatch) },
+	}
+	// sentenceArchiveEntryShouldNotMatch is implemented by Archive.ArchiveEntryShouldNotMatch.
+	sentenceArchiveEntryShouldNotMatch = sentence{
+		text:        `archive "{string}" entry "{string}" should not match "{regexp}"`,
+		keyword:     keywordThen,
+		description: "Checks the content of the zip archive's entry does not match the regular expression (Go RE2 syntax).",
+		example:     `archive "app" entry "config/app.yaml" should not match "password: .+"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryShouldNotMatch) },
+	}
+	// sentenceArchiveEntryIsSaved is implemented by Archive.ArchiveEntryIsSaved.
+	sentenceArchiveEntryIsSaved = sentence{
+		text:        `archive "{string}" entry "{string}" is saved as "{string}"`,
+		keyword:     keywordWhen,
+		description: "Saves the content of the zip archive's entry, which must be UTF-8 text no larger than archive.max_extracted_size, as the value, which later steps read as {{ .Values.<name> }}.",
+		example:     `archive "app" entry "VERSION" is saved as "appVersion"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryIsSaved) },
+	}
+	// sentenceArchiveEntryIsExtracted is implemented by Archive.ArchiveEntryIsExtracted.
+	sentenceArchiveEntryIsExtracted = sentence{
+		text:        `archive "{string}" entry "{string}" is extracted as "{string}"`,
+		keyword:     keywordWhen,
+		description: "Extracts the zip archive's entry as a scenario file named by the alias, which later steps, {{ .Files.<alias> }} and plugins use.",
+		example:     `archive "app" entry "bin/app" is extracted as "binary"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryIsExtracted) },
+	}
+	// sentenceDownloadedArchiveShouldContain is implemented by Archive.DownloadedArchiveShouldContain.
+	sentenceDownloadedArchiveShouldContain = sentence{
+		text:        `the file "{url}" downloaded as "{string}" should contain {table}`,
+		keyword:     keywordThen,
+		table:       service.EntriesTable,
+		description: "Downloads the URL as the alias, as the download sentence does and reusing an earlier download, then checks the zip archive as the entries table does.",
+		example: `the file "https://downloads.example.com/app/1.4.0/app.zip" downloaded as "app" should contain:
+  | entry   | size  |
+  | bin/app | 12MiB |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.DownloadedArchiveShouldContain) },
+	}
+	// sentenceDownloadedArchiveShouldContainExactly is implemented by Archive.DownloadedArchiveShouldContainExactly.
+	sentenceDownloadedArchiveShouldContainExactly = sentence{
+		text:        `the file "{url}" downloaded as "{string}" should contain exactly {table}`,
+		keyword:     keywordThen,
+		table:       service.EntriesTable,
+		description: "Downloads the URL as the alias, as the download sentence does, then checks the zip archive as the exact entries table does.",
+		example: `the file "https://downloads.example.com/app/1.4.0/app.zip" downloaded as "app" should contain exactly:
+  | entry     |
+  | bin/app   |
+  | README.md |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.DownloadedArchiveShouldContainExactly) },
+	}
+)
+
+// The sentences of Artifacts about a workflow's artifacts.
+var (
+	// sentenceWorkflowArtifactIsDownloaded is implemented by Artifacts.WorkflowArtifactIsDownloaded.
+	sentenceWorkflowArtifactIsDownloaded = sentence{
+		text:        `the workflow artifact "{string}" is downloaded as "{string}"`,
+		keyword:     keywordWhen,
+		description: "Waits until the workflow has finished, then downloads its artifact with the name, the newest that has not expired, as a scenario file named by the alias; it is reused afterwards. GitHub only: GitLab keeps artifacts on jobs, and Argo cannot serve them.",
+		example:     `the workflow artifact "dist" is downloaded as "dist"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.WorkflowArtifactIsDownloaded) },
+	}
+	// sentenceWorkflowArtifactIsDownloadedAgain is implemented by Artifacts.WorkflowArtifactIsDownloadedAgain.
+	sentenceWorkflowArtifactIsDownloadedAgain = sentence{
+		text:        `the workflow artifact "{string}" is downloaded again as "{string}"`,
+		keyword:     keywordWhen,
+		description: "Downloads the workflow's artifact again, into a new file the alias then names, even when the scenario has downloaded it before. GitHub only.",
+		example:     `the workflow artifact "dist" is downloaded again as "dist_again"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.WorkflowArtifactIsDownloadedAgain) },
+	}
+	// sentenceWorkflowArtifactShouldContain is implemented by Artifacts.WorkflowArtifactShouldContain.
+	sentenceWorkflowArtifactShouldContain = sentence{
+		text:        `the workflow artifact "{string}" should contain {table}`,
+		keyword:     keywordThen,
+		table:       service.EntriesTable,
+		description: "Downloads the workflow's artifact on first use, then checks it, a zip archive, as the entries table of an archive does. GitHub only.",
+		example: `the workflow artifact "dist" should contain:
+  | entry         |
+  | app-linux.zip |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.WorkflowArtifactShouldContain) },
+	}
+	// sentenceWorkflowArtifactShouldContainExactly is implemented by Artifacts.WorkflowArtifactShouldContainExactly.
+	sentenceWorkflowArtifactShouldContainExactly = sentence{
+		text:        `the workflow artifact "{string}" should contain exactly {table}`,
+		keyword:     keywordThen,
+		table:       service.EntriesTable,
+		description: "Checks the workflow's artifact as its entries table does, and fails when a file entry matches no row. GitHub only.",
+		example: `the workflow artifact "dist" should contain exactly:
+  | entry           |
+  | app-linux.zip   |
+  | app-darwin.zip  |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.WorkflowArtifactShouldContainExactly) },
+	}
+	// sentenceWorkflowArtifactShouldNotContain is implemented by Artifacts.WorkflowArtifactShouldNotContain.
+	sentenceWorkflowArtifactShouldNotContain = sentence{
+		text:        `the workflow artifact "{string}" should not contain {table}`,
+		keyword:     keywordThen,
+		table:       service.EntriesTable,
+		description: "Checks no file entry of the workflow's artifact matches a row of the table. GitHub only.",
+		example: `the workflow artifact "dist" should not contain:
+  | entry  |
+  | *.tmp  |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.WorkflowArtifactShouldNotContain) },
+	}
+	// sentenceWorkflowArtifactShouldHaveChecksum is implemented by Artifacts.WorkflowArtifactShouldHaveChecksum.
+	sentenceWorkflowArtifactShouldHaveChecksum = sentence{
+		text:        `the workflow artifact "{string}" should have the ` + algorithm + ` checksum "{string}"`,
+		keyword:     keywordThen,
+		description: "Downloads the workflow's artifact on first use, then checks it has the digest, computed with the algorithm; the digest is hex, in any case. GitHub only.",
+		example:     `the workflow artifact "dist" should have the sha256 checksum "{{ .Values.distDigest }}"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.WorkflowArtifactShouldHaveChecksum) },
+	}
+	// sentenceWorkflowArtifactShouldMatchChecksumFile is implemented by Artifacts.WorkflowArtifactShouldMatchChecksumFile.
+	sentenceWorkflowArtifactShouldMatchChecksumFile = sentence{
+		text:        `the workflow artifact "{string}" should match the checksum file "{string}"`,
+		keyword:     keywordThen,
+		description: "Downloads the workflow's artifact on first use, then checks it against a checksum file, named by its alias or by a URL, as a scenario file's checksum file check does. GitHub only.",
+		example:     `the workflow artifact "dist" should match the checksum file "sums"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.WorkflowArtifactShouldMatchChecksumFile) },
+	}
+)
+
+// The sentences of Artifacts about a job's artifacts.
+var (
+	// sentenceJobArtifactIsDownloaded is implemented by Artifacts.JobArtifactIsDownloaded.
+	sentenceJobArtifactIsDownloaded = sentence{
+		text:        `job "{string}" artifact "{string}" is downloaded as "{string}"`,
+		keyword:     keywordWhen,
+		description: "Waits until the job has finished, then downloads the file at the path in its artifacts as a scenario file named by the alias; it is reused afterwards. The name must select one job, not several matrix members. GitLab only: GitHub ties artifacts to the workflow, and Argo cannot serve them.",
+		example:     `job "build" artifact "dist/app.zip" is downloaded as "app"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactIsDownloaded) },
+	}
+	// sentenceJobArtifactIsDownloadedAgain is implemented by Artifacts.JobArtifactIsDownloadedAgain.
+	sentenceJobArtifactIsDownloadedAgain = sentence{
+		text:        `job "{string}" artifact "{string}" is downloaded again as "{string}"`,
+		keyword:     keywordWhen,
+		description: "Downloads the file of the job's artifacts again, into a new file the alias then names, even when the scenario has downloaded it before. GitLab only.",
+		example:     `job "build" artifact "dist/app.zip" is downloaded again as "app_again"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactIsDownloadedAgain) },
+	}
+	// sentenceJobArtifactsAreDownloaded is implemented by Artifacts.JobArtifactsAreDownloaded.
+	sentenceJobArtifactsAreDownloaded = sentence{
+		text:        `job "{string}" artifacts are downloaded as "{string}"`,
+		keyword:     keywordWhen,
+		description: "Waits until the job has finished, then downloads its whole artifacts archive, a zip, as a scenario file named by the alias; it is reused afterwards. The name must select one job, not several matrix members. GitLab only.",
+		example:     `job "build" artifacts are downloaded as "build"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactsAreDownloaded) },
+	}
+	// sentenceJobArtifactsAreDownloadedAgain is implemented by Artifacts.JobArtifactsAreDownloadedAgain.
+	sentenceJobArtifactsAreDownloadedAgain = sentence{
+		text:        `job "{string}" artifacts are downloaded again as "{string}"`,
+		keyword:     keywordWhen,
+		description: "Downloads the job's artifacts archive again, into a new file the alias then names, even when the scenario has downloaded it before. GitLab only.",
+		example:     `job "build" artifacts are downloaded again as "build_again"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactsAreDownloadedAgain) },
+	}
+	// sentenceJobArtifactShouldContain is implemented by Artifacts.JobArtifactShouldContain.
+	sentenceJobArtifactShouldContain = sentence{
+		text:        `job "{string}" artifact "{string}" should contain {table}`,
+		keyword:     keywordThen,
+		table:       service.EntriesTable,
+		description: "Downloads the file at the path in the job's artifacts on first use, then checks it, a zip archive, as the entries table of an archive does; every member of a matrix job is checked. GitLab only.",
+		example: `job "build" artifact "dist/app.zip" should contain:
+  | entry   |
+  | bin/app |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactShouldContain) },
+	}
+	// sentenceJobArtifactShouldContainExactly is implemented by Artifacts.JobArtifactShouldContainExactly.
+	sentenceJobArtifactShouldContainExactly = sentence{
+		text:        `job "{string}" artifact "{string}" should contain exactly {table}`,
+		keyword:     keywordThen,
+		table:       service.EntriesTable,
+		description: "Checks the file of the job's artifacts as its entries table does, and fails when a file entry matches no row. GitLab only.",
+		example: `job "build" artifact "dist/app.zip" should contain exactly:
+  | entry     |
+  | bin/app   |
+  | README.md |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactShouldContainExactly) },
+	}
+	// sentenceJobArtifactShouldNotContain is implemented by Artifacts.JobArtifactShouldNotContain.
+	sentenceJobArtifactShouldNotContain = sentence{
+		text:        `job "{string}" artifact "{string}" should not contain {table}`,
+		keyword:     keywordThen,
+		table:       service.EntriesTable,
+		description: "Checks no file entry of the file of the job's artifacts matches a row of the table. GitLab only.",
+		example: `job "build" artifact "dist/app.zip" should not contain:
+  | entry |
+  | *.pem |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactShouldNotContain) },
+	}
+	// sentenceJobArtifactsShouldContain is implemented by Artifacts.JobArtifactsShouldContain.
+	sentenceJobArtifactsShouldContain = sentence{
+		text:        `job "{string}" artifacts should contain {table}`,
+		keyword:     keywordThen,
+		table:       service.EntriesTable,
+		description: "Downloads the job's artifacts archive on first use, then checks it as the entries table of an archive does; every member of a matrix job is checked. GitLab only.",
+		example: `job "build" artifacts should contain:
+  | entry        | size |
+  | dist/app.zip |      |
+  | dist/SUMS    | 1KiB |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactsShouldContain) },
+	}
+	// sentenceJobArtifactsShouldContainExactly is implemented by Artifacts.JobArtifactsShouldContainExactly.
+	sentenceJobArtifactsShouldContainExactly = sentence{
+		text:        `job "{string}" artifacts should contain exactly {table}`,
+		keyword:     keywordThen,
+		table:       service.EntriesTable,
+		description: "Checks the job's artifacts archive as its entries table does, and fails when a file entry matches no row. GitLab only.",
+		example: `job "build" artifacts should contain exactly:
+  | entry  |
+  | dist/* |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactsShouldContainExactly) },
+	}
+	// sentenceJobArtifactsShouldNotContain is implemented by Artifacts.JobArtifactsShouldNotContain.
+	sentenceJobArtifactsShouldNotContain = sentence{
+		text:        `job "{string}" artifacts should not contain {table}`,
+		keyword:     keywordThen,
+		table:       service.EntriesTable,
+		description: "Checks no file entry of the job's artifacts archive matches a row of the table. GitLab only.",
+		example: `job "build" artifacts should not contain:
+  | entry       |
+  | **/*.log    |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactsShouldNotContain) },
+	}
+	// sentenceJobArtifactShouldHaveChecksum is implemented by Artifacts.JobArtifactShouldHaveChecksum.
+	sentenceJobArtifactShouldHaveChecksum = sentence{
+		text:        `job "{string}" artifact "{string}" should have the ` + algorithm + ` checksum "{string}"`,
+		keyword:     keywordThen,
+		description: "Downloads the file at the path in the job's artifacts on first use, then checks it has the digest, computed with the algorithm; the digest is hex, in any case. The name must select one job. GitLab only.",
+		example:     `job "build" artifact "dist/app.zip" should have the sha256 checksum "{{ .Values.appDigest }}"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactShouldHaveChecksum) },
+	}
+	// sentenceJobArtifactShouldMatchChecksumFile is implemented by Artifacts.JobArtifactShouldMatchChecksumFile.
+	sentenceJobArtifactShouldMatchChecksumFile = sentence{
+		text:        `job "{string}" artifact "{string}" should match the checksum file "{string}"`,
+		keyword:     keywordThen,
+		description: "Downloads the file at the path in the job's artifacts on first use, then checks it against a checksum file, named by its alias or by a URL, as a scenario file's checksum file check does. GitLab only.",
+		example:     `job "build" artifact "dist/app.zip" should match the checksum file "sums"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactShouldMatchChecksumFile) },
+	}
+	// sentenceJobArtifactShouldMatchChecksumArtifact is implemented by Artifacts.JobArtifactShouldMatchChecksumArtifact.
+	sentenceJobArtifactShouldMatchChecksumArtifact = sentence{
+		text:        `job "{string}" artifact "{string}" should match the checksum artifact "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the file at the path in the job's artifacts against a checksum file at another path of the same job's artifacts, both downloaded on first use. GitLab only.",
+		example:     `job "build" artifact "dist/app.zip" should match the checksum artifact "dist/SHA256SUMS"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactShouldMatchChecksumArtifact) },
+	}
+)
+
 // core is every sentence of the language, in declaration order.
 var core = []sentence{
 	sentenceProject,
@@ -520,6 +928,46 @@ var core = []sentence{
 	sentenceWorkflowIsStartedOnMergeRequest,
 	sentenceWorkflowShouldBeTriggered,
 	sentenceNoWorkflowShouldBeTriggered,
+	sentenceFileIsDownloaded,
+	sentenceFileIsDownloadedWithHeaders,
+	sentenceFileIsDownloadedAgain,
+	sentenceFileIsDownloadedAgainWithHeaders,
+	sentenceFileShouldHaveChecksum,
+	sentenceFileShouldMatchChecksumFile,
+	sentenceChecksumIsSaved,
+	sentenceArchiveShouldContainEntry,
+	sentenceArchiveShouldNotContainEntry,
+	sentenceArchiveShouldContain,
+	sentenceArchiveShouldContainExactly,
+	sentenceArchiveShouldNotContain,
+	sentenceArchiveEntryShouldContain,
+	sentenceArchiveEntryShouldNotContain,
+	sentenceArchiveEntryShouldMatch,
+	sentenceArchiveEntryShouldNotMatch,
+	sentenceArchiveEntryIsSaved,
+	sentenceArchiveEntryIsExtracted,
+	sentenceDownloadedArchiveShouldContain,
+	sentenceDownloadedArchiveShouldContainExactly,
+	sentenceWorkflowArtifactIsDownloaded,
+	sentenceWorkflowArtifactIsDownloadedAgain,
+	sentenceWorkflowArtifactShouldContain,
+	sentenceWorkflowArtifactShouldContainExactly,
+	sentenceWorkflowArtifactShouldNotContain,
+	sentenceWorkflowArtifactShouldHaveChecksum,
+	sentenceWorkflowArtifactShouldMatchChecksumFile,
+	sentenceJobArtifactIsDownloaded,
+	sentenceJobArtifactIsDownloadedAgain,
+	sentenceJobArtifactsAreDownloaded,
+	sentenceJobArtifactsAreDownloadedAgain,
+	sentenceJobArtifactShouldContain,
+	sentenceJobArtifactShouldContainExactly,
+	sentenceJobArtifactShouldNotContain,
+	sentenceJobArtifactsShouldContain,
+	sentenceJobArtifactsShouldContainExactly,
+	sentenceJobArtifactsShouldNotContain,
+	sentenceJobArtifactShouldHaveChecksum,
+	sentenceJobArtifactShouldMatchChecksumFile,
+	sentenceJobArtifactShouldMatchChecksumArtifact,
 }
 
 // coreSource is the Source of Sauron's own sentences.
@@ -560,7 +1008,7 @@ func columnTypes() map[string]string {
 	for i, m := range service.StartModes {
 		modes[i] = string(m)
 	}
-	return map[string]string{"start": "enum:" + strings.Join(modes, ","), "status": "status"}
+	return map[string]string{"start": "enum:" + strings.Join(modes, ","), "status": "status", "entry": "glob", "size": "size"}
 }
 
 // gitEngine is s's engine as a GitEngine; Catalog.Bind binds a sentence that requires
@@ -588,6 +1036,13 @@ func versionInIsStaged(r service.Repository, eco service.Ecosystem) func(context
 func withoutVariables(action func(context.Context, []service.Variable) (context.Context, error)) func(context.Context) (context.Context, error) {
 	return func(ctx context.Context) (context.Context, error) {
 		return action(ctx, nil)
+	}
+}
+
+// withoutHeaders binds the form of a download whose sentence has no headers table.
+func withoutHeaders(download func(context.Context, string, string, []service.Header) (context.Context, error)) func(context.Context, string, string) (context.Context, error) {
+	return func(ctx context.Context, url, alias string) (context.Context, error) {
+		return download(ctx, url, alias, nil)
 	}
 }
 

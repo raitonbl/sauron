@@ -1,0 +1,117 @@
+package config
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
+	"testing"
+	"time"
+
+	"github.com/spf13/afero"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	caFile    = "/etc/ca.pem"
+	notPEM    = "/etc/not-pem.txt"
+	secretPwd = "s3cr3t-password"
+)
+
+// newCertificate returns a self-signed certificate, PEM-encoded.
+func newCertificate(t *testing.T) []byte {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "sauron"}, NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	require.NoError(t, err)
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+func newHTTPFs(t *testing.T) afero.Fs {
+	t.Helper()
+	fs := afero.NewMemMapFs()
+	require.NoError(t, afero.WriteFile(fs, caFile, newCertificate(t), 0o600))
+	require.NoError(t, afero.WriteFile(fs, notPEM, []byte("hello"), 0o600))
+	return fs
+}
+
+func TestHTTPValidate(t *testing.T) {
+	valid := HTTP{Download: Download{MaxAttempts: 1}}
+	with := func(change func(*HTTP)) HTTP {
+		h := valid
+		change(&h)
+		return h
+	}
+	server := func(url string, security Security) func(*HTTP) {
+		return func(h *HTTP) { h.Servers = map[string]Server{"nexus": {URL: url, Security: security}} }
+	}
+	tests := []struct {
+		name       string
+		http       HTTP
+		repository Repository
+		wantErr    []string
+	}{
+		{name: "nothing set but the attempts", http: valid},
+		{name: "a readable CA file", http: with(func(h *HTTP) { h.TLS.CAFile = caFile })},
+		{name: "a CA file that is not there", http: with(func(h *HTTP) { h.TLS.CAFile = "/absent.pem" }), wantErr: []string{`http.tls.ca_file "/absent.pem": open /absent.pem: file does not exist`}},
+		{name: "a CA file that is not PEM", http: with(func(h *HTTP) { h.TLS.CAFile = notPEM }), wantErr: []string{`http.tls.ca_file "/etc/not-pem.txt": holds no PEM certificate`}},
+		{name: "an http proxy", http: with(func(h *HTTP) {
+			h.Proxy = Proxy{URL: "http://proxy.local:3128", Username: "u", Password: secretPwd, NoProxy: []string{".local"}}
+		})},
+		{name: "an https proxy", http: with(func(h *HTTP) { h.Proxy.URL = "https://proxy.local" })},
+		{name: "a socks5 proxy", http: with(func(h *HTTP) { h.Proxy.URL = "socks5://proxy.local:1080" })},
+		{name: "a relative proxy", http: with(func(h *HTTP) { h.Proxy.URL = "proxy.local:3128" }), wantErr: []string{`http.proxy.url "proxy.local:3128": not an absolute http, https or socks5 URL`}},
+		{name: "a proxy of another scheme", http: with(func(h *HTTP) { h.Proxy.URL = "ftp://proxy.local" }), wantErr: []string{`http.proxy.url "ftp://proxy.local": not an absolute http, https or socks5 URL`}},
+		{name: "a proxy without host", http: with(func(h *HTTP) { h.Proxy.URL = "http://" }), wantErr: []string{`http.proxy.url "http://": not an absolute http, https or socks5 URL`}},
+		{name: "a proxy that does not parse", http: with(func(h *HTTP) { h.Proxy.URL = "http://a b" }), wantErr: []string{`http.proxy.url: not an absolute http, https or socks5 URL`}},
+		{name: "credentials in the proxy URL", http: with(func(h *HTTP) { h.Proxy.URL = "http://u:" + secretPwd + "@proxy.local" }), wantErr: []string{"http.proxy.url: holds credentials: set http.proxy.username and http.proxy.password"}},
+		{name: "proxy credentials without a proxy", http: with(func(h *HTTP) { h.Proxy.Username = "u" }), wantErr: []string{"http.proxy: username, password and no_proxy need http.proxy.url"}},
+		{name: "no attempt", http: HTTP{}, wantErr: []string{"http.download.max_attempts 0: at least 1"}},
+		{name: "a basic server", http: with(server("https://nexus.local/repository/", Security{Type: SecurityBasic, Username: "u", Password: secretPwd}))},
+		{name: "a bearer server", http: with(server("https://nexus.local", Security{Type: SecurityBearer, Token: secretPwd}))},
+		{name: "a header server", http: with(server("https://nexus.local", Security{Type: SecurityHeader, Header: "X-Api-Key", Value: secretPwd}))},
+		{name: "a netrc server", http: with(server("https://nexus.local", Security{Type: SecurityNetrc}))},
+		{name: "a repository server on gitlab", http: with(server("https://gitlab.local/api/", Security{Type: SecurityRepository})), repository: gitlab},
+		{name: "a repository server on github", http: with(server("https://api.github.com", Security{Type: SecurityRepository})), repository: Repository{Kind: KindGitHub, Token: "t"}},
+		{name: "a repository server without repository", http: with(server("https://gitlab.local", Security{Type: SecurityRepository})), wantErr: []string{`http.servers "nexus": security repository needs a gitlab or github repository`}},
+		{name: "a relative server URL", http: with(server("nexus.local", Security{Type: SecurityNetrc})), wantErr: []string{`http.servers "nexus": url "nexus.local": not an absolute http or https URL`}},
+		{name: "no server URL", http: with(server("", Security{Type: SecurityNetrc})), wantErr: []string{`http.servers "nexus": url "": not an absolute http or https URL`}},
+		{name: "credentials in a server URL", http: with(server("https://u:"+secretPwd+"@nexus.local", Security{Type: SecurityNetrc})), wantErr: []string{`http.servers "nexus": url: holds credentials: set them under security`}},
+		{name: "no security type", http: with(server("https://nexus.local", Security{})), wantErr: []string{`http.servers "nexus": security type "" is not basic, bearer, header, repository or netrc`}},
+		{name: "an unknown security type", http: with(server("https://nexus.local", Security{Type: "oauth"})), wantErr: []string{`http.servers "nexus": security type "oauth" is not basic, bearer, header, repository or netrc`}},
+		{name: "basic without its secrets: a credential, not shape", http: with(server("https://nexus.local", Security{Type: SecurityBasic}))},
+		{name: "bearer without its token: a credential, not shape", http: with(server("https://nexus.local", Security{Type: SecurityBearer}))},
+		{name: "header without its value: a credential, not shape", http: with(server("https://nexus.local", Security{Type: SecurityHeader, Header: "X-Api-Key"}))},
+		{name: "header without its name", http: with(server("https://nexus.local", Security{Type: SecurityHeader, Value: secretPwd})), wantErr: []string{`http.servers "nexus": security header needs header`}},
+		{
+			name:    "every failure is reported",
+			http:    HTTP{TLS: TLS{CAFile: notPEM}, Proxy: Proxy{URL: "ftp://p"}},
+			wantErr: []string{"http.tls.ca_file", "http.proxy.url", "http.download.max_attempts"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			fs := newHTTPFs(t)
+
+			// Act
+			err := tt.http.validate(fs, tt.repository)
+
+			// Assert
+			if len(tt.wantErr) == 0 {
+				require.NoError(t, err)
+				return
+			}
+			for _, want := range tt.wantErr {
+				assert.ErrorContains(t, err, want)
+			}
+			assert.NotContains(t, err.Error(), secretPwd)
+		})
+	}
+}

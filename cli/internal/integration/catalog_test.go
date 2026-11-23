@@ -15,6 +15,7 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin"
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
 	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
@@ -253,11 +254,11 @@ func TestCatalogBind(t *testing.T) {
 				sources = append(sources, tt.setup(t, typesOf(t, cfg))...)
 			}
 			c := loaded(t, cfg, sources...)
-			repository, engine, _ := contracts(tt.git)
+			scope, _ := scopeOf(tt.git)
 			steps := recorder{}
 
 			// Act
-			err := c.Bind(steps, runtime.NewBinder(nil, decoders()...), Scope{Driver: driverOf(repository, engine)})
+			err := c.Bind(steps, runtime.NewBinder(nil, decoders()...), scope)
 
 			// Assert
 			if tt.wantBad != "" {
@@ -290,11 +291,13 @@ func driverOf(repository service.Repository, engine service.Engine) builtin.Driv
 			service.Repository
 			service.GitEngine
 			Cleaner
-		}{repository, g, c}
+			service.ArtifactSource
+		}{repository, g, c, &servicemock.MockBasedArtifactSource{}}
 	}
 	return struct {
 		service.Repository
 		service.Engine
 		Cleaner
-	}{repository, engine, c}
+		service.ArtifactSource
+	}{repository, engine, c, &servicemock.MockBasedArtifactSource{}}
 }

@@ -12,12 +12,13 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin"
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
 )
 
 func newInitializer(
 	logger *zap.Logger, catalog Catalog,
-	driver builtin.DriverFactory, rc runtime.RunContext,
-	cfg config.Configuration,
+	driver builtin.DriverFactory, tools builtin.ToolkitFactory,
+	rc runtime.RunContext, cfg config.Configuration,
 ) Initializer {
 	return func(f Feature, sc *godog.ScenarioContext) {
 		shared := runtime.NewState()
@@ -29,7 +30,8 @@ func newInitializer(
 		)
 		d, err := driver(shared)
 		if err == nil {
-			err = catalog.Bind(sc, b, Scope{Driver: d, Shared: shared})
+			ws := workspace.New(shared, downloads(cfg.HTTP.Download))
+			err = catalog.Bind(sc, b, Scope{Driver: d, Tools: tools(ws, shared, shared, d), Shared: shared})
 			sc.After(cleanup(d, lifecycle.UndoOptions{MergeRequests: cfg.Execution.PostExecutionCleanup.Enabled}))
 		}
 		if err != nil {
@@ -40,6 +42,10 @@ func newInitializer(
 		// Registered last, so the folder goes once everything else cleaned up.
 		sc.After(removeDir(shared))
 	}
+}
+
+func downloads(d config.Download) workspace.Options {
+	return workspace.Options{MaxAttempts: d.MaxAttempts, Backoff: d.Backoff, MaxSize: int64(d.MaxSize)}
 }
 
 // makeDir makes the scenario's folder in its feature's folder and gives it to shared.

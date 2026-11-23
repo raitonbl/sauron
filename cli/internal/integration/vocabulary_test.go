@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
+	builtinmock "github.com/delfimarime/sauron/cli/internal/integration/builtin/mock"
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
@@ -29,7 +30,16 @@ var (
 	typeOfRepository = reflect.TypeFor[service.Repository]()
 	typeOfEngine     = reflect.TypeFor[service.Engine]()
 	typeOfGitEngine  = reflect.TypeFor[service.GitEngine]()
+	typeOfDownloader = reflect.TypeFor[service.Downloader]()
+	typeOfChecksum   = reflect.TypeFor[service.Checksum]()
+	typeOfArchive    = reflect.TypeFor[service.Archive]()
+	typeOfArtifacts  = reflect.TypeFor[service.Artifacts]()
 )
+
+// contractTypes are every contract whose methods the vocabulary binds.
+var contractTypes = []reflect.Type{
+	typeOfRepository, typeOfEngine, typeOfGitEngine, typeOfDownloader, typeOfChecksum, typeOfArchive, typeOfArtifacts,
+}
 
 // globOf is s as a step.Glob, which it must be.
 func globOf(s string) step.Glob {
@@ -70,9 +80,23 @@ var (
 	artifactsTable = [][]string{{"artifact"}, {"report"}}
 	jobsTable      = [][]string{{"name", "runs after", "start", "status"}, {"deploy", "lint, test", "MANUAL", "WAITING"}}
 
+	headersTable = [][]string{{"header", "value"}, {"Accept", "application/zip"}}
+	entriesTable = [][]string{{"entry", "size", "sha256"}, {"bin/*", "1KiB", strings.Repeat("AB", 32)}}
+
 	variables = []service.Variable{{Name: "TARGET", Value: "staging"}}
 	jobRows   = []service.JobRow{{Name: "deploy", RunsAfter: []string{"lint", "test"}, Start: service.StartManual, Status: service.StatusWaiting}}
+	headers   = []service.Header{{Name: "Accept", Value: "application/zip"}}
+	entries   = []service.Entry{{Glob: globOf("bin/*"), Size: sizeOf("1KiB"), SHA256: strings.Repeat("ab", 32)}}
 )
+
+// sizeOf is s as a step.Size, which it must be.
+func sizeOf(s string) *step.Size {
+	size, err := step.ParseSize(s)
+	if err != nil {
+		panic(err)
+	}
+	return &size
+}
 
 // sentenceCases pairs every sentence with the method that implements it.
 var sentenceCases = []sentenceCase{
@@ -120,6 +144,51 @@ var sentenceCases = []sentenceCase{
 	{sentenceWorkflowIsStartedOnMergeRequest, typeOfGitEngine, "WorkflowIsStartedOnMergeRequest", []any{}, nil},
 	{sentenceWorkflowShouldBeTriggered, typeOfGitEngine, "WorkflowShouldBeTriggered", []any{}, nil},
 	{sentenceNoWorkflowShouldBeTriggered, typeOfGitEngine, "NoWorkflowShouldBeTriggered", []any{}, nil},
+	{sentenceFileIsDownloaded, typeOfDownloader, "FileIsDownloaded", []any{urlSample(1), "v2", []service.Header(nil)}, nil},
+	{sentenceFileIsDownloadedWithHeaders, typeOfDownloader, "FileIsDownloaded", []any{urlSample(1), "v2", headers}, headersTable},
+	{sentenceFileIsDownloadedAgain, typeOfDownloader, "FileIsDownloadedAgain", []any{urlSample(1), "v2", []service.Header(nil)}, nil},
+	{sentenceFileIsDownloadedAgainWithHeaders, typeOfDownloader, "FileIsDownloadedAgain", []any{urlSample(1), "v2", headers}, headersTable},
+	{sentenceFileShouldHaveChecksum, typeOfChecksum, "FileShouldHaveChecksum", []any{"v1", service.AlgorithmMD5, "v3"}, nil},
+	{sentenceFileShouldMatchChecksumFile, typeOfChecksum, "FileShouldMatchChecksumFile", []any{"v1", service.FileRef{Alias: "v2"}}, nil},
+	{sentenceChecksumIsSaved, typeOfChecksum, "ChecksumIsSaved", []any{service.AlgorithmMD5, "v2", "v3"}, nil},
+	{sentenceArchiveShouldContainEntry, typeOfArchive, "ArchiveShouldContainEntry", []any{"v1", "v2"}, nil},
+	{sentenceArchiveShouldNotContainEntry, typeOfArchive, "ArchiveShouldNotContainEntry", []any{"v1", "v2"}, nil},
+	{sentenceArchiveShouldContain, typeOfArchive, "ArchiveShouldContain", []any{"v1", entries}, entriesTable},
+	{sentenceArchiveShouldContainExactly, typeOfArchive, "ArchiveShouldContainExactly", []any{"v1", entries}, entriesTable},
+	{sentenceArchiveShouldNotContain, typeOfArchive, "ArchiveShouldNotContain", []any{"v1", entries}, entriesTable},
+	{sentenceArchiveEntryShouldContain, typeOfArchive, "ArchiveEntryShouldContain", []any{"v1", "v2", "v3"}, nil},
+	{sentenceArchiveEntryShouldNotContain, typeOfArchive, "ArchiveEntryShouldNotContain", []any{"v1", "v2", "v3"}, nil},
+	{sentenceArchiveEntryShouldMatch, typeOfArchive, "ArchiveEntryShouldMatch", []any{"v1", "v2", regexp.MustCompile("v3")}, nil},
+	{sentenceArchiveEntryShouldNotMatch, typeOfArchive, "ArchiveEntryShouldNotMatch", []any{"v1", "v2", regexp.MustCompile("v3")}, nil},
+	{sentenceArchiveEntryIsSaved, typeOfArchive, "ArchiveEntryIsSaved", []any{"v1", "v2", "v3"}, nil},
+	{sentenceArchiveEntryIsExtracted, typeOfArchive, "ArchiveEntryIsExtracted", []any{"v1", "v2", "v3"}, nil},
+	{sentenceDownloadedArchiveShouldContain, typeOfArchive, "DownloadedArchiveShouldContain", []any{urlSample(1), "v2", entries}, entriesTable},
+	{sentenceDownloadedArchiveShouldContainExactly, typeOfArchive, "DownloadedArchiveShouldContainExactly", []any{urlSample(1), "v2", entries}, entriesTable},
+	{sentenceWorkflowArtifactIsDownloaded, typeOfArtifacts, "WorkflowArtifactIsDownloaded", []any{"v1", "v2"}, nil},
+	{sentenceWorkflowArtifactIsDownloadedAgain, typeOfArtifacts, "WorkflowArtifactIsDownloadedAgain", []any{"v1", "v2"}, nil},
+	{sentenceWorkflowArtifactShouldContain, typeOfArtifacts, "WorkflowArtifactShouldContain", []any{"v1", entries}, entriesTable},
+	{sentenceWorkflowArtifactShouldContainExactly, typeOfArtifacts, "WorkflowArtifactShouldContainExactly", []any{"v1", entries}, entriesTable},
+	{sentenceWorkflowArtifactShouldNotContain, typeOfArtifacts, "WorkflowArtifactShouldNotContain", []any{"v1", entries}, entriesTable},
+	{sentenceWorkflowArtifactShouldHaveChecksum, typeOfArtifacts, "WorkflowArtifactShouldHaveChecksum", []any{"v1", service.AlgorithmMD5, "v3"}, nil},
+	{sentenceWorkflowArtifactShouldMatchChecksumFile, typeOfArtifacts, "WorkflowArtifactShouldMatchChecksumFile", []any{"v1", service.FileRef{Alias: "v2"}}, nil},
+	{sentenceJobArtifactIsDownloaded, typeOfArtifacts, "JobArtifactIsDownloaded", []any{"v1", "v2", "v3"}, nil},
+	{sentenceJobArtifactIsDownloadedAgain, typeOfArtifacts, "JobArtifactIsDownloadedAgain", []any{"v1", "v2", "v3"}, nil},
+	{sentenceJobArtifactsAreDownloaded, typeOfArtifacts, "JobArtifactsAreDownloaded", []any{"v1", "v2"}, nil},
+	{sentenceJobArtifactsAreDownloadedAgain, typeOfArtifacts, "JobArtifactsAreDownloadedAgain", []any{"v1", "v2"}, nil},
+	{sentenceJobArtifactShouldContain, typeOfArtifacts, "JobArtifactShouldContain", []any{"v1", "v2", entries}, entriesTable},
+	{sentenceJobArtifactShouldContainExactly, typeOfArtifacts, "JobArtifactShouldContainExactly", []any{"v1", "v2", entries}, entriesTable},
+	{sentenceJobArtifactShouldNotContain, typeOfArtifacts, "JobArtifactShouldNotContain", []any{"v1", "v2", entries}, entriesTable},
+	{sentenceJobArtifactsShouldContain, typeOfArtifacts, "JobArtifactsShouldContain", []any{"v1", entries}, entriesTable},
+	{sentenceJobArtifactsShouldContainExactly, typeOfArtifacts, "JobArtifactsShouldContainExactly", []any{"v1", entries}, entriesTable},
+	{sentenceJobArtifactsShouldNotContain, typeOfArtifacts, "JobArtifactsShouldNotContain", []any{"v1", entries}, entriesTable},
+	{sentenceJobArtifactShouldHaveChecksum, typeOfArtifacts, "JobArtifactShouldHaveChecksum", []any{"v1", "v2", service.AlgorithmMD5, "v4"}, nil},
+	{sentenceJobArtifactShouldMatchChecksumFile, typeOfArtifacts, "JobArtifactShouldMatchChecksumFile", []any{"v1", "v2", service.FileRef{Alias: "v3"}}, nil},
+	{sentenceJobArtifactShouldMatchChecksumArtifact, typeOfArtifacts, "JobArtifactShouldMatchChecksumArtifact", []any{"v1", "v2", "v3"}, nil},
+}
+
+// urlSample is the sample of a {url} that is the n-th placeholder of its sentence.
+func urlSample(n int) string {
+	return fmt.Sprintf("https://files.local/v%d", n)
 }
 
 // embeds names the interfaces each contract embeds, whose sentences it inherits.
@@ -128,7 +197,7 @@ var embeds = map[reflect.Type][]reflect.Type{
 }
 
 func TestSentenceCoversEveryMethod(t *testing.T) {
-	for _, api := range []reflect.Type{typeOfRepository, typeOfEngine, typeOfGitEngine} {
+	for _, api := range contractTypes {
 		t.Run(api.Name(), func(t *testing.T) {
 			// Arrange
 			covered := coveredMethods(api)
@@ -220,6 +289,19 @@ func TestCoreSourceDefinitions(t *testing.T) {
 					{Name: "stage", Type: "string"},
 					{Name: "start", Type: "enum:AUTO,MANUAL"},
 					{Name: "status", Type: "status"},
+				},
+			},
+		},
+		{
+			name: "an entries table, its glob and size typed",
+			text: sentenceArchiveShouldContain.text,
+			want: Definition{
+				Keyword: "Then", Text: sentenceArchiveShouldContain.text,
+				Description: sentenceArchiveShouldContain.description, Example: sentenceArchiveShouldContain.example, Source: "core",
+				Columns: []Column{
+					{Name: "entry", Required: true, Type: "glob"},
+					{Name: "size", Type: "size"},
+					{Name: "sha256", Type: "string"},
 				},
 			},
 		},
@@ -373,6 +455,12 @@ func TestSentenceRejectsAnotherForm(t *testing.T) {
 		{"the passive trigger is gone", sentenceUserTriggersJob, `job "deploy" is run`},
 		{"unquoted value", sentenceProject, `the project group/x`},
 		{"a scenario names no engine", sentenceUsingWorkflow, `the workflow engine "argo-prod"`},
+		{"an archive check is not an entry check", sentenceArchiveShouldContainEntry, `archive "app" entry "VERSION" should contain "1.4.0"`},
+		{"a positive archive check is not negated", sentenceArchiveShouldContainEntry, `archive "app" should not contain ".env"`},
+		{"a download is not a download again", sentenceFileIsDownloaded, `the file "https://files.local/a.zip" is downloaded again as "a"`},
+		{"a download without headers takes no table", sentenceFileIsDownloaded, `the file "https://files.local/a.zip" is downloaded as "a" with the headers:`},
+		{"an algorithm Sauron does not have", sentenceFileShouldHaveChecksum, `file "app" should have the crc32 checksum "cbf43926"`},
+		{"a job artifact is not the job's artifacts", sentenceJobArtifactsShouldContain, `job "build" artifact "dist/app.zip" should contain:`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -393,9 +481,9 @@ func TestSentenceDeclarations(t *testing.T) {
 		t.Run(tc.sentence.text, func(t *testing.T) {
 			// Arrange
 			s := tc.sentence
-			repository, engine, mocks := contracts(true)
+			scope, mocks := scopeOf(true)
 			steps := recorder{}
-			bindErr := loaded(t, gitCI, coreSource{}).Bind(steps, runtime.NewBinder(nil, decoders()...), Scope{Driver: driverOf(repository, engine)})
+			bindErr := loaded(t, gitCI, coreSource{}).Bind(steps, runtime.NewBinder(nil, decoders()...), scope)
 
 			// Act
 			pickle := exampleStep(t, s)
@@ -408,6 +496,32 @@ func TestSentenceDeclarations(t *testing.T) {
 			require.NoError(t, err)
 			if assert.Len(t, mocks[tc.api].Calls, 1) {
 				assert.Equal(t, tc.method, mocks[tc.api].Calls[0].Method)
+			}
+		})
+	}
+}
+
+// TestSentenceExampleAliasIsAKey: a file downloaded, extracted or saved as an alias is a
+// key of the State, so an example a user copies must give a key the State accepts. A
+// version staged as a string is no key.
+func TestSentenceExampleAliasIsAKey(t *testing.T) {
+	alias := regexp.MustCompile(`(?:downloaded|extracted|saved) (?:again )?as "\{string\}"`)
+	for _, s := range core {
+		at := alias.FindAllStringIndex(s.text, -1)
+		if at == nil {
+			continue
+		}
+		t.Run(s.text, func(t *testing.T) {
+			// Arrange
+			captures := regexp.MustCompile(s.regexp()).FindStringSubmatch(exampleStep(t, s).Text)
+			require.NotNil(t, captures, "example %q", s.example)
+
+			for _, a := range at {
+				// Act
+				key := captures[strings.Count(s.text[:a[1]], "{")]
+
+				// Assert
+				assert.NoError(t, step.CheckKey(key), "example %q", s.example)
 			}
 		})
 	}
@@ -531,8 +645,13 @@ func call(t *testing.T, tc sentenceCase, stepFunc any) error {
 	in := []reflect.Value{reflect.ValueOf(t.Context())}
 	for i, p := range expression.MustParse(tc.sentence.text).Parameters {
 		sample, ok := samples[p.Type]
-		if p.Type == "string" || p.Type == "glob" || p.Type == "regexp" {
+		switch p.Type {
+		case "string", "glob", "regexp":
 			sample, ok = fmt.Sprintf("v%d", i+1), true
+		case "url":
+			sample, ok = urlSample(i+1), true
+		case "enum":
+			sample, ok = p.Choices[0], true
 		}
 		require.True(t, ok, "no sample of {%s}", p.Name)
 		in = append(in, reflect.ValueOf(sample))
@@ -548,22 +667,33 @@ func call(t *testing.T, tc sentenceCase, stepFunc any) error {
 	return err
 }
 
-// contracts returns a repository and an engine (a GitEngine when git) that answer
-// every method, and the mock that answers each contract's methods.
-func contracts(git bool) (service.Repository, service.Engine, map[reflect.Type]*mock.Mock) {
+// scopeOf returns a scope whose driver (a GitEngine when git) and tools answer every
+// method, and the mock that answers each contract's methods.
+func scopeOf(git bool) (Scope, map[reflect.Type]*mock.Mock) {
 	repository := &servicemock.MockBasedRepository{}
 	expectEvery(&repository.Mock, typeOfRepository)
-	mocks := map[reflect.Type]*mock.Mock{typeOfRepository: &repository.Mock}
+	tools := &builtinmock.MockBasedToolkit{}
+	expectEvery(&tools.MockBasedDownloader.Mock, typeOfDownloader)
+	expectEvery(&tools.MockBasedChecksum.Mock, typeOfChecksum)
+	expectEvery(&tools.MockBasedArchive.Mock, typeOfArchive)
+	expectEvery(&tools.MockBasedArtifacts.Mock, typeOfArtifacts)
+	mocks := map[reflect.Type]*mock.Mock{
+		typeOfRepository: &repository.Mock,
+		typeOfDownloader: &tools.MockBasedDownloader.Mock,
+		typeOfChecksum:   &tools.MockBasedChecksum.Mock,
+		typeOfArchive:    &tools.MockBasedArchive.Mock,
+		typeOfArtifacts:  &tools.MockBasedArtifacts.Mock,
+	}
 	if !git {
 		e := &servicemock.MockBasedEngine{}
 		expectEvery(&e.Mock, typeOfEngine)
 		mocks[typeOfEngine] = &e.Mock
-		return repository, e, mocks
+		return Scope{Driver: driverOf(repository, e), Tools: tools}, mocks
 	}
 	e := &servicemock.MockBasedGitEngine{}
 	expectEvery(&e.Mock, typeOfGitEngine)
 	mocks[typeOfEngine], mocks[typeOfGitEngine] = &e.Mock, &e.Mock
-	return repository, e, mocks
+	return Scope{Driver: driverOf(repository, e), Tools: tools}, mocks
 }
 
 // godogTable is rows as godog passes a step's table, the header first.
@@ -614,11 +744,11 @@ func TestCoreBinds(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			repository, engine, mocks := contracts(tt.git)
+			scope, mocks := scopeOf(tt.git)
 			steps := recorder{}
 
 			// Act
-			err := loaded(t, gitCI, coreSource{}).Bind(steps, runtime.NewBinder(nil, decoders()...), Scope{Driver: driverOf(repository, engine)})
+			err := loaded(t, gitCI, coreSource{}).Bind(steps, runtime.NewBinder(nil, decoders()...), scope)
 
 			// Assert
 			require.NoError(t, err)
@@ -654,13 +784,17 @@ func TestCoreRejectsBeforeTheMethod(t *testing.T) {
 		{"variables without a name column", sentenceWorkflowIsStartedOnBranchWithVariables, []any{godogTable([][]string{{"key", "value"}})}, step.ErrTable, ""},
 		{"artifacts without an artifact column", sentenceWorkflowShouldHaveTheArtifacts, []any{godogTable([][]string{{"name"}, {"report"}})}, step.ErrTable, ""},
 		{"a jobs row with an unknown status", sentenceJobsShouldBe, []any{godogTable([][]string{{"name", "status"}, {"build", "DONE"}})}, service.ErrUnknownStatus, ""},
+		{"headers without a header column", sentenceFileIsDownloadedWithHeaders, []any{"https://files.local/a.zip", "a", godogTable([][]string{{"name", "value"}, {"Accept", "x"}})}, step.ErrTable, ""},
+		{"an entry with a size that is not one", sentenceArchiveShouldContain, []any{"a", godogTable([][]string{{"entry", "size"}, {"bin/*", "big"}})}, step.ErrTable, ""},
+		{"an entry with a digest that is not sha256", sentenceArchiveShouldContain, []any{"a", godogTable([][]string{{"entry", "sha256"}, {"bin/*", "abc"}})}, step.ErrTable, ""},
+		{"a checksum file URL with credentials", sentenceFileShouldMatchChecksumFile, []any{"a", "https://u:p@files.local/SUMS"}, service.ErrFileRef, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			repository, engine, mocks := contracts(false)
+			scope, mocks := scopeOf(false)
 			steps := recorder{}
-			require.NoError(t, loaded(t, argo, coreSource{}).Bind(steps, runtime.NewBinder(nil, decoders()...), Scope{Driver: driverOf(repository, engine)}))
+			require.NoError(t, loaded(t, argo, coreSource{}).Bind(steps, runtime.NewBinder(nil, decoders()...), scope))
 			in := []reflect.Value{reflect.ValueOf(t.Context())}
 			for _, a := range tt.args {
 				in = append(in, reflect.ValueOf(a))
@@ -675,7 +809,9 @@ func TestCoreRejectsBeforeTheMethod(t *testing.T) {
 			if tt.wantMsg != "" {
 				assert.EqualError(t, err, tt.wantMsg)
 			}
-			assert.Empty(t, mocks[typeOfEngine].Calls)
+			for api, m := range mocks {
+				assert.Empty(t, m.Calls, api.Name())
+			}
 		})
 	}
 }

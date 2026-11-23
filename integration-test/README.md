@@ -5,6 +5,7 @@
 ## What it checks and how
 
 - A black box: the tests (`cli_test.go`) execute the binary and check its output and exit status, such as `sauron version` and `sauron validate` of books and feature files. They import neither `cli` nor `plugin-sdk`.
+- A server a run needs is served by the test itself, in-process (`httptest`), and reaches the run as a test parameter: `download.feature` downloads from `--parameter base=<server URL>`.
 - `SAURON_BINARY` names the binary; by default `../cli/bin/sauron`, which `make cli/build` produces.
 - It will run against the public GitHub service; that setup is still to do.
 

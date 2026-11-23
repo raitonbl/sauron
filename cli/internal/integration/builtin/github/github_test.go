@@ -115,7 +115,7 @@ func newEngine(t *testing.T) (*CI, *fakeGitHub) {
 // newEngineOn is newEngine on the scenario State s.
 func newEngineOn(t *testing.T, s *runtime.State) (*CI, *fakeGitHub) {
 	f := newFake(t)
-	c := NewCI(f.client, s)
+	c := NewCI(f.client, f.client.Client(), s)
 	c.state.owner, c.state.name = testOwner, testName
 	c.state.project = &gh.Repository{DefaultBranch: new("main")}
 	return c, f
@@ -172,7 +172,7 @@ func TestContracts(t *testing.T) {
 	client := newFake(t).client
 
 	// Act
-	r, c := NewRepository(client, openState(t)), NewCI(client, openState(t))
+	r, c := NewRepository(client, openState(t)), NewCI(client, client.Client(), openState(t))
 
 	// Assert
 	assert.Implements(t, (*service.Repository)(nil), r)

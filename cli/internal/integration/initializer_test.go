@@ -20,10 +20,12 @@ import (
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin"
+	builtinmock "github.com/delfimarime/sauron/cli/internal/integration/builtin/mock"
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
 )
 
 const boundFeature = `Feature: bound
@@ -87,7 +89,8 @@ func TestNewInitializer(t *testing.T) {
 					service.Repository
 					service.Engine
 					Cleaner
-				}{repo, engine, c}, nil
+					service.ArtifactSource
+				}{repo, engine, c, &servicemock.MockBasedArtifactSource{}}, nil
 			},
 		},
 		{
@@ -108,7 +111,8 @@ func TestNewInitializer(t *testing.T) {
 					service.Repository
 					service.GitEngine
 					Cleaner
-				}{repo, git, c}, nil
+					service.ArtifactSource
+				}{repo, git, c, &servicemock.MockBasedArtifactSource{}}, nil
 			},
 		},
 		{
@@ -124,7 +128,8 @@ func TestNewInitializer(t *testing.T) {
 					service.Repository
 					service.Engine
 					Cleaner
-				}{repo, &servicemock.MockBasedEngine{}, c}, nil
+					service.ArtifactSource
+				}{repo, &servicemock.MockBasedEngine{}, c, &servicemock.MockBasedArtifactSource{}}, nil
 			},
 			wantStatus: 1,
 		},
@@ -147,7 +152,8 @@ func TestNewInitializer(t *testing.T) {
 					service.Repository
 					service.Engine
 					Cleaner
-				}{repo, engine, c}, nil
+					service.ArtifactSource
+				}{repo, engine, c, &servicemock.MockBasedArtifactSource{}}, nil
 			},
 			wantStatus: 1,
 		},
@@ -176,7 +182,8 @@ func TestNewInitializer(t *testing.T) {
 					service.Repository
 					service.Engine
 					Cleaner
-				}{&servicemock.MockBasedRepository{}, &servicemock.MockBasedEngine{}, c}, nil
+					service.ArtifactSource
+				}{&servicemock.MockBasedRepository{}, &servicemock.MockBasedEngine{}, c, &servicemock.MockBasedArtifactSource{}}, nil
 			},
 			wantStatus: 1,
 		},
@@ -186,6 +193,8 @@ func TestNewInitializer(t *testing.T) {
 			// Arrange
 			driver, err := tt.setup()
 			drivers := func(service.CIState) (builtin.Driver, error) { return driver, err }
+			var toolkits []toolkitCall
+			tools := recordToolkits(&toolkits)
 			sources := []Source{coreSource{}}
 			if tt.plugins != nil {
 				sources = append(sources, tt.plugins(t, typesOf(t, tt.cfg))...)
@@ -194,7 +203,7 @@ func TestNewInitializer(t *testing.T) {
 			featureDir := t.TempDir()
 			suite := godog.TestSuite{
 				ScenarioInitializer: func(sc *godog.ScenarioContext) {
-					newInitializer(zap.NewNop(), catalog, drivers, rc, tt.cfg)(Feature{Path: "bound.feature", Dir: featureDir}, sc)
+					newInitializer(zap.NewNop(), catalog, drivers, tools, rc, tt.cfg)(Feature{Path: "bound.feature", Dir: featureDir}, sc)
 				},
 				Options: &godog.Options{
 					DefaultContext:  t.Context(),
@@ -211,6 +220,12 @@ func TestNewInitializer(t *testing.T) {
 
 			// Assert
 			assert.Equal(t, tt.wantStatus, status)
+			if driver != nil {
+				require.Len(t, toolkits, 1, "a toolkit per scenario")
+				assert.Equal(t, driver, toolkits[0].source, "the driver is the toolkit's artifact source")
+			} else {
+				assert.Empty(t, toolkits)
+			}
 			mock.AssertExpectationsForObjects(t, partsOf(driver)...)
 			entries, err := os.ReadDir(featureDir)
 			require.NoError(t, err)
@@ -234,7 +249,8 @@ func TestNewInitializerScenarioDir(t *testing.T) {
 			service.Repository
 			service.Engine
 			Cleaner
-		}{repo, &servicemock.MockBasedEngine{}, c}
+			service.ArtifactSource
+		}{repo, &servicemock.MockBasedEngine{}, c, &servicemock.MockBasedArtifactSource{}}
 
 		// Act
 		status := runScenario(t, Feature{Path: "a.feature", Dir: featureDir}, driver, failingFeature)
@@ -256,7 +272,8 @@ func TestNewInitializerScenarioDir(t *testing.T) {
 			service.Repository
 			service.Engine
 			Cleaner
-		}{&servicemock.MockBasedRepository{}, &servicemock.MockBasedEngine{}, c}
+			service.ArtifactSource
+		}{&servicemock.MockBasedRepository{}, &servicemock.MockBasedEngine{}, c, &servicemock.MockBasedArtifactSource{}}
 
 		// Act
 		status := runScenario(t, Feature{Path: "a.feature", Dir: filepath.Join(t.TempDir(), "missing")}, driver, failingFeature)
@@ -266,15 +283,91 @@ func TestNewInitializerScenarioDir(t *testing.T) {
 	})
 }
 
+func TestNewInitializerToolkit(t *testing.T) {
+	const twoScenarios = failingFeature + `
+  Scenario: again
+    Given the project "group/x"
+`
+	tests := []struct {
+		name    string
+		feature string
+		want    int
+	}{
+		{name: "a workspace and a toolkit per scenario, on its State and its driver", feature: twoScenarios, want: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			repo := &servicemock.MockBasedRepository{}
+			repo.On("Project", mock.Anything, "group/x").Return(nil, nil)
+			c := &MockBasedCleaner{}
+			c.On("Cleanup", mock.Anything, mock.Anything).Return(nil)
+			driver := struct {
+				service.Repository
+				service.Engine
+				Cleaner
+				service.ArtifactSource
+			}{repo, &servicemock.MockBasedEngine{}, c, &servicemock.MockBasedArtifactSource{}}
+			var toolkits []toolkitCall
+			catalog := loaded(t, config.Configuration{}, coreSource{})
+			suite := godog.TestSuite{
+				ScenarioInitializer: func(sc *godog.ScenarioContext) {
+					drivers := func(service.CIState) (builtin.Driver, error) { return driver, nil }
+					newInitializer(zap.NewNop(), catalog, drivers, recordToolkits(&toolkits), rc, config.Configuration{})(Feature{Path: "a.feature", Dir: t.TempDir()}, sc)
+				},
+				Options: &godog.Options{
+					DefaultContext:  t.Context(),
+					Strict:          true,
+					Format:          "progress",
+					Output:          io.Discard,
+					FeatureContents: []godog.Feature{{Name: "a.feature", Contents: []byte(tt.feature)}},
+					FS:              fstest.MapFS{},
+				},
+			}
+
+			// Act
+			status := suite.Run()
+
+			// Assert
+			assert.Equal(t, 0, status)
+			require.Len(t, toolkits, tt.want)
+			assert.NotSame(t, toolkits[0].ws, toolkits[1].ws)
+			for _, k := range toolkits {
+				assert.Same(t, k.files, k.values, "the scenario's State holds its files and values")
+				assert.Equal(t, driver, k.source)
+			}
+			assert.NotSame(t, toolkits[0].files, toolkits[1].files)
+		})
+	}
+}
+
+// toolkitCall is what a ToolkitFactory was called with.
+type toolkitCall struct {
+	ws     *workspace.Workspace
+	files  service.FileState
+	values service.ValueState
+	source service.ArtifactSource
+}
+
+// recordToolkits is a ToolkitFactory that records each call in calls.
+func recordToolkits(calls *[]toolkitCall) builtin.ToolkitFactory {
+	return func(ws *workspace.Workspace, files service.FileState, values service.ValueState, source service.ArtifactSource) builtin.Toolkit {
+		*calls = append(*calls, toolkitCall{ws, files, values, source})
+		return &builtinmock.MockBasedToolkit{}
+	}
+}
+
 // runScenario runs feature, every scenario of f, on driver and returns godog's status.
 func runScenario(t *testing.T, f Feature, driver builtin.Driver, feature string) int {
 	t.Helper()
 	drivers := func(service.CIState) (builtin.Driver, error) { return driver, nil }
+	var toolkits []toolkitCall
+	tools := recordToolkits(&toolkits)
 	cfg := config.Configuration{}
 	catalog := loaded(t, cfg, coreSource{})
 	suite := godog.TestSuite{
 		ScenarioInitializer: func(sc *godog.ScenarioContext) {
-			newInitializer(zap.NewNop(), catalog, drivers, rc, cfg)(f, sc)
+			newInitializer(zap.NewNop(), catalog, drivers, tools, rc, cfg)(f, sc)
 		},
 		Options: &godog.Options{
 			DefaultContext:  t.Context(),

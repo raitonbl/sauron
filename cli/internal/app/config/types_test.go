@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -65,10 +66,10 @@ func TestConfigurationValidateTypes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			cfg := Configuration{Types: tt.types}
+			cfg := Configuration{Types: tt.types, HTTP: HTTP{Download: Download{MaxAttempts: 1}}}
 
 			// Act
-			err := cfg.validate()
+			err := cfg.validate(afero.NewMemMapFs())
 
 			// Assert
 			if tt.wantErr == "" {

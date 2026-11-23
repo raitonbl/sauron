@@ -26,8 +26,10 @@ func TestNewGitlabClient(t *testing.T) {
 			// Arrange
 			cfg := config.Configuration{Repository: tt.repository}
 
+			hc := &http.Client{Transport: http.DefaultTransport}
+
 			// Act
-			client, err := newGitlabClient(cfg, &http.Client{})
+			client, err := newGitlabClient(cfg, hc)
 
 			// Assert
 			if tt.wantErr {
@@ -36,6 +38,8 @@ func TestNewGitlabClient(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantURL, client.BaseURL().String())
+			assert.NotNil(t, client.HTTPClient().CheckRedirect, "the redirect policy keeps the token on GitLab's host")
+			assert.Equal(t, hc.Transport, client.HTTPClient().Transport, "the graph's transport is shared")
 		})
 	}
 }

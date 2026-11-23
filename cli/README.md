@@ -195,6 +195,52 @@ spec:
 - **Numbers** are compared exactly, but the bounds are 64-bit floats, so a bound beyond 2^53 is rounded.
 - `--set types.<name>.<keyword>=<value>` works (`--set types.environment.enum=dev,prod`). Text given to `--set types.x.enum` stays text, so an integer type refuses it as not an integer.
 
+**`http`:** how Sauron reaches the network. TLS and proxy apply to every request the application makes through its one HTTP client; the rest is for the built-in file steps.
+
+```yaml
+apiVersion: sauron.delfimarime.github.io/v1alpha1
+kind: Configuration
+spec:
+  http:
+    tls:
+      ca_file: /etc/ssl/corp-ca.pem
+    proxy:
+      url: http://proxy.example.com:3128
+      username: sauron
+      password: …               # prefer SAURON_HTTP_PROXY_PASSWORD
+      no_proxy: [localhost, .internal]
+    download:
+      max_attempts: 3
+      backoff: 2s
+      max_size: 1GiB
+      connect_timeout: 10s
+      read_timeout: 30s
+    servers:
+      artifactory:
+        url: https://artifacts.example.com/repo
+        security:
+          type: bearer
+          token: …              # prefer SAURON_HTTP_SERVERS_ARTIFACTORY_SECURITY_TOKEN
+```
+
+- **Server names:** a server's name is one configuration key, so it holds only lower case letters, digits and `_`, starting with a letter: `nexus_local`, never `nexus.local` or `my-nexus`. Any other name fails the load, with the name to use instead.
+- **TLS:** `ca_file` is a PEM bundle added to the system roots, never replacing them; it must be readable and hold a certificate, or the load fails. `insecure_skip_verify: true` turns verification off and logs a warning at startup.
+- **Proxy:** with `proxy.url` unset, the environment (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`) applies. With it set, it replaces the environment completely, and `no_proxy` is the only exclusion list. The URL is absolute (`http`, `https` or `socks5`) and carries no credentials: they are `username` and `password`. `username`, `password` and `no_proxy` need a `url`.
+- **Downloads** (the built-in file steps only):
+  - `max_attempts` (at least 1) tries and `backoff` before the second, doubling after each. Retried: a transport error, a stalled connect or read, a 5xx or 429, a truncated body. Not retried: any other 4xx, 401 and 403 included, and a refused redirect.
+  - `max_size` caps the bytes written; an artifact the service reports as larger is refused before it is fetched.
+  - `connect_timeout` and `read_timeout` are stall timeouts of one attempt: the first bounds the connection, the second the idle time between two reads of the body. They are not a total deadline; the scenario's own timeout always wins. Sizes are written `512MiB`, `1GiB`.
+- **Servers:** a named URL prefix and the credential its requests carry.
+  - A request matches a server when the scheme and host are equal and the path prefix ends on a `/` boundary; the longest prefix wins. With no match the request carries no credential.
+  - The `security.type` and the fields it requires: `basic` (`username`, `password`), `bearer` (`token`), `header` (`header`, `value`), `repository` (the repository's token sent as `Authorization: Bearer`; the repository must be GitLab or GitHub) and `netrc` (the login and password of the server's host, from `$NETRC` or else `~/.netrc`, read once when the run starts: a missing file or machine fails the start). The load checks the type, the repository and the `header` name; the secrets (`username`, `password`, `token`, `value`) are credentials, required only by `run` (`config.Credentials`), so `validate` and `vocabulary` need none.
+  - A URL with `user:pass@` is refused, here and in a step. Errors name the server, never the secret.
+  - The credential is set on the request, so a redirect to another domain drops it.
+  - A server must be declared in the file before the environment can fill its secret: `SAURON_HTTP_SERVERS_<NAME>_SECURITY_TOKEN` overrides a `token` key that exists, it does not create the server.
+- **Step headers:** `with the headers {table}` adds columns `header | value` to a download. `Authorization`, `Proxy-Authorization`, `Cookie` and any header the matched server's security sets are refused: credentials belong to `servers`.
+- Plugins do not get this transport: each runs in its own process, with its own network and whatever its `settings` give it. Nothing under `http` or `archive` reaches a plugin or the template data's configuration.
+
+**`archive`:** what a zip may expand to, checked on the bytes actually read, never on the sizes the archive declares. `max_extracted_size` (default 2GiB) and `max_entries` (default 100000). They alone bound an entry `is extracted as` a file; `http.download.max_size` bounds downloads only. An entry with `..`, an absolute path or a symbolic link is refused. Only zip is read, detected by its magic bytes.
+
 ### The language
 
 Every sentence, with what it does, an example, its placeholders and their types, is listed by [`sauron vocabulary`](#the-vocabulary) for the configured repository, engine and plugins.
@@ -349,7 +395,7 @@ All paths below are under `cli/`.
   - Its sources are `config.Option`s: `WithFile`, `WithOverrides`, `WithEngine`, `WithParameters`; `config.Load(fs, prefix, opts...)` reads them, and with none only the defaults and the environment are read.
   - `load.go`: `Load` checks the structure only. the file is read by a viper of its own (`readSpec`), which checks the header (`APIVersion`, `ConfigurationKind`) and the top-level keys, then `checkSpec` (`strict.go`) decodes its `spec` into a throwaway `Configuration` with no weak typing (hooks `durationText` and `wholeNumbers`) and refuses keys with no value (`checkValues`, plugin settings aside) and types with no definition. `mergeFile` merges that `spec` into the main viper, under the same keys as the defaults, the environment and `--set`. The final `Unmarshal` stays weak, so it is the path that parses environment and `--set` text.
   - `Configuration.validate` checks the structure on load, `validateTypes` included; it never checks a credential.
-  - `requirement.go`: a `config.Requirement` is a `func(Configuration) error` for what a command needs beyond the structure. `Configuration.Require(needs...)` runs every one and joins all the failures as `config: invalid: <failures>`. `config.Credentials` is the one requirement: the repository's token, when a repository is set (its message is the one under [Configuration](#configuration)); an engine's token is optional.
+  - `requirement.go`: a `config.Requirement` is a `func(Configuration) error` for what a command needs beyond the structure. `Configuration.Require(needs...)` runs every one and joins all the failures as `config: invalid: <failures>`. `config.Credentials` is the one requirement: the repository's token, when a repository is set (its message is the one under [Configuration](#configuration)), and each HTTP server's secrets (`http.servers "<name>": security <type> needs <fields>`); an engine's token is optional.
   - `types.go`: `Type` is a custom type (`Configuration.Types`, `spec.types`), the JSON Schema subset with its unknown keywords kept in a `,remain` field; `validate` checks it (names through `expression.CheckCustomName`), and `Type.Checker()` returns the check of one value (type, enum, length, pattern, bounds), the pattern compiled once. Numbers are compared as exact `*big.Float`s.
   - `Configuration.Engine()` returns the selected engine (`EngineName`).
   - `Configuration.Public()` is the credential-free view, tested to hold no token; it is the only view of the configuration templates see.
@@ -440,6 +486,12 @@ The rules every built-in provider shares, so a provider implements only the call
 
 Errors carry their package's prefix: `service:`, `lifecycle:`, `expect:`, `runtime:`.
 
+**Files.** The built-in steps download a file, check its checksum, look inside a zip and fetch a CI artifact; every file lands in the scenario's folder.
+- **By alias or by source.** The alias (`as "<name>"`) is the only name a file has: only aliased files are in `{{ .Files.<alias> }}` and reach plugins. It is a key of the State (letters, digits and underscores, not starting with a digit), checked before anything is fetched. A URL or an artifact is a cache key: fetched on a miss, reused on a hit (the key is the URL plus the step's headers, sorted, or the artifact's identity), so naming the same source in a later step downloads nothing. A reference in a sentence is an alias or a URL.
+- **`again`.** Only the `… is downloaded again as …` sentences fetch a source a second time; they write a new file and point the alias at it.
+- **Artifacts per provider.** A GitHub run's artifact is downloaded by name (`the workflow artifact "<name>"`): the newest that has not expired. A GitLab job's artifact is a path in the job's archive, or all of them (`job "<name>" artifact "<path>"`, `job "<name>" artifacts`); a job matching several matrix members is an error for a download, and a table assertion checks every member. GitHub has no job artifacts and GitLab no workflow artifacts. Neither token reaches the artifact's storage: GitHub's signed URL is fetched without it, and the GitLab client (`gitlab.NewHTTPClient`, the graph's client with its own redirect policy) drops it, with the `Referer`, on a redirect off the API's scheme and host. Argo Workflows does not support artifacts: those steps fail with `ErrUnsupported`.
+- An entries table has the columns `entry` (a glob, required), `size` and `sha256` (an empty cell is not checked). `should contain` needs each row to match a file entry; `should contain exactly` also needs every file entry to match a row; directories are ignored.
+
 ### Integration (`internal/integration`)
 
 The root holds the language and binds it.
@@ -492,6 +544,10 @@ The root holds the language and binds it.
   - Steps are the nodes that run (pods, suspends, retries). A suspend with no duration is a MANUAL step.
   - Logs come from the step's pod, named as Argo names it (`podname.go`).
   - `Cleanup` stops the workflows it submitted that have not finished (`Client.Stop`).
+- **The toolkit and the workspace** are the built-in file steps.
+  - `service/workspace` is a scenario's `Workspace`: it maps each source's key to the file fetched, and `Fetch` writes it to `<scenario folder>/files/<n>/<original name>` as `.part`, renamed when complete, truncated at each attempt, capped at `max_size`, retried with a doubling backoff. It points the alias with `SetFile` only when one is given. Scenario files are real OS files, so it, `builtin/http`, `zip` and `checksum` use `os`; the user's own files (the CA, netrc) go through `afero.Fs`.
+  - `builtin/http` (`Downloader`: server matching, credentials set on the request, stall timeouts, the redirect policy), `builtin/checksum` and `builtin/zip` are the tools; `newToolkitFactory(cfg, hc, fs)` builds them once. They and the providers never import each other: `builtin/toolkit.go` joins them, the providers through `service.ArtifactSource` (`WorkflowArtifact`, `JobArtifact`, `JobArtifacts`, each an `Artifact{Key, Name, Size, Digest, Fetch}`), which the driver embeds.
+  - The `Toolkit` (`Downloader`, `Checksum`, `Archive` and `Artifacts` contracts) is built per scenario by the initializer on its workspace, State and driver, and given to the sentences as `Scope.Tools`. A built-in step may write `.Values` through `ValueState` (a checksum or an entry saved).
 - **`plugin`** is Sauron's side of the extensions, which run over HashiCorp go-plugin against `plugin-sdk` (see [Plugins](#plugins-internalintegrationplugin)).
 
 ### Plugins (`internal/integration/plugin`)

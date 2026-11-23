@@ -2,6 +2,7 @@ package gitlab
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -115,4 +116,37 @@ func openState(t *testing.T) *runtime.State {
 	s := runtime.NewState()
 	require.NoError(t, s.Open())
 	return s
+}
+
+func TestNewHTTPClient(t *testing.T) {
+	tests := []struct {
+		name       string
+		policy     func(*http.Request, []*http.Request) error
+		wantStatus int
+		wantErr    string
+	}{
+		{name: "the client's own policy still decides", policy: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, wantStatus: http.StatusFound},
+		{name: "without one, Go's limit applies", wantErr: "gitlab: stopped after 10 redirects"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			loop := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/again", http.StatusFound) })
+			hc := NewHTTPClient(&http.Client{Transport: inProcess{loop}, CheckRedirect: tt.policy})
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://gitlab.test/api/v4/x", nil)
+			require.NoError(t, err)
+
+			// Act
+			resp, err := hc.Do(req)
+
+			// Assert
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+			assert.Equal(t, tt.wantStatus, resp.StatusCode)
+		})
+	}
 }

@@ -6,6 +6,6 @@ import (
 
 func NewFxOptions() fx.Option {
 	return fx.Options(
-		fx.Provide(newDriverFactory),
+		fx.Provide(newDriverFactory, newToolkitFactory),
 	)
 }

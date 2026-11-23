@@ -38,6 +38,7 @@ func Load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) 
 			return Configuration{}, err
 		}
 	}
+	defaultServerKeys(v)
 	for _, override := range o.overrides {
 		key, value, ok := strings.Cut(override, "=")
 		if !ok || key == "" {
@@ -49,7 +50,7 @@ func Load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) 
 		return Configuration{}, fmt.Errorf("%w: parameters belong to a run: give them with --parameter or %s_PARAMETER_<NAME>", ErrInvalid, envPrefix)
 	}
 	var cfg Configuration
-	if err := v.Unmarshal(&cfg); err != nil {
+	if err := v.Unmarshal(&cfg, viper.DecodeHook(textHooks)); err != nil {
 		return Configuration{}, fmt.Errorf("config: decode: %w", err)
 	}
 	home, err := expandHome(cfg.Home)
@@ -57,7 +58,7 @@ func Load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) 
 		return Configuration{}, err
 	}
 	cfg.Home = home
-	if err := cfg.validate(); err != nil {
+	if err := cfg.validate(fs); err != nil {
 		return Configuration{}, err
 	}
 	name, err := cfg.selectEngine(o.engine)
@@ -69,6 +70,16 @@ func Load(fs afero.Fs, envPrefix string, opts ...Option) (Configuration, error) 
 		return Configuration{}, err
 	}
 	return cfg, nil
+}
+
+// defaultServerKeys gives every server already declared its serverKeys, so the
+// environment can fill them.
+func defaultServerKeys(v *viper.Viper) {
+	for name := range v.GetStringMap("http.servers") {
+		for _, key := range serverKeys {
+			v.SetDefault("http.servers."+name+"."+key, "")
+		}
+	}
 }
 
 // The header every configuration file opens with: the file is the spec of a Configuration.

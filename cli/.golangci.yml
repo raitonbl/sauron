@@ -100,6 +100,32 @@ linters:
           deny:
             - pkg: github.com/delfimarime/sauron/cli/internal/integration/runtime
               desc: providers know nothing of how steps run or how dynamic values are filled
+        # The built-in tools and the providers never see each other: they meet only in
+        # builtin/toolkit.go, the providers through service.ArtifactSource.
+        tools:
+          files:
+            - "**/internal/integration/builtin/http/**"
+            - "**/internal/integration/builtin/checksum/**"
+            - "**/internal/integration/builtin/zip/**"
+          deny:
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/github
+              desc: the tools never see a provider; the toolkit hands them its artifacts
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/gitlab
+              desc: the tools never see a provider; the toolkit hands them its artifacts
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/argo
+              desc: the tools never see a provider; the toolkit hands them its artifacts
+        providers:
+          files:
+            - "**/internal/integration/builtin/github/**"
+            - "**/internal/integration/builtin/gitlab/**"
+            - "**/internal/integration/builtin/argo/**"
+          deny:
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/http
+              desc: providers never see the tools; they describe artifacts, the toolkit fetches them
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/checksum
+              desc: providers never see the tools; they describe artifacts, the toolkit checks them
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/zip
+              desc: providers never see the tools; they describe artifacts, the toolkit checks them
         # Extensions are out of process; they bind sentences, never provide the contract.
         plugin:
           files:

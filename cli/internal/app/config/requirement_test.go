@@ -15,17 +15,32 @@ func TestCredentials(t *testing.T) {
 		name       string
 		repository Repository
 		engines    map[string]Engine
+		servers    map[string]Server
 		wantErr    string
 	}{
 		{name: "nothing configured"},
 		{name: "a repository with its token", repository: gitlab},
 		{name: "a repository without token", repository: Repository{Kind: KindGitLab, URL: "https://gitlab.local"}, wantErr: tokenRequired},
 		{name: "an argo-workflows engine needs no token", engines: map[string]Engine{"argo": {Kind: KindArgoWorkflows}}},
+		{name: "a basic server with its secrets", servers: map[string]Server{"nexus": {Security: Security{Type: SecurityBasic, Username: "u", Password: "p"}}}},
+		{name: "a bearer server with its token", servers: map[string]Server{"nexus": {Security: Security{Type: SecurityBearer, Token: "t"}}}},
+		{name: "a header server with its value", servers: map[string]Server{"nexus": {Security: Security{Type: SecurityHeader, Header: "X-Api-Key", Value: "v"}}}},
+		{name: "a netrc server needs no secret here", servers: map[string]Server{"nexus": {Security: Security{Type: SecurityNetrc}}}},
+		{name: "a repository server needs no secret of its own", repository: gitlab, servers: map[string]Server{"gl": {Security: Security{Type: SecurityRepository}}}},
+		{name: "a basic server without its secrets", servers: map[string]Server{"nexus": {Security: Security{Type: SecurityBasic}}}, wantErr: `http.servers "nexus": security basic needs username, password`},
+		{name: "a bearer server without its token", servers: map[string]Server{"nexus": {Security: Security{Type: SecurityBearer}}}, wantErr: `http.servers "nexus": security bearer needs token`},
+		{name: "a header server without its value", servers: map[string]Server{"nexus": {Security: Security{Type: SecurityHeader, Header: "X-Api-Key"}}}, wantErr: `http.servers "nexus": security header needs value`},
+		{
+			name:       "every missing credential is reported, servers in name order",
+			repository: Repository{Kind: KindGitLab, URL: "https://gitlab.local"},
+			servers:    map[string]Server{"b": {Security: Security{Type: SecurityBearer}}, "a": {Security: Security{Type: SecurityBasic, Username: "u"}}},
+			wantErr:    tokenRequired + "\n" + `http.servers "a": security basic needs password` + "\n" + `http.servers "b": security bearer needs token`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			cfg := Configuration{Repository: tt.repository, Engines: tt.engines}
+			cfg := Configuration{Repository: tt.repository, Engines: tt.engines, HTTP: HTTP{Servers: tt.servers}}
 
 			// Act
 			err := Credentials(cfg)

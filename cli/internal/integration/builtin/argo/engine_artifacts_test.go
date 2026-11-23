@@ -99,3 +99,35 @@ func TestEngineArtifactsFailToRead(t *testing.T) {
 		require.ErrorIs(t, err, errArgo)
 	})
 }
+
+func TestEngineArtifactSourceIsUnsupported(t *testing.T) {
+	tests := []struct {
+		name  string
+		fetch func(*Engine) error
+	}{
+		{"a workflow artifact", func(e *Engine) error {
+			_, err := e.WorkflowArtifact(t.Context(), "report")
+			return err
+		}},
+		{"a job artifact", func(e *Engine) error {
+			_, err := e.JobArtifact(t.Context(), "build", "dist/app.zip")
+			return err
+		}},
+		{"a job's artifacts", func(e *Engine) error {
+			_, err := e.JobArtifacts(t.Context(), "build")
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			e, _ := newWorkflowEngine(t)
+
+			// Act
+			err := tt.fetch(e)
+
+			// Assert
+			require.ErrorIs(t, err, ErrUnsupported)
+		})
+	}
+}

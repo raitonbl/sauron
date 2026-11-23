@@ -5,6 +5,9 @@ package gitlab
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"strings"
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
@@ -20,6 +23,37 @@ var (
 	// ErrUnsupported is returned by a sentence GitLab cannot carry out.
 	ErrUnsupported = errors.New("gitlab: not supported")
 )
+
+// maxRedirects is the limit of Go's default redirect policy.
+const maxRedirects = 10
+
+// offHost are the headers a redirect off GitLab drops: the token, of each kind client-go
+// sends, and the Referer, which names the API path.
+var offHost = []string{"Private-Token", "Job-Token", "Authorization", "Referer"}
+
+// NewHTTPClient is hc, its transport shared, with a redirect policy that keeps GitLab's
+// token where the request was sent. Go drops Authorization on a redirect to another
+// domain, but not PRIVATE-TOKEN, and GitLab redirects an artifact's download to its object
+// storage.
+func NewHTTPClient(hc *http.Client) *http.Client {
+	c := *hc
+	next := hc.CheckRedirect
+	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if origin := via[0].URL; req.URL.Scheme != origin.Scheme || !strings.EqualFold(req.URL.Host, origin.Host) {
+			for _, h := range offHost {
+				req.Header.Del(h)
+			}
+		}
+		if next != nil {
+			return next(req, via)
+		}
+		if len(via) >= maxRedirects {
+			return fmt.Errorf("gitlab: stopped after %d redirects", maxRedirects)
+		}
+		return nil
+	}
+	return &c
+}
 
 type Repository struct {
 	*lifecycle.Worktree

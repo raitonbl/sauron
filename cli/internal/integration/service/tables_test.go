@@ -1,6 +1,7 @@
 package service
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -101,4 +102,91 @@ func TestReadJobRows(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestReadEntries(t *testing.T) {
+	size := func(n step.Size) *step.Size { return &n }
+	digest := "9F86D081884C7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00A08"
+	tests := []struct {
+		name    string
+		table   step.Table
+		want    []Entry
+		wantErr string
+	}{
+		{
+			name:  "every column",
+			table: gherkinTable([]string{"entry", "size", "sha256"}, []string{"bin/*", "2KiB", digest}),
+			want:  []Entry{{Glob: globOf(t, "bin/*"), Size: size(2048), SHA256: strings.ToLower(digest)}},
+		},
+		{
+			name:  "an entry alone, in order",
+			table: gherkinTable([]string{"entry"}, []string{"README.md"}, []string{"LICENSE"}),
+			want:  []Entry{{Glob: globOf(t, "README.md")}, {Glob: globOf(t, "LICENSE")}},
+		},
+		{name: "an empty size", table: gherkinTable([]string{"entry", "size"}, []string{"a", ""}), want: []Entry{{Glob: globOf(t, "a")}}},
+		{name: "a size of nothing", table: gherkinTable([]string{"entry", "size"}, []string{"a", "0B"}), want: []Entry{{Glob: globOf(t, "a"), Size: size(0)}}},
+		{name: "no table", wantErr: "step: invalid table: a table is required"},
+		{name: "no entry column", table: gherkinTable([]string{"size"}, []string{"1B"}), wantErr: `step: invalid table: the "entry" column is required`},
+		{name: "an unsupported glob", table: gherkinTable([]string{"entry"}, []string{"[ab]"}), wantErr: `step: invalid table: entry [ab]: step: unsupported glob: "[ab]": only * and ? are supported`},
+		{name: "a size without a unit", table: gherkinTable([]string{"entry", "size"}, []string{"a", "12"}), wantErr: `step: invalid table: entry a: size: "12" is not a size`},
+		{name: "a short sha256", table: gherkinTable([]string{"entry", "sha256"}, []string{"a", "abc"}), wantErr: `step: invalid table: entry a: sha256 "abc": not 64 hex digits`},
+		{name: "a sha256 that is not hex", table: gherkinTable([]string{"entry", "sha256"}, []string{"a", strings.Repeat("z", 64)}), wantErr: `step: invalid table: entry a: sha256 "` + strings.Repeat("z", 64) + `": not 64 hex digits`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			entries := tt.table
+
+			// Act
+			got, err := ReadEntries(entries)
+
+			// Assert
+			if tt.wantErr != "" {
+				require.ErrorIs(t, err, step.ErrTable)
+				assert.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestReadHeaders(t *testing.T) {
+	tests := []struct {
+		name    string
+		table   step.Table
+		want    []Header
+		wantErr error
+	}{
+		{
+			name:  "rows in order",
+			table: gherkinTable([]string{"header", "value"}, []string{"Accept", "application/zip"}, []string{"X-Trace", "1"}),
+			want:  []Header{{"Accept", "application/zip"}, {"X-Trace", "1"}},
+		},
+		{name: "a header with no value", table: gherkinTable([]string{"header"}, []string{"X-Empty"}), want: []Header{{Name: "X-Empty"}}},
+		{name: "no header column", table: gherkinTable([]string{"name", "value"}), wantErr: step.ErrTable},
+		{name: "no table", wantErr: step.ErrTable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			headers := tt.table
+
+			// Act
+			got, err := ReadHeaders(headers)
+
+			// Assert
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// globOf is s as a step.Glob, which it must be.
+func globOf(t *testing.T, s string) step.Glob {
+	t.Helper()
+	g, err := step.ParseGlob(s)
+	require.NoError(t, err)
+	return g
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
 )
 
@@ -77,4 +78,19 @@ func artifactNames(o *Outputs) []string {
 		names = append(names, a.Name)
 	}
 	return names
+}
+
+// errDownloadArtifacts is returned by every artifact download: Argo artifacts are not supported.
+var errDownloadArtifacts = fmt.Errorf("%w: downloading artifacts", ErrUnsupported)
+
+func (*Engine) WorkflowArtifact(context.Context, string) (service.Artifact, error) {
+	return service.Artifact{}, errDownloadArtifacts
+}
+
+func (*Engine) JobArtifact(context.Context, string, string) ([]service.Artifact, error) {
+	return nil, errDownloadArtifacts
+}
+
+func (*Engine) JobArtifacts(context.Context, string) ([]service.Artifact, error) {
+	return nil, errDownloadArtifacts
 }
