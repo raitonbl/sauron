@@ -6,6 +6,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/spf13/afero"
 )
 
 // ErrInvalid is returned for a configuration whose repository or engines are malformed,
@@ -67,9 +69,9 @@ func (e Engine) IsRepository() bool {
 
 // validate checks the shape of what the configuration names: a known repository kind,
 // engines that either point at the repository or are a known kind
-// with the keys it needs, and at most one default engine. Whether a repository or an
+// with the keys it needs, at most one default engine, and the HTTP settings. Whether a repository or an
 // engine is needed at all is left to the command that runs scenarios.
-func (c Configuration) validate() error {
+func (c Configuration) validate(fs afero.Fs) error {
 	errs := []error{c.Repository.validate()}
 	var defaults []string
 	for _, name := range c.engineNames() {
@@ -84,7 +86,7 @@ func (c Configuration) validate() error {
 	if len(defaults) > 1 {
 		errs = append(errs, fmt.Errorf("engines %s are all default: mark at most one default: true", strings.Join(defaults, ", ")))
 	}
-	errs = append(errs, c.validatePlugins(), c.validateTypes())
+	errs = append(errs, c.validatePlugins(), c.validateTypes(), c.HTTP.validate(fs, c.Repository))
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}

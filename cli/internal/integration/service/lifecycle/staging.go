@@ -14,7 +14,7 @@ import (
 // first. A second change to the same file builds on the first, and keeps the file as
 // first staged against.
 
-// FileIsStagedWith implements `Given the file {string} is staged with {docstring}`: the commit
+// FileIsStagedWith implements `Given the file "{string}" is staged with {docstring}`: the commit
 // creates the file or replaces its whole content. A WorktreeStater host is asked whether the
 // file exists, and in which version.
 func (w *Worktree) FileIsStagedWith(ctx context.Context, path string, content step.DocString) (context.Context, error) {
@@ -54,8 +54,8 @@ var editors = map[service.Ecosystem]ManifestEditor{
 	service.EcosystemGoToolchain: GoToolchainEditor,
 }
 
-// VersionIsStaged implements `Given the <ecosystem> version [in {string}] is staged as
-// {string}`: the version eco sets in the manifest at path, or at the ecosystem's
+// VersionIsStaged implements `Given the <ecosystem> version [in "{string}"] is staged as
+// "{string}"`: the version eco sets in the manifest at path, or at the ecosystem's
 // root manifest when path is "".
 func (w *Worktree) VersionIsStaged(ctx context.Context, eco service.Ecosystem, path, version string) (context.Context, error) {
 	e, ok := editors[eco]

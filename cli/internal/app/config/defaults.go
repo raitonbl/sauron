@@ -12,4 +12,23 @@ var defaults = map[string]any{
 	"execution.post_execution_cleanup.enabled": true,
 	"execution.concurrency":                    1,
 	"log.level":                                "info",
+	"http.tls.ca_file":                         "",
+	"http.tls.insecure_skip_verify":            false,
+	"http.proxy.url":                           "",
+	"http.proxy.username":                      "",
+	"http.proxy.password":                      "",
+	"http.proxy.no_proxy":                      []string{},
+	"http.download.max_attempts":               3,
+	"http.download.backoff":                    "2s",
+	"http.download.max_size":                   "1GiB",
+	"http.download.connect_timeout":            "10s",
+	"http.download.read_timeout":               "30s",
+	"archive.max_extracted_size":               "2GiB",
+	"archive.max_entries":                      100000,
+}
+
+// serverKeys are the keys of each server the file declares, defaulted to empty so the
+// environment can set them (<PREFIX>_HTTP_SERVERS_<NAME>_SECURITY_PASSWORD).
+var serverKeys = []string{
+	"url", "security.type", "security.username", "security.password", "security.token", "security.header", "security.value",
 }

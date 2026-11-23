@@ -64,6 +64,11 @@ func TestConfigurationPublic(t *testing.T) {
 				},
 				Execution: Execution{ScenarioTimeout: 30 * time.Minute, Concurrency: 1, PostExecutionCleanup: Cleanup{Enabled: true}},
 				Plugins:   map[string]Plugin{"registry": {Settings: map[string]any{"token": secret}}},
+				HTTP: HTTP{
+					Proxy:   Proxy{URL: "http://proxy.local", Username: "u", Password: secret},
+					Servers: map[string]Server{"nexus": {URL: "https://nexus.local", Security: Security{Type: SecurityBearer, Token: secret}}},
+				},
+				Archive: Archive{MaxEntries: 1},
 			},
 			want: map[string]any{
 				"repository": map[string]any{"kind": "gitlab", "url": "https://gitlab.local"},

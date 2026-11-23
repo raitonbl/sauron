@@ -86,7 +86,7 @@ func TestBinderDecodes(t *testing.T) {
 		},
 		{
 			name:        "a status into its type",
-			declaration: "job {string} status should be {status}",
+			declaration: `job "{string}" status should be {status}`,
 			fn: func(_ context.Context, job string, p phase) error {
 				got = []any{job, p}
 				return nil
@@ -114,7 +114,7 @@ func TestBinderDecodes(t *testing.T) {
 		},
 		{
 			name:        "an invalid status fails before the function",
-			declaration: "job {string} status should be {status}",
+			declaration: `job "{string}" status should be {status}`,
 			fn:          func(context.Context, string, phase) error { panic("not called") },
 			args:        []any{"build", "LATER"},
 			wantErr:     errNoPhase,

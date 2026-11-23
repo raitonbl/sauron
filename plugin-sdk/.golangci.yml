@@ -15,6 +15,8 @@ linters:
       forbid:
         - pattern: ^context\.Background$
           msg: take the context from the caller
+        - pattern: ^context\.TODO$
+          msg: take the context from the caller
         - pattern: ^os\.Exit$
           msg: a library never exits; return an error
       analyze-types: true
@@ -89,5 +91,4 @@ linters:
     rules:
       - path: _test\.go
         linters:
-          - forbidigo
           - wrapcheck

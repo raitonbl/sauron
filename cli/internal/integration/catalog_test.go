@@ -15,6 +15,7 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin"
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
 	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
@@ -89,7 +90,7 @@ func TestCatalogDefinitions(t *testing.T) {
 			// Arrange
 			types := typesOf(t, tt.cfg)
 			sources := []Source{
-				sourceOf(t, declared(t, types, "registry", nil, "the image {string} should exist"), nil),
+				sourceOf(t, declared(t, types, "registry", nil, `the image "{string}" should exist`), nil),
 				coreSource{},
 				sourceOf(t, declared(t, types, "deployer", nil, "the service is deployed", "the service is up"), nil),
 			}
@@ -108,7 +109,7 @@ func TestCatalogDefinitions(t *testing.T) {
 					assert.NoError(t, got[i].Unsupported)
 				}
 			}
-			assert.Equal(t, []string{"the service is deployed", "the service is up", "the image {string} should exist"}, textsOf(got[len(core):]))
+			assert.Equal(t, []string{"the service is deployed", "the service is up", `the image "{string}" should exist`}, textsOf(got[len(core):]))
 			assert.Equal(t, []string{"deployer", "deployer", "registry"}, []string{got[len(core)].Source, got[len(core)+1].Source, got[len(core)+2].Source})
 		})
 	}
@@ -237,9 +238,9 @@ func TestCatalogBind(t *testing.T) {
 		{
 			name: "a method that does not fit its sentence is reported, the others bound",
 			setup: func(t *testing.T, types runtime.Types) []Source {
-				return []Source{sourceOf(t, declared(t, types, "misfit", takesNothing, "the misfit holds {string}"), nil)}
+				return []Source{sourceOf(t, declared(t, types, "misfit", takesNothing, `the misfit holds "{string}"`), nil)}
 			},
-			text: "a commit is pushed", wantBad: `expression: "the misfit holds {string}" has 1 values, the function takes 0`,
+			text: "a commit is pushed", wantBad: `expression: "the misfit holds \"{string}\"" has 1 values, the function takes 0`,
 		},
 	}
 	for _, tt := range tests {
@@ -253,11 +254,11 @@ func TestCatalogBind(t *testing.T) {
 				sources = append(sources, tt.setup(t, typesOf(t, cfg))...)
 			}
 			c := loaded(t, cfg, sources...)
-			repository, engine, _ := contracts(tt.git)
+			scope, _ := scopeOf(tt.git)
 			steps := recorder{}
 
 			// Act
-			err := c.Bind(steps, runtime.NewBinder(nil, decoders()...), Scope{Driver: driverOf(repository, engine)})
+			err := c.Bind(steps, runtime.NewBinder(nil, decoders()...), scope)
 
 			// Assert
 			if tt.wantBad != "" {
@@ -290,11 +291,13 @@ func driverOf(repository service.Repository, engine service.Engine) builtin.Driv
 			service.Repository
 			service.GitEngine
 			Cleaner
-		}{repository, g, c}
+			service.ArtifactSource
+		}{repository, g, c, &servicemock.MockBasedArtifactSource{}}
 	}
 	return struct {
 		service.Repository
 		service.Engine
 		Cleaner
-	}{repository, engine, c}
+		service.ArtifactSource
+	}{repository, engine, c, &servicemock.MockBasedArtifactSource{}}
 }

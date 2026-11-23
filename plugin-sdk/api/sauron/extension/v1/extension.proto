@@ -63,7 +63,7 @@ message CapabilitiesResponse {
 
 message Expression {
   // The sentence in the placeholder notation, such as
-  // `the image {string} should exist in registry {string}`.
+  // `the image "{string}" should exist in registry "{string}"`.
   string pattern = 1;
   // The full path of the operation that checks the sentence, such as
   // "/acme.registry.v1.RegistryService/ImageShouldExist".

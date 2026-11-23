@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -21,13 +22,16 @@ func checkSpec(spec map[string]any) error {
 	if err := checkDefinitions(spec["types"]); err != nil {
 		return err
 	}
+	if err := checkServerNames(spec["http"]); err != nil {
+		return err
+	}
 	if err := checkValues(nil, spec); err != nil {
 		return err
 	}
 	var decoded Configuration
 	d, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
 		Result:     &decoded,
-		DecodeHook: mapstructure.ComposeDecodeHookFunc(durationText, wholeNumbers),
+		DecodeHook: mapstructure.ComposeDecodeHookFunc(durationText, sizeText, wholeNumbers),
 	})
 	if err != nil {
 		return fmt.Errorf("decoder: %w", err)
@@ -48,6 +52,36 @@ func checkDefinitions(types any) error {
 		}
 	}
 	return nil
+}
+
+// serverName is a server's name: viper splits keys on dots, folds them to lower case and
+// the environment writes - as _, so only lower case, digits and _ name one key.
+var serverName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// checkServerNames refuses a server whose name is not one key, before viper splits it,
+// suggesting the name with every other character as _.
+func checkServerNames(http any) error {
+	h, _ := http.(map[string]any)
+	servers, _ := h["servers"].(map[string]any)
+	for _, name := range slices.Sorted(maps.Keys(servers)) {
+		if !serverName.MatchString(name) {
+			return fmt.Errorf("http.servers %q: a server's name holds only lower case letters, digits and _, starting with a letter, such as %s", name, suggestServerName(name))
+		}
+	}
+	return nil
+}
+
+func suggestServerName(name string) string {
+	s := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return '_'
+	}, strings.ToLower(name))
+	if s == "" || s[0] < 'a' || s[0] > 'z' {
+		s = "server_" + s
+	}
+	return s
 }
 
 // checkValues refuses a key with no value, named by its path in lower case, as the
@@ -72,6 +106,14 @@ func checkValues(path []string, v any) error {
 	}
 	return nil
 }
+
+// textHooks parse the environment's and the overrides' text: viper's own hooks, durations
+// and comma-separated lists, and sizes.
+var textHooks = mapstructure.ComposeDecodeHookFunc(
+	mapstructure.StringToTimeDurationHookFunc(),
+	mapstructure.StringToWeakSliceHookFunc(","),
+	sizeText,
+)
 
 // durationText accepts a duration written as text, such as 30m, and no number, which
 // decoding would read as nanoseconds.
@@ -103,4 +145,21 @@ func wholeNumbers(_, to reflect.Type, data any) (any, error) {
 		}
 	}
 	return data, nil
+}
+
+// sizeText accepts a size written as text, such as 1GiB, and no number, whose unit
+// would be a guess.
+func sizeText(_, to reflect.Type, data any) (any, error) {
+	if to != reflect.TypeFor[Size]() {
+		return data, nil
+	}
+	text, ok := data.(string)
+	if !ok {
+		return nil, fmt.Errorf("expected a size written as text, such as 1GiB, got %v", data)
+	}
+	var s Size
+	if err := s.UnmarshalText([]byte(text)); err != nil {
+		return nil, err
+	}
+	return s, nil
 }

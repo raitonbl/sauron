@@ -10,6 +10,7 @@ import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/gitlab"
 )
 
 var (
@@ -17,7 +18,7 @@ var (
 )
 
 func newGitlabClient(cfg config.Configuration, hc *http.Client) (*gl.Client, error) {
-	opts := []gl.ClientOptionFunc{gl.WithHTTPClient(hc)}
+	opts := []gl.ClientOptionFunc{gl.WithHTTPClient(gitlab.NewHTTPClient(hc))}
 	if cfg.Repository.URL != "" {
 		opts = append(opts, gl.WithBaseURL(cfg.Repository.URL))
 	}

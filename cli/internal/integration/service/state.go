@@ -22,3 +22,17 @@ type CIState interface {
 	RepositoryState
 	EngineState
 }
+
+// FileState is the State's scenario files a built-in tool sees.
+type FileState interface {
+	// Dir is the scenario's folder, set before its first step.
+	Dir() string
+	GetFile(name string) (string, error)
+	// SetFile names the file at path, which is written first.
+	SetFile(name, path string) error
+}
+
+// ValueState is the State's values a built-in tool writes.
+type ValueState interface {
+	Set(key string, value any) error
+}

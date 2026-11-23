@@ -26,7 +26,7 @@ func WithoutTriggerVariables(err error) Option {
 	return func(o *options) { o.noTriggerVariables = err }
 }
 
-// UserTriggersJob implements `When a user triggers job {string}`, and, with nil for
+// UserTriggersJob implements `When a user triggers job "{string}"`, and, with nil for
 // none, its `with the variables {table}` form. It waits until every job the
 // reference names is WAITING, until ctx ends, and fails at once if one reaches a final
 // status first; it then has the Source trigger them. The workflow the expectations

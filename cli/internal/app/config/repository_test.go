@@ -3,6 +3,7 @@ package config
 import (
 	"testing"
 
+	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -61,10 +62,10 @@ func TestConfigurationValidate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			cfg := Configuration{Repository: tt.repository, Engines: tt.engines}
+			cfg := Configuration{Repository: tt.repository, Engines: tt.engines, HTTP: HTTP{Download: Download{MaxAttempts: 1}}}
 
 			// Act
-			err := cfg.validate()
+			err := cfg.validate(afero.NewMemMapFs())
 
 			// Assert
 			if tt.wantErr == "" {

@@ -163,7 +163,7 @@ func TestExtensionClientConfigureRelaysTraces(t *testing.T) {
 	t.Cleanup(func() { otel.SetTracerProvider(previous) })
 	ext := &registry{}
 	ext.On("ImageShouldExist", mock.Anything, mock.Anything).Return(func(extension.Request) extension.Response {
-		_, span := otel.Tracer("acme").Start(context.Background(), "lookup") // as a plugin author would
+		_, span := otel.Tracer("acme").Start(t.Context(), "lookup") // as a plugin author would
 		span.End()
 		return extension.Response{}
 	}, nil)
@@ -204,13 +204,13 @@ func TestExtensionClientCapabilities(t *testing.T) {
 		{
 			name: "the plugin's capabilities, before Configure",
 			capabilities: []extension.Capability{{
-				Expression:  expression.MustParse(`the image {string} should exist`),
+				Expression:  expression.MustParse(`the image "{string}" should exist`),
 				Operation:   imagePath,
 				Description: "The image exists.",
 				Example:     `the image "alpine" should exist`,
 			}},
 			want: []extension.Capability{{
-				Expression:  expression.MustParse(`the image {string} should exist`),
+				Expression:  expression.MustParse(`the image "{string}" should exist`),
 				Operation:   imagePath,
 				Description: "The image exists.",
 				Example:     `the image "alpine" should exist`,

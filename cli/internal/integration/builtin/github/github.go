@@ -43,6 +43,8 @@ type CI struct {
 	*Repository
 	expect.Expectations[int64]
 	*lifecycle.Runs[int64, search]
+	// downloads streams the signed URLs of artifacts, which must not get the token.
+	downloads *http.Client
 }
 
 func NewRepository(client *gh.Client, shared service.RepositoryState) *Repository {
@@ -58,8 +60,8 @@ func (r *Repository) Cleanup(ctx context.Context, opts lifecycle.UndoOptions) er
 	return r.state.undo.Run(ctx, opts)
 }
 
-func NewCI(client *gh.Client, shared service.CIState) *CI {
-	c := &CI{Repository: NewRepository(client, shared)}
+func NewCI(client *gh.Client, downloads *http.Client, shared service.CIState) *CI {
+	c := &CI{Repository: NewRepository(client, shared), downloads: downloads}
 	c.Runs = lifecycle.NewRunsWithFinder[int64, search](finder{c}, shared, lifecycle.RunsConfig{Prefix: "github"})
 	c.Expectations = expect.New[int64]("github", c.Runs, source{c},
 		expect.WithoutStages(errStages),

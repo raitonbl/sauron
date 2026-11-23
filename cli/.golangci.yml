@@ -15,6 +15,8 @@ linters:
       forbid:
         - pattern: ^context\.Background$
           msg: take the context from the command (cmd.Context()) or the caller
+        - pattern: ^context\.TODO$
+          msg: take the context from the command (cmd.Context()) or the caller
         - pattern: ^os\.Exit$
           msg: only cmd/main.go exits
       analyze-types: true
@@ -100,6 +102,47 @@ linters:
           deny:
             - pkg: github.com/delfimarime/sauron/cli/internal/integration/runtime
               desc: providers know nothing of how steps run or how dynamic values are filled
+        # The built-in tools and the providers never see each other: they meet only in
+        # builtin/toolkit.go, the providers through service.ArtifactSource.
+        tools:
+          files:
+            - "**/internal/integration/builtin/http/**"
+            - "**/internal/integration/builtin/checksum/**"
+            - "**/internal/integration/builtin/archive/**"
+          deny:
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/github
+              desc: the tools never see a provider; the toolkit hands them its artifacts
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/gitlab
+              desc: the tools never see a provider; the toolkit hands them its artifacts
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/argo
+              desc: the tools never see a provider; the toolkit hands them its artifacts
+        # builtin/archive/codecs alone calls github.com/mholt/archives and the decoders it
+        # is configured with, so they stay behind its Codecs.
+        archives:
+          files:
+            - "$all"
+            - "!**/internal/integration/builtin/archive/codecs/**"
+          deny:
+            - pkg: github.com/mholt/archives
+              desc: only builtin/archive/codecs calls the library
+            - pkg: github.com/klauspost/compress
+              desc: only builtin/archive/codecs configures the library's decoders
+            - pkg: github.com/mikelolasagasti/xz
+              desc: only builtin/archive/codecs configures the library's decoders
+            - pkg: github.com/ulikunitz/xz
+              desc: only builtin/archive/codecs configures the library's decoders
+        providers:
+          files:
+            - "**/internal/integration/builtin/github/**"
+            - "**/internal/integration/builtin/gitlab/**"
+            - "**/internal/integration/builtin/argo/**"
+          deny:
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/http
+              desc: providers never see the tools; they describe artifacts, the toolkit fetches them
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/checksum
+              desc: providers never see the tools; they describe artifacts, the toolkit checks them
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/archive
+              desc: providers never see the tools; they describe artifacts, the toolkit checks them
         # Extensions are out of process; they bind sentences, never provide the contract.
         plugin:
           files:
@@ -198,7 +241,6 @@ linters:
     rules:
       - path: _test\.go
         linters:
-          - forbidigo
           - wrapcheck
       - path: cmd/main\.go
         linters:

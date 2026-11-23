@@ -55,7 +55,7 @@ Run them from the repo root; the root `Makefile` delegates `make <component>/<ta
 | Book | A directory of tests: the feature files directly inside it. `run` and `validate` take one path, a feature file or a book. |
 | Step | One sentence of a scenario, with its block (a table or a doc string). The SDK's `step` package holds what a step works with: the value types and the run so far. |
 | Sentence | A step of the closed language, declared as an expression. |
-| Expression | How a sentence is written: words and typed placeholders, such as `job {string} should take at most {duration}` (`step/expression`). |
+| Expression | How a sentence is written: words and typed placeholders, such as `job "{string}" should take at most {duration}` (`step/expression`). Quotes around a text placeholder make its value quoted in a step; without them it is bare. |
 | Parameter type | A placeholder's type (`string`, `glob`, `regexp`, `status`, `duration`…), which names the one Go type its value delivers; `{table}` and `{docstring}` are blocks, not parameters. |
 | Custom type | A placeholder type the configuration defines (`spec.types.<name>`, a JSON Schema of one simple type), which a plugin's sentence names as `{<name>}`; Sauron resolves it (`runtime.Types`) and checks it, and the plugin receives the base value. |
 | Vocabulary | The sentences a scenario may use with the configured repository, engine and plugins, every placeholder type and the dynamic values; `sauron vocabulary` shows it as a page, or as the versioned `Vocabulary` document in JSON or YAML. |
@@ -69,7 +69,9 @@ Run them from the repo root; the root `Makefile` delegates `make <component>/<ta
 | Lifecycle | What a service keeps for one scenario: the worktree it edits, the runs it follows and what it must undo (`service/lifecycle`). |
 | Driver | One scenario's repository and engine combined, as the vocabulary binds them; it also cleans up after the scenario. |
 | State | One scenario's shared memory: values, files, the GitRef and the Workflow. Writable only while a step runs. |
-| Scenario file | A file a scenario's steps and plugins share by name, as its path (`GetFile`/`SetFile`). It lives in the scenario's folder, inside its feature file's folder, inside the run's, and is removed when the scenario ends. |
+| Scenario file | A file a scenario's steps and plugins share by name (its alias), as its path (`GetFile`/`SetFile`); a built-in step's download is one, and so is a file a plugin makes. It lives in the scenario's folder, inside its feature file's folder, inside the run's, and is removed when the scenario ends. |
+| Toolkit | A scenario's built-in file steps (download, checksum, archives, CI artifacts), built on its Workspace, State and driver (`builtin.Toolkit`). They are not plugins. |
+| Workspace | The building block that fetches a scenario's files into its folder: each source once, retried, size-capped (`integration/service/workspace`). |
 | Role | The part of the State a component may touch (`RepositoryState`, `EngineState`, `CIState`). |
 | GitRef | What the repository last produced: branch, SHA, event, merge request. |
 | Workflow (run) | The pipeline or workflow execution the engine started or found. |

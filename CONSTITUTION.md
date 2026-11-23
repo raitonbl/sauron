@@ -21,7 +21,7 @@ A fact or a rule lives in exactly one file: a fact in a README, a rule in a CONS
 - **The first rule that matches wins:**
   1. A plugin author calls it or receives it → `plugin-sdk`, public.
   2. Host and plugin must both agree on it (the wire, the handshake, trace propagation, which Go type each parameter type delivers, how a table is read, what a legal shared value is) → `plugin-sdk`. It is public where cli must call it; otherwise it goes in `plugin-sdk/internal/...` (`wire`, `relay`).
-  3. Everything else → `cli/internal`. That includes turning step text into values (capture regexps, fill modes, converters, `Resolver`, `Format`, decoders), git ref rules and all provider machinery.
+  3. Everything else → `cli/internal`. That includes turning step text into values (capture regexps, literals, converters, `Resolver`, `Format`, decoders), git ref rules and all provider machinery.
 
   When workflow-provider plugins come, their contracts move into `plugin-sdk` by the same rule.
 - **The client stays with the host.** The SDK ships the shared wire and the plugin's server; Sauron's client and factory live in `cli`.

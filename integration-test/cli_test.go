@@ -3,9 +3,16 @@
 package integration
 
 import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -17,6 +24,8 @@ import (
 const (
 	bookSmoke       = "testdata/book/smoke"
 	singletonBroken = "testdata/singleton/broken.feature"
+	// singletonDownload downloads {{ .Parameters.base }}/app.zip and checks it.
+	singletonDownload = "testdata/singleton/download.feature"
 	// unreachable is a configuration whose repository is a local port nothing listens on.
 	unreachable = "testdata/sauron.yaml"
 )
@@ -100,4 +109,74 @@ func TestRunWritesOneLogPerScenario(t *testing.T) {
 	require.Error(t, err, out)
 	assert.FileExists(t, filepath.Join(dir, "smoke", "merge_request", "Deploy-waits-for-a-manual-trigger.log"))
 	assert.FileExists(t, filepath.Join(dir, "smoke", "release", "Release-publishes-the-version-from-the-commit.log"))
+}
+
+// release is a zip archive holding bin/app and VERSION.
+func release(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for name, body := range map[string]string{"bin/app": "#!/bin/sh\n", "VERSION": "1.4.0\n"} {
+		f, err := w.Create(name)
+		require.NoError(t, err)
+		_, err = f.Write([]byte(body))
+		require.NoError(t, err)
+	}
+	require.NoError(t, w.Close())
+	return buf.Bytes()
+}
+
+func TestRunDownloadsAndChecksAFile(t *testing.T) {
+	tests := []struct {
+		name    string
+		sums    func(archive []byte) string
+		want    []string
+		wantErr bool
+	}{
+		{
+			name: "the archive matches its checksum file",
+			sums: func(archive []byte) string {
+				sum := sha256.Sum256(archive)
+				return hex.EncodeToString(sum[:]) + "  app.zip\n"
+			},
+			want: []string{singletonDownload + ": passed"},
+		},
+		{
+			name:    "the archive does not match its checksum file",
+			sums:    func([]byte) string { return hex.EncodeToString(make([]byte, sha256.Size)) + "  app.zip\n" },
+			want:    []string{singletonDownload + ": failed", "app.zip has the sha256 checksum"},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			archive := release(t)
+			var downloads atomic.Int32
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /app.zip", func(w http.ResponseWriter, _ *http.Request) {
+				downloads.Add(1)
+				_, _ = w.Write(archive)
+			})
+			mux.HandleFunc("GET /SHA256SUMS", func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(tt.sums(archive)))
+			})
+			srv := httptest.NewServer(mux)
+			t.Cleanup(srv.Close)
+
+			// Act
+			out, err := sauron(t, "run", "--config", unreachable, singletonDownload, "--parameter", "base="+srv.URL, "--output-dir", t.TempDir())
+
+			// Assert
+			if tt.wantErr {
+				require.Error(t, err, out)
+			} else {
+				require.NoError(t, err, out)
+			}
+			for _, w := range tt.want {
+				assert.Contains(t, out, w)
+			}
+			assert.Equal(t, int32(1), downloads.Load(), "a URL is downloaded once per scenario")
+		})
+	}
 }

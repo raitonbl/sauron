@@ -245,12 +245,12 @@ func (x Expectations[ID]) AwaitJobs(ctx context.Context, ref string, c func(ID, 
 	})
 }
 
-// JobShouldExist implements `Then job {string} should exist`.
+// JobShouldExist implements `Then job "{string}" should exist`.
 func (x Expectations[ID]) JobShouldExist(ctx context.Context, job string) error {
 	return x.AwaitJobs(ctx, job, func(ID, []Job) (string, bool, error) { return "", true, nil })
 }
 
-// NoJobShouldExist implements `Then no job {string} should exist`. A provider creates a
+// NoJobShouldExist implements `Then no job "{string}" should exist`. A provider creates a
 // workflow's jobs with it, so once the workflow is found it looks once instead of
 // waiting for the timeout.
 func (x Expectations[ID]) NoJobShouldExist(ctx context.Context, job string) error {
@@ -262,7 +262,7 @@ func (x Expectations[ID]) NoJobShouldExist(ctx context.Context, job string) erro
 	})
 }
 
-// JobStatusShouldBe implements `Then job {string} status should be {status}`. For a
+// JobStatusShouldBe implements `Then job "{string}" status should be {status}`. For a
 // matrix job, every member must reach the status.
 func (x Expectations[ID]) JobStatusShouldBe(ctx context.Context, job string, want service.Status) error {
 	if err := x.supports(want); err != nil {
@@ -273,13 +273,13 @@ func (x Expectations[ID]) JobStatusShouldBe(ctx context.Context, job string, wan
 	})
 }
 
-// JobShouldTakeAtMost implements `Then job {string} should take at most
+// JobShouldTakeAtMost implements `Then job "{string}" should take at most
 // {duration}`. It waits until the job has finished.
 func (x Expectations[ID]) JobShouldTakeAtMost(ctx context.Context, job string, limit time.Duration) error {
 	return x.jobShouldTake(ctx, job, limit, atMost)
 }
 
-// JobShouldTakeAtLeast implements `Then job {string} should take at least
+// JobShouldTakeAtLeast implements `Then job "{string}" should take at least
 // {duration}`. It waits until the job has finished.
 func (x Expectations[ID]) JobShouldTakeAtLeast(ctx context.Context, job string, limit time.Duration) error {
 	return x.jobShouldTake(ctx, job, limit, atLeast)
@@ -299,12 +299,12 @@ func (x Expectations[ID]) jobShouldTake(ctx context.Context, job string, limit t
 	})
 }
 
-// JobLogShouldContain implements `Then job {string} log should contain {string}`.
+// JobLogShouldContain implements `Then job "{string}" log should contain "{string}"`.
 func (x Expectations[ID]) JobLogShouldContain(ctx context.Context, job, text string) error {
 	return x.jobLogShouldContain(ctx, job, text, true)
 }
 
-// JobLogShouldNotContain implements `Then job {string} log should not contain {string}`.
+// JobLogShouldNotContain implements `Then job "{string}" log should not contain "{string}"`.
 func (x Expectations[ID]) JobLogShouldNotContain(ctx context.Context, job, text string) error {
 	return x.jobLogShouldContain(ctx, job, text, false)
 }
@@ -315,12 +315,12 @@ func (x Expectations[ID]) jobLogShouldContain(ctx context.Context, job, text str
 	})
 }
 
-// JobLogShouldMatch implements `Then job {string} log should match {regexp}`.
+// JobLogShouldMatch implements `Then job "{string}" log should match "{regexp}"`.
 func (x Expectations[ID]) JobLogShouldMatch(ctx context.Context, job string, re *regexp.Regexp) error {
 	return x.jobLogShould(ctx, job, fmt.Sprintf("match %q", re), true, re.MatchString)
 }
 
-// JobLogShouldNotMatch implements `Then job {string} log should not match {regexp}`.
+// JobLogShouldNotMatch implements `Then job "{string}" log should not match "{regexp}"`.
 func (x Expectations[ID]) JobLogShouldNotMatch(ctx context.Context, job string, re *regexp.Regexp) error {
 	return x.jobLogShould(ctx, job, fmt.Sprintf("match %q", re), false, re.MatchString)
 }

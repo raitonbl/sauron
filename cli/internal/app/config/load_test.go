@@ -31,6 +31,7 @@ const (
 	upperTypeFile  = "/etc/upper-type.yaml"
 	emptyEnumFile  = "/etc/empty-enum.yaml"
 	textKeysFile   = "/etc/text-keys.yaml"
+	httpFile       = "/etc/http.yaml"
 )
 
 // refusedForms are the files whose spec says a value in another type than its field
@@ -41,6 +42,7 @@ var refusedForms = []struct {
 	spec    string
 	wantErr string
 }{
+	{"a server named by its host", "/etc/refused-server-name.yaml", "http:\n  servers:\n    nexus.local:\n      url: https://nexus.local\n", `http.servers "nexus.local": a server's name holds only lower case letters, digits and _, starting with a letter, such as nexus_local`},
 	{"a number for a pattern", "/etc/refused-pattern-number.yaml", "types:\n  x:\n    type: string\n    pattern: 123\n", "'types[x].pattern' expected type 'string', got unconvertible type 'int'"},
 	{"a boolean for a pattern", "/etc/refused-pattern-bool.yaml", "types:\n  x:\n    type: string\n    pattern: true\n", "'types[x].pattern' expected type 'string', got unconvertible type 'bool'"},
 	{"a boolean for a format", "/etc/refused-format-bool.yaml", "types:\n  x:\n    type: string\n    format: false\n", "'types[x].format' expected type 'string', got unconvertible type 'bool'"},
@@ -68,6 +70,10 @@ var refusedForms = []struct {
 	{"a list of mappings for types", "/etc/refused-types-mappings.yaml", "types:\n  - type: string\n", "'types' expected type 'map[string]config.Type', got unconvertible type '[]interface {}'"},
 	{"a list for plugins", "/etc/refused-plugins-list.yaml", "plugins:\n  - file: f\n", "'plugins' expected type 'map[string]config.Plugin', got unconvertible type '[]interface {}'"},
 	{"a list for a log", "/etc/refused-log-list.yaml", "log: [debug]\n", "'log' expected a map"},
+	{"a number for a size", "/etc/refused-size-number.yaml", "archive:\n  max_extracted_size: 1024\n", "'archive.max_extracted_size' expected a size written as text, such as 1GiB, got 1024"},
+	{"a size without unit", "/etc/refused-size-unit.yaml", "http:\n  download:\n    max_size: \"1024\"\n", `'http.download.max_size' "1024" is not a size`},
+	{"text for a max_attempts", "/etc/refused-attempts-text.yaml", "http:\n  download:\n    max_attempts: \"3\"\n", "'http.download.max_attempts' expected type 'int', got unconvertible type 'string'"},
+	{"a list for servers", "/etc/refused-servers-list.yaml", "http:\n  servers: [a]\n", "'http.servers' expected type 'map[string]config.Server', got unconvertible type '[]interface {}'"},
 }
 
 const header = "apiVersion: sauron.delfimarime.github.io/v1alpha1\nkind: Configuration\n"
@@ -143,6 +149,37 @@ func newFs(t *testing.T) afero.Fs {
 		upperTypeFile: header + "spec:\n  types:\n    Environment:\n      type: string\n",
 		textKeysFile:  header + "spec:\n  types:\n    x: {type: integer, format: a, description: b}\n    y: {type: string, pattern: a}\n",
 		emptyEnumFile: header + "spec:\n  types:\n    s:\n      type: string\n      enum: []\n",
+		httpFile: header + `spec:
+  repository:
+    kind: gitlab
+    url: https://gitlab.local
+  http:
+    tls:
+      insecure_skip_verify: true
+    proxy:
+      url: http://proxy.local:3128
+      username: me
+      no_proxy: [.local, 10.0.0.0/8]
+    download:
+      max_attempts: 5
+      backoff: 1s
+      max_size: 512MiB
+      connect_timeout: 3s
+      read_timeout: 7s
+    servers:
+      nexus:
+        url: https://nexus.local/repository/
+        security:
+          type: basic
+          username: ci
+      gitlab:
+        url: https://gitlab.local/api/
+        security:
+          type: repository
+  archive:
+    max_extracted_size: 1GB
+    max_entries: 10
+`,
 	}
 	for _, f := range refusedForms {
 		files[f.file] = header + "spec:\n" + indent(f.spec)
@@ -387,6 +424,64 @@ func TestLoad(t *testing.T) {
 				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://gitlab.local"}, cfg.Repository)
 			},
 		},
+		{
+			name: "http and archive defaults",
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Equal(t, HTTP{Proxy: Proxy{NoProxy: []string{}}, Download: Download{MaxAttempts: 3, Backoff: 2 * time.Second, MaxSize: 1 << 30, ConnectTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second}}, cfg.HTTP)
+				assert.Equal(t, Archive{MaxExtractedSize: 2 << 30, MaxEntries: 100000}, cfg.Archive)
+			},
+		},
+		{
+			name: "http and archive from the file",
+			opts: []Option{WithFile(httpFile), WithOverrides("http.servers.nexus.security.password=p")},
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Equal(t, HTTP{
+					TLS:      TLS{InsecureSkipVerify: true},
+					Proxy:    Proxy{URL: "http://proxy.local:3128", Username: "me", NoProxy: []string{".local", "10.0.0.0/8"}},
+					Download: Download{MaxAttempts: 5, Backoff: time.Second, MaxSize: 512 << 20, ConnectTimeout: 3 * time.Second, ReadTimeout: 7 * time.Second},
+					Servers: map[string]Server{
+						"nexus":  {URL: "https://nexus.local/repository/", Security: Security{Type: SecurityBasic, Username: "ci", Password: "p"}},
+						"gitlab": {URL: "https://gitlab.local/api/", Security: Security{Type: SecurityRepository}},
+					},
+				}, cfg.HTTP)
+				assert.Equal(t, Archive{MaxExtractedSize: 1_000_000_000, MaxEntries: 10}, cfg.Archive)
+			},
+		},
+		{
+			name: "http and archive from the environment, a declared server's secret included",
+			env: map[string]string{
+				"SAURON_HTTP_PROXY_PASSWORD": "pw", "SAURON_HTTP_PROXY_NO_PROXY": "a.local,b.local",
+				"SAURON_HTTP_DOWNLOAD_MAX_SIZE": "2GB", "SAURON_HTTP_DOWNLOAD_BACKOFF": "5s", "SAURON_HTTP_DOWNLOAD_MAX_ATTEMPTS": "1",
+				"SAURON_HTTP_SERVERS_NEXUS_SECURITY_PASSWORD": "from-env", "SAURON_ARCHIVE_MAX_EXTRACTED_SIZE": "3KiB",
+			},
+			opts: []Option{WithFile(httpFile)},
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Equal(t, Proxy{URL: "http://proxy.local:3128", Username: "me", Password: "pw", NoProxy: []string{"a.local", "b.local"}}, cfg.HTTP.Proxy)
+				assert.Equal(t, Size(2_000_000_000), cfg.HTTP.Download.MaxSize)
+				assert.Equal(t, 5*time.Second, cfg.HTTP.Download.Backoff)
+				assert.Equal(t, 1, cfg.HTTP.Download.MaxAttempts)
+				assert.Equal(t, "from-env", cfg.HTTP.Servers["nexus"].Security.Password)
+				assert.Equal(t, Size(3<<10), cfg.Archive.MaxExtractedSize)
+			},
+		},
+		{
+			name: "a server's secret from the environment reaches no undeclared server",
+			env:  map[string]string{"SAURON_HTTP_SERVERS_OTHER_SECURITY_TOKEN": "t"},
+			opts: []Option{WithFile(httpFile), WithOverrides("http.servers.nexus.security.password=p")},
+			want: func(t *testing.T, cfg Configuration) {
+				assert.NotContains(t, cfg.HTTP.Servers, "other")
+			},
+		},
+		{
+			name: "a server missing its secret loads: the secret is a credential, required only by run",
+			opts: []Option{WithFile(httpFile)},
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Empty(t, cfg.HTTP.Servers["nexus"].Security.Password)
+			},
+		},
+		{name: "a size that is no size, from the environment", env: map[string]string{"SAURON_HTTP_DOWNLOAD_MAX_SIZE": "big"}, wantErr: `'http.download.max_size' "big" is not a size`},
+		{name: "no attempt, from the overrides", opts: []Option{WithOverrides("http.download.max_attempts=0")}, wantErr: "config: invalid: http.download.max_attempts 0: at least 1"},
+		{name: "a CA file that is not there", opts: []Option{WithOverrides("http.tls.ca_file=/absent.pem")}, wantErr: `config: invalid: http.tls.ca_file "/absent.pem"`},
 		{name: "a malformed engine", opts: []Option{WithFile(file), WithOverrides("engines.argo-prod.refParameter=")}, wantErr: `config: invalid: engine "argo-prod": refParameter is required`},
 	}
 	for _, tt := range tests {

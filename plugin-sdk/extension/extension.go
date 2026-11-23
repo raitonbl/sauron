@@ -38,7 +38,7 @@ type Operation func(context.Context, Request) (Response, error)
 type Capability struct {
 	// Expression declares the sentence in the placeholder notation of the
 	// specification's Language reference, such as
-	// expression.MustParse(`the image {string} should exist in registry {string}`). Each
+	// expression.MustParse(`the image "{string}" should exist in registry "{string}"`). Each
 	// placeholder's value reaches the operation filled in and of its placeholder's type.
 	Expression expression.Expression
 	// Operation is the operation's full gRPC path, such as

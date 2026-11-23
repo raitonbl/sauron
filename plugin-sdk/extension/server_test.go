@@ -34,14 +34,14 @@ func TestNewGRPCPlugin(t *testing.T) {
 			name: "a service of operations",
 			opts: []Option{WithService("acme.registry.v1.RegistryService", (*registry)(nil))},
 			capabilities: []Capability{{
-				Expression: expression.MustParse(`the image {string} should exist`), Operation: imagePath,
+				Expression: expression.MustParse(`the image "{string}" should exist`), Operation: imagePath,
 			}},
 		},
 		{
 			name: "a sentence whose operation's parameters take its values",
 			opts: []Option{WithService("acme.registry.v1.SizeService", (*sizes)(nil))},
 			capabilities: []Capability{{
-				Expression: expression.MustParse(`the image {string} should be at most {size}`), Operation: sizePath,
+				Expression: expression.MustParse(`the image "{string}" should be at most {size}`), Operation: sizePath,
 			}},
 		},
 		{name: "no service", wantErr: "extension: no service"},
@@ -54,9 +54,9 @@ func TestNewGRPCPlugin(t *testing.T) {
 			name: "a sentence its operation's parameters cannot take",
 			opts: []Option{WithService("acme.registry.v1.SizeService", (*sizes)(nil))},
 			capabilities: []Capability{{
-				Expression: expression.MustParse(`the image {string} should be at most {bool}`), Operation: sizePath,
+				Expression: expression.MustParse(`the image "{string}" should be at most {bool}`), Operation: sizePath,
 			}},
-			wantErr: `extension: sentence "the image {string} should be at most {bool}": operation ` + sizePath + `: `,
+			wantErr: `extension: sentence "the image \"{string}\" should be at most {bool}": operation ` + sizePath + `: `,
 		},
 	}
 	for _, tt := range tests {
@@ -245,13 +245,13 @@ func TestGrpcServerCapabilities(t *testing.T) {
 		{
 			name: "the factory's sentences, before Configure",
 			capabilities: []Capability{{
-				Expression:  expression.MustParse(`the image {string} should exist`),
+				Expression:  expression.MustParse(`the image "{string}" should exist`),
 				Operation:   imagePath,
 				Description: "The image exists.",
 				Example:     `the image "alpine" should exist`,
 			}},
 			want: []*extensionpb.Expression{{
-				Pattern:     `the image {string} should exist`,
+				Pattern:     `the image "{string}" should exist`,
 				Operation:   imagePath,
 				Description: "The image exists.",
 				Example:     `the image "alpine" should exist`,
@@ -259,9 +259,9 @@ func TestGrpcServerCapabilities(t *testing.T) {
 		},
 		{
 			name:         "the same sentences once configured",
-			capabilities: []Capability{{Expression: expression.MustParse(`the image {string} should exist`), Operation: imagePath}},
+			capabilities: []Capability{{Expression: expression.MustParse(`the image "{string}" should exist`), Operation: imagePath}},
 			configured:   true,
-			want:         []*extensionpb.Expression{{Pattern: `the image {string} should exist`, Operation: imagePath}},
+			want:         []*extensionpb.Expression{{Pattern: `the image "{string}" should exist`, Operation: imagePath}},
 		},
 		{name: "no sentence", want: []*extensionpb.Expression{}},
 	}

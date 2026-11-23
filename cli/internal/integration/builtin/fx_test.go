@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
@@ -12,6 +13,7 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/argo"
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/github"
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/gitlab"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
 )
 
 func TestNewFxOptions(t *testing.T) {
@@ -41,10 +43,16 @@ func TestNewFxOptions(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			var drivers DriverFactory
+			var tools ToolkitFactory
 			cfg := config.Configuration{Repository: tt.repository, Engines: tt.engines, EngineName: tt.engine}
 
 			// Act
-			app := fx.New(fx.NopLogger, fx.Supply(cfg, &http.Client{}), NewFxOptions(), fx.Populate(&drivers))
+			app := fx.New(
+				fx.NopLogger,
+				fx.Supply(cfg, &http.Client{}, fx.Annotate(afero.NewMemMapFs(), fx.As(new(afero.Fs)))),
+				NewFxOptions(),
+				fx.Populate(&drivers, &tools),
+			)
 
 			// Assert
 			if tt.wantErr != nil {
@@ -52,9 +60,11 @@ func TestNewFxOptions(t *testing.T) {
 				return
 			}
 			require.NoError(t, app.Err())
-			d, err := drivers(openState(t))
+			s := openState(t)
+			d, err := drivers(s)
 			require.NoError(t, err)
 			tt.want(t, d)
+			assert.IsType(t, &toolkit{}, tools(workspace.New(s, workspace.Options{}), s, s, d))
 		})
 	}
 }

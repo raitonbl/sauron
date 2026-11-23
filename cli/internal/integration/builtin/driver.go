@@ -22,6 +22,7 @@ type DriverFactory func(service.CIState) (Driver, error)
 type Driver interface {
 	service.Engine
 	service.Repository
+	service.ArtifactSource
 	// Cleanup undoes what the scenario created on the services, the last first. Branches
 	// and runs are always undone; the merge requests only when opts asks for them. An
 	// undo that fails does not stop the others; their errors are joined.
@@ -37,6 +38,7 @@ type cleanableRepository interface {
 // cleanableEngine is a provider's Engine, which undoes what it created.
 type cleanableEngine interface {
 	service.Engine
+	service.ArtifactSource
 	Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error
 }
 
@@ -69,7 +71,7 @@ func newDriverFactory(cfg config.Configuration, hc *http.Client) (DriverFactory,
 			return nil, err
 		}
 		repository = func(s service.CIState) cleanableRepository { return github.NewRepository(client, s) }
-		ci = func(s service.CIState) Driver { return github.NewCI(client, s) }
+		ci = func(s service.CIState) Driver { return github.NewCI(client, hc, s) }
 	case "":
 		return nil, ErrNoRepository
 	default:

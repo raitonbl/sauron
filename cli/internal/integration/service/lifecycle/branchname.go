@@ -19,7 +19,7 @@ const suffixLength = 8
 const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
 
 // branchName returns a new branch name that g matches, for `a new branch matching
-// {glob}`: each `*` becomes a random run of letters and digits, and each `?` one
+// "{glob}"`: each `*` becomes a random run of letters and digits, and each `?` one
 // random letter or digit. "release/*" gives, for example, "release/k3x9q2mf". The name
 // is random so that two runs do not collide.
 func branchName(g step.Glob) (string, error) {

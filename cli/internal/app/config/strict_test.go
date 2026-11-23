@@ -32,6 +32,14 @@ func TestCheckSpec(t *testing.T) {
 		{name: "a number for text", spec: map[string]any{"repository": map[string]any{"url": 7}}, wantErr: "'repository.url' expected type 'string', got unconvertible type 'int'"},
 		{name: "a fraction for an integer", spec: map[string]any{"execution": map[string]any{"concurrency": 2.5}}, wantErr: "'execution.concurrency' 2.5 is not an integer"},
 		{name: "a number for a duration", spec: map[string]any{"execution": map[string]any{"scenario_timeout": 30}}, wantErr: "'execution.scenario_timeout' expected a duration written as text, such as 30m, got 30"},
+		{name: "a size written as text", spec: map[string]any{"archive": map[string]any{"max_extracted_size": "2GiB"}}},
+		{name: "a number for a size", spec: map[string]any{"http": map[string]any{"download": map[string]any{"max_size": 1024}}}, wantErr: "'http.download.max_size' expected a size written as text, such as 1GiB, got 1024"},
+		{name: "a server named with lower case, digits and _", spec: map[string]any{"http": map[string]any{"servers": map[string]any{"nexus_local2": map[string]any{"url": "https://nexus.local"}}}}},
+		{name: "a server named by its host", spec: map[string]any{"http": map[string]any{"servers": map[string]any{"nexus.local": map[string]any{"url": "https://nexus.local"}}}}, wantErr: `http.servers "nexus.local": a server's name holds only lower case letters, digits and _, starting with a letter, such as nexus_local`},
+		{name: "a server named with a dash", spec: map[string]any{"http": map[string]any{"servers": map[string]any{"my-nexus": map[string]any{"url": "https://nexus.local"}}}}, wantErr: `such as my_nexus`},
+		{name: "a server named in upper case", spec: map[string]any{"http": map[string]any{"servers": map[string]any{"Nexus": map[string]any{"url": "https://nexus.local"}}}}, wantErr: `such as nexus`},
+		{name: "a server named from a digit", spec: map[string]any{"http": map[string]any{"servers": map[string]any{"1nexus": map[string]any{"url": "https://nexus.local"}}}}, wantErr: `such as server_1nexus`},
+		{name: "a scalar for no_proxy", spec: map[string]any{"http": map[string]any{"proxy": map[string]any{"no_proxy": "a"}}}, wantErr: "'http.proxy.no_proxy' source data must be an array or slice, got string"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -104,6 +112,35 @@ func TestDurationText(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
 			got, err := durationText(reflect.TypeOf(tt.data), tt.to, tt.data)
+
+			// Assert
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestSizeText(t *testing.T) {
+	tests := []struct {
+		name    string
+		to      reflect.Type
+		data    any
+		want    any
+		wantErr string
+	}{
+		{name: "text is a size", to: reflect.TypeFor[Size](), data: "1KiB", want: Size(1024)},
+		{name: "a number is not", to: reflect.TypeFor[Size](), data: 1024, wantErr: "expected a size written as text, such as 1GiB, got 1024"},
+		{name: "text that is not a size", to: reflect.TypeFor[Size](), data: "big", wantErr: `"big" is not a size`},
+		{name: "another type is left alone", to: reflect.TypeFor[int64](), data: 30, want: 30},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got, err := sizeText(reflect.TypeOf(tt.data), tt.to, tt.data)
 
 			// Assert
 			if tt.wantErr != "" {

@@ -99,3 +99,39 @@ func TestCheckCustomName(t *testing.T) {
 		})
 	}
 }
+
+func TestQuotable(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{name: "string", want: true},
+		{name: "url", want: true},
+		{name: "glob", want: true},
+		{name: "regexp", want: true},
+		{name: "[]string", want: true},
+		{name: "status"},
+		{name: "enum"},
+		{name: "int"},
+		{name: "float"},
+		{name: "bool"},
+		{name: "duration"},
+		{name: "date"},
+		{name: "timestamp"},
+		{name: "size"},
+		{name: "[]int"},
+		{name: "[]float"},
+		{name: "[]bool"},
+		{name: Custom},
+		{name: "unknown"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got := Quotable(tt.name)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

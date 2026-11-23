@@ -17,8 +17,8 @@ var (
 
 var key = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// validKey returns ErrKey, naming k, unless k can be read as {{ .Values.k }}.
-func validKey(k string) error {
+// CheckKey returns ErrKey, naming k, unless k can be read as {{ .Values.k }} or {{ .Files.k }}.
+func CheckKey(k string) error {
 	if !key.MatchString(k) {
 		return fmt.Errorf("%w: %q", ErrKey, k)
 	}

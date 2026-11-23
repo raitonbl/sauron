@@ -48,6 +48,15 @@ func asJSON(t *testing.T, doc any) any {
 	return v
 }
 
+// asEmbedded is s as the page's embedded document writes it: a JSON string's content,
+// with / escaped.
+func asEmbedded(t *testing.T, s string) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	require.NoError(t, err)
+	return strings.ReplaceAll(string(b[1:len(b)-1]), "/", `\/`)
+}
+
 func TestRender(t *testing.T) {
 	doc := sample(t)
 	hostile := map[string]any{
@@ -70,7 +79,7 @@ func TestRender(t *testing.T) {
 				assert.NotRegexp(t, `(?i)https?://`, page)
 				assert.NotRegexp(t, `(?i)<link|\ssrc=|@import|[^a-z]url\(`, page)
 				for _, s := range doc.Spec.Sentences {
-					assert.Contains(t, page, s.Text)
+					assert.Contains(t, page, asEmbedded(t, s.Text))
 				}
 			},
 		},

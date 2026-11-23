@@ -21,9 +21,9 @@ func Assign(key string, value, out any) error {
 }
 
 // Normalize returns value as Values keep it under key, as Values.Set does: key must
-// pass validKey and value must be a placeholder's value. A list is copied.
+// pass CheckKey and value must be a placeholder's value. A list is copied.
 func Normalize(key string, value any) (any, error) {
-	if err := validKey(key); err != nil {
+	if err := CheckKey(key); err != nil {
 		return nil, err
 	}
 	v, err := Value(value)

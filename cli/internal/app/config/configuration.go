@@ -19,6 +19,9 @@ type Configuration struct {
 	// Types are the custom placeholder types, by name, which plugins' sentences use.
 	Types map[string]Type `mapstructure:"types"`
 	Log   Log             `mapstructure:"log"`
+	// HTTP and Archive hold credentials and limits; neither is public.
+	HTTP    HTTP    `mapstructure:"http"`
+	Archive Archive `mapstructure:"archive"`
 }
 
 // Execution is how every scenario is executed: how long it may run and what it leaves

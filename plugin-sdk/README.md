@@ -25,14 +25,14 @@ What each holds:
   - `Request.Input.Files` (`*extension.Files`, a `step.Files`) carries the scenario's files by path, never their content, and its folder (`Dir`). An operation reads a file at its path, and writes one in `Dir` before naming it with `SetFile` (a path absolute or relative to `Dir`, and inside it); its `SetFile`/`UnsetFile`, then its `Response.FileChanges`, travel back in order, after the values' changes. Sauron removes the folder, and every file in it, once the scenario ends.
   - `SettingError` names a setting the Factory rejects; `HTTPClient` is an HTTP client that propagates the trace.
   - It re-exports the step types a plugin needs (`Glob`, `Table`, `DocString`, `Date`, `Size`).
-- **`plugin-sdk/step`** is what a step works with: the value types (`Table` with `Read`, `DocString`, `Glob` with `ParseGlob`/`Match`, `Date`, `Size`), `Convert`/`Value`, and the run so far (`GitRef`, `Workflow`, `MergeRequest`, `Event*`, the `Values` interface with `Assign`/`Normalize`, `ErrNoValue`, `ErrKey`, and the `Files` interface with `ResolveFile`, `ErrNoFile`, `ErrOutsideDir`).
-- **`plugin-sdk/step/expression`** is how a sentence is written: `Parse`/`MustParse`, `Expression{Text, Words, Parameters, Block}`, the parameter types and the Go type each delivers (`Names`, `GoType`), and `Accepts`. An unknown lowercase identifier parses as a custom placeholder (`Parameter{Name: <name>, Type: expression.Custom}`, with a nil `GoType`), and `CheckCustomName` is the rule for its name, which Sauron's configuration uses too ([Custom placeholders](#custom-placeholders)). Sauron and the plugins read sentences with the same lexer; cli builds its regular expressions from the `Words`, and a cli test checks every `expression.Names()` entry against its capture.
+- **`plugin-sdk/step`** is what a step works with: the value types (`Table` with `Read`, `DocString`, `Glob` with `ParseGlob`/`Match`, `Date`, `Size` with `ParseSize`), `Convert`/`Value`, and the run so far (`GitRef`, `Workflow`, `MergeRequest`, `Event*`, the `Values` interface with `Assign`/`Normalize`, `ErrNoValue`, `ErrKey` with `CheckKey`, and the `Files` interface with `ResolveFile`, `ErrNoFile`, `ErrOutsideDir`).
+- **`plugin-sdk/step/expression`** is how a sentence is written: `Parse`/`MustParse`, `Expression{Text, Words, Parameters, Block}`, the parameter types and the Go type each delivers (`Names`, `GoType`), which of them may be quoted (`Quotable`, `Parameter.Quoted`, [Quoting](#quoting)), and `Accepts`. An unknown lowercase identifier parses as a custom placeholder (`Parameter{Name: <name>, Type: expression.Custom}`, with a nil `GoType`), and `CheckCustomName` is the rule for its name, which Sauron's configuration uses too ([Custom placeholders](#custom-placeholders)). Sauron and the plugins read sentences with the same lexer; cli builds its regular expressions from the `Words`, and a cli test checks every `expression.Names()` entry against its capture.
 - **`plugin-sdk/internal/wire`** is the model of an operation call (`Request`, `Response`, `Values`, `Files`, changes) and the full codec, which `extension` and `protocol` both serve; each mapping is round-trip tested there. **`plugin-sdk/internal/relay`** is the plugin side of the trace relay.
 - **`plugin-sdk/pkg/watch`** waits: `Until(ctx, probe)` polls every 5s until the probe is done or fails, or the ctx deadline passes (`ErrExpired`); a ctx with no deadline is refused. `Await`/`Check`/`NotYet` build on it.
 
 ## A minimal plugin
 
-One sentence, `the greeting {string} should be polite`, checked by one operation, with one required setting:
+One sentence, `the greeting "{string}" should be polite`, checked by one operation, with one required setting:
 
 ```go
 package main
@@ -54,7 +54,7 @@ type factory struct{}
 
 func (factory) Capabilities() []extension.Capability {
 	return []extension.Capability{{
-		Expression:  expression.MustParse(`the greeting {string} should be polite`),
+		Expression:  expression.MustParse(`the greeting "{string}" should be polite`),
 		Operation:   "/" + service + "/GreetingShouldBePolite",
 		Description: "Checks the greeting starts with the configured salutation.",
 		Example:     `the greeting "Good morning, Ada" should be polite`,
@@ -113,6 +113,20 @@ func main() {
 - `Example` is a step that matches the sentence, as written in a scenario without its keyword; a block sentence's example ends with the colon, and its block follows on the next lines, indented by two spaces.
 - Both are optional on the wire (fields 3 and 4 of the proto `Expression`), but without them the sentence shows empty in `sauron vocabulary`.
 - A plugin's sentences are always listed with the keyword `Then`: a plugin checks, it does not act.
+
+### Quoting
+
+The sentence decides whether a value is written between quotes, not its type:
+
+```go
+expression.MustParse(`the image "{string}" should be at most {size}`) // the image "alpine" should be at most 512MiB
+expression.MustParse(`the tag {string} is pushed`)                    // the tag v1.2.0 is pushed
+```
+
+- **Quotes directly around a placeholder** belong to it: `Parse` strips them from the `Words` and sets `Parameter.Quoted`. A quote on one side only, or away from a placeholder, stays in the words, and a backslash escapes nothing in a declaration. A quote that closes one placeholder cannot open the next.
+- **Only the text types may be quoted:** `{string}`, `{url}`, `{glob}`, `{regexp}` and `{[]string}` (`Quotable`). `"{int}"`, `"{duration}"`, `"{bool}"`, `"{status}"`, `"{enum:…}"`, `"{size}"`, `"{[]int}"` and the like fail `Parse` with `cannot be quoted`.
+- **A custom placeholder** may be written either way; Sauron, which knows its type, refuses a quoted one whose type is not text.
+- **The pattern on the wire** is the declaration as written, quotes included, and Sauron parses it with the same `Parse`, so no field carries `Quoted`.
 
 ### Custom placeholders
 
