@@ -1,0 +1,166 @@
+package builtin
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
+)
+
+var errNoRun = errors.New("builtin: nothing has run yet")
+
+// javaOf is $JAVA_HOME/bin/java when the runs are passed JAVA_HOME, else java on PATH.
+func javaOf(cfg config.Commands) string {
+	if home := os.Getenv("JAVA_HOME"); home != "" && slices.Contains(cfg.Environment, "JAVA_HOME") {
+		return filepath.Join(home, "bin", "java")
+	}
+	return "java"
+}
+
+// record makes res the last result; a run that failed leaves none.
+func (t *toolkit) record(ctx context.Context, res service.RunResult, err error) (context.Context, error) {
+	t.last = nil
+	if err != nil {
+		return ctx, err
+	}
+	t.last = &res
+	return ctx, nil
+}
+
+// runLocal runs path in a new empty folder of the scenario's.
+func (t *toolkit) runLocal(ctx context.Context, path string, args []string) (context.Context, error) {
+	if t.files.Dir() == "" {
+		return ctx, workspace.ErrNoDir
+	}
+	dir, err := os.MkdirTemp(t.files.Dir(), "run-*")
+	if err != nil {
+		return ctx, fmt.Errorf("builtin: run folder: %w", err)
+	}
+	res, err := t.runner.Run(ctx, service.Command{Path: path, Args: args, Dir: dir})
+	return t.record(ctx, res, err)
+}
+
+// scenarioFile is the absolute path of the file alias, as a run's folder is another.
+func (t *toolkit) scenarioFile(alias string) (string, error) {
+	p, err := t.files.GetFile(alias)
+	if err != nil {
+		return "", err
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", fmt.Errorf("builtin: file %s: %w", alias, err)
+	}
+	return abs, nil
+}
+
+// FileIsRun makes the scenario's file executable by its owner first.
+func (t *toolkit) FileIsRun(ctx context.Context, file string, args []string) (context.Context, error) {
+	p, err := t.scenarioFile(file)
+	if err != nil {
+		return ctx, err
+	}
+	info, err := os.Stat(p)
+	if err == nil {
+		err = os.Chmod(p, info.Mode().Perm()|0o100)
+	}
+	if err != nil {
+		return ctx, fmt.Errorf("builtin: file %s: %w", file, err)
+	}
+	return t.runLocal(ctx, p, args)
+}
+
+func (t *toolkit) JarIsRun(ctx context.Context, jar string, args []string) (context.Context, error) {
+	p, err := t.scenarioFile(jar)
+	if err != nil {
+		return ctx, err
+	}
+	return t.runLocal(ctx, t.java, append([]string{"-jar", p}, args...))
+}
+
+func (t *toolkit) lastResult() (service.RunResult, error) {
+	if t.last == nil {
+		return service.RunResult{}, errNoRun
+	}
+	return *t.last, nil
+}
+
+func (t *toolkit) ExitCodeShouldBe(_ context.Context, code int) error {
+	res, err := t.lastResult()
+	if err != nil {
+		return err
+	}
+	if res.ExitCode != code {
+		return fmt.Errorf("%w: the exit code is %d, not %d", expect.ErrNotMet, res.ExitCode, code)
+	}
+	return nil
+}
+
+func (t *toolkit) onOutput(check textCheck) error {
+	res, err := t.lastResult()
+	if err != nil {
+		return err
+	}
+	return checkText("the output", res.Stdout, check)
+}
+
+func (t *toolkit) onErrorOutput(check textCheck) error {
+	res, err := t.lastResult()
+	if err != nil {
+		return err
+	}
+	return checkText("the error output", res.Stderr, check)
+}
+
+func (t *toolkit) OutputShouldContain(_ context.Context, text string) error {
+	return t.onOutput(contains(text))
+}
+
+func (t *toolkit) OutputShouldNotContain(_ context.Context, text string) error {
+	return t.onOutput(notContains(text))
+}
+
+func (t *toolkit) OutputShouldMatch(_ context.Context, re *regexp.Regexp) error {
+	return t.onOutput(matches(re))
+}
+
+func (t *toolkit) OutputShouldNotMatch(_ context.Context, re *regexp.Regexp) error {
+	return t.onOutput(notMatches(re))
+}
+
+func (t *toolkit) ErrorOutputShouldContain(_ context.Context, text string) error {
+	return t.onErrorOutput(contains(text))
+}
+
+func (t *toolkit) ErrorOutputShouldNotContain(_ context.Context, text string) error {
+	return t.onErrorOutput(notContains(text))
+}
+
+func (t *toolkit) ErrorOutputShouldMatch(_ context.Context, re *regexp.Regexp) error {
+	return t.onErrorOutput(matches(re))
+}
+
+func (t *toolkit) ErrorOutputShouldNotMatch(_ context.Context, re *regexp.Regexp) error {
+	return t.onErrorOutput(notMatches(re))
+}
+
+func (t *toolkit) ContainerIsRun(ctx context.Context, alias, image string, args []string) (context.Context, error) {
+	res, err := t.containers.Run(ctx, alias, image, args)
+	return t.record(ctx, res, err)
+}
+
+func (t *toolkit) ContainerIsStarted(ctx context.Context, alias, image string) (context.Context, error) {
+	return ctx, t.containers.Start(ctx, alias, image)
+}
+
+func (t *toolkit) ContainerRuns(ctx context.Context, alias string, args []string) (context.Context, error) {
+	res, err := t.containers.Exec(ctx, alias, args)
+	return t.record(ctx, res, err)
+}
