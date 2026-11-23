@@ -1,36 +1,73 @@
-// Package tar is the archive format of tar files, as written by every tar that uses the
-// ustar or pax layout. A gzip around it is the gzip format's to open.
+// Package tar is the archive format of tar files: v7, ustar, pax and GNU, and the only
+// tar reader. A compression around it is builtin/archive/codecs' to open.
 package tar
 
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"io/fs"
+	"strconv"
+	"strings"
 
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive"
 )
 
 const (
-	magicOffset = 257
-	magic       = "ustar"
+	blockSize      = 512
+	magicOffset    = 257
+	magic          = "ustar"
+	checksumOffset = 148
+	checksumSize   = 8
 )
 
 type Format struct{}
 
 func (Format) Name() string { return "tar" }
 
-func (Format) Detect(head []byte) bool {
-	return len(head) >= magicOffset+len(magic) &&
-		bytes.HasPrefix(head[magicOffset:], []byte(magic))
+// Detect accepts a ustar or GNU magic, else a first block that is a v7 header, known by
+// its checksum, or all zeros, which is an empty tar.
+func (Format) Detect(_ context.Context, head []byte) bool {
+	if len(head) >= magicOffset+len(magic) && bytes.HasPrefix(head[magicOffset:], []byte(magic)) {
+		return true
+	}
+	if len(head) < blockSize {
+		return false
+	}
+	block := head[:blockSize]
+	return bytes.Equal(block, make([]byte, blockSize)) || validChecksum(block)
 }
 
-func (f Format) Open(r io.ReaderAt, size int64, _ int64) (archive.Reader, error) {
-	return f.OpenStream(io.NewSectionReader(r, 0, size))
+// validChecksum is whether the header's checksum field matches its bytes, summed as
+// unsigned or as signed bytes, as archive/tar accepts either.
+func validChecksum(block []byte) bool {
+	field := strings.Trim(string(block[checksumOffset:checksumOffset+checksumSize]), " \x00")
+	want, err := strconv.ParseInt(field, 8, 64)
+	if err != nil {
+		return false
+	}
+	var unsigned, signed int64
+	for i, c := range block {
+		if i >= checksumOffset && i < checksumOffset+checksumSize {
+			c = ' '
+		}
+		unsigned += int64(c)
+		signed += int64(c)
+		if c >= 0x80 {
+			signed -= 0x100
+		}
+	}
+	return want == unsigned || want == signed
 }
 
-func (Format) OpenStream(r io.Reader) (archive.Reader, error) {
+func (f Format) Open(ctx context.Context, r io.ReaderAt, size int64, budget *archive.Budget) (archive.Reader, error) {
+	return f.OpenStream(ctx, io.NewSectionReader(r, 0, size), budget)
+}
+
+// OpenStream inflates nothing, so it leaves the budget to the engine's reads.
+func (Format) OpenStream(_ context.Context, r io.Reader, _ *archive.Budget) (archive.Reader, error) {
 	return reader{r: tar.NewReader(r)}, nil
 }
 
@@ -61,7 +98,7 @@ func (reader) Close() error { return nil }
 func mode(h *tar.Header) fs.FileMode {
 	perm := fs.FileMode(h.Mode).Perm() //nolint:gosec // permission bits only
 	switch h.Typeflag {
-	case tar.TypeReg, tar.TypeCont:
+	case tar.TypeReg, tar.TypeCont, tar.TypeGNUSparse:
 		return perm
 	case tar.TypeDir:
 		return fs.ModeDir | perm

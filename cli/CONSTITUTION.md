@@ -16,6 +16,7 @@ depguard enforces these in `cli`:
 - **`service/**`** (the contracts and their building blocks, `lifecycle`, `expect` and `workspace`) never imports the integration root, `builtin`, `plugin` or `runtime`: a service sees shared values only through the roles declared in `service`.
 - **`builtin/**`** never imports the integration root or `plugin`, and, outside its tests, never imports `runtime`.
 - **The built-in tools and the providers never see each other.** The tools (`builtin/http`, `builtin/checksum`, `builtin/archive/**`) never import a provider (`builtin/github`, `gitlab`, `argo`), nor a provider a tool: they meet only in `builtin/toolkit.go`, the providers through `service.ArtifactSource`.
+- **`github.com/mholt/archives`**, and the decoders it is configured with (`github.com/klauspost/compress`, `github.com/mikelolasagasti/xz`, `github.com/ulikunitz/xz`), are imported only by `builtin/archive/codecs`: every call to them stays behind its `Codec`s.
 - **`plugin/**`** never imports `service` or `builtin`: extensions are not providers.
 - **`runtime/**`** never imports the integration root, `service`, `builtin` or `plugin`. What is service-specific (the decoders, the resolver, the step scope) is injected by the initializer.
 - **testify** only in `_test.go` files and `**/mock/**`.
@@ -65,7 +66,7 @@ These are not enforced by a tool, but are rules all the same:
   - the handler (`run`, `validate`, `vocabulary`) receives the build and the loaded configuration, and calls `app.Execute` with the sub-function, adding its use case and, for the commands that read scenarios, the service layer (`service.NewFxOptions()`);
   - the sub-function (`runWith`, `validateWith`, `vocabularyWith`) receives the use case and prints its result.
 - **One use-case contract:** `usecase.UseCase[R, O any]` with `Execute(ctx, R) (O, error)`. `internal/usecase` is one flat package: its files are split by role, like every other package: `api.go` the contract, `types.go` every use case's `<Name>Request`/`<Name>Result` (and the vocabulary document's types), `fx.go` every `New<Name>FxOptions`, and `<name>_use_case.go` each implementation with its `New<Name>UseCase` returning `UseCase[<Name>Request, *<Name>Result]`; tests mirror them. Every name carries its use case's prefix.
-- **Only `cmd/main.go` exits**, and only it builds the root context (forbidigo bans `os.Exit` and `context.Background` elsewhere outside tests).
+- **Only `cmd/main.go` exits**, and only it builds the root context (forbidigo bans `os.Exit`, `context.Background` and `context.TODO` everywhere else, tests included). Everything below takes the caller's ctx, down to the libraries that accept one; a test takes `t.Context()`. A test binary that serves as a plugin does so from a test too: its `TestMain` runs only `TestServePlugin` when it finds go-plugin's magic cookie, and that test serves on its `t.Context()`.
 
 ## Language and binding
 

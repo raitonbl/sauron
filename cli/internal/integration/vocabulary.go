@@ -563,7 +563,7 @@ var (
 	sentenceArchiveShouldContainEntry = sentence{
 		text:        `archive "{string}" should contain "{string}"`,
 		keyword:     keywordThen,
-		description: "Checks the zip archive, a scenario file named by its alias, has a file entry with exactly the path. Directory entries are ignored, and an archive with an entry that leaves it (.., an absolute path, a symbolic link) is refused.",
+		description: "Checks the archive, a scenario file named by its alias, has a file entry with exactly the path. The format is detected from the file's bytes: zip (and so jar, war, ear, apk and the rest of the zip family, even behind a prefix), and tar, plain or compressed with gzip, zstd, xz, bzip2, lz4, snappy, MinLZ or brotli (brotli has no magic number: when its first bytes do not show it, as incompressible content's do not, only a file named *.br is taken for it); a compressed file that holds no tar is one entry. Directory entries are ignored, and an archive with an entry that leaves it (.., an absolute path) or that is a symbolic link, a hard link, a device or a named pipe is refused.",
 		example:     `archive "app" should contain "bin/app"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveShouldContainEntry) },
 	}
@@ -571,7 +571,7 @@ var (
 	sentenceArchiveShouldNotContainEntry = sentence{
 		text:        `archive "{string}" should not contain "{string}"`,
 		keyword:     keywordThen,
-		description: "Checks the zip archive, a scenario file named by its alias, has no file entry with the path.",
+		description: "Checks the archive, a scenario file named by its alias, has no file entry with the path.",
 		example:     `archive "app" should not contain ".env"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveShouldNotContainEntry) },
 	}
@@ -580,7 +580,7 @@ var (
 		text:        `archive "{string}" should contain {table}`,
 		keyword:     keywordThen,
 		table:       service.EntriesTable,
-		description: "Checks each row of the table matches at least one file entry of the zip archive: one whose path the entry glob matches and, when the cells are filled, with that size and sha256. Only entry is required; directory entries are ignored, and archive.max_entries and archive.max_extracted_size bound what is read.",
+		description: "Checks each row of the table matches at least one file entry of the archive: one whose path the entry glob matches and, when the cells are filled, with that size and sha256. Only entry is required; directory entries are ignored, and archive.max_entries and archive.max_extracted_size bound what is read.",
 		example: `archive "app" should contain:
   | entry          | size  |
   | bin/app        | 12MiB |
@@ -592,7 +592,7 @@ var (
 		text:        `archive "{string}" should contain exactly {table}`,
 		keyword:     keywordThen,
 		table:       service.EntriesTable,
-		description: "Checks the zip archive as the entries table does, and fails when a file entry matches no row.",
+		description: "Checks the archive as the entries table does, and fails when a file entry matches no row.",
 		example: `archive "app" should contain exactly:
   | entry     |
   | bin/app   |
@@ -604,7 +604,7 @@ var (
 		text:        `archive "{string}" should not contain {table}`,
 		keyword:     keywordThen,
 		table:       service.EntriesTable,
-		description: "Checks no file entry of the zip archive matches a row of the table.",
+		description: "Checks no file entry of the archive matches a row of the table.",
 		example: `archive "app" should not contain:
   | entry   |
   | **/.env |
@@ -615,7 +615,7 @@ var (
 	sentenceArchiveEntryShouldContain = sentence{
 		text:        `archive "{string}" entry "{string}" should contain "{string}"`,
 		keyword:     keywordThen,
-		description: "Checks the content of the zip archive's entry, read up to archive.max_extracted_size, contains the text.",
+		description: "Checks the content of the archive's entry, read up to archive.max_extracted_size, contains the text.",
 		example:     `archive "app" entry "VERSION" should contain "1.4.0"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryShouldContain) },
 	}
@@ -623,7 +623,7 @@ var (
 	sentenceArchiveEntryShouldNotContain = sentence{
 		text:        `archive "{string}" entry "{string}" should not contain "{string}"`,
 		keyword:     keywordThen,
-		description: "Checks the content of the zip archive's entry does not contain the text.",
+		description: "Checks the content of the archive's entry does not contain the text.",
 		example:     `archive "app" entry "config/app.yaml" should not contain "SNAPSHOT"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryShouldNotContain) },
 	}
@@ -631,7 +631,7 @@ var (
 	sentenceArchiveEntryShouldMatch = sentence{
 		text:        `archive "{string}" entry "{string}" should match "{regexp}"`,
 		keyword:     keywordThen,
-		description: "Checks the content of the zip archive's entry matches the regular expression (Go RE2 syntax).",
+		description: "Checks the content of the archive's entry matches the regular expression (Go RE2 syntax).",
 		example:     `archive "app" entry "VERSION" should match "^\d+\.\d+\.\d+$"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryShouldMatch) },
 	}
@@ -639,7 +639,7 @@ var (
 	sentenceArchiveEntryShouldNotMatch = sentence{
 		text:        `archive "{string}" entry "{string}" should not match "{regexp}"`,
 		keyword:     keywordThen,
-		description: "Checks the content of the zip archive's entry does not match the regular expression (Go RE2 syntax).",
+		description: "Checks the content of the archive's entry does not match the regular expression (Go RE2 syntax).",
 		example:     `archive "app" entry "config/app.yaml" should not match "password: .+"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryShouldNotMatch) },
 	}
@@ -647,7 +647,7 @@ var (
 	sentenceArchiveEntryIsSaved = sentence{
 		text:        `archive "{string}" entry "{string}" is saved as "{string}"`,
 		keyword:     keywordWhen,
-		description: "Saves the content of the zip archive's entry, which must be UTF-8 text no larger than archive.max_extracted_size, as the value, which later steps read as {{ .Values.<name> }}.",
+		description: "Saves the content of the archive's entry, which must be UTF-8 text no larger than archive.max_extracted_size, as the value, which later steps read as {{ .Values.<name> }}.",
 		example:     `archive "app" entry "VERSION" is saved as "appVersion"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryIsSaved) },
 	}
@@ -655,7 +655,7 @@ var (
 	sentenceArchiveEntryIsExtracted = sentence{
 		text:        `archive "{string}" entry "{string}" is extracted as "{string}"`,
 		keyword:     keywordWhen,
-		description: "Extracts the zip archive's entry as a scenario file named by the alias, which later steps, {{ .Files.<alias> }} and plugins use.",
+		description: "Extracts the archive's entry as a scenario file named by the alias, which later steps, {{ .Files.<alias> }} and plugins use.",
 		example:     `archive "app" entry "bin/app" is extracted as "binary"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryIsExtracted) },
 	}
@@ -664,7 +664,7 @@ var (
 		text:        `the file "{url}" downloaded as "{string}" should contain {table}`,
 		keyword:     keywordThen,
 		table:       service.EntriesTable,
-		description: "Downloads the URL as the alias, as the download sentence does and reusing an earlier download, then checks the zip archive as the entries table does.",
+		description: "Downloads the URL as the alias, as the download sentence does and reusing an earlier download, then checks the archive as the entries table does.",
 		example: `the file "https://downloads.example.com/app/1.4.0/app.zip" downloaded as "app" should contain:
   | entry   | size  |
   | bin/app | 12MiB |`,
@@ -675,7 +675,7 @@ var (
 		text:        `the file "{url}" downloaded as "{string}" should contain exactly {table}`,
 		keyword:     keywordThen,
 		table:       service.EntriesTable,
-		description: "Downloads the URL as the alias, as the download sentence does, then checks the zip archive as the exact entries table does.",
+		description: "Downloads the URL as the alias, as the download sentence does, then checks the archive as the exact entries table does.",
 		example: `the file "https://downloads.example.com/app/1.4.0/app.zip" downloaded as "app" should contain exactly:
   | entry     |
   | bin/app   |
@@ -793,7 +793,7 @@ var (
 		text:        `job "{string}" artifact "{string}" should contain {table}`,
 		keyword:     keywordThen,
 		table:       service.EntriesTable,
-		description: "Downloads the file at the path in the job's artifacts on first use, then checks it, a zip archive, as the entries table of an archive does; every member of a matrix job is checked. GitLab only.",
+		description: "Downloads the file at the path in the job's artifacts on first use, then checks it, an archive, as the entries table of an archive does; every member of a matrix job is checked. GitLab only.",
 		example: `job "build" artifact "dist/app.zip" should contain:
   | entry   |
   | bin/app |`,

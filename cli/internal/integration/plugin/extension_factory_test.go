@@ -1,8 +1,8 @@
 package plugin
 
 import (
-	"context"
 	"errors"
+	"flag"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,14 +30,26 @@ const secretEnv = "SAURON_TEST_SECRET"
 // it either: its spans go to Sauron's relay.
 const otelEnv = "OTEL_EXPORTER_OTLP_HEADERS"
 
-// TestMain makes the test binary its own plugin: started by GrpcBasedExtensionFactory, it finds
-// go-plugin's magic cookie and serves servedFactory instead of running the tests.
+// TestMain makes the test binary its own plugin: started by Sauron, it finds go-plugin's
+// magic cookie and runs only TestServePlugin, so the plugin serves on a test's ctx.
 func TestMain(m *testing.M) {
-	if os.Getenv(protocol.Handshake.MagicCookieKey) == protocol.Handshake.MagicCookieValue {
-		_ = extension.Serve(context.Background(), servedFactory(), extension.WithService(registryService, (*registry)(nil)))
-		return
+	if servingPlugin() {
+		flag.Parse()
+		_ = flag.Set("test.run", "^TestServePlugin$")
 	}
 	m.Run()
+}
+
+func servingPlugin() bool {
+	return os.Getenv(protocol.Handshake.MagicCookieKey) == protocol.Handshake.MagicCookieValue
+}
+
+// TestServePlugin is the plugin process, which serves servedFactory; it runs only there.
+func TestServePlugin(t *testing.T) {
+	if !servingPlugin() {
+		t.Skip("only the plugin process serves")
+	}
+	_ = extension.Serve(t.Context(), servedFactory(), extension.WithService(registryService, (*registry)(nil)))
 }
 
 // servedFactory declares one sentence, accepts settings with a url and rejects the

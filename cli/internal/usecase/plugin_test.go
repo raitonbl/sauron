@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"testing"
@@ -45,12 +46,24 @@ func (deployerFactory) New(_ context.Context, c extension.Configuration) (extens
 	return &deployer{}, nil
 }
 
-// TestMain makes the test binary a plugin: started by Sauron, it finds go-plugin's
-// magic cookie and serves the deployer instead of running the tests.
+// TestMain makes the test binary its own plugin: started by Sauron, it finds go-plugin's
+// magic cookie and runs only TestServePlugin, so the plugin serves on a test's ctx.
 func TestMain(m *testing.M) {
-	if os.Getenv(protocol.Handshake.MagicCookieKey) == protocol.Handshake.MagicCookieValue {
-		_ = extension.Serve(context.Background(), deployerFactory{}, extension.WithService(deployerService, (*deployer)(nil)))
-		return
+	if servingPlugin() {
+		flag.Parse()
+		_ = flag.Set("test.run", "^TestServePlugin$")
 	}
 	m.Run()
+}
+
+func servingPlugin() bool {
+	return os.Getenv(protocol.Handshake.MagicCookieKey) == protocol.Handshake.MagicCookieValue
+}
+
+// TestServePlugin is the plugin process, which serves the deployer; it runs only there.
+func TestServePlugin(t *testing.T) {
+	if !servingPlugin() {
+		t.Skip("only the plugin process serves")
+	}
+	_ = extension.Serve(t.Context(), deployerFactory{}, extension.WithService(deployerService, (*deployer)(nil)))
 }

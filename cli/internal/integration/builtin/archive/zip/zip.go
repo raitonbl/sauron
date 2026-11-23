@@ -5,6 +5,7 @@ package zip
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -21,7 +22,7 @@ type Format struct{}
 
 func (Format) Name() string { return "zip" }
 
-func (Format) Detect(head []byte) bool {
+func (Format) Detect(_ context.Context, head []byte) bool {
 	for _, m := range magics {
 		if bytes.HasPrefix(head, m) {
 			return true
@@ -30,13 +31,28 @@ func (Format) Detect(head []byte) bool {
 	return false
 }
 
-func (Format) Open(r io.ReaderAt, size int64, _ int64) (archive.Reader, error) {
+// DetectFile finds the central directory from the end, so a zip behind a prefix, such as
+// an executable jar or a self-extracting zip, is read too.
+func (Format) DetectFile(_ context.Context, r io.ReaderAt, size int64) bool {
+	_, err := newReader(r, size)
+	return err == nil
+}
+
+func (Format) Open(_ context.Context, r io.ReaderAt, size int64, _ *archive.Budget) (archive.Reader, error) {
+	zr, err := newReader(r, size)
+	if err != nil {
+		return nil, err
+	}
+	return reader{zr}, nil
+}
+
+func newReader(r io.ReaderAt, size int64) (*zip.Reader, error) {
 	zr, err := zip.NewReader(r, size)
 	// The engine checks the entries' names, whatever GODEBUG=zipinsecurepath says.
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
 		return nil, fmt.Errorf("%w", err)
 	}
-	return reader{zr}, nil
+	return zr, nil
 }
 
 type reader struct {

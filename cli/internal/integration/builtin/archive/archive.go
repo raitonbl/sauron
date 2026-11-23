@@ -4,6 +4,7 @@ package archive
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -20,8 +21,8 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
 )
 
-// headSize is how many first bytes of an archive the formats detect it on.
-const headSize = 512
+// HeadSize is how many first bytes of an archive the formats detect it on.
+const HeadSize = 512
 
 var (
 	errUnsupported    = errors.New("not a supported archive")
@@ -54,18 +55,27 @@ type Reader interface {
 
 type Format interface {
 	Name() string
-	// Detect is whether head, an archive's first bytes (at most 512), is this format's.
-	Detect(head []byte) bool
+	// Detect is whether head, an archive's first bytes (at most HeadSize), is this
+	// format's.
+	Detect(ctx context.Context, head []byte) bool
 	// Open is the archive's Reader. A format that inflates the archive reads what it
-	// inflates through Limit(stream, limit), so no walk inflates more than limit bytes,
-	// read by the engine or not.
-	Open(r io.ReaderAt, size int64, limit int64) (Reader, error)
+	// inflates through Limit(ctx, stream, budget), so the operation never inflates more
+	// than its budget, read by the engine or not, nor goes on once ctx is done. The engine
+	// bounds what it reads of the entries itself.
+	Open(ctx context.Context, r io.ReaderAt, size int64, budget *Budget) (Reader, error)
 }
 
-// StreamFormat is a Format that can also be read front to back.
+// TailDetector is a Format that can also recognise an archive its head does not show,
+// such as a zip behind a prefix. It is asked only once no format accepts the head.
+type TailDetector interface {
+	DetectFile(ctx context.Context, r io.ReaderAt, size int64) bool
+}
+
+// StreamFormat is a Format that can also be read front to back. What it inflates of r
+// draws on the budget, as in Open.
 type StreamFormat interface {
 	Format
-	OpenStream(r io.Reader) (Reader, error)
+	OpenStream(ctx context.Context, r io.Reader, budget *Budget) (Reader, error)
 }
 
 type Archiver struct {
@@ -78,12 +88,12 @@ func New(limits config.Archive, formats ...Format) *Archiver {
 	return &Archiver{limits: limits, formats: formats}
 }
 
-func (a *Archiver) ShouldContain(path string, entries []service.Entry) error {
-	return a.onFiles(path, entries, func(c *catalogue) error { return c.shouldContain(entries) })
+func (a *Archiver) ShouldContain(ctx context.Context, path string, entries []service.Entry) error {
+	return a.onFiles(ctx, path, entries, func(c *catalogue) error { return c.shouldContain(entries) })
 }
 
-func (a *Archiver) ShouldContainExactly(path string, entries []service.Entry) error {
-	return a.onFiles(path, entries, func(c *catalogue) error {
+func (a *Archiver) ShouldContainExactly(ctx context.Context, path string, entries []service.Entry) error {
+	return a.onFiles(ctx, path, entries, func(c *catalogue) error {
 		if err := c.shouldContain(entries); err != nil {
 			return err
 		}
@@ -91,12 +101,12 @@ func (a *Archiver) ShouldContainExactly(path string, entries []service.Entry) er
 	})
 }
 
-func (a *Archiver) ShouldNotContain(path string, entries []service.Entry) error {
-	return a.onFiles(path, entries, func(c *catalogue) error { return c.shouldNotContain(entries) })
+func (a *Archiver) ShouldNotContain(ctx context.Context, path string, entries []service.Entry) error {
+	return a.onFiles(ctx, path, entries, func(c *catalogue) error { return c.shouldNotContain(entries) })
 }
 
-func (a *Archiver) ShouldContainEntry(path, entry string) error {
-	return a.onFiles(path, nil, func(c *catalogue) error {
+func (a *Archiver) ShouldContainEntry(ctx context.Context, path, entry string) error {
+	return a.onFiles(ctx, path, nil, func(c *catalogue) error {
 		if _, ok := c.index[entry]; !ok {
 			return fmt.Errorf("%w: no entry %q", expect.ErrNotMet, entry)
 		}
@@ -104,8 +114,8 @@ func (a *Archiver) ShouldContainEntry(path, entry string) error {
 	})
 }
 
-func (a *Archiver) ShouldNotContainEntry(path, entry string) error {
-	return a.onFiles(path, nil, func(c *catalogue) error {
+func (a *Archiver) ShouldNotContainEntry(ctx context.Context, path, entry string) error {
+	return a.onFiles(ctx, path, nil, func(c *catalogue) error {
 		if _, ok := c.index[entry]; ok {
 			return fmt.Errorf("%w: has the entry %q", expect.ErrNotMet, entry)
 		}
@@ -114,9 +124,9 @@ func (a *Archiver) ShouldNotContainEntry(path, entry string) error {
 }
 
 // Read is the content of the file entry, capped at archive.max_extracted_size.
-func (a *Archiver) Read(path, entry string) ([]byte, error) {
+func (a *Archiver) Read(ctx context.Context, path, entry string) ([]byte, error) {
 	var content bytes.Buffer
-	if err := a.Extract(path, entry, &content); err != nil {
+	if err := a.Extract(ctx, path, entry, &content); err != nil {
 		return nil, err
 	}
 	return content.Bytes(), nil
@@ -124,11 +134,11 @@ func (a *Archiver) Read(path, entry string) ([]byte, error) {
 
 // Extract writes the content of the file entry to w. A first walk checks every entry and
 // finds the last of that name, so nothing is written from an unsafe archive; a second
-// walk stops at it.
-func (a *Archiver) Extract(path, entry string, w io.Writer) error {
-	return a.open(path, func(src *source) error {
+// walk stops at it. Both walks draw on one budget.
+func (a *Archiver) Extract(ctx context.Context, path, entry string, w io.Writer) error {
+	return a.open(ctx, path, func(src *source) error {
 		target := -1
-		if err := src.walk(func(i int, e Entry, _ io.Reader) error {
+		if err := src.walk(ctx, func(i int, e Entry, _ io.Reader) error {
 			if e.Name == entry {
 				target = i
 			}
@@ -139,7 +149,7 @@ func (a *Archiver) Extract(path, entry string, w io.Writer) error {
 		if target < 0 {
 			return fmt.Errorf("%w: no entry %q", expect.ErrNotMet, entry)
 		}
-		return src.walk(func(i int, e Entry, content io.Reader) error {
+		return src.walk(ctx, func(i int, e Entry, content io.Reader) error {
 			if i != target {
 				return nil
 			}
@@ -154,10 +164,10 @@ func (a *Archiver) Extract(path, entry string, w io.Writer) error {
 // onFiles runs use on the archive's file entries, found in one walk. An entry's content
 // is read, once, only when a row's glob matches it and the row checks its size or
 // digest.
-func (a *Archiver) onFiles(path string, rows []service.Entry, use func(*catalogue) error) error {
-	return a.open(path, func(src *source) error {
+func (a *Archiver) onFiles(ctx context.Context, path string, rows []service.Entry, use func(*catalogue) error) error {
+	return a.open(ctx, path, func(src *source) error {
 		c := &catalogue{index: map[string]int{}}
-		if err := src.walk(func(_ int, e Entry, content io.Reader) error {
+		if err := src.walk(ctx, func(_ int, e Entry, content io.Reader) error {
 			f, err := src.record(e, content, rows)
 			if err == nil {
 				c.add(f)
@@ -170,15 +180,15 @@ func (a *Archiver) onFiles(path string, rows []service.Entry, use func(*catalogu
 	})
 }
 
-// open runs use on the archive at path in its detected format. One call to use draws on
-// one budget of extracted bytes.
-func (a *Archiver) open(path string, use func(*source) error) error {
+// open runs use on the archive at path in its detected format. One call to use, every
+// walk it makes included, draws on one budget of extracted bytes.
+func (a *Archiver) open(ctx context.Context, path string, use func(*source) error) error {
 	f, err := os.Open(path) //nolint:gosec // a scenario file, named by the toolkit
 	if err != nil {
 		return fmt.Errorf("archive: %w", err)
 	}
 	defer func() { _ = f.Close() }()
-	src, err := a.detect(f)
+	src, err := a.detect(ctx, f)
 	if err == nil {
 		err = use(src)
 	}
@@ -188,18 +198,18 @@ func (a *Archiver) open(path string, use func(*source) error) error {
 	return nil
 }
 
-func (a *Archiver) detect(f *os.File) (*source, error) {
+func (a *Archiver) detect(ctx context.Context, f *os.File) (*source, error) {
 	info, err := f.Stat()
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
-	head := make([]byte, headSize)
+	head := make([]byte, HeadSize)
 	n, err := f.ReadAt(head, 0)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("%w", err)
 	}
-	i := slices.IndexFunc(a.formats, func(format Format) bool { return format.Detect(head[:n]) })
-	if i < 0 {
+	format, ok := a.format(ctx, head[:n], f, info.Size())
+	if !ok {
 		names := make([]string, len(a.formats))
 		for j, format := range a.formats {
 			names[j] = format.Name()
@@ -207,10 +217,25 @@ func (a *Archiver) detect(f *os.File) (*source, error) {
 		return nil, fmt.Errorf("%w (%s)", errUnsupported, strings.Join(names, ", "))
 	}
 	return &source{
-		r: f, size: info.Size(), format: a.formats[i], maxEntries: a.limits.MaxEntries,
-		limit: int64(a.limits.MaxExtractedSize), left: int64(a.limits.MaxExtractedSize),
-		limited: a.limits.MaxExtractedSize > 0,
+		r: f, size: info.Size(), format: format, maxEntries: a.limits.MaxEntries,
+		budget: NewBudget(int64(a.limits.MaxExtractedSize)),
 	}, nil
+}
+
+// format is the first format accepting the head, else the first TailDetector accepting
+// the whole file.
+func (a *Archiver) format(ctx context.Context, head []byte, r io.ReaderAt, size int64) (Format, bool) {
+	for _, format := range a.formats {
+		if format.Detect(ctx, head) {
+			return format, true
+		}
+	}
+	for _, format := range a.formats {
+		if t, ok := format.(TailDetector); ok && t.DetectFile(ctx, r, size) {
+			return format, true
+		}
+	}
+	return nil, false
 }
 
 // source is an archive in its format, and what one call has read of it.
@@ -219,23 +244,23 @@ type source struct {
 	size       int64
 	format     Format
 	maxEntries int
-	// limit is how many bytes each walk may inflate, when limited.
-	limit int64
-	// left is how many bytes the call may still extract, when limited.
-	left    int64
-	limited bool
+	budget     *Budget
 }
 
 // walk calls visit with the ordinal and the normalised entry of each file entry, once
-// every entry before it passed the safety rules. visit returning errStop ends the walk.
-func (s *source) walk(visit func(i int, e Entry, content io.Reader) error) error {
-	r, err := s.format.Open(s.r, s.size, s.limit)
+// every entry before it passed the safety rules. visit returning errStop ends the walk,
+// and so does ctx, before the next entry or within an entry's content.
+func (s *source) walk(ctx context.Context, visit func(i int, e Entry, content io.Reader) error) error {
+	r, err := s.format.Open(ctx, s.r, s.size, s.budget)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = r.Close() }()
 	walked := 0
 	err = r.Walk(func(e Entry, content io.Reader) error {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("%w", err)
+		}
 		walked++
 		if s.maxEntries > 0 && walked > s.maxEntries {
 			return fmt.Errorf("%w: at most %d", errTooManyEntries, s.maxEntries)
@@ -248,7 +273,7 @@ func (s *source) walk(visit func(i int, e Entry, content io.Reader) error) error
 			return err
 		}
 		e.Name = name
-		return visit(walked-1, e, content)
+		return visit(walked-1, e, &live{ctx: ctx, r: content})
 	})
 	if errors.Is(err, errStop) {
 		return nil
@@ -310,8 +335,8 @@ func (s *source) record(e Entry, content io.Reader, rows []service.Entry) (file,
 }
 
 func (s *source) copy(w io.Writer, e Entry, content io.Reader) (int64, error) {
-	if s.limited {
-		content = &capped{r: content, left: &s.left}
+	if s.budget != nil {
+		content = &capped{r: content, left: &s.budget.read}
 	}
 	n, err := io.Copy(w, content)
 	if err != nil {
@@ -401,13 +426,46 @@ func describe(e service.Entry) string {
 	return s
 }
 
-// Limit is r failing once more than n bytes are read from it; n of zero or less is no
-// limit.
-func Limit(r io.Reader, n int64) io.Reader {
+// Budget is the bytes one operation may still extract, shared by every walk it makes.
+// A nil Budget is no limit.
+type Budget struct {
+	// inflated is what formats may still inflate through Limit.
+	inflated int64
+	// read is what the engine may still read of the entries. It is counted apart from
+	// inflated: most of these bytes were inflated already, but a format can also make up
+	// bytes it never inflates, as a tar's sparse holes.
+	read int64
+}
+
+// NewBudget is a budget of n bytes; n of zero or less is no limit.
+func NewBudget(n int64) *Budget {
 	if n <= 0 {
+		return nil
+	}
+	return &Budget{inflated: n, read: n}
+}
+
+// Limit is r drawing on the budget, failing once it is spent or ctx is done, so a
+// cancelled step also stops what a format inflates and skips.
+func Limit(ctx context.Context, r io.Reader, b *Budget) io.Reader {
+	r = &live{ctx: ctx, r: r}
+	if b == nil {
 		return r
 	}
-	return &capped{r: r, left: &n}
+	return &capped{r: r, left: &b.inflated}
+}
+
+// live fails once ctx is done, checked before each read.
+type live struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (l *live) Read(p []byte) (int, error) {
+	if err := l.ctx.Err(); err != nil {
+		return 0, fmt.Errorf("%w", err)
+	}
+	return l.r.Read(p) //nolint:wrapcheck // io.Copy relies on io.EOF unwrapped
 }
 
 // capped fails once more than left bytes are read, so the limit holds whatever the

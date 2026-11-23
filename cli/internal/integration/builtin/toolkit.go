@@ -20,7 +20,7 @@ import (
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive/gzip"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive/codecs"
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive/tar"
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive/zip"
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/checksum"
@@ -62,13 +62,13 @@ type hasher interface {
 
 // archiver is builtin/archive.
 type archiver interface {
-	ShouldContain(path string, entries []service.Entry) error
-	ShouldContainExactly(path string, entries []service.Entry) error
-	ShouldNotContain(path string, entries []service.Entry) error
-	ShouldContainEntry(path, entry string) error
-	ShouldNotContainEntry(path, entry string) error
-	Read(path, entry string) ([]byte, error)
-	Extract(path, entry string, w io.Writer) error
+	ShouldContain(ctx context.Context, path string, entries []service.Entry) error
+	ShouldContainExactly(ctx context.Context, path string, entries []service.Entry) error
+	ShouldNotContain(ctx context.Context, path string, entries []service.Entry) error
+	ShouldContainEntry(ctx context.Context, path, entry string) error
+	ShouldNotContainEntry(ctx context.Context, path, entry string) error
+	Read(ctx context.Context, path, entry string) ([]byte, error)
+	Extract(ctx context.Context, path, entry string, w io.Writer) error
 }
 
 // newToolkitFactory builds the tools once; each scenario's Toolkit shares them.
@@ -77,11 +77,20 @@ func newToolkitFactory(cfg config.Configuration, hc *nethttp.Client, fs afero.Fs
 	if err != nil {
 		return nil, err
 	}
-	h, a := checksum.New(), archive.New(cfg.Archive, zip.Format{}, gzip.New(tar.Format{}), tar.Format{})
+	h, a := checksum.New(), newArchiver(cfg.Archive)
 	maxSize := int64(cfg.HTTP.Download.MaxSize)
 	return func(ws *workspace.Workspace, files service.FileState, values service.ValueState, source service.ArtifactSource) Toolkit {
 		return &toolkit{downloader: d, hasher: h, archiver: a, maxSize: maxSize, ws: ws, files: files, values: values, source: source}
 	}, nil
+}
+
+// newArchiver detects zip, tar, then each compression of a tar or of one file.
+func newArchiver(limits config.Archive) *archive.Archiver {
+	formats := []archive.Format{zip.Format{}, tar.Format{}, codecs.New(codecs.Gzip{}, tar.Format{})}
+	for _, c := range codecs.Library() {
+		formats = append(formats, codecs.New(c, tar.Format{}))
+	}
+	return archive.New(limits, formats...)
 }
 
 type toolkit struct {
@@ -166,30 +175,30 @@ func (t *toolkit) ChecksumIsSaved(ctx context.Context, alg service.Algorithm, fi
 	})
 }
 
-func (t *toolkit) ArchiveShouldContainEntry(_ context.Context, archive, entry string) error {
-	return t.onFile(archive, func(p string) error { return t.archiver.ShouldContainEntry(p, entry) })
+func (t *toolkit) ArchiveShouldContainEntry(ctx context.Context, archive, entry string) error {
+	return t.onFile(archive, func(p string) error { return t.archiver.ShouldContainEntry(ctx, p, entry) })
 }
 
-func (t *toolkit) ArchiveShouldNotContainEntry(_ context.Context, archive, entry string) error {
-	return t.onFile(archive, func(p string) error { return t.archiver.ShouldNotContainEntry(p, entry) })
+func (t *toolkit) ArchiveShouldNotContainEntry(ctx context.Context, archive, entry string) error {
+	return t.onFile(archive, func(p string) error { return t.archiver.ShouldNotContainEntry(ctx, p, entry) })
 }
 
-func (t *toolkit) ArchiveShouldContain(_ context.Context, archive string, entries []service.Entry) error {
-	return t.onFile(archive, func(p string) error { return t.archiver.ShouldContain(p, entries) })
+func (t *toolkit) ArchiveShouldContain(ctx context.Context, archive string, entries []service.Entry) error {
+	return t.onFile(archive, func(p string) error { return t.archiver.ShouldContain(ctx, p, entries) })
 }
 
-func (t *toolkit) ArchiveShouldContainExactly(_ context.Context, archive string, entries []service.Entry) error {
-	return t.onFile(archive, func(p string) error { return t.archiver.ShouldContainExactly(p, entries) })
+func (t *toolkit) ArchiveShouldContainExactly(ctx context.Context, archive string, entries []service.Entry) error {
+	return t.onFile(archive, func(p string) error { return t.archiver.ShouldContainExactly(ctx, p, entries) })
 }
 
-func (t *toolkit) ArchiveShouldNotContain(_ context.Context, archive string, entries []service.Entry) error {
-	return t.onFile(archive, func(p string) error { return t.archiver.ShouldNotContain(p, entries) })
+func (t *toolkit) ArchiveShouldNotContain(ctx context.Context, archive string, entries []service.Entry) error {
+	return t.onFile(archive, func(p string) error { return t.archiver.ShouldNotContain(ctx, p, entries) })
 }
 
 // onEntry checks the content of entry; a failed check says what the entry fails to do.
-func (t *toolkit) onEntry(archive, entry string, fails func(content []byte) string) error {
+func (t *toolkit) onEntry(ctx context.Context, archive, entry string, fails func(content []byte) string) error {
 	return t.onFile(archive, func(p string) error {
-		content, err := t.archiver.Read(p, entry)
+		content, err := t.archiver.Read(ctx, p, entry)
 		if err != nil {
 			return err
 		}
@@ -200,8 +209,8 @@ func (t *toolkit) onEntry(archive, entry string, fails func(content []byte) stri
 	})
 }
 
-func (t *toolkit) ArchiveEntryShouldContain(_ context.Context, archive, entry, text string) error {
-	return t.onEntry(archive, entry, func(content []byte) string {
+func (t *toolkit) ArchiveEntryShouldContain(ctx context.Context, archive, entry, text string) error {
+	return t.onEntry(ctx, archive, entry, func(content []byte) string {
 		if bytes.Contains(content, []byte(text)) {
 			return ""
 		}
@@ -209,8 +218,8 @@ func (t *toolkit) ArchiveEntryShouldContain(_ context.Context, archive, entry, t
 	})
 }
 
-func (t *toolkit) ArchiveEntryShouldNotContain(_ context.Context, archive, entry, text string) error {
-	return t.onEntry(archive, entry, func(content []byte) string {
+func (t *toolkit) ArchiveEntryShouldNotContain(ctx context.Context, archive, entry, text string) error {
+	return t.onEntry(ctx, archive, entry, func(content []byte) string {
 		if !bytes.Contains(content, []byte(text)) {
 			return ""
 		}
@@ -218,8 +227,8 @@ func (t *toolkit) ArchiveEntryShouldNotContain(_ context.Context, archive, entry
 	})
 }
 
-func (t *toolkit) ArchiveEntryShouldMatch(_ context.Context, archive, entry string, re *regexp.Regexp) error {
-	return t.onEntry(archive, entry, func(content []byte) string {
+func (t *toolkit) ArchiveEntryShouldMatch(ctx context.Context, archive, entry string, re *regexp.Regexp) error {
+	return t.onEntry(ctx, archive, entry, func(content []byte) string {
 		if re.Match(content) {
 			return ""
 		}
@@ -227,8 +236,8 @@ func (t *toolkit) ArchiveEntryShouldMatch(_ context.Context, archive, entry stri
 	})
 }
 
-func (t *toolkit) ArchiveEntryShouldNotMatch(_ context.Context, archive, entry string, re *regexp.Regexp) error {
-	return t.onEntry(archive, entry, func(content []byte) string {
+func (t *toolkit) ArchiveEntryShouldNotMatch(ctx context.Context, archive, entry string, re *regexp.Regexp) error {
+	return t.onEntry(ctx, archive, entry, func(content []byte) string {
 		if !re.Match(content) {
 			return ""
 		}
@@ -238,7 +247,7 @@ func (t *toolkit) ArchiveEntryShouldNotMatch(_ context.Context, archive, entry s
 
 func (t *toolkit) ArchiveEntryIsSaved(ctx context.Context, archive, entry, key string) (context.Context, error) {
 	return ctx, t.onFile(archive, func(p string) error {
-		content, err := t.archiver.Read(p, entry)
+		content, err := t.archiver.Read(ctx, p, entry)
 		if err != nil {
 			return err
 		}
@@ -253,8 +262,8 @@ func (t *toolkit) ArchiveEntryIsSaved(ctx context.Context, archive, entry, key s
 // extracted once; archive.max_extracted_size bounds it, not the download limit.
 func (t *toolkit) ArchiveEntryIsExtracted(ctx context.Context, archive, entry, alias string) (context.Context, error) {
 	return ctx, t.onFile(archive, func(p string) error {
-		_, err := t.ws.Extract(ctx, "archive:"+p+"!"+entry, entry, alias, func(_ context.Context, w io.Writer) error {
-			return t.archiver.Extract(p, entry, w)
+		_, err := t.ws.Extract(ctx, "archive:"+p+"!"+entry, entry, alias, func(ctx context.Context, w io.Writer) error {
+			return t.archiver.Extract(ctx, p, entry, w)
 		})
 		return err //nolint:wrapcheck // the workspace names the file
 	})
@@ -265,7 +274,7 @@ func (t *toolkit) DownloadedArchiveShouldContain(ctx context.Context, rawURL, al
 	if err != nil {
 		return err
 	}
-	return t.archiver.ShouldContain(p, entries)
+	return t.archiver.ShouldContain(ctx, p, entries)
 }
 
 func (t *toolkit) DownloadedArchiveShouldContainExactly(ctx context.Context, rawURL, alias string, entries []service.Entry) error {
@@ -273,7 +282,7 @@ func (t *toolkit) DownloadedArchiveShouldContainExactly(ctx context.Context, raw
 	if err != nil {
 		return err
 	}
-	return t.archiver.ShouldContainExactly(p, entries)
+	return t.archiver.ShouldContainExactly(ctx, p, entries)
 }
 
 // fetch refuses an artifact the service says is too large before fetching it, and checks
@@ -357,15 +366,15 @@ func (t *toolkit) WorkflowArtifactIsDownloadedAgain(ctx context.Context, name, a
 }
 
 func (t *toolkit) WorkflowArtifactShouldContain(ctx context.Context, name string, entries []service.Entry) error {
-	return t.onWorkflowArtifact(ctx, name, func(p string) error { return t.archiver.ShouldContain(p, entries) })
+	return t.onWorkflowArtifact(ctx, name, func(p string) error { return t.archiver.ShouldContain(ctx, p, entries) })
 }
 
 func (t *toolkit) WorkflowArtifactShouldContainExactly(ctx context.Context, name string, entries []service.Entry) error {
-	return t.onWorkflowArtifact(ctx, name, func(p string) error { return t.archiver.ShouldContainExactly(p, entries) })
+	return t.onWorkflowArtifact(ctx, name, func(p string) error { return t.archiver.ShouldContainExactly(ctx, p, entries) })
 }
 
 func (t *toolkit) WorkflowArtifactShouldNotContain(ctx context.Context, name string, entries []service.Entry) error {
-	return t.onWorkflowArtifact(ctx, name, func(p string) error { return t.archiver.ShouldNotContain(p, entries) })
+	return t.onWorkflowArtifact(ctx, name, func(p string) error { return t.archiver.ShouldNotContain(ctx, p, entries) })
 }
 
 func (t *toolkit) WorkflowArtifactShouldHaveChecksum(ctx context.Context, name string, alg service.Algorithm, digest string) error {
@@ -441,27 +450,27 @@ func (t *toolkit) JobArtifactsAreDownloadedAgain(ctx context.Context, job, alias
 }
 
 func (t *toolkit) JobArtifactShouldContain(ctx context.Context, job, path string, entries []service.Entry) error {
-	return t.onJobArtifact(ctx, job, path, func(p string) error { return t.archiver.ShouldContain(p, entries) })
+	return t.onJobArtifact(ctx, job, path, func(p string) error { return t.archiver.ShouldContain(ctx, p, entries) })
 }
 
 func (t *toolkit) JobArtifactShouldContainExactly(ctx context.Context, job, path string, entries []service.Entry) error {
-	return t.onJobArtifact(ctx, job, path, func(p string) error { return t.archiver.ShouldContainExactly(p, entries) })
+	return t.onJobArtifact(ctx, job, path, func(p string) error { return t.archiver.ShouldContainExactly(ctx, p, entries) })
 }
 
 func (t *toolkit) JobArtifactShouldNotContain(ctx context.Context, job, path string, entries []service.Entry) error {
-	return t.onJobArtifact(ctx, job, path, func(p string) error { return t.archiver.ShouldNotContain(p, entries) })
+	return t.onJobArtifact(ctx, job, path, func(p string) error { return t.archiver.ShouldNotContain(ctx, p, entries) })
 }
 
 func (t *toolkit) JobArtifactsShouldContain(ctx context.Context, job string, entries []service.Entry) error {
-	return t.onJobArtifacts(ctx, job, func(p string) error { return t.archiver.ShouldContain(p, entries) })
+	return t.onJobArtifacts(ctx, job, func(p string) error { return t.archiver.ShouldContain(ctx, p, entries) })
 }
 
 func (t *toolkit) JobArtifactsShouldContainExactly(ctx context.Context, job string, entries []service.Entry) error {
-	return t.onJobArtifacts(ctx, job, func(p string) error { return t.archiver.ShouldContainExactly(p, entries) })
+	return t.onJobArtifacts(ctx, job, func(p string) error { return t.archiver.ShouldContainExactly(ctx, p, entries) })
 }
 
 func (t *toolkit) JobArtifactsShouldNotContain(ctx context.Context, job string, entries []service.Entry) error {
-	return t.onJobArtifacts(ctx, job, func(p string) error { return t.archiver.ShouldNotContain(p, entries) })
+	return t.onJobArtifacts(ctx, job, func(p string) error { return t.archiver.ShouldNotContain(ctx, p, entries) })
 }
 
 func (t *toolkit) JobArtifactShouldHaveChecksum(ctx context.Context, job, path string, alg service.Algorithm, digest string) error {

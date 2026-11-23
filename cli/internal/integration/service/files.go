@@ -81,7 +81,7 @@ type Header struct {
 }
 
 // The file contracts are the built-in tools a scenario's steps use: they download files,
-// check their checksums and the content of zip archives, and fetch the engine's
+// check their checksums and the content of archives, and fetch the engine's
 // artifacts. Every file they make is a scenario file, named by its alias; a URL or an
 // artifact is fetched once and reused, unless an `again` sentence fetches it anew.
 // A failed check wraps expect.ErrNotMet.
@@ -111,8 +111,10 @@ type Checksum interface {
 	ChecksumIsSaved(ctx context.Context, alg Algorithm, file, key string) (context.Context, error)
 }
 
-// Archive checks the content of zip archives. An entry is a path inside the archive;
-// directory entries are ignored.
+// Archive checks the content of archives: zip and the rest of its family (jar, war, ear,
+// apk), and tar, plain or compressed (gzip, zstd, xz, bzip2, lz4 and more). An entry is
+// a path inside the archive; directory entries are ignored, and an archive with an entry
+// that leaves it, a symbolic link, a hard link, a device or a named pipe is refused.
 type Archive interface {
 	// ArchiveShouldContainEntry implements `Then archive "{string}" should contain "{string}"`.
 	ArchiveShouldContainEntry(ctx context.Context, archive, entry string) error

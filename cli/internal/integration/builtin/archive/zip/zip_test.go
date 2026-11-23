@@ -102,11 +102,46 @@ func TestFormatDetect(t *testing.T) {
 			f := Format{}
 
 			// Act
-			got := f.Detect(tc.head)
+			got := f.Detect(t.Context(), tc.head)
 
 			// Assert
 			assert.Equal(t, tc.want, got)
 			assert.Equal(t, "zip", f.Name())
+		})
+	}
+}
+
+// prefixed is a zip behind a prefix, as an executable jar or a self-extracting zip is.
+func prefixed(t *testing.T) []byte {
+	t.Helper()
+	return append([]byte("#!/bin/sh\nexec java -jar \"$0\" \"$@\"\n"), standard(t)...)
+}
+
+func TestFormatDetectFile(t *testing.T) {
+	tests := []struct {
+		name    string
+		content func(t *testing.T) []byte
+		want    bool
+	}{
+		{name: "a zip", content: standard, want: true},
+		{name: "a zip behind a prefix", content: prefixed, want: true},
+		{name: "an empty zip", content: func(t *testing.T) []byte { return zipOf(t) }, want: true},
+		{name: "an insecure name is the engine's to refuse", content: func(t *testing.T) []byte {
+			return zipOf(t, member{name: "../evil", body: "x"})
+		}, want: true},
+		{name: "another file", content: func(*testing.T) []byte { return []byte("hello, world") }},
+		{name: "an empty file", content: func(*testing.T) []byte { return nil }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			content := tc.content(t)
+
+			// Act
+			got := Format{}.DetectFile(t.Context(), bytes.NewReader(content), int64(len(content)))
+
+			// Assert
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }
@@ -153,7 +188,7 @@ func TestFormatOpen(t *testing.T) {
 			var got []walked
 
 			// Act
-			r, err := Format{}.Open(bytes.NewReader(content), int64(len(content)), 0)
+			r, err := Format{}.Open(t.Context(), bytes.NewReader(content), int64(len(content)), nil)
 			if tc.wantOpenErr != nil {
 				require.ErrorIs(t, err, tc.wantOpenErr)
 				return
@@ -180,7 +215,7 @@ func TestFormatOpen(t *testing.T) {
 func TestFormatWalkError(t *testing.T) {
 	// Arrange
 	content := standard(t)
-	r, err := Format{}.Open(bytes.NewReader(content), int64(len(content)), 0)
+	r, err := Format{}.Open(t.Context(), bytes.NewReader(content), int64(len(content)), nil)
 	require.NoError(t, err)
 	calls := 0
 
@@ -211,6 +246,7 @@ func TestFormatWithArchiver(t *testing.T) {
 		{name: "a directory entry", content: standard, entry: "bin/", wantErr: expect.ErrNotMet},
 		{name: "an empty archive", content: func(t *testing.T) []byte { return zipOf(t) }, entry: "README.md", wantErr: expect.ErrNotMet},
 		{name: "not a zip", content: func(*testing.T) []byte { return []byte("hello, world") }, entry: "README.md", wantMsg: "not a supported archive (zip)"},
+		{name: "a zip behind a prefix", content: prefixed, entry: "bin/app", want: "binary"},
 		{name: "a parent folder", content: func(t *testing.T) []byte {
 			return zipOf(t, member{name: "README.md", body: "x"}, member{name: "../evil", body: "x"})
 		}, entry: "README.md", wantMsg: `unsafe entry: "../evil" leaves its folder`},
@@ -237,7 +273,7 @@ func TestFormatWithArchiver(t *testing.T) {
 			a, path := archive.New(tc.limits, Format{}), writeFile(t, tc.content(t))
 
 			// Act
-			got, err := a.Read(path, tc.entry)
+			got, err := a.Read(t.Context(), path, tc.entry)
 
 			// Assert
 			switch {

@@ -1,6 +1,10 @@
 package builtin
 
 import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -315,43 +319,49 @@ func TestToolkitArchive(t *testing.T) {
 	entries := []service.Entry{{SHA256: "abc"}}
 	readme := func(content string) func(m toolkitMocks, s *runtime.State) {
 		return func(m toolkitMocks, s *runtime.State) {
-			m.archiver.On("Read", scenarioFile(s, "dist", "zip"), "README.md").Return([]byte(content), nil).Once()
+			m.archiver.On("Read", mock.Anything, scenarioFile(s, "dist", "zip"), "README.md").Return([]byte(content), nil).Once()
 		}
 	}
 	run(t, []toolkitCase{
 		{
 			name: "an entry the archive has",
 			setup: func(m toolkitMocks, s *runtime.State) {
-				m.archiver.On("ShouldContainEntry", scenarioFile(s, "dist", "zip"), "bin/app").Return(nil).Once()
+				m.archiver.On("ShouldContainEntry", mock.Anything, scenarioFile(s, "dist", "zip"), "bin/app").Return(nil).Once()
 			},
-			act: func(ctx context.Context, tk *toolkit) error { return tk.ArchiveShouldContainEntry(ctx, "dist", "bin/app") },
+			act: func(ctx context.Context, tk *toolkit) error {
+				return tk.ArchiveShouldContainEntry(ctx, "dist", "bin/app")
+			},
 		},
 		{
 			name: "an entry the archive must not have",
 			setup: func(m toolkitMocks, s *runtime.State) {
-				m.archiver.On("ShouldNotContainEntry", scenarioFile(s, "dist", "zip"), "bin/app").Return(expect.ErrNotMet).Once()
+				m.archiver.On("ShouldNotContainEntry", mock.Anything, scenarioFile(s, "dist", "zip"), "bin/app").Return(expect.ErrNotMet).Once()
 			},
-			act:     func(ctx context.Context, tk *toolkit) error { return tk.ArchiveShouldNotContainEntry(ctx, "dist", "bin/app") },
+			act: func(ctx context.Context, tk *toolkit) error {
+				return tk.ArchiveShouldNotContainEntry(ctx, "dist", "bin/app")
+			},
 			wantErr: expect.ErrNotMet,
 		},
 		{
 			name: "entries the archive has",
 			setup: func(m toolkitMocks, s *runtime.State) {
-				m.archiver.On("ShouldContain", scenarioFile(s, "dist", "zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldContain", mock.Anything, scenarioFile(s, "dist", "zip"), entries).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error { return tk.ArchiveShouldContain(ctx, "dist", entries) },
 		},
 		{
 			name: "the entries the archive has, exactly",
 			setup: func(m toolkitMocks, s *runtime.State) {
-				m.archiver.On("ShouldContainExactly", scenarioFile(s, "dist", "zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldContainExactly", mock.Anything, scenarioFile(s, "dist", "zip"), entries).Return(nil).Once()
 			},
-			act: func(ctx context.Context, tk *toolkit) error { return tk.ArchiveShouldContainExactly(ctx, "dist", entries) },
+			act: func(ctx context.Context, tk *toolkit) error {
+				return tk.ArchiveShouldContainExactly(ctx, "dist", entries)
+			},
 		},
 		{
 			name: "entries the archive must not have",
 			setup: func(m toolkitMocks, s *runtime.State) {
-				m.archiver.On("ShouldNotContain", scenarioFile(s, "dist", "zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldNotContain", mock.Anything, scenarioFile(s, "dist", "zip"), entries).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error { return tk.ArchiveShouldNotContain(ctx, "dist", entries) },
 		},
@@ -363,24 +373,32 @@ func TestToolkitArchive(t *testing.T) {
 		{
 			name:  "an entry that contains the text",
 			setup: readme("# Sauron"),
-			act:   func(ctx context.Context, tk *toolkit) error { return tk.ArchiveEntryShouldContain(ctx, "dist", "README.md", "Sauron") },
+			act: func(ctx context.Context, tk *toolkit) error {
+				return tk.ArchiveEntryShouldContain(ctx, "dist", "README.md", "Sauron")
+			},
 		},
 		{
-			name:    "an entry that does not contain the text",
-			setup:   readme("# Hecate"),
-			act:     func(ctx context.Context, tk *toolkit) error { return tk.ArchiveEntryShouldContain(ctx, "dist", "README.md", "Sauron") },
+			name:  "an entry that does not contain the text",
+			setup: readme("# Hecate"),
+			act: func(ctx context.Context, tk *toolkit) error {
+				return tk.ArchiveEntryShouldContain(ctx, "dist", "README.md", "Sauron")
+			},
 			wantErr: expect.ErrNotMet,
 			wantMsg: `expectation not met: archive dist entry README.md does not contain "Sauron"`,
 		},
 		{
 			name:  "an entry without the text",
 			setup: readme("# Hecate"),
-			act:   func(ctx context.Context, tk *toolkit) error { return tk.ArchiveEntryShouldNotContain(ctx, "dist", "README.md", "Sauron") },
+			act: func(ctx context.Context, tk *toolkit) error {
+				return tk.ArchiveEntryShouldNotContain(ctx, "dist", "README.md", "Sauron")
+			},
 		},
 		{
-			name:    "an entry that contains the text it must not",
-			setup:   readme("# Sauron"),
-			act:     func(ctx context.Context, tk *toolkit) error { return tk.ArchiveEntryShouldNotContain(ctx, "dist", "README.md", "Sauron") },
+			name:  "an entry that contains the text it must not",
+			setup: readme("# Sauron"),
+			act: func(ctx context.Context, tk *toolkit) error {
+				return tk.ArchiveEntryShouldNotContain(ctx, "dist", "README.md", "Sauron")
+			},
 			wantErr: expect.ErrNotMet,
 			wantMsg: `expectation not met: archive dist entry README.md contains "Sauron"`,
 		},
@@ -419,9 +437,11 @@ func TestToolkitArchive(t *testing.T) {
 		{
 			name: "an entry that cannot be read",
 			setup: func(m toolkitMocks, s *runtime.State) {
-				m.archiver.On("Read", scenarioFile(s, "dist", "zip"), "README.md").Return(nil, errBoom).Once()
+				m.archiver.On("Read", mock.Anything, scenarioFile(s, "dist", "zip"), "README.md").Return(nil, errBoom).Once()
 			},
-			act:     func(ctx context.Context, tk *toolkit) error { return tk.ArchiveEntryShouldContain(ctx, "dist", "README.md", "x") },
+			act: func(ctx context.Context, tk *toolkit) error {
+				return tk.ArchiveEntryShouldContain(ctx, "dist", "README.md", "x")
+			},
 			wantErr: errBoom,
 		},
 		{
@@ -449,7 +469,7 @@ func TestToolkitArchive(t *testing.T) {
 		{
 			name: "an entry extracted as a scenario file",
 			setup: func(m toolkitMocks, s *runtime.State) {
-				m.archiver.On("Extract", scenarioFile(s, "dist", "zip"), "config/app.yaml", mock.Anything).Run(writes("replicas: 2", 2)).Return(nil).Once()
+				m.archiver.On("Extract", mock.Anything, scenarioFile(s, "dist", "zip"), "config/app.yaml", mock.Anything).Run(writes("replicas: 2", 3)).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				_, err := tk.ArchiveEntryIsExtracted(ctx, "dist", "config/app.yaml", "conf")
@@ -460,7 +480,7 @@ func TestToolkitArchive(t *testing.T) {
 		{
 			name: "an entry that cannot be extracted",
 			setup: func(m toolkitMocks, s *runtime.State) {
-				m.archiver.On("Extract", scenarioFile(s, "dist", "zip"), "app.yaml", mock.Anything).Return(errBoom).Once()
+				m.archiver.On("Extract", mock.Anything, scenarioFile(s, "dist", "zip"), "app.yaml", mock.Anything).Return(errBoom).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				_, err := tk.ArchiveEntryIsExtracted(ctx, "dist", "app.yaml", "conf")
@@ -473,7 +493,7 @@ func TestToolkitArchive(t *testing.T) {
 			name: "a downloaded file's entries",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				m.downloader.On("Download", mock.Anything, appURL, []service.Header(nil), mock.Anything).Run(writes("zip", 3)).Return(nil).Once()
-				m.archiver.On("ShouldContain", fetched(s, "1", "app.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldContain", mock.Anything, fetched(s, "1", "app.zip"), entries).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.DownloadedArchiveShouldContain(ctx, appURL, "app", entries)
@@ -484,7 +504,7 @@ func TestToolkitArchive(t *testing.T) {
 			name: "a downloaded file's entries, exactly",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				m.downloader.On("Download", mock.Anything, appURL, []service.Header(nil), mock.Anything).Run(writes("zip", 3)).Return(nil).Once()
-				m.archiver.On("ShouldContainExactly", fetched(s, "1", "app.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldContainExactly", mock.Anything, fetched(s, "1", "app.zip"), entries).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.DownloadedArchiveShouldContainExactly(ctx, appURL, "app", entries)
@@ -612,15 +632,17 @@ func TestToolkitWorkflowArtifacts(t *testing.T) {
 			name: "entries the artifact has",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				reportArtifact(1)(m, s)
-				m.archiver.On("ShouldContain", fetched(s, "1", "report.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldContain", mock.Anything, fetched(s, "1", "report.zip"), entries).Return(nil).Once()
 			},
-			act: func(ctx context.Context, tk *toolkit) error { return tk.WorkflowArtifactShouldContain(ctx, "report", entries) },
+			act: func(ctx context.Context, tk *toolkit) error {
+				return tk.WorkflowArtifactShouldContain(ctx, "report", entries)
+			},
 		},
 		{
 			name: "the entries the artifact has, exactly",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				reportArtifact(1)(m, s)
-				m.archiver.On("ShouldContainExactly", fetched(s, "1", "report.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldContainExactly", mock.Anything, fetched(s, "1", "report.zip"), entries).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.WorkflowArtifactShouldContainExactly(ctx, "report", entries)
@@ -630,9 +652,11 @@ func TestToolkitWorkflowArtifacts(t *testing.T) {
 			name: "entries the artifact must not have",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				reportArtifact(1)(m, s)
-				m.archiver.On("ShouldNotContain", fetched(s, "1", "report.zip"), entries).Return(expect.ErrNotMet).Once()
+				m.archiver.On("ShouldNotContain", mock.Anything, fetched(s, "1", "report.zip"), entries).Return(expect.ErrNotMet).Once()
 			},
-			act:     func(ctx context.Context, tk *toolkit) error { return tk.WorkflowArtifactShouldNotContain(ctx, "report", entries) },
+			act: func(ctx context.Context, tk *toolkit) error {
+				return tk.WorkflowArtifactShouldNotContain(ctx, "report", entries)
+			},
 			wantErr: expect.ErrNotMet,
 		},
 		{
@@ -750,8 +774,8 @@ func TestToolkitJobArtifacts(t *testing.T) {
 			name: "every matrix member's artifact is checked",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				matrix(m, s)
-				m.archiver.On("ShouldContain", fetched(s, "1", "app.zip"), entries).Return(nil).Once()
-				m.archiver.On("ShouldContain", fetched(s, "2", "app.zip"), entries).Return(expect.ErrNotMet).Once()
+				m.archiver.On("ShouldContain", mock.Anything, fetched(s, "1", "app.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldContain", mock.Anything, fetched(s, "2", "app.zip"), entries).Return(expect.ErrNotMet).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.JobArtifactShouldContain(ctx, "build", "dist/app.zip", entries)
@@ -763,7 +787,7 @@ func TestToolkitJobArtifacts(t *testing.T) {
 			name: "a job's artifact, exactly",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				one(m, s)
-				m.archiver.On("ShouldContainExactly", fetched(s, "1", "app.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldContainExactly", mock.Anything, fetched(s, "1", "app.zip"), entries).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.JobArtifactShouldContainExactly(ctx, "build", "dist/app.zip", entries)
@@ -773,7 +797,7 @@ func TestToolkitJobArtifacts(t *testing.T) {
 			name: "entries a job's artifact must not have",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				one(m, s)
-				m.archiver.On("ShouldNotContain", fetched(s, "1", "app.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldNotContain", mock.Anything, fetched(s, "1", "app.zip"), entries).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.JobArtifactShouldNotContain(ctx, "build", "dist/app.zip", entries)
@@ -783,15 +807,17 @@ func TestToolkitJobArtifacts(t *testing.T) {
 			name: "entries a job's artifacts archive has",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				whole(1)(m, s)
-				m.archiver.On("ShouldContain", fetched(s, "1", "artifacts.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldContain", mock.Anything, fetched(s, "1", "artifacts.zip"), entries).Return(nil).Once()
 			},
-			act: func(ctx context.Context, tk *toolkit) error { return tk.JobArtifactsShouldContain(ctx, "build", entries) },
+			act: func(ctx context.Context, tk *toolkit) error {
+				return tk.JobArtifactsShouldContain(ctx, "build", entries)
+			},
 		},
 		{
 			name: "the entries a job's artifacts archive has, exactly",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				whole(1)(m, s)
-				m.archiver.On("ShouldContainExactly", fetched(s, "1", "artifacts.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldContainExactly", mock.Anything, fetched(s, "1", "artifacts.zip"), entries).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.JobArtifactsShouldContainExactly(ctx, "build", entries)
@@ -801,9 +827,11 @@ func TestToolkitJobArtifacts(t *testing.T) {
 			name: "entries a job's artifacts archive must not have",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				whole(1)(m, s)
-				m.archiver.On("ShouldNotContain", fetched(s, "1", "artifacts.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldNotContain", mock.Anything, fetched(s, "1", "artifacts.zip"), entries).Return(nil).Once()
 			},
-			act: func(ctx context.Context, tk *toolkit) error { return tk.JobArtifactsShouldNotContain(ctx, "build", entries) },
+			act: func(ctx context.Context, tk *toolkit) error {
+				return tk.JobArtifactsShouldNotContain(ctx, "build", entries)
+			},
 		},
 		{
 			name: "a job's artifact's checksum",
@@ -885,6 +913,358 @@ func TestNewToolkitFactory(t *testing.T) {
 			assert.NotNil(t, tk.downloader)
 			assert.NotNil(t, tk.hasher)
 			assert.NotNil(t, tk.archiver)
+		})
+	}
+}
+
+// The tests below drive the toolkit's archive sentences through the engine, with the
+// formats newToolkitFactory wires and real archives built in memory.
+
+type member struct {
+	name string
+	body string
+	// link makes the member a link of the typeflag; its target is "target".
+	link byte
+}
+
+func zipOf(t *testing.T, members ...member) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	for _, m := range members {
+		f, err := w.Create(m.name)
+		require.NoError(t, err)
+		_, err = f.Write([]byte(m.body))
+		require.NoError(t, err)
+	}
+	require.NoError(t, w.Close())
+	return b.Bytes()
+}
+
+func tarOf(t *testing.T, members ...member) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := tar.NewWriter(&b)
+	for _, m := range members {
+		h := &tar.Header{Name: m.name, Mode: 0o644, Typeflag: tar.TypeReg, Size: int64(len(m.body))}
+		if m.link != 0 {
+			h.Typeflag, h.Linkname, h.Size = m.link, "target", 0
+		}
+		require.NoError(t, w.WriteHeader(h))
+		_, err := w.Write([]byte(m.body))
+		require.NoError(t, err)
+	}
+	require.NoError(t, w.Close())
+	return b.Bytes()
+}
+
+func gzipOf(t *testing.T, content []byte) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := gzip.NewWriter(&b)
+	_, err := w.Write(content)
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	return b.Bytes()
+}
+
+// fixture is the archive testdata/name.
+func fixture(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", name))
+	require.NoError(t, err)
+	return b
+}
+
+func rows(t *testing.T, globs ...string) []service.Entry {
+	t.Helper()
+	entries := make([]service.Entry, len(globs))
+	for i, g := range globs {
+		glob, err := step.ParseGlob(g)
+		require.NoError(t, err)
+		entries[i] = service.Entry{Glob: glob}
+	}
+	return entries
+}
+
+// sized is a row of the glob that has every match's content read, as a size is checked.
+func sized(t *testing.T, glob string) []service.Entry {
+	t.Helper()
+	e := rows(t, glob)
+	size := step.Size(1)
+	e[0].Size = &size
+	return e
+}
+
+// archiveToolkit is a toolkit from the factory, as the initializer builds it, with the
+// archive written to the scenario's folder as file and named dist.
+func archiveToolkit(t *testing.T, limits config.Archive, file string, content []byte) (*toolkit, *runtime.State) {
+	t.Helper()
+	s := openState(t)
+	s.WithDir(t.TempDir())
+	p := filepath.Join(s.Dir(), file)
+	require.NoError(t, os.WriteFile(p, content, 0o600))
+	require.NoError(t, s.SetFile("dist", p))
+	factory, err := newToolkitFactory(config.Configuration{Archive: limits}, &http.Client{}, afero.NewMemMapFs())
+	require.NoError(t, err)
+	tk, ok := factory(workspace.New(s, workspace.Options{MaxAttempts: 1}), s, s, &servicemock.MockBasedArtifactSource{}).(*toolkit)
+	require.True(t, ok)
+	return tk, s
+}
+
+func TestToolkitArchiveFormats(t *testing.T) {
+	files := []member{{name: "bin/app", body: "binary"}, {name: "META-INF/MANIFEST.MF", body: "Main-Class: App"}}
+	tests := []struct {
+		name    string
+		file    string
+		content []byte
+		// entry and text are an entry of the archive and what it holds.
+		entry, text string
+		// globs are every file entry of the archive.
+		globs []string
+	}{
+		{name: "zip", file: "app.zip", content: zipOf(t, files...), entry: "bin/app", text: "binary", globs: []string{"bin/app", "META-INF/*"}},
+		{name: "jar", file: "app.jar", content: zipOf(t, files...), entry: "META-INF/MANIFEST.MF", text: "Main-Class", globs: []string{"bin/app", "META-INF/*"}},
+		{name: "tar", file: "app.tar", content: tarOf(t, files...), entry: "bin/app", text: "binary", globs: []string{"bin/app", "META-INF/*"}},
+		{name: "tar.gz", file: "app.tar.gz", content: gzipOf(t, tarOf(t, files...)), entry: "bin/app", text: "binary", globs: []string{"bin/app", "META-INF/*"}},
+		{name: "tgz, detected by its bytes, not its extension", file: "app.tgz", content: gzipOf(t, tarOf(t, files...)), entry: "META-INF/MANIFEST.MF", text: "Main-Class", globs: []string{"bin/app", "META-INF/*"}},
+		{name: "an executable jar, a zip behind a prefix", file: "app.jar", content: append([]byte("#!/bin/sh\nexec java -jar \"$0\"\n"), zipOf(t, files...)...), entry: "META-INF/MANIFEST.MF", text: "Main-Class", globs: []string{"bin/app", "META-INF/*"}},
+		{name: "a plain gzip holds one entry named after the file", file: "notes.txt.gz", content: gzipOf(t, []byte("hello, world")), entry: "notes.txt", text: "hello", globs: []string{"notes.txt"}},
+		// The fixtures are written by the CLIs at their defaults: zstd's window (2MiB, piped)
+		// and xz's dictionary (8MiB) are over max_extracted_size, yet the content is small.
+		{name: "tar.zst of zstd's default window", file: "app.tar.zst", content: fixture(t, "app.tar.zst"), entry: "bin/app", text: "binary", globs: []string{"bin/app", "META-INF/*"}},
+		{name: "tar.xz of xz's default dictionary", file: "app.tar.xz", content: fixture(t, "app.tar.xz"), entry: "bin/app", text: "binary", globs: []string{"bin/app", "META-INF/*"}},
+		{
+			name: "tar.br whose first file is incompressible, detected by its name", file: "app.tar.br", content: fixture(t, "app.tar.br"),
+			entry: "bin/app", text: "binary", globs: []string{"blob", "bin/app", "META-INF/*"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			tk, s := archiveToolkit(t, config.Archive{MaxEntries: 10, MaxExtractedSize: 1 << 20}, tt.file, tt.content)
+			ctx := t.Context()
+
+			// Act
+			errEntry := tk.ArchiveShouldContainEntry(ctx, "dist", tt.entry)
+			errExactly := tk.ArchiveShouldContainExactly(ctx, "dist", rows(t, tt.globs...))
+			errText := tk.ArchiveEntryShouldContain(ctx, "dist", tt.entry, tt.text)
+			_, errExtract := tk.ArchiveEntryIsExtracted(ctx, "dist", tt.entry, "out")
+
+			// Assert
+			require.NoError(t, errEntry)
+			require.NoError(t, errExactly)
+			require.NoError(t, errText)
+			require.NoError(t, errExtract)
+			out, err := s.GetFile("out")
+			require.NoError(t, err)
+			data, err := os.ReadFile(out)
+			require.NoError(t, err)
+			assert.Contains(t, string(data), tt.text)
+			assert.Equal(t, filepath.Base(tt.entry), filepath.Base(out))
+		})
+	}
+}
+
+func TestToolkitArchiveRefused(t *testing.T) {
+	ok := member{name: "README.md", body: "hello"}
+	tests := []struct {
+		name    string
+		limits  config.Archive
+		file    string
+		content []byte
+		wantMsg string
+	}{
+		{
+			name:    "a gzip that expands past archive.max_extracted_size",
+			limits:  config.Archive{MaxExtractedSize: 1 << 10},
+			file:    "bomb.gz",
+			content: gzipOf(t, bytes.Repeat([]byte("a"), 1<<20)),
+			wantMsg: "extracts to more than archive.max_extracted_size",
+		},
+		{
+			name:    "a tar.gz that expands past archive.max_extracted_size",
+			limits:  config.Archive{MaxExtractedSize: 1 << 10},
+			file:    "bomb.tar.gz",
+			content: gzipOf(t, tarOf(t, member{name: "zeros", body: string(make([]byte, 1<<20))})),
+			wantMsg: "extracts to more than archive.max_extracted_size",
+		},
+		{
+			name:    "a tar with a symbolic link",
+			file:    "link.tar",
+			content: tarOf(t, ok, member{name: "link", link: tar.TypeSymlink}),
+			wantMsg: "is a symbolic link",
+		},
+		{
+			name:    "a tar.gz with a hard link",
+			file:    "link.tar.gz",
+			content: gzipOf(t, tarOf(t, ok, member{name: "link", link: tar.TypeLink})),
+			wantMsg: "unsafe entry",
+		},
+		{
+			name:    "a tar that leaves its folder",
+			file:    "evil.tar",
+			content: tarOf(t, ok, member{name: "../evil", body: "x"}),
+			wantMsg: "leaves its folder",
+		},
+		{
+			name:    "a tar with more entries than archive.max_entries",
+			limits:  config.Archive{MaxEntries: 1},
+			file:    "many.tar",
+			content: tarOf(t, ok, member{name: "other", body: "x"}),
+			wantMsg: "more entries than archive.max_entries",
+		},
+		{
+			name:    "a tar.gz's pax global headers count toward archive.max_entries",
+			limits:  config.Archive{MaxEntries: 10},
+			file:    "git.tar.gz",
+			content: gzipOf(t, globalHeadersTar(t, 20)),
+			wantMsg: "more entries than archive.max_entries",
+		},
+		{
+			name:    "a file of no supported format names the formats tried",
+			file:    "notes.txt",
+			content: []byte("hello, world"),
+			wantMsg: "not a supported archive (zip, tar, gz, zst, xz, bz2, lz4, sz, mz, br)",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			tk, _ := archiveToolkit(t, tt.limits, tt.file, tt.content)
+
+			// Act
+			err := tk.ArchiveShouldContain(t.Context(), "dist", sized(t, "*"))
+
+			// Assert
+			require.Error(t, err)
+			assert.ErrorContains(t, err, tt.wantMsg)
+		})
+	}
+}
+
+func TestToolkitArchiveEmptyTar(t *testing.T) {
+	tests := []struct {
+		name    string
+		file    string
+		content []byte
+	}{
+		{name: "an empty tar", file: "empty.tar", content: tarOf(t)},
+		{name: "an empty tar.gz is a tar, not one entry", file: "empty.tar.gz", content: gzipOf(t, tarOf(t))},
+		{name: "a gzip of an all-zero block is an empty tar", file: "zero.gz", content: gzipOf(t, make([]byte, 512))},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			tk, _ := archiveToolkit(t, config.Archive{}, tt.file, tt.content)
+
+			// Act
+			err := tk.ArchiveShouldNotContain(t.Context(), "dist", rows(t, "*"))
+
+			// Assert
+			require.NoError(t, err)
+		})
+	}
+}
+
+// TestToolkitArchiveContext checks the step's ctx reaches the engine: a cancelled step
+// stops before the archive's first entry.
+func TestToolkitArchiveContext(t *testing.T) {
+	tests := []struct {
+		name string
+		act  func(ctx context.Context, tk *toolkit) error
+	}{
+		{name: "an entry looked up by name", act: func(ctx context.Context, tk *toolkit) error {
+			return tk.ArchiveShouldContainEntry(ctx, "dist", "README.md")
+		}},
+		{name: "an entry read", act: func(ctx context.Context, tk *toolkit) error {
+			return tk.ArchiveEntryShouldContain(ctx, "dist", "README.md", "hello")
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			tk, _ := archiveToolkit(t, config.Archive{}, "app.tar.gz", gzipOf(t, tarOf(t, member{name: "README.md", body: "hello"})))
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			// Act
+			err := tt.act(ctx, tk)
+
+			// Assert
+			require.ErrorIs(t, err, context.Canceled)
+		})
+	}
+}
+
+// globalHeadersTar is a tar of n pax global headers, then a README.md.
+func globalHeadersTar(t *testing.T, n int) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := tar.NewWriter(&b)
+	for range n {
+		require.NoError(t, w.WriteHeader(&tar.Header{
+			Name: "pax_global_header", Typeflag: tar.TypeXGlobalHeader, PAXRecords: map[string]string{"comment": "x"},
+		}))
+	}
+	require.NoError(t, w.WriteHeader(&tar.Header{Name: "README.md", Mode: 0o644, Typeflag: tar.TypeReg, Size: 5}))
+	_, err := w.Write([]byte("hello"))
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	return b.Bytes()
+}
+
+// TestToolkitArchiveUnreadBytes checks the limits hold over what a tar.gz inflates
+// whether or not a sentence reads it: entry bodies no row reads, headers and padding.
+func TestToolkitArchiveUnreadBytes(t *testing.T) {
+	bomb := gzipOf(t, tarOf(t, member{name: "zeros", body: string(make([]byte, 1<<20))}, member{name: "README.md", body: "hello"}))
+	tests := []struct {
+		name    string
+		limits  config.Archive
+		content []byte
+		act     func(t *testing.T, tk *toolkit) error
+		wantMsg string
+	}{
+		{
+			name: "an entry looked up by name", limits: config.Archive{MaxExtractedSize: 64 << 10}, content: bomb,
+			act: func(t *testing.T, tk *toolkit) error {
+				return tk.ArchiveShouldContainEntry(t.Context(), "dist", "README.md")
+			},
+			wantMsg: "extracts to more than archive.max_extracted_size",
+		},
+		{
+			name: "rows of globs only", limits: config.Archive{MaxExtractedSize: 64 << 10}, content: bomb,
+			act: func(t *testing.T, tk *toolkit) error {
+				return tk.ArchiveShouldContain(t.Context(), "dist", rows(t, "*"))
+			},
+			wantMsg: "extracts to more than archive.max_extracted_size",
+		},
+		{
+			name: "a sized row of another entry", limits: config.Archive{MaxExtractedSize: 64 << 10}, content: bomb,
+			act: func(t *testing.T, tk *toolkit) error {
+				return tk.ArchiveShouldNotContain(t.Context(), "dist", sized(t, "README.md"))
+			},
+			wantMsg: "extracts to more than archive.max_extracted_size",
+		},
+		{
+			name: "another entry extracted", limits: config.Archive{MaxExtractedSize: 64 << 10}, content: bomb,
+			act: func(t *testing.T, tk *toolkit) error {
+				_, err := tk.ArchiveEntryIsExtracted(t.Context(), "dist", "README.md", "out")
+				return err
+			},
+			wantMsg: "extracts to more than archive.max_extracted_size",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			tk, _ := archiveToolkit(t, tt.limits, "bomb.tar.gz", tt.content)
+
+			// Act
+			err := tt.act(t, tk)
+
+			// Assert
+			require.ErrorContains(t, err, tt.wantMsg)
 		})
 	}
 }

@@ -163,7 +163,7 @@ func TestExtensionClientConfigureRelaysTraces(t *testing.T) {
 	t.Cleanup(func() { otel.SetTracerProvider(previous) })
 	ext := &registry{}
 	ext.On("ImageShouldExist", mock.Anything, mock.Anything).Return(func(extension.Request) extension.Response {
-		_, span := otel.Tracer("acme").Start(context.Background(), "lookup") // as a plugin author would
+		_, span := otel.Tracer("acme").Start(t.Context(), "lookup") // as a plugin author would
 		span.End()
 		return extension.Response{}
 	}, nil)
