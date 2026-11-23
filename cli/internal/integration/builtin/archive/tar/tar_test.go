@@ -122,15 +122,18 @@ func TestFormat_Open(t *testing.T) {
 			},
 		},
 		{
-			name:    "a global header is not an entry",
+			name:    "a global header is metadata, so it counts toward max_entries",
 			members: []member{{name: "g", typeflag: tar.TypeXGlobalHeader}, {name: "a", body: "x"}},
-			want:    []walked{{entry: archive.Entry{Name: "a", Size: 1}, body: "x"}},
+			want: []walked{
+				{entry: archive.Entry{Name: "g", Mode: fs.ModeIrregular, Meta: true}},
+				{entry: archive.Entry{Name: "a", Size: 1}, body: "x"},
+			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			data := tarOf(t, tt.members...)
-			r, err := Format{}.Open(bytes.NewReader(data), int64(len(data)))
+			r, err := Format{}.Open(bytes.NewReader(data), int64(len(data)), 0)
 			require.NoError(t, err)
 			defer func() { require.NoError(t, r.Close()) }()
 
@@ -214,7 +217,7 @@ func TestReader_Walk_errors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r, err := Format{}.Open(bytes.NewReader(tt.data), int64(len(tt.data)))
+			r, err := Format{}.Open(bytes.NewReader(tt.data), int64(len(tt.data)), 0)
 			require.NoError(t, err)
 
 			err = r.Walk(tt.fn)

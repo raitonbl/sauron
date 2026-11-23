@@ -41,12 +41,14 @@ func (Format) Name() string { return "gzip" }
 
 func (Format) Detect(head []byte) bool { return bytes.HasPrefix(head, magic) }
 
-func (f Format) Open(r io.ReaderAt, size int64) (archive.Reader, error) {
+func (f Format) Open(r io.ReaderAt, size int64, limit int64) (archive.Reader, error) {
 	zr, err := gzip.NewReader(io.NewSectionReader(r, 0, size))
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
-	stream := bufio.NewReaderSize(zr, headSize)
+	// Limited here, not per entry: the inner format inflates bodies it skips, headers and
+	// padding too.
+	stream := bufio.NewReaderSize(archive.Limit(zr, limit), headSize)
 	head, err := stream.Peek(headSize)
 	if err != nil && !errors.Is(err, io.EOF) {
 		_ = zr.Close()

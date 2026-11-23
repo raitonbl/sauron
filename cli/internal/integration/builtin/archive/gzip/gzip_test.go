@@ -32,7 +32,7 @@ func (lines) Name() string { return "lines" }
 
 func (l lines) Detect(head []byte) bool { return bytes.HasPrefix(head, []byte(l.magic+"\n")) }
 
-func (lines) Open(io.ReaderAt, int64) (archive.Reader, error) {
+func (lines) Open(io.ReaderAt, int64, int64) (archive.Reader, error) {
 	return nil, errors.New("lines: only read as a stream")
 }
 
@@ -172,7 +172,7 @@ func TestFormatOpen(t *testing.T) {
 			var got []walked
 
 			// Act
-			r, err := New(tc.inner...).Open(bytes.NewReader(content), int64(len(content)))
+			r, err := New(tc.inner...).Open(bytes.NewReader(content), int64(len(content)), 0)
 			if tc.wantOpenErr != nil {
 				require.ErrorIs(t, err, tc.wantOpenErr)
 				return
@@ -199,7 +199,7 @@ func TestFormatOpen(t *testing.T) {
 func TestFormatWalkError(t *testing.T) {
 	// Arrange
 	content := gzipOf(t, "", []byte("hello"))
-	r, err := New().Open(bytes.NewReader(content), int64(len(content)))
+	r, err := New().Open(bytes.NewReader(content), int64(len(content)), 0)
 	require.NoError(t, err)
 
 	// Act
@@ -208,6 +208,50 @@ func TestFormatWalkError(t *testing.T) {
 	// Assert
 	require.ErrorIs(t, err, expect.ErrNotMet)
 	require.NoError(t, r.Close())
+}
+
+// TestFormatOpenLimit checks the limit bounds what a walk inflates, whether or not its
+// entries are read.
+func TestFormatOpenLimit(t *testing.T) {
+	unread := []byte("LINES\n" + strings.Repeat("a="+strings.Repeat("0", 100)+"\n", 100))
+	zeros := make([]byte, 1<<20)
+	tests := []struct {
+		name        string
+		limit       int64
+		content     []byte
+		wantOpenMsg string
+		wantWalkMsg string
+	}{
+		{name: "inner entries no one reads, over the limit", limit: 1 << 10, content: unread,
+			wantWalkMsg: "extracts to more than archive.max_extracted_size"},
+		{name: "inner entries no one reads, within the limit", limit: int64(len(unread)), content: unread},
+		{name: "a plain gzip whose entry no one reads", limit: 1 << 10, content: zeros},
+		{name: "a head over the limit", limit: 100, content: zeros,
+			wantOpenMsg: "extracts to more than archive.max_extracted_size"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			content := gzipOf(t, "", tc.content)
+
+			// Act
+			r, err := New(lines{magic: "LINES"}).Open(bytes.NewReader(content), int64(len(content)), tc.limit)
+			if tc.wantOpenMsg != "" {
+				require.ErrorContains(t, err, tc.wantOpenMsg)
+				return
+			}
+			require.NoError(t, err)
+			err = r.Walk(func(archive.Entry, io.Reader) error { return nil })
+
+			// Assert
+			require.NoError(t, r.Close())
+			if tc.wantWalkMsg != "" {
+				require.ErrorContains(t, err, tc.wantWalkMsg)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
 }
 
 // TestFormatWithArchiver checks the gzip format end to end, through the engine.

@@ -32,6 +32,9 @@ type fake struct {
 	members []member
 	openErr error
 	walkErr error
+	// inflated is what each walk inflates before the entries, as a compressed format
+	// inflates headers and bodies no one reads.
+	inflated string
 }
 
 // member is one entry of a fake archive; a zero mode is a regular file, a zero size is
@@ -41,6 +44,7 @@ type member struct {
 	body    string
 	mode    fs.FileMode
 	size    int64
+	meta    bool
 	readErr error
 }
 
@@ -48,16 +52,22 @@ func (f fake) Name() string { return f.name }
 
 func (f fake) Detect(head []byte) bool { return bytes.HasPrefix(head, []byte(f.magic)) }
 
-func (f fake) Open(io.ReaderAt, int64) (Reader, error) {
+func (f fake) Open(_ io.ReaderAt, _ int64, limit int64) (Reader, error) {
 	if f.openErr != nil {
 		return nil, f.openErr
 	}
-	return fakeReader{f}, nil
+	return fakeReader{f: f, limit: limit}, nil
 }
 
-type fakeReader struct{ f fake }
+type fakeReader struct {
+	f     fake
+	limit int64
+}
 
 func (r fakeReader) Walk(fn func(Entry, io.Reader) error) error {
+	if _, err := io.Copy(io.Discard, Limit(strings.NewReader(r.f.inflated), r.limit)); err != nil {
+		return err
+	}
 	for _, m := range r.f.members {
 		size := m.size
 		if size == 0 {
@@ -67,7 +77,7 @@ func (r fakeReader) Walk(fn func(Entry, io.Reader) error) error {
 		if m.readErr != nil {
 			content = iotest.ErrReader(m.readErr)
 		}
-		if err := fn(Entry{Name: m.name, Mode: m.mode, Size: size}, content); err != nil {
+		if err := fn(Entry{Name: m.name, Mode: m.mode, Size: size, Meta: m.meta}, content); err != nil {
 			return err
 		}
 	}
@@ -142,6 +152,9 @@ func TestArchiverSafety(t *testing.T) {
 		{name: "a socket", format: fake{members: []member{readme, {name: "sock", mode: fs.ModeSocket}}}, wantErr: errUnsafeEntry},
 		{name: "too many entries", limits: config.Archive{MaxEntries: 2}, format: fake{members: standard}, wantErr: errTooManyEntries},
 		{name: "exactly max_entries", limits: config.Archive{MaxEntries: 3}, format: fake{members: standard}},
+		{name: "metadata counts toward max_entries", limits: config.Archive{MaxEntries: 3}, format: fake{members: append([]member{{name: "g", meta: true}}, standard...)}, wantErr: errTooManyEntries},
+		{name: "metadata is not checked as an entry", format: fake{members: []member{{name: "../g", mode: fs.ModeIrregular, meta: true}, readme}}},
+		{name: "metadata is not an entry", format: fake{members: []member{{name: "README.md", meta: true}}}, wantErr: expect.ErrNotMet},
 		{name: "an archive the format cannot open", format: fake{openErr: errBoom}, wantErr: errBoom},
 		{name: "an archive the format cannot walk", format: fake{members: standard, walkErr: errBoom}, wantErr: errBoom},
 	}
@@ -164,6 +177,41 @@ func TestArchiverSafety(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+		})
+	}
+}
+
+// TestArchiverInflatedLimit checks a format is opened with max_extracted_size, which
+// bounds what each walk inflates, read or not.
+func TestArchiverInflatedLimit(t *testing.T) {
+	tests := []struct {
+		name    string
+		limits  config.Archive
+		wantErr error
+	}{
+		{name: "exactly max_extracted_size", limits: config.Archive{MaxExtractedSize: 5}},
+		{name: "over max_extracted_size", limits: config.Archive{MaxExtractedSize: 4}, wantErr: errTooLarge},
+		{name: "no limit", limits: config.Archive{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			a := New(tc.limits, fake{name: "fake", magic: "FAKE", members: standard, inflated: "hello"})
+			path := writeFile(t, "FAKE")
+
+			// Act
+			errEntry := a.ShouldContainEntry(path, "README.md")
+			// Extract walks twice; each walk has its own limit.
+			errExtract := a.Extract(path, "README.md", io.Discard)
+
+			// Assert
+			if tc.wantErr != nil {
+				require.ErrorIs(t, errEntry, tc.wantErr)
+				require.ErrorIs(t, errExtract, tc.wantErr)
+				return
+			}
+			require.NoError(t, errEntry)
+			require.NoError(t, errExtract)
 		})
 	}
 }

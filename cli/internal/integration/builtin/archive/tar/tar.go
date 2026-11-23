@@ -26,7 +26,7 @@ func (Format) Detect(head []byte) bool {
 		bytes.HasPrefix(head[magicOffset:], []byte(magic))
 }
 
-func (f Format) Open(r io.ReaderAt, size int64) (archive.Reader, error) {
+func (f Format) Open(r io.ReaderAt, size int64, _ int64) (archive.Reader, error) {
 	return f.OpenStream(io.NewSectionReader(r, 0, size))
 }
 
@@ -47,11 +47,8 @@ func (t reader) Walk(fn func(e archive.Entry, content io.Reader) error) error {
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}
-		// Metadata about the archive, not an entry of it.
-		if h.Typeflag == tar.TypeXGlobalHeader {
-			continue
-		}
-		if err := fn(archive.Entry{Name: h.Name, Mode: mode(h), Size: h.Size}, t.r); err != nil {
+		e := archive.Entry{Name: h.Name, Mode: mode(h), Size: h.Size, Meta: h.Typeflag == tar.TypeXGlobalHeader}
+		if err := fn(e, t.r); err != nil {
 			return err
 		}
 	}

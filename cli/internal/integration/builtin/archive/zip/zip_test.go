@@ -153,7 +153,7 @@ func TestFormatOpen(t *testing.T) {
 			var got []walked
 
 			// Act
-			r, err := Format{}.Open(bytes.NewReader(content), int64(len(content)))
+			r, err := Format{}.Open(bytes.NewReader(content), int64(len(content)), 0)
 			if tc.wantOpenErr != nil {
 				require.ErrorIs(t, err, tc.wantOpenErr)
 				return
@@ -180,7 +180,7 @@ func TestFormatOpen(t *testing.T) {
 func TestFormatWalkError(t *testing.T) {
 	// Arrange
 	content := standard(t)
-	r, err := Format{}.Open(bytes.NewReader(content), int64(len(content)))
+	r, err := Format{}.Open(bytes.NewReader(content), int64(len(content)), 0)
 	require.NoError(t, err)
 	calls := 0
 

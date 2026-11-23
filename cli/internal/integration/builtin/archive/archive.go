@@ -40,6 +40,9 @@ type Entry struct {
 	Mode fs.FileMode
 	// Size is as declared, never trusted for the limits.
 	Size int64
+	// Meta is about the archive rather than in it, such as a tar's global header: it
+	// counts toward max_entries and is otherwise skipped.
+	Meta bool
 }
 
 type Reader interface {
@@ -53,7 +56,10 @@ type Format interface {
 	Name() string
 	// Detect is whether head, an archive's first bytes (at most 512), is this format's.
 	Detect(head []byte) bool
-	Open(r io.ReaderAt, size int64) (Reader, error)
+	// Open is the archive's Reader. A format that inflates the archive reads what it
+	// inflates through Limit(stream, limit), so no walk inflates more than limit bytes,
+	// read by the engine or not.
+	Open(r io.ReaderAt, size int64, limit int64) (Reader, error)
 }
 
 // StreamFormat is a Format that can also be read front to back.
@@ -202,7 +208,8 @@ func (a *Archiver) detect(f *os.File) (*source, error) {
 	}
 	return &source{
 		r: f, size: info.Size(), format: a.formats[i], maxEntries: a.limits.MaxEntries,
-		left: int64(a.limits.MaxExtractedSize), limited: a.limits.MaxExtractedSize > 0,
+		limit: int64(a.limits.MaxExtractedSize), left: int64(a.limits.MaxExtractedSize),
+		limited: a.limits.MaxExtractedSize > 0,
 	}, nil
 }
 
@@ -212,6 +219,8 @@ type source struct {
 	size       int64
 	format     Format
 	maxEntries int
+	// limit is how many bytes each walk may inflate, when limited.
+	limit int64
 	// left is how many bytes the call may still extract, when limited.
 	left    int64
 	limited bool
@@ -220,7 +229,7 @@ type source struct {
 // walk calls visit with the ordinal and the normalised entry of each file entry, once
 // every entry before it passed the safety rules. visit returning errStop ends the walk.
 func (s *source) walk(visit func(i int, e Entry, content io.Reader) error) error {
-	r, err := s.format.Open(s.r, s.size)
+	r, err := s.format.Open(s.r, s.size, s.limit)
 	if err != nil {
 		return err
 	}
@@ -230,6 +239,9 @@ func (s *source) walk(visit func(i int, e Entry, content io.Reader) error) error
 		walked++
 		if s.maxEntries > 0 && walked > s.maxEntries {
 			return fmt.Errorf("%w: at most %d", errTooManyEntries, s.maxEntries)
+		}
+		if e.Meta {
+			return nil
 		}
 		name, err := check(e)
 		if err != nil || e.Mode.IsDir() {
@@ -387,6 +399,15 @@ func describe(e service.Entry) string {
 		s += " with sha256 " + e.SHA256
 	}
 	return s
+}
+
+// Limit is r failing once more than n bytes are read from it; n of zero or less is no
+// limit.
+func Limit(r io.Reader, n int64) io.Reader {
+	if n <= 0 {
+		return r
+	}
+	return &capped{r: r, left: &n}
 }
 
 // capped fails once more than left bytes are read, so the limit holds whatever the

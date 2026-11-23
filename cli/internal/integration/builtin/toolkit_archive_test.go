@@ -223,3 +223,82 @@ func TestToolkitArchiveRefused(t *testing.T) {
 		})
 	}
 }
+
+// globalHeadersTar is a tar of n pax global headers, then a README.md.
+func globalHeadersTar(t *testing.T, n int) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := tar.NewWriter(&b)
+	for range n {
+		require.NoError(t, w.WriteHeader(&tar.Header{
+			Name: "pax_global_header", Typeflag: tar.TypeXGlobalHeader, PAXRecords: map[string]string{"comment": "x"},
+		}))
+	}
+	require.NoError(t, w.WriteHeader(&tar.Header{Name: "README.md", Mode: 0o644, Typeflag: tar.TypeReg, Size: 5}))
+	_, err := w.Write([]byte("hello"))
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	return b.Bytes()
+}
+
+// TestToolkitArchiveUnreadBytes checks the limits hold over what a tar.gz inflates
+// whether or not a sentence reads it: entry bodies no row reads, headers and padding.
+func TestToolkitArchiveUnreadBytes(t *testing.T) {
+	bomb := gzipOf(t, tarOf(t, member{name: "zeros", body: string(make([]byte, 1<<20))}, member{name: "README.md", body: "hello"}))
+	tests := []struct {
+		name    string
+		limits  config.Archive
+		content []byte
+		act     func(t *testing.T, tk *toolkit) error
+		wantMsg string
+	}{
+		{
+			name: "an entry looked up by name", limits: config.Archive{MaxExtractedSize: 64 << 10}, content: bomb,
+			act: func(t *testing.T, tk *toolkit) error {
+				return tk.ArchiveShouldContainEntry(t.Context(), "dist", "README.md")
+			},
+			wantMsg: "extracts to more than archive.max_extracted_size",
+		},
+		{
+			name: "rows of globs only", limits: config.Archive{MaxExtractedSize: 64 << 10}, content: bomb,
+			act: func(t *testing.T, tk *toolkit) error {
+				return tk.ArchiveShouldContain(t.Context(), "dist", rows(t, "*"))
+			},
+			wantMsg: "extracts to more than archive.max_extracted_size",
+		},
+		{
+			name: "a sized row of another entry", limits: config.Archive{MaxExtractedSize: 64 << 10}, content: bomb,
+			act: func(t *testing.T, tk *toolkit) error {
+				return tk.ArchiveShouldNotContain(t.Context(), "dist", sized(t, "README.md"))
+			},
+			wantMsg: "extracts to more than archive.max_extracted_size",
+		},
+		{
+			name: "another entry extracted", limits: config.Archive{MaxExtractedSize: 64 << 10}, content: bomb,
+			act: func(t *testing.T, tk *toolkit) error {
+				_, err := tk.ArchiveEntryIsExtracted(t.Context(), "dist", "README.md", "out")
+				return err
+			},
+			wantMsg: "extracts to more than archive.max_extracted_size",
+		},
+		{
+			name: "global headers count toward max_entries", limits: config.Archive{MaxEntries: 2}, content: gzipOf(t, globalHeadersTar(t, 3)),
+			act: func(t *testing.T, tk *toolkit) error {
+				return tk.ArchiveShouldContainEntry(t.Context(), "dist", "README.md")
+			},
+			wantMsg: "more entries than archive.max_entries",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			tk, _ := archiveToolkit(t, tt.limits, "bomb.tar.gz", tt.content)
+
+			// Act
+			err := tt.act(t, tk)
+
+			// Assert
+			require.ErrorContains(t, err, tt.wantMsg)
+		})
+	}
+}

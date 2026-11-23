@@ -30,7 +30,7 @@ func (Format) Detect(head []byte) bool {
 	return false
 }
 
-func (Format) Open(r io.ReaderAt, size int64) (archive.Reader, error) {
+func (Format) Open(r io.ReaderAt, size int64, _ int64) (archive.Reader, error) {
 	zr, err := zip.NewReader(r, size)
 	// The engine checks the entries' names, whatever GODEBUG=zipinsecurepath says.
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
