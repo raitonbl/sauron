@@ -15,7 +15,7 @@ depguard enforces these in `cli`:
 - **godog** may be imported only by `internal/service`, the integration root (step registration), `integration/runtime` and `integration/plugin`.
 - **`service/**`** (the contracts and their building blocks, `lifecycle`, `expect` and `workspace`) never imports the integration root, `builtin`, `plugin` or `runtime`: a service sees shared values only through the roles declared in `service`.
 - **`builtin/**`** never imports the integration root or `plugin`, and, outside its tests, never imports `runtime`.
-- **The built-in tools and the providers never see each other.** The tools (`builtin/http`, `builtin/checksum`, `builtin/zip`) never import a provider (`builtin/github`, `gitlab`, `argo`), nor a provider a tool: they meet only in `builtin/toolkit.go`, the providers through `service.ArtifactSource`.
+- **The built-in tools and the providers never see each other.** The tools (`builtin/http`, `builtin/checksum`, `builtin/archive/**`) never import a provider (`builtin/github`, `gitlab`, `argo`), nor a provider a tool: they meet only in `builtin/toolkit.go`, the providers through `service.ArtifactSource`.
 - **`plugin/**`** never imports `service` or `builtin`: extensions are not providers.
 - **`runtime/**`** never imports the integration root, `service`, `builtin` or `plugin`. What is service-specific (the decoders, the resolver, the step scope) is injected by the initializer.
 - **testify** only in `_test.go` files and `**/mock/**`.
@@ -24,10 +24,10 @@ These are not enforced by a tool, but are rules all the same:
 
 - **godog stays out of every contract.** `step.Table` and `step.DocString` are the only block models a bound function takes.
 - **A child of `service` may import `service`; `service` never imports a child.** No depguard rule says so; the compiler's import-cycle rule catches it only for a child that already imports `service`.
-- **Error prefixes follow the package:** `service:`, `lifecycle:`, `expect:`, `workspace:`, `runtime:`; a provider's or a tool's own errors carry its name (`gitlab:`, `zip:`).
+- **Error prefixes follow the package:** `service:`, `lifecycle:`, `expect:`, `workspace:`, `runtime:`; a provider's or a tool's own errors carry its name (`gitlab:`, `archive:`).
 - **Every filesystem access goes through `afero.Fs`**, with two exceptions, which use `os`:
   - resolving plugin files, because the plugin factory executes the binaries it finds there;
-  - the scenario's folder and its files (the initializer, `service/workspace`, `builtin/http`, `builtin/zip`, `builtin/checksum`), because steps and plugins share them by path as real files.
+  - the scenario's folder and its files (the initializer, `service/workspace`, `builtin/http`, `builtin/archive`, `builtin/checksum`), because steps and plugins share them by path as real files.
 
   A file the user names in the configuration (`http.tls.ca_file`, the netrc file) is not a scenario file: it goes through `afero.Fs`.
 - **The contracts stay apart.** `integration/service` exposes `Repository` and `Engine` separately, for providers. Only `integration/builtin` combines them (`builtin.Driver`).

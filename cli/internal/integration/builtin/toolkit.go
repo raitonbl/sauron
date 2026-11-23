@@ -19,9 +19,12 @@ import (
 	"github.com/spf13/afero"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive/gzip"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive/tar"
+	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive/zip"
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/checksum"
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/http"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/zip"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
@@ -32,7 +35,7 @@ var (
 	errDigest      = errors.New("builtin: artifact digest")
 )
 
-// Toolkit is a scenario's built-in tools. The tools (http, checksum, zip) and the
+// Toolkit is a scenario's built-in tools. The tools (http, checksum, archive) and the
 // providers never see each other: they meet only here, the providers through
 // service.ArtifactSource.
 type Toolkit interface {
@@ -57,7 +60,7 @@ type hasher interface {
 	VerifyFile(path, sums string) error
 }
 
-// archiver is builtin/zip.
+// archiver is builtin/archive.
 type archiver interface {
 	ShouldContain(path string, entries []service.Entry) error
 	ShouldContainExactly(path string, entries []service.Entry) error
@@ -74,7 +77,7 @@ func newToolkitFactory(cfg config.Configuration, hc *nethttp.Client, fs afero.Fs
 	if err != nil {
 		return nil, err
 	}
-	h, a := checksum.New(), zip.New(cfg.Archive)
+	h, a := checksum.New(), archive.New(cfg.Archive, zip.Format{}, gzip.New(tar.Format{}), tar.Format{})
 	maxSize := int64(cfg.HTTP.Download.MaxSize)
 	return func(ws *workspace.Workspace, files service.FileState, values service.ValueState, source service.ArtifactSource) Toolkit {
 		return &toolkit{downloader: d, hasher: h, archiver: a, maxSize: maxSize, ws: ws, files: files, values: values, source: source}
@@ -250,7 +253,7 @@ func (t *toolkit) ArchiveEntryIsSaved(ctx context.Context, archive, entry, key s
 // extracted once; archive.max_extracted_size bounds it, not the download limit.
 func (t *toolkit) ArchiveEntryIsExtracted(ctx context.Context, archive, entry, alias string) (context.Context, error) {
 	return ctx, t.onFile(archive, func(p string) error {
-		_, err := t.ws.Extract(ctx, "zip:"+p+"!"+entry, entry, alias, func(_ context.Context, w io.Writer) error {
+		_, err := t.ws.Extract(ctx, "archive:"+p+"!"+entry, entry, alias, func(_ context.Context, w io.Writer) error {
 			return t.archiver.Extract(p, entry, w)
 		})
 		return err //nolint:wrapcheck // the workspace names the file

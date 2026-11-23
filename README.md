@@ -70,7 +70,7 @@ Run them from the repo root; the root `Makefile` delegates `make <component>/<ta
 | Driver | One scenario's repository and engine combined, as the vocabulary binds them; it also cleans up after the scenario. |
 | State | One scenario's shared memory: values, files, the GitRef and the Workflow. Writable only while a step runs. |
 | Scenario file | A file a scenario's steps and plugins share by name (its alias), as its path (`GetFile`/`SetFile`); a built-in step's download is one, and so is a file a plugin makes. It lives in the scenario's folder, inside its feature file's folder, inside the run's, and is removed when the scenario ends. |
-| Toolkit | A scenario's built-in file steps (download, checksum, zip, CI artifacts), built on its Workspace, State and driver (`builtin.Toolkit`). They are not plugins. |
+| Toolkit | A scenario's built-in file steps (download, checksum, archives, CI artifacts), built on its Workspace, State and driver (`builtin.Toolkit`). They are not plugins. |
 | Workspace | The building block that fetches a scenario's files into its folder: each source once, retried, size-capped (`integration/service/workspace`). |
 | Role | The part of the State a component may touch (`RepositoryState`, `EngineState`, `CIState`). |
 | GitRef | What the repository last produced: branch, SHA, event, merge request. |

@@ -106,7 +106,7 @@ linters:
           files:
             - "**/internal/integration/builtin/http/**"
             - "**/internal/integration/builtin/checksum/**"
-            - "**/internal/integration/builtin/zip/**"
+            - "**/internal/integration/builtin/archive/**"
           deny:
             - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/github
               desc: the tools never see a provider; the toolkit hands them its artifacts
@@ -124,7 +124,7 @@ linters:
               desc: providers never see the tools; they describe artifacts, the toolkit fetches them
             - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/checksum
               desc: providers never see the tools; they describe artifacts, the toolkit checks them
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/zip
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/archive
               desc: providers never see the tools; they describe artifacts, the toolkit checks them
         # Extensions are out of process; they bind sentences, never provide the contract.
         plugin:
