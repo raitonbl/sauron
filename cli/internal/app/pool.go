@@ -12,9 +12,11 @@ import (
 func newPool(lc fx.Lifecycle, cfg config.Configuration) pond.Pool {
 	concurrency := cfg.Execution.Concurrency
 
-	// Automatically determine concurrency when not configured.
 	if concurrency <= 0 {
 		concurrency = runtime.GOMAXPROCS(0)
+	}
+	if engine, ok := cfg.Engine(); ok && engine.Concurrency != nil {
+		concurrency = min(concurrency, *engine.Concurrency)
 	}
 
 	p := pond.NewPool(concurrency)

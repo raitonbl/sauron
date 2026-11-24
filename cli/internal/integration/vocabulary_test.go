@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -11,43 +12,23 @@ import (
 	"time"
 
 	gherkin "github.com/cucumber/gherkin/go/v42"
-	"github.com/cucumber/godog"
 	messages "github.com/cucumber/messages/go/v34"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
-	builtinmock "github.com/delfimarime/sauron/cli/internal/integration/builtin/mock"
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
-var (
-	typeOfRepository = reflect.TypeFor[service.Repository]()
-	typeOfEngine     = reflect.TypeFor[service.Engine]()
-	typeOfGitEngine  = reflect.TypeFor[service.GitEngine]()
-	typeOfDownloader = reflect.TypeFor[service.Downloader]()
-	typeOfChecksum   = reflect.TypeFor[service.Checksum]()
-	typeOfArchive    = reflect.TypeFor[service.Archive]()
-	typeOfArtifacts  = reflect.TypeFor[service.Artifacts]()
-	typeOfPackages   = reflect.TypeFor[service.Packages]()
-	typeOfFiles      = reflect.TypeFor[service.Files]()
-	typeOfImages     = reflect.TypeFor[service.Images]()
-	typeOfRuns       = reflect.TypeFor[service.Runs]()
-	typeOfContainers = reflect.TypeFor[service.Containers]()
-)
-
-// contractTypes are every contract whose methods the vocabulary binds.
 var contractTypes = []reflect.Type{
 	typeOfRepository, typeOfEngine, typeOfGitEngine, typeOfDownloader, typeOfChecksum, typeOfArchive, typeOfArtifacts,
 	typeOfPackages, typeOfFiles, typeOfImages, typeOfRuns, typeOfContainers,
 }
 
-// globOf is s as a step.Glob, which it must be.
 func globOf(s string) step.Glob {
 	g, err := step.ParseGlob(s)
 	if err != nil {
@@ -97,7 +78,6 @@ var (
 	labels    = []service.Label{{Name: "org.opencontainers.image.version", Value: "1.4.0"}}
 )
 
-// sizeOf is s as a step.Size, which it must be.
 func sizeOf(s string) *step.Size {
 	size, err := step.ParseSize(s)
 	if err != nil {
@@ -106,7 +86,6 @@ func sizeOf(s string) *step.Size {
 	return &size
 }
 
-// sentenceCases pairs every sentence with the method that implements it.
 var sentenceCases = []sentenceCase{
 	{sentenceProject, typeOfRepository, "Project", []any{"v1"}, nil},
 	{sentenceMergeRequestIsOpen, typeOfRepository, "MergeRequestIsOpen", []any{1}, nil},
@@ -134,7 +113,7 @@ var sentenceCases = []sentenceCase{
 	{sentenceWorkflowStatusShouldBe, typeOfEngine, "WorkflowStatusShouldBe", []any{service.StatusSucceeded}, nil},
 	{sentenceWorkflowShouldTakeAtMost, typeOfEngine, "WorkflowShouldTakeAtMost", []any{time.Minute}, nil},
 	{sentenceWorkflowShouldTakeAtLeast, typeOfEngine, "WorkflowShouldTakeAtLeast", []any{time.Minute}, nil},
-	{sentenceWorkflowShouldHaveAnArtifact, typeOfEngine, "WorkflowShouldHaveAnArtifact", []any{"v1"}, nil},
+	{sentenceWorkflowShouldHaveAnArtifact, typeOfEngine, "WorkflowShouldHaveTheArtifacts", []any{[]string{"v1"}}, nil},
 	{sentenceWorkflowShouldHaveTheArtifacts, typeOfEngine, "WorkflowShouldHaveTheArtifacts", []any{[]string{"report"}}, artifactsTable},
 	{sentenceJobsShouldBe, typeOfEngine, "JobsShouldBe", []any{jobRows}, jobsTable},
 	{sentenceJobsShouldBeExactly, typeOfEngine, "JobsShouldBeExactly", []any{jobRows}, jobsTable},
@@ -147,7 +126,7 @@ var sentenceCases = []sentenceCase{
 	{sentenceJobLogShouldNotContain, typeOfEngine, "JobLogShouldNotContain", []any{"v1", "v2"}, nil},
 	{sentenceJobLogShouldMatch, typeOfEngine, "JobLogShouldMatch", []any{"v1", regexp.MustCompile("v2")}, nil},
 	{sentenceJobLogShouldNotMatch, typeOfEngine, "JobLogShouldNotMatch", []any{"v1", regexp.MustCompile("v2")}, nil},
-	{sentenceJobShouldHaveAnArtifact, typeOfEngine, "JobShouldHaveAnArtifact", []any{"v1", "v2"}, nil},
+	{sentenceJobShouldHaveAnArtifact, typeOfEngine, "JobShouldHaveTheArtifacts", []any{"v1", []string{"v2"}}, nil},
 	{sentenceJobShouldHaveTheArtifacts, typeOfEngine, "JobShouldHaveTheArtifacts", []any{"v1", []string{"report"}}, artifactsTable},
 	{sentenceWorkflowIsStartedOnMergeRequest, typeOfGitEngine, "WorkflowIsStartedOnMergeRequest", []any{}, nil},
 	{sentenceWorkflowShouldBeTriggered, typeOfGitEngine, "WorkflowShouldBeTriggered", []any{}, nil},
@@ -192,9 +171,9 @@ var sentenceCases = []sentenceCase{
 	{sentenceJobArtifactShouldHaveChecksum, typeOfArtifacts, "JobArtifactShouldHaveChecksum", []any{"v1", "v2", service.AlgorithmMD5, "v4"}, nil},
 	{sentenceJobArtifactShouldMatchChecksumFile, typeOfArtifacts, "JobArtifactShouldMatchChecksumFile", []any{"v1", "v2", service.FileRef{Alias: "v3"}}, nil},
 	{sentenceJobArtifactShouldMatchChecksumArtifact, typeOfArtifacts, "JobArtifactShouldMatchChecksumArtifact", []any{"v1", "v2", "v3"}, nil},
-	{sentencePackageShouldExist, typeOfPackages, "PackageShouldExist", []any{service.EcosystemMaven, "v2"}, nil},
-	{sentenceNoPackageShouldExist, typeOfPackages, "PackageShouldNotExist", []any{service.EcosystemMaven, "v2"}, nil},
-	{sentencePackageIsDownloaded, typeOfPackages, "PackageIsDownloaded", []any{service.EcosystemMaven, "v2", "v3"}, nil},
+	{sentencePackageShouldExist, typeOfPackages, "PackageShouldExist", []any{service.PackageEcosystemMaven, "v2"}, nil},
+	{sentenceNoPackageShouldExist, typeOfPackages, "PackageShouldNotExist", []any{service.PackageEcosystemMaven, "v2"}, nil},
+	{sentencePackageIsDownloaded, typeOfPackages, "PackageIsDownloaded", []any{service.PackageEcosystemMaven, "v2", "v3"}, nil},
 	{sentenceFileShouldContain, typeOfFiles, "FileShouldContain", []any{"v1", "v2"}, nil},
 	{sentenceFileShouldNotContain, typeOfFiles, "FileShouldNotContain", []any{"v1", "v2"}, nil},
 	{sentenceFileShouldMatch, typeOfFiles, "FileShouldMatch", []any{"v1", regexp.MustCompile("v2")}, nil},
@@ -223,7 +202,6 @@ var sentenceCases = []sentenceCase{
 	{sentenceContainerRuns, typeOfContainers, "ContainerRuns", []any{"v1", []string{"v2"}}, nil},
 }
 
-// urlSample is the sample of a {url} that is the n-th placeholder of its sentence.
 func urlSample(n int) string {
 	return fmt.Sprintf("https://files.local/v%d", n)
 }
@@ -253,8 +231,6 @@ func TestSentenceCoversEveryMethod(t *testing.T) {
 	}
 }
 
-// coveredMethods names the methods of api, and of the interfaces it embeds, that
-// sentenceCases pairs with a sentence.
 func coveredMethods(api reflect.Type) map[string]bool {
 	covered := map[string]bool{}
 	for _, tc := range sentenceCases {
@@ -383,8 +359,6 @@ func TestCoreSourceDefinitions(t *testing.T) {
 	}
 }
 
-// TestSentenceTablesAreTheDecoders checks a sentence declares columns exactly when it
-// takes a table, and that its test table's header has only those columns.
 func TestSentenceTablesAreTheDecoders(t *testing.T) {
 	for _, tc := range sentenceCases {
 		t.Run(tc.sentence.text, func(t *testing.T) {
@@ -582,7 +556,6 @@ func TestSentenceExampleAliasIsAKey(t *testing.T) {
 	}
 }
 
-// pluginSentences are plugin sentences beside the core ones, each with its example.
 var pluginSentences = []struct{ text, example string }{
 	{`the release "{string}" should exist`, `the release "v1.4.0" should exist`},
 	{`the package {string} should have version "{string}"`, `the package lodash should have version "4.17.21"`},
@@ -618,8 +591,6 @@ func TestSentenceExampleMatchesOneSentence(t *testing.T) {
 	}
 }
 
-// exampleStep parses s's example, written under its keyword in a scenario, as gherkin
-// does, and returns its one step.
 func exampleStep(t *testing.T, s sentence) *messages.PickleStep {
 	t.Helper()
 	lines := strings.Split(s.example, "\n")
@@ -637,67 +608,39 @@ func exampleStep(t *testing.T, s sentence) *messages.PickleStep {
 	return pickles[0].Steps[0]
 }
 
-// callExample calls stepFunc, bound to s, as godog would for the example step, and
-// returns its error.
 func callExample(t *testing.T, s sentence, stepFunc any, step *messages.PickleStep) error {
 	t.Helper()
 	captures := regexp.MustCompile(s.regexp()).FindStringSubmatch(step.Text)
 	require.NotNil(t, captures, "example %q does not match %q", step.Text, s.text)
-	in := []reflect.Value{reflect.ValueOf(t.Context())}
+	var in []any
 	for _, c := range captures[1:] {
-		in = append(in, reflect.ValueOf(c))
+		in = append(in, c)
 	}
 	arg := step.Argument
 	switch expression.MustParse(s.text).Block {
 	case expression.TableBlock:
 		require.NotNil(t, arg, "example %q has no table", step.Text)
 		require.NotNil(t, arg.DataTable, "example %q has no table", step.Text)
-		in = append(in, reflect.ValueOf(arg.DataTable))
+		in = append(in, arg.DataTable)
 	case expression.DocStringBlock:
 		require.NotNil(t, arg, "example %q has no doc string", step.Text)
 		require.NotNil(t, arg.DocString, "example %q has no doc string", step.Text)
-		in = append(in, reflect.ValueOf(arg.DocString))
+		in = append(in, arg.DocString)
 	default:
 		require.Nil(t, arg, "example %q has a block its sentence does not take", step.Text)
 	}
-	out := reflect.ValueOf(stepFunc).Call(in)
-	err, _ := out[len(out)-1].Interface().(error)
+	_, err := callStep(t, stepFunc, in...)
 	return err
-}
-
-// recorder is a StepRegistry that keeps the step function of every sentence.
-type recorder map[string]any
-
-func (r recorder) Step(expr, stepFunc any) {
-	r[expr.(string)] = stepFunc //nolint:forcetypeassert // the binders pass strings
-}
-
-// expectEvery lets m answer every method of api.
-func expectEvery(m *mock.Mock, api reflect.Type) {
-	for method := range api.Methods() {
-		args := make([]any, method.Type.NumIn())
-		for i := range args {
-			args[i] = mock.Anything
-		}
-		call := m.On(method.Name, args...)
-		if method.Type.NumOut() == 2 {
-			call.Return(nil, nil)
-		} else {
-			call.Return(nil)
-		}
-	}
 }
 
 // samples are a valid text of each placeholder the grammar uses but the textual ones,
 // whose sample is v<n> for the n-th placeholder, so each argument can be told apart.
 var samples = map[string]string{"int": "1", "status": "SUCCEEDED", "duration": "1m"}
 
-// call calls stepFunc, bound to tc's sentence, with t's ctx, a sample of each
-// placeholder and tc's table, and returns its error.
 func call(t *testing.T, tc sentenceCase, stepFunc any) error {
 	t.Helper()
 	typ := reflect.TypeOf(stepFunc)
-	in := []reflect.Value{reflect.ValueOf(t.Context())}
+	var in []any
 	for i, p := range expression.MustParse(tc.sentence.text).Parameters {
 		sample, ok := samples[p.Type]
 		switch p.Type {
@@ -711,73 +654,18 @@ func call(t *testing.T, tc sentenceCase, stepFunc any) error {
 			sample, ok = p.Choices[0], true
 		}
 		require.True(t, ok, "no sample of {%s}", p.Name)
-		in = append(in, reflect.ValueOf(sample))
+		in = append(in, sample)
 	}
 	if tc.table != nil {
-		in = append(in, reflect.ValueOf(godogTable(tc.table)))
+		in = append(in, godogTable(tc.table))
 	}
-	for i := len(in); i < typ.NumIn(); i++ {
-		in = append(in, reflect.Zero(typ.In(i)))
+	for i := len(in) + 1; i < typ.NumIn(); i++ {
+		in = append(in, reflect.Zero(typ.In(i)).Interface())
 	}
-	out := reflect.ValueOf(stepFunc).Call(in)
-	err, _ := out[len(out)-1].Interface().(error)
+	_, err := callStep(t, stepFunc, in...)
 	return err
 }
 
-// scopeOf returns a scope whose driver (a GitEngine when git) and tools answer every
-// method, and the mock that answers each contract's methods.
-func scopeOf(git bool) (Scope, map[reflect.Type]*mock.Mock) {
-	repository := &servicemock.MockBasedRepository{}
-	expectEvery(&repository.Mock, typeOfRepository)
-	tools := &builtinmock.MockBasedToolkit{}
-	expectEvery(&tools.MockBasedDownloader.Mock, typeOfDownloader)
-	expectEvery(&tools.MockBasedChecksum.Mock, typeOfChecksum)
-	expectEvery(&tools.MockBasedArchive.Mock, typeOfArchive)
-	expectEvery(&tools.MockBasedArtifacts.Mock, typeOfArtifacts)
-	expectEvery(&tools.MockBasedPackages.Mock, typeOfPackages)
-	expectEvery(&tools.MockBasedFiles.Mock, typeOfFiles)
-	expectEvery(&tools.MockBasedImages.Mock, typeOfImages)
-	expectEvery(&tools.MockBasedRuns.Mock, typeOfRuns)
-	expectEvery(&tools.MockBasedContainers.Mock, typeOfContainers)
-	mocks := map[reflect.Type]*mock.Mock{
-		typeOfRepository: &repository.Mock,
-		typeOfDownloader: &tools.MockBasedDownloader.Mock,
-		typeOfChecksum:   &tools.MockBasedChecksum.Mock,
-		typeOfArchive:    &tools.MockBasedArchive.Mock,
-		typeOfArtifacts:  &tools.MockBasedArtifacts.Mock,
-		typeOfPackages:   &tools.MockBasedPackages.Mock,
-		typeOfFiles:      &tools.MockBasedFiles.Mock,
-		typeOfImages:     &tools.MockBasedImages.Mock,
-		typeOfRuns:       &tools.MockBasedRuns.Mock,
-		typeOfContainers: &tools.MockBasedContainers.Mock,
-	}
-	if !git {
-		e := &servicemock.MockBasedEngine{}
-		expectEvery(&e.Mock, typeOfEngine)
-		mocks[typeOfEngine] = &e.Mock
-		return Scope{Driver: driverOf(repository, e), Tools: tools}, mocks
-	}
-	e := &servicemock.MockBasedGitEngine{}
-	expectEvery(&e.Mock, typeOfGitEngine)
-	mocks[typeOfEngine], mocks[typeOfGitEngine] = &e.Mock, &e.Mock
-	return Scope{Driver: driverOf(repository, e), Tools: tools}, mocks
-}
-
-// godogTable is rows as godog passes a step's table, the header first.
-func godogTable(rows [][]string) *godog.Table {
-	t := &godog.Table{}
-	for _, r := range rows {
-		cells := make([]*messages.PickleTableCell, len(r))
-		for i, c := range r {
-			cells[i] = &messages.PickleTableCell{Value: c}
-		}
-		t.Rows = append(t.Rows, &messages.PickleTableRow{Cells: cells})
-	}
-	return t
-}
-
-// assertCalls asserts that calling stepFunc calls tc's method on want with tc's args
-// after ctx, and nothing else.
 func assertCalls(t *testing.T, tc sentenceCase, stepFunc any, want *mock.Mock, mocks map[reflect.Type]*mock.Mock) {
 	t.Helper()
 	method := tc.method
@@ -863,16 +751,11 @@ func TestCoreRejectsBeforeTheMethod(t *testing.T) {
 			scope, mocks := scopeOf(false)
 			steps := recorder{}
 			require.NoError(t, loaded(t, argo, coreSource{}).Bind(steps, runtime.NewBinder(nil, decoders()...), scope))
-			in := []reflect.Value{reflect.ValueOf(t.Context())}
-			for _, a := range tt.args {
-				in = append(in, reflect.ValueOf(a))
-			}
 
 			// Act
-			out := reflect.ValueOf(steps[tt.sentence.regexp()]).Call(in)
+			_, err := callStep(t, steps[tt.sentence.regexp()], tt.args...)
 
 			// Assert
-			err, _ := out[len(out)-1].Interface().(error)
 			require.ErrorIs(t, err, tt.wantErr)
 			if tt.wantMsg != "" {
 				assert.EqualError(t, err, tt.wantMsg)
@@ -882,4 +765,75 @@ func TestCoreRejectsBeforeTheMethod(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestEnumOf(t *testing.T) {
+	type name string
+	tests := []struct {
+		name   string
+		values []name
+		want   []string
+	}{
+		{name: "none", want: []string{}},
+		{name: "in order", values: []name{"B", "A"}, want: []string{"B", "A"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got := enumOf(tt.values)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestOmit(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("omit0 passes the zero value last", func(t *testing.T) {
+		// Arrange
+		var got []service.Variable
+		f := omit0(func(c context.Context, v []service.Variable) (context.Context, error) { got = v; return c, errBoom })
+
+		// Act
+		out, err := f(ctx)
+
+		// Assert
+		assert.Nil(t, got)
+		assert.Equal(t, ctx, out)
+		assert.ErrorIs(t, err, errBoom)
+	})
+	t.Run("omit1 keeps one argument", func(t *testing.T) {
+		// Arrange
+		var gotJob string
+		var gotVars []service.Variable
+		f := omit1(func(c context.Context, job string, v []service.Variable) (context.Context, error) {
+			gotJob, gotVars = job, v
+			return c, nil
+		})
+
+		// Act
+		_, err := f(ctx, "build")
+
+		// Assert
+		require.NoError(t, err)
+		assert.Equal(t, "build", gotJob)
+		assert.Nil(t, gotVars)
+	})
+	t.Run("omit2 keeps two arguments", func(t *testing.T) {
+		// Arrange
+		var got []string
+		f := omit2(func(c context.Context, a, b string, v []string) (context.Context, error) {
+			got = append([]string{a, b}, v...)
+			return c, nil
+		})
+
+		// Act
+		_, err := f(ctx, "x", "y")
+
+		// Assert
+		require.NoError(t, err)
+		assert.Equal(t, []string{"x", "y"}, got)
+	})
 }

@@ -8,65 +8,39 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
-	"net/http/httptest"
-	"sync"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
 )
 
-// httpGetter is the downloader of a test: a 404 wraps service.ErrNotFound, as the real one.
-type httpGetter struct{}
+const repo = "https://repo.test"
 
-func (httpGetter) Download(ctx context.Context, url string, _ []service.Header, w io.Writer) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err //nolint:wrapcheck // a test double
-	}
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err //nolint:wrapcheck // a test double
-	}
-	defer func() { _ = res.Body.Close() }()
-	switch {
-	case res.StatusCode == http.StatusNotFound:
-		return fmt.Errorf("GET %s: %w", url, service.ErrNotFound)
-	case res.StatusCode != http.StatusOK:
-		return fmt.Errorf("GET %s: %s", url, res.Status)
-	}
-	_, err = io.Copy(w, res.Body)
-	return err //nolint:wrapcheck // a test double
-}
+var errServer = errors.New("500 Internal Server Error")
 
-// repository serves files by path; a path mapped to "!" answers 500.
+// repository is an in-memory downloader that serves files by path, and records the paths
+// asked; a path mapped to "!" fails.
 type repository struct {
-	mu   sync.Mutex
-	hits []string
+	files map[string]string
+	hits  []string
 }
 
-func newRepository(t *testing.T, files map[string]string) (*repository, string) {
-	t.Helper()
-	r := &repository{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		r.mu.Lock()
-		r.hits = append(r.hits, req.URL.Path)
-		r.mu.Unlock()
-		body, ok := files[req.URL.Path]
-		switch {
-		case !ok:
-			w.WriteHeader(http.StatusNotFound)
-		case body == "!":
-			w.WriteHeader(http.StatusInternalServerError)
-		default:
-			_, _ = io.WriteString(w, body)
-		}
-	}))
-	t.Cleanup(srv.Close)
-	return r, srv.URL
+func (r *repository) Download(_ context.Context, url string, _ []service.Header, w io.Writer) error {
+	path := strings.TrimPrefix(url, repo)
+	r.hits = append(r.hits, path)
+	body, ok := r.files[path]
+	switch {
+	case !ok:
+		return fmt.Errorf("GET %s: %w", url, service.ErrNotFound)
+	case body == "!":
+		return errServer
+	}
+	_, err := io.WriteString(w, body)
+	return err
 }
 
 func sum256(s string) string { d := sha256.Sum256([]byte(s)); return hex.EncodeToString(d[:]) }
@@ -82,24 +56,14 @@ func metadata(snapshot string, versions ...string) string {
 
 func TestParse(t *testing.T) {
 	tests := []struct {
-		name    string
-		in      string
-		want    coordinate
-		wantErr string
+		name string
+		in   string
+		want coordinate
 	}{
 		{name: "group artifact version", in: "org.acme:app:1.0", want: coordinate{group: "org.acme", artifact: "app", extension: "jar", version: "1.0"}},
 		{name: "with an extension", in: "org.acme:app:zip:1.0", want: coordinate{group: "org.acme", artifact: "app", extension: "zip", version: "1.0"}},
 		{name: "with an extension and a classifier", in: "org.acme:app:jar:sources:1.0", want: coordinate{group: "org.acme", artifact: "app", extension: "jar", classifier: "sources", version: "1.0"}},
 		{name: "a snapshot", in: "org.acme:app:1.0-SNAPSHOT", want: coordinate{group: "org.acme", artifact: "app", extension: "jar", version: "1.0-SNAPSHOT"}},
-		{name: "no version", in: "org.acme:app", wantErr: "expected"},
-		{name: "an empty version", in: "org.acme:app:", wantErr: "expected"},
-		{name: "an empty group", in: ":app:1.0", wantErr: "expected"},
-		{name: "a classifier without an extension", in: "org.acme:app::sources:1.0", wantErr: "expected"},
-		{name: "too many parts", in: "org.acme:app:jar:sources:x:1.0", wantErr: "expected"},
-		{name: "an implicit latest", in: "org.acme:app:LATEST", wantErr: "exact version"},
-		{name: "an implicit release", in: "org.acme:app:RELEASE", wantErr: "exact version"},
-		{name: "a version range", in: "org.acme:app:[1.0,2.0)", wantErr: "exact version"},
-		{name: "a version in a path", in: "org.acme:app:../1.0", wantErr: "expected"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -107,13 +71,36 @@ func TestParse(t *testing.T) {
 			got, err := parse(tt.in)
 
 			// Assert
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
-				assert.ErrorIs(t, err, errCoordinate)
-				return
-			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestParseRefuses(t *testing.T) {
+	tests := []struct {
+		name    string
+		in      string
+		wantMsg string
+	}{
+		{name: "no version", in: "org.acme:app", wantMsg: "expected"},
+		{name: "an empty version", in: "org.acme:app:", wantMsg: "expected"},
+		{name: "an empty group", in: ":app:1.0", wantMsg: "expected"},
+		{name: "a classifier without an extension", in: "org.acme:app::sources:1.0", wantMsg: "expected"},
+		{name: "too many parts", in: "org.acme:app:jar:sources:x:1.0", wantMsg: "expected"},
+		{name: "an implicit latest", in: "org.acme:app:LATEST", wantMsg: "exact version"},
+		{name: "an implicit release", in: "org.acme:app:RELEASE", wantMsg: "exact version"},
+		{name: "a version range", in: "org.acme:app:[1.0,2.0)", wantMsg: "exact version"},
+		{name: "a version in a path", in: "org.acme:app:../1.0", wantMsg: "expected"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			_, err := parse(tt.in)
+
+			// Assert
+			require.ErrorIs(t, err, errCoordinate)
+			assert.ErrorContains(t, err, tt.wantMsg)
 		})
 	}
 }
@@ -126,8 +113,6 @@ func TestResolve(t *testing.T) {
 		files      map[string]string
 		wantPath   string
 		wantName   string
-		wantErr    string
-		wantMissed bool
 	}{
 		{
 			name:       "a release",
@@ -140,22 +125,6 @@ func TestResolve(t *testing.T) {
 			coordinate: "org.acme:app:zip:sources:1.0",
 			files:      map[string]string{"/org/acme/app/1.0/app-1.0-sources.zip": "bytes"},
 			wantPath:   "/org/acme/app/1.0/app-1.0-sources.zip", wantName: "app-1.0-sources.zip",
-		},
-		{
-			name:       "a missing release waits",
-			coordinate: "org.acme:app:1.0",
-			wantErr:    "not found", wantMissed: true,
-		},
-		{
-			name:       "a registry failure is not a missing release",
-			coordinate: "org.acme:app:1.0",
-			files:      map[string]string{jar: "!"},
-			wantErr:    "500",
-		},
-		{
-			name:       "a coordinate that does not parse",
-			coordinate: "org.acme:app",
-			wantErr:    "expected",
 		},
 		{
 			name:       "a snapshot version matched on extension and classifier",
@@ -197,41 +166,101 @@ func TestResolve(t *testing.T) {
 			},
 			wantPath: "/org/acme/app/1.0-SNAPSHOT/app-1.0-SNAPSHOT.jar", wantName: "app-1.0-SNAPSHOT.jar",
 		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			r := New(repo, &repository{files: tt.files})
+
+			// Act
+			got, err := r.Resolve(t.Context(), tt.coordinate)
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, repo+tt.wantPath, got.URL)
+			assert.Equal(t, tt.wantName, got.Name)
+		})
+	}
+}
+
+func TestResolveWaitsForAMissingFile(t *testing.T) {
+	tests := []struct {
+		name       string
+		coordinate string
+	}{
+		{name: "a release", coordinate: "org.acme:app:1.0"},
+		{name: "a snapshot", coordinate: "org.acme:app:1.0-SNAPSHOT"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			r := New(repo, &repository{})
+
+			// Act
+			_, err := r.Resolve(t.Context(), tt.coordinate)
+
+			// Assert
+			require.ErrorIs(t, err, service.ErrNotFound)
+		})
+	}
+}
+
+func TestResolveRefuses(t *testing.T) {
+	tests := []struct {
+		name       string
+		coordinate string
+		files      map[string]string
+		wantErr    error
+		wantMsg    string
+	}{
 		{
-			name:       "a missing snapshot waits",
-			coordinate: "org.acme:app:1.0-SNAPSHOT",
-			wantErr:    "not found", wantMissed: true,
+			name:       "a registry failure is not a missing release",
+			coordinate: "org.acme:app:1.0",
+			files:      map[string]string{"/org/acme/app/1.0/app-1.0.jar": "!"},
+			wantErr:    errServer,
+			wantMsg:    `maven: "org.acme:app:1.0": 500 Internal Server Error`,
+		},
+		{
+			name:       "a coordinate that does not parse",
+			coordinate: "org.acme:app",
+			wantErr:    errCoordinate,
+			wantMsg:    "expected",
 		},
 		{
 			name:       "malformed snapshot metadata",
 			coordinate: "org.acme:app:1.0-SNAPSHOT",
 			files:      map[string]string{"/org/acme/app/1.0-SNAPSHOT/maven-metadata.xml": "<metadata>"},
-			wantErr:    "maven-metadata.xml",
+			wantMsg:    "maven-metadata.xml",
 		},
 		{
 			name:       "snapshot metadata that fails is not a missing snapshot",
 			coordinate: "org.acme:app:1.0-SNAPSHOT",
 			files:      map[string]string{"/org/acme/app/1.0-SNAPSHOT/maven-metadata.xml": "!"},
-			wantErr:    "500",
+			wantErr:    errServer,
+			wantMsg:    "maven: 500 Internal Server Error",
+		},
+		{
+			name:       "snapshot metadata over the read limit",
+			coordinate: "org.acme:app:1.0-SNAPSHOT",
+			files:      map[string]string{"/org/acme/app/1.0-SNAPSHOT/maven-metadata.xml": strings.Repeat("x", maxRead+1)},
+			wantErr:    workspace.ErrTooLarge,
+			wantMsg:    "maven: ",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			_, base := newRepository(t, tt.files)
+			r := New(repo, &repository{files: tt.files})
 
 			// Act
-			got, err := New(base, httpGetter{}).Resolve(t.Context(), tt.coordinate)
+			_, err := r.Resolve(t.Context(), tt.coordinate)
 
 			// Assert
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
-				assert.Equal(t, tt.wantMissed, errors.Is(err, service.ErrNotFound))
-				return
+			require.ErrorContains(t, err, tt.wantMsg)
+			assert.NotErrorIs(t, err, service.ErrNotFound)
+			if tt.wantErr != nil {
+				assert.ErrorIs(t, err, tt.wantErr)
 			}
-			require.NoError(t, err)
-			assert.Equal(t, base+tt.wantPath, got.URL)
-			assert.Equal(t, tt.wantName, got.Name)
 		})
 	}
 }
@@ -246,8 +275,6 @@ func TestResolveSidecar(t *testing.T) {
 		files    map[string]string
 		wantSize int
 		wantWant string
-		wantNone bool
-		wantErr  string
 		wantHits []string
 	}{
 		{
@@ -268,51 +295,67 @@ func TestResolveSidecar(t *testing.T) {
 			wantSize: 20, wantWant: "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3",
 			wantHits: []string{jar, jar + ".sha512", jar + ".sha256", jar + ".sha1"},
 		},
-		{
-			name:     "no sidecar checks nothing",
-			files:    map[string]string{jar: body},
-			wantNone: true,
-			wantHits: []string{jar, jar + ".sha512", jar + ".sha256", jar + ".sha1"},
-		},
-		{
-			name:    "a sidecar that is not a digest",
-			files:   map[string]string{jar: body, jar + ".sha512": "not a digest"},
-			wantErr: ".sha512",
-		},
-		{
-			name:    "a sidecar of the wrong length",
-			files:   map[string]string{jar: body, jar + ".sha512": sum256(body)},
-			wantErr: ".sha512",
-		},
-		{
-			name:    "a sidecar that fails is not skipped",
-			files:   map[string]string{jar: body, jar + ".sha512": "!"},
-			wantErr: "500",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			repo, base := newRepository(t, tt.files)
+			r := &repository{files: tt.files}
 
 			// Act
-			got, err := New(base, httpGetter{}).Resolve(t.Context(), "org.acme:app:1.0")
+			got, err := New(repo, r).Resolve(t.Context(), "org.acme:app:1.0")
 
 			// Assert
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
-				assert.NotErrorIs(t, err, service.ErrNotFound)
-				return
-			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantHits, repo.hits)
-			if tt.wantNone {
-				assert.Nil(t, got.Verify)
-				return
-			}
+			assert.Equal(t, tt.wantHits, r.hits)
 			h, want := got.Verify()
 			assert.Equal(t, tt.wantSize, h.Size())
 			assert.Equal(t, tt.wantWant, hex.EncodeToString(want))
+		})
+	}
+}
+
+func TestResolveWithNoSidecarChecksNothing(t *testing.T) {
+	// Arrange
+	const jar = "/org/acme/app/1.0/app-1.0.jar"
+	r := &repository{files: map[string]string{jar: "bytes"}}
+
+	// Act
+	got, err := New(repo, r).Resolve(t.Context(), "org.acme:app:1.0")
+
+	// Assert
+	require.NoError(t, err)
+	assert.Nil(t, got.Verify)
+	assert.Equal(t, []string{jar, jar + ".sha512", jar + ".sha256", jar + ".sha1"}, r.hits)
+}
+
+func TestResolveRefusesASidecar(t *testing.T) {
+	const (
+		jar  = "/org/acme/app/1.0/app-1.0.jar"
+		body = "bytes"
+	)
+	tests := []struct {
+		name    string
+		files   map[string]string
+		wantErr error
+		wantMsg string
+	}{
+		{name: "a sidecar that is not a digest", files: map[string]string{jar: body, jar + ".sha512": "not a digest"}, wantErr: errSidecar, wantMsg: ".sha512"},
+		{name: "a sidecar of the wrong length", files: map[string]string{jar: body, jar + ".sha512": sum256(body)}, wantErr: errSidecar, wantMsg: ".sha512"},
+		{name: "a sidecar that fails is not skipped", files: map[string]string{jar: body, jar + ".sha512": "!"}, wantErr: errServer, wantMsg: "maven: 500 Internal Server Error"},
+		{name: "a sidecar over the read limit", files: map[string]string{jar: body, jar + ".sha512": strings.Repeat("0", maxRead+1)}, wantErr: workspace.ErrTooLarge, wantMsg: "maven: "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			r := New(repo, &repository{files: tt.files})
+
+			// Act
+			_, err := r.Resolve(t.Context(), "org.acme:app:1.0")
+
+			// Assert
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.ErrorContains(t, err, tt.wantMsg)
+			assert.NotErrorIs(t, err, service.ErrNotFound)
 		})
 	}
 }
@@ -329,7 +372,7 @@ func TestNew(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got := New(tt.repository, httpGetter{})
+			got := New(tt.repository, &repository{})
 
 			// Assert
 			assert.Equal(t, tt.want, got.base)

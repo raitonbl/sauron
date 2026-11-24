@@ -8,8 +8,7 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 )
 
-// MockBasedSource is the testify mock of Source for this package's tests, which cannot
-// import integration/mock: it imports this package.
+// The package cannot import integration/mock, which imports it.
 type MockBasedSource struct {
 	mock.Mock
 }

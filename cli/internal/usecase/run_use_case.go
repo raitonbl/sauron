@@ -7,13 +7,10 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/service"
 )
 
-// runUseCase runs scenarios: it takes a RunRequest and returns a RunResult. How books
-// and feature files run is the ExecutionService's business.
 type runUseCase struct {
 	executions service.ExecutionService
 }
 
-// NewRunUseCase returns the run use case, which hands the request to the ExecutionService.
 func NewRunUseCase(executions service.ExecutionService) UseCase[RunRequest, *RunResult] {
 	return &runUseCase{executions: executions}
 }

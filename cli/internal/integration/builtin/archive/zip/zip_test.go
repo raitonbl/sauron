@@ -146,68 +146,98 @@ func TestFormatDetectFile(t *testing.T) {
 	}
 }
 
-// walked is what a walk saw of one entry.
 type walked struct {
 	entry   archive.Entry
 	content string
 }
 
+func walkAll(t *testing.T, content []byte) ([]walked, error) {
+	t.Helper()
+	r, err := Format{}.Open(t.Context(), bytes.NewReader(content), int64(len(content)), nil)
+	require.NoError(t, err)
+	var got []walked
+	err = r.Walk(func(e archive.Entry, content io.Reader) error {
+		b, err := io.ReadAll(content)
+		got = append(got, walked{entry: e, content: string(b)})
+		return err
+	})
+	require.NoError(t, r.Close())
+	return got, err
+}
+
 func TestFormatOpen(t *testing.T) {
-	zeros := make([]byte, 1<<20)
 	tests := []struct {
-		name        string
-		content     func(t *testing.T) []byte
-		want        []walked
-		wantOpenErr error
-		wantReadErr error
+		name    string
+		content func(t *testing.T) []byte
+		want    []walked
 	}{
-		{name: "each entry once, in order, with its mode and size", content: standard, want: []walked{
+		{name: "each entry once, in order, with its mode", content: standard, want: []walked{
 			{entry: archive.Entry{Name: "bin/", Mode: fs.ModeDir | 0o666}},
-			{entry: archive.Entry{Name: "bin/app", Mode: 0o666, Size: 6}, content: "binary"},
-			{entry: archive.Entry{Name: "README.md", Mode: 0o666, Size: 5}, content: "hello"},
+			{entry: archive.Entry{Name: "bin/app", Mode: 0o666}, content: "binary"},
+			{entry: archive.Entry{Name: "README.md", Mode: 0o666}, content: "hello"},
 		}},
 		{name: "a symbolic link", content: func(t *testing.T) []byte {
 			return zipOf(t, member{name: "link", body: "/etc/passwd", mode: fs.ModeSymlink | 0o777})
-		}, want: []walked{{entry: archive.Entry{Name: "link", Mode: fs.ModeSymlink | 0o777, Size: 11}, content: "/etc/passwd"}}},
+		}, want: []walked{{entry: archive.Entry{Name: "link", Mode: fs.ModeSymlink | 0o777}, content: "/etc/passwd"}}},
 		{name: "an unsafe name is walked as it is", content: func(t *testing.T) []byte {
 			return zipOf(t, member{name: "../evil", body: "x"})
-		}, want: []walked{{entry: archive.Entry{Name: "../evil", Mode: 0o666, Size: 1}, content: "x"}}},
+		}, want: []walked{{entry: archive.Entry{Name: "../evil", Mode: 0o666}, content: "x"}}},
+		{name: "a zip behind a prefix", content: prefixed, want: []walked{
+			{entry: archive.Entry{Name: "bin/", Mode: fs.ModeDir | 0o666}},
+			{entry: archive.Entry{Name: "bin/app", Mode: 0o666}, content: "binary"},
+			{entry: archive.Entry{Name: "README.md", Mode: 0o666}, content: "hello"},
+		}},
 		{name: "an empty archive", content: func(t *testing.T) []byte { return zipOf(t) }},
-		{name: "not a zip", content: func(*testing.T) []byte { return []byte("hello, world") }, wantOpenErr: zip.ErrFormat},
-		{name: "a bomb declaring fewer bytes than it holds", content: func(t *testing.T) []byte {
-			return lyingZipOf(t, "bomb", zeros, 10)
-		}, wantReadErr: zip.ErrFormat},
-		{name: "a declared size over the content", content: func(t *testing.T) []byte {
-			return lyingZipOf(t, "small", []byte("hello"), 1<<40)
-		}, wantReadErr: io.ErrUnexpectedEOF},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange
 			content := tc.content(t)
-			var got []walked
 
 			// Act
-			r, err := Format{}.Open(t.Context(), bytes.NewReader(content), int64(len(content)), nil)
-			if tc.wantOpenErr != nil {
-				require.ErrorIs(t, err, tc.wantOpenErr)
-				return
-			}
-			require.NoError(t, err)
-			err = r.Walk(func(e archive.Entry, content io.Reader) error {
-				b, err := io.ReadAll(content)
-				got = append(got, walked{entry: e, content: string(b)})
-				return err
-			})
+			got, err := walkAll(t, content)
 
 			// Assert
-			require.NoError(t, r.Close())
-			if tc.wantReadErr != nil {
-				require.ErrorIs(t, err, tc.wantReadErr)
-				return
-			}
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestFormatOpenRefusesWhatIsNotAZip(t *testing.T) {
+	// Arrange
+	content := []byte("hello, world")
+
+	// Act
+	_, err := Format{}.Open(t.Context(), bytes.NewReader(content), int64(len(content)), nil)
+
+	// Assert
+	require.ErrorIs(t, err, zip.ErrFormat)
+}
+
+func TestFormatWalkRefusesALyingHeader(t *testing.T) {
+	tests := []struct {
+		name    string
+		content func(t *testing.T) []byte
+		wantErr error
+	}{
+		{name: "a bomb declaring fewer bytes than it holds", content: func(t *testing.T) []byte {
+			return lyingZipOf(t, "bomb", make([]byte, 1<<20), 10)
+		}, wantErr: zip.ErrFormat},
+		{name: "a declared size over the content", content: func(t *testing.T) []byte {
+			return lyingZipOf(t, "small", []byte("hello"), 1<<40)
+		}, wantErr: io.ErrUnexpectedEOF},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			content := tc.content(t)
+
+			// Act
+			_, err := walkAll(t, content)
+
+			// Assert
+			require.ErrorIs(t, err, tc.wantErr)
 		})
 	}
 }
@@ -230,9 +260,9 @@ func TestFormatWalkError(t *testing.T) {
 	assert.Equal(t, 1, calls)
 }
 
-// TestFormatWithArchiver checks the zip format end to end, through the engine.
+// TestFormatWithArchiver checks the zip format end to end, through the engine, whose own
+// rules archive_test.go tests.
 func TestFormatWithArchiver(t *testing.T) {
-	zeros := make([]byte, 1<<20)
 	tests := []struct {
 		name    string
 		limits  config.Archive
@@ -240,27 +270,11 @@ func TestFormatWithArchiver(t *testing.T) {
 		entry   string
 		want    string
 		wantErr error
-		wantMsg string
 	}{
 		{name: "a file entry", content: standard, entry: "README.md", want: "hello"},
-		{name: "a directory entry", content: standard, entry: "bin/", wantErr: expect.ErrNotMet},
-		{name: "an empty archive", content: func(t *testing.T) []byte { return zipOf(t) }, entry: "README.md", wantErr: expect.ErrNotMet},
-		{name: "not a zip", content: func(*testing.T) []byte { return []byte("hello, world") }, entry: "README.md", wantMsg: "not a supported archive (zip)"},
 		{name: "a zip behind a prefix", content: prefixed, entry: "bin/app", want: "binary"},
-		{name: "a parent folder", content: func(t *testing.T) []byte {
-			return zipOf(t, member{name: "README.md", body: "x"}, member{name: "../evil", body: "x"})
-		}, entry: "README.md", wantMsg: `unsafe entry: "../evil" leaves its folder`},
-		{name: "a symbolic link", content: func(t *testing.T) []byte {
-			return zipOf(t, member{name: "README.md", body: "x"}, member{name: "link", body: "/etc/passwd", mode: fs.ModeSymlink | 0o777})
-		}, entry: "README.md", wantMsg: `unsafe entry: "link" is a symbolic link`},
-		{name: "a bomb over the limit", limits: config.Archive{MaxExtractedSize: 1 << 10}, content: func(t *testing.T) []byte {
-			return zipOf(t, member{name: "bomb", body: string(zeros)})
-		}, entry: "bomb", wantMsg: "extracts to more than archive.max_extracted_size"},
 		{name: "a bomb declaring fewer bytes than it holds", limits: config.Archive{MaxExtractedSize: 1 << 10}, content: func(t *testing.T) []byte {
-			return lyingZipOf(t, "bomb", zeros, 10)
-		}, entry: "bomb", wantErr: zip.ErrFormat},
-		{name: "a bomb declaring fewer bytes than it holds, without a limit", content: func(t *testing.T) []byte {
-			return lyingZipOf(t, "bomb", zeros, 10)
+			return lyingZipOf(t, "bomb", make([]byte, 1<<20), 10)
 		}, entry: "bomb", wantErr: zip.ErrFormat},
 		// Not refused as too large: the integrity check fails on the bytes read.
 		{name: "a declared size over the limit is not trusted", limits: config.Archive{MaxExtractedSize: 5}, content: func(t *testing.T) []byte {
@@ -271,20 +285,21 @@ func TestFormatWithArchiver(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange
 			a, path := archive.New(tc.limits, Format{}), writeFile(t, tc.content(t))
+			var got []byte
 
 			// Act
-			got, err := a.Read(t.Context(), path, tc.entry)
+			err := a.Read(t.Context(), path, tc.entry, func(r io.Reader) (err error) {
+				got, err = io.ReadAll(r)
+				return err
+			})
 
 			// Assert
-			switch {
-			case tc.wantErr != nil:
+			if tc.wantErr != nil {
 				require.ErrorIs(t, err, tc.wantErr)
-			case tc.wantMsg != "":
-				require.ErrorContains(t, err, tc.wantMsg)
-			default:
-				require.NoError(t, err)
-				assert.Equal(t, tc.want, string(got))
+				return
 			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
 		})
 	}
 }

@@ -2,19 +2,12 @@ package expect
 
 import (
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
-
-// at returns a time some minutes after a fixed start, for job start and finish times.
-func at(minutes int) *time.Time {
-	t := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC).Add(time.Duration(minutes) * time.Minute)
-	return &t
-}
 
 func TestCheckJobRow(t *testing.T) {
 	lint := Job{Name: "lint", Stage: "check", Status: service.StatusSucceeded, StartedAt: at(0), FinishedAt: at(2)}

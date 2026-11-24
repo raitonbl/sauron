@@ -18,34 +18,7 @@ import (
 
 const lastCommit = "c0ffee"
 
-var (
-	created   = time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
-	errGitLab = errors.New("500 Internal Server Error")
-)
-
-func TestHostRequire(t *testing.T) {
-	tests := []struct {
-		name    string
-		project *gl.Project
-		wantErr error
-	}{
-		{name: "the project is named", project: testProject},
-		{name: "no project yet", wantErr: ErrNoProject},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			r, _ := newRepository(t)
-			r.state.project = tt.project
-
-			// Act
-			err := host{r}.Require()
-
-			// Assert
-			require.ErrorIs(t, err, tt.wantErr)
-		})
-	}
-}
+var created = time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 
 func TestHostBranchExists(t *testing.T) {
 	tests := []struct {
@@ -56,7 +29,7 @@ func TestHostBranchExists(t *testing.T) {
 	}{
 		{name: "it exists", want: true},
 		{name: "it does not", err: gl.ErrNotFound},
-		{name: "GitLab fails", err: errGitLab, wantErr: errGitLab},
+		{name: "GitLab fails", err: errBoom, wantErr: errBoom},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -156,7 +129,7 @@ func TestHostReadFailures(t *testing.T) {
 		wantErr error
 	}{
 		{name: "a file that does not exist", err: gl.ErrNotFound, wantErr: lifecycle.ErrFileNotFound},
-		{name: "a server error", err: errGitLab, wantErr: errGitLab},
+		{name: "a server error", err: errBoom, wantErr: errBoom},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -197,7 +170,7 @@ func TestHostStat(t *testing.T) {
 	}{
 		{name: "a file that exists", want: lifecycle.File{Exists: true, Version: lastCommit}},
 		{name: "a file that does not", err: gl.ErrNotFound},
-		{name: "GitLab fails", err: errGitLab, wantErr: errGitLab},
+		{name: "GitLab fails", err: errBoom, wantErr: errBoom},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -265,13 +238,13 @@ func TestHostCommit(t *testing.T) {
 func TestHostCommitFails(t *testing.T) {
 	// Arrange
 	r, tc := newRepository(t)
-	tc.MockCommits.EXPECT().CreateCommit(testProject.ID, gomock.Any(), gomock.Any()).Return(nil, &gl.Response{}, errGitLab)
+	tc.MockCommits.EXPECT().CreateCommit(testProject.ID, gomock.Any(), gomock.Any()).Return(nil, &gl.Response{}, errBoom)
 
 	// Act
 	_, err := host{r}.Commit(t.Context(), "develop", "", nil)
 
 	// Assert
-	require.ErrorIs(t, err, errGitLab)
+	require.ErrorIs(t, err, errBoom)
 	require.NoError(t, r.Cleanup(t.Context(), lifecycle.UndoOptions{}), "nothing to undo")
 }
 
@@ -349,25 +322,25 @@ func TestRepositoryCleanupClosesMergeRequestsOnlyWhenAsked(t *testing.T) {
 
 func TestRepositoryCleanupFails(t *testing.T) {
 	tests := []struct {
-		name    string
-		setup   func(tc *gltest.TestClient)
-		wantErr []string
+		name     string
+		setup    func(tc *gltest.TestClient)
+		wantMsgs []string
 	}{
 		{
 			name: "the merge request cannot be closed",
 			setup: func(tc *gltest.TestClient) {
-				tc.MockMergeRequests.EXPECT().UpdateMergeRequest(testProject.ID, int64(12), gomock.Any(), gomock.Any()).Return(nil, &gl.Response{}, errGitLab)
+				tc.MockMergeRequests.EXPECT().UpdateMergeRequest(testProject.ID, int64(12), gomock.Any(), gomock.Any()).Return(nil, &gl.Response{}, errBoom)
 				tc.MockBranches.EXPECT().DeleteBranch(testProject.ID, "develop", gomock.Any()).Return(&gl.Response{}, nil)
 			},
-			wantErr: []string{"gitlab: close merge request !12"},
+			wantMsgs: []string{"gitlab: close merge request !12"},
 		},
 		{
 			name: "neither can be undone",
 			setup: func(tc *gltest.TestClient) {
-				tc.MockMergeRequests.EXPECT().UpdateMergeRequest(testProject.ID, int64(12), gomock.Any(), gomock.Any()).Return(nil, &gl.Response{}, errGitLab)
-				tc.MockBranches.EXPECT().DeleteBranch(testProject.ID, "develop", gomock.Any()).Return(&gl.Response{}, errGitLab)
+				tc.MockMergeRequests.EXPECT().UpdateMergeRequest(testProject.ID, int64(12), gomock.Any(), gomock.Any()).Return(nil, &gl.Response{}, errBoom)
+				tc.MockBranches.EXPECT().DeleteBranch(testProject.ID, "develop", gomock.Any()).Return(&gl.Response{}, errBoom)
 			},
-			wantErr: []string{"gitlab: close merge request !12", `gitlab: delete branch "develop"`},
+			wantMsgs: []string{"gitlab: close merge request !12", `gitlab: delete branch "develop"`},
 		},
 	}
 	for _, tt := range tests {
@@ -386,8 +359,8 @@ func TestRepositoryCleanupFails(t *testing.T) {
 			err = r.Cleanup(t.Context(), lifecycle.UndoOptions{MergeRequests: true})
 
 			// Assert
-			require.ErrorIs(t, err, errGitLab)
-			for _, want := range tt.wantErr {
+			require.ErrorIs(t, err, errBoom)
+			for _, want := range tt.wantMsgs {
 				assert.ErrorContains(t, err, want)
 			}
 		})

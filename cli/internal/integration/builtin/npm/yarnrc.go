@@ -1,6 +1,7 @@
 package npm
 
 import (
+	"cmp"
 	"encoding/base64"
 	"fmt"
 	"maps"
@@ -11,13 +12,11 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// yarnAuth is the credential a Yarn Berry configuration gives a registry.
 type yarnAuth struct {
 	NpmAuthToken string `yaml:"npmAuthToken"`
 	NpmAuthIdent string `yaml:"npmAuthIdent"`
 }
 
-// yarnrcYML is the part of a Yarn Berry .yarnrc.yml that names registries.
 type yarnrcYML struct {
 	yarnAuth      `yaml:",inline"`
 	NpmRegistries map[string]yarnAuth `yaml:"npmRegistries"`
@@ -41,8 +40,8 @@ func parseYarnrcYML(name string, data []byte, registryEnv, tokenEnv string) (sou
 		return source{}, fmt.Errorf("yarnrc %q: %w", name, err)
 	}
 	s := newSource(name)
-	s.registry = first(registryEnv, doc.NpmRegistryServer)
-	fallback := first(s.registry, defaultRegistry)
+	s.registry = cmp.Or(registryEnv, doc.NpmRegistryServer)
+	fallback := cmp.Or(s.registry, defaultRegistry)
 	registries := []string{fallback}
 	for _, scope := range slices.Sorted(maps.Keys(doc.NpmScopes)) {
 		sc := doc.NpmScopes[scope]
@@ -51,7 +50,7 @@ func parseYarnrcYML(name string, data []byte, registryEnv, tokenEnv string) (sou
 			registries = append(registries, sc.NpmRegistryServer)
 		}
 		if cred := yarnCredential(sc.yarnAuth); cred != nil {
-			s.credentials = append(s.credentials, registryCredential{scope: "@" + scope, registry: first(sc.NpmRegistryServer, fallback), cred: cred})
+			s.credentials = append(s.credentials, registryCredential{scope: "@" + scope, registry: cmp.Or(sc.NpmRegistryServer, fallback), cred: cred})
 		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(doc.NpmRegistries)) {
@@ -59,7 +58,7 @@ func parseYarnrcYML(name string, data []byte, registryEnv, tokenEnv string) (sou
 			s.credentials = append(s.credentials, registryCredential{registry: registryURL(key), cred: cred})
 		}
 	}
-	if cred := yarnCredential(yarnAuth{NpmAuthToken: first(tokenEnv, doc.NpmAuthToken), NpmAuthIdent: doc.NpmAuthIdent}); cred != nil {
+	if cred := yarnCredential(yarnAuth{NpmAuthToken: cmp.Or(tokenEnv, doc.NpmAuthToken), NpmAuthIdent: doc.NpmAuthIdent}); cred != nil {
 		for _, registry := range registries {
 			s.credentials = append(s.credentials, registryCredential{registry: registry, cred: cred})
 		}
@@ -91,15 +90,6 @@ func yarnCredential(a yarnAuth) credential {
 		}
 	}
 	return nil
-}
-
-func first(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 var classicLine = regexp.MustCompile(`^("[^"]*"|\S+)\s+(.+)$`)

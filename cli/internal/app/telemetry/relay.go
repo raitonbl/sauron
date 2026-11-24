@@ -18,18 +18,14 @@ import (
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 )
 
-// Relay takes spans another process recorded, in OTLP, and sends them on with this
-// process's own.
 type Relay func(ctx context.Context, spans []*tracepb.ResourceSpans) error
 
-// errSpanID rejects a span whose trace or span ID is not of OTLP's size.
 var errSpanID = errors.New("tracing: relayed span: malformed trace or span id")
 
 // isRemoteFlag is OTLP's SPAN_FLAGS_CONTEXT_IS_REMOTE_MASK: the parent is another
 // process's.
 const isRemoteFlag = 0x200
 
-// relayInto hands each relayed span to p as if it had ended here.
 func relayInto(p sdktrace.SpanProcessor) Relay {
 	return func(_ context.Context, spans []*tracepb.ResourceSpans) error {
 		var errs []error

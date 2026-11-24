@@ -21,7 +21,6 @@ var (
 	errScenariosFailed = errors.New("one or more feature files did not pass")
 )
 
-// NewRunCmd builds the `run` command.
 func NewRunCmd(build config.BuildInfo) *cobra.Command {
 	var (
 		outputDir string
@@ -32,7 +31,7 @@ func NewRunCmd(build config.BuildInfo) *cobra.Command {
 		Short: "Run the scenarios of a feature file (.feature) or of the feature files of a book (a folder)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			cfg, err := loadConfig(c, build, flags, config.Credentials)
+			cfg, err := loadConfig(build, flags, config.Credentials)
 			if err != nil {
 				return err
 			}
@@ -45,8 +44,6 @@ func NewRunCmd(build config.BuildInfo) *cobra.Command {
 	return c
 }
 
-// run executes the run use case of the fx application, the base graph with the
-// service layer, the use case and opts, through runWith.
 func run(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.RunRequest, opts ...fx.Option) error {
 	opts = append(opts, service.NewFxOptions(), usecase.NewRunFxOptions())
 	return app.Execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.RunRequest, *usecase.RunResult]) error {
@@ -54,8 +51,6 @@ func run(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.
 	}, opts...)
 }
 
-// runWith executes the injected run use case and prints the result of every feature
-// file.
 func runWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase.RunRequest, *usecase.RunResult], req usecase.RunRequest) error {
 	result, err := uc.Execute(ctx, req)
 	if err != nil {

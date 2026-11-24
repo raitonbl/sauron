@@ -8,7 +8,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
-// MockBasedArtifacts is the testify mock of service.Artifacts.
 type MockBasedArtifacts struct {
 	mock.Mock
 }

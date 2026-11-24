@@ -158,3 +158,66 @@ func TestUntilRejectsACtxWithNoDeadline(t *testing.T) {
 	require.ErrorIs(t, err, errNoDeadline)
 	assert.Empty(t, s.calls, "the probe must not be called")
 }
+
+func TestUntilBacksOffWithTheInterval(t *testing.T) {
+	tests := []struct {
+		name      string
+		opts      []Option
+		probes    int
+		wantCalls []time.Duration
+	}{
+		{
+			name:      "the interval doubles up to the max",
+			opts:      []Option{WithInterval(time.Second, 5*time.Second)},
+			probes:    6,
+			wantCalls: []time.Duration{0, 1 * time.Second, 3 * time.Second, 7 * time.Second, 12 * time.Second, 17 * time.Second},
+		},
+		{
+			name:      "initial equal to max is a fixed interval",
+			opts:      []Option{WithInterval(2*time.Second, 2*time.Second)},
+			probes:    4,
+			wantCalls: []time.Duration{0, 2 * time.Second, 4 * time.Second, 6 * time.Second},
+		},
+		{
+			name:      "no option keeps the fixed default",
+			probes:    3,
+			wantCalls: []time.Duration{0, interval, 2 * interval},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				answers := make([]answer, tt.probes)
+				answers[tt.probes-1].done = true
+				s := newScript(answers...)
+
+				// Act
+				_, err := Until(ctx, s.probe, tt.opts...)
+
+				// Assert
+				require.NoError(t, err)
+				assert.Equal(t, tt.wantCalls, s.calls)
+			})
+		})
+	}
+}
+
+func TestUntilWithAnIntervalEndsWithTheCtxBetweenProbes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		s := newScript(answer{v: "RUNNING"})
+
+		// Act
+		got, err := Until(ctx, s.probe, WithInterval(time.Second, 5*time.Second))
+
+		// Assert
+		require.ErrorIs(t, err, ErrExpired)
+		assert.Equal(t, "RUNNING", got)
+		assert.Equal(t, []time.Duration{0, time.Second}, s.calls)
+	})
+}

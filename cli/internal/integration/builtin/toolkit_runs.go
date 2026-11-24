@@ -1,6 +1,7 @@
 package builtin
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -108,7 +109,7 @@ func (t *toolkit) onOutput(check textCheck) error {
 	if err != nil {
 		return err
 	}
-	return checkText("the output", res.Stdout, check)
+	return checkText("the output", bytes.NewReader(res.Stdout), check)
 }
 
 func (t *toolkit) onErrorOutput(check textCheck) error {
@@ -116,7 +117,7 @@ func (t *toolkit) onErrorOutput(check textCheck) error {
 	if err != nil {
 		return err
 	}
-	return checkText("the error output", res.Stderr, check)
+	return checkText("the error output", bytes.NewReader(res.Stderr), check)
 }
 
 func (t *toolkit) OutputShouldContain(_ context.Context, text string) error {
@@ -151,8 +152,8 @@ func (t *toolkit) ErrorOutputShouldNotMatch(_ context.Context, re *regexp.Regexp
 	return t.onErrorOutput(notMatches(re))
 }
 
-func (t *toolkit) ContainerIsRun(ctx context.Context, alias, image string, args []string) (context.Context, error) {
-	res, err := t.containers.Run(ctx, alias, image, args)
+func (t *toolkit) ContainerIsRun(ctx context.Context, _, image string, args []string) (context.Context, error) {
+	res, err := t.containers.Run(ctx, image, args)
 	return t.record(ctx, res, err)
 }
 

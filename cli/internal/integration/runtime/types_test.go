@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -16,28 +17,6 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
-// builtinTypes are the built-in types alone.
-func builtinTypes(t *testing.T) Types {
-	t.Helper()
-	types, err := NewTypes(nil)
-	require.NoError(t, err)
-	return types
-}
-
-// declare is text's Declaration against types.
-func declare(t *testing.T, text string, types Types) Declaration {
-	t.Helper()
-	d, err := Declare(expression.MustParse(text), types)
-	require.NoError(t, err)
-	return d
-}
-
-// single is the Declaration of placeholder alone, such as `{int}` or `"{string}"`.
-func single(t *testing.T, placeholder string) Declaration {
-	t.Helper()
-	return declare(t, placeholder, builtinTypes(t))
-}
-
 func mustGlob(t *testing.T, s string) step.Glob {
 	t.Helper()
 	g, err := step.ParseGlob(s)
@@ -45,7 +24,6 @@ func mustGlob(t *testing.T, s string) step.Glob {
 	return g
 }
 
-// samples are a valid text of every parameter type, written bare.
 var samples = map[string]string{
 	"string": "x", "regexp": `a\d`, "glob": "a*", "url": "https://x.local", "status": "OK",
 	"int": "1", "float": "0.5", "bool": "true", "duration": "1m", "date": "2026-11-22",
@@ -53,7 +31,6 @@ var samples = map[string]string{
 	"[]float": "0.5, 1", "[]bool": "true, false", "enum": "A",
 }
 
-// placeholderOf is how a declaration writes a placeholder of the type name.
 func placeholderOf(name string) string {
 	if name == "enum" {
 		return "{enum:A}"
@@ -113,17 +90,17 @@ func TestNewTypesCustom(t *testing.T) {
 		text       string
 		want       any
 		refused    string
-		wantErr    string
+		wantMsg    string
 		wantSchema map[string]any
 	}{
 		{
 			name: "a string, quoted, checked by its type", typ: config.Type{Type: config.TypeString, MaxLength: new(3), Description: "A service."},
-			decl: `"{custom}"`, text: `"api"`, want: "api", refused: `"frontend"`, wantErr: `{custom} "frontend": longer than 3 characters`,
+			decl: `"{custom}"`, text: `"api"`, want: "api", refused: `"frontend"`, wantMsg: `{custom} "frontend": longer than 3 characters`,
 			wantSchema: map[string]any{"type": "string", "maxLength": 3, "description": "A service."},
 		},
 		{
 			name: "a string, bare", typ: config.Type{Type: config.TypeString, MaxLength: new(3)},
-			text: "api", want: "api", refused: "frontend", wantErr: `{custom} "frontend": longer than 3 characters`,
+			text: "api", want: "api", refused: "frontend", wantMsg: `{custom} "frontend": longer than 3 characters`,
 			wantSchema: map[string]any{"type": "string", "maxLength": 3},
 		},
 		{
@@ -133,17 +110,17 @@ func TestNewTypesCustom(t *testing.T) {
 		},
 		{
 			name: "an integer", typ: config.Type{Type: config.TypeInteger, Maximum: new(5.0)},
-			text: "5", want: int64(5), refused: "6", wantErr: `{custom} "6": greater than 5`,
+			text: "5", want: int64(5), refused: "6", wantMsg: `{custom} "6": greater than 5`,
 			wantSchema: map[string]any{"type": "integer", "maximum": 5.0},
 		},
 		{
 			name: "a number", typ: config.Type{Type: config.TypeNumber, Minimum: new(0.5)},
-			text: "0.5", want: 0.5, refused: "0.4", wantErr: `{custom} "0.4": less than 0.5`,
+			text: "0.5", want: 0.5, refused: "0.4", wantMsg: `{custom} "0.4": less than 0.5`,
 			wantSchema: map[string]any{"type": "number", "minimum": 0.5},
 		},
 		{
 			name: "a boolean", typ: config.Type{Type: config.TypeBoolean, Enum: []any{true}},
-			text: "true", want: true, refused: "false", wantErr: `{custom} "false": not one of true`,
+			text: "true", want: true, refused: "false", wantMsg: `{custom} "false": not one of true`,
 			wantSchema: map[string]any{"type": "boolean", "enum": []any{true}},
 		},
 	}
@@ -167,16 +144,16 @@ func TestNewTypesCustom(t *testing.T) {
 			re := regexp.MustCompile(d.Regexp)
 			match := re.FindStringSubmatch(tt.text)
 			require.NotNil(t, match, "%q does not match %q", tt.text, d.Regexp)
-			got, err := d.Values(t.Context(), match[1:], nil, nil)
+			got, err := d.values(t.Context(), match[1:], nil, nil)
 			require.NoError(t, err)
 			assert.Equal(t, []any{tt.want}, got)
 			match = re.FindStringSubmatch(tt.refused)
-			if tt.wantErr == "" {
+			if tt.wantMsg == "" {
 				assert.Nil(t, match, "an enum's pattern takes only its values")
 				return
 			}
 			require.NotNil(t, match)
-			assert.EqualError(t, d.Check(match[1:]), tt.wantErr)
+			assert.EqualError(t, d.Check(match[1:]), tt.wantMsg)
 		})
 	}
 }
@@ -245,27 +222,27 @@ func TestParameterTypeValue(t *testing.T) {
 		placeholder string
 		text        string
 		want        any
-		wantErr     string
+		wantMsg     string
 	}{
 		{placeholder: `"{string}"`, text: `say \"hi\"`, want: `say "hi"`},
 		{placeholder: "{string}", text: `a\"b`, want: `a\"b`},
 		{placeholder: `"{regexp}"`, text: `ok\s+\d+`, want: regexp.MustCompile(`ok\s+\d+`)},
 		{placeholder: "{regexp}", text: `ok\d+`, want: regexp.MustCompile(`ok\d+`)},
-		{placeholder: `"{regexp}"`, text: `(unclosed`, wantErr: `{regexp} "(unclosed"`},
+		{placeholder: `"{regexp}"`, text: `(unclosed`, wantMsg: `{regexp} "(unclosed"`},
 		{placeholder: `"{glob}"`, text: "release/*", want: mustGlob(t, "release/*")},
-		{placeholder: `"{glob}"`, text: "release/[ab]", wantErr: "only * and ? are supported"},
+		{placeholder: `"{glob}"`, text: "release/[ab]", wantMsg: "only * and ? are supported"},
 		{placeholder: `"{url}"`, text: "https://registry.local/v2/", want: "https://registry.local/v2/"},
-		{placeholder: `"{url}"`, text: "file://", wantErr: "not an absolute URL"},
-		{placeholder: "{url}", text: "registry.local", wantErr: "not an absolute URL"},
+		{placeholder: `"{url}"`, text: "file://", wantMsg: "not an absolute URL"},
+		{placeholder: "{url}", text: "registry.local", wantMsg: "not an absolute URL"},
 		{placeholder: "{status}", text: "SUCCEEDED", want: "SUCCEEDED"},
 		{placeholder: "{enum:AUTO,MANUAL}", text: "AUTO", want: "AUTO"},
 		{placeholder: "{int}", text: "-42", want: int64(-42)},
-		{placeholder: "{int}", text: "99999999999999999999", wantErr: "value out of range"},
+		{placeholder: "{int}", text: "99999999999999999999", wantMsg: "value out of range"},
 		{placeholder: "{float}", text: "0.5", want: 0.5},
 		{placeholder: "{bool}", text: "false", want: false},
 		{placeholder: "{duration}", text: "1h30m", want: 90 * time.Minute},
 		{placeholder: "{date}", text: "2026-11-22", want: step.Date{Year: 2026, Month: time.November, Day: 22}},
-		{placeholder: "{date}", text: "2026-13-01", wantErr: "month out of range"},
+		{placeholder: "{date}", text: "2026-13-01", wantMsg: "month out of range"},
 		{placeholder: "{timestamp}", text: "2026-11-22T10:00:00Z", want: time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)},
 		{placeholder: "{size}", text: "1.5GB", want: step.Size(1_500_000_000)},
 		{placeholder: "{size}", text: "2KiB", want: step.Size(2048)},
@@ -285,8 +262,8 @@ func TestParameterTypeValue(t *testing.T) {
 			got, err := d.value(0, tt.text, nil)
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)
@@ -296,17 +273,15 @@ func TestParameterTypeValue(t *testing.T) {
 	}
 }
 
-// fillValues are the values the dynamic values of TestParameterTypeValueFills read.
 var fillValues = map[string]any{
 	"n": "7", "x": "x", "word": "hi", "host": "registry.local", "yes": "true", "one": "1", "plus": "+5",
 	"status": "succeeded", "day": "22", "time": "10:00:00", "mode": "B", "ports": "80, 443", "quote": `a"b`,
 }
 
-// realResolver is the Resolver of a scenario whose values are fillValues.
 func realResolver(t *testing.T) Resolver {
 	t.Helper()
 	s := NewState()
-	require.NoError(t, s.Open())
+	s.Open()
 	for k, v := range fillValues {
 		require.NoError(t, s.Set(k, v))
 	}
@@ -320,7 +295,7 @@ func TestParameterTypeValueFills(t *testing.T) {
 		placeholder string
 		text        string
 		want        any
-		wantErr     string
+		wantMsg     string
 	}{
 		{placeholder: "{string}", text: "v{{ .Values.n }}", want: "v7"},
 		{placeholder: `"{string}"`, text: "say {{ .Values.word }}", want: "say hi"},
@@ -346,13 +321,13 @@ func TestParameterTypeValueFills(t *testing.T) {
 		{placeholder: "{[]int}", text: "{{ .Values.ports }}", want: []int64{80, 443}},
 		{placeholder: "{[]float}", text: "0.5, {{ .Values.n }}", want: []float64{0.5, 7}},
 		{placeholder: "{[]bool}", text: "true, {{ .Values.yes }}", want: []bool{true, true}},
-		{placeholder: "{duration}", text: "2026.{{.Values.x}}s", wantErr: `{duration} "2026.{{.Values.x}}s": filled as "2026.xs": not a duration`},
-		{placeholder: "{enum:A,B}", text: "{{ .Values.word }}", wantErr: `{enum:A,B} "{{ .Values.word }}": filled as "hi": not one of A, B`},
-		{placeholder: "{bool}", text: "{{ .Values.one }}", wantErr: `{bool} "{{ .Values.one }}": filled as "1": not a bool`},
-		{placeholder: "{int}", text: "{{ .Values.plus }}", wantErr: `{int} "{{ .Values.plus }}": filled as "+5": not an int`},
-		{placeholder: "{[]int}", text: "1, {{ .Values.word }}", wantErr: `{[]int} "1, {{ .Values.word }}": filled as "1, hi": not a []int`},
-		{placeholder: `"{glob}"`, text: "v{{ .Values.quote }}[", wantErr: `{glob} "v{{ .Values.quote }}[": step: unsupported glob`},
-		{placeholder: "{int}", text: "{{ .Values.missing }}", wantErr: `.Values.missing: map has no entry for key "missing"`},
+		{placeholder: "{duration}", text: "2026.{{.Values.x}}s", wantMsg: `{duration} "2026.{{.Values.x}}s": filled as "2026.xs": not a duration`},
+		{placeholder: "{enum:A,B}", text: "{{ .Values.word }}", wantMsg: `{enum:A,B} "{{ .Values.word }}": filled as "hi": not one of A, B`},
+		{placeholder: "{bool}", text: "{{ .Values.one }}", wantMsg: `{bool} "{{ .Values.one }}": filled as "1": not a bool`},
+		{placeholder: "{int}", text: "{{ .Values.plus }}", wantMsg: `{int} "{{ .Values.plus }}": filled as "+5": not an int`},
+		{placeholder: "{[]int}", text: "1, {{ .Values.word }}", wantMsg: `{[]int} "1, {{ .Values.word }}": filled as "1, hi": not a []int`},
+		{placeholder: `"{glob}"`, text: "v{{ .Values.quote }}[", wantMsg: `{glob} "v{{ .Values.quote }}[": step: unsupported glob`},
+		{placeholder: "{int}", text: "{{ .Values.missing }}", wantMsg: `.Values.missing: map has no entry for key "missing"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.placeholder+" "+tt.text, func(t *testing.T) {
@@ -364,8 +339,8 @@ func TestParameterTypeValueFills(t *testing.T) {
 			got, err := d.value(0, tt.text, func(s string) (string, error) { return resolve(t.Context(), s) })
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)
@@ -381,4 +356,33 @@ func quoted(d Declaration, text string) string {
 		return `"` + text + `"`
 	}
 	return text
+}
+
+func TestBoxed(t *testing.T) {
+	tests := []struct {
+		name    string
+		in      string
+		want    any
+		wantMsg string
+	}{
+		{name: "a value", in: "7", want: int64(7)},
+		{name: "an error leaves no value", in: "x", wantMsg: "invalid syntax"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			convert := boxed(func(s string) (int64, error) { return strconv.ParseInt(s, 10, 64) })
+
+			// Act
+			got, err := convert(tt.in)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
 }

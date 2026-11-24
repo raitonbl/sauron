@@ -7,35 +7,43 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestEcosystemUnmarshalText(t *testing.T) {
+func TestPackageEcosystemUnmarshalText(t *testing.T) {
 	tests := []struct {
 		text    string
-		want    Ecosystem
-		wantErr string
+		want    PackageEcosystem
+		wantErr error
+		wantMsg string
 	}{
-		{text: "maven", want: EcosystemMaven},
-		{text: "npm", want: EcosystemNPM},
-		{text: "go", wantErr: `service: unknown package ecosystem: "go"`},
-		{text: "go toolchain", wantErr: `service: unknown package ecosystem: "go toolchain"`},
-		{text: "Maven", wantErr: `service: unknown package ecosystem: "Maven"`},
-		{text: "", wantErr: `service: unknown package ecosystem: ""`},
+		{text: "maven", want: PackageEcosystemMaven},
+		{text: "npm", want: PackageEcosystemNPM},
+		{text: "go", wantErr: ErrUnknownEcosystem, wantMsg: `service: unknown ecosystem: "go"`},
+		{text: "go toolchain", wantErr: ErrUnknownEcosystem, wantMsg: `service: unknown ecosystem: "go toolchain"`},
+		{text: "Maven", wantErr: ErrUnknownEcosystem, wantMsg: `service: unknown ecosystem: "Maven"`},
+		{text: "", wantErr: ErrUnknownEcosystem, wantMsg: `service: unknown ecosystem: ""`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.text, func(t *testing.T) {
 			// Arrange
-			var got Ecosystem
+			var got PackageEcosystem
 
 			// Act
 			err := got.UnmarshalText([]byte(tt.text))
 
 			// Assert
-			if tt.wantErr != "" {
-				require.ErrorIs(t, err, ErrUnknownEcosystem)
-				assert.EqualError(t, err, tt.wantErr)
+			require.ErrorIs(t, err, tt.wantErr)
+			if tt.wantErr != nil {
+				assert.EqualError(t, err, tt.wantMsg)
 				return
 			}
-			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestPackageEcosystemsListsEveryConstant(t *testing.T) {
+	// Act
+	got := PackageEcosystems
+
+	// Assert
+	assert.Equal(t, []PackageEcosystem{PackageEcosystemMaven, PackageEcosystemNPM}, got)
 }

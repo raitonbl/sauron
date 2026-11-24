@@ -10,11 +10,6 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-// gherkinTable builds a sentence table from its rows, the header first.
-func gherkinTable(rows ...[]string) step.Table {
-	return step.Table{Header: rows[0], Rows: rows[1:]}
-}
-
 func TestReadVariables(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -86,7 +81,7 @@ func TestReadJobRows(t *testing.T) {
 		},
 		{name: "a name alone", table: gherkinTable([]string{"name"}, []string{"build"}), want: []JobRow{{Name: "build"}}},
 		{name: "no table", wantErr: step.ErrTable},
-		{name: "an unknown start mode", table: gherkinTable([]string{"name", "start"}, []string{"deploy", "LATER"}), wantErr: ErrUnknownStartMode},
+		{name: "an unknown start mode", table: gherkinTable([]string{"name", "start"}, []string{"deploy", "LATER"}), wantErr: errUnknownStartMode},
 		{name: "an unknown status", table: gherkinTable([]string{"name", "status"}, []string{"deploy", "DONE"}), wantErr: ErrUnknownStatus},
 	}
 	for _, tt := range tests {
@@ -111,7 +106,8 @@ func TestReadEntries(t *testing.T) {
 		name    string
 		table   step.Table
 		want    []Entry
-		wantErr string
+		wantErr error
+		wantMsg string
 	}{
 		{
 			name:  "every column",
@@ -125,12 +121,12 @@ func TestReadEntries(t *testing.T) {
 		},
 		{name: "an empty size", table: gherkinTable([]string{"entry", "size"}, []string{"a", ""}), want: []Entry{{Glob: globOf(t, "a")}}},
 		{name: "a size of nothing", table: gherkinTable([]string{"entry", "size"}, []string{"a", "0B"}), want: []Entry{{Glob: globOf(t, "a"), Size: size(0)}}},
-		{name: "no table", wantErr: "step: invalid table: a table is required"},
-		{name: "no entry column", table: gherkinTable([]string{"size"}, []string{"1B"}), wantErr: `step: invalid table: the "entry" column is required`},
-		{name: "an unsupported glob", table: gherkinTable([]string{"entry"}, []string{"[ab]"}), wantErr: `step: invalid table: entry [ab]: step: unsupported glob: "[ab]": only * and ? are supported`},
-		{name: "a size without a unit", table: gherkinTable([]string{"entry", "size"}, []string{"a", "12"}), wantErr: `step: invalid table: entry a: size: "12" is not a size`},
-		{name: "a short sha256", table: gherkinTable([]string{"entry", "sha256"}, []string{"a", "abc"}), wantErr: `step: invalid table: entry a: sha256 "abc": not 64 hex digits`},
-		{name: "a sha256 that is not hex", table: gherkinTable([]string{"entry", "sha256"}, []string{"a", strings.Repeat("z", 64)}), wantErr: `step: invalid table: entry a: sha256 "` + strings.Repeat("z", 64) + `": not 64 hex digits`},
+		{name: "no table", wantErr: step.ErrTable, wantMsg: "step: invalid table: a table is required"},
+		{name: "no entry column", table: gherkinTable([]string{"size"}, []string{"1B"}), wantErr: step.ErrTable, wantMsg: `step: invalid table: the "entry" column is required`},
+		{name: "an unsupported glob", table: gherkinTable([]string{"entry"}, []string{"[ab]"}), wantErr: step.ErrTable, wantMsg: `step: invalid table: entry [ab]: step: unsupported glob: "[ab]": only * and ? are supported`},
+		{name: "a size without a unit", table: gherkinTable([]string{"entry", "size"}, []string{"a", "12"}), wantErr: step.ErrTable, wantMsg: `step: invalid table: entry a: size: "12" is not a size`},
+		{name: "a short sha256", table: gherkinTable([]string{"entry", "sha256"}, []string{"a", "abc"}), wantErr: step.ErrTable, wantMsg: `step: invalid table: entry a: sha256 "abc": not 64 hex digits`},
+		{name: "a sha256 that is not hex", table: gherkinTable([]string{"entry", "sha256"}, []string{"a", strings.Repeat("z", 64)}), wantErr: step.ErrTable, wantMsg: `step: invalid table: entry a: sha256 "` + strings.Repeat("z", 64) + `": not 64 hex digits`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -141,12 +137,11 @@ func TestReadEntries(t *testing.T) {
 			got, err := ReadEntries(entries)
 
 			// Assert
-			if tt.wantErr != "" {
-				require.ErrorIs(t, err, step.ErrTable)
-				assert.EqualError(t, err, tt.wantErr)
+			require.ErrorIs(t, err, tt.wantErr)
+			if tt.wantErr != nil {
+				assert.EqualError(t, err, tt.wantMsg)
 				return
 			}
-			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
 	}

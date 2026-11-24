@@ -1,7 +1,6 @@
 package usecase
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -9,7 +8,7 @@ import (
 
 func TestValidateResultValid(t *testing.T) {
 	valid := ValidateFeatureReport{Scenarios: 1}
-	invalid := ValidateFeatureReport{Err: errors.New("parser errors")}
+	invalid := ValidateFeatureReport{Err: errBoom}
 	tests := []struct {
 		name   string
 		result *ValidateResult

@@ -1,7 +1,9 @@
 package argo
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"testing"
 	"time"
 
@@ -26,6 +28,7 @@ func TestMatchesRef(t *testing.T) {
 		{"build[linux]", "build(0:linux)", true},
 		{"build[linux]", "build(1:darwin)", false},
 		{"build[linux]", "build", false},
+		{"build[linux", "build(0:linux)", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.ref+" names "+tt.name, func(t *testing.T) {
@@ -148,19 +151,16 @@ func TestStartMode(t *testing.T) {
 func TestEngineRequire(t *testing.T) {
 	tests := []struct {
 		name    string
-		started bool
+		engine  func(*testing.T) (*Engine, *MockBasedClient)
 		wantErr error
 	}{
-		{name: "no workflow yet", wantErr: lifecycle.ErrNoWorkflow},
-		{name: "a submitted workflow", started: true},
+		{name: "no workflow yet", engine: newEngine, wantErr: lifecycle.ErrNoWorkflow},
+		{name: "a submitted workflow", engine: newWorkflowEngine},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			e, _ := newEngine(t)
-			if tt.started {
-				e, _ = newWorkflowEngine(t)
-			}
+			e, _ := tt.engine(t)
 
 			// Act
 			err := e.Require()
@@ -173,14 +173,20 @@ func TestEngineRequire(t *testing.T) {
 
 func TestSourceLog(t *testing.T) {
 	retry := Node{ID: "r", DisplayName: "deploy", Type: nodeRetry, Children: []string{"r0", "r1"}}
+	logOf := func(pod string) func(*MockBasedClient) {
+		return func(c *MockBasedClient) {
+			c.On("Log", mock.Anything, testWorkflow, pod, mock.Anything).Return("built ok\n", nil)
+		}
+	}
 	tests := []struct {
-		name    string
-		key     string
-		wantPod string
+		name  string
+		key   string
+		setup func(*MockBasedClient)
+		want  string
 	}{
-		{name: "a step's pod", key: "b", wantPod: "ci-x7k2p-build-1696979478"},
-		{name: "the last attempt of a step with retries", key: "r", wantPod: podName(wf(""), pod("r1", "deploy(1)", ""))},
-		{name: "a step with no pod", key: "a"},
+		{name: "a step's pod", key: "b", setup: logOf("ci-x7k2p-build-1696979478"), want: "built ok\n"},
+		{name: "the last attempt of a step with retries", key: "r", setup: logOf(podName(wf(""), pod("r1", "deploy(1)", ""))), want: "built ok\n"},
+		{name: "a step with no pod", key: "a", setup: func(*MockBasedClient) {}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -188,20 +194,15 @@ func TestSourceLog(t *testing.T) {
 			e, c := newWorkflowEngine(t)
 			w := wf("Running", pod("b", "build", "Succeeded"), retry, pod("r0", "deploy(0)", "Failed"), pod("r1", "deploy(1)", "Failed"), Node{ID: "a", Type: nodeSuspend})
 			c.On("Workflow", mock.Anything, testWorkflow).Return(w, nil)
-			if tt.wantPod != "" {
-				c.On("Log", mock.Anything, testWorkflow, tt.wantPod).Return("built ok\n", nil)
-			}
+			tt.setup(c)
+			var got bytes.Buffer
 
 			// Act
-			got, err := source{e}.Log(t.Context(), testWorkflow, expect.Job{Key: tt.key})
+			err := source{e}.Log(t.Context(), testWorkflow, expect.Job{Key: tt.key}, &got)
 
 			// Assert
 			require.NoError(t, err)
-			if tt.wantPod != "" {
-				assert.Equal(t, "built ok\n", got)
-			} else {
-				assert.Empty(t, got)
-			}
+			assert.Equal(t, tt.want, got.String())
 		})
 	}
 }
@@ -214,21 +215,20 @@ func TestSourceFailsToRead(t *testing.T) {
 		{"the run", func(ctx context.Context, s source) error { _, err := s.Run(ctx, testWorkflow); return err }},
 		{"the jobs", func(ctx context.Context, s source) error { _, err := s.Jobs(ctx, testWorkflow, true); return err }},
 		{"a log", func(ctx context.Context, s source) error {
-			_, err := s.Log(ctx, testWorkflow, expect.Job{Key: "b"})
-			return err
+			return s.Log(ctx, testWorkflow, expect.Job{Key: "b"}, io.Discard)
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			e, c := newWorkflowEngine(t)
-			c.On("Workflow", mock.Anything, testWorkflow).Return(nil, errArgo)
+			c.On("Workflow", mock.Anything, testWorkflow).Return(nil, errBoom)
 
 			// Act
 			err := tt.read(t.Context(), source{e})
 
 			// Assert
-			require.ErrorIs(t, err, errArgo)
+			require.ErrorIs(t, err, errBoom)
 		})
 	}
 }
@@ -238,7 +238,7 @@ func TestEngineJobLogShouldContain(t *testing.T) {
 		// Arrange
 		e, c := newWorkflowEngine(t)
 		c.On("Workflow", mock.Anything, testWorkflow).Return(wf("Succeeded", pod("b", "build", "Succeeded")), nil)
-		c.On("Log", mock.Anything, testWorkflow, "ci-x7k2p-build-1696979478").Return("built 1.2.0\n", nil)
+		c.On("Log", mock.Anything, testWorkflow, "ci-x7k2p-build-1696979478", mock.Anything).Return("built 1.2.0\n", nil)
 
 		// Act
 		err := e.JobLogShouldContain(ctx, "build", "1.2.0")

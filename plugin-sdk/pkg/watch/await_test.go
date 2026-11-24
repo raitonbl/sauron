@@ -69,3 +69,25 @@ func TestNotYet(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotYet)
 	assert.EqualError(t, err, what)
 }
+
+func TestAwaitBacksOffWithTheInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		start := time.Now()
+		var calls []time.Duration
+		probe := func(context.Context) (int, error) {
+			calls = append(calls, time.Since(start))
+			return len(calls), nil
+		}
+		check := func(n int) (string, bool, error) { return "", n == 4, nil }
+
+		// Act
+		err := Await(ctx, probe, check, WithInterval(time.Second, 5*time.Second))
+
+		// Assert
+		require.NoError(t, err)
+		assert.Equal(t, []time.Duration{0, time.Second, 3 * time.Second, 7 * time.Second}, calls)
+	})
+}

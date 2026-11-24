@@ -3,8 +3,10 @@ package process
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -26,7 +28,6 @@ func newRunner(cfg config.Commands) *Runner {
 	return r
 }
 
-// script writes an executable shell script with body in a new folder, and returns its path.
 func script(t *testing.T, body string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "script.sh")
@@ -34,7 +35,6 @@ func script(t *testing.T, body string) string {
 	return p
 }
 
-// pidIn reads the process id a script wrote to path.
 func pidIn(t *testing.T, path string) int {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -212,16 +212,28 @@ func parseEnv(s string) map[string]string {
 	return out
 }
 
-func TestRunnerRunOutputLimit(t *testing.T) {
+func TestRunnerRunOutputAtTheLimit(t *testing.T) {
+	// Arrange
+	r := newRunner(config.Commands{MaxOutput: 10})
+
+	// Act
+	got, err := r.Run(t.Context(), service.Command{Path: script(t, "printf 0123456789; printf 0123456789 >&2")})
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, "0123456789", string(got.Stdout))
+	assert.Equal(t, "0123456789", string(got.Stderr))
+}
+
+func TestRunnerRunOutputOverTheLimit(t *testing.T) {
 	tests := []struct {
 		name    string
 		body    string
-		wantErr string
+		wantMsg string
 	}{
-		{name: "the output at the limit", body: "printf 0123456789; printf 0123456789 >&2"},
-		{name: "the output over the limit", body: "printf 0123456789X", wantErr: "the output is"},
-		{name: "the error output over the limit", body: "printf 0123456789X >&2", wantErr: "the error output is"},
-		{name: "an output that never ends", body: "while :; do echo 0123456789; done", wantErr: "the output is"},
+		{name: "the output", body: "printf 0123456789X", wantMsg: "script.sh: the output is longer than execution.commands.max_output"},
+		{name: "the error output", body: "printf 0123456789X >&2", wantMsg: "script.sh: the error output is longer than execution.commands.max_output"},
+		{name: "an output that never ends", body: "while :; do echo 0123456789; done", wantMsg: "script.sh: the output is longer than execution.commands.max_output"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -229,18 +241,12 @@ func TestRunnerRunOutputLimit(t *testing.T) {
 			r := newRunner(config.Commands{MaxOutput: 10})
 
 			// Act
-			got, err := r.Run(t.Context(), service.Command{Path: script(t, tt.body)})
+			_, err := r.Run(t.Context(), service.Command{Path: script(t, tt.body)})
 
 			// Assert
-			if tt.wantErr == "" {
-				require.NoError(t, err)
-				assert.Equal(t, "0123456789", string(got.Stdout))
-				assert.Equal(t, "0123456789", string(got.Stderr))
-				return
-			}
 			require.ErrorIs(t, err, errOutput)
-			assert.Contains(t, err.Error(), tt.wantErr)
-			assert.True(t, strings.HasPrefix(err.Error(), "process: "), err.Error())
+			assert.ErrorContains(t, err, tt.wantMsg)
+			assert.ErrorContains(t, err, "process: ")
 		})
 	}
 }
@@ -277,11 +283,12 @@ func TestRunnerRunContextEnd(t *testing.T) {
 
 func TestRunnerRunCannotStart(t *testing.T) {
 	tests := []struct {
-		name string
-		path string
+		name    string
+		path    string
+		wantErr error
 	}{
-		{name: "a missing file", path: filepath.Join(t.TempDir(), "missing")},
-		{name: "a program not on PATH", path: "sauron-process-test-no-such-program"},
+		{name: "a missing file", path: filepath.Join(t.TempDir(), "missing"), wantErr: fs.ErrNotExist},
+		{name: "a program not on PATH", path: "sauron-process-test-no-such-program", wantErr: exec.ErrNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -292,9 +299,8 @@ func TestRunnerRunCannotStart(t *testing.T) {
 			_, err := r.Run(t.Context(), service.Command{Path: tt.path})
 
 			// Assert
-			require.Error(t, err)
-			assert.True(t, strings.HasPrefix(err.Error(), "process: "), err.Error())
-			assert.Contains(t, err.Error(), filepath.Base(tt.path))
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.ErrorContains(t, err, "process: "+tt.path)
 		})
 	}
 }

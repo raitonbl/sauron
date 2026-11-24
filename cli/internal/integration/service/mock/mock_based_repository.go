@@ -9,7 +9,6 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-// MockBasedRepository is the testify mock of service.Repository.
 type MockBasedRepository struct {
 	mock.Mock
 }

@@ -1,7 +1,6 @@
 package image
 
 import (
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -32,6 +31,12 @@ func serve(t *testing.T, h http.Handler) string {
 	return strings.TrimPrefix(s.URL, "http://")
 }
 
+// status is a registry that answers every request with code.
+func status(t *testing.T, code int) string {
+	t.Helper()
+	return serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }))
+}
+
 // anonymous is a keychain that knows no credentials, so the host's own never leaks in.
 func anonymous() authn.Keychain {
 	return authn.NewMultiKeychain()
@@ -45,7 +50,6 @@ func newReader(t *testing.T, platform string) *Reader {
 	return r
 }
 
-// push writes an image with the labels for platform under ref, and returns its digest.
 func push(t *testing.T, ref string, platform v1.Platform, labels map[string]string) v1.Hash {
 	t.Helper()
 	img, err := mutate.ConfigFile(empty.Image, &v1.ConfigFile{
@@ -60,14 +64,11 @@ func push(t *testing.T, ref string, platform v1.Platform, labels map[string]stri
 	return d
 }
 
-// entry is one image of an index.
 type entry struct {
 	platform v1.Platform
 	labels   map[string]string
 }
 
-// pushIndex writes a multi-arch index of one image per platform under ref, and returns
-// its digest.
 func pushIndex(t *testing.T, ref string, entries ...entry) v1.Hash {
 	t.Helper()
 	var idx v1.ImageIndex = empty.Index
@@ -199,21 +200,15 @@ func TestReaderLabels(t *testing.T) {
 }
 
 func TestReaderMarksTransientFailures(t *testing.T) {
-	status := func(code int) string {
-		return serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }))
-	}
 	closed := httptest.NewServer(http.NotFoundHandler())
 	closedHost := strings.TrimPrefix(closed.URL, "http://")
 	closed.Close()
 	tests := []struct {
-		name      string
-		host      string
-		retryable bool
+		name string
+		host string
 	}{
-		{name: "a 502", host: status(http.StatusBadGateway), retryable: true},
-		{name: "a refused connection", host: closedHost, retryable: true},
-		{name: "a 401", host: status(http.StatusUnauthorized)},
-		{name: "a 404", host: status(http.StatusNotFound)},
+		{name: "a 502", host: status(t, http.StatusBadGateway)},
+		{name: "a refused connection", host: closedHost},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -224,8 +219,52 @@ func TestReaderMarksTransientFailures(t *testing.T) {
 			_, err := r.Digest(t.Context(), tt.host+"/app:1.0")
 
 			// Assert
-			require.Error(t, err)
-			assert.Equal(t, tt.retryable, errors.Is(err, workspace.ErrRetryable))
+			require.ErrorIs(t, err, workspace.ErrRetryable)
+		})
+	}
+}
+
+func TestReaderMakesOneRequestForAFailingRegistry(t *testing.T) {
+	// Arrange
+	var requests atomic.Int32
+	host := serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	r := newReader(t, "linux/amd64")
+
+	// Act
+	_, err := r.Digest(t.Context(), host+"/app:1.0")
+
+	// Assert
+	require.ErrorIs(t, err, workspace.ErrRetryable)
+	assert.EqualValues(t, 1, requests.Load(), "the toolkit owns the retries")
+}
+
+func TestReaderDoesNotRetryTheOtherFailures(t *testing.T) {
+	tests := []struct {
+		name    string
+		host    string
+		wantErr error
+		wantMsg string
+	}{
+		{name: "a 401", host: status(t, http.StatusUnauthorized), wantMsg: "401"},
+		{name: "a 404", host: status(t, http.StatusNotFound), wantErr: service.ErrNotFound, wantMsg: "404 Not Found: service: not found"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			r := newReader(t, "linux/amd64")
+
+			// Act
+			_, err := r.Digest(t.Context(), tt.host+"/app:1.0")
+
+			// Assert
+			require.ErrorContains(t, err, tt.wantMsg)
+			assert.NotErrorIs(t, err, workspace.ErrRetryable)
+			if tt.wantErr != nil {
+				assert.ErrorIs(t, err, tt.wantErr)
+			}
 		})
 	}
 }
@@ -234,11 +273,11 @@ func TestNewPlatform(t *testing.T) {
 	tests := []struct {
 		name     string
 		platform string
-		wantErr  bool
+		wantErr  error
 	}{
 		{name: "os and arch", platform: "linux/amd64"},
 		{name: "with a variant", platform: "linux/arm/v7"},
-		{name: "malformed", platform: "a/b/c/d", wantErr: true},
+		{name: "malformed", platform: "a/b/c/d", wantErr: errPlatform},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -246,8 +285,8 @@ func TestNewPlatform(t *testing.T) {
 			_, err := New(nil, tt.platform)
 
 			// Assert
-			if tt.wantErr {
-				require.ErrorIs(t, err, errPlatform)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
 				return
 			}
 			require.NoError(t, err)
@@ -264,7 +303,6 @@ func TestNewDefaultsToTheHostsPlatform(t *testing.T) {
 	assert.Equal(t, "linux/"+runtime.GOARCH, r.platform.String())
 }
 
-// counting counts the requests that pass through it.
 type counting struct {
 	n    atomic.Int32
 	next http.RoundTripper
@@ -294,15 +332,15 @@ func TestReaderUsesTheBaseTransport(t *testing.T) {
 	assert.Positive(t, base.n.Load())
 }
 
-// fixed is a keychain that answers every registry with one login.
 type fixed struct{ cfg authn.AuthConfig }
 
 func (f fixed) Resolve(authn.Resource) (authn.Authenticator, error) {
 	return authn.FromConfig(f.cfg), nil
 }
 
-func TestReaderAuthenticatesWithTheKeychain(t *testing.T) {
-	// Arrange
+// authenticated is a registry that serves one image only to the login ci:secret.
+func authenticated(t *testing.T) string {
+	t.Helper()
 	inner := registry.New()
 	host := serve(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if user, pass, ok := req.BasicAuth(); !ok || user != "ci" || pass != "secret" {
@@ -317,31 +355,32 @@ func TestReaderAuthenticatesWithTheKeychain(t *testing.T) {
 	ref, err := name.ParseReference(host + "/app:1.0")
 	require.NoError(t, err)
 	require.NoError(t, remote.Write(ref, img, remote.WithAuth(&authn.Basic{Username: "ci", Password: "secret"})))
-	tests := []struct {
-		name     string
-		keychain authn.Keychain
-		wantErr  bool
-	}{
-		{name: "the right login", keychain: fixed{authn.AuthConfig{Username: "ci", Password: "secret"}}},
-		{name: "no login", keychain: anonymous(), wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			r, err := New(nil, "linux/amd64")
-			require.NoError(t, err)
-			r.keychain = tt.keychain
+	return host
+}
 
-			// Act
-			_, err = r.Digest(t.Context(), host+"/app:1.0")
+func TestReaderAuthenticatesWithTheKeychain(t *testing.T) {
+	// Arrange
+	host := authenticated(t)
+	r, err := New(nil, "linux/amd64")
+	require.NoError(t, err)
+	r.keychain = fixed{authn.AuthConfig{Username: "ci", Password: "secret"}}
 
-			// Assert
-			if tt.wantErr {
-				require.Error(t, err)
-				assert.NotErrorIs(t, err, service.ErrNotFound)
-				return
-			}
-			require.NoError(t, err)
-		})
-	}
+	// Act
+	_, err = r.Digest(t.Context(), host+"/app:1.0")
+
+	// Assert
+	require.NoError(t, err)
+}
+
+func TestReaderWithoutALoginIsRefused(t *testing.T) {
+	// Arrange
+	host := authenticated(t)
+	r := newReader(t, "linux/amd64")
+
+	// Act
+	_, err := r.Digest(t.Context(), host+"/app:1.0")
+
+	// Assert
+	require.ErrorContains(t, err, "401")
+	assert.NotErrorIs(t, err, service.ErrNotFound)
 }

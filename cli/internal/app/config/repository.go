@@ -6,76 +6,52 @@ import (
 	"maps"
 	"slices"
 	"strings"
-
-	"github.com/spf13/afero"
 )
 
-// ErrInvalid is returned for a configuration whose repository or engines are malformed,
-// or whose engine cannot be selected.
 var ErrInvalid = errors.New("config: invalid")
 
-// The repository kinds.
 const (
 	KindGitLab = "gitlab"
 	KindGitHub = "github"
 )
 
-// KindArgoWorkflows is the kind of an Argo Workflows engine.
 const KindArgoWorkflows = "argo-workflows"
 
 // RefRepository is the only value of an engine's `$ref`: the engine is the
 // repository's own CI.
 const RefRepository = "repository"
 
-// Repository is the one Git host every scenario works on. Kind is empty when the
-// configuration names none; a command that needs one says so.
 type Repository struct {
 	Kind  string `mapstructure:"kind"`
 	URL   string `mapstructure:"url"`
 	Token string `mapstructure:"token"`
 }
 
-// IsSet reports whether the configuration names a repository.
 func (r Repository) IsSet() bool {
 	return r.Kind != "" || r.URL != "" || r.Token != ""
 }
 
-// Engine is one workflow engine: either the repository's own CI, written
-// `$ref: repository`, or a separate engine of its own kind, with the keys of its kind.
-// Either may be marked `default: true`.
 type Engine struct {
-	Ref  string `mapstructure:"$ref"`
-	Kind string `mapstructure:"kind"`
-	// Default marks the engine the scenarios run on when --engine names none; at most
-	// one engine may have it.
-	Default bool `mapstructure:"default"`
-	// URL, Namespace and Token reach an argo-workflows engine: its Argo Server, the
-	// namespace its workflow templates are in, and a bearer token when the server
-	// requires one.
-	URL       string `mapstructure:"url"`
-	Namespace string `mapstructure:"namespace"`
-	Token     string `mapstructure:"token"`
-	// RefParameter is the parameter of an argo-workflows template that receives the
-	// Git ref, a branch name or a commit SHA.
-	RefParameter string `mapstructure:"refParameter"`
-	// Unknown holds the keys no engine has, which validation rejects.
-	Unknown map[string]any `mapstructure:",remain"`
+	Ref          string         `mapstructure:"$ref"`
+	Kind         string         `mapstructure:"kind"`
+	Default      bool           `mapstructure:"default"`
+	URL          string         `mapstructure:"url"`
+	Namespace    string         `mapstructure:"namespace"`
+	Token        string         `mapstructure:"token"`
+	RefParameter string         `mapstructure:"refParameter"`
+	Concurrency  *int           `mapstructure:"concurrency"`
+	Unknown      map[string]any `mapstructure:",remain"`
 }
 
-// IsRepository reports whether the engine is the repository's own CI.
 func (e Engine) IsRepository() bool {
 	return e.Ref == RefRepository
 }
 
-// validate checks the shape of what the configuration names: a known repository kind,
-// engines that either point at the repository or are a known kind
-// with the keys it needs, at most one default engine, the HTTP settings, the registries and
-// what commands are passed. Whether a repository or an
-// engine is needed at all is left to the command that runs scenarios.
-func (c Configuration) validate(fs afero.Fs, envPrefix string) error {
+// validate leaves to the command that runs scenarios whether a repository or an engine is needed at all.
+func (c Configuration) validate(envPrefix string) error {
 	errs := []error{c.Repository.validate()}
 	var defaults []string
-	for _, name := range c.engineNames() {
+	for _, name := range slices.Sorted(maps.Keys(c.Engines)) {
 		e := c.Engines[name]
 		if err := e.validate(c.Repository); err != nil {
 			errs = append(errs, fmt.Errorf("engine %q: %w", name, err))
@@ -87,24 +63,22 @@ func (c Configuration) validate(fs afero.Fs, envPrefix string) error {
 	if len(defaults) > 1 {
 		errs = append(errs, fmt.Errorf("engines %s are all default: mark at most one default: true", strings.Join(defaults, ", ")))
 	}
-	errs = append(errs, c.validatePlugins(), c.validateTypes(), c.HTTP.validate(fs, c.Repository),
-		c.Registries.validate(c.HTTP.Servers), c.Execution.Commands.validate(envPrefix))
+	errs = append(errs, c.validatePlugins(), c.validateTypes(), c.HTTP.validate(c.Repository),
+		c.Registries.validate(c.HTTP.Servers), c.Execution.validate(), c.Execution.Commands.validate(envPrefix), c.Archive.validate())
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	return nil
 }
 
-// selectEngine returns the name of the engine the scenarios run on: name, which must
-// be configured, else the default engine, else none.
 func (c Configuration) selectEngine(name string) (string, error) {
 	if name != "" {
 		if _, ok := c.Engines[name]; !ok {
-			return "", fmt.Errorf("%w: engine %q is not configured; the engines are: %s", ErrInvalid, name, strings.Join(c.engineNames(), ", "))
+			return "", fmt.Errorf("%w: engine %q is not configured; the engines are: %s", ErrInvalid, name, strings.Join(slices.Sorted(maps.Keys(c.Engines)), ", "))
 		}
 		return name, nil
 	}
-	for _, n := range c.engineNames() {
+	for _, n := range slices.Sorted(maps.Keys(c.Engines)) {
 		if c.Engines[n].Default {
 			return n, nil
 		}
@@ -112,23 +86,30 @@ func (c Configuration) selectEngine(name string) (string, error) {
 	return "", nil
 }
 
-// engineNames returns the names of the engines, sorted.
-func (c Configuration) engineNames() []string {
-	return slices.Sorted(maps.Keys(c.Engines))
+func (r Repository) isGit() bool {
+	return r.Kind == KindGitLab || r.Kind == KindGitHub
 }
 
 func (r Repository) validate() error {
 	switch {
 	case !r.IsSet():
 		return nil
-	case r.Kind != KindGitLab && r.Kind != KindGitHub:
-		return fmt.Errorf("repository: kind %q is not %s or %s", r.Kind, KindGitLab, KindGitHub)
+	case !r.isGit():
+		return oneOf("repository: kind", r.Kind, KindGitLab, KindGitHub)
 	default:
 		return nil
 	}
 }
 
 func (e Engine) validate(repository Repository) error {
+	var err error
+	if e.Concurrency != nil && *e.Concurrency < 1 {
+		err = fmt.Errorf("concurrency %d: at least 1", *e.Concurrency)
+	}
+	return errors.Join(err, e.validateKind(repository))
+}
+
+func (e Engine) validateKind(repository Repository) error {
 	if e.Ref != "" {
 		return e.validateRef(repository)
 	}
@@ -144,8 +125,6 @@ func (e Engine) validate(repository Repository) error {
 	}
 }
 
-// validateArgo checks an argo-workflows engine names its server, its namespace and
-// its refParameter, and no key it does not have.
 func (e Engine) validateArgo() error {
 	var errs []error
 	if e.URL == "" {
@@ -157,15 +136,10 @@ func (e Engine) validateArgo() error {
 	if e.RefParameter == "" {
 		errs = append(errs, errors.New("refParameter is required: the workflow parameter that receives the Git ref"))
 	}
-	if unknown := e.unknownKeys(); len(unknown) > 0 {
+	if unknown := slices.Sorted(maps.Keys(e.Unknown)); len(unknown) > 0 {
 		errs = append(errs, fmt.Errorf("unknown keys %s", strings.Join(unknown, ", ")))
 	}
 	return errors.Join(errs...)
-}
-
-// unknownKeys returns the keys no engine has, sorted.
-func (e Engine) unknownKeys() []string {
-	return slices.Sorted(maps.Keys(e.Unknown))
 }
 
 func (e Engine) validateRef(repository Repository) error {
@@ -185,7 +159,7 @@ func (e Engine) validateRef(repository Repository) error {
 	if e.RefParameter != "" {
 		extra = append(extra, "refParameter")
 	}
-	extra = append(extra, e.unknownKeys()...)
+	extra = append(extra, slices.Sorted(maps.Keys(e.Unknown))...)
 	slices.Sort(extra)
 	switch {
 	case e.Ref != RefRepository:

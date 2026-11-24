@@ -2,12 +2,12 @@ package expect
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
-// Run is the workflow the expectations refer to, as a provider reads it.
 type Run struct {
 	// Status is the workflow's status in the model; StatusErr is set instead when the
 	// native status has no equivalent.
@@ -17,7 +17,6 @@ type Run struct {
 	Duration time.Duration
 }
 
-// state returns the run's status, or why it has none.
 func (r Run) state() (service.Status, error) {
 	if r.StatusErr != nil {
 		return "", fmt.Errorf("expect: workflow: %w", r.StatusErr)
@@ -31,7 +30,7 @@ type Job struct {
 	// provider whose IDs are not numbers, such as Argo's node IDs.
 	ID  int64
 	Key string
-	// Name is the provider's name; a matrix member carries its values in it.
+	// Name carries a matrix member's values.
 	Name string
 	// Status is the job's status in the model; StatusErr is set instead when the
 	// native status has no equivalent.
@@ -47,7 +46,6 @@ type Job struct {
 	Duration time.Duration
 }
 
-// state returns the job's status, or why it has none.
 func (j Job) state() (service.Status, error) {
 	if j.StatusErr != nil {
 		return "", fmt.Errorf("job %s: %w", j.Name, j.StatusErr)
@@ -55,11 +53,19 @@ func (j Job) state() (service.Status, error) {
 	return j.Status, nil
 }
 
+// ParseJobRef reads "name[values]", which names one member of a matrix job. Any other
+// reference, a malformed one included, is a plain name.
+func ParseJobRef(ref string) (name, values string, member bool) {
+	if i := strings.IndexByte(ref, '['); i > 0 && strings.HasSuffix(ref, "]") {
+		return ref[:i], ref[i+1 : len(ref)-1], true
+	}
+	return ref, "", false
+}
+
 // matcher reports whether a job reference names the job called name. Each provider
 // names matrix members its own way.
 type matcher func(ref, name string) bool
 
-// selectJobs returns the jobs ref names.
 func selectJobs(jobs []Job, ref string, match matcher) []Job {
 	var out []Job
 	for _, j := range jobs {
@@ -70,40 +76,29 @@ func selectJobs(jobs []Job, ref string, match matcher) []Job {
 	return out
 }
 
-// AllFinished reports whether every job has stopped for good, and names the first
-// that has not.
 func AllFinished(jobs []Job) (string, bool, error) {
+	return allJobs(jobs, service.Finished)
+}
+
+// allJobs reports done once done holds for the status of every job, and the first job it
+// does not hold for until then.
+func allJobs(jobs []Job, done func(service.Status) (bool, error)) (string, bool, error) {
 	for _, j := range jobs {
 		st, err := j.state()
 		if err != nil {
 			return "", false, err
 		}
-		done, err := service.Finished(st)
+		ok, err := done(st)
 		if err != nil {
 			return "", false, fmt.Errorf("job %s: %w", j.Name, err)
 		}
-		if !done {
+		if !ok {
 			return fmt.Sprintf("job %q is %s", j.Name, st), false, nil
 		}
 	}
 	return "", true, nil
 }
 
-// allReached reports whether every job has reached want, as service.Reached defines
-// it, and names the first that has not.
-func allReached(jobs []Job, want service.Status) (string, bool, error) {
-	for _, j := range jobs {
-		got, err := j.state()
-		if err != nil {
-			return "", false, err
-		}
-		done, err := service.Reached(got, want)
-		if err != nil {
-			return "", false, fmt.Errorf("job %s: %w", j.Name, err)
-		}
-		if !done {
-			return fmt.Sprintf("job %q is %s", j.Name, got), false, nil
-		}
-	}
-	return "", true, nil
+func reached(want service.Status) func(service.Status) (bool, error) {
+	return func(got service.Status) (bool, error) { return service.Reached(got, want) }
 }

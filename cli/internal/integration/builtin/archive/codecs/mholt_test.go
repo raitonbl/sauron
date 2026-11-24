@@ -23,6 +23,12 @@ const unsupported = "not a supported archive"
 // names are the codecs' names, in the order Codecs gives them.
 var names = []string{"zst", "xz", "bz2", "lz4", "sz", "mz", "br"}
 
+// decodeMsg is what each decoder says of a stream cut short.
+var decodeMsg = map[string]string{
+	"zst": "unexpected EOF", "xz": "xz: data is truncated or corrupt", "bz2": "unexpected EOF", "lz4": "unexpected EOF",
+	"sz": "s2: corrupt input", "mz": "minlz: corrupt input", "br": "unexpected EOF",
+}
+
 // writer is the compressor of the codec named name, with zstd's window and xz's
 // dictionary at their encoders' defaults.
 func writer(t *testing.T, name string, w io.Writer) io.WriteCloser {
@@ -84,7 +90,6 @@ func random(n int) []byte {
 
 func half(b []byte) []byte { return b[:len(b)/2] }
 
-// readAll reads what c inflates of stream.
 func readAll(c Codec, stream []byte) ([]byte, error) {
 	rc, err := c.NewReader(bytes.NewReader(stream))
 	if err != nil {
@@ -95,32 +100,22 @@ func readAll(c Codec, stream []byte) ([]byte, error) {
 }
 
 func TestLibrary(t *testing.T) {
-	tests := []struct {
-		name string
-	}{
-		{name: "every compression, in the order they are detected"},
+	// Arrange
+	var got, extensions []string
+
+	// Act
+	for _, c := range Library() {
+		got = append(got, c.Name())
+		extensions = append(extensions, c.Extension())
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			// Arrange
-			var got, extensions []string
 
-			// Act
-			for _, c := range Library() {
-				got = append(got, c.Name())
-				extensions = append(extensions, c.Extension())
-			}
-
-			// Assert
-			assert.Equal(t, names, got)
-			for i, name := range names {
-				assert.Equal(t, "."+name, extensions[i])
-			}
-		})
+	// Assert
+	assert.Equal(t, names, got, "every compression, in the order they are detected")
+	for i, name := range names {
+		assert.Equal(t, "."+name, extensions[i])
 	}
 }
 
-// detected is the name of the first codec detecting head, "" for none.
 func detected(t *testing.T, head []byte) string {
 	t.Helper()
 	for _, c := range Library() {
@@ -154,11 +149,8 @@ func TestLibraryDetect(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			// Arrange
-			h := tc.head
-
 			// Act
-			got := detected(t, h)
+			got := detected(t, tc.head)
 
 			// Assert
 			assert.Equal(t, tc.want, got)
@@ -167,35 +159,32 @@ func TestLibraryDetect(t *testing.T) {
 }
 
 func TestLibraryNewReader(t *testing.T) {
-	type testCase struct {
-		name    string
-		codec   string
-		content []byte
-		want    []byte
-		wantErr bool
-	}
-	var tests []testCase
 	for _, name := range names {
-		tests = append(tests,
-			testCase{name: "a " + name + " stream", codec: name, content: compress(t, name, []byte("hello, world")), want: []byte("hello, world")},
-			testCase{name: "a truncated " + name + " stream", codec: name, content: half(compress(t, name, random(64<<10))), wantErr: true},
-		)
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run("a "+name+" stream", func(t *testing.T) {
 			// Arrange
-			c := codecNamed(t, tc.codec)
+			c := codecNamed(t, name)
 
 			// Act
-			got, err := readAll(c, tc.content)
+			got, err := readAll(c, compress(t, name, []byte("hello, world")))
 
 			// Assert
-			if tc.wantErr {
-				require.Error(t, err)
-				return
-			}
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, got)
+			assert.Equal(t, "hello, world", string(got))
+		})
+	}
+}
+
+func TestLibraryNewReaderRefusesATruncatedStream(t *testing.T) {
+	for _, name := range names {
+		t.Run("a truncated "+name+" stream", func(t *testing.T) {
+			// Arrange
+			c := codecNamed(t, name)
+
+			// Act
+			_, err := readAll(c, half(compress(t, name, random(64<<10))))
+
+			// Assert
+			require.ErrorContains(t, err, decodeMsg[name])
 		})
 	}
 }
@@ -205,7 +194,6 @@ func zstdFrame(windowLog byte) []byte {
 	return []byte{0x28, 0xb5, 0x2f, 0xfd, 0x00, (windowLog - 10) << 3, 0x01, 0x00, 0x00}
 }
 
-// xzStream is content compressed with an xz dictionary of size bytes.
 func xzStream(t *testing.T, size int, content []byte) []byte {
 	t.Helper()
 	var b bytes.Buffer
@@ -296,9 +284,7 @@ type archiverCase struct {
 	base    string
 	content []byte
 	want    string
-	// wantDecodeErr is a decoder's error: the codec was detected, its stream failed.
-	wantDecodeErr bool
-	wantMsg       string
+	wantMsg string
 }
 
 // TestCodecsWithArchiver checks each codec around a tar, through the composition and the
@@ -323,12 +309,12 @@ func TestLibraryWithArchiver(t *testing.T) {
 			content: compress(t, name, truncated)[:6], wantMsg: unsupported}
 		if cutOff[name] {
 			head = archiverCase{name: "a tar." + name + " cut off in its first 6 bytes fails to decode", codec: name, base: "cut.tar." + name,
-				content: compress(t, name, truncated)[:6], wantDecodeErr: true}
+				content: compress(t, name, truncated)[:6], wantMsg: decodeMsg[name]}
 		}
 		tests = append(tests,
 			archiverCase{name: "a tar." + name, codec: name, base: "app.tar." + name, content: compress(t, name, tarOf(t, "blob", "hello")), want: "hello"},
 			archiverCase{name: "a truncated tar." + name + " fails to decode", codec: name, base: "cut.tar." + name,
-				content: half(compress(t, name, truncated)), wantDecodeErr: true},
+				content: half(compress(t, name, truncated)), wantMsg: decodeMsg[name]},
 			head,
 		)
 	}
@@ -337,21 +323,21 @@ func TestLibraryWithArchiver(t *testing.T) {
 			// Arrange
 			a := archive.New(config.Archive{}, New(codecNamed(t, tc.codec), archivetar.Format{}))
 			path := writeFile(t, tc.base, tc.content)
+			var got []byte
 
 			// Act
-			got, err := a.Read(t.Context(), path, "blob")
+			err := a.Read(t.Context(), path, "blob", func(r io.Reader) (err error) {
+				got, err = io.ReadAll(r)
+				return err
+			})
 
 			// Assert
-			switch {
-			case tc.wantDecodeErr:
-				require.Error(t, err)
-				assert.NotContains(t, err.Error(), unsupported)
-			case tc.wantMsg != "":
+			if tc.wantMsg != "" {
 				require.ErrorContains(t, err, tc.wantMsg)
-			default:
-				require.NoError(t, err)
-				assert.Equal(t, tc.want, string(got))
+				return
 			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
 		})
 	}
 }

@@ -28,7 +28,7 @@ type Check[T any] func(T) (pending string, done bool, err error)
 // Await watches what probe reads until c is done or fails, or ctx ends. A probe error
 // that is ErrNotYet keeps the watch waiting. On expiry, the error says what c was
 // still waiting for.
-func Await[T any](ctx context.Context, probe func(context.Context) (T, error), c Check[T]) error {
+func Await[T any](ctx context.Context, probe func(context.Context) (T, error), c Check[T], opts ...Option) error {
 	pending, err := Until(ctx, func(ctx context.Context) (string, bool, error) {
 		v, err := probe(ctx)
 		if errors.Is(err, ErrNotYet) {
@@ -38,7 +38,7 @@ func Await[T any](ctx context.Context, probe func(context.Context) (T, error), c
 			return "", false, err
 		}
 		return c(v)
-	})
+	}, opts...)
 	if errors.Is(err, ErrExpired) && pending != "" {
 		return fmt.Errorf("%w: %s", err, pending)
 	}

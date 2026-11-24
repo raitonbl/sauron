@@ -12,17 +12,13 @@ var (
 	typeOfDocString = reflect.TypeFor[step.DocString]()
 )
 
-// decodeFunc turns a value a step gives into the value a bound function takes.
 type decodeFunc func(any) (reflect.Value, error)
 
-// decoderKey is the type a step gives and the type a bound function takes.
 type decoderKey struct {
 	from, to reflect.Type
 }
 
-// WithDecoder has the Binder give a function's parameter of type To what decode returns
-// for the value of type From the step gives, once filled, such as a table read as typed
-// rows. A value decode refuses fails the step before the function runs.
+// A value decode refuses fails the step before the function runs.
 func WithDecoder[From, To any](decode func(From) (To, error)) Option {
 	key := decoderKey{from: reflect.TypeFor[From](), to: reflect.TypeFor[To]()}
 	return func(b *Binder) {
@@ -39,9 +35,6 @@ func WithDecoder[From, To any](decode func(From) (To, error)) Option {
 	}
 }
 
-// decodersOf returns, for each of d's values, the decoder from the type the step gives
-// to fn's parameter, nil where there is none, and the parameters with each decoded one
-// replaced by the type the step gives.
 func (b *Binder) decodersOf(d Declaration, fn reflect.Type) ([]decodeFunc, []reflect.Type) {
 	types := valueTypes(d)
 	decoders := make([]decodeFunc, fn.NumIn()-1)
@@ -58,8 +51,6 @@ func (b *Binder) decodersOf(d Declaration, fn reflect.Type) ([]decodeFunc, []ref
 	return decoders, params
 }
 
-// valueTypes are the types of the values a step of d gives: one per parameter, then the
-// block.
 func valueTypes(d Declaration) []reflect.Type {
 	types := make([]reflect.Type, 0, len(d.Parameters)+1)
 	for _, p := range d.Parameters {
@@ -74,7 +65,6 @@ func valueTypes(d Declaration) []reflect.Type {
 	return types
 }
 
-// valueName names d's i-th value as its placeholder is written.
 func valueName(d Declaration, i int) string {
 	if i < len(d.Parameters) {
 		return d.Parameters[i].Name

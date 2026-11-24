@@ -3,7 +3,6 @@ package gitlab
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -81,26 +80,50 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 	pushed := step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush}
 	tests := []struct {
 		name    string
-		ref     *step.GitRef
 		sha     string
 		wantErr error
 	}{
-		{name: "the commit is the head of its branch", ref: &pushed, sha: testSHA},
-		{name: "the branch moved on", ref: &pushed, sha: "another", wantErr: lifecycle.ErrCommitNotHead},
-		{name: "no commit", ref: &step.GitRef{Branch: "develop"}, wantErr: lifecycle.ErrNoCommit},
-		{name: "nothing recorded", wantErr: lifecycle.ErrNoCommit},
+		{name: "the commit is the head of its branch", sha: testSHA},
+		{name: "the branch moved on", sha: "another", wantErr: lifecycle.ErrCommitNotHead},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			s := openState(t)
 			api, tc := newEngineOn(t, s)
+			require.NoError(t, s.WithGitRef(pushed))
+			want := &gl.CreatePipelineOptions{Ref: new("develop")}
+			tc.MockPipelines.EXPECT().CreatePipeline(testProject.ID, want, gomock.Any()).Return(&gl.Pipeline{ID: testPipeline, SHA: tt.sha}, &gl.Response{}, nil)
+
+			// Act
+			_, err := api.WorkflowIsStartedOnCommit(t.Context(), nil)
+
+			// Assert
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, testPipeline, pipelineOf(t, api))
+			expectCanceled(tc)
+			require.NoError(t, api.Cleanup(t.Context(), lifecycle.UndoOptions{}), "undone either way")
+		})
+	}
+}
+
+func TestEngineWorkflowIsStartedOnCommitRejections(t *testing.T) {
+	tests := []struct {
+		name    string
+		ref     *step.GitRef
+		wantErr error
+	}{
+		{name: "no commit", ref: &step.GitRef{Branch: "develop"}, wantErr: lifecycle.ErrNoCommit},
+		{name: "nothing recorded", wantErr: lifecycle.ErrNoCommit},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			// No expectations are set: the action must fail before calling GitLab.
+			s := openState(t)
+			api, _ := newEngineOn(t, s)
 			if tt.ref != nil {
 				require.NoError(t, s.WithGitRef(*tt.ref))
-			}
-			if tt.sha != "" {
-				want := &gl.CreatePipelineOptions{Ref: new("develop")}
-				tc.MockPipelines.EXPECT().CreatePipeline(testProject.ID, want, gomock.Any()).Return(&gl.Pipeline{ID: testPipeline, SHA: tt.sha}, &gl.Response{}, nil)
 			}
 
 			// Act
@@ -108,45 +131,37 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
-			if tt.sha != "" {
-				assert.Equal(t, testPipeline, pipelineOf(t, api))
-				expectCanceled(tc)
-				require.NoError(t, api.Cleanup(t.Context(), lifecycle.UndoOptions{}), "undone either way")
-			}
 		})
 	}
 }
 
 func TestEngineWorkflowIsStartedOnMergeRequest(t *testing.T) {
-	mr := &step.GitRef{Branch: "feature", MergeRequest: step.MergeRequest{ID: 42}}
-	tests := []struct {
-		name    string
-		ref     *step.GitRef
-		wantErr error
-	}{
-		{name: "the merge request's pipeline", ref: mr},
-		{name: "no merge request", ref: &step.GitRef{Branch: "develop"}, wantErr: ErrNoMergeRequest},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			s := openState(t)
-			api, tc := newEngineOn(t, s)
-			require.NoError(t, s.WithGitRef(*tt.ref))
-			if tt.wantErr == nil {
-				tc.MockMergeRequests.EXPECT().CreateMergeRequestPipeline(testProject.ID, int64(42), gomock.Any()).Return(&gl.PipelineInfo{ID: testPipeline}, &gl.Response{}, nil)
-			}
+	// Arrange
+	s := openState(t)
+	api, tc := newEngineOn(t, s)
+	require.NoError(t, s.WithGitRef(step.GitRef{Branch: "feature", MergeRequest: step.MergeRequest{ID: 42}}))
+	tc.MockMergeRequests.EXPECT().CreateMergeRequestPipeline(testProject.ID, int64(42), gomock.Any()).Return(&gl.PipelineInfo{ID: testPipeline}, &gl.Response{}, nil)
 
-			// Act
-			_, err := api.WorkflowIsStartedOnMergeRequest(t.Context())
+	// Act
+	_, err := api.WorkflowIsStartedOnMergeRequest(t.Context())
 
-			// Assert
-			require.ErrorIs(t, err, tt.wantErr)
-			if tt.wantErr == nil {
-				assert.Equal(t, testPipeline, pipelineOf(t, api))
-			}
-		})
-	}
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, testPipeline, pipelineOf(t, api))
+}
+
+func TestEngineWorkflowIsStartedOnMergeRequestRejectsNone(t *testing.T) {
+	// Arrange
+	// No expectations are set: the action must fail before calling GitLab.
+	s := openState(t)
+	api, _ := newEngineOn(t, s)
+	require.NoError(t, s.WithGitRef(step.GitRef{Branch: "develop"}))
+
+	// Act
+	_, err := api.WorkflowIsStartedOnMergeRequest(t.Context())
+
+	// Assert
+	require.ErrorIs(t, err, ErrNoMergeRequest)
 }
 
 func TestEngineUserTriggersJob(t *testing.T) {
@@ -157,7 +172,6 @@ func TestEngineUserTriggersJob(t *testing.T) {
 		variables []service.Variable
 		polls     [][]*gl.Job
 		wantPlay  map[int64]*gl.PlayJobOptions
-		wantErr   error
 	}{
 		{
 			name:     "the job becomes WAITING",
@@ -183,7 +197,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			inBubble(t, time.Minute, func(t *testing.T, ctx context.Context) {
+			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
 				api, tc := newWorkflowEngine(t)
 				expectJobs(tc, tt.polls...)
@@ -195,7 +209,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 				_, err := api.UserTriggersJob(ctx, tt.job, tt.variables)
 
 				// Assert
-				require.ErrorIs(t, err, tt.wantErr)
+				require.NoError(t, err)
 				assert.Equal(t, testPipeline, pipelineOf(t, api), "triggering a job keeps the workflow")
 			})
 		})

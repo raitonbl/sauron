@@ -46,6 +46,7 @@ scan: sbom
 lint:
 	$(call require,golangci-lint,$(GOLANGCI_LINT_VERSION),golangci-lint version)
 	golangci-lint run ./...
+	@! grep -rnE 'is implemented by|is the testify mock of|implements `|implements [A-Z][A-Za-z.]*\.' --include='*.go' . || { echo 'comment names the interface it implements; delete it'; exit 1; }
 
 test:
 	go test -race ./...

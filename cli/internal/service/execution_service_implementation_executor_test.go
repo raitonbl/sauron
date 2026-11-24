@@ -2,40 +2,21 @@ package service
 
 import (
 	"context"
-	"errors"
-	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/cucumber/godog"
-	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/sauron/cli/internal/integration"
 )
-
-var (
-	errHook  = errors.New("hook failed")
-	errOpen  = errors.New("permission denied")
-	errWrite = errors.New("disk full")
-	errClose = errors.New("cannot close")
-)
-
-// newFeature parses content as the feature file at path.
-func newFeature(t *testing.T, path, content string) Feature {
-	t.Helper()
-	fs := afero.NewMemMapFs()
-	require.NoError(t, afero.WriteFile(fs, path, []byte(content), 0o600))
-	feature, err := NewParser(fs, noop.NewTracerProvider().Tracer("")).Parse(t.Context(), Source{Path: path})
-	require.NoError(t, err)
-	return feature
-}
 
 // write is one expected write to a log and the error it answers.
 type write struct {
@@ -127,13 +108,12 @@ func TestExecute(t *testing.T) {
 	}
 
 	tests := []struct {
-		name        string
-		feature     Feature
-		timeout     time.Duration
-		withoutLogs bool
-		setup       func(t *testing.T, logs *MockBasedLogs, hooks *MockBasedInitializer)
-		want        []want
-		wantErr     string
+		name    string
+		feature Feature
+		timeout time.Duration
+		setup   func(t *testing.T, logs *MockBasedLogs, hooks *MockBasedInitializer)
+		want    []want
+		wantMsg string
 	}{
 		{
 			name: "nothing to run",
@@ -145,16 +125,6 @@ func TestExecute(t *testing.T) {
 			want: []want{
 				undefinedA,
 				{name: "two", outcome: OutcomeErrored, errs: []error{ErrNotImplemented}, contains: []string{`executor: step not implemented: "b"`}},
-			},
-		},
-		{
-			name:        "without logs, they are discarded",
-			feature:     mixed,
-			withoutLogs: true,
-			want: []want{
-				undefinedA,
-				{name: "empty", outcome: OutcomeErrored, errs: []error{errNoSteps}},
-				{name: "two", outcome: OutcomeErrored, errs: []error{ErrNotImplemented}},
 			},
 		},
 		{
@@ -306,7 +276,7 @@ func TestExecute(t *testing.T) {
 		{
 			name:    "a scenario godog did not run fails the batch",
 			feature: unrun,
-			wantErr: "executor: godog ran 1 of 2 scenarios",
+			wantMsg: "executor: godog ran 1 of 2 scenarios",
 		},
 	}
 	for _, tt := range tests {
@@ -318,9 +288,6 @@ func TestExecute(t *testing.T) {
 			}
 			allow(logs, hooks)
 			b := batch{Feature: tt.feature, Root: t.TempDir(), Logs: logs, Timeout: tt.timeout}
-			if tt.withoutLogs {
-				b.Logs = nil
-			}
 
 			// Act
 			report, err := newExecutor(zap.NewNop(), hooks.Initialize).Execute(t.Context(), b)
@@ -328,8 +295,8 @@ func TestExecute(t *testing.T) {
 			// Assert
 			logs.AssertExpectations(t)
 			hooks.AssertExpectations(t)
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)
@@ -392,46 +359,20 @@ func TestExecuteCancelledWhileRunning(t *testing.T) {
 	assert.Equal(t, OutcomeSkipped, report.Scenarios[1].Outcome)
 }
 
-// TestRecord covers the outcomes the empty vocabulary cannot reach through Execute yet:
-// a passing scenario and a pending step.
-func TestRecord(t *testing.T) {
-	errHook := errors.New("hook failed")
-	errStep := errors.New("assertion failed")
-	tests := []struct {
-		name      string
-		undefined string
-		err       error
-		want      Outcome
-		wantErr   []error
-	}{
-		{name: "no error passes", want: OutcomePassed},
-		{name: "an undefined step names the step", undefined: "a", err: fmt.Errorf("%w: a", godog.ErrUndefined), want: OutcomeErrored, wantErr: []error{ErrNotImplemented}},
-		{name: "an undefined step keeps the errors joined to it", undefined: "a", err: fmt.Errorf("after scenario hook failed: %w", errors.Join(errHook, fmt.Errorf("%w: a", godog.ErrUndefined))), want: OutcomeErrored, wantErr: []error{ErrNotImplemented, errHook}},
-		{name: "undefined without the step's text", err: godog.ErrUndefined, want: OutcomeErrored, wantErr: []error{godog.ErrUndefined}},
-		{name: "pending", err: godog.ErrPending, want: OutcomeErrored, wantErr: []error{godog.ErrPending}},
-		{name: "setup", err: errSetup, want: OutcomeErrored, wantErr: []error{errSetup}},
-		{name: "a cancelled run skips", err: errSkipped, want: OutcomeSkipped, wantErr: []error{errSkipped}},
-		{name: "any other error fails", err: errStep, want: OutcomeFailed, wantErr: []error{errStep}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			r := newRun(batch{})
+func TestExecuteDiscardLogs(t *testing.T) {
+	// Arrange
+	feature := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: empty\n")
+	hooks := &MockBasedInitializer{}
+	allow(&MockBasedLogs{}, hooks)
 
-			// Act
-			r.record(Scenario{}, tt.undefined, tt.err)
+	// Act
+	report, err := newExecutor(zap.NewNop(), hooks.Initialize).Execute(t.Context(), batch{Feature: feature, Root: t.TempDir(), Logs: discardLogs{}})
 
-			// Assert
-			require.Len(t, r.results, 1)
-			assert.Equal(t, tt.want, r.results[0].Outcome)
-			if tt.wantErr == nil {
-				assert.NoError(t, r.results[0].Err)
-			}
-			for _, e := range tt.wantErr {
-				assert.ErrorIs(t, r.results[0].Err, e)
-			}
-		})
-	}
+	// Assert
+	require.NoError(t, err)
+	require.Len(t, report.Scenarios, 2)
+	assert.ErrorIs(t, report.Scenarios[0].Err, ErrNotImplemented)
+	assert.ErrorIs(t, report.Scenarios[1].Err, errNoSteps)
 }
 
 func TestExecuteFeatureDir(t *testing.T) {
@@ -446,7 +387,7 @@ func TestExecuteFeatureDir(t *testing.T) {
 
 		// Act
 		for range 2 {
-			_, err := exec.Execute(t.Context(), batch{Feature: feature, Root: root})
+			_, err := exec.Execute(t.Context(), batch{Feature: feature, Root: root, Logs: discardLogs{}})
 			require.NoError(t, err)
 		}
 
@@ -472,4 +413,27 @@ func TestExecuteFeatureDir(t *testing.T) {
 		require.ErrorContains(t, err, "executor: feature dir")
 		assert.False(t, called)
 	})
+
+	t.Run("a folder that cannot be removed fails the batch", func(t *testing.T) {
+		// Arrange
+		requireLockable(t)
+		root := t.TempDir()
+		var locked string
+		t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+		initializer := func(f integration.Feature, _ *godog.ScenarioContext) { locked, _ = lock(f.Dir) }
+
+		// Act
+		_, err := newExecutor(zap.NewNop(), initializer).Execute(t.Context(), batch{Feature: feature, Root: root, Logs: discardLogs{}})
+
+		// Assert
+		require.ErrorContains(t, err, "executor: remove feature dir")
+	})
+}
+
+func TestEmptyFSOpensNothing(t *testing.T) {
+	// Act
+	_, err := emptyFS{}.Open("a.feature")
+
+	// Assert
+	require.ErrorIs(t, err, fs.ErrNotExist)
 }

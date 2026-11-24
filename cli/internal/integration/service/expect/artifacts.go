@@ -12,17 +12,10 @@ import (
 // artifacts are uploaded while it runs, then checks list, given the run, has every
 // one of names.
 func (x Expectations[ID]) AwaitArtifacts(ctx context.Context, names []string, list func(context.Context, ID) ([]string, error)) error {
-	return await(ctx, x, x.src.Run, func(run ID, r Run) (string, bool, error) {
-		st, err := r.state()
-		if err != nil {
-			return "", false, err
-		}
-		if done, err := workflowFinished(st); err != nil || !done {
-			return "the workflow is " + string(st), false, err
-		}
+	return x.awaitFinished(ctx, func(run ID, _ Run) error {
 		have, err := list(ctx, run)
 		if err != nil {
-			return "", false, err
+			return err
 		}
 		var missing []error
 		for _, n := range names {
@@ -30,6 +23,6 @@ func (x Expectations[ID]) AwaitArtifacts(ctx context.Context, names []string, li
 				missing = append(missing, fmt.Errorf("%w: the workflow has no artifact %q", ErrNotMet, n))
 			}
 		}
-		return "", true, errors.Join(missing...)
+		return errors.Join(missing...)
 	})
 }

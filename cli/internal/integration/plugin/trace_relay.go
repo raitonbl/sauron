@@ -10,8 +10,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
 )
 
-// traceRelay is the OTLP TraceService a plugin exports its spans to; Sauron sends them
-// on with its own.
 type traceRelay struct {
 	coltracepb.UnimplementedTraceServiceServer
 	relay telemetry.Relay

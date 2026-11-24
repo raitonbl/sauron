@@ -113,16 +113,16 @@ func TestCommandsValidate(t *testing.T) {
 	tests := []struct {
 		name        string
 		environment []string
-		wantErr     []string
+		wantMsg     []string
 	}{
 		{name: "no variable"},
 		{name: "variable names", environment: []string{"JAVA_HOME", "MAVEN_OPTS", "_private", "lower_case1"}},
-		{name: "a name that is not one", environment: []string{"MY-VAR"}, wantErr: []string{`execution.commands.environment "MY-VAR": not a variable name`}},
-		{name: "a name starting with a digit", environment: []string{"1PATH"}, wantErr: []string{`execution.commands.environment "1PATH": not a variable name`}},
-		{name: "an empty name", environment: []string{""}, wantErr: []string{`execution.commands.environment "": not a variable name`}},
-		{name: "a name of Sauron's own", environment: []string{"SAURON_REPOSITORY_TOKEN"}, wantErr: []string{`execution.commands.environment "SAURON_REPOSITORY_TOKEN": a SAURON_ variable is never passed to a command`}},
-		{name: "a name of Sauron's own, in lower case", environment: []string{"sauron_home"}, wantErr: []string{`execution.commands.environment "sauron_home": a SAURON_ variable is never passed to a command`}},
-		{name: "every failure is reported", environment: []string{"A-B", "SAURON_X"}, wantErr: []string{`"A-B"`, `"SAURON_X"`}},
+		{name: "a name that is not one", environment: []string{"MY-VAR"}, wantMsg: []string{`execution.commands.environment "MY-VAR": not a variable name`}},
+		{name: "a name starting with a digit", environment: []string{"1PATH"}, wantMsg: []string{`execution.commands.environment "1PATH": not a variable name`}},
+		{name: "an empty name", environment: []string{""}, wantMsg: []string{`execution.commands.environment "": not a variable name`}},
+		{name: "a name of Sauron's own", environment: []string{"SAURON_REPOSITORY_TOKEN"}, wantMsg: []string{`execution.commands.environment "SAURON_REPOSITORY_TOKEN": a SAURON_ variable is never passed to a command`}},
+		{name: "a name of Sauron's own, in lower case", environment: []string{"sauron_home"}, wantMsg: []string{`execution.commands.environment "sauron_home": a SAURON_ variable is never passed to a command`}},
+		{name: "every failure is reported", environment: []string{"A-B", "SAURON_X"}, wantMsg: []string{`"A-B"`, `"SAURON_X"`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -133,13 +133,85 @@ func TestCommandsValidate(t *testing.T) {
 			err := c.validate("SAURON")
 
 			// Assert
-			if len(tt.wantErr) == 0 {
+			if len(tt.wantMsg) == 0 {
 				require.NoError(t, err)
 				return
 			}
-			for _, want := range tt.wantErr {
+			for _, want := range tt.wantMsg {
 				assert.ErrorContains(t, err, want)
 			}
+		})
+	}
+}
+
+func TestExecutionValidate(t *testing.T) {
+	valid := validConfiguration().Execution
+	with := func(change func(*Execution)) Execution {
+		e := valid
+		change(&e)
+		return e
+	}
+	tests := []struct {
+		name      string
+		execution Execution
+		wantMsg   []string
+	}{
+		{name: "the defaults", execution: Execution{Logs: Logs{MaxSize: 64 << 20}, Poll: Poll{Initial: time.Second, Max: 5 * time.Second}}},
+		{name: "a poll that never grows", execution: with(func(e *Execution) { e.Poll = Poll{Initial: 2 * time.Second, Max: 2 * time.Second} })},
+		{name: "no log size", execution: with(func(e *Execution) { e.Logs.MaxSize = 0 }), wantMsg: []string{"execution.logs.max_size 0: must be positive"}},
+		{name: "a negative log size", execution: with(func(e *Execution) { e.Logs.MaxSize = -1 }), wantMsg: []string{"execution.logs.max_size -1: must be positive"}},
+		{name: "no first probe interval", execution: with(func(e *Execution) { e.Poll.Initial = 0 }), wantMsg: []string{"execution.poll.initial 0s: must be positive"}},
+		{name: "a first interval over the longest", execution: with(func(e *Execution) { e.Poll = Poll{Initial: 6 * time.Second, Max: 5 * time.Second} }), wantMsg: []string{"execution.poll.initial 6s: more than execution.poll.max 5s"}},
+		{
+			name:      "every failure is reported",
+			execution: Execution{},
+			wantMsg:   []string{"execution.logs.max_size", "execution.poll.initial"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			e := tt.execution
+
+			// Act
+			err := e.validate()
+
+			// Assert
+			if len(tt.wantMsg) == 0 {
+				require.NoError(t, err)
+				return
+			}
+			for _, want := range tt.wantMsg {
+				assert.ErrorContains(t, err, want)
+			}
+		})
+	}
+}
+
+func TestArchiveValidate(t *testing.T) {
+	tests := []struct {
+		name    string
+		archive Archive
+		wantMsg string
+	}{
+		{name: "the default", archive: Archive{MaxSavedEntrySize: 1 << 20}},
+		{name: "no saved entry size", archive: Archive{}, wantMsg: "archive.max_saved_entry_size 0: must be positive"},
+		{name: "a negative saved entry size", archive: Archive{MaxSavedEntrySize: -5}, wantMsg: "archive.max_saved_entry_size -5: must be positive"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			a := tt.archive
+
+			// Act
+			err := a.validate()
+
+			// Assert
+			if tt.wantMsg == "" {
+				require.NoError(t, err)
+				return
+			}
+			assert.EqualError(t, err, tt.wantMsg)
 		})
 	}
 }

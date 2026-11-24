@@ -1,5 +1,4 @@
-// Package zip is the archive format of the zip family: zip, jar, war, ear, apk and every
-// other file built on it.
+// Package zip is the archive format of the zip family: zip, jar, war, ear, apk and the like.
 package zip
 
 import (
@@ -7,9 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
-	"math"
 
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive"
 )
@@ -50,7 +47,7 @@ func newReader(r io.ReaderAt, size int64) (*zip.Reader, error) {
 	zr, err := zip.NewReader(r, size)
 	// The engine checks the entries' names, whatever GODEBUG=zipinsecurepath says.
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err //nolint:wrapcheck // open names the archive
 	}
 	return zr, nil
 }
@@ -73,8 +70,7 @@ func (reader) Close() error { return nil }
 func visit(f *zip.File, fn func(e archive.Entry, content io.Reader) error) error {
 	content := &lazy{f: f}
 	defer content.close()
-	size := int64(min(f.UncompressedSize64, math.MaxInt64)) //nolint:gosec // capped above
-	return fn(archive.Entry{Name: f.Name, Mode: f.Mode(), Size: size}, content)
+	return fn(archive.Entry{Name: f.Name, Mode: f.Mode()}, content)
 }
 
 // lazy opens its entry on the first read, so an entry the engine does not read is never
@@ -88,7 +84,7 @@ func (l *lazy) Read(p []byte) (int, error) {
 	if l.rc == nil {
 		rc, err := l.f.Open()
 		if err != nil {
-			return 0, fmt.Errorf("%w", err)
+			return 0, err //nolint:wrapcheck // open names the archive
 		}
 		l.rc = rc
 	}

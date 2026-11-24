@@ -2,7 +2,6 @@ package lifecycle
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -11,65 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
-
-var (
-	errNoProject = errors.New("acme: no project")
-	errHost      = errors.New("acme: the host failed")
-	at           = time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
-	made         = Commit{SHA: "4f2a9c1", At: at}
-	staged       = []Change{{Path: "VERSION", Content: "1.0.0"}}
-)
-
-// newWorktree returns the Worktree of a scenario that named its project, on a host
-// mock that expects only what each test sets.
-func newWorktree(t *testing.T) (*Worktree, *MockBasedWorktreeHost) {
-	h := &MockBasedWorktreeHost{}
-	h.Test(t)
-	t.Cleanup(func() { h.AssertExpectations(t) })
-	h.On("Require").Return(nil).Maybe()
-	return NewWorktree(h, newRepositoryState(t), WorktreeConfig{Prefix: "acme"}), h
-}
-
-// newRepositoryState returns the State of a scenario that takes any Git ref.
-func newRepositoryState(t *testing.T) *servicemock.MockBasedRepositoryState {
-	s := &servicemock.MockBasedRepositoryState{}
-	s.Test(t)
-	s.On("WithGitRef", mock.Anything).Return(nil).Maybe()
-	return s
-}
-
-// recorded returns the last Git ref the worktree recorded, and whether it recorded one.
-func recorded(t *testing.T, w *Worktree) (step.GitRef, bool) {
-	t.Helper()
-	s, ok := w.shared.(*servicemock.MockBasedRepositoryState)
-	require.True(t, ok)
-	var ref step.GitRef
-	found := false
-	for _, c := range s.Calls {
-		if c.Method == "WithGitRef" {
-			ref, found = c.Arguments.Get(0).(step.GitRef), true //nolint:forcetypeassert // WithGitRef's argument
-		}
-	}
-	return ref, found
-}
-
-// onBranch makes w work on the existing branch name.
-func onBranch(w *Worktree, name string) {
-	w.branch = &branch{name: name}
-}
-
-// onNewBranch makes w work on the new branch name, based on base.
-func onNewBranch(w *Worktree, name, base string) {
-	w.branch = &branch{name: name, base: base}
-}
-
-// onMergeRequest makes w work on the open merge request id, from source.
-func onMergeRequest(w *Worktree, id int64, source string) {
-	w.mergeRequest = &MergeRequest{ID: id, SourceBranch: source, Open: true}
-}
 
 func TestWorktreeRequiresTheProject(t *testing.T) {
 	tests := []struct {
@@ -98,15 +40,15 @@ func TestWorktreeRequiresTheProject(t *testing.T) {
 			// Arrange
 			h := &MockBasedWorktreeHost{}
 			h.Test(t)
+			t.Cleanup(func() { h.AssertExpectations(t) })
 			h.On("Require").Return(errNoProject)
-			w := NewWorktree(h, newRepositoryState(t), WorktreeConfig{Prefix: "acme"})
+			w := NewWorktree("acme", h, newRepositoryState(t))
 
 			// Act
 			err := tt.sentence(t.Context(), w)
 
 			// Assert
 			require.ErrorIs(t, err, errNoProject)
-			h.AssertExpectations(t)
 		})
 	}
 }
@@ -115,19 +57,19 @@ func TestWorktreeMergeRequestIsOpen(t *testing.T) {
 	tests := []struct {
 		name    string
 		mr      MergeRequest
-		branch  bool
+		setup   func(*Worktree)
 		wantErr error
 	}{
 		{name: "an open merge request", mr: MergeRequest{ID: 42, URL: "https://git/mr/42", SourceBranch: "feature", Open: true}},
 		{name: "a merged one", mr: MergeRequest{ID: 42, State: "merged"}, wantErr: errMergeRequestNotOpen},
-		{name: "the context already names a branch", mr: MergeRequest{ID: 42, Open: true}, branch: true, wantErr: errBranchNamed},
+		{name: "the context already names a branch", mr: MergeRequest{ID: 42, Open: true}, setup: func(w *Worktree) { onBranch(w, "develop") }, wantErr: errBranchNamed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, h := newWorktree(t)
-			if tt.branch {
-				onBranch(w, "develop")
+			w, h, s := newWorktree(t)
+			if tt.setup != nil {
+				tt.setup(w)
 			}
 			h.On("MergeRequest", mock.Anything, int64(42)).Return(tt.mr, nil)
 			ctx := t.Context()
@@ -138,7 +80,7 @@ func TestWorktreeMergeRequestIsOpen(t *testing.T) {
 			// Assert
 			assert.Equal(t, ctx, got)
 			require.ErrorIs(t, err, tt.wantErr)
-			ref, ok := recorded(t, w)
+			ref, ok := recorded(s)
 			if tt.wantErr != nil {
 				assert.ErrorContains(t, err, "acme: ")
 				assert.Nil(t, w.mergeRequest)
@@ -153,14 +95,14 @@ func TestWorktreeMergeRequestIsOpen(t *testing.T) {
 
 func TestWorktreeMergeRequestIsOpenPassesTheHostError(t *testing.T) {
 	// Arrange
-	w, h := newWorktree(t)
-	h.On("MergeRequest", mock.Anything, int64(42)).Return(nil, errHost)
+	w, h, _ := newWorktree(t)
+	h.On("MergeRequest", mock.Anything, int64(42)).Return(nil, errBoom)
 
 	// Act
 	_, err := w.MergeRequestIsOpen(t.Context(), 42)
 
 	// Assert
-	require.ErrorIs(t, err, errHost)
+	require.ErrorIs(t, err, errBoom)
 }
 
 func TestWorktreeBranch(t *testing.T) {
@@ -172,12 +114,12 @@ func TestWorktreeBranch(t *testing.T) {
 	}{
 		{name: "an existing branch", exists: true},
 		{name: "a branch that does not exist", wantErr: errBranchMissing},
-		{name: "the host fails", err: errHost, wantErr: errHost},
+		{name: "the host fails", err: errBoom, wantErr: errBoom},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, h := newWorktree(t)
+			w, h, s := newWorktree(t)
 			h.On("BranchExists", mock.Anything, "develop").Return(tt.exists, tt.err)
 
 			// Act
@@ -185,7 +127,7 @@ func TestWorktreeBranch(t *testing.T) {
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
-			ref, ok := recorded(t, w)
+			ref, ok := recorded(s)
 			if tt.wantErr != nil {
 				assert.Nil(t, w.branch)
 				assert.False(t, ok)
@@ -200,7 +142,7 @@ func TestWorktreeBranch(t *testing.T) {
 func TestWorktreeNewBranch(t *testing.T) {
 	// Arrange
 	// No host call is expected: a new branch is created lazily.
-	w, _ := newWorktree(t)
+	w, _, s := newWorktree(t)
 
 	// Act
 	_, err := w.NewBranch(t.Context(), "sauron/feature", "main")
@@ -208,7 +150,7 @@ func TestWorktreeNewBranch(t *testing.T) {
 	// Assert
 	require.NoError(t, err)
 	assert.Equal(t, &branch{name: "sauron/feature", base: "main"}, w.branch)
-	_, ok := recorded(t, w)
+	_, ok := recorded(s)
 	assert.False(t, ok, "no ref until the branch exists")
 	assert.ErrorIs(t, w.RequireBranchCreated(), ErrBranchNotCreated)
 }
@@ -220,12 +162,12 @@ func TestWorktreeNewBranchMatching(t *testing.T) {
 		wantErr error
 	}{
 		{name: "a glob", glob: "sauron/*"},
-		{name: "no valid branch name", glob: "sauron/*/", wantErr: ErrInvalidBranch},
+		{name: "no valid branch name", glob: "sauron/*/", wantErr: errInvalidBranch},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, _ := newWorktree(t)
+			w, _, _ := newWorktree(t)
 
 			// Act
 			_, err := w.NewBranchMatching(t.Context(), mustGlob(t, tt.glob), "main")
@@ -251,7 +193,7 @@ func TestWorktreeBranchIsNamedOnce(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, _ := newWorktree(t)
+			w, _, _ := newWorktree(t)
 			tt.setup(w)
 
 			// Act
@@ -300,7 +242,7 @@ func TestWorktreeCommitIsPushed(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, h := newWorktree(t)
+			w, h, s := newWorktree(t)
 			tt.setup(w, h)
 			w.changes = staged
 
@@ -309,7 +251,7 @@ func TestWorktreeCommitIsPushed(t *testing.T) {
 
 			// Assert
 			require.NoError(t, err)
-			ref, _ := recorded(t, w)
+			ref, _ := recorded(s)
 			assert.Equal(t, tt.wantRef, ref)
 			assert.Empty(t, w.changes, "the staged changes are sent")
 			assert.True(t, w.committed)
@@ -349,15 +291,15 @@ func TestWorktreeCommitIsPushedRejections(t *testing.T) {
 			setup: func(w *Worktree, h *MockBasedWorktreeHost) {
 				onBranch(w, "develop")
 				w.changes = staged
-				h.On("Commit", mock.Anything, "develop", "", staged).Return(nil, errHost)
+				h.On("Commit", mock.Anything, "develop", "", staged).Return(nil, errBoom)
 			},
-			wantErr: errHost,
+			wantErr: errBoom,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, h := newWorktree(t)
+			w, h, s := newWorktree(t)
 			tt.setup(w, h)
 
 			// Act
@@ -365,7 +307,7 @@ func TestWorktreeCommitIsPushedRejections(t *testing.T) {
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
-			_, ok := recorded(t, w)
+			_, ok := recorded(s)
 			assert.False(t, ok, "no Git ref")
 		})
 	}
@@ -402,7 +344,7 @@ func TestWorktreeMergeRequestIsOpenedInto(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, h := newWorktree(t)
+			w, h, s := newWorktree(t)
 			tt.setup(w, h)
 			h.On("OpenMergeRequest", mock.Anything, "develop", "main").Return(opened, nil)
 
@@ -412,7 +354,7 @@ func TestWorktreeMergeRequestIsOpenedInto(t *testing.T) {
 			// Assert
 			require.NoError(t, err)
 			assert.Equal(t, &opened, w.mergeRequest)
-			ref, _ := recorded(t, w)
+			ref, _ := recorded(s)
 			assert.Equal(t, step.GitRef{Branch: "develop", SHA: made.SHA, MergeRequest: step.MergeRequest{ID: 12, URL: "https://git/mr/12"}, Event: step.EventMergeRequest, At: opened.At}, ref)
 		})
 	}
@@ -431,15 +373,15 @@ func TestWorktreeMergeRequestIsOpenedIntoRejections(t *testing.T) {
 			name: "the host fails to open it",
 			setup: func(w *Worktree, h *MockBasedWorktreeHost) {
 				onBranch(w, "develop")
-				h.On("OpenMergeRequest", mock.Anything, "develop", "main").Return(nil, errHost)
+				h.On("OpenMergeRequest", mock.Anything, "develop", "main").Return(nil, errBoom)
 			},
-			wantErr: errHost,
+			wantErr: errBoom,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, h := newWorktree(t)
+			w, h, _ := newWorktree(t)
 			tt.setup(w, h)
 
 			// Act

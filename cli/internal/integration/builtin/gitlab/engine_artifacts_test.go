@@ -4,33 +4,22 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	gl "gitlab.com/gitlab-org/api/client-go"
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
+	"go.uber.org/mock/gomock"
 
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
 	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
 )
-
-// inProcess serves requests with a handler in the test's goroutine: no socket, and no
-// goroutine left behind, so it works inside a synctest bubble.
-type inProcess struct {
-	h http.Handler
-}
-
-func (p inProcess) RoundTrip(r *http.Request) (*http.Response, error) {
-	rec := httptest.NewRecorder()
-	p.h.ServeHTTP(rec, r)
-	return rec.Result(), nil
-}
 
 // newStreamingEngine is newWorkflowEngine on a real client, so that what it streams
 // with NewRequest and Do is served by mux, in-process; its Jobs and Pipelines services
@@ -43,8 +32,7 @@ func newStreamingEngine(t *testing.T, mux *http.ServeMux) (*CI, *gltest.TestClie
 	c.Jobs, c.Pipelines = tc.MockJobs, tc.MockPipelines
 	api := NewCI(c, openState(t))
 	api.state.project = testProject
-	require.NoError(t, api.Started(testPipeline, "", ""))
-	api.state.undo = lifecycle.Undo{} // as if an earlier test step had created it
+	started(t, api)
 	return api, tc
 }
 
@@ -106,7 +94,7 @@ func TestEngineJobArtifacts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			inBubble(t, time.Minute, func(t *testing.T, ctx context.Context) {
+			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
 				api, tc := newWorkflowEngine(t)
 				expectJobs(tc, tt.polls...)
@@ -132,63 +120,82 @@ func TestEngineJobArtifacts(t *testing.T) {
 
 func TestEngineJobArtifactsFetch(t *testing.T) {
 	tests := []struct {
-		name          string
-		find          func(*CI, context.Context) ([]service.Artifact, error)
-		path          string
-		status        int
-		want          string
-		wantRetryable bool
-		wantErr       bool
+		name string
+		find func(*CI, context.Context) ([]service.Artifact, error)
+		path string
 	}{
 		{
 			name: "a file of the job's artifacts",
 			find: func(e *CI, ctx context.Context) ([]service.Artifact, error) {
 				return e.JobArtifact(ctx, "build", "dist/app v1.zip")
 			},
-			path:   "/api/v4/projects/7/jobs/1/artifacts/dist/app%20v1.zip",
-			status: http.StatusOK, want: "PK-app",
+			path: "/api/v4/projects/7/jobs/1/artifacts/dist/app%20v1.zip",
 		},
 		{
-			name:   "the job's archive",
-			find:   func(e *CI, ctx context.Context) ([]service.Artifact, error) { return e.JobArtifacts(ctx, "build") },
-			path:   "/api/v4/projects/7/jobs/1/artifacts",
-			status: http.StatusOK, want: "PK-app",
-		},
-		{
-			name:   "GitLab fails, once",
-			find:   func(e *CI, ctx context.Context) ([]service.Artifact, error) { return e.JobArtifacts(ctx, "build") },
-			path:   "/api/v4/projects/7/jobs/1/artifacts",
-			status: http.StatusServiceUnavailable, wantErr: true, wantRetryable: true,
-		},
-		{
-			name:   "GitLab throttles",
-			find:   func(e *CI, ctx context.Context) ([]service.Artifact, error) { return e.JobArtifacts(ctx, "build") },
-			path:   "/api/v4/projects/7/jobs/1/artifacts",
-			status: http.StatusTooManyRequests, wantErr: true, wantRetryable: true,
-		},
-		{
-			name: "a missing file",
-			find: func(e *CI, ctx context.Context) ([]service.Artifact, error) {
-				return e.JobArtifact(ctx, "build", "dist/app.zip")
-			},
-			path:   "/api/v4/projects/7/jobs/1/artifacts/dist/app.zip",
-			status: http.StatusNotFound, wantErr: true,
-		},
-		{
-			name:   "a forbidden archive",
-			find:   func(e *CI, ctx context.Context) ([]service.Artifact, error) { return e.JobArtifacts(ctx, "build") },
-			path:   "/api/v4/projects/7/jobs/1/artifacts",
-			status: http.StatusForbidden, wantErr: true,
+			name: "the job's archive",
+			find: func(e *CI, ctx context.Context) ([]service.Artifact, error) { return e.JobArtifacts(ctx, "build") },
+			path: "/api/v4/projects/7/jobs/1/artifacts",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			inBubble(t, time.Minute, func(t *testing.T, ctx context.Context) {
+			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
 				mux, requests := http.NewServeMux(), 0
 				mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 					requests++
 					assert.Equal(t, tt.path, r.URL.EscapedPath())
+					_, _ = w.Write([]byte("PK-app"))
+				})
+				api, tc := newStreamingEngine(t, mux)
+				expectJobs(tc, []*gl.Job{{ID: 1, Name: "build", Status: "success"}})
+				artifacts, err := tt.find(api, ctx)
+				require.NoError(t, err)
+				require.Len(t, artifacts, 1)
+				var buf bytes.Buffer
+
+				// Act
+				err = artifacts[0].Fetch(ctx, &buf)
+
+				// Assert
+				require.NoError(t, err)
+				assert.Equal(t, 1, requests, "the client does not retry: the workspace does")
+				assert.Equal(t, "PK-app", buf.String())
+			})
+		})
+	}
+}
+
+func TestEngineJobArtifactsFetchFails(t *testing.T) {
+	archive := func(e *CI, ctx context.Context) ([]service.Artifact, error) { return e.JobArtifacts(ctx, "build") }
+	tests := []struct {
+		name          string
+		find          func(*CI, context.Context) ([]service.Artifact, error)
+		status        int
+		wantErr       error
+		wantMsg       string
+		wantRetryable bool
+	}{
+		{name: "GitLab fails, once", find: archive, status: http.StatusServiceUnavailable, wantMsg: "gitlab: projects/7/jobs/1/artifacts", wantRetryable: true},
+		{name: "GitLab throttles", find: archive, status: http.StatusTooManyRequests, wantMsg: "gitlab: projects/7/jobs/1/artifacts", wantRetryable: true},
+		{
+			name: "a missing file",
+			find: func(e *CI, ctx context.Context) ([]service.Artifact, error) {
+				return e.JobArtifact(ctx, "build", "dist/app.zip")
+			},
+			status:  http.StatusNotFound,
+			wantErr: service.ErrNotFound,
+			wantMsg: "gitlab: projects/7/jobs/1/artifacts/dist/app.zip",
+		},
+		{name: "a forbidden archive", find: archive, status: http.StatusForbidden, wantMsg: "gitlab: projects/7/jobs/1/artifacts"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inBubble(t, func(t *testing.T, ctx context.Context) {
+				// Arrange
+				mux, requests := http.NewServeMux(), 0
+				mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+					requests++
 					w.WriteHeader(tt.status)
 					_, _ = w.Write([]byte("PK-app"))
 				})
@@ -203,16 +210,45 @@ func TestEngineJobArtifactsFetch(t *testing.T) {
 				err = artifacts[0].Fetch(ctx, &buf)
 
 				// Assert
+				require.ErrorContains(t, err, tt.wantMsg)
 				assert.Equal(t, 1, requests, "the client does not retry: the workspace does")
-				if !tt.wantErr {
-					require.NoError(t, err)
-					assert.Equal(t, tt.want, buf.String())
-					return
-				}
-				require.Error(t, err)
-				assert.Contains(t, err.Error(), "gitlab: ")
 				assert.Equal(t, tt.wantRetryable, errors.Is(err, workspace.ErrRetryable), err.Error())
+				assert.Equal(t, tt.wantErr != nil, errors.Is(err, service.ErrNotFound), err.Error())
 			})
+		})
+	}
+}
+
+// TestEngineStreamBody runs on a socket: only a real body shows how client-go copies it.
+func TestEngineStreamBody(t *testing.T) {
+	tests := []struct {
+		name          string
+		w             io.Writer
+		wantErr       error
+		wantRetryable bool
+	}{
+		{name: "a body cut short", w: &bytes.Buffer{}, wantErr: io.ErrUnexpectedEOF, wantRetryable: true},
+		{name: "a write that fails", w: failingWriter{}, wantErr: errBoom},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Length", "10")
+				_, _ = w.Write([]byte("PK"))
+			}))
+			t.Cleanup(srv.Close)
+			c, err := gl.NewClient("token", gl.WithBaseURL(srv.URL+"/api/v4"), gl.WithHTTPClient(NewHTTPClient(srv.Client())))
+			require.NoError(t, err)
+			api := NewCI(c, openState(t))
+
+			// Act
+			err = api.stream(t.Context(), "projects/7/jobs/1/artifacts", tt.w)
+
+			// Assert
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.ErrorContains(t, err, "gitlab: projects/7/jobs/1/artifacts: ")
+			assert.Equal(t, tt.wantRetryable, errors.Is(err, workspace.ErrRetryable), err.Error())
 		})
 	}
 }
@@ -229,7 +265,7 @@ func TestEngineJobArtifactsRedirect(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			inBubble(t, time.Minute, func(t *testing.T, ctx context.Context) {
+			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
 				var gotToken, gotReferer string
 				mux := http.NewServeMux()
@@ -255,6 +291,77 @@ func TestEngineJobArtifactsRedirect(t *testing.T) {
 				assert.Equal(t, tt.wantToken, gotToken)
 				if tt.wantToken == "" {
 					assert.Empty(t, gotReferer, "the referer names the API path")
+				}
+			})
+		})
+	}
+}
+
+func TestEngineWorkflowArtifactsAreUnsupported(t *testing.T) {
+	tests := []struct {
+		name     string
+		sentence func(*CI) error
+	}{
+		{"the artifacts", func(a *CI) error { return a.WorkflowShouldHaveTheArtifacts(t.Context(), []string{"report"}) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			api, _ := newWorkflowEngine(t)
+
+			// Act
+			err := tt.sentence(api)
+
+			// Assert
+			require.ErrorIs(t, err, ErrUnsupported)
+			assert.ErrorContains(t, err, "artifacts belong to jobs")
+		})
+	}
+}
+
+func TestEngineJobShouldHaveArtifacts(t *testing.T) {
+	done := []*gl.Job{{ID: 1, Name: "build", Status: "success"}}
+	one := func(api *CI, ctx context.Context) error {
+		return api.JobShouldHaveTheArtifacts(ctx, "build", []string{"dist/app.tgz"})
+	}
+	table := func(api *CI, ctx context.Context) error {
+		return api.JobShouldHaveTheArtifacts(ctx, "build", []string{"dist/app.tgz", "report.xml"})
+	}
+	tests := []struct {
+		name     string
+		sentence func(*CI, context.Context) error
+		polls    [][]*gl.Job
+		stored   map[string]bool
+		wantErr  error
+	}{
+		{name: "an artifact the job stored", sentence: one, polls: [][]*gl.Job{{{ID: 1, Name: "build", Status: "running"}}, done}, stored: map[string]bool{"dist/app.tgz": true}},
+		{name: "an artifact the job did not store", sentence: one, polls: [][]*gl.Job{done}, stored: map[string]bool{}, wantErr: expect.ErrNotMet},
+		{name: "every artifact of a table", sentence: table, polls: [][]*gl.Job{done}, stored: map[string]bool{"dist/app.tgz": true, "report.xml": true}},
+		{name: "one artifact of a table missing", sentence: table, polls: [][]*gl.Job{done}, stored: map[string]bool{"dist/app.tgz": true}, wantErr: expect.ErrNotMet},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inBubble(t, func(t *testing.T, ctx context.Context) {
+				// Arrange
+				api, tc := newWorkflowEngine(t)
+				expectJobs(tc, tt.polls...)
+				tc.MockJobs.EXPECT().
+					DownloadSingleArtifactsFile(testProject.ID, int64(1), gomock.Any(), gomock.Any()).
+					DoAndReturn(func(_ any, _ int64, path string, _ ...gl.RequestOptionFunc) (*bytes.Reader, *gl.Response, error) {
+						if tt.stored[path] {
+							return bytes.NewReader(nil), &gl.Response{}, nil
+						}
+						return nil, &gl.Response{}, gl.ErrNotFound
+					}).
+					AnyTimes()
+
+				// Act
+				err := tt.sentence(api, ctx)
+
+				// Assert
+				require.ErrorIs(t, err, tt.wantErr)
+				if tt.wantErr != nil {
+					assert.ErrorContains(t, err, "has no artifact")
 				}
 			})
 		})

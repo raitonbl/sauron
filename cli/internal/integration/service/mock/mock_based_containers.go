@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-// MockBasedContainers is the testify mock of service.Containers.
 type MockBasedContainers struct {
 	mock.Mock
 }

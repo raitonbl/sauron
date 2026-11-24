@@ -17,11 +17,75 @@ import (
 
 const testConfigHeader = "apiVersion: sauron.delfimarime.github.io/v1alpha1\nkind: Configuration\n"
 
+const (
+	specGitLab = `spec:
+  repository:
+    kind: gitlab
+    url: https://gitlab.local
+`
+	specLocalRepository = `spec:
+  repository:
+    kind: gitlab
+    url: http://127.0.0.1:1
+    token: unused
+  engines:
+    ci:
+      $ref: repository
+      default: true
+  execution:
+    concurrency: 2
+`
+	specTokenless = specGitLab + `  engines:
+    ci:
+      $ref: repository
+      default: true
+`
+	specTwoEngines = `spec:
+  repository:
+    kind: gitlab
+    url: https://gitlab.local
+    token: t
+  engines:
+    ci:
+      $ref: repository
+      default: true
+    argo:
+      kind: argo-workflows
+      url: https://argo.local
+      namespace: ci
+      refParameter: git-ref
+`
+)
+
+// TestMain gives the tests an empty home, so a command that loads the configuration reads none of
+// the developer's host files (~/.m2/settings.xml, ~/.npmrc, ...). A test that needs one sets HOME.
+func TestMain(m *testing.M) {
+	home, err := os.MkdirTemp("", "sauron-cmd-home-")
+	if err != nil {
+		panic(err)
+	}
+	defer func() { _ = os.RemoveAll(home) }()
+	_ = os.Setenv("HOME", home)
+	for _, name := range []string{"NETRC", "MAVEN_SETTINGS", "NPM_CONFIG_USERCONFIG", "XDG_CONFIG_HOME"} {
+		_ = os.Unsetenv(name)
+	}
+	m.Run()
+}
+
 var (
 	build    = config.BuildInfo{Name: "sauron", Version: "0.0.1-SNAPSHOT", Hash: "abc"}
 	errBoom  = errors.New("boom")
 	errWrite = errors.New("broken pipe")
 )
+
+// writeConfig writes a configuration of spec under a new temporary directory and
+// returns its path.
+func writeConfig(t *testing.T, spec string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "sauron.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(testConfigHeader+spec), 0o600))
+	return path
+}
 
 // workspace is a directory on the operating system's filesystem holding one book, a
 // configuration file and where logs go.
@@ -36,11 +100,11 @@ type workspace struct {
 // binds its steps against it, and one that calls it fails at once.
 func newWorkspace(t *testing.T) workspace {
 	t.Helper()
-	dir := t.TempDir()
-	w := workspace{book: filepath.Join(dir, "smoke"), cfg: filepath.Join(dir, "sauron.yaml"), logs: filepath.Join(dir, "logs")}
+	cfg := writeConfig(t, specLocalRepository)
+	dir := filepath.Dir(cfg)
+	w := workspace{book: filepath.Join(dir, "smoke"), cfg: cfg, logs: filepath.Join(dir, "logs")}
 	require.NoError(t, os.MkdirAll(w.book, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(w.book, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given a\n"), 0o600))
-	require.NoError(t, os.WriteFile(w.cfg, []byte(testConfigHeader+"spec:\n  repository:\n    kind: gitlab\n    url: http://127.0.0.1:1\n    token: unused\n  engines:\n    ci:\n      $ref: repository\n      default: true\n  execution:\n    concurrency: 2\n"), 0o600))
 	return w
 }
 
@@ -49,9 +113,7 @@ func newWorkspace(t *testing.T) workspace {
 func newTokenlessConfig(t *testing.T) string {
 	t.Helper()
 	t.Setenv("SAURON_REPOSITORY_TOKEN", "")
-	path := filepath.Join(t.TempDir(), "sauron.yaml")
-	require.NoError(t, os.WriteFile(path, []byte(testConfigHeader+"spec:\n  repository:\n    kind: gitlab\n    url: https://gitlab.local\n  engines:\n    ci:\n      $ref: repository\n      default: true\n"), 0o600))
-	return path
+	return writeConfig(t, specTokenless)
 }
 
 // assertOneLineError checks the command failed with err alone: one line on its error
@@ -90,15 +152,4 @@ func newWriter(t *testing.T, err error) (*MockBasedWriter, *bytes.Buffer) {
 	w := &MockBasedWriter{}
 	w.On("Write", mock.Anything).Run(func(args mock.Arguments) { written.Write(args.Get(0).([]byte)) }).Return(0, err)
 	return w, &written
-}
-
-// assertErr checks err against want, matched by its text; want is nil when no error
-// is expected.
-func assertErr(t *testing.T, want, err error) {
-	t.Helper()
-	if want == nil {
-		assert.NoError(t, err)
-		return
-	}
-	assert.ErrorContains(t, err, want.Error())
 }

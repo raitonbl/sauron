@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-// MockBasedImageReader is the testify mock of imageReader.
 type MockBasedImageReader struct {
 	mock.Mock
 }

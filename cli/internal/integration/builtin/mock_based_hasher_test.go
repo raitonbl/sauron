@@ -6,7 +6,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
-// MockBasedHasher is the testify mock of hasher.
 type MockBasedHasher struct {
 	mock.Mock
 }

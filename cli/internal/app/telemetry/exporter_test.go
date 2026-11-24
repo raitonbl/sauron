@@ -15,18 +15,18 @@ func TestNewExporter(t *testing.T) {
 		exporter string
 		protocol string
 		want     any
-		wantErr  bool
+		wantMsg  string
 	}{
 		{name: "otlp over http/protobuf by default", exporter: "otlp", want: &otlptrace.Exporter{}},
 		{name: "otlp over grpc", exporter: "otlp", protocol: "grpc", want: &otlptrace.Exporter{}},
 		{name: "console", exporter: "console", want: &stdouttrace.Exporter{}},
-		{name: "an unknown exporter", exporter: "carrier-pigeon", wantErr: true},
-		{name: "an unknown OTLP protocol", exporter: "otlp", protocol: "http/json", wantErr: true},
+		{name: "an unknown exporter", exporter: "carrier-pigeon", wantMsg: `tracing: OTEL_TRACES_EXPORTER="carrier-pigeon": not otlp, console or none`},
+		{name: "an unknown OTLP protocol", exporter: "otlp", protocol: "http/json", wantMsg: `tracing: OTLP protocol "http/json": not grpc or http/protobuf`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			t.Setenv(ExporterEnv, tt.exporter)
+			t.Setenv(exporterEnv, tt.exporter)
 			t.Setenv(tracesProtocolEnv, tt.protocol)
 			t.Setenv(protocolEnv, "")
 
@@ -34,8 +34,8 @@ func TestNewExporter(t *testing.T) {
 			got, err := newExporter(t.Context())
 
 			// Assert
-			if tt.wantErr {
-				require.Error(t, err)
+			if tt.wantMsg != "" {
+				assert.EqualError(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)

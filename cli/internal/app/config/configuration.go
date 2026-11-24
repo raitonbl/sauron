@@ -8,53 +8,65 @@ import (
 	"time"
 )
 
-// Configuration is the CLI configuration: everything about where and how a scenario
-// runs. A test never carries addresses, credentials, timeouts or cleanup.
 type Configuration struct {
 	Repository Repository        `mapstructure:"repository"`
 	Engines    map[string]Engine `mapstructure:"engines"`
 	EngineName string            `mapstructure:"-"`
-	// Parameters are the test parameters given on the command line, as text. They
-	// belong to one run, never to the configuration file.
+	// Parameters belong to one run, never to the configuration file.
 	Parameters map[string]string `mapstructure:"-"`
+	Host       Host              `mapstructure:"-"`
 	Execution  Execution         `mapstructure:"execution"`
-	// Home is Sauron's own directory, from <APPNAME>_HOME, ~/.<appname> by default; its
-	// plugin/ subdirectory is where relative plugin files are.
-	Home    string            `mapstructure:"home"`
-	Plugins map[string]Plugin `mapstructure:"plugins"`
-	// Types are the custom placeholder types, by name, which plugins' sentences use.
-	Types map[string]Type `mapstructure:"types"`
-	Log   Log             `mapstructure:"log"`
-	// HTTP and Archive hold credentials and limits; neither is public.
-	HTTP       HTTP       `mapstructure:"http"`
-	Archive    Archive    `mapstructure:"archive"`
-	Registries Registries `mapstructure:"registries"`
+	Home       string            `mapstructure:"home"`
+	Plugins    map[string]Plugin `mapstructure:"plugins"`
+	Types      map[string]Type   `mapstructure:"types"`
+	Log        Log               `mapstructure:"log"`
+	HTTP       HTTP              `mapstructure:"http"`
+	Archive    Archive           `mapstructure:"archive"`
+	Registries Registries        `mapstructure:"registries"`
 }
 
-// Execution is how every scenario is executed: how long it may run and what it leaves
-// behind.
 type Execution struct {
-	// ScenarioTimeout bounds each scenario: every step waits until that deadline at
-	// most. How long a workflow or a job may take is the scenario's to say (`should take
-	// at most`).
 	ScenarioTimeout      time.Duration `mapstructure:"scenario_timeout"`
 	PostExecutionCleanup Cleanup       `mapstructure:"post_execution_cleanup"`
-	// Concurrency is how many feature files run at once on the application's pool, one per
-	// CPU at 0 or below; the scenarios of one feature file always run one after another.
-	Concurrency int      `mapstructure:"concurrency"`
-	Commands    Commands `mapstructure:"commands"`
+	Concurrency          int           `mapstructure:"concurrency"`
+	Commands             Commands      `mapstructure:"commands"`
+	Logs                 Logs          `mapstructure:"logs"`
+	Poll                 Poll          `mapstructure:"poll"`
 }
 
-// Commands bounds the programs and containers a scenario runs.
+type Logs struct {
+	MaxSize Size `mapstructure:"max_size"`
+}
+
+// Poll is how a step waits: the first probe is immediate, the next follows after Initial,
+// and the interval doubles up to Max.
+type Poll struct {
+	Initial time.Duration `mapstructure:"initial"`
+	Max     time.Duration `mapstructure:"max"`
+}
+
+func (e Execution) validate() error {
+	var errs []error
+	if e.Logs.MaxSize <= 0 {
+		errs = append(errs, fmt.Errorf("execution.logs.max_size %d: must be positive", e.Logs.MaxSize))
+	}
+	switch {
+	case e.Poll.Initial <= 0:
+		errs = append(errs, fmt.Errorf("execution.poll.initial %s: must be positive", e.Poll.Initial))
+	case e.Poll.Initial > e.Poll.Max:
+		errs = append(errs, fmt.Errorf("execution.poll.initial %s: more than execution.poll.max %s", e.Poll.Initial, e.Poll.Max))
+	}
+	return errors.Join(errs...)
+}
+
 type Commands struct {
-	// Environment names the host's variables passed to a local run, beside PATH, HOME,
-	// TMPDIR, LANG and LC_ALL.
 	Environment []string `mapstructure:"environment"`
-	// MaxOutput caps each of a run's output streams; a run that writes more fails.
-	MaxOutput Size `mapstructure:"max_output"`
+	MaxOutput   Size     `mapstructure:"max_output"`
 }
 
-var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var (
+	identifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+)
 
 // validate refuses a name of the application's own (<envPrefix>_*), which may hold a
 // secret.
@@ -62,7 +74,7 @@ func (c Commands) validate(envPrefix string) error {
 	errs := make([]error, 0, len(c.Environment))
 	for _, name := range c.Environment {
 		switch {
-		case !variableName.MatchString(name):
+		case !identifier.MatchString(name):
 			errs = append(errs, fmt.Errorf("execution.commands.environment %q: not a variable name", name))
 		case strings.HasPrefix(strings.ToUpper(name), envPrefix+"_"):
 			errs = append(errs, fmt.Errorf("execution.commands.environment %q: a %s_ variable is never passed to a command", name, envPrefix))
@@ -71,30 +83,22 @@ func (c Commands) validate(envPrefix string) error {
 	return errors.Join(errs...)
 }
 
-// Cleanup controls whether Sauron, once a scenario has run, closes the merge requests
-// it opened. It is the only part of the cleanup that is optional: the branches a test
-// created are always deleted and the runs still going are always cancelled or stopped.
-// A commit on an existing branch is never undone.
+// Only closing the merge requests is optional: the branches a test created are always deleted and
+// the runs still going are always cancelled or stopped. A commit on an existing branch is never undone.
 type Cleanup struct {
-	// Enabled closes the merge requests the scenario opened.
 	Enabled bool `mapstructure:"enabled"`
 }
 
-// Log configures the ECS logger, which writes to stderr.
 type Log struct {
-	// Level is debug, info, warn or error; debug also shows fx's own events.
 	Level string `mapstructure:"level"`
 }
 
-// Engine returns the engine the scenarios run on, EngineName, if any.
 func (c Configuration) Engine() (Engine, bool) {
 	e, ok := c.Engines[c.EngineName]
 	return e, ok
 }
 
-// Public is the configuration a dynamic value may read: the repository and the
-// engines by address and kind, how scenarios execute, and the registries. No token, and
-// no plugin settings, which may hold some.
+// Public holds no token and no plugin settings, which may hold some.
 func (c Configuration) Public() map[string]any {
 	engines := make(map[string]any, len(c.Engines))
 	for name, e := range c.Engines {

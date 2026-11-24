@@ -1,10 +1,11 @@
 package service
 
 import (
-	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"testing"
 
-	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
@@ -14,7 +15,6 @@ import (
 )
 
 func TestDiscoveryServiceDiscoverOnFs(t *testing.T) {
-	errFs := errors.New("i/o error")
 	files := map[string]string{
 		"smoke/b.feature":      minimal,
 		"smoke/a.feature":      minimal,
@@ -25,18 +25,9 @@ func TestDiscoveryServiceDiscoverOnFs(t *testing.T) {
 		"other/notes.txt":      "not a feature",
 		"empty/ch1/x.feature":  "ignored: in a subdirectory",
 	}
-	unreadable := func(t *testing.T) afero.Fs {
-		info, err := newFs(t, files).Stat("smoke")
-		require.NoError(t, err)
-		fs := &MockBasedFs{}
-		fs.On("Stat", "smoke").Return(info, nil).Once()
-		fs.On("Open", "smoke").Return(nil, errFs).Once()
-		t.Cleanup(func() { fs.AssertExpectations(t) })
-		return fs
-	}
 	tests := []struct {
 		name    string
-		fs      func(t *testing.T) afero.Fs
+		setup   func(t *testing.T, dir string)
 		path    string
 		want    []Source
 		wantErr error
@@ -51,19 +42,24 @@ func TestDiscoveryServiceDiscoverOnFs(t *testing.T) {
 		{name: "a book with feature files only in subdirectories", path: "empty", wantErr: errEmptyBook},
 		{name: "a file with another extension", path: "other/notes.txt", wantErr: errNotFeature},
 		{name: "a .gherkin file", path: "smoke/c.gherkin", wantErr: errNotFeature},
-		{name: "a missing path", path: "absent", wantErr: afero.ErrFileNotFound},
-		{name: "an unreadable book", fs: unreadable, path: "smoke", wantErr: errFs},
+		{name: "a missing path", path: "absent", wantErr: fs.ErrNotExist},
+		{name: "an unreadable book", setup: func(t *testing.T, dir string) { unreadable(t, filepath.Join(dir, "smoke")) }, path: "smoke", wantErr: fs.ErrPermission},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			fs := newFs(t, files)
-			if tt.fs != nil {
-				fs = tt.fs(t)
+			dir := writeFiles(t, files)
+			if tt.setup != nil {
+				tt.setup(t, dir)
+			}
+			want := make([]Source, 0, len(tt.want))
+			for _, src := range tt.want {
+				src.Path = filepath.Join(dir, src.Path)
+				want = append(want, src)
 			}
 
 			// Act
-			got, err := (&discoveryService{}).discover(fs, tt.path)
+			got, err := (&discoveryService{}).discover(dir + string(os.PathSeparator) + tt.path)
 
 			// Assert
 			if tt.wantErr != nil {
@@ -71,7 +67,7 @@ func TestDiscoveryServiceDiscoverOnFs(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
+			assert.Equal(t, want, got)
 		})
 	}
 }
@@ -91,18 +87,17 @@ func TestDiscoveryServiceDiscoverSpan(t *testing.T) {
 			// Arrange
 			recorder := tracetest.NewSpanRecorder()
 			tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
-			fs := afero.NewMemMapFs()
-			require.NoError(t, afero.WriteFile(fs, "a.feature", []byte("Feature: f\n"), 0o644))
+			path := filepath.Join(writeFiles(t, map[string]string{"a.feature": "Feature: f\n"}), tt.path)
 
 			// Act
-			_, _ = newDiscoveryService(fs, tp.Tracer("")).Discover(t.Context(), tt.path)
+			_, _ = newDiscoveryService(tp.Tracer("")).Discover(t.Context(), path)
 
 			// Assert
 			spans := recorder.Ended()
 			require.Len(t, spans, 1)
 			assert.Equal(t, "discover", spans[0].Name())
 			assert.Equal(t, tt.wantStatus, spans[0].Status().Code)
-			assert.Contains(t, spans[0].Attributes(), attribute.String("sauron.path", tt.path))
+			assert.Contains(t, spans[0].Attributes(), attribute.String("sauron.path", path))
 			assert.Contains(t, spans[0].Attributes(), attribute.Int("sauron.number_of_features", tt.wantFeatures))
 		})
 	}

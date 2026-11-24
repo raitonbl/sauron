@@ -21,9 +21,8 @@ var (
 	errInvalidFeatures = errors.New("one or more feature files are invalid")
 )
 
-// NewValidateCmd builds the `validate` command. It reads the CLI configuration too: the
-// vocabulary will include the sentences of the extensions it enables, and --engine
-// selects the engine whose sentences the feature files are checked against.
+// NewValidateCmd reads the CLI configuration too: the vocabulary will include the sentences of the
+// extensions it enables, and --engine selects the engine whose sentences the feature files are checked against.
 func NewValidateCmd(build config.BuildInfo) *cobra.Command {
 	var (
 		flags configFlags
@@ -33,7 +32,7 @@ func NewValidateCmd(build config.BuildInfo) *cobra.Command {
 		Short: "Check a feature file (.feature) or the feature files of a book (a folder) without running them",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			cfg, err := loadConfig(c, build, flags)
+			cfg, err := loadConfig(build, flags)
 			if err != nil {
 				return err
 			}
@@ -45,8 +44,6 @@ func NewValidateCmd(build config.BuildInfo) *cobra.Command {
 	return c
 }
 
-// validate executes the validate use case of the fx application, the base graph with the
-// service layer, the use case and opts, through validateWith.
 func validate(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.ValidateRequest, opts ...fx.Option) error {
 	opts = append(opts, service.NewFxOptions(), usecase.NewValidateFxOptions())
 	return app.Execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult]) error {
@@ -54,8 +51,6 @@ func validate(ctx context.Context, out io.Writer, build config.BuildInfo, cfg co
 	}, opts...)
 }
 
-// validateWith executes the injected validate use case and prints the report of every
-// feature file.
 func validateWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult], req usecase.ValidateRequest) error {
 	result, err := uc.Execute(ctx, req)
 	if err != nil {

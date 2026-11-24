@@ -1,5 +1,4 @@
-// Package gitlab is the built-in GitLab provider: a Repository on a GitLab project
-// and CI, the GitLab CI of `$ref: repository`.
+// Package gitlab is the built-in GitLab provider: a Repository and CI on a GitLab project.
 package gitlab
 
 import (
@@ -16,12 +15,11 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 )
 
+const providerName = "gitlab"
+
 var (
-	// ErrNoProject is returned by a sentence that needs the project before the
-	// scenario named it.
-	ErrNoProject = errors.New("gitlab: no project: the scenario needs `Given the project …` first")
-	// ErrUnsupported is returned by a sentence GitLab cannot carry out.
-	ErrUnsupported = errors.New("gitlab: not supported")
+	ErrNoProject   = errors.New(providerName + ": no project: the scenario needs `Given the project …` first")
+	ErrUnsupported = errors.New(providerName + ": not supported")
 )
 
 // maxRedirects is the limit of Go's default redirect policy.
@@ -48,7 +46,7 @@ func NewHTTPClient(hc *http.Client) *http.Client {
 			return next(req, via)
 		}
 		if len(via) >= maxRedirects {
-			return fmt.Errorf("gitlab: stopped after %d redirects", maxRedirects)
+			return fmt.Errorf(providerName+": stopped after %d redirects", maxRedirects)
 		}
 		return nil
 	}
@@ -59,7 +57,7 @@ type Repository struct {
 	*lifecycle.Worktree
 
 	client *gl.Client
-	state  *State
+	state  *state
 }
 
 // CI embeds the scenario's *Repository, so the CI and the repository share the
@@ -71,8 +69,8 @@ type CI struct {
 }
 
 func NewRepository(client *gl.Client, shared service.RepositoryState) *Repository {
-	r := &Repository{client: client, state: &State{}}
-	r.Worktree = lifecycle.NewWorktree(host{r}, shared, lifecycle.WorktreeConfig{Prefix: "gitlab"})
+	r := &Repository{client: client, state: &state{}}
+	r.Worktree = lifecycle.NewWorktree(providerName, host{r}, shared)
 	return r
 }
 
@@ -83,9 +81,9 @@ func (r *Repository) Cleanup(ctx context.Context, opts lifecycle.UndoOptions) er
 	return r.state.undo.Run(ctx, opts)
 }
 
-func NewCI(client *gl.Client, shared service.CIState) *CI {
+func NewCI(client *gl.Client, shared service.CIState, opts ...expect.Option) *CI {
 	c := &CI{Repository: NewRepository(client, shared)}
-	c.Runs = lifecycle.NewRunsWithFinder[int64, search](finder{c}, shared, lifecycle.RunsConfig{Prefix: "gitlab"})
-	c.Expectations = expect.New[int64]("gitlab", c.Runs, source{c})
+	c.Runs = lifecycle.NewRunsWithFinder[int64, search](providerName, finder{c}, shared)
+	c.Expectations = expect.New[int64](providerName, c.Runs, source{c}, shared, opts...)
 	return c
 }

@@ -6,8 +6,7 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
-// newHCLogger gives go-plugin, and the plugins' stderr it relays, Sauron's logger:
-// every line becomes one log entry of logger, at debug when logger shows debug.
+// Every line of go-plugin and of the plugins' stderr is one entry of logger.
 func newHCLogger(logger *zap.Logger) hclog.Logger {
 	level := hclog.Info
 	if logger.Core().Enabled(zapcore.DebugLevel) {

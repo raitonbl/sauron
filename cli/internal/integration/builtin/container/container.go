@@ -21,7 +21,7 @@ var clientEnv = []string{
 
 var invalidName = regexp.MustCompile(`[^a-zA-Z0-9_.-]`)
 
-// runner is builtin/process: a non-zero exit is a result, not an error.
+// runner reports a non-zero exit as a result, not an error.
 type runner interface {
 	Run(ctx context.Context, cmd service.Command) (service.RunResult, error)
 }
@@ -56,7 +56,7 @@ func engineEnv() []string {
 
 // Run runs the image to completion, pulling it first, and removes the container. The pull
 // is quiet: its progress would be the container's error output.
-func (c *Containers) Run(ctx context.Context, _, image string, args []string) (service.RunResult, error) {
+func (c *Containers) Run(ctx context.Context, image string, args []string) (service.RunResult, error) {
 	return c.exec(ctx, append([]string{"run", "--rm", "--pull=always", "--quiet", image}, args...))
 }
 

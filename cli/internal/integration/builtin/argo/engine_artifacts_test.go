@@ -11,7 +11,6 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
 )
 
-// withArtifacts gives o the artifacts names.
 func withArtifacts(names ...string) *Outputs {
 	o := &Outputs{}
 	for _, n := range names {
@@ -27,12 +26,18 @@ func TestEngineWorkflowShouldHaveArtifacts(t *testing.T) {
 		phase   string
 		wantErr error
 	}{
-		{name: "an artifact", phase: "Succeeded", check: func(ctx context.Context, e *Engine) error { return e.WorkflowShouldHaveAnArtifact(ctx, "report") }},
-		{name: "a missing artifact", phase: "Succeeded", check: func(ctx context.Context, e *Engine) error { return e.WorkflowShouldHaveAnArtifact(ctx, "sbom") }, wantErr: expect.ErrNotMet},
+		{name: "an artifact", phase: "Succeeded", check: func(ctx context.Context, e *Engine) error {
+			return e.WorkflowShouldHaveTheArtifacts(ctx, []string{"report"})
+		}},
+		{name: "a missing artifact", phase: "Succeeded", check: func(ctx context.Context, e *Engine) error {
+			return e.WorkflowShouldHaveTheArtifacts(ctx, []string{"sbom"})
+		}, wantErr: expect.ErrNotMet},
 		{name: "the artifacts", phase: "Failed", check: func(ctx context.Context, e *Engine) error {
 			return e.WorkflowShouldHaveTheArtifacts(ctx, []string{"report", "coverage"})
 		}},
-		{name: "a workflow that never finishes", phase: "Running", check: func(ctx context.Context, e *Engine) error { return e.WorkflowShouldHaveAnArtifact(ctx, "report") }, wantErr: watch.ErrExpired},
+		{name: "a workflow that never finishes", phase: "Running", check: func(ctx context.Context, e *Engine) error {
+			return e.WorkflowShouldHaveTheArtifacts(ctx, []string{"report"})
+		}, wantErr: watch.ErrExpired},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -59,12 +64,18 @@ func TestEngineJobShouldHaveArtifacts(t *testing.T) {
 		check   func(context.Context, *Engine) error
 		wantErr error
 	}{
-		{name: "an artifact", check: func(ctx context.Context, e *Engine) error { return e.JobShouldHaveAnArtifact(ctx, "build", "dist") }},
-		{name: "a missing artifact", check: func(ctx context.Context, e *Engine) error { return e.JobShouldHaveAnArtifact(ctx, "build", "sbom") }, wantErr: expect.ErrNotMet},
+		{name: "an artifact", check: func(ctx context.Context, e *Engine) error {
+			return e.JobShouldHaveTheArtifacts(ctx, "build", []string{"dist"})
+		}},
+		{name: "a missing artifact", check: func(ctx context.Context, e *Engine) error {
+			return e.JobShouldHaveTheArtifacts(ctx, "build", []string{"sbom"})
+		}, wantErr: expect.ErrNotMet},
 		{name: "the artifacts", check: func(ctx context.Context, e *Engine) error {
 			return e.JobShouldHaveTheArtifacts(ctx, "build", []string{"dist"})
 		}},
-		{name: "a step with no outputs", check: func(ctx context.Context, e *Engine) error { return e.JobShouldHaveAnArtifact(ctx, "test", "dist") }, wantErr: expect.ErrNotMet},
+		{name: "a step with no outputs", check: func(ctx context.Context, e *Engine) error {
+			return e.JobShouldHaveTheArtifacts(ctx, "test", []string{"dist"})
+		}, wantErr: expect.ErrNotMet},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,13 +101,13 @@ func TestEngineArtifactsFailToRead(t *testing.T) {
 		// Arrange
 		e, c := newWorkflowEngine(t)
 		c.On("Workflow", mock.Anything, testWorkflow).Return(wf("Succeeded", pod("b", "build", "Succeeded")), nil).Once()
-		c.On("Workflow", mock.Anything, testWorkflow).Return(nil, errArgo)
+		c.On("Workflow", mock.Anything, testWorkflow).Return(nil, errBoom)
 
 		// Act
-		err := e.JobShouldHaveAnArtifact(ctx, "build", "dist")
+		err := e.JobShouldHaveTheArtifacts(ctx, "build", []string{"dist"})
 
 		// Assert
-		require.ErrorIs(t, err, errArgo)
+		require.ErrorIs(t, err, errBoom)
 	})
 }
 

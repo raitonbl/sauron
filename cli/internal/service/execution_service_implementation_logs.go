@@ -1,17 +1,17 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode"
-
-	"github.com/spf13/afero"
 )
+
+var errNoLog = errors.New("execution: no log")
 
 // directoryLogs writes each scenario's log to
 //
@@ -19,44 +19,53 @@ import (
 //	<dir>/<feature file name>/<scenario>.log                           for a feature given directly
 //
 // A second scenario with the same file name, such as another row of a Scenario Outline
-// whose name has no placeholder, gets <scenario>[2].log, then [3] and so on.
+// whose name has no placeholder, gets <scenario>[2].log, then [3] and so on, in the order
+// written: the paths are fixed before any scenario runs, so they do not depend on which
+// scenario starts first.
 type directoryLogs struct {
-	fs   afero.Fs
-	dir  string
-	mu   sync.Mutex
-	seen map[string]int
+	paths map[logKey]string
 }
 
-// newDirectoryLogs returns the scenarioLogs that write under dir on fs.
-func newDirectoryLogs(fs afero.Fs, dir string) scenarioLogs {
-	return &directoryLogs{fs: fs, dir: dir, seen: map[string]int{}}
+type logKey struct {
+	path string
+	line int64
+}
+
+func newDirectoryLogs(dir string, features []Feature) scenarioLogs {
+	seen := map[string]int{}
+	paths := map[logKey]string{}
+	for _, f := range features {
+		for _, p := range f.Pickles {
+			s := Scenario{Source: f.Source, Pickle: p}
+			base := filepath.Join(dir, f.Source.Book, featureName(f.Source.Path), slug(s.Name))
+			seen[base]++
+			path := base + ".log"
+			if n := seen[base]; n > 1 {
+				path = base + "[" + strconv.Itoa(n) + "].log"
+			}
+			paths[keyOf(s)] = path
+		}
+	}
+	return &directoryLogs{paths: paths}
+}
+
+func keyOf(s Scenario) logKey {
+	return logKey{path: s.Source.Path, line: s.Line()}
 }
 
 func (d *directoryLogs) Open(scenario Scenario) (io.WriteCloser, error) {
-	path := d.path(scenario)
-	if err := d.fs.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	path, ok := d.paths[keyOf(scenario)]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s:%d", errNoLog, scenario.Source.Path, scenario.Line())
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("execution: log directory: %w", err)
 	}
-	f, err := d.fs.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {
 		return nil, fmt.Errorf("execution: log file: %w", err)
 	}
 	return f, nil
-}
-
-func (d *directoryLogs) path(scenario Scenario) string {
-	src := scenario.Source
-	name := filepath.Base(src.Path)
-	feature := strings.TrimSuffix(name, filepath.Ext(name))
-	base := filepath.Join(d.dir, src.Book, feature, slug(scenario.Name))
-
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.seen[base]++
-	if n := d.seen[base]; n > 1 {
-		return base + "[" + strconv.Itoa(n) + "].log"
-	}
-	return base + ".log"
 }
 
 // slug keeps letters, digits, '-', '_' and '.' and turns every other run of
@@ -81,3 +90,13 @@ func slug(name string) string {
 	}
 	return s
 }
+
+type discardLogs struct{}
+
+func (discardLogs) Open(Scenario) (io.WriteCloser, error) {
+	return nopCloser{io.Discard}, nil
+}
+
+type nopCloser struct{ io.Writer }
+
+func (nopCloser) Close() error { return nil }

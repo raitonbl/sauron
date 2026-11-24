@@ -1,13 +1,9 @@
-// Package npm resolves an npm coordinate, name@version, to the tarball its registry
-// serves and the integrity it must have. The registry and its credentials are those of
-// an http.servers entry, or else those of the host's npm, pnpm or Yarn configuration.
+// Package npm resolves an npm coordinate, name@version, to the tarball its registry serves.
 package npm
 
 import (
+	"bytes"
 	"context"
-	"crypto/sha1"
-	"crypto/sha256"
-	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -20,11 +16,11 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/spf13/afero"
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
 )
 
 // maxPackument bounds a packument read: the abbreviated form of the biggest packages is
@@ -48,28 +44,23 @@ type downloader interface {
 	DownloadAuthorized(ctx context.Context, url, authorization string, headers []service.Header, w io.Writer) error
 }
 
-// Registry resolves npm coordinates against one registry configuration.
 type Registry struct {
 	files  chain
 	server string
 	dl     downloader
 }
 
-// New reads the files of cfg.Client through fs once, unless cfg names an http.servers
-// entry.
-func New(cfg config.NpmRegistry, servers map[string]config.Server, dl downloader, fs afero.Fs, log *zap.Logger) (*Registry, error) {
+// New reads the files of cfg.Client once, unless cfg names an http.servers entry. A
+// missing file is read as empty.
+func New(cfg config.NpmRegistry, servers map[string]config.Server, dl downloader, log *zap.Logger, npmrc, pnpmrc, yarnrc, yarnrcYML string) (*Registry, error) {
 	r := &Registry{dl: dl}
 	if cfg.Server != "" {
-		s, ok := servers[cfg.Server]
-		if !ok {
-			return nil, fmt.Errorf("npm: server %q: not a server of http.servers", cfg.Server)
-		}
-		r.server = s.URL
+		r.server = servers[cfg.Server].URL
 		return r, nil
 	}
-	files, err := readChain(cfg.Client, fs, log)
+	files, err := readChain(cfg.Client, hostPaths{npmrc: npmrc, pnpmrc: pnpmrc, yarnrc: yarnrc, yarnrcYML: yarnrcYML}, log)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("npm: %w", err)
 	}
 	r.files = files
 	return r, nil
@@ -89,7 +80,7 @@ func (r *Registry) Resolve(ctx context.Context, coordinate string) (service.Reso
 	base := r.server
 	if base == "" {
 		if base, err = r.files.registry(scope); err != nil {
-			return service.Resolved{}, err
+			return service.Resolved{}, fmt.Errorf("npm: %w", err)
 		}
 	}
 	body, err := r.packument(ctx, scope, strings.TrimSuffix(base, "/")+"/"+url.PathEscape(name))
@@ -113,7 +104,7 @@ func (r *Registry) Resolve(ctx context.Context, coordinate string) (service.Reso
 	}
 	auth, err := r.authorization(scope, v.Dist.Tarball)
 	if err != nil {
-		return service.Resolved{}, err
+		return service.Resolved{}, fmt.Errorf("npm: %w", err)
 	}
 	return service.Resolved{URL: v.Dist.Tarball, Name: path.Base(v.Dist.Tarball), Authorization: auth, Verify: v.Dist.verify()}, nil
 }
@@ -136,24 +127,11 @@ func (r *Registry) packument(ctx context.Context, scope, u string) ([]byte, erro
 		return nil, err
 	}
 	accept := service.Header{Name: "Accept", Value: "application/vnd.npm.install-v1+json"}
-	var buf limitedBuffer
-	if err := r.dl.DownloadAuthorized(ctx, u, auth, []service.Header{accept}, &buf); err != nil {
+	var buf bytes.Buffer
+	if err := r.dl.DownloadAuthorized(ctx, u, auth, []service.Header{accept}, workspace.LimitWriter(&buf, maxPackument)); err != nil {
 		return nil, fmt.Errorf("get packument: %w", err)
 	}
-	return buf.b, nil
-}
-
-// limitedBuffer collects a packument, failing past maxPackument.
-type limitedBuffer struct {
-	b []byte
-}
-
-func (l *limitedBuffer) Write(p []byte) (int, error) {
-	if len(l.b)+len(p) > maxPackument {
-		return 0, fmt.Errorf("%w: larger than %d bytes", errPackument, maxPackument)
-	}
-	l.b = append(l.b, p...)
-	return len(p), nil
+	return buf.Bytes(), nil
 }
 
 // parseCoordinate splits name@version on the last @, and requires a semver version.
@@ -169,41 +147,33 @@ func parseCoordinate(coordinate string) (name, version string, err error) {
 	return name, version, nil
 }
 
-// dist is the part of a version that says where its tarball is and what it must hold.
 type dist struct {
 	Tarball   string `json:"tarball"`
 	Integrity string `json:"integrity"`
 	Shasum    string `json:"shasum"`
 }
 
-// sriHashes are the Subresource Integrity algorithms read, strongest first.
-var sriHashes = []struct {
-	name string
-	new  func() hash.Hash
-}{
-	{"sha512", sha512.New},
-	{"sha256", sha256.New},
-	{"sha1", sha1.New},
-}
+// sriAlgorithms are the Subresource Integrity algorithms read, strongest first.
+var sriAlgorithms = []service.Algorithm{service.AlgorithmSHA512, service.AlgorithmSHA256, service.AlgorithmSHA1}
 
 // verify is the integrity check of the tarball: the strongest entry of dist.integrity,
 // else dist.shasum (SHA-1), else none.
 func (d dist) verify() func() (hash.Hash, []byte) {
 	entries := strings.Fields(d.Integrity)
-	for _, alg := range sriHashes {
+	for _, alg := range sriAlgorithms {
 		for _, e := range entries {
 			prefix, digest, ok := strings.Cut(e, "-")
-			if !ok || prefix != alg.name {
+			if !ok || prefix != string(alg) {
 				continue
 			}
 			digest, _, _ = strings.Cut(digest, "?")
 			if want, err := base64.StdEncoding.DecodeString(digest); err == nil {
-				return func() (hash.Hash, []byte) { return alg.new(), want }
+				return func() (hash.Hash, []byte) { return alg.New(), want }
 			}
 		}
 	}
 	if want, err := hex.DecodeString(d.Shasum); err == nil && len(want) > 0 {
-		return func() (hash.Hash, []byte) { return sha1.New(), want }
+		return func() (hash.Hash, []byte) { return service.AlgorithmSHA1.New(), want }
 	}
 	return nil
 }

@@ -5,14 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
-	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -33,34 +34,11 @@ var sampleVocabulary = &usecase.VocabularyResult{
 	},
 }
 
-// newVocabularyWorkspace writes a configuration whose engine is the repository's own
-// CI, and returns its path.
-func newVocabularyWorkspace(t *testing.T) (cfg, dir string) {
-	t.Helper()
-	dir = t.TempDir()
-	cfg = filepath.Join(dir, "sauron.yaml")
-	require.NoError(t, os.WriteFile(cfg, []byte(testConfigHeader+`spec:
-  repository:
-    kind: gitlab
-    url: https://gitlab.local
-    token: t
-  engines:
-    ci:
-      $ref: repository
-      default: true
-    argo:
-      kind: argo-workflows
-      url: https://argo.local
-      namespace: ci
-      refParameter: git-ref
-`), 0o600))
-	return cfg, dir
-}
-
 // TestNewVocabularyCmd drives the command from its flags to its output, through the
 // real graph on the operating system's filesystem.
 func TestNewVocabularyCmd(t *testing.T) {
-	cfg, dir := newVocabularyWorkspace(t)
+	cfg := writeConfig(t, specTwoEngines)
+	dir := filepath.Dir(cfg)
 	file := func(name string) string { return filepath.Join(dir, name) }
 	tests := []struct {
 		name       string
@@ -68,7 +46,7 @@ func TestNewVocabularyCmd(t *testing.T) {
 		wantOut    func(t *testing.T, out string)
 		wantFile   string
 		wantInFile func(t *testing.T, content string)
-		wantErr    string
+		wantMsg    string
 	}{
 		{
 			name: "json to the output",
@@ -123,11 +101,11 @@ func TestNewVocabularyCmd(t *testing.T) {
 				assert.Contains(t, out, "repository: github")
 			},
 		},
-		{name: "no engine is an error", args: []string{"--format", "json"}, wantErr: "the vocabulary depends on the engine; set --engine"},
-		{name: "an unknown format is an error", args: []string{"--config", cfg, "--format", "xml"}, wantErr: `unknown format "xml": use html, json or yaml`},
-		{name: "two files are too many", args: []string{"--config", cfg, "a", "b"}, wantErr: "accepts at most 1 arg(s)"},
-		{name: "--parameter is unknown", args: []string{"--parameter", "a=b"}, wantErr: "unknown flag: --parameter"},
-		{name: "--repository-url is unknown", args: []string{"--repository-url", "u"}, wantErr: "unknown flag: --repository-url"},
+		{name: "no engine is an error", args: []string{"--format", "json"}, wantMsg: "the vocabulary depends on the engine; set --engine"},
+		{name: "an unknown format is an error", args: []string{"--config", cfg, "--format", "xml"}, wantMsg: `unknown format "xml": use html, json or yaml`},
+		{name: "two files are too many", args: []string{"--config", cfg, "a", "b"}, wantMsg: "accepts at most 1 arg(s)"},
+		{name: "--parameter is unknown", args: []string{"--parameter", "a=b"}, wantMsg: "unknown flag: --parameter"},
+		{name: "--repository-url is unknown", args: []string{"--repository-url", "u"}, wantMsg: "unknown flag: --repository-url"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -138,8 +116,8 @@ func TestNewVocabularyCmd(t *testing.T) {
 			out, err := execute(t, c, tt.args...)
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)
@@ -199,13 +177,14 @@ func TestVocabularyWithOutput(t *testing.T) {
 		ucErr    error
 		writeErr error
 		want     []string
-		wantErr  string
+		wantErr  error
+		wantMsg  string
 	}{
 		{name: "json goes to the output", output: vocabularyOutput{format: formatJSON}, want: []string{`"apiVersion": "sauron.delfimarime.github.io/v1alpha1"`, `"text": "a <branch>"`}},
 		{name: "yaml goes to the output", output: vocabularyOutput{format: formatYAML}, want: []string{"apiVersion: sauron.delfimarime.github.io/v1alpha1\n", "  engine: ci\n"}},
-		{name: "the output cannot be written", output: vocabularyOutput{format: formatJSON}, writeErr: errWrite, wantErr: "print vocabulary: broken pipe"},
-		{name: "an unknown format", output: vocabularyOutput{format: "xml"}, wantErr: `unknown format "xml"`},
-		{name: "use case error", output: vocabularyOutput{format: formatJSON}, ucErr: errBoom, wantErr: "boom"},
+		{name: "the output cannot be written", output: vocabularyOutput{format: formatJSON}, writeErr: errWrite, wantErr: errWrite, wantMsg: "print vocabulary"},
+		{name: "an unknown format", output: vocabularyOutput{format: "xml"}, wantMsg: `unknown format "xml"`},
+		{name: "use case error", output: vocabularyOutput{format: formatJSON}, ucErr: errBoom, wantErr: errBoom},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -214,12 +193,16 @@ func TestVocabularyWithOutput(t *testing.T) {
 			out, written := newWriter(t, tt.writeErr)
 
 			// Act
-			err := vocabularyWith(t.Context(), out, uc, afero.NewMemMapFs(), tt.output)
+			err := vocabularyWith(t.Context(), out, uc, tt.output)
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
-			} else {
+			switch {
+			case tt.wantErr != nil:
+				assert.ErrorIs(t, err, tt.wantErr)
+				assert.ErrorContains(t, err, tt.wantMsg)
+			case tt.wantMsg != "":
+				assert.ErrorContains(t, err, tt.wantMsg)
+			default:
 				assert.NoError(t, err)
 			}
 			for _, w := range tt.want {
@@ -233,30 +216,35 @@ func TestVocabularyWithFile(t *testing.T) {
 	tests := []struct {
 		name    string
 		output  vocabularyOutput
-		fs      afero.Fs
 		want    string
-		wantErr string
+		wantErr error
 	}{
-		{name: "yaml takes the place of the output", output: vocabularyOutput{format: formatYAML, file: "out/v.yaml"}, fs: afero.NewMemMapFs(), want: "kind: Vocabulary\n"},
-		{name: "html writes the page", output: vocabularyOutput{format: formatHTML, file: "v.html"}, fs: afero.NewMemMapFs(), want: "<!doctype html>"},
-		{name: "the file cannot be written", output: vocabularyOutput{format: formatJSON, file: "v.json"}, fs: afero.NewReadOnlyFs(afero.NewMemMapFs()), wantErr: "write v.json"},
+		{name: "yaml takes the place of the output", output: vocabularyOutput{format: formatYAML, file: "v.yaml"}, want: "kind: Vocabulary\n"},
+		{name: "html writes the page", output: vocabularyOutput{format: formatHTML, file: "v.html"}, want: "<!doctype html>"},
+		{name: "the file cannot be written", output: vocabularyOutput{format: formatJSON, file: "a-file/v.json"}, wantErr: syscall.ENOTDIR},
+		{name: "a missing folder is not created", output: vocabularyOutput{format: formatYAML, file: "out/v.yaml"}, wantErr: fs.ErrNotExist},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "a-file"), nil, 0o600))
+			output := tt.output
+			output.file = filepath.Join(dir, filepath.FromSlash(output.file))
 			out, written := newWriter(t, nil)
 
 			// Act
-			err := vocabularyWith(t.Context(), out, newVocabularyUseCase(nil), tt.fs, tt.output)
+			err := vocabularyWith(t.Context(), out, newVocabularyUseCase(nil), output)
 
 			// Assert
 			assert.Empty(t, written.String())
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.ErrorContains(t, err, "write "+output.file)
 				return
 			}
 			require.NoError(t, err)
-			content, err := afero.ReadFile(tt.fs, tt.output.file)
+			content, err := os.ReadFile(output.file)
 			require.NoError(t, err)
 			assert.Contains(t, string(content), tt.want)
 		})
@@ -273,7 +261,7 @@ func TestVocabularyWithServes(t *testing.T) {
 
 	// Act
 	go func() {
-		done <- vocabularyWith(ctx, pw, uc, afero.NewMemMapFs(), vocabularyOutput{format: formatHTML, addr: "127.0.0.1:0"})
+		done <- vocabularyWith(ctx, pw, uc, vocabularyOutput{format: formatHTML, addr: "127.0.0.1:0"})
 	}()
 	url, err := bufio.NewReader(pr).ReadString('\n')
 	require.NoError(t, err)
@@ -295,7 +283,7 @@ func TestVocabularyWithServes(t *testing.T) {
 		t.Fatal("the server did not stop when the context was cancelled")
 	}
 	_, err = fetch(t.Context(), url)
-	assert.Error(t, err)
+	assert.ErrorIs(t, err, syscall.ECONNREFUSED, "the server is down")
 }
 
 func TestServeErrors(t *testing.T) {
@@ -303,16 +291,18 @@ func TestServeErrors(t *testing.T) {
 		name    string
 		addr    string
 		out     func(t *testing.T) io.Writer
-		wantErr string
+		wantErr error
+		wantMsg string
 	}{
-		{name: "an address that cannot be listened on", addr: "256.0.0.1:0", wantErr: "listen on 256.0.0.1:0"},
+		{name: "an address that cannot be listened on", addr: "256.0.0.1:0", wantMsg: "listen on 256.0.0.1:0"},
 		{
 			name: "the address cannot be printed", addr: "127.0.0.1:0",
 			out: func(t *testing.T) io.Writer {
 				w, _ := newWriter(t, errWrite)
 				return w
 			},
-			wantErr: "print address: broken pipe",
+			wantErr: errWrite,
+			wantMsg: "print address",
 		},
 	}
 	for _, tt := range tests {
@@ -327,7 +317,10 @@ func TestServeErrors(t *testing.T) {
 			err := serve(t.Context(), out, tt.addr, []byte("page"))
 
 			// Assert
-			assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantErr != nil {
+				assert.ErrorIs(t, err, tt.wantErr)
+			}
+			assert.ErrorContains(t, err, tt.wantMsg)
 		})
 	}
 }

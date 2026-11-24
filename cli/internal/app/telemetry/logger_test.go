@@ -10,23 +10,14 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx/fxevent"
 	"go.uber.org/zap/zapcore"
-
-	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
-
-var build = config.BuildInfo{Name: "sauron", Version: "0.0.1-SNAPSHOT"}
-
-// newConfiguration returns the configuration that logs at level.
-func newConfiguration(level string) config.Configuration {
-	return config.Configuration{Log: config.Log{Level: level}}
-}
 
 func TestNewLogger(t *testing.T) {
 	tests := []struct {
 		name    string
 		level   string
 		want    map[string]any
-		wantErr string
+		wantMsg string
 	}{
 		{
 			name:  "writes ECS, tagged with the service",
@@ -34,7 +25,7 @@ func TestNewLogger(t *testing.T) {
 			want:  map[string]any{"message": "scenario started", "log.level": "info", "service.name": "sauron", "service.version": "0.0.1-SNAPSHOT"},
 		},
 		{name: "hides what is below its level", level: "warn"},
-		{name: "rejects an unknown level", level: "loud", wantErr: "telemetry: log level"},
+		{name: "rejects an unknown level", level: "loud", wantMsg: "telemetry: log level"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -42,11 +33,11 @@ func TestNewLogger(t *testing.T) {
 			var out bytes.Buffer
 
 			// Act
-			logger, err := NewLogger(build, newConfiguration(tt.level), zapcore.AddSync(&out))
+			logger, err := newLogger(build, newConfiguration(tt.level), zapcore.AddSync(&out))
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)
@@ -79,11 +70,11 @@ func TestNewFxEventLogger(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			var out bytes.Buffer
-			logger, err := NewLogger(build, newConfiguration(tt.level), zapcore.AddSync(&out))
+			logger, err := newLogger(build, newConfiguration(tt.level), zapcore.AddSync(&out))
 			require.NoError(t, err)
 
 			// Act
-			NewFxEventLogger(logger).LogEvent(&fxevent.Provided{ConstructorName: "NewEngine", OutputTypeNames: []string{"engine.Engine"}})
+			newFxEventLogger(logger).LogEvent(&fxevent.Provided{ConstructorName: "NewEngine", OutputTypeNames: []string{"engine.Engine"}})
 
 			// Assert
 			assert.Equal(t, tt.want, strings.Contains(out.String(), `"log.logger":"fx"`), out.String())

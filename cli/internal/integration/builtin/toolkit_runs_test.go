@@ -30,7 +30,6 @@ func inFreshDir(s *runtime.State, path string, args ...string) any {
 	})
 }
 
-// ran is the setup of a scenario whose file cli, run, leaves res.
 func ran(res service.RunResult) func(m toolkitMocks, s *runtime.State) {
 	return func(m toolkitMocks, s *runtime.State) {
 		scenarioFile(s, "cli", "#!/bin/sh\n")
@@ -38,7 +37,6 @@ func ran(res service.RunResult) func(m toolkitMocks, s *runtime.State) {
 	}
 }
 
-// afterRun runs the file cli, then checks.
 func afterRun(check func(ctx context.Context, tk *toolkit) error) func(ctx context.Context, tk *toolkit) error {
 	return func(ctx context.Context, tk *toolkit) error {
 		if _, err := tk.FileIsRun(ctx, "cli", nil); err != nil {
@@ -233,7 +231,6 @@ func TestToolkitRuns(t *testing.T) {
 	})
 }
 
-// afterRunOf runs, then checks.
 func afterRunOf(act func(ctx context.Context, tk *toolkit) (context.Context, error), check func(ctx context.Context, tk *toolkit) error) func(ctx context.Context, tk *toolkit) error {
 	return func(ctx context.Context, tk *toolkit) error {
 		if _, err := act(ctx, tk); err != nil {
@@ -249,7 +246,7 @@ func TestToolkitContainers(t *testing.T) {
 		{
 			name: "a container run to completion leaves the result",
 			setup: func(m toolkitMocks, _ *runtime.State) {
-				m.containers.On("Run", mock.Anything, "app", appImage, []string{"--check"}).Return(result, nil).Once()
+				m.containers.On("Run", mock.Anything, appImage, []string{"--check"}).Return(result, nil).Once()
 			},
 			act: afterRunOf(func(ctx context.Context, tk *toolkit) (context.Context, error) {
 				return tk.ContainerIsRun(ctx, "app", appImage, []string{"--check"})
@@ -258,7 +255,7 @@ func TestToolkitContainers(t *testing.T) {
 		{
 			name: "a container that cannot run",
 			setup: func(m toolkitMocks, _ *runtime.State) {
-				m.containers.On("Run", mock.Anything, "app", appImage, []string(nil)).Return(nil, errBoom).Once()
+				m.containers.On("Run", mock.Anything, appImage, []string(nil)).Return(nil, errBoom).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				_, err := tk.ContainerIsRun(ctx, "app", appImage, nil)

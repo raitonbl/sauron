@@ -9,7 +9,8 @@ import (
 )
 
 func TestRegistriesValidate(t *testing.T) {
-	valid := Registries{Npm: NpmRegistry{Client: ClientAuto}, Container: ContainerRegistry{Provider: ProviderDocker}}
+	valid := validConfiguration().Registries
+	valid.Npm.Client = ClientAuto
 	with := func(change func(*Registries)) Registries {
 		r := valid
 		change(&r)
@@ -19,7 +20,7 @@ func TestRegistriesValidate(t *testing.T) {
 	tests := []struct {
 		name       string
 		registries Registries
-		wantErr    []string
+		wantMsg    []string
 	}{
 		{name: "the public registries and docker", registries: valid},
 		{name: "podman", registries: with(func(r *Registries) { r.Container.Provider = ProviderPodman })},
@@ -28,12 +29,12 @@ func TestRegistriesValidate(t *testing.T) {
 		{
 			name:       "a maven server not declared",
 			registries: with(func(r *Registries) { r.Maven.Server = "artifactory" }),
-			wantErr:    []string{`registries.maven.server "artifactory": not a server of http.servers`},
+			wantMsg:    []string{`registries.maven.server "artifactory": not a server of http.servers`},
 		},
 		{
 			name:       "an npm server not declared",
 			registries: with(func(r *Registries) { r.Npm.Server = "verdaccio" }),
-			wantErr:    []string{`registries.npm.server "verdaccio": not a server of http.servers`},
+			wantMsg:    []string{`registries.npm.server "verdaccio": not a server of http.servers`},
 		},
 		{name: "the npm client npm", registries: with(func(r *Registries) { r.Npm.Client = ClientNpm })},
 		{name: "the npm client pnpm", registries: with(func(r *Registries) { r.Npm.Client = ClientPnpm })},
@@ -41,19 +42,30 @@ func TestRegistriesValidate(t *testing.T) {
 		{
 			name:       "another npm client",
 			registries: with(func(r *Registries) { r.Npm.Client = "bun" }),
-			wantErr:    []string{`registries.npm.client "bun" is not auto, npm, pnpm or yarn`},
+			wantMsg:    []string{`registries.npm.client "bun" is not auto, npm, pnpm or yarn`},
 		},
 		{name: "no npm client is auto", registries: with(func(r *Registries) { r.Npm.Client = "" })},
 		{
 			name:       "another provider",
 			registries: with(func(r *Registries) { r.Container.Provider = "containerd" }),
-			wantErr:    []string{`registries.container.provider "containerd" is not docker or podman`},
+			wantMsg:    []string{`registries.container.provider "containerd" is not docker or podman`},
 		},
-		{name: "no provider", registries: Registries{}, wantErr: []string{`registries.container.provider "" is not docker or podman`}},
+		{name: "no provider", registries: with(func(r *Registries) { r.Container.Provider = "" }), wantMsg: []string{`registries.container.provider "" is not docker or podman`}},
+		{name: "three attempts and a backoff", registries: with(func(r *Registries) {
+			r.Maven.Retry = Retry{MaxAttempts: 3, Backoff: 2 * time.Second}
+			r.Npm.Retry = Retry{MaxAttempts: 3, Backoff: 2 * time.Second}
+			r.Container.Retry = Retry{MaxAttempts: 3, Backoff: 2 * time.Second}
+		})},
+		{name: "no maven attempt", registries: with(func(r *Registries) { r.Maven.MaxAttempts = 0 }), wantMsg: []string{"registries.maven.max_attempts 0: at least 1"}},
+		{name: "no npm attempt", registries: with(func(r *Registries) { r.Npm.MaxAttempts = -1 }), wantMsg: []string{"registries.npm.max_attempts -1: at least 1"}},
+		{name: "no container attempt", registries: with(func(r *Registries) { r.Container.MaxAttempts = 0 }), wantMsg: []string{"registries.container.max_attempts 0: at least 1"}},
 		{
 			name:       "every failure is reported",
 			registries: Registries{Maven: Registry{Server: "a"}, Npm: NpmRegistry{Registry: Registry{Server: "b"}, Client: "bun"}},
-			wantErr:    []string{"registries.maven.server", "registries.npm.server", "registries.npm.client", "registries.container.provider"},
+			wantMsg: []string{
+				"registries.maven.server", "registries.npm.server", "registries.npm.client", "registries.container.provider",
+				"registries.maven.max_attempts", "registries.npm.max_attempts", "registries.container.max_attempts",
+			},
 		},
 	}
 	for _, tt := range tests {
@@ -65,11 +77,11 @@ func TestRegistriesValidate(t *testing.T) {
 			err := r.validate(servers)
 
 			// Assert
-			if len(tt.wantErr) == 0 {
+			if len(tt.wantMsg) == 0 {
 				require.NoError(t, err)
 				return
 			}
-			for _, want := range tt.wantErr {
+			for _, want := range tt.wantMsg {
 				assert.ErrorContains(t, err, want)
 			}
 		})

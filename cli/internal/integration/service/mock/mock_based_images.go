@@ -8,7 +8,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
-// MockBasedImages is the testify mock of service.Images.
 type MockBasedImages struct {
 	mock.Mock
 }

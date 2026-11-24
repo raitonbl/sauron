@@ -16,15 +16,13 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-// workflows are the workflows of the repository.
 var workflows = map[string]any{"total_count": 3, "workflows": []map[string]any{
 	{"id": 7, "name": "ci", "state": "active"},
 	{"id": 8, "name": "release", "state": "active"},
 	{"id": 9, "name": "nightly", "state": "disabled_manually"},
 }}
 
-// expectDispatch expects a dispatch of workflow 7 on ref with inputs, answered with
-// run, or with no run when run is 0.
+// expectDispatch answers the dispatch with no run when run is 0.
 func expectDispatch(t *testing.T, f *fakeGitHub, ref string, inputs map[string]any, run int64) {
 	f.on("GET", "/actions/workflows", http.StatusOK, workflows)
 	f.handle("POST", "/actions/workflows/7/dispatches", func(w http.ResponseWriter, r *http.Request) {
@@ -81,6 +79,26 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 			require.NoError(t, e.Cleanup(t.Context(), lifecycle.UndoOptions{}), "cleanup cancels the started run")
 		})
 	}
+}
+
+func TestEngineWorkflowIsStartedOnBranchReadsEveryPageOfWorkflows(t *testing.T) {
+	// Arrange
+	e, f := newEngine(t)
+	using(t, e, "release")
+	f.paged("/actions/workflows", "workflows",
+		[]map[string]any{{"id": 7, "name": "ci", "state": "active"}},
+		[]map[string]any{{"id": 8, "name": "release", "state": "active"}},
+	)
+	f.handle("POST", "/actions/workflows/8/dispatches", func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, http.StatusOK, map[string]any{"workflow_run_id": testRun})
+	})
+
+	// Act
+	_, err := e.WorkflowIsStartedOnBranch(t.Context(), nil)
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, testRun, runOf(t, e))
 }
 
 func TestEngineWorkflowIsStartedOnBranchWithoutTheRun(t *testing.T) {
@@ -147,14 +165,11 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 	pushed := step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush}
 	tests := []struct {
 		name    string
-		ref     *step.GitRef
 		headSHA string
 		wantErr error
 	}{
-		{name: "the commit is the head of its branch", ref: &pushed, headSHA: testSHA},
-		{name: "the branch moved on", ref: &pushed, headSHA: "another", wantErr: lifecycle.ErrCommitNotHead},
-		{name: "no commit", ref: &step.GitRef{Branch: "develop"}, wantErr: lifecycle.ErrNoCommit},
-		{name: "nothing recorded", wantErr: lifecycle.ErrNoCommit},
+		{name: "the commit is the head of its branch", headSHA: testSHA},
+		{name: "the branch moved on", headSHA: "another", wantErr: lifecycle.ErrCommitNotHead},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -162,12 +177,38 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 			s := openState(t)
 			e, f := newEngineOn(t, s)
 			using(t, e, "ci")
+			require.NoError(t, s.WithGitRef(pushed))
+			expectDispatch(t, f, "develop", nil, testRun)
+			f.on("GET", "/actions/runs/901", http.StatusOK, map[string]any{"id": testRun, "head_sha": tt.headSHA})
+
+			// Act
+			_, err := e.WorkflowIsStartedOnCommit(t.Context(), nil)
+
+			// Assert
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, testRun, runOf(t, e), "recorded for cleanup either way")
+		})
+	}
+}
+
+func TestEngineWorkflowIsStartedOnCommitRejections(t *testing.T) {
+	tests := []struct {
+		name    string
+		ref     *step.GitRef
+		wantErr error
+	}{
+		{name: "no commit", ref: &step.GitRef{Branch: "develop"}, wantErr: lifecycle.ErrNoCommit},
+		{name: "nothing recorded", wantErr: lifecycle.ErrNoCommit},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			// No route is set: the action must fail before calling GitHub.
+			s := openState(t)
+			e, _ := newEngineOn(t, s)
+			using(t, e, "ci")
 			if tt.ref != nil {
 				require.NoError(t, s.WithGitRef(*tt.ref))
-			}
-			if tt.headSHA != "" {
-				expectDispatch(t, f, "develop", nil, testRun)
-				f.on("GET", "/actions/runs/901", http.StatusOK, map[string]any{"id": testRun, "head_sha": tt.headSHA})
 			}
 
 			// Act
@@ -175,9 +216,6 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
-			if tt.headSHA != "" {
-				assert.Equal(t, testRun, runOf(t, e), "recorded for cleanup either way")
-			}
 		})
 	}
 }

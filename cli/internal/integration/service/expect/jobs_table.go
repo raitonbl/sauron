@@ -8,7 +8,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
-// readsStart reports whether a row checks how a job starts.
 func readsStart(rows []service.JobRow) bool {
 	for _, r := range rows {
 		if r.Start != "" {
@@ -18,7 +17,6 @@ func readsStart(rows []service.JobRow) bool {
 	return false
 }
 
-// readsStage reports whether a row checks a job's stage.
 func readsStage(rows []service.JobRow) bool {
 	for _, r := range rows {
 		if r.Stage != "" {
@@ -104,7 +102,7 @@ func checkStatus(r service.JobRow, j Job) (string, error) {
 	}
 	done, err := service.Reached(got, r.Status)
 	if err != nil || done {
-		return "", err //nolint:wrapcheck // named by checkJobRows
+		return "", err
 	}
 	return fmt.Sprintf("job %q is %s", j.Name, got), nil
 }
@@ -137,7 +135,6 @@ func checkRunsAfter(r service.JobRow, j Job, jobs []Job, match matcher) (string,
 	return "", nil
 }
 
-// unlistedJobs names the jobs no row refers to.
 func unlistedJobs(rows []service.JobRow, jobs []Job, match matcher) []error {
 	var out []error
 	for _, j := range jobs {

@@ -5,31 +5,28 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/cucumber/godog"
-	"github.com/spf13/afero"
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
 	"github.com/delfimarime/sauron/cli/internal/integration"
 )
 
-// defaultExecutorImplementation runs batches on godog. initializer binds each scenario's steps; the run's
-// decorators wrap it with recording, skipping, logging and the deadline.
-type defaultExecutorImplementation struct {
+type godogExecutor struct {
 	logger      *zap.Logger
 	initializer integration.Initializer
 }
 
-// newExecutor returns the godog-based executor, whose scenarios initializer binds.
 func newExecutor(logger *zap.Logger, initializer integration.Initializer) executor {
-	return &defaultExecutorImplementation{logger: logger.Named("executor"), initializer: initializer}
+	return &godogExecutor{logger: logger.Named("executor"), initializer: initializer}
 }
 
-func (e *defaultExecutorImplementation) Execute(ctx context.Context, b batch) (_ *report, err error) {
+func (e *godogExecutor) Execute(ctx context.Context, b batch) (_ *report, err error) {
 	run := newRun(b)
 	for _, scenario := range run.stepless {
 		run.recordStepless(scenario)
@@ -38,8 +35,8 @@ func (e *defaultExecutorImplementation) Execute(ctx context.Context, b batch) (_
 		return run.report(), nil
 	}
 
-	// The feature's folder holds its scenarios' folders; the random suffix keeps every
-	// attempt at the feature file, a retry included, in a folder of its own.
+	// The batch's folder, named after its feature file, holds its scenarios' folders; the
+	// random suffix keeps every batch, and every attempt at one, in a folder of its own.
 	dir, err := os.MkdirTemp(b.Root, featureName(b.Feature.Source.Path)+"-*")
 	if err != nil {
 		return nil, fmt.Errorf("executor: feature dir: %w", err)
@@ -63,14 +60,13 @@ func (e *defaultExecutorImplementation) Execute(ctx context.Context, b batch) (_
 			FeatureContents: run.features,
 			Concurrency:     1,
 			// godog reads ./features when it has nothing else; it never should.
-			FS: afero.NewIOFS(afero.NewMemMapFs()),
+			FS: emptyFS{},
 		},
 	}
 
 	status := suite.Run()
 	telemetry.WithTrace(ctx, e.logger).Debug(
 		"batch finished",
-		zap.Int("features", len(run.features)),
 		zap.Int("scenarios", len(run.results)),
 		zap.Int("godog.status", status),
 	)
@@ -82,7 +78,12 @@ func (e *defaultExecutorImplementation) Execute(ctx context.Context, b batch) (_
 	return run.report(), nil
 }
 
-// featureName is the base name of the feature file at path, without its extension.
 func featureName(path string) string {
 	return strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+}
+
+type emptyFS struct{}
+
+func (emptyFS) Open(name string) (fs.File, error) {
+	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 }

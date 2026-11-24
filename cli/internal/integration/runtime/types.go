@@ -16,39 +16,26 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
-// ParameterType is a placeholder type: how a step writes its value (the literal its
-// pattern captures, bare or between quotes as the sentence decides), how the filled text
-// converts, the check the converted value must pass, and how the vocabulary describes it.
 type ParameterType struct {
 	Name        string
 	Description string
-	// Schema is the JSON Schema of a value of the type.
-	Schema map[string]any
-	// Builtin is false for a type the configuration defines.
-	Builtin bool
-	// literal is the regular expression of p's value written bare, of one item for a
-	// list; nil for a block, which captures nothing.
-	literal func(p expression.Parameter) string
-	// list is set for items separated by commas.
-	list bool
-	// quotable is set for a text type, the only kind a sentence may quote.
+	Schema      map[string]any
+	Builtin     bool
+	// nil for a block, which captures nothing.
+	literal  func(p expression.Parameter) string
+	list     bool
 	quotable bool
 	convert  func(string) (any, error)
-	// check refuses a converted value; nil when converting is the whole check.
-	check func(any) error
+	check    func(any) error
 }
 
-// Types are the placeholder types a declaration may use: the built-in ones and those
-// the configuration defines.
 type Types struct {
 	byName map[string]ParameterType
 }
 
-// TypesOption changes a built-in type of the Types NewTypes returns.
 type TypesOption func(map[string]ParameterType)
 
-// WithCheck has the built-in type name refuse the converted values check refuses, and
-// adds keywords to its schema, for a type whose values only the caller knows.
+// The keywords are added to the type's schema.
 func WithCheck(name string, check func(any) error, keywords map[string]any) TypesOption {
 	return func(types map[string]ParameterType) {
 		t := types[name]
@@ -58,9 +45,6 @@ func WithCheck(name string, check func(any) error, keywords map[string]any) Type
 	}
 }
 
-// NewTypes returns the built-in types, changed by opts, and each type of custom, which
-// is written, filled and converted as its base built-in type and checked by its
-// Checker.
 func NewTypes(custom map[string]config.Type, opts ...TypesOption) (Types, error) {
 	byName := map[string]ParameterType{}
 	for _, t := range builtins() {
@@ -80,7 +64,6 @@ func NewTypes(custom map[string]config.Type, opts ...TypesOption) (Types, error)
 	return Types{byName: byName}, nil
 }
 
-// All are every type, by name.
 func (t Types) All() []ParameterType {
 	out := make([]ParameterType, 0, len(t.byName))
 	for _, name := range slices.Sorted(maps.Keys(t.byName)) {
@@ -89,8 +72,6 @@ func (t Types) All() []ParameterType {
 	return out
 }
 
-// lookup is the type of p: a built-in type that captures a value, or, for a custom
-// placeholder, the configuration's type of that name.
 func (t Types) lookup(p expression.Parameter) (ParameterType, error) {
 	if p.Type == expression.Custom {
 		pt, ok := t.byName[p.Name]
@@ -106,8 +87,6 @@ func (t Types) lookup(p expression.Parameter) (ParameterType, error) {
 	return pt, nil
 }
 
-// bases are the built-in types each JSON Schema type of a custom type is written and
-// delivered as.
 var bases = map[string]string{
 	config.TypeString: "string", config.TypeInteger: "int", config.TypeNumber: "float", config.TypeBoolean: "bool",
 }
@@ -139,7 +118,6 @@ func customType(name string, t config.Type, builtins map[string]ParameterType) (
 	}, nil
 }
 
-// customSchema is t as a JSON Schema: the keywords it sets.
 func customSchema(t config.Type) map[string]any {
 	s := map[string]any{"type": t.Type}
 	set := func(key string, v any, ok bool) {
@@ -179,12 +157,10 @@ const (
 	escaped = `(?:[^"\\]|\\.)*`
 )
 
-// quotedItem is a quoted value, or one item of a quoted list. mixed comes first, so an
-// action holding quotes is not cut at its first one.
+// A quoted item tries mixed first, so an action holding quotes is not cut at its first one.
 const quotedItem = `"(` + mixed + `|` + escaped + `)"`
 
-// pattern is the regular expression of p's value, with one capture group: a quoted
-// value without its quotes, a list whole.
+// One capture group: a quoted value without its quotes, a list whole.
 func (t ParameterType) pattern(p expression.Parameter) string {
 	item := `(?:` + t.literal(p) + `|` + mixed + `)`
 	if p.Quoted {
@@ -199,8 +175,6 @@ func (t ParameterType) pattern(p expression.Parameter) string {
 	return `(` + item + `)`
 }
 
-// refill is the regular expression a bare value's text must still match once filled,
-// the type's literal anchored; nil for a quoted value, which holds any text.
 func (t ParameterType) refill(p expression.Parameter) *regexp.Regexp {
 	if p.Quoted {
 		return nil
@@ -216,8 +190,6 @@ func fixed(pattern string) func(expression.Parameter) string {
 	return func(expression.Parameter) string { return pattern }
 }
 
-// bareText is the literal of a bare text: no whitespace and no quote; bareItem, of an
-// item of a bare list, holds no comma either.
 var (
 	bareText = fixed(`[^\s"]+`)
 	bareItem = fixed(`[^\s",]+`)
@@ -233,8 +205,7 @@ func list(item string) map[string]any {
 	return map[string]any{"type": "array", "items": map[string]any{"type": item}}
 }
 
-// builtins are every parameter type of expression.Names and the two blocks, each
-// built anew, so no caller shares a schema.
+// Each is built anew, so no caller shares a schema.
 func builtins() []ParameterType {
 	return []ParameterType{
 		{
@@ -318,7 +289,6 @@ func builtins() []ParameterType {
 	}
 }
 
-// choices is the literal of an enum: one of its words.
 func choices(p expression.Parameter) string {
 	words := make([]string, len(p.Choices))
 	for i, w := range p.Choices {
@@ -327,9 +297,8 @@ func choices(p expression.Parameter) string {
 	return strings.Join(words, "|")
 }
 
-// value converts raw, the text t captured for p, and checks it. With a fill, it fills
-// the dynamic values first; a bare value that held one must still match refill, the
-// literal of its type, before it converts. A nil fill leaves them as written.
+// With a fill, the dynamic values are filled first; a bare value that held one must
+// still match refill before it converts. A nil fill leaves them as written.
 func (t ParameterType) value(p expression.Parameter, raw string, fill filler, refill *regexp.Regexp) (any, error) {
 	texts := t.fillable(p, raw)
 	if fill != nil {
@@ -357,8 +326,6 @@ func (t ParameterType) value(p expression.Parameter, raw string, fill filler, re
 	return v, nil
 }
 
-// fillable are the texts of raw whose dynamic values are filled: each item of a quoted
-// list, else the value, a quoted one without its escapes, as Cucumber's {string} does.
 func (t ParameterType) fillable(p expression.Parameter, raw string) []string {
 	switch {
 	case t.list && p.Quoted:
@@ -374,8 +341,7 @@ func (t ParameterType) fillable(p expression.Parameter, raw string) []string {
 	}
 }
 
-// templates parses the dynamic values of raw, refusing those that would fail to fill
-// whatever the State holds.
+// Refuses the dynamic values that would fail to fill whatever the State holds.
 func (t ParameterType) templates(p expression.Parameter, raw string) error {
 	for _, s := range t.fillable(p, raw) {
 		if !strings.Contains(s, "{{") {
@@ -388,7 +354,6 @@ func (t ParameterType) templates(p expression.Parameter, raw string) error {
 	return nil
 }
 
-// kind names what a filled text failed to be: one of an enum's words, or a value of t.
 func (t ParameterType) kind(p expression.Parameter) string {
 	if len(p.Choices) > 0 {
 		return "one of " + strings.Join(p.Choices, ", ")
@@ -401,24 +366,28 @@ func (t ParameterType) kind(p expression.Parameter) string {
 
 func textOf(s string) (any, error) { return s, nil }
 
-// unescape removes the escapes of a quoted value's double quotes, as Cucumber's
-// {string} does.
 func unescape(s string) string { return strings.ReplaceAll(s, `\"`, `"`) }
 
-func regexpOf(s string) (any, error) {
-	re, err := regexp.Compile(s)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // value names the value
-	}
-	return re, nil
-}
+var (
+	regexpOf    = boxed(regexp.Compile)
+	globOf      = boxed(step.ParseGlob)
+	intOf       = boxed(func(s string) (int64, error) { return strconv.ParseInt(s, 10, 64) })
+	floatOf     = boxed(func(s string) (float64, error) { return strconv.ParseFloat(s, 64) })
+	boolOf      = boxed(strconv.ParseBool)
+	durationOf  = boxed(time.ParseDuration)
+	timestampOf = boxed(func(s string) (time.Time, error) { return time.Parse(time.RFC3339Nano, s) })
+	sizeOf      = boxed(step.ParseSize)
+)
 
-func globOf(s string) (any, error) {
-	g, err := step.ParseGlob(s)
-	if err != nil {
-		return nil, err
+// boxed returns parse as a convert, with no value when it fails.
+func boxed[T any](parse func(string) (T, error)) func(string) (any, error) {
+	return func(s string) (any, error) {
+		v, err := parse(s)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
 	}
-	return g, nil
 }
 
 func urlOf(s string) (any, error) {
@@ -432,26 +401,6 @@ func urlOf(s string) (any, error) {
 	return s, nil
 }
 
-func intOf(s string) (any, error) {
-	v, err := strconv.ParseInt(s, 10, 64)
-	return v, err //nolint:wrapcheck // value names the value
-}
-
-func floatOf(s string) (any, error) {
-	v, err := strconv.ParseFloat(s, 64)
-	return v, err //nolint:wrapcheck // value names the value
-}
-
-func boolOf(s string) (any, error) {
-	v, err := strconv.ParseBool(s)
-	return v, err //nolint:wrapcheck // value names the value
-}
-
-func durationOf(s string) (any, error) {
-	v, err := time.ParseDuration(s)
-	return v, err //nolint:wrapcheck // value names the value
-}
-
 func dateOf(s string) (any, error) {
 	t, err := time.Parse(time.DateOnly, s)
 	if err != nil {
@@ -460,21 +409,10 @@ func dateOf(s string) (any, error) {
 	return step.Date{Year: t.Year(), Month: t.Month(), Day: t.Day()}, nil
 }
 
-func timestampOf(s string) (any, error) {
-	v, err := time.Parse(time.RFC3339Nano, s)
-	return v, err //nolint:wrapcheck // value names the value
-}
-
-func sizeOf(s string) (any, error) {
-	v, err := step.ParseSize(s)
-	return v, err //nolint:wrapcheck // value names the value
-}
-
 var quotedItems = regexp.MustCompile(quotedItem)
 
 var comma = regexp.MustCompile(`\s*,\s*`)
 
-// listOf converts a comma-separated list with convert, into a slice of what it returns.
 func listOf[T any](convert func(string) (any, error)) func(string) (any, error) {
 	return func(s string) (any, error) {
 		var out []T

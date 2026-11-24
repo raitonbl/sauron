@@ -7,8 +7,14 @@ linters:
     - errorlint
     - forbidigo
     - gocognit
+    - nolintlint
     - wrapcheck
   settings:
+    # revive's exported and package-comments, godot and staticcheck ST1000/ST1020-22 stay off
+    # on purpose: comments are the exception (root CONSTITUTION), so no linter asks for one.
+    nolintlint:
+      require-explanation: true
+      require-specific: true
     gocognit:
       min-complexity: 15
     forbidigo:
@@ -241,6 +247,14 @@ linters:
           deny:
             - pkg: github.com/spf13/viper
               desc: only internal/app/config uses viper; take a decoded config.Configuration
+        # Files are read and written with os, and a path is an input: no filesystem is
+        # injected. afero stays only as viper's own dependency.
+        afero:
+          files:
+            - "$all"
+          deny:
+            - pkg: github.com/spf13/afero
+              desc: read and write files with os; tests write under t.TempDir()
         # testify is for tests and mock packages (<pkg>/mock), never linked into the binary.
         testonly:
           files:

@@ -1,6 +1,7 @@
 package npm
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -8,6 +9,8 @@ import (
 	"strings"
 
 	"go.uber.org/zap"
+
+	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
 )
 
 const defaultRegistry = "https://registry.npmjs.org/"
@@ -83,19 +86,8 @@ func (c chain) registryOf(s source, scope, raw string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", s.name, err)
 	}
-	c.log.Debug("npm registry", zap.String("file", s.name), zap.String("scope", scope), zap.String("registry", withoutSecrets(v)))
+	c.log.Debug("npm registry", zap.String("file", s.name), zap.String("scope", scope), zap.String("registry", workspace.RedactURL(v)))
 	return v, nil
-}
-
-// withoutSecrets is rawURL less the parts that can carry a credential: its user
-// information, query and fragment; "" when it is no URL.
-func withoutSecrets(rawURL string) string {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return ""
-	}
-	u.User, u.RawQuery, u.Fragment = nil, "", ""
-	return u.String()
 }
 
 // authorization is the Authorization header value for a request of a package of scope
@@ -105,7 +97,7 @@ func withoutSecrets(rawURL string) string {
 func (c chain) authorization(scope, rawURL string) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return "", fmt.Errorf("npm: %w", err)
+		return "", err //nolint:wrapcheck // Registry.Resolve adds the npm prefix
 	}
 	target := "//" + u.Host + "/"
 	if path := strings.Trim(u.Path, "/"); path != "" {
@@ -151,7 +143,7 @@ func (c chain) credentialOf(scope, target string) (name, prefix string, cred cre
 func prefixOf(rawURL string) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return "", fmt.Errorf("npm: registry %q: %w", rawURL, err)
+		return "", fmt.Errorf("registry %q: %w", rawURL, err)
 	}
 	return "//" + u.Host + "/" + strings.TrimPrefix(strings.TrimSuffix(u.Path, "/")+"/", "/"), nil
 }
@@ -170,14 +162,14 @@ func basic(raw string) credential {
 	}
 }
 
-// expand replaces each ${NAME} by the environment's; an unset one is an error.
+// expand replaces each ${NAME} by the environment's; every unset one is an error.
 func expand(v string) (string, error) {
 	var missing error
 	out := envVar.ReplaceAllStringFunc(v, func(m string) string {
 		name := m[2 : len(m)-1]
 		val, ok := os.LookupEnv(name)
 		if !ok {
-			missing = fmt.Errorf("${%s} is not set", name)
+			missing = errors.Join(missing, fmt.Errorf("${%s} is not set", name))
 		}
 		return val
 	})

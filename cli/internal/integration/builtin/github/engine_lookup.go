@@ -12,7 +12,6 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-// GitHub's names for the events that start a run.
 const (
 	eventPush        = "push"
 	eventPullRequest = "pull_request"
@@ -25,8 +24,7 @@ const (
 type search struct {
 	event string
 	// sha is the run's head commit; empty for a dispatch on a branch.
-	sha string
-	// branch and workflow narrow a dispatch.
+	sha      string
 	branch   string
 	workflow int64
 	// after is the time of the action; zero when the commit makes the run unique.
@@ -52,16 +50,14 @@ func (finder) Search(ref step.GitRef) search {
 	return search{event: eventPush, sha: ref.SHA}
 }
 
-// Find lists the runs of t's event and commit created since t, of its workflow when
-// it names one.
 func (f finder) Find(ctx context.Context, t search) ([]lifecycle.RunCandidate[int64], error) {
 	opts := &gh.ListWorkflowRunsOptions{Event: t.event, HeadSHA: t.sha, Branch: t.branch, PerPage: 100}
-	list, _, err := f.e.client.Actions.ListRepositoryWorkflowRuns(ctx, f.e.state.owner, f.e.state.name, opts)
+	runs, err := collect(f.e.client.Actions.ListRepositoryWorkflowRunsIter(ctx, f.e.state.owner, f.e.state.name, opts))
 	if err != nil {
-		return nil, fmt.Errorf("github: runs of %s %s: %w", t.event, t.sha, err)
+		return nil, fmt.Errorf(providerName+": runs of %s %s: %w", t.event, t.sha, err)
 	}
 	var found []lifecycle.RunCandidate[int64]
-	for _, r := range list.WorkflowRuns {
+	for _, r := range runs {
 		if t.workflow != 0 && r.GetWorkflowID() != t.workflow || r.GetCreatedAt().Before(t.after) {
 			continue
 		}
@@ -76,14 +72,14 @@ func (f finder) Record(id int64) {
 	f.e.state.undo.Push(func(ctx context.Context) error {
 		run, _, err := f.e.client.Actions.GetWorkflowRunByID(ctx, owner, name, id)
 		if err != nil {
-			return fmt.Errorf("github: cancel run %d: %w", id, err)
+			return fmt.Errorf(providerName+": cancel run %d: %w", id, err)
 		}
 		if run.GetStatus() == statusCompleted {
 			return nil
 		}
 		var accepted *gh.AcceptedError
 		if _, err := f.e.client.Actions.CancelWorkflowRunByID(ctx, owner, name, id); err != nil && !errors.As(err, &accepted) {
-			return fmt.Errorf("github: cancel run %d: %w", id, err)
+			return fmt.Errorf(providerName+": cancel run %d: %w", id, err)
 		}
 		return nil
 	})

@@ -10,45 +10,62 @@ import (
 )
 
 func TestRepositoryProject(t *testing.T) {
+	// Arrange
+	f := newFake(t)
+	f.on("GET", "", http.StatusOK, map[string]any{"default_branch": "main"})
+	r := NewRepository(f.client, openState(t))
+	ctx := t.Context()
+
+	// Act
+	got, err := r.Project(ctx, "acme/web")
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, ctx, got)
+	require.NotNil(t, r.state.project)
+	assert.Equal(t, "main", r.state.project.GetDefaultBranch())
+	assert.Equal(t, [2]string{testOwner, testName}, [2]string{r.state.owner, r.state.name})
+}
+
+func TestRepositoryProjectNotFound(t *testing.T) {
+	// Arrange
+	f := newFake(t)
+	f.on("GET", "", http.StatusNotFound, notFound)
+	r := NewRepository(f.client, openState(t))
+	ctx := t.Context()
+
+	// Act
+	got, err := r.Project(ctx, "acme/web")
+
+	// Assert
+	var response *gh.ErrorResponse
+	require.ErrorAs(t, err, &response)
+	assert.Equal(t, ctx, got)
+	assert.Nil(t, r.state.project)
+}
+
+func TestRepositoryProjectRejectsAnInvalidName(t *testing.T) {
 	tests := []struct {
-		name         string
-		project      string
-		status       int
-		wantErr      error
-		wantNotFound bool
-		wantRead     bool
+		name    string
+		project string
 	}{
-		{name: "the repository exists", project: "acme/web", status: http.StatusOK, wantRead: true},
-		{name: "it does not exist", project: "acme/web", status: http.StatusNotFound, wantNotFound: true},
-		{name: "no owner", project: "web", wantErr: ErrInvalidProject},
-		{name: "a nested path", project: "acme/web/x", wantErr: ErrInvalidProject},
+		{name: "no owner", project: "web"},
+		{name: "a nested path", project: "acme/web/x"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			f := newFake(t)
-			if tt.status != 0 {
-				f.on("GET", "", tt.status, map[string]any{"default_branch": "main"})
-			}
-			r := NewRepository(f.client, openState(t))
+			// No route is set: the name is refused before calling GitHub.
+			r := NewRepository(newFake(t).client, openState(t))
 			ctx := t.Context()
 
 			// Act
 			got, err := r.Project(ctx, tt.project)
 
 			// Assert
-			if tt.wantNotFound {
-				var notFound *gh.ErrorResponse
-				require.ErrorAs(t, err, &notFound)
-			} else {
-				require.ErrorIs(t, err, tt.wantErr)
-			}
+			require.ErrorIs(t, err, ErrInvalidProject)
 			assert.Equal(t, ctx, got)
-			assert.Equal(t, tt.wantRead, r.state.project != nil)
-			if tt.wantRead {
-				assert.Equal(t, "main", r.state.project.GetDefaultBranch())
-				assert.Equal(t, [2]string{testOwner, testName}, [2]string{r.state.owner, r.state.name})
-			}
+			assert.Nil(t, r.state.project)
 		})
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
-// MockBasedRunner is the testify mock of runner.
 type MockBasedRunner struct {
 	mock.Mock
 }

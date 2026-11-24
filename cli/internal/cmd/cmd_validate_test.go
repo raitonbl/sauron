@@ -23,14 +23,14 @@ func TestNewValidateCmd(t *testing.T) {
 		name    string
 		args    []string
 		want    string
-		wantErr string
+		wantMsg string
 	}{
 		{name: "reports a valid book", args: []string{"--config", w.cfg, "--set", "log.level=error", w.book}, want: "ok       " + filepath.Join(w.book, "deploy.feature") + " (1 scenarios)"},
-		{name: "needs a path", wantErr: "accepts 1 arg(s), received 0"},
-		{name: "takes one path", args: []string{w.book, w.book}, wantErr: "accepts 1 arg(s), received 2"},
-		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", w.book}, wantErr: "unknown flag: --parameter"},
-		{name: "--repository-url is unknown", args: []string{"--repository-url", "u", w.book}, wantErr: "unknown flag: --repository-url"},
-		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.book}, wantErr: "config: read /absent.yaml"},
+		{name: "needs a path", wantMsg: "accepts 1 arg(s), received 0"},
+		{name: "takes one path", args: []string{w.book, w.book}, wantMsg: "accepts 1 arg(s), received 2"},
+		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", w.book}, wantMsg: "unknown flag: --parameter"},
+		{name: "--repository-url is unknown", args: []string{"--repository-url", "u", w.book}, wantMsg: "unknown flag: --repository-url"},
+		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.book}, wantMsg: "config: read /absent.yaml"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -41,8 +41,8 @@ func TestNewValidateCmd(t *testing.T) {
 			out, err := execute(t, c, tt.args...)
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			assert.NoError(t, err)
@@ -83,35 +83,20 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 // TestNewValidateCmdEngine checks the Git-only sentences against the engine --engine
 // selects, or the default one.
 func TestNewValidateCmdEngine(t *testing.T) {
-	dir := t.TempDir()
-	cfg := filepath.Join(dir, "sauron.yaml")
-	feature := filepath.Join(dir, "mr.feature")
-	require.NoError(t, os.WriteFile(cfg, []byte(testConfigHeader+`spec:
-  repository:
-    kind: gitlab
-    url: https://gitlab.local
-    token: t
-  engines:
-    ci:
-      $ref: repository
-      default: true
-    argo:
-      kind: argo-workflows
-      url: https://argo.local
-      namespace: ci
-      refParameter: git-ref
-`), 0o600))
+	cfg := writeConfig(t, specTwoEngines)
+	feature := filepath.Join(filepath.Dir(cfg), "mr.feature")
 	require.NoError(t, os.WriteFile(feature, []byte("Feature: x\n  Scenario: y\n    When the workflow is started on the merge request\n"), 0o600))
 	tests := []struct {
 		name    string
 		args    []string
 		want    string
-		wantErr string
+		wantErr error
+		wantMsg string
 	}{
 		{name: "no --engine: the default engine, the repository's CI", args: []string{"--config", cfg}, want: "ok       "},
 		{name: "--engine selects a Git engine", args: []string{"--config", cfg, "--engine", "ci"}, want: "ok       "},
-		{name: "--engine selects Argo: the Git-only sentence is reported", args: []string{"--config", cfg, "--engine", "argo"}, want: "invalid  ", wantErr: errInvalidFeatures.Error()},
-		{name: "--engine names no configured engine", args: []string{"--config", cfg, "--engine", "jenkins"}, wantErr: `engine "jenkins" is not configured`},
+		{name: "--engine selects Argo: the Git-only sentence is reported", args: []string{"--config", cfg, "--engine", "argo"}, want: "invalid  ", wantErr: errInvalidFeatures},
+		{name: "--engine names no configured engine", args: []string{"--config", cfg, "--engine", "jenkins"}, wantMsg: `engine "jenkins" is not configured`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -122,9 +107,12 @@ func TestNewValidateCmdEngine(t *testing.T) {
 			out, err := execute(t, c, append(tt.args, feature)...)
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
-			} else {
+			switch {
+			case tt.wantErr != nil:
+				assert.ErrorIs(t, err, tt.wantErr)
+			case tt.wantMsg != "":
+				assert.ErrorContains(t, err, tt.wantMsg)
+			default:
 				assert.NoError(t, err)
 			}
 			assert.Contains(t, out, tt.want)
@@ -142,6 +130,7 @@ func TestValidateWith(t *testing.T) {
 		writeErr error
 		want     []string
 		wantErr  error
+		wantMsg  string
 	}{
 		{
 			name:   "every feature file valid",
@@ -165,7 +154,7 @@ func TestValidateWith(t *testing.T) {
 			wantErr: errInvalidFeatures,
 		},
 		{name: "use case error", err: errBoom, wantErr: errBoom},
-		{name: "an output that cannot be written", result: valid, writeErr: errWrite, wantErr: errors.New("print report: broken pipe")},
+		{name: "an output that cannot be written", result: valid, writeErr: errWrite, wantErr: errWrite, wantMsg: "print report"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -180,7 +169,12 @@ func TestValidateWith(t *testing.T) {
 
 			// Assert
 			uc.AssertExpectations(t)
-			assertErr(t, tt.wantErr, err)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.ErrorContains(t, err, tt.wantMsg)
+			} else {
+				require.NoError(t, err)
+			}
 			for _, w := range tt.want {
 				assert.Contains(t, written.String(), w)
 			}

@@ -33,9 +33,9 @@ func TestExpectationsAwaitArtifacts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
-				src := newSource()
+				src := newSource(t)
 				src.On("Run", mock.Anything, testRun).Return(tt.run, nil)
-				x := newExpectations(src)
+				x := newExpectations(t, src)
 				list := func(_ context.Context, run int64) ([]string, error) {
 					assert.Equal(t, testRun, run)
 					return tt.have, tt.listErr
@@ -53,7 +53,7 @@ func TestExpectationsAwaitArtifacts(t *testing.T) {
 
 func TestExpectationsAwaitArtifactsRequiresTheWorkflow(t *testing.T) {
 	// Arrange
-	x := New[int64]("acme", noProject(), &MockBasedSource{})
+	x := New[int64]("acme", noProject(t), newSource(t), folder(t.TempDir()))
 
 	// Act
 	err := x.AwaitArtifacts(t.Context(), []string{"report"}, nil)

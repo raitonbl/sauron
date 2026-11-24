@@ -30,14 +30,14 @@ func TestSettingsCredential(t *testing.T) {
 		id      string
 		env     map[string]string
 		want    credential
-		wantErr string
+		wantMsg string
 	}{
 		{name: "a server", id: "releases", want: credential{login: "ann", password: "one"}},
 		{name: "expands the environment", id: "env", env: map[string]string{"NEXUS_USER": "bob", "NEXUS_PASSWORD": "two"}, want: credential{login: "bob", password: "two"}},
-		{name: "an unset variable", id: "env", env: map[string]string{"NEXUS_USER": "bob"}, wantErr: "${env.NEXUS_PASSWORD} is not set"},
-		{name: "an encrypted password", id: "encrypted", wantErr: "encrypted password"},
-		{name: "a server without a username", id: "anonymous", wantErr: "has no username"},
-		{name: "an unknown server", id: "other", wantErr: `no <server> "other"`},
+		{name: "an unset variable", id: "env", env: map[string]string{"NEXUS_USER": "bob"}, wantMsg: "${env.NEXUS_PASSWORD} is not set"},
+		{name: "an encrypted password", id: "encrypted", wantMsg: "encrypted password"},
+		{name: "a server without a username", id: "anonymous", wantMsg: "has no username"},
+		{name: "an unknown server", id: "other", wantMsg: `no <server> "other"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -52,8 +52,8 @@ func TestSettingsCredential(t *testing.T) {
 			got, err := s.credential(tt.id)
 
 			// Assert
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				require.ErrorContains(t, err, tt.wantMsg)
 				assert.NotContains(t, err.Error(), "one")
 				assert.NotContains(t, err.Error(), "jSMOWno")
 				return
@@ -71,7 +71,7 @@ func TestSettingsMirror(t *testing.T) {
 		env     map[string]string
 		want    mirror
 		wantOK  bool
-		wantErr string
+		wantMsg string
 	}{
 		{name: "no mirror"},
 		{name: "a mirror of everything", mirrors: `<mirror><id>nexus</id><mirrorOf>*</mirrorOf><url>https://nexus.local/maven</url></mirror>`, want: mirror{id: "nexus", url: "https://nexus.local/maven"}, wantOK: true},
@@ -85,7 +85,7 @@ func TestSettingsMirror(t *testing.T) {
 			want:    mirror{id: "nexus", url: "https://nexus.local/maven"}, wantOK: true,
 		},
 		{name: "expands the environment", mirrors: `<mirror><id>nexus</id><mirrorOf>*</mirrorOf><url>${env.NEXUS_URL}</url></mirror>`, env: map[string]string{"NEXUS_URL": "https://nexus.local/maven"}, want: mirror{id: "nexus", url: "https://nexus.local/maven"}, wantOK: true},
-		{name: "an unset variable", mirrors: `<mirror><id>nexus</id><mirrorOf>*</mirrorOf><url>${env.NEXUS_URL}</url></mirror>`, wantErr: "${env.NEXUS_URL} is not set"},
+		{name: "an unset variable", mirrors: `<mirror><id>nexus</id><mirrorOf>*</mirrorOf><url>${env.NEXUS_URL}</url></mirror>`, wantMsg: "${env.NEXUS_URL} is not set"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -100,8 +100,8 @@ func TestSettingsMirror(t *testing.T) {
 			got, ok, err := s.mirror()
 
 			// Assert
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				require.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)
@@ -115,10 +115,10 @@ func TestParseSettings(t *testing.T) {
 	tests := []struct {
 		name    string
 		data    string
-		wantErr string
+		wantMsg string
 	}{
 		{name: "without a namespace", data: `<settings/>`},
-		{name: "malformed", data: `<settings>`, wantErr: "XML syntax error"},
+		{name: "malformed", data: `<settings>`, wantMsg: "XML syntax error"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -126,8 +126,8 @@ func TestParseSettings(t *testing.T) {
 			_, err := parseSettings([]byte(tt.data))
 
 			// Assert
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				require.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)

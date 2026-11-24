@@ -51,7 +51,6 @@ func TestEngineJobArtifactsAreUnsupported(t *testing.T) {
 		name  string
 		check func(*CI) error
 	}{
-		{"an artifact", func(e *CI) error { return e.JobShouldHaveAnArtifact(t.Context(), "build", "report") }},
 		{"the artifacts", func(e *CI) error {
 			return e.JobShouldHaveTheArtifacts(t.Context(), "build", []string{"report"})
 		}},
@@ -78,41 +77,21 @@ func TestEngineJobArtifactsAreUnsupported(t *testing.T) {
 	}
 }
 
-func TestEngineWorkflowShouldHaveAnArtifact(t *testing.T) {
-	tests := []struct {
-		name     string
-		artifact string
-		status   int
-		wantErr  error
-		wantText string
-	}{
-		{name: "an artifact of the run", artifact: "report", status: http.StatusOK},
-		{name: "a missing artifact", artifact: "sbom", status: http.StatusOK, wantErr: expect.ErrNotMet},
-		{name: "GitHub fails", artifact: "report", status: http.StatusInternalServerError, wantText: "artifacts of run 901"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			inBubble(t, func(t *testing.T, ctx context.Context) {
-				// Arrange
-				e, f := newWorkflowEngine(t)
-				f.on("GET", "/actions/runs/901", http.StatusOK, map[string]any{"id": testRun, "status": "completed", "conclusion": "success"})
-				f.on("GET", "/actions/runs/901/artifacts", tt.status, map[string]any{"artifacts": []map[string]any{{"name": "report"}}})
+func TestEngineWorkflowShouldHaveTheArtifactsFailsWhenGitHubFails(t *testing.T) {
+	inBubble(t, func(t *testing.T, ctx context.Context) {
+		// Arrange
+		e, f := newWorkflowEngine(t)
+		f.on("GET", "/actions/runs/901", http.StatusOK, map[string]any{"id": testRun, "status": "completed", "conclusion": "success"})
+		f.on("GET", "/actions/runs/901/artifacts", http.StatusInternalServerError, map[string]any{})
 
-				// Act
-				err := e.WorkflowShouldHaveAnArtifact(ctx, tt.artifact)
+		// Act
+		err := e.WorkflowShouldHaveTheArtifacts(ctx, []string{"report"})
 
-				// Assert
-				if tt.wantText != "" {
-					require.ErrorContains(t, err, tt.wantText)
-					return
-				}
-				require.ErrorIs(t, err, tt.wantErr)
-			})
-		})
-	}
+		// Assert
+		require.ErrorContains(t, err, "artifacts of run 901")
+	})
 }
 
-// artifact is one artifact of testRun as GitHub lists it.
 func artifact(id int64, name, created string, expired bool) map[string]any {
 	return map[string]any{
 		"id": id, "name": name, "size_in_bytes": 7, "expired": expired,
@@ -122,12 +101,12 @@ func artifact(id int64, name, created string, expired bool) map[string]any {
 
 func TestEngineWorkflowArtifact(t *testing.T) {
 	tests := []struct {
-		name     string
-		status   string
-		list     []map[string]any
-		want     service.Artifact
-		wantErr  error
-		wantText string
+		name    string
+		status  string
+		list    []map[string]any
+		want    service.Artifact
+		wantErr error
+		wantMsg string
 	}{
 		{
 			name:   "the newest artifact that has not expired",
@@ -141,10 +120,10 @@ func TestEngineWorkflowArtifact(t *testing.T) {
 			want: service.Artifact{Key: "github:artifact/2", Name: "dist.zip", Size: 7, Digest: "sha256:dist"},
 		},
 		{
-			name:     "an artifact that has expired",
-			status:   "completed",
-			list:     []map[string]any{artifact(3, "dist", "2026-03-01T00:00:00Z", true)},
-			wantText: `github: artifact "dist" of run 901 has expired`,
+			name:    "an artifact that has expired",
+			status:  "completed",
+			list:    []map[string]any{artifact(3, "dist", "2026-03-01T00:00:00Z", true)},
+			wantMsg: `github: artifact "dist" of run 901 has expired`,
 		},
 		{
 			name:    "a missing artifact",
@@ -171,8 +150,8 @@ func TestEngineWorkflowArtifact(t *testing.T) {
 
 				// Assert
 				switch {
-				case tt.wantText != "":
-					require.EqualError(t, err, tt.wantText)
+				case tt.wantMsg != "":
+					require.EqualError(t, err, tt.wantMsg)
 				case tt.wantErr != nil:
 					require.ErrorIs(t, err, tt.wantErr)
 				default:
@@ -186,50 +165,79 @@ func TestEngineWorkflowArtifact(t *testing.T) {
 	}
 }
 
+// signArtifact serves artifact 2's zip as a redirect to a signed URL, and the URL as
+// blob. The API client carries a token and the downloads go through another client, as
+// in production, so a token reaching the storage shows.
+func signArtifact(t *testing.T, e *CI, f *fakeGitHub, zipStatus, blobStatus int) {
+	t.Helper()
+	f.on("GET", "/actions/runs/901", http.StatusOK, map[string]any{"id": testRun, "status": "completed", "conclusion": "success"})
+	f.on("GET", "/actions/runs/901/artifacts", http.StatusOK, map[string]any{"artifacts": []map[string]any{artifact(2, "dist", "2026-02-01T00:00:00Z", false)}})
+	tokened, err := gh.NewClient(gh.WithHTTPClient(&http.Client{Transport: inProcess{f.mux}}), gh.WithURLs(new("https://github.test/"), nil), gh.WithAuthToken("s3cret"))
+	require.NoError(t, err)
+	e.client = tokened
+	e.downloads = &http.Client{Transport: inProcess{f.mux}}
+	f.handle("GET", "/actions/artifacts/2/zip", func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer s3cret", r.Header.Get("Authorization"), "the API gets the token")
+		w.Header().Set("Location", "https://blob.test/signed/2?sig=SIGNATURE")
+		w.WriteHeader(zipStatus)
+	})
+	f.mux.HandleFunc("GET blob.test/signed/2", func(w http.ResponseWriter, r *http.Request) {
+		assert.Empty(t, r.Header.Get("Authorization"), "the signed URL gets no token")
+		w.WriteHeader(blobStatus)
+		_, _ = w.Write([]byte("PK-dist"))
+	})
+}
+
 func TestEngineWorkflowArtifactFetch(t *testing.T) {
+	inBubble(t, func(t *testing.T, ctx context.Context) {
+		// Arrange
+		e, f := newWorkflowEngine(t)
+		signArtifact(t, e, f, http.StatusFound, http.StatusOK)
+		a, err := e.WorkflowArtifact(ctx, "dist")
+		require.NoError(t, err)
+		var buf bytes.Buffer
+
+		// Act
+		err = a.Fetch(ctx, &buf)
+
+		// Assert
+		require.NoError(t, err)
+		assert.Equal(t, "PK-dist", buf.String(), "the content of the signed URL")
+	})
+}
+
+func TestEngineWorkflowArtifactFetchFails(t *testing.T) {
 	tests := []struct {
 		name          string
 		zipStatus     int
 		blobStatus    int
-		want          string
-		blobReset     bool
+		setup         func(*CI)
+		wantErr       error
 		wantRetryable bool
-		wantErr       bool
 	}{
-		{name: "the content of the signed URL", zipStatus: http.StatusFound, blobStatus: http.StatusOK, want: "PK-dist"},
-		{name: "GitHub fails to sign", zipStatus: http.StatusBadGateway, wantErr: true, wantRetryable: true},
-		{name: "GitHub refuses to sign", zipStatus: http.StatusGone, wantErr: true},
-		{name: "the storage fails", zipStatus: http.StatusFound, blobStatus: http.StatusServiceUnavailable, wantErr: true, wantRetryable: true},
-		{name: "the storage throttles", zipStatus: http.StatusFound, blobStatus: http.StatusTooManyRequests, wantErr: true, wantRetryable: true},
-		{name: "the signature has expired", zipStatus: http.StatusFound, blobStatus: http.StatusForbidden, wantErr: true},
-		{name: "the storage resets the connection", zipStatus: http.StatusFound, blobReset: true, wantErr: true, wantRetryable: true},
+		{name: "GitHub fails to sign", zipStatus: http.StatusBadGateway, wantRetryable: true},
+		{name: "GitHub has no such artifact", zipStatus: http.StatusNotFound, wantErr: service.ErrNotFound},
+		{name: "the storage has no such blob", zipStatus: http.StatusFound, blobStatus: http.StatusNotFound, wantErr: service.ErrNotFound},
+		{name: "GitHub refuses to sign", zipStatus: http.StatusGone},
+		{name: "the storage fails", zipStatus: http.StatusFound, blobStatus: http.StatusServiceUnavailable, wantRetryable: true},
+		{name: "the storage throttles", zipStatus: http.StatusFound, blobStatus: http.StatusTooManyRequests, wantRetryable: true},
+		{name: "the signature has expired", zipStatus: http.StatusFound, blobStatus: http.StatusForbidden},
+		{
+			name:          "the storage resets the connection",
+			zipStatus:     http.StatusFound,
+			setup:         func(e *CI) { e.downloads = &http.Client{Transport: resetting{}} },
+			wantRetryable: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
 				e, f := newWorkflowEngine(t)
-				f.on("GET", "/actions/runs/901", http.StatusOK, map[string]any{"id": testRun, "status": "completed", "conclusion": "success"})
-				f.on("GET", "/actions/runs/901/artifacts", http.StatusOK, map[string]any{"artifacts": []map[string]any{artifact(2, "dist", "2026-02-01T00:00:00Z", false)}})
-				// The API client carries a token and the downloads go through another client,
-				// as in production, so a token reaching the storage would show.
-				tokened, err := gh.NewClient(gh.WithHTTPClient(&http.Client{Transport: inProcess{f.mux}}), gh.WithURLs(new("https://github.test/"), nil), gh.WithAuthToken("s3cret"))
-				require.NoError(t, err)
-				e.client = tokened
-				e.downloads = &http.Client{Transport: inProcess{f.mux}}
-				if tt.blobReset {
-					e.downloads = &http.Client{Transport: resetting{}}
+				signArtifact(t, e, f, tt.zipStatus, tt.blobStatus)
+				if tt.setup != nil {
+					tt.setup(e)
 				}
-				f.handle("GET", "/actions/artifacts/2/zip", func(w http.ResponseWriter, r *http.Request) {
-					assert.Equal(t, "Bearer s3cret", r.Header.Get("Authorization"), "the API gets the token")
-					w.Header().Set("Location", "https://blob.test/signed/2?sig=SIGNATURE")
-					w.WriteHeader(tt.zipStatus)
-				})
-				f.mux.HandleFunc("GET blob.test/signed/2", func(w http.ResponseWriter, r *http.Request) {
-					assert.Empty(t, r.Header.Get("Authorization"), "the signed URL gets no token")
-					w.WriteHeader(tt.blobStatus)
-					_, _ = w.Write([]byte("PK-dist"))
-				})
 				a, err := e.WorkflowArtifact(ctx, "dist")
 				require.NoError(t, err)
 				var buf bytes.Buffer
@@ -238,23 +246,17 @@ func TestEngineWorkflowArtifactFetch(t *testing.T) {
 				err = a.Fetch(ctx, &buf)
 
 				// Assert
-				if !tt.wantErr {
-					require.NoError(t, err)
-					assert.Equal(t, tt.want, buf.String())
-					return
-				}
-				require.Error(t, err)
-				assert.Contains(t, err.Error(), "github: ")
+				require.ErrorContains(t, err, "github: ")
 				assert.NotContains(t, err.Error(), "SIGNATURE", "the signed URL's query stays out of the error")
 				assert.Equal(t, tt.wantRetryable, errors.Is(err, workspace.ErrRetryable), err.Error())
+				assert.Equal(t, tt.wantErr != nil, errors.Is(err, service.ErrNotFound), err.Error())
 			})
 		})
 	}
 }
 
-// resetting is a transport whose every connection is reset.
 type resetting struct{}
 
 func (resetting) RoundTrip(*http.Request) (*http.Response, error) {
-	return nil, errors.New("connection reset by peer")
+	return nil, errBoom
 }

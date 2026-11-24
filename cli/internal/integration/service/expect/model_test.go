@@ -1,8 +1,6 @@
 package expect
 
 import (
-	"errors"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,13 +8,6 @@ import (
 
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
-
-var errNoEquivalent = errors.New("status has no equivalent")
-
-// member matches a job and its matrix members, named "name: [values]".
-func member(ref, name string) bool {
-	return name == ref || strings.HasPrefix(name, ref+": [")
-}
 
 func TestSelect(t *testing.T) {
 	// Arrange
@@ -58,7 +49,7 @@ func TestAllFinished(t *testing.T) {
 	}
 }
 
-func TestAllReached(t *testing.T) {
+func TestAllJobsReached(t *testing.T) {
 	tests := []struct {
 		name        string
 		jobs        []Job
@@ -77,12 +68,43 @@ func TestAllReached(t *testing.T) {
 			jobs := tt.jobs
 
 			// Act
-			pending, done, err := allReached(jobs, service.StatusWaiting)
+			pending, done, err := allJobs(jobs, reached(service.StatusWaiting))
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, tt.wantPending, pending)
 			assert.Equal(t, tt.wantDone, done)
+		})
+	}
+}
+
+func TestParseJobRef(t *testing.T) {
+	tests := []struct {
+		ref        string
+		wantName   string
+		wantValues string
+		wantOK     bool
+	}{
+		{ref: "build", wantName: "build"},
+		{ref: "build[linux, 18]", wantName: "build", wantValues: "linux, 18", wantOK: true},
+		{ref: "build[]", wantName: "build", wantOK: true},
+		{ref: "build[linux", wantName: "build[linux"},
+		{ref: "build]", wantName: "build]"},
+		{ref: "[linux]", wantName: "[linux]"},
+		{ref: "", wantName: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.ref, func(t *testing.T) {
+			// Arrange
+			ref := tt.ref
+
+			// Act
+			name, values, ok := ParseJobRef(ref)
+
+			// Assert
+			assert.Equal(t, tt.wantName, name)
+			assert.Equal(t, tt.wantValues, values)
+			assert.Equal(t, tt.wantOK, ok)
 		})
 	}
 }

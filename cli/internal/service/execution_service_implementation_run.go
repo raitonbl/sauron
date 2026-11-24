@@ -12,8 +12,6 @@ import (
 	"github.com/cucumber/godog"
 )
 
-// run is the state of one batch: the feature handed to godog and the results its hooks
-// record.
 type run struct {
 	logs     scenarioLogs
 	features []godog.Feature
@@ -30,9 +28,6 @@ type run struct {
 
 func newRun(b batch) *run {
 	r := &run{logs: b.Logs, source: b.Feature.Source}
-	if r.logs == nil {
-		r.logs = discardLogs{}
-	}
 	if len(b.Feature.Pickles) > 0 {
 		r.features = []godog.Feature{{Name: b.Feature.Source.Path, Contents: b.Feature.Contents}}
 	}
@@ -47,15 +42,10 @@ func newRun(b batch) *run {
 }
 
 var (
-	// errSetup marks an error of the batch itself, such as a log that cannot be
-	// opened, rather than of a step.
-	errSetup = errors.New("executor")
-	// errSkipped marks a scenario that did not start because the run was cancelled.
+	errSetup   = errors.New("executor")
 	errSkipped = errors.New("executor: run cancelled")
 )
 
-// record records the scenario's result from err, what godog accumulated; undefined is
-// the text of its first undefined step, if any.
 func (r *run) record(scenario Scenario, undefined string, err error) {
 	result := ScenarioResult{Scenario: scenario, Outcome: OutcomePassed}
 	switch {
@@ -79,8 +69,6 @@ func (r *run) record(scenario Scenario, undefined string, err error) {
 	r.results = append(r.results, result)
 }
 
-// recordStepless writes the log of a scenario without a step and records it as
-// errored with errNoSteps: a scenario that checks nothing never passes.
 func (r *run) recordStepless(scenario Scenario) {
 	errs := []error{fmt.Errorf("%w: %q", errNoSteps, scenario.Name)}
 	log, err := r.logs.Open(scenario)
@@ -103,8 +91,6 @@ func (r *run) scenario(p *godog.Scenario) Scenario {
 	return Scenario{Source: r.source, Pickle: p}
 }
 
-// report orders the results as the scenarios are written, whatever order they finished
-// in.
 func (r *run) report() *report {
 	results := slices.Clone(r.results)
 	slices.SortStableFunc(results, func(a, b ScenarioResult) int {

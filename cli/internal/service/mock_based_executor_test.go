@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-// MockBasedExecutor is the testify mock of executor.
 type MockBasedExecutor struct {
 	mock.Mock
 }

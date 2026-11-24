@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestStatusIsFinal(t *testing.T) {
@@ -60,7 +61,7 @@ func TestParseStatus(t *testing.T) {
 			got, err := ParseStatus(in)
 
 			// Assert
-			assert.ErrorIs(t, err, tt.wantErr)
+			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -85,11 +86,7 @@ func TestStatusUnmarshalText(t *testing.T) {
 			err := s.UnmarshalText([]byte(tt.text))
 
 			// Assert
-			if tt.wantErr != nil {
-				assert.Equal(t, tt.wantErr, err)
-			} else {
-				assert.NoError(t, err)
-			}
+			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, tt.want, s)
 		})
 	}
@@ -122,7 +119,7 @@ func TestReached(t *testing.T) {
 			done, err := Reached(got, want)
 
 			// Assert
-			assert.ErrorIs(t, err, tt.wantErr)
+			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, tt.wantDone, done)
 		})
 	}
@@ -151,7 +148,7 @@ func TestFinished(t *testing.T) {
 			done, err := Finished(st)
 
 			// Assert
-			assert.ErrorIs(t, err, tt.wantErr)
+			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, tt.wantDone, done)
 		})
 	}
@@ -165,8 +162,8 @@ func TestParseStartMode(t *testing.T) {
 	}{
 		{"AUTO", StartAuto, nil},
 		{"MANUAL", StartManual, nil},
-		{"manual", "", ErrUnknownStartMode},
-		{"", "", ErrUnknownStartMode},
+		{"manual", "", errUnknownStartMode},
+		{"", "", errUnknownStartMode},
 	}
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {
@@ -174,10 +171,10 @@ func TestParseStartMode(t *testing.T) {
 			in := tt.in
 
 			// Act
-			got, err := ParseStartMode(in)
+			got, err := parseStartMode(in)
 
 			// Assert
-			assert.ErrorIs(t, err, tt.wantErr)
+			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, tt.want, got)
 		})
 	}

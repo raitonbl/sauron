@@ -1,8 +1,6 @@
 package container
 
 import (
-	"context"
-	"errors"
 	"os"
 	"testing"
 
@@ -22,10 +20,6 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
-func command(binary string, args ...string) service.Command {
-	return service.Command{Path: binary, Args: args}
-}
-
 func TestRun(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -38,29 +32,34 @@ func TestRun(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := &MockBasedRunner{}
+			// Arrange
+			r := newRunner(t)
 			want := service.RunResult{ExitCode: 3, Stdout: []byte("out")}
-			r.On("Run", t.Context(), command(tt.provider, tt.want...)).Return(want, nil)
-			c := New(tt.provider, "s1", r, func(func(context.Context) error) {})
+			r.On("Run", t.Context(), command(tt.provider, tt.want...)).Return(want, nil).Once()
+			c := New(tt.provider, "s1", r, noUndo)
 
-			got, err := c.Run(t.Context(), "web", "alpine:3", tt.args)
+			// Act
+			got, err := c.Run(t.Context(), "alpine:3", tt.args)
 
+			// Assert
 			require.NoError(t, err)
 			assert.Equal(t, want, got)
-			r.AssertExpectations(t)
 		})
 	}
 }
 
 func TestRunFailsWhenTheProviderCannotStart(t *testing.T) {
-	r := &MockBasedRunner{}
-	r.On("Run", t.Context(), mockAny).Return(service.RunResult{}, errors.New("no docker"))
-	c := New("docker", "s1", r, func(func(context.Context) error) {})
+	// Arrange
+	r := newRunner(t)
+	r.On("Run", t.Context(), mock.Anything).Return(service.RunResult{}, errBoom).Once()
+	c := New("docker", "s1", r, noUndo)
 
-	_, err := c.Run(t.Context(), "web", "alpine:3", nil)
+	// Act
+	_, err := c.Run(t.Context(), "alpine:3", nil)
 
-	require.ErrorContains(t, err, "container: ")
-	assert.ErrorContains(t, err, "no docker")
+	// Assert
+	require.ErrorIs(t, err, errBoom)
+	assert.EqualError(t, err, "container: docker run: boom")
 }
 
 func TestStart(t *testing.T) {
@@ -70,93 +69,104 @@ func TestStart(t *testing.T) {
 		alias    string
 		want     []string
 	}{
-		{"docker", "docker", "web", []string{"run", "-d", "--pull=always", "--quiet", "--label", "sauron.scenario=s1", "--name", "sauron-s1-web", "alpine:3"}},
-		{"podman with an alias that is no container name", "podman", "my web!", []string{"run", "-d", "--pull=always", "--quiet", "--label", "sauron.scenario=s1", "--name", "sauron-s1-my-web-", "alpine:3"}},
+		{"docker", "docker", "web", startArgs("s1", "sauron-s1-web")},
+		{"podman with an alias that is no container name", "podman", "my web!", startArgs("s1", "sauron-s1-my-web-")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := &MockBasedRunner{}
-			r.On("Run", t.Context(), command(tt.provider, tt.want...)).Return(service.RunResult{Stdout: []byte("abc123\n")}, nil)
-			var undo lifecycle.Undo
-			c := New(tt.provider, "s1", r, undo.Push)
+			// Arrange
+			r := newRunner(t)
+			r.On("Run", t.Context(), command(tt.provider, tt.want...)).Return(service.RunResult{Stdout: []byte("abc123\n")}, nil).Once()
+			c := New(tt.provider, "s1", r, noUndo)
 
+			// Act
 			err := c.Start(t.Context(), tt.alias, "alpine:3")
 
+			// Assert
 			require.NoError(t, err)
-			r.AssertExpectations(t)
 		})
 	}
 }
 
 func TestStartFailure(t *testing.T) {
 	tests := []struct {
-		name string
-		res  service.RunResult
-		err  error
-		want string
+		name    string
+		res     service.RunResult
+		err     error
+		wantErr error
+		wantMsg string
 	}{
-		{"cannot start", service.RunResult{}, errors.New("no docker"), "no docker"},
-		{"non-zero exit", service.RunResult{ExitCode: 125, Stderr: []byte("pull denied")}, nil, "pull denied"},
+		{name: "cannot start", err: errBoom, wantErr: errBoom, wantMsg: "container: docker run: boom"},
+		{name: "non-zero exit", res: service.RunResult{ExitCode: 125, Stderr: []byte("pull denied")}, wantMsg: `container: start "web" from "alpine:3": exit code 125: pull denied`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := &MockBasedRunner{}
-			r.On("Run", t.Context(), mockAny).Return(tt.res, tt.err).Once()
+			// Arrange
+			r := newRunner(t)
+			r.On("Run", t.Context(), mock.Anything).Return(tt.res, tt.err).Once()
 			var undo lifecycle.Undo
 			c := New("docker", "s1", r, undo.Push)
 
+			// Act
 			err := c.Start(t.Context(), "web", "alpine:3")
 
-			require.ErrorContains(t, err, tt.want)
-			require.NoError(t, undo.Run(t.Context(), lifecycle.UndoOptions{}))
-			r.AssertNumberOfCalls(t, "Run", 1)
+			// Assert
+			require.EqualError(t, err, tt.wantMsg)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			}
+			require.NoError(t, undo.Run(t.Context(), lifecycle.UndoOptions{}), "nothing was started, so nothing is removed")
 		})
 	}
 }
 
 func TestStartRefusesAnAliasInUse(t *testing.T) {
-	r := &MockBasedRunner{}
-	r.On("Run", t.Context(), mockAny).Return(service.RunResult{}, nil).Once()
-	c := New("docker", "s1", r, func(func(context.Context) error) {})
+	// Arrange
+	r := newRunner(t)
+	r.On("Run", t.Context(), mock.Anything).Return(service.RunResult{}, nil).Once()
+	c := New("docker", "s1", r, noUndo)
 	require.NoError(t, c.Start(t.Context(), "web", "alpine:3"))
 
+	// Act
 	err := c.Start(t.Context(), "web", "alpine:3")
 
-	require.ErrorContains(t, err, `"web"`)
-	r.AssertNumberOfCalls(t, "Run", 1)
+	// Assert
+	assert.EqualError(t, err, `container: "web" is already started`)
 }
 
 func TestExec(t *testing.T) {
-	r := &MockBasedRunner{}
-	r.On("Run", t.Context(), command("docker", "run", "-d", "--pull=always", "--quiet", "--label", "sauron.scenario=s1", "--name", "sauron-s1-web", "alpine:3")).Return(service.RunResult{}, nil)
+	// Arrange
+	r := newRunner(t)
+	r.On("Run", t.Context(), command("docker", startArgs("s1", "sauron-s1-web")...)).Return(service.RunResult{}, nil).Once()
 	want := service.RunResult{ExitCode: 1, Stderr: []byte("boom")}
-	r.On("Run", t.Context(), command("docker", "exec", "sauron-s1-web", "ls", "-l")).Return(want, nil)
-	c := New("docker", "s1", r, func(func(context.Context) error) {})
+	r.On("Run", t.Context(), command("docker", "exec", "sauron-s1-web", "ls", "-l")).Return(want, nil).Once()
+	c := New("docker", "s1", r, noUndo)
 	require.NoError(t, c.Start(t.Context(), "web", "alpine:3"))
 
+	// Act
 	got, err := c.Exec(t.Context(), "web", []string{"ls", "-l"})
 
+	// Assert
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 }
 
 func TestExecUnknownAlias(t *testing.T) {
-	r := &MockBasedRunner{}
-	c := New("docker", "s1", r, func(func(context.Context) error) {})
+	// Arrange
+	c := New("docker", "s1", newRunner(t), noUndo)
 
+	// Act
 	_, err := c.Exec(t.Context(), "db", []string{"ls"})
 
-	require.ErrorContains(t, err, `"db"`)
-	r.AssertNotCalled(t, "Run")
+	// Assert
+	assert.EqualError(t, err, `container: "db" is not started`)
 }
 
 func TestCleanup(t *testing.T) {
-	r := &MockBasedRunner{}
-	start := func(name string) service.Command {
-		return command("podman", "run", "-d", "--pull=always", "--quiet", "--label", "sauron.scenario=s1", "--name", name, "alpine:3")
-	}
-	r.On("Run", t.Context(), start("sauron-s1-a")).Return(service.RunResult{}, nil)
-	r.On("Run", t.Context(), start("sauron-s1-b")).Return(service.RunResult{}, nil)
+	// Arrange
+	r := newRunner(t)
+	r.On("Run", t.Context(), command("podman", startArgs("s1", "sauron-s1-a")...)).Return(service.RunResult{}, nil).Once()
+	r.On("Run", t.Context(), command("podman", startArgs("s1", "sauron-s1-b")...)).Return(service.RunResult{}, nil).Once()
 	r.On("Run", t.Context(), command("podman", "rm", "-f", "-v", "sauron-s1-b")).Return(service.RunResult{ExitCode: 1, Stderr: []byte("busy")}, nil).Once()
 	r.On("Run", t.Context(), command("podman", "rm", "-f", "-v", "sauron-s1-a")).Return(service.RunResult{}, nil).Once()
 	var undo lifecycle.Undo
@@ -164,38 +174,38 @@ func TestCleanup(t *testing.T) {
 	require.NoError(t, c.Start(t.Context(), "a", "alpine:3"))
 	require.NoError(t, c.Start(t.Context(), "b", "alpine:3"))
 
+	// Act
 	err := undo.Run(t.Context(), lifecycle.UndoOptions{})
 
-	require.ErrorContains(t, err, "busy")
-	r.AssertCalled(t, "Run", t.Context(), command("podman", "rm", "-f", "-v", "sauron-s1-a"))
+	// Assert
+	assert.ErrorContains(t, err, "busy")
 }
 
-var mockAny = mock.Anything
-
 func TestTheProviderIsPassedItsEngineVariables(t *testing.T) {
+	// Arrange
 	t.Setenv("DOCKER_HOST", "tcp://docker:2376")
 	t.Setenv("DOCKER_TLS_VERIFY", "1")
 	t.Setenv("SAURON_TOKEN", "secret")
-	env := []string{"DOCKER_HOST=tcp://docker:2376", "DOCKER_TLS_VERIFY=1"}
 	withEnv := func(binary string, args ...string) service.Command {
-		return service.Command{Path: binary, Args: args, Env: env}
+		return service.Command{Path: binary, Args: args, Env: []string{"DOCKER_HOST=tcp://docker:2376", "DOCKER_TLS_VERIFY=1"}}
 	}
-	r := &MockBasedRunner{}
+	r := newRunner(t)
 	r.On("Run", t.Context(), withEnv("docker", "run", "--rm", "--pull=always", "--quiet", "alpine:3")).Return(service.RunResult{}, nil).Once()
-	r.On("Run", t.Context(), withEnv("docker", "run", "-d", "--pull=always", "--quiet", "--label", "sauron.scenario=s1", "--name", "sauron-s1-web", "alpine:3")).Return(service.RunResult{}, nil).Once()
+	r.On("Run", t.Context(), withEnv("docker", startArgs("s1", "sauron-s1-web")...)).Return(service.RunResult{}, nil).Once()
 	r.On("Run", t.Context(), withEnv("docker", "exec", "sauron-s1-web", "ls")).Return(service.RunResult{}, nil).Once()
 	r.On("Run", t.Context(), withEnv("docker", "rm", "-f", "-v", "sauron-s1-web")).Return(service.RunResult{}, nil).Once()
 	var undo lifecycle.Undo
 	c := New("docker", "s1", r, undo.Push)
 
-	_, errRun := c.Run(t.Context(), "web", "alpine:3", nil)
+	// Act
+	_, errRun := c.Run(t.Context(), "alpine:3", nil)
 	errStart := c.Start(t.Context(), "web", "alpine:3")
 	_, errExec := c.Exec(t.Context(), "web", []string{"ls"})
 	errUndo := undo.Run(t.Context(), lifecycle.UndoOptions{})
 
+	// Assert
 	require.NoError(t, errRun)
 	require.NoError(t, errStart)
 	require.NoError(t, errExec)
 	require.NoError(t, errUndo)
-	r.AssertExpectations(t)
 }

@@ -8,13 +8,12 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
-// MockBasedContainers is the testify mock of containers.
 type MockBasedContainers struct {
 	mock.Mock
 }
 
-func (m *MockBasedContainers) Run(ctx context.Context, alias, image string, args []string) (service.RunResult, error) {
-	called := m.Called(ctx, alias, image, args)
+func (m *MockBasedContainers) Run(ctx context.Context, image string, args []string) (service.RunResult, error) {
+	called := m.Called(ctx, image, args)
 	r, _ := called.Get(0).(service.RunResult)
 	return r, called.Error(1)
 }

@@ -7,10 +7,8 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-// Resolver fills the dynamic values of a text, such as {{ .Values.version }}.
 type Resolver func(ctx context.Context, text string) (string, error)
 
-// filler fills the dynamic values of a text.
 type filler func(string) (string, error)
 
 func fillTable(t step.Table, fill filler) (step.Table, error) {

@@ -1,11 +1,9 @@
 package cmd
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,7 +18,7 @@ func TestConfigFlagsBind(t *testing.T) {
 		args      []string
 		want      configFlags
 		wantFlags []string
-		wantErr   string
+		wantMsg   string
 	}{
 		{name: "no flag changes nothing", bind: bindAll},
 		{
@@ -55,7 +53,7 @@ func TestConfigFlagsBind(t *testing.T) {
 			name:    "a flag the command does not register is unknown",
 			bind:    func(f *configFlags, set *pflag.FlagSet) { f.bindEngine(set) },
 			args:    []string{"--repository-url", "u"},
-			wantErr: "unknown flag: --repository-url",
+			wantMsg: "unknown flag: --repository-url",
 		},
 	}
 	for _, tt := range tests {
@@ -71,8 +69,8 @@ func TestConfigFlagsBind(t *testing.T) {
 			err := set.Parse(tt.args)
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)
@@ -130,21 +128,19 @@ func TestConfigFlagsRepositoryOverrides(t *testing.T) {
 }
 
 func TestLoadConfig(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "sauron.yaml")
-	require.NoError(t, os.WriteFile(file, []byte(testConfigHeader+"spec:\n  repository:\n    kind: gitlab\n    url: https://gitlab.local\n"), 0o600))
+	file := writeConfig(t, specGitLab)
 	tests := []struct {
 		name      string
 		flags     configFlags
 		needs     []config.Requirement
 		wantToken string
-		wantErr   string
+		wantMsg   string
 	}{
 		{name: "a configuration without a requirement", flags: configFlags{file: file}},
 		{name: "a requirement met by a flag, over the file", flags: configFlags{file: file, repositoryToken: "t"}, needs: []config.Requirement{config.Credentials}, wantToken: "t"},
-		{name: "a requirement the configuration does not meet", flags: configFlags{file: file}, needs: []config.Requirement{config.Credentials}, wantErr: "config: invalid: repository: a token is required"},
-		{name: "a bad override", flags: configFlags{set: []string{"no-equals"}}, wantErr: `config: override "no-equals" is not key=value`},
-		{name: "a missing file", flags: configFlags{file: filepath.Join(dir, "absent.yaml")}, wantErr: "config: read"},
+		{name: "a requirement the configuration does not meet", flags: configFlags{file: file}, needs: []config.Requirement{config.Credentials}, wantMsg: "config: invalid: repository: a token is required"},
+		{name: "a bad override", flags: configFlags{set: []string{"no-equals"}}, wantMsg: `config: override "no-equals" is not key=value`},
+		{name: "a missing file", flags: configFlags{file: filepath.Join(filepath.Dir(file), "absent.yaml")}, wantMsg: "config: read"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -152,11 +148,11 @@ func TestLoadConfig(t *testing.T) {
 			t.Setenv("SAURON_REPOSITORY_TOKEN", "")
 
 			// Act
-			cfg, err := loadConfig(&cobra.Command{}, build, tt.flags, tt.needs...)
+			cfg, err := loadConfig(build, tt.flags, tt.needs...)
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)

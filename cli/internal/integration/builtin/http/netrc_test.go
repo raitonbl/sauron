@@ -14,7 +14,7 @@ func TestParseNetrc(t *testing.T) {
 		host    string
 		want    credential
 		wantOK  bool
-		wantErr string
+		wantMsg string
 	}{
 		{
 			name:   "finds the machine",
@@ -78,25 +78,22 @@ func TestParseNetrc(t *testing.T) {
 		{
 			name:    "a machine without a name",
 			data:    "machine",
-			wantErr: `netrc: "machine" needs a value`,
+			wantMsg: `netrc: "machine" needs a value`,
 		},
 		{
 			name:    "a login without a value",
 			data:    "machine a.local login",
-			wantErr: `netrc: "login" needs a value`,
+			wantMsg: `netrc: "login" needs a value`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			data := tt.data
-
 			// Act
-			n, err := parseNetrc(data)
+			n, err := parseNetrc(tt.data)
 
 			// Assert
-			if tt.wantErr != "" {
-				require.EqualError(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				require.EqualError(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)

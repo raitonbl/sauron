@@ -9,9 +9,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
-	"github.com/spf13/afero"
 	"github.com/spf13/cobra"
 	"go.uber.org/fx"
 	"go.yaml.in/yaml/v3"
@@ -22,7 +22,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/usecase"
 )
 
-// The formats of the vocabulary.
 const (
 	formatHTML = "html"
 	formatJSON = "json"
@@ -57,7 +56,7 @@ command is interrupted.`,
 			if err := o.check(); err != nil {
 				return err
 			}
-			cfg, err := loadConfig(c, build, flags)
+			cfg, err := loadConfig(build, flags)
 			if err != nil {
 				return err
 			}
@@ -72,27 +71,21 @@ command is interrupted.`,
 	return c
 }
 
-// vocabulary executes the vocabulary use case of the fx application, the base graph
-// with the use case and opts, through vocabularyWith. The engine is not part of it:
-// no scenario runs.
+// vocabulary takes no engine: no scenario runs.
 func vocabulary(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, o vocabularyOutput, opts ...fx.Option) error {
 	opts = append(opts, usecase.NewVocabularyFxOptions())
 	return app.Execute(ctx, build, cfg, func(ctx context.Context, in struct {
 		fx.In
 		UseCase usecase.UseCase[usecase.VocabularyRequest, *usecase.VocabularyResult]
-		Fs      afero.Fs
 	}) error {
-		return vocabularyWith(ctx, out, in.UseCase, in.Fs, o)
+		return vocabularyWith(ctx, out, in.UseCase, o)
 	}, opts...)
 }
 
 // vocabularyWith executes the injected vocabulary use case and delivers the document:
 // to the file, to out, or, for an html page with no file, on the address until ctx is
 // done.
-func vocabularyWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase.VocabularyRequest, *usecase.VocabularyResult], fs afero.Fs, o vocabularyOutput) error {
-	if err := o.check(); err != nil {
-		return err
-	}
+func vocabularyWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase.VocabularyRequest, *usecase.VocabularyResult], o vocabularyOutput) error {
 	doc, err := uc.Execute(ctx, usecase.VocabularyRequest{})
 	if err != nil {
 		return err
@@ -103,7 +96,7 @@ func vocabularyWith(ctx context.Context, out io.Writer, uc usecase.UseCase[useca
 	}
 	switch {
 	case o.file != "":
-		if err := afero.WriteFile(fs, o.file, b.Bytes(), 0o644); err != nil {
+		if err := os.WriteFile(o.file, b.Bytes(), 0o644); err != nil {
 			return fmt.Errorf("write %s: %w", o.file, err)
 		}
 	case o.format == formatHTML:
@@ -116,7 +109,6 @@ func vocabularyWith(ctx context.Context, out io.Writer, uc usecase.UseCase[useca
 	return nil
 }
 
-// encode writes doc to w in format.
 func encode(w io.Writer, format string, doc *usecase.VocabularyResult) error {
 	switch format {
 	case formatJSON:
@@ -135,10 +127,12 @@ func encode(w io.Writer, format string, doc *usecase.VocabularyResult) error {
 		if err := enc.Close(); err != nil {
 			return fmt.Errorf("encode vocabulary: %w", err)
 		}
-	default:
+	case formatHTML:
 		if err := web.Render(w, doc); err != nil {
 			return fmt.Errorf("render vocabulary: %w", err)
 		}
+	default:
+		return unknownFormat(format)
 	}
 	return nil
 }
@@ -181,8 +175,6 @@ func serve(ctx context.Context, out io.Writer, addr string, page []byte) error {
 	return nil
 }
 
-// vocabularyOutput is how the vocabulary leaves the command: in format, to file when
-// given, else to the output, or, for html, served on addr.
 type vocabularyOutput struct {
 	format string
 	addr   string
@@ -194,6 +186,10 @@ func (o vocabularyOutput) check() error {
 	case formatHTML, formatJSON, formatYAML:
 		return nil
 	default:
-		return fmt.Errorf("unknown format %q: use %s, %s or %s", o.format, formatHTML, formatJSON, formatYAML)
+		return unknownFormat(o.format)
 	}
+}
+
+func unknownFormat(format string) error {
+	return fmt.Errorf("unknown format %q: use %s, %s or %s", format, formatHTML, formatJSON, formatYAML)
 }

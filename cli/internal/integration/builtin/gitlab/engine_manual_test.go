@@ -2,7 +2,6 @@ package gitlab
 
 import (
 	"encoding/json"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -31,22 +30,21 @@ func expectManualJobs(tc *gltest.TestClient, body string, err error) {
 }
 
 func TestEngineManualJobs(t *testing.T) {
-	errDown := errors.New("connection refused")
 	tests := []struct {
-		name        string
-		body        string
-		err         error
-		want        map[string]bool
-		wantErr     error
-		wantMessage string
+		name    string
+		body    string
+		err     error
+		want    map[string]bool
+		wantErr error
+		wantMsg string
 	}{
 		{
 			name: "jobs and whether they are manual",
 			body: `{"data":{"project":{"pipeline":{"jobs":{"nodes":[{"name":"build","manualJob":false},{"name":"deploy","manualJob":true}]}}}}}`,
 			want: map[string]bool{"build": false, "deploy": true},
 		},
-		{name: "GitLab cannot be reached", err: errDown, wantErr: errDown},
-		{name: "the query fails", body: `{"errors":[{"message":"bad field"},{"message":"bad arg"}]}`, wantErr: ErrGraphQL, wantMessage: "bad field; bad arg"},
+		{name: "GitLab cannot be reached", err: errBoom, wantErr: errBoom},
+		{name: "the query fails", body: `{"errors":[{"message":"bad field"},{"message":"bad arg"}]}`, wantErr: ErrGraphQL, wantMsg: "bad field; bad arg"},
 		{name: "no such pipeline", body: `{"data":{"project":{"pipeline":null}}}`, wantErr: gl.ErrNotFound},
 		{name: "no such project", body: `{"data":{"project":null}}`, wantErr: gl.ErrNotFound},
 	}
@@ -61,8 +59,8 @@ func TestEngineManualJobs(t *testing.T) {
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
-			if tt.wantMessage != "" {
-				require.ErrorContains(t, err, tt.wantMessage)
+			if tt.wantMsg != "" {
+				require.ErrorContains(t, err, tt.wantMsg)
 			}
 			assert.Equal(t, tt.want, got)
 		})

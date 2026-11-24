@@ -12,7 +12,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 )
 
-// host carries out the repository sentences' calls on GitLab, for the worktree. It is
 // also a lifecycle.WorktreeStater: each staged file is created or updated, an update guarded by
 // the commit the file was last changed in, so GitLab rejects the commit if someone
 // changes the file in between.
@@ -33,14 +32,14 @@ func (h host) BranchExists(ctx context.Context, name string) (bool, error) {
 	case errors.Is(err, gl.ErrNotFound):
 		return false, nil
 	default:
-		return false, fmt.Errorf("gitlab: branch %q: %w", name, err)
+		return false, fmt.Errorf(providerName+": branch %q: %w", name, err)
 	}
 }
 
 func (h host) MergeRequest(ctx context.Context, id int64) (lifecycle.MergeRequest, error) {
 	mr, _, err := h.r.client.MergeRequests.GetMergeRequest(h.r.state.project.ID, id, nil, gl.WithContext(ctx))
 	if err != nil {
-		return lifecycle.MergeRequest{}, fmt.Errorf("gitlab: merge request !%d: %w", id, err)
+		return lifecycle.MergeRequest{}, fmt.Errorf(providerName+": merge request !%d: %w", id, err)
 	}
 	return toMergeRequest(mr), nil
 }
@@ -53,18 +52,17 @@ func (h host) OpenMergeRequest(ctx context.Context, source, target string) (life
 	}
 	mr, _, err := h.r.client.MergeRequests.CreateMergeRequest(h.r.state.project.ID, opts, gl.WithContext(ctx))
 	if err != nil {
-		return lifecycle.MergeRequest{}, fmt.Errorf("gitlab: merge request from %q into %q: %w", source, target, err)
+		return lifecycle.MergeRequest{}, fmt.Errorf(providerName+": merge request from %q into %q: %w", source, target, err)
 	}
 	h.r.state.undo.PushMergeRequest(h.closeMergeRequest(h.r.state.project.ID, mr.IID))
 	return toMergeRequest(mr), nil
 }
 
-// closeMergeRequest is the undo of opening merge request iid.
 func (h host) closeMergeRequest(project, iid int64) func(context.Context) error {
 	return func(ctx context.Context) error {
 		opts := &gl.UpdateMergeRequestOptions{StateEvent: new("close")}
 		if _, _, err := h.r.client.MergeRequests.UpdateMergeRequest(project, iid, opts, gl.WithContext(ctx)); err != nil {
-			return fmt.Errorf("gitlab: close merge request !%d: %w", iid, err)
+			return fmt.Errorf(providerName+": close merge request !%d: %w", iid, err)
 		}
 		return nil
 	}
@@ -93,7 +91,7 @@ func (h host) Stat(ctx context.Context, path, ref string) (lifecycle.File, error
 	case errors.Is(err, gl.ErrNotFound):
 		return lifecycle.File{}, nil
 	case err != nil:
-		return lifecycle.File{}, fmt.Errorf("gitlab: file %q on %q: %w", path, ref, err)
+		return lifecycle.File{}, fmt.Errorf(providerName+": file %q on %q: %w", path, ref, err)
 	default:
 		return lifecycle.File{Exists: true, Version: f.LastCommitID}, nil
 	}
@@ -107,7 +105,7 @@ func (h host) Commit(ctx context.Context, branch, start string, changes []lifecy
 	}
 	c, _, err := h.r.client.Commits.CreateCommit(project, opts, gl.WithContext(ctx))
 	if err != nil {
-		return lifecycle.Commit{}, fmt.Errorf("gitlab: commit to %q: %w", branch, err)
+		return lifecycle.Commit{}, fmt.Errorf(providerName+": commit to %q: %w", branch, err)
 	}
 	// A commit on an existing branch has no undo: its history is never rewritten.
 	if start != "" {
@@ -116,11 +114,10 @@ func (h host) Commit(ctx context.Context, branch, start string, changes []lifecy
 	return lifecycle.Commit{SHA: c.ID, At: timeOf(c.CreatedAt)}, nil
 }
 
-// deleteBranch is the undo of creating branch.
 func (h host) deleteBranch(project int64, branch string) func(context.Context) error {
 	return func(ctx context.Context) error {
 		if _, err := h.r.client.Branches.DeleteBranch(project, branch, gl.WithContext(ctx)); err != nil {
-			return fmt.Errorf("gitlab: delete branch %q: %w", branch, err)
+			return fmt.Errorf(providerName+": delete branch %q: %w", branch, err)
 		}
 		return nil
 	}
@@ -143,7 +140,6 @@ func toActions(changes []lifecycle.Change) []*gl.CommitActionOptions {
 	return actions
 }
 
-// toMergeRequest returns the worktree's view of mr.
 func toMergeRequest(mr *gl.MergeRequest) lifecycle.MergeRequest {
 	return lifecycle.MergeRequest{
 		ID:           mr.IID,

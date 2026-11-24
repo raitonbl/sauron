@@ -7,10 +7,8 @@ import (
 	"slices"
 )
 
-// Requirement is what a command needs of a loaded Configuration beyond its structure.
 type Requirement func(Configuration) error
 
-// Require checks every requirement and reports all the failures at once.
 func (c Configuration) Require(needs ...Requirement) error {
 	var errs []error
 	for _, need := range needs {
@@ -22,8 +20,7 @@ func (c Configuration) Require(needs ...Requirement) error {
 	return nil
 }
 
-// Credentials requires the token of the repository, when the configuration names one, and
-// the secrets of every HTTP server. An engine's token is optional: its server may not ask for one.
+// Credentials leaves out an engine's token: its server may not ask for one.
 func Credentials(c Configuration) error {
 	var errs []error
 	if c.Repository.IsSet() && c.Repository.Token == "" {

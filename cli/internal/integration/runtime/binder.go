@@ -8,25 +8,21 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-// Binder binds declarations to functions, filling their values with its Resolver
-// before converting them.
 type Binder struct {
 	resolve  Resolver
-	begin    func() error
+	begin    func()
 	end      func()
 	decoders map[decoderKey]decodeFunc
 }
 
-// Option configures a Binder.
 type Option func(*Binder)
 
-// WithStepScope runs begin when a step starts, before its values are filled, and end
-// once the step's function returns, whatever happened. A step whose begin fails fails.
-func WithStepScope(begin func() error, end func()) Option {
+// end runs whatever happened.
+func WithStepScope(begin, end func()) Option {
 	return func(b *Binder) { b.begin, b.end = begin, end }
 }
 
-// NewBinder returns a Binder that fills values with resolve; nil leaves them as written.
+// A nil resolve leaves values as written.
 func NewBinder(resolve Resolver, opts ...Option) *Binder {
 	b := &Binder{resolve: resolve}
 	for _, opt := range opts {
@@ -35,19 +31,12 @@ func NewBinder(resolve Resolver, opts ...Option) *Binder {
 	return b
 }
 
-// Invoker is what a bound step calls with its values, once filled and converted:
-// Method adapts a typed function, InvokerFunc takes the values as they are.
 type Invoker interface {
-	// compile checks the Invoker can take d's values, with b's decoders, and returns
-	// the call a step of d makes.
 	compile(d Declaration, b *Binder) (invocation, error)
 }
 
-// invocation calls what an Invoker adapts with a step's values, and returns the
-// context the step returns.
 type invocation func(ctx context.Context, values []any) (context.Context, error)
 
-// InvokerFunc is an Invoker that takes a step's values as the declaration gives them.
 type InvokerFunc func(ctx context.Context, values []any) error
 
 func (f InvokerFunc) compile(Declaration, *Binder) (invocation, error) {
@@ -56,9 +45,8 @@ func (f InvokerFunc) compile(Declaration, *Binder) (invocation, error) {
 	}, nil
 }
 
-// Method is the Invoker of fn, which takes a context, one parameter per value that
-// expression.Expression.Accepts allows, and returns an error or (context.Context,
-// error). Each value is decoded (WithDecoder) or converted to fn's parameter.
+// fn takes a context, one parameter per value that expression.Expression.Accepts
+// allows, and returns an error or (context.Context, error).
 func Method(fn any) Invoker {
 	return method{fn: reflect.ValueOf(fn)}
 }
@@ -90,9 +78,6 @@ func (m method) compile(d Declaration, b *Binder) (invocation, error) {
 	}, nil
 }
 
-// StepFunc returns a step function for godog of d's step type that fills and converts
-// each value and calls inv with them, inside the step scope. It fails when inv cannot
-// take d's values.
 func (b *Binder) StepFunc(d Declaration, inv Invoker) (any, error) {
 	call, err := inv.compile(d, b)
 	if err != nil {
@@ -101,9 +86,7 @@ func (b *Binder) StepFunc(d Declaration, inv Invoker) (any, error) {
 	return reflect.MakeFunc(stepType(d), func(in []reflect.Value) []reflect.Value {
 		ctx := in[0].Interface().(context.Context) //nolint:forcetypeassert // godog passes a context first
 		if b.begin != nil {
-			if err := b.begin(); err != nil {
-				return []reflect.Value{in[0], errorValue(err)}
-			}
+			b.begin()
 		}
 		if b.end != nil {
 			defer b.end()
@@ -117,8 +100,6 @@ func (b *Binder) StepFunc(d Declaration, inv Invoker) (any, error) {
 	}).Interface(), nil
 }
 
-// check checks fn can take d's values, and returns the decoder of each value, nil
-// where it is converted instead.
 func (b *Binder) check(d Declaration, fn reflect.Type) ([]decodeFunc, error) {
 	if fn.Kind() != reflect.Func || fn.NumIn() == 0 || fn.In(0) != typeOfContext {
 		return nil, fmt.Errorf("runtime: %q: %v does not take a context first", d.Text, fn)
@@ -132,7 +113,6 @@ func (b *Binder) check(d Declaration, fn reflect.Type) ([]decodeFunc, error) {
 	return decoders, d.Accepts(params)
 }
 
-// argsOf decodes or converts each of vs, d's values, to fn's parameter.
 func argsOf(d Declaration, fn reflect.Type, vs []any, decoders []decodeFunc) ([]reflect.Value, error) {
 	out := make([]reflect.Value, len(vs))
 	for i, v := range vs {

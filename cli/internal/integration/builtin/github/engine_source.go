@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,9 +12,13 @@ import (
 
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
 )
 
-// source reads a workflow run and its jobs from GitHub, for expect.Expectations.
+// ErrNoDeployment is returned when a job waits but its run has no deployment the
+// token can approve.
+var ErrNoDeployment = errors.New(providerName + ": the job waits, but its run has no pending deployment to approve")
+
 type source struct {
 	e *CI
 }
@@ -21,77 +26,66 @@ type source struct {
 func (s source) Run(ctx context.Context, run int64) (expect.Run, error) {
 	r, _, err := s.e.client.Actions.GetWorkflowRunByID(ctx, s.e.state.owner, s.e.state.name, run)
 	if err != nil {
-		return expect.Run{}, fmt.Errorf("github: run %d: %w", run, err)
+		return expect.Run{}, fmt.Errorf(providerName+": run %d: %w", run, err)
 	}
 	return toRun(r), nil
 }
 
-// Jobs reads the jobs of the run's latest attempt. GitHub says a job is manual only
-// while it waits on an approval, so withStart changes nothing.
+// GitHub says a job is manual only while it waits on an approval, so withStart changes nothing.
 func (s source) Jobs(ctx context.Context, run int64, _ bool) ([]expect.Job, error) {
-	opts := &gh.ListWorkflowJobsOptions{Filter: "latest", PerPage: 100}
-	var jobs []expect.Job
-	for {
-		page, resp, err := s.e.client.Actions.ListWorkflowJobs(ctx, s.e.state.owner, s.e.state.name, run, opts)
-		if err != nil {
-			return nil, fmt.Errorf("github: jobs of run %d: %w", run, err)
-		}
-		for _, j := range page.Jobs {
-			jobs = append(jobs, toJob(j))
-		}
-		if resp == nil || resp.NextPage == 0 {
-			return jobs, nil
-		}
-		opts.Page = resp.NextPage
+	opts := &gh.ListWorkflowJobsOptions{Filter: "latest", ListOptions: gh.ListOptions{PerPage: 100}}
+	native, err := collect(s.e.client.Actions.ListWorkflowJobsIter(ctx, s.e.state.owner, s.e.state.name, run, opts))
+	if err != nil {
+		return nil, fmt.Errorf(providerName+": jobs of run %d: %w", run, err)
 	}
+	jobs := make([]expect.Job, len(native))
+	for i, j := range native {
+		jobs[i] = toJob(j)
+	}
+	return jobs, nil
 }
 
-// Log reads a job's log. GitHub serves it from a redirect once the job has finished;
-// before that there is none, and the log reads as empty.
-func (s source) Log(ctx context.Context, _ int64, j expect.Job) (string, error) {
+// GitHub serves a log from a redirect; a log it does not have reads as empty.
+func (s source) Log(ctx context.Context, _ int64, j expect.Job, w io.Writer) error {
 	u, resp, err := s.e.client.Actions.GetWorkflowJobLogs(ctx, s.e.state.owner, s.e.state.name, j.ID, 2)
 	if isNotFound(resp, err) {
-		return "", nil
+		return nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("github: log of job %s: %w", j.Name, err)
+		return fmt.Errorf(providerName+": log of job %s: %w", j.Name, err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return "", fmt.Errorf("github: log of job %s: %w", j.Name, err)
+		return fmt.Errorf(providerName+": log of job %s: %w", j.Name, workspace.Redact(err))
 	}
 	res, err := s.e.client.Client().Do(req)
 	if err != nil {
-		return "", fmt.Errorf("github: log of job %s: %w", j.Name, err)
+		return fmt.Errorf(providerName+": log of job %s: %w", j.Name, workspace.Redact(err))
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("github: log of job %s: %s", j.Name, res.Status)
+		return fmt.Errorf(providerName+": log of job %s: %s", j.Name, res.Status)
 	}
-	b, err := io.ReadAll(res.Body)
-	if err != nil {
-		return "", fmt.Errorf("github: log of job %s: %w", j.Name, err)
+	if _, err := io.Copy(w, res.Body); err != nil {
+		return fmt.Errorf(providerName+": log of job %s: %w", j.Name, err)
 	}
-	return string(b), nil
+	return nil
 }
 
 func (source) Match(ref, name string) bool {
 	return matchesRef(ref, name)
 }
 
-// matchesRef reports whether a job reference names the GitHub job called name.
-//
 // "unit-test" names the job, or every member of a matrix job: GitHub names them
 // "unit-test (linux, 18)". "unit-test[linux, 18]" names one member.
 func matchesRef(ref, name string) bool {
-	if i := strings.IndexByte(ref, '['); i > 0 && strings.HasSuffix(ref, "]") {
-		return name == ref[:i]+" ("+ref[i+1:len(ref)-1]+")"
+	if base, values, ok := expect.ParseJobRef(ref); ok {
+		return name == base+" ("+values+")"
 	}
 	return name == ref || strings.HasPrefix(name, ref+" (")
 }
 
-// toRun reads a GitHub run in the model. Its duration, once completed, runs from the
-// start of its latest attempt to its last update.
+// Its duration, once completed, runs from the start of its latest attempt to its last update.
 func toRun(r *gh.WorkflowRun) expect.Run {
 	st, err := toStatus(r.GetStatus(), r.GetConclusion())
 	run := expect.Run{Status: st, StatusErr: err}
@@ -101,9 +95,8 @@ func toRun(r *gh.WorkflowRun) expect.Run {
 	return run
 }
 
-// toJob reads a GitHub job in the model. GitHub stamps a job that has not run yet with
-// a start time; it is dropped, so `runs after` reads only real starts. A waiting job
-// starts MANUAL; how any other job starts is not known.
+// GitHub stamps a job that has not run yet with a start time; it is dropped, so `runs after`
+// reads only real starts. A waiting job starts MANUAL; how any other job starts is not known.
 func toJob(j *gh.WorkflowJob) expect.Job {
 	st, err := toStatus(j.GetStatus(), j.GetConclusion())
 	job := expect.Job{ID: j.GetID(), Name: j.GetName(), Status: st, StatusErr: err}
@@ -129,7 +122,7 @@ func (s source) Trigger(ctx context.Context, run int64, _ []expect.Job, _ []serv
 	owner, name := s.e.state.owner, s.e.state.name
 	pending, _, err := s.e.client.Actions.GetPendingDeployments(ctx, owner, name, run)
 	if err != nil {
-		return fmt.Errorf("github: pending deployments of run %d: %w", run, err)
+		return fmt.Errorf(providerName+": pending deployments of run %d: %w", run, err)
 	}
 	var envs []int64
 	for _, d := range pending {
@@ -142,7 +135,7 @@ func (s source) Trigger(ctx context.Context, run int64, _ []expect.Job, _ []serv
 	}
 	body := gh.PendingDeploymentsRequest{EnvironmentIDs: envs, State: "approved", Comment: "Approved by a Sauron scenario"}
 	if _, _, err := s.e.client.Actions.PendingDeployments(ctx, owner, name, run, body); err != nil {
-		return fmt.Errorf("github: approve the deployments of run %d: %w", run, err)
+		return fmt.Errorf(providerName+": approve the deployments of run %d: %w", run, err)
 	}
 	return nil
 }

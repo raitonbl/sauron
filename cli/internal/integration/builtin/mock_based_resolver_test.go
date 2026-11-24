@@ -8,7 +8,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
-// MockBasedResolver is the testify mock of resolver.
 type MockBasedResolver struct {
 	mock.Mock
 }

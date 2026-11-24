@@ -12,64 +12,34 @@ import (
 )
 
 var (
-	// errNoChanges is returned by a committing action with nothing staged: a commit
-	// must contain at least one file change, and a new branch needs one to differ
-	// from its base.
-	errNoChanges = errors.New("no file change is staged")
-	// errSecondCommit is returned by a second committing action: a scenario makes at
-	// most one commit.
-	errSecondCommit = errors.New("the scenario has already made its commit")
-	// errMergeRequestExists is returned when the scenario opens a merge request while
-	// the context already names one.
-	errMergeRequestExists = errors.New("the context already names a merge request")
-	// errMergeRequestNotOpen is returned when the merge request the context names is
-	// not open.
+	// A new branch needs a change to differ from its base.
+	errNoChanges           = errors.New("no file change is staged")
+	errSecondCommit        = errors.New("the scenario has already made its commit")
+	errMergeRequestExists  = errors.New("the context already names a merge request")
 	errMergeRequestNotOpen = errors.New("the merge request is not open")
-	// ErrNoBranch is returned by an action that needs the branch the scenario works on
-	// when the context names neither a branch nor a merge request.
-	ErrNoBranch = errors.New("no branch: the context names neither a branch nor a merge request")
-	// errBranchNamed is returned when the context names the branch a second time.
-	errBranchNamed = errors.New("the context already names the branch")
-	// errBranchMissing is returned when the branch the context names does not exist.
-	errBranchMissing = errors.New("the branch does not exist")
-	// errBranchExists is returned when a new branch already exists.
-	errBranchExists = errors.New("the new branch already exists")
-	// ErrBranchNotCreated is returned when a workflow is started on a new branch that no
-	// commit or merge request has created yet.
-	ErrBranchNotCreated = errors.New("the new branch is not created yet: a commit or a merge request creates it")
-	// errUnknownEcosystem is returned when a staging sentence names an ecosystem no
-	// editor sets.
-	errUnknownEcosystem = errors.New("unknown ecosystem")
-	// ErrNotAFile is returned by a WorktreeHost's Read when path is not a file, such as a
-	// directory.
-	ErrNotAFile = errors.New("not a file")
+	ErrNoBranch            = errors.New("no branch: the context names neither a branch nor a merge request")
+	errBranchNamed         = errors.New("the context already names the branch")
+	errBranchMissing       = errors.New("the branch does not exist")
+	errBranchExists        = errors.New("the new branch already exists")
+	ErrBranchNotCreated    = errors.New("the new branch is not created yet: a commit or a merge request creates it")
+	ErrNotAFile            = errors.New("not a file")
 	// ErrFileNotFound is wrapped by a WorktreeHost's Read when the host answers that the
 	// file does not exist, and by no other failure.
 	ErrFileNotFound = errors.New("file not found")
 )
 
-// CommitMessage is the message of the commit a scenario makes.
 const CommitMessage = "test: change made by a Sauron scenario"
 
-// MergeRequestTitle returns the title of the merge request a scenario opens from source
-// into target.
 func MergeRequestTitle(source, target string) string {
 	return "Sauron: " + source + " into " + target
 }
 
-// WorktreeHost is what a provider does on its Git host, for Worktree. Its errors carry the
-// provider's prefix.
+// The errors of a WorktreeHost carry the provider's prefix.
 type WorktreeHost interface {
-	// Require fails when the scenario has not named the project yet.
 	Require() error
-	// BranchExists reports whether the branch name exists.
 	BranchExists(ctx context.Context, name string) (bool, error)
-	// MergeRequest reads the merge request id.
 	MergeRequest(ctx context.Context, id int64) (MergeRequest, error)
-	// OpenMergeRequest opens a merge request from source into target.
 	OpenMergeRequest(ctx context.Context, source, target string) (MergeRequest, error)
-	// Read reads the file at path on ref, with its content. A file that does not exist
-	// wraps ErrFileNotFound.
 	Read(ctx context.Context, path, ref string) (File, error)
 	// Commit makes one commit of changes on branch. When start is not empty, branch is
 	// new: the host creates it from start with the commit.
@@ -85,9 +55,7 @@ type WorktreeStater interface {
 	Stat(ctx context.Context, path, ref string) (File, error)
 }
 
-// File is a file on a branch, as a host reads it.
 type File struct {
-	// Exists reports whether the file exists.
 	Exists bool
 	// Content is the file's content; empty for Stat.
 	Content string
@@ -107,77 +75,58 @@ type Change struct {
 	Version string
 }
 
-// MergeRequest is a merge request (a pull request on GitHub), as a host reads it.
 type MergeRequest struct {
 	// ID is what the language names it by: GitLab's IID, GitHub's number.
-	ID int64
-	// URL is its web page.
-	URL string
-	// SourceBranch is the branch it merges from.
+	ID           int64
+	URL          string
 	SourceBranch string
-	// Open reports whether it is open; State is the host's word for its state.
-	Open  bool
-	State string
+	Open         bool
+	State        string
 	// SHA is its head commit, and At when it was opened, by the host's clock; read on
 	// an opening.
 	SHA string
 	At  time.Time
 }
 
-// Commit is the commit a host made.
 type Commit struct {
 	SHA string
 	// At is when the host made it, by its clock.
 	At time.Time
 }
 
-// WorktreeConfig is how a provider's Worktree reports errors.
-type WorktreeConfig struct {
-	// Prefix names the provider in errors.
-	Prefix string
-}
-
-// Worktree implements the repository sentences of service.Repository but Project,
-// which reads the provider's own project. A provider's Repository embeds it. It
-// holds one scenario's state, so a scenario gets a new value.
+// A provider's Repository embeds Worktree, which holds one scenario's state, so a scenario
+// gets a new value.
 type Worktree struct {
 	host   WorktreeHost
 	shared service.RepositoryState
-	cfg    WorktreeConfig
-	// branch is the branch the context named; nil when it named none.
+	prefix string
 	branch *branch
 	// mergeRequest is "the merge request": the one the context named or the scenario
 	// opened. Nil until one of them runs.
 	mergeRequest *MergeRequest
 	changes      []Change
-	// committed is set once the scenario made its commit: it makes at most one.
-	committed bool
+	committed    bool
 }
 
 func (mr MergeRequest) ref() step.MergeRequest {
 	return step.MergeRequest{ID: mr.ID, URL: mr.URL}
 }
 
-// NewWorktree returns the Worktree of one scenario on host, recording Git refs in shared.
-func NewWorktree(host WorktreeHost, shared service.RepositoryState, cfg WorktreeConfig) *Worktree {
-	return &Worktree{host: host, shared: shared, cfg: cfg}
+func NewWorktree(prefix string, host WorktreeHost, shared service.RepositoryState) *Worktree {
+	return &Worktree{prefix: prefix, host: host, shared: shared}
 }
 
-// branch is the branch a scenario works on.
 type branch struct {
 	name string
 	// base is the branch a new branch is created from; empty once the branch exists.
-	base string
-	// mergeRequest is set when the branch is the source branch of the merge request.
+	base         string
 	mergeRequest bool
 }
 
-// isNew reports whether the branch is still to be created.
 func (b branch) isNew() bool {
 	return b.base != ""
 }
 
-// readRef is where the branch's files are read from: its base while it is new.
 func (b branch) readRef() string {
 	if b.isNew() {
 		return b.base
@@ -185,8 +134,8 @@ func (b branch) readRef() string {
 	return b.name
 }
 
-// RequireBranchCreated fails with ErrBranchNotCreated while the new branch the
-// context named is still to be created: an engine cannot start on it.
+// RequireBranchCreated fails with ErrBranchNotCreated while the new branch is still to be
+// created: an engine cannot start on it.
 func (w *Worktree) RequireBranchCreated() error {
 	if w.branch != nil && w.branch.isNew() {
 		return w.errorf(ErrBranchNotCreated, "%q", w.branch.name)
@@ -194,26 +143,22 @@ func (w *Worktree) RequireBranchCreated() error {
 	return nil
 }
 
-// errorf returns sentinel with the provider's prefix and what format says.
 func (w *Worktree) errorf(sentinel error, format string, args ...any) error {
-	return fmt.Errorf("%s: %w: %s", w.cfg.Prefix, sentinel, fmt.Sprintf(format, args...))
+	return fmt.Errorf("%s: %w: %s", w.prefix, sentinel, fmt.Sprintf(format, args...))
 }
 
-// fail returns sentinel with the provider's prefix.
 func (w *Worktree) fail(sentinel error) error {
-	return fmt.Errorf("%s: %w", w.cfg.Prefix, sentinel)
+	return fmt.Errorf("%s: %w", w.prefix, sentinel)
 }
 
-// MergeRequestIsOpen implements `And the merge request {int} is open`: the scenario
-// works on an existing merge request, and fails if it is not open. With no branch
-// named, its source branch is the branch the scenario works on.
+// Fails if the merge request is not open. With no branch named, its source branch is the branch the scenario works on.
 func (w *Worktree) MergeRequestIsOpen(ctx context.Context, id int) (context.Context, error) {
 	if err := w.host.Require(); err != nil {
-		return ctx, err //nolint:wrapcheck // the host's own error, already prefixed
+		return ctx, err
 	}
 	mr, err := w.host.MergeRequest(ctx, int64(id))
 	if err != nil {
-		return ctx, err //nolint:wrapcheck // the host's own error, already prefixed
+		return ctx, err
 	}
 	if !mr.Open {
 		return ctx, w.errorf(errMergeRequestNotOpen, "%d is %s", id, mr.State)
@@ -225,15 +170,14 @@ func (w *Worktree) MergeRequestIsOpen(ctx context.Context, id int) (context.Cont
 	return ctx, w.record(step.GitRef{Branch: mr.SourceBranch, MergeRequest: mr.ref()})
 }
 
-// Branch implements `And the branch "{string}"`: the scenario works on an existing
-// branch, in place. Commits stay in its history; it is never deleted.
+// The branch is used in place; commits stay in its history and it is never deleted.
 func (w *Worktree) Branch(ctx context.Context, name string) (context.Context, error) {
 	if err := w.beforeBranch(); err != nil {
 		return ctx, err
 	}
 	exists, err := w.host.BranchExists(ctx, name)
 	if err != nil {
-		return ctx, err //nolint:wrapcheck // the host's own error, already prefixed
+		return ctx, err
 	}
 	if !exists {
 		return ctx, w.errorf(errBranchMissing, "%q", name)
@@ -242,8 +186,7 @@ func (w *Worktree) Branch(ctx context.Context, name string) (context.Context, er
 	return ctx, w.record(step.GitRef{Branch: name})
 }
 
-// NewBranch implements `And a new branch "{string}" based on "{string}"`. The branch is
-// created lazily, by the commit or merge request that needs it, and removed by
+// The branch is created lazily, by the commit or merge request that needs it, and removed by
 // cleanup. Files are read from base until then, and no Git ref is recorded: an engine
 // cannot start on a branch that does not exist.
 func (w *Worktree) NewBranch(ctx context.Context, name, base string) (context.Context, error) {
@@ -254,22 +197,19 @@ func (w *Worktree) NewBranch(ctx context.Context, name, base string) (context.Co
 	return ctx, nil
 }
 
-// NewBranchMatching implements `And a new branch matching "{glob}" based on
-// "{string}"`: a new branch named from the glob.
 func (w *Worktree) NewBranchMatching(ctx context.Context, glob step.Glob, base string) (context.Context, error) {
 	name, err := branchName(glob)
 	if err != nil {
-		return ctx, fmt.Errorf("%s: %w", w.cfg.Prefix, err)
+		return ctx, fmt.Errorf("%s: %w", w.prefix, err)
 	}
 	return w.NewBranch(ctx, name, base)
 }
 
-// CommitIsPushed implements `When a commit is pushed`: the staged changes go to the
-// branch the scenario works on. With no branch named, that is the source branch of
-// the merge request, and the event is a merge request event; otherwise a push.
+// With no branch named, the commit goes to the source branch of the merge request and the event
+// is a merge request event; otherwise a push.
 func (w *Worktree) CommitIsPushed(ctx context.Context) (context.Context, error) {
 	if err := w.host.Require(); err != nil {
-		return ctx, err //nolint:wrapcheck // the host's own error, already prefixed
+		return ctx, err
 	}
 	b, err := w.workingBranch()
 	if err != nil {
@@ -286,10 +226,9 @@ func (w *Worktree) CommitIsPushed(ctx context.Context) (context.Context, error) 
 	return ctx, w.record(ref)
 }
 
-// MergeRequestIsOpenedInto implements `When a merge request is opened into
-// "{string}"`, from the branch the scenario works on. Staged changes are committed
-// first; a new branch needs them, since it would not differ from its base. With none,
-// on an existing branch, the merge request is opened in place on its last commit.
+// Staged changes are committed first; a new branch needs them, since it would not differ
+// from its base. With none, on an existing branch, the merge request is opened in place on its
+// last commit.
 func (w *Worktree) MergeRequestIsOpenedInto(ctx context.Context, into string) (context.Context, error) {
 	if err := w.beforeOpening(); err != nil {
 		return ctx, err
@@ -305,14 +244,12 @@ func (w *Worktree) MergeRequestIsOpenedInto(ctx context.Context, into string) (c
 	}
 	mr, err := w.host.OpenMergeRequest(ctx, b.name, into)
 	if err != nil {
-		return ctx, err //nolint:wrapcheck // the host's own error, already prefixed
+		return ctx, err
 	}
 	w.mergeRequest = &mr
 	return ctx, w.record(step.GitRef{Branch: b.name, SHA: mr.SHA, MergeRequest: mr.ref(), Event: step.EventMergeRequest, At: mr.At})
 }
 
-// workingBranch returns the branch the scenario works on: the one the context named,
-// or the source branch of the merge request.
 func (w *Worktree) workingBranch() (branch, error) {
 	switch {
 	case w.branch != nil:
@@ -324,11 +261,9 @@ func (w *Worktree) workingBranch() (branch, error) {
 	}
 }
 
-// beforeBranch checks the context can name a branch: once, and not besides a merge
-// request, whose source branch is the branch.
 func (w *Worktree) beforeBranch() error {
 	if err := w.host.Require(); err != nil {
-		return err //nolint:wrapcheck // the host's own error, already prefixed
+		return err
 	}
 	switch {
 	case w.branch != nil:
@@ -340,10 +275,9 @@ func (w *Worktree) beforeBranch() error {
 	}
 }
 
-// beforeOpening checks a merge request can be opened.
 func (w *Worktree) beforeOpening() error {
 	if err := w.host.Require(); err != nil {
-		return err //nolint:wrapcheck // the host's own error, already prefixed
+		return err
 	}
 	if w.mergeRequest != nil {
 		return w.errorf(errMergeRequestExists, "%d", w.mergeRequest.ID)
@@ -364,7 +298,7 @@ func (w *Worktree) commitTo(ctx context.Context, b branch) (Commit, error) {
 	if b.isNew() {
 		exists, err := w.host.BranchExists(ctx, b.name)
 		if err != nil {
-			return Commit{}, err //nolint:wrapcheck // the host's own error, already prefixed
+			return Commit{}, err
 		}
 		if exists {
 			return Commit{}, w.errorf(errBranchExists, "%q", b.name)
@@ -372,7 +306,7 @@ func (w *Worktree) commitTo(ctx context.Context, b branch) (Commit, error) {
 	}
 	c, err := w.host.Commit(ctx, b.name, b.base, slices.Clone(w.changes))
 	if err != nil {
-		return Commit{}, err //nolint:wrapcheck // the host's own error, already prefixed
+		return Commit{}, err
 	}
 	w.changes, w.committed = nil, true
 	if b.isNew() {
@@ -381,10 +315,9 @@ func (w *Worktree) commitTo(ctx context.Context, b branch) (Commit, error) {
 	return c, nil
 }
 
-// record writes what the repository worked on to the scenario's shared state.
 func (w *Worktree) record(ref step.GitRef) error {
 	if err := w.shared.WithGitRef(ref); err != nil {
-		return fmt.Errorf("%s: record the Git ref: %w", w.cfg.Prefix, err)
+		return fmt.Errorf("%s: record the Git ref: %w", w.prefix, err)
 	}
 	return nil
 }

@@ -1,6 +1,4 @@
-// Package process runs the programs of a scenario's runs: stdin closed, only the
-// allowlisted environment, each output stream capped, and the process group stopped
-// when the ctx ends.
+// Package process runs a scenario's programs with stdin closed, capped output and an allowlisted environment.
 package process
 
 import (
@@ -50,8 +48,8 @@ func New(cfg config.Commands, envPrefix string) *Runner {
 func (r *Runner) Run(ctx context.Context, cmd service.Command) (service.RunResult, error) {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	stdout := &capped{stream: "output", max: r.maxOutput, stop: stop}
-	stderr := &capped{stream: "error output", max: r.maxOutput, stop: stop}
+	stdout := &cappedOutput{stream: "output", max: r.maxOutput, stop: stop}
+	stderr := &cappedOutput{stream: "error output", max: r.maxOutput, stop: stop}
 	c := exec.CommandContext(ctx, cmd.Path, cmd.Args...)
 	c.Dir, c.Env, c.Stdout, c.Stderr = cmd.Dir, r.environ(cmd.Env), stdout, stderr
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -102,16 +100,16 @@ func signalGroup(p *os.Process, sig syscall.Signal) error {
 	return nil
 }
 
-// capped keeps up to max bytes. Past them it stops the run and drains the rest, so the
+// cappedOutput keeps up to max bytes. Past them it stops the run and drains the rest, so the
 // program never blocks on a full pipe while it is being stopped.
-type capped struct {
+type cappedOutput struct {
 	stream string
 	max    int64
 	stop   context.CancelCauseFunc
 	buf    bytes.Buffer
 }
 
-func (w *capped) Write(p []byte) (int, error) {
+func (w *cappedOutput) Write(p []byte) (int, error) {
 	if int64(w.buf.Len()+len(p)) > w.max {
 		w.stop(fmt.Errorf("the %s is %w", w.stream, errOutput))
 		return len(p), nil

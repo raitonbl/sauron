@@ -1,15 +1,10 @@
-// Package codecs composes a compression with the stream formats it may hold: a tar.gz is
-// New(Gzip{}, tar.Format{}). It holds, once, what every compression shares (the budget
-// over what is inflated, the inner format's detection, and the one entry of a compressed
-// file that holds no archive) and the codecs themselves: gzip on the standard library,
-// and the rest over github.com/mholt/archives, whose calls stay in this package.
+// Package codecs composes a compression with the stream formats it may hold: a tar.gz is New(Gzip{}, tar.Format{}).
 package codecs
 
 import (
 	"bufio"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
@@ -27,8 +22,6 @@ type Codec interface {
 	Name() string
 	// Extension, with its dot, is cut from the file's name to name its one entry.
 	Extension() string
-	// Detect is whether head, a stream's first bytes (at most archive.HeadSize), is
-	// compressed with it.
 	Detect(ctx context.Context, head []byte) bool
 	NewReader(r io.Reader) (io.ReadCloser, error)
 }
@@ -92,7 +85,7 @@ func (f Format) open(ctx context.Context, r io.Reader, file string, budget *arch
 	}
 	rc, err := f.codec.NewReader(compressed)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err
 	}
 	// Limited here, not per entry: the inner format inflates bodies it skips, headers and
 	// padding too, and ctx stops those skips as well.
@@ -109,17 +102,17 @@ func (f Format) open(ctx context.Context, r io.Reader, file string, budget *arch
 		reader, err := format.OpenStream(ctx, inflated, budget)
 		if err != nil {
 			_ = rc.Close()
-			return nil, fmt.Errorf("%w", err)
+			return nil, err
 		}
 		return closing{Reader: reader, decompressor: rc}, nil
 	}
-	return single{entry: archive.Entry{Name: f.entryName(head, file)}, content: inflated, decompressor: rc}, nil
+	return singleFile{entry: archive.Entry{Name: f.entryName(head, file)}, content: inflated, decompressor: rc}, nil
 }
 
 func peek(r *bufio.Reader) ([]byte, error) {
 	head, err := r.Peek(archive.HeadSize)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err //nolint:wrapcheck // open names the archive
 	}
 	return head, nil
 }
@@ -163,7 +156,6 @@ func (s *sticky) Read(p []byte) (int, error) {
 	return n, err //nolint:wrapcheck // io.Copy relies on io.EOF unwrapped
 }
 
-// closing is an inner format's reader that also closes the decompressor under it.
 type closing struct {
 	archive.Reader
 	decompressor io.Closer
@@ -173,17 +165,16 @@ func (c closing) Close() error {
 	return errors.Join(c.Reader.Close(), c.decompressor.Close())
 }
 
-// single is a compressed stream of one file.
-type single struct {
+type singleFile struct {
 	entry        archive.Entry
 	content      io.Reader
 	decompressor io.Closer
 }
 
-func (s single) Walk(fn func(e archive.Entry, content io.Reader) error) error {
+func (s singleFile) Walk(fn func(e archive.Entry, content io.Reader) error) error {
 	return fn(s.entry, s.content)
 }
 
-func (s single) Close() error {
+func (s singleFile) Close() error {
 	return s.decompressor.Close() //nolint:wrapcheck // a decompressor's close
 }

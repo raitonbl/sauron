@@ -3,6 +3,9 @@ package expect
 import (
 	"context"
 	"errors"
+	"io"
+	"os"
+	"path/filepath"
 	"regexp"
 	"testing"
 	"time"
@@ -12,39 +15,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
 	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
 )
-
-const testRun int64 = 901
-
-var errNoProject = errors.New("acme: no project")
-
-// newSource returns a source with jobs matched by member.
-func newSource() *MockBasedSource {
-	src := &MockBasedSource{}
-	src.On("Match", mock.Anything, mock.Anything).Return(member).Maybe()
-	return src
-}
-
-// newLocator returns a locator that has located testRun.
-func newLocator() *MockBasedLocator {
-	l := &MockBasedLocator{}
-	l.On("Require").Return(nil).Maybe()
-	l.On("Current", mock.Anything).Return(testRun, nil).Maybe()
-	return l
-}
-
-// newExpectations returns the expectations of testRun, read through src.
-func newExpectations(src Source[int64], opts ...Option) Expectations[int64] {
-	return New[int64]("acme", newLocator(), src, opts...)
-}
-
-// noProject returns a locator that can never find a run.
-func noProject() *MockBasedLocator {
-	l := &MockBasedLocator{}
-	l.On("Require").Return(errNoProject)
-	return l
-}
 
 func TestExpectationsWorkflowStatusShouldBe(t *testing.T) {
 	tests := []struct {
@@ -61,9 +34,9 @@ func TestExpectationsWorkflowStatusShouldBe(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
-				src := newSource()
-				src.On("Run", mock.Anything, testRun).Return(tt.run, nil).Maybe()
-				x := newExpectations(src)
+				src := newSource(t)
+				src.On("Run", mock.Anything, testRun).Return(tt.run, nil)
+				x := newExpectations(t, src)
 
 				// Act
 				err := x.WorkflowStatusShouldBe(ctx, tt.want)
@@ -80,24 +53,29 @@ func TestExpectationsWorkflowStatusShouldBe(t *testing.T) {
 
 func TestExpectationsWorkflowShouldTake(t *testing.T) {
 	tests := []struct {
-		name    string
-		run     Run
-		wantErr error
+		name     string
+		sentence func(Expectations[int64], context.Context, time.Duration) error
+		run      Run
+		wantErr  error
 	}{
-		{name: "within the bound", run: Run{Status: service.StatusSucceeded, Duration: 4 * time.Minute}},
-		{name: "over the bound", run: Run{Status: service.StatusSucceeded, Duration: 6 * time.Minute}, wantErr: ErrNotMet},
-		{name: "never finishes", run: Run{Status: service.StatusRunning}, wantErr: watch.ErrExpired},
+		{name: "at most, within the bound", sentence: Expectations[int64].WorkflowShouldTakeAtMost, run: Run{Status: service.StatusSucceeded, Duration: 4 * time.Minute}},
+		{name: "at most, over the bound", sentence: Expectations[int64].WorkflowShouldTakeAtMost, run: Run{Status: service.StatusSucceeded, Duration: 6 * time.Minute}, wantErr: ErrNotMet},
+		{name: "at most, never finishes", sentence: Expectations[int64].WorkflowShouldTakeAtMost, run: Run{Status: service.StatusRunning}, wantErr: watch.ErrExpired},
+		{name: "at least, over the bound", sentence: Expectations[int64].WorkflowShouldTakeAtLeast, run: Run{Status: service.StatusSucceeded, Duration: 6 * time.Minute}},
+		{name: "at least, under the bound", sentence: Expectations[int64].WorkflowShouldTakeAtLeast, run: Run{Status: service.StatusSucceeded, Duration: 4 * time.Minute}, wantErr: ErrNotMet},
+		{name: "at least, never finishes", sentence: Expectations[int64].WorkflowShouldTakeAtLeast, run: Run{Status: service.StatusRunning}, wantErr: watch.ErrExpired},
+		{name: "at most, a workflow waiting for a user", sentence: Expectations[int64].WorkflowShouldTakeAtMost, run: Run{Status: service.StatusWaiting}, wantErr: service.ErrUnexpectedStatus},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
-				src := newSource()
+				src := newSource(t)
 				src.On("Run", mock.Anything, testRun).Return(tt.run, nil)
-				x := newExpectations(src)
+				x := newExpectations(t, src)
 
 				// Act
-				err := x.WorkflowShouldTakeAtMost(ctx, 5*time.Minute)
+				err := tt.sentence(x, ctx, 5*time.Minute)
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)
@@ -106,47 +84,144 @@ func TestExpectationsWorkflowShouldTake(t *testing.T) {
 	}
 }
 
+func TestExpectationsJobShouldTake(t *testing.T) {
+	built := func(d time.Duration) Job { return Job{Name: "build", Status: service.StatusSucceeded, Duration: d} }
+	tests := []struct {
+		name     string
+		sentence func(Expectations[int64], context.Context, string, time.Duration) error
+		jobs     []Job
+		wantErr  error
+	}{
+		{name: "at most, within the bound", sentence: Expectations[int64].JobShouldTakeAtMost, jobs: []Job{built(4 * time.Minute)}},
+		{name: "at most, over the bound", sentence: Expectations[int64].JobShouldTakeAtMost, jobs: []Job{built(6 * time.Minute)}, wantErr: ErrNotMet},
+		{name: "at most, a matrix member over the bound", sentence: Expectations[int64].JobShouldTakeAtMost, jobs: []Job{
+			{Name: "build: [a]", Status: service.StatusSucceeded, Duration: time.Minute},
+			{Name: "build: [b]", Status: service.StatusFailed, Duration: 6 * time.Minute},
+		}, wantErr: ErrNotMet},
+		{name: "at most, never finishes", sentence: Expectations[int64].JobShouldTakeAtMost, jobs: []Job{{Name: "build", Status: service.StatusRunning}}, wantErr: watch.ErrExpired},
+		{name: "at least, over the bound", sentence: Expectations[int64].JobShouldTakeAtLeast, jobs: []Job{built(6 * time.Minute)}},
+		{name: "at least, under the bound", sentence: Expectations[int64].JobShouldTakeAtLeast, jobs: []Job{built(4 * time.Minute)}, wantErr: ErrNotMet},
+		{name: "at least, never finishes", sentence: Expectations[int64].JobShouldTakeAtLeast, jobs: []Job{{Name: "build", Status: service.StatusRunning}}, wantErr: watch.ErrExpired},
+		{name: "at least, a status with no equivalent", sentence: Expectations[int64].JobShouldTakeAtLeast, jobs: []Job{{Name: "build", StatusErr: errNoEquivalent}}, wantErr: errNoEquivalent},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inBubble(t, func(t *testing.T, ctx context.Context) {
+				// Arrange
+				src := newSource(t)
+				src.On("Jobs", mock.Anything, testRun, false).Return(tt.jobs, nil)
+				x := newExpectations(t, src)
+
+				// Act
+				err := tt.sentence(x, ctx, "build", 5*time.Minute)
+
+				// Assert
+				require.ErrorIs(t, err, tt.wantErr)
+			})
+		})
+	}
+}
+
+func TestExpectationsAwaitFinishedJobs(t *testing.T) {
+	errUse := errors.New("acme: cannot use the jobs")
+	tests := []struct {
+		name      string
+		jobs      []Job
+		useErr    error
+		wantUsed  []string
+		wantErr   error
+		wantInErr string
+	}{
+		{name: "every job finished", jobs: []Job{{Name: "build: [a]", Status: service.StatusSucceeded}, {Name: "build: [b]", Status: service.StatusFailed}, {Name: "lint", Status: service.StatusRunning}}, wantUsed: []string{"build: [a]", "build: [b]"}},
+		{name: "one still runs", jobs: []Job{{Name: "build: [a]", Status: service.StatusSucceeded}, {Name: "build: [b]", Status: service.StatusRunning}}, wantErr: watch.ErrExpired, wantInErr: `job "build: [b]" is RUNNING`},
+		{name: "no job matches", jobs: []Job{{Name: "lint", Status: service.StatusSucceeded}}, wantErr: watch.ErrExpired, wantInErr: `no job "build" yet`},
+		{name: "a job waits for a user", jobs: []Job{{Name: "build", Status: service.StatusWaiting}}, wantErr: service.ErrUnexpectedStatus},
+		{name: "a status with no equivalent", jobs: []Job{{Name: "build", StatusErr: errNoEquivalent}}, wantErr: errNoEquivalent},
+		{name: "the use fails", jobs: []Job{{Name: "build", Status: service.StatusSucceeded}}, useErr: errUse, wantUsed: []string{"build"}, wantErr: errUse},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inBubble(t, func(t *testing.T, ctx context.Context) {
+				// Arrange
+				src := newSource(t)
+				src.On("Jobs", mock.Anything, testRun, false).Return(tt.jobs, nil)
+				x := newExpectations(t, src)
+				var used []string
+				use := func(run int64, jobs []Job) error {
+					assert.Equal(t, testRun, run)
+					for _, j := range jobs {
+						used = append(used, j.Name)
+					}
+					return tt.useErr
+				}
+
+				// Act
+				err := x.AwaitFinishedJobs(ctx, "build", use)
+
+				// Assert
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Equal(t, tt.wantUsed, used)
+				if tt.wantInErr != "" {
+					assert.ErrorContains(t, err, tt.wantInErr)
+				}
+			})
+		})
+	}
+}
+
 func TestExpectationsRequireFailsAtOnce(t *testing.T) {
 	// Arrange
-	src := &MockBasedSource{}
-	x := New[int64]("acme", noProject(), src)
+	src := newSource(t)
+	x := New[int64]("acme", noProject(t), src, folder(t.TempDir()))
 
 	// Act
 	err := x.JobStatusShouldBe(t.Context(), "build", "SUCCEEDED")
 
 	// Assert
 	require.ErrorIs(t, err, errNoProject)
-	src.AssertNotCalled(t, "Jobs", mock.Anything, mock.Anything)
+	src.AssertNotCalled(t, "Jobs", mock.Anything, mock.Anything, mock.Anything)
+}
+
+var errNoStages = errors.New("acme: jobs have no stage")
+
+func TestExpectationsJobsShouldBeRefusesAStageBeforeReading(t *testing.T) {
+	// Arrange
+	src := newSource(t)
+	x := newExpectations(t, src, WithoutStages(errNoStages))
+
+	// Act
+	err := x.JobsShouldBeExactly(t.Context(), []service.JobRow{{Name: "lint", Stage: "check"}})
+
+	// Assert
+	require.ErrorIs(t, err, errNoStages)
+	src.AssertNotCalled(t, "Jobs", mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestExpectationsJobsShouldBe(t *testing.T) {
-	stages := errors.New("acme: jobs have no stage")
 	tests := []struct {
 		name          string
 		opts          []Option
 		rows          []service.JobRow
 		jobs          []Job
 		wantWithStart bool
-		wantErr       error
 	}{
 		{name: "the table holds", rows: []service.JobRow{{Name: "lint", Status: service.StatusSucceeded}}, jobs: []Job{{Name: "lint", Status: service.StatusSucceeded}}},
 		{name: "a start column reads the start", rows: []service.JobRow{{Name: "lint", Start: service.StartAuto}}, jobs: []Job{{Name: "lint", Start: service.StartAuto}}, wantWithStart: true},
-		{name: "a stage on a provider without stages", opts: []Option{WithoutStages(stages)}, rows: []service.JobRow{{Name: "lint", Stage: "check"}}, wantErr: stages},
-		{name: "no stage on a provider without stages", opts: []Option{WithoutStages(stages)}, rows: []service.JobRow{{Name: "lint"}}, jobs: []Job{{Name: "lint"}}},
+		{name: "no stage on a provider without stages", opts: []Option{WithoutStages(errNoStages)}, rows: []service.JobRow{{Name: "lint"}}, jobs: []Job{{Name: "lint"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
-				src := newSource()
-				src.On("Jobs", mock.Anything, testRun, tt.wantWithStart).Return(tt.jobs, nil).Maybe()
-				x := newExpectations(src, tt.opts...)
+				src := newSource(t)
+				src.On("Jobs", mock.Anything, testRun, tt.wantWithStart).Return(tt.jobs, nil)
+				x := newExpectations(t, src, tt.opts...)
 
 				// Act
 				err := x.JobsShouldBeExactly(ctx, tt.rows)
 
 				// Assert
-				require.ErrorIs(t, err, tt.wantErr)
+				require.NoError(t, err)
 			})
 		})
 	}
@@ -168,7 +243,9 @@ func TestExpectationsJobShouldExist(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
-				x := newExpectations(&pollingSource{MockBasedSource: newSource(), polls: tt.polls})
+				src := newSource(t)
+				src.On("Jobs", mock.Anything, testRun, false).Return(sequence(tt.polls...), nil)
+				x := newExpectations(t, src)
 
 				// Act
 				err := tt.sentence(x, ctx, "build")
@@ -180,48 +257,41 @@ func TestExpectationsJobShouldExist(t *testing.T) {
 	}
 }
 
-// pollingSource answers each read of the jobs with the next poll, then the last one.
-type pollingSource struct {
-	*MockBasedSource
-	polls [][]Job
-	n     int
-}
-
-func (p *pollingSource) Jobs(context.Context, int64, bool) ([]Job, error) {
-	jobs := p.polls[min(p.n, len(p.polls)-1)]
-	p.n++
-	return jobs, nil
-}
-
 func TestExpectationsJobLogShould(t *testing.T) {
 	done := Job{Name: "build", Status: service.StatusSucceeded}
 	running := Job{Name: "build", Status: service.StatusRunning}
+	logs := func(log string) func(*MockBasedSource) {
+		return func(src *MockBasedSource) {
+			src.On("Log", mock.Anything, testRun, done, mock.Anything).Return(log, nil).Once()
+		}
+	}
 	tests := []struct {
 		name     string
 		sentence func(Expectations[int64], context.Context, string, string) error
 		job      Job
-		log      string
+		setup    func(*MockBasedSource)
 		wantErr  error
 	}{
-		{name: "contain: the log contains it", sentence: Expectations[int64].JobLogShouldContain, job: running, log: "built ok"},
-		{name: "contain: finished without it", sentence: Expectations[int64].JobLogShouldContain, job: done, log: "failed", wantErr: ErrNotMet},
-		{name: "contain: never finishes without it", sentence: Expectations[int64].JobLogShouldContain, job: running, log: "building", wantErr: watch.ErrExpired},
-		{name: "not contain: finished without it", sentence: Expectations[int64].JobLogShouldNotContain, job: done, log: "failed"},
-		{name: "not contain: the log contains it", sentence: Expectations[int64].JobLogShouldNotContain, job: running, log: "built ok", wantErr: ErrNotMet},
-		{name: "not contain: never finishes", sentence: Expectations[int64].JobLogShouldNotContain, job: running, log: "building", wantErr: watch.ErrExpired},
-		{name: "match: the log matches", sentence: matching(Expectations[int64].JobLogShouldMatch), job: running, log: "built ok"},
-		{name: "match: finished without it", sentence: matching(Expectations[int64].JobLogShouldMatch), job: done, log: "failed", wantErr: ErrNotMet},
-		{name: "not match: finished without it", sentence: matching(Expectations[int64].JobLogShouldNotMatch), job: done, log: "failed"},
-		{name: "not match: the log matches", sentence: matching(Expectations[int64].JobLogShouldNotMatch), job: running, log: "built ok", wantErr: ErrNotMet},
+		{name: "contain: finished with it", sentence: Expectations[int64].JobLogShouldContain, job: done, setup: logs("built ok")},
+		{name: "contain: finished without it", sentence: Expectations[int64].JobLogShouldContain, job: done, setup: logs("failed"), wantErr: ErrNotMet},
+		{name: "contain: never finishes", sentence: Expectations[int64].JobLogShouldContain, job: running, setup: func(*MockBasedSource) {}, wantErr: watch.ErrExpired},
+		{name: "not contain: finished without it", sentence: Expectations[int64].JobLogShouldNotContain, job: done, setup: logs("failed")},
+		{name: "not contain: finished with it", sentence: Expectations[int64].JobLogShouldNotContain, job: done, setup: logs("built ok"), wantErr: ErrNotMet},
+		{name: "not contain: never finishes", sentence: Expectations[int64].JobLogShouldNotContain, job: running, setup: func(*MockBasedSource) {}, wantErr: watch.ErrExpired},
+		{name: "match: finished with a match", sentence: matching(Expectations[int64].JobLogShouldMatch), job: done, setup: logs("built ok")},
+		{name: "match: finished without it", sentence: matching(Expectations[int64].JobLogShouldMatch), job: done, setup: logs("failed"), wantErr: ErrNotMet},
+		{name: "not match: finished without it", sentence: matching(Expectations[int64].JobLogShouldNotMatch), job: done, setup: logs("failed")},
+		{name: "not match: finished with a match", sentence: matching(Expectations[int64].JobLogShouldNotMatch), job: done, setup: logs("built ok"), wantErr: ErrNotMet},
+		{name: "contain: a job waiting for a user", sentence: Expectations[int64].JobLogShouldContain, job: Job{Name: "build", Status: service.StatusWaiting}, setup: func(*MockBasedSource) {}, wantErr: service.ErrUnexpectedStatus},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
-				src := newSource()
+				src := newSource(t)
 				src.On("Jobs", mock.Anything, testRun, false).Return([]Job{tt.job}, nil)
-				src.On("Log", mock.Anything, testRun, tt.job).Return(tt.log, nil)
-				x := newExpectations(src)
+				tt.setup(src)
+				x := newExpectations(t, src)
 
 				// Act
 				err := tt.sentence(x, ctx, "build", "built ok")
@@ -231,6 +301,115 @@ func TestExpectationsJobLogShould(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestExpectationsJobLogIsReadOnceFinished(t *testing.T) {
+	inBubble(t, func(t *testing.T, ctx context.Context) {
+		// Arrange
+		running := []Job{{Name: "build: [a]", Status: service.StatusSucceeded}, {Name: "build: [b]", Status: service.StatusRunning}}
+		done := []Job{running[0], {Name: "build: [b]", Status: service.StatusFailed}}
+		src := newSource(t)
+		src.On("Jobs", mock.Anything, testRun, false).Return(sequence(running, running, running, done), nil)
+		src.On("Log", mock.Anything, testRun, done[0], mock.Anything).Return("built ok", nil).Once()
+		src.On("Log", mock.Anything, testRun, done[1], mock.Anything).Return("built ok", nil).Once()
+		x := newExpectations(t, src)
+
+		// Act
+		err := x.JobLogShouldContain(ctx, "build", "built ok")
+
+		// Assert
+		require.NoError(t, err)
+		src.AssertNumberOfCalls(t, "Jobs", 4)
+	})
+}
+
+func TestExpectationsReadLog(t *testing.T) {
+	const limit = 8
+	done := Job{Name: "build", Status: service.StatusSucceeded}
+	tests := []struct {
+		name    string
+		dir     func(t *testing.T) string
+		setup   func(*MockBasedSource)
+		want    bool
+		wantErr error
+		wantMsg string
+	}{
+		{
+			name: "a log at the limit",
+			dir:  func(t *testing.T) string { return t.TempDir() },
+			setup: func(src *MockBasedSource) {
+				src.On("Log", mock.Anything, testRun, done, mock.Anything).Return("built ok", nil)
+			},
+			want: true,
+		},
+		{
+			name: "a log one byte over the limit",
+			dir:  func(t *testing.T) string { return t.TempDir() },
+			setup: func(src *MockBasedSource) {
+				src.On("Log", mock.Anything, testRun, done, mock.Anything).Return("built ok!", nil)
+			},
+			wantErr: errLogTooLarge,
+			wantMsg: "job build log: more than execution.logs.max_size (8 bytes)",
+		},
+		{
+			name: "the source fails",
+			dir:  func(t *testing.T) string { return t.TempDir() },
+			setup: func(src *MockBasedSource) {
+				src.On("Log", mock.Anything, testRun, done, mock.Anything).Return("", errBoom)
+			},
+			wantErr: errBoom,
+		},
+		{
+			name:    "a scenario with no folder",
+			dir:     func(*testing.T) string { return "" },
+			setup:   func(*MockBasedSource) {},
+			wantErr: errNoFolder,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			src := newSource(t)
+			tt.setup(src)
+			x := New[int64]("acme", newLocator(t), src, folder(tt.dir(t)), WithLogLimit(limit))
+			contains := func(r io.Reader) (bool, error) { return workspace.Contains(r, "built ok") }
+
+			// Act
+			got, err := x.readLog(t.Context(), testRun, done, contains)
+
+			// Assert
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, tt.want, got)
+			if tt.wantErr != nil {
+				assert.ErrorContains(t, err, tt.wantMsg)
+			}
+		})
+	}
+}
+
+func TestExpectationsReadLogKeepsNoFile(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	done := Job{Name: "build", Status: service.StatusSucceeded}
+	src := newSource(t)
+	var written string
+	src.On("Log", mock.Anything, testRun, done, mock.Anything).Return(func(w io.Writer) error {
+		files, err := os.ReadDir(dir)
+		require.NoError(t, err)
+		require.Len(t, files, 1, "the log is written to one file in the scenario's folder")
+		written = filepath.Join(dir, files[0].Name())
+		_, err = io.WriteString(w, "built ok")
+		return err
+	})
+	x := New[int64]("acme", newLocator(t), src, folder(dir))
+
+	// Act
+	got, err := x.readLog(t.Context(), testRun, done, func(r io.Reader) (bool, error) { return workspace.Contains(r, "built ok") })
+
+	// Assert
+	require.NoError(t, err)
+	assert.True(t, got)
+	assert.NoFileExists(t, written, "the log is removed once read")
 }
 
 // matching adapts a regexp sentence to the text one: it compiles the text.
@@ -261,8 +440,8 @@ func TestExpectationsWithoutStatuses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			// No expectation is set: the status fails before the source is read.
-			src := &MockBasedSource{}
-			x := newExpectations(src, WithoutStatuses(errNoCancel, service.StatusCanceled))
+			src := newSource(t)
+			x := newExpectations(t, src, WithoutStatuses(errNoCancel, service.StatusCanceled))
 
 			// Act
 			err := tt.expect(t.Context(), x)
@@ -295,14 +474,12 @@ func TestExpectationsWorkflowShouldBeTriggered(t *testing.T) {
 			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
 				l := &MockBasedLocator{}
+				l.Test(t)
+				t.Cleanup(func() { l.AssertExpectations(t) })
 				l.On("Require").Return(nil)
-				n := 0
-				l.On("Current", mock.Anything).Return(func() (int64, error) {
-					err := tt.looks[min(n, len(tt.looks)-1)]
-					n++
-					return testRun, err
-				})
-				x := New[int64]("acme", l, &MockBasedSource{})
+				look := sequence(tt.looks...)
+				l.On("Current", mock.Anything).Return(func() (int64, error) { return testRun, look() })
+				x := New[int64]("acme", l, newSource(t), folder(t.TempDir()))
 
 				// Act
 				err := tt.sentence(x, ctx)
@@ -331,8 +508,8 @@ func TestExpectationsWorkflowShouldBeTriggeredRequiresARun(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			l := noProject()
-			x := New[int64]("acme", l, &MockBasedSource{})
+			l := noProject(t)
+			x := New[int64]("acme", l, newSource(t), folder(t.TempDir()))
 
 			// Act
 			err := tt.sentence(x, t.Context())
@@ -348,12 +525,14 @@ func TestExpectationsReadTheLocatedRun(t *testing.T) {
 	inBubble(t, func(t *testing.T, ctx context.Context) {
 		// Arrange
 		l := &MockBasedLocator{}
+		l.Test(t)
+		t.Cleanup(func() { l.AssertExpectations(t) })
 		l.On("Require").Return(nil)
 		l.On("Current", mock.Anything).Return(int64(0), watch.NotYet("no workflow found yet")).Once()
 		l.On("Current", mock.Anything).Return(testRun, nil)
-		src := newSource()
+		src := newSource(t)
 		src.On("Run", mock.Anything, testRun).Return(Run{Status: service.StatusSucceeded}, nil).Once()
-		x := New[int64]("acme", l, src)
+		x := New[int64]("acme", l, src, folder(t.TempDir()))
 
 		// Act
 		err := x.WorkflowStatusShouldBe(ctx, "SUCCEEDED")
@@ -362,4 +541,60 @@ func TestExpectationsReadTheLocatedRun(t *testing.T) {
 		require.NoError(t, err)
 		src.AssertExpectations(t)
 	})
+}
+
+func TestExpectationsWithPoll(t *testing.T) {
+	errNotYet := watch.NotYet("no workflow found yet")
+	tests := []struct {
+		name      string
+		sentence  func(Expectations[int64], context.Context) error
+		locate    []error
+		runs      []Run
+		wantCalls []time.Duration
+	}{
+		{
+			name: "a status is read at the polled intervals",
+			sentence: func(x Expectations[int64], ctx context.Context) error {
+				return x.WorkflowStatusShouldBe(ctx, service.StatusSucceeded)
+			},
+			runs:      []Run{{Status: service.StatusRunning}, {Status: service.StatusRunning}, {Status: service.StatusRunning}, {Status: service.StatusSucceeded}},
+			wantCalls: []time.Duration{0, time.Second, 3 * time.Second, 7 * time.Second},
+		},
+		{
+			name:      "a workflow is looked for at the polled intervals",
+			sentence:  Expectations[int64].WorkflowShouldBeTriggered,
+			locate:    []error{errNotYet, errNotYet, errNotYet, nil},
+			wantCalls: []time.Duration{0, time.Second, 3 * time.Second, 7 * time.Second},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inBubble(t, func(t *testing.T, ctx context.Context) {
+				// Arrange
+				start := time.Now()
+				var calls []time.Duration
+				l := &MockBasedLocator{}
+				l.Test(t)
+				t.Cleanup(func() { l.AssertExpectations(t) })
+				l.On("Require").Return(nil)
+				locate := sequence(append(tt.locate, nil)...)
+				l.On("Current", mock.Anything).Return(func() (int64, error) {
+					calls = append(calls, time.Since(start))
+					return testRun, locate()
+				})
+				src := newSource(t)
+				for _, r := range tt.runs {
+					src.On("Run", mock.Anything, testRun).Return(r, nil).Once()
+				}
+				x := New[int64]("acme", l, src, folder(t.TempDir()), WithPoll(time.Second, 5*time.Second))
+
+				// Act
+				err := tt.sentence(x, ctx)
+
+				// Assert
+				require.NoError(t, err)
+				assert.Equal(t, tt.wantCalls, calls)
+			})
+		})
+	}
 }

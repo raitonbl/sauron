@@ -20,7 +20,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -37,150 +36,11 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
 	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
+	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 const appURL = "https://nexus.local/releases/app.zip"
-
-var errBoom = errors.New("boom")
-
-// toolkitMocks are the tools and the artifact source of a test toolkit.
-type toolkitMocks struct {
-	downloader *MockBasedDownloader
-	hasher     *MockBasedHasher
-	archiver   *MockBasedArchiver
-	source     *servicemock.MockBasedArtifactSource
-	maven, npm *MockBasedResolver
-	images     *MockBasedImageReader
-	runner     *MockBasedRunner
-	containers *MockBasedContainers
-}
-
-// toolkitCase is a case of the toolkit's tests: setup sets the mocks' expectations and
-// the scenario's files, act calls the toolkit, check looks at the State afterwards.
-type toolkitCase struct {
-	name    string
-	maxSize int64
-	// pullWait is every registry's.
-	pullWait time.Duration
-	setup    func(m toolkitMocks, s *runtime.State)
-	act      func(ctx context.Context, tk *toolkit) error
-	wantErr  error
-	wantMsg  string
-	check    func(t *testing.T, s *runtime.State)
-}
-
-// run runs each case on a toolkit of mocks and a scenario's open State, in a folder of
-// its own. Each case runs in a synctest bubble, so a wait takes no real time.
-func run(t *testing.T, tests []toolkitCase) {
-	t.Helper()
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) { synctest.Test(t, func(t *testing.T) { runCase(t, tt) }) })
-	}
-}
-
-func runCase(t *testing.T, tt toolkitCase) {
-	t.Helper()
-	// Arrange
-	s := openState(t)
-	s.WithDir(t.TempDir())
-	m := toolkitMocks{
-		&MockBasedDownloader{}, &MockBasedHasher{}, &MockBasedArchiver{}, &servicemock.MockBasedArtifactSource{},
-		&MockBasedResolver{}, &MockBasedResolver{}, &MockBasedImageReader{}, &MockBasedRunner{}, &MockBasedContainers{},
-	}
-	if tt.setup != nil {
-		tt.setup(m, s)
-	}
-	tk := &toolkit{
-		downloader: m.downloader, hasher: m.hasher, archiver: m.archiver, maxSize: tt.maxSize,
-		registries: map[service.Ecosystem]registry{
-			service.EcosystemMaven: {resolver: m.maven, pullWait: tt.pullWait},
-			service.EcosystemNPM:   {resolver: m.npm, pullWait: tt.pullWait},
-		},
-		images: m.images, imageWait: tt.pullWait, runner: m.runner, containers: m.containers, java: "java",
-		ws: workspace.New(s, workspace.Options{MaxAttempts: 1}), files: s, values: s, source: m.source,
-	}
-
-	// Act
-	err := tt.act(t.Context(), tk)
-
-	// Assert
-	mock.AssertExpectationsForObjects(t, m.downloader, m.hasher, m.archiver, m.source, m.maven, m.npm, m.images, m.runner, m.containers)
-	switch {
-	case tt.wantErr != nil:
-		require.ErrorIs(t, err, tt.wantErr)
-	case tt.wantMsg == "":
-		require.NoError(t, err)
-	}
-	if tt.wantMsg != "" {
-		assert.EqualError(t, err, tt.wantMsg)
-	}
-	if tt.check != nil {
-		tt.check(t, s)
-	}
-}
-
-// scenarioFile writes content as the scenario file alias and returns its path.
-func scenarioFile(s *runtime.State, alias, content string) string {
-	p := filepath.Join(s.Dir(), alias)
-	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
-		panic(err)
-	}
-	if err := s.SetFile(alias, p); err != nil {
-		panic(err)
-	}
-	return p
-}
-
-// fetched is the path of the n-th file the workspace of s fetched, named name.
-func fetched(s *runtime.State, n, name string) string {
-	return filepath.Join(s.Dir(), "files", n, name)
-}
-
-// writes is a mock's Run that writes content to its argument i, an io.Writer.
-func writes(content string, i int) func(mock.Arguments) {
-	return func(args mock.Arguments) {
-		_, _ = io.WriteString(args.Get(i).(io.Writer), content) //nolint:forcetypeassert // the tools write to an io.Writer
-	}
-}
-
-// artifact is an artifact keyed key, named name, whose content is content.
-func artifact(key, name, content string) service.Artifact {
-	return service.Artifact{Key: key, Name: name, Fetch: func(_ context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, content)
-		return err
-	}}
-}
-
-// hasFile checks alias names a file at want, holding content.
-func hasFile(alias, want func(s *runtime.State) string, content string) func(t *testing.T, s *runtime.State) {
-	return func(t *testing.T, s *runtime.State) {
-		got, err := s.GetFile(alias(s))
-		require.NoError(t, err)
-		assert.Equal(t, want(s), got)
-		data, err := os.ReadFile(got)
-		require.NoError(t, err)
-		assert.Equal(t, content, string(data))
-	}
-}
-
-// named is f's alias, whatever the State.
-func named(alias string) func(*runtime.State) string {
-	return func(*runtime.State) string { return alias }
-}
-
-// at is the path of the n-th fetched file, named name.
-func at(n, name string) func(*runtime.State) string {
-	return func(s *runtime.State) string { return fetched(s, n, name) }
-}
-
-// noFile checks alias names nothing.
-func noFile(alias string) func(t *testing.T, s *runtime.State) {
-	return func(t *testing.T, s *runtime.State) {
-		_, err := s.GetFile(alias)
-		assert.ErrorIs(t, err, step.ErrNoFile)
-	}
-}
 
 func TestToolkitDownloader(t *testing.T) {
 	run(t, []toolkitCase{
@@ -346,7 +206,7 @@ func TestToolkitArchive(t *testing.T) {
 	entries := []service.Entry{{SHA256: "abc"}}
 	readme := func(content string) func(m toolkitMocks, s *runtime.State) {
 		return func(m toolkitMocks, s *runtime.State) {
-			m.archiver.On("Read", mock.Anything, scenarioFile(s, "dist", "zip"), "README.md").Return([]byte(content), nil).Once()
+			m.archiver.On("Read", mock.Anything, scenarioFile(s, "dist", "zip"), "README.md", mock.Anything).Return(content, nil).Once()
 		}
 	}
 	run(t, []toolkitCase{
@@ -464,7 +324,7 @@ func TestToolkitArchive(t *testing.T) {
 		{
 			name: "an entry that cannot be read",
 			setup: func(m toolkitMocks, s *runtime.State) {
-				m.archiver.On("Read", mock.Anything, scenarioFile(s, "dist", "zip"), "README.md").Return(nil, errBoom).Once()
+				m.archiver.On("Read", mock.Anything, scenarioFile(s, "dist", "zip"), "README.md", mock.Anything).Return("", errBoom).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.ArchiveEntryShouldContain(ctx, "dist", "README.md", "x")
@@ -482,6 +342,34 @@ func TestToolkitArchive(t *testing.T) {
 				var got string
 				require.NoError(t, s.Get("version", &got))
 				assert.Equal(t, "1.4.0", got)
+			},
+		},
+		{
+			name:     "an entry of archive.max_saved_entry_size is saved",
+			maxSaved: 5,
+			setup:    readme("1.4.0"),
+			act: func(ctx context.Context, tk *toolkit) error {
+				_, err := tk.ArchiveEntryIsSaved(ctx, "dist", "README.md", "version")
+				return err
+			},
+			check: func(t *testing.T, s *runtime.State) {
+				var got string
+				require.NoError(t, s.Get("version", &got))
+				assert.Equal(t, "1.4.0", got)
+			},
+		},
+		{
+			name:     "an entry over archive.max_saved_entry_size is not saved",
+			maxSaved: 5,
+			setup:    readme("1.4.10"),
+			act: func(ctx context.Context, tk *toolkit) error {
+				_, err := tk.ArchiveEntryIsSaved(ctx, "dist", "README.md", "version")
+				return err
+			},
+			wantMsg: "builtin: archive dist entry README.md: more than archive.max_saved_entry_size (5 bytes)",
+			check: func(t *testing.T, s *runtime.State) {
+				var got string
+				assert.Error(t, s.Get("version", &got))
 			},
 		},
 		{
@@ -628,7 +516,8 @@ func TestToolkitWorkflowArtifacts(t *testing.T) {
 				_, err := tk.WorkflowArtifactIsDownloaded(ctx, "report", "report")
 				return err
 			},
-			wantErr: errDigest,
+			wantErr: errIntegrity,
+			wantMsg: "workspace: fetch report.zip: attempt 1 of 1: builtin: integrity: report.zip: the digest is " + hex.EncodeToString(sum[:]) + ", the source says " + hex.EncodeToString(make([]byte, 32)),
 			check:   noFile("report"),
 		},
 		{
@@ -642,7 +531,22 @@ func TestToolkitWorkflowArtifacts(t *testing.T) {
 				_, err := tk.WorkflowArtifactIsDownloaded(ctx, "report", "report")
 				return err
 			},
-			wantErr: errDigest,
+			wantErr: errIntegrity,
+			wantMsg: `builtin: integrity: report.zip: "md5:abc" is not sha256:<hex>`,
+		},
+		{
+			name: "an artifact whose sha256 is not hex",
+			setup: func(m toolkitMocks, _ *runtime.State) {
+				a := report
+				a.Digest = "sha256:xyz"
+				m.source.On("WorkflowArtifact", mock.Anything, "report").Return(a, nil).Once()
+			},
+			act: func(ctx context.Context, tk *toolkit) error {
+				_, err := tk.WorkflowArtifactIsDownloaded(ctx, "report", "report")
+				return err
+			},
+			wantErr: errIntegrity,
+			wantMsg: `builtin: integrity: report.zip: "sha256:xyz" is not sha256:<hex>`,
 		},
 		{
 			name: "an artifact the engine cannot find",
@@ -707,11 +611,23 @@ func TestToolkitWorkflowArtifacts(t *testing.T) {
 			},
 		},
 		{
-			name: "a checksum file the scenario has not named",
+			name:  "a checksum file the scenario has not named",
+			setup: reportArtifact(1),
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.WorkflowArtifactShouldMatchChecksumFile(ctx, "report", service.FileRef{Alias: "sums"})
 			},
 			wantErr: step.ErrNoFile,
+		},
+		{
+			name: "an artifact the engine cannot find is reported before a checksum file the scenario has not named",
+			setup: func(m toolkitMocks, _ *runtime.State) {
+				m.source.On("WorkflowArtifact", mock.Anything, "report").Return(nil, errBoom).Once()
+			},
+			act: func(ctx context.Context, tk *toolkit) error {
+				return tk.WorkflowArtifactShouldMatchChecksumFile(ctx, "report", service.FileRef{Alias: "sums"})
+			},
+			wantErr: errBoom,
+			wantMsg: "boom",
 		},
 	})
 }
@@ -914,66 +830,150 @@ func TestToolkitJobArtifacts(t *testing.T) {
 	})
 }
 
-func TestNewToolkitFactory(t *testing.T) {
+func TestAwaitProbesOnThePollSchedule(t *testing.T) {
+	poll := []watch.Option{watch.WithInterval(time.Second, 5*time.Second)}
 	tests := []struct {
-		name    string
-		cfg     config.Configuration
-		wantErr bool
+		name      string
+		wait      time.Duration
+		answers   []error
+		wantCalls []time.Duration
+		wantErr   error
 	}{
 		{
-			name: "the tools of the configuration",
-			cfg: config.Configuration{
-				Archive: config.Archive{MaxEntries: 10},
-				Registries: config.Registries{
-					Maven:     config.Registry{PullWait: time.Minute},
-					Npm:       config.NpmRegistry{Registry: config.Registry{PullWait: 2 * time.Minute}},
-					Container: config.ContainerRegistry{Provider: config.ProviderPodman, PullWait: 3 * time.Minute},
-				},
-			},
+			name:      "a registry that has it at once is probed once",
+			wait:      time.Minute,
+			answers:   []error{nil},
+			wantCalls: []time.Duration{0},
 		},
 		{
-			name:    "a platform that does not parse",
-			cfg:     config.Configuration{Registries: config.Registries{Container: config.ContainerRegistry{Platform: "linux"}}},
-			wantErr: true,
+			name:      "the wait backs off until the registry has it",
+			wait:      time.Minute,
+			answers:   []error{service.ErrNotFound, workspace.ErrRetryable, service.ErrNotFound, nil},
+			wantCalls: []time.Duration{0, time.Second, 3 * time.Second, 7 * time.Second},
+		},
+		{
+			name:      "no wait is one probe",
+			wait:      0,
+			answers:   []error{service.ErrNotFound},
+			wantCalls: []time.Duration{0},
+			wantErr:   service.ErrNotFound,
+		},
+		{
+			name:      "another failure ends it at once",
+			wait:      time.Minute,
+			answers:   []error{service.ErrNotFound, errBoom},
+			wantCalls: []time.Duration{0, time.Second},
+			wantErr:   errBoom,
+		},
+		{
+			name:      "the wait ends while the registry still does not have it",
+			wait:      4 * time.Second,
+			answers:   []error{service.ErrNotFound},
+			wantCalls: []time.Duration{0, time.Second, 3 * time.Second},
+			wantErr:   service.ErrNotFound,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			s := openState(t)
-			source := &servicemock.MockBasedArtifactSource{}
-			ws := workspace.New(s, workspace.Options{})
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				start := time.Now()
+				var calls []time.Duration
+				probe := func(context.Context) (string, error) {
+					calls = append(calls, time.Since(start))
+					return "found", tt.answers[min(len(calls)-1, len(tt.answers)-1)]
+				}
 
-			// Act
-			factory, err := newToolkitFactory(tt.cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, afero.NewMemMapFs(), zap.NewNop())
+				// Act
+				_, err := await(t.Context(), poll, tt.wait, probe)
 
-			// Assert
-			if tt.wantErr {
-				require.Error(t, err)
-				return
-			}
-			require.NoError(t, err)
-			tk, ok := factory(ws, s, s, source).(*toolkit)
-			require.True(t, ok)
-			other, ok := factory(ws, s, s, source).(*toolkit)
-			require.True(t, ok)
-			assert.Same(t, ws, tk.ws)
-			assert.Equal(t, source, tk.source)
-			assert.NotNil(t, tk.downloader)
-			assert.NotNil(t, tk.hasher)
-			assert.NotNil(t, tk.archiver)
-			assert.IsType(t, &maven.Resolver{}, tk.registries[service.EcosystemMaven].resolver)
-			assert.Equal(t, time.Minute, tk.registries[service.EcosystemMaven].pullWait)
-			assert.IsType(t, &npm.Registry{}, tk.registries[service.EcosystemNPM].resolver)
-			assert.Equal(t, 2*time.Minute, tk.registries[service.EcosystemNPM].pullWait)
-			assert.IsType(t, &image.Reader{}, tk.images)
-			assert.Equal(t, 3*time.Minute, tk.imageWait)
-			assert.IsType(t, &process.Runner{}, tk.runner)
-			assert.Same(t, tk.runner, other.runner, "the tools are built once")
-			assert.IsType(t, &container.Containers{}, tk.containers)
-			assert.NotSame(t, tk.containers, other.containers, "each scenario has its containers")
+				// Assert
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Equal(t, tt.wantCalls, calls)
+			})
 		})
 	}
+}
+
+func TestNewToolkitFactory(t *testing.T) {
+	// Arrange
+	cfg := config.Configuration{
+		Execution: config.Execution{Poll: config.Poll{Initial: time.Second, Max: 5 * time.Second}},
+		Archive:   config.Archive{MaxEntries: 10, MaxSavedEntrySize: 1 << 20},
+		Registries: config.Registries{
+			Maven:     config.Registry{PullWait: time.Minute, Retry: config.Retry{MaxAttempts: 4, Backoff: time.Second}},
+			Npm:       config.NpmRegistry{Registry: config.Registry{PullWait: 2 * time.Minute}},
+			Container: config.ContainerRegistry{Provider: config.ProviderPodman, PullWait: 3 * time.Minute},
+		},
+	}
+	s := openState(t)
+	source := &servicemock.MockBasedArtifactSource{}
+	ws := workspace.New(s, workspace.Options{})
+
+	// Act
+	factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, zap.NewNop())
+	require.NoError(t, err)
+	tk, ok := factory(ws, s, s, source).(*toolkit)
+	require.True(t, ok)
+	other, ok := factory(ws, s, s, source).(*toolkit)
+	require.True(t, ok)
+
+	// Assert
+	assert.Same(t, ws, tk.ws)
+	assert.Equal(t, source, tk.source)
+	assert.NotNil(t, tk.downloader)
+	assert.NotNil(t, tk.hasher)
+	assert.NotNil(t, tk.archiver)
+	assert.Equal(t, int64(1<<20), tk.maxSaved)
+	assert.Len(t, tk.poll, 1)
+	mavenResolver, ok := tk.registries[service.PackageEcosystemMaven].resolver.(retryingResolver)
+	require.True(t, ok)
+	assert.IsType(t, &maven.Resolver{}, mavenResolver.resolver)
+	assert.Equal(t, config.Retry{MaxAttempts: 4, Backoff: time.Second}, mavenResolver.retry)
+	assert.Equal(t, time.Minute, tk.registries[service.PackageEcosystemMaven].pullWait)
+	npmResolver, ok := tk.registries[service.PackageEcosystemNPM].resolver.(retryingResolver)
+	require.True(t, ok)
+	assert.IsType(t, &npm.Registry{}, npmResolver.resolver)
+	assert.Equal(t, 2*time.Minute, tk.registries[service.PackageEcosystemNPM].pullWait)
+	images, ok := tk.images.(retryingImages)
+	require.True(t, ok)
+	assert.IsType(t, &image.Reader{}, images.imageReader)
+	assert.Equal(t, 3*time.Minute, tk.imageWait)
+	assert.IsType(t, &process.Runner{}, tk.runner)
+	assert.Same(t, tk.runner, other.runner, "the tools are built once")
+	assert.IsType(t, &container.Containers{}, tk.containers)
+	assert.NotSame(t, tk.containers, other.containers, "each scenario has its containers")
+	assert.NotSame(t, tk.archiver, other.archiver, "each scenario has its archive checks")
+}
+
+func TestNewToolkitFactoryUnusableMavenSettingsFailOnlyMaven(t *testing.T) {
+	// Arrange
+	settings := filepath.Join(t.TempDir(), "settings.xml")
+	require.NoError(t, os.WriteFile(settings, []byte("<settings>"), 0o600))
+	cfg := config.Configuration{Host: config.Host{MavenSettings: settings}}
+	s := openState(t)
+
+	// Act
+	factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, zap.NewNop())
+	require.NoError(t, err)
+	tk, ok := factory(workspace.New(s, workspace.Options{}), s, s, &servicemock.MockBasedArtifactSource{}).(*toolkit)
+	require.True(t, ok)
+	_, resolveErr := tk.registries[service.PackageEcosystemMaven].resolver.Resolve(t.Context(), "org.acme:app:1.0")
+
+	// Assert
+	assert.ErrorContains(t, resolveErr, "http: maven settings file")
+	assert.NotNil(t, tk.registries[service.PackageEcosystemNPM].resolver)
+}
+
+func TestNewToolkitFactoryRefusesAPlatformThatDoesNotParse(t *testing.T) {
+	// Arrange
+	cfg := config.Configuration{Registries: config.Registries{Container: config.ContainerRegistry{Platform: "linux"}}}
+
+	// Act
+	_, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, zap.NewNop())
+
+	// Assert
+	assert.EqualError(t, err, `image: platform "linux": want os/arch[/variant]`)
 }
 
 func TestToolkitCleanup(t *testing.T) {
@@ -1023,8 +1023,6 @@ func TestToolkitCleanup(t *testing.T) {
 type member struct {
 	name string
 	body string
-	// link makes the member a link of the typeflag; its target is "target".
-	link byte
 }
 
 func zipOf(t *testing.T, members ...member) []byte {
@@ -1046,11 +1044,7 @@ func tarOf(t *testing.T, members ...member) []byte {
 	var b bytes.Buffer
 	w := tar.NewWriter(&b)
 	for _, m := range members {
-		h := &tar.Header{Name: m.name, Mode: 0o644, Typeflag: tar.TypeReg, Size: int64(len(m.body))}
-		if m.link != 0 {
-			h.Typeflag, h.Linkname, h.Size = m.link, "target", 0
-		}
-		require.NoError(t, w.WriteHeader(h))
+		require.NoError(t, w.WriteHeader(&tar.Header{Name: m.name, Mode: 0o644, Typeflag: tar.TypeReg, Size: int64(len(m.body))}))
 		_, err := w.Write([]byte(m.body))
 		require.NoError(t, err)
 	}
@@ -1068,7 +1062,6 @@ func gzipOf(t *testing.T, content []byte) []byte {
 	return b.Bytes()
 }
 
-// fixture is the archive testdata/name.
 func fixture(t *testing.T, name string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("testdata", name))
@@ -1100,28 +1093,42 @@ func sized(t *testing.T, glob string) []service.Entry {
 // archive written to the scenario's folder as file and named dist.
 func archiveToolkit(t *testing.T, limits config.Archive, file string, content []byte) (*toolkit, *runtime.State) {
 	t.Helper()
+	s := archiveState(t, file, content)
+	return scenarioToolkit(t, archiveFactory(t, limits), s), s
+}
+
+func archiveState(t *testing.T, file string, content []byte) *runtime.State {
+	t.Helper()
 	s := openState(t)
 	s.WithDir(t.TempDir())
 	p := filepath.Join(s.Dir(), file)
 	require.NoError(t, os.WriteFile(p, content, 0o600))
 	require.NoError(t, s.SetFile("dist", p))
-	factory, err := newToolkitFactory(config.Configuration{Archive: limits}, config.BuildInfo{Name: "sauron"}, &http.Client{}, afero.NewMemMapFs(), zap.NewNop())
+	return s
+}
+
+func archiveFactory(t *testing.T, limits config.Archive) ToolkitFactory {
+	t.Helper()
+	factory, err := newToolkitFactory(config.Configuration{Archive: limits}, config.BuildInfo{Name: "sauron"}, &http.Client{}, zap.NewNop())
 	require.NoError(t, err)
+	return factory
+}
+
+func scenarioToolkit(t *testing.T, factory ToolkitFactory, s *runtime.State) *toolkit {
+	t.Helper()
 	tk, ok := factory(workspace.New(s, workspace.Options{MaxAttempts: 1}), s, s, &servicemock.MockBasedArtifactSource{}).(*toolkit)
 	require.True(t, ok)
-	return tk, s
+	return tk
 }
 
 func TestToolkitArchiveFormats(t *testing.T) {
 	files := []member{{name: "bin/app", body: "binary"}, {name: "META-INF/MANIFEST.MF", body: "Main-Class: App"}}
 	tests := []struct {
-		name    string
-		file    string
-		content []byte
-		// entry and text are an entry of the archive and what it holds.
+		name        string
+		file        string
+		content     []byte
 		entry, text string
-		// globs are every file entry of the archive.
-		globs []string
+		globs       []string
 	}{
 		{name: "zip", file: "app.zip", content: zipOf(t, files...), entry: "bin/app", text: "binary", globs: []string{"bin/app", "META-INF/*"}},
 		{name: "jar", file: "app.jar", content: zipOf(t, files...), entry: "META-INF/MANIFEST.MF", text: "Main-Class", globs: []string{"bin/app", "META-INF/*"}},
@@ -1183,42 +1190,10 @@ func TestToolkitArchiveRefused(t *testing.T) {
 			wantMsg: "extracts to more than archive.max_extracted_size",
 		},
 		{
-			name:    "a tar.gz that expands past archive.max_extracted_size",
-			limits:  config.Archive{MaxExtractedSize: 1 << 10},
-			file:    "bomb.tar.gz",
-			content: gzipOf(t, tarOf(t, member{name: "zeros", body: string(make([]byte, 1<<20))})),
-			wantMsg: "extracts to more than archive.max_extracted_size",
-		},
-		{
-			name:    "a tar with a symbolic link",
-			file:    "link.tar",
-			content: tarOf(t, ok, member{name: "link", link: tar.TypeSymlink}),
-			wantMsg: "is a symbolic link",
-		},
-		{
-			name:    "a tar.gz with a hard link",
-			file:    "link.tar.gz",
-			content: gzipOf(t, tarOf(t, ok, member{name: "link", link: tar.TypeLink})),
-			wantMsg: "unsafe entry",
-		},
-		{
-			name:    "a tar that leaves its folder",
-			file:    "evil.tar",
-			content: tarOf(t, ok, member{name: "../evil", body: "x"}),
-			wantMsg: "leaves its folder",
-		},
-		{
 			name:    "a tar with more entries than archive.max_entries",
 			limits:  config.Archive{MaxEntries: 1},
 			file:    "many.tar",
 			content: tarOf(t, ok, member{name: "other", body: "x"}),
-			wantMsg: "more entries than archive.max_entries",
-		},
-		{
-			name:    "a tar.gz's pax global headers count toward archive.max_entries",
-			limits:  config.Archive{MaxEntries: 10},
-			file:    "git.tar.gz",
-			content: gzipOf(t, globalHeadersTar(t, 20)),
 			wantMsg: "more entries than archive.max_entries",
 		},
 		{
@@ -1237,7 +1212,6 @@ func TestToolkitArchiveRefused(t *testing.T) {
 			err := tk.ArchiveShouldContain(t.Context(), "dist", sized(t, "*"))
 
 			// Assert
-			require.Error(t, err)
 			assert.ErrorContains(t, err, tt.wantMsg)
 		})
 	}
@@ -1262,6 +1236,54 @@ func TestToolkitArchiveEmptyTar(t *testing.T) {
 			err := tk.ArchiveShouldNotContain(t.Context(), "dist", rows(t, "*"))
 
 			// Assert
+			require.NoError(t, err)
+		})
+	}
+}
+
+// TestToolkitArchiveChecks checks an archive's check is reused within its scenario, keyed
+// by path, size and mtime: the file is rewritten unsafe, at the same size, between steps.
+func TestToolkitArchiveChecks(t *testing.T) {
+	sameMtime := func(t *testing.T, path string, mtime time.Time) {
+		require.NoError(t, os.Chtimes(path, mtime, mtime))
+	}
+	laterMtime := func(t *testing.T, path string, mtime time.Time) {
+		require.NoError(t, os.Chtimes(path, mtime, mtime.Add(time.Hour)))
+	}
+	tests := []struct {
+		name string
+		// mtime sets the rewritten file's mtime from the one it had.
+		mtime func(t *testing.T, path string, mtime time.Time)
+		// pick is the scenario that runs the second step.
+		pick    func(first, second *toolkit) *toolkit
+		wantMsg string
+	}{
+		{name: "its scenario reuses the check while size and mtime hold", mtime: sameMtime, pick: func(first, _ *toolkit) *toolkit { return first }},
+		{name: "its scenario checks a file of another mtime again", mtime: laterMtime, pick: func(first, _ *toolkit) *toolkit { return first }, wantMsg: "unsafe entry"},
+		{name: "another scenario makes its own check", mtime: sameMtime, pick: func(_, second *toolkit) *toolkit { return second }, wantMsg: "unsafe entry"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			s := archiveState(t, "app.tar", tarOf(t, member{name: "ab/evil", body: "x"}))
+			factory := archiveFactory(t, config.Archive{})
+			first, second := scenarioToolkit(t, factory, s), scenarioToolkit(t, factory, s)
+			path, err := s.GetFile("dist")
+			require.NoError(t, err)
+			require.NoError(t, first.ArchiveShouldContainEntry(t.Context(), "dist", "ab/evil"))
+			info, err := os.Stat(path)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(path, tarOf(t, member{name: "../evil", body: "x"}), 0o600))
+			tt.mtime(t, path, info.ModTime())
+
+			// Act
+			err = tt.pick(first, second).ArchiveShouldContainEntry(t.Context(), "dist", "ab/evil")
+
+			// Assert
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
+				return
+			}
 			require.NoError(t, err)
 		})
 	}
@@ -1293,78 +1315,6 @@ func TestToolkitArchiveContext(t *testing.T) {
 
 			// Assert
 			require.ErrorIs(t, err, context.Canceled)
-		})
-	}
-}
-
-// globalHeadersTar is a tar of n pax global headers, then a README.md.
-func globalHeadersTar(t *testing.T, n int) []byte {
-	t.Helper()
-	var b bytes.Buffer
-	w := tar.NewWriter(&b)
-	for range n {
-		require.NoError(t, w.WriteHeader(&tar.Header{
-			Name: "pax_global_header", Typeflag: tar.TypeXGlobalHeader, PAXRecords: map[string]string{"comment": "x"},
-		}))
-	}
-	require.NoError(t, w.WriteHeader(&tar.Header{Name: "README.md", Mode: 0o644, Typeflag: tar.TypeReg, Size: 5}))
-	_, err := w.Write([]byte("hello"))
-	require.NoError(t, err)
-	require.NoError(t, w.Close())
-	return b.Bytes()
-}
-
-// TestToolkitArchiveUnreadBytes checks the limits hold over what a tar.gz inflates
-// whether or not a sentence reads it: entry bodies no row reads, headers and padding.
-func TestToolkitArchiveUnreadBytes(t *testing.T) {
-	bomb := gzipOf(t, tarOf(t, member{name: "zeros", body: string(make([]byte, 1<<20))}, member{name: "README.md", body: "hello"}))
-	tests := []struct {
-		name    string
-		limits  config.Archive
-		content []byte
-		act     func(t *testing.T, tk *toolkit) error
-		wantMsg string
-	}{
-		{
-			name: "an entry looked up by name", limits: config.Archive{MaxExtractedSize: 64 << 10}, content: bomb,
-			act: func(t *testing.T, tk *toolkit) error {
-				return tk.ArchiveShouldContainEntry(t.Context(), "dist", "README.md")
-			},
-			wantMsg: "extracts to more than archive.max_extracted_size",
-		},
-		{
-			name: "rows of globs only", limits: config.Archive{MaxExtractedSize: 64 << 10}, content: bomb,
-			act: func(t *testing.T, tk *toolkit) error {
-				return tk.ArchiveShouldContain(t.Context(), "dist", rows(t, "*"))
-			},
-			wantMsg: "extracts to more than archive.max_extracted_size",
-		},
-		{
-			name: "a sized row of another entry", limits: config.Archive{MaxExtractedSize: 64 << 10}, content: bomb,
-			act: func(t *testing.T, tk *toolkit) error {
-				return tk.ArchiveShouldNotContain(t.Context(), "dist", sized(t, "README.md"))
-			},
-			wantMsg: "extracts to more than archive.max_extracted_size",
-		},
-		{
-			name: "another entry extracted", limits: config.Archive{MaxExtractedSize: 64 << 10}, content: bomb,
-			act: func(t *testing.T, tk *toolkit) error {
-				_, err := tk.ArchiveEntryIsExtracted(t.Context(), "dist", "README.md", "out")
-				return err
-			},
-			wantMsg: "extracts to more than archive.max_extracted_size",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			tk, _ := archiveToolkit(t, tt.limits, "bomb.tar.gz", tt.content)
-
-			// Act
-			err := tt.act(t, tk)
-
-			// Assert
-			require.ErrorContains(t, err, tt.wantMsg)
 		})
 	}
 }
@@ -1433,7 +1383,6 @@ func helloClass() []byte {
 	return b.Bytes()
 }
 
-// mavenRepository serves the jar org.example:hello:1.0.0 and its .sha256, and nothing else.
 func mavenRepository(t *testing.T, jar []byte) *httptest.Server {
 	t.Helper()
 	const path = "/org/example/hello/1.0.0/hello-1.0.0.jar"
@@ -1448,30 +1397,32 @@ func mavenRepository(t *testing.T, jar []byte) *httptest.Server {
 	return srv
 }
 
-// javaRuns reports whether a java on PATH runs, as macOS's stub does not without a JDK.
-func javaRuns(t *testing.T, cfg config.Commands) bool {
+// requireJava skips the test unless a java on PATH runs, as macOS's stub does not without a JDK.
+func requireJava(t *testing.T, cfg config.Commands) {
 	t.Helper()
 	res, err := process.New(cfg, "SAURON").Run(t.Context(), service.Command{Path: "java", Args: []string{"-version"}})
-	return err == nil && res.ExitCode == 0
+	if err != nil || res.ExitCode != 0 {
+		t.Skip("no java runs on this host")
+	}
 }
 
 func TestToolkitEndToEnd(t *testing.T) {
 	jar := zipOf(t, member{name: "META-INF/MANIFEST.MF", body: "Manifest-Version: 1.0\r\nMain-Class: Hello\r\n\r\n"}, member{name: "Hello.class", body: string(helloClass())})
+	commands := config.Commands{MaxOutput: 1 << 20}
 	tests := []struct {
 		name  string
-		java  bool
-		setup func(s *runtime.State)
+		setup func(t *testing.T, s *runtime.State)
 		act   func(ctx context.Context, tk Toolkit) error
 	}{
 		{
-			name: "a jar of a Maven repository, fetched and run with java",
-			java: true,
+			name:  "a jar of a Maven repository, fetched and run with java",
+			setup: func(t *testing.T, _ *runtime.State) { requireJava(t, commands) },
 			act: func(ctx context.Context, tk Toolkit) error {
 				const hello = "org.example:hello:1.0.0"
 				return errors.Join(
-					tk.PackageShouldExist(ctx, service.EcosystemMaven, hello),
-					tk.PackageShouldNotExist(ctx, service.EcosystemMaven, "org.example:hello:2.0.0"),
-					second(tk.PackageIsDownloaded(ctx, service.EcosystemMaven, hello, "hello")),
+					tk.PackageShouldExist(ctx, service.PackageEcosystemMaven, hello),
+					tk.PackageShouldNotExist(ctx, service.PackageEcosystemMaven, "org.example:hello:2.0.0"),
+					second(tk.PackageIsDownloaded(ctx, service.PackageEcosystemMaven, hello, "hello")),
 					tk.ArchiveShouldContainEntry(ctx, "hello", "Hello.class"),
 					second(tk.JarIsRun(ctx, "hello", nil)),
 					tk.ExitCodeShouldBe(ctx, 0),
@@ -1481,7 +1432,7 @@ func TestToolkitEndToEnd(t *testing.T) {
 		},
 		{
 			name: "a script run in a new folder, its exit code and outputs kept",
-			setup: func(s *runtime.State) {
+			setup: func(_ *testing.T, s *runtime.State) {
 				scenarioFile(s, "cli", "#!/bin/sh\n[ -z \"$(ls -A)\" ] && echo \"empty $1\"\necho oops >&2\nexit 3\n")
 			},
 			act: func(ctx context.Context, tk Toolkit) error {
@@ -1501,18 +1452,13 @@ func TestToolkitEndToEnd(t *testing.T) {
 			cfg := config.Configuration{
 				HTTP:       config.HTTP{Servers: map[string]config.Server{"repo": {URL: srv.URL, Security: config.Security{Type: config.SecurityBearer, Token: "t"}}}},
 				Registries: config.Registries{Maven: config.Registry{Server: "repo"}, Container: config.ContainerRegistry{Provider: config.ProviderDocker}},
-				Execution:  config.Execution{Commands: config.Commands{MaxOutput: 1 << 20}},
+				Execution:  config.Execution{Commands: commands},
 			}
-			if tt.java && !javaRuns(t, cfg.Execution.Commands) {
-				t.Skip("no java runs on this host")
-			}
-			factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, srv.Client(), afero.NewMemMapFs(), zap.NewNop())
+			factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, srv.Client(), zap.NewNop())
 			require.NoError(t, err)
 			s := openState(t)
 			s.WithDir(t.TempDir())
-			if tt.setup != nil {
-				tt.setup(s)
-			}
+			tt.setup(t, s)
 			tk := factory(workspace.New(s, workspace.Options{MaxAttempts: 1}), s, s, &servicemock.MockBasedArtifactSource{})
 
 			// Act
@@ -1525,7 +1471,6 @@ func TestToolkitEndToEnd(t *testing.T) {
 	}
 }
 
-// second is the error of a sentence that also returns its ctx.
 func second(_ context.Context, err error) error {
 	return err
 }

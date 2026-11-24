@@ -7,7 +7,6 @@ import (
 	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
 )
 
-// MockBasedCleanableRepository is the testify mock of cleanableRepository.
 type MockBasedCleanableRepository struct {
 	servicemock.MockBasedRepository
 }

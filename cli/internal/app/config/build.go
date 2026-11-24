@@ -2,7 +2,6 @@ package config
 
 import "strings"
 
-// BuildInfo identifies the binary: the values cmd/main.go receives through -ldflags.
 type BuildInfo struct {
 	Name    string
 	Version string

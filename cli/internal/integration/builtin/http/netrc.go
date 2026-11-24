@@ -16,6 +16,30 @@ type credential struct {
 	login, password string
 }
 
+type netrcFile struct {
+	path string
+	netrc
+}
+
+func parseNetrcFile(path string, data []byte) (*netrcFile, error) {
+	n, err := parseNetrc(string(data))
+	if err != nil {
+		return nil, err
+	}
+	return &netrcFile{path: path, netrc: n}, nil
+}
+
+func (f *netrcFile) credential(host string) (credential, error) {
+	c, ok := f.lookup(host)
+	if !ok {
+		return credential{}, fmt.Errorf("netrc file %q has no machine %q", f.path, host)
+	}
+	if c.login == "" {
+		return credential{}, fmt.Errorf("netrc file %q: machine %q has no login", f.path, host)
+	}
+	return c, nil
+}
+
 func parseNetrc(data string) (netrc, error) {
 	p := &netrcParser{n: netrc{machines: map[string]credential{}}}
 	s := &netrcScanner{data: strings.ReplaceAll(data, "\r\n", "\n")}
@@ -49,7 +73,6 @@ func (n netrc) lookup(host string) (credential, bool) {
 	return credential{}, false
 }
 
-// netrcParser builds a netrc from its tokens, one entry at a time.
 type netrcParser struct {
 	n netrc
 	// name is the machine of the entry being read, "" for default.
@@ -57,7 +80,6 @@ type netrcParser struct {
 	cur  *credential
 }
 
-// start commits the entry being read and starts the one of machine name.
 func (p *netrcParser) start(name string) {
 	p.commit()
 	p.name, p.cur = name, &credential{}

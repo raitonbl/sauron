@@ -4,30 +4,21 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/service"
 )
 
-// RunRequest names what to run.
 type RunRequest struct {
-	// Path is a book (a directory) or a feature file.
-	Path string
-	// LogDir, when set, receives one execution log per scenario:
-	// <LogDir>/[<book>/]<feature>/<scenario>.log.
+	Path   string
 	LogDir string
 }
 
-// RunResult is the outcome of every feature file, sorted by path.
 type RunResult = service.ExecutionResult
 
-// ValidateRequest names what to validate.
 type ValidateRequest struct {
-	// Path is a book (a directory) or a feature file.
 	Path string
 }
 
-// ValidateResult reports every feature file, sorted by path.
 type ValidateResult struct {
 	Features []ValidateFeatureReport
 }
 
-// Valid tells whether every feature file is valid.
 func (u *ValidateResult) Valid() bool {
 	for _, f := range u.Features {
 		if f.Err != nil {
@@ -37,7 +28,6 @@ func (u *ValidateResult) Valid() bool {
 	return true
 }
 
-// ValidateFeatureReport is the verdict on one feature file: Err is nil when it is valid.
 type ValidateFeatureReport struct {
 	Source    service.Source
 	Scenarios int
@@ -51,10 +41,8 @@ const (
 	vocabularyKind       = "Vocabulary"
 )
 
-// VocabularyRequest asks for the vocabulary of the configured repository, engine and plugins.
 type VocabularyRequest struct{}
 
-// VocabularyResult is the vocabulary document.
 type VocabularyResult = Vocabulary
 
 // Vocabulary is the document: every key is always written but a sentence's block.
@@ -65,16 +53,12 @@ type Vocabulary struct {
 	Spec       VocabularySpec     `json:"spec"       yaml:"spec"`
 }
 
-// VocabularyMetadata says what the vocabulary is of.
 type VocabularyMetadata struct {
-	CLI VocabularyCLI `json:"cli" yaml:"cli"`
-	// Repository is the repository's kind.
-	Repository string `json:"repository" yaml:"repository"`
-	// Engine is the name of the engine the scenarios run on.
-	Engine string `json:"engine" yaml:"engine"`
+	CLI        VocabularyCLI `json:"cli" yaml:"cli"`
+	Repository string        `json:"repository" yaml:"repository"`
+	Engine     string        `json:"engine" yaml:"engine"`
 }
 
-// VocabularyCLI is the binary that wrote the document.
 type VocabularyCLI struct {
 	Version string `json:"version" yaml:"version"`
 	Hash    string `json:"hash"    yaml:"hash"`
@@ -88,7 +72,6 @@ type VocabularySpec struct {
 	Sentences     []VocabularySentence     `json:"sentences"     yaml:"sentences"`
 }
 
-// VocabularyType is a placeholder type, built in or defined by the configuration.
 type VocabularyType struct {
 	Name        string         `json:"name"        yaml:"name"`
 	Description string         `json:"description" yaml:"description"`
@@ -96,13 +79,11 @@ type VocabularyType struct {
 	Builtin     bool           `json:"builtin"     yaml:"builtin"`
 }
 
-// VocabularyDynamicValue is a field a dynamic value may read.
 type VocabularyDynamicValue struct {
 	Path        string `json:"path"        yaml:"path"`
 	Description string `json:"description" yaml:"description"`
 }
 
-// VocabularySentence is a sentence a step may be written with.
 type VocabularySentence struct {
 	Keyword     string `json:"keyword"     yaml:"keyword"`
 	Text        string `json:"text"        yaml:"text"`
@@ -121,24 +102,19 @@ type VocabularyParameter struct {
 	Type string `json:"type" yaml:"type"`
 }
 
-// VocabularyBlock is the block a sentence's step carries under it.
 type VocabularyBlock struct {
-	// Kind is table or docstring.
 	Kind string `json:"kind" yaml:"kind"`
 	// Columns are a table's, when known: a plugin's table declares none.
 	Columns []VocabularyColumn `json:"columns,omitempty" yaml:"columns,omitempty"`
 }
 
-// The kinds of Block.
 const (
 	vocabularyBlockTable     = "table"
 	vocabularyBlockDocString = "docstring"
 )
 
-// VocabularyColumn is a column of a sentence's table.
 type VocabularyColumn struct {
 	Name     string `json:"name"     yaml:"name"`
 	Required bool   `json:"required" yaml:"required"`
-	// Type is the type of its cells, written as Parameter.Type.
-	Type string `json:"type" yaml:"type"`
+	Type     string `json:"type" yaml:"type"`
 }

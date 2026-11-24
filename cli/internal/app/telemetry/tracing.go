@@ -14,12 +14,9 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
 
-// errNotStarted is the Relay's answer before the tracer started.
 var errNotStarted = errors.New("telemetry: tracing has not started")
 
-// tracer is Sauron's OpenTelemetry tracer provider and, once started, the relay that
-// feeds the span processor its spans are batched by. With traces off the provider is a
-// no-op and there is no relay.
+// tracer: with traces off the provider is a no-op and there is no relay.
 type tracer struct {
 	provider trace.TracerProvider
 	off      bool
@@ -30,14 +27,14 @@ type tracer struct {
 // when the application starts, with the start's ctx, and flushed when it stops; spans
 // ended before are dropped. It is never installed as OpenTelemetry's global.
 func newTracer(lc fx.Lifecycle, build config.BuildInfo) *tracer {
-	if !Enabled() {
+	if !enabled() {
 		return &tracer{provider: noop.NewTracerProvider(), off: true}
 	}
-	provider := NewProvider(build.Name, build.Version)
+	provider := newProvider(build.Name, build.Version)
 	t := &tracer{provider: provider}
 	lc.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error {
-			processor, err := NewProcessor(ctx)
+			processor, err := newProcessor(ctx)
 			if err != nil {
 				return fmt.Errorf("telemetry: %w", err)
 			}
@@ -74,8 +71,6 @@ func newRelay(t *tracer) Relay {
 	}
 }
 
-// WithTrace returns logger with the ECS trace.id and span.id of the span in ctx, so a
-// log line links to its trace; logger itself when ctx carries no span.
 func WithTrace(ctx context.Context, logger *zap.Logger) *zap.Logger {
 	sc := trace.SpanContextFromContext(ctx)
 	if !sc.IsValid() {

@@ -1,10 +1,9 @@
 package workspace
 
 import (
+	"bytes"
 	"context"
-	"errors"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,23 +18,6 @@ import (
 	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
-
-var errBoom = errors.New("boom")
-
-// writes is a fetch that writes content on each attempt and returns what errs returns
-// for that attempt, counted from 1; attempts counts the calls.
-func writes(content string, attempts *int, errs func(attempt int) error) FetchFunc {
-	return func(_ context.Context, w io.Writer) error {
-		*attempts++
-		if _, err := io.WriteString(w, content); err != nil {
-			return Retryable(err)
-		}
-		if errs == nil {
-			return nil
-		}
-		return errs(*attempts)
-	}
-}
 
 func TestWorkspaceFetch(t *testing.T) {
 	tests := []struct {
@@ -132,16 +114,15 @@ func TestWorkspaceFetch(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			dir := t.TempDir()
-			files := &servicemock.MockBasedFileState{}
+			files := newFileState(t)
 			tt.setup(files, dir)
 			attempts := 0
 			w := New(files, tt.opts)
 
 			// Act
-			got, err := w.Fetch(t.Context(), "key", tt.fileName, tt.alias, false, writes(tt.content, &attempts, tt.errs))
+			got, err := w.Fetch(t.Context(), Source{Key: "key", Name: tt.fileName}, tt.alias, writes(tt.content, &attempts, tt.errs))
 
 			// Assert
-			files.AssertExpectations(t)
 			assert.Equal(t, tt.wantAttempts, attempts)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -208,7 +189,7 @@ func TestWorkspaceFetchAttempts(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Arrange
 				dir := t.TempDir()
-				files := &servicemock.MockBasedFileState{}
+				files := newFileState(t)
 				files.On("Dir").Return(dir)
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
@@ -225,7 +206,7 @@ func TestWorkspaceFetchAttempts(t *testing.T) {
 				w := New(files, tt.opts)
 
 				// Act
-				got, err := w.Fetch(ctx, "key", "app.zip", "", false, fetch)
+				got, err := w.Fetch(ctx, Source{Key: "key", Name: "app.zip"}, "", fetch)
 
 				// Assert
 				assert.Equal(t, tt.wantDelays, delays)
@@ -280,19 +261,23 @@ func TestWorkspaceFetchReuse(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			dir := t.TempDir()
-			files := &servicemock.MockBasedFileState{}
+			files := newFileState(t)
 			files.On("Dir").Return(dir)
 			aliases := map[string]string{}
 			files.On("SetFile", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 				aliases[args.String(0)] = filepath.Base(filepath.Dir(args.String(1)))
-			}).Return(nil)
+			}).Return(nil).Maybe()
 			fetches := 0
 			w := New(files, Options{})
 
 			// Act
 			var folders []string
 			for _, c := range tt.calls {
-				got, err := w.Fetch(t.Context(), c.key, "app.zip", c.alias, c.again, writes("zip", &fetches, nil))
+				fetch := w.Fetch
+				if c.again {
+					fetch = w.FetchAgain
+				}
+				got, err := fetch(t.Context(), Source{Key: c.key, Name: "app.zip"}, c.alias, writes("zip", &fetches, nil))
 				require.NoError(t, err)
 				folders = append(folders, filepath.Base(filepath.Dir(got)))
 			}
@@ -313,16 +298,17 @@ func TestWorkspaceFetchReuse(t *testing.T) {
 func TestWorkspaceExtract(t *testing.T) {
 	// Arrange
 	dir := t.TempDir()
-	files := &servicemock.MockBasedFileState{}
+	files := newFileState(t)
 	files.On("Dir").Return(dir)
 	files.On("SetFile", "core", filepath.Join(dir, "files", "1", "core.jar")).Return(nil).Twice()
 	writesCount := 0
 	w := New(files, Options{MaxSize: 4})
+	src := Source{Key: "zip:a!lib/core.jar", Name: "lib/core.jar"}
 
 	// Act
-	first, err := w.Extract(t.Context(), "zip:a!lib/core.jar", "lib/core.jar", "core", writes("123456789", &writesCount, nil))
+	first, err := w.Extract(t.Context(), src, "core", writes("123456789", &writesCount, nil))
 	require.NoError(t, err)
-	second, err := w.Extract(t.Context(), "zip:a!lib/core.jar", "lib/core.jar", "core", writes("123456789", &writesCount, nil))
+	second, err := w.Extract(t.Context(), src, "core", writes("123456789", &writesCount, nil))
 
 	// Assert
 	require.NoError(t, err)
@@ -331,86 +317,58 @@ func TestWorkspaceExtract(t *testing.T) {
 	content, err := os.ReadFile(first)
 	require.NoError(t, err)
 	assert.Equal(t, "123456789", string(content))
-	files.AssertExpectations(t)
 }
 
-func TestRedact(t *testing.T) {
+func TestWorkspaceMaxSize(t *testing.T) {
+	// Arrange
+	w := New(nil, Options{MaxSize: 4})
+
+	// Act
+	got := w.MaxSize()
+
+	// Assert
+	assert.Equal(t, int64(4), got)
+}
+
+func TestLimitWriter(t *testing.T) {
 	tests := []struct {
-		name string
-		err  error
-		want string
+		name    string
+		limit   int64
+		writes  []string
+		want    string
+		wantErr error
+		wantMsg string
 	}{
+		{name: "under the limit", limit: 4, writes: []string{"12", "3"}, want: "123"},
+		{name: "at the limit", limit: 4, writes: []string{"12", "34"}, want: "1234"},
+		{name: "no limit", writes: []string{"123456789"}, want: "123456789"},
 		{
-			name: "a transport error loses the URL's user and query",
-			err:  &url.Error{Op: "Get", URL: "https://u:p@blob.test/2?sig=SIGNATURE#f", Err: errBoom},
-			want: `Get "https://blob.test/2": boom`,
+			name: "over the limit keeps what came before", limit: 4, writes: []string{"12", "345"}, want: "12",
+			wantErr: ErrTooLarge, wantMsg: "workspace: over the size limit: more than 4 bytes",
 		},
-		{name: "a URL that does not parse is not quoted", err: &url.Error{Op: "Get", URL: "://\x7f?sig=SIGNATURE", Err: errBoom}, want: `Get "<invalid URL>": boom`},
-		{name: "another error is left as is", err: errBoom, want: "boom"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Act
-			got := Redact(tt.err)
-
-			// Assert
-			assert.EqualError(t, got, tt.want)
-		})
-	}
-}
-
-func TestRetryable(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{name: "an error", err: errBoom, want: true},
-		{name: "no error", err: nil, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			err := tt.err
+			var buf bytes.Buffer
+			w := LimitWriter(&buf, tt.limit)
 
 			// Act
-			got := Retryable(err)
-
-			// Assert
-			assert.Equal(t, tt.want, errors.Is(got, ErrRetryable))
-			if tt.want {
-				assert.ErrorIs(t, got, errBoom)
-				assert.EqualError(t, got, errBoom.Error(), "the message stays the error's")
-			} else {
-				assert.NoError(t, got)
+			var err error
+			for _, s := range tt.writes {
+				if _, err = io.WriteString(w, s); err != nil {
+					break
+				}
 			}
-		})
-	}
-}
-
-func TestRetryableStatus(t *testing.T) {
-	tests := []struct {
-		code int
-		want bool
-	}{
-		{200, false},
-		{401, false},
-		{403, false},
-		{404, false},
-		{429, true},
-		{500, true},
-		{503, true},
-	}
-	for _, tt := range tests {
-		t.Run(strconv.Itoa(tt.code), func(t *testing.T) {
-			// Arrange
-			code := tt.code
-
-			// Act
-			got := RetryableStatus(code)
 
 			// Assert
-			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.want, buf.String())
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.EqualError(t, err, tt.wantMsg)
+				return
+			}
+			require.NoError(t, err)
 		})
 	}
 }

@@ -2,7 +2,6 @@ package cmd
 
 import "github.com/stretchr/testify/mock"
 
-// MockBasedWriter is the testify mock of io.Writer, the commands' output.
 type MockBasedWriter struct {
 	mock.Mock
 }

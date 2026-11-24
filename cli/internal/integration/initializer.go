@@ -16,9 +16,8 @@ import (
 )
 
 func newInitializer(
-	logger *zap.Logger, catalog Catalog,
-	driver builtin.DriverFactory, tools builtin.ToolkitFactory,
-	rc runtime.RunContext, cfg config.Configuration,
+	logger *zap.Logger, catalog Catalog, driver builtin.DriverFactory,
+	toolkitFactory builtin.ToolkitFactory, rc runtime.RunContext, cfg config.Configuration,
 ) Initializer {
 	return func(f Feature, sc *godog.ScenarioContext) {
 		shared := runtime.NewState()
@@ -28,15 +27,13 @@ func newInitializer(
 			runtime.NewResolver(shared, rc),
 			append(decoders(), runtime.WithStepScope(shared.Open, shared.Seal))...,
 		)
-		d, err := driver(shared)
-		if err == nil {
-			ws := workspace.New(shared, downloads(cfg.HTTP.Download))
-			tk := tools(ws, shared, shared, d)
-			err = catalog.Bind(sc, b, Scope{Driver: d, Tools: tk, Shared: shared})
-			opts := lifecycle.UndoOptions{MergeRequests: cfg.Execution.PostExecutionCleanup.Enabled}
-			sc.After(cleanup(func(ctx context.Context) error { return d.Cleanup(ctx, opts) }))
-			sc.After(cleanup(tk.Cleanup))
-		}
+		d := driver(shared)
+		ws := workspace.New(shared, downloads(cfg.HTTP.Download))
+		tk := toolkitFactory(ws, shared, shared, d)
+		err := catalog.Bind(sc, b, Scope{Driver: d, Tools: tk, Shared: shared})
+		opts := lifecycle.UndoOptions{MergeRequests: cfg.Execution.PostExecutionCleanup.Enabled}
+		sc.After(cleanup(func(ctx context.Context) error { return d.Cleanup(ctx, opts) }))
+		sc.After(cleanup(tk.Cleanup))
 		if err != nil {
 			err = fmt.Errorf("integration: %w", err)
 			logger.Error("the scenario could not be bound", zap.Error(err))
@@ -51,7 +48,6 @@ func downloads(d config.Download) workspace.Options {
 	return workspace.Options{MaxAttempts: d.MaxAttempts, Backoff: d.Backoff, MaxSize: int64(d.MaxSize)}
 }
 
-// makeDir makes the scenario's folder in its feature's folder and gives it to shared.
 func makeDir(f Feature, shared *runtime.State) godog.BeforeScenarioHook {
 	return func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 		dir, err := os.MkdirTemp(f.Dir, "scenario-*")
@@ -63,8 +59,7 @@ func makeDir(f Feature, shared *runtime.State) godog.BeforeScenarioHook {
 	}
 }
 
-// removeDir removes the scenario's folder and every file in it, whatever the scenario's
-// outcome.
+// Runs whatever the scenario's outcome.
 func removeDir(shared *runtime.State) godog.AfterScenarioHook {
 	return func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
 		dir := shared.Dir()
@@ -78,10 +73,10 @@ func removeDir(shared *runtime.State) godog.AfterScenarioHook {
 	}
 }
 
-// cleanup undoes what the scenario created once it has run, passed or not: the driver's
-// branches and unfinished runs (the merge requests as post_execution_cleanup says), the
-// toolkit's containers. Its ctx is cut from the scenario's cancellation, so a scenario
-// that ran out of time or was interrupted still cleans up.
+// Undoes the driver's branches and unfinished runs (the merge requests as
+// post_execution_cleanup says) and the toolkit's containers, passed or not. Its ctx is
+// cut from the scenario's cancellation, so a scenario that ran out of time or was
+// interrupted still cleans up.
 func cleanup(undo func(context.Context) error) godog.AfterScenarioHook {
 	return func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
 		if err := undo(context.WithoutCancel(ctx)); err != nil {

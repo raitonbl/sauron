@@ -24,13 +24,12 @@ const (
 	probeSize = 64 << 10
 )
 
-// Codecs are the library's compressions, in the order they are detected. zstd and xz
-// refuse a stream declaring a window over a fixed cap before allocating it, so what a
-// decoder holds never depends on the stream. Brotli has no magic number, so the library
-// guesses it from a trial decompression: it goes last. Gzip is the standard library's
-// (Gzip). Zlib is left out: its two-byte header is too weak a sign. Lzip is left out:
-// the library's reader panics on a short file and reads the whole file into memory
-// before inflating any of it.
+// Library is the compressions of github.com/mholt/archives, in the order they are
+// detected. zstd and xz refuse a stream declaring a window over a fixed cap before
+// allocating it, so what a decoder holds never depends on the stream. Brotli has no magic
+// number, so the library guesses it from a trial decompression: it goes last. Zlib is left
+// out: its two-byte header is too weak a sign. Lzip is left out: the library's reader
+// panics on a short file and reads the whole file into memory before inflating any of it.
 func Library() []Codec {
 	return []Codec{
 		library{c: mholt.Zstd{DecoderOptions: zstdOptions()}, tooLarge: zstd.ErrWindowSizeExceeded, windowMax: zstdWindowMax},
@@ -53,7 +52,6 @@ func zstdOptions() []zstd.DOption {
 	}
 }
 
-// library is a compression of the library.
 type library struct {
 	c mholt.Compression
 	// tooLarge is the decoder's error for a window over windowMax bytes, nil for a
@@ -82,15 +80,13 @@ func (c library) NewReader(r io.Reader) (io.ReadCloser, error) {
 	return windowed{ReadCloser: rc, c: c}, nil
 }
 
-// wrap names the window cap when err is the decoder refusing a window over it.
 func (c library) wrap(err error) error {
 	if c.tooLarge != nil && errors.Is(err, c.tooLarge) {
 		return fmt.Errorf("%w: the stream needs a window over the %d MiB the decoder allows", err, c.windowMax>>20)
 	}
-	return fmt.Errorf("%w", err)
+	return err
 }
 
-// windowed is a decoder whose window error names its cap.
 type windowed struct {
 	io.ReadCloser
 	c library

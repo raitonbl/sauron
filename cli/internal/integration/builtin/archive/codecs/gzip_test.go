@@ -1,7 +1,6 @@
 package codecs
 
 import (
-	"archive/tar"
 	"bytes"
 	"compress/gzip"
 	"io"
@@ -22,18 +21,6 @@ func gzipOf(t *testing.T, name string, content []byte) []byte {
 	require.NoError(t, err)
 	w.Name = name
 	_, err = w.Write(content)
-	require.NoError(t, err)
-	require.NoError(t, w.Close())
-	return buf.Bytes()
-}
-
-// tarOf is a tar of one file.
-func tarOf(t *testing.T, name, body string) []byte {
-	t.Helper()
-	var buf bytes.Buffer
-	w := tar.NewWriter(&buf)
-	require.NoError(t, w.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Typeflag: tar.TypeReg, Size: int64(len(body))}))
-	_, err := w.Write([]byte(body))
 	require.NoError(t, err)
 	require.NoError(t, w.Close())
 	return buf.Bytes()
@@ -140,35 +127,22 @@ func TestGzipEntryName(t *testing.T) {
 	}
 }
 
-// TestCodecWithTar checks a tar.gz round trip through the composition; what the
-// composition holds once for every codec is compressed's to test.
 func TestGzipWithTar(t *testing.T) {
-	tests := []struct {
-		name    string
-		content []byte
-		want    []string
-	}{
-		{name: "a tar.gz", content: gzipOf(t, "", tarOf(t, "bin/app", "binary")), want: []string{"bin/app=binary"}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			// Arrange
-			f := New(Gzip{}, archivetar.Format{})
-			var got []string
+	// Arrange
+	f := New(Gzip{}, archivetar.Format{})
+	var got []string
 
-			// Act
-			r, err := f.OpenStream(t.Context(), bytes.NewReader(tc.content), nil)
-			require.NoError(t, err)
-			err = r.Walk(func(e archive.Entry, content io.Reader) error {
-				b, err := io.ReadAll(content)
-				got = append(got, e.Name+"="+string(b))
-				return err
-			})
+	// Act
+	r, err := f.OpenStream(t.Context(), bytes.NewReader(gzipOf(t, "", tarOf(t, "bin/app", "binary"))), nil)
+	require.NoError(t, err)
+	err = r.Walk(func(e archive.Entry, content io.Reader) error {
+		b, err := io.ReadAll(content)
+		got = append(got, e.Name+"="+string(b))
+		return err
+	})
 
-			// Assert
-			require.NoError(t, err)
-			require.NoError(t, r.Close())
-			assert.Equal(t, tc.want, got)
-		})
-	}
+	// Assert
+	require.NoError(t, err)
+	require.NoError(t, r.Close())
+	assert.Equal(t, []string{"bin/app=binary"}, got)
 }

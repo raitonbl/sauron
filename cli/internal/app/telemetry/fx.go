@@ -11,14 +11,14 @@ func NewFxOptions() fx.Option {
 	return fx.Options(
 		fx.Provide(
 			newStderr,
-			NewLogger,
+			newLogger,
 			newRelay,
 			newHTTPClientOption,
 			newTracer,
 			newTracerProvider,
 			newSpanTracer,
 		),
-		fx.WithLogger(NewFxEventLogger),
+		fx.WithLogger(newFxEventLogger),
 	)
 }
 

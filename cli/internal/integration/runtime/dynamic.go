@@ -12,13 +12,10 @@ import (
 	"unicode/utf8"
 )
 
-// ErrTemplate is returned for a dynamic value that is not one: logic, an unknown
-// function, or a template that does not parse.
-var ErrTemplate = errors.New("runtime: dynamic value")
+var errTemplate = errors.New("runtime: dynamic value")
 
-// functions are the only functions a dynamic value may call. The value a pipeline
-// passes on comes last, as text.
-var functions = template.FuncMap{
+// The value a pipeline passes on comes last, as text.
+var allowedFunctions = template.FuncMap{
 	"trunc": func(n int, v any) string { return truncate(fmt.Sprint(v), n) },
 	"lower": func(v any) string { return strings.ToLower(fmt.Sprint(v)) },
 	"upper": func(v any) string { return strings.ToUpper(fmt.Sprint(v)) },
@@ -34,7 +31,7 @@ var functions = template.FuncMap{
 var allowed = map[string]bool{"printf": true}
 
 func init() {
-	for name := range functions {
+	for name := range allowedFunctions {
 		allowed[name] = true
 	}
 }
@@ -42,8 +39,7 @@ func init() {
 // parsed caches the templates of the texts filled so far, which every scenario shares.
 var parsed sync.Map
 
-// NewResolver fills a text's dynamic values from s, as it stands when the step runs, and
-// rc. A text without {{ is returned as it is.
+// A text without {{ is returned as it is.
 func NewResolver(s Source, rc RunContext) Resolver {
 	return func(_ context.Context, text string) (string, error) {
 		if !strings.Contains(text, "{{") {
@@ -55,11 +51,11 @@ func NewResolver(s Source, rc RunContext) Resolver {
 		}
 		data, err := data(s, rc)
 		if err != nil {
-			return "", fmt.Errorf("%w %q: %w", ErrTemplate, text, err)
+			return "", fmt.Errorf("%w %q: %w", errTemplate, text, err)
 		}
 		var b strings.Builder
 		if err := t.Execute(&b, data); err != nil {
-			return "", fmt.Errorf("%w %q: %w", ErrTemplate, text, cause(err))
+			return "", fmt.Errorf("%w %q: %w", errTemplate, text, cause(err))
 		}
 		return b.String(), nil
 	}
@@ -69,22 +65,20 @@ func templateOf(text string) (*template.Template, error) {
 	if t, ok := parsed.Load(text); ok {
 		return t.(*template.Template), nil //nolint:forcetypeassert // only templates are stored
 	}
-	t, err := template.New("dynamic value").Option("missingkey=error").Funcs(functions).Parse(text)
+	t, err := template.New("dynamic value").Option("missingkey=error").Funcs(allowedFunctions).Parse(text)
 	if err != nil {
-		return nil, fmt.Errorf("%w %q: %w", ErrTemplate, text, err)
+		return nil, fmt.Errorf("%w %q: %w", errTemplate, text, err)
 	}
 	if len(t.Templates()) > 1 {
-		return nil, fmt.Errorf("%w %q: define is not allowed", ErrTemplate, text)
+		return nil, fmt.Errorf("%w %q: define is not allowed", errTemplate, text)
 	}
 	if err := check(t.Root); err != nil {
-		return nil, fmt.Errorf("%w %q: %w", ErrTemplate, text, err)
+		return nil, fmt.Errorf("%w %q: %w", errTemplate, text, err)
 	}
 	parsed.Store(text, t)
 	return t, nil
 }
 
-// check refuses logic, variables and any function but the allowed ones, in n and
-// everything under it.
 func check(n parse.Node) error {
 	if err := refused(n); err != nil {
 		return err
@@ -97,7 +91,6 @@ func check(n parse.Node) error {
 	return nil
 }
 
-// refused is why n itself is not allowed, if it is not.
 func refused(n parse.Node) error {
 	switch n := n.(type) {
 	case *parse.IfNode, *parse.RangeNode, *parse.WithNode, *parse.TemplateNode, *parse.BreakNode, *parse.ContinueNode:

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"reflect"
 	"regexp"
-	"strings"
 	"testing"
 	"time"
 
@@ -37,17 +36,7 @@ func (s *status) UnmarshalText(text []byte) error {
 	}
 }
 
-// bind is the regular expression of declaration and the step function b gives godog
-// for fn.
-func bind(t *testing.T, b *Binder, declaration string, fn any) (string, any, error) {
-	t.Helper()
-	d := declare(t, declaration, builtinTypes(t))
-	step, err := b.StepFunc(d, Method(fn))
-	return d.Regexp, step, err
-}
-
 func TestMethod(t *testing.T) {
-	errBoom := errors.New("boom")
 	table := &godog.Table{Rows: []*messages.PickleTableRow{
 		{Cells: []*messages.PickleTableCell{{Value: "name"}, {Value: "status"}}},
 		{Cells: []*messages.PickleTableCell{{Value: "build"}, {Value: "SUCCEEDED"}}},
@@ -59,8 +48,8 @@ func TestMethod(t *testing.T) {
 		fn          any
 		args        []any
 		want        []any
-		wantErr     string
-		wantCtx     bool
+		wantMsg     string
+		wantCtxVal  any
 	}{
 		{
 			name:        "converts each value",
@@ -109,15 +98,15 @@ func TestMethod(t *testing.T) {
 				got = []any{project}
 				return context.WithValue(ctx, ctxKey{}, project), nil
 			},
-			args:    []any{"group/x"},
-			want:    []any{"group/x"},
-			wantCtx: true,
+			args:       []any{"group/x"},
+			want:       []any{"group/x"},
+			wantCtxVal: "group/x",
 		},
 		{
 			name:        "returns the function's error",
 			declaration: "a commit is pushed",
 			fn:          func(context.Context) error { return errBoom },
-			wantErr:     "boom",
+			wantMsg:     "boom",
 		},
 		{
 			name:        "a glob",
@@ -144,21 +133,21 @@ func TestMethod(t *testing.T) {
 			declaration: `log should match "{regexp}"`,
 			fn:          func(context.Context, *regexp.Regexp) error { panic("not called") },
 			args:        []any{"(unclosed"},
-			wantErr:     `{regexp} "(unclosed"`,
+			wantMsg:     `{regexp} "(unclosed"`,
 		},
 		{
 			name:        "a value its type does not unmarshal fails the step",
 			declaration: "the merge request {int} is {status}",
 			fn:          func(context.Context, int, status) error { panic("not called") },
 			args:        []any{"42", "MERGED"},
-			wantErr:     `{status}: step: "MERGED" is not a runtime.status: unknown status`,
+			wantMsg:     `{status}: step: "MERGED" is not a runtime.status: unknown status`,
 		},
 		{
 			name:        "a glob that does not convert fails the step",
 			declaration: `a branch matching "{glob}"`,
 			fn:          func(context.Context, step.Glob) error { panic("not called") },
 			args:        []any{"release/[ab]"},
-			wantErr:     `{glob} "release/[ab]": step: unsupported glob`,
+			wantMsg:     `{glob} "release/[ab]": step: unsupported glob`,
 		},
 	}
 	for _, tt := range tests {
@@ -167,25 +156,19 @@ func TestMethod(t *testing.T) {
 			got = nil
 			_, step, err := bind(t, NewBinder(nil), tt.declaration, tt.fn)
 			require.NoError(t, err)
-			in := []any{t.Context()}
 
 			// Act
-			out := callStep(step, append(in, tt.args...))
+			ctx, err := callStep(t, step, tt.args...)
 
 			// Assert
-			ctx, _ := out[0].(context.Context)
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, out[1].(error), tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
 				assert.Equal(t, t.Context(), ctx)
 				return
 			}
-			assert.Nil(t, out[1])
+			assert.NoError(t, err)
 			assert.Equal(t, tt.want, got)
-			if tt.wantCtx {
-				assert.Equal(t, "group/x", ctx.Value(ctxKey{}))
-			} else {
-				assert.Equal(t, t.Context(), ctx)
-			}
+			assert.Equal(t, tt.wantCtxVal, ctx.Value(ctxKey{}))
 		})
 	}
 }
@@ -195,7 +178,7 @@ func TestMethodRefuses(t *testing.T) {
 		name        string
 		declaration string
 		fn          any
-		wantErr     string
+		wantMsg     string
 	}{
 		{"no function", "a commit is pushed", nil, `runtime: "a commit is pushed": no function`},
 		{"not a function", "a commit is pushed", 42, "does not take a context first"},
@@ -216,21 +199,8 @@ func TestMethodRefuses(t *testing.T) {
 			_, _, err := bind(t, NewBinder(nil), tt.declaration, tt.fn)
 
 			// Assert
-			assert.ErrorContains(t, err, tt.wantErr)
+			assert.ErrorContains(t, err, tt.wantMsg)
 		})
-	}
-}
-
-// resolver fills {{ .k }} with values[k], and fails a template it does not know.
-func resolver(values map[string]string) Resolver {
-	return func(_ context.Context, text string) (string, error) {
-		for k, v := range values {
-			text = strings.ReplaceAll(text, "{{ ."+k+" }}", v)
-		}
-		if strings.Contains(text, "{{") {
-			return "", errors.New("no value")
-		}
-		return text, nil
 	}
 }
 
@@ -249,7 +219,7 @@ func TestBinderFills(t *testing.T) {
 		fn          any
 		args        []any
 		want        []any
-		wantErr     string
+		wantMsg     string
 	}{
 		{
 			name:        "a quoted value and a bare duration",
@@ -276,14 +246,14 @@ func TestBinderFills(t *testing.T) {
 			declaration: `log should match "{regexp}"`,
 			text:        `log should match "({{ .job }}"`,
 			fn:          func(context.Context, *regexp.Regexp) error { panic("not called") },
-			wantErr:     `{regexp} "({{ .job }}"`,
+			wantMsg:     `{regexp} "({{ .job }}"`,
 		},
 		{
 			name:        "a glob is checked once filled",
 			declaration: `a branch matching "{glob}"`,
 			text:        `a branch matching "{{ .pattern }}/*"`,
 			fn:          func(context.Context, step.Glob) error { panic("not called") },
-			wantErr:     `{glob} "{{ .pattern }}/*": step: unsupported glob`,
+			wantMsg:     `{glob} "{{ .pattern }}/*": step: unsupported glob`,
 		},
 		{
 			name:        "each table cell",
@@ -310,7 +280,7 @@ func TestBinderFills(t *testing.T) {
 			declaration: `job "{string}"`,
 			fn:          func(context.Context, string) error { return nil },
 			args:        []any{"{{ .missing }}"},
-			wantErr:     "no value",
+			wantMsg:     "no value",
 		},
 	}
 	for _, tt := range tests {
@@ -329,33 +299,30 @@ func TestBinderFills(t *testing.T) {
 			}
 
 			// Act
-			out := callStep(step, append([]any{t.Context()}, args...))
+			_, err = callStep(t, step, args...)
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, out[1].(error), tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
-			assert.Nil(t, out[1])
+			assert.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
 	}
 }
 
 func TestBinderStepScope(t *testing.T) {
-	errBoom := errors.New("boom")
 	tests := []struct {
-		name     string
-		beginErr error
-		fn       any
-		args     []any
-		want     []string
-		wantErr  error
+		name    string
+		fn      any
+		args    []any
+		want    []string
+		wantErr error
 	}{
 		{name: "around the function", fn: func(context.Context, string) error { return nil }, args: []any{"x"}, want: []string{"begin", "fill", "call", "end"}},
 		{name: "ends after a failure", fn: func(context.Context, string) error { return errBoom }, args: []any{"x"}, want: []string{"begin", "fill", "call", "end"}, wantErr: errBoom},
 		{name: "ends after a value that does not fill", fn: func(context.Context, string) error { return nil }, args: []any{"{{"}, want: []string{"begin", "fill", "end"}, wantErr: errBoom},
-		{name: "a begin that fails fails the step", beginErr: errBoom, fn: func(context.Context, string) error { return nil }, args: []any{"x"}, want: []string{"begin"}, wantErr: errBoom},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -369,7 +336,7 @@ func TestBinderStepScope(t *testing.T) {
 				return text, nil
 			}
 			b := NewBinder(resolve, WithStepScope(
-				func() error { events = append(events, "begin"); return tt.beginErr },
+				func() { events = append(events, "begin") },
 				func() { events = append(events, "end") },
 			))
 			fn := reflect.ValueOf(tt.fn)
@@ -380,28 +347,26 @@ func TestBinderStepScope(t *testing.T) {
 			require.NoError(t, err)
 
 			// Act
-			out := callStep(step, append([]any{t.Context()}, tt.args...))
+			_, err = callStep(t, step, tt.args...)
 
 			// Assert
 			assert.Equal(t, tt.want, events)
-			err, _ = out[1].(error)
 			assert.ErrorIs(t, err, tt.wantErr)
 		})
 	}
 }
 
 func TestInvokerFunc(t *testing.T) {
-	errBoom := errors.New("boom")
 	tests := []struct {
 		name    string
 		args    []any
 		fnErr   error
 		want    []any
-		wantErr string
+		wantMsg string
 	}{
 		{name: "the values, filled and converted", args: []any{"{{ .job }}", "{{ .limit }}"}, want: []any{"build", 5 * time.Minute}},
-		{name: "the function's error", args: []any{"x", "1m"}, fnErr: errBoom, want: []any{"x", time.Minute}, wantErr: "boom"},
-		{name: "a value that does not fill", args: []any{"{{ .missing }}", "1m"}, wantErr: "no value"},
+		{name: "the function's error", args: []any{"x", "1m"}, fnErr: errBoom, want: []any{"x", time.Minute}, wantMsg: "boom"},
+		{name: "a value that does not fill", args: []any{"{{ .missing }}", "1m"}, wantMsg: "no value"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -415,26 +380,16 @@ func TestInvokerFunc(t *testing.T) {
 			require.NoError(t, err)
 
 			// Act
-			out := callStep(step, append([]any{t.Context()}, tt.args...))
+			ctx, err := callStep(t, step, tt.args...)
 
 			// Assert
-			assert.Equal(t, t.Context(), out[0])
+			assert.Equal(t, t.Context(), ctx)
 			assert.Equal(t, tt.want, got)
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, out[1].(error), tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
-			assert.Nil(t, out[1])
+			assert.NoError(t, err)
 		})
 	}
-}
-
-// callStep calls step the way godog does, with its arguments as they are.
-func callStep(step any, args []any) []any {
-	in := make([]reflect.Value, len(args))
-	for i, a := range args {
-		in[i] = reflect.ValueOf(a)
-	}
-	out := reflect.ValueOf(step).Call(in)
-	return []any{out[0].Interface(), out[1].Interface()}
 }

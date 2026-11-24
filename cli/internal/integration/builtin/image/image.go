@@ -1,5 +1,4 @@
-// Package image reads an OCI image from its registry, with no daemon: whether it exists,
-// its digest and its labels.
+// Package image reads an OCI image from its registry, with no daemon.
 package image
 
 import (
@@ -17,7 +16,6 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
 )
 
@@ -84,7 +82,11 @@ func (r *Reader) Labels(ctx context.Context, image string) (map[string]string, e
 }
 
 func (r *Reader) options(ctx context.Context) []remote.Option {
-	opts := []remote.Option{remote.WithContext(ctx), remote.WithAuthFromKeychain(r.keychain)}
+	// One step is one attempt: the toolkit owns the retries and their backoff.
+	opts := []remote.Option{
+		remote.WithContext(ctx), remote.WithAuthFromKeychain(r.keychain),
+		remote.WithRetryBackoff(remote.Backoff{Steps: 1}),
+	}
 	if r.transport != nil {
 		opts = append(opts, remote.WithTransport(r.transport))
 	}
@@ -133,18 +135,17 @@ func parse(image string) (name.Reference, error) {
 	return ref, nil
 }
 
-// wrap names the image. A missing one wraps service.ErrNotFound; a registry that fails
-// with a 5xx or 429, or cannot be reached, wraps workspace.ErrRetryable, so a wait for
-// the image outlasts it.
+// wrap names the image and classifies the registry's answer; a registry that cannot be
+// reached wraps workspace.ErrRetryable too, so a wait for the image outlasts it.
 func wrap(image string, err error) error {
-	te, ok := errors.AsType[*transport.Error](err)
-	switch {
-	case ok && te.StatusCode == http.StatusNotFound:
-		return fmt.Errorf("image: %q: %w: %w", image, service.ErrNotFound, err)
-	case ok && workspace.RetryableStatus(te.StatusCode), !ok && isNetwork(err):
-		return workspace.Retryable(fmt.Errorf("image: %q: %w", image, err))
+	named := fmt.Errorf("image: %q: %w", image, err)
+	if te, ok := errors.AsType[*transport.Error](err); ok {
+		return workspace.StatusError(te.StatusCode, named)
 	}
-	return fmt.Errorf("image: %q: %w", image, err)
+	if isNetwork(err) {
+		return workspace.Retryable(named)
+	}
+	return named
 }
 
 // isNetwork is a failure to reach the registry; a ctx that ended is not one.

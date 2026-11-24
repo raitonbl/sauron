@@ -2,10 +2,8 @@ package config
 
 import "runtime"
 
-// defaults are the built-in values of the keys the specification gives one.
-// The repository keys default to empty so that the environment
-// (<PREFIX>_REPOSITORY_KIND, _URL, _TOKEN) can set them: viper reads the environment
-// only for keys it knows.
+// The repository keys default to empty so the environment (<PREFIX>_REPOSITORY_KIND, _URL, _TOKEN)
+// can set them: viper reads the environment only for keys it knows.
 var defaults = map[string]any{
 	"repository.kind":                          "",
 	"repository.url":                           "",
@@ -37,10 +35,19 @@ var defaults = map[string]any{
 	"registries.container.platform":            "linux/" + runtime.GOARCH,
 	"execution.commands.environment":           []string{},
 	"execution.commands.max_output":            "1MiB",
+	"execution.logs.max_size":                  "64MiB",
+	"execution.poll.initial":                   "1s",
+	"execution.poll.max":                       "5s",
+	"archive.max_saved_entry_size":             "1MiB",
+	"registries.maven.max_attempts":            3,
+	"registries.maven.backoff":                 "2s",
+	"registries.npm.max_attempts":              3,
+	"registries.npm.backoff":                   "2s",
+	"registries.container.max_attempts":        3,
+	"registries.container.backoff":             "2s",
 }
 
-// serverKeys are the keys of each server the file declares, defaulted to empty so the
-// environment can set them (<PREFIX>_HTTP_SERVERS_<NAME>_SECURITY_PASSWORD).
+// serverKeys default to empty so the environment can set them (<PREFIX>_HTTP_SERVERS_<NAME>_SECURITY_PASSWORD).
 var serverKeys = []string{
 	"url", "security.type", "security.username", "security.password", "security.token", "security.header", "security.value", "security.server",
 }

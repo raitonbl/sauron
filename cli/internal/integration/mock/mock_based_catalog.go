@@ -7,7 +7,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 )
 
-// MockBasedCatalog is the testify mock of integration.Catalog.
 type MockBasedCatalog struct {
 	mock.Mock
 }

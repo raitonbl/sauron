@@ -8,18 +8,12 @@ import (
 )
 
 var (
-	// ErrNoStartBranch is returned by a start on the branch when there is no branch to
-	// start on: the context names none and the provider has no default.
 	ErrNoStartBranch = errors.New("no branch: the context names none")
-	// ErrNoCommit is returned by a start on the commit before the scenario made one.
-	ErrNoCommit = errors.New("no commit: the scenario has not pushed one")
-	// ErrCommitNotHead is returned when a run started on the commit runs on another
-	// one: the provider starts runs on a branch, and the branch moved on.
+	ErrNoCommit      = errors.New("no commit: the scenario has not pushed one")
+	// The provider starts runs on a branch, and the branch moved on.
 	ErrCommitNotHead = errors.New("the commit is no longer the head of its branch")
 )
 
-// PendingBranch is the repository side a start on the branch asks: whether the branch in
-// context, when it is a new one, has been created. Worktree is one.
 type PendingBranch interface {
 	RequireBranchCreated() error
 }
@@ -34,30 +28,26 @@ func (r *Runs[ID, T]) StartBranch(tree PendingBranch, defaultBranch string) (str
 	}
 	if tree != nil {
 		if err := tree.RequireBranchCreated(); err != nil {
-			return "", err //nolint:wrapcheck // the worktree's own error, already prefixed
+			return "", err
 		}
 	}
 	if defaultBranch == "" {
-		return "", fmt.Errorf("%s: %w", r.cfg.Prefix, ErrNoStartBranch)
+		return "", fmt.Errorf("%s: %w", r.prefix, ErrNoStartBranch)
 	}
 	return defaultBranch, nil
 }
 
-// StartCommit returns the commit a start on the commit runs on, with its branch: the
-// one the repository pushed.
 func (r *Runs[ID, T]) StartCommit() (step.GitRef, error) {
 	ref := r.GitRef()
 	if ref.SHA == "" || ref.Branch == "" {
-		return step.GitRef{}, fmt.Errorf("%s: %w", r.cfg.Prefix, ErrNoCommit)
+		return step.GitRef{}, fmt.Errorf("%s: %w", r.prefix, ErrNoCommit)
 	}
 	return ref, nil
 }
 
-// CheckHead fails when run id, started on the branch of commit want, runs on another
-// commit, got.
 func (r *Runs[ID, T]) CheckHead(id ID, got, want string) error {
 	if got != want {
-		return fmt.Errorf("%s: %w: run %v runs on %s, not %s", r.cfg.Prefix, ErrCommitNotHead, id, got, want)
+		return fmt.Errorf("%s: %w: run %v runs on %s, not %s", r.prefix, ErrCommitNotHead, id, got, want)
 	}
 	return nil
 }

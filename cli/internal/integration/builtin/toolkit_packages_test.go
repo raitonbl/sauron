@@ -3,10 +3,10 @@ package builtin
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"hash"
-	"regexp"
 	"testing"
 	"time"
 
@@ -17,7 +17,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
 	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 const (
@@ -30,13 +29,16 @@ var (
 	errBadGateway = workspace.Retryable(errors.New("http: GET https://repo.local: 502 Bad Gateway"))
 )
 
-// sha256Of is the Verify of a file whose content is content.
+var (
+	genuine  = sha256.Sum256([]byte("jar"))
+	tampered = sha256.Sum256([]byte("tampered"))
+)
+
 func sha256Of(content string) func() (hash.Hash, []byte) {
 	want := sha256.Sum256([]byte(content))
 	return func() (hash.Hash, []byte) { return sha256.New(), want[:] }
 }
 
-// jar is the file the coordinate resolves to.
 var jar = service.Resolved{URL: jarURL, Name: "app-1.0.0.jar", Verify: sha256Of("jar")}
 
 func TestToolkitPackages(t *testing.T) {
@@ -47,7 +49,7 @@ func TestToolkitPackages(t *testing.T) {
 				m.maven.On("Resolve", mock.Anything, jarCoordinate).Return(jar, nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
-				return tk.PackageShouldExist(ctx, service.EcosystemMaven, jarCoordinate)
+				return tk.PackageShouldExist(ctx, service.PackageEcosystemMaven, jarCoordinate)
 			},
 		},
 		{
@@ -58,7 +60,7 @@ func TestToolkitPackages(t *testing.T) {
 				m.npm.On("Resolve", mock.Anything, "app@1.0.0").Return(service.Resolved{URL: "https://npm.local/app.tgz"}, nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
-				return tk.PackageShouldExist(ctx, service.EcosystemNPM, "app@1.0.0")
+				return tk.PackageShouldExist(ctx, service.PackageEcosystemNPM, "app@1.0.0")
 			},
 		},
 		{
@@ -67,7 +69,7 @@ func TestToolkitPackages(t *testing.T) {
 				m.maven.On("Resolve", mock.Anything, jarCoordinate).Return(nil, errNotFound).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
-				return tk.PackageShouldExist(ctx, service.EcosystemMaven, jarCoordinate)
+				return tk.PackageShouldExist(ctx, service.PackageEcosystemMaven, jarCoordinate)
 			},
 			wantMsg: `maven: "org.example:app:1.0.0": service: not found`,
 		},
@@ -78,7 +80,7 @@ func TestToolkitPackages(t *testing.T) {
 				m.maven.On("Resolve", mock.Anything, jarCoordinate).Return(nil, errNotFound)
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
-				return tk.PackageShouldExist(ctx, service.EcosystemMaven, jarCoordinate)
+				return tk.PackageShouldExist(ctx, service.PackageEcosystemMaven, jarCoordinate)
 			},
 			wantErr: watch.ErrExpired,
 			wantMsg: `maven: "org.example:app:1.0.0": service: not found: watch: expired: context deadline exceeded`,
@@ -90,7 +92,7 @@ func TestToolkitPackages(t *testing.T) {
 				m.maven.On("Resolve", mock.Anything, jarCoordinate).Return(nil, errBoom).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
-				return tk.PackageShouldExist(ctx, service.EcosystemMaven, jarCoordinate)
+				return tk.PackageShouldExist(ctx, service.PackageEcosystemMaven, jarCoordinate)
 			},
 			wantErr: errBoom,
 		},
@@ -102,7 +104,7 @@ func TestToolkitPackages(t *testing.T) {
 				m.maven.On("Resolve", mock.Anything, jarCoordinate).Return(nil, errBoom).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
-				return tk.PackageShouldExist(ctx, service.EcosystemMaven, jarCoordinate)
+				return tk.PackageShouldExist(ctx, service.PackageEcosystemMaven, jarCoordinate)
 			},
 			wantErr: errBoom,
 			wantMsg: "boom",
@@ -116,7 +118,7 @@ func TestToolkitPackages(t *testing.T) {
 				m.maven.On("Resolve", mock.Anything, jarCoordinate).Return(jar, nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
-				return tk.PackageShouldExist(ctx, service.EcosystemMaven, jarCoordinate)
+				return tk.PackageShouldExist(ctx, service.PackageEcosystemMaven, jarCoordinate)
 			},
 		},
 		{
@@ -126,7 +128,7 @@ func TestToolkitPackages(t *testing.T) {
 				m.maven.On("Resolve", mock.Anything, jarCoordinate).Return(nil, errBadGateway)
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
-				return tk.PackageShouldExist(ctx, service.EcosystemMaven, jarCoordinate)
+				return tk.PackageShouldExist(ctx, service.PackageEcosystemMaven, jarCoordinate)
 			},
 			wantErr: workspace.ErrRetryable,
 			wantMsg: "http: GET https://repo.local: 502 Bad Gateway: watch: expired: context deadline exceeded",
@@ -137,7 +139,7 @@ func TestToolkitPackages(t *testing.T) {
 				m.maven.On("Resolve", mock.Anything, jarCoordinate).Return(nil, errBadGateway).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
-				return tk.PackageShouldExist(ctx, service.EcosystemMaven, jarCoordinate)
+				return tk.PackageShouldExist(ctx, service.PackageEcosystemMaven, jarCoordinate)
 			},
 			wantErr: workspace.ErrRetryable,
 		},
@@ -148,7 +150,7 @@ func TestToolkitPackages(t *testing.T) {
 				m.maven.On("Resolve", mock.Anything, jarCoordinate).Return(nil, errNotFound).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
-				return tk.PackageShouldNotExist(ctx, service.EcosystemMaven, jarCoordinate)
+				return tk.PackageShouldNotExist(ctx, service.PackageEcosystemMaven, jarCoordinate)
 			},
 		},
 		{
@@ -157,7 +159,7 @@ func TestToolkitPackages(t *testing.T) {
 				m.maven.On("Resolve", mock.Anything, jarCoordinate).Return(jar, nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
-				return tk.PackageShouldNotExist(ctx, service.EcosystemMaven, jarCoordinate)
+				return tk.PackageShouldNotExist(ctx, service.PackageEcosystemMaven, jarCoordinate)
 			},
 			wantErr: expect.ErrNotMet,
 			wantMsg: "expectation not met: the maven package org.example:app:1.0.0 exists: " + jarURL,
@@ -168,7 +170,7 @@ func TestToolkitPackages(t *testing.T) {
 				m.npm.On("Resolve", mock.Anything, "app@1.0.0").Return(nil, errBoom).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
-				return tk.PackageShouldNotExist(ctx, service.EcosystemNPM, "app@1.0.0")
+				return tk.PackageShouldNotExist(ctx, service.PackageEcosystemNPM, "app@1.0.0")
 			},
 			wantErr: errBoom,
 		},
@@ -184,7 +186,7 @@ func TestToolkitPackages(t *testing.T) {
 
 func TestToolkitPackageIsDownloaded(t *testing.T) {
 	download := func(ctx context.Context, tk *toolkit) error {
-		_, err := tk.PackageIsDownloaded(ctx, service.EcosystemMaven, jarCoordinate, "app")
+		_, err := tk.PackageIsDownloaded(ctx, service.PackageEcosystemMaven, jarCoordinate, "app")
 		return err
 	}
 	run(t, []toolkitCase{
@@ -216,6 +218,7 @@ func TestToolkitPackageIsDownloaded(t *testing.T) {
 			},
 			act:     download,
 			wantErr: errIntegrity,
+			wantMsg: "workspace: fetch app-1.0.0.jar: attempt 1 of 1: builtin: integrity: " + jarURL + ": the digest is " + hex.EncodeToString(tampered[:]) + ", the source says " + hex.EncodeToString(genuine[:]),
 			check:   noFile("app"),
 		},
 		{
@@ -239,7 +242,7 @@ func TestToolkitPackageIsDownloaded(t *testing.T) {
 				if err := download(ctx, tk); err != nil {
 					return err
 				}
-				_, err := tk.PackageIsDownloaded(ctx, service.EcosystemMaven, jarCoordinate, "same")
+				_, err := tk.PackageIsDownloaded(ctx, service.PackageEcosystemMaven, jarCoordinate, "same")
 				return err
 			},
 			check: hasFile(named("same"), at("1", "app-1.0.0.jar"), "jar"),
@@ -257,7 +260,7 @@ func TestToolkitPackageIsDownloaded(t *testing.T) {
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				for range 2 {
-					if _, err := tk.PackageIsDownloaded(ctx, service.EcosystemMaven, "org.example:app:1.0.0-SNAPSHOT", "app"); err != nil {
+					if _, err := tk.PackageIsDownloaded(ctx, service.PackageEcosystemMaven, "org.example:app:1.0.0-SNAPSHOT", "app"); err != nil {
 						return err
 					}
 				}
@@ -273,70 +276,6 @@ func TestToolkitPackageIsDownloaded(t *testing.T) {
 			act:     download,
 			wantErr: service.ErrNotFound,
 			check:   noFile("app"),
-		},
-	})
-}
-
-func TestToolkitFiles(t *testing.T) {
-	notes := func(_ toolkitMocks, s *runtime.State) { scenarioFile(s, "notes", "release 1.0.0\n") }
-	digit := regexp.MustCompile(`\d+\.\d+`)
-	run(t, []toolkitCase{
-		{
-			name:  "a file contains a text",
-			setup: notes,
-			act:   func(ctx context.Context, tk *toolkit) error { return tk.FileShouldContain(ctx, "notes", "1.0.0") },
-		},
-		{
-			name:    "a file that does not contain a text",
-			setup:   notes,
-			act:     func(ctx context.Context, tk *toolkit) error { return tk.FileShouldContain(ctx, "notes", "2.0.0") },
-			wantErr: expect.ErrNotMet,
-			wantMsg: `expectation not met: file notes does not contain "2.0.0"`,
-		},
-		{
-			name:  "a file does not contain a text",
-			setup: notes,
-			act:   func(ctx context.Context, tk *toolkit) error { return tk.FileShouldNotContain(ctx, "notes", "SNAPSHOT") },
-		},
-		{
-			name:    "a file that contains a text it should not",
-			setup:   notes,
-			act:     func(ctx context.Context, tk *toolkit) error { return tk.FileShouldNotContain(ctx, "notes", "release") },
-			wantErr: expect.ErrNotMet,
-			wantMsg: `expectation not met: file notes contains "release"`,
-		},
-		{
-			name:  "a file matches",
-			setup: notes,
-			act:   func(ctx context.Context, tk *toolkit) error { return tk.FileShouldMatch(ctx, "notes", digit) },
-		},
-		{
-			name:  "a file that does not match",
-			setup: notes,
-			act: func(ctx context.Context, tk *toolkit) error {
-				return tk.FileShouldMatch(ctx, "notes", regexp.MustCompile("^v"))
-			},
-			wantErr: expect.ErrNotMet,
-			wantMsg: "expectation not met: file notes does not match `^v`",
-		},
-		{
-			name:  "a file does not match",
-			setup: notes,
-			act: func(ctx context.Context, tk *toolkit) error {
-				return tk.FileShouldNotMatch(ctx, "notes", regexp.MustCompile("^v"))
-			},
-		},
-		{
-			name:    "a file that matches what it should not",
-			setup:   notes,
-			act:     func(ctx context.Context, tk *toolkit) error { return tk.FileShouldNotMatch(ctx, "notes", digit) },
-			wantErr: expect.ErrNotMet,
-			wantMsg: "expectation not met: file notes matches `\\d+\\.\\d+`",
-		},
-		{
-			name:    "a file the scenario does not have",
-			act:     func(ctx context.Context, tk *toolkit) error { return tk.FileShouldContain(ctx, "notes", "1.0.0") },
-			wantErr: step.ErrNoFile,
 		},
 	})
 }

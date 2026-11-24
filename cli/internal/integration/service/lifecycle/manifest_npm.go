@@ -9,11 +9,11 @@ import (
 )
 
 var (
-	// NPMVersionEditor sets the top-level "version" of an npm package.json, and of the
+	// npmVersionEditor sets the top-level "version" of an npm package.json, and of the
 	// lockfile beside it.
-	NPMVersionEditor = ManifestEditor{
+	npmVersionEditor = manifestEditor{
 		Name: "npm package version", Path: "package.json", Edit: npmVersion,
-		Companions: []ManifestEditor{npmLockfileEditor("package-lock.json"), npmLockfileEditor("npm-shrinkwrap.json")},
+		Companions: []manifestEditor{npmLockfileEditor("package-lock.json"), npmLockfileEditor("npm-shrinkwrap.json")},
 	}
 
 	errNotAnObject = errors.New("not a JSON object")
@@ -22,50 +22,58 @@ var (
 
 // npmVersion sets the top-level "version" of a package.json.
 func npmVersion(content []byte, version string) ([]byte, error) {
-	return setJSONVersions(content, version, "package.json", true, []string{"version"})
+	spans, err := versionSpans(content, "package.json", []string{"version"})
+	if err != nil {
+		return nil, err
+	}
+	if len(spans) == 0 {
+		return nil, fmt.Errorf("%w: package.json has no version", errNoManifestVersion)
+	}
+	return setVersions(content, version, spans), nil
 }
 
 // npmLockfileEditor sets the root version of the lockfile called name: the top-level
 // "version", and "version" of packages[""] (lockfile v2 and v3; v1 has only the first).
-func npmLockfileEditor(name string) ManifestEditor {
-	return ManifestEditor{
+func npmLockfileEditor(name string) manifestEditor {
+	return manifestEditor{
 		Name: "npm lockfile version", Path: name,
 		Edit: func(content []byte, version string) ([]byte, error) {
-			return setJSONVersions(content, version, name, false, []string{"version"}, []string{"packages", "", "version"})
+			spans, err := versionSpans(content, name, []string{"version"}, []string{"packages", "", "version"})
+			if err != nil {
+				return nil, err
+			}
+			return setVersions(content, version, spans), nil
 		},
 	}
 }
 
-// setJSONVersions sets the string at each of the member paths in the JSON object content
-// to version, leaving every other byte unchanged. A path the object lacks is skipped,
-// unless required, in which case the first path must be there.
-func setJSONVersions(content []byte, version, name string, required bool, paths ...[]string) ([]byte, error) {
+// versionSpans returns where the string at each of the member paths sits in the JSON
+// object content, quotes included, skipping a path the object lacks.
+func versionSpans(content []byte, name string, paths ...[]string) ([][2]int64, error) {
 	if !json.Valid(content) {
-		return nil, fmt.Errorf("%w: %s is not JSON", ErrInvalidManifest, name)
-	}
-	quoted, err := json.Marshal(version)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidManifest, err)
+		return nil, fmt.Errorf("%w: %s is not JSON", errInvalidManifest, name)
 	}
 	var spans [][2]int64
-	for i, keys := range paths {
+	for _, keys := range paths {
 		start, end, found, err := stringSpan(content, keys)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %s: %q: %w", ErrInvalidManifest, name, keys, err)
+			return nil, fmt.Errorf("%w: %s: %q: %w", errInvalidManifest, name, keys, err)
 		}
-		if !found {
-			if required && i == 0 {
-				return nil, fmt.Errorf("%w: %s has no version", ErrNoManifestVersion, name)
-			}
-			continue
+		if found {
+			spans = append(spans, [2]int64{start, end})
 		}
-		spans = append(spans, [2]int64{start, end})
 	}
+	return spans, nil
+}
+
+// setVersions replaces each span of content with version, leaving every other byte unchanged.
+func setVersions(content []byte, version string, spans [][2]int64) []byte {
+	quoted, _ := json.Marshal(version) //nolint:errchkjson // a string always marshals
 	slices.SortFunc(spans, func(a, b [2]int64) int { return int(b[0] - a[0]) })
 	for _, s := range spans {
 		content = splice(content, s[0], s[1], quoted)
 	}
-	return content, nil
+	return content
 }
 
 // stringSpan returns where the string at keys, nested in the JSON object content, sits,

@@ -1154,7 +1154,7 @@ spec:
             type: string
     - keyword: Then
       text: job "{string}" log should contain "{string}"
-      description: Holds as soon as the job's log contains the text, and fails if the job finishes without it.
+      description: Waits for the job to finish, then holds if its log contains the text.
       example: job "publish" log should contain "Published 1.4.0"
       source: core
       parameters:
@@ -1164,7 +1164,7 @@ spec:
           type: string
     - keyword: Then
       text: job "{string}" log should match "{regexp}"
-      description: Holds as soon as the job's log matches the regular expression (Go RE2 syntax), and fails if the job finishes without a match.
+      description: Waits for the job to finish, then holds if its log matches the regular expression (Go RE2 syntax).
       example: 'job "unit-test" log should match "coverage: \d+\.\d+% of statements"'
       source: core
       parameters:
@@ -1174,7 +1174,7 @@ spec:
           type: regexp
     - keyword: Then
       text: job "{string}" log should not contain "{string}"
-      description: Fails as soon as the job's log contains the text, and holds once the job has finished without it.
+      description: Waits for the job to finish, then holds if its log does not contain the text.
       example: job "unit-test" log should not contain "FAIL"
       source: core
       parameters:
@@ -1184,7 +1184,7 @@ spec:
           type: string
     - keyword: Then
       text: job "{string}" log should not match "{regexp}"
-      description: Fails as soon as the job's log matches the regular expression (Go RE2 syntax), and holds once the job has finished without a match.
+      description: Waits for the job to finish, then holds if its log does not match the regular expression (Go RE2 syntax).
       example: 'job "unit-test" log should not match "panic: .+"'
       source: core
       parameters:

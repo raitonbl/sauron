@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-// MockBasedFiles is the testify mock of service.Files.
 type MockBasedFiles struct {
 	mock.Mock
 }

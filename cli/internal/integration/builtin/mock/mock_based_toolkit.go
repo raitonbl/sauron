@@ -8,9 +8,8 @@ import (
 	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
 )
 
-// MockBasedToolkit is the testify mock of builtin.Toolkit: one mock per contract, whose
-// expectations are set through its field (tk.MockBasedDownloader.On), and its own for
-// Cleanup (tk.On).
+// Expectations of a contract are set through its field (tk.MockBasedDownloader.On), those
+// of Cleanup through tk.On.
 type MockBasedToolkit struct {
 	mock.Mock
 	servicemock.MockBasedDownloader
@@ -20,7 +19,7 @@ type MockBasedToolkit struct {
 	servicemock.MockBasedPackages
 	servicemock.MockBasedFiles
 	servicemock.MockBasedImages
-	servicemock.MockBasedRuns
+	servicemock.MockBasedCommands
 	servicemock.MockBasedContainers
 }
 

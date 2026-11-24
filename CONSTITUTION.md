@@ -32,8 +32,8 @@ A fact or a rule lives in exactly one file: a fact in a README, a rule in a CONS
 ## Tests
 
 - **In-package.** Tests live in the package they test, with no `<pkg>_test` packages, so unexported code can be tested directly.
-- **File-based.** `<file>_test.go` holds the tests of what `<file>.go` defines, and nothing else (`run.go` ⇒ `run_test.go`).
-- **Table-driven.** One `Test<Unit>` per behaviour, with `// Arrange`, `// Act`, `// Assert` in each case and per-case mock expectations (`setup func(...)`).
+- **File-based.** `<file>_test.go` holds the tests of what `<file>.go` defines, and nothing else (`run.go` ⇒ `run_test.go`). The one exception is `util_test.go`: the fixtures that more than one test file of the package uses, with one `errBoom`. Small std-only helpers are copied per package under one name and signature; there is no shared test-helper package.
+- **Table-driven.** One `Test<Unit>` per behaviour, with `// Arrange`, `// Act`, `// Assert` in each case and per-case mock expectations (`setup func(...)`). Rows differ in data and `setup` only, never in a behaviour flag that an `if` reads in Arrange or Act; one `if tt.wantErr != nil` in Assert is allowed. Split a table only when the arrangement or the assertions differ. A one-row table is a plain Arrange-Act-Assert test.
 - **Mocks** are testify mocks named `MockBased<Interface>`. Where one lives:
   - **used by other packages' tests:** in `<pkg>/mock` (package `mock`), imported as `<pkg>mock`;
   - **used only by its own package's tests:** in that package, as `mock_based_<interface>_test.go`;
@@ -44,7 +44,7 @@ A fact or a rule lives in exactly one file: a fact in a README, a rule in a CONS
 ## Code style
 
 - **No compile-time interface assertions** (`var _ I = (*t)(nil)`).
-- **Minimal comments.** Write one only where the code is not self-explanatory, especially for side effects, ordering and shared state. Do not restate what a name already says.
+- **Comments are the exception.** Names, types and tests document the code. A comment, doc comment or package comment is written only for what they cannot say: (1) why complex logic is the way it is (an invariant, a limit, a security reason, a non-obvious algorithm); (2) a side effect (writes a file, starts a process, calls the network, changes shared state, blocks, cleans up); (3) a contract a reader would get wrong (ordering, units, concurrency, a surprising result). Never restate the name or signature, list parameters, narrate steps, name the interface or sentence implemented, or repeat the README. If a comment explains a name, rename it. The `// Arrange`, `// Act`, `// Assert` markers are structure and stay. Exported names under `internal/` need no doc comment; `plugin-sdk` keeps its doc comments. A package comment is one line; the rest is in the module's README.
 - **No exports without an outside user,** except the parameter types of exported functions.
 
 ## Tooling and CI

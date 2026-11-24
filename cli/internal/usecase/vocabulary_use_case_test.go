@@ -90,8 +90,7 @@ func newVocabularyUseCase(t *testing.T, cfg config.Configuration, plugins []plug
 		ts runtime.Types
 	)
 	app := fxtest.New(t,
-		fx.NopLogger,
-		fx.Supply(cfg),
+		baseGraph(cfg),
 		integration.NewFxOptions(),
 		integration.AsSource(func() *integrationmock.MockBasedSource { return source }),
 		fx.Populate(&c, &ts),
@@ -313,10 +312,11 @@ func TestVocabularySchemaRefusesAnotherDocument(t *testing.T) {
 	tests := []struct {
 		name     string
 		document string
+		wantMsg  string
 	}{
-		{name: "another kind", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Configuration","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]}}`},
-		{name: "an unknown key", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]},"extra":1}`},
-		{name: "a sentence without a keyword", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[{"text":"a","description":"","example":"a","source":"core","parameters":[]}]}}`},
+		{name: "another kind", wantMsg: "at '/kind': value must be 'Vocabulary'", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Configuration","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]}}`},
+		{name: "an unknown key", wantMsg: "additional properties 'extra' not allowed", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]},"extra":1}`},
+		{name: "a sentence without a keyword", wantMsg: "at '/spec/sentences/0': missing property 'keyword'", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[{"text":"a","description":"","example":"a","source":"core","parameters":[]}]}}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -328,7 +328,7 @@ func TestVocabularySchemaRefusesAnotherDocument(t *testing.T) {
 			err = schema.Validate(instance)
 
 			// Assert
-			assert.Error(t, err)
+			assert.ErrorContains(t, err, tt.wantMsg)
 		})
 	}
 }

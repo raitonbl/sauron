@@ -8,7 +8,6 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/extension"
 )
 
-// MockBasedExtension is the testify mock of Extension.
 type MockBasedExtension struct {
 	mock.Mock
 }

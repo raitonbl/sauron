@@ -2,7 +2,6 @@ package builtin
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -11,7 +10,7 @@ import (
 )
 
 func (t *toolkit) ImageShouldExist(ctx context.Context, image string) error {
-	_, err := await(ctx, t.imageWait, func(ctx context.Context) (string, error) {
+	_, err := await(ctx, t.poll, t.imageWait, func(ctx context.Context) (string, error) {
 		return t.images.Digest(ctx, image)
 	})
 	return err
@@ -19,14 +18,9 @@ func (t *toolkit) ImageShouldExist(ctx context.Context, image string) error {
 
 func (t *toolkit) ImageShouldNotExist(ctx context.Context, image string) error {
 	digest, err := t.images.Digest(ctx, image)
-	switch {
-	case errors.Is(err, service.ErrNotFound):
-		return nil
-	case err != nil:
-		return err
-	default:
-		return fmt.Errorf("%w: the image %s exists: %s", expect.ErrNotMet, image, digest)
-	}
+	return absent(digest, err, func(digest string) string {
+		return fmt.Sprintf("the image %s exists: %s", image, digest)
+	})
 }
 
 func (t *toolkit) ImageShouldHaveLabels(ctx context.Context, image string, labels []service.Label) error {

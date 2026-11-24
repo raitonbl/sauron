@@ -11,10 +11,10 @@ func TestNewVersionCmd(t *testing.T) {
 		name    string
 		args    []string
 		want    string
-		wantErr string
+		wantMsg string
 	}{
 		{name: "prints the build", want: "sauron 0.0.1-SNAPSHOT (abc)\n"},
-		{name: "takes no argument", args: []string{"extra"}, wantErr: `unknown command "extra"`},
+		{name: "takes no argument", args: []string{"extra"}, wantMsg: `unknown command "extra"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -25,8 +25,8 @@ func TestNewVersionCmd(t *testing.T) {
 			out, err := execute(t, c, tt.args...)
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			assert.NoError(t, err)
@@ -54,7 +54,11 @@ func TestVersion(t *testing.T) {
 			err := version(out, build)
 
 			// Assert
-			assertErr(t, tt.wantErr, err)
+			if tt.wantErr != nil {
+				assert.ErrorIs(t, err, tt.wantErr)
+			} else {
+				assert.NoError(t, err)
+			}
 			if tt.want != "" {
 				assert.Equal(t, tt.want, written.String())
 			}

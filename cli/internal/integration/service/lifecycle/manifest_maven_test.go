@@ -43,9 +43,9 @@ func TestMavenVersion(t *testing.T) {
 </project>
 `,
 		},
-		{name: "a version inherited from the parent", content: `<project><parent><version>1</version></parent></project>`, version: "2.0.0", wantErr: ErrNoManifestVersion},
-		{name: "an empty version", content: `<project><version></version></project>`, version: "2.0.0", wantErr: ErrNoManifestVersion},
-		{name: "not XML", content: `<project>`, version: "2.0.0", wantErr: ErrInvalidManifest},
+		{name: "a version inherited from the parent", content: `<project><parent><version>1</version></parent></project>`, version: "2.0.0", wantErr: errNoManifestVersion},
+		{name: "an empty version", content: `<project><version></version></project>`, version: "2.0.0", wantErr: errNoManifestVersion},
+		{name: "not XML", content: `<project>`, version: "2.0.0", wantErr: errInvalidManifest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -53,7 +53,7 @@ func TestMavenVersion(t *testing.T) {
 			content := []byte(tt.content)
 
 			// Act
-			got, err := MavenVersionEditor.Edit(content, tt.version)
+			got, err := mavenVersionEditor.Edit(content, tt.version)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)

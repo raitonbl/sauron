@@ -3,16 +3,15 @@ package argo
 import (
 	"cmp"
 	"context"
+	"io"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
 )
 
-// source reads a workflow from Argo, for expect.Expectations.
 type source struct {
 	e *Engine
 }
@@ -20,37 +19,35 @@ type source struct {
 func (s source) Run(ctx context.Context, name string) (expect.Run, error) {
 	wf, err := s.e.client.Workflow(ctx, name)
 	if err != nil {
-		return expect.Run{}, err //nolint:wrapcheck // the client's own error, already prefixed
+		return expect.Run{}, err
 	}
 	return toRun(wf), nil
 }
 
-// Jobs reads the workflow's steps. A step's start is read from its template, so
-// withStart changes nothing.
+// A step's start is read from its template, so withStart changes nothing.
 func (s source) Jobs(ctx context.Context, name string, _ bool) ([]expect.Job, error) {
 	wf, err := s.e.client.Workflow(ctx, name)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // the client's own error, already prefixed
+		return nil, err
 	}
 	return toJobs(wf), nil
 }
 
-// Log reads the log of the step's pod; of its last attempt, for a step with retries.
-// Argo reads it from the pod, so it is gone once the pod is cleaned up, unless the
-// workflow archives logs.
-func (s source) Log(ctx context.Context, name string, j expect.Job) (string, error) {
+// Reads the last attempt of a step with retries. Argo reads it from the pod, so it is gone once
+// the pod is cleaned up, unless the workflow archives logs.
+func (s source) Log(ctx context.Context, name string, j expect.Job, w io.Writer) error {
 	wf, err := s.e.client.Workflow(ctx, name)
 	if err != nil {
-		return "", err //nolint:wrapcheck // the client's own error, already prefixed
+		return err
 	}
 	n := wf.Status.Nodes[j.Key]
 	if n.Type == nodeRetry && len(n.Children) > 0 {
 		n = wf.Status.Nodes[n.Children[len(n.Children)-1]]
 	}
 	if n.Type != nodePod {
-		return "", nil
+		return nil
 	}
-	return s.e.client.Log(ctx, wf.Metadata.Name, podName(wf, n)) //nolint:wrapcheck // the client's own error, already prefixed
+	return s.e.client.Log(ctx, wf.Metadata.Name, podName(wf, n), w)
 }
 
 func (source) Match(ref, name string) bool {
@@ -60,8 +57,7 @@ func (source) Match(ref, name string) bool {
 // member is a display name of a loop's member: `name(index:values)`.
 var member = regexp.MustCompile(`^(.*)\(\d+:(.*)\)$`)
 
-// matchesRef reports whether the step display name is the job ref names. A ref names
-// a step, every member of a loop over it (`build` names `build(0:linux)`), or one
+// A ref names a step, every member of a loop over it (`build` names `build(0:linux)`), or one
 // member by its values (`build[linux]` names `build(0:linux)`).
 func matchesRef(ref, name string) bool {
 	if ref == name {
@@ -71,15 +67,14 @@ func matchesRef(ref, name string) bool {
 	if m == nil {
 		return false
 	}
-	base, values, ok := strings.Cut(ref, "[")
+	base, values, ok := expect.ParseJobRef(ref)
 	if !ok {
 		return ref == m[1]
 	}
-	return base == m[1] && strings.TrimSuffix(values, "]") == m[2]
+	return base == m[1] && values == m[2]
 }
 
-// toRun returns the model's view of the workflow. It is WAITING while one of its
-// suspend steps waits for a user.
+// It is WAITING while one of its suspend steps waits for a user.
 func toRun(wf *Workflow) expect.Run {
 	st, err := toStatus(wf.Status.Phase, waitsForAUser(wf))
 	r := expect.Run{Status: st, StatusErr: err}
@@ -89,7 +84,6 @@ func toRun(wf *Workflow) expect.Run {
 	return r
 }
 
-// waitsForAUser reports whether a suspend step of wf is running.
 func waitsForAUser(wf *Workflow) bool {
 	for _, n := range wf.Status.Nodes {
 		if n.Type == nodeSuspend && n.Phase == "Running" {
@@ -99,8 +93,7 @@ func waitsForAUser(wf *Workflow) bool {
 	return false
 }
 
-// toJobs returns the workflow's steps, in the order they started. The attempts of a
-// step with retries are the step itself.
+// In the order they started. The attempts of a step with retries are the step itself.
 func toJobs(wf *Workflow) []expect.Job {
 	attempts := map[string]bool{}
 	for _, n := range wf.Status.Nodes {
@@ -122,8 +115,7 @@ func toJobs(wf *Workflow) []expect.Job {
 	return jobs
 }
 
-// toJob returns the model's view of a step. A suspend step with no duration starts
-// MANUAL, and is WAITING while it runs; other steps start AUTO.
+// A suspend step with no duration starts MANUAL, and is WAITING while it runs; other steps start AUTO.
 func toJob(wf *Workflow, n Node) expect.Job {
 	st, err := toStatus(n.Phase, n.Type == nodeSuspend)
 	j := expect.Job{
@@ -141,7 +133,6 @@ func toJob(wf *Workflow, n Node) expect.Job {
 	return j
 }
 
-// startMode is how the step n starts: MANUAL for a suspend template with no duration.
 // It is not known when the template cannot be found.
 func startMode(wf *Workflow, n Node) service.StartMode {
 	if n.Type != nodeSuspend {
@@ -158,7 +149,6 @@ func startMode(wf *Workflow, n Node) service.StartMode {
 	}
 }
 
-// templateName is the name of the template the node runs.
 func templateName(n Node) string {
 	if n.TemplateRef != nil {
 		return n.TemplateRef.Template
@@ -182,7 +172,7 @@ func template(wf *Workflow, name string) (Template, bool) {
 	return Template{}, false
 }
 
-// duration is how long from started to finished; zero when either is unknown.
+// Zero when either of started and finished is unknown.
 func duration(started, finished *time.Time) time.Duration {
 	if started == nil || finished == nil {
 		return 0
@@ -190,7 +180,7 @@ func duration(started, finished *time.Time) time.Duration {
 	return finished.Sub(*started)
 }
 
-// compareTimes orders times, a missing one last.
+// A missing time is ordered last.
 func compareTimes(a, b *time.Time) int {
 	switch {
 	case a == nil && b == nil:
@@ -204,8 +194,8 @@ func compareTimes(a, b *time.Time) int {
 	}
 }
 
-// Trigger resumes every suspend step: a WAITING step on Argo is a suspend with no
-// duration. The variables become the step's output parameters first.
+// A WAITING step on Argo is a suspend with no duration. The variables become the step's output
+// parameters first.
 func (s source) Trigger(ctx context.Context, name string, jobs []expect.Job, variables []service.Variable) error {
 	outputs := make(map[string]string, len(variables))
 	for _, p := range variables {
@@ -214,11 +204,11 @@ func (s source) Trigger(ctx context.Context, name string, jobs []expect.Job, var
 	for _, j := range jobs {
 		if len(outputs) > 0 {
 			if err := s.e.client.SetOutputs(ctx, name, j.Key, outputs); err != nil {
-				return err //nolint:wrapcheck // the client's own error, already prefixed
+				return err
 			}
 		}
 		if err := s.e.client.Resume(ctx, name, j.Key); err != nil {
-			return err //nolint:wrapcheck // the client's own error, already prefixed
+			return err
 		}
 	}
 	return nil

@@ -21,7 +21,7 @@ func TestNpmrcRegistry(t *testing.T) {
 		env     string
 		scope   string
 		want    string
-		wantErr bool
+		wantMsg string
 	}{
 		{name: "the scope wins", content: file, scope: "@acme", want: "https://acme.example.com/npm"},
 		{name: "another scope falls to the default", content: file, scope: "@other", want: "https://file.example.com/"},
@@ -31,7 +31,8 @@ func TestNpmrcRegistry(t *testing.T) {
 		{name: "no file value is npmjs", content: "; nothing\n", want: "https://registry.npmjs.org/"},
 		{name: "quotes and comments", content: "# c\nregistry = \"https://q.example.com/\"\n", want: "https://q.example.com/"},
 		{name: "a variable in a value", content: "registry=${NPM_TEST_HOST}\n", want: "https://var.example.com/"},
-		{name: "an unset variable", content: "registry=${NPM_TEST_UNSET_REGISTRY}\n", wantErr: true},
+		{name: "an unset variable", content: "registry=${NPM_TEST_UNSET_REGISTRY}\n", wantMsg: "/home/.npmrc: ${NPM_TEST_UNSET_REGISTRY} is not set"},
+		{name: "every unset variable is listed", content: "registry=${NPM_TEST_UNSET_REGISTRY}/${NPM_TEST_UNSET_PATH}\n", wantMsg: "/home/.npmrc: ${NPM_TEST_UNSET_REGISTRY} is not set\n${NPM_TEST_UNSET_PATH} is not set"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -43,8 +44,8 @@ func TestNpmrcRegistry(t *testing.T) {
 			got, err := c.registry(tt.scope)
 
 			// Assert
-			if tt.wantErr {
-				require.ErrorContains(t, err, "/home/.npmrc")
+			if tt.wantMsg != "" {
+				require.EqualError(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)
@@ -59,7 +60,7 @@ func TestNpmrcAuthorization(t *testing.T) {
 		content string
 		url     string
 		want    string
-		wantErr bool
+		wantMsg string
 	}{
 		{name: "a token", content: "//r.example.com/:_authToken=tok\n", url: "https://r.example.com/pkg", want: "Bearer tok"},
 		{name: "a token with a variable", content: "//r.example.com/:_authToken=${NPM_TEST_TOKEN}\n", url: "https://r.example.com/pkg", want: "Bearer s3cret"},
@@ -70,9 +71,9 @@ func TestNpmrcAuthorization(t *testing.T) {
 		{name: "a parent path", content: "//r.example.com/npm/:_authToken=path\n", url: "https://r.example.com/npm/a/b.tgz", want: "Bearer path"},
 		{name: "a port", content: "//r.example.com:8443/:_authToken=tok\n", url: "https://r.example.com:8443/pkg", want: "Bearer tok"},
 		{name: "another host", content: "//other.example.com/:_authToken=tok\n", url: "https://r.example.com/pkg"},
-		{name: "a username without a password", content: "//r.example.com/:username=u\n", url: "https://r.example.com/pkg", wantErr: true},
-		{name: "a password that is not base64", content: "//r.example.com/:username=u\n//r.example.com/:_password=!\n", url: "https://r.example.com/pkg", wantErr: true},
-		{name: "an unset variable", content: "//r.example.com/:_authToken=${NPM_TEST_UNSET}\n", url: "https://r.example.com/pkg", wantErr: true},
+		{name: "a username without a password", content: "//r.example.com/:username=u\n", url: "https://r.example.com/pkg", wantMsg: "/home/.npmrc: //r.example.com/:username has no //r.example.com/:_password"},
+		{name: "a password that is not base64", content: "//r.example.com/:username=u\n//r.example.com/:_password=!\n", url: "https://r.example.com/pkg", wantMsg: "/home/.npmrc: //r.example.com/:_password is not base64"},
+		{name: "an unset variable", content: "//r.example.com/:_authToken=${NPM_TEST_UNSET}\n", url: "https://r.example.com/pkg", wantMsg: "/home/.npmrc: ${NPM_TEST_UNSET} is not set"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -84,8 +85,8 @@ func TestNpmrcAuthorization(t *testing.T) {
 			got, err := c.authorization("", tt.url)
 
 			// Assert
-			if tt.wantErr {
-				require.ErrorContains(t, err, "/home/.npmrc")
+			if tt.wantMsg != "" {
+				require.EqualError(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)

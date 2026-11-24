@@ -4,17 +4,13 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
 
-// RunContext is what dynamic values read of the run: the same for each of its scenarios.
 type RunContext struct {
-	// Parameters are the test parameters given on the command line.
-	Parameters map[string]string
-	// Configuration is the CLI configuration, without credentials.
+	Parameters    map[string]string
 	Configuration map[string]any
 	Repository    Repository
 	Engine        Engine
 }
 
-// Repository is the Git host of the run.
 type Repository struct {
 	Kind string
 	URL  string
@@ -28,8 +24,7 @@ type Engine struct {
 	Namespace string
 }
 
-// NewRunContext is the run's context. Its configuration holds no credential: no token,
-// and no plugin settings, which may hold some.
+// The configuration holds no credential: no token, and no plugin settings, which may hold some.
 func NewRunContext(cfg config.Configuration) RunContext {
 	rc := RunContext{
 		Parameters:    cfg.Parameters,

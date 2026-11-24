@@ -44,7 +44,6 @@ func servingPlugin() bool {
 	return os.Getenv(protocol.Handshake.MagicCookieKey) == protocol.Handshake.MagicCookieValue
 }
 
-// TestServePlugin is the plugin process, which serves servedFactory; it runs only there.
 func TestServePlugin(t *testing.T) {
 	if !servingPlugin() {
 		t.Skip("only the plugin process serves")
@@ -82,15 +81,15 @@ func TestGrpcBasedExtensionFactoryLaunch(t *testing.T) {
 		// hostVersion, when set, is the protocol version this process speaks; the plugin
 		// keeps the SDK's.
 		hostVersion uint
-		wantErr     string
+		wantMsg     string
 	}{
 		{name: "a plugin, which declares its sentences and refuses operations before Configure", path: self},
-		{name: "no such binary", path: filepath.Join(t.TempDir(), "missing"), wantErr: "plugin: start"},
+		{name: "no such binary", path: filepath.Join(t.TempDir(), "missing"), wantMsg: "plugin: start"},
 		{
 			name:        "a host of protocol 2, which configured before reading the sentences",
 			path:        self,
 			hostVersion: 2,
-			wantErr:     "Plugin version: 4, Client versions: [2]",
+			wantMsg:     "Plugin version: 4, Client versions: [2]",
 		},
 	}
 	for _, tt := range tests {
@@ -101,14 +100,14 @@ func TestGrpcBasedExtensionFactoryLaunch(t *testing.T) {
 				t.Cleanup(func() { protocol.Handshake = saved })
 				protocol.Handshake.ProtocolVersion = tt.hostVersion
 			}
-			f := NewGrpcBasedExtensionFactory(tt.path, hclog.NewNullLogger(), nil, noop.NewTracerProvider())
+			f := newGrpcBasedExtensionFactory(tt.path, hclog.NewNullLogger(), nil, noop.NewTracerProvider())
 
 			// Act
 			ext, err := f.Launch()
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)
@@ -139,7 +138,7 @@ func TestGrpcBasedExtensionFactoryLaunchThenConfigure(t *testing.T) {
 			t.Setenv(secretEnv, "token")
 			t.Setenv(otelEnv, "authorization=secret")
 			relayed := &relayedSpans{}
-			ext, err := NewGrpcBasedExtensionFactory(self, hclog.NewNullLogger(), relayed.relay, noop.NewTracerProvider()).Launch()
+			ext, err := newGrpcBasedExtensionFactory(self, hclog.NewNullLogger(), relayed.relay, noop.NewTracerProvider()).Launch()
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = ext.Close() })
 

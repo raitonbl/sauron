@@ -6,9 +6,12 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-// MockBasedEngineState is the testify mock of service.EngineState.
 type MockBasedEngineState struct {
 	mock.Mock
+}
+
+func (m *MockBasedEngineState) Dir() string {
+	return m.Called().String(0)
 }
 
 func (m *MockBasedEngineState) GitRef() (step.GitRef, bool) {

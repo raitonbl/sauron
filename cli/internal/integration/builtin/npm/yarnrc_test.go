@@ -62,7 +62,7 @@ func TestYarnrcYMLAuthorization(t *testing.T) {
 		scope    string
 		url      string
 		want     string
-		wantErr  bool
+		wantMsg  string
 	}{
 		{name: "a token for a host", content: "npmRegistries:\n  \"//r.example.com\":\n    npmAuthToken: tok\n", url: "https://r.example.com/pkg", want: "Bearer tok"},
 		{name: "a token for a registry written as a URL", content: "npmRegistries:\n  \"https://r.example.com/\":\n    npmAuthToken: tok\n", url: "https://r.example.com/pkg", want: "Bearer tok"},
@@ -121,7 +121,7 @@ func TestYarnrcYMLAuthorization(t *testing.T) {
 		{name: "the default token of the public registry", content: "npmAuthToken: top\n", url: "https://registry.npmjs.org/pkg", want: "Bearer top"},
 		{name: "the environment's token beats the file's", content: "npmAuthToken: top\n", tokenEnv: "env", url: "https://registry.npmjs.org/pkg", want: "Bearer env"},
 		{name: "another host", content: "npmRegistries:\n  \"//other.example.com\":\n    npmAuthToken: tok\n", url: "https://r.example.com/pkg"},
-		{name: "an unset variable", content: "npmRegistries:\n  \"//r.example.com\":\n    npmAuthToken: \"${YARN_TEST_UNSET}\"\n", url: "https://r.example.com/pkg", wantErr: true},
+		{name: "an unset variable", content: "npmRegistries:\n  \"//r.example.com\":\n    npmAuthToken: \"${YARN_TEST_UNSET}\"\n", url: "https://r.example.com/pkg", wantMsg: "/home/.yarnrc.yml: ${YARN_TEST_UNSET} is not set"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -133,8 +133,8 @@ func TestYarnrcYMLAuthorization(t *testing.T) {
 			got, err := c.authorization(tt.scope, tt.url)
 
 			// Assert
-			if tt.wantErr {
-				require.ErrorContains(t, err, "/home/.yarnrc.yml")
+			if tt.wantMsg != "" {
+				require.EqualError(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)

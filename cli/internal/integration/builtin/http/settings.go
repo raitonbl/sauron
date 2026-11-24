@@ -5,12 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/spf13/afero"
 )
 
 var errNoServer = errors.New("no <server>")
@@ -37,41 +34,27 @@ type settingsMirror struct {
 	URL      string `xml:"url"`
 }
 
-// mirror is a repository that replaces Maven Central.
 type mirror struct {
 	id, url string
 }
 
-// settingsFile is the settings file, $MAVEN_SETTINGS or else ~/.m2/settings.xml.
 type settingsFile struct {
 	path string
 	settings
 }
 
-func readSettings(fs afero.Fs) (*settingsFile, error) {
-	p := os.Getenv("MAVEN_SETTINGS")
-	if p == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, fmt.Errorf("maven settings file: %w", err)
-		}
-		p = filepath.Join(home, ".m2", "settings.xml")
-	}
-	data, err := afero.ReadFile(fs, p)
-	if err != nil {
-		return nil, fmt.Errorf("maven settings file %q: %w", p, err)
-	}
+func parseSettingsFile(path string, data []byte) (*settingsFile, error) {
 	s, err := parseSettings(data)
 	if err != nil {
-		return nil, fmt.Errorf("maven settings file %q: %w", p, err)
+		return nil, err
 	}
-	return &settingsFile{path: p, settings: s}, nil
+	return &settingsFile{path: path, settings: s}, nil
 }
 
 func parseSettings(data []byte) (settings, error) {
 	var s settings
 	if err := xml.Unmarshal(data, &s); err != nil {
-		return settings{}, fmt.Errorf("%w", err)
+		return settings{}, err //nolint:wrapcheck // readHostFile names the file
 	}
 	return s, nil
 }

@@ -35,10 +35,10 @@ func TestNPMVersion(t *testing.T) {
 }
 `,
 		},
-		{name: "no version", content: `{"name": "web"}`, version: "1.2.0", wantErr: ErrNoManifestVersion},
-		{name: "a version that is not a string", content: `{"version": 1}`, version: "1.2.0", wantErr: ErrInvalidManifest},
-		{name: "not an object", content: `[]`, version: "1.2.0", wantErr: ErrInvalidManifest},
-		{name: "not JSON", content: `{"version": "1.0.0"`, version: "1.2.0", wantErr: ErrInvalidManifest},
+		{name: "no version", content: `{"name": "web"}`, version: "1.2.0", wantErr: errNoManifestVersion},
+		{name: "a version that is not a string", content: `{"version": 1}`, version: "1.2.0", wantErr: errInvalidManifest},
+		{name: "not an object", content: `[]`, version: "1.2.0", wantErr: errInvalidManifest},
+		{name: "not JSON", content: `{"version": "1.0.0"`, version: "1.2.0", wantErr: errInvalidManifest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -46,7 +46,7 @@ func TestNPMVersion(t *testing.T) {
 			content := []byte(tt.content)
 
 			// Act
-			got, err := NPMVersionEditor.Edit(content, tt.version)
+			got, err := npmVersionEditor.Edit(content, tt.version)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -102,12 +102,12 @@ func TestNPMLockfileVersion(t *testing.T) {
 		},
 		{name: "no version to set", content: `{"name":"web","packages":{"":{"name":"web"}}}`, want: `{"name":"web","packages":{"":{"name":"web"}}}`},
 		{name: "no root package", content: `{"version":"1.0.0","packages":{}}`, want: `{"version":"1.2.0","packages":{}}`},
-		{name: "a root version that is not a string", content: `{"version":1}`, wantErr: ErrInvalidManifest},
-		{name: "a root package version that is not a string", content: `{"version":"1.0.0","packages":{"":{"version":null}}}`, wantErr: ErrInvalidManifest},
-		{name: "packages that is not an object", content: `{"version":"1.0.0","packages":[]}`, wantErr: ErrInvalidManifest},
-		{name: "not an object", content: `[]`, wantErr: ErrInvalidManifest},
-		{name: "not JSON", content: `{"version":`, wantErr: ErrInvalidManifest},
-		{name: "empty", content: ``, wantErr: ErrInvalidManifest},
+		{name: "a root version that is not a string", content: `{"version":1}`, wantErr: errInvalidManifest},
+		{name: "a root package version that is not a string", content: `{"version":"1.0.0","packages":{"":{"version":null}}}`, wantErr: errInvalidManifest},
+		{name: "packages that is not an object", content: `{"version":"1.0.0","packages":[]}`, wantErr: errInvalidManifest},
+		{name: "not an object", content: `[]`, wantErr: errInvalidManifest},
+		{name: "not JSON", content: `{"version":`, wantErr: errInvalidManifest},
+		{name: "empty", content: ``, wantErr: errInvalidManifest},
 	}
 	for _, name := range []string{"package-lock.json", "npm-shrinkwrap.json"} {
 		editor := npmLockfileEditor(name)

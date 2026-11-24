@@ -13,11 +13,9 @@ import (
 	"github.com/go-viper/mapstructure/v2"
 )
 
-// checkSpec refuses what a configuration file's spec says in another type than its field
-// declares: a scalar for a list, text for a number or a boolean, a number for text, a
-// fraction for an integer, a mapping for a list, nothing at all for a value. The
-// environment and the overrides are text by nature and are parsed to the field's type
-// when the configuration is decoded, so they never pass through here.
+// checkSpec refuses what a file's spec says in another type than its field declares. The environment
+// and the overrides are text by nature and are parsed to the field's type at decoding, so they never
+// pass through here.
 func checkSpec(spec map[string]any) error {
 	if err := checkDefinitions(spec["types"]); err != nil {
 		return err
@@ -42,8 +40,6 @@ func checkSpec(spec map[string]any) error {
 	return nil
 }
 
-// checkDefinitions refuses a type declared without a definition, which decoding would
-// drop with its key.
 func checkDefinitions(types any) error {
 	m, _ := types.(map[string]any)
 	for _, name := range slices.Sorted(maps.Keys(m)) {
@@ -58,8 +54,6 @@ func checkDefinitions(types any) error {
 // the environment writes - as _, so only lower case, digits and _ name one key.
 var serverName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
-// checkServerNames refuses a server whose name is not one key, before viper splits it,
-// suggesting the name with every other character as _.
 func checkServerNames(http any) error {
 	h, _ := http.(map[string]any)
 	servers, _ := h["servers"].(map[string]any)
@@ -84,9 +78,8 @@ func suggestServerName(name string) string {
 	return s
 }
 
-// checkValues refuses a key with no value, named by its path in lower case, as the
-// configuration reader holds every key. The settings of a plugin are its own and may
-// hold any value.
+// checkValues refuses a key with no value, as the configuration reader holds every key; a plugin's
+// settings are its own and may hold any value.
 func checkValues(path []string, v any) error {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -107,16 +100,13 @@ func checkValues(path []string, v any) error {
 	return nil
 }
 
-// textHooks parse the environment's and the overrides' text: viper's own hooks, durations
-// and comma-separated lists, and sizes.
 var textHooks = mapstructure.ComposeDecodeHookFunc(
 	mapstructure.StringToTimeDurationHookFunc(),
 	mapstructure.StringToWeakSliceHookFunc(","),
 	sizeText,
 )
 
-// durationText accepts a duration written as text, such as 30m, and no number, which
-// decoding would read as nanoseconds.
+// durationText accepts no number, which decoding would read as nanoseconds.
 func durationText(_, to reflect.Type, data any) (any, error) {
 	if to != reflect.TypeFor[time.Duration]() {
 		return data, nil
@@ -147,8 +137,7 @@ func wholeNumbers(_, to reflect.Type, data any) (any, error) {
 	return data, nil
 }
 
-// sizeText accepts a size written as text, such as 1GiB, and no number, whose unit
-// would be a guess.
+// sizeText accepts no number, whose unit would be a guess.
 func sizeText(_, to reflect.Type, data any) (any, error) {
 	if to != reflect.TypeFor[Size]() {
 		return data, nil

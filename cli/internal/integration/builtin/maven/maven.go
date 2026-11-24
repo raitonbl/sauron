@@ -1,13 +1,9 @@
-// Package maven resolves a Maven coordinate to the file its repository serves, and to the
-// check of that file against the repository's own checksum.
+// Package maven resolves a Maven coordinate to the file its repository serves.
 package maven
 
 import (
 	"bytes"
 	"context"
-	"crypto/sha1" //nolint:gosec // the last checksum a repository may publish, never preferred
-	"crypto/sha256"
-	"crypto/sha512"
 	"encoding/hex"
 	"encoding/xml"
 	"errors"
@@ -18,12 +14,16 @@ import (
 	"strings"
 
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
 )
 
-// Central is the repository used when none is configured.
 const Central = "https://repo.maven.apache.org/maven2"
 
 const snapshotSuffix = "-SNAPSHOT"
+
+// maxRead bounds what is read into memory: a checksum file or a version's maven-metadata.xml,
+// a few hundred bytes each.
+const maxRead = 1 << 20
 
 var (
 	errCoordinate = errors.New("maven: coordinate")
@@ -32,30 +32,22 @@ var (
 	errProbed = errors.New("maven: probed")
 )
 
-// sidecars are the checksum files a repository may publish, strongest first.
-var sidecars = []struct {
-	extension string
-	new       func() hash.Hash
-}{
-	{"sha512", sha512.New},
-	{"sha256", sha256.New},
-	{"sha1", sha1.New},
-}
+// sidecars are the algorithms of the checksum files a repository may publish, strongest
+// first; each file's extension is the algorithm's name.
+var sidecars = []service.Algorithm{service.AlgorithmSHA512, service.AlgorithmSHA256, service.AlgorithmSHA1}
 
-// getter is the downloader of the builtin/http tool: a path the repository does not have
-// wraps service.ErrNotFound.
-type getter interface {
+// downloader wraps service.ErrNotFound for a path the repository does not have.
+type downloader interface {
 	Download(ctx context.Context, url string, headers []service.Header, w io.Writer) error
 }
 
-// Resolver reads one Maven repository.
 type Resolver struct {
 	base string
-	get  getter
+	get  downloader
 }
 
 // New reads the repository at repository, Maven Central when it is empty.
-func New(repository string, get getter) *Resolver {
+func New(repository string, get downloader) *Resolver {
 	if repository == "" {
 		repository = Central
 	}
@@ -90,20 +82,20 @@ func (r *Resolver) Resolve(ctx context.Context, raw string) (service.Resolved, e
 
 // verifier is the check of the first checksum file the repository has, nil when it has none.
 func (r *Resolver) verifier(ctx context.Context, url string) (func() (hash.Hash, []byte), error) {
-	for _, s := range sidecars {
+	for _, alg := range sidecars {
 		var buf bytes.Buffer
-		err := r.get.Download(ctx, url+"."+s.extension, nil, &buf)
+		err := r.get.Download(ctx, url+"."+string(alg), nil, workspace.LimitWriter(&buf, maxRead))
 		if errors.Is(err, service.ErrNotFound) {
 			continue
 		}
 		if err != nil {
 			return nil, fmt.Errorf("maven: %w", err)
 		}
-		want, err := digest(buf.String(), s.new().Size())
+		want, err := digest(buf.String(), alg.New().Size())
 		if err != nil {
-			return nil, fmt.Errorf("%w %s: %w", errSidecar, url+"."+s.extension, err)
+			return nil, fmt.Errorf("%w %s: %w", errSidecar, url+"."+string(alg), err)
 		}
-		return func() (hash.Hash, []byte) { return s.new(), want }, nil
+		return func() (hash.Hash, []byte) { return alg.New(), want }, nil
 	}
 	return nil, nil
 }
@@ -141,7 +133,7 @@ type snapshotVersion struct {
 func (r *Resolver) newestBuild(ctx context.Context, dir string, c coordinate) (string, error) {
 	url := dir + "/maven-metadata.xml"
 	var buf bytes.Buffer
-	if err := r.get.Download(ctx, url, nil, &buf); err != nil {
+	if err := r.get.Download(ctx, url, nil, workspace.LimitWriter(&buf, maxRead)); err != nil {
 		if errors.Is(err, service.ErrNotFound) {
 			return c.version, nil
 		}

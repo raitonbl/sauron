@@ -21,7 +21,6 @@ type ArtifactSource interface {
 	JobArtifacts(ctx context.Context, job string) ([]Artifact, error)
 }
 
-// Artifact is a file an engine keeps, described before it is fetched.
 type Artifact struct {
 	// Key identifies the artifact across the scenario, to fetch it once:
 	// github:artifact/<id>, gitlab:job/<id> or gitlab:job/<id>/<path>.

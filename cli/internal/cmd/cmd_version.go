@@ -9,7 +9,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
 
-// NewVersionCmd builds the `version` command.
 func NewVersionCmd(build config.BuildInfo) *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",

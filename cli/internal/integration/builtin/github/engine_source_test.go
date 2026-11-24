@@ -1,7 +1,9 @@
 package github
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"testing"
 	"time"
@@ -34,6 +36,7 @@ func TestMatchesRef(t *testing.T) {
 		{"build", "build-docs", false},
 		{"build[linux, 18]", "build (linux, 18)", true},
 		{"build[linux, 18]", "build (linux, 20)", false},
+		{"build[linux", "build (linux, 18)", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.ref+"/"+tt.name, func(t *testing.T) {
@@ -140,14 +143,12 @@ func TestSourceJobsReadsEveryPage(t *testing.T) {
 
 func TestSourceLog(t *testing.T) {
 	tests := []struct {
-		name    string
-		status  int
-		want    string
-		wantErr bool
+		name   string
+		status int
+		want   string
 	}{
 		{name: "a finished job's log", status: http.StatusFound, want: "built ok\n"},
-		{name: "no log yet", status: http.StatusNotFound},
-		{name: "GitHub fails", status: http.StatusInternalServerError, wantErr: true},
+		{name: "a log GitHub does not have", status: http.StatusNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -164,18 +165,93 @@ func TestSourceLog(t *testing.T) {
 				_, _ = w.Write([]byte("built ok\n"))
 			})
 
+			var got bytes.Buffer
+
 			// Act
-			got, err := source{e}.Log(t.Context(), testRun, expect.Job{ID: 5, Name: "build"})
+			err := source{e}.Log(t.Context(), testRun, expect.Job{ID: 5, Name: "build"}, &got)
 
 			// Assert
-			if tt.wantErr {
-				require.Error(t, err)
-				return
-			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.want, got.String())
 		})
 	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errBoom }
+
+func TestSourceLogFails(t *testing.T) {
+	tests := []struct {
+		name    string
+		setup   func(*fakeGitHub)
+		w       io.Writer
+		wantErr error
+	}{
+		{
+			name:  "the server fails",
+			setup: func(f *fakeGitHub) { f.on("GET", "/actions/jobs/5/logs", http.StatusInternalServerError, failure) },
+			w:     &bytes.Buffer{},
+		},
+		{
+			name: "the write fails",
+			setup: func(f *fakeGitHub) {
+				f.handle("GET", "/actions/jobs/5/logs", func(w http.ResponseWriter, r *http.Request) {
+					http.Redirect(w, r, "https://logs.github.test/5", http.StatusFound)
+				})
+				f.mux.HandleFunc("GET logs.github.test/5", func(w http.ResponseWriter, _ *http.Request) {
+					_, _ = w.Write([]byte("built ok\n"))
+				})
+			},
+			w:       failingWriter{},
+			wantErr: errBoom,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			e, f := newWorkflowEngine(t)
+			tt.setup(f)
+
+			// Act
+			err := source{e}.Log(t.Context(), testRun, expect.Job{ID: 5, Name: "build"}, tt.w)
+
+			// Assert
+			assert.ErrorContains(t, err, "github: log of job build")
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// logStorageDown fails the requests to the log storage and serves the API.
+type logStorageDown struct{ api http.RoundTripper }
+
+func (d logStorageDown) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host == "logs.github.test" {
+		return nil, errBoom
+	}
+	return d.api.RoundTrip(r)
+}
+
+func TestSourceLogKeepsTheSignedURLOutOfTheError(t *testing.T) {
+	// Arrange
+	e, f := newWorkflowEngine(t)
+	f.handle("GET", "/actions/jobs/5/logs", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://logs.github.test/5?urlSignature=SIGNATURE", http.StatusFound)
+	})
+	c, err := gh.NewClient(gh.WithHTTPClient(&http.Client{Transport: logStorageDown{inProcess{f.mux}}}), gh.WithURLs(new("https://github.test/"), nil))
+	require.NoError(t, err)
+	e.client = c
+
+	// Act
+	err = source{e}.Log(t.Context(), testRun, expect.Job{ID: 5, Name: "build"}, io.Discard)
+
+	// Assert
+	require.ErrorIs(t, err, errBoom)
+	assert.ErrorContains(t, err, "github: log of job build")
+	assert.NotContains(t, err.Error(), "SIGNATURE")
 }
 
 func TestEngineJobsShouldBeRejectsAStage(t *testing.T) {
@@ -210,19 +286,19 @@ func TestSourceFailsToRead(t *testing.T) {
 		name    string
 		path    string
 		read    func(*testing.T, source) error
-		wantErr string
+		wantMsg string
 	}{
 		{
 			name:    "the run",
 			path:    "/actions/runs/901",
 			read:    func(t *testing.T, s source) error { _, err := s.Run(t.Context(), testRun); return err },
-			wantErr: "github: run 901",
+			wantMsg: "github: run 901",
 		},
 		{
 			name:    "the jobs",
 			path:    "/actions/runs/901/jobs",
 			read:    func(t *testing.T, s source) error { _, err := s.Jobs(t.Context(), testRun, false); return err },
-			wantErr: "github: jobs of run 901",
+			wantMsg: "github: jobs of run 901",
 		},
 	}
 	for _, tt := range tests {
@@ -235,7 +311,7 @@ func TestSourceFailsToRead(t *testing.T) {
 			err := tt.read(t, source{e})
 
 			// Assert
-			require.ErrorContains(t, err, tt.wantErr)
+			require.ErrorContains(t, err, tt.wantMsg)
 		})
 	}
 }
