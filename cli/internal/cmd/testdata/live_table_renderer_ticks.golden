@@ -1,0 +1,10 @@
+NAME                 FEATURE           GROUP    STATUS      STEP   AGE
+Answers on /health   smoke.feature:3   <none>   Pending     0/2    -
+0/1 scenarios   0 running, 1 pending   0s
+^[[2A^[[JAnswers on /health   smoke.feature:3   <none>   Running     1/2    0s
+0/1 scenarios   1 running, 0 pending   0s
+^[[2A^[[JAnswers on /health   smoke.feature:3   <none>   Running     1/2    1s
+0/1 scenarios   1 running, 0 pending   1s
+^[[2A^[[JAnswers on /health   smoke.feature:3   <none>   Running     1/2    2s
+0/1 scenarios   1 running, 0 pending   2s
+^[[2A^[[J
