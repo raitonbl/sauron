@@ -10,12 +10,12 @@ import (
 )
 
 type validateUseCase struct {
-	parser    *service.Parser
+	parser    service.FeatureParser
 	discovery service.DiscoveryService
 	catalog   integration.Catalog
 }
 
-func NewValidateUseCase(parser *service.Parser, discovery service.DiscoveryService, catalog integration.Catalog) UseCase[ValidateRequest, *ValidateResult] {
+func NewValidateUseCase(parser service.FeatureParser, discovery service.DiscoveryService, catalog integration.Catalog) UseCase[ValidateRequest, *ValidateResult] {
 	return &validateUseCase{parser: parser, discovery: discovery, catalog: catalog}
 }
 
@@ -28,10 +28,9 @@ func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*Va
 	}
 	result := &ValidateResult{Features: make([]ValidateFeatureReport, 0, len(sources))}
 	for _, src := range sources {
+		// A group error comes with its feature, whose steps are still checked.
 		feature, err := u.parser.Parse(ctx, src)
-		if err == nil {
-			err = errors.Join(service.CheckGroups(feature), u.checkSteps(feature))
-		}
+		err = errors.Join(err, u.checkSteps(feature))
 		result.Features = append(result.Features, ValidateFeatureReport{
 			Source:    src,
 			Scenarios: len(feature.Pickles),

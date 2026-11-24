@@ -13,13 +13,14 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
+	"github.com/delfimarime/sauron/cli/internal/service"
 )
 
 func newInitializer(
 	logger *zap.Logger, catalog Catalog, driver builtin.DriverFactory,
 	toolkitFactory builtin.ToolkitFactory, rc runtime.RunContext, cfg config.Configuration,
-) Initializer {
-	return func(dir FeatureDir, sc *godog.ScenarioContext) {
+) service.ScenarioInitializer {
+	return func(dir service.FeatureDir, sc *godog.ScenarioContext) {
 		shared := runtime.NewState()
 		// Registered first, so the scenario has its folder before any other hook runs.
 		sc.Before(makeDir(dir, shared))
@@ -48,7 +49,7 @@ func downloads(d config.Download) workspace.Options {
 	return workspace.Options{Retry: d.Retry, MaxSize: int64(d.MaxSize)}
 }
 
-func makeDir(featureDir FeatureDir, shared *runtime.State) godog.BeforeScenarioHook {
+func makeDir(featureDir service.FeatureDir, shared *runtime.State) godog.BeforeScenarioHook {
 	return func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 		parent, err := featureDir(p.Uri)
 		if err != nil {

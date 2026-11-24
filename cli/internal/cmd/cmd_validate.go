@@ -12,7 +12,7 @@ import (
 
 	"github.com/delfimarime/sauron/cli/internal/app"
 	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/delfimarime/sauron/cli/internal/service/discovery"
 	"github.com/delfimarime/sauron/cli/internal/usecase"
 )
 
@@ -45,7 +45,7 @@ func NewValidateCmd(build config.BuildInfo) *cobra.Command {
 }
 
 func validate(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.ValidateRequest, opts ...fx.Option) error {
-	opts = append(opts, service.NewFxOptions(), usecase.NewValidateFxOptions())
+	opts = append(opts, usecase.NewValidateFxOptions(), discovery.NewFxOptions())
 	return app.Execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult]) error {
 		return validateWith(ctx, out, uc, req)
 	}, opts...)

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
+	executionservice "github.com/delfimarime/sauron/cli/internal/service"
 )
 
 const boundFeature = `Feature: bound
@@ -226,15 +228,15 @@ func TestNewInitializerScenarioDir(t *testing.T) {
 func TestNewInitializerScenarioDirFails(t *testing.T) {
 	tests := []struct {
 		name string
-		dir  func(t *testing.T) FeatureDir
+		dir  func(t *testing.T) executionservice.FeatureDir
 	}{
 		{
 			name: "a folder that cannot be made fails the scenario",
-			dir:  func(t *testing.T) FeatureDir { return in(filepath.Join(t.TempDir(), "missing")) },
+			dir:  func(t *testing.T) executionservice.FeatureDir { return in(filepath.Join(t.TempDir(), "missing")) },
 		},
 		{
 			name: "a feature file's folder that cannot be had fails the scenario",
-			dir: func(*testing.T) FeatureDir {
+			dir: func(*testing.T) executionservice.FeatureDir {
 				return func(string) (string, error) { return "", errBoom }
 			},
 		},
@@ -251,6 +253,54 @@ func TestNewInitializerScenarioDirFails(t *testing.T) {
 
 			// Assert
 			assert.Equal(t, 1, status)
+		})
+	}
+}
+
+func TestRemoveDir(t *testing.T) {
+	tests := []struct {
+		name    string
+		dir     func(t *testing.T) string
+		wantErr error
+		wantMsg string
+	}{
+		{
+			name: "a scenario without a folder removes nothing",
+			dir:  func(*testing.T) string { return "" },
+		},
+		{
+			name: "the folder is removed with what it holds",
+			dir: func(t *testing.T) string {
+				dir := filepath.Join(t.TempDir(), "scenario-1")
+				require.NoError(t, os.MkdirAll(filepath.Join(dir, "nested"), 0o750))
+				return dir
+			},
+		},
+		{
+			name:    "a folder that cannot be removed fails the scenario",
+			dir:     func(*testing.T) string { return "missing/." },
+			wantErr: syscall.EINVAL,
+			wantMsg: "integration: remove scenario dir: RemoveAll missing/.: invalid argument",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			shared := runtime.NewState()
+			dir := tt.dir(t)
+			shared.WithDir(dir)
+
+			// Act
+			_, err := removeDir(shared)(t.Context(), &godog.Scenario{}, nil)
+
+			// Assert
+			if tt.wantMsg != "" {
+				assert.ErrorIs(t, err, tt.wantErr)
+				assert.EqualError(t, err, tt.wantMsg)
+				return
+			}
+			require.NoError(t, err)
+			assert.NoDirExists(t, dir)
 		})
 	}
 }
@@ -383,11 +433,11 @@ func cleansUp(err error) func(tk *builtinmock.MockBasedToolkit) {
 }
 
 // in gives dir as the folder of every feature file.
-func in(dir string) FeatureDir {
+func in(dir string) executionservice.FeatureDir {
 	return func(string) (string, error) { return dir, nil }
 }
 
-func runScenario(t *testing.T, dir FeatureDir, driver builtin.Driver, feature string) int {
+func runScenario(t *testing.T, dir executionservice.FeatureDir, driver builtin.Driver, feature string) int {
 	t.Helper()
 	var toolkits []toolkitCall
 	cfg := config.Configuration{}
@@ -397,7 +447,7 @@ func runScenario(t *testing.T, dir FeatureDir, driver builtin.Driver, feature st
 // featurePath is the uri runFeature gives its feature file.
 const featurePath = "a.feature"
 
-func runFeature(ctx context.Context, catalog *catalog, cfg config.Configuration, driver builtin.Driver, tools builtin.ToolkitFactory, dir FeatureDir, contents string) int {
+func runFeature(ctx context.Context, catalog *catalog, cfg config.Configuration, driver builtin.Driver, tools builtin.ToolkitFactory, dir executionservice.FeatureDir, contents string) int {
 	drivers := func(service.CIState) builtin.Driver { return driver }
 	suite := godog.TestSuite{
 		ScenarioInitializer: func(sc *godog.ScenarioContext) {

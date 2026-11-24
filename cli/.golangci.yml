@@ -47,7 +47,8 @@ linters:
               desc: use cases know nothing of the command line
             - pkg: github.com/delfimarime/sauron/cli/internal/cmd
               desc: commands call use cases, never the reverse
-        # The service layer (internal/service) serves the use cases.
+        # The service layer (internal/service) serves the use cases: the contracts in the
+        # parent, implemented by service/discovery and service/execution.
         servicelayer:
           files:
             - "**/internal/service/**"
@@ -58,6 +59,43 @@ linters:
               desc: the service layer serves the use cases
             - pkg: github.com/delfimarime/sauron/cli/internal/usecase
               desc: the service layer serves the use cases
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration
+              desc: the service layer never imports the integrations; the integration root implements its initializer port
+        servicecontracts:
+          files:
+            - "**/internal/service/*.go"
+            - "**/internal/service/mock/**"
+          deny:
+            - pkg: github.com/delfimarime/sauron/cli/internal/service/discovery
+              desc: the contracts never import their implementations
+            - pkg: github.com/delfimarime/sauron/cli/internal/service/execution
+              desc: the contracts never import their implementations
+        servicediscovery:
+          files:
+            - "**/internal/service/discovery/**"
+          deny:
+            - pkg: github.com/delfimarime/sauron/cli/internal/service/execution
+              desc: discovery and execution never import each other; they meet through the contracts
+        serviceexecution:
+          files:
+            - "**/internal/service/execution/**"
+          deny:
+            - pkg: github.com/delfimarime/sauron/cli/internal/service/discovery
+              desc: discovery and execution never import each other; they meet through the contracts
+        # The commands wire the service layer beside each use case; the use cases' tests build it too.
+        serviceimplementations:
+          files:
+            - "$all"
+            - "!**/internal/service/discovery/**"
+            - "!**/internal/service/execution/**"
+            - "!**/internal/cmd/cmd_run.go"
+            - "!**/internal/cmd/cmd_validate.go"
+            - "!**/internal/usecase/*_test.go"
+          deny:
+            - pkg: github.com/delfimarime/sauron/cli/internal/service/discovery
+              desc: only the commands wire an implementation of the service layer; the use cases see the contracts
+            - pkg: github.com/delfimarime/sauron/cli/internal/service/execution
+              desc: only the commands wire an implementation of the service layer; the use cases see the contracts
         # Integrations reach the outside systems, built in (builtin/) or out of process
         # (plugin/); the service layer and the commands sit above them.
         integration:
@@ -70,8 +108,15 @@ linters:
               desc: integrations serve the service layer, never the commands
             - pkg: github.com/delfimarime/sauron/cli/internal/usecase
               desc: integrations serve the service layer, never the use cases
+        # The integration root provides service.ScenarioInitializer; nothing below it sees
+        # the service layer.
+        integrationport:
+          files:
+            - "**/internal/integration/**"
+            - "!**/internal/integration/*.go"
+          deny:
             - pkg: github.com/delfimarime/sauron/cli/internal/service
-              desc: the service layer relies on integrations, not the reverse
+              desc: only the integration root implements the initializer port
         # The service contract and its building blocks (lifecycle, expect) are godog-free
         # and know nothing of what runs a step, wires them or sits beside them. They see
         # the scenario's shared values only through the State roles declared in service.
@@ -185,18 +230,21 @@ linters:
               desc: the runtime is generic; the initializer injects what is provider-specific
             - pkg: github.com/delfimarime/sauron/cli/internal/integration/plugin
               desc: the runtime is generic; the initializer injects what is plugin-specific
-        # godog is the scenario runner's seam: only the service layer, the integration root, the
-        # runtime and the plugin host touch it.
+        # godog is the scenario runner's seam: only the service contracts (the initializer
+        # port and its mock), service/execution, the integration root, the runtime and the
+        # plugin host touch it.
         godog:
           files:
             - "$all"
-            - "!**/internal/service/**"
+            - "!**/internal/service/*.go"
+            - "!**/internal/service/mock/**"
+            - "!**/internal/service/execution/**"
             - "!**/internal/integration/*.go"
             - "!**/internal/integration/runtime/**"
             - "!**/internal/integration/plugin/**"
           deny:
             - pkg: github.com/cucumber/godog
-              desc: godog is used only by the service layer, the integration root, the runtime and the plugin host
+              desc: godog is used only by the service contracts, service/execution, the integration root, the runtime and the plugin host
         # The page's renderer takes the document as data: it knows nothing of what builds it.
         web:
           files:
@@ -247,8 +295,8 @@ linters:
           deny:
             - pkg: github.com/spf13/viper
               desc: only internal/app/config uses viper; take a decoded config.Configuration
-        # Retries and slots are failsafe-go policies, each behind one seam: the retry policy in
-        # integration/service/workspace (workspace.Retry), the bulkhead in internal/service.
+        # Retries and permits are failsafe-go policies, each behind one seam: the retry policy in
+        # integration/service/workspace (workspace.Retry), the bulkhead in internal/service/execution.
         failsaferetry:
           files:
             - "$all"
@@ -259,18 +307,18 @@ linters:
         failsafebulkhead:
           files:
             - "$all"
-            - "!**/internal/service/**"
+            - "!**/internal/service/execution/**"
           deny:
             - pkg: github.com/failsafe-go/failsafe-go/bulkhead
-              desc: only internal/service holds the run's slots
+              desc: only internal/service/execution holds the run's permits
         failsaferoot:
           files:
             - "$all"
             - "!**/internal/integration/service/workspace/**"
-            - "!**/internal/service/**"
+            - "!**/internal/service/execution/**"
           deny:
             - pkg: github.com/failsafe-go/failsafe-go$
-              desc: only workspace.Retry and internal/service run failsafe policies
+              desc: only workspace.Retry and internal/service/execution run failsafe policies
         # Files are read and written with os, and a path is an input: no filesystem is
         # injected. afero stays only as viper's own dependency.
         afero:

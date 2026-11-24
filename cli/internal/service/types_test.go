@@ -72,3 +72,26 @@ func TestOutcomeString(t *testing.T) {
 		})
 	}
 }
+
+func TestFeatureGroupOf(t *testing.T) {
+	grouped, ungrouped := &messages.Pickle{Id: "1"}, &messages.Pickle{Id: "2"}
+	tests := []struct {
+		name    string
+		feature Feature
+		pickle  *messages.Pickle
+		want    string
+	}{
+		{name: "a grouped pickle", feature: Feature{Groups: map[string]string{"1": "g"}}, pickle: grouped, want: "g"},
+		{name: "a pickle in no group", feature: Feature{Groups: map[string]string{"1": "g"}}, pickle: ungrouped, want: ""},
+		{name: "a feature with no group", feature: Feature{}, pickle: grouped, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got := tt.feature.GroupOf(tt.pickle)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

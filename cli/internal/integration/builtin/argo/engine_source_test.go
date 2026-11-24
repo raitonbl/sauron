@@ -111,6 +111,29 @@ func TestToJobs(t *testing.T) {
 	}, got, "steps in the order they started, the not started last; no structure, no attempts")
 }
 
+func TestCompareTimes(t *testing.T) {
+	tests := []struct {
+		name string
+		a, b *time.Time
+		want int
+	}{
+		{name: "both missing", want: 0},
+		{name: "the first missing goes last", b: at(1), want: 1},
+		{name: "the second missing goes last", a: at(1), want: -1},
+		{name: "the earlier goes first", a: at(1), b: at(2), want: -1},
+		{name: "the later goes last", a: at(2), b: at(1), want: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got := compareTimes(tt.a, tt.b)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestStartMode(t *testing.T) {
 	tests := []struct {
 		name  string

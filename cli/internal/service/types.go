@@ -2,6 +2,9 @@ package service
 
 import messages "github.com/cucumber/messages/go/v34"
 
+// GroupTagPrefix starts the tag that puts a scenario in a group: @sauron_group_<name>.
+const GroupTagPrefix = "@sauron_group_"
+
 type Source struct {
 	Path string
 	// Book is empty for a feature file given directly.
@@ -12,6 +15,13 @@ type Feature struct {
 	Source   Source
 	Contents []byte
 	Pickles  []*messages.Pickle
+	// Groups is the group of each grouped pickle, by pickle id.
+	Groups map[string]string
+}
+
+// GroupOf is "" for a pickle in no group.
+func (f Feature) GroupOf(p *messages.Pickle) string {
+	return f.Groups[p.Id]
 }
 
 type Scenario struct {

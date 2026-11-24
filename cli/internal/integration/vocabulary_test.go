@@ -359,6 +359,19 @@ func TestCoreSourceDefinitions(t *testing.T) {
 	}
 }
 
+func TestCoreSourceDefinitionsRefusesTypesWithNoCapture(t *testing.T) {
+	// Arrange
+	types := runtime.Types{}
+
+	// Act
+	got, err := coreSource{}.Definitions(t.Context(), types)
+
+	// Assert
+	require.Error(t, err)
+	assert.Regexp(t, `^integration: runtime: ".+": \{\w+\} has no capture$`, err.Error())
+	assert.Nil(t, got)
+}
+
 func TestSentenceTablesAreTheDecoders(t *testing.T) {
 	for _, tc := range sentenceCases {
 		t.Run(tc.sentence.text, func(t *testing.T) {

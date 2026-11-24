@@ -3,12 +3,12 @@ package usecase
 import (
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/delfimarime/sauron/cli/internal/integration"
 	integrationmock "github.com/delfimarime/sauron/cli/internal/integration/mock"
@@ -61,7 +61,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			discovery.On("Discover", mock.Anything, "smoke").Return(tt.sources, tt.err).Once()
 
 			// Act
-			got, err := NewValidateUseCase(service.NewParser(noop.NewTracerProvider().Tracer("")), discovery, passing()).Execute(t.Context(), ValidateRequest{Path: "smoke"})
+			got, err := NewValidateUseCase(newParser(t), discovery, passing()).Execute(t.Context(), ValidateRequest{Path: "smoke"})
 
 			// Assert
 			discovery.AssertExpectations(t)
@@ -126,7 +126,7 @@ func TestValidateUseCaseExecuteChecksGitEngineSentences(t *testing.T) {
 			tt.setup(catalog)
 
 			// Act
-			got, err := NewValidateUseCase(service.NewParser(noop.NewTracerProvider().Tracer("")), discovery, catalog).Execute(t.Context(), ValidateRequest{Path: "git.feature"})
+			got, err := NewValidateUseCase(newParser(t), discovery, catalog).Execute(t.Context(), ValidateRequest{Path: "git.feature"})
 
 			// Assert
 			require.NoError(t, err)
@@ -182,7 +182,7 @@ func TestValidateUseCaseExecuteChecksValues(t *testing.T) {
 			tt.setup(catalog)
 
 			// Act
-			got, err := NewValidateUseCase(service.NewParser(noop.NewTracerProvider().Tracer("")), discovery, catalog).Execute(t.Context(), ValidateRequest{Path: "deploy.feature"})
+			got, err := NewValidateUseCase(newParser(t), discovery, catalog).Execute(t.Context(), ValidateRequest{Path: "deploy.feature"})
 
 			// Assert
 			require.NoError(t, err)
@@ -195,6 +195,104 @@ func TestValidateUseCaseExecuteChecksValues(t *testing.T) {
 			}
 			assert.ErrorIs(t, feature.Err, errRefused)
 			assert.EqualError(t, feature.Err, tt.wantMsg)
+		})
+	}
+}
+
+func TestValidateUseCaseGroupConflictMessage(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		wantMsg string
+	}{
+		{
+			name:    "a scenario in two groups",
+			content: "@sauron_group_a\nFeature: x\n  @sauron_group_b\n  Scenario: y\n    Given a\n",
+			wantMsg: "group: scenario is in two groups: a.feature:4: @sauron_group_a and @sauron_group_b",
+		},
+		{
+			name:    "a group name godog would read as a filter",
+			content: "Feature: x\n  @sauron_group_deploy,prod\n  Scenario: y\n    Given a\n",
+			wantMsg: "group: invalid name: a.feature:3: @sauron_group_deploy,prod: no ',', '~' or '&&'",
+		},
+		{
+			name:    "a scenario in one group",
+			content: "Feature: x\n  @sauron_group_deploy\n  Scenario: y\n    Given a\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := writeFiles(t, map[string]string{"a.feature": tt.content})
+			src := service.Source{Path: filepath.Join(dir, "a.feature")}
+			discovery := &servicemock.MockBasedDiscoveryService{}
+			discovery.On("Discover", mock.Anything, "a.feature").Return([]service.Source{src}, nil).Once()
+
+			// Act
+			got, err := NewValidateUseCase(newParser(t), discovery, passing()).Execute(t.Context(), ValidateRequest{Path: "a.feature"})
+
+			// Assert
+			require.NoError(t, err)
+			discovery.AssertExpectations(t)
+			require.Len(t, got.Features, 1)
+			report := got.Features[0]
+			assert.Equal(t, 1, report.Scenarios)
+			if tt.wantMsg == "" {
+				assert.NoError(t, report.Err)
+				return
+			}
+			require.Error(t, report.Err)
+			assert.Equal(t, tt.wantMsg, strings.ReplaceAll(report.Err.Error(), dir+string(filepath.Separator), ""))
+		})
+	}
+}
+
+func TestValidateUseCaseGroupConflictKeepsStepErrors(t *testing.T) {
+	errUnknown := errors.New("no such sentence")
+	content := "@sauron_group_a\nFeature: x\n" +
+		"  @sauron_group_b\n  Scenario: y\n    Given a known step\n    When an unknown step\n" +
+		"  Scenario: z\n    Given a known step\n"
+	tests := []struct {
+		name          string
+		setup         func(*integrationmock.MockBasedCatalog)
+		wantScenarios int
+		wantErr       error
+		wantMsg       string
+	}{
+		{
+			name: "the group error and the step error, in that order",
+			setup: func(c *integrationmock.MockBasedCatalog) {
+				c.On("Check", "a known step").Return(nil).Twice()
+				c.On("Check", "an unknown step").Return(errUnknown).Once()
+			},
+			wantScenarios: 2,
+			wantErr:       errUnknown,
+			wantMsg: "group: scenario is in two groups: a.feature:4: @sauron_group_a and @sauron_group_b\n" +
+				`validate: line 4: scenario "y": "an unknown step": no such sentence`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := writeFiles(t, map[string]string{"a.feature": content})
+			src := service.Source{Path: filepath.Join(dir, "a.feature")}
+			discovery := &servicemock.MockBasedDiscoveryService{}
+			discovery.On("Discover", mock.Anything, "a.feature").Return([]service.Source{src}, nil).Once()
+			catalog := &integrationmock.MockBasedCatalog{}
+			tt.setup(catalog)
+
+			// Act
+			got, err := NewValidateUseCase(newParser(t), discovery, catalog).Execute(t.Context(), ValidateRequest{Path: "a.feature"})
+
+			// Assert
+			require.NoError(t, err)
+			discovery.AssertExpectations(t)
+			catalog.AssertExpectations(t)
+			require.Len(t, got.Features, 1)
+			report := got.Features[0]
+			assert.Equal(t, tt.wantScenarios, report.Scenarios)
+			require.ErrorIs(t, report.Err, tt.wantErr)
+			assert.Equal(t, tt.wantMsg, strings.ReplaceAll(report.Err.Error(), dir+string(filepath.Separator), ""))
 		})
 	}
 }

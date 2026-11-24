@@ -12,7 +12,8 @@ import (
 
 	"github.com/delfimarime/sauron/cli/internal/app"
 	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/delfimarime/sauron/cli/internal/service/discovery"
+	"github.com/delfimarime/sauron/cli/internal/service/execution"
 	"github.com/delfimarime/sauron/cli/internal/usecase"
 )
 
@@ -45,7 +46,7 @@ func NewRunCmd(build config.BuildInfo) *cobra.Command {
 }
 
 func run(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.RunRequest, opts ...fx.Option) error {
-	opts = append(opts, service.NewFxOptions(), usecase.NewRunFxOptions())
+	opts = append(opts, usecase.NewRunFxOptions(), discovery.NewFxOptions(), execution.NewFxOptions())
 	return app.Execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.RunRequest, *usecase.RunResult]) error {
 		return runWith(ctx, out, uc, req)
 	}, opts...)
