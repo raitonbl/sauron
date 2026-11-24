@@ -38,7 +38,7 @@ func TestPermitPerGroupHeldForTheSuite(t *testing.T) {
 	}
 
 	// Act
-	_, err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s)
+	err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s)
 
 	// Assert
 	require.NoError(t, err)
@@ -64,16 +64,20 @@ func TestPermitPerGroupCancelledWhileWaiting(t *testing.T) {
 		logs, hooks := &MockBasedLogs{}, &servicemock.MockBasedScenarioInitializer{}
 		allow(logs, hooks)
 		s.Logs = logs
+		monitor, events := recordEvents()
+		s.Monitor = monitor
+		s.Admission = ctx
 
 		// Act
-		report, err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(ctx, s)
+		err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(ctx, s)
 
 		// Assert
+		results := resultsOf(events())
 		require.NoError(t, err)
 		hooks.AssertNotCalled(t, "BeforeScenario", mock.Anything, mock.Anything)
 		logs.AssertNotCalled(t, "Open", mock.Anything)
-		require.Len(t, report.Scenarios, 2)
-		for _, got := range report.Scenarios {
+		require.Len(t, results, 2)
+		for _, got := range results {
 			assert.Equal(t, service.OutcomeSkipped, got.Outcome, got.Scenario.Name)
 			assert.ErrorIs(t, got.Err, context.Canceled)
 		}
@@ -102,7 +106,7 @@ func TestPermitHeldUntilCleanup(t *testing.T) {
 	}
 
 	// Act
-	_, err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s)
+	err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s)
 
 	// Assert
 	require.NoError(t, err)
@@ -133,7 +137,7 @@ func TestPermitTakenBeforeDeadline(t *testing.T) {
 		}
 
 		// Act
-		_, err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s)
+		err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s)
 
 		// Assert
 		require.NoError(t, err)
@@ -157,14 +161,18 @@ func TestPermitCancelledWhileWaiting(t *testing.T) {
 		}()
 		s := suiteOf(t, newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n"))
 		s.Permits = newPermitPerScenario(limit)
+		monitor, events := recordEvents()
+		s.Monitor = monitor
+		s.Admission = ctx
 
 		// Act
-		report, err := newSuiteRunner(zap.NewNop(), func(service.FeatureDir, *godog.ScenarioContext) {}).Run(ctx, s)
+		err := newSuiteRunner(zap.NewNop(), func(service.FeatureDir, *godog.ScenarioContext) {}).Run(ctx, s)
 
 		// Assert
+		results := resultsOf(events())
 		require.NoError(t, err)
-		require.Len(t, report.Scenarios, 1)
-		want{name: "one", outcome: service.OutcomeSkipped, errs: []error{errSkipped, context.Canceled}}.assert(t, report.Scenarios[0])
+		require.Len(t, results, 1)
+		want{name: "one", outcome: service.OutcomeSkipped, errs: []error{errSkipped, context.Canceled}}.assert(t, results[0])
 		limit.ReleasePermit()
 		assert.True(t, limit.TryAcquirePermit())
 	})
@@ -183,7 +191,7 @@ func TestPermitGivenBackAfterAHookPanics(t *testing.T) {
 	}
 
 	// Act
-	execute := func() { _, _ = newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s) }
+	execute := func() { _ = newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s) }
 
 	// Assert
 	assert.PanicsWithValue(t, errBoom, execute)
@@ -208,14 +216,18 @@ func TestPermitCancelledWhileWaitingOpensNoLog(t *testing.T) {
 		logs, hooks := &MockBasedLogs{}, &servicemock.MockBasedScenarioInitializer{}
 		allow(logs, hooks)
 		s.Logs = logs
+		monitor, events := recordEvents()
+		s.Monitor = monitor
+		s.Admission = ctx
 
 		// Act
-		report, err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(ctx, s)
+		err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(ctx, s)
 
 		// Assert
+		results := resultsOf(events())
 		require.NoError(t, err)
-		require.Len(t, report.Scenarios, 1)
-		want{name: "one", outcome: service.OutcomeSkipped, errs: []error{errSkipped, context.Canceled}}.assert(t, report.Scenarios[0])
+		require.Len(t, results, 1)
+		want{name: "one", outcome: service.OutcomeSkipped, errs: []error{errSkipped, context.Canceled}}.assert(t, results[0])
 		logs.AssertNotCalled(t, "Open", mock.Anything)
 	})
 }
@@ -251,14 +263,18 @@ func TestPermitCancelledWhileWaitingStillRunsHooks(t *testing.T) {
 				return ctx, nil
 			})
 		}
+		monitor, events := recordEvents()
+		s.Monitor = monitor
+		s.Admission = ctx
 
 		// Act
-		report, err := newSuiteRunner(zap.NewNop(), initializer).Run(ctx, s)
+		err := newSuiteRunner(zap.NewNop(), initializer).Run(ctx, s)
 
 		// Assert
+		results := resultsOf(events())
 		require.NoError(t, err)
-		require.Len(t, report.Scenarios, 1)
-		want{name: "one", outcome: service.OutcomeSkipped, errs: []error{errSkipped, context.Canceled}}.assert(t, report.Scenarios[0])
+		require.Len(t, results, 1)
+		want{name: "one", outcome: service.OutcomeSkipped, errs: []error{errSkipped, context.Canceled}}.assert(t, results[0])
 		assert.True(t, made, "the folder hook ran")
 		require.NoError(t, madeErr)
 		assert.True(t, cleaned, "the cleanup hook ran")
@@ -268,4 +284,59 @@ func TestPermitCancelledWhileWaitingStillRunsHooks(t *testing.T) {
 		require.NoError(t, readErr)
 		assert.Empty(t, left, "no folder is left")
 	})
+}
+
+// TestPermitPerScenarioAcquirePermit checks a scenario waits for its permit within the suite's
+// admission, and that one no longer admitted takes no permit, even a free one.
+func TestPermitPerScenarioAcquirePermit(t *testing.T) {
+	tests := []struct {
+		name     string
+		full     bool
+		end      error
+		wantErr  error
+		wantMsg  string
+		wantHeld int64
+	}{
+		{name: "an admitted scenario takes a free permit", wantHeld: 1},
+		{name: "a drained scenario takes no permit, though one is free", end: errDrained, wantErr: errDrained, wantMsg: "executor: run drained"},
+		{name: "a scenario waiting when the run is cancelled takes none", full: true, end: context.Canceled, wantErr: context.Canceled, wantMsg: "context canceled"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				limit := bulkhead.New[any](1)
+				if tt.full {
+					require.NoError(t, limit.AcquirePermit(t.Context()))
+				}
+				admission, end := context.WithCancelCause(t.Context())
+				defer end(nil)
+				permits := newPermitPerScenario(limit)
+				_, err := permits.holdForSuite(admission)
+				require.NoError(t, err)
+				switch {
+				case tt.end != nil && tt.full:
+					go func() {
+						time.Sleep(time.Minute)
+						end(tt.end)
+					}()
+				case tt.end != nil:
+					end(tt.end)
+				}
+
+				// Act
+				err = permits.AcquirePermit(t.Context())
+
+				// Assert
+				assert.Equal(t, tt.wantHeld, permits.held.Load())
+				assert.Equal(t, !tt.full && tt.wantHeld == 0, limit.TryAcquirePermit(), "a permit is free")
+				if tt.wantErr != nil {
+					require.ErrorIs(t, err, tt.wantErr)
+					assert.EqualError(t, err, tt.wantMsg)
+					return
+				}
+				require.NoError(t, err)
+			})
+		})
+	}
 }

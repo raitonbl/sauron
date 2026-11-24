@@ -22,11 +22,12 @@ var (
 	errScenariosFailed = errors.New("one or more feature files did not pass")
 )
 
-func NewRunCmd(build config.BuildInfo) *cobra.Command {
+func NewRunCmd(build config.BuildInfo, opts ...Option) *cobra.Command {
 	var (
 		outputDir string
 		flags     configFlags
 	)
+	o := newOptions(opts)
 	c := &cobra.Command{
 		Use:   "run <path>",
 		Short: "Run the scenarios of a feature file (.feature) or of the feature files of a book (a folder)",
@@ -36,7 +37,8 @@ func NewRunCmd(build config.BuildInfo) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return run(c.Context(), c.OutOrStdout(), build, cfg, usecase.RunRequest{Path: args[0], LogDir: outputDir})
+			req := usecase.RunRequest{Path: args[0], LogDir: outputDir, Drain: o.drain.channel()}
+			return run(c.Context(), c.OutOrStdout(), build, cfg, req, o.drain)
 		},
 	}
 	flags.bindSource(c.Flags(), build)
@@ -45,10 +47,12 @@ func NewRunCmd(build config.BuildInfo) *cobra.Command {
 	return c
 }
 
-func run(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.RunRequest, opts ...fx.Option) error {
+// run's drain drains the run only while its use case runs: before, while the application
+// starts and configures the plugins, and after, while it stops, it cancels the command.
+func run(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.RunRequest, drain *drainSignal, opts ...fx.Option) error {
 	opts = append(opts, usecase.NewRunFxOptions(), discovery.NewFxOptions(), execution.NewFxOptions())
 	return app.Execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.RunRequest, *usecase.RunResult]) error {
-		return runWith(ctx, out, uc, req)
+		return drain.whileRunning(func() error { return runWith(ctx, out, uc, req) })
 	}, opts...)
 }
 

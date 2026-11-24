@@ -7,6 +7,9 @@ import (
 type RunRequest struct {
 	Path   string
 	LogDir string
+	// Monitor and Drain may be nil.
+	Monitor service.Monitor
+	Drain   <-chan struct{}
 }
 
 type RunResult = service.ExecutionResult

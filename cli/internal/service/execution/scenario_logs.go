@@ -93,6 +93,22 @@ func slug(name string) string {
 	return s
 }
 
+// logStepless writes the log of a scenario without steps, which no hook of godog's opens.
+func logStepless(logs scenarioLogs, scenario service.Scenario) error {
+	log, err := logs.Open(scenario)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errSetup, err)
+	}
+	var errs []error
+	if _, err := io.WriteString(log, "no steps\n"); err != nil {
+		errs = append(errs, fmt.Errorf("%w: write log: %w", errSetup, err))
+	}
+	if err := log.Close(); err != nil {
+		errs = append(errs, fmt.Errorf("%w: close log: %w", errSetup, err))
+	}
+	return errors.Join(errs...)
+}
+
 type discardLogs struct{}
 
 func (discardLogs) Open(service.Scenario) (io.WriteCloser, error) {

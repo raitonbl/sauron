@@ -13,8 +13,10 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/service"
 )
 
+// suiteRunner tells s.Monitor of every scenario of the suite; an error is the suite's, after
+// the scenarios it reached.
 type suiteRunner interface {
-	Run(ctx context.Context, s suite) (*report, error)
+	Run(ctx context.Context, s suite) error
 }
 
 // suite is one godog suite: the ungrouped scenarios of the run, or one group's.
@@ -25,8 +27,12 @@ type suite struct {
 	Tags        string
 	Concurrency int
 	Permits     permitPolicy
-	Root        string
-	Logs        scenarioLogs
+	// Admission ends when the run admits no further scenario: on a drain, or with the run's
+	// ctx. The steps and the cleanup run on the run's ctx, which a drain does not end.
+	Admission context.Context
+	Root      string
+	Logs      scenarioLogs
+	Monitor   service.Monitor
 	// Timeout bounds each scenario: its ctx has that deadline from the start of the
 	// scenario until its AfterScenario hooks, which run without it so that a scenario
 	// that ran out of time still cleans up. Zero means no deadline.
@@ -36,10 +42,6 @@ type suite struct {
 // scenarioLogs is shared by the suites running in parallel, so Open is called from several goroutines.
 type scenarioLogs interface {
 	Open(scenario service.Scenario) (io.WriteCloser, error)
-}
-
-type report struct {
-	Scenarios []service.ScenarioResult
 }
 
 // suiteSpec is one godog suite to run: the feature files it reads and its tag filter.

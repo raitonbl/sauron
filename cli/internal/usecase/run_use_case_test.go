@@ -12,7 +12,9 @@ import (
 )
 
 func TestRunUseCaseExecute(t *testing.T) {
-	plan := service.ExecutionPlan{Path: "books/smoke", LogDir: "out"}
+	monitor := &servicemock.MockBasedMonitor{}
+	drain := make(chan struct{})
+	plan := service.ExecutionPlan{Path: "books/smoke", LogDir: "out", Monitor: monitor, Drain: drain}
 	result := &service.ExecutionResult{Features: []service.FeatureResult{{Source: service.Source{Path: "books/smoke/a.feature", Book: "smoke"}}}}
 	tests := []struct {
 		name    string
@@ -23,6 +25,7 @@ func TestRunUseCaseExecute(t *testing.T) {
 	}{
 		{name: "hands the request to the execution service", result: result, want: result},
 		{name: "returns the execution service's error", err: errBoom, wantErr: errBoom},
+		{name: "returns what ran with the execution service's error", result: result, err: errBoom, want: result, wantErr: errBoom},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -31,16 +34,16 @@ func TestRunUseCaseExecute(t *testing.T) {
 			executions.On("Run", mock.Anything, plan).Return(tt.result, tt.err).Once()
 
 			// Act
-			got, err := NewRunUseCase(executions).Execute(t.Context(), RunRequest{Path: plan.Path, LogDir: plan.LogDir})
+			got, err := NewRunUseCase(executions).Execute(t.Context(), RunRequest{Path: plan.Path, LogDir: plan.LogDir, Monitor: monitor, Drain: drain})
 
 			// Assert
 			executions.AssertExpectations(t)
+			assert.Same(t, tt.want, got)
 			if tt.wantErr != nil {
 				assert.ErrorIs(t, err, tt.wantErr)
 				return
 			}
 			require.NoError(t, err)
-			assert.Same(t, tt.want, got)
 		})
 	}
 }

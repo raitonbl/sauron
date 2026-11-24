@@ -15,10 +15,11 @@ import (
 
 func TestNewFxOptions(t *testing.T) {
 	// Arrange
-	var (
-		executions service.ExecutionService
-		runner     suiteRunner
-	)
+	var graph struct {
+		fx.In
+		Executions service.ExecutionService
+		Runner     suiteRunner `optional:"true"`
+	}
 	app := fx.New(
 		fx.NopLogger,
 		fx.Supply(zap.NewNop(), config.Configuration{}),
@@ -28,7 +29,7 @@ func TestNewFxOptions(t *testing.T) {
 			func() service.ScenarioInitializer { return (&servicemock.MockBasedScenarioInitializer{}).Initialize },
 		),
 		NewFxOptions(),
-		fx.Populate(&executions, &runner),
+		fx.Populate(&graph),
 	)
 
 	// Act
@@ -36,6 +37,6 @@ func TestNewFxOptions(t *testing.T) {
 
 	// Assert
 	require.NoError(t, err)
-	assert.NotNil(t, executions)
-	assert.NotNil(t, runner)
+	assert.NotNil(t, graph.Executions)
+	assert.Nil(t, graph.Runner)
 }

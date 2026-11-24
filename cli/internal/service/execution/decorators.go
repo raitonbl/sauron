@@ -2,6 +2,7 @@ package execution
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -28,20 +29,10 @@ func decorateInitializer(initializer service.ScenarioInitializer, decorators ...
 	return initializer
 }
 
-func (r *suiteRun) recording(next service.ScenarioInitializer) service.ScenarioInitializer {
-	return func(dir service.FeatureDir, sc *godog.ScenarioContext) {
-		var undefined string
-		next(dir, sc)
-		sc.StepContext().After(func(ctx context.Context, st *godog.Step, status godog.StepResultStatus, _ error) (context.Context, error) {
-			if status == godog.StepUndefined && undefined == "" {
-				undefined = st.Text
-			}
-			return ctx, nil
-		})
-		sc.After(func(ctx context.Context, p *godog.Scenario, err error) (context.Context, error) {
-			r.record(r.scenario(p), undefined, err)
-			return ctx, nil
-		})
+// chainDecorators is decorators as one, the first outermost.
+func chainDecorators(decorators ...scenarioDecoratorFunc) scenarioDecoratorFunc {
+	return func(next service.ScenarioInitializer) service.ScenarioInitializer {
+		return decorateInitializer(next, decorators...)
 	}
 }
 
@@ -50,9 +41,9 @@ func (r *suiteRun) recording(next service.ScenarioInitializer) service.ScenarioI
 func withAdmissionCheckDecorator(admission context.Context) scenarioDecoratorFunc {
 	return func(next service.ScenarioInitializer) service.ScenarioInitializer {
 		return func(dir service.FeatureDir, sc *godog.ScenarioContext) {
-			if err := admission.Err(); err != nil {
+			if cause := context.Cause(admission); cause != nil {
 				sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
-					return ctx, fmt.Errorf("%w: %w", errSkipped, err)
+					return ctx, skipped(cause)
 				})
 				return
 			}
@@ -61,53 +52,84 @@ func withAdmissionCheckDecorator(admission context.Context) scenarioDecoratorFun
 	}
 }
 
-func (r *suiteRun) logging(next service.ScenarioInitializer) service.ScenarioInitializer {
-	return func(dir service.FeatureDir, sc *godog.ScenarioContext) {
-		var log io.WriteCloser = nopCloser{io.Discard}
-		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
-			if ctx.Value(waitedOut{}) != nil {
-				return ctx, nil
-			}
-			opening, err := r.logs.Open(r.scenario(p))
-			if err != nil {
-				return ctx, fmt.Errorf("%w: %w", errSetup, err)
-			}
-			log = opening
-			return ctx, nil
-		})
-		sc.StepContext().Before(func(ctx context.Context, st *godog.Step) (context.Context, error) {
-			return ctx, writeLog(log, "step: %s\n", st.Text)
-		})
-		next(dir, sc)
-		sc.StepContext().After(func(ctx context.Context, _ *godog.Step, status godog.StepResultStatus, _ error) (context.Context, error) {
-			return ctx, writeLog(log, "  %s\n", status)
-		})
-		sc.After(func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
-			if err := log.Close(); err != nil {
-				return ctx, fmt.Errorf("%w: close log: %w", errSetup, err)
-			}
-			return ctx, nil
-		})
+// skipped is the error of a scenario that the run stopped admitting, for the admission's cause.
+func skipped(cause error) error {
+	if errors.Is(cause, errDrained) {
+		return cause
 	}
+	return fmt.Errorf("%w: %w", errSkipped, cause)
+}
+
+// withScenarioLogDecorator opens no log for a scenario cancelled while it waited for a permit.
+// godog runs the After hooks with a failing step, before the step hooks of the steps it skips
+// after it: those find the log closed and write nothing, so the steps stay skipped.
+func withScenarioLogDecorator(logs scenarioLogs, sources scenarioSources) scenarioDecoratorFunc {
+	return func(next service.ScenarioInitializer) service.ScenarioInitializer {
+		return func(dir service.FeatureDir, sc *godog.ScenarioContext) {
+			var log io.WriteCloser = nopCloser{io.Discard}
+			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
+				if ctx.Value(waitedOut{}) != nil {
+					return ctx, nil
+				}
+				opening, err := logs.Open(sources.scenario(p))
+				if err != nil {
+					return ctx, fmt.Errorf("%w: %w", errSetup, err)
+				}
+				log = opening
+				return ctx, nil
+			})
+			sc.StepContext().Before(func(ctx context.Context, st *godog.Step) (context.Context, error) {
+				return ctx, writeLog(log, "step: %s\n", st.Text)
+			})
+			next(dir, sc)
+			sc.StepContext().After(func(ctx context.Context, _ *godog.Step, status godog.StepResultStatus, _ error) (context.Context, error) {
+				return ctx, writeLog(log, "  %s\n", status)
+			})
+			sc.After(func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
+				closing := log
+				log = nopCloser{io.Discard}
+				if err := closing.Close(); err != nil {
+					return ctx, fmt.Errorf("%w: close log: %w", errSetup, err)
+				}
+				return ctx, nil
+			})
+		}
+	}
+}
+
+var errScenarioTimedOut = errors.New("executor: scenario timed out")
+
+// scenarioTimedOut marks the ctx of the After hooks of a scenario whose own timeout ran out.
+type scenarioTimedOut struct{}
+
+func timedOut(ctx context.Context) bool {
+	return ctx.Value(scenarioTimedOut{}) != nil
 }
 
 // withScenarioTimeoutDecorator bounds the scenario by timeout, zero meaning none. Its After
 // hook is registered before next's, so the deadline is released and the ctx cut from the
 // run's cancellation before them: a scenario that ran out of time or was interrupted still
-// cleans up.
+// cleans up. The deadline's cause tells its own timeout from a deadline of the run's ctx.
 func withScenarioTimeoutDecorator(timeout time.Duration) scenarioDecoratorFunc {
 	return func(next service.ScenarioInitializer) service.ScenarioInitializer {
 		return func(dir service.FeatureDir, sc *godog.ScenarioContext) {
+			bounded := context.Context(nil)
 			release := context.CancelFunc(func() {})
 			sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 				if timeout > 0 {
-					ctx, release = context.WithTimeout(ctx, timeout)
+					ctx, release = context.WithTimeoutCause(ctx, timeout, errScenarioTimedOut)
+					bounded = ctx
 				}
 				return ctx, nil
 			})
 			sc.After(func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
+				ranOut := bounded != nil && errors.Is(context.Cause(bounded), errScenarioTimedOut)
 				release()
-				return context.WithoutCancel(ctx), nil
+				ctx = context.WithoutCancel(ctx)
+				if ranOut {
+					ctx = context.WithValue(ctx, scenarioTimedOut{}, true)
+				}
+				return ctx, nil
 			})
 			next(dir, sc)
 		}

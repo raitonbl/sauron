@@ -1,6 +1,10 @@
 package service
 
-import messages "github.com/cucumber/messages/go/v34"
+import (
+	"time"
+
+	messages "github.com/cucumber/messages/go/v34"
+)
 
 // GroupTagPrefix starts the tag that puts a scenario in a group: @sauron_group_<name>.
 const GroupTagPrefix = "@sauron_group_"
@@ -39,6 +43,11 @@ func (s Scenario) Line() int64 {
 type ExecutionPlan struct {
 	LogDir string
 	Path   string
+	// Monitor may be nil.
+	Monitor Monitor
+	// Drain, once closed, admits no further scenario and lets the running ones finish. Nil
+	// never drains.
+	Drain <-chan struct{}
 }
 
 type ExecutionResult struct {
@@ -71,6 +80,12 @@ func (u FeatureResult) Passed() bool {
 type ScenarioResult struct {
 	Scenario Scenario
 	Outcome  Outcome
+	Reason   OutcomeReason
+	// Step is the 1-based number of the step the scenario stopped at: its step count when
+	// it passed, 0 when none started.
+	Step int
+	// Duration runs from ScenarioStarted, so it leaves out the wait for a permit.
+	Duration time.Duration
 	Err      error
 }
 
@@ -97,3 +112,96 @@ func (o Outcome) String() string {
 		return "unknown"
 	}
 }
+
+// OutcomeReason says why a scenario got its outcome, when the outcome alone does not.
+type OutcomeReason int
+
+const (
+	OutcomeReasonNone OutcomeReason = iota
+	OutcomeReasonUndefined
+	OutcomeReasonTimedOut
+	OutcomeReasonNoSteps
+	OutcomeReasonCancelled
+	OutcomeReasonDrained
+)
+
+type StepStatus int
+
+const (
+	StepStatusPassed StepStatus = iota + 1
+	StepStatusFailed
+	StepStatusSkipped
+	StepStatusUndefined
+	StepStatusPending
+)
+
+// Event is sealed: the events are the types of this file that implement it.
+type Event interface {
+	event()
+}
+
+type RunStarted struct {
+	RunID     string
+	At        time.Time
+	Scenarios []PlannedScenario
+}
+
+type PlannedScenario struct {
+	Scenario Scenario
+	Group    string
+	Steps    int
+}
+
+// ScenarioWaiting is sent only by a scenario that waits for a permit of its own: a group's
+// scenarios never do.
+type ScenarioWaiting struct {
+	Scenario Scenario
+	At       time.Time
+}
+
+type ScenarioStarted struct {
+	Scenario Scenario
+	TraceID  string
+	At       time.Time
+}
+
+// StepStarted and StepFinished come for every step after the scenario started, those skipped
+// after a failure included. Index is 0-based.
+type StepStarted struct {
+	Scenario Scenario
+	Index    int
+	At       time.Time
+}
+
+type StepFinished struct {
+	Scenario Scenario
+	Index    int
+	Status   StepStatus
+	Err      error
+	At       time.Time
+}
+
+// ScenarioFinished comes once for every planned scenario, after its cleanup, whether or not
+// it started.
+type ScenarioFinished struct {
+	Result ScenarioResult
+	At     time.Time
+}
+
+type RunDraining struct {
+	At time.Time
+}
+
+type RunFinished struct {
+	Err error
+	At  time.Time
+}
+
+func (RunStarted) event()       {}
+func (ScenarioWaiting) event()  {}
+func (ScenarioStarted) event()  {}
+func (StepStarted) event()      {}
+func (StepFinished) event()     {}
+func (ScenarioFinished) event() {}
+func (RunDraining) event()      {}
+func (RunFinished) event()      {}

@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	gherkin "github.com/cucumber/gherkin/go/v42"
@@ -124,4 +126,63 @@ func requireLockable(t *testing.T) {
 		t.Skip("a folder's mode does not stop a removal here")
 	}
 	require.NoError(t, os.Chmod(locked, 0o700))
+}
+
+// recordEvents is a monitor that keeps every event it is notified of, from any goroutine,
+// and a function giving the events kept so far.
+func recordEvents() (service.Monitor, func() []service.Event) {
+	var (
+		mu     sync.Mutex
+		events []service.Event
+	)
+	monitor := service.MonitorFunc(func(e service.Event) {
+		mu.Lock()
+		defer mu.Unlock()
+		events = append(events, e)
+	})
+	return monitor, func() []service.Event {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(events)
+	}
+}
+
+// resultsOf keeps the results of events' ScenarioFinished, in the order written.
+func resultsOf(events []service.Event) []service.ScenarioResult {
+	var results []service.ScenarioResult
+	for _, e := range events {
+		if finished, ok := e.(service.ScenarioFinished); ok {
+			results = append(results, finished.Result)
+		}
+	}
+	slices.SortStableFunc(results, writtenOrder)
+	return results
+}
+
+// wantFeature is a feature file's result: its source, under the test's folder, and its
+// scenarios' names and outcomes, in order.
+type wantFeature struct {
+	source    service.Source
+	scenarios []string
+	outcomes  []service.Outcome
+}
+
+func featuresOf(dir string, results []service.FeatureResult) []wantFeature {
+	got := make([]wantFeature, 0, len(results))
+	for _, r := range results {
+		source := r.Source
+		source.Path, _ = filepath.Rel(dir, source.Path)
+		source.Path = filepath.ToSlash(source.Path)
+		f := wantFeature{source: source}
+		for _, s := range r.Scenarios {
+			if s.Scenario.Source != r.Source {
+				f.scenarios = append(f.scenarios, "from another file: "+s.Scenario.Name)
+				continue
+			}
+			f.scenarios = append(f.scenarios, s.Scenario.Name)
+			f.outcomes = append(f.outcomes, s.Outcome)
+		}
+		got = append(got, f)
+	}
+	return got
 }

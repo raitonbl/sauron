@@ -38,7 +38,7 @@ func newService(runner suiteRunner, n int) service.ExecutionService {
 
 func newServiceOf(parser service.FeatureParser, discovery service.DiscoveryService, runner suiteRunner, n int) service.ExecutionService {
 	cfg := config.Configuration{Execution: config.Execution{Concurrency: n, ScenarioTimeout: 30 * time.Minute}}
-	return newExecutionService(parser, discovery, runner, cfg)
+	return &executionService{parser: parser, discovery: discovery, runner: runner, cfg: cfg}
 }
 
 // wantSuite is what a suite runs: by feature file, under the test's folder, its
@@ -70,45 +70,20 @@ func suiteFor(dir string, logs bool, want wantSuite) any {
 	})
 }
 
-// each reports every scenario of the suite with outcome.
-func each(outcome service.Outcome) func(suite) *report {
-	return func(s suite) *report {
-		r := &report{}
+// finishEach tells the suite's monitor that each of its scenarios finished with outcome.
+func finishEach(outcome service.Outcome) func(mock.Arguments) {
+	return func(args mock.Arguments) {
+		s := args.Get(1).(suite)
 		for _, f := range s.Features {
 			for _, p := range f.Pickles {
-				r.Scenarios = append(r.Scenarios, service.ScenarioResult{Scenario: service.Scenario{Source: f.Source, Pickle: p}, Outcome: outcome})
+				s.Monitor.Notify(service.ScenarioFinished{Result: service.ScenarioResult{Scenario: service.Scenario{Source: f.Source, Pickle: p}, Outcome: outcome}})
 			}
 		}
-		return r
 	}
 }
 
-// wantFeature is a feature file's result: its source, under the test's folder, and its
-// scenarios' names and outcomes, in order.
-type wantFeature struct {
-	source    service.Source
-	scenarios []string
-	outcomes  []service.Outcome
-}
-
-func featuresOf(dir string, results []service.FeatureResult) []wantFeature {
-	got := make([]wantFeature, 0, len(results))
-	for _, r := range results {
-		source := r.Source
-		source.Path, _ = filepath.Rel(dir, source.Path)
-		source.Path = filepath.ToSlash(source.Path)
-		f := wantFeature{source: source}
-		for _, s := range r.Scenarios {
-			if s.Scenario.Source != r.Source {
-				f.scenarios = append(f.scenarios, "from another file: "+s.Scenario.Name)
-				continue
-			}
-			f.scenarios = append(f.scenarios, s.Scenario.Name)
-			f.outcomes = append(f.outcomes, s.Outcome)
-		}
-		got = append(got, f)
-	}
-	return got
+func taggedSuite(tags string) any {
+	return mock.MatchedBy(func(s suite) bool { return s.Tags == tags })
 }
 
 func TestExecutionServiceRun(t *testing.T) {
@@ -139,7 +114,7 @@ func TestExecutionServiceRun(t *testing.T) {
 				exec.On("Run", mock.Anything, suiteFor(dir, true, wantSuite{
 					scenarios:   map[string][]string{"books/smoke/a.feature": {"y"}, "books/smoke/b.feature": {"y"}},
 					concurrency: 4, perScenario: true,
-				})).Return(each(service.OutcomePassed), nil).Once()
+				})).Run(finishEach(service.OutcomePassed)).Return(nil).Once()
 			},
 			wantFeatures: []wantFeature{
 				{source: service.Source{Path: "books/smoke/a.feature", Book: "smoke"}, scenarios: []string{"y"}, outcomes: []service.Outcome{service.OutcomePassed}},
@@ -153,7 +128,7 @@ func TestExecutionServiceRun(t *testing.T) {
 				exec.On("Run", mock.Anything, suiteFor(dir, false, wantSuite{
 					scenarios:   map[string][]string{"single/deploy.feature": {"y"}},
 					concurrency: 4, perScenario: true,
-				})).Return(each(service.OutcomePassed), nil).Once()
+				})).Run(finishEach(service.OutcomePassed)).Return(nil).Once()
 			},
 			wantFeatures: []wantFeature{{source: service.Source{Path: "single/deploy.feature"}, scenarios: []string{"y"}, outcomes: []service.Outcome{service.OutcomePassed}}},
 		},
@@ -165,17 +140,17 @@ func TestExecutionServiceRun(t *testing.T) {
 					scenarios:   map[string][]string{"groups/a.feature": {"two"}},
 					tags:        "~@sauron_group_g&&~@sauron_group_h",
 					concurrency: 4, perScenario: true,
-				})).Return(each(service.OutcomePassed), nil).Once()
+				})).Run(finishEach(service.OutcomePassed)).Return(nil).Once()
 				exec.On("Run", mock.Anything, suiteFor(dir, false, wantSuite{
 					scenarios:   map[string][]string{"groups/a.feature": {"one"}, "groups/b.feature": {"three"}},
 					tags:        "@sauron_group_g",
 					concurrency: 1,
-				})).Return(each(service.OutcomeFailed), nil).Once()
+				})).Run(finishEach(service.OutcomeFailed)).Return(nil).Once()
 				exec.On("Run", mock.Anything, suiteFor(dir, false, wantSuite{
 					scenarios:   map[string][]string{"groups/c.feature": {"four"}},
 					tags:        "@sauron_group_h",
 					concurrency: 1,
-				})).Return(each(service.OutcomeSkipped), nil).Once()
+				})).Run(finishEach(service.OutcomeSkipped)).Return(nil).Once()
 			},
 			wantFeatures: []wantFeature{
 				{source: service.Source{Path: "groups/a.feature", Book: "groups"}, scenarios: []string{"one", "two"}, outcomes: []service.Outcome{service.OutcomeFailed, service.OutcomePassed}},
@@ -197,7 +172,7 @@ func TestExecutionServiceRun(t *testing.T) {
 			name: "a suite runner error fails the run",
 			plan: service.ExecutionPlan{Path: "single/deploy.feature"},
 			setup: func(exec *MockBasedSuiteRunner, _ string) {
-				exec.On("Run", mock.Anything, mock.Anything).Return(nil, errBoom).Once()
+				exec.On("Run", mock.Anything, mock.Anything).Return(errBoom).Once()
 			},
 			wantErr: errBoom,
 		},
@@ -257,7 +232,7 @@ func TestExecutionServiceRunDir(t *testing.T) {
 		exec := &MockBasedSuiteRunner{}
 		exec.On("Run", mock.Anything, mock.Anything).
 			Run(func(args mock.Arguments) { locked, _ = lock(args.Get(1).(suite).Root) }).
-			Return(each(service.OutcomePassed), nil).Once()
+			Return(nil).Once()
 
 		// Act
 		_, err := newService(exec, 1).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "a.feature")})
@@ -266,6 +241,71 @@ func TestExecutionServiceRunDir(t *testing.T) {
 		require.ErrorContains(t, err, "execution: remove run dir")
 		exec.AssertExpectations(t)
 	})
+}
+
+// TestExecutionServiceRunTwice runs two Runs on one service at once, at a limit of 1, each
+// a group that holds its permit until both do: with the permits of one run taken by the
+// other, they would wait for each other until ctx ends. Run with -race, it also guards that
+// the runs share no other state.
+func TestExecutionServiceRunTwice(t *testing.T) {
+	// Arrange
+	group := "@sauron_group_g\n" + minimal
+	dir := writeFiles(t, map[string]string{"a.feature": group, "b.feature": group})
+	var (
+		mu    sync.Mutex
+		roots []string
+		held  sync.WaitGroup
+	)
+	held.Add(2)
+	both := make(chan struct{})
+	go func() { held.Wait(); close(both) }()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	exec := &MockBasedSuiteRunner{}
+	exec.On("Run", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		s := args.Get(1).(suite)
+		mu.Lock()
+		roots = append(roots, s.Root)
+		mu.Unlock()
+		assert.DirExists(t, s.Root)
+		release, err := s.Permits.holdForSuite(ctx)
+		held.Done()
+		if !assert.NoError(t, err, "the runs share their permits") {
+			return
+		}
+		defer release()
+		select {
+		case <-both:
+		case <-ctx.Done():
+			t.Error("the runs did not hold a permit each at the same time")
+		}
+		finishEach(service.OutcomePassed)(args)
+	}).Return(nil).Twice()
+	svc := newService(exec, 1)
+	paths := []string{"a.feature", "b.feature"}
+	results := make([]*service.ExecutionResult, len(paths))
+	errs := make([]error, len(paths))
+	var runs sync.WaitGroup
+
+	// Act
+	for i, path := range paths {
+		runs.Go(func() {
+			results[i], errs[i] = svc.Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, path)})
+		})
+	}
+	runs.Wait()
+
+	// Assert
+	for i, path := range paths {
+		require.NoError(t, errs[i])
+		assert.Equal(t, []wantFeature{{source: service.Source{Path: path}, scenarios: []string{"y"}, outcomes: []service.Outcome{service.OutcomePassed}}}, featuresOf(dir, results[i].Features))
+	}
+	require.Len(t, roots, 2)
+	assert.NotEqual(t, roots[0], roots[1])
+	for _, root := range roots {
+		assert.NoDirExists(t, root)
+	}
+	exec.AssertExpectations(t)
 }
 
 // TestExecutionServiceRunsSuitesAtOnce checks the ungrouped suite and a group run at the
@@ -285,7 +325,7 @@ func TestExecutionServiceRunsSuitesAtOnce(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Error("the suites did not run at the same time")
 		}
-	}).Return(&report{}, nil).Twice()
+	}).Return(nil).Twice()
 
 	// Act
 	got, err := newService(exec, 1).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "smoke")})
@@ -735,6 +775,326 @@ func TestExecutionServiceRunGroupConflictMessage(t *testing.T) {
 			assert.Nil(t, got)
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.EqualError(t, err, tt.wantMsg)
+		})
+	}
+}
+
+// TestExecutionServiceRunReturnsPartialResult runs an ungrouped suite and a group: a suite
+// that fails still leaves what ran in the result, which comes with the run's error, and
+// the plan's monitor is told of the run's start and of its end with that error.
+func TestExecutionServiceRunReturnsPartialResult(t *testing.T) {
+	files := map[string]string{
+		"smoke/a.feature": "Feature: x\n  Scenario: one\n    Given a\n",
+		"smoke/g.feature": "@sauron_group_g\nFeature: x\n  Scenario: two\n    Given b\n",
+	}
+	tests := []struct {
+		name         string
+		setup        func(exec *MockBasedSuiteRunner)
+		wantFeatures []wantFeature
+		wantErr      error
+		wantMsg      string
+	}{
+		{
+			name: "a suite that fails after its scenarios ran",
+			setup: func(exec *MockBasedSuiteRunner) {
+				exec.On("Run", mock.Anything, taggedSuite("~@sauron_group_g")).Run(finishEach(service.OutcomePassed)).Return(nil).Once()
+				exec.On("Run", mock.Anything, taggedSuite("@sauron_group_g")).Run(finishEach(service.OutcomeFailed)).Return(errBoom).Once()
+			},
+			wantFeatures: []wantFeature{
+				{source: service.Source{Path: "smoke/a.feature", Book: "smoke"}, scenarios: []string{"one"}, outcomes: []service.Outcome{service.OutcomePassed}},
+				{source: service.Source{Path: "smoke/g.feature", Book: "smoke"}, scenarios: []string{"two"}, outcomes: []service.Outcome{service.OutcomeFailed}},
+			},
+			wantErr: errBoom,
+			wantMsg: "execution: boom",
+		},
+		{
+			name: "a suite that fails before any of its scenarios finished",
+			setup: func(exec *MockBasedSuiteRunner) {
+				exec.On("Run", mock.Anything, taggedSuite("~@sauron_group_g")).Run(finishEach(service.OutcomePassed)).Return(nil).Once()
+				exec.On("Run", mock.Anything, taggedSuite("@sauron_group_g")).Return(errBoom).Once()
+			},
+			wantFeatures: []wantFeature{
+				{source: service.Source{Path: "smoke/a.feature", Book: "smoke"}, scenarios: []string{"one"}, outcomes: []service.Outcome{service.OutcomePassed}},
+				{source: service.Source{Path: "smoke/g.feature", Book: "smoke"}},
+			},
+			wantErr: errBoom,
+			wantMsg: "execution: boom",
+		},
+		{
+			name: "every suite succeeds",
+			setup: func(exec *MockBasedSuiteRunner) {
+				exec.On("Run", mock.Anything, taggedSuite("~@sauron_group_g")).Run(finishEach(service.OutcomePassed)).Return(nil).Once()
+				exec.On("Run", mock.Anything, taggedSuite("@sauron_group_g")).Run(finishEach(service.OutcomePassed)).Return(nil).Once()
+			},
+			wantFeatures: []wantFeature{
+				{source: service.Source{Path: "smoke/a.feature", Book: "smoke"}, scenarios: []string{"one"}, outcomes: []service.Outcome{service.OutcomePassed}},
+				{source: service.Source{Path: "smoke/g.feature", Book: "smoke"}, scenarios: []string{"two"}, outcomes: []service.Outcome{service.OutcomePassed}},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := writeFiles(t, files)
+			exec := &MockBasedSuiteRunner{}
+			tt.setup(exec)
+			monitor, events := recordEvents()
+
+			// Act
+			got, err := newService(exec, 2).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "smoke"), Monitor: monitor})
+
+			// Assert
+			exec.AssertExpectations(t)
+			require.NotNil(t, got, "what ran is returned, error or not")
+			assert.Equal(t, tt.wantFeatures, featuresOf(dir, got.Features))
+			seen := events()
+			require.NotEmpty(t, seen)
+			started, ok := seen[0].(service.RunStarted)
+			require.True(t, ok, "the first event is RunStarted")
+			planned := make([]string, 0, len(started.Scenarios))
+			for _, p := range started.Scenarios {
+				planned = append(planned, p.Scenario.Name+" in group "+p.Group)
+			}
+			assert.Equal(t, []string{"one in group ", "two in group g"}, planned, "every scenario, by feature file, in the order written")
+			finished, ok := seen[len(seen)-1].(service.RunFinished)
+			require.True(t, ok, "the last event is RunFinished")
+			if tt.wantErr == nil {
+				require.NoError(t, err)
+				assert.NoError(t, finished.Err)
+				return
+			}
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.EqualError(t, err, tt.wantMsg)
+			assert.ErrorIs(t, finished.Err, tt.wantErr)
+		})
+	}
+}
+
+// drainingSteps binds "drain", which closes drain the first time, then lets the run's other
+// goroutines see it before the step ends, and "still runs", a step after it.
+func drainingSteps(drain chan struct{}) service.ScenarioInitializer {
+	var once sync.Once
+	return func(_ service.FeatureDir, sc *godog.ScenarioContext) {
+		sc.Step(`^drain$`, func() error {
+			once.Do(func() { close(drain) })
+			time.Sleep(time.Second)
+			return nil
+		})
+		sc.Step(`^still runs$`, func() error { return nil })
+	}
+}
+
+type outcomeOf struct {
+	name    string
+	outcome service.Outcome
+	reason  service.OutcomeReason
+}
+
+func outcomesOf(features []service.FeatureResult) []outcomeOf {
+	var got []outcomeOf
+	for _, f := range features {
+		for _, s := range f.Scenarios {
+			got = append(got, outcomeOf{name: s.Scenario.Name, outcome: s.Outcome, reason: s.Reason})
+		}
+	}
+	return got
+}
+
+var reasonNames = map[service.OutcomeReason]string{
+	service.OutcomeReasonNone:      "",
+	service.OutcomeReasonCancelled: " cancelled",
+	service.OutcomeReasonDrained:   " drained",
+}
+
+// scenarioEventsOf describes, in order, the scenario events of the feature file named file.
+func scenarioEventsOf(events []service.Event, file string) []string {
+	var got []string
+	for _, e := range events {
+		switch e := e.(type) {
+		case service.ScenarioWaiting:
+			if filepath.Base(e.Scenario.Source.Path) == file {
+				got = append(got, "waiting "+e.Scenario.Name)
+			}
+		case service.ScenarioStarted:
+			if filepath.Base(e.Scenario.Source.Path) == file {
+				got = append(got, "started "+e.Scenario.Name)
+			}
+		case service.ScenarioFinished:
+			if filepath.Base(e.Result.Scenario.Source.Path) == file {
+				got = append(got, fmt.Sprintf("finished %s %s%s", e.Result.Scenario.Name, e.Result.Outcome, reasonNames[e.Result.Reason]))
+			}
+		}
+	}
+	return got
+}
+
+// slowToWait takes a second over each ScenarioWaiting before monitor gets it, so that a group
+// racing a waiting scenario for the one permit always takes it first.
+func slowToWait(monitor service.Monitor) service.Monitor {
+	return service.MonitorFunc(func(e service.Event) {
+		if _, ok := e.(service.ScenarioWaiting); ok {
+			time.Sleep(time.Second)
+		}
+		monitor.Notify(e)
+	})
+}
+
+func countDraining(events []service.Event) int {
+	n := 0
+	for _, e := range events {
+		if _, ok := e.(service.RunDraining); ok {
+			n++
+		}
+	}
+	return n
+}
+
+// TestExecutionServiceDrain closes the drain from the first scenario's step, in a bubble. Two
+// groups race for the one permit, and which of them runs is not fixed; a waiting scenario
+// always loses the race to a group (slowToWait).
+func TestExecutionServiceDrain(t *testing.T) {
+	const (
+		drained = "Feature: x\n  Scenario: y\n    Given drain\n"
+		three   = "Feature: x\n  Scenario: one\n    Given drain\n    And still runs\n  Scenario: two\n    Given drain\n  Scenario: three\n    Given drain\n"
+	)
+	var (
+		passed  = func(name string) outcomeOf { return outcomeOf{name: name, outcome: service.OutcomePassed} }
+		skipped = func(name string) outcomeOf {
+			return outcomeOf{name: name, outcome: service.OutcomeSkipped, reason: service.OutcomeReasonDrained}
+		}
+	)
+	tests := []struct {
+		name  string
+		limit int
+		files map[string]string
+		want  []outcomeOf
+		// wantEvents are the scenario events of each feature file named.
+		wantEvents map[string][]string
+	}{
+		{
+			name:  "the running scenario finishes its steps and passes; the ones not yet initialised are skipped",
+			limit: 1,
+			files: map[string]string{"smoke/a.feature": three},
+			want:  []outcomeOf{passed("one"), skipped("two"), skipped("three")},
+		},
+		{
+			name:  "a group admits no further scenario",
+			limit: 1,
+			files: map[string]string{"smoke/a.feature": "@sauron_group_g\n" + three},
+			want:  []outcomeOf{passed("one"), skipped("two"), skipped("three")},
+		},
+		{
+			name:  "a group waiting for its permit is skipped",
+			limit: 1,
+			files: map[string]string{"smoke/a.feature": "@sauron_group_g\n" + drained, "smoke/b.feature": "@sauron_group_h\n" + drained},
+			want:  []outcomeOf{passed("y"), skipped("y")},
+		},
+		{
+			name:  "a scenario waiting for a permit is skipped and never starts, while a group holds the permit",
+			limit: 1,
+			files: map[string]string{"smoke/a.feature": "@sauron_group_g\n" + drained, "smoke/b.feature": drained},
+			want:  []outcomeOf{passed("y"), skipped("y")},
+			wantEvents: map[string][]string{
+				"a.feature": {"started y", "finished y passed"},
+				"b.feature": {"waiting y", "finished y skipped drained"},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				books := writeFiles(t, tt.files)
+				drain := make(chan struct{})
+				monitor, events := recordEvents()
+
+				// Act
+				got, err := newService(newSuiteRunner(zap.NewNop(), drainingSteps(drain)), tt.limit).
+					Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(books, "smoke"), Monitor: slowToWait(monitor), Drain: drain})
+
+				// Assert
+				require.NoError(t, err)
+				assert.ElementsMatch(t, tt.want, outcomesOf(got.Features))
+				assert.Equal(t, 1, countDraining(events()), "RunDraining once")
+				for file, want := range tt.wantEvents {
+					assert.Equal(t, want, scenarioEventsOf(events(), file), file)
+				}
+			})
+		})
+	}
+}
+
+// TestExecutionServiceDrainThenCancel drains the run, then cancels it a minute later: the
+// running step, which would wait an hour, ends at the cancel, not at the drain.
+func TestExecutionServiceDrainThenCancel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		books := writeFiles(t, map[string]string{"smoke/a.feature": "Feature: x\n  Scenario: one\n    Given drain and wait\n"})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		drain := make(chan struct{})
+		var interruptedAfter time.Duration
+		initializer := func(_ service.FeatureDir, sc *godog.ScenarioContext) {
+			sc.Step(`^drain and wait$`, func(ctx context.Context) error {
+				start := time.Now()
+				close(drain)
+				time.AfterFunc(time.Minute, cancel)
+				select {
+				case <-ctx.Done():
+					interruptedAfter = time.Since(start)
+					return ctx.Err()
+				case <-time.After(time.Hour):
+					return nil
+				}
+			})
+		}
+		monitor, events := recordEvents()
+
+		// Act
+		got, err := newService(newSuiteRunner(zap.NewNop(), initializer), 1).
+			Run(ctx, service.ExecutionPlan{Path: filepath.Join(books, "smoke"), Monitor: monitor, Drain: drain})
+
+		// Assert
+		require.NoError(t, err)
+		assert.Equal(t, time.Minute, interruptedAfter, "the step ends at the cancel")
+		require.Len(t, got.Features, 1)
+		require.Len(t, got.Features[0].Scenarios, 1)
+		result := got.Features[0].Scenarios[0]
+		assert.Equal(t, service.OutcomeFailed, result.Outcome)
+		assert.ErrorIs(t, result.Err, context.Canceled)
+		assert.Equal(t, 1, countDraining(events()), "RunDraining once")
+	})
+}
+
+// TestExecutionServiceNilDrain runs in a bubble, so the watcher of a drain that never
+// comes must still exit with the run.
+func TestExecutionServiceNilDrain(t *testing.T) {
+	tests := []struct {
+		name  string
+		drain <-chan struct{}
+	}{
+		{name: "a nil drain never drains"},
+		{name: "a drain never closed never drains", drain: make(chan struct{})},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				books := writeFiles(t, map[string]string{"smoke/a.feature": "Feature: x\n  Scenario: one\n    Given still runs\n  Scenario: two\n    Given still runs\n"})
+				monitor, events := recordEvents()
+
+				// Act
+				got, err := newService(newSuiteRunner(zap.NewNop(), drainingSteps(make(chan struct{}))), 1).
+					Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(books, "smoke"), Monitor: monitor, Drain: tt.drain})
+
+				// Assert
+				require.NoError(t, err)
+				assert.Equal(t, []outcomeOf{
+					{name: "one", outcome: service.OutcomePassed},
+					{name: "two", outcome: service.OutcomePassed},
+				}, outcomesOf(got.Features))
+				assert.Zero(t, countDraining(events()))
+			})
 		})
 	}
 }

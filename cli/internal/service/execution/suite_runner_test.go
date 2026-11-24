@@ -22,11 +22,14 @@ import (
 	servicemock "github.com/delfimarime/sauron/cli/internal/service/mock"
 )
 
-// suiteOf is a suite of features, without logs or a timeout, that runs one scenario at a
-// time, each taking a permit of its own.
+// suiteOf is a suite of features, without logs, a timeout or a monitor that keeps anything,
+// that runs one scenario at a time, each taking a permit of its own, admitted for the test.
 func suiteOf(t *testing.T, features ...service.Feature) suite {
 	t.Helper()
-	return suite{Features: features, Root: t.TempDir(), Logs: discardLogs{}, Concurrency: 1, Permits: newPermitPerScenario(bulkhead.New[any](1))}
+	return suite{
+		Features: features, Root: t.TempDir(), Logs: discardLogs{}, Concurrency: 1, Admission: t.Context(),
+		Permits: newPermitPerScenario(bulkhead.New[any](1)), Monitor: service.MonitorFunc(func(service.Event) {}),
+	}
 }
 
 // only keeps of f the scenarios named names.
@@ -306,11 +309,14 @@ func TestSuiteRunnerRun(t *testing.T) {
 			allow(logs, hooks)
 			s := suiteOf(t, tt.feature)
 			s.Logs, s.Timeout = logs, tt.timeout
+			monitor, events := recordEvents()
+			s.Monitor = monitor
 
 			// Act
-			report, err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(t.Context(), s)
+			err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(t.Context(), s)
 
 			// Assert
+			results := resultsOf(events())
 			logs.AssertExpectations(t)
 			hooks.AssertExpectations(t)
 			if tt.wantMsg != "" {
@@ -318,9 +324,9 @@ func TestSuiteRunnerRun(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			require.Len(t, report.Scenarios, len(tt.want))
+			require.Len(t, results, len(tt.want))
 			for i, w := range tt.want {
-				w.assert(t, report.Scenarios[i])
+				w.assert(t, results[i])
 			}
 		})
 	}
@@ -336,18 +342,23 @@ func TestSuiteRunnerRunCancelledBeforeStart(t *testing.T) {
 	logs, hooks := &MockBasedLogs{}, &servicemock.MockBasedScenarioInitializer{}
 	allow(logs, hooks)
 
-	// Act
 	s := suiteOf(t, a)
 	s.Logs = logs
-	report, err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(ctx, s)
+	monitor, events := recordEvents()
+	s.Monitor = monitor
+	s.Admission = ctx
+
+	// Act
+	err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(ctx, s)
 
 	// Assert
+	results := resultsOf(events())
 	require.NoError(t, err)
 	logs.AssertNotCalled(t, "Open", mock.Anything)
 	hooks.AssertNotCalled(t, "BeforeScenario", mock.Anything, mock.Anything)
 	hooks.AssertNotCalled(t, "AfterScenario", mock.Anything, mock.Anything, mock.Anything)
-	require.Len(t, report.Scenarios, 2)
-	for _, got := range report.Scenarios {
+	require.Len(t, results, 2)
+	for _, got := range results {
 		assert.Equal(t, service.OutcomeSkipped, got.Outcome, got.Scenario.Name)
 		assert.ErrorIs(t, got.Err, errSkipped)
 		assert.ErrorIs(t, got.Err, context.Canceled)
@@ -367,18 +378,23 @@ func TestSuiteRunnerRunCancelledWhileRunning(t *testing.T) {
 	hooks.On("AfterScenario", mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() == nil }), "one", mock.Anything).Return(nil).Once()
 	allow(logs, hooks)
 
-	// Act
 	s := suiteOf(t, feature)
 	s.Logs = logs
-	report, err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(ctx, s)
+	monitor, events := recordEvents()
+	s.Monitor = monitor
+	s.Admission = ctx
+
+	// Act
+	err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(ctx, s)
 
 	// Assert
+	results := resultsOf(events())
 	require.NoError(t, err)
 	hooks.AssertExpectations(t)
 	hooks.AssertNotCalled(t, "BeforeScenario", mock.Anything, "two")
-	require.Len(t, report.Scenarios, 2)
-	assert.Equal(t, service.OutcomeErrored, report.Scenarios[0].Outcome)
-	assert.Equal(t, service.OutcomeSkipped, report.Scenarios[1].Outcome)
+	require.Len(t, results, 2)
+	assert.Equal(t, service.OutcomeErrored, results[0].Outcome)
+	assert.Equal(t, service.OutcomeSkipped, results[1].Outcome)
 }
 
 func TestSuiteRunnerRunDiscardLogs(t *testing.T) {
@@ -387,14 +403,19 @@ func TestSuiteRunnerRunDiscardLogs(t *testing.T) {
 	hooks := &servicemock.MockBasedScenarioInitializer{}
 	allow(&MockBasedLogs{}, hooks)
 
+	s := suiteOf(t, feature)
+	monitor, events := recordEvents()
+	s.Monitor = monitor
+
 	// Act
-	report, err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(t.Context(), suiteOf(t, feature))
+	err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(t.Context(), s)
 
 	// Assert
+	results := resultsOf(events())
 	require.NoError(t, err)
-	require.Len(t, report.Scenarios, 2)
-	assert.ErrorIs(t, report.Scenarios[0].Err, service.ErrNotImplemented)
-	assert.ErrorIs(t, report.Scenarios[1].Err, errNoSteps)
+	require.Len(t, results, 2)
+	assert.ErrorIs(t, results[0].Err, service.ErrNotImplemented)
+	assert.ErrorIs(t, results[1].Err, errNoSteps)
 }
 
 // TestSuiteRunnerRunSuite runs suites of several feature files, as the execution service builds them.
@@ -435,17 +456,20 @@ func TestSuiteRunnerRunSuite(t *testing.T) {
 			allow(&MockBasedLogs{}, hooks)
 			s := suiteOf(t, tt.features...)
 			s.Tags = tt.tags
+			monitor, events := recordEvents()
+			s.Monitor = monitor
 
 			// Act
-			report, err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(t.Context(), s)
+			err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(t.Context(), s)
 
 			// Assert
+			results := resultsOf(events())
 			require.NoError(t, err)
-			require.Len(t, report.Scenarios, len(tt.want))
-			paths := make([]string, 0, len(report.Scenarios))
+			require.Len(t, results, len(tt.want))
+			paths := make([]string, 0, len(results))
 			for i, w := range tt.want {
-				w.assert(t, report.Scenarios[i])
-				paths = append(paths, report.Scenarios[i].Scenario.Source.Path)
+				w.assert(t, results[i])
+				paths = append(paths, results[i].Scenario.Source.Path)
 			}
 			assert.Equal(t, tt.wantPaths, paths, "each result carries its own feature file")
 		})
@@ -471,7 +495,7 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 		}
 
 		// Act
-		_, err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s)
+		err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s)
 
 		// Assert
 		require.NoError(t, err)
@@ -500,7 +524,7 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 
 		// Act
 		for range 2 {
-			_, err := exec.Run(t.Context(), s)
+			err := exec.Run(t.Context(), s)
 			require.NoError(t, err)
 		}
 
@@ -519,14 +543,17 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 				return ctx, err
 			})
 		}
+		monitor, events := recordEvents()
+		s.Monitor = monitor
 
 		// Act
-		report, err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s)
+		err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s)
 
 		// Assert
+		results := resultsOf(events())
 		require.NoError(t, err)
-		require.Len(t, report.Scenarios, 1)
-		want{name: "three", outcome: service.OutcomeErrored, errs: []error{errSetup}, contains: []string{"executor: feature dir"}}.assert(t, report.Scenarios[0])
+		require.Len(t, results, 1)
+		want{name: "three", outcome: service.OutcomeErrored, errs: []error{errSetup}, contains: []string{"executor: feature dir"}}.assert(t, results[0])
 	})
 
 	t.Run("a folder that cannot be removed fails the suite", func(t *testing.T) {
@@ -544,7 +571,7 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 		}
 
 		// Act
-		_, err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), suiteOf(t, b))
+		err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), suiteOf(t, b))
 
 		// Assert
 		require.ErrorContains(t, err, "executor: remove feature dir")

@@ -2,7 +2,6 @@ package execution
 
 import (
 	"context"
-	"fmt"
 	"sync/atomic"
 
 	"github.com/cucumber/godog"
@@ -17,25 +16,27 @@ type concurrencyLimit interface {
 	ReleasePermit()
 }
 
-// permitPolicy is how a suite's scenarios hold the run's permits.
+// permitPolicy is how a suite's scenarios hold the run's permits, and so whether a scenario
+// announces its wait.
 type permitPolicy interface {
-	// holdForSuite blocks until the suite has what it holds for its whole run, or ctx ends.
-	holdForSuite(ctx context.Context) (release func(), err error)
-	scenarioPermitDecorator() scenarioDecoratorFunc
+	// holdForSuite blocks until the suite has what it holds for its whole run, or admission ends.
+	holdForSuite(admission context.Context) (release func(), err error)
+	// scenarioPermitDecorator puts withWaitEvent outside the wait of a scenario that waits.
+	scenarioPermitDecorator(withWaitEvent scenarioDecoratorFunc) scenarioDecoratorFunc
 }
 
 // permitPerGroup holds one permit from before the group's first scenario until after its
 // last, so no other scenario takes it in between.
 type permitPerGroup struct{ limit concurrencyLimit }
 
-func (g permitPerGroup) holdForSuite(ctx context.Context) (func(), error) {
-	if err := g.limit.AcquirePermit(ctx); err != nil {
+func (g permitPerGroup) holdForSuite(admission context.Context) (func(), error) {
+	if err := g.limit.AcquirePermit(admission); err != nil {
 		return nil, err
 	}
 	return g.limit.ReleasePermit, nil
 }
 
-func (permitPerGroup) scenarioPermitDecorator() scenarioDecoratorFunc {
+func (permitPerGroup) scenarioPermitDecorator(scenarioDecoratorFunc) scenarioDecoratorFunc {
 	return func(next service.ScenarioInitializer) service.ScenarioInitializer { return next }
 }
 
@@ -45,15 +46,24 @@ func (permitPerGroup) scenarioPermitDecorator() scenarioDecoratorFunc {
 type permitPerScenario struct {
 	limit concurrencyLimit
 	held  atomic.Int64
+	// admission is the suite's, which its scenarios wait for a permit within.
+	admission context.Context
 }
 
 func newPermitPerScenario(limit concurrencyLimit) *permitPerScenario {
 	return &permitPerScenario{limit: limit}
 }
 
-func (s *permitPerScenario) AcquirePermit(ctx context.Context) error {
-	if err := s.limit.AcquirePermit(ctx); err != nil {
-		return err
+// AcquirePermit waits within the suite's admission, not ctx: the admission ends with the run's
+// ctx, which ctx comes from, and on a drain. A scenario no longer admitted gets no permit, and
+// the admission's cause as its error, which withPermitDecorator wraps.
+func (s *permitPerScenario) AcquirePermit(context.Context) error {
+	// Checked first: the bulkhead picks at random when a permit is free and the admission has ended.
+	if cause := context.Cause(s.admission); cause != nil {
+		return cause //nolint:wrapcheck // the cause is wrapped by withPermitDecorator
+	}
+	if err := s.limit.AcquirePermit(s.admission); err != nil {
+		return context.Cause(s.admission) //nolint:wrapcheck // the cause is wrapped by withPermitDecorator
 	}
 	s.held.Add(1)
 	return nil
@@ -64,7 +74,9 @@ func (s *permitPerScenario) ReleasePermit() {
 	s.limit.ReleasePermit()
 }
 
-func (s *permitPerScenario) holdForSuite(context.Context) (func(), error) {
+// holdForSuite holds nothing for the suite; it keeps admission for its scenarios' waits.
+func (s *permitPerScenario) holdForSuite(admission context.Context) (func(), error) {
+	s.admission = admission
 	return s.releaseHeld, nil
 }
 
@@ -76,27 +88,29 @@ func (s *permitPerScenario) releaseHeld() {
 	}
 }
 
-func (s *permitPerScenario) scenarioPermitDecorator() scenarioDecoratorFunc {
-	return withPermitDecorator(s)
+func (s *permitPerScenario) scenarioPermitDecorator(withWaitEvent scenarioDecoratorFunc) scenarioDecoratorFunc {
+	return chainDecorators(withWaitEvent, withPermitDecorator(s))
 }
 
-// waitedOut marks the ctx of a scenario whose run was cancelled while it waited for a permit.
+// waitedOut marks the ctx of a scenario that the run stopped admitting while it waited for a
+// permit.
 type waitedOut struct{}
 
 // withPermitDecorator holds one of limit's permits from the scenario's first Before hook
 // until its last After hook, the integration's cleanup included, has run. Registered
 // before the timeout, the wait does not count against the scenario's timeout. A scenario
-// whose run is cancelled while it waits is skipped and gives back nothing: no step runs and
-// logging opens no log, but the hooks registered after it (the integration's folder, plugin
-// hooks and cleanup) still run, the Before ones with the run's ctx already cancelled. godog
-// runs every Before hook once one fails, and gating them was judged too wide for a Ctrl-C path.
+// whose run is cancelled or drained while it waits is skipped and gives back nothing: no
+// step runs, no log is opened and no ScenarioStarted is sent, but the hooks registered after
+// it (the integration's folder, plugin hooks and cleanup) still run, the Before ones with the
+// run's ctx cancelled when the run was. godog runs every Before hook once one fails, and
+// gating them was judged too wide for a Ctrl-C path.
 func withPermitDecorator(limit concurrencyLimit) scenarioDecoratorFunc {
 	return func(next service.ScenarioInitializer) service.ScenarioInitializer {
 		return func(dir service.FeatureDir, sc *godog.ScenarioContext) {
 			held := false
 			sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 				if err := limit.AcquirePermit(ctx); err != nil {
-					return context.WithValue(ctx, waitedOut{}, true), fmt.Errorf("%w: %w", errSkipped, err)
+					return context.WithValue(ctx, waitedOut{}, true), skipped(err)
 				}
 				held = true
 				return ctx, nil
