@@ -21,7 +21,7 @@ func TestResolver(t *testing.T) {
 		name    string
 		text    string
 		want    string
-		wantErr string
+		wantMsg string
 	}{
 		{name: "no dynamic value", text: "plain {text}", want: "plain {text}"},
 		{name: "a parameter", text: "v{{ .Parameters.version }}", want: "v1.2.3"},
@@ -41,23 +41,23 @@ func TestResolver(t *testing.T) {
 		{name: "regexQuote", text: "{{ .Parameters.version | regexQuote }}", want: `1\.2\.3`},
 		{name: "printf", text: "{{ printf \"%05d\" .MergeRequest.ID }}", want: "00004"},
 		{name: "literal braces", text: `{{"{{"}} .Values.x }}`, want: "{{ .Values.x }}"},
-		{name: "a missing value names its key", text: "{{ .Values.digest }}", wantErr: `.Values.digest: map has no entry for key "digest"`},
-		{name: "a missing parameter", text: "{{ .Parameters.env }}", wantErr: `.Parameters.env: map has no entry for key "env"`},
-		{name: "if", text: "{{ if .Values.limit }}x{{ end }}", wantErr: "if is not allowed"},
-		{name: "range", text: "{{ range .Values }}x{{ end }}", wantErr: "range is not allowed"},
-		{name: "with", text: "{{ with .Values }}x{{ end }}", wantErr: "with is not allowed"},
-		{name: "define", text: `{{ define "x" }}y{{ end }}`, wantErr: "define is not allowed"},
-		{name: "template", text: `{{ template "x" }}`, wantErr: "template is not allowed"},
-		{name: "a variable", text: "{{ $x := 1 }}", wantErr: "variables are not allowed"},
-		{name: "default is not a function", text: `{{ .Values.x | default "y" }}`, wantErr: `function "default" not defined`},
-		{name: "a Go function not in the set", text: "{{ len .Values }}", wantErr: `function "len" is not allowed`},
-		{name: "a template that does not parse", text: "{{ .Values.x", wantErr: "dynamic value"},
+		{name: "a missing value names its key", text: "{{ .Values.digest }}", wantMsg: `.Values.digest: map has no entry for key "digest"`},
+		{name: "a missing parameter", text: "{{ .Parameters.env }}", wantMsg: `.Parameters.env: map has no entry for key "env"`},
+		{name: "if", text: "{{ if .Values.limit }}x{{ end }}", wantMsg: "if is not allowed"},
+		{name: "range", text: "{{ range .Values }}x{{ end }}", wantMsg: "range is not allowed"},
+		{name: "with", text: "{{ with .Values }}x{{ end }}", wantMsg: "with is not allowed"},
+		{name: "define", text: `{{ define "x" }}y{{ end }}`, wantMsg: "define is not allowed"},
+		{name: "template", text: `{{ template "x" }}`, wantMsg: "template is not allowed"},
+		{name: "a variable", text: "{{ $x := 1 }}", wantMsg: "variables are not allowed"},
+		{name: "default is not a function", text: `{{ .Values.x | default "y" }}`, wantMsg: `function "default" not defined`},
+		{name: "a Go function not in the set", text: "{{ len .Values }}", wantMsg: `function "len" is not allowed`},
+		{name: "a template that does not parse", text: "{{ .Values.x", wantMsg: "dynamic value"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			s := NewState()
-			require.NoError(t, s.Open())
+			s.Open()
 			require.NoError(t, s.WithGitRef(step.GitRef{
 				Branch: "release/1", SHA: "0123abcd99", Event: step.EventMergeRequest, At: time.Now(),
 				MergeRequest: step.MergeRequest{ID: 4, URL: "https://gitlab.local/mr/4"},
@@ -70,9 +70,9 @@ func TestResolver(t *testing.T) {
 			got, err := NewResolver(s, rc)(t.Context(), tt.text)
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.ErrorIs(t, err, ErrTemplate)
-				assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorIs(t, err, errTemplate)
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)

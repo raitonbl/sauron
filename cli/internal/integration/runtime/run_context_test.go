@@ -16,7 +16,15 @@ func TestNewRunContext(t *testing.T) {
 			"gitlab-ci": {Ref: config.RefRepository},
 			"argo-prod": {Kind: config.KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref", Token: "secret"},
 		},
-		Execution:  config.Execution{ScenarioTimeout: 30 * time.Minute, Concurrency: 1, PostExecutionCleanup: config.Cleanup{Enabled: true}},
+		Execution: config.Execution{
+			ScenarioTimeout: 30 * time.Minute, Concurrency: 1, PostExecutionCleanup: config.Cleanup{Enabled: true},
+			Commands: config.Commands{Environment: []string{"JAVA_HOME"}, MaxOutput: 1 << 20},
+		},
+		Registries: config.Registries{
+			Maven:     config.Registry{Server: "nexus", PullWait: 5 * time.Minute},
+			Npm:       config.NpmRegistry{Registry: config.Registry{PullWait: time.Minute}, Client: config.ClientAuto},
+			Container: config.ContainerRegistry{Provider: config.ProviderDocker, PullWait: time.Minute, Platform: "linux/amd64"},
+		},
 		Plugins:    map[string]config.Plugin{"registry": {Settings: map[string]any{"token": "secret"}}},
 		Parameters: map[string]string{"version": "1.2.3"},
 	}
@@ -26,7 +34,15 @@ func TestNewRunContext(t *testing.T) {
 			"gitlab-ci": map[string]any{"kind": "", "url": "", "namespace": "", "refParameter": "", "$ref": "repository"},
 			"argo-prod": map[string]any{"kind": "argo-workflows", "url": "https://argo.local", "namespace": "ci", "refParameter": "git-ref", "$ref": ""},
 		},
-		"execution": map[string]any{"scenario_timeout": "30m0s", "concurrency": 1, "post_execution_cleanup": map[string]any{"enabled": true}},
+		"execution": map[string]any{
+			"scenario_timeout": "30m0s", "concurrency": 1, "post_execution_cleanup": map[string]any{"enabled": true},
+			"commands": map[string]any{"environment": []string{"JAVA_HOME"}, "max_output": int64(1 << 20)},
+		},
+		"registries": map[string]any{
+			"maven":     map[string]any{"server": "nexus", "pull_wait": "5m0s"},
+			"npm":       map[string]any{"server": "", "pull_wait": "1m0s", "client": "auto"},
+			"container": map[string]any{"provider": "docker", "pull_wait": "1m0s", "platform": "linux/amd64"},
+		},
 	}
 	tests := []struct {
 		name   string

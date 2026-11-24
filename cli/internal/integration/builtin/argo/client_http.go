@@ -13,10 +13,8 @@ import (
 	"strings"
 )
 
-// ErrAPI is returned when the Argo Server answers a call with an error.
-var ErrAPI = errors.New("argo: the Argo Server failed the call")
+var ErrAPI = errors.New(providerName + ": the Argo Server failed the call")
 
-// HTTPClient is the Client of an Argo Server's REST API, in one namespace.
 type HTTPClient struct {
 	base      *url.URL
 	namespace string
@@ -24,21 +22,20 @@ type HTTPClient struct {
 	http      *http.Client
 }
 
-// NewHTTPClient returns the Client of the Argo Server at baseURL, in namespace. A
-// token, when not empty, is sent as a bearer token; hc is the HTTP client to use, as it
-// is, such as the graph's traced one; nil means http.DefaultClient, untraced.
+// WorkflowsURL is the web address of the workflows of namespace, to which a workflow's name is appended.
+func WorkflowsURL(baseURL, namespace string) string {
+	return strings.TrimSuffix(baseURL, "/") + "/workflows/" + namespace + "/"
+}
+
+// A non-empty token is sent as a bearer token; hc is used as it is, such as the graph's traced one.
 func NewHTTPClient(baseURL, namespace, token string, hc *http.Client) (*HTTPClient, error) {
 	u, err := url.Parse(strings.TrimSuffix(baseURL, "/"))
 	if err != nil {
-		return nil, fmt.Errorf("argo: url %q: %w", baseURL, err)
-	}
-	if hc == nil {
-		hc = http.DefaultClient
+		return nil, fmt.Errorf(providerName+": url %q: %w", baseURL, err)
 	}
 	return &HTTPClient{base: u, namespace: namespace, token: token, http: hc}, nil
 }
 
-// Templates implements Client.
 func (c *HTTPClient) Templates(ctx context.Context) ([]string, error) {
 	var list struct {
 		Items []struct {
@@ -46,7 +43,7 @@ func (c *HTTPClient) Templates(ctx context.Context) ([]string, error) {
 		} `json:"items"`
 	}
 	if err := c.call(ctx, http.MethodGet, c.path("workflow-templates"), nil, nil, &list); err != nil {
-		return nil, fmt.Errorf("argo: workflow templates: %w", err)
+		return nil, fmt.Errorf(providerName+": workflow templates: %w", err)
 	}
 	names := make([]string, 0, len(list.Items))
 	for _, t := range list.Items {
@@ -55,7 +52,6 @@ func (c *HTTPClient) Templates(ctx context.Context) ([]string, error) {
 	return names, nil
 }
 
-// Submit implements Client.
 func (c *HTTPClient) Submit(ctx context.Context, template string, parameters []string) (*Workflow, error) {
 	body := map[string]any{
 		"namespace":     c.namespace,
@@ -65,24 +61,22 @@ func (c *HTTPClient) Submit(ctx context.Context, template string, parameters []s
 	}
 	var wf Workflow
 	if err := c.call(ctx, http.MethodPost, c.path("workflows", "submit"), nil, body, &wf); err != nil {
-		return nil, fmt.Errorf("argo: submit %q: %w", template, err)
+		return nil, fmt.Errorf(providerName+": submit %q: %w", template, err)
 	}
 	return &wf, nil
 }
 
-// Workflow implements Client.
 func (c *HTTPClient) Workflow(ctx context.Context, name string) (*Workflow, error) {
 	var wf Workflow
 	if err := c.call(ctx, http.MethodGet, c.path("workflows", name), nil, nil, &wf); err != nil {
-		return nil, fmt.Errorf("argo: workflow %q: %w", name, err)
+		return nil, fmt.Errorf(providerName+": workflow %q: %w", name, err)
 	}
 	return &wf, nil
 }
 
-// Log implements Client. The Argo Server streams the log as one JSON object per line.
-func (c *HTTPClient) Log(ctx context.Context, workflow, pod string) (string, error) {
+// The Argo Server streams the log as one JSON object per line.
+func (c *HTTPClient) Log(ctx context.Context, workflow, pod string, w io.Writer) error {
 	q := url.Values{"podName": {pod}, "logOptions.container": {"main"}}
-	var log strings.Builder
 	err := c.stream(ctx, c.path("workflows", workflow, "log"), q, func(line []byte) error {
 		var entry struct {
 			Result struct {
@@ -92,54 +86,48 @@ func (c *HTTPClient) Log(ctx context.Context, workflow, pod string) (string, err
 		if err := json.Unmarshal(line, &entry); err != nil {
 			return err //nolint:wrapcheck // wrapped below
 		}
-		log.WriteString(entry.Result.Content)
-		log.WriteByte('\n')
-		return nil
+		_, err := io.WriteString(w, entry.Result.Content+"\n")
+		return err //nolint:wrapcheck // wrapped below
 	})
 	if err != nil {
-		return "", fmt.Errorf("argo: log of pod %q: %w", pod, err)
+		return fmt.Errorf(providerName+": log of pod %q: %w", pod, err)
 	}
-	return log.String(), nil
+	return nil
 }
 
-// SetOutputs implements Client.
 func (c *HTTPClient) SetOutputs(ctx context.Context, workflow, node string, outputs map[string]string) error {
 	values, err := json.Marshal(outputs)
 	if err != nil {
-		return fmt.Errorf("argo: outputs of node %q: %w", node, err)
+		return fmt.Errorf(providerName+": outputs of node %q: %w", node, err)
 	}
 	body := c.nodeBody(workflow, node)
 	body["outputParameters"] = string(values)
 	if err := c.call(ctx, http.MethodPut, c.path("workflows", workflow, "set"), nil, body, nil); err != nil {
-		return fmt.Errorf("argo: set the outputs of node %q: %w", node, err)
+		return fmt.Errorf(providerName+": set the outputs of node %q: %w", node, err)
 	}
 	return nil
 }
 
-// Resume implements Client.
 func (c *HTTPClient) Resume(ctx context.Context, workflow, node string) error {
 	if err := c.call(ctx, http.MethodPut, c.path("workflows", workflow, "resume"), nil, c.nodeBody(workflow, node), nil); err != nil {
-		return fmt.Errorf("argo: resume node %q: %w", node, err)
+		return fmt.Errorf(providerName+": resume node %q: %w", node, err)
 	}
 	return nil
 }
 
-// Stop implements Client.
 func (c *HTTPClient) Stop(ctx context.Context, workflow string) error {
 	body := map[string]any{"name": workflow, "namespace": c.namespace}
 	if err := c.call(ctx, http.MethodPut, c.path("workflows", workflow, "stop"), nil, body, nil); err != nil {
-		return fmt.Errorf("argo: stop workflow %q: %w", workflow, err)
+		return fmt.Errorf(providerName+": stop workflow %q: %w", workflow, err)
 	}
 	return nil
 }
 
-// nodeBody is the body of a call on one node of workflow, which a node field selector
-// picks by ID.
+// A node field selector picks the node of workflow by ID.
 func (c *HTTPClient) nodeBody(workflow, node string) map[string]any {
 	return map[string]any{"name": workflow, "namespace": c.namespace, "nodeFieldSelector": "id=" + node}
 }
 
-// path is the API path of a resource kind in the namespace, then elems.
 func (c *HTTPClient) path(kind string, elems ...string) string {
 	var p strings.Builder
 	_, _ = p.WriteString("/api/v1/" + kind + "/" + url.PathEscape(c.namespace))
@@ -149,7 +137,6 @@ func (c *HTTPClient) path(kind string, elems ...string) string {
 	return p.String()
 }
 
-// call sends body, as JSON, and decodes the answer into out, when not nil.
 func (c *HTTPClient) call(ctx context.Context, method, path string, q url.Values, body, out any) error {
 	res, err := c.send(ctx, method, path, q, body)
 	if err != nil {
@@ -165,7 +152,6 @@ func (c *HTTPClient) call(ctx context.Context, method, path string, q url.Values
 	return nil
 }
 
-// stream calls each for every line of the answer.
 func (c *HTTPClient) stream(ctx context.Context, path string, q url.Values, each func([]byte) error) error {
 	res, err := c.send(ctx, http.MethodGet, path, q, nil)
 	if err != nil {
@@ -185,8 +171,7 @@ func (c *HTTPClient) stream(ctx context.Context, path string, q url.Values, each
 	return lines.Err() //nolint:wrapcheck // wrapped by the caller
 }
 
-// send sends a request and returns a successful answer; any other is an ErrAPI with
-// the server's message.
+// Any other answer is an ErrAPI with the server's message.
 func (c *HTTPClient) send(ctx context.Context, method, path string, q url.Values, body any) (*http.Response, error) {
 	var payload io.Reader
 	if body != nil {

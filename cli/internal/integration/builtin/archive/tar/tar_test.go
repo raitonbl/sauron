@@ -3,8 +3,7 @@ package tar
 import (
 	"archive/tar"
 	"bytes"
-	"errors"
-	"fmt"
+	"context"
 	"io"
 	"io/fs"
 	"testing"
@@ -14,79 +13,6 @@ import (
 
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive"
 )
-
-var errBoom = errors.New("boom")
-
-// member is one entry of a tar a test builds; a zero type is a regular file.
-type member struct {
-	name     string
-	body     string
-	typeflag byte
-	linkname string
-	mode     int64
-}
-
-func tarOf(t *testing.T, members ...member) []byte {
-	t.Helper()
-	var buf bytes.Buffer
-	w := tar.NewWriter(&buf)
-	for _, m := range members {
-		h := &tar.Header{Name: m.name, Typeflag: m.typeflag, Linkname: m.linkname, Mode: m.mode}
-		if h.Typeflag == 0 {
-			h.Typeflag = tar.TypeReg
-		}
-		if h.Typeflag == tar.TypeReg {
-			h.Size = int64(len(m.body))
-		}
-		require.NoError(t, w.WriteHeader(h))
-		if h.Typeflag == tar.TypeReg {
-			_, err := w.Write([]byte(m.body))
-			require.NoError(t, err)
-		}
-	}
-	require.NoError(t, w.Close())
-	return buf.Bytes()
-}
-
-// v7Of is a tar of the file "a.txt" whose header has no ustar magic, as the tars before
-// POSIX wrote, with a checksum computed by sum. A high byte after the name's end makes
-// the unsigned and the signed sums differ.
-func v7Of(t *testing.T, sum func(block []byte) int64) []byte {
-	t.Helper()
-	data := tarOf(t, member{name: "a.txt", body: "x", mode: 0o644})
-	block := data[:blockSize]
-	block[99] = 0xe9
-	clear(block[magicOffset : magicOffset+8])
-	copy(block[checksumOffset:checksumOffset+checksumSize], "        ")
-	copy(block[checksumOffset:], fmt.Sprintf("%06o\x00 ", sum(block)))
-	return data
-}
-
-func unsignedSum(block []byte) int64 {
-	var n int64
-	for _, c := range block {
-		n += int64(c)
-	}
-	return n
-}
-
-// walked is what a walk saw of one entry.
-type walked struct {
-	entry archive.Entry
-	body  string
-}
-
-func walkAll(t *testing.T, r archive.Reader) ([]walked, error) {
-	t.Helper()
-	var got []walked
-	err := r.Walk(func(e archive.Entry, content io.Reader) error {
-		b, err := io.ReadAll(content)
-		require.NoError(t, err)
-		got = append(got, walked{entry: e, body: string(b)})
-		return nil
-	})
-	return got, err
-}
 
 func TestFormatDetect(t *testing.T) {
 	valid := tarOf(t, member{name: "a.txt", body: "x"})
@@ -140,11 +66,19 @@ func TestFormatDetect(t *testing.T) {
 	}
 }
 
+func asFile(ctx context.Context, data []byte) (archive.Reader, error) {
+	return Format{}.Open(ctx, bytes.NewReader(data), int64(len(data)), nil)
+}
+
+func asStream(ctx context.Context, data []byte) (archive.Reader, error) {
+	return Format{}.OpenStream(ctx, bytes.NewReader(data), nil)
+}
+
 func TestFormatOpen(t *testing.T) {
 	tests := []struct {
 		name    string
 		content func(t *testing.T) []byte
-		stream  bool
+		open    func(ctx context.Context, data []byte) (archive.Reader, error)
 		want    []walked
 	}{
 		{name: "an empty tar", content: func(t *testing.T) []byte { return tarOf(t) }},
@@ -160,7 +94,7 @@ func TestFormatOpen(t *testing.T) {
 			},
 			want: []walked{
 				{entry: archive.Entry{Name: "bin/", Mode: fs.ModeDir | 0o755}},
-				{entry: archive.Entry{Name: "bin/app", Mode: 0o755, Size: 5}, body: "hello"},
+				{entry: archive.Entry{Name: "bin/app", Mode: 0o755}, body: "hello"},
 				{entry: archive.Entry{Name: "readme", Mode: 0o644}},
 			},
 		},
@@ -170,8 +104,8 @@ func TestFormatOpen(t *testing.T) {
 				return tarOf(t, member{name: "a", body: "one"}, member{name: "a", body: "three"})
 			},
 			want: []walked{
-				{entry: archive.Entry{Name: "a", Size: 3}, body: "one"},
-				{entry: archive.Entry{Name: "a", Size: 5}, body: "three"},
+				{entry: archive.Entry{Name: "a"}, body: "one"},
+				{entry: archive.Entry{Name: "a"}, body: "three"},
 			},
 		},
 		{
@@ -181,7 +115,7 @@ func TestFormatOpen(t *testing.T) {
 			},
 			want: []walked{
 				{entry: archive.Entry{Name: "g", Mode: fs.ModeIrregular, Meta: true}},
-				{entry: archive.Entry{Name: "a", Size: 1}, body: "x"},
+				{entry: archive.Entry{Name: "a"}, body: "x"},
 			},
 		},
 		{
@@ -197,28 +131,26 @@ func TestFormatOpen(t *testing.T) {
 		{
 			name:    "a v7 tar",
 			content: func(t *testing.T) []byte { return v7Of(t, unsignedSum) },
-			want:    []walked{{entry: archive.Entry{Name: "a.txt", Mode: 0o644, Size: 1}, body: "x"}},
+			want:    []walked{{entry: archive.Entry{Name: "a.txt", Mode: 0o644}, body: "x"}},
 		},
 		{
 			name:    "read as a stream",
 			content: func(t *testing.T) []byte { return tarOf(t, member{name: "a", body: "x"}) },
-			stream:  true,
-			want:    []walked{{entry: archive.Entry{Name: "a", Size: 1}, body: "x"}},
+			open:    asStream,
+			want:    []walked{{entry: archive.Entry{Name: "a"}, body: "x"}},
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange
 			data := tc.content(t)
-			var r archive.Reader
-			var err error
+			open := tc.open
+			if open == nil {
+				open = asFile
+			}
 
 			// Act
-			if tc.stream {
-				r, err = Format{}.OpenStream(t.Context(), bytes.NewReader(data), nil)
-			} else {
-				r, err = Format{}.Open(t.Context(), bytes.NewReader(data), int64(len(data)), nil)
-			}
+			r, err := open(t.Context(), data)
 			require.NoError(t, err)
 			got, err := walkAll(t, r)
 

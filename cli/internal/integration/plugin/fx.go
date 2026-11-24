@@ -6,8 +6,7 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration"
 )
 
-// NewFxOptions provides the GrpcRegistry, which launches the declared plugins with the
-// application, as the integration.Source of their sentences; no settings are sent.
+// No settings are sent.
 func NewFxOptions() fx.Option {
 	return fx.Options(
 		fx.Provide(
@@ -15,16 +14,15 @@ func NewFxOptions() fx.Option {
 			newLauncher,
 			newGrpcRegistry,
 		),
-		integration.AsSource(func(r *GrpcRegistry) *GrpcRegistry { return r }),
+		integration.AsSource(func(r *grpcRegistry) *grpcRegistry { return r }),
 	)
 }
 
-// WithConfigure makes a graph that has NewFxOptions also configure every plugin once
-// all have launched, before any scenario, so their operations can run. It builds the
-// GrpcRegistry even when nothing else in the graph needs it.
+// Configures every plugin once all have launched, before any scenario. It builds the
+// grpcRegistry even when nothing else in the graph needs it.
 func WithConfigure() fx.Option {
 	return fx.Options(
-		fx.Supply(configuring(true)),
-		fx.Invoke(func(*GrpcRegistry) {}),
+		fx.Supply(configureOnStart(true)),
+		fx.Invoke(func(*grpcRegistry) {}),
 	)
 }

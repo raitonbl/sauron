@@ -2,7 +2,6 @@ package mock
 
 import "context"
 
-// MockBasedGitEngine is the testify mock of service.GitEngine.
 type MockBasedGitEngine struct {
 	MockBasedEngine
 }

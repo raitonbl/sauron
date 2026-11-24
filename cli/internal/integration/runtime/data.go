@@ -11,7 +11,6 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-// Source is what the data is read of: the State of a scenario.
 type Source interface {
 	Snapshot() map[string]any
 	GitRef() (step.GitRef, bool)
@@ -68,11 +67,10 @@ func data(s Source, rc RunContext) (map[string]any, error) {
 	return out, nil
 }
 
-// gitData is the Git namespace of ref, with the fields ref has so far.
 func gitData(ref step.GitRef) map[string]any {
 	git := map[string]any{"Branch": ref.Branch}
 	if ref.SHA != "" {
-		git["Commit"] = map[string]any{"SHA": ref.SHA, "ShortSHA": short(ref.SHA)}
+		git["Commit"] = map[string]any{"SHA": ref.SHA, "ShortSHA": shortSHA(ref.SHA)}
 	}
 	if ref.Event != "" {
 		git["Event"] = string(ref.Event)
@@ -87,7 +85,7 @@ func formattedValues(s Source) (map[string]any, error) {
 	snapshot := s.Snapshot()
 	out := make(map[string]any, len(snapshot))
 	for k, v := range snapshot {
-		text, err := Format(v)
+		text, err := format(v)
 		if err != nil {
 			return nil, fmt.Errorf("runtime: value %q: %w", k, err)
 		}
@@ -96,8 +94,7 @@ func formattedValues(s Source) (map[string]any, error) {
 	return out, nil
 }
 
-// short is a commit's short SHA, as Git hosts show it.
-func short(sha string) string {
+func shortSHA(sha string) string {
 	if len(sha) > 8 {
 		return sha[:8]
 	}
@@ -111,7 +108,6 @@ type DynamicValue struct {
 	Description string
 }
 
-// dynamicValueDescriptions describe each path of the data but those under an alias.
 var dynamicValueDescriptions = map[string]string{
 	".Parameters.<name>":                                      "A test parameter of the run, given on the command line or in the environment, as text.",
 	".Configuration.repository.kind":                          "The repository's kind: gitlab or github.",
@@ -124,6 +120,16 @@ var dynamicValueDescriptions = map[string]string{
 	".Configuration.execution.concurrency":                    "How many feature files run at once.",
 	".Configuration.execution.scenario_timeout":               "How long each scenario may take, as a duration.",
 	".Configuration.execution.post_execution_cleanup.enabled": "Whether merge requests a scenario opened are closed after it.",
+	".Configuration.execution.commands.environment":           "The host's variables a local run is given, beside PATH, HOME, TMPDIR, LANG and LC_ALL.",
+	".Configuration.execution.commands.max_output":            "The bytes each output stream of a run may hold.",
+	".Configuration.registries.maven.server":                  "The http.servers entry that is the Maven registry; empty for Maven Central.",
+	".Configuration.registries.maven.pull_wait":               "How long a Maven package the registry does not have yet is waited for, as a duration.",
+	".Configuration.registries.npm.server":                    "The http.servers entry that is the npm registry; empty for the one ~/.npmrc names, else registry.npmjs.org.",
+	".Configuration.registries.npm.pull_wait":                 "How long an npm package the registry does not have yet is waited for, as a duration.",
+	".Configuration.registries.npm.client":                    "Whose configuration files the npm registry and its credentials are read from: auto, npm, pnpm or yarn.",
+	".Configuration.registries.container.provider":            "The CLI containers run with: docker or podman.",
+	".Configuration.registries.container.pull_wait":           "How long an image the registry does not have yet is waited for, as a duration.",
+	".Configuration.registries.container.platform":            "The os/arch an image's labels are read for.",
 	".Repository.Kind":                                        "The repository's kind: gitlab or github.",
 	".Repository.URL":                                         "The repository's address.",
 	".Engine.Name":                                            "The name of the engine the scenarios run on, as the configuration declares it.",
@@ -143,21 +149,19 @@ var dynamicValueDescriptions = map[string]string{
 	".Files.<name>":                                           "The absolute path of a file the scenario's steps and plugins share, once one sets it.",
 }
 
-// aliases are the namespaces that repeat another, by the path of what they repeat.
 var aliases = map[string]string{".Config.": ".Configuration.", ".Values.": ".Execution.Values."}
 
-// DynamicValues are the fields of the data dynamic values are filled from, sorted by
-// path. They are read from the data as a scenario has it once every namespace is
-// produced, so no field is missed.
+// Read from the data as a scenario has it once every namespace is produced, so no field
+// is missed.
 func DynamicValues() []DynamicValue {
 	rc := RunContext{
 		Parameters:    map[string]string{"<name>": ""},
 		Configuration: config.Configuration{Engines: map[string]config.Engine{"<name>": {}}}.Public(),
 		Engine:        Engine{Namespace: "-"},
 	}
-	d, err := data(everySource{}, rc)
+	d, err := data(completeSource{}, rc)
 	if err != nil {
-		panic(err) // everySource's values are all text
+		panic(err) // completeSource's values are all text
 	}
 	var out []DynamicValue
 	walk("", d, func(path string) {
@@ -184,18 +188,17 @@ func walk(prefix string, v any, leaf func(path string)) {
 	}
 }
 
-// everySource is a Source that has produced every namespace and field.
-type everySource struct{}
+type completeSource struct{}
 
-func (everySource) Snapshot() map[string]any { return map[string]any{"<key>": ""} }
+func (completeSource) Snapshot() map[string]any { return map[string]any{"<key>": ""} }
 
-func (everySource) GitRef() (step.GitRef, bool) {
+func (completeSource) GitRef() (step.GitRef, bool) {
 	return step.GitRef{
 		Branch: "-", SHA: "-", Event: step.EventPush, At: time.Unix(0, 0),
 		MergeRequest: step.MergeRequest{ID: 1, URL: "-"},
 	}, true
 }
 
-func (everySource) Workflow() (step.Workflow, bool) { return step.Workflow{ID: "-", URL: "-"}, true }
+func (completeSource) Workflow() (step.Workflow, bool) { return step.Workflow{ID: "-", URL: "-"}, true }
 
-func (everySource) Files() map[string]string { return map[string]string{"<name>": "-"} }
+func (completeSource) Files() map[string]string { return map[string]string{"<name>": "-"} }

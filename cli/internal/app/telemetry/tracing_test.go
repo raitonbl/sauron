@@ -21,16 +21,16 @@ func TestNewTracer(t *testing.T) {
 		name     string
 		exporter string
 		wantSDK  bool
-		wantErr  string
+		wantMsg  string
 	}{
 		{name: "off by default, a no-op provider", exporter: ""},
 		{name: "on with an exporter, processed once started", exporter: "console", wantSDK: true},
-		{name: "an unknown exporter fails the start", exporter: "carrier-pigeon", wantSDK: true, wantErr: "telemetry: tracing:"},
+		{name: "an unknown exporter fails the start", exporter: "carrier-pigeon", wantSDK: true, wantMsg: "telemetry: tracing:"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			t.Setenv(ExporterEnv, tt.exporter)
+			t.Setenv(exporterEnv, tt.exporter)
 			global := otel.GetTracerProvider()
 			lc := fxtest.NewLifecycle(t)
 
@@ -43,8 +43,8 @@ func TestNewTracer(t *testing.T) {
 			assert.Equal(t, tt.wantSDK, isSDK)
 			assert.Equal(t, tracer.provider, newTracerProvider(tracer))
 			assert.Same(t, global, otel.GetTracerProvider(), "never the global")
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)

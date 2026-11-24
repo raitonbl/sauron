@@ -59,16 +59,14 @@ type pluginSentence struct {
 }
 
 var pluginSentences = []pluginSentence{
-	{plugin: "deployer", Capability: extension.Capability{
+	{plugin: "deployer",
 		Expression:  expression.MustParse(`the service is deployed to {environment}`),
 		Description: "Checks the service's last deployment went to the environment.",
-		Example:     `the service is deployed to staging`,
-	}},
-	{plugin: "registry", Capability: extension.Capability{
-		Expression:  expression.MustParse(`the image "{string}" should have the labels {table}`),
-		Description: "Checks the image carries every label of the table.",
-		Example:     "the image \"api:1.4.0\" should have the labels:\n  | name | value |\n  | team | core  |",
-	}},
+		Example:     `the service is deployed to staging`},
+	{plugin: "auditor",
+		Expression:  expression.MustParse(`the release "{string}" should have the tags {table}`),
+		Description: "Checks the release carries every tag of the table.",
+		Example:     "the release \"api:1.4.0\" should have the tags:\n  | name | value |\n  | team | core  |"},
 }
 
 // newVocabularyUseCase is the use case of cfg, on the graph's catalog and types with plugins'
@@ -92,8 +90,7 @@ func newVocabularyUseCase(t *testing.T, cfg config.Configuration, plugins []plug
 		ts runtime.Types
 	)
 	app := fxtest.New(t,
-		fx.NopLogger,
-		fx.Supply(cfg),
+		baseGraph(cfg),
 		integration.NewFxOptions(),
 		integration.AsSource(func() *integrationmock.MockBasedSource { return source }),
 		fx.Populate(&c, &ts),
@@ -197,9 +194,9 @@ func TestVocabularyUseCaseExecuteDescribesEachSentence(t *testing.T) {
 		},
 		{
 			name: "a plugin's table has no columns",
-			text: `the image "{string}" should have the labels {table}`,
+			text: `the release "{string}" should have the tags {table}`,
 			want: VocabularySentence{
-				Keyword: "Then", Text: `the image "{string}" should have the labels {table}`, Source: "registry",
+				Keyword: "Then", Text: `the release "{string}" should have the tags {table}`, Source: "auditor",
 				Description: pluginSentences[1].Description, Example: pluginSentences[1].Example,
 				Parameters: []VocabularyParameter{{Name: "string", Type: "string"}}, Block: &VocabularyBlock{Kind: "table"},
 			},
@@ -315,10 +312,11 @@ func TestVocabularySchemaRefusesAnotherDocument(t *testing.T) {
 	tests := []struct {
 		name     string
 		document string
+		wantMsg  string
 	}{
-		{name: "another kind", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Configuration","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]}}`},
-		{name: "an unknown key", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]},"extra":1}`},
-		{name: "a sentence without a keyword", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[{"text":"a","description":"","example":"a","source":"core","parameters":[]}]}}`},
+		{name: "another kind", wantMsg: "at '/kind': value must be 'Vocabulary'", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Configuration","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]}}`},
+		{name: "an unknown key", wantMsg: "additional properties 'extra' not allowed", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]},"extra":1}`},
+		{name: "a sentence without a keyword", wantMsg: "at '/spec/sentences/0': missing property 'keyword'", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[{"text":"a","description":"","example":"a","source":"core","parameters":[]}]}}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -330,7 +328,7 @@ func TestVocabularySchemaRefusesAnotherDocument(t *testing.T) {
 			err = schema.Validate(instance)
 
 			// Assert
-			assert.Error(t, err)
+			assert.ErrorContains(t, err, tt.wantMsg)
 		})
 	}
 }

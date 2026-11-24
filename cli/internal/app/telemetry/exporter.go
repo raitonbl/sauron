@@ -12,20 +12,14 @@ import (
 )
 
 const (
-	// protocolEnv and tracesProtocolEnv choose the OTLP transport, the traces' own first.
 	protocolEnv       = "OTEL_EXPORTER_OTLP_PROTOCOL"
 	tracesProtocolEnv = "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL"
 )
 
-// newExporter is the exporter OTEL_TRACES_EXPORTER names:
-//
-//   - otlp: OTLP over the protocol OTEL_EXPORTER_OTLP_TRACES_PROTOCOL or
-//     OTEL_EXPORTER_OTLP_PROTOCOL names, grpc or http/protobuf (the default, as the
-//     specification says). The exporter reads its other OTEL_EXPORTER_OTLP_* settings
-//     (endpoint, headers, timeout, TLS) itself;
-//   - console: spans as JSON on stderr, beside the logs; stdout is the command's output.
+// newExporter reads its other OTEL_EXPORTER_OTLP_* settings (endpoint, headers, timeout, TLS) from the
+// environment; console writes spans as JSON on stderr, since stdout is the command's output.
 func newExporter(ctx context.Context) (sdktrace.SpanExporter, error) {
-	switch name := os.Getenv(ExporterEnv); name {
+	switch name := os.Getenv(exporterEnv); name {
 	case "otlp":
 		return newOTLPExporter(ctx)
 	case "console":
@@ -35,7 +29,7 @@ func newExporter(ctx context.Context) (sdktrace.SpanExporter, error) {
 		}
 		return exporter, nil
 	default:
-		return nil, fmt.Errorf("tracing: %s=%q: not otlp, console or none", ExporterEnv, name)
+		return nil, fmt.Errorf("tracing: %s=%q: not otlp, console or none", exporterEnv, name)
 	}
 }
 

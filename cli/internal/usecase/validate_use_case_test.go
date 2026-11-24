@@ -2,9 +2,9 @@ package usecase
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 
-	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -23,49 +23,36 @@ func passing() *integrationmock.MockBasedCatalog {
 	return catalog
 }
 
-// assertValidateResult checks a result against want; an expected feature error is
-// matched by the text it contains.
-func assertValidateResult(t *testing.T, want, got *ValidateResult) {
-	t.Helper()
-	require.Len(t, got.Features, len(want.Features))
-	for i, feature := range want.Features {
-		assert.Equal(t, feature.Source, got.Features[i].Source)
-		assert.Equal(t, feature.Scenarios, got.Features[i].Scenarios)
-		if feature.Err == nil {
-			assert.NoError(t, got.Features[i].Err)
-			continue
-		}
-		assert.ErrorContains(t, got.Features[i].Err, feature.Err.Error())
-	}
-}
-
 func TestValidateUseCaseExecute(t *testing.T) {
-	errDiscover := errors.New("discovery: absent")
-	fs := afero.NewMemMapFs()
-	for path, content := range map[string]string{
-		"smoke/ok.feature":     "Feature: x\n  Scenario: y\n    Given a\n",
-		"smoke/broken.feature": "Feature: x\n  Scenario: y\n    Given a\n    this line is not a step\n",
-	} {
-		require.NoError(t, afero.WriteFile(fs, path, []byte(content), 0o600))
-	}
-	ok := service.Source{Path: "smoke/ok.feature", Book: "smoke"}
-	broken := service.Source{Path: "smoke/broken.feature", Book: "smoke"}
+	dir := writeFiles(t, map[string]string{
+		"smoke/ok.feature":       "Feature: x\n  Scenario: y\n    Given a\n",
+		"smoke/conflict.feature": "@sauron_group_a\nFeature: x\n  @sauron_group_b\n  Scenario: y\n    Given a\n",
+		"smoke/broken.feature":   "Feature: x\n  Scenario: y\n    Given a\n    this line is not a step\n",
+	})
+	ok := service.Source{Path: filepath.Join(dir, "smoke", "ok.feature"), Book: "smoke"}
+	broken := service.Source{Path: filepath.Join(dir, "smoke", "broken.feature"), Book: "smoke"}
+	conflict := service.Source{Path: filepath.Join(dir, "smoke", "conflict.feature"), Book: "smoke"}
 	tests := []struct {
 		name    string
 		sources []service.Source
 		err     error
-		want    *ValidateResult
+		want    []ValidateFeatureReport
+		wantMsg []string
 		wantErr error
 	}{
 		{
 			name:    "reports every feature file",
 			sources: []service.Source{broken, ok},
-			want: &ValidateResult{Features: []ValidateFeatureReport{
-				{Source: broken, Err: errors.New("parser: smoke/broken.feature")},
-				{Source: ok, Scenarios: 1},
-			}},
+			want:    []ValidateFeatureReport{{Source: broken}, {Source: ok, Scenarios: 1}},
+			wantMsg: []string{"parser: " + broken.Path, ""},
 		},
-		{name: "returns the discovery's error", err: errDiscover, wantErr: errDiscover},
+		{
+			name:    "reports a group conflict on its file only",
+			sources: []service.Source{conflict, ok},
+			want:    []ValidateFeatureReport{{Source: conflict, Scenarios: 1}, {Source: ok, Scenarios: 1}},
+			wantMsg: []string{"@sauron_group_a and @sauron_group_b", ""},
+		},
+		{name: "returns the discovery's error", err: errBoom, wantErr: errBoom},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -74,7 +61,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			discovery.On("Discover", mock.Anything, "smoke").Return(tt.sources, tt.err).Once()
 
 			// Act
-			got, err := NewValidateUseCase(service.NewParser(fs, noop.NewTracerProvider().Tracer("")), discovery, passing()).Execute(t.Context(), ValidateRequest{Path: "smoke"})
+			got, err := NewValidateUseCase(service.NewParser(noop.NewTracerProvider().Tracer("")), discovery, passing()).Execute(t.Context(), ValidateRequest{Path: "smoke"})
 
 			// Assert
 			discovery.AssertExpectations(t)
@@ -83,26 +70,33 @@ func TestValidateUseCaseExecute(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assertValidateResult(t, tt.want, got)
+			require.Len(t, got.Features, len(tt.want))
+			for i, want := range tt.want {
+				assert.Equal(t, want.Source, got.Features[i].Source)
+				assert.Equal(t, want.Scenarios, got.Features[i].Scenarios)
+				if tt.wantMsg[i] == "" {
+					assert.NoError(t, got.Features[i].Err)
+				} else {
+					assert.ErrorContains(t, got.Features[i].Err, tt.wantMsg[i])
+				}
+			}
 		})
 	}
 }
 
 func TestValidateUseCaseExecuteChecksGitEngineSentences(t *testing.T) {
-	fs := afero.NewMemMapFs()
 	content := "Feature: x\n" +
 		"  Scenario: merge request\n" +
 		"    Given the project \"group/x\"\n" +
 		"    When the workflow is started on the merge request\n" +
 		"    Then a workflow should be triggered\n" +
 		"    And no workflow should be triggered\n"
-	require.NoError(t, afero.WriteFile(fs, "git.feature", []byte(content), 0o600))
-	src := service.Source{Path: "git.feature"}
+	src := service.Source{Path: filepath.Join(writeFiles(t, map[string]string{"git.feature": content}), "git.feature")}
 	gitOnly := []string{"the workflow is started on the merge request", "a workflow should be triggered", "no workflow should be triggered"}
 	tests := []struct {
 		name    string
 		setup   func(*integrationmock.MockBasedCatalog)
-		wantErr []string
+		wantMsg []string
 	}{
 		{
 			name:  "the engine carries them out",
@@ -116,7 +110,7 @@ func TestValidateUseCaseExecuteChecksGitEngineSentences(t *testing.T) {
 					c.On("Check", text).Return(integration.ErrNotGitEngine).Once()
 				}
 			},
-			wantErr: []string{
+			wantMsg: []string{
 				`validate: line 2: scenario "merge request": "the workflow is started on the merge request": integration: the sentence needs`,
 				`validate: line 2: scenario "merge request": "a workflow should be triggered"`,
 				`validate: line 2: scenario "merge request": "no workflow should be triggered"`,
@@ -132,7 +126,7 @@ func TestValidateUseCaseExecuteChecksGitEngineSentences(t *testing.T) {
 			tt.setup(catalog)
 
 			// Act
-			got, err := NewValidateUseCase(service.NewParser(fs, noop.NewTracerProvider().Tracer("")), discovery, catalog).Execute(t.Context(), ValidateRequest{Path: "git.feature"})
+			got, err := NewValidateUseCase(service.NewParser(noop.NewTracerProvider().Tracer("")), discovery, catalog).Execute(t.Context(), ValidateRequest{Path: "git.feature"})
 
 			// Assert
 			require.NoError(t, err)
@@ -140,12 +134,12 @@ func TestValidateUseCaseExecuteChecksGitEngineSentences(t *testing.T) {
 			require.Len(t, got.Features, 1)
 			feature := got.Features[0]
 			assert.Equal(t, 1, feature.Scenarios)
-			if tt.wantErr == nil {
+			if tt.wantMsg == nil {
 				assert.NoError(t, feature.Err)
 				return
 			}
 			assert.ErrorIs(t, feature.Err, integration.ErrNotGitEngine)
-			for _, want := range tt.wantErr {
+			for _, want := range tt.wantMsg {
 				assert.ErrorContains(t, feature.Err, want)
 			}
 		})
@@ -154,17 +148,15 @@ func TestValidateUseCaseExecuteChecksGitEngineSentences(t *testing.T) {
 
 func TestValidateUseCaseExecuteChecksValues(t *testing.T) {
 	errRefused := errors.New(`{replicas} "9": greater than 5`)
-	fs := afero.NewMemMapFs()
 	content := "Feature: x\n" +
 		"  Scenario: deploy\n" +
 		"    Given the project \"group/x\"\n" +
 		"    Then \"api\" is deployed to prod with 9 replicas\n"
-	require.NoError(t, afero.WriteFile(fs, "deploy.feature", []byte(content), 0o600))
-	src := service.Source{Path: "deploy.feature"}
+	src := service.Source{Path: filepath.Join(writeFiles(t, map[string]string{"deploy.feature": content}), "deploy.feature")}
 	tests := []struct {
 		name    string
 		setup   func(*integrationmock.MockBasedCatalog)
-		wantErr string
+		wantMsg string
 	}{
 		{
 			name: "every value the plugins' types take",
@@ -178,7 +170,7 @@ func TestValidateUseCaseExecuteChecksValues(t *testing.T) {
 				catalog.On("Check", `the project "group/x"`).Return(nil).Once()
 				catalog.On("Check", `"api" is deployed to prod with 9 replicas`).Return(errRefused).Once()
 			},
-			wantErr: `validate: line 2: scenario "deploy": "\"api\" is deployed to prod with 9 replicas": {replicas} "9": greater than 5`,
+			wantMsg: `validate: line 2: scenario "deploy": "\"api\" is deployed to prod with 9 replicas": {replicas} "9": greater than 5`,
 		},
 	}
 	for _, tt := range tests {
@@ -190,19 +182,19 @@ func TestValidateUseCaseExecuteChecksValues(t *testing.T) {
 			tt.setup(catalog)
 
 			// Act
-			got, err := NewValidateUseCase(service.NewParser(fs, noop.NewTracerProvider().Tracer("")), discovery, catalog).Execute(t.Context(), ValidateRequest{Path: "deploy.feature"})
+			got, err := NewValidateUseCase(service.NewParser(noop.NewTracerProvider().Tracer("")), discovery, catalog).Execute(t.Context(), ValidateRequest{Path: "deploy.feature"})
 
 			// Assert
 			require.NoError(t, err)
 			catalog.AssertExpectations(t)
 			require.Len(t, got.Features, 1)
 			feature := got.Features[0]
-			if tt.wantErr == "" {
+			if tt.wantMsg == "" {
 				assert.NoError(t, feature.Err)
 				return
 			}
 			assert.ErrorIs(t, feature.Err, errRefused)
-			assert.EqualError(t, feature.Err, tt.wantErr)
+			assert.EqualError(t, feature.Err, tt.wantMsg)
 		})
 	}
 }

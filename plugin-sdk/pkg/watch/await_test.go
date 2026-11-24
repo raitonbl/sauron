@@ -25,14 +25,15 @@ func inBubble(t *testing.T, f func(t *testing.T, ctx context.Context)) {
 func TestAwait(t *testing.T) {
 	errDown := errors.New("connection refused")
 	tests := []struct {
-		name        string
-		polls       []error
-		wantErr     error
-		wantMessage string
+		name    string
+		polls   []error
+		wantErr error
+		wantMsg string
 	}{
 		{name: "done once found", polls: []error{NotYet("no workflow found yet"), nil}},
-		{name: "never found", polls: []error{NotYet("no workflow found yet")}, wantErr: ErrExpired, wantMessage: "no workflow found yet"},
-		{name: "a probe error fails at once", polls: []error{errDown}, wantErr: errDown},
+		{name: "never found", polls: []error{NotYet("no workflow found yet")}, wantErr: ErrExpired, wantMsg: "watch: expired: context deadline exceeded: no workflow found yet"},
+		{name: "the last pending text", polls: []error{NotYet("no workflow found yet"), NotYet("no job yet")}, wantErr: ErrExpired, wantMsg: "watch: expired: context deadline exceeded: no job yet"},
+		{name: "a probe error fails at once", polls: []error{errDown}, wantErr: errDown, wantMsg: "connection refused"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -46,12 +47,12 @@ func TestAwait(t *testing.T) {
 				}
 
 				// Act
-				err := Await(ctx, probe, func(int) (string, bool, error) { return "", true, nil })
+				err := Await(ctx, probe, func(int) error { return nil })
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)
-				if tt.wantMessage != "" {
-					assert.ErrorContains(t, err, tt.wantMessage)
+				if tt.wantErr != nil {
+					assert.EqualError(t, err, tt.wantMsg)
 				}
 			})
 		})
@@ -68,4 +69,31 @@ func TestNotYet(t *testing.T) {
 	// Assert
 	require.ErrorIs(t, err, ErrNotYet)
 	assert.EqualError(t, err, what)
+}
+
+func TestAwaitBacksOffWithTheInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		start := time.Now()
+		var calls []time.Duration
+		probe := func(context.Context) (int, error) {
+			calls = append(calls, time.Since(start))
+			return len(calls), nil
+		}
+		check := func(n int) error {
+			if n < 4 {
+				return NotYet("fewer than 4 probes")
+			}
+			return nil
+		}
+
+		// Act
+		err := Await(ctx, probe, check, WithInterval(time.Second, 5*time.Second))
+
+		// Assert
+		require.NoError(t, err)
+		assert.Equal(t, []time.Duration{0, time.Second, 3 * time.Second, 7 * time.Second}, calls)
+	})
 }

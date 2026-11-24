@@ -1,12 +1,10 @@
-// Package tar is the archive format of tar files: v7, ustar, pax and GNU, and the only
-// tar reader. A compression around it is builtin/archive/codecs' to open.
+// Package tar is the only tar reader: v7, ustar, pax and GNU.
 package tar
 
 import (
 	"archive/tar"
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"io/fs"
 	"strconv"
@@ -82,9 +80,9 @@ func (t reader) Walk(fn func(e archive.Entry, content io.Reader) error) error {
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("%w", err)
+			return err //nolint:wrapcheck // open names the archive
 		}
-		e := archive.Entry{Name: h.Name, Mode: mode(h), Size: h.Size, Meta: h.Typeflag == tar.TypeXGlobalHeader}
+		e := archive.Entry{Name: h.Name, Mode: mode(h), Meta: h.Typeflag == tar.TypeXGlobalHeader}
 		if err := fn(e, t.r); err != nil {
 			return err
 		}

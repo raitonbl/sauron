@@ -13,51 +13,14 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-const testRun int64 = 901
-
 var (
 	errFind   = errors.New("acme: cannot list runs")
 	errSealed = errors.New("the state is sealed")
-	pushed    = step.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: step.EventPush}
 )
-
-// newRuns returns the Runs of a scenario whose finder can find runs, and
-// searches for a Git event's run by the ref itself.
-func newRuns(t *testing.T) (*Runs[int64, step.GitRef], *MockBasedRunFinder) {
-	f := &MockBasedRunFinder{}
-	f.Test(t)
-	t.Cleanup(func() { f.AssertExpectations(t) })
-	f.On("Require").Return(nil).Maybe()
-	f.On("Search", mock.Anything).Return(func(ref step.GitRef) step.GitRef { return ref }).Maybe()
-	f.On("Record", mock.Anything).Return().Maybe()
-	return NewRunsWithFinder[int64, step.GitRef](f, newEngineState(t), RunsConfig{Prefix: "acme"}), f
-}
-
-// newEngineState returns the State of a scenario whose repository recorded no Git ref yet,
-// and that takes any workflow.
-func newEngineState(t *testing.T) *servicemock.MockBasedEngineState {
-	s := &servicemock.MockBasedEngineState{}
-	s.Test(t)
-	s.On("GitRef").Return(step.GitRef{}, false).Maybe()
-	s.On("WithWorkflow", mock.Anything).Return(nil).Maybe()
-	return s
-}
-
-// record makes ref the repository's last Git ref.
-func record[ID comparable, T any](t *testing.T, r *Runs[ID, T], ref step.GitRef) {
-	t.Helper()
-	s, ok := r.shared.(*servicemock.MockBasedEngineState)
-	require.True(t, ok)
-	for _, c := range s.ExpectedCalls {
-		if c.Method == "GitRef" {
-			c.ReturnArguments = mock.Arguments{ref, true}
-		}
-	}
-}
 
 func TestRunsUsingWorkflow(t *testing.T) {
 	// Arrange
-	r, _ := newRuns(t)
+	r := newRuns(t).runs
 	ctx := t.Context()
 	g := mustGlob(t, "release *")
 
@@ -87,7 +50,7 @@ func TestRunsUsingWorkflowSelects(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r, _ := newRuns(t)
+			r := newRuns(t).runs
 			use(t, r, tt.before)
 			_, err := r.UsingWorkflow(t.Context(), mustGlob(t, tt.glob))
 			require.NoError(t, err)
@@ -113,7 +76,7 @@ func use[T any](t *testing.T, r *Runs[int64, T], glob string) {
 
 func TestRunsSelectsAnyRunWithNoWorkflowNamed(t *testing.T) {
 	// Arrange
-	r, _ := newRuns(t)
+	r := newRuns(t).runs
 
 	// Act
 	got := r.selects("anything")
@@ -126,24 +89,27 @@ func TestRunsSelectsAnyRunWithNoWorkflowNamed(t *testing.T) {
 func TestRunsRequire(t *testing.T) {
 	tests := []struct {
 		name    string
-		setup   func(*testing.T, *Runs[int64, step.GitRef])
+		setup   func(*testing.T, *Runs[int64, step.GitRef], *servicemock.MockBasedEngineState)
 		wantErr error
 	}{
-		{name: "no action yet", setup: func(*testing.T, *Runs[int64, step.GitRef]) {}, wantErr: ErrNoWorkflow},
-		{name: "a ref with no Git event", setup: func(t *testing.T, r *Runs[int64, step.GitRef]) {
-			record(t, r, step.GitRef{Branch: "develop"})
+		{name: "no action yet", setup: func(*testing.T, *Runs[int64, step.GitRef], *servicemock.MockBasedEngineState) {}, wantErr: ErrNoWorkflow},
+		{name: "a ref with no Git event", setup: func(_ *testing.T, _ *Runs[int64, step.GitRef], s *servicemock.MockBasedEngineState) {
+			recordGitRef(s, step.GitRef{Branch: "develop"})
 		}, wantErr: ErrNoWorkflow},
-		{name: "a run an action started", setup: func(t *testing.T, r *Runs[int64, step.GitRef]) {
+		{name: "a run an action started", setup: func(t *testing.T, r *Runs[int64, step.GitRef], _ *servicemock.MockBasedEngineState) {
 			require.NoError(t, r.Started(testRun, "ci", ""))
 		}},
-		{name: "a run a start expects", setup: func(t *testing.T, r *Runs[int64, step.GitRef]) { r.Expect(pushed) }},
-		{name: "a run a Git event caused", setup: func(t *testing.T, r *Runs[int64, step.GitRef]) { record(t, r, pushed) }},
+		{name: "a run a start expects", setup: func(_ *testing.T, r *Runs[int64, step.GitRef], _ *servicemock.MockBasedEngineState) { r.Expect(pushed) }},
+		{name: "a run a Git event caused", setup: func(_ *testing.T, _ *Runs[int64, step.GitRef], s *servicemock.MockBasedEngineState) {
+			recordGitRef(s, pushed)
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r, _ := newRuns(t)
-			tt.setup(t, r)
+			fx := newRuns(t)
+			r, s := fx.runs, fx.state
+			tt.setup(t, r, s)
 
 			// Act
 			err := r.Require()
@@ -160,8 +126,10 @@ func TestRunsRequire(t *testing.T) {
 func TestRunsRequirePassesTheFinderError(t *testing.T) {
 	// Arrange
 	f := &MockBasedRunFinder{}
+	f.Test(t)
+	t.Cleanup(func() { f.AssertExpectations(t) })
 	f.On("Require").Return(errNoProject)
-	r := NewRunsWithFinder[int64, step.GitRef](f, newEngineState(t), RunsConfig{Prefix: "acme"})
+	r := NewRunsWithFinder[int64, step.GitRef]("acme", f, newEngineState(t))
 
 	// Act
 	err := r.Require()
@@ -184,16 +152,17 @@ func TestRunsStarted(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r, f := newRuns(t)
+			fx := newRuns(t)
+			r, f, s := fx.runs, fx.finder, fx.state
 			use(t, r, tt.using)
-			record(t, r, pushed)
+			recordGitRef(s, pushed)
 
 			// Act
 			err := r.Started(testRun, tt.started, "https://ci/901")
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
-			r.shared.(*servicemock.MockBasedEngineState).AssertCalled(t, "WithWorkflow", step.Workflow{ID: "901", URL: "https://ci/901"}) //nolint:forcetypeassert // newRuns's
+			s.AssertCalled(t, "WithWorkflow", step.Workflow{ID: "901", URL: "https://ci/901"})
 			id, known := r.Known()
 			assert.Equal(t, testRun, id)
 			assert.True(t, known)
@@ -222,9 +191,10 @@ func TestRunsCurrent(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r, f := newRuns(t)
+			fx := newRuns(t)
+			r, f, s := fx.runs, fx.finder, fx.state
 			use(t, r, tt.using)
-			record(t, r, pushed)
+			recordGitRef(s, pushed)
 			f.On("Find", mock.Anything, pushed).Return(tt.runs, nil)
 
 			// Act
@@ -233,13 +203,12 @@ func TestRunsCurrent(t *testing.T) {
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, tt.want, got)
-			shared := r.shared.(*servicemock.MockBasedEngineState) //nolint:forcetypeassert // newRuns's
 			if tt.wantErr == nil {
 				f.AssertCalled(t, "Record", testRun)
-				shared.AssertCalled(t, "WithWorkflow", step.Workflow{ID: "901", URL: urlOf(tt.runs, testRun)})
+				s.AssertCalled(t, "WithWorkflow", step.Workflow{ID: "901", URL: urlOf(tt.runs, testRun)})
 			} else {
 				f.AssertNotCalled(t, "Record", mock.Anything)
-				shared.AssertNotCalled(t, "WithWorkflow", mock.Anything)
+				s.AssertNotCalled(t, "WithWorkflow", mock.Anything)
 			}
 		})
 	}
@@ -256,12 +225,9 @@ func urlOf(runs []RunCandidate[int64], id int64) string {
 
 func TestRunsWorkflowThatCannotBeRecorded(t *testing.T) {
 	// Arrange
-	s := &servicemock.MockBasedEngineState{}
-	s.On("GitRef").Return(step.GitRef{}, false)
-	s.On("WithWorkflow", mock.Anything).Return(errSealed)
-	f := &MockBasedRunFinder{}
-	f.On("Record", mock.Anything).Return()
-	r := NewRunsWithFinder[int64, step.GitRef](f, s, RunsConfig{Prefix: "acme"})
+	fx := newRuns(t)
+	r, s := fx.runs, fx.state
+	restub(&s.Mock, "WithWorkflow", mock.Anything).Return(errSealed)
 
 	// Act
 	err := r.Started(testRun, "ci", "")
@@ -273,8 +239,9 @@ func TestRunsWorkflowThatCannotBeRecorded(t *testing.T) {
 
 func TestRunsCurrentLooksOnce(t *testing.T) {
 	// Arrange
-	r, f := newRuns(t)
-	record(t, r, pushed)
+	fx := newRuns(t)
+	r, f, s := fx.runs, fx.finder, fx.state
+	recordGitRef(s, pushed)
 	f.On("Find", mock.Anything, pushed).Return([]RunCandidate[int64]{{ID: testRun}}, nil).Once()
 	_, err := r.Current(t.Context())
 	require.NoError(t, err)
@@ -289,10 +256,11 @@ func TestRunsCurrentLooksOnce(t *testing.T) {
 
 func TestRunsCurrentFollowsANewEvent(t *testing.T) {
 	// Arrange
-	r, f := newRuns(t)
+	fx := newRuns(t)
+	r, f, s := fx.runs, fx.finder, fx.state
 	require.NoError(t, r.Started(1, "ci", ""))
 	next := step.GitRef{Branch: "develop", SHA: "a1b2c3d", Event: step.EventPush}
-	record(t, r, next)
+	recordGitRef(s, next)
 	f.On("Find", mock.Anything, next).Return([]RunCandidate[int64]{{ID: 2}}, nil)
 
 	// Act
@@ -305,7 +273,8 @@ func TestRunsCurrentFollowsANewEvent(t *testing.T) {
 
 func TestRunsCurrentPassesTheFinderError(t *testing.T) {
 	// Arrange
-	r, f := newRuns(t)
+	fx := newRuns(t)
+	r, f := fx.runs, fx.finder
 	r.Expect(pushed)
 	f.On("Find", mock.Anything, pushed).Return(nil, errFind)
 
@@ -317,20 +286,11 @@ func TestRunsCurrentPassesTheFinderError(t *testing.T) {
 	assert.NotErrorIs(t, err, watch.ErrNotYet, "a failure does not wait")
 }
 
-// newRecorded returns the Runs of an engine that Git events never start.
-func newRecorded(t *testing.T) (*Runs[string, NoSearch], *MockBasedRunRecorder) {
-	rec := &MockBasedRunRecorder{}
-	rec.Test(t)
-	t.Cleanup(func() { rec.AssertExpectations(t) })
-	rec.On("Require").Return(nil).Maybe()
-	rec.On("Record", mock.Anything).Return().Maybe()
-	return NewRuns[string](rec, newEngineState(t), RunsConfig{Prefix: "acme"}), rec
-}
-
 func TestRunsWithoutAFinderIgnoresGitEvents(t *testing.T) {
 	// Arrange
-	r, _ := newRecorded(t)
-	record(t, r, pushed)
+	fx := newRecorded(t)
+	r, s := fx.runs, fx.state
+	recordGitRef(s, pushed)
 
 	// Act
 	err := r.Require()
@@ -341,9 +301,10 @@ func TestRunsWithoutAFinderIgnoresGitEvents(t *testing.T) {
 
 func TestRunsWithoutAFinderKeepsTheStartedRun(t *testing.T) {
 	// Arrange
-	r, rec := newRecorded(t)
+	fx := newRecorded(t)
+	r, rec, s := fx.runs, fx.recorder, fx.state
 	require.NoError(t, r.Started("build-x7k2p", "build", ""))
-	record(t, r, pushed)
+	recordGitRef(s, pushed)
 
 	// Act
 	got, err := r.Current(t.Context())
@@ -356,7 +317,7 @@ func TestRunsWithoutAFinderKeepsTheStartedRun(t *testing.T) {
 
 func TestRunsWithoutAFinderCannotExpectARun(t *testing.T) {
 	// Arrange
-	r, _ := newRecorded(t)
+	r := newRecorded(t).runs
 	r.Expect(NoSearch{})
 
 	// Act
@@ -383,7 +344,7 @@ func TestRunsOne(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r, _ := newRuns(t)
+			r := newRuns(t).runs
 			use(t, r, tt.using)
 
 			// Act

@@ -5,16 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
-
-func mustGlob(t *testing.T, s string) step.Glob {
-	t.Helper()
-	g, err := step.ParseGlob(s)
-	require.NoError(t, err)
-	return g
-}
 
 func TestBranchName(t *testing.T) {
 	tests := []struct {
@@ -60,7 +51,7 @@ func TestBranchNameIsRandom(t *testing.T) {
 func TestBranchNameRejectsAGlob(t *testing.T) {
 	tests := []struct {
 		glob    string
-		wantErr string
+		wantMsg string
 	}{
 		{"", "is empty"},
 		{"release/*/", "starts or ends with /"},
@@ -82,8 +73,8 @@ func TestBranchNameRejectsAGlob(t *testing.T) {
 			_, err := branchName(g)
 
 			// Assert
-			require.ErrorIs(t, err, ErrInvalidBranch)
-			assert.ErrorContains(t, err, tt.wantErr)
+			require.ErrorIs(t, err, errInvalidBranch)
+			assert.ErrorContains(t, err, tt.wantMsg)
 		})
 	}
 }

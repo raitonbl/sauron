@@ -2,17 +2,15 @@ package archive
 
 import (
 	"bytes"
+	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"errors"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/iotest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,151 +18,7 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
-
-var errBoom = errors.New("boom")
-
-// fake is a Format whose archives are its magic followed by anything; what it lists is
-// set by the test, not read from the file.
-type fake struct {
-	name    string
-	magic   string
-	members []member
-	openErr error
-	walkErr error
-	// inflated, when set, is what each walk inflates before the entries, as a compressed
-	// format inflates headers and bodies no one reads; the fake then reads everything
-	// through Limit, as such a format does.
-	inflated string
-}
-
-// tail is a fake that also detects its archives from the whole file.
-type tail struct {
-	fake
-	accept bool
-}
-
-func (t tail) DetectFile(context.Context, io.ReaderAt, int64) bool { return t.accept }
-
-// member is one entry of a fake archive; a zero mode is a regular file, a zero size is
-// the body's.
-type member struct {
-	name    string
-	body    string
-	mode    fs.FileMode
-	size    int64
-	meta    bool
-	readErr error
-	// hole is a body the fake makes up rather than inflates, as a tar's sparse holes.
-	hole bool
-	// onRead, when set, is called on the first read of the content.
-	onRead func()
-}
-
-// hooked calls onRead once, on its first read.
-type hooked struct {
-	r      io.Reader
-	onRead func()
-}
-
-func (h *hooked) Read(p []byte) (int, error) {
-	if h.onRead != nil {
-		h.onRead()
-		h.onRead = nil
-	}
-	return h.r.Read(p)
-}
-
-func (f fake) Name() string { return f.name }
-
-func (f fake) Detect(_ context.Context, head []byte) bool {
-	return bytes.HasPrefix(head, []byte(f.magic))
-}
-
-func (f fake) Open(ctx context.Context, _ io.ReaderAt, _ int64, budget *Budget) (Reader, error) {
-	if f.openErr != nil {
-		return nil, f.openErr
-	}
-	return fakeReader{ctx: ctx, f: f, budget: budget}, nil
-}
-
-type fakeReader struct {
-	ctx    context.Context
-	f      fake
-	budget *Budget
-}
-
-func (r fakeReader) Walk(fn func(Entry, io.Reader) error) error {
-	stream := func(r io.Reader) io.Reader { return r }
-	if r.f.inflated != "" {
-		stream = func(s io.Reader) io.Reader { return Limit(r.ctx, s, r.budget) }
-	}
-	if _, err := io.Copy(io.Discard, stream(strings.NewReader(r.f.inflated))); err != nil {
-		return err
-	}
-	for _, m := range r.f.members {
-		size := m.size
-		if size == 0 {
-			size = int64(len(m.body))
-		}
-		content := stream(strings.NewReader(m.body))
-		if m.hole {
-			content = strings.NewReader(m.body)
-		}
-		if m.readErr != nil {
-			content = iotest.ErrReader(m.readErr)
-		}
-		if m.onRead != nil {
-			content = &hooked{r: content, onRead: m.onRead}
-		}
-		if err := fn(Entry{Name: m.name, Mode: m.mode, Size: size, Meta: m.meta}, content); err != nil {
-			return err
-		}
-	}
-	return r.f.walkErr
-}
-
-func (fakeReader) Close() error { return nil }
-
-func writeFile(t *testing.T, content string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "archive.fake")
-	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
-	return path
-}
-
-// arrange is an Archiver of the one fake format listing members, and an archive of it.
-func arrange(t *testing.T, limits config.Archive, members ...member) (*Archiver, string) {
-	t.Helper()
-	return New(limits, fake{name: "fake", magic: "FAKE", members: members}), writeFile(t, "FAKE")
-}
-
-// standard is an archive of two files under a folder, with the folder's own entry.
-var standard = []member{
-	{name: "bin/", mode: fs.ModeDir},
-	{name: "bin/app", body: "binary"},
-	{name: "README.md", body: "hello"},
-}
-
-func sum(s string) string {
-	d := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(d[:])
-}
-
-func row(t *testing.T, glob string, size *int64, sha string) service.Entry {
-	t.Helper()
-	g, err := step.ParseGlob(glob)
-	require.NoError(t, err)
-	e := service.Entry{Glob: g, SHA256: sha}
-	if size != nil {
-		s := step.Size(*size)
-		e.Size = &s
-	}
-	return e
-}
-
-func ptr(n int64) *int64 { return &n }
 
 func TestArchiverSafety(t *testing.T) {
 	readme := member{name: "README.md", body: "x"}
@@ -298,11 +152,11 @@ func TestArchiverDetect(t *testing.T) {
 		{name: "the first format that accepts", formats: []Format{listing, empty}},
 		{name: "in the order given", formats: []Format{empty, listing}, wantErr: expect.ErrNotMet},
 		{name: "a format that refuses is skipped", formats: []Format{fake{name: "other", magic: "Z"}, listing}},
-		{name: "the whole file once no head is accepted", formats: []Format{fake{name: "other", magic: "Z"}, tail{fake: fake{name: "tail", magic: "Z", members: standard}, accept: true}}},
-		{name: "every head before the whole file", formats: []Format{tail{fake: fake{name: "tail", magic: "Z"}, accept: true}, listing}},
+		{name: "the whole file once no head is accepted", formats: []Format{fake{name: "other", magic: "Z"}, tail{name: "tail", magic: "Z", members: standard, accept: true}}},
+		{name: "every head before the whole file", formats: []Format{tail{name: "tail", magic: "Z", accept: true}, listing}},
 		{
 			name:    "a whole file no format accepts",
-			formats: []Format{tail{fake: fake{name: "zip", magic: "Z"}}, fake{name: "tar", magic: "T"}},
+			formats: []Format{tail{name: "zip", magic: "Z"}, fake{name: "tar", magic: "T"}},
 			wantErr: errUnsupported, wantMsg: "not a supported archive (zip, tar)",
 		},
 		{
@@ -402,7 +256,7 @@ func TestArchiverShouldContain(t *testing.T) {
 		wantErr error
 	}{
 		{name: "every row matches", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/*", nil, ""), row(t, "README.md", ptr(5), sum("hello"))}
+			return []service.Entry{row(t, "bin/*", nil, ""), row(t, "README.md", new(int64(5)), sum("hello"))}
 		}},
 		{name: "a subset of the entries", rows: func(t *testing.T) []service.Entry {
 			return []service.Entry{row(t, "*.md", nil, "")}
@@ -414,37 +268,34 @@ func TestArchiverShouldContain(t *testing.T) {
 			return []service.Entry{row(t, "bin/", nil, "")}
 		}, wantErr: expect.ErrNotMet},
 		{name: "a size that differs", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", ptr(6), "")}
+			return []service.Entry{row(t, "README.md", new(int64(6)), "")}
 		}, wantErr: expect.ErrNotMet},
 		{name: "a digest that differs", rows: func(t *testing.T) []service.Entry {
 			return []service.Entry{row(t, "README.md", nil, sum("bye"))}
 		}, wantErr: expect.ErrNotMet},
 		{name: "a size and digest held by one of the matches", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "*", ptr(6), sum("binary"))}
-		}},
-		{name: "the size read, not the size declared", members: []member{{name: "README.md", body: "hello", size: 6}}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", ptr(5), "")}
+			return []service.Entry{row(t, "*", new(int64(6)), sum("binary"))}
 		}},
 		{name: "the last of two entries of one name", members: []member{{name: "README.md", body: "bye"}, {name: "./README.md", body: "hello"}}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", ptr(5), sum("hello"))}
+			return []service.Entry{row(t, "README.md", new(int64(5)), sum("hello"))}
 		}},
 		{name: "not the first of two entries of one name", members: []member{{name: "README.md", body: "hello"}, {name: "README.md", body: "bye"}}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", ptr(5), "")}
+			return []service.Entry{row(t, "README.md", new(int64(5)), "")}
 		}, wantErr: expect.ErrNotMet},
 		{name: "the content read across rows over max_extracted_size", limits: config.Archive{MaxExtractedSize: 10}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/app", ptr(6), ""), row(t, "README.md", ptr(5), "")}
+			return []service.Entry{row(t, "bin/app", new(int64(6)), ""), row(t, "README.md", new(int64(5)), "")}
 		}, wantErr: errTooLarge},
 		{name: "an entry read once for several rows", limits: config.Archive{MaxExtractedSize: 6}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/app", ptr(6), ""), row(t, "bin/*", nil, sum("binary"))}
+			return []service.Entry{row(t, "bin/app", new(int64(6)), ""), row(t, "bin/*", nil, sum("binary"))}
 		}},
 		{name: "a glob alone reads nothing", limits: config.Archive{MaxExtractedSize: 1}, rows: func(t *testing.T) []service.Entry {
 			return []service.Entry{row(t, "*", nil, "")}
 		}},
 		{name: "an entry no row checks is not read", members: []member{{name: "bin/app", readErr: errBoom}, {name: "README.md", body: "hello"}}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/*", nil, ""), row(t, "*.md", ptr(5), "")}
+			return []service.Entry{row(t, "bin/*", nil, ""), row(t, "*.md", new(int64(5)), "")}
 		}},
 		{name: "an entry that fails to read", members: []member{{name: "README.md", readErr: errBoom}}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", ptr(5), "")}
+			return []service.Entry{row(t, "README.md", new(int64(5)), "")}
 		}, wantErr: errBoom},
 	}
 	for _, tc := range tests {
@@ -484,7 +335,7 @@ func TestArchiverShouldContainExactly(t *testing.T) {
 			return []service.Entry{row(t, "bin/*", nil, "")}
 		}, wantErr: expect.ErrNotMet},
 		{name: "an entry whose glob matches but whose size differs", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/*", nil, ""), row(t, "*", ptr(6), "")}
+			return []service.Entry{row(t, "bin/*", nil, ""), row(t, "*", new(int64(6)), "")}
 		}, wantErr: expect.ErrNotMet},
 		{name: "a row matching no entry", rows: func(t *testing.T) []service.Entry {
 			return []service.Entry{row(t, "*", nil, ""), row(t, "*.txt", nil, "")}
@@ -518,7 +369,7 @@ func TestArchiverShouldNotContain(t *testing.T) {
 			return []service.Entry{row(t, "*.txt", nil, ""), row(t, "bin/", nil, "")}
 		}},
 		{name: "a glob matching with a size that differs", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", ptr(1), "")}
+			return []service.Entry{row(t, "README.md", new(int64(1)), "")}
 		}},
 		{name: "a row that matches", rows: func(t *testing.T) []service.Entry {
 			return []service.Entry{row(t, "*.txt", nil, ""), row(t, "bin/*", nil, sum("binary"))}
@@ -549,8 +400,12 @@ func TestArchiverRead(t *testing.T) {
 		limits  config.Archive
 		members []member
 		entry   string
+		// read is how much use reads, all of it when 0; useErr is what use returns after.
+		read    int64
+		useErr  error
 		want    string
 		wantErr error
+		wantMsg string
 	}{
 		{name: "a file entry", entry: "README.md", want: "hello"},
 		{name: "exactly max_extracted_size", limits: config.Archive{MaxExtractedSize: 5}, entry: "README.md", want: "hello"},
@@ -558,12 +413,14 @@ func TestArchiverRead(t *testing.T) {
 		{name: "a missing entry", entry: "absent", wantErr: expect.ErrNotMet},
 		{name: "a directory entry", entry: "bin/", wantErr: expect.ErrNotMet},
 		{name: "a bomb over the limit", limits: config.Archive{MaxExtractedSize: 1 << 10}, members: []member{{name: "bomb", body: zeros}}, entry: "bomb", wantErr: errTooLarge},
-		{name: "a bomb declaring fewer bytes than it holds", limits: config.Archive{MaxExtractedSize: 1 << 10}, members: []member{{name: "bomb", body: zeros, size: 10}}, entry: "bomb", wantErr: errTooLarge},
-		{name: "a declared size over the limit is not trusted", limits: config.Archive{MaxExtractedSize: 5}, members: []member{{name: "small", body: "hello", size: 1 << 40}}, entry: "small", want: "hello"},
+		{name: "a bomb declaring fewer bytes than it holds", limits: config.Archive{MaxExtractedSize: 1 << 10}, members: []member{{name: "bomb", body: zeros}}, entry: "bomb", wantErr: errTooLarge},
 		{name: "an unsafe entry elsewhere", members: []member{{name: "README.md", body: "x"}, {name: "../evil"}}, entry: "README.md", wantErr: errUnsafeEntry},
 		{name: "only the entry is read", members: []member{{name: "a", readErr: errBoom}, {name: "README.md", body: "hello"}, {name: "b", readErr: errBoom}}, entry: "README.md", want: "hello"},
 		{name: "the last of two entries of one name", members: []member{{name: "README.md", body: "bye"}, {name: "./README.md", body: "hello"}}, entry: "README.md", want: "hello"},
-		{name: "an entry that fails to read", members: []member{{name: "README.md", readErr: errBoom}}, entry: "README.md", wantErr: errBoom},
+		{name: "an entry that fails to read", members: []member{{name: "README.md", readErr: errBoom}}, entry: "README.md", wantErr: errBoom, wantMsg: "README.md: boom"},
+		{name: "use may stop before the end", entry: "README.md", read: 2, want: "he"},
+		{name: "use stopping within max_extracted_size of a larger entry", limits: config.Archive{MaxExtractedSize: 4}, entry: "README.md", read: 2, want: "he"},
+		{name: "use failing names the entry", entry: "README.md", useErr: errBoom, wantErr: errBoom, wantMsg: "README.md: boom"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -572,13 +429,19 @@ func TestArchiverRead(t *testing.T) {
 				tc.members = standard
 			}
 			a, path := arrange(t, tc.limits, tc.members...)
+			var got []byte
 
 			// Act
-			got, err := a.Read(t.Context(), path, tc.entry)
+			err := a.Read(t.Context(), path, tc.entry, func(r io.Reader) error {
+				b, err := io.ReadAll(io.LimitReader(r, cmp.Or(tc.read, 1<<30)))
+				got = b
+				return cmp.Or(err, tc.useErr)
+			})
 
 			// Assert
 			if tc.wantErr != nil {
 				require.ErrorIs(t, err, tc.wantErr)
+				assert.ErrorContains(t, err, "archive: "+path+": "+tc.wantMsg)
 				return
 			}
 			require.NoError(t, err)
@@ -627,14 +490,15 @@ func TestArchiverExtract(t *testing.T) {
 func TestArchiverContext(t *testing.T) {
 	tests := []struct {
 		name string
-		// members are given the context's cancel.
+		// members are given the context's cancel, which they may call before the archive is read.
 		members func(cancel context.CancelFunc) []member
-		// cancelled cancels the context before the call.
-		cancelled bool
-		wantMsg   string
+		wantMsg string
 	}{
-		{name: "a context cancelled before the call stops before the first entry", cancelled: true,
-			members: func(context.CancelFunc) []member { return []member{{name: "README.md", readErr: errBoom}} }},
+		{name: "a context cancelled before the call stops before the first entry",
+			members: func(cancel context.CancelFunc) []member {
+				cancel()
+				return []member{{name: "README.md", readErr: errBoom}}
+			}},
 		{name: "a context cancelled during an entry's read stops that read", wantMsg: "a: context canceled",
 			members: func(cancel context.CancelFunc) []member {
 				return []member{{name: "a", body: "x", onRead: cancel}, {name: "README.md", readErr: errBoom}}
@@ -646,12 +510,9 @@ func TestArchiverContext(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			a, path := arrange(t, config.Archive{}, tc.members(cancel)...)
-			if tc.cancelled {
-				cancel()
-			}
 
 			// Act
-			err := a.ShouldContain(ctx, path, []service.Entry{row(t, "*", ptr(1), "")})
+			err := a.ShouldContain(ctx, path, []service.Entry{row(t, "*", new(int64(1)), "")})
 
 			// Assert
 			require.ErrorIs(t, err, context.Canceled)
@@ -661,28 +522,134 @@ func TestArchiverContext(t *testing.T) {
 	}
 }
 
-func TestLimit(t *testing.T) {
+type operation func(ctx context.Context, a *Archiver, path string) error
+
+func TestArchiverCache(t *testing.T) {
+	entry := func(ctx context.Context, a *Archiver, path string) error {
+		return a.ShouldContainEntry(ctx, path, "README.md")
+	}
+	extract := func(name string) operation {
+		return func(ctx context.Context, a *Archiver, path string) error {
+			return a.Extract(ctx, path, name, io.Discard)
+		}
+	}
+	table := func(size *int64) operation {
+		return func(ctx context.Context, a *Archiver, path string) error {
+			return a.ShouldContain(ctx, path, []service.Entry{row(t, "*.md", size, "")})
+		}
+	}
+	cancelled := func(op operation) operation {
+		return func(ctx context.Context, a *Archiver, path string) error {
+			ctx, cancel := context.WithCancel(ctx)
+			cancel()
+			return op(ctx, a, path)
+		}
+	}
+	resized := func(t *testing.T, path string) {
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(path, []byte("FAKE!"), 0o600))
+		require.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
+	}
+	touched := func(t *testing.T, path string) {
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		require.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime().Add(time.Hour)))
+	}
+	unsafe := []member{{name: "README.md", body: "x"}, {name: "../evil"}}
 	tests := []struct {
-		name      string
-		limit     int64
-		cancelled bool
-		want      string
+		name          string
+		limits        config.Archive
+		format        fake
+		first, second operation
+		// change, when set, changes the file between the two operations.
+		change    func(t *testing.T, path string)
+		wantWalks int
 		wantErr   error
 	}{
-		{name: "within the budget", limit: 5, want: "hello"},
-		{name: "over the budget", limit: 4, wantErr: errTooLarge},
-		{name: "no budget", want: "hello"},
-		{name: "a context done stops the read", limit: 5, cancelled: true, wantErr: context.Canceled},
-		{name: "a context done stops the read without a budget", cancelled: true, wantErr: context.Canceled},
+		{name: "an entry sentence reuses the check", first: entry, second: entry},
+		{name: "a table of names reuses the check", first: entry, second: table(nil)},
+		{name: "a table checking content walks again", first: entry, second: table(new(int64(5))), wantWalks: 1},
+		{name: "Read reuses the check and walks once, to the entry", first: entry, second: extract("README.md"), wantWalks: 1},
+		{name: "Read's own check is reused", first: extract("README.md"), second: extract("README.md"), wantWalks: 1},
+		{name: "a missing entry is known without a walk", first: entry, second: extract("absent"), wantErr: expect.ErrNotMet},
+		{name: "an unsafe archive stays refused without a walk", format: fake{members: unsafe}, first: entry, second: extract("README.md"), wantErr: errUnsafeEntry},
+		{name: "too many entries stay refused without a walk", limits: config.Archive{MaxEntries: 2}, first: entry, second: entry, wantErr: errTooManyEntries},
+		{name: "an archive inflating past the budget stays refused", limits: config.Archive{MaxExtractedSize: 4}, format: fake{inflated: "hello"}, first: entry, second: entry, wantErr: errTooLarge},
+		{
+			name: "a reused check still counts toward the budget", limits: config.Archive{MaxExtractedSize: 14}, format: fake{inflated: "hello"},
+			first: entry, second: extract("README.md"), wantWalks: 1, wantErr: errTooLarge,
+		},
+		{name: "a reused check within the budget", limits: config.Archive{MaxExtractedSize: 15}, format: fake{inflated: "hello"}, first: entry, second: extract("README.md"), wantWalks: 1},
+		{name: "a file of another size is checked again", first: entry, change: resized, second: entry, wantWalks: 1},
+		{name: "a file of another mtime is checked again", first: entry, change: touched, second: entry, wantWalks: 1},
+		{name: "a walk that failed otherwise is walked again", format: fake{walkErr: errBoom}, first: entry, second: entry, wantWalks: 1, wantErr: errBoom},
+		{name: "a check the context stopped is walked again", first: cancelled(entry), second: entry, wantWalks: 1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			if tc.cancelled {
-				cancel()
+			walks := 0
+			tc.format.name, tc.format.magic, tc.format.walks = "fake", "FAKE", &walks
+			if tc.format.members == nil {
+				tc.format.members = standard
 			}
+			a, path := New(tc.limits, tc.format), writeFile(t, "FAKE")
+			_ = tc.first(t.Context(), a, path)
+			if tc.change != nil {
+				tc.change(t, path)
+			}
+			walks = 0
+
+			// Act
+			err := tc.second(t.Context(), a, path)
+
+			// Assert
+			assert.Equal(t, tc.wantWalks, walks)
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				assert.True(t, strings.HasPrefix(err.Error(), "archive: "+path+": "), err.Error())
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestArchiverCacheIsPerArchiver(t *testing.T) {
+	// Arrange
+	walks := 0
+	format := fake{name: "fake", magic: "FAKE", members: standard, walks: &walks}
+	path := writeFile(t, "FAKE")
+	require.NoError(t, New(config.Archive{}, format).ShouldContainEntry(t.Context(), path, "README.md"))
+	walks = 0
+
+	// Act
+	err := New(config.Archive{}, format).ShouldContainEntry(t.Context(), path, "README.md")
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, 1, walks)
+}
+
+func TestLimit(t *testing.T) {
+	tests := []struct {
+		name    string
+		limit   int64
+		ctx     func(t *testing.T) context.Context
+		want    string
+		wantErr error
+	}{
+		{name: "within the budget", limit: 5, ctx: running, want: "hello"},
+		{name: "over the budget", limit: 4, ctx: running, wantErr: errTooLarge},
+		{name: "no budget", ctx: running, want: "hello"},
+		{name: "a context done stops the read", limit: 5, ctx: done, wantErr: context.Canceled},
+		{name: "a context done stops the read without a budget", ctx: done, wantErr: context.Canceled},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			ctx := tc.ctx(t)
 
 			// Act
 			got, err := io.ReadAll(Limit(ctx, strings.NewReader("hello"), NewBudget(tc.limit)))
@@ -696,4 +663,12 @@ func TestLimit(t *testing.T) {
 			assert.Equal(t, tc.want, string(got))
 		})
 	}
+}
+
+func running(t *testing.T) context.Context { return t.Context() }
+
+func done(t *testing.T) context.Context {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	return ctx
 }

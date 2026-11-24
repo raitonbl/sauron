@@ -9,10 +9,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
-// NewFxOptions provides the runtime.Types of the configuration, the Catalog of every
-// Source added with AsSource, Sauron's own included, and the Initializer that binds
-// it in each scenario. The plugins' Source comes from plugin.NewFxOptions, which a
-// graph adds beside it.
 func NewFxOptions() fx.Option {
 	return fx.Options(
 		builtin.NewFxOptions(),
@@ -26,12 +22,10 @@ func NewFxOptions() fx.Option {
 	)
 }
 
-// newTypes are the built-in placeholder types, a {status} taking only service.Statuses,
-// and the configuration's custom types.
 func newTypes(cfg config.Configuration) (runtime.Types, error) {
-	statuses := make([]any, len(service.Statuses))
-	for i, s := range service.Statuses {
-		statuses[i] = string(s)
+	statuses := make([]any, 0, len(service.Statuses))
+	for _, s := range enumOf(service.Statuses) {
+		statuses = append(statuses, s)
 	}
 	return runtime.NewTypes(
 		cfg.Types, runtime.WithCheck("status", checkStatus, map[string]any{"enum": statuses}),
@@ -41,5 +35,5 @@ func newTypes(cfg config.Configuration) (runtime.Types, error) {
 func checkStatus(v any) error {
 	s, _ := v.(string)
 	_, err := service.ParseStatus(s)
-	return err //nolint:wrapcheck // the binder names the value
+	return err
 }

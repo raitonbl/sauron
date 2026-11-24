@@ -4,12 +4,14 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
-	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
@@ -19,9 +21,8 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
 
-const caFile = "/etc/ca.pem"
-
 func TestNewHTTPClient(t *testing.T) {
+	absent := filepath.Join(t.TempDir(), "absent.pem")
 	transport := &http.Transport{}
 	var seen http.RoundTripper
 	tests := []struct {
@@ -29,7 +30,8 @@ func TestNewHTTPClient(t *testing.T) {
 		cfg           config.Configuration
 		options       []func(*http.Client)
 		wantTransport func(t *testing.T, got http.RoundTripper)
-		wantErr       string
+		wantErr       error
+		wantMsg       string
 	}{
 		{
 			name: "a base transport without options",
@@ -48,8 +50,9 @@ func TestNewHTTPClient(t *testing.T) {
 		},
 		{
 			name:    "a CA file that is not there",
-			cfg:     config.Configuration{HTTP: config.HTTP{TLS: config.TLS{CAFile: "/absent.pem"}}},
-			wantErr: "http: tls.ca_file: open /absent.pem: file does not exist",
+			cfg:     config.Configuration{HTTP: config.HTTP{TLS: config.TLS{CAFile: absent}}},
+			wantErr: fs.ErrNotExist,
+			wantMsg: "http: tls.ca_file: open " + absent,
 		},
 	}
 	for _, tt := range tests {
@@ -58,17 +61,17 @@ func TestNewHTTPClient(t *testing.T) {
 			in := struct {
 				fx.In
 				Config  config.Configuration
-				Fs      afero.Fs
 				Logger  *zap.Logger
 				Options []func(*http.Client) `group:"http.client"`
-			}{Config: tt.cfg, Fs: afero.NewMemMapFs(), Logger: zap.NewNop(), Options: tt.options}
+			}{Config: tt.cfg, Logger: zap.NewNop(), Options: tt.options}
 
 			// Act
 			c, err := newHTTPClient(in)
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.EqualError(t, err, tt.wantErr)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)
@@ -82,34 +85,35 @@ func TestNewTransportTLS(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") }))
 	t.Cleanup(server.Close)
 	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	dir := t.TempDir()
+	caFile, empty := filepath.Join(dir, "ca.pem"), filepath.Join(dir, "empty.pem")
+	require.NoError(t, os.WriteFile(caFile, certificate, 0o600))
+	require.NoError(t, os.WriteFile(empty, nil, 0o600))
 	tests := []struct {
 		name     string
 		tls      config.TLS
-		wantErr  string
+		wantMsg  string
 		wantWarn bool
 	}{
-		{name: "an untrusted server", wantErr: "certificate"},
+		{name: "an untrusted server", wantMsg: "certificate"},
 		{name: "a server trusted through ca_file", tls: config.TLS{CAFile: caFile}},
 		{name: "insecure, with a warning", tls: config.TLS{InsecureSkipVerify: true}, wantWarn: true},
-		{name: "a CA file that holds no certificate", tls: config.TLS{CAFile: "/etc/empty.pem"}, wantErr: `http: tls.ca_file "/etc/empty.pem": holds no PEM certificate`},
+		{name: "a CA file that holds no certificate", tls: config.TLS{CAFile: empty}, wantMsg: `http: tls.ca_file "` + empty + `": holds no PEM certificate`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			fs := afero.NewMemMapFs()
-			require.NoError(t, afero.WriteFile(fs, caFile, certificate, 0o600))
-			require.NoError(t, afero.WriteFile(fs, "/etc/empty.pem", nil, 0o600))
 			core, logs := observer.New(zap.WarnLevel)
 
 			// Act
-			transport, err := newTransport(config.HTTP{TLS: tt.tls}, fs, zap.New(core))
+			transport, err := newTransport(config.HTTP{TLS: tt.tls}, zap.New(core))
 			if err == nil {
 				err = get(t, transport, server.URL)
 			}
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
 			} else {
 				assert.NoError(t, err)
 			}
@@ -181,7 +185,7 @@ func TestNewTransportProxy(t *testing.T) {
 			require.NoError(t, err)
 
 			// Act
-			transport, err := newTransport(config.HTTP{Proxy: tt.proxy}, afero.NewMemMapFs(), zap.NewNop())
+			transport, err := newTransport(config.HTTP{Proxy: tt.proxy}, zap.NewNop())
 			require.NoError(t, err)
 			via, err := transport.Proxy(req)
 
@@ -213,7 +217,7 @@ func get(t *testing.T, transport http.RoundTripper, url string) error {
 	require.NoError(t, err)
 	res, err := (&http.Client{Transport: transport}).Do(req)
 	if err != nil {
-		return err //nolint:wrapcheck // the test reads it as it is
+		return err
 	}
 	defer func() { _ = res.Body.Close() }()
 	assert.Equal(t, http.StatusOK, res.StatusCode)

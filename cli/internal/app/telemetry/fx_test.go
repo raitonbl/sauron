@@ -15,10 +15,10 @@ func TestNewFxOptions(t *testing.T) {
 	tests := []struct {
 		name    string
 		level   string
-		wantErr string
+		wantMsg string
 	}{
 		{name: "provides the logger, the tracer and an http.client option", level: "error"},
-		{name: "fails the graph on a bad level", level: "loud", wantErr: "telemetry: log level"},
+		{name: "fails the graph on a bad level", level: "loud", wantMsg: "telemetry: log level"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -39,8 +39,8 @@ func TestNewFxOptions(t *testing.T) {
 			err := app.Err()
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)

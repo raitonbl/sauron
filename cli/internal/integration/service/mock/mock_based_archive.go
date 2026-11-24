@@ -9,7 +9,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
-// MockBasedArchive is the testify mock of service.Archive.
 type MockBasedArchive struct {
 	mock.Mock
 }

@@ -1,24 +1,11 @@
 package expect
 
 import (
-	"context"
 	"testing"
-	"testing/synctest"
 	"time"
 
-	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
-
-// inBubble runs f on a fake clock, with a ctx that ends after a minute, so watches
-// finish at once.
-func inBubble(t *testing.T, f func(t *testing.T, ctx context.Context)) {
-	t.Helper()
-	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-		defer cancel()
-		f(t, ctx)
-	})
-}
 
 func TestBoundCheck(t *testing.T) {
 	tests := []struct {
@@ -43,7 +30,7 @@ func TestBoundCheck(t *testing.T) {
 			err := b.check("job build", tt.took, 5*time.Minute)
 
 			// Assert
-			assert.ErrorIs(t, err, tt.wantErr)
+			require.ErrorIs(t, err, tt.wantErr)
 		})
 	}
 }

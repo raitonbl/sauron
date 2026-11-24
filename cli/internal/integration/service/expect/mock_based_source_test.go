@@ -2,6 +2,7 @@ package expect
 
 import (
 	"context"
+	"io"
 
 	"github.com/stretchr/testify/mock"
 
@@ -10,7 +11,8 @@ import (
 
 // MockBasedSource is a testify mock of a Source with int64 IDs. Match may return a
 // func(ref, name string) bool, called for every job, and Jobs a func() []Job, called
-// on every read.
+// on every read. Log writes the string it returns to w, or calls the func(io.Writer)
+// error it returns.
 type MockBasedSource struct {
 	mock.Mock
 }
@@ -30,9 +32,15 @@ func (m *MockBasedSource) Jobs(ctx context.Context, run int64, withStart bool) (
 	return jobs, args.Error(1)
 }
 
-func (m *MockBasedSource) Log(ctx context.Context, run int64, job Job) (string, error) {
-	args := m.Called(ctx, run, job)
-	return args.String(0), args.Error(1)
+func (m *MockBasedSource) Log(ctx context.Context, run int64, job Job, w io.Writer) error {
+	args := m.Called(ctx, run, job, w)
+	if f, ok := args.Get(0).(func(io.Writer) error); ok {
+		return f(w)
+	}
+	if _, err := io.WriteString(w, args.String(0)); err != nil {
+		return err
+	}
+	return args.Error(1)
 }
 
 func (m *MockBasedSource) Match(ref, name string) bool {

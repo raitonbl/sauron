@@ -5,40 +5,24 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/mock"
-	"go.opentelemetry.io/otel/trace"
-	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
-	"go.uber.org/zap"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
 	"github.com/delfimarime/sauron/plugin-sdk/extension"
 )
 
-// graph is what the base graph gives the plugins, with cfg, and opts.
-func graph(cfg config.Configuration, opts ...fx.Option) fx.Option {
-	return fx.Options(
-		fx.NopLogger,
-		fx.Supply(cfg, zap.NewNop()),
-		fx.Supply(fx.Annotate(noop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
-		fx.Provide(func() telemetry.Relay { return nil }),
-		NewFxOptions(),
-		fx.Options(opts...),
-	)
-}
-
 // TestWithConfigure checks that only a graph built with WithConfigure sends the
 // plugins their settings, once each, and that every launched plugin stops with the
-// application either way. The configuring graph has nothing else that needs the
-// GrpcRegistry, as run's, so WithConfigure alone must build it.
+// application either way. The configureOnStart graph has nothing else that needs the
+// grpcRegistry, as run's, so WithConfigure alone must build it.
 func TestWithConfigure(t *testing.T) {
 	tests := []struct {
 		name          string
 		opts          []fx.Option
 		wantConfigure bool
 	}{
-		{name: "a graph that only reads the sentences", opts: []fx.Option{fx.Invoke(func(*GrpcRegistry) {})}},
+		{name: "a graph that only reads the sentences", opts: []fx.Option{fx.Invoke(func(*grpcRegistry) {})}},
 		{name: "a graph that configures", opts: []fx.Option{WithConfigure()}, wantConfigure: true},
 	}
 	for _, tt := range tests {
@@ -61,7 +45,7 @@ func TestWithConfigure(t *testing.T) {
 			app := fxtest.New(t,
 				graph(config.Configuration{Home: home, Plugins: plugins}, tt.opts...),
 				fx.Decorate(func(launcher) launcher {
-					return func(name, _ string) ExtensionFactory { return factories[name] }
+					return func(name, _ string) extensionFactory { return factories[name] }
 				}),
 			)
 

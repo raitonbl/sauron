@@ -14,7 +14,6 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
-// The JSON Schema types a custom type may have.
 const (
 	TypeString  = "string"
 	TypeInteger = "integer"
@@ -22,25 +21,20 @@ const (
 	TypeBoolean = "boolean"
 )
 
-// Type is a custom placeholder type, spec.types.<name>: a JSON Schema of one simple
-// type, which a plugin's sentence names as {<name>}. Its value is written as the
-// built-in placeholder of its type, and its Checker checks it before the step runs.
 type Type struct {
-	Type             string   `mapstructure:"type"`
-	Enum             []any    `mapstructure:"enum"`
-	Pattern          string   `mapstructure:"pattern"`
-	Minimum          *float64 `mapstructure:"minimum"`
-	Maximum          *float64 `mapstructure:"maximum"`
-	ExclusiveMinimum *float64 `mapstructure:"exclusiveMinimum"`
-	ExclusiveMaximum *float64 `mapstructure:"exclusiveMaximum"`
-	MinLength        *int     `mapstructure:"minLength"`
-	MaxLength        *int     `mapstructure:"maxLength"`
-	// Format and Description annotate the type; Format is not checked.
-	Format      string `mapstructure:"format"`
-	Description string `mapstructure:"description"`
-	Examples    []any  `mapstructure:"examples"`
-	// Unknown holds the keywords a custom type does not have, which validation rejects.
-	Unknown map[string]any `mapstructure:",remain"`
+	Type             string         `mapstructure:"type"`
+	Enum             []any          `mapstructure:"enum"`
+	Pattern          string         `mapstructure:"pattern"`
+	Minimum          *float64       `mapstructure:"minimum"`
+	Maximum          *float64       `mapstructure:"maximum"`
+	ExclusiveMinimum *float64       `mapstructure:"exclusiveMinimum"`
+	ExclusiveMaximum *float64       `mapstructure:"exclusiveMaximum"`
+	MinLength        *int           `mapstructure:"minLength"`
+	MaxLength        *int           `mapstructure:"maxLength"`
+	Format           string         `mapstructure:"format"`
+	Description      string         `mapstructure:"description"`
+	Examples         []any          `mapstructure:"examples"`
+	Unknown          map[string]any `mapstructure:",remain"`
 }
 
 func (c Configuration) validateTypes() error {
@@ -82,7 +76,6 @@ func (t Type) compile() (*regexp.Regexp, error) {
 	return re, nil
 }
 
-// validateKeywords rejects the keywords no custom type has, and those its type has not.
 func (t Type) validateKeywords() error {
 	var errs []error
 	if unknown := slices.Sorted(maps.Keys(t.Unknown)); len(unknown) > 0 {
@@ -102,7 +95,6 @@ func (t Type) validateKeywords() error {
 	return errors.Join(errs...)
 }
 
-// inapplicable reports the keywords set, which apply only to what.
 func inapplicable(what string, set map[string]bool) error {
 	var keywords []string
 	for _, k := range slices.Sorted(maps.Keys(set)) {
@@ -120,8 +112,6 @@ func inapplicable(what string, set map[string]bool) error {
 	}
 }
 
-// validateBounds rejects lengths and bounds that leave no value, and bounds that are not
-// finite numbers.
 func (t Type) validateBounds() error {
 	var errs []error
 	for _, l := range []struct {
@@ -148,7 +138,6 @@ func (t Type) validateBounds() error {
 	return errors.Join(errs...)
 }
 
-// bound is a numeric keyword that is set.
 type bound struct {
 	name      string
 	value     float64
@@ -172,7 +161,6 @@ func (t Type) bounds() []bound {
 	return out
 }
 
-// validateRange rejects bounds between which no value of the type lies.
 func (t Type) validateRange() error {
 	lower := tighter(t.Minimum, t.ExclusiveMinimum, "minimum", "exclusiveMinimum", func(a, b float64) bool { return a > b })
 	upper := tighter(t.Maximum, t.ExclusiveMaximum, "maximum", "exclusiveMaximum", func(a, b float64) bool { return a < b })
@@ -218,7 +206,6 @@ func highestInteger(b bound) float64 {
 	return n
 }
 
-// validateEnum rejects an enum value of another type or one the type's constraints refuse.
 func (t Type) validateEnum(re *regexp.Regexp) error {
 	if t.Enum != nil && len(t.Enum) == 0 {
 		return errors.New("enum is empty: it leaves no value")
@@ -247,10 +234,7 @@ func (t Type) validateExamples(re *regexp.Regexp) error {
 	return nil
 }
 
-// Checker returns the check of a value of the type, a type validation accepts, with its
-// pattern compiled once. The check tells why v is not a value of the type, if it is not:
-// a string for a string, an int64, an int or a whole float64 for an integer, any of those
-// or a float64 for a number, a bool for a boolean, within the type's enum and constraints.
+// Checker compiles the pattern once, so the check can run for every value.
 func (t Type) Checker() func(any) error {
 	var re *regexp.Regexp
 	if t.Pattern != "" {
@@ -266,15 +250,13 @@ func (t Type) check(v any, re *regexp.Regexp) error {
 	}
 	if t.Enum != nil && !slices.ContainsFunc(t.Enum, func(e any) bool {
 		en, err := t.normalize(e)
-		return err == nil && equal(en, n)
+		return err == nil && equalNormalized(en, n)
 	}) {
 		return fmt.Errorf("not one of %s", t.enumText())
 	}
 	return t.checkConstraints(n, re)
 }
 
-// checkConstraints checks n, a value normalize returned, against the type's lengths,
-// pattern and bounds.
 func (t Type) checkConstraints(n any, re *regexp.Regexp) error {
 	switch n := n.(type) {
 	case string:
@@ -286,8 +268,7 @@ func (t Type) checkConstraints(n any, re *regexp.Regexp) error {
 	}
 }
 
-// equal compares two values normalize returned.
-func equal(a, b any) bool {
+func equalNormalized(a, b any) bool {
 	if x, ok := a.(*big.Float); ok {
 		y, ok := b.(*big.Float)
 		return ok && x.Cmp(y) == 0

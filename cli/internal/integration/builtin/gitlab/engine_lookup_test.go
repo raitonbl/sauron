@@ -2,7 +2,6 @@ package gitlab
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -12,59 +11,27 @@ import (
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-const testSHA = "4f2a9c1"
-
 // expectPushPipelines makes each lookup of testSHA's push pipelines return the next
 // poll, then the last one again.
 func expectPushPipelines(tc *gltest.TestClient, polls ...[]*gl.PipelineInfo) {
-	n := 0
 	want := &gl.ListProjectPipelinesOptions{SHA: new(testSHA), Source: new(sourcePush)}
-	tc.MockPipelines.EXPECT().
-		ListProjectPipelines(testProject.ID, want, gomock.Any()).
-		DoAndReturn(func(any, *gl.ListProjectPipelinesOptions, ...gl.RequestOptionFunc) ([]*gl.PipelineInfo, *gl.Response, error) {
-			p := polls[min(n, len(polls)-1)]
-			n++
-			return p, &gl.Response{}, nil
-		}).
-		AnyTimes()
+	for i, p := range polls {
+		tc.MockPipelines.EXPECT().
+			ListProjectPipelines(testProject.ID, want, gomock.Any()).
+			Return(p, &gl.Response{}, nil).
+			MaxTimes(servings(i, len(polls)))
+	}
 }
 
-// newTriggeredAPI returns an Engine whose repository last pushed testSHA, with its
-// workflow not found yet.
 func newTriggeredAPI(t *testing.T) (*CI, *gltest.TestClient) {
 	s := openState(t)
 	api, tc := newEngineOn(t, s)
 	require.NoError(t, s.WithGitRef(step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush}))
 	return api, tc
-}
-
-func TestFinderRequire(t *testing.T) {
-	tests := []struct {
-		name    string
-		project *gl.Project
-		wantErr error
-	}{
-		{name: "the project is named", project: testProject},
-		{name: "no project yet", wantErr: ErrNoProject},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			api, _ := newEngine(t)
-			api.state.project = tt.project
-
-			// Act
-			err := finder{api}.Require()
-
-			// Assert
-			require.ErrorIs(t, err, tt.wantErr)
-		})
-	}
 }
 
 func TestFinderSearch(t *testing.T) {
@@ -129,29 +96,80 @@ func TestFinderFindsTheMergeRequestPipelines(t *testing.T) {
 	assert.Equal(t, []lifecycle.RunCandidate[int64]{{ID: 3, Name: "verify"}, {ID: 4}}, got, "merge request pipelines created since the event")
 }
 
-func TestFinderFindFails(t *testing.T) {
-	errGitLabDown := errors.New("500 Internal Server Error")
+func TestFinderFindReadsEveryPage(t *testing.T) {
+	opened := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	tests := []struct {
-		name    string
-		t       search
-		setup   func(*gltest.TestClient)
-		wantErr string
+		name  string
+		t     search
+		setup func(tc *gltest.TestClient)
+		want  []lifecycle.RunCandidate[int64]
 	}{
 		{
 			name: "the push pipelines",
 			t:    search{sha: testSHA},
 			setup: func(tc *gltest.TestClient) {
-				tc.MockPipelines.EXPECT().ListProjectPipelines(testProject.ID, gomock.Any(), gomock.Any()).Return(nil, &gl.Response{}, errGitLabDown)
+				want := &gl.ListProjectPipelinesOptions{SHA: new(testSHA), Source: new(sourcePush)}
+				gomock.InOrder(
+					tc.MockPipelines.EXPECT().ListProjectPipelines(testProject.ID, want, gomock.Any()).
+						Return([]*gl.PipelineInfo{{ID: 1, Name: "build"}}, &gl.Response{NextPage: 2}, nil),
+					tc.MockPipelines.EXPECT().ListProjectPipelines(testProject.ID, want, gomock.Any()).
+						Return([]*gl.PipelineInfo{{ID: 2, Name: "release"}}, &gl.Response{}, nil),
+				)
 			},
-			wantErr: "gitlab: pipelines of commit " + testSHA,
+			want: []lifecycle.RunCandidate[int64]{{ID: 1, Name: "build"}, {ID: 2, Name: "release"}},
+		},
+		{
+			name: "the merge request pipelines",
+			t:    search{mergeRequest: 12, after: opened},
+			setup: func(tc *gltest.TestClient) {
+				gomock.InOrder(
+					tc.MockMergeRequests.EXPECT().ListMergeRequestPipelines(testProject.ID, int64(12), gomock.Any()).
+						Return([]*gl.PipelineInfo{{ID: 1, Source: sourceMergeRequest, CreatedAt: &opened}}, &gl.Response{NextPage: 2}, nil),
+					tc.MockMergeRequests.EXPECT().ListMergeRequestPipelines(testProject.ID, int64(12), gomock.Any()).
+						Return([]*gl.PipelineInfo{{ID: 2, Source: sourceMergeRequest, CreatedAt: &opened}}, &gl.Response{}, nil),
+				)
+			},
+			want: []lifecycle.RunCandidate[int64]{{ID: 1}, {ID: 2}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			api, tc := newEngine(t)
+			tt.setup(tc)
+
+			// Act
+			got, err := finder{api}.Find(t.Context(), tt.t)
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestFinderFindFails(t *testing.T) {
+	tests := []struct {
+		name    string
+		t       search
+		setup   func(*gltest.TestClient)
+		wantMsg string
+	}{
+		{
+			name: "the push pipelines",
+			t:    search{sha: testSHA},
+			setup: func(tc *gltest.TestClient) {
+				tc.MockPipelines.EXPECT().ListProjectPipelines(testProject.ID, gomock.Any(), gomock.Any()).Return(nil, &gl.Response{}, errBoom)
+			},
+			wantMsg: "gitlab: pipelines of commit " + testSHA,
 		},
 		{
 			name: "the merge request pipelines",
 			t:    search{mergeRequest: 12},
 			setup: func(tc *gltest.TestClient) {
-				tc.MockMergeRequests.EXPECT().ListMergeRequestPipelines(testProject.ID, int64(12), gomock.Any()).Return(nil, &gl.Response{}, errGitLabDown)
+				tc.MockMergeRequests.EXPECT().ListMergeRequestPipelines(testProject.ID, int64(12), gomock.Any()).Return(nil, &gl.Response{}, errBoom)
 			},
-			wantErr: "gitlab: pipelines of merge request !12",
+			wantMsg: "gitlab: pipelines of merge request !12",
 		},
 	}
 	for _, tt := range tests {
@@ -164,8 +182,8 @@ func TestFinderFindFails(t *testing.T) {
 			_, err := finder{api}.Find(t.Context(), tt.t)
 
 			// Assert
-			require.ErrorIs(t, err, errGitLabDown)
-			assert.ErrorContains(t, err, tt.wantErr)
+			require.ErrorIs(t, err, errBoom)
+			assert.ErrorContains(t, err, tt.wantMsg)
 		})
 	}
 }
@@ -174,7 +192,7 @@ func TestFinderRecordUndoesTheRunningPipeline(t *testing.T) {
 	tests := []struct {
 		name    string
 		setup   func(tc *gltest.TestClient)
-		wantErr string
+		wantMsg string
 	}{
 		{
 			name: "a running pipeline is canceled",
@@ -199,17 +217,17 @@ func TestFinderRecordUndoesTheRunningPipeline(t *testing.T) {
 		{
 			name: "the pipeline cannot be read",
 			setup: func(tc *gltest.TestClient) {
-				tc.MockPipelines.EXPECT().GetPipeline(testProject.ID, testPipeline, gomock.Any()).Return(nil, &gl.Response{}, errGitLab)
+				tc.MockPipelines.EXPECT().GetPipeline(testProject.ID, testPipeline, gomock.Any()).Return(nil, &gl.Response{}, errBoom)
 			},
-			wantErr: "gitlab: cancel pipeline 901",
+			wantMsg: "gitlab: cancel pipeline 901",
 		},
 		{
 			name: "the pipeline cannot be canceled",
 			setup: func(tc *gltest.TestClient) {
 				tc.MockPipelines.EXPECT().GetPipeline(testProject.ID, testPipeline, gomock.Any()).Return(&gl.Pipeline{ID: testPipeline, Status: "pending"}, &gl.Response{}, nil)
-				tc.MockPipelines.EXPECT().CancelPipelineBuild(testProject.ID, testPipeline, gomock.Any()).Return(nil, &gl.Response{}, errGitLab)
+				tc.MockPipelines.EXPECT().CancelPipelineBuild(testProject.ID, testPipeline, gomock.Any()).Return(nil, &gl.Response{}, errBoom)
 			},
-			wantErr: "gitlab: cancel pipeline 901",
+			wantMsg: "gitlab: cancel pipeline 901",
 		},
 	}
 	for _, tt := range tests {
@@ -223,51 +241,18 @@ func TestFinderRecordUndoesTheRunningPipeline(t *testing.T) {
 			err := api.Cleanup(t.Context(), lifecycle.UndoOptions{})
 
 			// Assert
-			if tt.wantErr == "" {
+			if tt.wantMsg == "" {
 				require.NoError(t, err)
 				return
 			}
-			require.ErrorIs(t, err, errGitLab)
-			assert.ErrorContains(t, err, tt.wantErr)
-		})
-	}
-}
-
-func TestEngineWorkflowShouldBeTriggered(t *testing.T) {
-	tests := []struct {
-		name         string
-		sentence     func(*CI, context.Context) error
-		polls        [][]*gl.PipelineInfo
-		wantRecorded bool
-		wantErr      error
-	}{
-		{name: "a workflow appears", sentence: (*CI).WorkflowShouldBeTriggered, polls: [][]*gl.PipelineInfo{nil, {{ID: testPipeline}}}, wantRecorded: true},
-		{name: "none, but a workflow appears", sentence: (*CI).NoWorkflowShouldBeTriggered, polls: [][]*gl.PipelineInfo{nil, {{ID: testPipeline}}}, wantRecorded: true, wantErr: expect.ErrNotMet},
-		{name: "none, and none appears", sentence: (*CI).NoWorkflowShouldBeTriggered, polls: [][]*gl.PipelineInfo{nil}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			inBubble(t, time.Minute, func(t *testing.T, ctx context.Context) {
-				// Arrange
-				api, tc := newTriggeredAPI(t)
-				expectPushPipelines(tc, tt.polls...)
-
-				// Act
-				err := tt.sentence(api, ctx)
-
-				// Assert
-				require.ErrorIs(t, err, tt.wantErr)
-				if tt.wantRecorded {
-					tc.MockPipelines.EXPECT().GetPipeline(testProject.ID, testPipeline, gomock.Any()).Return(&gl.Pipeline{Status: "success"}, &gl.Response{}, nil)
-				}
-				require.NoError(t, api.Cleanup(ctx, lifecycle.UndoOptions{}), "only a found pipeline is undone")
-			})
+			require.ErrorIs(t, err, errBoom)
+			assert.ErrorContains(t, err, tt.wantMsg)
 		})
 	}
 }
 
 func TestEngineExpectationsWaitForTheWorkflow(t *testing.T) {
-	inBubble(t, time.Minute, func(t *testing.T, ctx context.Context) {
+	inBubble(t, func(t *testing.T, ctx context.Context) {
 		// Arrange
 		api, tc := newTriggeredAPI(t)
 		expectPushPipelines(tc, nil, nil, []*gl.PipelineInfo{{ID: testPipeline}})

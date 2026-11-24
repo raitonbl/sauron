@@ -18,9 +18,7 @@ var (
 	typeOfGodogDocString = reflect.TypeFor[*godog.DocString]()
 )
 
-// stepType is the type of the step functions godog is given for d: the context, one
-// string per placeholder, then the block, returning (context.Context, error). godog
-// converts nothing for it.
+// godog converts nothing for it: the context, one string per placeholder, then the block.
 func stepType(d Declaration) reflect.Type {
 	in := []reflect.Type{typeOfContext}
 	for range d.Parameters {
@@ -35,9 +33,6 @@ func stepType(d Declaration) reflect.Type {
 	return reflect.FuncOf(in, []reflect.Type{typeOfContext, typeOfError}, false)
 }
 
-// values converts what godog passed to a step function of stepType, after the context:
-// each placeholder's value, then the block as a step.Table or a step.DocString,
-// filled with resolve when it is not nil.
 func values(ctx context.Context, d Declaration, args []reflect.Value, resolve Resolver) ([]any, error) {
 	captures := make([]string, len(d.Parameters))
 	for i := range d.Parameters {
@@ -50,10 +45,10 @@ func values(ctx context.Context, d Declaration, args []reflect.Value, resolve Re
 	case expression.DocStringBlock:
 		block = docStringOf(args[len(d.Parameters)].Interface().(*godog.DocString))
 	}
-	return d.Values(ctx, captures, block, resolve)
+	return d.values(ctx, captures, block, resolve)
 }
 
-// tableOf is t as a step.Table, its first row as the header.
+// The first row is the header.
 func tableOf(t *godog.Table) step.Table {
 	var out step.Table
 	if t == nil {
@@ -73,7 +68,6 @@ func tableOf(t *godog.Table) step.Table {
 	return out
 }
 
-// docStringOf is d as a step.DocString.
 func docStringOf(d *godog.DocString) step.DocString {
 	if d == nil {
 		return step.DocString{}

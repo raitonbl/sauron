@@ -93,7 +93,7 @@ func TestData(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			s := NewState()
-			require.NoError(t, s.Open())
+			s.Open()
 			tt.writes(s)
 			s.Seal()
 
@@ -128,7 +128,6 @@ func TestDynamicValues(t *testing.T) {
 	}
 }
 
-// TestDynamicValueDescriptionsAreUsed checks every description names a path the data has.
 func TestDynamicValueDescriptionsAreUsed(t *testing.T) {
 	// Arrange
 	paths := map[string]bool{}

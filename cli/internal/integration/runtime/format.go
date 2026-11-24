@@ -9,10 +9,8 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-// Format writes a placeholder's value, as step.Value takes it, in the notation, so that
-// it converts back to the same value where a parameter of its type expects it. A list
-// is written with its items separated by commas.
-func Format(v any) (string, error) {
+// The result converts back to the same value where a parameter of its type expects it.
+func format(v any) (string, error) {
 	v, err := step.Value(v)
 	if err != nil {
 		return "", err
@@ -38,7 +36,7 @@ func Format(v any) (string, error) {
 	rv := reflect.ValueOf(v)
 	items := make([]string, rv.Len())
 	for i := range items {
-		if items[i], err = Format(rv.Index(i).Interface()); err != nil {
+		if items[i], err = format(rv.Index(i).Interface()); err != nil {
 			return "", err
 		}
 	}

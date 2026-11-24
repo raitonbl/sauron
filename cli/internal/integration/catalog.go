@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -17,7 +16,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
-// sourceCore is the Source of Sauron's own sentences.
 const sourceCore = "core"
 
 // Catalog is every sentence a scenario may use, from every Source, read once the
@@ -38,7 +36,6 @@ type Catalog interface {
 
 type catalog struct {
 	definitions []Definition
-	matchers    []*regexp.Regexp
 }
 
 // newCatalog reads every source once the application starts: the plugins' sentences
@@ -57,7 +54,6 @@ func newCatalog(in struct {
 	return c
 }
 
-// AsSource adds what constructor returns, a Source, to the sources the Catalog reads.
 func AsSource(constructor any) fx.Option {
 	return fx.Provide(fx.Annotate(constructor, fx.As(new(Source)), fx.ResultTags(`group:"sources"`)))
 }
@@ -67,7 +63,7 @@ func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runt
 	for _, s := range sources {
 		ds, err := s.Definitions(ctx, types)
 		if err != nil {
-			return err //nolint:wrapcheck // a source names itself
+			return err
 		}
 		all = append(all, ds...)
 	}
@@ -75,7 +71,6 @@ func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runt
 		return cmp.Or(cmp.Compare(rank(a.Source), rank(b.Source)), strings.Compare(a.Source, b.Source))
 	})
 	claimed := map[string]string{}
-	matchers := make([]*regexp.Regexp, len(all))
 	for i := range all {
 		d := &all[i]
 		if other, ok := claimed[d.Text]; ok {
@@ -83,13 +78,11 @@ func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runt
 		}
 		claimed[d.Text] = d.Source
 		d.Unsupported = d.Requires.unmetBy(cfg)
-		matchers[i] = regexp.MustCompile(d.Declaration.Regexp)
 	}
-	c.definitions, c.matchers = all, matchers
+	c.definitions = all
 	return nil
 }
 
-// rank orders Sauron's sentences before the plugins'.
 func rank(source string) int {
 	if source == sourceCore {
 		return 0
@@ -102,15 +95,15 @@ func (c *catalog) Definitions() []Definition {
 }
 
 func (c *catalog) Check(text string) error {
-	for i, d := range c.definitions {
-		m := c.matchers[i].FindStringSubmatch(text)
-		if m == nil {
+	for _, d := range c.definitions {
+		captures, ok := d.Declaration.Match(text)
+		if !ok {
 			continue
 		}
 		if d.Unsupported != nil {
 			return d.Unsupported
 		}
-		return d.Declaration.Check(m[1:])
+		return d.Declaration.Check(captures)
 	}
 	return nil
 }
@@ -127,20 +120,17 @@ func (c *catalog) Bind(sc StepRegistry, b *runtime.Binder, s Scope) error {
 			errs = append(errs, err)
 			continue
 		}
-		sc.Step(d.Declaration.Regexp, stepFunc)
+		sc.Step(d.Declaration.Matcher(), stepFunc)
 	}
 	return errors.Join(errs...)
 }
 
-// fails binds a sentence to err.
 func fails(err error) func(Scope) runtime.Invoker {
 	return func(Scope) runtime.Invoker {
 		return runtime.InvokerFunc(func(context.Context, []any) error { return err })
 	}
 }
 
-// Definition is a sentence a scenario may use, Sauron's or a plugin's, compiled against
-// the run's runtime.Types.
 type Definition struct {
 	Keyword     string
 	Text        string
@@ -151,27 +141,21 @@ type Definition struct {
 	Declaration runtime.Declaration
 	// Columns are those of the sentence's {table}, with their placeholder types; nil
 	// without one or when its source names none.
-	Columns []Column
-	// Requires is what the engine must be to carry the sentence out.
+	Columns  []Column
 	Requires Requirement
 	// Unsupported is why the configured engine cannot carry the sentence out; nil when
 	// it can.
 	Unsupported error
-	// Bind is the Invoker a scenario's step calls, given the scenario.
-	Bind func(Scope) runtime.Invoker
+	Bind        func(Scope) runtime.Invoker
 }
 
-// Column is a column of a sentence's table, with the placeholder type its cells take.
 type Column struct {
 	Name     string
 	Required bool
 	Type     string
 }
 
-// Source discovers sentences: Sauron's own, or the launched plugins'.
 type Source interface {
-	// Definitions are the source's sentences in declaration order, each declared
-	// against types.
 	Definitions(ctx context.Context, types runtime.Types) ([]Definition, error)
 }
 
@@ -182,21 +166,16 @@ type Scope struct {
 	Shared *runtime.State
 }
 
-// ErrNotGitEngine fails a sentence only the repository's own CI carries out, when the
-// engine is another one.
 var ErrNotGitEngine = errors.New("integration: the sentence needs the repository's CI as the engine: `$ref: repository`")
 
-// Requirement is what the engine must be to carry out a sentence; the zero value asks
-// nothing.
+// The zero Requirement asks nothing.
 type Requirement int
 
 const (
-	// GitEngine is the repository's own CI, the engine Git events start.
 	GitEngine Requirement = iota + 1
 )
 
-// unmetBy is why an engine of cfg does not meet r; nil when it does. With no engine
-// selected, the repository's own CI is the engine.
+// With no engine selected, the repository's own CI is the engine.
 func (r Requirement) unmetBy(cfg config.Configuration) error {
 	if r == GitEngine {
 		if e, ok := cfg.Engine(); ok && !e.IsRepository() {
@@ -206,7 +185,6 @@ func (r Requirement) unmetBy(cfg config.Configuration) error {
 	return nil
 }
 
-// unmetByEngine is why e does not meet r; nil when it does.
 func (r Requirement) unmetByEngine(e service.Engine) error {
 	if _, ok := e.(service.GitEngine); r == GitEngine && !ok {
 		return ErrNotGitEngine
@@ -214,7 +192,6 @@ func (r Requirement) unmetByEngine(e service.Engine) error {
 	return nil
 }
 
-// StepRegistry is what a scenario's steps are bound to: godog's ScenarioContext.
 type StepRegistry interface {
 	Step(expr, stepFunc any)
 }

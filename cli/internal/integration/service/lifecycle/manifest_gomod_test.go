@@ -27,8 +27,8 @@ func TestGoVersion(t *testing.T) {
 			name: "the go directive, comments kept", content: goMod, version: "1.24",
 			want: "module example.com/api\n\n// the language version\ngo 1.24\n\nrequire example.com/lib v1.0.0\n",
 		},
-		{name: "an invalid version", content: goMod, version: "one", wantErr: ErrInvalidManifest},
-		{name: "not a go.mod", content: "module", version: "1.24", wantErr: ErrInvalidManifest},
+		{name: "an invalid version", content: goMod, version: "one", wantErr: errInvalidManifest},
+		{name: "not a go.mod", content: "module", version: "1.24", wantErr: errInvalidManifest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -36,7 +36,7 @@ func TestGoVersion(t *testing.T) {
 			content := []byte(tt.content)
 
 			// Act
-			got, err := GoVersionEditor.Edit(content, tt.version)
+			got, err := goVersionEditor.Edit(content, tt.version)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -57,7 +57,7 @@ func TestGoToolchain(t *testing.T) {
 			name: "added when absent", content: goMod, version: "go1.24.2",
 			want: "module example.com/api\n\n// the language version\ngo 1.22\n\ntoolchain go1.24.2\n\nrequire example.com/lib v1.0.0\n",
 		},
-		{name: "an invalid name", content: goMod, version: "1.24.2", wantErr: ErrInvalidManifest},
+		{name: "an invalid name", content: goMod, version: "1.24.2", wantErr: errInvalidManifest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -65,7 +65,7 @@ func TestGoToolchain(t *testing.T) {
 			content := []byte(tt.content)
 
 			// Act
-			got, err := GoToolchainEditor.Edit(content, tt.version)
+			got, err := goToolchainEditor.Edit(content, tt.version)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)

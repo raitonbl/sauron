@@ -18,38 +18,32 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
-// extensionPlugin is Sauron's go-plugin glue: it dispenses the ExtensionService client.
-// The plugin side serves with extension.Serve.
 type extensionPlugin struct {
 	goplugin.NetRPCUnsupportedPlugin
 	relay telemetry.Relay
 }
 
-// GRPCServer is the plugin's side; Sauron only dispenses.
+// The plugin side serves with extension.Serve; Sauron only dispenses.
 func (extensionPlugin) GRPCServer(*goplugin.GRPCBroker, *grpc.Server) error {
 	return errors.New("plugin: Sauron dispenses; the plugin serves")
 }
 
-// GRPCClient returns the extension client, not configured yet.
 func (p extensionPlugin) GRPCClient(_ context.Context, broker *goplugin.GRPCBroker, conn *grpc.ClientConn) (any, error) {
 	return &extensionClient{rpc: extensionpb.NewExtensionServiceClient(conn), conn: conn, broker: broker, relay: p.relay}, nil
 }
 
-// Extension is a launched plugin as Sauron holds it. Capabilities needs no Configure;
-// Execute fails until Configure succeeds. Close stops the process, configured or not.
-type Extension interface {
+// Capabilities needs no Configure; Execute fails until Configure succeeds. Close stops
+// the process, configured or not.
+type pluginExtension interface {
 	io.Closer
 	Capabilities(ctx context.Context) ([]extension.Capability, error)
 	// Configure sends the settings, and the broker ID of Sauron's trace relay; the
 	// settings the plugin rejects come back as the errors its Factory returned.
 	Configure(ctx context.Context, cfg extension.Configuration) error
-	// Execute invokes the operation at req.Method, the full gRPC path a Capability
-	// names; gRPC routes it to the plugin's method.
+	// req.Method is the full gRPC path a Capability names.
 	Execute(ctx context.Context, req extension.Request) (extension.Response, error)
 }
 
-// extensionClient is the Extension Sauron holds: every call goes to the plugin process,
-// and Close stops it.
 type extensionClient struct {
 	rpc    extensionpb.ExtensionServiceClient
 	conn   grpc.ClientConnInterface
@@ -58,7 +52,6 @@ type extensionClient struct {
 	relay  telemetry.Relay
 }
 
-// acceptor is the part of go-plugin's broker the client uses.
 type acceptor interface {
 	NextId() uint32
 	AcceptAndServe(id uint32, newServer func([]grpc.ServerOption) *grpc.Server)
@@ -126,7 +119,6 @@ func (c *extensionClient) Execute(ctx context.Context, req extension.Request) (e
 	return resp, nil
 }
 
-// Close stops the plugin process.
 func (c *extensionClient) Close() error {
 	if c.kill != nil {
 		c.kill()
@@ -134,8 +126,6 @@ func (c *extensionClient) Close() error {
 	return nil
 }
 
-// fromDiagnostics turns diagnostics back into the errors the plugin's Factory
-// returned, a SettingError for each keyed one; nil when there are none.
 func fromDiagnostics(diagnostics []*extensionpb.Diagnostic) error {
 	errs := make([]error, 0, len(diagnostics))
 	for _, d := range diagnostics {

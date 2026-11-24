@@ -1,11 +1,11 @@
-// Package github is the built-in GitHub provider: a Repository on a GitHub repository
-// and CI, the GitHub Actions of `$ref: repository`.
+// Package github is the built-in GitHub provider: a Repository and CI on a GitHub repository.
 package github
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"net/http"
 
 	gh "github.com/google/go-github/v93/github"
@@ -15,26 +15,23 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 )
 
+const providerName = "github"
+
 var (
-	// ErrNoProject is returned by a sentence that needs the project before the
-	// scenario named it.
-	ErrNoProject = errors.New("github: no project: the scenario needs `Given the project …` first")
-	// ErrUnsupported is returned by a sentence GitHub cannot carry out.
-	ErrUnsupported = errors.New("github: not supported")
+	ErrNoProject   = errors.New(providerName + ": no project: the scenario needs `Given the project …` first")
+	ErrUnsupported = errors.New(providerName + ": not supported")
 )
 
-// errStages is returned by a jobs table that checks a stage: GitHub jobs have none.
 var errStages = fmt.Errorf("%w: GitHub jobs have no stage", ErrUnsupported)
 
-// errApprovalVariables is returned by triggering a job with the variables: a manual job
-// on GitHub waits on an approval, which takes none.
+// A manual job on GitHub waits on an approval, which takes none.
 var errApprovalVariables = fmt.Errorf("%w: approving a deployment takes no variables", ErrUnsupported)
 
 type Repository struct {
 	*lifecycle.Worktree
 
 	client *gh.Client
-	state  *State
+	state  *state
 }
 
 // CI embeds the scenario's *Repository, so the CI and the repository share the
@@ -48,8 +45,8 @@ type CI struct {
 }
 
 func NewRepository(client *gh.Client, shared service.RepositoryState) *Repository {
-	r := &Repository{client: client, state: &State{}}
-	r.Worktree = lifecycle.NewWorktree(host{r}, shared, lifecycle.WorktreeConfig{Prefix: "github"})
+	r := &Repository{client: client, state: &state{}}
+	r.Worktree = lifecycle.NewWorktree(providerName, host{r}, shared)
 	return r
 }
 
@@ -60,17 +57,27 @@ func (r *Repository) Cleanup(ctx context.Context, opts lifecycle.UndoOptions) er
 	return r.state.undo.Run(ctx, opts)
 }
 
-func NewCI(client *gh.Client, downloads *http.Client, shared service.CIState) *CI {
+func NewCI(client *gh.Client, downloads *http.Client, shared service.CIState, opts ...expect.Option) *CI {
 	c := &CI{Repository: NewRepository(client, shared), downloads: downloads}
-	c.Runs = lifecycle.NewRunsWithFinder[int64, search](finder{c}, shared, lifecycle.RunsConfig{Prefix: "github"})
-	c.Expectations = expect.New[int64]("github", c.Runs, source{c},
+	c.Runs = lifecycle.NewRunsWithFinder[int64, search](providerName, finder{c}, shared)
+	c.Expectations = expect.New[int64](providerName, c.Runs, source{c}, shared, append([]expect.Option{
 		expect.WithoutStages(errStages),
 		expect.WithoutTriggerVariables(errApprovalVariables),
-	)
+	}, opts...)...)
 	return c
 }
 
-// isNotFound reports whether a call failed because what it asked for does not exist.
+func collect[T any](pages iter.Seq2[T, error]) ([]T, error) {
+	var all []T
+	for v, err := range pages {
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, v)
+	}
+	return all, nil
+}
+
 // GitHub says so in an ErrorResponse, except on the endpoints go-github follows
 // redirects for, which only carry the status in resp.
 func isNotFound(resp *gh.Response, err error) bool {

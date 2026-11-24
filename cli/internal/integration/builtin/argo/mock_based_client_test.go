@@ -2,11 +2,11 @@ package argo
 
 import (
 	"context"
+	"io"
 
 	"github.com/stretchr/testify/mock"
 )
 
-// MockBasedClient is a testify mock of Client.
 type MockBasedClient struct {
 	mock.Mock
 }
@@ -29,9 +29,13 @@ func (m *MockBasedClient) Workflow(ctx context.Context, name string) (*Workflow,
 	return wf, args.Error(1)
 }
 
-func (m *MockBasedClient) Log(ctx context.Context, workflow, pod string) (string, error) {
-	args := m.Called(ctx, workflow, pod)
-	return args.String(0), args.Error(1)
+// Log writes the string it returns to w.
+func (m *MockBasedClient) Log(ctx context.Context, workflow, pod string, w io.Writer) error {
+	args := m.Called(ctx, workflow, pod, w)
+	if _, err := io.WriteString(w, args.String(0)); err != nil {
+		return err
+	}
+	return args.Error(1)
 }
 
 func (m *MockBasedClient) SetOutputs(ctx context.Context, workflow, node string, outputs map[string]string) error {

@@ -31,9 +31,10 @@ func TestRunsStartBranch(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r, _ := newRuns(t)
+			fx := newRuns(t)
+			r, s := fx.runs, fx.state
 			if tt.ref != nil {
-				record(t, r, *tt.ref)
+				recordGitRef(s, *tt.ref)
 			}
 			tree := &MockBasedPendingBranch{}
 			tree.On("RequireBranchCreated").Return(tt.pending).Maybe()
@@ -61,9 +62,10 @@ func TestRunsStartCommit(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r, _ := newRuns(t)
+			fx := newRuns(t)
+			r, s := fx.runs, fx.state
 			if tt.ref != nil {
-				record(t, r, *tt.ref)
+				recordGitRef(s, *tt.ref)
 			}
 
 			// Act
@@ -92,7 +94,7 @@ func TestRunsCheckHead(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r, _ := newRuns(t)
+			r := newRuns(t).runs
 
 			// Act
 			err := r.CheckHead(testRun, tt.got, "4f2a9c1")
@@ -105,7 +107,7 @@ func TestRunsCheckHead(t *testing.T) {
 
 func TestRunsStartBranchWithoutARepository(t *testing.T) {
 	// Arrange
-	r, _ := newRuns(t)
+	r := newRuns(t).runs
 
 	// Act
 	_, err := r.StartBranch(nil, "")

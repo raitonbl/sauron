@@ -4,13 +4,11 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"fmt"
 	"io"
 )
 
 var magic = []byte("\x1f\x8b")
 
-// Gzip is gzip, read with the standard library.
 type Gzip struct{}
 
 func (Gzip) Name() string { return "gz" }
@@ -22,7 +20,7 @@ func (Gzip) Detect(_ context.Context, head []byte) bool { return bytes.HasPrefix
 func (Gzip) NewReader(r io.Reader) (io.ReadCloser, error) {
 	zr, err := gzip.NewReader(r)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err //nolint:wrapcheck // open names the archive
 	}
 	return zr, nil
 }

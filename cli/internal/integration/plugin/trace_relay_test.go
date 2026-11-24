@@ -3,7 +3,6 @@ package plugin
 import (
 	"context"
 	"errors"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,33 +11,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
-
-// relayedSpans is a telemetry.Relay that keeps the spans it receives.
-type relayedSpans struct {
-	mu    sync.Mutex
-	spans []*tracepb.Span
-}
-
-func (r *relayedSpans) relay(_ context.Context, spans []*tracepb.ResourceSpans) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, rs := range spans {
-		for _, ss := range rs.GetScopeSpans() {
-			r.spans = append(r.spans, ss.GetSpans()...)
-		}
-	}
-	return nil
-}
-
-func (r *relayedSpans) names() []string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	names := make([]string, 0, len(r.spans))
-	for _, s := range r.spans {
-		names = append(names, s.GetName())
-	}
-	return names
-}
 
 func TestTraceRelayExport(t *testing.T) {
 	spans := []*tracepb.ResourceSpans{{ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{{Name: "op"}}}}}}

@@ -7,16 +7,11 @@ import (
 )
 
 var (
-	// ErrUnknownStatus is returned when a sentence names a status Sauron does not have.
-	ErrUnknownStatus = errors.New("service: unknown status")
-	// ErrUnknownStartMode is returned when a sentence names a start mode Sauron does not have.
-	ErrUnknownStartMode = errors.New("service: unknown start mode")
-	// ErrUnexpectedStatus is returned when a workflow or job reached a status from which
-	// the expected one can no longer come.
+	ErrUnknownStatus    = errors.New("service: unknown status")
+	errUnknownStartMode = errors.New("service: unknown start mode")
 	ErrUnexpectedStatus = errors.New("service: unexpected status")
 )
 
-// Status is the status of a workflow or a job, the same on every service.
 type Status string
 
 const (
@@ -29,7 +24,7 @@ const (
 	StatusSkipped   Status = "SKIPPED"
 )
 
-// Statuses are every Status, in the order a run goes through them.
+// Statuses are in the order a run goes through them.
 var Statuses = []Status{StatusPending, StatusRunning, StatusWaiting, StatusSucceeded, StatusFailed, StatusCanceled, StatusSkipped}
 
 // IsFinal reports whether a workflow or job with this status has stopped for good:
@@ -47,7 +42,6 @@ func (s Status) IsFinal() bool {
 	}
 }
 
-// ParseStatus returns the Status a sentence names, such as SUCCEEDED.
 func ParseStatus(s string) (Status, error) {
 	if st := Status(s); slices.Contains(Statuses, st) {
 		return st, nil
@@ -55,8 +49,7 @@ func ParseStatus(s string) (Status, error) {
 	return "", fmt.Errorf("%w: %q", ErrUnknownStatus, s)
 }
 
-// UnmarshalText is ParseStatus, so the binder gives {status} as a Status. Its error
-// is ErrUnknownStatus alone: step.Convert, its caller, names the text.
+// UnmarshalText returns ErrUnknownStatus alone: step.Convert, its caller, names the text.
 func (s *Status) UnmarshalText(text []byte) error {
 	st, err := ParseStatus(string(text))
 	if err != nil {
@@ -86,8 +79,7 @@ func Reached(got, want Status) (bool, error) {
 	}
 }
 
-// Finished reports whether a workflow or job seen with status st has stopped for good.
-// A WAITING one never will without a user, so it fails at once.
+// Finished fails at once on WAITING, which never ends without a user.
 func Finished(st Status) (bool, error) {
 	if st == StatusWaiting {
 		return false, fmt.Errorf("%w: %s, waiting for a user", ErrUnexpectedStatus, st)
@@ -95,7 +87,6 @@ func Finished(st Status) (bool, error) {
 	return st.IsFinal(), nil
 }
 
-// StartMode says how a job starts.
 type StartMode string
 
 const (
@@ -103,13 +94,11 @@ const (
 	StartManual StartMode = "MANUAL"
 )
 
-// StartModes are every StartMode.
 var StartModes = []StartMode{StartAuto, StartManual}
 
-// ParseStartMode returns the StartMode a jobs table names, AUTO or MANUAL.
-func ParseStartMode(s string) (StartMode, error) {
+func parseStartMode(s string) (StartMode, error) {
 	if m := StartMode(s); slices.Contains(StartModes, m) {
 		return m, nil
 	}
-	return "", fmt.Errorf("%w: %q", ErrUnknownStartMode, s)
+	return "", fmt.Errorf("%w: %q", errUnknownStartMode, s)
 }

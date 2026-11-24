@@ -65,13 +65,13 @@ func Parse(declaration string) (Expression, error) {
 			e.Words = append(e.Words, declaration[last:start])
 			return e, nil
 		}
-		p, start, end, err := parameterAt(declaration, start, end, last, name)
+		p, err := parameterAt(declaration, start, end, last, name)
 		if err != nil {
 			return Expression{}, fmt.Errorf("%w: %q: %w", ErrExpression, declaration, err)
 		}
-		e.Words = append(e.Words, declaration[last:start])
-		e.Parameters = append(e.Parameters, p)
-		last = end
+		e.Words = append(e.Words, declaration[last:p.start])
+		e.Parameters = append(e.Parameters, p.Parameter)
+		last = p.end
 	}
 	e.Words = append(e.Words, declaration[last:])
 	return e, nil
@@ -80,19 +80,25 @@ func Parse(declaration string) (Expression, error) {
 // parameterAt reads the placeholder name, found at [start, end) of declaration, and
 // widens that span over the quotes directly around it. A quote that closed the previous
 // placeholder, which ends at last, cannot open this one.
-func parameterAt(declaration string, start, end, last int, name string) (Parameter, int, int, error) {
+func parameterAt(declaration string, start, end, last int, name string) (parsed, error) {
 	p, err := parameterOf(name)
 	if err != nil {
-		return Parameter{}, 0, 0, err
+		return parsed{}, err
 	}
 	if start <= last || end >= len(declaration) || declaration[start-1] != '"' || declaration[end] != '"' {
-		return p, start, end, nil
+		return parsed{p, start, end}, nil
 	}
 	if p.Type != Custom && !Quotable(p.Type) {
-		return Parameter{}, 0, 0, fmt.Errorf("{%s} cannot be quoted", name)
+		return parsed{}, fmt.Errorf("{%s} cannot be quoted", name)
 	}
 	p.Quoted = true
-	return p, start - 1, end + 1, nil
+	return parsed{p, start - 1, end + 1}, nil
+}
+
+// parsed is a Parameter and the span of the declaration it takes, quotes included.
+type parsed struct {
+	Parameter
+	start, end int
 }
 
 // MustParse is Parse for declarations known to be valid.

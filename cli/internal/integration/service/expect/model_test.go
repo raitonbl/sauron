@@ -1,22 +1,14 @@
 package expect
 
 import (
-	"errors"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
 )
-
-var errNoEquivalent = errors.New("status has no equivalent")
-
-// member matches a job and its matrix members, named "name: [values]".
-func member(ref, name string) bool {
-	return name == ref || strings.HasPrefix(name, ref+": [")
-}
 
 func TestSelect(t *testing.T) {
 	// Arrange
@@ -31,16 +23,15 @@ func TestSelect(t *testing.T) {
 
 func TestAllFinished(t *testing.T) {
 	tests := []struct {
-		name        string
-		jobs        []Job
-		wantPending string
-		wantDone    bool
-		wantErr     error
+		name    string
+		jobs    []Job
+		wantErr error
+		wantMsg string
 	}{
-		{name: "every job finished", jobs: []Job{{Name: "a", Status: service.StatusSucceeded}, {Name: "b", Status: service.StatusFailed}}, wantDone: true},
-		{name: "one still runs", jobs: []Job{{Name: "a", Status: service.StatusSucceeded}, {Name: "b", Status: service.StatusRunning}}, wantPending: `job "b" is RUNNING`},
-		{name: "one waits for a user", jobs: []Job{{Name: "a", Status: service.StatusWaiting}}, wantErr: service.ErrUnexpectedStatus},
-		{name: "a status with no equivalent", jobs: []Job{{Name: "a", StatusErr: errNoEquivalent}}, wantErr: errNoEquivalent},
+		{name: "every job finished", jobs: []Job{{Name: "a", Status: service.StatusSucceeded}, {Name: "b", Status: service.StatusFailed}}},
+		{name: "one still runs", jobs: []Job{{Name: "a", Status: service.StatusSucceeded}, {Name: "b", Status: service.StatusRunning}}, wantErr: watch.ErrNotYet, wantMsg: `job "b" is RUNNING`},
+		{name: "one waits for a user", jobs: []Job{{Name: "a", Status: service.StatusWaiting}}, wantErr: service.ErrUnexpectedStatus, wantMsg: "job a: service: unexpected status: WAITING, waiting for a user"},
+		{name: "a status with no equivalent", jobs: []Job{{Name: "a", StatusErr: errNoEquivalent}}, wantErr: errNoEquivalent, wantMsg: "job a: status has no equivalent"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -48,28 +39,28 @@ func TestAllFinished(t *testing.T) {
 			jobs := tt.jobs
 
 			// Act
-			pending, done, err := AllFinished(jobs)
+			err := AllFinished(jobs)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
-			assert.Equal(t, tt.wantPending, pending)
-			assert.Equal(t, tt.wantDone, done)
+			if tt.wantErr != nil {
+				assert.EqualError(t, err, tt.wantMsg)
+			}
 		})
 	}
 }
 
-func TestAllReached(t *testing.T) {
+func TestAllJobsReached(t *testing.T) {
 	tests := []struct {
-		name        string
-		jobs        []Job
-		wantPending string
-		wantDone    bool
-		wantErr     error
+		name    string
+		jobs    []Job
+		wantErr error
+		wantMsg string
 	}{
-		{name: "every member reached it", jobs: []Job{{Name: "a", Status: service.StatusWaiting}, {Name: "b", Status: service.StatusWaiting}}, wantDone: true},
-		{name: "one is still coming", jobs: []Job{{Name: "a", Status: service.StatusWaiting}, {Name: "b", Status: service.StatusPending}}, wantPending: `job "b" is PENDING`},
-		{name: "one ended otherwise", jobs: []Job{{Name: "a", Status: service.StatusSkipped}}, wantErr: service.ErrUnexpectedStatus},
-		{name: "a status with no equivalent", jobs: []Job{{Name: "a", StatusErr: errNoEquivalent}}, wantErr: errNoEquivalent},
+		{name: "every member reached it", jobs: []Job{{Name: "a", Status: service.StatusWaiting}, {Name: "b", Status: service.StatusWaiting}}},
+		{name: "one is still coming", jobs: []Job{{Name: "a", Status: service.StatusWaiting}, {Name: "b", Status: service.StatusPending}}, wantErr: watch.ErrNotYet, wantMsg: `job "b" is PENDING`},
+		{name: "one ended otherwise", jobs: []Job{{Name: "a", Status: service.StatusSkipped}}, wantErr: service.ErrUnexpectedStatus, wantMsg: "job a: service: unexpected status: ended SKIPPED, expected WAITING"},
+		{name: "a status with no equivalent", jobs: []Job{{Name: "a", StatusErr: errNoEquivalent}}, wantErr: errNoEquivalent, wantMsg: "job a: status has no equivalent"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -77,12 +68,40 @@ func TestAllReached(t *testing.T) {
 			jobs := tt.jobs
 
 			// Act
-			pending, done, err := allReached(jobs, service.StatusWaiting)
+			err := allJobs(jobs, reached(service.StatusWaiting))
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
-			assert.Equal(t, tt.wantPending, pending)
-			assert.Equal(t, tt.wantDone, done)
+			if tt.wantErr != nil {
+				assert.EqualError(t, err, tt.wantMsg)
+			}
+		})
+	}
+}
+
+func TestParseJobRef(t *testing.T) {
+	tests := []struct {
+		ref  string
+		want JobRef
+	}{
+		{ref: "build", want: JobRef{Name: "build"}},
+		{ref: "build[linux, 18]", want: JobRef{Name: "build", Values: "linux, 18", Member: true}},
+		{ref: "build[]", want: JobRef{Name: "build", Member: true}},
+		{ref: "build[linux", want: JobRef{Name: "build[linux"}},
+		{ref: "build]", want: JobRef{Name: "build]"}},
+		{ref: "[linux]", want: JobRef{Name: "[linux]"}},
+		{ref: "", want: JobRef{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.ref, func(t *testing.T) {
+			// Arrange
+			ref := tt.ref
+
+			// Act
+			got := ParseJobRef(ref)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

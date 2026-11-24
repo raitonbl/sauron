@@ -1,7 +1,6 @@
 package gitlab
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,7 +11,6 @@ import (
 )
 
 func TestRepositoryProject(t *testing.T) {
-	errDown := errors.New("connection refused")
 	tests := []struct {
 		name        string
 		project     *gl.Project
@@ -22,7 +20,7 @@ func TestRepositoryProject(t *testing.T) {
 	}{
 		{name: "the project exists", project: testProject, wantProject: testProject},
 		{name: "the project does not exist", err: gl.ErrNotFound, wantErr: gl.ErrNotFound},
-		{name: "GitLab cannot be reached", err: errDown, wantErr: errDown},
+		{name: "GitLab cannot be reached", err: errBoom, wantErr: errBoom},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

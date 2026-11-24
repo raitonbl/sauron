@@ -2,91 +2,100 @@ package service
 
 import (
 	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"syscall"
 	"testing"
 
 	messages "github.com/cucumber/messages/go/v34"
-	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
-// openAndClose opens the scenario's log and closes it.
-func openAndClose(logs scenarioLogs, s Scenario) error {
+// writeLogOf opens the scenario's log, writes text to it and closes it.
+func writeLogOf(logs scenarioLogs, s Scenario, text string) error {
 	log, err := logs.Open(s)
 	if err != nil {
 		return err
+	}
+	if _, err := io.WriteString(log, text); err != nil {
+		return errors.Join(err, log.Close())
 	}
 	return log.Close()
 }
 
 func TestExecutionServiceLogsOpen(t *testing.T) {
-	errFs := errors.New("i/o error")
-	scenario := func(book, path, name string) Scenario {
-		return Scenario{Source: Source{Path: path, Book: book}, Pickle: &messages.Pickle{Name: name}}
-	}
-	deploy := scenario("", "deploy.feature", "Deploy waits")
-	failing := func(setup func(fs *MockBasedFs)) func(t *testing.T) afero.Fs {
-		return func(t *testing.T) afero.Fs {
-			fs := &MockBasedFs{}
-			setup(fs)
-			t.Cleanup(func() { fs.AssertExpectations(t) })
-			return fs
+	feature := func(book, path string, names ...string) Feature {
+		f := Feature{Source: Source{Path: path, Book: book}}
+		for i, name := range names {
+			f.Pickles = append(f.Pickles, &messages.Pickle{Name: name, Location: &messages.Location{Line: int64(2 * (i + 1))}})
 		}
+		return f
 	}
+	scenario := func(f Feature, i int) Scenario { return Scenario{Source: f.Source, Pickle: f.Pickles[i]} }
+	deploy := feature("", "deploy.feature", "Deploy waits")
+	smokeA, smokeB := feature("smoke", "books/smoke/a.feature", "Deploy"), feature("smoke", "books/smoke/b.feature", "Deploy")
+	outline := feature("", "deploy.feature", "Deploy waits", "Deploy waits", "Deploy waits")
 	tests := []struct {
 		name      string
-		fs        func(t *testing.T) afero.Fs
+		existing  map[string]string
+		mkdir     string
+		features  []Feature
 		scenarios []Scenario
 		want      []string
 		wantErr   error
 	}{
 		{
 			name:      "a feature given directly",
-			scenarios: []Scenario{deploy},
+			features:  []Feature{deploy},
+			scenarios: []Scenario{scenario(deploy, 0)},
 			want:      []string{"out/deploy/Deploy-waits.log"},
 		},
 		{
 			name:      "a book's feature files",
-			scenarios: []Scenario{scenario("smoke", "books/smoke/a.feature", "Deploy"), scenario("smoke", "books/smoke/b.feature", "Deploy")},
+			features:  []Feature{smokeA, smokeB},
+			scenarios: []Scenario{scenario(smokeA, 0), scenario(smokeB, 0)},
 			want:      []string{"out/smoke/a/Deploy.log", "out/smoke/b/Deploy.log"},
 		},
 		{
-			name:      "a second scenario with the same file name is numbered",
-			scenarios: []Scenario{deploy, deploy, deploy},
-			want:      []string{"out/deploy/Deploy-waits.log", "out/deploy/Deploy-waits[2].log", "out/deploy/Deploy-waits[3].log"},
+			name:      "a second scenario with the same file name is numbered in the order written, whatever the order opened",
+			features:  []Feature{outline},
+			scenarios: []Scenario{scenario(outline, 2), scenario(outline, 0), scenario(outline, 1)},
+			want:      []string{"out/deploy/Deploy-waits[3].log", "out/deploy/Deploy-waits.log", "out/deploy/Deploy-waits[2].log"},
 		},
 		{
-			name: "a directory that cannot be created",
-			fs: failing(func(fs *MockBasedFs) {
-				fs.On("MkdirAll", "out/deploy", mock.Anything).Return(errFs).Once()
-			}),
-			scenarios: []Scenario{deploy},
-			wantErr:   errFs,
+			name:      "a scenario of no feature file of the run",
+			scenarios: []Scenario{scenario(deploy, 0)},
+			wantErr:   errNoLog,
 		},
 		{
-			name: "a file that cannot be created",
-			fs: failing(func(fs *MockBasedFs) {
-				fs.On("MkdirAll", "out/deploy", mock.Anything).Return(nil).Once()
-				fs.On("OpenFile", "out/deploy/Deploy-waits.log", mock.Anything, mock.Anything).Return(nil, errFs).Once()
-			}),
-			scenarios: []Scenario{deploy},
-			wantErr:   errFs,
+			name:      "a directory that cannot be created",
+			existing:  map[string]string{"out/deploy": "a file"},
+			features:  []Feature{deploy},
+			scenarios: []Scenario{scenario(deploy, 0)},
+			wantErr:   syscall.ENOTDIR,
+		},
+		{
+			name:      "a file that cannot be created",
+			mkdir:     "out/deploy/Deploy-waits.log",
+			features:  []Feature{deploy},
+			scenarios: []Scenario{scenario(deploy, 0)},
+			wantErr:   syscall.EISDIR,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			fs := afero.NewMemMapFs()
-			if tt.fs != nil {
-				fs = tt.fs(t)
-			}
-			logs := newDirectoryLogs(fs, "out")
+			dir := writeFiles(t, tt.existing)
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.FromSlash(tt.mkdir)), 0o755))
+			logs := newDirectoryLogs(filepath.Join(dir, "out"), tt.features)
 
 			// Act
 			errs := make([]error, len(tt.scenarios))
 			for i, s := range tt.scenarios {
-				errs[i] = openAndClose(logs, s)
+				errs[i] = writeLogOf(logs, s, strconv.Itoa(i))
 			}
 
 			// Assert
@@ -96,9 +105,9 @@ func TestExecutionServiceLogsOpen(t *testing.T) {
 					continue
 				}
 				require.NoError(t, err)
-				exists, err := afero.Exists(fs, tt.want[i])
+				content, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(tt.want[i])))
 				require.NoError(t, err)
-				assert.True(t, exists, tt.want[i])
+				assert.Equal(t, strconv.Itoa(i), string(content), tt.want[i])
 			}
 		})
 	}

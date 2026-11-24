@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// interval is the time between two probes.
+// interval is the time between two probes when WithInterval is not given.
 const interval = 5 * time.Second
 
 var (
@@ -25,39 +25,61 @@ var (
 	errNoDeadline = errors.New("watch: ctx has no deadline")
 )
 
-// Probe looks at the watched thing once. done ends the watch with v; a non-nil error
-// ends it at once.
-type Probe[T any] func(ctx context.Context) (v T, done bool, err error)
+// Option changes how a watch waits between probes.
+type Option func(*schedule)
+
+// schedule is the wait after the first probe, and the most a wait grows to.
+type schedule struct {
+	initial, max time.Duration
+}
+
+// WithInterval waits initial after the first probe, then doubles the wait up to max.
+// initial equal to max is a fixed interval. A non-positive initial keeps the default;
+// a max below initial is initial.
+func WithInterval(initial, max time.Duration) Option {
+	return func(s *schedule) {
+		if initial > 0 {
+			s.initial, s.max = initial, max
+		}
+	}
+}
+
+// Probe looks at the watched thing once. A nil error ends the watch with v, an error
+// that is ErrNotYet keeps it waiting, and any other error ends it at once.
+type Probe[T any] func(ctx context.Context) (T, error)
 
 // Until calls probe at once, then after each interval, until probe is done or fails,
-// or ctx ends.
+// or ctx ends. The interval is fixed unless WithInterval is given.
 //
 // When the deadline passes, Until returns the last value probe saw, so the caller can
 // say what it was still waiting for, and an error wrapping ErrExpired and
 // context.DeadlineExceeded. When ctx is canceled, it returns the last value and
 // ctx.Err().
-func Until[T any](ctx context.Context, probe Probe[T]) (T, error) {
+func Until[T any](ctx context.Context, probe Probe[T], opts ...Option) (T, error) {
 	var last T
 	if _, ok := ctx.Deadline(); !ok {
 		return last, errNoDeadline
 	}
+	s := schedule{initial: interval, max: interval}
+	for _, opt := range opts {
+		opt(&s)
+	}
+	wait := s.initial
 	for {
-		v, done, err := probe(ctx)
+		v, err := probe(ctx)
 		if ctx.Err() != nil {
 			return last, ended(ctx)
 		}
-		if err != nil {
+		if !errors.Is(err, ErrNotYet) {
 			return v, err
-		}
-		if done {
-			return v, nil
 		}
 		last = v
 		select {
 		case <-ctx.Done():
 			return last, ended(ctx)
-		case <-time.After(interval):
+		case <-time.After(wait):
 		}
+		wait = min(wait*2, max(s.max, s.initial))
 	}
 }
 

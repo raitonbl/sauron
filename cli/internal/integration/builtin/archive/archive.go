@@ -1,11 +1,8 @@
-// Package archive checks and reads archives within the configuration's limits. The
-// engine holds every rule; a Format only walks the entries of the archives it recognises.
+// Package archive holds every archive rule; a Format only walks the entries it recognises.
 package archive
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -15,13 +12,13 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
 )
 
-// HeadSize is how many first bytes of an archive the formats detect it on.
 const HeadSize = 512
 
 var (
@@ -29,18 +26,14 @@ var (
 	errUnsafeEntry    = errors.New("unsafe entry")
 	errTooManyEntries = errors.New("more entries than archive.max_entries")
 	errTooLarge       = errors.New("extracts to more than archive.max_extracted_size")
-	// errStop ends a walk once it has what it needs.
-	errStop = errors.New("stop")
+	errStop           = errors.New("stop")
 )
 
-// Entry is one entry of an archive, as its format declares it.
 type Entry struct {
 	Name string
 	// Mode's type bits say what the entry is. Any type but a regular file or a directory
 	// is refused; a format reports a hard link as fs.ModeIrregular.
 	Mode fs.FileMode
-	// Size is as declared, never trusted for the limits.
-	Size int64
 	// Meta is about the archive rather than in it, such as a tar's global header: it
 	// counts toward max_entries and is otherwise skipped.
 	Meta bool
@@ -55,8 +48,6 @@ type Reader interface {
 
 type Format interface {
 	Name() string
-	// Detect is whether head, an archive's first bytes (at most HeadSize), is this
-	// format's.
 	Detect(ctx context.Context, head []byte) bool
 	// Open is the archive's Reader. A format that inflates the archive reads what it
 	// inflates through Limit(ctx, stream, budget), so the operation never inflates more
@@ -78,14 +69,30 @@ type StreamFormat interface {
 	OpenStream(ctx context.Context, r io.Reader, budget *Budget) (Reader, error)
 }
 
+// Archiver remembers each archive's check, so it belongs to one scenario, whose steps run
+// one at a time: it takes no lock.
 type Archiver struct {
-	limits  config.Archive
 	formats []Format
+	limits  config.Archive
+	checked map[string]checked
 }
 
 // New is an Archiver of the formats, detected in the order given.
 func New(limits config.Archive, formats ...Format) *Archiver {
-	return &Archiver{limits: limits, formats: formats}
+	return &Archiver{limits: limits, formats: formats, checked: map[string]checked{}}
+}
+
+// checked is what the check walk of the file at a path found, valid while the file keeps
+// that size and mtime: its format, and its file entries or why it is refused.
+type checked struct {
+	size    int64
+	modTime time.Time
+	format  Format
+	files   *catalogue
+	err     error
+	// inflated is what the walk drew on its budget. An operation that reuses the walk is
+	// charged it, so it passes or fails as it would have walking.
+	inflated int64
 }
 
 func (a *Archiver) ShouldContain(ctx context.Context, path string, entries []service.Entry) error {
@@ -123,61 +130,77 @@ func (a *Archiver) ShouldNotContainEntry(ctx context.Context, path, entry string
 	})
 }
 
-// Read is the content of the file entry, capped at archive.max_extracted_size.
-func (a *Archiver) Read(ctx context.Context, path, entry string) ([]byte, error) {
-	var content bytes.Buffer
-	if err := a.Extract(ctx, path, entry, &content); err != nil {
-		return nil, err
-	}
-	return content.Bytes(), nil
-}
-
-// Extract writes the content of the file entry to w. A first walk checks every entry and
-// finds the last of that name, so nothing is written from an unsafe archive; a second
-// walk stops at it. Both walks draw on one budget.
-func (a *Archiver) Extract(ctx context.Context, path, entry string, w io.Writer) error {
+// Read calls use with the content of the file entry, straight from the archive and
+// readable only during use's call; what use reads is capped at archive.max_extracted_size.
+// The check (index) has seen every entry and found the last of that name, so use never sees
+// an unsafe archive; a second walk stops at it. Both walks draw on one budget.
+func (a *Archiver) Read(ctx context.Context, path, entry string, use func(content io.Reader) error) error {
 	return a.open(ctx, path, func(src *source) error {
-		target := -1
-		if err := src.walk(ctx, func(i int, e Entry, _ io.Reader) error {
-			if e.Name == entry {
-				target = i
-			}
-			return nil
-		}); err != nil {
+		c, err := a.index(ctx, src)
+		if err != nil {
 			return err
 		}
-		if target < 0 {
+		at, ok := c.index[entry]
+		if !ok {
 			return fmt.Errorf("%w: no entry %q", expect.ErrNotMet, entry)
 		}
+		target := c.files[at].ordinal
 		return src.walk(ctx, func(i int, e Entry, content io.Reader) error {
 			if i != target {
 				return nil
 			}
-			if _, err := src.copy(w, e, content); err != nil {
-				return err
+			if err := use(src.limit(content)); err != nil {
+				return fmt.Errorf("%s: %w", e.Name, err)
 			}
 			return errStop
 		})
 	})
 }
 
-// onFiles runs use on the archive's file entries, found in one walk. An entry's content
-// is read, once, only when a row's glob matches it and the row checks its size or
-// digest.
+func (a *Archiver) Extract(ctx context.Context, path, entry string, w io.Writer) error {
+	return a.Read(ctx, path, entry, func(content io.Reader) error {
+		_, err := io.Copy(w, content)
+		return err //nolint:wrapcheck // Read names the entry
+	})
+}
+
+// onFiles runs use on the archive's file entries. Rows that check no content are answered
+// by the check (index); otherwise one walk reads an entry's content, once, only when a row's
+// glob matches it and the row checks its size or digest.
 func (a *Archiver) onFiles(ctx context.Context, path string, rows []service.Entry, use func(*catalogue) error) error {
 	return a.open(ctx, path, func(src *source) error {
-		c := &catalogue{index: map[string]int{}}
-		if err := src.walk(ctx, func(_ int, e Entry, content io.Reader) error {
-			f, err := src.record(e, content, rows)
-			if err == nil {
-				c.add(f)
-			}
-			return err
-		}); err != nil {
+		var c *catalogue
+		var err error
+		if slices.ContainsFunc(rows, func(e service.Entry) bool { return e.Size != nil || e.SHA256 != "" }) {
+			c, err = src.catalogue(ctx, rows)
+		} else {
+			c, err = a.index(ctx, src)
+		}
+		if err != nil {
 			return err
 		}
 		return use(c)
 	})
+}
+
+// index is the archive's file entries, found by a walk that reads no content and is the
+// operation's first. That check is walked once per path while the file keeps its size and
+// mtime; its success and its safety verdicts are reused as they are, while a failure of
+// another kind, such as a done ctx, is walked again.
+func (a *Archiver) index(ctx context.Context, src *source) (*catalogue, error) {
+	if c, ok := a.reusable(src); ok {
+		src.budget.charge(c.inflated)
+		return c.files, c.err
+	}
+	before := src.budget.left()
+	files, err := src.catalogue(ctx, nil)
+	if err == nil || errors.Is(err, errUnsafeEntry) || errors.Is(err, errTooManyEntries) || errors.Is(err, errTooLarge) {
+		a.checked[src.path] = checked{
+			size: src.size, modTime: src.modTime, format: src.format,
+			files: files, err: err, inflated: before - src.budget.left(),
+		}
+	}
+	return files, err
 }
 
 // open runs use on the archive at path in its detected format. One call to use, every
@@ -188,7 +211,7 @@ func (a *Archiver) open(ctx context.Context, path string, use func(*source) erro
 		return fmt.Errorf("archive: %w", err)
 	}
 	defer func() { _ = f.Close() }()
-	src, err := a.detect(ctx, f)
+	src, err := a.source(ctx, path, f)
 	if err == nil {
 		err = use(src)
 	}
@@ -198,17 +221,36 @@ func (a *Archiver) open(ctx context.Context, path string, use func(*source) erro
 	return nil
 }
 
-func (a *Archiver) detect(ctx context.Context, f *os.File) (*source, error) {
+// source is the open file, in the format its check found while the file is unchanged.
+func (a *Archiver) source(ctx context.Context, path string, f *os.File) (*source, error) {
 	info, err := f.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err //nolint:wrapcheck // open names the archive
 	}
+	src := &source{
+		path: path, r: f, size: info.Size(), modTime: info.ModTime(), maxEntries: a.limits.MaxEntries,
+		budget: NewBudget(int64(a.limits.MaxExtractedSize)),
+	}
+	if c, ok := a.reusable(src); ok {
+		src.format = c.format
+		return src, nil
+	}
+	src.format, err = a.detect(ctx, f, src.size)
+	return src, err
+}
+
+func (a *Archiver) reusable(src *source) (checked, bool) {
+	c, ok := a.checked[src.path]
+	return c, ok && c.size == src.size && c.modTime.Equal(src.modTime)
+}
+
+func (a *Archiver) detect(ctx context.Context, f *os.File, size int64) (Format, error) {
 	head := make([]byte, HeadSize)
 	n, err := f.ReadAt(head, 0)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err //nolint:wrapcheck // open names the archive
 	}
-	format, ok := a.format(ctx, head[:n], f, info.Size())
+	format, ok := a.format(ctx, head[:n], f, size)
 	if !ok {
 		names := make([]string, len(a.formats))
 		for j, format := range a.formats {
@@ -216,10 +258,7 @@ func (a *Archiver) detect(ctx context.Context, f *os.File) (*source, error) {
 		}
 		return nil, fmt.Errorf("%w (%s)", errUnsupported, strings.Join(names, ", "))
 	}
-	return &source{
-		r: f, size: info.Size(), format: format, maxEntries: a.limits.MaxEntries,
-		budget: NewBudget(int64(a.limits.MaxExtractedSize)),
-	}, nil
+	return format, nil
 }
 
 // format is the first format accepting the head, else the first TailDetector accepting
@@ -238,10 +277,11 @@ func (a *Archiver) format(ctx context.Context, head []byte, r io.ReaderAt, size 
 	return nil, false
 }
 
-// source is an archive in its format, and what one call has read of it.
 type source struct {
+	path       string
 	r          io.ReaderAt
 	size       int64
+	modTime    time.Time
 	format     Format
 	maxEntries int
 	budget     *Budget
@@ -259,7 +299,7 @@ func (s *source) walk(ctx context.Context, visit func(i int, e Entry, content io
 	walked := 0
 	err = r.Walk(func(e Entry, content io.Reader) error {
 		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("%w", err)
+			return err //nolint:wrapcheck // open names the archive
 		}
 		walked++
 		if s.maxEntries > 0 && walked > s.maxEntries {
@@ -304,6 +344,22 @@ func check(e Entry) (string, error) {
 	return path.Clean(e.Name), nil
 }
 
+// catalogue is the archive's file entries in one walk, with the facts of each the rows ask for.
+func (s *source) catalogue(ctx context.Context, rows []service.Entry) (*catalogue, error) {
+	c := &catalogue{index: map[string]int{}}
+	if err := s.walk(ctx, func(i int, e Entry, content io.Reader) error {
+		f, err := s.record(e, content, rows)
+		if err == nil {
+			f.ordinal = i
+			c.add(f)
+		}
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
 // record is the facts of a file entry the rows ask for: its size as read when a row
 // checks its content, and its digest when a row checks that.
 func (s *source) record(e Entry, content io.Reader, rows []service.Entry) (file, error) {
@@ -318,7 +374,7 @@ func (s *source) record(e Entry, content io.Reader, rows []service.Entry) (file,
 	if !read {
 		return f, nil
 	}
-	h := sha256.New()
+	h := service.AlgorithmSHA256.New()
 	w := io.Discard
 	if digest {
 		w = h
@@ -335,21 +391,26 @@ func (s *source) record(e Entry, content io.Reader, rows []service.Entry) (file,
 }
 
 func (s *source) copy(w io.Writer, e Entry, content io.Reader) (int64, error) {
-	if s.budget != nil {
-		content = &capped{r: content, left: &s.budget.read}
-	}
-	n, err := io.Copy(w, content)
+	n, err := io.Copy(w, s.limit(content))
 	if err != nil {
 		return n, fmt.Errorf("%s: %w", e.Name, err)
 	}
 	return n, nil
 }
 
-// file is a file entry, with the facts of its content a row asked for.
+// limit is content drawing on what the engine may still read.
+func (s *source) limit(content io.Reader) io.Reader {
+	if s.budget == nil {
+		return content
+	}
+	return &capped{r: content, left: &s.budget.read}
+}
+
 type file struct {
-	name   string
-	size   int64
-	sha256 string
+	name    string
+	ordinal int
+	size    int64
+	sha256  string
 }
 
 // catalogue is an archive's file entries; of two entries of one name, the last wins.
@@ -367,7 +428,6 @@ func (c *catalogue) add(f file) {
 	c.files = append(c.files, f)
 }
 
-// matching is the first file entry e matches, nil for none.
 func (c *catalogue) matching(e service.Entry) *file {
 	for i := range c.files {
 		if matches(e, c.files[i]) {
@@ -445,6 +505,19 @@ func NewBudget(n int64) *Budget {
 	return &Budget{inflated: n, read: n}
 }
 
+func (b *Budget) left() int64 {
+	if b == nil {
+		return 0
+	}
+	return b.inflated
+}
+
+func (b *Budget) charge(inflated int64) {
+	if b != nil {
+		b.inflated -= inflated
+	}
+}
+
 // Limit is r drawing on the budget, failing once it is spent or ctx is done, so a
 // cancelled step also stops what a format inflates and skips.
 func Limit(ctx context.Context, r io.Reader, b *Budget) io.Reader {
@@ -455,7 +528,6 @@ func Limit(ctx context.Context, r io.Reader, b *Budget) io.Reader {
 	return &capped{r: r, left: &b.inflated}
 }
 
-// live fails once ctx is done, checked before each read.
 type live struct {
 	ctx context.Context
 	r   io.Reader
@@ -463,7 +535,7 @@ type live struct {
 
 func (l *live) Read(p []byte) (int, error) {
 	if err := l.ctx.Err(); err != nil {
-		return 0, fmt.Errorf("%w", err)
+		return 0, err //nolint:wrapcheck // open names the archive
 	}
 	return l.r.Read(p) //nolint:wrapcheck // io.Copy relies on io.EOF unwrapped
 }

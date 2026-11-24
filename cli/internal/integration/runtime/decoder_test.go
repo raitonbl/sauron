@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/cucumber/godog"
-	messages "github.com/cucumber/messages/go/v34"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -51,18 +50,6 @@ func readVersion(d step.DocString) (string, error) {
 	return d.Content, nil
 }
 
-func godogTable(rows ...[]string) *godog.Table {
-	t := &godog.Table{}
-	for _, r := range rows {
-		cells := make([]*messages.PickleTableCell, len(r))
-		for i, c := range r {
-			cells[i] = &messages.PickleTableCell{Value: c}
-		}
-		t.Rows = append(t.Rows, &messages.PickleTableRow{Cells: cells})
-	}
-	return t
-}
-
 func TestBinderDecodes(t *testing.T) {
 	var got []any
 	tests := []struct {
@@ -72,7 +59,7 @@ func TestBinderDecodes(t *testing.T) {
 		args        []any
 		want        []any
 		wantErr     error
-		wantMessage string
+		wantMsg     string
 	}{
 		{
 			name:        "a table into typed rows, once filled",
@@ -110,7 +97,7 @@ func TestBinderDecodes(t *testing.T) {
 			fn:          func(context.Context, []variable) error { panic("not called") },
 			args:        []any{godogTable([]string{"key", "value"})},
 			wantErr:     errNoName,
-			wantMessage: "{table}: no name column",
+			wantMsg:     "{table}: no name column",
 		},
 		{
 			name:        "an invalid status fails before the function",
@@ -118,7 +105,7 @@ func TestBinderDecodes(t *testing.T) {
 			fn:          func(context.Context, string, phase) error { panic("not called") },
 			args:        []any{"build", "LATER"},
 			wantErr:     errNoPhase,
-			wantMessage: `{status}: unknown phase: "LATER"`,
+			wantMsg:     `{status}: unknown phase: "LATER"`,
 		},
 		{
 			name:        "an invalid doc string fails before the function",
@@ -126,7 +113,7 @@ func TestBinderDecodes(t *testing.T) {
 			fn:          func(context.Context, string) error { panic("not called") },
 			args:        []any{&godog.DocString{}},
 			wantErr:     errNoVersion,
-			wantMessage: "{docstring}: no version",
+			wantMsg:     "{docstring}: no version",
 		},
 	}
 	for _, tt := range tests {
@@ -134,20 +121,19 @@ func TestBinderDecodes(t *testing.T) {
 			// Arrange
 			got = nil
 			b := NewBinder(resolver(map[string]string{"branch": "main"}), WithDecoder(readVariables), WithDecoder(parsePhase), WithDecoder(readVersion))
-			_, step, err := bind(t, b, tt.declaration, tt.fn)
-			require.NoError(t, err)
+			bd := bind(t, b, tt.declaration, tt.fn)
+			require.NoError(t, bd.err)
 
 			// Act
-			out := callStep(step, append([]any{t.Context()}, tt.args...))
+			_, err := callStep(t, bd.step, tt.args...)
 
 			// Assert
 			if tt.wantErr != nil {
-				err, _ := out[1].(error)
 				require.ErrorIs(t, err, tt.wantErr)
-				assert.ErrorContains(t, err, tt.wantMessage)
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
-			assert.Nil(t, out[1])
+			assert.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -157,10 +143,10 @@ func TestMethodRefusesATypeWithoutADecoder(t *testing.T) {
 	tests := []struct {
 		name    string
 		opts    []Option
-		wantErr string
+		wantMsg string
 	}{
-		{name: "without its decoder", wantErr: "its block cannot be a []runtime.variable"},
-		{name: "with another decoder", opts: []Option{WithDecoder(parsePhase)}, wantErr: "its block cannot be a []runtime.variable"},
+		{name: "without its decoder", wantMsg: "its block cannot be a []runtime.variable"},
+		{name: "with another decoder", opts: []Option{WithDecoder(parsePhase)}, wantMsg: "its block cannot be a []runtime.variable"},
 		{name: "with its decoder", opts: []Option{WithDecoder(readVariables)}},
 	}
 	for _, tt := range tests {
@@ -169,14 +155,14 @@ func TestMethodRefusesATypeWithoutADecoder(t *testing.T) {
 			b := NewBinder(nil, tt.opts...)
 
 			// Act
-			_, _, err := bind(t, b, "started with the variables {table}", func(context.Context, []variable) error { return nil })
+			err := bind(t, b, "started with the variables {table}", func(context.Context, []variable) error { return nil }).err
 
 			// Assert
-			if tt.wantErr == "" {
+			if tt.wantMsg == "" {
 				assert.NoError(t, err)
 				return
 			}
-			assert.ErrorContains(t, err, tt.wantErr)
+			assert.ErrorContains(t, err, tt.wantMsg)
 		})
 	}
 }

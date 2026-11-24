@@ -1,106 +1,26 @@
 package argo
 
 import (
-	"context"
-	"errors"
 	"testing"
-	"testing/synctest"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-const (
-	testWorkflow = "ci-x7k2p"
-	testRef      = "git-ref"
-)
-
-var (
-	errArgo = errors.New("argo: the Argo Server failed the call: 500")
-	start   = time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
-)
-
-// at returns a time some minutes after start.
-func at(minutes int) *time.Time {
-	t := start.Add(time.Duration(minutes) * time.Minute)
-	return &t
-}
-
-// newEngine returns an Engine on a client mock that expects only what each test
-// sets, with no workflow yet.
-func newEngine(t *testing.T) (*Engine, *MockBasedClient) {
-	return newEngineOn(t, openState(t))
-}
-
-// newEngineOn is newEngine on the scenario State s.
-func newEngineOn(t *testing.T, s *runtime.State) (*Engine, *MockBasedClient) {
-	c := &MockBasedClient{}
-	c.Test(t)
-	t.Cleanup(func() { c.AssertExpectations(t) })
-	return NewEngine(c, s, testRef, "https://argo.local/workflows/ci/"), c
-}
-
-// newWorkflowEngine returns an Engine whose scenario submitted testWorkflow.
-func newWorkflowEngine(t *testing.T) (*Engine, *MockBasedClient) {
-	e, c := newEngine(t)
-	require.NoError(t, e.Started(testWorkflow, "", ""))
-	e.state.undo = lifecycle.Undo{} // as if an earlier test step had created it
-	return e, c
-}
-
-// using names the workflow template the scenario uses, unless name is empty.
-func using(t *testing.T, e *Engine, name string) {
-	t.Helper()
-	if name == "" {
-		return
-	}
-	g, err := step.ParseGlob(name)
-	require.NoError(t, err)
-	_, err = e.UsingWorkflow(t.Context(), g)
-	require.NoError(t, err)
-}
-
-// inBubble runs f on a fake clock, with a ctx that ends after a minute, so watches
-// finish at once.
-func inBubble(t *testing.T, f func(t *testing.T, ctx context.Context)) {
-	t.Helper()
-	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-		defer cancel()
-		f(t, ctx)
-	})
-}
-
-// wf is testWorkflow in phase, with nodes keyed by their IDs.
-func wf(phase string, nodes ...Node) *Workflow {
-	w := &Workflow{Metadata: Metadata{Name: testWorkflow}, Status: WorkflowStatus{Phase: phase, Nodes: map[string]Node{}}}
-	for _, n := range nodes {
-		w.Status.Nodes[n.ID] = n
-	}
-	return w
-}
-
-// pod is a step run in a pod, named name, in phase.
-func pod(id, name, phase string) Node {
-	return Node{ID: id, Name: testWorkflow + "." + name, DisplayName: name, Type: nodePod, Phase: phase, TemplateName: name}
-}
-
-func TestEngineImplementsTheContract(t *testing.T) {
+func TestContracts(t *testing.T) {
 	// Arrange
-	e, _ := newEngine(t)
+	client, s := &MockBasedClient{}, openState(t)
 
 	// Act
-	var got any = e
+	e := NewEngine(client, s, testRef, "https://argo.local/workflows/ci/")
 
 	// Assert
-	assert.Implements(t, (*service.Engine)(nil), got)
+	assert.Implements(t, (*service.Engine)(nil), e)
 }
 
 func TestEngineRejectsCanceled(t *testing.T) {
@@ -163,16 +83,16 @@ func TestRecorderRecordUndoesTheRunningWorkflow(t *testing.T) {
 		},
 		{
 			name:    "the workflow cannot be read",
-			setup:   func(c *MockBasedClient) { c.On("Workflow", mock.Anything, testWorkflow).Return(nil, errArgo) },
-			wantErr: errArgo,
+			setup:   func(c *MockBasedClient) { c.On("Workflow", mock.Anything, testWorkflow).Return(nil, errBoom) },
+			wantErr: errBoom,
 		},
 		{
 			name: "the workflow cannot be stopped",
 			setup: func(c *MockBasedClient) {
 				c.On("Workflow", mock.Anything, testWorkflow).Return(wf("Running"), nil)
-				c.On("Stop", mock.Anything, testWorkflow).Return(errArgo)
+				c.On("Stop", mock.Anything, testWorkflow).Return(errBoom)
 			},
-			wantErr: errArgo,
+			wantErr: errBoom,
 		},
 	}
 	for _, tt := range tests {
@@ -205,12 +125,4 @@ func TestEngineIgnoresGitEvents(t *testing.T) {
 	require.NoError(t, err)
 	name, _ := e.Known()
 	assert.Equal(t, testWorkflow, name, "a push submits no workflow")
-}
-
-// openState returns a scenario's State, open as while a step runs.
-func openState(t *testing.T) *runtime.State {
-	t.Helper()
-	s := runtime.NewState()
-	require.NoError(t, s.Open())
-	return s
 }

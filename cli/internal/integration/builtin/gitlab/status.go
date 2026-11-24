@@ -7,12 +7,10 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
-// ErrNoEquivalentStatus is returned for a GitLab status with no Sauron equivalent,
-// such as waiting_for_callback. The expectation that meets it fails naming it.
-var ErrNoEquivalentStatus = errors.New("gitlab: status has no Sauron equivalent")
+// The expectation that meets it fails naming it.
+var ErrNoEquivalentStatus = errors.New(providerName + ": status has no Sauron equivalent")
 
-// statuses maps the status of a GitLab job or pipeline to Sauron's, as the
-// specification's Service support tab defines it. Jobs and pipelines share it.
+// As the specification's Service support tab defines it. Jobs and pipelines share it.
 var statuses = map[string]service.Status{
 	"created":              service.StatusPending,
 	"pending":              service.StatusPending,
@@ -28,8 +26,7 @@ var statuses = map[string]service.Status{
 	"skipped":              service.StatusSkipped,
 }
 
-// toStatus returns the Sauron status of a GitLab job or pipeline status. The raw
-// string is compared, since client-go has no constant for canceling or
+// The raw string is compared, since client-go has no constant for canceling or
 // waiting_for_callback.
 func toStatus(native string) (service.Status, error) {
 	s, ok := statuses[native]

@@ -11,7 +11,6 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-// GitLab's names for the events that start a pipeline.
 const (
 	sourcePush         = "push"
 	sourceMergeRequest = "merge_request_event"
@@ -23,8 +22,7 @@ const (
 // after the event.
 type search struct {
 	// sha is the commit a push made; empty for a merge request action.
-	sha string
-	// mergeRequest is the IID of the merge request whose pipeline is expected.
+	sha          string
 	mergeRequest int64
 	// after is GitLab's time of the action: the merge request's or the commit's
 	// creation, so the local clock never matters.
@@ -50,22 +48,24 @@ func (finder) Search(ref step.GitRef) search {
 	return search{sha: ref.SHA}
 }
 
-// Find lists the pipelines the action of t may have caused: the push pipelines of its
-// commit, or the merge request pipelines created since it.
 func (f finder) Find(ctx context.Context, t search) ([]lifecycle.RunCandidate[int64], error) {
 	pid := f.e.state.project.ID
 	var pipelines []*gl.PipelineInfo
 	if t.sha != "" {
 		opts := &gl.ListProjectPipelinesOptions{SHA: new(t.sha), Source: new(sourcePush)}
-		found, _, err := f.e.client.Pipelines.ListProjectPipelines(pid, opts, gl.WithContext(ctx))
+		found, err := gl.ScanAndCollect(func(p gl.PaginationOptionFunc) ([]*gl.PipelineInfo, *gl.Response, error) {
+			return f.e.client.Pipelines.ListProjectPipelines(pid, opts, gl.WithContext(ctx), p)
+		})
 		if err != nil {
-			return nil, fmt.Errorf("gitlab: pipelines of commit %s: %w", t.sha, err)
+			return nil, fmt.Errorf(providerName+": pipelines of commit %s: %w", t.sha, err)
 		}
 		pipelines = found
 	} else {
-		found, _, err := f.e.client.MergeRequests.ListMergeRequestPipelines(pid, t.mergeRequest, gl.WithContext(ctx))
+		found, err := gl.ScanAndCollect(func(p gl.PaginationOptionFunc) ([]*gl.PipelineInfo, *gl.Response, error) {
+			return f.e.client.MergeRequests.ListMergeRequestPipelines(pid, t.mergeRequest, gl.WithContext(ctx), p)
+		})
 		if err != nil {
-			return nil, fmt.Errorf("gitlab: pipelines of merge request !%d: %w", t.mergeRequest, err)
+			return nil, fmt.Errorf(providerName+": pipelines of merge request !%d: %w", t.mergeRequest, err)
 		}
 		for _, p := range found {
 			if p.Source == sourceMergeRequest && p.CreatedAt != nil && !p.CreatedAt.Before(t.after) {
@@ -86,13 +86,13 @@ func (f finder) Record(id int64) {
 	f.e.state.undo.Push(func(ctx context.Context) error {
 		p, _, err := f.e.client.Pipelines.GetPipeline(project, id, gl.WithContext(ctx))
 		if err != nil {
-			return fmt.Errorf("gitlab: cancel pipeline %d: %w", id, err)
+			return fmt.Errorf(providerName+": cancel pipeline %d: %w", id, err)
 		}
 		if st, err := toStatus(p.Status); err == nil && st.IsFinal() {
 			return nil
 		}
 		if _, _, err := f.e.client.Pipelines.CancelPipelineBuild(project, id, gl.WithContext(ctx)); err != nil {
-			return fmt.Errorf("gitlab: cancel pipeline %d: %w", id, err)
+			return fmt.Errorf(providerName+": cancel pipeline %d: %w", id, err)
 		}
 		return nil
 	})

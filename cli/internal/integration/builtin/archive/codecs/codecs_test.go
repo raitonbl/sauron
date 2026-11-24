@@ -6,8 +6,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -17,10 +15,7 @@ import (
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
 )
-
-var errBoom = errors.New("boom")
 
 const tooLarge = "extracts to more than archive.max_extracted_size"
 
@@ -56,7 +51,6 @@ func (c codec) NewReader(r io.Reader) (io.ReadCloser, error) {
 	return decompressor{r: content, closes: c.closes}, nil
 }
 
-// named is a codec that is also a Namer.
 type named struct{ codec }
 
 func (named) EntryName(head []byte) string {
@@ -64,7 +58,6 @@ func (named) EntryName(head []byte) string {
 	return string(bytes.TrimPrefix(line, []byte("CODEC ")))
 }
 
-// detecting is a codec that is also a FileDetector.
 type detecting struct {
 	codec
 	accept bool
@@ -124,7 +117,7 @@ func (r linesReader) Walk(fn func(archive.Entry, io.Reader) error) error {
 	r.s.Scan()
 	for r.s.Scan() {
 		name, body, _ := strings.Cut(r.s.Text(), "=")
-		if err := fn(archive.Entry{Name: name, Size: int64(len(body))}, strings.NewReader(body)); err != nil {
+		if err := fn(archive.Entry{Name: name}, strings.NewReader(body)); err != nil {
 			return err
 		}
 	}
@@ -146,11 +139,22 @@ type file struct {
 
 func (f file) Name() string { return f.path }
 
-func writeFile(t *testing.T, base string, content []byte) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), base)
-	require.NoError(t, os.WriteFile(path, content, 0o600))
-	return path
+// opener opens content with f: as a file, whose name path gives the way the engine's
+// *os.File does (none when empty), or as a stream.
+type opener func(ctx context.Context, f Format, content []byte, budget *archive.Budget) (archive.Reader, error)
+
+func asFile(path string) opener {
+	return func(ctx context.Context, f Format, content []byte, budget *archive.Budget) (archive.Reader, error) {
+		var r io.ReaderAt = bytes.NewReader(content)
+		if path != "" {
+			r = file{Reader: bytes.NewReader(content), path: path}
+		}
+		return f.Open(ctx, r, int64(len(content)), budget)
+	}
+}
+
+func asStream(ctx context.Context, f Format, content []byte, budget *archive.Budget) (archive.Reader, error) {
+	return f.OpenStream(ctx, bytes.NewReader(content), budget)
 }
 
 func TestFormatDetect(t *testing.T) {
@@ -224,20 +228,20 @@ func TestFormatContext(t *testing.T) {
 	unread := "LINES\n" + strings.Repeat("a="+strings.Repeat("0", 100)+"\n", 1000)
 	tests := []struct {
 		name string
-		// cancelled cancels the ctx before the call, else the first entry cancels it.
-		cancelled bool
+		// onEntry is called at each entry the walk reaches; before is called with the cancel
+		// before the call.
+		before  func(cancel context.CancelFunc)
+		onEntry func(cancel context.CancelFunc)
 	}{
-		{name: "a ctx done before the call", cancelled: true},
-		{name: "a ctx done during the walk stops the skips of what is left"},
+		{name: "a ctx done before the call", before: func(cancel context.CancelFunc) { cancel() }, onEntry: func(context.CancelFunc) {}},
+		{name: "a ctx done during the walk stops the skips of what is left", before: func(context.CancelFunc) {}, onEntry: func(cancel context.CancelFunc) { cancel() }},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			if tc.cancelled {
-				cancel()
-			}
+			tc.before(cancel)
 			content, entries := stream("", unread), 0
 
 			// Act
@@ -245,7 +249,7 @@ func TestFormatContext(t *testing.T) {
 			if err == nil {
 				err = r.Walk(func(archive.Entry, io.Reader) error {
 					entries++
-					cancel()
+					tc.onEntry(cancel)
 					return nil
 				})
 				require.NoError(t, r.Close())
@@ -258,7 +262,6 @@ func TestFormatContext(t *testing.T) {
 	}
 }
 
-// walked is what a walk saw of one entry.
 type walked struct {
 	entry   archive.Entry
 	content string
@@ -268,12 +271,10 @@ func TestFormatOpen(t *testing.T) {
 	inner := "LINES\nREADME.md=hello\nbin/app=binary\n"
 	long := strings.Repeat("hello", 1000)
 	tests := []struct {
-		name  string
-		codec Codec
-		inner []archive.StreamFormat
-		// path names the file read, as the engine's is; none when empty.
-		path        string
-		stream      bool
+		name        string
+		codec       Codec
+		inner       []archive.StreamFormat
+		open        opener
 		content     []byte
 		want        []walked
 		wantOpenErr error
@@ -284,45 +285,45 @@ func TestFormatOpen(t *testing.T) {
 			inner:   []archive.StreamFormat{lines{magic: "OTHER"}, lines{magic: "LINES"}},
 			content: stream("", inner),
 			want: []walked{
-				{entry: archive.Entry{Name: "README.md", Size: 5}, content: "hello"},
-				{entry: archive.Entry{Name: "bin/app", Size: 6}, content: "binary"},
+				{entry: archive.Entry{Name: "README.md"}, content: "hello"},
+				{entry: archive.Entry{Name: "bin/app"}, content: "binary"},
 			},
 		},
 		{
-			name: "an inner format read as a stream", codec: codec{}, stream: true,
+			name: "an inner format read as a stream", codec: codec{}, open: asStream,
 			inner: []archive.StreamFormat{lines{magic: "LINES"}}, content: stream("", inner),
 			want: []walked{
-				{entry: archive.Entry{Name: "README.md", Size: 5}, content: "hello"},
-				{entry: archive.Entry{Name: "bin/app", Size: 6}, content: "binary"},
+				{entry: archive.Entry{Name: "README.md"}, content: "hello"},
+				{entry: archive.Entry{Name: "bin/app"}, content: "binary"},
 			},
 		},
 		{
-			name: "one entry named by the stream when no inner format accepts", codec: named{}, path: "/tmp/renamed.cd",
+			name: "one entry named by the stream when no inner format accepts", codec: named{}, open: asFile("/tmp/renamed.cd"),
 			inner: []archive.StreamFormat{lines{magic: "OTHER"}}, content: stream("notes.txt", "hello"),
 			want: []walked{{entry: archive.Entry{Name: "notes.txt"}, content: "hello"}},
 		},
 		{
-			name: "one entry named by the file without the extension when the stream names none", codec: named{}, path: "/tmp/notes.txt.cd",
+			name: "one entry named by the file without the extension when the stream names none", codec: named{}, open: asFile("/tmp/notes.txt.cd"),
 			content: stream("", "hello"),
 			want:    []walked{{entry: archive.Entry{Name: "notes.txt"}, content: "hello"}},
 		},
 		{
-			name: "one entry named by the file without the extension when the codec names none", codec: codec{}, path: "/tmp/notes.txt.cd",
+			name: "one entry named by the file without the extension when the codec names none", codec: codec{}, open: asFile("/tmp/notes.txt.cd"),
 			content: stream("ignored", "hello"),
 			want:    []walked{{entry: archive.Entry{Name: "notes.txt"}, content: "hello"}},
 		},
 		{
-			name: "one entry named content when the file does not end in the extension", codec: codec{}, path: "/tmp/notes",
+			name: "one entry named content when the file does not end in the extension", codec: codec{}, open: asFile("/tmp/notes"),
 			content: stream("", "hello"),
 			want:    []walked{{entry: archive.Entry{Name: "content"}, content: "hello"}},
 		},
 		{
-			name: "one entry named content when the file is only the extension", codec: codec{}, path: "/tmp/.cd",
+			name: "one entry named content when the file is only the extension", codec: codec{}, open: asFile("/tmp/.cd"),
 			content: stream("", "hello"),
 			want:    []walked{{entry: archive.Entry{Name: "content"}, content: "hello"}},
 		},
 		{
-			name: "one entry named content when read as a stream", codec: codec{}, stream: true,
+			name: "one entry named content when read as a stream", codec: codec{}, open: asStream,
 			content: stream("", "hello"),
 			want:    []walked{{entry: archive.Entry{Name: "content"}, content: "hello"}},
 		},
@@ -345,20 +346,14 @@ func TestFormatOpen(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange
 			f := New(tc.codec, tc.inner...)
+			open := tc.open
+			if open == nil {
+				open = asFile("")
+			}
 			var got []walked
-			var r archive.Reader
-			var err error
 
 			// Act
-			if tc.stream {
-				r, err = f.OpenStream(t.Context(), bytes.NewReader(tc.content), nil)
-			} else {
-				var ra io.ReaderAt = bytes.NewReader(tc.content)
-				if tc.path != "" {
-					ra = file{Reader: bytes.NewReader(tc.content), path: tc.path}
-				}
-				r, err = f.Open(t.Context(), ra, int64(len(tc.content)), nil)
-			}
+			r, err := open(t.Context(), f, tc.content, nil)
 			if tc.wantOpenErr != nil {
 				require.ErrorIs(t, err, tc.wantOpenErr)
 				return
@@ -407,11 +402,7 @@ func TestFormatClose(t *testing.T) {
 			}
 
 			// Assert
-			if tc.wantErr != nil {
-				require.ErrorIs(t, err, tc.wantErr)
-			} else {
-				require.NoError(t, err)
-			}
+			require.ErrorIs(t, err, tc.wantErr)
 			assert.Equal(t, 1, closes)
 		})
 	}
@@ -425,13 +416,13 @@ func TestFormatBudget(t *testing.T) {
 	tests := []struct {
 		name        string
 		limit       int64
-		stream      bool
+		open        opener
 		content     string
 		wantOpenMsg string
 		wantWalkMsg string
 	}{
 		{name: "inner entries no one reads, over the limit", limit: 1 << 10, content: unread, wantWalkMsg: tooLarge},
-		{name: "inner entries no one reads, over the limit, read as a stream", limit: 1 << 10, stream: true, content: unread, wantWalkMsg: tooLarge},
+		{name: "inner entries no one reads, over the limit, read as a stream", limit: 1 << 10, open: asStream, content: unread, wantWalkMsg: tooLarge},
 		{name: "inner entries no one reads, within the limit", limit: int64(len(unread)), content: unread},
 		{name: "one entry no one reads", limit: 1 << 10, content: zeros},
 		{name: "a head over the limit", limit: 100, content: zeros, wantOpenMsg: tooLarge},
@@ -440,15 +431,13 @@ func TestFormatBudget(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange
 			f, content, budget := New(codec{}, lines{magic: "LINES"}), stream("", tc.content), archive.NewBudget(tc.limit)
-			var r archive.Reader
-			var err error
+			open := tc.open
+			if open == nil {
+				open = asFile("")
+			}
 
 			// Act
-			if tc.stream {
-				r, err = f.OpenStream(t.Context(), bytes.NewReader(content), budget)
-			} else {
-				r, err = f.Open(t.Context(), bytes.NewReader(content), int64(len(content)), budget)
-			}
+			r, err := open(t.Context(), f, content, budget)
 			if tc.wantOpenMsg != "" {
 				require.ErrorContains(t, err, tc.wantOpenMsg)
 				return
@@ -485,39 +474,26 @@ func (e *eofOnce) Read(p []byte) (int, error) {
 func (*eofOnce) WriteTo(io.Writer) (int64, error) { return 0, errBoom }
 
 func TestSticky(t *testing.T) {
-	tests := []struct {
-		name  string
-		reads int
-	}{
-		{name: "io.EOF is kept, the reader under it is not read again", reads: 3},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			// Arrange
-			s := &sticky{r: &eofOnce{data: "hello"}}
-			var got bytes.Buffer
-			var errs []error
+	// Arrange
+	s := &sticky{r: &eofOnce{data: "hello"}}
+	var got bytes.Buffer
 
-			// Act
-			_, copyErr := io.Copy(&got, s)
-			for range tc.reads {
-				_, err := s.Read(make([]byte, 8))
-				errs = append(errs, err)
-			}
+	// Act
+	_, copyErr := io.Copy(&got, s)
+	_, again := s.Read(make([]byte, 8))
+	_, andAgain := s.Read(make([]byte, 8))
 
-			// Assert
-			require.NoError(t, copyErr)
-			assert.Equal(t, "hello", got.String())
-			for _, err := range errs {
-				require.ErrorIs(t, err, io.EOF)
-			}
-			_, writerTo := any(s).(io.WriterTo)
-			assert.False(t, writerTo)
-		})
-	}
+	// Assert
+	require.NoError(t, copyErr)
+	assert.Equal(t, "hello", got.String(), "io.EOF is kept, the reader under it is not read again")
+	require.ErrorIs(t, again, io.EOF)
+	require.ErrorIs(t, andAgain, io.EOF)
+	_, writerTo := any(s).(io.WriterTo)
+	assert.False(t, writerTo)
 }
 
-// TestFormatWithArchiver checks the composition end to end, through the engine.
+// TestFormatWithArchiver checks the composition end to end, through the engine, whose
+// own rules archive_test.go tests.
 func TestFormatWithArchiver(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -526,46 +502,38 @@ func TestFormatWithArchiver(t *testing.T) {
 		content []byte
 		entry   string
 		want    string
-		wantErr error
 		wantMsg string
 	}{
 		{name: "an entry of the inner format", base: "app.lines.cd", content: stream("", "LINES\nbin/app=binary\n"), entry: "bin/app", want: "binary"},
 		{name: "one entry named by the stream", base: "renamed.cd", content: stream("notes.txt", "hello"), entry: "notes.txt", want: "hello"},
 		{name: "one entry named by the file without the extension", base: "notes.txt.cd", content: stream("", "hello"), entry: "notes.txt", want: "hello"},
 		{name: "one entry named content", base: "notes", content: stream("", "hello"), entry: "content", want: "hello"},
-		{name: "a recorded name that leaves its folder", base: "evil.cd", content: stream("../evil", "x"), entry: "evil",
-			wantMsg: `unsafe entry: "../evil" leaves its folder`},
-		{name: "a bomb", limits: config.Archive{MaxExtractedSize: 1 << 10}, base: "bomb.cd", content: stream("", string(make([]byte, 1<<20))), entry: "bomb",
-			wantMsg: tooLarge},
-		{name: "a bomb in the inner format", limits: config.Archive{MaxExtractedSize: 1 << 10}, base: "bomb.lines.cd",
-			content: stream("", "LINES\nbomb="+strings.Repeat("0", 32<<10)+"\n"), entry: "bomb", wantMsg: tooLarge},
 		// Read walks twice, each inflating the 21 bytes again, on one budget.
 		{name: "both walks of Read within one budget", limits: config.Archive{MaxExtractedSize: 42}, base: "app.lines.cd",
 			content: stream("", "LINES\nbin/app=binary\n"), entry: "bin/app", want: "binary"},
 		{name: "both walks of Read over one budget", limits: config.Archive{MaxExtractedSize: 41}, base: "app.lines.cd",
 			content: stream("", "LINES\nbin/app=binary\n"), entry: "bin/app", wantMsg: tooLarge},
-		{name: "an absent entry", base: "notes.txt.cd", content: stream("", "hello"), entry: "other", wantErr: expect.ErrNotMet},
-		{name: "not the codec's", base: "notes.txt.cd", content: []byte("hello, world"), entry: "notes.txt", wantMsg: "not a supported archive (codec)"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange
 			a := archive.New(tc.limits, New(named{}, lines{magic: "LINES"}))
 			path := writeFile(t, tc.base, tc.content)
+			var got []byte
 
 			// Act
-			got, err := a.Read(t.Context(), path, tc.entry)
+			err := a.Read(t.Context(), path, tc.entry, func(r io.Reader) (err error) {
+				got, err = io.ReadAll(r)
+				return err
+			})
 
 			// Assert
-			switch {
-			case tc.wantErr != nil:
-				require.ErrorIs(t, err, tc.wantErr)
-			case tc.wantMsg != "":
+			if tc.wantMsg != "" {
 				require.ErrorContains(t, err, tc.wantMsg)
-			default:
-				require.NoError(t, err)
-				assert.Equal(t, tc.want, string(got))
+				return
 			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
 		})
 	}
 }

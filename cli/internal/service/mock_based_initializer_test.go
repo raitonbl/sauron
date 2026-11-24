@@ -9,15 +9,14 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration"
 )
 
-// MockBasedInitializer is the testify mock of integration.Initializer (the executor's innermost initializer): Initialize
-// registers one hook of each kind, each a method of the mock called with the scenario's
+// Initialize registers one hook of each kind, each a method of the mock called with the scenario's
 // or the step's name, handing back the context it was given and the error the
 // expectation set with On("<Hook>", ...).Return(err).
 type MockBasedInitializer struct {
 	mock.Mock
 }
 
-func (m *MockBasedInitializer) Initialize(_ integration.Feature, sc *godog.ScenarioContext) {
+func (m *MockBasedInitializer) Initialize(_ integration.FeatureDir, sc *godog.ScenarioContext) {
 	sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 		return ctx, m.BeforeScenario(ctx, p.Name)
 	})

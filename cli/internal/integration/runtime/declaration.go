@@ -11,18 +11,14 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
-// Declaration is a sentence declaration as Sauron reads a step: its expression, the
-// regular expression a step's text must match, with one group per parameter, and the
-// type of each parameter, which turns its captured text into its value.
 type Declaration struct {
 	expression.Expression
 	// Regexp is the anchored regular expression a step's text must match. A block
 	// stands for the step's closing colon.
-	Regexp string
-	types  []ParameterType
-	// refills are what each parameter's text must match once filled; nil where any
-	// text does.
+	Regexp  string
+	types   []ParameterType
 	refills []*regexp.Regexp
+	matcher *regexp.Regexp
 }
 
 // Declare builds e's Declaration, resolving each placeholder in types. It fails on a
@@ -54,12 +50,24 @@ func Declare(e expression.Expression, types Types) (Declaration, error) {
 	b.WriteString(regexp.QuoteMeta(tail))
 	b.WriteString("$")
 	d.Regexp = b.String()
+	d.matcher = regexp.MustCompile(d.Regexp)
 	return d, nil
 }
 
-// Check converts the literal value of each parameter in captures, one text per
-// parameter, and reports those its type refuses. A value holding a dynamic value is
-// known only when the step runs, so only its templates are checked.
+// Matcher is Regexp compiled once: every copy of d shares it.
+func (d Declaration) Matcher() *regexp.Regexp { return d.matcher }
+
+// Match returns the text of each placeholder when text is a step of d.
+func (d Declaration) Match(text string) ([]string, bool) {
+	m := d.matcher.FindStringSubmatch(text)
+	if m == nil {
+		return nil, false
+	}
+	return m[1:], true
+}
+
+// A value holding a dynamic value is known only when the step runs, so only its
+// templates are checked.
 func (d Declaration) Check(captures []string) error {
 	var errs []error
 	for i, p := range d.Parameters {
@@ -76,16 +84,12 @@ func (d Declaration) Check(captures []string) error {
 	return errors.Join(errs...)
 }
 
-// value converts raw, the text captured for the i-th parameter, filling it with fill.
 func (d Declaration) value(i int, raw string, fill filler) (any, error) {
 	return d.types[i].value(d.Parameters[i], raw, fill, d.refills[i])
 }
 
-// Values converts a step's captures, one text per parameter, and its block, a
-// step.Table or a step.DocString (ignored without one), to the declaration's values:
-// each parameter's value, then the block. A nil resolve leaves dynamic values as
-// written; otherwise each value, table cell and doc string is filled with it first.
-func (d Declaration) Values(ctx context.Context, captures []string, block any, resolve Resolver) ([]any, error) {
+// A nil resolve leaves dynamic values as written.
+func (d Declaration) values(ctx context.Context, captures []string, block any, resolve Resolver) ([]any, error) {
 	var fill filler
 	if resolve != nil {
 		fill = func(text string) (string, error) { return resolve(ctx, text) }

@@ -73,7 +73,6 @@ func Render(w io.Writer, doc any) error {
 	return nil
 }
 
-// version prefixes a release's number with v, and leaves a name such as dev as it is.
 func version(v string) string {
 	if v != "" && strings.ContainsAny(v[:1], "0123456789") {
 		return "v" + v

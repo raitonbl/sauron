@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/spf13/afero"
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 	"golang.org/x/net/http/httpproxy"
@@ -16,17 +15,14 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
 
-// newHTTPClient is the client every outbound call is made with: the base transport of
-// http.tls and http.proxy, then each member of the graph's "http.client" group, which
-// wraps it. It has no timeout of its own: each request's ctx bounds it.
+// newHTTPClient has no timeout of its own: each request's ctx bounds it.
 func newHTTPClient(in struct {
 	fx.In
 	Config  config.Configuration
-	Fs      afero.Fs
 	Logger  *zap.Logger
 	Options []func(*http.Client) `group:"http.client"`
 }) (*http.Client, error) {
-	transport, err := newTransport(in.Config.HTTP, in.Fs, in.Logger)
+	transport, err := newTransport(in.Config.HTTP, in.Logger)
 	if err != nil {
 		return nil, err
 	}
@@ -38,9 +34,9 @@ func newHTTPClient(in struct {
 }
 
 // newTransport clones http.DefaultTransport, so the shared default is never changed.
-func newTransport(cfg config.HTTP, fs afero.Fs, logger *zap.Logger) (*http.Transport, error) {
+func newTransport(cfg config.HTTP, logger *zap.Logger) (*http.Transport, error) {
 	t := http.DefaultTransport.(*http.Transport).Clone()
-	tlsConfig, err := newTLSConfig(cfg.TLS, fs)
+	tlsConfig, err := newTLSConfig(cfg.TLS)
 	if err != nil {
 		return nil, err
 	}
@@ -55,20 +51,20 @@ func newTransport(cfg config.HTTP, fs afero.Fs, logger *zap.Logger) (*http.Trans
 }
 
 // newTLSConfig trusts ca_file besides the system's roots, never instead of them.
-func newTLSConfig(c config.TLS, fs afero.Fs) (*tls.Config, error) {
+func newTLSConfig(c config.TLS) (*tls.Config, error) {
 	tc := &tls.Config{InsecureSkipVerify: c.InsecureSkipVerify} //nolint:gosec // asked for, and warned about at startup
 	if c.CAFile == "" {
 		return tc, nil
-	}
-	data, err := afero.ReadFile(fs, c.CAFile)
-	if err != nil {
-		return nil, fmt.Errorf("http: tls.ca_file: %w", err)
 	}
 	pool, err := x509.SystemCertPool()
 	if err != nil {
 		pool = x509.NewCertPool()
 	}
-	if !pool.AppendCertsFromPEM(data) {
+	ok, err := c.AppendCA(pool)
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("http: tls.ca_file: %w", err)
+	case !ok:
 		return nil, fmt.Errorf("http: tls.ca_file %q: holds no PEM certificate", c.CAFile)
 	}
 	tc.RootCAs = pool

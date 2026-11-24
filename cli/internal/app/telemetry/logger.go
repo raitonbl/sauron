@@ -1,5 +1,4 @@
-// Package telemetry builds the logger: zap with the Elastic Common Schema encoder,
-// writing to stderr so that stdout stays the commands' output.
+// Package telemetry builds the ECS logger, which writes to stderr so stdout stays the commands' output.
 package telemetry
 
 import (
@@ -13,9 +12,7 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
 
-// NewLogger returns the ECS zap logger at the configured level, tagged with the
-// service's name and version, writing to out.
-func NewLogger(build config.BuildInfo, cfg config.Configuration, out zapcore.WriteSyncer) (*zap.Logger, error) {
+func newLogger(build config.BuildInfo, cfg config.Configuration, out zapcore.WriteSyncer) (*zap.Logger, error) {
 	level, err := zapcore.ParseLevel(cfg.Log.Level)
 	if err != nil {
 		return nil, fmt.Errorf("telemetry: log level: %w", err)
@@ -27,9 +24,8 @@ func NewLogger(build config.BuildInfo, cfg config.Configuration, out zapcore.Wri
 	), nil
 }
 
-// NewFxEventLogger routes fx's own events to the logger, named "fx". They are logged at
-// debug level, so they show only with log.level=debug; fx's errors stay at error level.
-func NewFxEventLogger(logger *zap.Logger) fxevent.Logger {
+// newFxEventLogger logs fx's events at debug, so they show only with log.level=debug; its errors stay at error.
+func newFxEventLogger(logger *zap.Logger) fxevent.Logger {
 	l := &fxevent.ZapLogger{Logger: logger.Named("fx")}
 	l.UseLogLevel(zapcore.DebugLevel)
 	return l

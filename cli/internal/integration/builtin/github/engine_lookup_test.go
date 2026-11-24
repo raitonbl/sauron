@@ -16,7 +16,6 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-// run is a workflow run as GitHub lists it.
 func run(id int64, name string, created time.Time) map[string]any {
 	return map[string]any{"id": id, "name": name, "workflow_id": 7, "created_at": created}
 }
@@ -32,32 +31,6 @@ func expectRuns(t *testing.T, f *fakeGitHub, event string, polls ...[]map[string
 		n++
 		reply(w, http.StatusOK, map[string]any{"total_count": len(p), "workflow_runs": p})
 	})
-}
-
-func TestFinderRequire(t *testing.T) {
-	tests := []struct {
-		name    string
-		project bool
-		wantErr error
-	}{
-		{name: "the project is named", project: true},
-		{name: "no project yet", wantErr: ErrNoProject},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			e, _ := newEngine(t)
-			if !tt.project {
-				e.state.project = nil
-			}
-
-			// Act
-			err := finder{e}.Require()
-
-			// Assert
-			require.ErrorIs(t, err, tt.wantErr)
-		})
-	}
 }
 
 func TestFinderSearch(t *testing.T) {
@@ -122,6 +95,20 @@ func TestFinderFind(t *testing.T) {
 	}
 }
 
+func TestFinderFindReadsEveryPage(t *testing.T) {
+	// Arrange
+	e, f := newEngine(t)
+	created := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+	f.paged("/actions/runs", "workflow_runs", []map[string]any{run(1, "ci", created)}, []map[string]any{run(2, "lint", created)})
+
+	// Act
+	got, err := finder{e}.Find(t.Context(), search{event: eventPush, sha: testSHA})
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, []lifecycle.RunCandidate[int64]{{ID: 1, Name: "ci"}, {ID: 2, Name: "lint"}}, got)
+}
+
 func TestFinderFindFails(t *testing.T) {
 	// Arrange
 	e, f := newEngine(t)
@@ -139,7 +126,7 @@ func TestFinderRecordUndoesTheRunningRun(t *testing.T) {
 	tests := []struct {
 		name    string
 		setup   func(f *fakeGitHub)
-		wantErr string
+		wantMsg string
 	}{
 		{name: "a run in progress is canceled", setup: expectCanceled},
 		{
@@ -151,7 +138,7 @@ func TestFinderRecordUndoesTheRunningRun(t *testing.T) {
 		{
 			name:    "the run cannot be read",
 			setup:   func(f *fakeGitHub) { f.on("GET", run, http.StatusInternalServerError, failure) },
-			wantErr: "github: cancel run 901",
+			wantMsg: "github: cancel run 901",
 		},
 		{
 			name: "the run cannot be canceled",
@@ -159,7 +146,7 @@ func TestFinderRecordUndoesTheRunningRun(t *testing.T) {
 				f.on("GET", run, http.StatusOK, map[string]any{"id": testRun, "status": "queued"})
 				f.on("POST", run+"/cancel", http.StatusInternalServerError, failure)
 			},
-			wantErr: "github: cancel run 901",
+			wantMsg: "github: cancel run 901",
 		},
 	}
 	for _, tt := range tests {
@@ -173,11 +160,11 @@ func TestFinderRecordUndoesTheRunningRun(t *testing.T) {
 			err := e.Cleanup(t.Context(), lifecycle.UndoOptions{})
 
 			// Assert
-			if tt.wantErr == "" {
+			if tt.wantMsg == "" {
 				require.NoError(t, err)
 				return
 			}
-			require.ErrorContains(t, err, tt.wantErr)
+			require.ErrorContains(t, err, tt.wantMsg)
 		})
 	}
 }

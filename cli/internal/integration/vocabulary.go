@@ -11,7 +11,6 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
-// keyword is the Gherkin keyword a sentence is usually written with; godog accepts any.
 type keyword string
 
 const (
@@ -20,31 +19,23 @@ const (
 	keywordThen  keyword = "Then"
 )
 
-// sentence declares one sentence of the language, and binds it to the workflow method
-// that implements it, or to a closure that only maps its arguments to that method's.
 // Only Sauron binds sentences; the providers implement the methods of
 // integration/service and never see the vocabulary.
 type sentence struct {
-	// text is the sentence in the placeholder notation.
-	text    string
-	keyword keyword
-	// description says what the sentence does or checks.
+	text        string
+	keyword     keyword
 	description string
-	// example is a step that matches text, written as in a scenario without its
-	// keyword; a block follows on the next lines, indented by two spaces.
-	example string
-	// table is the columns of the sentence's {table}, which its decoder reads.
-	table []step.Column
-	// requires is what the engine must be to carry the sentence out.
+	// example is written as in a scenario without its keyword; a block follows on the
+	// next lines, indented by two spaces.
+	example  string
+	table    []step.Column
 	requires Requirement
-	// bind is the scenario's method the sentence calls; the vocabulary's tests check
-	// each method fits its sentence.
+	// bind is a closure when the sentence only maps its arguments to the method's.
 	bind func(Scope) runtime.Invoker
 }
 
-// decoders read the language's tables into the types the methods of
-// integration/service take, so a table that is not valid fails the step before the
-// method runs. A {status} needs none: service.Status unmarshals from text.
+// A table that is not valid fails the step before the method runs. A {status} needs no
+// decoder: service.Status unmarshals from text.
 func decoders() []runtime.Option {
 	return []runtime.Option{
 		runtime.WithDecoder(service.ReadVariables),
@@ -52,12 +43,11 @@ func decoders() []runtime.Option {
 		runtime.WithDecoder(service.ReadJobRows),
 		runtime.WithDecoder(service.ReadEntries),
 		runtime.WithDecoder(service.ReadHeaders),
+		runtime.WithDecoder(service.ReadLabels),
 	}
 }
 
-// The sentences of Repository.
 var (
-	// sentenceProject is implemented by Repository.Project.
 	sentenceProject = sentence{
 		text:        `the project "{string}"`,
 		keyword:     keywordGiven,
@@ -65,7 +55,6 @@ var (
 		example:     `the project "platform/payments-api"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.Project) },
 	}
-	// sentenceMergeRequestIsOpen is implemented by Repository.MergeRequestIsOpen.
 	sentenceMergeRequestIsOpen = sentence{
 		text:        `the merge request {int} is open`,
 		keyword:     keywordGiven,
@@ -73,7 +62,6 @@ var (
 		example:     "the merge request 128 is open",
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.MergeRequestIsOpen) },
 	}
-	// sentenceBranch is implemented by Repository.Branch.
 	sentenceBranch = sentence{
 		text:        `the branch "{string}"`,
 		keyword:     keywordGiven,
@@ -81,7 +69,6 @@ var (
 		example:     `the branch "develop"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.Branch) },
 	}
-	// sentenceNewBranch is implemented by Repository.NewBranch.
 	sentenceNewBranch = sentence{
 		text:        `a new branch "{string}" based on "{string}"`,
 		keyword:     keywordGiven,
@@ -89,7 +76,6 @@ var (
 		example:     `a new branch "feature/sauron-login" based on "main"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.NewBranch) },
 	}
-	// sentenceNewBranchMatching is implemented by Repository.NewBranchMatching.
 	sentenceNewBranchMatching = sentence{
 		text:        `a new branch matching "{glob}" based on "{string}"`,
 		keyword:     keywordGiven,
@@ -98,7 +84,6 @@ var (
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.NewBranchMatching) },
 	}
 
-	// sentenceFileIsStagedWith is implemented by Repository.FileIsStagedWith.
 	sentenceFileIsStagedWith = sentence{
 		text:        `the file "{string}" is staged with {docstring}`,
 		keyword:     keywordGiven,
@@ -110,25 +95,22 @@ var (
   """`,
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.FileIsStagedWith) },
 	}
-	// sentenceNpmPackageVersionIsStagedAs is implemented by Repository.VersionIsStaged.
 	sentenceNpmPackageVersionIsStagedAs = sentence{
 		text:        `the npm package version is staged as "{string}"`,
 		keyword:     keywordGiven,
-		description: "Sets the version of the root package.json and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.",
+		description: "Sets the version of the root package.json and stages the file for the scenario's one commit, leaving the rest unchanged. The package-lock.json or npm-shrinkwrap.json beside it, when present, gets the same version and is staged with it. The file must exist on the branch, which must be named first.",
 		example:     `the npm package version is staged as "1.4.0"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(versionIsStaged(s.Driver, service.EcosystemNPM)) },
 	}
-	// sentenceNpmPackageVersionInIsStagedAs is implemented by Repository.VersionIsStaged.
 	sentenceNpmPackageVersionInIsStagedAs = sentence{
 		text:        `the npm package version in "{string}" is staged as "{string}"`,
 		keyword:     keywordGiven,
-		description: "Sets the version of the package.json at the path and stages the file for the scenario's one commit, leaving the rest unchanged. The file must exist on the branch, which must be named first.",
+		description: "Sets the version of the package.json at the path and stages the file for the scenario's one commit, leaving the rest unchanged. The package-lock.json or npm-shrinkwrap.json beside it, when present, gets the same version and is staged with it. The file must exist on the branch, which must be named first.",
 		example:     `the npm package version in "packages/web/package.json" is staged as "1.4.0"`,
 		bind: func(s Scope) runtime.Invoker {
 			return runtime.Method(versionInIsStaged(s.Driver, service.EcosystemNPM))
 		},
 	}
-	// sentenceMavenProjectVersionIsStagedAs is implemented by Repository.VersionIsStaged.
 	sentenceMavenProjectVersionIsStagedAs = sentence{
 		text:        `the maven project version is staged as "{string}"`,
 		keyword:     keywordGiven,
@@ -138,7 +120,6 @@ var (
 			return runtime.Method(versionIsStaged(s.Driver, service.EcosystemMaven))
 		},
 	}
-	// sentenceMavenProjectVersionInIsStagedAs is implemented by Repository.VersionIsStaged.
 	sentenceMavenProjectVersionInIsStagedAs = sentence{
 		text:        `the maven project version in "{string}" is staged as "{string}"`,
 		keyword:     keywordGiven,
@@ -148,7 +129,6 @@ var (
 			return runtime.Method(versionInIsStaged(s.Driver, service.EcosystemMaven))
 		},
 	}
-	// sentenceGoVersionIsStagedAs is implemented by Repository.VersionIsStaged.
 	sentenceGoVersionIsStagedAs = sentence{
 		text:        `the go version is staged as "{string}"`,
 		keyword:     keywordGiven,
@@ -156,7 +136,6 @@ var (
 		example:     `the go version is staged as "1.24"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(versionIsStaged(s.Driver, service.EcosystemGo)) },
 	}
-	// sentenceGoVersionInIsStagedAs is implemented by Repository.VersionIsStaged.
 	sentenceGoVersionInIsStagedAs = sentence{
 		text:        `the go version in "{string}" is staged as "{string}"`,
 		keyword:     keywordGiven,
@@ -164,7 +143,6 @@ var (
 		example:     `the go version in "tools/go.mod" is staged as "1.24"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(versionInIsStaged(s.Driver, service.EcosystemGo)) },
 	}
-	// sentenceGoToolchainIsStagedAs is implemented by Repository.VersionIsStaged.
 	sentenceGoToolchainIsStagedAs = sentence{
 		text:        `the go toolchain is staged as "{string}"`,
 		keyword:     keywordGiven,
@@ -174,7 +152,6 @@ var (
 			return runtime.Method(versionIsStaged(s.Driver, service.EcosystemGoToolchain))
 		},
 	}
-	// sentenceGoToolchainInIsStagedAs is implemented by Repository.VersionIsStaged.
 	sentenceGoToolchainInIsStagedAs = sentence{
 		text:        `the go toolchain in "{string}" is staged as "{string}"`,
 		keyword:     keywordGiven,
@@ -185,7 +162,6 @@ var (
 		},
 	}
 
-	// sentenceCommitIsPushed is implemented by Repository.CommitIsPushed.
 	sentenceCommitIsPushed = sentence{
 		text:        `a commit is pushed`,
 		keyword:     keywordWhen,
@@ -194,7 +170,6 @@ var (
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.CommitIsPushed) },
 	}
 
-	// sentenceMergeRequestIsOpenedInto is implemented by Repository.MergeRequestIsOpenedInto.
 	sentenceMergeRequestIsOpenedInto = sentence{
 		text:        `a merge request is opened into "{string}"`,
 		keyword:     keywordWhen,
@@ -204,9 +179,7 @@ var (
 	}
 )
 
-// The sentences of Engine.
 var (
-	// sentenceUsingWorkflow is implemented by Engine.UsingWorkflow.
 	sentenceUsingWorkflow = sentence{
 		text:        `using workflow "{glob}"`,
 		keyword:     keywordGiven,
@@ -215,17 +188,15 @@ var (
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.UsingWorkflow) },
 	}
 
-	// sentenceWorkflowIsStartedOnBranch is implemented by Engine.WorkflowIsStartedOnBranch.
 	sentenceWorkflowIsStartedOnBranch = sentence{
 		text:        `the workflow is started on the branch`,
 		keyword:     keywordWhen,
 		description: "Starts the workflow on the branch the scenario works on, or on the repository's default branch when it names none (Argo needs a named branch). A new branch must have been created by a commit or a merge request first; a run still going after the scenario is canceled.",
 		example:     "the workflow is started on the branch",
 		bind: func(s Scope) runtime.Invoker {
-			return runtime.Method(withoutVariables(s.Driver.WorkflowIsStartedOnBranch))
+			return runtime.Method(omit0(s.Driver.WorkflowIsStartedOnBranch))
 		},
 	}
-	// sentenceWorkflowIsStartedOnBranchWithVariables is implemented by Engine.WorkflowIsStartedOnBranch.
 	sentenceWorkflowIsStartedOnBranchWithVariables = sentence{
 		text:        `the workflow is started on the branch with the variables {table}`,
 		keyword:     keywordWhen,
@@ -238,17 +209,15 @@ var (
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowIsStartedOnBranch) },
 	}
 
-	// sentenceWorkflowIsStartedOnCommit is implemented by Engine.WorkflowIsStartedOnCommit.
 	sentenceWorkflowIsStartedOnCommit = sentence{
 		text:        `the workflow is started on the commit`,
 		keyword:     keywordWhen,
 		description: "Starts the workflow on the commit the scenario made. GitLab and GitHub start it on the commit's branch and fail if the branch has moved past the commit; Argo receives the commit's SHA.",
 		example:     "the workflow is started on the commit",
 		bind: func(s Scope) runtime.Invoker {
-			return runtime.Method(withoutVariables(s.Driver.WorkflowIsStartedOnCommit))
+			return runtime.Method(omit0(s.Driver.WorkflowIsStartedOnCommit))
 		},
 	}
-	// sentenceWorkflowIsStartedOnCommitWithVariables is implemented by Engine.WorkflowIsStartedOnCommit.
 	sentenceWorkflowIsStartedOnCommitWithVariables = sentence{
 		text:        `the workflow is started on the commit with the variables {table}`,
 		keyword:     keywordWhen,
@@ -260,15 +229,13 @@ var (
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowIsStartedOnCommit) },
 	}
 
-	// sentenceUserTriggersJob is implemented by Engine.UserTriggersJob.
 	sentenceUserTriggersJob = sentence{
 		text:        `a user triggers job "{string}"`,
 		keyword:     keywordWhen,
 		description: "Starts a job that waits for a person: GitLab plays the manual job, GitHub approves its deployment, Argo resumes the suspended step. It waits until the job is WAITING, and fails at once if the job reaches a final status first.",
 		example:     `a user triggers job "deploy-production"`,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(userTriggersJob(s.Driver)) },
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(omit1(s.Driver.UserTriggersJob)) },
 	}
-	// sentenceUserTriggersJobWithVariables is implemented by Engine.UserTriggersJob.
 	sentenceUserTriggersJobWithVariables = sentence{
 		text:        `a user triggers job "{string}" with the variables {table}`,
 		keyword:     keywordWhen,
@@ -280,7 +247,6 @@ var (
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.UserTriggersJob) },
 	}
 
-	// sentenceWorkflowStatusShouldBe is implemented by Engine.WorkflowStatusShouldBe.
 	sentenceWorkflowStatusShouldBe = sentence{
 		text:        `the workflow status should be {status}`,
 		keyword:     keywordThen,
@@ -288,7 +254,6 @@ var (
 		example:     "the workflow status should be SUCCEEDED",
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowStatusShouldBe) },
 	}
-	// sentenceWorkflowShouldTakeAtMost is implemented by Engine.WorkflowShouldTakeAtMost.
 	sentenceWorkflowShouldTakeAtMost = sentence{
 		text:        `the workflow should take at most {duration}`,
 		keyword:     keywordThen,
@@ -296,7 +261,6 @@ var (
 		example:     "the workflow should take at most 15m",
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowShouldTakeAtMost) },
 	}
-	// sentenceWorkflowShouldTakeAtLeast is implemented by Engine.WorkflowShouldTakeAtLeast.
 	sentenceWorkflowShouldTakeAtLeast = sentence{
 		text:        `the workflow should take at least {duration}`,
 		keyword:     keywordThen,
@@ -304,15 +268,17 @@ var (
 		example:     "the workflow should take at least 30s",
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowShouldTakeAtLeast) },
 	}
-	// sentenceWorkflowShouldHaveAnArtifact is implemented by Engine.WorkflowShouldHaveAnArtifact.
 	sentenceWorkflowShouldHaveAnArtifact = sentence{
 		text:        `the workflow should have an artifact "{string}"`,
 		keyword:     keywordThen,
 		description: "Waits until the workflow has finished, then checks it has an artifact with the name (on Argo, a global output, which needs an artifact repository). GitLab keeps artifacts on jobs, so it fails there.",
 		example:     `the workflow should have an artifact "test-report"`,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowShouldHaveAnArtifact) },
+		bind: func(s Scope) runtime.Invoker {
+			return runtime.Method(func(ctx context.Context, artifact string) error {
+				return s.Driver.WorkflowShouldHaveTheArtifacts(ctx, []string{artifact})
+			})
+		},
 	}
-	// sentenceWorkflowShouldHaveTheArtifacts is implemented by Engine.WorkflowShouldHaveTheArtifacts.
 	sentenceWorkflowShouldHaveTheArtifacts = sentence{
 		text:        `the workflow should have the artifacts {table}`,
 		keyword:     keywordThen,
@@ -325,7 +291,6 @@ var (
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowShouldHaveTheArtifacts) },
 	}
 
-	// sentenceJobsShouldBe is implemented by Engine.JobsShouldBe.
 	sentenceJobsShouldBe = sentence{
 		text:        `the jobs should be {table}`,
 		keyword:     keywordThen,
@@ -338,7 +303,6 @@ var (
   | deploy | build, test | MANUAL | WAITING   |`,
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobsShouldBe) },
 	}
-	// sentenceJobsShouldBeExactly is implemented by Engine.JobsShouldBeExactly.
 	sentenceJobsShouldBeExactly = sentence{
 		text:        `the jobs should be exactly {table}`,
 		keyword:     keywordThen,
@@ -351,7 +315,6 @@ var (
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobsShouldBeExactly) },
 	}
 
-	// sentenceJobShouldExist is implemented by Engine.JobShouldExist.
 	sentenceJobShouldExist = sentence{
 		text:        `job "{string}" should exist`,
 		keyword:     keywordThen,
@@ -359,7 +322,6 @@ var (
 		example:     `job "unit-test" should exist`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobShouldExist) },
 	}
-	// sentenceNoJobShouldExist is implemented by Engine.NoJobShouldExist.
 	sentenceNoJobShouldExist = sentence{
 		text:        `no job "{string}" should exist`,
 		keyword:     keywordThen,
@@ -367,7 +329,6 @@ var (
 		example:     `no job "deploy-production" should exist`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.NoJobShouldExist) },
 	}
-	// sentenceJobStatusShouldBe is implemented by Engine.JobStatusShouldBe.
 	sentenceJobStatusShouldBe = sentence{
 		text:        `job "{string}" status should be {status}`,
 		keyword:     keywordThen,
@@ -375,7 +336,6 @@ var (
 		example:     `job "unit-test" status should be SUCCEEDED`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobStatusShouldBe) },
 	}
-	// sentenceJobShouldTakeAtMost is implemented by Engine.JobShouldTakeAtMost.
 	sentenceJobShouldTakeAtMost = sentence{
 		text:        `job "{string}" should take at most {duration}`,
 		keyword:     keywordThen,
@@ -383,7 +343,6 @@ var (
 		example:     `job "build" should take at most 5m`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobShouldTakeAtMost) },
 	}
-	// sentenceJobShouldTakeAtLeast is implemented by Engine.JobShouldTakeAtLeast.
 	sentenceJobShouldTakeAtLeast = sentence{
 		text:        `job "{string}" should take at least {duration}`,
 		keyword:     keywordThen,
@@ -391,47 +350,45 @@ var (
 		example:     `job "integration-test" should take at least 1m`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobShouldTakeAtLeast) },
 	}
-	// sentenceJobLogShouldContain is implemented by Engine.JobLogShouldContain.
 	sentenceJobLogShouldContain = sentence{
 		text:        `job "{string}" log should contain "{string}"`,
 		keyword:     keywordThen,
-		description: "Holds as soon as the job's log contains the text, and fails if the job finishes without it.",
+		description: "Waits for the job to finish, then holds if its log contains the text.",
 		example:     `job "publish" log should contain "Published 1.4.0"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobLogShouldContain) },
 	}
-	// sentenceJobLogShouldNotContain is implemented by Engine.JobLogShouldNotContain.
 	sentenceJobLogShouldNotContain = sentence{
 		text:        `job "{string}" log should not contain "{string}"`,
 		keyword:     keywordThen,
-		description: "Fails as soon as the job's log contains the text, and holds once the job has finished without it.",
+		description: "Waits for the job to finish, then holds if its log does not contain the text.",
 		example:     `job "unit-test" log should not contain "FAIL"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobLogShouldNotContain) },
 	}
-	// sentenceJobLogShouldMatch is implemented by Engine.JobLogShouldMatch.
 	sentenceJobLogShouldMatch = sentence{
 		text:        `job "{string}" log should match "{regexp}"`,
 		keyword:     keywordThen,
-		description: "Holds as soon as the job's log matches the regular expression (Go RE2 syntax), and fails if the job finishes without a match.",
+		description: "Waits for the job to finish, then holds if its log matches the regular expression (Go RE2 syntax).",
 		example:     `job "unit-test" log should match "coverage: \d+\.\d+% of statements"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobLogShouldMatch) },
 	}
-	// sentenceJobLogShouldNotMatch is implemented by Engine.JobLogShouldNotMatch.
 	sentenceJobLogShouldNotMatch = sentence{
 		text:        `job "{string}" log should not match "{regexp}"`,
 		keyword:     keywordThen,
-		description: "Fails as soon as the job's log matches the regular expression (Go RE2 syntax), and holds once the job has finished without a match.",
+		description: "Waits for the job to finish, then holds if its log does not match the regular expression (Go RE2 syntax).",
 		example:     `job "unit-test" log should not match "panic: .+"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobLogShouldNotMatch) },
 	}
-	// sentenceJobShouldHaveAnArtifact is implemented by Engine.JobShouldHaveAnArtifact.
 	sentenceJobShouldHaveAnArtifact = sentence{
 		text:        `job "{string}" should have an artifact "{string}"`,
 		keyword:     keywordThen,
 		description: "Waits until the job has finished, then checks it has the artifact: a file path among its artifacts on GitLab, an output artifact on Argo. GitHub ties artifacts to the workflow, so it fails there.",
 		example:     `job "build" should have an artifact "dist/app.tar.gz"`,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobShouldHaveAnArtifact) },
+		bind: func(s Scope) runtime.Invoker {
+			return runtime.Method(func(ctx context.Context, job, artifact string) error {
+				return s.Driver.JobShouldHaveTheArtifacts(ctx, job, []string{artifact})
+			})
+		},
 	}
-	// sentenceJobShouldHaveTheArtifacts is implemented by Engine.JobShouldHaveTheArtifacts.
 	sentenceJobShouldHaveTheArtifacts = sentence{
 		text:        `job "{string}" should have the artifacts {table}`,
 		keyword:     keywordThen,
@@ -445,9 +402,7 @@ var (
 	}
 )
 
-// The sentences of GitEngine.
 var (
-	// sentenceWorkflowIsStartedOnMergeRequest is implemented by GitEngine.WorkflowIsStartedOnMergeRequest.
 	sentenceWorkflowIsStartedOnMergeRequest = sentence{
 		text:        `the workflow is started on the merge request`,
 		keyword:     keywordWhen,
@@ -456,7 +411,6 @@ var (
 		requires:    GitEngine,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(gitEngine(s).WorkflowIsStartedOnMergeRequest) },
 	}
-	// sentenceWorkflowShouldBeTriggered is implemented by GitEngine.WorkflowShouldBeTriggered.
 	sentenceWorkflowShouldBeTriggered = sentence{
 		text:        `a workflow should be triggered`,
 		keyword:     keywordThen,
@@ -465,7 +419,6 @@ var (
 		requires:    GitEngine,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(gitEngine(s).WorkflowShouldBeTriggered) },
 	}
-	// sentenceNoWorkflowShouldBeTriggered is implemented by GitEngine.NoWorkflowShouldBeTriggered.
 	sentenceNoWorkflowShouldBeTriggered = sentence{
 		text:        `no workflow should be triggered`,
 		keyword:     keywordThen,
@@ -476,28 +429,16 @@ var (
 	}
 )
 
-// algorithm is the placeholder of a checksum algorithm.
-var algorithm = "{enum:" + strings.Join(algorithmNames(), ",") + "}"
+var algorithm = "{enum:" + strings.Join(enumOf(service.Algorithms), ",") + "}"
 
-func algorithmNames() []string {
-	names := make([]string, len(service.Algorithms))
-	for i, a := range service.Algorithms {
-		names[i] = string(a)
-	}
-	return names
-}
-
-// The sentences of Downloader.
 var (
-	// sentenceFileIsDownloaded is implemented by Downloader.FileIsDownloaded.
 	sentenceFileIsDownloaded = sentence{
 		text:        `the file "{url}" is downloaded as "{string}"`,
 		keyword:     keywordWhen,
 		description: "Downloads the URL as a scenario file named by the alias, which later steps, {{ .Files.<alias> }} and plugins use. A URL the scenario has already downloaded is reused; the matching server of http.servers gives the credentials, and transport errors, 5xx and 429 are retried up to http.download.max_attempts.",
 		example:     `the file "https://downloads.example.com/app/1.4.0/app-linux-amd64.zip" is downloaded as "app"`,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(withoutHeaders(s.Tools.FileIsDownloaded)) },
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(omit2(s.Tools.FileIsDownloaded)) },
 	}
-	// sentenceFileIsDownloadedWithHeaders is implemented by Downloader.FileIsDownloaded.
 	sentenceFileIsDownloadedWithHeaders = sentence{
 		text:        `the file "{url}" is downloaded as "{string}" with the headers {table}`,
 		keyword:     keywordWhen,
@@ -508,15 +449,13 @@ var (
   | Accept | application/zip |`,
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.FileIsDownloaded) },
 	}
-	// sentenceFileIsDownloadedAgain is implemented by Downloader.FileIsDownloadedAgain.
 	sentenceFileIsDownloadedAgain = sentence{
 		text:        `the file "{url}" is downloaded again as "{string}"`,
 		keyword:     keywordWhen,
 		description: "Downloads the URL again, into a new file the alias then names, even when the scenario has downloaded it before: for a file that changes during the scenario.",
 		example:     `the file "https://downloads.example.com/app/latest/app.zip" is downloaded again as "latest"`,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(withoutHeaders(s.Tools.FileIsDownloadedAgain)) },
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(omit2(s.Tools.FileIsDownloadedAgain)) },
 	}
-	// sentenceFileIsDownloadedAgainWithHeaders is implemented by Downloader.FileIsDownloadedAgain.
 	sentenceFileIsDownloadedAgainWithHeaders = sentence{
 		text:        `the file "{url}" is downloaded again as "{string}" with the headers {table}`,
 		keyword:     keywordWhen,
@@ -529,9 +468,7 @@ var (
 	}
 )
 
-// The sentences of Checksum.
 var (
-	// sentenceFileShouldHaveChecksum is implemented by Checksum.FileShouldHaveChecksum.
 	sentenceFileShouldHaveChecksum = sentence{
 		text:        `file "{string}" should have the ` + algorithm + ` checksum "{string}"`,
 		keyword:     keywordThen,
@@ -539,7 +476,6 @@ var (
 		example:     `file "app" should have the sha256 checksum "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.FileShouldHaveChecksum) },
 	}
-	// sentenceFileShouldMatchChecksumFile is implemented by Checksum.FileShouldMatchChecksumFile.
 	sentenceFileShouldMatchChecksumFile = sentence{
 		text:        `file "{string}" should match the checksum file "{string}"`,
 		keyword:     keywordThen,
@@ -547,7 +483,6 @@ var (
 		example:     `file "app" should match the checksum file "https://downloads.example.com/app/1.4.0/SHA256SUMS"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.FileShouldMatchChecksumFile) },
 	}
-	// sentenceChecksumIsSaved is implemented by Checksum.ChecksumIsSaved.
 	sentenceChecksumIsSaved = sentence{
 		text:        `the ` + algorithm + ` checksum of file "{string}" is saved as "{string}"`,
 		keyword:     keywordWhen,
@@ -557,9 +492,7 @@ var (
 	}
 )
 
-// The sentences of Archive.
 var (
-	// sentenceArchiveShouldContainEntry is implemented by Archive.ArchiveShouldContainEntry.
 	sentenceArchiveShouldContainEntry = sentence{
 		text:        `archive "{string}" should contain "{string}"`,
 		keyword:     keywordThen,
@@ -567,7 +500,6 @@ var (
 		example:     `archive "app" should contain "bin/app"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveShouldContainEntry) },
 	}
-	// sentenceArchiveShouldNotContainEntry is implemented by Archive.ArchiveShouldNotContainEntry.
 	sentenceArchiveShouldNotContainEntry = sentence{
 		text:        `archive "{string}" should not contain "{string}"`,
 		keyword:     keywordThen,
@@ -575,7 +507,6 @@ var (
 		example:     `archive "app" should not contain ".env"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveShouldNotContainEntry) },
 	}
-	// sentenceArchiveShouldContain is implemented by Archive.ArchiveShouldContain.
 	sentenceArchiveShouldContain = sentence{
 		text:        `archive "{string}" should contain {table}`,
 		keyword:     keywordThen,
@@ -587,7 +518,6 @@ var (
   | config/*.yaml  |       |`,
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveShouldContain) },
 	}
-	// sentenceArchiveShouldContainExactly is implemented by Archive.ArchiveShouldContainExactly.
 	sentenceArchiveShouldContainExactly = sentence{
 		text:        `archive "{string}" should contain exactly {table}`,
 		keyword:     keywordThen,
@@ -599,7 +529,6 @@ var (
   | README.md |`,
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveShouldContainExactly) },
 	}
-	// sentenceArchiveShouldNotContain is implemented by Archive.ArchiveShouldNotContain.
 	sentenceArchiveShouldNotContain = sentence{
 		text:        `archive "{string}" should not contain {table}`,
 		keyword:     keywordThen,
@@ -611,7 +540,6 @@ var (
   | *.pem   |`,
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveShouldNotContain) },
 	}
-	// sentenceArchiveEntryShouldContain is implemented by Archive.ArchiveEntryShouldContain.
 	sentenceArchiveEntryShouldContain = sentence{
 		text:        `archive "{string}" entry "{string}" should contain "{string}"`,
 		keyword:     keywordThen,
@@ -619,7 +547,6 @@ var (
 		example:     `archive "app" entry "VERSION" should contain "1.4.0"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryShouldContain) },
 	}
-	// sentenceArchiveEntryShouldNotContain is implemented by Archive.ArchiveEntryShouldNotContain.
 	sentenceArchiveEntryShouldNotContain = sentence{
 		text:        `archive "{string}" entry "{string}" should not contain "{string}"`,
 		keyword:     keywordThen,
@@ -627,7 +554,6 @@ var (
 		example:     `archive "app" entry "config/app.yaml" should not contain "SNAPSHOT"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryShouldNotContain) },
 	}
-	// sentenceArchiveEntryShouldMatch is implemented by Archive.ArchiveEntryShouldMatch.
 	sentenceArchiveEntryShouldMatch = sentence{
 		text:        `archive "{string}" entry "{string}" should match "{regexp}"`,
 		keyword:     keywordThen,
@@ -635,7 +561,6 @@ var (
 		example:     `archive "app" entry "VERSION" should match "^\d+\.\d+\.\d+$"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryShouldMatch) },
 	}
-	// sentenceArchiveEntryShouldNotMatch is implemented by Archive.ArchiveEntryShouldNotMatch.
 	sentenceArchiveEntryShouldNotMatch = sentence{
 		text:        `archive "{string}" entry "{string}" should not match "{regexp}"`,
 		keyword:     keywordThen,
@@ -643,7 +568,6 @@ var (
 		example:     `archive "app" entry "config/app.yaml" should not match "password: .+"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryShouldNotMatch) },
 	}
-	// sentenceArchiveEntryIsSaved is implemented by Archive.ArchiveEntryIsSaved.
 	sentenceArchiveEntryIsSaved = sentence{
 		text:        `archive "{string}" entry "{string}" is saved as "{string}"`,
 		keyword:     keywordWhen,
@@ -651,7 +575,6 @@ var (
 		example:     `archive "app" entry "VERSION" is saved as "appVersion"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryIsSaved) },
 	}
-	// sentenceArchiveEntryIsExtracted is implemented by Archive.ArchiveEntryIsExtracted.
 	sentenceArchiveEntryIsExtracted = sentence{
 		text:        `archive "{string}" entry "{string}" is extracted as "{string}"`,
 		keyword:     keywordWhen,
@@ -659,7 +582,6 @@ var (
 		example:     `archive "app" entry "bin/app" is extracted as "binary"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ArchiveEntryIsExtracted) },
 	}
-	// sentenceDownloadedArchiveShouldContain is implemented by Archive.DownloadedArchiveShouldContain.
 	sentenceDownloadedArchiveShouldContain = sentence{
 		text:        `the file "{url}" downloaded as "{string}" should contain {table}`,
 		keyword:     keywordThen,
@@ -670,7 +592,6 @@ var (
   | bin/app | 12MiB |`,
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.DownloadedArchiveShouldContain) },
 	}
-	// sentenceDownloadedArchiveShouldContainExactly is implemented by Archive.DownloadedArchiveShouldContainExactly.
 	sentenceDownloadedArchiveShouldContainExactly = sentence{
 		text:        `the file "{url}" downloaded as "{string}" should contain exactly {table}`,
 		keyword:     keywordThen,
@@ -684,9 +605,7 @@ var (
 	}
 )
 
-// The sentences of Artifacts about a workflow's artifacts.
 var (
-	// sentenceWorkflowArtifactIsDownloaded is implemented by Artifacts.WorkflowArtifactIsDownloaded.
 	sentenceWorkflowArtifactIsDownloaded = sentence{
 		text:        `the workflow artifact "{string}" is downloaded as "{string}"`,
 		keyword:     keywordWhen,
@@ -694,7 +613,6 @@ var (
 		example:     `the workflow artifact "dist" is downloaded as "dist"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.WorkflowArtifactIsDownloaded) },
 	}
-	// sentenceWorkflowArtifactIsDownloadedAgain is implemented by Artifacts.WorkflowArtifactIsDownloadedAgain.
 	sentenceWorkflowArtifactIsDownloadedAgain = sentence{
 		text:        `the workflow artifact "{string}" is downloaded again as "{string}"`,
 		keyword:     keywordWhen,
@@ -702,7 +620,6 @@ var (
 		example:     `the workflow artifact "dist" is downloaded again as "dist_again"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.WorkflowArtifactIsDownloadedAgain) },
 	}
-	// sentenceWorkflowArtifactShouldContain is implemented by Artifacts.WorkflowArtifactShouldContain.
 	sentenceWorkflowArtifactShouldContain = sentence{
 		text:        `the workflow artifact "{string}" should contain {table}`,
 		keyword:     keywordThen,
@@ -713,7 +630,6 @@ var (
   | app-linux.zip |`,
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.WorkflowArtifactShouldContain) },
 	}
-	// sentenceWorkflowArtifactShouldContainExactly is implemented by Artifacts.WorkflowArtifactShouldContainExactly.
 	sentenceWorkflowArtifactShouldContainExactly = sentence{
 		text:        `the workflow artifact "{string}" should contain exactly {table}`,
 		keyword:     keywordThen,
@@ -725,7 +641,6 @@ var (
   | app-darwin.zip  |`,
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.WorkflowArtifactShouldContainExactly) },
 	}
-	// sentenceWorkflowArtifactShouldNotContain is implemented by Artifacts.WorkflowArtifactShouldNotContain.
 	sentenceWorkflowArtifactShouldNotContain = sentence{
 		text:        `the workflow artifact "{string}" should not contain {table}`,
 		keyword:     keywordThen,
@@ -736,7 +651,6 @@ var (
   | *.tmp  |`,
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.WorkflowArtifactShouldNotContain) },
 	}
-	// sentenceWorkflowArtifactShouldHaveChecksum is implemented by Artifacts.WorkflowArtifactShouldHaveChecksum.
 	sentenceWorkflowArtifactShouldHaveChecksum = sentence{
 		text:        `the workflow artifact "{string}" should have the ` + algorithm + ` checksum "{string}"`,
 		keyword:     keywordThen,
@@ -744,7 +658,6 @@ var (
 		example:     `the workflow artifact "dist" should have the sha256 checksum "{{ .Values.distDigest }}"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.WorkflowArtifactShouldHaveChecksum) },
 	}
-	// sentenceWorkflowArtifactShouldMatchChecksumFile is implemented by Artifacts.WorkflowArtifactShouldMatchChecksumFile.
 	sentenceWorkflowArtifactShouldMatchChecksumFile = sentence{
 		text:        `the workflow artifact "{string}" should match the checksum file "{string}"`,
 		keyword:     keywordThen,
@@ -754,9 +667,7 @@ var (
 	}
 )
 
-// The sentences of Artifacts about a job's artifacts.
 var (
-	// sentenceJobArtifactIsDownloaded is implemented by Artifacts.JobArtifactIsDownloaded.
 	sentenceJobArtifactIsDownloaded = sentence{
 		text:        `job "{string}" artifact "{string}" is downloaded as "{string}"`,
 		keyword:     keywordWhen,
@@ -764,7 +675,6 @@ var (
 		example:     `job "build" artifact "dist/app.zip" is downloaded as "app"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactIsDownloaded) },
 	}
-	// sentenceJobArtifactIsDownloadedAgain is implemented by Artifacts.JobArtifactIsDownloadedAgain.
 	sentenceJobArtifactIsDownloadedAgain = sentence{
 		text:        `job "{string}" artifact "{string}" is downloaded again as "{string}"`,
 		keyword:     keywordWhen,
@@ -772,7 +682,6 @@ var (
 		example:     `job "build" artifact "dist/app.zip" is downloaded again as "app_again"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactIsDownloadedAgain) },
 	}
-	// sentenceJobArtifactsAreDownloaded is implemented by Artifacts.JobArtifactsAreDownloaded.
 	sentenceJobArtifactsAreDownloaded = sentence{
 		text:        `job "{string}" artifacts are downloaded as "{string}"`,
 		keyword:     keywordWhen,
@@ -780,7 +689,6 @@ var (
 		example:     `job "build" artifacts are downloaded as "build"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactsAreDownloaded) },
 	}
-	// sentenceJobArtifactsAreDownloadedAgain is implemented by Artifacts.JobArtifactsAreDownloadedAgain.
 	sentenceJobArtifactsAreDownloadedAgain = sentence{
 		text:        `job "{string}" artifacts are downloaded again as "{string}"`,
 		keyword:     keywordWhen,
@@ -788,7 +696,6 @@ var (
 		example:     `job "build" artifacts are downloaded again as "build_again"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactsAreDownloadedAgain) },
 	}
-	// sentenceJobArtifactShouldContain is implemented by Artifacts.JobArtifactShouldContain.
 	sentenceJobArtifactShouldContain = sentence{
 		text:        `job "{string}" artifact "{string}" should contain {table}`,
 		keyword:     keywordThen,
@@ -799,7 +706,6 @@ var (
   | bin/app |`,
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactShouldContain) },
 	}
-	// sentenceJobArtifactShouldContainExactly is implemented by Artifacts.JobArtifactShouldContainExactly.
 	sentenceJobArtifactShouldContainExactly = sentence{
 		text:        `job "{string}" artifact "{string}" should contain exactly {table}`,
 		keyword:     keywordThen,
@@ -811,7 +717,6 @@ var (
   | README.md |`,
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactShouldContainExactly) },
 	}
-	// sentenceJobArtifactShouldNotContain is implemented by Artifacts.JobArtifactShouldNotContain.
 	sentenceJobArtifactShouldNotContain = sentence{
 		text:        `job "{string}" artifact "{string}" should not contain {table}`,
 		keyword:     keywordThen,
@@ -822,7 +727,6 @@ var (
   | *.pem |`,
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactShouldNotContain) },
 	}
-	// sentenceJobArtifactsShouldContain is implemented by Artifacts.JobArtifactsShouldContain.
 	sentenceJobArtifactsShouldContain = sentence{
 		text:        `job "{string}" artifacts should contain {table}`,
 		keyword:     keywordThen,
@@ -834,7 +738,6 @@ var (
   | dist/SUMS    | 1KiB |`,
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactsShouldContain) },
 	}
-	// sentenceJobArtifactsShouldContainExactly is implemented by Artifacts.JobArtifactsShouldContainExactly.
 	sentenceJobArtifactsShouldContainExactly = sentence{
 		text:        `job "{string}" artifacts should contain exactly {table}`,
 		keyword:     keywordThen,
@@ -845,7 +748,6 @@ var (
   | dist/* |`,
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactsShouldContainExactly) },
 	}
-	// sentenceJobArtifactsShouldNotContain is implemented by Artifacts.JobArtifactsShouldNotContain.
 	sentenceJobArtifactsShouldNotContain = sentence{
 		text:        `job "{string}" artifacts should not contain {table}`,
 		keyword:     keywordThen,
@@ -856,7 +758,6 @@ var (
   | **/*.log    |`,
 		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactsShouldNotContain) },
 	}
-	// sentenceJobArtifactShouldHaveChecksum is implemented by Artifacts.JobArtifactShouldHaveChecksum.
 	sentenceJobArtifactShouldHaveChecksum = sentence{
 		text:        `job "{string}" artifact "{string}" should have the ` + algorithm + ` checksum "{string}"`,
 		keyword:     keywordThen,
@@ -864,7 +765,6 @@ var (
 		example:     `job "build" artifact "dist/app.zip" should have the sha256 checksum "{{ .Values.appDigest }}"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactShouldHaveChecksum) },
 	}
-	// sentenceJobArtifactShouldMatchChecksumFile is implemented by Artifacts.JobArtifactShouldMatchChecksumFile.
 	sentenceJobArtifactShouldMatchChecksumFile = sentence{
 		text:        `job "{string}" artifact "{string}" should match the checksum file "{string}"`,
 		keyword:     keywordThen,
@@ -872,7 +772,6 @@ var (
 		example:     `job "build" artifact "dist/app.zip" should match the checksum file "sums"`,
 		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JobArtifactShouldMatchChecksumFile) },
 	}
-	// sentenceJobArtifactShouldMatchChecksumArtifact is implemented by Artifacts.JobArtifactShouldMatchChecksumArtifact.
 	sentenceJobArtifactShouldMatchChecksumArtifact = sentence{
 		text:        `job "{string}" artifact "{string}" should match the checksum artifact "{string}"`,
 		keyword:     keywordThen,
@@ -882,7 +781,231 @@ var (
 	}
 )
 
-// core is every sentence of the language, in declaration order.
+var ecosystem = "{enum:" + strings.Join(enumOf(service.PackageEcosystems), ",") + "}"
+
+var (
+	sentencePackageShouldExist = sentence{
+		text:        `the ` + ecosystem + ` package "{string}" should exist`,
+		keyword:     keywordThen,
+		description: "Checks the registry has the package at exactly that version: groupId:artifactId[:extension[:classifier]]:version for Maven (extension jar by default; a -SNAPSHOT version is its newest build), name@version for npm, whose version must be semver. While the registry answers not found it waits, up to registries.<ecosystem>.pull_wait; any other error fails at once. The registry is registries.<ecosystem>.server, else Maven Central, or for npm the one ~/.npmrc names, else registry.npmjs.org.",
+		example:     `the maven package "org.example:payments-api:1.4.0" should exist`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.PackageShouldExist) },
+	}
+	sentenceNoPackageShouldExist = sentence{
+		text:        `no ` + ecosystem + ` package "{string}" should exist`,
+		keyword:     keywordThen,
+		description: "Checks, once, that the registry does not have the package at that version.",
+		example:     `no npm package "@example/payments-ui@1.4.0-rc.1" should exist`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.PackageShouldNotExist) },
+	}
+	sentencePackageIsDownloaded = sentence{
+		text:        `the ` + ecosystem + ` package "{string}" is downloaded as "{string}"`,
+		keyword:     keywordWhen,
+		description: "Waits for the package as the existence check does, then downloads its file (a Maven artifact, an npm tarball) as a scenario file named by the alias, keeping the registry's file name, so the archive and checksum sentences apply to it. The file is verified while it downloads: against Maven's .sha512, .sha256 or .sha1 file, the first the registry has, or npm's dist.integrity. A package the scenario has downloaded is reused, unless its SNAPSHOT has a newer build.",
+		example:     `the maven package "org.example:payments-api:jar:1.4.0" is downloaded as "api"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.PackageIsDownloaded) },
+	}
+)
+
+var (
+	sentenceFileShouldContain = sentence{
+		text:        `file "{string}" should contain "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the content of the scenario file named by the alias contains the text.",
+		example:     `file "changelog" should contain "## 1.4.0"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.FileShouldContain) },
+	}
+	sentenceFileShouldNotContain = sentence{
+		text:        `file "{string}" should not contain "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the content of the scenario file does not contain the text.",
+		example:     `file "changelog" should not contain "SNAPSHOT"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.FileShouldNotContain) },
+	}
+	sentenceFileShouldMatch = sentence{
+		text:        `file "{string}" should match "{regexp}"`,
+		keyword:     keywordThen,
+		description: "Checks the content of the scenario file matches the regular expression (Go RE2, unanchored).",
+		example:     `file "changelog" should match "## \d+\.\d+\.\d+"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.FileShouldMatch) },
+	}
+	sentenceFileShouldNotMatch = sentence{
+		text:        `file "{string}" should not match "{regexp}"`,
+		keyword:     keywordThen,
+		description: "Checks the content of the scenario file does not match the regular expression.",
+		example:     `file "changelog" should not match "(?i)todo"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.FileShouldNotMatch) },
+	}
+)
+
+var (
+	sentenceImageShouldExist = sentence{
+		text:        `the image "{string}" should exist`,
+		keyword:     keywordThen,
+		description: "Checks the registry has the image, a reference with a tag or a digest (an image with neither is refused: there is no implicit latest). Only the registry is asked, with the host's credentials (Docker's config.json and credential helpers, Podman's auth.json); no daemon is needed. While the registry answers not found it waits, up to registries.container.pull_wait.",
+		example:     `the image "registry.example.com/payments-api:1.4.0" should exist`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ImageShouldExist) },
+	}
+	sentenceNoImageShouldExist = sentence{
+		text:        `no image "{string}" should exist`,
+		keyword:     keywordThen,
+		description: "Checks, once, that the registry does not have the image.",
+		example:     `no image "registry.example.com/payments-api:1.4.0-rc.1" should exist`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ImageShouldNotExist) },
+	}
+	sentenceImageShouldHaveLabels = sentence{
+		text:        `the image "{string}" should have the labels {table}`,
+		keyword:     keywordThen,
+		table:       service.LabelsTable,
+		description: "Checks the image's config has each label of the table with its value, for the platform registries.container.platform names (the host's linux architecture by default). The label column is required.",
+		example: `the image "registry.example.com/payments-api:1.4.0" should have the labels:
+  | label                            | value |
+  | org.opencontainers.image.version | 1.4.0 |`,
+		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ImageShouldHaveLabels) },
+	}
+	sentenceImageShouldBeImage = sentence{
+		text:        `the image "{string}" should be the image "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks both references have the same digest as published, an index's for a multi-arch tag: a tag that points at the same image as another.",
+		example:     `the image "registry.example.com/payments-api:latest" should be the image "registry.example.com/payments-api:1.4.0"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ImageShouldBeImage) },
+	}
+	sentenceImageDigestIsSaved = sentence{
+		text:        `the image "{string}" digest is saved as "{string}"`,
+		keyword:     keywordWhen,
+		description: "Saves the image's digest as published (sha256:…), an index's for a multi-arch tag, as the value, which later steps read as {{ .Values.<name> }}.",
+		example:     `the image "registry.example.com/payments-api:1.4.0" digest is saved as "apiDigest"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ImageDigestIsSaved) },
+	}
+)
+
+var (
+	sentenceFileIsRun = sentence{
+		text:        `file "{string}" is run`,
+		keyword:     keywordWhen,
+		description: "Runs the scenario file named by the alias as a program, made executable, in a new empty folder, with stdin closed and only PATH, HOME, TMPDIR, LANG, LC_ALL and execution.commands.environment from the host's environment. Its exit code, output and error output become the last result; it fails only when it cannot start, an output exceeds execution.commands.max_output or the scenario ends.",
+		example:     `file "cli" is run`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(omit1(s.Tools.FileIsRun)) },
+	}
+	sentenceFileIsRunWithArguments = sentence{
+		text:        `file "{string}" is run with the arguments ["{[]string}"]`,
+		keyword:     keywordWhen,
+		description: "Runs the scenario file as the sentence without arguments does, with the arguments, each quoted, between brackets.",
+		example:     `file "cli" is run with the arguments ["--version"]`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.FileIsRun) },
+	}
+	sentenceJarIsRun = sentence{
+		text:        `jar "{string}" is run`,
+		keyword:     keywordWhen,
+		description: "Runs the scenario file named by the alias with java -jar, as a file is run: $JAVA_HOME/bin/java when execution.commands.environment passes JAVA_HOME, else java on PATH; a missing java fails, naming it.",
+		example:     `jar "api" is run`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(omit1(s.Tools.JarIsRun)) },
+	}
+	sentenceJarIsRunWithArguments = sentence{
+		text:        `jar "{string}" is run with the arguments ["{[]string}"]`,
+		keyword:     keywordWhen,
+		description: "Runs the jar as the sentence without arguments does, with the arguments, each quoted, between brackets.",
+		example:     `jar "api" is run with the arguments ["--spring.main.web-application-type=none", "--version"]`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.JarIsRun) },
+	}
+	sentenceExitCodeShouldBe = sentence{
+		text:        `the exit code should be {int}`,
+		keyword:     keywordThen,
+		description: "Checks the exit code of the last run, a file's, a jar's or a container's. It fails when nothing has run yet.",
+		example:     "the exit code should be 0",
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ExitCodeShouldBe) },
+	}
+	sentenceOutputShouldContain = sentence{
+		text:        `the output should contain "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the standard output of the last run contains the text.",
+		example:     `the output should contain "1.4.0"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.OutputShouldContain) },
+	}
+	sentenceOutputShouldNotContain = sentence{
+		text:        `the output should not contain "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the standard output of the last run does not contain the text.",
+		example:     `the output should not contain "ERROR"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.OutputShouldNotContain) },
+	}
+	sentenceOutputShouldMatch = sentence{
+		text:        `the output should match "{regexp}"`,
+		keyword:     keywordThen,
+		description: "Checks the standard output of the last run matches the regular expression (Go RE2, unanchored).",
+		example:     `the output should match "v?\d+\.\d+\.\d+"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.OutputShouldMatch) },
+	}
+	sentenceOutputShouldNotMatch = sentence{
+		text:        `the output should not match "{regexp}"`,
+		keyword:     keywordThen,
+		description: "Checks the standard output of the last run does not match the regular expression.",
+		example:     `the output should not match "(?i)exception"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.OutputShouldNotMatch) },
+	}
+	sentenceErrorOutputShouldContain = sentence{
+		text:        `the error output should contain "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the standard error of the last run contains the text.",
+		example:     `the error output should contain "deprecated"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ErrorOutputShouldContain) },
+	}
+	sentenceErrorOutputShouldNotContain = sentence{
+		text:        `the error output should not contain "{string}"`,
+		keyword:     keywordThen,
+		description: "Checks the standard error of the last run does not contain the text.",
+		example:     `the error output should not contain "panic:"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ErrorOutputShouldNotContain) },
+	}
+	sentenceErrorOutputShouldMatch = sentence{
+		text:        `the error output should match "{regexp}"`,
+		keyword:     keywordThen,
+		description: "Checks the standard error of the last run matches the regular expression (Go RE2, unanchored).",
+		example:     `the error output should match "WARN\s+\w+"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ErrorOutputShouldMatch) },
+	}
+	sentenceErrorOutputShouldNotMatch = sentence{
+		text:        `the error output should not match "{regexp}"`,
+		keyword:     keywordThen,
+		description: "Checks the standard error of the last run does not match the regular expression.",
+		example:     `the error output should not match "(?i)error"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ErrorOutputShouldNotMatch) },
+	}
+)
+
+var (
+	sentenceContainerIsRun = sentence{
+		text:        `container "{string}" is run from the image "{string}"`,
+		keyword:     keywordWhen,
+		description: "Runs a container of the image to completion with registries.container.provider (docker or podman), pulling the image first and removing the container after; it gets none of the host's environment. Its exit code, output and error output become the last result.",
+		example:     `container "migrate" is run from the image "registry.example.com/payments-migrations:1.4.0"`,
+		bind: func(s Scope) runtime.Invoker {
+			return runtime.Method(omit2(s.Tools.ContainerIsRun))
+		},
+	}
+	sentenceContainerIsRunWithArguments = sentence{
+		text:        `container "{string}" is run from the image "{string}" with the arguments ["{[]string}"]`,
+		keyword:     keywordWhen,
+		description: "Runs a container of the image as the sentence without arguments does, passing the arguments, each quoted, between brackets, to its entrypoint.",
+		example:     `container "migrate" is run from the image "registry.example.com/payments-migrations:1.4.0" with the arguments ["--dry-run"]`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ContainerIsRun) },
+	}
+	sentenceContainerIsStarted = sentence{
+		text:        `container "{string}" is started from the image "{string}"`,
+		keyword:     keywordWhen,
+		description: "Starts a container of the image in the background, pulling the image first, named by the alias within the scenario; it gets none of the host's environment and is removed, with its volumes, when the scenario ends.",
+		example:     `container "db" is started from the image "postgres:16"`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ContainerIsStarted) },
+	}
+	sentenceContainerRuns = sentence{
+		text:        `container "{string}" runs ["{[]string}"]`,
+		keyword:     keywordWhen,
+		description: "Runs the command, each word quoted, between brackets, inside a container the scenario started, named by its alias; an alias the scenario has not started fails, naming it. Its exit code, output and error output become the last result.",
+		example:     `container "db" runs ["pg_isready", "-U", "postgres"]`,
+		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Tools.ContainerRuns) },
+	}
+)
+
 var core = []sentence{
 	sentenceProject,
 	sentenceMergeRequestIsOpen,
@@ -968,9 +1091,37 @@ var core = []sentence{
 	sentenceJobArtifactShouldHaveChecksum,
 	sentenceJobArtifactShouldMatchChecksumFile,
 	sentenceJobArtifactShouldMatchChecksumArtifact,
+	sentencePackageShouldExist,
+	sentenceNoPackageShouldExist,
+	sentencePackageIsDownloaded,
+	sentenceFileShouldContain,
+	sentenceFileShouldNotContain,
+	sentenceFileShouldMatch,
+	sentenceFileShouldNotMatch,
+	sentenceImageShouldExist,
+	sentenceNoImageShouldExist,
+	sentenceImageShouldHaveLabels,
+	sentenceImageShouldBeImage,
+	sentenceImageDigestIsSaved,
+	sentenceFileIsRun,
+	sentenceFileIsRunWithArguments,
+	sentenceJarIsRun,
+	sentenceJarIsRunWithArguments,
+	sentenceExitCodeShouldBe,
+	sentenceOutputShouldContain,
+	sentenceOutputShouldNotContain,
+	sentenceOutputShouldMatch,
+	sentenceOutputShouldNotMatch,
+	sentenceErrorOutputShouldContain,
+	sentenceErrorOutputShouldNotContain,
+	sentenceErrorOutputShouldMatch,
+	sentenceErrorOutputShouldNotMatch,
+	sentenceContainerIsRun,
+	sentenceContainerIsRunWithArguments,
+	sentenceContainerIsStarted,
+	sentenceContainerRuns,
 }
 
-// coreSource is the Source of Sauron's own sentences.
 type coreSource struct{}
 
 func (coreSource) Definitions(_ context.Context, types runtime.Types) ([]Definition, error) {
@@ -1001,14 +1152,8 @@ func (coreSource) Definitions(_ context.Context, types runtime.Types) ([]Definit
 	return out, nil
 }
 
-// columnTypes are the placeholder types of the table columns whose cells the decoders
-// check; every other column is text.
 func columnTypes() map[string]string {
-	modes := make([]string, len(service.StartModes))
-	for i, m := range service.StartModes {
-		modes[i] = string(m)
-	}
-	return map[string]string{"start": "enum:" + strings.Join(modes, ","), "status": "status", "entry": "glob", "size": "size"}
+	return map[string]string{"start": "enum:" + strings.Join(enumOf(service.StartModes), ","), "status": "status", "entry": "glob", "size": "size"}
 }
 
 // gitEngine is s's engine as a GitEngine; Catalog.Bind binds a sentence that requires
@@ -1032,23 +1177,31 @@ func versionInIsStaged(r service.Repository, eco service.Ecosystem) func(context
 	}
 }
 
-// withoutVariables binds the form of an action whose sentence has no variables table.
-func withoutVariables(action func(context.Context, []service.Variable) (context.Context, error)) func(context.Context) (context.Context, error) {
+func enumOf[T ~string](values []T) []string {
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = string(v)
+	}
+	return out
+}
+
+func omit0[T any](action func(context.Context, T) (context.Context, error)) func(context.Context) (context.Context, error) {
 	return func(ctx context.Context) (context.Context, error) {
-		return action(ctx, nil)
+		var zero T
+		return action(ctx, zero)
 	}
 }
 
-// withoutHeaders binds the form of a download whose sentence has no headers table.
-func withoutHeaders(download func(context.Context, string, string, []service.Header) (context.Context, error)) func(context.Context, string, string) (context.Context, error) {
-	return func(ctx context.Context, url, alias string) (context.Context, error) {
-		return download(ctx, url, alias, nil)
+func omit1[A, T any](action func(context.Context, A, T) (context.Context, error)) func(context.Context, A) (context.Context, error) {
+	return func(ctx context.Context, a A) (context.Context, error) {
+		var zero T
+		return action(ctx, a, zero)
 	}
 }
 
-// userTriggersJob binds the form of a trigger with no variables table.
-func userTriggersJob(e service.Engine) func(context.Context, string) (context.Context, error) {
-	return func(ctx context.Context, job string) (context.Context, error) {
-		return e.UserTriggersJob(ctx, job, nil)
+func omit2[A, B, T any](action func(context.Context, A, B, T) (context.Context, error)) func(context.Context, A, B) (context.Context, error) {
+	return func(ctx context.Context, a A, b B) (context.Context, error) {
+		var zero T
+		return action(ctx, a, b, zero)
 	}
 }

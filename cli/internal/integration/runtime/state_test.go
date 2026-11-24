@@ -35,7 +35,7 @@ func TestStateWrites(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			s := NewState()
-			require.NoError(t, s.Open())
+			s.Open()
 			if !tt.open {
 				s.Seal()
 			}
@@ -92,7 +92,7 @@ func TestStateValues(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			s := NewState()
-			require.NoError(t, s.Open())
+			s.Open()
 			tt.writes(s)
 			out := tt.out()
 
@@ -125,7 +125,7 @@ func reflectElem(p any) any {
 func TestStateListsAreCopied(t *testing.T) {
 	// Arrange
 	s := NewState()
-	require.NoError(t, s.Open())
+	s.Open()
 	ports := []int64{80, 443}
 	require.NoError(t, s.Set("ports", ports))
 	ports[0] = 1
@@ -148,7 +148,7 @@ func TestStateReads(t *testing.T) {
 	workflow := step.Workflow{ID: "42", URL: "https://ci/42"}
 	_, refBefore := s.GitRef()
 	_, workflowBefore := s.Workflow()
-	require.NoError(t, s.Open())
+	s.Open()
 	require.NoError(t, s.WithGitRef(ref))
 	require.NoError(t, s.WithWorkflow(workflow))
 
@@ -234,7 +234,7 @@ func TestStateFiles(t *testing.T) {
 			// Arrange
 			s := NewState()
 			s.WithDir(tt.dir)
-			require.NoError(t, s.Open())
+			s.Open()
 			if tt.sealed {
 				s.Seal()
 			}
@@ -259,7 +259,7 @@ func TestStateGetFile(t *testing.T) {
 	dir := t.TempDir()
 	s := NewState()
 	s.WithDir(dir)
-	require.NoError(t, s.Open())
+	s.Open()
 	require.NoError(t, s.SetFile("report", "report.json"))
 	s.Seal()
 
@@ -277,7 +277,7 @@ func TestStateFilesAreCopied(t *testing.T) {
 	// Arrange
 	s := NewState()
 	s.WithDir(t.TempDir())
-	require.NoError(t, s.Open())
+	s.Open()
 	require.NoError(t, s.SetFile("report", "report.json"))
 
 	// Act

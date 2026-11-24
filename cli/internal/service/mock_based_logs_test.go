@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-// MockBasedLogs is the testify mock of scenarioLogs.
 type MockBasedLogs struct {
 	mock.Mock
 }

@@ -13,13 +13,8 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
-// ErrVocabularyNoEngine is returned when the configuration selects no engine: which sentences are
-// usable depends on it.
 var ErrVocabularyNoEngine = errors.New("vocabulary: the vocabulary depends on the engine; set --engine")
 
-// vocabularyUseCase describes what scenarios may be written with the configured
-// repository, engine and plugins: the sentences, every placeholder type and the dynamic
-// values, as one versioned document.
 type vocabularyUseCase struct {
 	build   config.BuildInfo
 	cfg     config.Configuration
@@ -27,9 +22,6 @@ type vocabularyUseCase struct {
 	types   runtime.Types
 }
 
-// NewVocabularyUseCase returns the vocabulary use case: the document of cfg's repository and
-// engine, the catalog's sentences the engine carries out and every placeholder type of
-// types. It calls no service.
 func NewVocabularyUseCase(build config.BuildInfo, cfg config.Configuration, catalog integration.Catalog, types runtime.Types) UseCase[VocabularyRequest, *VocabularyResult] {
 	return &vocabularyUseCase{build: build, cfg: cfg, catalog: catalog, types: types}
 }
@@ -107,7 +99,6 @@ func vocabularyBlockOf(b expression.Block, columns []integration.Column) *Vocabu
 	}
 }
 
-// vocabularyTypesOf is the document's types: every one of ts, in its order (by name).
 func vocabularyTypesOf(ts runtime.Types) []VocabularyType {
 	all := ts.All()
 	out := make([]VocabularyType, len(all))

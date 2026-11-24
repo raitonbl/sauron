@@ -8,7 +8,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
-// MockBasedChecksum is the testify mock of service.Checksum.
 type MockBasedChecksum struct {
 	mock.Mock
 }

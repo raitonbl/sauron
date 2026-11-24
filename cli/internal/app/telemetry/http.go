@@ -10,10 +10,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// newHTTPClientOption joins the graph's "http.client" group: it wraps a client's
-// transport so each request records a span of tp, sends the trace context along, and
-// logs a debug line with its trace, method, URL, status and duration. Logging sits
-// inside tracing, so the line carries the request's span.
+// Logging sits inside tracing, so the debug line carries the request's span.
 func newHTTPClientOption(logger *zap.Logger, tp trace.TracerProvider) struct {
 	fx.Out
 	Option func(*http.Client) `group:"http.client"`
@@ -26,11 +23,10 @@ func newHTTPClientOption(logger *zap.Logger, tp trace.TracerProvider) struct {
 		if next == nil {
 			next = http.DefaultTransport
 		}
-		c.Transport = HTTPTransport(&loggingTransport{next: next, logger: logger}, tp)
+		c.Transport = httpTransport(&loggingTransport{next: next, logger: logger}, tp)
 	}}
 }
 
-// loggingTransport logs every request next carries.
 type loggingTransport struct {
 	next   http.RoundTripper
 	logger *zap.Logger

@@ -5,34 +5,29 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 
-	"github.com/spf13/afero"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
 )
 
-// featureExtension is the file extension of a feature file.
 const featureExtension = ".feature"
 
 var (
-	// errNotFeature marks a file given directly whose extension is not a feature file's.
 	errNotFeature = errors.New("discovery: not a feature file")
-	// errEmptyBook marks a book that holds no feature file.
-	errEmptyBook = errors.New("discovery: book holds no feature file")
+	errEmptyBook  = errors.New("discovery: book holds no feature file")
 )
 
 type discoveryService struct {
-	fs     afero.Fs
 	tracer trace.Tracer
 }
 
-// newDiscoveryService returns the DiscoveryService that reads books and feature files from fs.
-func newDiscoveryService(fs afero.Fs, tracer trace.Tracer) DiscoveryService {
-	return &discoveryService{fs: fs, tracer: tracer}
+func newDiscoveryService(tracer trace.Tracer) DiscoveryService {
+	return &discoveryService{tracer: tracer}
 }
 
 func (d *discoveryService) Discover(ctx context.Context, path string) (sources []Source, err error) {
@@ -43,18 +38,17 @@ func (d *discoveryService) Discover(ctx context.Context, path string) (sources [
 		span.SetAttributes(attribute.Int("sauron.number_of_features", len(sources)))
 		telemetry.End(span, err)
 	}()
-	return d.discover(d.fs, path)
+	return d.discover(path)
 }
 
-// discover resolves path on fs: a feature file is itself, a book its feature files.
-func (d *discoveryService) discover(fs afero.Fs, path string) ([]Source, error) {
+func (d *discoveryService) discover(path string) ([]Source, error) {
 	path = filepath.Clean(path)
-	info, err := fs.Stat(path)
+	info, err := os.Stat(path)
 	if err != nil {
 		return nil, fmt.Errorf("discovery: %w", err)
 	}
 	if info.IsDir() {
-		return d.discoverBook(fs, path)
+		return d.discoverBook(path)
 	}
 	if !d.isFeature(path) {
 		return nil, fmt.Errorf("%w: %s (expected *%s)", errNotFeature, path, featureExtension)
@@ -62,10 +56,9 @@ func (d *discoveryService) discover(fs afero.Fs, path string) ([]Source, error) 
 	return []Source{{Path: path}}, nil
 }
 
-// discoverBook lists the feature files directly inside dir on fs, sorted by path; its
-// subdirectories are not read.
-func (d *discoveryService) discoverBook(fs afero.Fs, dir string) ([]Source, error) {
-	entries, err := afero.ReadDir(fs, dir)
+// discoverBook does not read subdirectories.
+func (d *discoveryService) discoverBook(dir string) ([]Source, error) {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("discovery: read book %s: %w", dir, err)
 	}

@@ -16,17 +16,13 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-const (
-	testSHA   = "4f2a9c1"
-	parentSHA = "0ld"
-)
+const parentSHA = "0ld"
 
 var (
 	committed = time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
 	changes   = []lifecycle.Change{{Path: "VERSION", Content: "1.0.0"}, {Path: "README.md", Content: "hello"}}
 )
 
-// expectBranch makes branch exist or not.
 func expectBranch(f *fakeGitHub, branch string, exists bool) {
 	if exists {
 		f.on("GET", "/git/ref/heads/"+branch, http.StatusOK, map[string]any{"object": map[string]any{"sha": parentSHA}})
@@ -35,8 +31,7 @@ func expectBranch(f *fakeGitHub, branch string, exists bool) {
 	f.on("GET", "/git/ref/heads/"+branch, http.StatusNotFound, notFound)
 }
 
-// expectCommit answers the commit of want over the last commit of from, made as
-// testSHA at committed.
+// expectCommit answers a commit of want, made as testSHA at committed.
 func expectCommit(t *testing.T, f *fakeGitHub, from string, want []lifecycle.Change) {
 	f.on("GET", "/git/ref/heads/"+from, http.StatusOK, map[string]any{"object": map[string]any{"sha": parentSHA}})
 	f.on("GET", "/git/commits/"+parentSHA, http.StatusOK, map[string]any{"sha": parentSHA, "tree": map[string]any{"sha": "tree0"}})
@@ -71,7 +66,6 @@ func expectCommit(t *testing.T, f *fakeGitHub, from string, want []lifecycle.Cha
 	})
 }
 
-// expectPush expects branch to move to testSHA.
 func expectPush(t *testing.T, f *fakeGitHub, branch string) {
 	f.handle("PATCH", "/git/refs/heads/"+branch, func(w http.ResponseWriter, r *http.Request) {
 		var body gh.UpdateRef
@@ -82,7 +76,6 @@ func expectPush(t *testing.T, f *fakeGitHub, branch string) {
 	})
 }
 
-// expectNewRef expects branch to be created at testSHA.
 func expectNewRef(t *testing.T, f *fakeGitHub, branch string) {
 	f.handle("POST", "/git/refs", func(w http.ResponseWriter, r *http.Request) {
 		var body gh.CreateRef
@@ -92,42 +85,14 @@ func expectNewRef(t *testing.T, f *fakeGitHub, branch string) {
 	})
 }
 
-func TestHostRequire(t *testing.T) {
-	tests := []struct {
-		name    string
-		project bool
-		wantErr error
-	}{
-		{name: "the project is named", project: true},
-		{name: "no project yet", wantErr: ErrNoProject},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			r, _ := newRepository(t)
-			if !tt.project {
-				r.state.project = nil
-			}
-
-			// Act
-			err := host{r}.Require()
-
-			// Assert
-			require.ErrorIs(t, err, tt.wantErr)
-		})
-	}
-}
-
 func TestHostBranchExists(t *testing.T) {
 	tests := []struct {
-		name    string
-		status  int
-		want    bool
-		wantErr bool
+		name   string
+		status int
+		want   bool
 	}{
 		{name: "it exists", status: http.StatusOK, want: true},
 		{name: "it does not", status: http.StatusNotFound},
-		{name: "GitHub fails", status: http.StatusInternalServerError, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -139,14 +104,22 @@ func TestHostBranchExists(t *testing.T) {
 			got, err := host{r}.BranchExists(t.Context(), "develop")
 
 			// Assert
-			if tt.wantErr {
-				require.ErrorContains(t, err, `github: branch "develop"`)
-				return
-			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestHostBranchExistsFails(t *testing.T) {
+	// Arrange
+	r, f := newRepository(t)
+	f.on("GET", "/git/ref/heads/develop", http.StatusInternalServerError, failure)
+
+	// Act
+	_, err := host{r}.BranchExists(t.Context(), "develop")
+
+	// Assert
+	require.ErrorContains(t, err, `github: branch "develop"`)
 }
 
 func TestHostMergeRequest(t *testing.T) {
@@ -198,9 +171,11 @@ func TestHostOpenMergeRequest(t *testing.T) {
 func TestHostRead(t *testing.T) {
 	tests := []struct {
 		name    string
+		status  int
 		body    any
 		want    lifecycle.File
 		wantErr error
+		wantMsg string
 	}{
 		{
 			name: "a file",
@@ -208,21 +183,37 @@ func TestHostRead(t *testing.T) {
 			want: lifecycle.File{Exists: true, Content: "1.0.0"},
 		},
 		{name: "a directory", body: []map[string]any{{"type": "file", "path": "VERSION/a"}}, wantErr: lifecycle.ErrNotAFile},
+		{name: "a file that does not exist", status: http.StatusNotFound, body: map[string]any{"message": "Not Found"}, wantErr: lifecycle.ErrFileNotFound},
+		{name: "a server error", status: http.StatusBadGateway, body: map[string]any{"message": "bad gateway"}, wantMsg: `file "VERSION" on "develop"`},
+		{
+			name:    "a file too large for its content to come with it",
+			body:    map[string]any{"type": "file", "path": "VERSION", "encoding": "none", "content": ""},
+			wantMsg: `file "VERSION" on "develop"`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			r, f := newRepository(t)
+			status := tt.status
+			if status == 0 {
+				status = http.StatusOK
+			}
 			f.handle("GET", "/contents/VERSION", func(w http.ResponseWriter, req *http.Request) {
 				assert.Equal(t, "develop", req.URL.Query().Get("ref"))
-				reply(w, http.StatusOK, tt.body)
+				reply(w, status, tt.body)
 			})
 
 			// Act
 			got, err := host{r}.Read(t.Context(), "VERSION", "develop")
 
 			// Assert
-			require.ErrorIs(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				require.ErrorContains(t, err, tt.wantMsg)
+				assert.NotErrorIs(t, err, lifecycle.ErrFileNotFound)
+			} else {
+				require.ErrorIs(t, err, tt.wantErr)
+			}
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -350,9 +341,9 @@ func TestRepositoryCleanupClosesPullRequestsOnlyWhenAsked(t *testing.T) {
 
 func TestRepositoryCleanupFails(t *testing.T) {
 	tests := []struct {
-		name    string
-		setup   func(*testing.T, *fakeGitHub)
-		wantErr []string
+		name     string
+		setup    func(*testing.T, *fakeGitHub)
+		wantMsgs []string
 	}{
 		{
 			name: "the pull request cannot be closed",
@@ -360,7 +351,7 @@ func TestRepositoryCleanupFails(t *testing.T) {
 				f.on("PATCH", "/pulls/12", http.StatusInternalServerError, failure)
 				f.on("DELETE", "/git/refs/heads/develop", http.StatusNoContent, nil)
 			},
-			wantErr: []string{"github: close pull request #12"},
+			wantMsgs: []string{"github: close pull request #12"},
 		},
 		{
 			name: "neither can be undone",
@@ -368,7 +359,7 @@ func TestRepositoryCleanupFails(t *testing.T) {
 				f.on("PATCH", "/pulls/12", http.StatusInternalServerError, failure)
 				f.on("DELETE", "/git/refs/heads/develop", http.StatusInternalServerError, failure)
 			},
-			wantErr: []string{"github: close pull request #12", `github: delete branch "develop"`},
+			wantMsgs: []string{"github: close pull request #12", `github: delete branch "develop"`},
 		},
 	}
 	for _, tt := range tests {
@@ -388,14 +379,13 @@ func TestRepositoryCleanupFails(t *testing.T) {
 			err = r.Cleanup(t.Context(), lifecycle.UndoOptions{MergeRequests: true})
 
 			// Assert
-			for _, want := range tt.wantErr {
+			for _, want := range tt.wantMsgs {
 				assert.ErrorContains(t, err, want)
 			}
 		})
 	}
 }
 
-// expectClosed answers the close of pull request number.
 func expectClosed(t *testing.T, f *fakeGitHub, number int) {
 	f.handle("PATCH", fmt.Sprintf("/pulls/%d", number), func(w http.ResponseWriter, req *http.Request) {
 		var body map[string]any
@@ -405,21 +395,18 @@ func expectClosed(t *testing.T, f *fakeGitHub, number int) {
 	})
 }
 
-// failure is GitHub's answer to a call that fails.
-var failure = map[string]any{"message": "Server Error"}
-
 func TestHostFails(t *testing.T) {
 	tests := []struct {
 		name    string
 		setup   func(*fakeGitHub)
 		call    func(*testing.T, host) error
-		wantErr string
+		wantMsg string
 	}{
 		{
 			name:    "reading a pull request",
 			setup:   func(f *fakeGitHub) { f.on("GET", "/pulls/42", http.StatusInternalServerError, failure) },
 			call:    func(t *testing.T, h host) error { _, err := h.MergeRequest(t.Context(), 42); return err },
-			wantErr: "github: pull request #42",
+			wantMsg: "github: pull request #42",
 		},
 		{
 			name:  "opening a pull request",
@@ -428,19 +415,19 @@ func TestHostFails(t *testing.T) {
 				_, err := h.OpenMergeRequest(t.Context(), "develop", "main")
 				return err
 			},
-			wantErr: `github: pull request from "develop" into "main"`,
+			wantMsg: `github: pull request from "develop" into "main"`,
 		},
 		{
 			name:    "reading a file",
 			setup:   func(f *fakeGitHub) { f.on("GET", "/contents/VERSION", http.StatusNotFound, notFound) },
 			call:    func(t *testing.T, h host) error { _, err := h.Read(t.Context(), "VERSION", "develop"); return err },
-			wantErr: `file "VERSION" on "develop"`,
+			wantMsg: `file "VERSION" on "develop"`,
 		},
 		{
 			name:    "reading the branch to commit on",
 			setup:   func(f *fakeGitHub) { f.on("GET", "/git/ref/heads/develop", http.StatusInternalServerError, failure) },
 			call:    commitOnDevelop,
-			wantErr: `github: branch "develop"`,
+			wantMsg: `github: branch "develop"`,
 		},
 		{
 			name: "reading its last commit",
@@ -449,7 +436,7 @@ func TestHostFails(t *testing.T) {
 				f.on("GET", "/git/commits/"+parentSHA, http.StatusInternalServerError, failure)
 			},
 			call:    commitOnDevelop,
-			wantErr: `github: last commit of "develop"`,
+			wantMsg: `github: last commit of "develop"`,
 		},
 		{
 			name: "making the tree",
@@ -458,7 +445,7 @@ func TestHostFails(t *testing.T) {
 				f.on("POST", "/git/trees", http.StatusInternalServerError, failure)
 			},
 			call:    commitOnDevelop,
-			wantErr: `github: tree on "develop"`,
+			wantMsg: `github: tree on "develop"`,
 		},
 		{
 			name: "making the commit",
@@ -468,7 +455,7 @@ func TestHostFails(t *testing.T) {
 				f.on("POST", "/git/commits", http.StatusInternalServerError, failure)
 			},
 			call:    commitOnDevelop,
-			wantErr: `github: commit to "develop"`,
+			wantMsg: `github: commit to "develop"`,
 		},
 		{
 			name: "creating the branch",
@@ -482,7 +469,7 @@ func TestHostFails(t *testing.T) {
 				_, err := h.Commit(t.Context(), "develop", "main", changes)
 				return err
 			},
-			wantErr: `github: create branch "develop"`,
+			wantMsg: `github: create branch "develop"`,
 		},
 	}
 	for _, tt := range tests {
@@ -495,19 +482,17 @@ func TestHostFails(t *testing.T) {
 			err := tt.call(t, host{r})
 
 			// Assert
-			require.ErrorContains(t, err, tt.wantErr)
+			require.ErrorContains(t, err, tt.wantMsg)
 			require.NoError(t, r.Cleanup(t.Context(), lifecycle.UndoOptions{}), "nothing to undo")
 		})
 	}
 }
 
-// expectHead answers the last commit of branch, parentSHA over tree0.
 func expectHead(f *fakeGitHub, branch string) {
 	f.on("GET", "/git/ref/heads/"+branch, http.StatusOK, map[string]any{"object": map[string]any{"sha": parentSHA}})
 	f.on("GET", "/git/commits/"+parentSHA, http.StatusOK, map[string]any{"sha": parentSHA, "tree": map[string]any{"sha": "tree0"}})
 }
 
-// commitOnDevelop commits changes on the existing branch develop.
 func commitOnDevelop(t *testing.T, h host) error {
 	_, err := h.Commit(t.Context(), "develop", "", changes)
 	return err

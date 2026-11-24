@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/fx"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
@@ -34,6 +36,8 @@ func newGraph(events *[]string, build func() (*greeter, error), onStart, onStop 
 	}))
 }
 
+var noopTracer = fx.Supply(fx.Annotate(noop.NewTracerProvider().Tracer(""), fx.As(new(trace.Tracer))))
+
 func newGreeter() (*greeter, error) { return &greeter{name: "sauron"}, nil }
 
 func TestInvoke(t *testing.T) {
@@ -44,19 +48,20 @@ func TestInvoke(t *testing.T) {
 		onStop     error
 		callErr    error
 		wantEvents []string
-		wantErr    string
+		wantErr    error
+		wantMsg    string
 	}{
 		{name: "runs the use case between start and stop", build: newGreeter, wantEvents: []string{"start", "call", "stop"}},
-		{name: "reports a failing constructor by its own error", build: func() (*greeter, error) { return nil, errBuild }, wantErr: errBuild.Error()},
-		{name: "stops the application when the use case fails", build: newGreeter, callErr: errCall, wantEvents: []string{"start", "call", "stop"}, wantErr: errCall.Error()},
-		{name: "a failing start never calls the use case", build: newGreeter, onStart: errHook, wantEvents: []string{"start"}, wantErr: "start: hook failed"},
-		{name: "a failing stop is reported", build: newGreeter, onStop: errHook, wantEvents: []string{"start", "call", "stop"}, wantErr: "stop: hook failed"},
+		{name: "reports a failing constructor by its own error", build: func() (*greeter, error) { return nil, errBuild }, wantErr: errBuild},
+		{name: "stops the application when the use case fails", build: newGreeter, callErr: errCall, wantEvents: []string{"start", "call", "stop"}, wantErr: errCall},
+		{name: "a failing start never calls the use case", build: newGreeter, onStart: errHook, wantEvents: []string{"start"}, wantErr: errHook, wantMsg: "start: hook failed"},
+		{name: "a failing stop is reported", build: newGreeter, onStop: errHook, wantEvents: []string{"start", "call", "stop"}, wantErr: errHook, wantMsg: "stop: hook failed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			var events []string
-			opts := newGraph(&events, tt.build, tt.onStart, tt.onStop)
+			opts := fx.Options(newGraph(&events, tt.build, tt.onStart, tt.onStop), noopTracer)
 			call := func(context.Context, *greeter) error {
 				events = append(events, "call")
 				return tt.callErr
@@ -67,8 +72,9 @@ func TestInvoke(t *testing.T) {
 
 			// Assert
 			assert.Equal(t, tt.wantEvents, events)
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.ErrorContains(t, err, tt.wantMsg)
 				if errors.Is(err, errBuild) {
 					assert.Equal(t, errBuild.Error(), err.Error(), "without fx's trace")
 				}
@@ -90,7 +96,6 @@ func TestExecute(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			t.Setenv("SAURON_LOG_LEVEL", "error")
 			var events []string
 			opts := newGraph(&events, newGreeter, nil, nil)
 			call := func(context.Context, *greeter) error {

@@ -14,7 +14,6 @@ type Cleaner interface {
 	Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error
 }
 
-// MockBasedCleaner is the testify mock of Cleaner.
 type MockBasedCleaner struct {
 	mock.Mock
 }

@@ -113,37 +113,37 @@ func TestDeclareRefuses(t *testing.T) {
 	tests := []struct {
 		name       string
 		expression expression.Expression
-		wantErr    string
+		wantMsg    string
 	}{
 		{
 			name:       "a parameter type with no capture",
 			expression: expression.Expression{Text: "job {name}", Words: []string{"job ", ""}, Parameters: []expression.Parameter{{Name: "name", Type: "name"}}},
-			wantErr:    `runtime: "job {name}": {name} has no capture`,
+			wantMsg:    `runtime: "job {name}": {name} has no capture`,
 		},
 		{
 			name:       "a block as a parameter",
 			expression: expression.Expression{Text: "job {table}", Words: []string{"job ", ""}, Parameters: []expression.Parameter{{Name: "table", Type: "table"}}},
-			wantErr:    `runtime: "job {table}": {table} has no capture`,
+			wantMsg:    `runtime: "job {table}": {table} has no capture`,
 		},
 		{
 			name:       "a custom placeholder the configuration does not define",
 			expression: expression.MustParse("deploy to {environment}"),
-			wantErr:    `runtime: "deploy to {environment}": {environment} is not a type the configuration defines`,
+			wantMsg:    `runtime: "deploy to {environment}": {environment} is not a type the configuration defines`,
 		},
 		{
 			name:       "a custom placeholder named as a built-in type",
 			expression: expression.Expression{Text: "deploy {string}", Words: []string{"deploy ", ""}, Parameters: []expression.Parameter{{Name: "string", Type: expression.Custom}}},
-			wantErr:    `{string} is not a type the configuration defines`,
+			wantMsg:    `{string} is not a type the configuration defines`,
 		},
 		{
 			name:       "a quoted built-in type that is not text",
 			expression: expression.Expression{Text: `wait "{int}"`, Words: []string{"wait ", ""}, Parameters: []expression.Parameter{{Name: "int", Type: "int", Quoted: true}}},
-			wantErr:    `runtime: "wait \"{int}\"": {int} cannot be quoted`,
+			wantMsg:    `runtime: "wait \"{int}\"": {int} cannot be quoted`,
 		},
 		{
 			name:       "words that do not surround the parameters",
 			expression: expression.Expression{Text: "job {string}", Parameters: []expression.Parameter{{Name: "string", Type: "string"}}},
-			wantErr:    "0 words around 1 parameters",
+			wantMsg:    "0 words around 1 parameters",
 		},
 	}
 	for _, tt := range tests {
@@ -152,7 +152,7 @@ func TestDeclareRefuses(t *testing.T) {
 			_, err := Declare(tt.expression, builtinTypes(t))
 
 			// Assert
-			assert.ErrorContains(t, err, tt.wantErr)
+			assert.ErrorContains(t, err, tt.wantMsg)
 		})
 	}
 }
@@ -165,13 +165,12 @@ func TestDeclareAnchorsTheRegexp(t *testing.T) {
 	assert.Equal(t, `^the project "((?:[^\s,"{}]*\{\{(?:[^}]|\}[^}])*\}\})+[^\s,"{}]*|(?:[^"\\]|\\.)*)"$`, d.Regexp)
 }
 
-// everyBase are custom types of every base.
 func everyBase(t *testing.T) Types {
 	t.Helper()
 	types, err := NewTypes(map[string]config.Type{
 		"service":     {Type: config.TypeString, Pattern: "^(api|web)$"},
 		"environment": {Type: config.TypeString, Enum: []any{"dev", "prod"}},
-		"replicas":    {Type: config.TypeInteger, Maximum: ptr(5.0)},
+		"replicas":    {Type: config.TypeInteger, Maximum: new(5.0)},
 		"ratio":       {Type: config.TypeNumber},
 		"dry_run":     {Type: config.TypeBoolean},
 	})
@@ -187,7 +186,7 @@ func TestDeclareCustom(t *testing.T) {
 		text        string
 		resolve     Resolver
 		want        []any
-		wantErr     string
+		wantMsg     string
 	}{
 		{name: "a string, quoted", declaration: `deploy "{service}"`, text: `deploy "api"`, want: []any{"api"}},
 		{name: "a string, bare", declaration: "deploy {service}", text: "deploy api", want: []any{"api"}},
@@ -196,11 +195,11 @@ func TestDeclareCustom(t *testing.T) {
 		{name: "a number", declaration: "ratio {ratio}", text: "ratio 0.5", want: []any{0.5}},
 		{name: "a boolean", declaration: "dry run {dry_run}", text: "dry run true", want: []any{true}},
 		{name: "a dynamic value, filled then checked", declaration: `deploy "{service}"`, text: `deploy "{{ .service }}"`, resolve: resolver(map[string]string{"service": "web"}), want: []any{"web"}},
-		{name: "a bare dynamic integer, filled then checked", declaration: "scale to {replicas}", text: "scale to {{ .n }}", resolve: resolver(map[string]string{"n": "9"}), wantErr: `{replicas} "{{ .n }}": greater than 5`},
-		{name: "an enum, filled then checked against its values", declaration: "deploy to {environment}", text: "deploy to {{ .env }}", resolve: resolver(map[string]string{"env": "qa"}), wantErr: `{environment} "{{ .env }}": filled as "qa": not an environment`},
+		{name: "a bare dynamic integer, filled then checked", declaration: "scale to {replicas}", text: "scale to {{ .n }}", resolve: resolver(map[string]string{"n": "9"}), wantMsg: `{replicas} "{{ .n }}": greater than 5`},
+		{name: "an enum, filled then checked against its values", declaration: "deploy to {environment}", text: "deploy to {{ .env }}", resolve: resolver(map[string]string{"env": "qa"}), wantMsg: `{environment} "{{ .env }}": filled as "qa": not an environment`},
 		{name: "a boolean, filled", declaration: "dry run {dry_run}", text: "dry run {{ .dry }}", resolve: resolver(map[string]string{"dry": "false"}), want: []any{false}},
-		{name: "a string the type refuses", declaration: `deploy "{service}"`, text: `deploy "db"`, wantErr: `{service} "db": does not match ^(api|web)$`},
-		{name: "an integer the type refuses", declaration: "scale to {replicas}", text: "scale to 6", wantErr: `{replicas} "6": greater than 5`},
+		{name: "a string the type refuses", declaration: `deploy "{service}"`, text: `deploy "db"`, wantMsg: `{service} "db": does not match ^(api|web)$`},
+		{name: "an integer the type refuses", declaration: "scale to {replicas}", text: "scale to 6", wantMsg: `{replicas} "6": greater than 5`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -211,11 +210,11 @@ func TestDeclareCustom(t *testing.T) {
 			require.NotNil(t, match, "%q does not match %q", tt.text, d.Regexp)
 
 			// Act
-			got, err := d.Values(t.Context(), match[1:], nil, tt.resolve)
+			got, err := d.values(t.Context(), match[1:], nil, tt.resolve)
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.EqualError(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.EqualError(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)
@@ -230,25 +229,25 @@ func TestDeclarationCheck(t *testing.T) {
 		name        string
 		declaration string
 		text        string
-		wantErr     []string
+		wantMsgs    []string
 	}{
 		{name: "literal values the types take", declaration: `deploy "{service}" with {replicas}`, text: `deploy "api" with 5`},
 		{
 			name:        "each literal value a type refuses",
 			declaration: `deploy "{service}" with {replicas}`,
 			text:        `deploy "db" with 6`,
-			wantErr:     []string{`{service} "db": does not match ^(api|web)$`, `{replicas} "6": greater than 5`},
+			wantMsgs:    []string{`{service} "db": does not match ^(api|web)$`, `{replicas} "6": greater than 5`},
 		},
 		{name: "a quoted dynamic value is known only when the step runs", declaration: `deploy "{service}"`, text: `deploy "{{ .service }}"`},
 		{name: "a bare dynamic value is known only when the step runs", declaration: "scale to {replicas}", text: "scale to {{ .n }}"},
-		{name: "a built-in value its type refuses", declaration: `log should match "{regexp}"`, text: `log should match "(unclosed"`, wantErr: []string{`{regexp} "(unclosed": error parsing regexp`}},
+		{name: "a built-in value its type refuses", declaration: `log should match "{regexp}"`, text: `log should match "(unclosed"`, wantMsgs: []string{`{regexp} "(unclosed": error parsing regexp`}},
 		{name: "a built-in value its type takes", declaration: "on {date}", text: "on 2026-11-22"},
-		{name: "a date that does not exist", declaration: "on {date}", text: "on 2026-13-01", wantErr: []string{`{date} "2026-13-01": parsing time`}},
+		{name: "a date that does not exist", declaration: "on {date}", text: "on 2026-13-01", wantMsgs: []string{`{date} "2026-13-01": parsing time`}},
 		{name: "a dynamic value in a list is known only when the step runs", declaration: `the services "{[]string}"`, text: `the services "a", "{{ .b }}"`},
 		{name: "a dynamic value mid-value is known only when the step runs", declaration: "scale to {replicas}", text: "scale to 1{{ .n }}"},
-		{name: "a dynamic value that does not parse", declaration: `deploy "{service}"`, text: `deploy "{{ .service"`, wantErr: []string{`{service} "{{ .service": runtime: dynamic value`}},
-		{name: "a dynamic value calling a function that is refused", declaration: "scale to {replicas}", text: "scale to {{ len .n }}", wantErr: []string{`{replicas} "{{ len .n }}": runtime: dynamic value "{{ len .n }}": function "len" is not allowed`}},
-		{name: "a dynamic value in a list item that does not parse", declaration: `the services "{[]string}"`, text: `the services "a", "{{ if .b }}x{{ end }}"`, wantErr: []string{"if is not allowed"}},
+		{name: "a dynamic value that does not parse", declaration: `deploy "{service}"`, text: `deploy "{{ .service"`, wantMsgs: []string{`{service} "{{ .service": runtime: dynamic value`}},
+		{name: "a dynamic value calling a function that is refused", declaration: "scale to {replicas}", text: "scale to {{ len .n }}", wantMsgs: []string{`{replicas} "{{ len .n }}": runtime: dynamic value "{{ len .n }}": function "len" is not allowed`}},
+		{name: "a dynamic value in a list item that does not parse", declaration: `the services "{[]string}"`, text: `the services "a", "{{ if .b }}x{{ end }}"`, wantMsgs: []string{"if is not allowed"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -262,11 +261,11 @@ func TestDeclarationCheck(t *testing.T) {
 			err = d.Check(match[1:])
 
 			// Assert
-			if tt.wantErr == nil {
+			if tt.wantMsgs == nil {
 				assert.NoError(t, err)
 				return
 			}
-			for _, want := range tt.wantErr {
+			for _, want := range tt.wantMsgs {
 				assert.ErrorContains(t, err, want)
 			}
 		})
@@ -306,7 +305,7 @@ func TestDeclareCustomRefusesQuoting(t *testing.T) {
 	tests := []struct {
 		name        string
 		declaration string
-		wantErr     string
+		wantMsg     string
 	}{
 		{"an integer", `scale to "{replicas}"`, `runtime: "scale to \"{replicas}\"": {replicas} cannot be quoted`},
 		{"a number", `ratio "{ratio}"`, "{ratio} cannot be quoted"},
@@ -319,7 +318,7 @@ func TestDeclareCustomRefusesQuoting(t *testing.T) {
 			_, err := Declare(expression.MustParse(tt.declaration), types)
 
 			// Assert
-			assert.ErrorContains(t, err, tt.wantErr)
+			assert.ErrorContains(t, err, tt.wantMsg)
 		})
 	}
 }
@@ -333,7 +332,7 @@ func TestDeclarationValues(t *testing.T) {
 		block       any
 		resolve     Resolver
 		want        []any
-		wantErr     string
+		wantMsg     string
 	}{
 		{
 			name:        "converts each capture",
@@ -374,27 +373,27 @@ func TestDeclarationValues(t *testing.T) {
 			declaration: `job "{string}"`,
 			captures:    []string{"{{ .missing }}"},
 			resolve:     resolver(values),
-			wantErr:     "no value",
+			wantMsg:     "no value",
 		},
 		{
 			name:        "a table cell it cannot fill",
 			declaration: "started with the variables {table}",
 			block:       step.Table{Header: []string{"name"}, Rows: [][]string{{"{{ .missing }}"}}},
 			resolve:     resolver(values),
-			wantErr:     "{table} row 2: no value",
+			wantMsg:     "{table} row 2: no value",
 		},
 		{
 			name:        "a doc string it cannot fill",
 			declaration: "staged with {docstring}",
 			block:       step.DocString{Content: "{{ .missing }}"},
 			resolve:     resolver(values),
-			wantErr:     "{docstring}: no value",
+			wantMsg:     "{docstring}: no value",
 		},
 		{
 			name:        "a capture that does not convert",
 			declaration: `log should match "{regexp}"`,
 			captures:    []string{"(unclosed"},
-			wantErr:     `{regexp} "(unclosed"`,
+			wantMsg:     `{regexp} "(unclosed"`,
 		},
 	}
 	for _, tt := range tests {
@@ -403,15 +402,54 @@ func TestDeclarationValues(t *testing.T) {
 			d := declare(t, tt.declaration, builtinTypes(t))
 
 			// Act
-			got, err := d.Values(t.Context(), tt.captures, tt.block, tt.resolve)
+			got, err := d.values(t.Context(), tt.captures, tt.block, tt.resolve)
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestDeclarationMatch(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want []string
+		ok   bool
+	}{
+		{name: "captures every placeholder", text: `copy "a" to b`, want: []string{"a", "b"}, ok: true},
+		{name: "no capture", text: "copy", want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			d := declare(t, `copy "{string}" to {string}`, builtinTypes(t))
+
+			// Act
+			got, ok := d.Match(tt.text)
+
+			// Assert
+			assert.Equal(t, tt.ok, ok)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestDeclarationMatcher(t *testing.T) {
+	// Arrange
+	d := declare(t, `copy "{string}" to {string}`, builtinTypes(t))
+	copied := d
+
+	// Act
+	got := d.Matcher()
+
+	// Assert
+	require.NotNil(t, got)
+	assert.Equal(t, d.Regexp, got.String())
+	assert.Same(t, got, copied.Matcher())
 }

@@ -9,19 +9,13 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-// ErrInvalidBranch is returned when a glob cannot give a valid Git branch name.
-var ErrInvalidBranch = errors.New("invalid branch name")
+var errInvalidBranch = errors.New("invalid branch name")
 
-// suffixLength is how many characters a `*` stands for in a generated branch name.
 const suffixLength = 8
 
-// alphabet is what generated characters are drawn from: safe in any branch name.
 const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
 
-// branchName returns a new branch name that g matches, for `a new branch matching
-// "{glob}"`: each `*` becomes a random run of letters and digits, and each `?` one
-// random letter or digit. "release/*" gives, for example, "release/k3x9q2mf". The name
-// is random so that two runs do not collide.
+// The name is random so that two runs do not collide.
 func branchName(g step.Glob) (string, error) {
 	var b strings.Builder
 	for _, r := range g.String() {
@@ -36,7 +30,7 @@ func branchName(g step.Glob) (string, error) {
 	}
 	name := b.String()
 	if reason := invalidBranch(name); reason != "" {
-		return "", fmt.Errorf("%w: %q from glob %q %s", ErrInvalidBranch, name, g, reason)
+		return "", fmt.Errorf("%w: %q from glob %q %s", errInvalidBranch, name, g, reason)
 	}
 	return name, nil
 }
@@ -49,8 +43,6 @@ func random(n int) string {
 	return string(b)
 }
 
-// invalidBranch says which rule of git check-ref-format a generated name breaks, or
-// returns "" when it breaks none.
 func invalidBranch(name string) string {
 	switch {
 	case name == "" || name == "@":

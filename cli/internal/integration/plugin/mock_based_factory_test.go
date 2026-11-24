@@ -8,7 +8,6 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/extension"
 )
 
-// MockBasedFactory is the testify mock of plugin-sdk's extension.Factory.
 type MockBasedFactory struct {
 	mock.Mock
 }

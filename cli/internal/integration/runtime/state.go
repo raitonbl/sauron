@@ -10,45 +10,36 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-// ErrSealed is returned by a write while no step runs: the State of a scenario changes
-// only while one of its steps runs.
 var ErrSealed = errors.New("runtime: sealed: no step is running")
 
-// State is the State of one scenario. It is sealed when it is made: a write succeeds
-// only between Open and Seal, which the binder calls around each step, so nothing
-// changes it once a step has ended.
+// Sealed when made: a write succeeds only between Open and Seal, which the binder calls
+// around each step, so nothing changes it once a step has ended.
 type State struct {
 	open     bool
 	mu       sync.Mutex
 	values   map[string]any
 	ref      *step.GitRef
 	workflow *step.Workflow
-	// dir is the scenario's folder; files name the files in it.
-	dir   string
-	files map[string]string
+	dir      string
+	files    map[string]string
 }
 
-// New returns the empty, sealed State of a scenario.
 func NewState() *State {
 	return &State{values: map[string]any{}, files: map[string]string{}}
 }
 
-// Open lets a step write. It never fails; it has an error for WithStepScope.
-func (s *State) Open() error {
+func (s *State) Open() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.open = true
-	return nil
 }
 
-// Seal refuses every write until the next Open.
 func (s *State) Seal() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.open = false
 }
 
-// write runs f under the lock, once the State is open.
 func (s *State) write(f func() error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -96,7 +87,6 @@ func (s *State) Snapshot() map[string]any {
 	return out
 }
 
-// clone copies a list, so that no one changes a value through the slice they got.
 func clone(v reflect.Value) reflect.Value {
 	if v.Kind() != reflect.Slice || v.IsNil() {
 		return v
@@ -138,8 +128,7 @@ func (s *State) Workflow() (step.Workflow, bool) {
 	return *s.workflow, true
 }
 
-// WithDir sets the scenario's folder, where its files are written. It is the scenario's
-// setup, made before its first step, so it is not sealed.
+// Made before the first step, so it is not sealed.
 func (s *State) WithDir(dir string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

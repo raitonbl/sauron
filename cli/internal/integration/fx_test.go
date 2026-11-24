@@ -14,8 +14,6 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
-// TestNewFxOptions checks the graph builds the Catalog from every source added with
-// AsSource, Sauron's own included, once the application starts.
 func TestNewFxOptions(t *testing.T) {
 	// Arrange
 	plugin := sourceOf(t, declared(t, typesOf(t, gitCI), "deployer", nil, "the service is up"), nil)
@@ -43,13 +41,13 @@ func TestNewTypes(t *testing.T) {
 		name    string
 		text    string
 		value   string
-		wantIs  error
-		wantErr string
+		wantErr error
+		wantMsg string
 	}{
 		{name: "a status Sauron has", text: "{status}", value: "SUCCEEDED"},
-		{name: "a status Sauron does not have", text: "{status}", value: "DONE", wantIs: service.ErrUnknownStatus, wantErr: `{status} "DONE": service: unknown status: "DONE"`},
+		{name: "a status Sauron does not have", text: "{status}", value: "DONE", wantErr: service.ErrUnknownStatus, wantMsg: `{status} "DONE": service: unknown status: "DONE"`},
 		{name: "a value of a custom type", text: "scale to {replicas}", value: "5"},
-		{name: "a value its custom type refuses", text: "scale to {replicas}", value: "6", wantErr: `{replicas} "6": greater than 5`},
+		{name: "a value its custom type refuses", text: "scale to {replicas}", value: "6", wantMsg: `{replicas} "6": greater than 5`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -63,14 +61,14 @@ func TestNewTypes(t *testing.T) {
 			err = d.Check([]string{tt.value})
 
 			// Assert
-			if tt.wantErr == "" {
+			if tt.wantMsg == "" {
 				assert.NoError(t, err)
 				return
 			}
-			if tt.wantIs != nil {
-				assert.ErrorIs(t, err, tt.wantIs)
+			if tt.wantErr != nil {
+				assert.ErrorIs(t, err, tt.wantErr)
 			}
-			assert.EqualError(t, err, tt.wantErr)
+			assert.EqualError(t, err, tt.wantMsg)
 		})
 	}
 }

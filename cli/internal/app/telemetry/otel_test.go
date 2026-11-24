@@ -24,10 +24,10 @@ func TestEnabled(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			t.Setenv(ExporterEnv, tt.exporter)
+			t.Setenv(exporterEnv, tt.exporter)
 
 			// Act
-			got := Enabled()
+			got := enabled()
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -40,7 +40,7 @@ func TestNewProvider(t *testing.T) {
 	global := otel.GetTracerProvider()
 
 	// Act
-	provider := NewProvider("sauron", "1.0.0")
+	provider := newProvider("sauron", "1.0.0")
 
 	// Assert
 	assert.NotEqual(t, global, provider, "a provider of its own")
@@ -52,22 +52,22 @@ func TestNewProcessor(t *testing.T) {
 	tests := []struct {
 		name     string
 		exporter string
-		wantErr  bool
+		wantMsg  string
 	}{
 		{name: "the exporter the environment names", exporter: "console"},
-		{name: "an unknown exporter", exporter: "carrier-pigeon", wantErr: true},
+		{name: "an unknown exporter", exporter: "carrier-pigeon", wantMsg: `tracing: OTEL_TRACES_EXPORTER="carrier-pigeon": not otlp, console or none`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			t.Setenv(ExporterEnv, tt.exporter)
+			t.Setenv(exporterEnv, tt.exporter)
 
 			// Act
-			processor, err := NewProcessor(t.Context())
+			processor, err := newProcessor(t.Context())
 
 			// Assert
-			if tt.wantErr {
-				require.Error(t, err)
+			if tt.wantMsg != "" {
+				assert.EqualError(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)
@@ -89,7 +89,7 @@ func TestHTTPTransport(t *testing.T) {
 	require.NoError(t, err)
 
 	// Act
-	resp, err := HTTPTransport(next, tp).RoundTrip(req)
+	resp, err := httpTransport(next, tp).RoundTrip(req)
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 

@@ -32,7 +32,7 @@ func TestFormatConvertsBack(t *testing.T) {
 			d := single(t, "{"+tt.placeholder+"}")
 
 			// Act
-			got, err := Format(tt.value)
+			got, err := format(tt.value)
 
 			// Assert
 			require.NoError(t, err)
@@ -45,6 +45,6 @@ func TestFormatConvertsBack(t *testing.T) {
 }
 
 func TestFormatRefuses(t *testing.T) {
-	_, err := Format(step.Table{})
+	_, err := format(step.Table{})
 	assert.ErrorContains(t, err, "is not a placeholder's value")
 }

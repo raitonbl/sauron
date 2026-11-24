@@ -9,7 +9,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 )
 
-// MockBasedSource is the testify mock of integration.Source.
 type MockBasedSource struct {
 	mock.Mock
 }

@@ -1,7 +1,6 @@
 package usecase
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,7 +12,6 @@ import (
 )
 
 func TestRunUseCaseExecute(t *testing.T) {
-	errBoom := errors.New("boom")
 	plan := service.ExecutionPlan{Path: "books/smoke", LogDir: "out"}
 	result := &service.ExecutionResult{Features: []service.FeatureResult{{Source: service.Source{Path: "books/smoke/a.feature", Book: "smoke"}}}}
 	tests := []struct {

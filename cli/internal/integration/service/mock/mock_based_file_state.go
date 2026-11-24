@@ -2,7 +2,6 @@ package mock
 
 import "github.com/stretchr/testify/mock"
 
-// MockBasedFileState is the testify mock of service.FileState.
 type MockBasedFileState struct {
 	mock.Mock
 }

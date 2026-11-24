@@ -8,7 +8,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
-// MockBasedDownloader is the testify mock of service.Downloader.
 type MockBasedDownloader struct {
 	mock.Mock
 }

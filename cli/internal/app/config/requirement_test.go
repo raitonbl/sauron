@@ -16,25 +16,25 @@ func TestCredentials(t *testing.T) {
 		repository Repository
 		engines    map[string]Engine
 		servers    map[string]Server
-		wantErr    string
+		wantMsg    string
 	}{
 		{name: "nothing configured"},
 		{name: "a repository with its token", repository: gitlab},
-		{name: "a repository without token", repository: Repository{Kind: KindGitLab, URL: "https://gitlab.local"}, wantErr: tokenRequired},
+		{name: "a repository without token", repository: Repository{Kind: KindGitLab, URL: "https://gitlab.local"}, wantMsg: tokenRequired},
 		{name: "an argo-workflows engine needs no token", engines: map[string]Engine{"argo": {Kind: KindArgoWorkflows}}},
 		{name: "a basic server with its secrets", servers: map[string]Server{"nexus": {Security: Security{Type: SecurityBasic, Username: "u", Password: "p"}}}},
 		{name: "a bearer server with its token", servers: map[string]Server{"nexus": {Security: Security{Type: SecurityBearer, Token: "t"}}}},
 		{name: "a header server with its value", servers: map[string]Server{"nexus": {Security: Security{Type: SecurityHeader, Header: "X-Api-Key", Value: "v"}}}},
 		{name: "a netrc server needs no secret here", servers: map[string]Server{"nexus": {Security: Security{Type: SecurityNetrc}}}},
 		{name: "a repository server needs no secret of its own", repository: gitlab, servers: map[string]Server{"gl": {Security: Security{Type: SecurityRepository}}}},
-		{name: "a basic server without its secrets", servers: map[string]Server{"nexus": {Security: Security{Type: SecurityBasic}}}, wantErr: `http.servers "nexus": security basic needs username, password`},
-		{name: "a bearer server without its token", servers: map[string]Server{"nexus": {Security: Security{Type: SecurityBearer}}}, wantErr: `http.servers "nexus": security bearer needs token`},
-		{name: "a header server without its value", servers: map[string]Server{"nexus": {Security: Security{Type: SecurityHeader, Header: "X-Api-Key"}}}, wantErr: `http.servers "nexus": security header needs value`},
+		{name: "a basic server without its secrets", servers: map[string]Server{"nexus": {Security: Security{Type: SecurityBasic}}}, wantMsg: `http.servers "nexus": security basic needs username, password`},
+		{name: "a bearer server without its token", servers: map[string]Server{"nexus": {Security: Security{Type: SecurityBearer}}}, wantMsg: `http.servers "nexus": security bearer needs token`},
+		{name: "a header server without its value", servers: map[string]Server{"nexus": {Security: Security{Type: SecurityHeader, Header: "X-Api-Key"}}}, wantMsg: `http.servers "nexus": security header needs value`},
 		{
 			name:       "every missing credential is reported, servers in name order",
 			repository: Repository{Kind: KindGitLab, URL: "https://gitlab.local"},
 			servers:    map[string]Server{"b": {Security: Security{Type: SecurityBearer}}, "a": {Security: Security{Type: SecurityBasic, Username: "u"}}},
-			wantErr:    tokenRequired + "\n" + `http.servers "a": security basic needs password` + "\n" + `http.servers "b": security bearer needs token`,
+			wantMsg:    tokenRequired + "\n" + `http.servers "a": security basic needs password` + "\n" + `http.servers "b": security bearer needs token`,
 		},
 	}
 	for _, tt := range tests {
@@ -46,11 +46,11 @@ func TestCredentials(t *testing.T) {
 			err := Credentials(cfg)
 
 			// Assert
-			if tt.wantErr == "" {
+			if tt.wantMsg == "" {
 				require.NoError(t, err)
 				return
 			}
-			assert.EqualError(t, err, tt.wantErr)
+			assert.EqualError(t, err, tt.wantMsg)
 		})
 	}
 }
@@ -62,13 +62,13 @@ func TestConfigurationRequire(t *testing.T) {
 		name    string
 		cfg     Configuration
 		needs   []Requirement
-		wantErr []string
+		wantMsg []string
 	}{
 		{name: "no requirement"},
 		{name: "every requirement met", needs: []Requirement{failing(nil), Credentials}, cfg: Configuration{Repository: gitlab}},
-		{name: "a failing requirement", needs: []Requirement{failing(errA)}, wantErr: []string{"config: invalid: a is missing"}},
-		{name: "every failure is reported", needs: []Requirement{failing(errA), failing(nil), failing(errB)}, wantErr: []string{"a is missing", "b is missing"}},
-		{name: "credentials keep their message", needs: []Requirement{Credentials}, cfg: Configuration{Repository: Repository{Kind: KindGitHub}}, wantErr: []string{"config: invalid: " + tokenRequired}},
+		{name: "a failing requirement", needs: []Requirement{failing(errA)}, wantMsg: []string{"config: invalid: a is missing"}},
+		{name: "every failure is reported", needs: []Requirement{failing(errA), failing(nil), failing(errB)}, wantMsg: []string{"a is missing", "b is missing"}},
+		{name: "credentials keep their message", needs: []Requirement{Credentials}, cfg: Configuration{Repository: Repository{Kind: KindGitHub}}, wantMsg: []string{"config: invalid: " + tokenRequired}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -76,12 +76,12 @@ func TestConfigurationRequire(t *testing.T) {
 			err := tt.cfg.Require(tt.needs...)
 
 			// Assert
-			if len(tt.wantErr) == 0 {
+			if len(tt.wantMsg) == 0 {
 				require.NoError(t, err)
 				return
 			}
 			require.ErrorIs(t, err, ErrInvalid)
-			for _, want := range tt.wantErr {
+			for _, want := range tt.wantMsg {
 				assert.ErrorContains(t, err, want)
 			}
 		})

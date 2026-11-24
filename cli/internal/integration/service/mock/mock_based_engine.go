@@ -11,7 +11,6 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
-// MockBasedEngine is the testify mock of service.Engine.
 type MockBasedEngine struct {
 	mock.Mock
 }
@@ -46,10 +45,6 @@ func (m *MockBasedEngine) WorkflowShouldTakeAtMost(ctx context.Context, limit ti
 
 func (m *MockBasedEngine) WorkflowShouldTakeAtLeast(ctx context.Context, limit time.Duration) error {
 	return m.Called(ctx, limit).Error(0)
-}
-
-func (m *MockBasedEngine) WorkflowShouldHaveAnArtifact(ctx context.Context, artifact string) error {
-	return m.Called(ctx, artifact).Error(0)
 }
 
 func (m *MockBasedEngine) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts []string) error {
@@ -98,10 +93,6 @@ func (m *MockBasedEngine) JobLogShouldMatch(ctx context.Context, job string, re 
 
 func (m *MockBasedEngine) JobLogShouldNotMatch(ctx context.Context, job string, re *regexp.Regexp) error {
 	return m.Called(ctx, job, re).Error(0)
-}
-
-func (m *MockBasedEngine) JobShouldHaveAnArtifact(ctx context.Context, job string, artifact string) error {
-	return m.Called(ctx, job, artifact).Error(0)
 }
 
 func (m *MockBasedEngine) JobShouldHaveTheArtifacts(ctx context.Context, job string, artifacts []string) error {

@@ -2,7 +2,6 @@ package service
 
 import "github.com/stretchr/testify/mock"
 
-// MockBasedWriteCloser is the testify mock of io.WriteCloser; it is an io.Writer too.
 type MockBasedWriteCloser struct {
 	mock.Mock
 }

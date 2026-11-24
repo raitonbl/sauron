@@ -20,15 +20,16 @@ func TestEngineWorkflowIsStarted(t *testing.T) {
 	pushed := step.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: step.EventPush}
 	tests := []struct {
 		name      string
-		onCommit  bool
+		sentence  func(*Engine, context.Context, []service.Variable) (context.Context, error)
 		using     string
 		variables []service.Variable
 		want      []string
 	}{
-		{name: "on the branch", using: "ci", want: []string{"git-ref=develop"}},
-		{name: "on the commit", using: "ci", onCommit: true, want: []string{"git-ref=4f2a9c1"}},
+		{name: "on the branch", sentence: (*Engine).WorkflowIsStartedOnBranch, using: "ci", want: []string{"git-ref=develop"}},
+		{name: "on the commit", sentence: (*Engine).WorkflowIsStartedOnCommit, using: "ci", want: []string{"git-ref=4f2a9c1"}},
 		{
 			name:      "with variables, in the table's order",
+			sentence:  (*Engine).WorkflowIsStartedOnBranch,
 			using:     "c*",
 			variables: []service.Variable{{Name: "TARGET", Value: "staging"}, {Name: "DRY_RUN", Value: "true"}},
 			want:      []string{"git-ref=develop", "TARGET=staging", "DRY_RUN=true"},
@@ -43,14 +44,10 @@ func TestEngineWorkflowIsStarted(t *testing.T) {
 			require.NoError(t, s.WithGitRef(pushed))
 			c.On("Templates", mock.Anything).Return(templates, nil)
 			c.On("Submit", mock.Anything, "ci", tt.want).Return(wf(""), nil)
-			start := e.WorkflowIsStartedOnBranch
-			if tt.onCommit {
-				start = e.WorkflowIsStartedOnCommit
-			}
 			ctx := t.Context()
 
 			// Act
-			got, err := start(ctx, tt.variables)
+			got, err := tt.sentence(e, ctx, tt.variables)
 
 			// Assert
 			require.NoError(t, err)
@@ -58,9 +55,6 @@ func TestEngineWorkflowIsStarted(t *testing.T) {
 			name, known := e.Known()
 			assert.True(t, known)
 			assert.Equal(t, testWorkflow, name)
-			c.On("Workflow", mock.Anything, testWorkflow).Return(wf("Running"), nil)
-			c.On("Stop", mock.Anything, testWorkflow).Return(nil)
-			require.NoError(t, e.Cleanup(ctx, lifecycle.UndoOptions{}), "cleanup stops the submitted workflow")
 		})
 	}
 }
@@ -68,49 +62,54 @@ func TestEngineWorkflowIsStarted(t *testing.T) {
 func TestEngineWorkflowIsStartedRejections(t *testing.T) {
 	tests := []struct {
 		name      string
-		onCommit  bool
+		sentence  func(*Engine, context.Context, []service.Variable) (context.Context, error)
 		ref       step.GitRef
 		using     string
 		variables []service.Variable
 		setup     func(*MockBasedClient)
 		wantErr   error
 	}{
-		{name: "no branch", wantErr: lifecycle.ErrNoStartBranch},
-		{name: "no commit", onCommit: true, ref: step.GitRef{Branch: "develop"}, wantErr: lifecycle.ErrNoCommit},
+		{name: "no branch", sentence: (*Engine).WorkflowIsStartedOnBranch, wantErr: lifecycle.ErrNoStartBranch},
+		{name: "no commit", sentence: (*Engine).WorkflowIsStartedOnCommit, ref: step.GitRef{Branch: "develop"}, wantErr: lifecycle.ErrNoCommit},
 		{
 			name:      "the parameters set the refParameter",
+			sentence:  (*Engine).WorkflowIsStartedOnBranch,
 			ref:       step.GitRef{Branch: "develop"},
 			variables: []service.Variable{{Name: testRef, Value: "main"}},
 			wantErr:   ErrRefParameter,
 		},
 		{
-			name:    "more than one template",
-			ref:     step.GitRef{Branch: "develop"},
-			setup:   func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(templates, nil) },
-			wantErr: lifecycle.ErrAmbiguousWorkflow,
+			name:     "more than one template",
+			sentence: (*Engine).WorkflowIsStartedOnBranch,
+			ref:      step.GitRef{Branch: "develop"},
+			setup:    func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(templates, nil) },
+			wantErr:  lifecycle.ErrAmbiguousWorkflow,
 		},
 		{
-			name:    "no template",
-			ref:     step.GitRef{Branch: "develop"},
-			using:   "deploy",
-			setup:   func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(templates, nil) },
-			wantErr: lifecycle.ErrNoWorkflowMatches,
+			name:     "no template",
+			sentence: (*Engine).WorkflowIsStartedOnBranch,
+			ref:      step.GitRef{Branch: "develop"},
+			using:    "deploy",
+			setup:    func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(templates, nil) },
+			wantErr:  lifecycle.ErrNoWorkflowMatches,
 		},
 		{
-			name:    "the templates cannot be listed",
-			ref:     step.GitRef{Branch: "develop"},
-			setup:   func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(nil, errArgo) },
-			wantErr: errArgo,
+			name:     "the templates cannot be listed",
+			sentence: (*Engine).WorkflowIsStartedOnBranch,
+			ref:      step.GitRef{Branch: "develop"},
+			setup:    func(c *MockBasedClient) { c.On("Templates", mock.Anything).Return(nil, errBoom) },
+			wantErr:  errBoom,
 		},
 		{
-			name:  "the submission fails",
-			ref:   step.GitRef{Branch: "develop"},
-			using: "ci",
+			name:     "the submission fails",
+			sentence: (*Engine).WorkflowIsStartedOnBranch,
+			ref:      step.GitRef{Branch: "develop"},
+			using:    "ci",
 			setup: func(c *MockBasedClient) {
 				c.On("Templates", mock.Anything).Return(templates, nil)
-				c.On("Submit", mock.Anything, "ci", mock.Anything).Return(nil, errArgo)
+				c.On("Submit", mock.Anything, "ci", mock.Anything).Return(nil, errBoom)
 			},
-			wantErr: errArgo,
+			wantErr: errBoom,
 		},
 	}
 	for _, tt := range tests {
@@ -123,13 +122,9 @@ func TestEngineWorkflowIsStartedRejections(t *testing.T) {
 			if tt.setup != nil {
 				tt.setup(c)
 			}
-			start := e.WorkflowIsStartedOnBranch
-			if tt.onCommit {
-				start = e.WorkflowIsStartedOnCommit
-			}
 
 			// Act
-			_, err := start(t.Context(), tt.variables)
+			_, err := tt.sentence(e, t.Context(), tt.variables)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -169,15 +164,15 @@ func TestEngineUserTriggersJob(t *testing.T) {
 			variables: []service.Variable{{Name: "approver", Value: "qa"}},
 			node:      approve,
 			setup: func(c *MockBasedClient) {
-				c.On("SetOutputs", mock.Anything, testWorkflow, "a", mock.Anything).Return(errArgo)
+				c.On("SetOutputs", mock.Anything, testWorkflow, "a", mock.Anything).Return(errBoom)
 			},
-			wantErr: errArgo,
+			wantErr: errBoom,
 		},
 		{
 			name:    "the step cannot be resumed",
 			node:    approve,
-			setup:   func(c *MockBasedClient) { c.On("Resume", mock.Anything, testWorkflow, "a").Return(errArgo) },
-			wantErr: errArgo,
+			setup:   func(c *MockBasedClient) { c.On("Resume", mock.Anything, testWorkflow, "a").Return(errBoom) },
+			wantErr: errBoom,
 		},
 	}
 	for _, tt := range tests {

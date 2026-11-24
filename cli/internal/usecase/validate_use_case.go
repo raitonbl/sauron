@@ -9,17 +9,12 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/service"
 )
 
-// validateUseCase checks feature files before anything runs: Gherkin syntax, and each
-// step against the catalog: the literal values its types refuse, and the sentences the
-// configured engine cannot carry out.
 type validateUseCase struct {
 	parser    *service.Parser
 	discovery service.DiscoveryService
 	catalog   integration.Catalog
 }
 
-// NewValidateUseCase returns the validate use case: it finds units with discovery, parses their
-// feature files with parser and checks each step with catalog. It calls no service.
 func NewValidateUseCase(parser *service.Parser, discovery service.DiscoveryService, catalog integration.Catalog) UseCase[ValidateRequest, *ValidateResult] {
 	return &validateUseCase{parser: parser, discovery: discovery, catalog: catalog}
 }
@@ -35,7 +30,7 @@ func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*Va
 	for _, src := range sources {
 		feature, err := u.parser.Parse(ctx, src)
 		if err == nil {
-			err = u.checkSteps(feature)
+			err = errors.Join(service.CheckGroups(feature), u.checkSteps(feature))
 		}
 		result.Features = append(result.Features, ValidateFeatureReport{
 			Source:    src,
@@ -46,7 +41,6 @@ func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*Va
 	return result, nil
 }
 
-// checkSteps reports, at its scenario, each step of feature the catalog refuses.
 func (u *validateUseCase) checkSteps(feature service.Feature) error {
 	var errs []error
 	for _, p := range feature.Pickles {

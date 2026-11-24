@@ -21,24 +21,25 @@ func NotYet(what string) error {
 	return notYet(what)
 }
 
-// Check looks once at what an expectation watches. pending says what it still waits
-// for, done ends the watch, and an error fails the expectation at once.
-type Check[T any] func(T) (pending string, done bool, err error)
+// Check looks once at what an expectation watches. A nil error ends the watch, an
+// error that is ErrNotYet says what it still waits for, and any other error fails the
+// expectation at once.
+type Check[T any] func(T) error
 
 // Await watches what probe reads until c is done or fails, or ctx ends. A probe error
-// that is ErrNotYet keeps the watch waiting. On expiry, the error says what c was
-// still waiting for.
-func Await[T any](ctx context.Context, probe func(context.Context) (T, error), c Check[T]) error {
-	pending, err := Until(ctx, func(ctx context.Context) (string, bool, error) {
+// that is ErrNotYet keeps the watch waiting. On expiry, the error says what was still
+// awaited.
+func Await[T any](ctx context.Context, probe Probe[T], c Check[T], opts ...Option) error {
+	pending, err := Until(ctx, func(ctx context.Context) (string, error) {
 		v, err := probe(ctx)
+		if err == nil {
+			err = c(v)
+		}
 		if errors.Is(err, ErrNotYet) {
-			return err.Error(), false, nil
+			return err.Error(), err
 		}
-		if err != nil {
-			return "", false, err
-		}
-		return c(v)
-	})
+		return "", err
+	}, opts...)
 	if errors.Is(err, ErrExpired) && pending != "" {
 		return fmt.Errorf("%w: %s", err, pending)
 	}

@@ -16,24 +16,24 @@ import (
 )
 
 func newInitializer(
-	logger *zap.Logger, catalog Catalog,
-	driver builtin.DriverFactory, tools builtin.ToolkitFactory,
-	rc runtime.RunContext, cfg config.Configuration,
+	logger *zap.Logger, catalog Catalog, driver builtin.DriverFactory,
+	toolkitFactory builtin.ToolkitFactory, rc runtime.RunContext, cfg config.Configuration,
 ) Initializer {
-	return func(f Feature, sc *godog.ScenarioContext) {
+	return func(dir FeatureDir, sc *godog.ScenarioContext) {
 		shared := runtime.NewState()
 		// Registered first, so the scenario has its folder before any other hook runs.
-		sc.Before(makeDir(f, shared))
+		sc.Before(makeDir(dir, shared))
 		b := runtime.NewBinder(
 			runtime.NewResolver(shared, rc),
 			append(decoders(), runtime.WithStepScope(shared.Open, shared.Seal))...,
 		)
-		d, err := driver(shared)
-		if err == nil {
-			ws := workspace.New(shared, downloads(cfg.HTTP.Download))
-			err = catalog.Bind(sc, b, Scope{Driver: d, Tools: tools(ws, shared, shared, d), Shared: shared})
-			sc.After(cleanup(d, lifecycle.UndoOptions{MergeRequests: cfg.Execution.PostExecutionCleanup.Enabled}))
-		}
+		d := driver(shared)
+		ws := workspace.New(shared, downloads(cfg.HTTP.Download))
+		tk := toolkitFactory(ws, shared, shared, d)
+		err := catalog.Bind(sc, b, Scope{Driver: d, Tools: tk, Shared: shared})
+		opts := lifecycle.UndoOptions{MergeRequests: cfg.Execution.PostExecutionCleanup.Enabled}
+		sc.After(cleanup(func(ctx context.Context) error { return d.Cleanup(ctx, opts) }))
+		sc.After(cleanup(tk.Cleanup))
 		if err != nil {
 			err = fmt.Errorf("integration: %w", err)
 			logger.Error("the scenario could not be bound", zap.Error(err))
@@ -45,13 +45,16 @@ func newInitializer(
 }
 
 func downloads(d config.Download) workspace.Options {
-	return workspace.Options{MaxAttempts: d.MaxAttempts, Backoff: d.Backoff, MaxSize: int64(d.MaxSize)}
+	return workspace.Options{Retry: d.Retry, MaxSize: int64(d.MaxSize)}
 }
 
-// makeDir makes the scenario's folder in its feature's folder and gives it to shared.
-func makeDir(f Feature, shared *runtime.State) godog.BeforeScenarioHook {
-	return func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
-		dir, err := os.MkdirTemp(f.Dir, "scenario-*")
+func makeDir(featureDir FeatureDir, shared *runtime.State) godog.BeforeScenarioHook {
+	return func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
+		parent, err := featureDir(p.Uri)
+		if err != nil {
+			return ctx, fmt.Errorf("integration: scenario dir: %w", err)
+		}
+		dir, err := os.MkdirTemp(parent, "scenario-*")
 		if err != nil {
 			return ctx, fmt.Errorf("integration: scenario dir: %w", err)
 		}
@@ -60,8 +63,7 @@ func makeDir(f Feature, shared *runtime.State) godog.BeforeScenarioHook {
 	}
 }
 
-// removeDir removes the scenario's folder and every file in it, whatever the scenario's
-// outcome.
+// Runs whatever the scenario's outcome.
 func removeDir(shared *runtime.State) godog.AfterScenarioHook {
 	return func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
 		dir := shared.Dir()
@@ -75,13 +77,13 @@ func removeDir(shared *runtime.State) godog.AfterScenarioHook {
 	}
 }
 
-// cleanup undoes what the scenario created once it has run, passed or not: always the
-// branches and the unfinished runs, the merge requests as opts says. Its ctx is cut from
-// the scenario's cancellation, so a scenario that ran out of time or was interrupted
-// still cleans up.
-func cleanup(d builtin.Driver, opts lifecycle.UndoOptions) godog.AfterScenarioHook {
+// Undoes the driver's branches and unfinished runs (the merge requests as
+// post_execution_cleanup says) and the toolkit's containers, passed or not. Its ctx is
+// cut from the scenario's cancellation, so a scenario that ran out of time or was
+// interrupted still cleans up.
+func cleanup(undo func(context.Context) error) godog.AfterScenarioHook {
 	return func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
-		if err := d.Cleanup(context.WithoutCancel(ctx), opts); err != nil {
+		if err := undo(context.WithoutCancel(ctx)); err != nil {
 			return ctx, fmt.Errorf("integration: cleanup: %w", err)
 		}
 		return ctx, nil
