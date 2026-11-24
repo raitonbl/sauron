@@ -15,17 +15,18 @@ import (
 
 	gherkin "github.com/cucumber/gherkin/go/v42"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/delfimarime/sauron/cli/internal/service"
 )
 
 var (
-	errBoom  = errors.New("boom")
-	errHook  = errors.New("hook failed")
-	errOpen  = errors.New("permission denied")
-	errWrite = errors.New("disk full")
-	errClose = errors.New("cannot close")
+	errBoom = errors.New("boom")
+	errHook = errors.New("hook failed")
+	errOpen = errors.New("permission denied")
 )
+
+var noopTracer = noop.NewTracerProvider().Tracer("")
 
 // localFiles stands in for service/discovery, which this package must not import: it gives
 // the feature file at a path, or the ones directly in a folder read as a book, and parses
@@ -157,6 +158,17 @@ func resultsOf(events []service.Event) []service.ScenarioResult {
 	}
 	slices.SortStableFunc(results, writtenOrder)
 	return results
+}
+
+// traceIDsOf keeps the trace ids of events' ScenarioStarted, in the order sent.
+func traceIDsOf(events []service.Event) []string {
+	var ids []string
+	for _, e := range events {
+		if started, ok := e.(service.ScenarioStarted); ok {
+			ids = append(ids, started.TraceID)
+		}
+	}
+	return ids
 }
 
 // wantFeature is a feature file's result: its source, under the test's folder, and its

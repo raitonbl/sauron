@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/cucumber/godog"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
@@ -20,18 +21,19 @@ import (
 
 type godogSuiteRunner struct {
 	logger      *zap.Logger
+	tracer      trace.Tracer
 	initializer service.ScenarioInitializer
 }
 
-func newSuiteRunner(logger *zap.Logger, initializer service.ScenarioInitializer) suiteRunner {
-	return &godogSuiteRunner{logger: logger.Named("executor"), initializer: initializer}
+func newSuiteRunner(logger *zap.Logger, tracer trace.Tracer, initializer service.ScenarioInitializer) suiteRunner {
+	return &godogSuiteRunner{logger: logger.Named("executor"), tracer: tracer, initializer: initializer}
 }
 
 func (g *godogSuiteRunner) Run(ctx context.Context, s suite) (err error) {
 	in := newGodogSuiteInput(s)
 	tracker := newScenarioEventTracker(s.Monitor, in.sources)
 	for _, scenario := range in.stepless {
-		tracker.trackStepless(scenario, logStepless(s.Logs, scenario))
+		tracker.trackStepless(scenario)
 	}
 	if in.expected == 0 {
 		return nil
@@ -49,8 +51,8 @@ func (g *godogSuiteRunner) Run(ctx context.Context, s suite) (err error) {
 		tracker.withFinishedEventDecorator,
 		withAdmissionCheckDecorator(s.Admission),
 		s.Permits.scenarioPermitDecorator(tracker.withWaitEventDecorator),
+		withScenarioSpansDecorator(g.tracer),
 		tracker.withStartAndStepEventsDecorator,
-		withScenarioLogDecorator(s.Logs, in.sources),
 		withScenarioTimeoutDecorator(s.Timeout))
 	godogSuite := godog.TestSuite{
 		Name:                "sauron",

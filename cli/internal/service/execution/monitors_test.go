@@ -279,6 +279,32 @@ func TestScenarioResultCollector(t *testing.T) {
 	}
 }
 
+func TestScenarioResultCollectorPlanned(t *testing.T) {
+	// Arrange
+	deploy := reportFeature(t, "deploy.feature", reportDeployFeature)
+	smoke := reportFeature(t, "smoke.feature", reportSmokeFeature)
+	collector := newScenarioResultCollector([]service.Feature{deploy, smoke})
+	type planned struct {
+		name, group string
+		steps       int
+		keywords    []string
+	}
+
+	// Act
+	got := collector.result().Planned
+
+	// Assert
+	described := make([]planned, 0, len(got))
+	for _, p := range got {
+		described = append(described, planned{name: p.Scenario.Name, group: p.Group, steps: p.Steps, keywords: p.Keywords})
+	}
+	assert.Equal(t, []planned{
+		{name: "Deploys on tag", group: "db", steps: 6, keywords: []string{"Given", "*", "And", "When", "Then", "But"}},
+		{name: "Answers on /health", steps: 2, keywords: []string{"Given", "Then"}},
+		{name: "Has no steps", keywords: []string{}},
+	}, described, "every scenario, by feature file, in the order written, with its group and its steps' keywords")
+}
+
 // featuresOfFiles is featuresOf for results whose files are named by their base name.
 func featuresOfFiles(results []service.FeatureResult) []wantFeature {
 	got := featuresOf("", results)

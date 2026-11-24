@@ -5,8 +5,8 @@ import (
 )
 
 type RunRequest struct {
-	Path   string
-	LogDir string
+	Path      string
+	ReportDir string
 	// Monitor and Drain may be nil.
 	Monitor service.Monitor
 	Drain   <-chan struct{}

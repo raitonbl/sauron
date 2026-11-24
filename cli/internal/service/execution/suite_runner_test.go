@@ -16,18 +16,20 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/sauron/cli/internal/service"
 	servicemock "github.com/delfimarime/sauron/cli/internal/service/mock"
 )
 
-// suiteOf is a suite of features, without logs, a timeout or a monitor that keeps anything,
+// suiteOf is a suite of features, without a timeout or a monitor that keeps anything,
 // that runs one scenario at a time, each taking a permit of its own, admitted for the test.
 func suiteOf(t *testing.T, features ...service.Feature) suite {
 	t.Helper()
 	return suite{
-		Features: features, Root: t.TempDir(), Logs: discardLogs{}, Concurrency: 1, Admission: t.Context(),
+		Features: features, Root: t.TempDir(), Concurrency: 1, Admission: t.Context(),
 		Permits: newPermitPerScenario(bulkhead.New[any](1)), Monitor: service.MonitorFunc(func(service.Event) {}),
 	}
 }
@@ -38,36 +40,9 @@ func only(f service.Feature, names ...string) service.Feature {
 	return f
 }
 
-// write is one expected write to a log and the error it answers.
-type write struct {
-	text string
-	err  error
-}
-
-// newLog returns a log that expects exactly writes, then one Close answering closeErr.
-func newLog(t *testing.T, closeErr error, writes ...write) *MockBasedWriteCloser {
-	t.Helper()
-	log := &MockBasedWriteCloser{}
-	for _, w := range writes {
-		log.On("Write", []byte(w.text)).Return(len(w.text), w.err).Once()
-	}
-	log.On("Close").Return(closeErr).Once()
-	t.Cleanup(func() { log.AssertExpectations(t) })
-	return log
-}
-
-// named matches the scenario called name.
-func named(name string) any {
-	return mock.MatchedBy(func(s service.Scenario) bool { return s.Name == name })
-}
-
-// allow lets every hook pass and every log accept anything, for what a case does not
-// set itself; expectations set before it take precedence.
-func allow(logs *MockBasedLogs, hooks *servicemock.MockBasedScenarioInitializer) {
-	log := &MockBasedWriteCloser{}
-	log.On("Write", mock.Anything).Return(0, nil).Maybe()
-	log.On("Close").Return(nil).Maybe()
-	logs.On("Open", mock.Anything).Return(log, nil).Maybe()
+// allow lets every hook pass, for what a case does not set itself; expectations set before
+// it take precedence.
+func allow(hooks *servicemock.MockBasedScenarioInitializer) {
 	for _, hook := range []string{"BeforeScenario", "BeforeStep"} {
 		hooks.On(hook, mock.Anything, mock.Anything).Return(nil).Maybe()
 	}
@@ -120,18 +95,12 @@ func TestSuiteRunnerRun(t *testing.T) {
 		w.contains = append([]string{contains}, w.contains...)
 		return []want{w}
 	}
-	setupErr := func(contains string) []want {
-		return []want{{name: "one", outcome: service.OutcomeErrored, errs: []error{errSetup}, contains: []string{contains}}}
-	}
-	steplessErr := func(contains string) []want {
-		return []want{{name: "empty", outcome: service.OutcomeErrored, errs: []error{errNoSteps, errSetup}, contains: []string{contains}}}
-	}
 
 	tests := []struct {
 		name    string
 		feature service.Feature
 		timeout time.Duration
-		setup   func(t *testing.T, logs *MockBasedLogs, hooks *servicemock.MockBasedScenarioInitializer)
+		setup   func(hooks *servicemock.MockBasedScenarioInitializer)
 		want    []want
 		wantMsg string
 	}{
@@ -148,17 +117,9 @@ func TestSuiteRunnerRun(t *testing.T) {
 			},
 		},
 		{
-			name:    "logs each step and its status",
-			feature: oneStep,
-			setup: func(t *testing.T, logs *MockBasedLogs, _ *servicemock.MockBasedScenarioInitializer) {
-				logs.On("Open", named("one")).Return(newLog(t, nil, write{text: "step: a\n"}, write{text: "  undefined\n"}), nil).Once()
-			},
-			want: []want{undefinedA},
-		},
-		{
 			name:    "runs the hooks around the scenario and its step",
 			feature: oneStep,
-			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *servicemock.MockBasedScenarioInitializer) {
+			setup: func(hooks *servicemock.MockBasedScenarioInitializer) {
 				mock.InOrder(
 					hooks.On("BeforeScenario", mock.Anything, "one").Return(nil).Once(),
 					hooks.On("BeforeStep", mock.Anything, mock.Anything).Return(nil).Once(),
@@ -171,7 +132,7 @@ func TestSuiteRunnerRun(t *testing.T) {
 		{
 			name:    "a before scenario hook fails the scenario",
 			feature: oneStep,
-			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *servicemock.MockBasedScenarioInitializer) {
+			setup: func(hooks *servicemock.MockBasedScenarioInitializer) {
 				hooks.On("BeforeScenario", mock.Anything, mock.Anything).Return(errHook).Once()
 			},
 			want: []want{{name: "one", outcome: service.OutcomeFailed, errs: []error{errHook}}},
@@ -179,7 +140,7 @@ func TestSuiteRunnerRun(t *testing.T) {
 		{
 			name:    "a before step hook fails the scenario",
 			feature: oneStep,
-			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *servicemock.MockBasedScenarioInitializer) {
+			setup: func(hooks *servicemock.MockBasedScenarioInitializer) {
 				hooks.On("BeforeStep", mock.Anything, mock.Anything).Return(errHook).Once()
 			},
 			want: []want{{name: "one", outcome: service.OutcomeFailed, errs: []error{errHook}}},
@@ -187,7 +148,7 @@ func TestSuiteRunnerRun(t *testing.T) {
 		{
 			name:    "an after step hook error is kept with the undefined step",
 			feature: oneStep,
-			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *servicemock.MockBasedScenarioInitializer) {
+			setup: func(hooks *servicemock.MockBasedScenarioInitializer) {
 				hooks.On("AfterStep", mock.Anything, mock.Anything, mock.Anything).Return(errHook).Once()
 			},
 			want: afterUndefinedA(errHook.Error()),
@@ -195,50 +156,15 @@ func TestSuiteRunnerRun(t *testing.T) {
 		{
 			name:    "an after scenario hook error is kept with the undefined step",
 			feature: oneStep,
-			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *servicemock.MockBasedScenarioInitializer) {
+			setup: func(hooks *servicemock.MockBasedScenarioInitializer) {
 				hooks.On("AfterScenario", mock.Anything, mock.Anything, mock.Anything).Return(errHook).Once()
 			},
 			want: afterUndefinedA(errHook.Error()),
 		},
 		{
-			name:    "a log that cannot be opened errors the scenario",
-			feature: oneStep,
-			setup: func(_ *testing.T, logs *MockBasedLogs, _ *servicemock.MockBasedScenarioInitializer) {
-				logs.On("Open", named("one")).Return(nil, errOpen).Once()
-			},
-			want: setupErr(errOpen.Error()),
-		},
-		{
-			name:    "a step that cannot be logged errors the scenario",
-			feature: oneStep,
-			setup: func(t *testing.T, logs *MockBasedLogs, _ *servicemock.MockBasedScenarioInitializer) {
-				logs.On("Open", named("one")).Return(newLog(t, nil, write{text: "step: a\n", err: errWrite}, write{text: "  failed\n"}), nil).Once()
-			},
-			want: setupErr("write log: disk full"),
-		},
-		{
-			name:    "a step status that cannot be logged is kept with the undefined step",
-			feature: oneStep,
-			setup: func(t *testing.T, logs *MockBasedLogs, _ *servicemock.MockBasedScenarioInitializer) {
-				logs.On("Open", named("one")).Return(newLog(t, nil, write{text: "step: a\n"}, write{text: "  undefined\n", err: errWrite}), nil).Once()
-			},
-			want: afterUndefinedA("write log: disk full"),
-		},
-		{
-			name:    "a log that cannot be closed is kept with the undefined step",
-			feature: oneStep,
-			setup: func(t *testing.T, logs *MockBasedLogs, _ *servicemock.MockBasedScenarioInitializer) {
-				logs.On("Open", named("one")).Return(newLog(t, errClose, write{text: "step: a\n"}, write{text: "  undefined\n"}), nil).Once()
-			},
-			want: afterUndefinedA("close log: cannot close"),
-		},
-		{
-			name:    "a scenario without steps errors and is logged",
+			name:    "a scenario without steps errors",
 			feature: stepless,
-			setup: func(t *testing.T, logs *MockBasedLogs, _ *servicemock.MockBasedScenarioInitializer) {
-				logs.On("Open", named("empty")).Return(newLog(t, nil, write{text: "no steps\n"}), nil).Once()
-			},
-			want: []want{{name: "empty", outcome: service.OutcomeErrored, errs: []error{errNoSteps}, contains: []string{`executor: scenario has no steps: "empty"`}}},
+			want:    []want{{name: "empty", outcome: service.OutcomeErrored, errs: []error{errNoSteps}, contains: []string{`executor: scenario has no steps: "empty"`}}},
 		},
 		{
 			name:    "a scenario without steps keeps its place among the others",
@@ -250,34 +176,10 @@ func TestSuiteRunnerRun(t *testing.T) {
 			},
 		},
 		{
-			name:    "a scenario without steps whose log cannot be opened",
-			feature: stepless,
-			setup: func(_ *testing.T, logs *MockBasedLogs, _ *servicemock.MockBasedScenarioInitializer) {
-				logs.On("Open", named("empty")).Return(nil, errOpen).Once()
-			},
-			want: steplessErr(errOpen.Error()),
-		},
-		{
-			name:    "a scenario without steps whose log cannot be written",
-			feature: stepless,
-			setup: func(t *testing.T, logs *MockBasedLogs, _ *servicemock.MockBasedScenarioInitializer) {
-				logs.On("Open", named("empty")).Return(newLog(t, nil, write{text: "no steps\n", err: errWrite}), nil).Once()
-			},
-			want: steplessErr("write log: disk full"),
-		},
-		{
-			name:    "a scenario without steps whose log cannot be closed",
-			feature: stepless,
-			setup: func(t *testing.T, logs *MockBasedLogs, _ *servicemock.MockBasedScenarioInitializer) {
-				logs.On("Open", named("empty")).Return(newLog(t, errClose, write{text: "no steps\n"}), nil).Once()
-			},
-			want: steplessErr("close log: cannot close"),
-		},
-		{
 			name:    "a timeout bounds the scenario, not its AfterScenario hooks",
 			feature: oneStep,
 			timeout: time.Hour,
-			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *servicemock.MockBasedScenarioInitializer) {
+			setup: func(hooks *servicemock.MockBasedScenarioInitializer) {
 				hooks.On("BeforeStep", mock.MatchedBy(hasDeadline(true)), mock.Anything).Return(nil).Once()
 				hooks.On("AfterScenario", mock.MatchedBy(func(ctx context.Context) bool {
 					return hasDeadline(false)(ctx) && ctx.Err() == nil
@@ -288,7 +190,7 @@ func TestSuiteRunnerRun(t *testing.T) {
 		{
 			name:    "no timeout, no deadline",
 			feature: oneStep,
-			setup: func(_ *testing.T, _ *MockBasedLogs, hooks *servicemock.MockBasedScenarioInitializer) {
+			setup: func(hooks *servicemock.MockBasedScenarioInitializer) {
 				hooks.On("BeforeStep", mock.MatchedBy(hasDeadline(false)), mock.Anything).Return(nil).Once()
 			},
 			want: []want{undefinedA},
@@ -302,22 +204,21 @@ func TestSuiteRunnerRun(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			logs, hooks := &MockBasedLogs{}, &servicemock.MockBasedScenarioInitializer{}
+			hooks := &servicemock.MockBasedScenarioInitializer{}
 			if tt.setup != nil {
-				tt.setup(t, logs, hooks)
+				tt.setup(hooks)
 			}
-			allow(logs, hooks)
+			allow(hooks)
 			s := suiteOf(t, tt.feature)
-			s.Logs, s.Timeout = logs, tt.timeout
+			s.Timeout = tt.timeout
 			monitor, events := recordEvents()
 			s.Monitor = monitor
 
 			// Act
-			err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(t.Context(), s)
+			err := newSuiteRunner(zap.NewNop(), noopTracer, hooks.Initialize).Run(t.Context(), s)
 
 			// Assert
 			results := resultsOf(events())
-			logs.AssertExpectations(t)
 			hooks.AssertExpectations(t)
 			if tt.wantMsg != "" {
 				assert.ErrorContains(t, err, tt.wantMsg)
@@ -333,28 +234,26 @@ func TestSuiteRunnerRun(t *testing.T) {
 }
 
 // TestSuiteRunnerRunCancelledBeforeStart covers a run cancelled before it began: every scenario
-// is skipped, without a log opened or a hook run.
+// is skipped, without a hook run.
 func TestSuiteRunnerRunCancelledBeforeStart(t *testing.T) {
 	// Arrange
 	a := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	logs, hooks := &MockBasedLogs{}, &servicemock.MockBasedScenarioInitializer{}
-	allow(logs, hooks)
+	hooks := &servicemock.MockBasedScenarioInitializer{}
+	allow(hooks)
 
 	s := suiteOf(t, a)
-	s.Logs = logs
 	monitor, events := recordEvents()
 	s.Monitor = monitor
 	s.Admission = ctx
 
 	// Act
-	err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(ctx, s)
+	err := newSuiteRunner(zap.NewNop(), noopTracer, hooks.Initialize).Run(ctx, s)
 
 	// Assert
 	results := resultsOf(events())
 	require.NoError(t, err)
-	logs.AssertNotCalled(t, "Open", mock.Anything)
 	hooks.AssertNotCalled(t, "BeforeScenario", mock.Anything, mock.Anything)
 	hooks.AssertNotCalled(t, "AfterScenario", mock.Anything, mock.Anything, mock.Anything)
 	require.Len(t, results, 2)
@@ -373,19 +272,18 @@ func TestSuiteRunnerRunCancelledWhileRunning(t *testing.T) {
 	feature := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	logs, hooks := &MockBasedLogs{}, &servicemock.MockBasedScenarioInitializer{}
+	hooks := &servicemock.MockBasedScenarioInitializer{}
 	hooks.On("BeforeScenario", mock.Anything, "one").Run(func(mock.Arguments) { cancel() }).Return(nil).Once()
 	hooks.On("AfterScenario", mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() == nil }), "one", mock.Anything).Return(nil).Once()
-	allow(logs, hooks)
+	allow(hooks)
 
 	s := suiteOf(t, feature)
-	s.Logs = logs
 	monitor, events := recordEvents()
 	s.Monitor = monitor
 	s.Admission = ctx
 
 	// Act
-	err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(ctx, s)
+	err := newSuiteRunner(zap.NewNop(), noopTracer, hooks.Initialize).Run(ctx, s)
 
 	// Assert
 	results := resultsOf(events())
@@ -395,27 +293,6 @@ func TestSuiteRunnerRunCancelledWhileRunning(t *testing.T) {
 	require.Len(t, results, 2)
 	assert.Equal(t, service.OutcomeErrored, results[0].Outcome)
 	assert.Equal(t, service.OutcomeSkipped, results[1].Outcome)
-}
-
-func TestSuiteRunnerRunDiscardLogs(t *testing.T) {
-	// Arrange
-	feature := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: empty\n")
-	hooks := &servicemock.MockBasedScenarioInitializer{}
-	allow(&MockBasedLogs{}, hooks)
-
-	s := suiteOf(t, feature)
-	monitor, events := recordEvents()
-	s.Monitor = monitor
-
-	// Act
-	err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(t.Context(), s)
-
-	// Assert
-	results := resultsOf(events())
-	require.NoError(t, err)
-	require.Len(t, results, 2)
-	assert.ErrorIs(t, results[0].Err, service.ErrNotImplemented)
-	assert.ErrorIs(t, results[1].Err, errNoSteps)
 }
 
 // TestSuiteRunnerRunSuite runs suites of several feature files, as the execution service builds them.
@@ -453,14 +330,14 @@ func TestSuiteRunnerRunSuite(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			hooks := &servicemock.MockBasedScenarioInitializer{}
-			allow(&MockBasedLogs{}, hooks)
+			allow(hooks)
 			s := suiteOf(t, tt.features...)
 			s.Tags = tt.tags
 			monitor, events := recordEvents()
 			s.Monitor = monitor
 
 			// Act
-			err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(t.Context(), s)
+			err := newSuiteRunner(zap.NewNop(), noopTracer, hooks.Initialize).Run(t.Context(), s)
 
 			// Assert
 			results := resultsOf(events())
@@ -495,7 +372,7 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 		}
 
 		// Act
-		err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s)
+		err := newSuiteRunner(zap.NewNop(), noopTracer, initializer).Run(t.Context(), s)
 
 		// Assert
 		require.NoError(t, err)
@@ -520,7 +397,7 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 				return ctx, err
 			})
 		}
-		exec := newSuiteRunner(zap.NewNop(), initializer)
+		exec := newSuiteRunner(zap.NewNop(), noopTracer, initializer)
 
 		// Act
 		for range 2 {
@@ -547,7 +424,7 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 		s.Monitor = monitor
 
 		// Act
-		err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s)
+		err := newSuiteRunner(zap.NewNop(), noopTracer, initializer).Run(t.Context(), s)
 
 		// Assert
 		results := resultsOf(events())
@@ -571,7 +448,7 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 		}
 
 		// Act
-		err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), suiteOf(t, b))
+		err := newSuiteRunner(zap.NewNop(), noopTracer, initializer).Run(t.Context(), suiteOf(t, b))
 
 		// Assert
 		require.ErrorContains(t, err, "executor: remove feature dir")
@@ -584,4 +461,43 @@ func TestEmptyFSOpensNothing(t *testing.T) {
 
 	// Assert
 	require.ErrorIs(t, err, fs.ErrNotExist)
+}
+
+// TestSuiteRunnerRunTraces runs scenarios on the suite runner's tracer, and checks the trace id
+// ScenarioStarted carries.
+func TestSuiteRunnerRunTraces(t *testing.T) {
+	tests := []struct {
+		name   string
+		tracer trace.Tracer
+		// wantTraced says whether each scenario has a trace of its own.
+		wantTraced bool
+	}{
+		{name: "a recording tracer: a trace id per scenario", tracer: sdktrace.NewTracerProvider().Tracer("test"), wantTraced: true},
+		{name: "a no-op tracer: no trace id", tracer: noopTracer},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			s := suiteOf(t, newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given a\n"))
+			monitor, events := recordEvents()
+			s.Monitor = monitor
+			initializer := func(_ service.FeatureDir, sc *godog.ScenarioContext) {
+				sc.Step(`^a$`, func() error { return nil })
+			}
+
+			// Act
+			err := newSuiteRunner(zap.NewNop(), tt.tracer, initializer).Run(t.Context(), s)
+
+			// Assert
+			require.NoError(t, err)
+			ids := traceIDsOf(events())
+			require.Len(t, ids, 2)
+			if !tt.wantTraced {
+				assert.Equal(t, []string{"", ""}, ids)
+				return
+			}
+			assert.NotEmpty(t, ids[0])
+			assert.NotEqual(t, ids[0], ids[1])
+		})
+	}
 }

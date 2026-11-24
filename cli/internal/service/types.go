@@ -21,11 +21,17 @@ type Feature struct {
 	Pickles  []*messages.Pickle
 	// Groups is the group of each grouped pickle, by pickle id.
 	Groups map[string]string
+	// Keywords is each pickle step's keyword as written, And and But included, by step id.
+	Keywords map[string]string
 }
 
 // GroupOf is "" for a pickle in no group.
 func (f Feature) GroupOf(p *messages.Pickle) string {
 	return f.Groups[p.Id]
+}
+
+func (f Feature) KeywordOf(s *messages.PickleStep) string {
+	return f.Keywords[s.Id]
 }
 
 type Scenario struct {
@@ -41,8 +47,10 @@ func (s Scenario) Line() int64 {
 }
 
 type ExecutionPlan struct {
-	LogDir string
-	Path   string
+	Path string
+	// ReportDir is where the run's report is written: absent, it is made; not empty, the run
+	// is refused. Empty writes no report.
+	ReportDir string
 	// Monitor may be nil.
 	Monitor Monitor
 	// Drain, once closed, admits no further scenario and lets the running ones finish. Nil
@@ -51,6 +59,8 @@ type ExecutionPlan struct {
 }
 
 type ExecutionResult struct {
+	// Planned is every scenario of the run, as RunStarted lists them.
+	Planned  []PlannedScenario
 	Features []FeatureResult
 }
 
@@ -82,8 +92,11 @@ type ScenarioResult struct {
 	Outcome  Outcome
 	Reason   OutcomeReason
 	// Step is the 1-based number of the step the scenario stopped at: its step count when
-	// it passed, 0 when none started.
+	// it passed, 0 when none ran (none started, or its setup failed).
 	Step int
+	// StepStatus is how that step ended, zero when none started. When the last step passed and
+	// the scenario did not, its cleanup failed.
+	StepStatus StepStatus
 	// Duration runs from ScenarioStarted, so it leaves out the wait for a permit.
 	Duration time.Duration
 	Err      error
@@ -150,6 +163,8 @@ type PlannedScenario struct {
 	Scenario Scenario
 	Group    string
 	Steps    int
+	// Keywords are its steps' keywords as written, in order.
+	Keywords []string
 }
 
 // ScenarioWaiting is sent only by a scenario that waits for a permit of its own: a group's

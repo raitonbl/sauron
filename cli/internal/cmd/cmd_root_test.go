@@ -105,14 +105,14 @@ func TestNewWithDrain(t *testing.T) {
 			root := New(build.Name, build.Version, build.Hash, opts...)
 
 			// Act
-			out, err := execute(t, root, "run", "--config", w.cfg, feature)
+			out, err := execute(t, root, "run", "--config", w.cfg, feature, filepath.Join(t.TempDir(), "report"))
 			wait()
 
 			// Assert
 			require.ErrorIs(t, err, errScenariosFailed)
 			assert.Contains(t, out, tt.wantOut)
 			if tt.withDrain {
-				assert.Contains(t, out, "executor: run drained")
+				assert.Contains(t, out, "Skipped")
 			}
 			assert.NotContains(t, out, tt.wantMissing)
 		})

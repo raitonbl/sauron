@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
@@ -16,6 +17,7 @@ type executionService struct {
 	parser    service.FeatureParser
 	discovery service.DiscoveryService
 	runner    suiteRunner
+	build     config.BuildInfo
 	cfg       config.Configuration
 }
 
@@ -23,10 +25,12 @@ func newExecutionService(
 	parser service.FeatureParser,
 	discovery service.DiscoveryService,
 	logger *zap.Logger,
+	tracer trace.Tracer,
 	initializer service.ScenarioInitializer,
+	build config.BuildInfo,
 	cfg config.Configuration,
 ) service.ExecutionService {
-	return &executionService{parser: parser, discovery: discovery, runner: newSuiteRunner(logger, initializer), cfg: cfg}
+	return &executionService{parser: parser, discovery: discovery, runner: newSuiteRunner(logger, tracer, initializer), build: build, cfg: cfg}
 }
 
 func (s *executionService) Run(ctx context.Context, plan service.ExecutionPlan) (_ *service.ExecutionResult, err error) {
@@ -34,7 +38,7 @@ func (s *executionService) Run(ctx context.Context, plan service.ExecutionPlan) 
 	if err != nil {
 		return nil, err
 	}
-	r, err := newRun(suites, plan, s.runner, s.cfg)
+	r, err := newRun(suites, plan, s.runner, s.build, s.cfg)
 	if err != nil {
 		return nil, err
 	}

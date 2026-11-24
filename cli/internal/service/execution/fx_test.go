@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 
@@ -22,8 +23,9 @@ func TestNewFxOptions(t *testing.T) {
 	}
 	app := fx.New(
 		fx.NopLogger,
-		fx.Supply(zap.NewNop(), config.Configuration{}),
+		fx.Supply(zap.NewNop(), config.BuildInfo{}, config.Configuration{}),
 		fx.Provide(
+			func() trace.Tracer { return noopTracer },
 			func() service.FeatureParser { return &servicemock.MockBasedFeatureParser{} },
 			func() service.DiscoveryService { return &servicemock.MockBasedDiscoveryService{} },
 			func() service.ScenarioInitializer { return (&servicemock.MockBasedScenarioInitializer{}).Initialize },

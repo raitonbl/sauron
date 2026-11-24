@@ -193,3 +193,69 @@ func TestParserRecordsGroups(t *testing.T) {
 		})
 	}
 }
+
+func TestParserKeepsStepKeywords(t *testing.T) {
+	tests := []struct {
+		name         string
+		content      string
+		wantKeywords map[string][]string
+		wantErr      error
+		wantMsg      string
+	}{
+		{
+			name: "each step's keyword as written, And, But and * included",
+			content: "Feature: x\n  Scenario: a\n    Given a tag\n    And a branch\n    When it runs\n" +
+				"    Then it passes\n    But nothing is retried\n    * a job is kept\n",
+			wantKeywords: map[string][]string{"a": {"Given", "And", "When", "Then", "But", "*"}},
+		},
+		{
+			name: "the background's steps in every scenario, a rule's background in its own",
+			content: "Feature: x\n  Background:\n    Given a project\n    And a branch\n  Scenario: a\n    When it runs\n" +
+				"  Rule: r\n    Background:\n      But no cache\n    Scenario: b\n      Then it passes\n",
+			wantKeywords: map[string][]string{"a": {"Given", "And", "When"}, "b": {"Given", "And", "But", "Then"}},
+		},
+		{
+			name: "every row of an outline",
+			content: "Feature: x\n  Scenario Outline: <v>\n    Given <v>\n    And then <v>\n" +
+				"    Examples:\n      | v |\n      | 1 |\n      | 2 |\n",
+			wantKeywords: map[string][]string{"1": {"Given", "And"}, "2": {"Given", "And"}},
+		},
+		{
+			name:         "another language's keywords",
+			content:      "# language: fr\nFonctionnalité: x\n  Scénario: a\n    Soit un projet\n    Et une branche\n    Mais aucun cache\n",
+			wantKeywords: map[string][]string{"a": {"Soit", "Et", "Mais"}},
+		},
+		{
+			name:         "the keywords come back with a group error",
+			content:      "@sauron_group_a\nFeature: x\n  @sauron_group_b\n  Scenario: a\n    Given a\n    And b\n",
+			wantKeywords: map[string][]string{"a": {"Given", "And"}},
+			wantErr:      errGroupConflict,
+			wantMsg:      "group: scenario is in two groups",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := writeFiles(t, map[string]string{"a.feature": tt.content})
+			src := service.Source{Path: filepath.Join(dir, "a.feature")}
+
+			// Act
+			got, err := newFeatureParser(noop.NewTracerProvider().Tracer("")).Parse(t.Context(), src)
+
+			// Assert
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.ErrorContains(t, err, tt.wantMsg)
+			} else {
+				require.NoError(t, err)
+			}
+			keywords := map[string][]string{}
+			for _, p := range got.Pickles {
+				for _, s := range p.Steps {
+					keywords[p.Name] = append(keywords[p.Name], got.KeywordOf(s))
+				}
+			}
+			assert.Equal(t, tt.wantKeywords, keywords)
+		})
+	}
+}

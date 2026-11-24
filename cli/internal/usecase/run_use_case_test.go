@@ -14,7 +14,7 @@ import (
 func TestRunUseCaseExecute(t *testing.T) {
 	monitor := &servicemock.MockBasedMonitor{}
 	drain := make(chan struct{})
-	plan := service.ExecutionPlan{Path: "books/smoke", LogDir: "out", Monitor: monitor, Drain: drain}
+	plan := service.ExecutionPlan{Path: "books/smoke", ReportDir: "out", Monitor: monitor, Drain: drain}
 	result := &service.ExecutionResult{Features: []service.FeatureResult{{Source: service.Source{Path: "books/smoke/a.feature", Book: "smoke"}}}}
 	tests := []struct {
 		name    string
@@ -34,7 +34,7 @@ func TestRunUseCaseExecute(t *testing.T) {
 			executions.On("Run", mock.Anything, plan).Return(tt.result, tt.err).Once()
 
 			// Act
-			got, err := NewRunUseCase(executions).Execute(t.Context(), RunRequest{Path: plan.Path, LogDir: plan.LogDir, Monitor: monitor, Drain: drain})
+			got, err := NewRunUseCase(executions).Execute(t.Context(), RunRequest{Path: plan.Path, ReportDir: plan.ReportDir, Monitor: monitor, Drain: drain})
 
 			// Assert
 			executions.AssertExpectations(t)

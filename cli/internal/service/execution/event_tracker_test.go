@@ -48,10 +48,13 @@ func describe(start time.Time, e service.Event) string {
 	}
 }
 
-// trackerSteps binds the steps the tracker's features use, and fails the cleanup with
-// cleanupErr.
-func trackerSteps(cleanupErr error) service.ScenarioInitializer {
+// trackerSteps binds the steps the tracker's features use, and fails the setup with setupErr
+// and the cleanup with cleanupErr.
+func trackerSteps(setupErr, cleanupErr error) service.ScenarioInitializer {
 	return func(_ service.FeatureDir, sc *godog.ScenarioContext) {
+		sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
+			return ctx, setupErr
+		})
 		sc.Step(`^passes$`, func() error {
 			time.Sleep(3 * time.Second)
 			return nil
@@ -77,16 +80,18 @@ func perGroup(limit concurrencyLimit) permitPolicy { return permitPerGroup{limit
 // passing step takes three seconds.
 func TestScenarioEventTrackerEvents(t *testing.T) {
 	type wantResult struct {
-		outcome  service.Outcome
-		reason   service.OutcomeReason
-		step     int
-		duration time.Duration
+		outcome    service.Outcome
+		reason     service.OutcomeReason
+		step       int
+		stepStatus service.StepStatus
+		duration   time.Duration
 	}
 	tests := []struct {
 		name       string
 		feature    string
 		permits    func(concurrencyLimit) permitPolicy
 		timeout    time.Duration
+		setupErr   error
 		cleanupErr error
 		setup      func(limit bulkhead.Bulkhead[any], cancel context.CancelFunc)
 		wantEvents []string
@@ -105,7 +110,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				"3s step 0 passed",
 				"3s finished s passed",
 			},
-			wantResult: wantResult{outcome: service.OutcomePassed, reason: service.OutcomeReasonNone, step: 1, duration: 3 * time.Second},
+			wantResult: wantResult{outcome: service.OutcomePassed, reason: service.OutcomeReasonNone, step: 1, stepStatus: service.StepStatusPassed, duration: 3 * time.Second},
 		},
 		{
 			name:    "failed: the steps after the failing one are skipped",
@@ -122,7 +127,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				"3s step 2 skipped",
 				"3s finished s failed",
 			},
-			wantResult: wantResult{outcome: service.OutcomeFailed, reason: service.OutcomeReasonNone, step: 2, duration: 3 * time.Second},
+			wantResult: wantResult{outcome: service.OutcomeFailed, reason: service.OutcomeReasonNone, step: 2, stepStatus: service.StepStatusFailed, duration: 3 * time.Second},
 			wantErr:    errBoom,
 			wantMsg:    "boom",
 		},
@@ -141,7 +146,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				"3s step 2 skipped",
 				"3s finished s errored",
 			},
-			wantResult: wantResult{outcome: service.OutcomeErrored, reason: service.OutcomeReasonUndefined, step: 2, duration: 3 * time.Second},
+			wantResult: wantResult{outcome: service.OutcomeErrored, reason: service.OutcomeReasonUndefined, step: 2, stepStatus: service.StepStatusUndefined, duration: 3 * time.Second},
 			wantErr:    service.ErrNotImplemented,
 			wantMsg:    `executor: step not implemented: "is not defined"`,
 		},
@@ -158,7 +163,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				"0s step 1 skipped",
 				"0s finished s errored",
 			},
-			wantResult: wantResult{outcome: service.OutcomeErrored, reason: service.OutcomeReasonNone, step: 1},
+			wantResult: wantResult{outcome: service.OutcomeErrored, reason: service.OutcomeReasonNone, step: 1, stepStatus: service.StepStatusPending},
 			wantErr:    godog.ErrPending,
 			wantMsg:    "step implementation is pending",
 		},
@@ -218,7 +223,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				"1h0m3s step 0 passed",
 				"1h0m3s finished s passed",
 			},
-			wantResult: wantResult{outcome: service.OutcomePassed, reason: service.OutcomeReasonNone, step: 1, duration: 3 * time.Second},
+			wantResult: wantResult{outcome: service.OutcomePassed, reason: service.OutcomeReasonNone, step: 1, stepStatus: service.StepStatusPassed, duration: 3 * time.Second},
 		},
 		{
 			name:    "a group's scenario sends no ScenarioWaiting",
@@ -230,7 +235,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				"3s step 0 passed",
 				"3s finished s passed",
 			},
-			wantResult: wantResult{outcome: service.OutcomePassed, reason: service.OutcomeReasonNone, step: 1, duration: 3 * time.Second},
+			wantResult: wantResult{outcome: service.OutcomePassed, reason: service.OutcomeReasonNone, step: 1, stepStatus: service.StepStatusPassed, duration: 3 * time.Second},
 		},
 		{
 			name:    "timed out",
@@ -246,12 +251,30 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				"1h0m0s step 1 skipped",
 				"1h0m0s finished s failed",
 			},
-			wantResult: wantResult{outcome: service.OutcomeFailed, reason: service.OutcomeReasonTimedOut, step: 1, duration: time.Hour},
+			wantResult: wantResult{outcome: service.OutcomeFailed, reason: service.OutcomeReasonTimedOut, step: 1, stepStatus: service.StepStatusFailed, duration: time.Hour},
 			wantErr:    context.DeadlineExceeded,
 			wantMsg:    "context deadline exceeded",
 		},
 		{
-			name:       "cleanup failed: finished after the cleanup, with its error",
+			name:     "setup failed: no step ran, so every step is skipped and none is the one it stopped at",
+			feature:  "Feature: f\n  Scenario: s\n    Given passes\n    Then passes\n",
+			permits:  perScenario,
+			setupErr: errHook,
+			wantEvents: []string{
+				"0s waiting s",
+				"0s started s",
+				"0s step 0 started",
+				"0s step 0 skipped",
+				"0s step 1 started",
+				"0s step 1 skipped",
+				"0s finished s failed",
+			},
+			wantResult: wantResult{outcome: service.OutcomeFailed, reason: service.OutcomeReasonNone},
+			wantErr:    errHook,
+			wantMsg:    "hook failed",
+		},
+		{
+			name:       "cleanup failed: finished after the cleanup, with its error, at a step that passed",
 			feature:    "Feature: f\n  Scenario: s\n    Given passes\n",
 			permits:    perScenario,
 			cleanupErr: errHook,
@@ -262,7 +285,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				"3s step 0 passed",
 				"3s finished s failed",
 			},
-			wantResult: wantResult{outcome: service.OutcomeFailed, reason: service.OutcomeReasonNone, step: 1, duration: 3 * time.Second},
+			wantResult: wantResult{outcome: service.OutcomeFailed, reason: service.OutcomeReasonNone, step: 1, stepStatus: service.StepStatusPassed, duration: 3 * time.Second},
 			wantErr:    errHook,
 			wantMsg:    "hook failed",
 		},
@@ -285,7 +308,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				s.Admission = ctx
 
 				// Act
-				err := newSuiteRunner(zap.NewNop(), trackerSteps(tt.cleanupErr)).Run(ctx, s)
+				err := newSuiteRunner(zap.NewNop(), noopTracer, trackerSteps(tt.setupErr, tt.cleanupErr)).Run(ctx, s)
 
 				// Assert
 				require.NoError(t, err)
@@ -300,7 +323,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				require.True(t, ok, "the last event is the scenario's ScenarioFinished")
 				result := finished.Result
 				assert.Equal(t, feature.Source, result.Scenario.Source)
-				assert.Equal(t, tt.wantResult, wantResult{outcome: result.Outcome, reason: result.Reason, step: result.Step, duration: result.Duration})
+				assert.Equal(t, tt.wantResult, wantResult{outcome: result.Outcome, reason: result.Reason, step: result.Step, stepStatus: result.StepStatus, duration: result.Duration})
 				if tt.wantErr == nil {
 					assert.NoError(t, result.Err)
 					return
@@ -427,6 +450,78 @@ func TestClassifyOutcome(t *testing.T) {
 			}
 			assert.ErrorIs(t, got.Err, tt.wantErr)
 			assert.ErrorContains(t, got.Err, tt.wantMsg)
+		})
+	}
+}
+
+func passingAndFailingSteps(_ service.FeatureDir, sc *godog.ScenarioContext) {
+	sc.Step(`^passes$`, func() error { return nil })
+	sc.Step(`^fails$`, func() error { return errBoom })
+}
+
+// TestWithStartAndStepEventsDecoratorStepStatuses runs one scenario on the real suite runner
+// and checks its steps' statuses and the step it stopped at.
+func TestWithStartAndStepEventsDecoratorStepStatuses(t *testing.T) {
+	tests := []struct {
+		name         string
+		feature      string
+		wantStatuses []service.StepStatus
+		wantStep     int
+		wantErr      error
+		wantMsg      string
+	}{
+		{
+			name:         "every step passed",
+			feature:      "Feature: f\n  Scenario: s\n    Given passes\n    Then passes\n",
+			wantStatuses: []service.StepStatus{service.StepStatusPassed, service.StepStatusPassed},
+			wantStep:     2,
+		},
+		{
+			name:         "the steps after a failed step are skipped",
+			feature:      "Feature: f\n  Scenario: s\n    Given fails\n    Then fails\n    Then passes\n",
+			wantStatuses: []service.StepStatus{service.StepStatusFailed, service.StepStatusSkipped, service.StepStatusSkipped},
+			wantStep:     1,
+			wantErr:      errBoom,
+			wantMsg:      "boom",
+		},
+		{
+			name:         "the steps after an undefined step are skipped",
+			feature:      "Feature: f\n  Scenario: s\n    Given is not defined\n    Then passes\n",
+			wantStatuses: []service.StepStatus{service.StepStatusUndefined, service.StepStatusSkipped},
+			wantStep:     1,
+			wantErr:      service.ErrNotImplemented,
+			wantMsg:      `executor: step not implemented: "is not defined"`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			feature := newFeature(t, "f.feature", tt.feature)
+			monitor, events := recordEvents()
+			s := suiteOf(t, feature)
+			s.Monitor = monitor
+
+			// Act
+			err := newSuiteRunner(zap.NewNop(), noopTracer, passingAndFailingSteps).Run(t.Context(), s)
+
+			// Assert
+			require.NoError(t, err)
+			var statuses []service.StepStatus
+			for _, e := range events() {
+				if finished, ok := e.(service.StepFinished); ok {
+					statuses = append(statuses, finished.Status)
+				}
+			}
+			assert.Equal(t, tt.wantStatuses, statuses)
+			results := resultsOf(events())
+			require.Len(t, results, 1)
+			assert.Equal(t, tt.wantStep, results[0].Step)
+			if tt.wantErr == nil {
+				assert.NoError(t, results[0].Err)
+				return
+			}
+			assert.ErrorIs(t, results[0].Err, tt.wantErr)
+			assert.EqualError(t, results[0].Err, tt.wantMsg)
 		})
 	}
 }

@@ -1,11 +1,15 @@
 package cmd
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
-	messages "github.com/cucumber/messages/go/v34"
+	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -19,6 +23,7 @@ import (
 // graph on the operating system's filesystem.
 func TestNewRunCmd(t *testing.T) {
 	w := newWorkspace(t)
+	report := filepath.Join(t.TempDir(), "report")
 	tests := []struct {
 		name      string
 		args      []string
@@ -28,15 +33,13 @@ func TestNewRunCmd(t *testing.T) {
 		wantMsg   string
 	}{
 		{
-			name:      "writes each scenario's log and fails on an undefined step",
-			args:      []string{"--config", w.cfg, "--set", "log.level=error", "--output-dir", w.logs, w.book},
-			want:      []string{"feature " + filepath.Join(w.book, "deploy.feature") + ": failed", service.ErrNotImplemented.Error()},
-			wantFiles: []string{filepath.Join(w.logs, "smoke", "deploy", "Deploy-waits.log")},
+			name:      "writes the report and fails on an undefined step",
+			args:      []string{"--config", w.cfg, "--set", "log.level=error", w.book, report},
+			want:      []string{"Deploy waits", filepath.Join(w.book, "deploy.feature") + ":2", "Undefined", "Failures:", "  Step 1/1: Given a", service.ErrNotImplemented.Error(), "1/1 scenarios   1 errored"},
+			wantFiles: []string{filepath.Join(report, "smoke", "deploy", "Deploy-waits", "bdd.txt")},
 			wantErr:   errScenariosFailed,
 		},
-		{name: "needs a path", wantMsg: "accepts 1 arg(s), received 0"},
-		{name: "takes one path", args: []string{w.book, w.book}, wantMsg: "accepts 1 arg(s), received 2"},
-		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.book}, wantMsg: "config: read /absent.yaml"},
+		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.book, report}, wantMsg: "config: read /absent.yaml"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -61,6 +64,86 @@ func TestNewRunCmd(t *testing.T) {
 	}
 }
 
+// TestNewRunCmdArguments takes the path and the report directory, through the real graph on
+// the operating system's filesystem.
+func TestNewRunCmdArguments(t *testing.T) {
+	w := newWorkspace(t)
+	report := filepath.Join(t.TempDir(), "report")
+	full := filepath.Join(t.TempDir(), "full")
+	require.NoError(t, os.MkdirAll(full, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(full, "old.txt"), []byte("kept"), 0o600))
+	unused := filepath.Join(t.TempDir(), "unused")
+	tests := []struct {
+		name       string
+		args       []string
+		want       []string
+		wantSuffix string
+		wantFiles  []string
+		wantErr    error
+		wantMsg    string
+	}{
+		{
+			name:       "writes the report to the second argument, created, and names it last",
+			args:       []string{"--config", w.cfg, w.book, report},
+			want:       []string{"Deploy waits", "Undefined", "1/1 scenarios   1 errored"},
+			wantSuffix: "\nReport: " + report + "\n",
+			wantFiles:  []string{"overview.yaml", "smoke/deploy/Deploy-waits/overview.yaml", "smoke/deploy/Deploy-waits/bdd.txt"},
+			wantErr:    errScenariosFailed,
+		},
+		{
+			name:    "a report directory that is not empty is refused before anything runs",
+			args:    []string{"--config", w.cfg, w.book, full},
+			wantErr: fs.ErrExist,
+			wantMsg: "not empty",
+		},
+		{name: "an empty report directory is refused before anything runs", args: []string{"--config", w.cfg, w.book, ""}, wantErr: errNoReportDir, wantMsg: "<report-dir> is empty"},
+		{name: "needs a path and a report directory", wantMsg: "accepts 2 arg(s), received 0"},
+		{name: "a path alone is not enough", args: []string{w.book}, wantMsg: "accepts 2 arg(s), received 1"},
+		{name: "takes two arguments only", args: []string{w.book, unused, unused}, wantMsg: "accepts 2 arg(s), received 3"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			c := NewRunCmd(build)
+			// As under the root command, which silences the usage.
+			c.SilenceUsage = true
+
+			// Act
+			out, err := execute(t, c, tt.args...)
+
+			// Assert
+			if tt.wantErr != nil {
+				assert.ErrorIs(t, err, tt.wantErr)
+			}
+			assert.ErrorContains(t, err, tt.wantMsg)
+			for _, want := range tt.want {
+				assert.Contains(t, out, want)
+			}
+			assert.True(t, strings.HasSuffix(out, tt.wantSuffix), "ends with %q:\n%s", tt.wantSuffix, out)
+			for _, f := range tt.wantFiles {
+				assert.FileExists(t, filepath.Join(report, filepath.FromSlash(f)))
+			}
+			kept, readErr := os.ReadFile(filepath.Join(full, "old.txt"))
+			require.NoError(t, readErr)
+			assert.Equal(t, "kept", string(kept))
+			assert.NoDirExists(t, unused)
+		})
+	}
+}
+
+// TestNewRunCmdFlags pins run's whole flag set: the report directory is an argument, no flag.
+func TestNewRunCmdFlags(t *testing.T) {
+	// Arrange
+	c := NewRunCmd(build)
+	var got []string
+
+	// Act
+	c.Flags().VisitAll(func(f *pflag.Flag) { got = append(got, f.Name) })
+
+	// Assert
+	assert.ElementsMatch(t, []string{"config", "set", "repository-kind", "repository-url", "repository-token", "engine", "parameter", "progress"}, got)
+}
+
 // TestNewRunCmdConfiguration checks run declares the credentials: it fails without the
 // repository's token, with one error line.
 func TestNewRunCmdIgnoresUnusableMavenSettingsWithoutAMavenStep(t *testing.T) {
@@ -76,7 +159,7 @@ func TestNewRunCmdIgnoresUnusableMavenSettingsWithoutAMavenStep(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	// Act
-	_, err := execute(t, NewRunCmd(build), "--config", w.cfg, w.book)
+	_, err := execute(t, NewRunCmd(build), "--config", w.cfg, w.book, filepath.Join(t.TempDir(), "report"))
 
 	// Assert
 	assert.ErrorIs(t, err, errScenariosFailed)
@@ -85,14 +168,15 @@ func TestNewRunCmdIgnoresUnusableMavenSettingsWithoutAMavenStep(t *testing.T) {
 func TestNewRunCmdConfiguration(t *testing.T) {
 	w := newWorkspace(t)
 	noToken := newTokenlessConfig(t)
+	unused := filepath.Join(t.TempDir(), "report")
 	tests := []struct {
 		name    string
 		args    []string
 		wantMsg string
 	}{
-		{name: "no repository token", args: []string{"--config", noToken, w.book}, wantMsg: "config: invalid: repository: a token is required: set repository.token, --repository-token or the REPOSITORY_TOKEN environment variable"},
-		{name: "a bad override", args: []string{"--set", "no-equals", w.book}, wantMsg: `config: override "no-equals" is not key=value`},
-		{name: "a malformed configuration", args: []string{"--repository-kind", "bitbucket", w.book}, wantMsg: `config: invalid: repository: kind "bitbucket" is not gitlab or github`},
+		{name: "no repository token", args: []string{"--config", noToken, w.book, unused}, wantMsg: "config: invalid: repository: a token is required: set repository.token, --repository-token or the REPOSITORY_TOKEN environment variable"},
+		{name: "a bad override", args: []string{"--set", "no-equals", w.book, unused}, wantMsg: `config: override "no-equals" is not key=value`},
+		{name: "a malformed configuration", args: []string{"--repository-kind", "bitbucket", w.book, unused}, wantMsg: `config: invalid: repository: kind "bitbucket" is not gitlab or github`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -110,67 +194,123 @@ func TestNewRunCmdConfiguration(t *testing.T) {
 }
 
 func TestRunWith(t *testing.T) {
-	scenario := func(name string) service.Scenario {
-		return service.Scenario{
-			Source: service.Source{Path: "books/smoke/a.feature"},
-			Pickle: &messages.Pickle{Name: name, Location: &messages.Location{Line: 3}},
-		}
-	}
-	smoke := service.Source{Path: "books/smoke/a.feature", Book: "smoke"}
-	passed := &usecase.RunResult{Features: []service.FeatureResult{{Source: smoke, Scenarios: []service.ScenarioResult{
-		{Scenario: scenario("deploys"), Outcome: service.OutcomePassed},
-	}}}}
+	deploys := tableScenario("books/smoke/a.feature", 3, "deploys", "db", "Given the service is up", "Then the service answers")
+	waits := tableScenario("books/smoke/a.feature", 9, "waits", "", "Given the service is up", "When the pipeline succeeds", "Then the service is down")
+	rollsBack := tableScenario("books/smoke/b.feature", 5, "rolls back", "", "Given a tag is pushed")
+	passed := resultOf([]service.PlannedScenario{deploys},
+		service.ScenarioResult{Scenario: deploys.Scenario, Outcome: service.OutcomePassed, Step: 2, Duration: 48 * time.Second},
+	)
+	mixed := resultOf([]service.PlannedScenario{deploys, waits, rollsBack},
+		service.ScenarioResult{Scenario: deploys.Scenario, Outcome: service.OutcomePassed, Step: 2, Duration: 48 * time.Second},
+		service.ScenarioResult{Scenario: waits.Scenario, Outcome: service.OutcomeErrored, Reason: service.OutcomeReasonUndefined, Step: 2, Duration: 3 * time.Second, Err: service.ErrNotImplemented},
+		service.ScenarioResult{Scenario: rollsBack.Scenario, Outcome: service.OutcomeSkipped, Reason: service.OutcomeReasonDrained, Err: errBoom},
+	)
+	unfinished := resultOf([]service.PlannedScenario{deploys})
+	const (
+		passedOutput = `NAME      FEATURE                   GROUP   STATUS      STEP   AGE
+deploys   books/smoke/a.feature:3   db      Passed      2/2    48s
+
+1/1 scenarios   1 passed   48s
+Report: out
+`
+		mixedOutput = `NAME         FEATURE                   GROUP    STATUS      STEP   AGE
+deploys      books/smoke/a.feature:3   db       Passed      2/2    48s
+waits        books/smoke/a.feature:9   <none>   Undefined   2/3    3s
+rolls back   books/smoke/b.feature:5   <none>   Skipped     0/1    -
+
+Failures:
+waits        books/smoke/a.feature:9   <none>   Undefined   2/3    3s
+  Step 2/3: When the pipeline succeeds
+  Error:    executor: step not implemented
+
+3/3 scenarios   1 passed, 1 errored, 1 skipped   12m04s
+Report: out
+`
+	)
 	tests := []struct {
 		name     string
 		result   *usecase.RunResult
 		err      error
+		took     time.Duration
 		writeErr error
-		want     []string
+		want     string
 		wantErr  error
 		wantMsg  string
 	}{
-		{
-			name:   "every feature file passed",
-			result: passed,
-			want:   []string{"feature books/smoke/a.feature: passed\n", "  passed   books/smoke/a.feature:3 deploys\n"},
-		},
-		{
-			name: "a failed scenario fails its feature file and the command",
-			result: &usecase.RunResult{Features: []service.FeatureResult{
-				{Source: smoke, Scenarios: []service.ScenarioResult{
-					{Scenario: scenario("deploys"), Outcome: service.OutcomePassed},
-					{Scenario: scenario("waits"), Outcome: service.OutcomeErrored, Err: service.ErrNotImplemented},
-				}},
-				{Source: service.Source{Path: "books/smoke/b.feature", Book: "smoke"}, Scenarios: []service.ScenarioResult{{Scenario: scenario("x"), Outcome: service.OutcomePassed}}},
-			}},
-			want:    []string{"feature books/smoke/a.feature: failed\n", "waits: executor: step not implemented\n", "feature books/smoke/b.feature: passed\n"},
-			wantErr: errScenariosFailed,
-		},
-		{name: "use case error", err: errBoom, wantErr: errBoom},
+		{name: "every scenario passed", result: passed, took: 48 * time.Second, want: passedOutput},
+		{name: "a failed scenario lists its failure and fails the command", result: mixed, took: 12*time.Minute + 4*time.Second, want: mixedOutput, wantErr: errScenariosFailed},
+		{name: "a run that failed prints what ran, then fails", result: mixed, err: errBoom, took: 12*time.Minute + 4*time.Second, want: mixedOutput, wantErr: errBoom},
+		{name: "a run that failed before any scenario prints nothing", err: errBoom, wantErr: errBoom},
+		{name: "a run that failed before any scenario finished prints nothing", result: unfinished, err: errBoom, wantErr: errBoom},
+		{name: "a run of no scenario prints its totals and its report", result: resultOf(nil), took: 3 * time.Second, want: "0/0 scenarios   3s\nReport: out\n"},
 		{name: "an output that cannot be written", result: passed, writeErr: errWrite, wantErr: errWrite, wantMsg: "print result"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				req := usecase.RunRequest{Path: "books/smoke", ReportDir: "out"}
+				uc := &usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult]{}
+				uc.On("Execute", mock.Anything, req).Run(func(mock.Arguments) { time.Sleep(tt.took) }).Return(tt.result, tt.err).Once()
+				out, written := newWriter(t, tt.writeErr)
+
+				// Act
+				err := runWith(t.Context(), out, uc, req)
+
+				// Assert
+				uc.AssertExpectations(t)
+				if tt.wantErr != nil {
+					require.ErrorIs(t, err, tt.wantErr)
+					assert.ErrorContains(t, err, tt.wantMsg)
+				} else {
+					require.NoError(t, err)
+				}
+				if tt.writeErr == nil {
+					assert.Equal(t, tt.want, written.String())
+				}
+			})
+		})
+	}
+}
+
+func TestNewRunCmdProgress(t *testing.T) {
+	w := newWorkspace(t)
+	tests := []struct {
+		name         string
+		progress     []string
+		wantErrOut   []string
+		wantNoErrOut []string
+		wantErr      error
+		wantMsg      string
+	}{
+		{name: "append writes a row per change to stderr", progress: []string{"--progress", "append"}, wantErrOut: []string{"NAME", "Pending", "Undefined", "0/1 scenarios"}, wantErr: errScenariosFailed},
+		{name: "live behaves as append where stderr is not a terminal", progress: []string{"--progress", "live"}, wantErrOut: []string{"NAME", "Pending", "Undefined"}, wantErr: errScenariosFailed},
+		{name: "auto appends where stderr is not a terminal", wantErrOut: []string{"NAME", "Pending", "Undefined"}, wantErr: errScenariosFailed},
+		{name: "none writes no progress", progress: []string{"--progress", "none"}, wantNoErrOut: []string{"NAME", "Pending"}, wantErr: errScenariosFailed},
+		{name: "another mode is refused", progress: []string{"--progress", "bogus"}, wantMsg: `--progress "bogus"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			req := usecase.RunRequest{Path: "books/smoke"}
-			uc := &usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult]{}
-			uc.On("Execute", mock.Anything, req).Return(tt.result, tt.err).Once()
-			out, written := newWriter(t, tt.writeErr)
+			c := NewRunCmd(build)
+			c.SilenceUsage = true
+			args := append([]string{"--config", w.cfg, "--set", "log.level=error"}, tt.progress...)
 
 			// Act
-			err := runWith(t.Context(), out, uc, req)
+			r := executeWithErr(t, c, append(args, w.book, filepath.Join(t.TempDir(), "report"))...)
 
 			// Assert
-			uc.AssertExpectations(t)
 			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-				assert.ErrorContains(t, err, tt.wantMsg)
-			} else {
-				require.NoError(t, err)
+				require.ErrorIs(t, r.err, tt.wantErr)
 			}
-			for _, w := range tt.want {
-				assert.Contains(t, written.String(), w)
+			assert.ErrorContains(t, r.err, tt.wantMsg)
+			for _, want := range tt.wantErrOut {
+				assert.Contains(t, r.errOut, want)
 			}
+			for _, no := range tt.wantNoErrOut {
+				assert.NotContains(t, r.errOut, no)
+			}
+			assert.NotContains(t, r.errOut, "\x1b", "no ANSI byte")
 		})
 	}
 }

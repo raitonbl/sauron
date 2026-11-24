@@ -3,6 +3,7 @@ package execution
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -15,7 +16,7 @@ import (
 )
 
 // run is one Run of the service, never reused: it owns the run's folder, permits and
-// monitor, and the suites' results.
+// monitor, the suites' results and the report.
 type run struct {
 	id     string
 	plan   suitePlan
@@ -29,16 +30,27 @@ type run struct {
 	base    suite
 	monitor service.Monitor
 	results *scenarioResultCollector
-	drain   <-chan struct{}
+	// report is nil when the plan asks for none.
+	report *reportDirectoryWriter
+	drain  <-chan struct{}
 }
 
-func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, cfg config.Configuration) (*run, error) {
+func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, build config.BuildInfo, cfg config.Configuration) (*run, error) {
+	results := newScenarioResultCollector(suites.Features)
+	monitors := []service.Monitor{results, plan.Monitor}
+	var report *reportDirectoryWriter
+	if plan.ReportDir != "" {
+		var err error
+		if report, err = newReportDirectoryWriter(plan.ReportDir, suites.Features, build, cfg); err != nil {
+			return nil, err
+		}
+		monitors = append(monitors, report)
+	}
 	dir, err := os.MkdirTemp("", "sauron-*")
 	if err != nil {
 		return nil, fmt.Errorf("execution: run dir: %w", err)
 	}
-	results := newScenarioResultCollector(suites.Features)
-	monitor := decorateMonitor(broadcastMonitor(results, plan.Monitor),
+	monitor := decorateMonitor(broadcastMonitor(monitors...),
 		withSerializedDeliveryDecorator,
 		withSecretMaskingDecorator(config.NewSecretMask(cfg)))
 	concurrency := cfg.Concurrency()
@@ -51,26 +63,19 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, cf
 		dir:         dir,
 		base: suite{
 			Root:    dir,
-			Logs:    logsOf(plan, suites.Features),
 			Monitor: monitor,
 			Timeout: cfg.Execution.ScenarioTimeout,
 		},
 		monitor: monitor,
 		results: results,
+		report:  report,
 		drain:   plan.Drain,
 	}, nil
 }
 
-func logsOf(plan service.ExecutionPlan, features []service.Feature) scenarioLogs {
-	if plan.LogDir == "" {
-		return discardLogs{}
-	}
-	return newDirectoryLogs(plan.LogDir, features)
-}
-
 // start tells the monitor of the run's start and end, around its suites.
 func (r *run) start(ctx context.Context) error {
-	r.monitor.Notify(service.RunStarted{RunID: r.id, At: time.Now(), Scenarios: r.planned()})
+	r.monitor.Notify(service.RunStarted{RunID: r.id, At: time.Now(), Scenarios: plannedOf(r.plan.Features)})
 	admission, stopAdmitting := r.admit(ctx)
 	err := r.runSuites(ctx, admission)
 	stopAdmitting()
@@ -99,12 +104,18 @@ func (r *run) admit(ctx context.Context) (admission context.Context, stopAdmitti
 	}
 }
 
-// planned is every scenario of the run, by feature file, in the order written.
-func (r *run) planned() []service.PlannedScenario {
+// plannedOf is every scenario of features, by feature file, in the order written.
+func plannedOf(features []service.Feature) []service.PlannedScenario {
 	var planned []service.PlannedScenario
-	for _, f := range r.plan.Features {
+	for _, f := range features {
 		for _, p := range f.Pickles {
-			planned = append(planned, service.PlannedScenario{Scenario: service.Scenario{Source: f.Source, Pickle: p}, Group: f.GroupOf(p), Steps: len(p.Steps)})
+			keywords := make([]string, 0, len(p.Steps))
+			for _, step := range p.Steps {
+				keywords = append(keywords, f.KeywordOf(step))
+			}
+			planned = append(planned, service.PlannedScenario{
+				Scenario: service.Scenario{Source: f.Source, Pickle: p}, Group: f.GroupOf(p), Steps: len(p.Steps), Keywords: keywords,
+			})
 		}
 	}
 	return planned
@@ -145,9 +156,14 @@ func (r *run) result() *service.ExecutionResult {
 	return r.results.result()
 }
 
+// close gives the report's first error, and removes the run's folder.
 func (r *run) close() error {
-	if err := os.RemoveAll(r.dir); err != nil {
-		return fmt.Errorf("execution: remove run dir: %w", err)
+	var errs []error
+	if r.report != nil {
+		errs = append(errs, r.report.Close())
 	}
-	return nil
+	if err := os.RemoveAll(r.dir); err != nil {
+		errs = append(errs, fmt.Errorf("execution: remove run dir: %w", err))
+	}
+	return errors.Join(errs...)
 }

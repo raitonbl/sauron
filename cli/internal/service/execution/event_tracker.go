@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/cucumber/godog"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/delfimarime/sauron/cli/internal/service"
 )
@@ -38,6 +40,8 @@ type scenarioProgress struct {
 	started time.Time
 	// step is the 1-based number of the last step that ran and was not skipped.
 	step int
+	// stepStatus is how that step ended.
+	stepStatus service.StepStatus
 }
 
 type scenarioProgressKey struct{}
@@ -90,7 +94,7 @@ func (t *scenarioEventTracker) finish(result service.ScenarioResult, progress *s
 	if !progress.started.IsZero() {
 		result.Duration = at.Sub(progress.started)
 	}
-	result.Step = progress.step
+	result.Step, result.StepStatus = progress.step, progress.stepStatus
 	t.monitor.Notify(service.ScenarioFinished{Result: result, At: at})
 	t.finished.Add(1)
 }
@@ -124,7 +128,7 @@ func (t *scenarioEventTracker) withStartAndStepEventsDecorator(next service.Scen
 			scenario = t.sources.scenario(p)
 			progress, _ = ctx.Value(scenarioProgressKey{}).(*scenarioProgress)
 			progress.started = time.Now()
-			t.monitor.Notify(service.ScenarioStarted{Scenario: scenario, At: progress.started})
+			t.monitor.Notify(service.ScenarioStarted{Scenario: scenario, TraceID: traceIDOf(ctx), At: progress.started})
 			return ctx, nil
 		})
 		sc.StepContext().Before(func(ctx context.Context, st *godog.Step) (context.Context, error) {
@@ -139,9 +143,9 @@ func (t *scenarioEventTracker) withStartAndStepEventsDecorator(next service.Scen
 				return ctx, nil
 			}
 			index := indexOf(st)
-			stepStatus := stepStatusOf(status)
+			stepStatus, err := stepOutcomeOf(index, status, err)
 			if stepStatus != service.StepStatusSkipped {
-				progress.step = index + 1
+				progress.step, progress.stepStatus = index+1, stepStatus
 			}
 			t.monitor.Notify(service.StepFinished{Scenario: scenario, Index: index, Status: stepStatus, Err: err, At: time.Now()})
 			return ctx, nil
@@ -149,17 +153,38 @@ func (t *scenarioEventTracker) withStartAndStepEventsDecorator(next service.Scen
 	}
 }
 
+// godogSetupFailed starts the error godog hands the first step, which then never runs, when a
+// Before scenario hook failed.
+const godogSetupFailed = "before scenario hook failed: "
+
+// stepOutcomeOf is how the step at index ended, and its error: a first step that godog handed a
+// failed setup's error never ran, so it is skipped.
+func stepOutcomeOf(index int, status godog.StepResultStatus, err error) (service.StepStatus, error) {
+	if index == 0 && err != nil && strings.HasPrefix(err.Error(), godogSetupFailed) {
+		return service.StepStatusSkipped, nil
+	}
+	return stepStatusOf(status), err
+}
+
 // trackStepless finishes a scenario without steps, which godog fails before any hook runs.
-func (t *scenarioEventTracker) trackStepless(s service.Scenario, setupErr error) {
+func (t *scenarioEventTracker) trackStepless(s service.Scenario) {
 	t.monitor.Notify(service.ScenarioFinished{
 		Result: service.ScenarioResult{
 			Scenario: s,
 			Outcome:  service.OutcomeErrored,
 			Reason:   service.OutcomeReasonNoSteps,
-			Err:      errors.Join(fmt.Errorf("%w: %q", errNoSteps, s.Name), setupErr),
+			Err:      fmt.Errorf("%w: %q", errNoSteps, s.Name),
 		},
 		At: time.Now(),
 	})
+}
+
+// traceIDOf is the id of the trace ctx's span is in, "" when it has none.
+func traceIDOf(ctx context.Context) string {
+	if sc := trace.SpanContextFromContext(ctx); sc.HasTraceID() {
+		return sc.TraceID().String()
+	}
+	return ""
 }
 
 func stepStatusOf(status godog.StepResultStatus) service.StepStatus {

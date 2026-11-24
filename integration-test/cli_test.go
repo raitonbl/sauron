@@ -7,11 +7,14 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sync/atomic"
 	"testing"
 
@@ -100,15 +103,48 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-func TestRunWritesOneLogPerScenario(t *testing.T) {
-	dir := t.TempDir()
+func TestRunWritesReport(t *testing.T) {
+	// Arrange
+	report := filepath.Join(t.TempDir(), "report")
+	scenarios := []string{
+		filepath.Join(report, "smoke", "merge_request", "Deploy-waits-for-a-manual-trigger"),
+		filepath.Join(report, "smoke", "release", "Release-publishes-the-version-from-the-commit"),
+	}
 
-	out, err := sauron(t, "run", "--config", unreachable, bookSmoke, "--output-dir", dir)
+	// Act
+	out, err := sauron(t, "run", "--config", unreachable, "--parameter", "unused_secret=p4ram-value", bookSmoke, report)
 
+	// Assert
 	// The repository is unreachable, so every scenario fails.
 	require.Error(t, err, out)
-	assert.FileExists(t, filepath.Join(dir, "smoke", "merge_request", "Deploy-waits-for-a-manual-trigger.log"))
-	assert.FileExists(t, filepath.Join(dir, "smoke", "release", "Release-publishes-the-version-from-the-commit.log"))
+	assert.Contains(t, out, "Report: "+report)
+	run := readFile(t, filepath.Join(report, "overview.yaml"))
+	assert.Regexp(t, `(?m)^kind: RunReport$`, run)
+	assert.Regexp(t, `(?m)^status: finished$`, run)
+	assert.Regexp(t, `(?m)^verdict: failed$`, run)
+	for _, dir := range scenarios {
+		assert.Regexp(t, `(?m)^outcome: (failed|errored)$`, readFile(t, filepath.Join(dir, "overview.yaml")))
+		assert.FileExists(t, filepath.Join(dir, "bdd.txt"))
+	}
+	bdd := readFile(t, filepath.Join(scenarios[0], "bdd.txt"))
+	assert.Contains(t, bdd, "Scenario: Deploy waits for a manual trigger")
+	assert.Contains(t, bdd, `  And the branch "develop"`, "a step's keyword as written")
+	require.NoError(t, filepath.WalkDir(report, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		content := readFile(t, path)
+		assert.NotContains(t, content, "unused_secret", "no parameter in %s", path)
+		assert.NotContains(t, content, "p4ram-value", "no parameter in %s", path)
+		return nil
+	}))
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	return string(content)
 }
 
 // release is a zip archive holding bin/app and VERSION.
@@ -126,6 +162,12 @@ func release(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
+// row matches the table row of the scenario of feature at line, with its status. The output
+// holds the progress rows of stderr and the final table of stdout: either matches.
+func row(feature string, line int, status string) string {
+	return fmt.Sprintf(`%s:%d +<none> +%s +\d+/\d+ +\S+`, regexp.QuoteMeta(feature), line, status)
+}
+
 func TestRunDownloadsAndChecksAFile(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -139,12 +181,12 @@ func TestRunDownloadsAndChecksAFile(t *testing.T) {
 				sum := sha256.Sum256(archive)
 				return hex.EncodeToString(sum[:]) + "  app.zip\n"
 			},
-			want: []string{singletonDownload + ": passed"},
+			want: []string{row(singletonDownload, 3, "Passed"), `1/1 scenarios {3}1 passed`},
 		},
 		{
 			name:    "the archive does not match its checksum file",
 			sums:    func([]byte) string { return hex.EncodeToString(make([]byte, sha256.Size)) + "  app.zip\n" },
-			want:    []string{singletonDownload + ": failed", "app.zip has the sha256 checksum"},
+			want:    []string{row(singletonDownload, 3, "Failed"), `Failures:`, "app.zip has the sha256 checksum", `1/1 scenarios {3}1 failed`},
 			wantErr: true,
 		},
 	}
@@ -165,7 +207,7 @@ func TestRunDownloadsAndChecksAFile(t *testing.T) {
 			t.Cleanup(srv.Close)
 
 			// Act
-			out, err := sauron(t, "run", "--config", unreachable, singletonDownload, "--parameter", "base="+srv.URL, "--output-dir", t.TempDir())
+			out, err := sauron(t, "run", "--config", unreachable, "--parameter", "base="+srv.URL, singletonDownload, t.TempDir())
 
 			// Assert
 			if tt.wantErr {
@@ -174,7 +216,7 @@ func TestRunDownloadsAndChecksAFile(t *testing.T) {
 				require.NoError(t, err, out)
 			}
 			for _, w := range tt.want {
-				assert.Contains(t, out, w)
+				assert.Regexp(t, w, out)
 			}
 			assert.Equal(t, int32(1), downloads.Load(), "a URL is downloaded once per scenario")
 		})

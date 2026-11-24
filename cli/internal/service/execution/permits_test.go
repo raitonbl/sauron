@@ -38,7 +38,7 @@ func TestPermitPerGroupHeldForTheSuite(t *testing.T) {
 	}
 
 	// Act
-	err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s)
+	err := newSuiteRunner(zap.NewNop(), noopTracer, initializer).Run(t.Context(), s)
 
 	// Assert
 	require.NoError(t, err)
@@ -61,21 +61,19 @@ func TestPermitPerGroupCancelledWhileWaiting(t *testing.T) {
 		}()
 		s := suiteOf(t, newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n"))
 		s.Permits = permitPerGroup{limit}
-		logs, hooks := &MockBasedLogs{}, &servicemock.MockBasedScenarioInitializer{}
-		allow(logs, hooks)
-		s.Logs = logs
+		hooks := &servicemock.MockBasedScenarioInitializer{}
+		allow(hooks)
 		monitor, events := recordEvents()
 		s.Monitor = monitor
 		s.Admission = ctx
 
 		// Act
-		err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(ctx, s)
+		err := newSuiteRunner(zap.NewNop(), noopTracer, hooks.Initialize).Run(ctx, s)
 
 		// Assert
 		results := resultsOf(events())
 		require.NoError(t, err)
 		hooks.AssertNotCalled(t, "BeforeScenario", mock.Anything, mock.Anything)
-		logs.AssertNotCalled(t, "Open", mock.Anything)
 		require.Len(t, results, 2)
 		for _, got := range results {
 			assert.Equal(t, service.OutcomeSkipped, got.Outcome, got.Scenario.Name)
@@ -106,7 +104,7 @@ func TestPermitHeldUntilCleanup(t *testing.T) {
 	}
 
 	// Act
-	err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s)
+	err := newSuiteRunner(zap.NewNop(), noopTracer, initializer).Run(t.Context(), s)
 
 	// Assert
 	require.NoError(t, err)
@@ -137,7 +135,7 @@ func TestPermitTakenBeforeDeadline(t *testing.T) {
 		}
 
 		// Act
-		err := newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s)
+		err := newSuiteRunner(zap.NewNop(), noopTracer, initializer).Run(t.Context(), s)
 
 		// Assert
 		require.NoError(t, err)
@@ -166,7 +164,7 @@ func TestPermitCancelledWhileWaiting(t *testing.T) {
 		s.Admission = ctx
 
 		// Act
-		err := newSuiteRunner(zap.NewNop(), func(service.FeatureDir, *godog.ScenarioContext) {}).Run(ctx, s)
+		err := newSuiteRunner(zap.NewNop(), noopTracer, func(service.FeatureDir, *godog.ScenarioContext) {}).Run(ctx, s)
 
 		// Assert
 		results := resultsOf(events())
@@ -191,45 +189,11 @@ func TestPermitGivenBackAfterAHookPanics(t *testing.T) {
 	}
 
 	// Act
-	execute := func() { _ = newSuiteRunner(zap.NewNop(), initializer).Run(t.Context(), s) }
+	execute := func() { _ = newSuiteRunner(zap.NewNop(), noopTracer, initializer).Run(t.Context(), s) }
 
 	// Assert
 	assert.PanicsWithValue(t, errBoom, execute)
 	assert.True(t, limit.TryAcquirePermit(), "given back though the scenario never finished")
-}
-
-// TestPermitCancelledWhileWaitingOpensNoLog cancels the run while the scenario waits for a
-// permit: it opens no log, so it leaves no file saying a step failed that never ran.
-func TestPermitCancelledWhileWaitingOpensNoLog(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		// Arrange
-		limit := bulkhead.New[any](1)
-		require.NoError(t, limit.AcquirePermit(t.Context()))
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		go func() {
-			time.Sleep(time.Hour)
-			cancel()
-		}()
-		s := suiteOf(t, newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n"))
-		s.Permits = newPermitPerScenario(limit)
-		logs, hooks := &MockBasedLogs{}, &servicemock.MockBasedScenarioInitializer{}
-		allow(logs, hooks)
-		s.Logs = logs
-		monitor, events := recordEvents()
-		s.Monitor = monitor
-		s.Admission = ctx
-
-		// Act
-		err := newSuiteRunner(zap.NewNop(), hooks.Initialize).Run(ctx, s)
-
-		// Assert
-		results := resultsOf(events())
-		require.NoError(t, err)
-		require.Len(t, results, 1)
-		want{name: "one", outcome: service.OutcomeSkipped, errs: []error{errSkipped, context.Canceled}}.assert(t, results[0])
-		logs.AssertNotCalled(t, "Open", mock.Anything)
-	})
 }
 
 // TestPermitCancelledWhileWaitingStillRunsHooks cancels the run while the scenario waits for
@@ -268,7 +232,7 @@ func TestPermitCancelledWhileWaitingStillRunsHooks(t *testing.T) {
 		s.Admission = ctx
 
 		// Act
-		err := newSuiteRunner(zap.NewNop(), initializer).Run(ctx, s)
+		err := newSuiteRunner(zap.NewNop(), noopTracer, initializer).Run(ctx, s)
 
 		// Assert
 		results := resultsOf(events())

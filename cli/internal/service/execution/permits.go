@@ -100,10 +100,10 @@ type waitedOut struct{}
 // until its last After hook, the integration's cleanup included, has run. Registered
 // before the timeout, the wait does not count against the scenario's timeout. A scenario
 // whose run is cancelled or drained while it waits is skipped and gives back nothing: no
-// step runs, no log is opened and no ScenarioStarted is sent, but the hooks registered after
-// it (the integration's folder, plugin hooks and cleanup) still run, the Before ones with the
-// run's ctx cancelled when the run was. godog runs every Before hook once one fails, and
-// gating them was judged too wide for a Ctrl-C path.
+// step runs and no ScenarioStarted is sent, but the hooks registered after it (the
+// integration's folder, plugin hooks and cleanup) still run, the Before ones with the run's
+// ctx cancelled when the run was. godog runs every Before hook once one fails, and gating
+// them was judged too wide for a Ctrl-C path.
 func withPermitDecorator(limit concurrencyLimit) scenarioDecoratorFunc {
 	return func(next service.ScenarioInitializer) service.ScenarioInitializer {
 		return func(dir service.FeatureDir, sc *godog.ScenarioContext) {

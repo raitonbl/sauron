@@ -2,7 +2,6 @@ package execution
 
 import (
 	"context"
-	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -31,17 +30,11 @@ type suite struct {
 	// ctx. The steps and the cleanup run on the run's ctx, which a drain does not end.
 	Admission context.Context
 	Root      string
-	Logs      scenarioLogs
 	Monitor   service.Monitor
 	// Timeout bounds each scenario: its ctx has that deadline from the start of the
 	// scenario until its AfterScenario hooks, which run without it so that a scenario
 	// that ran out of time still cleans up. Zero means no deadline.
 	Timeout time.Duration
-}
-
-// scenarioLogs is shared by the suites running in parallel, so Open is called from several goroutines.
-type scenarioLogs interface {
-	Open(scenario service.Scenario) (io.WriteCloser, error)
 }
 
 // suiteSpec is one godog suite to run: the feature files it reads and its tag filter.

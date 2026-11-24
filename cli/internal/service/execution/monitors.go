@@ -89,12 +89,17 @@ func (e *maskedError) Unwrap() error { return e.err }
 // scenarioResultCollector keeps the results of the ScenarioFinished events, for the run's
 // ExecutionResult.
 type scenarioResultCollector struct {
+	planned []service.PlannedScenario
 	results []service.FeatureResult
 	index   map[string]int
 }
 
 func newScenarioResultCollector(features []service.Feature) *scenarioResultCollector {
-	c := &scenarioResultCollector{results: make([]service.FeatureResult, len(features)), index: make(map[string]int, len(features))}
+	c := &scenarioResultCollector{
+		planned: plannedOf(features),
+		results: make([]service.FeatureResult, len(features)),
+		index:   make(map[string]int, len(features)),
+	}
 	for i, f := range features {
 		c.results[i] = service.FeatureResult{Source: f.Source}
 		c.index[f.Source.Path] = i
@@ -111,14 +116,14 @@ func (c *scenarioResultCollector) Notify(e service.Event) {
 	c.results[i].Scenarios = append(c.results[i].Scenarios, finished.Result)
 }
 
-// result is one FeatureResult per feature file, in the features' order, each in the order
-// written.
+// result is the run's planned scenarios, and one FeatureResult per feature file, in the
+// features' order, each in the order written.
 func (c *scenarioResultCollector) result() *service.ExecutionResult {
 	results := slices.Clone(c.results)
 	for i := range results {
 		results[i].Scenarios = slices.SortedStableFunc(slices.Values(results[i].Scenarios), writtenOrder)
 	}
-	return &service.ExecutionResult{Features: results}
+	return &service.ExecutionResult{Planned: c.planned, Features: results}
 }
 
 // writtenOrder sorts results by feature file, then in the order written: by line, then
