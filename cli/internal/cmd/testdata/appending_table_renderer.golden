@@ -1,0 +1,24 @@
+NAME                   FEATURE              GROUP    STATUS      STEP   AGE
+Answers on /health     smoke.feature:3      <none>   Pending     0/2    -
+Deploys on tag         deploy.feature:12    db       Pending     0/3    -
+Rolls back a bad tag   rollback.feature:8   <none>   Pending     0/2    -
+Publishes a snapshot   publish.feature:44   <none>   Pending     0/1    -
+0/4 scenarios   0 running, 4 pending   0s
+Answers on /health     smoke.feature:3      <none>   Running     1/2    0s
+Deploys on tag         deploy.feature:12    db       Running     1/3    0s
+Publishes a snapshot   publish.feature:44   <none>   Waiting     0/1    0s
+Rolls back a bad tag   rollback.feature:8   <none>   Running     1/2    0s
+Rolls back a bad tag   rollback.feature:8   <none>   Failed      0/2    0s
+  Setup:    setup: scenario folder: disk full
+1/4 scenarios   2 running, 1 pending   3s
+Answers on /health     smoke.feature:3      <none>   Running     2/2    5s
+Answers on /health     smoke.feature:3      <none>   Passed      2/2    9s
+2/4 scenarios   1 running, 1 pending   9s
+draining: 1 running, 1 will be skipped (Ctrl-C again to cancel)
+Publishes a snapshot   publish.feature:44   <none>   Skipped     0/1    -
+draining: 1 running, 0 will be skipped (Ctrl-C again to cancel)
+Deploys on tag         deploy.feature:12    db       Running     2/3    19s
+Deploys on tag         deploy.feature:12    db       Failed      2/3    28s
+  Step 2/3: When the pipeline runs
+  Error:    gitlab: pipeline 123: failed
+4/4 scenarios   0 running, 0 pending   29s

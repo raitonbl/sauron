@@ -1,0 +1,42 @@
+apiVersion: sauron.delfimarime.github.io/v1alpha1
+kind: ScenarioReport
+name: Deploys on tag
+feature: deploy.feature:7
+tags:
+  - '@sauron_group_db'
+  - '@slow'
+group: db
+status: finished
+outcome: failed
+reason: timed-out
+error: context deadline exceeded
+startedAt: 2026-11-24T10:00:01Z
+finishedAt: 2026-11-24T10:30:02Z
+duration: 30m1s
+traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+steps:
+  - keyword: Given
+    text: the project "group/x"
+    status: passed
+    duration: 1s
+  - keyword: '*'
+    text: a tag is pushed
+    status: passed
+    duration: 1s
+  - keyword: And
+    text: 'the tag is signed by:'
+    status: passed
+    duration: 1s
+  - keyword: When
+    text: 'the pipeline runs with:'
+    status: failed
+    duration: 29m54s
+    error: context deadline exceeded
+  - keyword: Then
+    text: the pipeline succeeds
+    status: skipped
+    duration: 0s
+  - keyword: But
+    text: no job is retried
+    status: skipped
+    duration: 0s

@@ -1,0 +1,66 @@
+apiVersion: sauron.delfimarime.github.io/v1alpha1
+kind: RunReport
+metadata:
+  id: run-1
+  cli:
+    version: 1.4.0
+    hash: abc1234
+status: finished
+drained: false
+verdict: passed
+startedAt: 2026-11-24T10:00:00Z
+finishedAt: 2026-11-24T10:00:40Z
+configuration:
+  engines:
+    ci:
+      $ref: repository
+      kind: ""
+      namespace: ""
+      refParameter: ""
+      url: ""
+  execution:
+    commands:
+      environment: []
+      max_output: 0
+    concurrency: 2
+    post_execution_cleanup:
+      enabled: false
+    scenario_timeout: 30m0s
+  registries:
+    container:
+      platform: ""
+      provider: ""
+      pull_wait: 0s
+    maven:
+      pull_wait: 0s
+      server: ""
+    npm:
+      client: ""
+      pull_wait: 0s
+      server: ""
+  repository:
+    kind: gitlab
+    url: https://gitlab.local
+plugins:
+  - name: acme
+    file: /opt/sauron/acme
+totals:
+  scenarios: 3
+  passed: 3
+  failed: 0
+  errored: 0
+  skipped: 0
+scenarios:
+  - name: Deploys on tag
+    feature: deploy.feature:7
+    group: db
+    directory: deploy/Deploys-on-tag
+    outcome: passed
+  - name: Answers on /health
+    feature: smoke.feature:3
+    directory: smoke/Answers-on-health
+    outcome: passed
+  - name: Has no steps
+    feature: smoke.feature:7
+    directory: smoke/Has-no-steps
+    outcome: passed

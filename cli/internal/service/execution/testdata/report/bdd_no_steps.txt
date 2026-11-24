@@ -1,0 +1,3 @@
+# smoke.feature:7
+Scenario: Has no steps
+Outcome: errored (no-steps)
