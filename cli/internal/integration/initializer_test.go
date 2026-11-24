@@ -161,7 +161,7 @@ func TestNewInitializer(t *testing.T) {
 			featureDir := t.TempDir()
 
 			// Act
-			status := runFeature(t.Context(), loaded(t, tt.cfg, sources...), tt.cfg, driver, recordToolkits(&toolkits, cleansUp(nil)), Feature{Path: "bound.feature", Dir: featureDir}, tt.feature)
+			status := runFeature(t.Context(), loaded(t, tt.cfg, sources...), tt.cfg, driver, recordToolkits(&toolkits, cleansUp(nil)), in(featureDir), tt.feature)
 
 			// Assert
 			assert.Equal(t, tt.wantStatus, status)
@@ -190,7 +190,7 @@ func TestNewInitializerScenarioDir(t *testing.T) {
 		driver := driverOf(repo, &servicemock.MockBasedEngine{}, c)
 
 		// Act
-		status := runScenario(t, Feature{Path: "a.feature", Dir: featureDir}, driver, failingFeature)
+		status := runScenario(t, in(featureDir), driver, failingFeature)
 
 		// Assert
 		assert.Equal(t, 0, status)
@@ -201,18 +201,58 @@ func TestNewInitializerScenarioDir(t *testing.T) {
 		assert.Empty(t, entries)
 	})
 
-	t.Run("a folder that cannot be made fails the scenario", func(t *testing.T) {
+	t.Run("the folder is made in the folder of the scenario's feature file", func(t *testing.T) {
 		// Arrange
+		featureDir := t.TempDir()
+		var uris []string
+		dir := func(uri string) (string, error) {
+			uris = append(uris, uri)
+			return featureDir, nil
+		}
 		c := &MockBasedCleaner{}
-		c.On("Cleanup", mock.Anything, mock.Anything).Return(nil).Maybe()
-		driver := driverOf(&servicemock.MockBasedRepository{}, &servicemock.MockBasedEngine{}, c)
+		c.On("Cleanup", mock.Anything, mock.Anything).Return(nil).Once()
+		repo := &servicemock.MockBasedRepository{}
+		repo.On("Project", mock.Anything, "group/x").Return(nil, nil).Once()
 
 		// Act
-		status := runScenario(t, Feature{Path: "a.feature", Dir: filepath.Join(t.TempDir(), "missing")}, driver, failingFeature)
+		status := runScenario(t, dir, driverOf(repo, &servicemock.MockBasedEngine{}, c), failingFeature)
 
 		// Assert
-		assert.Equal(t, 1, status)
+		assert.Equal(t, 0, status)
+		assert.Equal(t, []string{featurePath}, uris, "the feature file's folder is asked for by the scenario's uri")
 	})
+}
+
+func TestNewInitializerScenarioDirFails(t *testing.T) {
+	tests := []struct {
+		name string
+		dir  func(t *testing.T) FeatureDir
+	}{
+		{
+			name: "a folder that cannot be made fails the scenario",
+			dir:  func(t *testing.T) FeatureDir { return in(filepath.Join(t.TempDir(), "missing")) },
+		},
+		{
+			name: "a feature file's folder that cannot be had fails the scenario",
+			dir: func(*testing.T) FeatureDir {
+				return func(string) (string, error) { return "", errBoom }
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			c := &MockBasedCleaner{}
+			c.On("Cleanup", mock.Anything, mock.Anything).Return(nil).Maybe()
+			driver := driverOf(&servicemock.MockBasedRepository{}, &servicemock.MockBasedEngine{}, c)
+
+			// Act
+			status := runScenario(t, tt.dir(t), driver, failingFeature)
+
+			// Assert
+			assert.Equal(t, 1, status)
+		})
+	}
 }
 
 func TestNewInitializerToolkit(t *testing.T) {
@@ -229,7 +269,7 @@ func TestNewInitializerToolkit(t *testing.T) {
 	var toolkits []toolkitCall
 
 	// Act
-	status := runFeature(t.Context(), loaded(t, config.Configuration{}, coreSource{}), config.Configuration{}, driver, recordToolkits(&toolkits, cleansUp(nil)), Feature{Path: "a.feature", Dir: t.TempDir()}, twoScenarios)
+	status := runFeature(t.Context(), loaded(t, config.Configuration{}, coreSource{}), config.Configuration{}, driver, recordToolkits(&toolkits, cleansUp(nil)), in(t.TempDir()), twoScenarios)
 
 	// Assert
 	assert.Equal(t, 0, status)
@@ -308,7 +348,7 @@ func TestNewInitializerToolkitCleanup(t *testing.T) {
 			}
 
 			// Act
-			status := runFeature(ctx, loaded(t, config.Configuration{}, coreSource{}), config.Configuration{}, driver, recordToolkits(&toolkits, tt.setup), Feature{Path: "a.feature", Dir: t.TempDir()}, tt.feature)
+			status := runFeature(ctx, loaded(t, config.Configuration{}, coreSource{}), config.Configuration{}, driver, recordToolkits(&toolkits, tt.setup), in(t.TempDir()), tt.feature)
 
 			// Assert
 			assert.Equal(t, tt.wantStatus, status)
@@ -342,25 +382,33 @@ func cleansUp(err error) func(tk *builtinmock.MockBasedToolkit) {
 	}
 }
 
-func runScenario(t *testing.T, f Feature, driver builtin.Driver, feature string) int {
+// in gives dir as the folder of every feature file.
+func in(dir string) FeatureDir {
+	return func(string) (string, error) { return dir, nil }
+}
+
+func runScenario(t *testing.T, dir FeatureDir, driver builtin.Driver, feature string) int {
 	t.Helper()
 	var toolkits []toolkitCall
 	cfg := config.Configuration{}
-	return runFeature(t.Context(), loaded(t, cfg, coreSource{}), cfg, driver, recordToolkits(&toolkits, cleansUp(nil)), f, feature)
+	return runFeature(t.Context(), loaded(t, cfg, coreSource{}), cfg, driver, recordToolkits(&toolkits, cleansUp(nil)), dir, feature)
 }
 
-func runFeature(ctx context.Context, catalog *catalog, cfg config.Configuration, driver builtin.Driver, tools builtin.ToolkitFactory, f Feature, contents string) int {
+// featurePath is the uri runFeature gives its feature file.
+const featurePath = "a.feature"
+
+func runFeature(ctx context.Context, catalog *catalog, cfg config.Configuration, driver builtin.Driver, tools builtin.ToolkitFactory, dir FeatureDir, contents string) int {
 	drivers := func(service.CIState) builtin.Driver { return driver }
 	suite := godog.TestSuite{
 		ScenarioInitializer: func(sc *godog.ScenarioContext) {
-			newInitializer(zap.NewNop(), catalog, drivers, tools, rc, cfg)(f, sc)
+			newInitializer(zap.NewNop(), catalog, drivers, tools, rc, cfg)(dir, sc)
 		},
 		Options: &godog.Options{
 			DefaultContext:  ctx,
 			Strict:          true,
 			Format:          "progress",
 			Output:          io.Discard,
-			FeatureContents: []godog.Feature{{Name: f.Path, Contents: []byte(contents)}},
+			FeatureContents: []godog.Feature{{Name: featurePath, Contents: []byte(contents)}},
 			FS:              fstest.MapFS{},
 		},
 	}

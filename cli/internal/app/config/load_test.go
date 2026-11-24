@@ -508,7 +508,7 @@ func TestLoad(t *testing.T) {
 		{
 			name: "http and archive defaults",
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, HTTP{Proxy: Proxy{NoProxy: []string{}}, Download: Download{MaxAttempts: 3, Backoff: 2 * time.Second, MaxSize: 1 << 30, ConnectTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second}}, cfg.HTTP)
+				assert.Equal(t, HTTP{Proxy: Proxy{NoProxy: []string{}}, Download: Download{Retry: Retry{MaxAttempts: 3, Backoff: 2 * time.Second}, MaxSize: 1 << 30, ConnectTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second}}, cfg.HTTP)
 				assert.Equal(t, Archive{MaxExtractedSize: 2 << 30, MaxEntries: 100000, MaxSavedEntrySize: 1 << 20}, cfg.Archive)
 			},
 		},
@@ -519,7 +519,7 @@ func TestLoad(t *testing.T) {
 				assert.Equal(t, HTTP{
 					TLS:      TLS{InsecureSkipVerify: true},
 					Proxy:    Proxy{URL: "http://proxy.local:3128", Username: "me", NoProxy: []string{".local", "10.0.0.0/8"}},
-					Download: Download{MaxAttempts: 5, Backoff: time.Second, MaxSize: 512 << 20, ConnectTimeout: 3 * time.Second, ReadTimeout: 7 * time.Second},
+					Download: Download{Retry: Retry{MaxAttempts: 5, Backoff: time.Second}, MaxSize: 512 << 20, ConnectTimeout: 3 * time.Second, ReadTimeout: 7 * time.Second},
 					Servers: map[string]Server{
 						"nexus":  {URL: "https://nexus.local/repository/", Security: Security{Type: SecurityBasic, Username: "ci", Password: "p"}},
 						"gitlab": {URL: "https://gitlab.local/api/", Security: Security{Type: SecurityRepository}},

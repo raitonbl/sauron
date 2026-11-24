@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -96,6 +97,19 @@ type Log struct {
 func (c Configuration) Engine() (Engine, bool) {
 	e, ok := c.Engines[c.EngineName]
 	return e, ok
+}
+
+// Concurrency is the most scenarios a run executes at once: the execution limit (GOMAXPROCS when not positive),
+// capped by the selected engine's.
+func (c Configuration) Concurrency() int {
+	n := c.Execution.Concurrency
+	if n <= 0 {
+		n = runtime.GOMAXPROCS(0)
+	}
+	if engine, ok := c.Engine(); ok && engine.Concurrency != nil {
+		n = min(n, *engine.Concurrency)
+	}
+	return n
 }
 
 // Public holds no token and no plugin settings, which may hold some.

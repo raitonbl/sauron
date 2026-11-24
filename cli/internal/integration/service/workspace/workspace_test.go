@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
@@ -68,7 +69,7 @@ func TestWorkspaceFetch(t *testing.T) {
 		},
 		{
 			name:     "a failure that is not retryable is not retried",
-			opts:     Options{MaxAttempts: 3},
+			opts:     Options{Retry: config.Retry{MaxAttempts: 3}},
 			fileName: "app.zip", content: "partial",
 			errs:         func(int) error { return errBoom },
 			setup:        func(files *servicemock.MockBasedFileState, dir string) { files.On("Dir").Return(dir) },
@@ -76,7 +77,7 @@ func TestWorkspaceFetch(t *testing.T) {
 		},
 		{
 			name:     "over the size limit, never retried",
-			opts:     Options{MaxAttempts: 3, MaxSize: 4},
+			opts:     Options{Retry: config.Retry{MaxAttempts: 3}, MaxSize: 4},
 			fileName: "app.zip", content: "12345",
 			setup:        func(files *servicemock.MockBasedFileState, dir string) { files.On("Dir").Return(dir) },
 			wantAttempts: 1, wantErr: ErrTooLarge, wantMsg: "workspace: fetch app.zip: attempt 1 of 3: workspace: over the size limit: more than 4 bytes",
@@ -145,43 +146,43 @@ func TestWorkspaceFetch(t *testing.T) {
 func TestWorkspaceFetchAttempts(t *testing.T) {
 	retryable := Retryable(errBoom)
 	tests := []struct {
-		name       string
-		opts       Options
-		errs       func(attempt int) error
-		cancelAt   int
-		wantDelays []time.Duration
-		wantErr    error
-		wantMsg    string
+		name      string
+		opts      Options
+		errs      func(attempt int) error
+		cancelAt  int
+		wantCalls int
+		wantErr   error
+		wantMsg   string
 	}{
 		{
-			name:       "retried with a backoff that doubles, then written from the last attempt alone",
-			opts:       Options{MaxAttempts: 3, Backoff: 2 * time.Second},
-			errs:       func(attempt int) error { return map[int]error{1: retryable, 2: retryable}[attempt] },
-			wantDelays: []time.Duration{0, 2 * time.Second, 6 * time.Second},
+			name:      "retried with a backoff that doubles, then written from the last attempt alone",
+			opts:      Options{Retry: config.Retry{MaxAttempts: 3, Backoff: 2 * time.Second}},
+			errs:      func(attempt int) error { return map[int]error{1: retryable, 2: retryable}[attempt] },
+			wantCalls: 3,
 		},
 		{
-			name:       "every attempt failed",
-			opts:       Options{MaxAttempts: 3, Backoff: time.Second},
-			errs:       func(int) error { return retryable },
-			wantDelays: []time.Duration{0, time.Second, 3 * time.Second},
-			wantErr:    ErrRetryable,
-			wantMsg:    "workspace: fetch app.zip: attempt 3 of 3: boom",
+			name:      "every attempt failed",
+			opts:      Options{Retry: config.Retry{MaxAttempts: 3, Backoff: time.Second}},
+			errs:      func(int) error { return retryable },
+			wantCalls: 3,
+			wantErr:   ErrRetryable,
+			wantMsg:   "workspace: fetch app.zip: attempt 3 of 3: boom",
 		},
 		{
-			name:       "no attempts set is one attempt",
-			errs:       func(int) error { return retryable },
-			wantDelays: []time.Duration{0},
-			wantErr:    errBoom,
-			wantMsg:    "workspace: fetch app.zip: attempt 1 of 1: boom",
+			name:      "no attempts set is one attempt",
+			errs:      func(int) error { return retryable },
+			wantCalls: 1,
+			wantErr:   errBoom,
+			wantMsg:   "workspace: fetch app.zip: attempt 1 of 1: boom",
 		},
 		{
-			name:       "the scenario's ctx ends the backoff",
-			opts:       Options{MaxAttempts: 3, Backoff: time.Minute},
-			errs:       func(int) error { return retryable },
-			cancelAt:   1,
-			wantDelays: []time.Duration{0},
-			wantErr:    context.Canceled,
-			wantMsg:    "workspace: fetch app.zip: context canceled after attempt 1: boom",
+			name:      "the scenario's ctx ends the backoff",
+			opts:      Options{Retry: config.Retry{MaxAttempts: 3, Backoff: time.Minute}},
+			errs:      func(int) error { return retryable },
+			cancelAt:  1,
+			wantCalls: 1,
+			wantErr:   context.Canceled,
+			wantMsg:   "workspace: fetch app.zip: context canceled after attempt 1: boom",
 		},
 	}
 	for _, tt := range tests {
@@ -209,7 +210,12 @@ func TestWorkspaceFetchAttempts(t *testing.T) {
 				got, err := w.Fetch(ctx, Source{Key: "key", Name: "app.zip"}, "", fetch)
 
 				// Assert
-				assert.Equal(t, tt.wantDelays, delays)
+				require.Len(t, delays, tt.wantCalls)
+				for k, b := range delayBounds(tt.opts.Backoff, tt.wantCalls) {
+					wait := delays[k+1] - delays[k]
+					assert.GreaterOrEqual(t, wait, b[0], "wait %d", k+1)
+					assert.LessOrEqual(t, wait, b[1], "wait %d", k+1)
+				}
 				if tt.wantErr != nil {
 					require.ErrorIs(t, err, tt.wantErr)
 					assert.EqualError(t, err, tt.wantMsg)

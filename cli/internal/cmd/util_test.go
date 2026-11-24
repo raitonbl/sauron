@@ -129,20 +129,26 @@ func assertOneLineError(t *testing.T, errOut string, err error, want string) {
 // The logger only reports errors, to keep the test's output readable.
 func execute(t *testing.T, c *cobra.Command, args ...string) (string, error) {
 	t.Helper()
-	out, _, err := executeWithErr(t, c, args...)
-	return out, err
+	r := executeWithErr(t, c, args...)
+	return r.out, r.err
+}
+
+// executed is what a command wrote to its output and to its error output, and its error.
+type executed struct {
+	out, errOut string
+	err         error
 }
 
 // executeWithErr is execute that also returns what the command wrote to its error output.
-func executeWithErr(t *testing.T, c *cobra.Command, args ...string) (out, errOut string, err error) {
+func executeWithErr(t *testing.T, c *cobra.Command, args ...string) executed {
 	t.Helper()
 	t.Setenv("SAURON_LOG_LEVEL", "error")
 	var stdout, stderr bytes.Buffer
 	c.SetOut(&stdout)
 	c.SetErr(&stderr)
 	c.SetArgs(args)
-	err = c.ExecuteContext(t.Context())
-	return stdout.String(), stderr.String(), err
+	err := c.ExecuteContext(t.Context())
+	return executed{out: stdout.String(), errOut: stderr.String(), err: err}
 }
 
 // newWriter returns an output that keeps what is written to it and answers err.

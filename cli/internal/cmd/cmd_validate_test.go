@@ -73,10 +73,10 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 		c.SilenceUsage = true
 
 		// Act
-		_, errOut, err := executeWithErr(t, c, "--set", "no-equals", w.book)
+		r := executeWithErr(t, c, "--set", "no-equals", w.book)
 
 		// Assert
-		assertOneLineError(t, errOut, err, `config: override "no-equals" is not key=value`)
+		assertOneLineError(t, r.errOut, r.err, `config: override "no-equals" is not key=value`)
 	})
 }
 

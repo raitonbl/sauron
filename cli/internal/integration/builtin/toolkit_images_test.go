@@ -59,6 +59,7 @@ func TestToolkitImages(t *testing.T) {
 			},
 			act:     func(ctx context.Context, tk *toolkit) error { return tk.ImageShouldExist(ctx, appImage) },
 			wantErr: watch.ErrExpired,
+			wantMsg: `image: "registry.local/app:1.0.0": service: not found: watch: expired: context deadline exceeded`,
 		},
 		{
 			name:     "no image, checked once",

@@ -36,6 +36,7 @@ func TestExpectationsUserTriggersJob(t *testing.T) {
 		variables []service.Variable
 		trigger   error
 		wantErr   error
+		wantMsg   string
 	}{
 		{name: "every member, once all wait", polls: [][]Job{nil, {{ID: 1, Name: "deploy: [linux]", Status: service.StatusPending}}, waiting}},
 		{
@@ -43,7 +44,7 @@ func TestExpectationsUserTriggersJob(t *testing.T) {
 			polls:     [][]Job{waiting},
 			variables: []service.Variable{{Name: "TARGET", Value: "staging"}},
 		},
-		{name: "the trigger fails", polls: [][]Job{waiting}, trigger: errNoProject, wantErr: errNoProject},
+		{name: "the trigger fails", polls: [][]Job{waiting}, trigger: errNoProject, wantErr: errNoProject, wantMsg: "acme: no project"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -59,6 +60,9 @@ func TestExpectationsUserTriggersJob(t *testing.T) {
 				// Assert
 				assert.Equal(t, ctx, got)
 				require.ErrorIs(t, err, tt.wantErr)
+				if tt.wantErr != nil {
+					assert.EqualError(t, err, tt.wantMsg)
+				}
 			})
 		})
 	}
@@ -72,12 +76,13 @@ func TestExpectationsUserTriggersJobRejections(t *testing.T) {
 		opts      []Option
 		variables []service.Variable
 		wantErr   error
+		wantMsg   string
 	}{
-		{name: "a source that cannot trigger", src: func(t *testing.T) Source[int64] { return newSource(t) }, wantErr: errNoTrigger},
-		{name: "variables the provider takes none of", src: func(t *testing.T) Source[int64] { return newTriggerSource(t, nil) }, opts: []Option{WithoutTriggerVariables(errApprovals)}, variables: variables, wantErr: errApprovals},
+		{name: "a source that cannot trigger", src: func(t *testing.T) Source[int64] { return newSource(t) }, wantErr: errNoTrigger, wantMsg: "acme: triggering a job is not supported"},
+		{name: "variables the provider takes none of", src: func(t *testing.T) Source[int64] { return newTriggerSource(t, nil) }, opts: []Option{WithoutTriggerVariables(errApprovals)}, variables: variables, wantErr: errApprovals, wantMsg: "acme: approvals take no variables"},
 		{name: "the job finishes first", src: func(t *testing.T) Source[int64] {
 			return newTriggerSource(t, []Job{{Name: "deploy", Status: service.StatusSucceeded}})
-		}, wantErr: service.ErrUnexpectedStatus},
+		}, wantErr: service.ErrUnexpectedStatus, wantMsg: "acme: job deploy: service: unexpected status: ended SUCCEEDED, expected WAITING"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -91,7 +96,7 @@ func TestExpectationsUserTriggersJobRejections(t *testing.T) {
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)
-				assert.ErrorContains(t, err, "acme: ")
+				assert.EqualError(t, err, tt.wantMsg)
 			})
 		})
 	}

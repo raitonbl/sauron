@@ -70,21 +70,21 @@ func TestSettingsMirror(t *testing.T) {
 		mirrors string
 		env     map[string]string
 		want    mirror
-		wantOK  bool
+		wantErr error
 		wantMsg string
 	}{
-		{name: "no mirror"},
-		{name: "a mirror of everything", mirrors: `<mirror><id>nexus</id><mirrorOf>*</mirrorOf><url>https://nexus.local/maven</url></mirror>`, want: mirror{id: "nexus", url: "https://nexus.local/maven"}, wantOK: true},
-		{name: "a mirror of central", mirrors: `<mirror><id>nexus</id><mirrorOf>central</mirrorOf><url>https://nexus.local/maven</url></mirror>`, want: mirror{id: "nexus", url: "https://nexus.local/maven"}, wantOK: true},
-		{name: "central among others", mirrors: `<mirror><id>nexus</id><mirrorOf>snapshots,central</mirrorOf><url>https://nexus.local/maven</url></mirror>`, want: mirror{id: "nexus", url: "https://nexus.local/maven"}, wantOK: true},
-		{name: "everything but central", mirrors: `<mirror><id>nexus</id><mirrorOf>*,!central</mirrorOf><url>https://nexus.local/maven</url></mirror>`},
-		{name: "another repository is ignored", mirrors: `<mirror><id>other</id><mirrorOf>snapshots</mirrorOf><url>https://other.local/maven</url></mirror>`},
+		{name: "no mirror", wantErr: errNoMirror},
+		{name: "a mirror of everything", mirrors: `<mirror><id>nexus</id><mirrorOf>*</mirrorOf><url>https://nexus.local/maven</url></mirror>`, want: mirror{id: "nexus", url: "https://nexus.local/maven"}},
+		{name: "a mirror of central", mirrors: `<mirror><id>nexus</id><mirrorOf>central</mirrorOf><url>https://nexus.local/maven</url></mirror>`, want: mirror{id: "nexus", url: "https://nexus.local/maven"}},
+		{name: "central among others", mirrors: `<mirror><id>nexus</id><mirrorOf>snapshots,central</mirrorOf><url>https://nexus.local/maven</url></mirror>`, want: mirror{id: "nexus", url: "https://nexus.local/maven"}},
+		{name: "everything but central", mirrors: `<mirror><id>nexus</id><mirrorOf>*,!central</mirrorOf><url>https://nexus.local/maven</url></mirror>`, wantErr: errNoMirror},
+		{name: "another repository is ignored", mirrors: `<mirror><id>other</id><mirrorOf>snapshots</mirrorOf><url>https://other.local/maven</url></mirror>`, wantErr: errNoMirror},
 		{
 			name:    "the first mirror that replaces central",
 			mirrors: `<mirror><id>other</id><mirrorOf>snapshots</mirrorOf><url>https://other.local</url></mirror><mirror><id>nexus</id><mirrorOf>*</mirrorOf><url>https://nexus.local/maven</url></mirror>`,
-			want:    mirror{id: "nexus", url: "https://nexus.local/maven"}, wantOK: true,
+			want:    mirror{id: "nexus", url: "https://nexus.local/maven"},
 		},
-		{name: "expands the environment", mirrors: `<mirror><id>nexus</id><mirrorOf>*</mirrorOf><url>${env.NEXUS_URL}</url></mirror>`, env: map[string]string{"NEXUS_URL": "https://nexus.local/maven"}, want: mirror{id: "nexus", url: "https://nexus.local/maven"}, wantOK: true},
+		{name: "expands the environment", mirrors: `<mirror><id>nexus</id><mirrorOf>*</mirrorOf><url>${env.NEXUS_URL}</url></mirror>`, env: map[string]string{"NEXUS_URL": "https://nexus.local/maven"}, want: mirror{id: "nexus", url: "https://nexus.local/maven"}},
 		{name: "an unset variable", mirrors: `<mirror><id>nexus</id><mirrorOf>*</mirrorOf><url>${env.NEXUS_URL}</url></mirror>`, wantMsg: "${env.NEXUS_URL} is not set"},
 	}
 	for _, tt := range tests {
@@ -97,15 +97,18 @@ func TestSettingsMirror(t *testing.T) {
 			require.NoError(t, err)
 
 			// Act
-			got, ok, err := s.mirror()
+			got, err := s.mirror()
 
 			// Assert
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
 			if tt.wantMsg != "" {
 				require.ErrorContains(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantOK, ok)
 			assert.Equal(t, tt.want, got)
 		})
 	}

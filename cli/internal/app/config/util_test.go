@@ -27,7 +27,7 @@ func writeFiles(t *testing.T, files map[string]string) string {
 func validConfiguration() Configuration {
 	retry := Retry{MaxAttempts: 1}
 	return Configuration{
-		HTTP:       HTTP{Download: Download{MaxAttempts: 1}},
+		HTTP:       HTTP{Download: Download{Retry: Retry{MaxAttempts: 1}}},
 		Execution:  Execution{Logs: Logs{MaxSize: 1}, Poll: Poll{Initial: time.Second, Max: time.Second}},
 		Archive:    Archive{MaxSavedEntrySize: 1},
 		Registries: Registries{Maven: Registry{Retry: retry}, Npm: NpmRegistry{Registry: Registry{Retry: retry}}, Container: ContainerRegistry{Provider: ProviderDocker, Retry: retry}},

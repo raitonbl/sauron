@@ -69,10 +69,11 @@ func New(cfg config.NpmRegistry, servers map[string]config.Server, dl downloader
 // Resolve is the tarball of name@version. A package or version the registry does not
 // have wraps service.ErrNotFound.
 func (r *Registry) Resolve(ctx context.Context, coordinate string) (service.Resolved, error) {
-	name, version, err := parseCoordinate(coordinate)
+	c, err := parseCoordinate(coordinate)
 	if err != nil {
 		return service.Resolved{}, err
 	}
+	name, version := c.name, c.version
 	scope, _, _ := strings.Cut(name, "/")
 	if !strings.HasPrefix(scope, "@") {
 		scope = ""
@@ -134,17 +135,20 @@ func (r *Registry) packument(ctx context.Context, scope, u string) ([]byte, erro
 	return buf.Bytes(), nil
 }
 
+// coordinate is a parsed name@version.
+type coordinate struct{ name, version string }
+
 // parseCoordinate splits name@version on the last @, and requires a semver version.
-func parseCoordinate(coordinate string) (name, version string, err error) {
-	i := strings.LastIndex(coordinate, "@")
+func parseCoordinate(raw string) (coordinate, error) {
+	i := strings.LastIndex(raw, "@")
 	if i <= 0 {
-		return "", "", fmt.Errorf("%w %q: expected name@version or @scope/name@version", errCoordinate, coordinate)
+		return coordinate{}, fmt.Errorf("%w %q: expected name@version or @scope/name@version", errCoordinate, raw)
 	}
-	name, version = coordinate[:i], coordinate[i+1:]
+	name, version := raw[:i], raw[i+1:]
 	if !nameRe.MatchString(name) || !semverRe.MatchString(version) {
-		return "", "", fmt.Errorf("%w %q: expected name@version with a semver version, never a tag or a range", errCoordinate, coordinate)
+		return coordinate{}, fmt.Errorf("%w %q: expected name@version with a semver version, never a tag or a range", errCoordinate, raw)
 	}
-	return name, version, nil
+	return coordinate{name: name, version: version}, nil
 }
 
 type dist struct {

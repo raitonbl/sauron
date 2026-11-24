@@ -110,8 +110,8 @@ func digestIn(sums, name string) (string, error) {
 	}
 	var found []string
 	for _, l := range lines {
-		if digest, file, ok := parseLine(l); ok && path.Base(file) == name && !slices.Contains(found, digest) {
-			found = append(found, digest)
+		if e, ok := parseLine(l); ok && path.Base(e.file) == name && !slices.Contains(found, e.digest) {
+			found = append(found, e.digest)
 		}
 	}
 	switch len(found) {
@@ -124,13 +124,16 @@ func digestIn(sums, name string) (string, error) {
 	}
 }
 
-// parseLine reads a sha256sum or BSD line into its lowercase digest and file name.
-func parseLine(l string) (digest, file string, ok bool) {
+// entry is a line of a checksum file: a lowercase digest and the file name it is of.
+type entry struct{ digest, file string }
+
+// parseLine reads a sha256sum or BSD line.
+func parseLine(l string) (entry, bool) {
 	if m := gnuLine.FindStringSubmatch(l); m != nil {
-		return strings.ToLower(m[1]), strings.TrimPrefix(m[2], "./"), true
+		return entry{strings.ToLower(m[1]), strings.TrimPrefix(m[2], "./")}, true
 	}
 	if m := bsdLine.FindStringSubmatch(l); m != nil {
-		return strings.ToLower(m[2]), strings.TrimPrefix(m[1], "./"), true
+		return entry{strings.ToLower(m[2]), strings.TrimPrefix(m[1], "./")}, true
 	}
-	return "", "", false
+	return entry{}, false
 }

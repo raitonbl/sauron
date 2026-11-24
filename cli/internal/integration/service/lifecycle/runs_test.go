@@ -20,7 +20,7 @@ var (
 
 func TestRunsUsingWorkflow(t *testing.T) {
 	// Arrange
-	r, _, _ := newRuns(t)
+	r := newRuns(t).runs
 	ctx := t.Context()
 	g := mustGlob(t, "release *")
 
@@ -50,7 +50,7 @@ func TestRunsUsingWorkflowSelects(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r, _, _ := newRuns(t)
+			r := newRuns(t).runs
 			use(t, r, tt.before)
 			_, err := r.UsingWorkflow(t.Context(), mustGlob(t, tt.glob))
 			require.NoError(t, err)
@@ -76,7 +76,7 @@ func use[T any](t *testing.T, r *Runs[int64, T], glob string) {
 
 func TestRunsSelectsAnyRunWithNoWorkflowNamed(t *testing.T) {
 	// Arrange
-	r, _, _ := newRuns(t)
+	r := newRuns(t).runs
 
 	// Act
 	got := r.selects("anything")
@@ -107,7 +107,8 @@ func TestRunsRequire(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r, _, s := newRuns(t)
+			fx := newRuns(t)
+			r, s := fx.runs, fx.state
 			tt.setup(t, r, s)
 
 			// Act
@@ -151,7 +152,8 @@ func TestRunsStarted(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r, f, s := newRuns(t)
+			fx := newRuns(t)
+			r, f, s := fx.runs, fx.finder, fx.state
 			use(t, r, tt.using)
 			recordGitRef(s, pushed)
 
@@ -189,7 +191,8 @@ func TestRunsCurrent(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r, f, s := newRuns(t)
+			fx := newRuns(t)
+			r, f, s := fx.runs, fx.finder, fx.state
 			use(t, r, tt.using)
 			recordGitRef(s, pushed)
 			f.On("Find", mock.Anything, pushed).Return(tt.runs, nil)
@@ -222,7 +225,8 @@ func urlOf(runs []RunCandidate[int64], id int64) string {
 
 func TestRunsWorkflowThatCannotBeRecorded(t *testing.T) {
 	// Arrange
-	r, _, s := newRuns(t)
+	fx := newRuns(t)
+	r, s := fx.runs, fx.state
 	restub(&s.Mock, "WithWorkflow", mock.Anything).Return(errSealed)
 
 	// Act
@@ -235,7 +239,8 @@ func TestRunsWorkflowThatCannotBeRecorded(t *testing.T) {
 
 func TestRunsCurrentLooksOnce(t *testing.T) {
 	// Arrange
-	r, f, s := newRuns(t)
+	fx := newRuns(t)
+	r, f, s := fx.runs, fx.finder, fx.state
 	recordGitRef(s, pushed)
 	f.On("Find", mock.Anything, pushed).Return([]RunCandidate[int64]{{ID: testRun}}, nil).Once()
 	_, err := r.Current(t.Context())
@@ -251,7 +256,8 @@ func TestRunsCurrentLooksOnce(t *testing.T) {
 
 func TestRunsCurrentFollowsANewEvent(t *testing.T) {
 	// Arrange
-	r, f, s := newRuns(t)
+	fx := newRuns(t)
+	r, f, s := fx.runs, fx.finder, fx.state
 	require.NoError(t, r.Started(1, "ci", ""))
 	next := step.GitRef{Branch: "develop", SHA: "a1b2c3d", Event: step.EventPush}
 	recordGitRef(s, next)
@@ -267,7 +273,8 @@ func TestRunsCurrentFollowsANewEvent(t *testing.T) {
 
 func TestRunsCurrentPassesTheFinderError(t *testing.T) {
 	// Arrange
-	r, f, _ := newRuns(t)
+	fx := newRuns(t)
+	r, f := fx.runs, fx.finder
 	r.Expect(pushed)
 	f.On("Find", mock.Anything, pushed).Return(nil, errFind)
 
@@ -281,7 +288,8 @@ func TestRunsCurrentPassesTheFinderError(t *testing.T) {
 
 func TestRunsWithoutAFinderIgnoresGitEvents(t *testing.T) {
 	// Arrange
-	r, _, s := newRecorded(t)
+	fx := newRecorded(t)
+	r, s := fx.runs, fx.state
 	recordGitRef(s, pushed)
 
 	// Act
@@ -293,7 +301,8 @@ func TestRunsWithoutAFinderIgnoresGitEvents(t *testing.T) {
 
 func TestRunsWithoutAFinderKeepsTheStartedRun(t *testing.T) {
 	// Arrange
-	r, rec, s := newRecorded(t)
+	fx := newRecorded(t)
+	r, rec, s := fx.runs, fx.recorder, fx.state
 	require.NoError(t, r.Started("build-x7k2p", "build", ""))
 	recordGitRef(s, pushed)
 
@@ -308,7 +317,7 @@ func TestRunsWithoutAFinderKeepsTheStartedRun(t *testing.T) {
 
 func TestRunsWithoutAFinderCannotExpectARun(t *testing.T) {
 	// Arrange
-	r, _, _ := newRecorded(t)
+	r := newRecorded(t).runs
 	r.Expect(NoSearch{})
 
 	// Act
@@ -335,7 +344,7 @@ func TestRunsOne(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r, _, _ := newRuns(t)
+			r := newRuns(t).runs
 			use(t, r, tt.using)
 
 			// Act

@@ -3,6 +3,7 @@ package gitlab
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -112,27 +113,30 @@ func pipelineOf(t *testing.T, api *CI) int64 {
 // expectJobs makes each listing of testPipeline's jobs return the next poll, then the
 // last one again.
 func expectJobs(tc *gltest.TestClient, polls ...[]*gl.Job) {
-	n := 0
-	tc.MockJobs.EXPECT().
-		ListPipelineJobs(testProject.ID, testPipeline, gomock.Any(), gomock.Any()).
-		DoAndReturn(func(any, int64, *gl.ListJobsOptions, ...gl.RequestOptionFunc) ([]*gl.Job, *gl.Response, error) {
-			jobs := polls[min(n, len(polls)-1)]
-			n++
-			return jobs, &gl.Response{}, nil
-		}).
-		AnyTimes()
+	for i, jobs := range polls {
+		tc.MockJobs.EXPECT().
+			ListPipelineJobs(testProject.ID, testPipeline, gomock.Any(), gomock.Any()).
+			Return(jobs, &gl.Response{}, nil).
+			MaxTimes(servings(i, len(polls)))
+	}
+}
+
+// servings is how many calls poll i of n answers. gomock serves expectations in the
+// order they were declared, so every poll but the last answers once.
+func servings(i, n int) int {
+	if i < n-1 {
+		return 1
+	}
+	return math.MaxInt32
 }
 
 // expectPipeline makes each read of testPipeline return the next poll, then the last
 // one again.
 func expectPipeline(tc *gltest.TestClient, polls ...*gl.Pipeline) {
-	n := 0
-	tc.MockPipelines.EXPECT().
-		GetPipeline(testProject.ID, testPipeline, gomock.Any()).
-		DoAndReturn(func(any, int64, ...gl.RequestOptionFunc) (*gl.Pipeline, *gl.Response, error) {
-			p := polls[min(n, len(polls)-1)]
-			n++
-			return p, &gl.Response{}, nil
-		}).
-		AnyTimes()
+	for i, p := range polls {
+		tc.MockPipelines.EXPECT().
+			GetPipeline(testProject.ID, testPipeline, gomock.Any()).
+			Return(p, &gl.Response{}, nil).
+			MaxTimes(servings(i, len(polls)))
+	}
 }

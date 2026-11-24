@@ -35,12 +35,11 @@ func TestParseCoordinate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			name, version, err := parseCoordinate(tt.coordinate)
+			got, err := parseCoordinate(tt.coordinate)
 
 			// Assert
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantName, name)
-			assert.Equal(t, tt.wantVersion, version)
+			assert.Equal(t, coordinate{name: tt.wantName, version: tt.wantVersion}, got)
 		})
 	}
 }
@@ -63,7 +62,7 @@ func TestParseCoordinateRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			_, _, err := parseCoordinate(tt.coordinate)
+			_, err := parseCoordinate(tt.coordinate)
 
 			// Assert
 			require.ErrorIs(t, err, errCoordinate)

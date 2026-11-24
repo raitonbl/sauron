@@ -261,6 +261,11 @@ func TestMavenRepository(t *testing.T) {
 			wantMsg:  "encrypted password",
 		},
 		{name: "a settings file that is not XML", settings: "<settings>", wantMsg: "http: maven settings file"},
+		{
+			name:     "a mirror of Maven Central without an id or a url",
+			settings: `<settings><mirrors><mirror><mirrorOf>*</mirrorOf></mirror></mirrors></settings>`,
+			wantMsg:  `<mirror> "": http: "": not an absolute http or https URL`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

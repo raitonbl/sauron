@@ -103,7 +103,7 @@ func (x Expectations[ID]) wrap(err error) error {
 // await watches what read reads of the run the locator locates until c, given the run
 // and what was read, is done or fails. It keeps waiting while the run has not
 // appeared.
-func await[ID comparable, T any](ctx context.Context, x Expectations[ID], read func(context.Context, ID) (T, error), c func(ID, T) (string, bool, error)) error {
+func await[ID comparable, T any](ctx context.Context, x Expectations[ID], read func(context.Context, ID) (T, error), c func(ID, T) error) error {
 	if err := x.locator.Require(); err != nil {
 		return err
 	}
@@ -117,23 +117,26 @@ func await[ID comparable, T any](ctx context.Context, x Expectations[ID], read f
 		run = id
 		return read(ctx, id)
 	}
-	return x.wrap(watch.Await(ctx, probe, func(v T) (string, bool, error) { return c(run, v) }, x.opts.poll...))
+	return x.wrap(watch.Await(ctx, probe, func(v T) error { return c(run, v) }, x.opts.poll...))
 }
 
 func (x Expectations[ID]) WorkflowStatusShouldBe(ctx context.Context, want service.Status) error {
 	if err := x.supports(want); err != nil {
 		return err
 	}
-	return await(ctx, x, x.src.Run, func(_ ID, r Run) (string, bool, error) {
+	return await(ctx, x, x.src.Run, func(_ ID, r Run) error {
 		got, err := r.state()
 		if err != nil {
-			return "", false, err
+			return err
 		}
 		done, err := service.Reached(got, want)
 		if err != nil {
-			return "", false, fmt.Errorf("expect: workflow: %w", err)
+			return fmt.Errorf("expect: workflow: %w", err)
 		}
-		return "the workflow is " + string(got), done, nil
+		if !done {
+			return watch.NotYet("the workflow is " + string(got))
+		}
+		return nil
 	})
 }
 
@@ -155,19 +158,19 @@ func (x Expectations[ID]) workflowShouldTake(ctx context.Context, limit time.Dur
 
 // awaitFinished waits until the workflow has finished, then applies c to the run.
 func (x Expectations[ID]) awaitFinished(ctx context.Context, c func(ID, Run) error) error {
-	return await(ctx, x, x.src.Run, func(run ID, r Run) (string, bool, error) {
+	return await(ctx, x, x.src.Run, func(run ID, r Run) error {
 		st, err := r.state()
 		if err != nil {
-			return "", false, err
+			return err
 		}
 		done, err := service.Finished(st)
 		if err != nil {
-			return "", false, fmt.Errorf("expect: workflow: %w", err)
+			return fmt.Errorf("expect: workflow: %w", err)
 		}
 		if !done {
-			return "the workflow is " + string(st), false, nil
+			return watch.NotYet("the workflow is " + string(st))
 		}
-		return "", true, c(run, r)
+		return c(run, r)
 	})
 }
 
@@ -184,11 +187,11 @@ func (x Expectations[ID]) workflowShouldBeTriggered(ctx context.Context, want bo
 	if err := x.locator.Require(); err != nil {
 		return err
 	}
-	err := watch.Await(ctx, x.locator.Current, func(id ID) (string, bool, error) {
+	err := watch.Await(ctx, x.locator.Current, func(id ID) error {
 		if !want {
-			return "", false, fmt.Errorf("%w: run %v was triggered", ErrNotMet, id)
+			return fmt.Errorf("%w: run %v was triggered", ErrNotMet, id)
 		}
-		return "", true, nil
+		return nil
 	}, x.opts.poll...)
 	if err == nil || !want && errors.Is(err, watch.ErrExpired) {
 		return nil
@@ -215,24 +218,24 @@ func (x Expectations[ID]) jobsShouldBe(ctx context.Context, rows []service.JobRo
 			return err
 		}
 	}
-	return x.awaitJobs(ctx, readsStart(rows), func(_ ID, jobs []Job) (string, bool, error) {
+	return x.awaitJobs(ctx, readsStart(rows), func(_ ID, jobs []Job) error {
 		return checkJobRows(rows, jobs, x.src.Match, exactly)
 	})
 }
 
-func (x Expectations[ID]) awaitJobs(ctx context.Context, withStart bool, c func(ID, []Job) (string, bool, error)) error {
+func (x Expectations[ID]) awaitJobs(ctx context.Context, withStart bool, c func(ID, []Job) error) error {
 	read := func(ctx context.Context, run ID) ([]Job, error) { return x.src.Jobs(ctx, run, withStart) }
 	return await(ctx, x, read, c)
 }
 
 // AwaitJobs watches the jobs ref names until c, given the run and those jobs, is done
-// or fails. It keeps waiting while the workflow has not appeared or no job matches
-// ref. Providers use it for their own job sentences.
-func (x Expectations[ID]) AwaitJobs(ctx context.Context, ref string, c func(ID, []Job) (string, bool, error)) error {
-	return x.awaitJobs(ctx, false, func(run ID, jobs []Job) (string, bool, error) {
+// or fails. It keeps waiting while the workflow has not appeared, no job matches ref,
+// or c's error is ErrNotYet. Providers use it for their own job sentences.
+func (x Expectations[ID]) AwaitJobs(ctx context.Context, ref string, c func(ID, []Job) error) error {
+	return x.awaitJobs(ctx, false, func(run ID, jobs []Job) error {
 		named := selectJobs(jobs, ref, x.src.Match)
 		if len(named) == 0 {
-			return fmt.Sprintf("no job %q yet", ref), false, nil
+			return watch.NotYet(fmt.Sprintf("no job %q yet", ref))
 		}
 		return c(run, named)
 	})
@@ -242,26 +245,26 @@ func (x Expectations[ID]) AwaitJobs(ctx context.Context, ref string, c func(ID, 
 // jobs. Providers use it for the sentences that read what a job produced, since a job
 // uploads it at its end.
 func (x Expectations[ID]) AwaitFinishedJobs(ctx context.Context, ref string, c func(ID, []Job) error) error {
-	return x.AwaitJobs(ctx, ref, func(run ID, jobs []Job) (string, bool, error) {
-		if pending, done, err := AllFinished(jobs); err != nil || !done {
-			return pending, false, err
+	return x.AwaitJobs(ctx, ref, func(run ID, jobs []Job) error {
+		if err := AllFinished(jobs); err != nil {
+			return err
 		}
-		return "", true, c(run, jobs)
+		return c(run, jobs)
 	})
 }
 
 func (x Expectations[ID]) JobShouldExist(ctx context.Context, job string) error {
-	return x.AwaitJobs(ctx, job, func(ID, []Job) (string, bool, error) { return "", true, nil })
+	return x.AwaitJobs(ctx, job, func(ID, []Job) error { return nil })
 }
 
 // A provider creates a workflow's jobs with it, so once the workflow is found it looks once
 // instead of waiting for the timeout.
 func (x Expectations[ID]) NoJobShouldExist(ctx context.Context, job string) error {
-	return x.awaitJobs(ctx, false, func(_ ID, jobs []Job) (string, bool, error) {
+	return x.awaitJobs(ctx, false, func(_ ID, jobs []Job) error {
 		if named := selectJobs(jobs, job, x.src.Match); len(named) > 0 {
-			return "", false, fmt.Errorf("%w: job %q exists", ErrNotMet, named[0].Name)
+			return fmt.Errorf("%w: job %q exists", ErrNotMet, named[0].Name)
 		}
-		return "", true, nil
+		return nil
 	})
 }
 
@@ -270,7 +273,7 @@ func (x Expectations[ID]) JobStatusShouldBe(ctx context.Context, job string, wan
 	if err := x.supports(want); err != nil {
 		return err
 	}
-	return x.AwaitJobs(ctx, job, func(_ ID, jobs []Job) (string, bool, error) {
+	return x.AwaitJobs(ctx, job, func(_ ID, jobs []Job) error {
 		return allJobs(jobs, reached(want))
 	})
 }

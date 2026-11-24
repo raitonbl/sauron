@@ -44,9 +44,9 @@ func WithInterval(initial, max time.Duration) Option {
 	}
 }
 
-// Probe looks at the watched thing once. done ends the watch with v; a non-nil error
-// ends it at once.
-type Probe[T any] func(ctx context.Context) (v T, done bool, err error)
+// Probe looks at the watched thing once. A nil error ends the watch with v, an error
+// that is ErrNotYet keeps it waiting, and any other error ends it at once.
+type Probe[T any] func(ctx context.Context) (T, error)
 
 // Until calls probe at once, then after each interval, until probe is done or fails,
 // or ctx ends. The interval is fixed unless WithInterval is given.
@@ -66,15 +66,12 @@ func Until[T any](ctx context.Context, probe Probe[T], opts ...Option) (T, error
 	}
 	wait := s.initial
 	for {
-		v, done, err := probe(ctx)
+		v, err := probe(ctx)
 		if ctx.Err() != nil {
 			return last, ended(ctx)
 		}
-		if err != nil {
+		if !errors.Is(err, ErrNotYet) {
 			return v, err
-		}
-		if done {
-			return v, nil
 		}
 		last = v
 		select {

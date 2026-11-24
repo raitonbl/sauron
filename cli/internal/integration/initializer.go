@@ -19,10 +19,10 @@ func newInitializer(
 	logger *zap.Logger, catalog Catalog, driver builtin.DriverFactory,
 	toolkitFactory builtin.ToolkitFactory, rc runtime.RunContext, cfg config.Configuration,
 ) Initializer {
-	return func(f Feature, sc *godog.ScenarioContext) {
+	return func(dir FeatureDir, sc *godog.ScenarioContext) {
 		shared := runtime.NewState()
 		// Registered first, so the scenario has its folder before any other hook runs.
-		sc.Before(makeDir(f, shared))
+		sc.Before(makeDir(dir, shared))
 		b := runtime.NewBinder(
 			runtime.NewResolver(shared, rc),
 			append(decoders(), runtime.WithStepScope(shared.Open, shared.Seal))...,
@@ -45,12 +45,16 @@ func newInitializer(
 }
 
 func downloads(d config.Download) workspace.Options {
-	return workspace.Options{MaxAttempts: d.MaxAttempts, Backoff: d.Backoff, MaxSize: int64(d.MaxSize)}
+	return workspace.Options{Retry: d.Retry, MaxSize: int64(d.MaxSize)}
 }
 
-func makeDir(f Feature, shared *runtime.State) godog.BeforeScenarioHook {
-	return func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
-		dir, err := os.MkdirTemp(f.Dir, "scenario-*")
+func makeDir(featureDir FeatureDir, shared *runtime.State) godog.BeforeScenarioHook {
+	return func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
+		parent, err := featureDir(p.Uri)
+		if err != nil {
+			return ctx, fmt.Errorf("integration: scenario dir: %w", err)
+		}
+		dir, err := os.MkdirTemp(parent, "scenario-*")
 		if err != nil {
 			return ctx, fmt.Errorf("integration: scenario dir: %w", err)
 		}

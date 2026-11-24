@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"runtime"
 	"testing"
 	"time"
 
@@ -212,6 +213,36 @@ func TestArchiveValidate(t *testing.T) {
 				return
 			}
 			assert.EqualError(t, err, tt.wantMsg)
+		})
+	}
+}
+
+func TestConfigurationConcurrency(t *testing.T) {
+	procs := runtime.GOMAXPROCS(0)
+	tests := []struct {
+		name string
+		cfg  Configuration
+		want int
+	}{
+		{name: "none set means GOMAXPROCS", cfg: Configuration{}, want: procs},
+		{name: "negative means GOMAXPROCS", cfg: Configuration{Execution: Execution{Concurrency: -1}}, want: procs},
+		{name: "the execution limit", cfg: Configuration{Execution: Execution{Concurrency: 3}}, want: 3},
+		{name: "an unset engine adds no cap", cfg: Configuration{Execution: Execution{Concurrency: 3}, EngineName: "ci", Engines: map[string]Engine{"ci": {}}}, want: 3},
+		{name: "a lower engine wins", cfg: Configuration{Execution: Execution{Concurrency: 3}, EngineName: "ci", Engines: map[string]Engine{"ci": {Concurrency: new(2)}}}, want: 2},
+		{name: "a higher engine does not raise", cfg: Configuration{Execution: Execution{Concurrency: 3}, EngineName: "ci", Engines: map[string]Engine{"ci": {Concurrency: new(9)}}}, want: 3},
+		{name: "an engine caps GOMAXPROCS", cfg: Configuration{EngineName: "ci", Engines: map[string]Engine{"ci": {Concurrency: new(1)}}}, want: 1},
+		{name: "another engine is ignored", cfg: Configuration{Execution: Execution{Concurrency: 3}, EngineName: "ci", Engines: map[string]Engine{"other": {Concurrency: new(1)}}}, want: 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			cfg := tt.cfg
+
+			// Act
+			got := cfg.Concurrency()
+
+			// Assert
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

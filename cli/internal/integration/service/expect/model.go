@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
 )
 
 type Run struct {
@@ -53,13 +54,20 @@ func (j Job) state() (service.Status, error) {
 	return j.Status, nil
 }
 
+// JobRef is a job reference: a plain name, or Member with the Values of one member of
+// the matrix job Name.
+type JobRef struct {
+	Name, Values string
+	Member       bool
+}
+
 // ParseJobRef reads "name[values]", which names one member of a matrix job. Any other
 // reference, a malformed one included, is a plain name.
-func ParseJobRef(ref string) (name, values string, member bool) {
+func ParseJobRef(ref string) JobRef {
 	if i := strings.IndexByte(ref, '['); i > 0 && strings.HasSuffix(ref, "]") {
-		return ref[:i], ref[i+1 : len(ref)-1], true
+		return JobRef{Name: ref[:i], Values: ref[i+1 : len(ref)-1], Member: true}
 	}
-	return ref, "", false
+	return JobRef{Name: ref}
 }
 
 // matcher reports whether a job reference names the job called name. Each provider
@@ -76,27 +84,27 @@ func selectJobs(jobs []Job, ref string, match matcher) []Job {
 	return out
 }
 
-func AllFinished(jobs []Job) (string, bool, error) {
+func AllFinished(jobs []Job) error {
 	return allJobs(jobs, service.Finished)
 }
 
-// allJobs reports done once done holds for the status of every job, and the first job it
-// does not hold for until then.
-func allJobs(jobs []Job, done func(service.Status) (bool, error)) (string, bool, error) {
+// allJobs is nil once done holds for the status of every job, and an ErrNotYet error
+// naming the first job it does not hold for until then.
+func allJobs(jobs []Job, done func(service.Status) (bool, error)) error {
 	for _, j := range jobs {
 		st, err := j.state()
 		if err != nil {
-			return "", false, err
+			return err
 		}
 		ok, err := done(st)
 		if err != nil {
-			return "", false, fmt.Errorf("job %s: %w", j.Name, err)
+			return fmt.Errorf("job %s: %w", j.Name, err)
 		}
 		if !ok {
-			return fmt.Sprintf("job %q is %s", j.Name, st), false, nil
+			return watch.NotYet(fmt.Sprintf("job %q is %s", j.Name, st))
 		}
 	}
-	return "", true, nil
+	return nil
 }
 
 func reached(want service.Status) func(service.Status) (bool, error) {

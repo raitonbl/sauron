@@ -42,7 +42,7 @@ func httpDir(t *testing.T) string {
 }
 
 func TestHTTPValidate(t *testing.T) {
-	valid := HTTP{Download: Download{MaxAttempts: 1}}
+	valid := HTTP{Download: Download{Retry: Retry{MaxAttempts: 1}}}
 	with := func(change func(*HTTP)) HTTP {
 		h := valid
 		change(&h)

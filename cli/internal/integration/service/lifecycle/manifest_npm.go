@@ -18,6 +18,7 @@ var (
 
 	errNotAnObject = errors.New("not a JSON object")
 	errNotAString  = errors.New("not a string")
+	errNoKey       = errors.New("no such key")
 )
 
 // npmVersion sets the top-level "version" of a package.json.
@@ -49,52 +50,61 @@ func npmLockfileEditor(name string) manifestEditor {
 
 // versionSpans returns where the string at each of the member paths sits in the JSON
 // object content, quotes included, skipping a path the object lacks.
-func versionSpans(content []byte, name string, paths ...[]string) ([][2]int64, error) {
+func versionSpans(content []byte, name string, paths ...[]string) ([]span, error) {
 	if !json.Valid(content) {
 		return nil, fmt.Errorf("%w: %s is not JSON", errInvalidManifest, name)
 	}
-	var spans [][2]int64
+	var spans []span
 	for _, keys := range paths {
-		start, end, found, err := stringSpan(content, keys)
-		if err != nil {
+		s, err := stringSpan(content, keys)
+		switch {
+		case errors.Is(err, errNoKey):
+		case err != nil:
 			return nil, fmt.Errorf("%w: %s: %q: %w", errInvalidManifest, name, keys, err)
-		}
-		if found {
-			spans = append(spans, [2]int64{start, end})
+		default:
+			spans = append(spans, s)
 		}
 	}
 	return spans, nil
 }
 
 // setVersions replaces each span of content with version, leaving every other byte unchanged.
-func setVersions(content []byte, version string, spans [][2]int64) []byte {
+func setVersions(content []byte, version string, spans []span) []byte {
 	quoted, _ := json.Marshal(version) //nolint:errchkjson // a string always marshals
-	slices.SortFunc(spans, func(a, b [2]int64) int { return int(b[0] - a[0]) })
+	slices.SortFunc(spans, func(a, b span) int { return int(b.start - a.start) })
 	for _, s := range spans {
-		content = splice(content, s[0], s[1], quoted)
+		content = splice(content, s.start, s.end, quoted)
 	}
 	return content
 }
 
+// span is where a string sits in a JSON document, quotes included.
+type span struct{ start, end int64 }
+
 // stringSpan returns where the string at keys, nested in the JSON object content, sits,
-// quotes included, and whether it is there.
-func stringSpan(content []byte, keys []string) (start, end int64, found bool, err error) {
+// or errNoKey when it is not there.
+func stringSpan(content []byte, keys []string) (span, error) {
+	var start int64
 	dec := json.NewDecoder(bytes.NewReader(content))
 	for _, key := range keys {
-		if found, err = enterMember(dec, key); !found || err != nil {
-			return 0, 0, false, err
+		found, err := enterMember(dec, key)
+		if err != nil {
+			return span{}, err
+		}
+		if !found {
+			return span{}, errNoKey
 		}
 		start = dec.InputOffset()
 	}
 	v, err := dec.Token()
 	if err != nil {
-		return 0, 0, false, err //nolint:wrapcheck // wrapped by the caller
+		return span{}, err //nolint:wrapcheck // wrapped by the caller
 	}
 	if _, ok := v.(string); !ok {
-		return 0, 0, false, errNotAString
+		return span{}, errNotAString
 	}
-	end = dec.InputOffset()
-	return start + int64(bytes.IndexByte(content[start:end], '"')), end, true, nil
+	end := dec.InputOffset()
+	return span{start + int64(bytes.IndexByte(content[start:end], '"')), end}, nil
 }
 
 // enterMember reads the key of the object the decoder is at, up to the one called want,

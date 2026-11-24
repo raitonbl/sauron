@@ -5,11 +5,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/cucumber/godog"
+	messages "github.com/cucumber/messages/go/v34"
+	"github.com/failsafe-go/failsafe-go/bulkhead"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -17,6 +20,19 @@ import (
 
 	"github.com/delfimarime/sauron/cli/internal/integration"
 )
+
+// suiteOf is a suite of features, without logs or a timeout, that runs one scenario at a
+// time, each taking a slot of its own.
+func suiteOf(t *testing.T, features ...Feature) suite {
+	t.Helper()
+	return suite{Features: features, Root: t.TempDir(), Logs: discardLogs{}, Concurrency: 1, Slot: newScenarioSlot(bulkhead.New[any](1))}
+}
+
+// only keeps of f the scenarios named names.
+func only(f Feature, names ...string) Feature {
+	f.Pickles = slices.DeleteFunc(slices.Clone(f.Pickles), func(p *messages.Pickle) bool { return !slices.Contains(names, p.Name) })
+	return f
+}
 
 // write is one expected write to a log and the error it answers.
 type write struct {
@@ -274,7 +290,7 @@ func TestExecute(t *testing.T) {
 			want: []want{undefinedA},
 		},
 		{
-			name:    "a scenario godog did not run fails the batch",
+			name:    "a scenario godog did not run fails the suite",
 			feature: unrun,
 			wantMsg: "executor: godog ran 1 of 2 scenarios",
 		},
@@ -287,10 +303,11 @@ func TestExecute(t *testing.T) {
 				tt.setup(t, logs, hooks)
 			}
 			allow(logs, hooks)
-			b := batch{Feature: tt.feature, Root: t.TempDir(), Logs: logs, Timeout: tt.timeout}
+			s := suiteOf(t, tt.feature)
+			s.Logs, s.Timeout = logs, tt.timeout
 
 			// Act
-			report, err := newExecutor(zap.NewNop(), hooks.Initialize).Execute(t.Context(), b)
+			report, err := newExecutor(zap.NewNop(), hooks.Initialize).Execute(t.Context(), s)
 
 			// Assert
 			logs.AssertExpectations(t)
@@ -319,7 +336,9 @@ func TestExecuteCancelledBeforeStart(t *testing.T) {
 	allow(logs, hooks)
 
 	// Act
-	report, err := newExecutor(zap.NewNop(), hooks.Initialize).Execute(ctx, batch{Feature: a, Root: t.TempDir(), Logs: logs})
+	s := suiteOf(t, a)
+	s.Logs = logs
+	report, err := newExecutor(zap.NewNop(), hooks.Initialize).Execute(ctx, s)
 
 	// Assert
 	require.NoError(t, err)
@@ -348,7 +367,9 @@ func TestExecuteCancelledWhileRunning(t *testing.T) {
 	allow(logs, hooks)
 
 	// Act
-	report, err := newExecutor(zap.NewNop(), hooks.Initialize).Execute(ctx, batch{Feature: feature, Root: t.TempDir(), Logs: logs})
+	s := suiteOf(t, feature)
+	s.Logs = logs
+	report, err := newExecutor(zap.NewNop(), hooks.Initialize).Execute(ctx, s)
 
 	// Assert
 	require.NoError(t, err)
@@ -366,7 +387,7 @@ func TestExecuteDiscardLogs(t *testing.T) {
 	allow(&MockBasedLogs{}, hooks)
 
 	// Act
-	report, err := newExecutor(zap.NewNop(), hooks.Initialize).Execute(t.Context(), batch{Feature: feature, Root: t.TempDir(), Logs: discardLogs{}})
+	report, err := newExecutor(zap.NewNop(), hooks.Initialize).Execute(t.Context(), suiteOf(t, feature))
 
 	// Assert
 	require.NoError(t, err)
@@ -375,55 +396,154 @@ func TestExecuteDiscardLogs(t *testing.T) {
 	assert.ErrorIs(t, report.Scenarios[1].Err, errNoSteps)
 }
 
+// TestExecuteSuite runs suites of several feature files, as the execution service builds them.
+func TestExecuteSuite(t *testing.T) {
+	a := newFeature(t, "a.feature", "Feature: a\n  Scenario: two\n    Given b\n  Scenario: empty\n")
+	b := newFeature(t, "b.feature", "Feature: b\n  Scenario: one\n    Given a\n  Scenario: none\n")
+	grouped := newFeature(t, "g.feature", "Feature: g\n  @sauron_group_g\n  Scenario: three\n    Given c\n  Scenario: four\n    Given d\n")
+	tests := []struct {
+		name      string
+		features  []Feature
+		tags      string
+		want      []want
+		wantPaths []string
+	}{
+		{
+			name:     "the scenarios of every feature file, by file, each in the order written",
+			features: []Feature{a, b},
+			want: []want{
+				{name: "two", outcome: OutcomeErrored, errs: []error{ErrNotImplemented}},
+				{name: "empty", outcome: OutcomeErrored, errs: []error{errNoSteps}},
+				{name: "one", outcome: OutcomeErrored, errs: []error{ErrNotImplemented}},
+				{name: "none", outcome: OutcomeErrored, errs: []error{errNoSteps}},
+			},
+			wantPaths: []string{a.Source.Path, a.Source.Path, b.Source.Path, b.Source.Path},
+		},
+		{
+			name:      "the tag filter keeps the suite's scenarios",
+			features:  []Feature{only(grouped, "three")},
+			tags:      "@sauron_group_g",
+			want:      []want{{name: "three", outcome: OutcomeErrored, errs: []error{ErrNotImplemented}}},
+			wantPaths: []string{grouped.Source.Path},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			hooks := &MockBasedInitializer{}
+			allow(&MockBasedLogs{}, hooks)
+			s := suiteOf(t, tt.features...)
+			s.Tags = tt.tags
+
+			// Act
+			report, err := newExecutor(zap.NewNop(), hooks.Initialize).Execute(t.Context(), s)
+
+			// Assert
+			require.NoError(t, err)
+			require.Len(t, report.Scenarios, len(tt.want))
+			paths := make([]string, 0, len(report.Scenarios))
+			for i, w := range tt.want {
+				w.assert(t, report.Scenarios[i])
+				paths = append(paths, report.Scenarios[i].Scenario.Source.Path)
+			}
+			assert.Equal(t, tt.wantPaths, paths, "each result carries its own feature file")
+		})
+	}
+}
+
 func TestExecuteFeatureDir(t *testing.T) {
-	feature := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n")
+	a := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n")
+	b := newFeature(t, "b.feature", "Feature: b\n  Scenario: three\n    Given c\n")
+
+	t.Run("each feature file of a suite gets one folder, made on first use and removed after", func(t *testing.T) {
+		// Arrange
+		s := suiteOf(t, a, b)
+		dirs := map[string][]string{}
+		initializer := func(dir integration.FeatureDir, sc *godog.ScenarioContext) {
+			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
+				got, err := dir(p.Uri)
+				require.NoError(t, err)
+				assert.DirExists(t, got)
+				dirs[p.Uri] = append(dirs[p.Uri], got)
+				return ctx, nil
+			})
+		}
+
+		// Act
+		_, err := newExecutor(zap.NewNop(), initializer).Execute(t.Context(), s)
+
+		// Assert
+		require.NoError(t, err)
+		require.Len(t, dirs[a.Source.Path], 2)
+		assert.Equal(t, dirs[a.Source.Path][0], dirs[a.Source.Path][1], "the scenarios of one file share its folder")
+		require.Len(t, dirs[b.Source.Path], 1)
+		for path, got := range dirs {
+			assert.Equal(t, s.Root, filepath.Dir(got[0]))
+			assert.True(t, strings.HasPrefix(filepath.Base(got[0]), featureName(path)+"-"), "%s is named after %s", got[0], path)
+			assert.NoDirExists(t, got[0])
+		}
+	})
 
 	t.Run("each attempt at a feature file gets a folder of its own", func(t *testing.T) {
 		// Arrange
-		root := t.TempDir()
+		s := suiteOf(t, b)
 		var dirs []string
-		initializer := func(f integration.Feature, _ *godog.ScenarioContext) { dirs = append(dirs, f.Dir) }
+		initializer := func(dir integration.FeatureDir, sc *godog.ScenarioContext) {
+			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
+				got, err := dir(p.Uri)
+				dirs = append(dirs, got)
+				return ctx, err
+			})
+		}
 		exec := newExecutor(zap.NewNop(), initializer)
 
 		// Act
 		for range 2 {
-			_, err := exec.Execute(t.Context(), batch{Feature: feature, Root: root, Logs: discardLogs{}})
+			_, err := exec.Execute(t.Context(), s)
 			require.NoError(t, err)
 		}
 
 		// Assert
 		require.Len(t, dirs, 2)
 		assert.NotEqual(t, dirs[0], dirs[1])
-		for _, dir := range dirs {
-			assert.Equal(t, root, filepath.Dir(dir))
-			assert.True(t, strings.HasPrefix(filepath.Base(dir), "a-"), dir)
-			assert.NoDirExists(t, dir)
-		}
 	})
 
-	t.Run("a folder that cannot be made fails the batch before any scenario", func(t *testing.T) {
+	t.Run("a folder that cannot be made errors the scenario that asks for it", func(t *testing.T) {
 		// Arrange
-		called := false
-		initializer := func(integration.Feature, *godog.ScenarioContext) { called = true }
+		s := suiteOf(t, b)
+		s.Root = filepath.Join(t.TempDir(), "missing")
+		initializer := func(dir integration.FeatureDir, sc *godog.ScenarioContext) {
+			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
+				_, err := dir(p.Uri)
+				return ctx, err
+			})
+		}
 
 		// Act
-		_, err := newExecutor(zap.NewNop(), initializer).Execute(t.Context(), batch{Feature: feature, Root: filepath.Join(t.TempDir(), "missing")})
+		report, err := newExecutor(zap.NewNop(), initializer).Execute(t.Context(), s)
 
 		// Assert
-		require.ErrorContains(t, err, "executor: feature dir")
-		assert.False(t, called)
+		require.NoError(t, err)
+		require.Len(t, report.Scenarios, 1)
+		want{name: "three", outcome: OutcomeErrored, errs: []error{errSetup}, contains: []string{"executor: feature dir"}}.assert(t, report.Scenarios[0])
 	})
 
-	t.Run("a folder that cannot be removed fails the batch", func(t *testing.T) {
+	t.Run("a folder that cannot be removed fails the suite", func(t *testing.T) {
 		// Arrange
 		requireLockable(t)
-		root := t.TempDir()
 		var locked string
 		t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
-		initializer := func(f integration.Feature, _ *godog.ScenarioContext) { locked, _ = lock(f.Dir) }
+		initializer := func(dir integration.FeatureDir, sc *godog.ScenarioContext) {
+			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
+				got, err := dir(p.Uri)
+				require.NoError(t, err)
+				locked, err = lock(got)
+				return ctx, err
+			})
+		}
 
 		// Act
-		_, err := newExecutor(zap.NewNop(), initializer).Execute(t.Context(), batch{Feature: feature, Root: root, Logs: discardLogs{}})
+		_, err := newExecutor(zap.NewNop(), initializer).Execute(t.Context(), suiteOf(t, b))
 
 		// Assert
 		require.ErrorContains(t, err, "executor: remove feature dir")

@@ -35,12 +35,19 @@ func single(t *testing.T, placeholder string) Declaration {
 	return declare(t, placeholder, builtinTypes(t))
 }
 
+// bound is the regular expression of a declaration and the step function the binder gave godog.
+type bound struct {
+	regexp string
+	step   any
+	err    error
+}
+
 // bind is the regular expression of declaration and the step function b gives godog for fn.
-func bind(t *testing.T, b *Binder, declaration string, fn any) (string, any, error) {
+func bind(t *testing.T, b *Binder, declaration string, fn any) bound {
 	t.Helper()
 	d := declare(t, declaration, builtinTypes(t))
 	step, err := b.StepFunc(d, Method(fn))
-	return d.Regexp, step, err
+	return bound{regexp: d.Regexp, step: step, err: err}
 }
 
 func resolver(values map[string]string) Resolver {

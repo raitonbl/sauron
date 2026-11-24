@@ -25,11 +25,13 @@ func passing() *integrationmock.MockBasedCatalog {
 
 func TestValidateUseCaseExecute(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
-		"smoke/ok.feature":     "Feature: x\n  Scenario: y\n    Given a\n",
-		"smoke/broken.feature": "Feature: x\n  Scenario: y\n    Given a\n    this line is not a step\n",
+		"smoke/ok.feature":       "Feature: x\n  Scenario: y\n    Given a\n",
+		"smoke/conflict.feature": "@sauron_group_a\nFeature: x\n  @sauron_group_b\n  Scenario: y\n    Given a\n",
+		"smoke/broken.feature":   "Feature: x\n  Scenario: y\n    Given a\n    this line is not a step\n",
 	})
 	ok := service.Source{Path: filepath.Join(dir, "smoke", "ok.feature"), Book: "smoke"}
 	broken := service.Source{Path: filepath.Join(dir, "smoke", "broken.feature"), Book: "smoke"}
+	conflict := service.Source{Path: filepath.Join(dir, "smoke", "conflict.feature"), Book: "smoke"}
 	tests := []struct {
 		name    string
 		sources []service.Source
@@ -43,6 +45,12 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			sources: []service.Source{broken, ok},
 			want:    []ValidateFeatureReport{{Source: broken}, {Source: ok, Scenarios: 1}},
 			wantMsg: []string{"parser: " + broken.Path, ""},
+		},
+		{
+			name:    "reports a group conflict on its file only",
+			sources: []service.Source{conflict, ok},
+			want:    []ValidateFeatureReport{{Source: conflict, Scenarios: 1}, {Source: ok, Scenarios: 1}},
+			wantMsg: []string{"@sauron_group_a and @sauron_group_b", ""},
 		},
 		{name: "returns the discovery's error", err: errBoom, wantErr: errBoom},
 	}

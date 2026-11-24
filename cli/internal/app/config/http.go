@@ -32,8 +32,7 @@ type Proxy struct {
 }
 
 type Download struct {
-	MaxAttempts    int           `mapstructure:"max_attempts"`
-	Backoff        time.Duration `mapstructure:"backoff"`
+	Retry          `mapstructure:",squash"`
 	MaxSize        Size          `mapstructure:"max_size"`
 	ConnectTimeout time.Duration `mapstructure:"connect_timeout"`
 	ReadTimeout    time.Duration `mapstructure:"read_timeout"`
@@ -79,9 +78,7 @@ func (a Archive) validate() error {
 // validate never names a secret: a URL that holds credentials is refused without being quoted.
 func (h HTTP) validate(repository Repository) error {
 	errs := []error{h.TLS.validate(), h.Proxy.validate()}
-	if h.Download.MaxAttempts < 1 {
-		errs = append(errs, fmt.Errorf("http.download.max_attempts %d: at least 1", h.Download.MaxAttempts))
-	}
+	errs = append(errs, h.Download.validate("http.download"))
 	for _, name := range slices.Sorted(maps.Keys(h.Servers)) {
 		if err := h.Servers[name].validate(repository); err != nil {
 			errs = append(errs, fmt.Errorf("http.servers %q: %w", name, err))

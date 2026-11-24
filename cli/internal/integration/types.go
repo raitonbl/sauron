@@ -2,11 +2,9 @@ package integration
 
 import "github.com/cucumber/godog"
 
-type Feature struct {
-	Path string
-	// Dir is the folder of the batch the scenario runs in, named after its feature file,
-	// made and removed by whoever runs the batch; each scenario's folder is made inside it.
-	Dir string
-}
+// FeatureDir gives the folder of the feature file at uri, a scenario's Uri. Whoever runs
+// the suite makes it on first use, from any of the suite's goroutines, and removes it;
+// each scenario's folder is made inside it.
+type FeatureDir func(uri string) (string, error)
 
-type Initializer func(f Feature, sc *godog.ScenarioContext)
+type Initializer func(dir FeatureDir, sc *godog.ScenarioContext)

@@ -67,27 +67,27 @@ func TestWorktreeMergeRequestIsOpen(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, h, s := newWorktree(t)
+			fx := newWorktree(t)
 			if tt.setup != nil {
-				tt.setup(w)
+				tt.setup(fx.worktree)
 			}
-			h.On("MergeRequest", mock.Anything, int64(42)).Return(tt.mr, nil)
+			fx.host.On("MergeRequest", mock.Anything, int64(42)).Return(tt.mr, nil)
 			ctx := t.Context()
 
 			// Act
-			got, err := w.MergeRequestIsOpen(ctx, 42)
+			got, err := fx.worktree.MergeRequestIsOpen(ctx, 42)
 
 			// Assert
 			assert.Equal(t, ctx, got)
 			require.ErrorIs(t, err, tt.wantErr)
-			ref, ok := recorded(s)
+			ref, ok := recorded(fx.state)
 			if tt.wantErr != nil {
 				assert.ErrorContains(t, err, "acme: ")
-				assert.Nil(t, w.mergeRequest)
+				assert.Nil(t, fx.worktree.mergeRequest)
 				assert.False(t, ok)
 				return
 			}
-			assert.Equal(t, &tt.mr, w.mergeRequest)
+			assert.Equal(t, &tt.mr, fx.worktree.mergeRequest)
 			assert.Equal(t, step.GitRef{Branch: "feature", MergeRequest: step.MergeRequest{ID: 42, URL: "https://git/mr/42"}}, ref, "the source branch, with no Git event")
 		})
 	}
@@ -95,11 +95,11 @@ func TestWorktreeMergeRequestIsOpen(t *testing.T) {
 
 func TestWorktreeMergeRequestIsOpenPassesTheHostError(t *testing.T) {
 	// Arrange
-	w, h, _ := newWorktree(t)
-	h.On("MergeRequest", mock.Anything, int64(42)).Return(nil, errBoom)
+	fx := newWorktree(t)
+	fx.host.On("MergeRequest", mock.Anything, int64(42)).Return(nil, errBoom)
 
 	// Act
-	_, err := w.MergeRequestIsOpen(t.Context(), 42)
+	_, err := fx.worktree.MergeRequestIsOpen(t.Context(), 42)
 
 	// Assert
 	require.ErrorIs(t, err, errBoom)
@@ -119,21 +119,21 @@ func TestWorktreeBranch(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, h, s := newWorktree(t)
-			h.On("BranchExists", mock.Anything, "develop").Return(tt.exists, tt.err)
+			fx := newWorktree(t)
+			fx.host.On("BranchExists", mock.Anything, "develop").Return(tt.exists, tt.err)
 
 			// Act
-			_, err := w.Branch(t.Context(), "develop")
+			_, err := fx.worktree.Branch(t.Context(), "develop")
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
-			ref, ok := recorded(s)
+			ref, ok := recorded(fx.state)
 			if tt.wantErr != nil {
-				assert.Nil(t, w.branch)
+				assert.Nil(t, fx.worktree.branch)
 				assert.False(t, ok)
 				return
 			}
-			assert.Equal(t, &branch{name: "develop"}, w.branch)
+			assert.Equal(t, &branch{name: "develop"}, fx.worktree.branch)
 			assert.Equal(t, step.GitRef{Branch: "develop"}, ref)
 		})
 	}
@@ -142,17 +142,17 @@ func TestWorktreeBranch(t *testing.T) {
 func TestWorktreeNewBranch(t *testing.T) {
 	// Arrange
 	// No host call is expected: a new branch is created lazily.
-	w, _, s := newWorktree(t)
+	fx := newWorktree(t)
 
 	// Act
-	_, err := w.NewBranch(t.Context(), "sauron/feature", "main")
+	_, err := fx.worktree.NewBranch(t.Context(), "sauron/feature", "main")
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, &branch{name: "sauron/feature", base: "main"}, w.branch)
-	_, ok := recorded(s)
+	assert.Equal(t, &branch{name: "sauron/feature", base: "main"}, fx.worktree.branch)
+	_, ok := recorded(fx.state)
 	assert.False(t, ok, "no ref until the branch exists")
-	assert.ErrorIs(t, w.RequireBranchCreated(), ErrBranchNotCreated)
+	assert.ErrorIs(t, fx.worktree.RequireBranchCreated(), ErrBranchNotCreated)
 }
 
 func TestWorktreeNewBranchMatching(t *testing.T) {
@@ -167,16 +167,16 @@ func TestWorktreeNewBranchMatching(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, _, _ := newWorktree(t)
+			fx := newWorktree(t)
 
 			// Act
-			_, err := w.NewBranchMatching(t.Context(), mustGlob(t, tt.glob), "main")
+			_, err := fx.worktree.NewBranchMatching(t.Context(), mustGlob(t, tt.glob), "main")
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
 			if tt.wantErr == nil {
-				assert.Regexp(t, `^sauron/[a-z0-9]{8}$`, w.branch.name)
-				assert.Equal(t, "main", w.branch.base)
+				assert.Regexp(t, `^sauron/[a-z0-9]{8}$`, fx.worktree.branch.name)
+				assert.Equal(t, "main", fx.worktree.branch.base)
 			}
 		})
 	}
@@ -193,12 +193,12 @@ func TestWorktreeBranchIsNamedOnce(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, _, _ := newWorktree(t)
-			tt.setup(w)
+			fx := newWorktree(t)
+			tt.setup(fx.worktree)
 
 			// Act
-			_, errNew := w.NewBranch(t.Context(), "x", "main")
-			_, errExisting := w.Branch(t.Context(), "x")
+			_, errNew := fx.worktree.NewBranch(t.Context(), "x", "main")
+			_, errExisting := fx.worktree.Branch(t.Context(), "x")
 
 			// Assert
 			require.ErrorIs(t, errNew, errBranchNamed)
@@ -242,20 +242,20 @@ func TestWorktreeCommitIsPushed(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, h, s := newWorktree(t)
-			tt.setup(w, h)
-			w.changes = staged
+			fx := newWorktree(t)
+			tt.setup(fx.worktree, fx.host)
+			fx.worktree.changes = staged
 
 			// Act
-			_, err := w.CommitIsPushed(t.Context())
+			_, err := fx.worktree.CommitIsPushed(t.Context())
 
 			// Assert
 			require.NoError(t, err)
-			ref, _ := recorded(s)
+			ref, _ := recorded(fx.state)
 			assert.Equal(t, tt.wantRef, ref)
-			assert.Empty(t, w.changes, "the staged changes are sent")
-			assert.True(t, w.committed)
-			assert.NoError(t, w.RequireBranchCreated(), "the branch exists once committed to")
+			assert.Empty(t, fx.worktree.changes, "the staged changes are sent")
+			assert.True(t, fx.worktree.committed)
+			assert.NoError(t, fx.worktree.RequireBranchCreated(), "the branch exists once committed to")
 		})
 	}
 }
@@ -299,15 +299,15 @@ func TestWorktreeCommitIsPushedRejections(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, h, s := newWorktree(t)
-			tt.setup(w, h)
+			fx := newWorktree(t)
+			tt.setup(fx.worktree, fx.host)
 
 			// Act
-			_, err := w.CommitIsPushed(t.Context())
+			_, err := fx.worktree.CommitIsPushed(t.Context())
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
-			_, ok := recorded(s)
+			_, ok := recorded(fx.state)
 			assert.False(t, ok, "no Git ref")
 		})
 	}
@@ -344,17 +344,17 @@ func TestWorktreeMergeRequestIsOpenedInto(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, h, s := newWorktree(t)
-			tt.setup(w, h)
-			h.On("OpenMergeRequest", mock.Anything, "develop", "main").Return(opened, nil)
+			fx := newWorktree(t)
+			tt.setup(fx.worktree, fx.host)
+			fx.host.On("OpenMergeRequest", mock.Anything, "develop", "main").Return(opened, nil)
 
 			// Act
-			_, err := w.MergeRequestIsOpenedInto(t.Context(), "main")
+			_, err := fx.worktree.MergeRequestIsOpenedInto(t.Context(), "main")
 
 			// Assert
 			require.NoError(t, err)
-			assert.Equal(t, &opened, w.mergeRequest)
-			ref, _ := recorded(s)
+			assert.Equal(t, &opened, fx.worktree.mergeRequest)
+			ref, _ := recorded(fx.state)
 			assert.Equal(t, step.GitRef{Branch: "develop", SHA: made.SHA, MergeRequest: step.MergeRequest{ID: 12, URL: "https://git/mr/12"}, Event: step.EventMergeRequest, At: opened.At}, ref)
 		})
 	}
@@ -381,11 +381,11 @@ func TestWorktreeMergeRequestIsOpenedIntoRejections(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, h, _ := newWorktree(t)
-			tt.setup(w, h)
+			fx := newWorktree(t)
+			tt.setup(fx.worktree, fx.host)
 
 			// Act
-			_, err := w.MergeRequestIsOpenedInto(t.Context(), "main")
+			_, err := fx.worktree.MergeRequestIsOpenedInto(t.Context(), "main")
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)

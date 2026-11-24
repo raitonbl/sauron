@@ -345,14 +345,15 @@ func TestEngineJobShouldHaveArtifacts(t *testing.T) {
 				// Arrange
 				api, tc := newWorkflowEngine(t)
 				expectJobs(tc, tt.polls...)
+				for path := range tt.stored {
+					tc.MockJobs.EXPECT().
+						DownloadSingleArtifactsFile(testProject.ID, int64(1), path, gomock.Any()).
+						Return(bytes.NewReader(nil), &gl.Response{}, nil).
+						AnyTimes()
+				}
 				tc.MockJobs.EXPECT().
 					DownloadSingleArtifactsFile(testProject.ID, int64(1), gomock.Any(), gomock.Any()).
-					DoAndReturn(func(_ any, _ int64, path string, _ ...gl.RequestOptionFunc) (*bytes.Reader, *gl.Response, error) {
-						if tt.stored[path] {
-							return bytes.NewReader(nil), &gl.Response{}, nil
-						}
-						return nil, &gl.Response{}, gl.ErrNotFound
-					}).
+					Return(nil, &gl.Response{}, gl.ErrNotFound).
 					AnyTimes()
 
 				// Act

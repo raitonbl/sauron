@@ -91,12 +91,12 @@ func (d *Downloader) useMirror(files *hostFiles) error {
 	if err != nil {
 		return err
 	}
-	m, ok, err := f.mirror()
+	m, err := f.mirror()
+	if errors.Is(err, errNoMirror) {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("maven settings file %q: %w", f.path, err)
-	}
-	if !ok {
-		return nil
 	}
 	if _, err := parseURL(m.url); err != nil {
 		return fmt.Errorf("maven settings file %q: <mirror> %q: %w", f.path, m.id, err)

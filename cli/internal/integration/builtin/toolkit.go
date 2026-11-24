@@ -213,13 +213,13 @@ func await[T any](ctx context.Context, poll []watch.Option, wait time.Duration, 
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	var pending error
-	v, err := watch.Until(ctx, func(ctx context.Context) (T, bool, error) {
+	v, err := watch.Until(ctx, func(ctx context.Context) (T, error) {
 		v, err := probe(ctx)
 		if errors.Is(err, service.ErrNotFound) || errors.Is(err, workspace.ErrRetryable) {
 			pending = err
-			return v, false, nil
+			return v, watch.NotYet(err.Error())
 		}
-		return v, err == nil, err
+		return v, err
 	}, poll...)
 	// The wait ended while the registry still did not answer.
 	if err != nil && pending != nil && ctx.Err() != nil {

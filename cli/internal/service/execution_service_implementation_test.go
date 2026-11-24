@@ -2,17 +2,17 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"github.com/alitto/pond/v2"
 	"github.com/cucumber/godog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -29,27 +29,80 @@ const (
 	broken  = "Feature: x\n  Scenario: y\n    Given a\n    this line is not a step\n"
 )
 
-// newPool returns a pool of size that stops with the test.
-func newPool(t *testing.T, size int) pond.Pool {
-	t.Helper()
-	p := pond.NewPool(size)
-	t.Cleanup(p.StopAndWait)
-	return p
+// newService is the execution service on exec, with a limit of n scenarios at once.
+func newService(exec executor, n int) ExecutionService {
+	cfg := config.Configuration{Execution: config.Execution{Concurrency: n, ScenarioTimeout: 30 * time.Minute}}
+	return newExecutionService(NewParser(noop.NewTracerProvider().Tracer("")), newDiscoveryService(noop.NewTracerProvider().Tracer("")), exec, cfg)
 }
 
-// batchFor matches the batch of the scenario named scenario of the feature file at path
-// under dir, with or without logs.
-func batchFor(dir, path, scenario string, logs bool) any {
-	return mock.MatchedBy(func(b batch) bool {
-		_, discarded := b.Logs.(discardLogs)
-		return b.Feature.Source.Path == filepath.Join(dir, path) && b.Root != "" && discarded == !logs && b.Timeout == 30*time.Minute &&
-			len(b.Feature.Pickles) == 1 && b.Feature.Pickles[0].Name == scenario
+// wantSuite is what a suite runs: by feature file, under the test's folder, its
+// scenarios' names, at what concurrency, with which tag filter, and whether each
+// scenario takes a slot of its own (the ungrouped suite) or the suite holds one (a group).
+type wantSuite struct {
+	scenarios   map[string][]string
+	tags        string
+	concurrency int
+	perScenario bool
+}
+
+// suiteFor matches the suite want describes, of the run's folder and the timeout, with
+// or without logs.
+func suiteFor(dir string, logs bool, want wantSuite) any {
+	return mock.MatchedBy(func(s suite) bool {
+		_, discarded := s.Logs.(discardLogs)
+		_, perScenario := s.Slot.(*scenarioSlot)
+		scenarios := map[string][]string{}
+		for _, f := range s.Features {
+			path, _ := filepath.Rel(dir, f.Source.Path)
+			for _, p := range f.Pickles {
+				scenarios[filepath.ToSlash(path)] = append(scenarios[filepath.ToSlash(path)], p.Name)
+			}
+		}
+		return s.Root != "" && discarded == !logs && s.Timeout == 30*time.Minute &&
+			s.Tags == want.tags && s.Concurrency == want.concurrency && perScenario == want.perScenario &&
+			reflect.DeepEqual(scenarios, want.scenarios)
 	})
 }
 
-// reportOf is the report of one scenario with outcome.
-func reportOf(outcome Outcome) *report {
-	return &report{Scenarios: []ScenarioResult{{Outcome: outcome}}}
+// each reports every scenario of the suite with outcome.
+func each(outcome Outcome) func(suite) *report {
+	return func(s suite) *report {
+		r := &report{}
+		for _, f := range s.Features {
+			for _, p := range f.Pickles {
+				r.Scenarios = append(r.Scenarios, ScenarioResult{Scenario: Scenario{Source: f.Source, Pickle: p}, Outcome: outcome})
+			}
+		}
+		return r
+	}
+}
+
+// wantFeature is a feature file's result: its source, under the test's folder, and its
+// scenarios' names and outcomes, in order.
+type wantFeature struct {
+	source    Source
+	scenarios []string
+	outcomes  []Outcome
+}
+
+func featuresOf(dir string, results []FeatureResult) []wantFeature {
+	got := make([]wantFeature, 0, len(results))
+	for _, r := range results {
+		source := r.Source
+		source.Path, _ = filepath.Rel(dir, source.Path)
+		source.Path = filepath.ToSlash(source.Path)
+		f := wantFeature{source: source}
+		for _, s := range r.Scenarios {
+			if s.Scenario.Source != r.Source {
+				f.scenarios = append(f.scenarios, "from another file: "+s.Scenario.Name)
+				continue
+			}
+			f.scenarios = append(f.scenarios, s.Scenario.Name)
+			f.outcomes = append(f.outcomes, s.Outcome)
+		}
+		got = append(got, f)
+	}
+	return got
 }
 
 func TestExecutionServiceRun(t *testing.T) {
@@ -61,44 +114,69 @@ func TestExecutionServiceRun(t *testing.T) {
 		"books/broken/a.feature":       minimal,
 		"books/broken/b.feature":       broken,
 		"single/two.feature":           "Feature: x\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n",
+		"groups/a.feature":             "Feature: x\n  @sauron_group_g\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n",
+		"groups/b.feature":             "@sauron_group_g\nFeature: x\n  Scenario: three\n    Given c\n",
+		"groups/c.feature":             "@sauron_group_h\nFeature: x\n  Scenario: four\n    Given d\n",
+		"conflict/a.feature":           "@sauron_group_g\nFeature: x\n  @sauron_group_h\n  Scenario: one\n    Given a\n",
 	}
-	passed, failed := reportOf(OutcomePassed), reportOf(OutcomeFailed)
 	tests := []struct {
 		name         string
 		plan         ExecutionPlan
 		setup        func(exec *MockBasedExecutor, dir string)
-		wantFeatures []FeatureResult
+		wantFeatures []wantFeature
 		wantErr      error
 		wantMsg      string
 	}{
 		{
-			name: "runs each feature file of a book as a batch of its own, with logs under the log directory",
+			name: "runs the feature files of a book as one suite, with logs under the log directory",
 			plan: ExecutionPlan{Path: "books/smoke", LogDir: "out"},
 			setup: func(exec *MockBasedExecutor, dir string) {
-				exec.On("Execute", mock.Anything, batchFor(dir, "books/smoke/a.feature", "y", true)).Return(passed, nil).Once()
-				exec.On("Execute", mock.Anything, batchFor(dir, "books/smoke/b.feature", "y", true)).Return(passed, nil).Once()
+				exec.On("Execute", mock.Anything, suiteFor(dir, true, wantSuite{
+					scenarios:   map[string][]string{"books/smoke/a.feature": {"y"}, "books/smoke/b.feature": {"y"}},
+					concurrency: 4, perScenario: true,
+				})).Return(each(OutcomePassed), nil).Once()
 			},
-			wantFeatures: []FeatureResult{
-				{Source: Source{Path: "books/smoke/a.feature", Book: "smoke"}, Scenarios: passed.Scenarios},
-				{Source: Source{Path: "books/smoke/b.feature", Book: "smoke"}, Scenarios: passed.Scenarios},
+			wantFeatures: []wantFeature{
+				{source: Source{Path: "books/smoke/a.feature", Book: "smoke"}, scenarios: []string{"y"}, outcomes: []Outcome{OutcomePassed}},
+				{source: Source{Path: "books/smoke/b.feature", Book: "smoke"}, scenarios: []string{"y"}, outcomes: []Outcome{OutcomePassed}},
 			},
 		},
 		{
 			name: "a feature file given directly, without a log directory: logs are discarded",
 			plan: ExecutionPlan{Path: "single/deploy.feature"},
 			setup: func(exec *MockBasedExecutor, dir string) {
-				exec.On("Execute", mock.Anything, batchFor(dir, "single/deploy.feature", "y", false)).Return(passed, nil).Once()
+				exec.On("Execute", mock.Anything, suiteFor(dir, false, wantSuite{
+					scenarios:   map[string][]string{"single/deploy.feature": {"y"}},
+					concurrency: 4, perScenario: true,
+				})).Return(each(OutcomePassed), nil).Once()
 			},
-			wantFeatures: []FeatureResult{{Source: Source{Path: "single/deploy.feature"}, Scenarios: passed.Scenarios}},
+			wantFeatures: []wantFeature{{source: Source{Path: "single/deploy.feature"}, scenarios: []string{"y"}, outcomes: []Outcome{OutcomePassed}}},
 		},
 		{
-			name: "runs each scenario as a batch of its own, its results in the order written",
-			plan: ExecutionPlan{Path: "single/two.feature"},
+			name: "each group is a suite of its own, at concurrency 1, beside the ungrouped suite; results by file in the order written",
+			plan: ExecutionPlan{Path: "groups"},
 			setup: func(exec *MockBasedExecutor, dir string) {
-				exec.On("Execute", mock.Anything, batchFor(dir, "single/two.feature", "one", false)).Return(failed, nil).Once()
-				exec.On("Execute", mock.Anything, batchFor(dir, "single/two.feature", "two", false)).Return(passed, nil).Once()
+				exec.On("Execute", mock.Anything, suiteFor(dir, false, wantSuite{
+					scenarios:   map[string][]string{"groups/a.feature": {"two"}},
+					tags:        "~@sauron_group_g&&~@sauron_group_h",
+					concurrency: 4, perScenario: true,
+				})).Return(each(OutcomePassed), nil).Once()
+				exec.On("Execute", mock.Anything, suiteFor(dir, false, wantSuite{
+					scenarios:   map[string][]string{"groups/a.feature": {"one"}, "groups/b.feature": {"three"}},
+					tags:        "@sauron_group_g",
+					concurrency: 1,
+				})).Return(each(OutcomeFailed), nil).Once()
+				exec.On("Execute", mock.Anything, suiteFor(dir, false, wantSuite{
+					scenarios:   map[string][]string{"groups/c.feature": {"four"}},
+					tags:        "@sauron_group_h",
+					concurrency: 1,
+				})).Return(each(OutcomeSkipped), nil).Once()
 			},
-			wantFeatures: []FeatureResult{{Source: Source{Path: "single/two.feature"}, Scenarios: append(slices.Clone(failed.Scenarios), passed.Scenarios...)}},
+			wantFeatures: []wantFeature{
+				{source: Source{Path: "groups/a.feature", Book: "groups"}, scenarios: []string{"one", "two"}, outcomes: []Outcome{OutcomeFailed, OutcomePassed}},
+				{source: Source{Path: "groups/b.feature", Book: "groups"}, scenarios: []string{"three"}, outcomes: []Outcome{OutcomeFailed}},
+				{source: Source{Path: "groups/c.feature", Book: "groups"}, scenarios: []string{"four"}, outcomes: []Outcome{OutcomeSkipped}},
+			},
 		},
 		{
 			name:    "a missing path runs nothing",
@@ -109,6 +187,12 @@ func TestExecutionServiceRun(t *testing.T) {
 			name:    "a broken feature file runs nothing",
 			plan:    ExecutionPlan{Path: "books/broken"},
 			wantMsg: "execution: parser: books/broken/b.feature",
+		},
+		{
+			name:    "a scenario in two groups runs nothing",
+			plan:    ExecutionPlan{Path: "conflict"},
+			wantErr: ErrGroupConflict,
+			wantMsg: "conflict/a.feature:4: @sauron_group_g and @sauron_group_h",
 		},
 		{
 			name: "an executor error fails the run",
@@ -127,40 +211,29 @@ func TestExecutionServiceRun(t *testing.T) {
 			if tt.setup != nil {
 				tt.setup(exec, dir)
 			}
-			cfg := config.Configuration{Execution: config.Execution{ScenarioTimeout: 30 * time.Minute}}
-			svc := newExecutionService(NewParser(noop.NewTracerProvider().Tracer("")), newDiscoveryService(noop.NewTracerProvider().Tracer("")), exec, newPool(t, 4), cfg)
 			plan := tt.plan
 			plan.Path = filepath.Join(dir, plan.Path)
 
 			// Act
-			got, err := svc.Run(t.Context(), plan)
+			got, err := newService(exec, 4).Run(t.Context(), plan)
 
 			// Assert
 			exec.AssertExpectations(t)
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-				return
-			}
-			if tt.wantMsg != "" {
+			if tt.wantErr != nil || tt.wantMsg != "" {
 				require.Error(t, err)
+				if tt.wantErr != nil {
+					require.ErrorIs(t, err, tt.wantErr)
+				}
 				assert.Contains(t, strings.ReplaceAll(err.Error(), dir+string(filepath.Separator), ""), tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)
-			for i := range tt.wantFeatures {
-				tt.wantFeatures[i].Source.Path = filepath.Join(dir, tt.wantFeatures[i].Source.Path)
-			}
-			assert.Equal(t, tt.wantFeatures, got.Features)
+			assert.Equal(t, tt.wantFeatures, featuresOf(dir, got.Features))
 		})
 	}
 }
 
 func TestExecutionServiceRunDir(t *testing.T) {
-	newService := func(t *testing.T, exec *MockBasedExecutor) ExecutionService {
-		cfg := config.Configuration{Execution: config.Execution{ScenarioTimeout: 30 * time.Minute}}
-		return newExecutionService(NewParser(noop.NewTracerProvider().Tracer("")), newDiscoveryService(noop.NewTracerProvider().Tracer("")), exec, newPool(t, 1), cfg)
-	}
-
 	t.Run("a run folder that cannot be made runs nothing", func(t *testing.T) {
 		// Arrange
 		dir := writeFiles(t, map[string]string{"a.feature": minimal})
@@ -168,7 +241,7 @@ func TestExecutionServiceRunDir(t *testing.T) {
 		exec := &MockBasedExecutor{}
 
 		// Act
-		_, err := newService(t, exec).Run(t.Context(), ExecutionPlan{Path: filepath.Join(dir, "a.feature")})
+		_, err := newService(exec, 1).Run(t.Context(), ExecutionPlan{Path: filepath.Join(dir, "a.feature")})
 
 		// Assert
 		require.ErrorContains(t, err, "execution: run dir")
@@ -184,11 +257,11 @@ func TestExecutionServiceRunDir(t *testing.T) {
 		t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
 		exec := &MockBasedExecutor{}
 		exec.On("Execute", mock.Anything, mock.Anything).
-			Run(func(args mock.Arguments) { locked, _ = lock(args.Get(1).(batch).Root) }).
-			Return(reportOf(OutcomePassed), nil).Once()
+			Run(func(args mock.Arguments) { locked, _ = lock(args.Get(1).(suite).Root) }).
+			Return(each(OutcomePassed), nil).Once()
 
 		// Act
-		_, err := newService(t, exec).Run(t.Context(), ExecutionPlan{Path: filepath.Join(dir, "a.feature")})
+		_, err := newService(exec, 1).Run(t.Context(), ExecutionPlan{Path: filepath.Join(dir, "a.feature")})
 
 		// Assert
 		require.ErrorContains(t, err, "execution: remove run dir")
@@ -196,11 +269,11 @@ func TestExecutionServiceRunDir(t *testing.T) {
 	})
 }
 
-// TestExecutionServiceRunInParallel checks the feature files of a book run at once, up
-// to the pool's size: each batch waits until the other has started.
-func TestExecutionServiceRunInParallel(t *testing.T) {
+// TestExecutionServiceRunsSuitesAtOnce checks the ungrouped suite and a group run at the
+// same time, whatever the limit: each suite waits until the other has started.
+func TestExecutionServiceRunsSuitesAtOnce(t *testing.T) {
 	// Arrange
-	dir := writeFiles(t, map[string]string{"smoke/a.feature": minimal, "smoke/b.feature": minimal})
+	dir := writeFiles(t, map[string]string{"smoke/a.feature": minimal, "smoke/b.feature": "@sauron_group_g\n" + minimal})
 	var started sync.WaitGroup
 	started.Add(2)
 	both := make(chan struct{})
@@ -211,13 +284,12 @@ func TestExecutionServiceRunInParallel(t *testing.T) {
 		select {
 		case <-both:
 		case <-time.After(5 * time.Second):
-			t.Error("the batches did not run at the same time")
+			t.Error("the suites did not run at the same time")
 		}
 	}).Return(&report{}, nil).Twice()
-	svc := newExecutionService(NewParser(noop.NewTracerProvider().Tracer("")), newDiscoveryService(noop.NewTracerProvider().Tracer("")), exec, newPool(t, 2), config.Configuration{})
 
 	// Act
-	got, err := svc.Run(t.Context(), ExecutionPlan{Path: filepath.Join(dir, "smoke")})
+	got, err := newService(exec, 1).Run(t.Context(), ExecutionPlan{Path: filepath.Join(dir, "smoke")})
 
 	// Assert
 	require.NoError(t, err)
@@ -225,41 +297,48 @@ func TestExecutionServiceRunInParallel(t *testing.T) {
 	exec.AssertExpectations(t)
 }
 
-// TestExecutionServiceRunsGodogInParallel runs the scenarios of three feature files at
-// once, on the real executor: run with -race, it guards that godog shares no state
-// between them.
+// TestExecutionServiceRunsGodogInParallel runs the ungrouped suite and a group at once, on
+// the real executor: run with -race, it guards that godog shares no state between them.
+// Each scenario's folder is in its own feature file's folder, in the run's folder.
 func TestExecutionServiceRunsGodogInParallel(t *testing.T) {
 	// Arrange
 	feature := "Feature: x\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n  Scenario: three\n    Given c\n"
-	books := writeFiles(t, map[string]string{"smoke/a.feature": feature, "smoke/b.feature": feature, "smoke/c.feature": feature})
+	books := writeFiles(t, map[string]string{"smoke/a.feature": feature, "smoke/b.feature": feature, "smoke/c.feature": "@sauron_group_g\n" + feature})
 	var (
 		mu   sync.Mutex
-		dirs = map[string]string{}
+		dirs = map[string]map[string]bool{}
 	)
-	// Each scenario sees a folder of its own, named after its feature file, which exists while it runs.
-	initializer := func(f integration.Feature, sc *godog.ScenarioContext) {
+	initializer := func(dir integration.FeatureDir, sc *godog.ScenarioContext) {
 		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
+			got, err := dir(p.Uri)
+			if !assert.NoError(t, err) { // not require: a hook runs on godog's goroutines, where FailNow must not
+				return ctx, err
+			}
 			mu.Lock()
 			defer mu.Unlock()
-			assert.DirExists(t, f.Dir)
-			assert.True(t, strings.HasPrefix(filepath.Base(f.Dir), featureName(f.Path)+"-"), "%s is named after %s", f.Dir, f.Path)
-			dirs[f.Dir] = f.Path + ":" + p.Name
+			assert.DirExists(t, got)
+			if dirs[p.Uri] == nil {
+				dirs[p.Uri] = map[string]bool{}
+			}
+			dirs[p.Uri][got] = true
 			return ctx, nil
 		})
 	}
-	svc := newExecutionService(NewParser(noop.NewTracerProvider().Tracer("")), newDiscoveryService(noop.NewTracerProvider().Tracer("")), newExecutor(zap.NewNop(), initializer), newPool(t, 3), config.Configuration{})
 
 	// Act
-	got, err := svc.Run(t.Context(), ExecutionPlan{Path: filepath.Join(books, "smoke"), LogDir: filepath.Join(books, "out")})
+	got, err := newService(newExecutor(zap.NewNop(), initializer), 3).Run(t.Context(), ExecutionPlan{Path: filepath.Join(books, "smoke"), LogDir: filepath.Join(books, "out")})
 
 	// Assert
 	require.NoError(t, err)
 	require.Len(t, got.Features, 3)
-	require.Len(t, dirs, 9, "one folder per scenario")
-	for dir := range dirs {
-		assert.True(t, strings.HasPrefix(filepath.Base(filepath.Dir(dir)), "sauron-"), "%s is in the run's folder", dir)
-		assert.NoDirExists(t, dir, "the scenario's batch folder is removed after it")
-		assert.NoDirExists(t, filepath.Dir(dir), "the run's folder is removed after it")
+	require.Len(t, dirs, 3)
+	for path, folders := range dirs {
+		require.Len(t, folders, 1, "the scenarios of %s share its folder", path)
+		for dir := range folders {
+			assert.True(t, strings.HasPrefix(filepath.Base(dir), featureName(path)+"-"), "%s is named after %s", dir, path)
+			assert.True(t, strings.HasPrefix(filepath.Base(filepath.Dir(dir)), "sauron-"), "%s is in the run's folder", dir)
+			assert.NoDirExists(t, filepath.Dir(dir), "the run's folder is removed after it")
+		}
 	}
 	for _, f := range got.Features {
 		names := make([]string, 0, len(f.Scenarios))
@@ -272,11 +351,50 @@ func TestExecutionServiceRunsGodogInParallel(t *testing.T) {
 	}
 }
 
-// TestExecutionServiceRunsScenariosOnThePool runs in a bubble: each scenario sleeps
-// longer the earlier it is written, so with room on the pool the later ones finish first.
-// The pool is not stopped: pond stops a pool through its default pool, which is outside
-// the bubble; its idle workers exit on their own.
-func TestExecutionServiceRunsScenariosOnThePool(t *testing.T) {
+// probe is an initializer for the tests run in a bubble: each scenario, once it has its
+// slot, calls during with its feature file's name and its own, then sleeps for as long as
+// sleep says, the later in the file the shorter by default, so with room the later ones
+// finish first.
+type probe struct {
+	mu     sync.Mutex
+	during func(file, scenario string, start bool)
+	sleep  func(file, scenario string, line int64) time.Duration
+}
+
+func (p *probe) initialize(_ integration.FeatureDir, sc *godog.ScenarioContext) {
+	sc.Before(func(ctx context.Context, s *godog.Scenario) (context.Context, error) {
+		file := featureName(s.Uri)
+		p.mu.Lock()
+		p.during(file, s.Name, true)
+		p.mu.Unlock()
+		sleep := time.Duration(10-s.Location.Line) * time.Second
+		if p.sleep != nil {
+			sleep = p.sleep(file, s.Name, s.Location.Line)
+		}
+		time.Sleep(sleep)
+		p.mu.Lock()
+		p.during(file, s.Name, false)
+		p.mu.Unlock()
+		return ctx, nil
+	})
+}
+
+func namesOf(features []FeatureResult) [][]string {
+	names := make([][]string, 0, len(features))
+	for _, f := range features {
+		var feature []string
+		for _, s := range f.Scenarios {
+			feature = append(feature, s.Scenario.Name)
+		}
+		names = append(names, feature)
+	}
+	return names
+}
+
+// TestExecutionServiceRunsScenariosInSlots runs in a bubble and counts the scenarios
+// running at once. Its per-run pool is not stopped: pond stops a pool through its default
+// pool, which is outside the bubble; its idle workers exit on their own.
+func TestExecutionServiceRunsScenariosInSlots(t *testing.T) {
 	three := "Feature: x\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n  Scenario: three\n    Given c\n"
 	tests := []struct {
 		name      string
@@ -286,7 +404,7 @@ func TestExecutionServiceRunsScenariosOnThePool(t *testing.T) {
 		wantNames [][]string
 	}{
 		{
-			name:      "the scenarios of a feature file run at once, up to the limit",
+			name:      "ungrouped scenarios of one feature file overlap, up to the limit",
 			limit:     2,
 			files:     map[string]string{"smoke/a.feature": three},
 			wantPeak:  2,
@@ -300,18 +418,28 @@ func TestExecutionServiceRunsScenariosOnThePool(t *testing.T) {
 			wantNames: [][]string{{"one", "two", "three"}},
 		},
 		{
-			name:      "a feature file tagged @serial runs one scenario at a time",
+			name:      "a group runs one scenario at a time",
 			limit:     2,
-			files:     map[string]string{"smoke/a.feature": "@serial\n" + three},
+			files:     map[string]string{"smoke/a.feature": "@sauron_group_g\n" + three},
 			wantPeak:  1,
 			wantNames: [][]string{{"one", "two", "three"}},
 		},
 		{
-			name:      "a @serial feature file runs beside the others",
+			name:      "a group runs beside the ungrouped scenarios",
 			limit:     4,
-			files:     map[string]string{"smoke/a.feature": "@serial\n" + three, "smoke/b.feature": three},
+			files:     map[string]string{"smoke/a.feature": "@sauron_group_g\n" + three, "smoke/b.feature": three},
 			wantPeak:  4,
 			wantNames: [][]string{{"one", "two", "three"}, {"one", "two", "three"}},
+		},
+		{
+			name:  "never more than the limit across the ungrouped suite and the groups",
+			limit: 3,
+			files: map[string]string{
+				"smoke/a.feature": "@sauron_group_g\n" + three, "smoke/b.feature": "@sauron_group_h\n" + three,
+				"smoke/c.feature": three, "smoke/d.feature": three,
+			},
+			wantPeak:  3,
+			wantNames: [][]string{{"one", "two", "three"}, {"one", "two", "three"}, {"one", "two", "three"}, {"one", "two", "three"}},
 		},
 		{
 			name:      "results keep the order written, though later scenarios finish first",
@@ -326,43 +454,128 @@ func TestExecutionServiceRunsScenariosOnThePool(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Arrange
 				books := writeFiles(t, tt.files)
-				var (
-					mu            sync.Mutex
-					running, peak int
-				)
-				initializer := func(_ integration.Feature, sc *godog.ScenarioContext) {
-					sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
-						mu.Lock()
+				var running, peak int
+				p := &probe{during: func(_, _ string, start bool) {
+					if start {
 						running++
 						peak = max(peak, running)
-						mu.Unlock()
-						time.Sleep(time.Duration(10-p.Location.Line) * time.Second)
-						mu.Lock()
-						running--
-						mu.Unlock()
-						return ctx, nil
-					})
-				}
-				svc := newExecutionService(NewParser(noop.NewTracerProvider().Tracer("")), newDiscoveryService(noop.NewTracerProvider().Tracer("")), newExecutor(zap.NewNop(), initializer), pond.NewPool(tt.limit), config.Configuration{})
+						return
+					}
+					running--
+				}}
 
 				// Act
-				got, err := svc.Run(t.Context(), ExecutionPlan{Path: filepath.Join(books, "smoke")})
+				got, err := newService(newExecutor(zap.NewNop(), p.initialize), tt.limit).Run(t.Context(), ExecutionPlan{Path: filepath.Join(books, "smoke")})
 
 				// Assert
 				require.NoError(t, err)
 				assert.Equal(t, tt.wantPeak, peak)
-				names := make([][]string, 0, len(got.Features))
-				for _, f := range got.Features {
-					var feature []string
-					for _, s := range f.Scenarios {
-						feature = append(feature, s.Scenario.Name)
-					}
-					names = append(names, feature)
-				}
-				assert.Equal(t, tt.wantNames, names)
+				assert.Equal(t, tt.wantNames, namesOf(got.Features))
 			})
 		})
 	}
+}
+
+// TestExecutionServiceRunsAGroupInOrder runs a group spread over two feature files, the
+// earlier scenarios the longer: they still run one at a time, in the order written.
+func TestExecutionServiceRunsAGroupInOrder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		books := writeFiles(t, map[string]string{
+			"smoke/a.feature": "@sauron_group_g\nFeature: x\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n",
+			"smoke/b.feature": "Feature: x\n  @sauron_group_g\n  Scenario: three\n    Given c\n  Scenario: free\n    Given d\n",
+		})
+		var events []string
+		p := &probe{during: func(file, scenario string, start bool) {
+			if file == "a" || scenario == "three" {
+				events = append(events, fmt.Sprintf("%s:%s %t", file, scenario, start))
+			}
+		}}
+
+		// Act
+		_, err := newService(newExecutor(zap.NewNop(), p.initialize), 4).Run(t.Context(), ExecutionPlan{Path: filepath.Join(books, "smoke")})
+
+		// Assert
+		require.NoError(t, err)
+		assert.Equal(t, []string{"a:one true", "a:one false", "a:two true", "a:two false", "b:three true", "b:three false"}, events)
+	})
+}
+
+// groupWatch counts, for TestExecutionServiceGroupLeavesRoom, the ungrouped scenarios
+// running at once while the group "g" runs and after it ended.
+type groupWatch struct {
+	group, ended                  bool
+	ungrouped, during, afterGroup int
+}
+
+func (w *groupWatch) see(file, _ string, start bool) {
+	switch {
+	case file == "g":
+		w.group, w.ended = start, !start
+	case !start:
+		w.ungrouped--
+	default:
+		w.ungrouped++
+		if w.group {
+			w.during = max(w.during, w.ungrouped)
+		}
+		if w.ended {
+			w.afterGroup = max(w.afterGroup, w.ungrouped)
+		}
+	}
+}
+
+// TestExecutionServiceGroupLeavesRoom runs, in a bubble at a limit of 2, a group whose one
+// scenario takes 25s beside six ungrouped scenarios of 10s each: while the group runs, the
+// ungrouped scenarios run one at a time, and two at once after it ends.
+func TestExecutionServiceGroupLeavesRoom(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		six := "Feature: x\n  Scenario: u1\n    Given a\n  Scenario: u2\n    Given a\n  Scenario: u3\n    Given a\n" +
+			"  Scenario: u4\n    Given a\n  Scenario: u5\n    Given a\n  Scenario: u6\n    Given a\n"
+		books := writeFiles(t, map[string]string{"smoke/g.feature": "@sauron_group_g\nFeature: x\n  Scenario: long\n    Given a\n", "smoke/u.feature": six})
+		w := &groupWatch{}
+		p := &probe{during: w.see, sleep: func(file, _ string, _ int64) time.Duration {
+			if file == "g" {
+				return 25 * time.Second
+			}
+			return 10 * time.Second
+		}}
+
+		// Act
+		_, err := newService(newExecutor(zap.NewNop(), p.initialize), 2).Run(t.Context(), ExecutionPlan{Path: filepath.Join(books, "smoke")})
+
+		// Assert
+		require.NoError(t, err)
+		assert.Equal(t, 1, w.during, "one ungrouped scenario at a time while the group runs")
+		assert.Equal(t, 2, w.afterGroup, "two once the group ended")
+	})
+}
+
+// TestExecutionServiceGroupHoldsItsSlot runs, in a bubble at a limit of 1, a group of two
+// scenarios beside an ungrouped one, which never runs between the group's two.
+func TestExecutionServiceGroupHoldsItsSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		books := writeFiles(t, map[string]string{
+			"smoke/g.feature": "@sauron_group_g\nFeature: x\n  Scenario: g1\n    Given a\n  Scenario: g2\n    Given a\n",
+			"smoke/u.feature": "Feature: x\n  Scenario: u1\n    Given a\n",
+		})
+		var started []string
+		p := &probe{during: func(_, scenario string, start bool) {
+			if start {
+				started = append(started, scenario)
+			}
+		}}
+
+		// Act
+		_, err := newService(newExecutor(zap.NewNop(), p.initialize), 1).Run(t.Context(), ExecutionPlan{Path: filepath.Join(books, "smoke")})
+
+		// Assert
+		require.NoError(t, err)
+		assert.Len(t, started, 3)
+		assert.Contains(t, [][]string{{"g1", "g2", "u1"}, {"u1", "g1", "g2"}}, started, "the group's scenarios run one after the other")
+	})
 }
 
 func TestExecutionServiceRunFailsOnlyTheFeatureOfAFailingScenario(t *testing.T) {
@@ -371,14 +584,13 @@ func TestExecutionServiceRunFailsOnlyTheFeatureOfAFailingScenario(t *testing.T) 
 		"smoke/a.feature": "Feature: x\n  Scenario: one\n    Given ok\n  Scenario: two\n    Given fail\n",
 		"smoke/b.feature": "Feature: x\n  Scenario: three\n    Given ok\n",
 	})
-	initializer := func(_ integration.Feature, sc *godog.ScenarioContext) {
+	initializer := func(_ integration.FeatureDir, sc *godog.ScenarioContext) {
 		sc.Step(`^ok$`, func() error { return nil })
 		sc.Step(`^fail$`, func() error { return errBoom })
 	}
-	svc := newExecutionService(NewParser(noop.NewTracerProvider().Tracer("")), newDiscoveryService(noop.NewTracerProvider().Tracer("")), newExecutor(zap.NewNop(), initializer), newPool(t, 2), config.Configuration{})
 
 	// Act
-	got, err := svc.Run(t.Context(), ExecutionPlan{Path: filepath.Join(books, "smoke")})
+	got, err := newService(newExecutor(zap.NewNop(), initializer), 2).Run(t.Context(), ExecutionPlan{Path: filepath.Join(books, "smoke")})
 
 	// Assert
 	require.NoError(t, err)
@@ -399,10 +611,9 @@ func TestExecutionServiceRunCancelled(t *testing.T) {
 	logs, hooks := &MockBasedLogs{}, &MockBasedInitializer{}
 	hooks.On("BeforeScenario", mock.Anything, "one").Run(func(mock.Arguments) { cancel() }).Return(nil).Once()
 	allow(logs, hooks)
-	svc := newExecutionService(NewParser(noop.NewTracerProvider().Tracer("")), newDiscoveryService(noop.NewTracerProvider().Tracer("")), newExecutor(zap.NewNop(), hooks.Initialize), newPool(t, 1), config.Configuration{})
 
 	// Act
-	got, err := svc.Run(ctx, ExecutionPlan{Path: filepath.Join(books, "smoke")})
+	got, err := newService(newExecutor(zap.NewNop(), hooks.Initialize), 1).Run(ctx, ExecutionPlan{Path: filepath.Join(books, "smoke")})
 
 	// Assert
 	require.NoError(t, err)
@@ -414,4 +625,52 @@ func TestExecutionServiceRunCancelled(t *testing.T) {
 		outcomes = append(outcomes, s.Outcome)
 	}
 	assert.Equal(t, []Outcome{OutcomeErrored, OutcomeSkipped, OutcomeSkipped}, outcomes)
+}
+
+// TestExecutionServiceRunCancelledWhileWaiting runs two suites with room for one scenario:
+// whichever scenario starts first cancels the run, and the other, waiting for the slot,
+// is skipped.
+func TestExecutionServiceRunCancelledWhileWaiting(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string
+	}{
+		{
+			name:  "two groups",
+			files: map[string]string{"smoke/a.feature": "@sauron_group_g\n" + minimal, "smoke/b.feature": "@sauron_group_h\n" + minimal},
+		},
+		{
+			name:  "a group and an ungrouped scenario",
+			files: map[string]string{"smoke/a.feature": "@sauron_group_g\n" + minimal, "smoke/b.feature": minimal},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				books := writeFiles(t, tt.files)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				initializer := func(_ integration.FeatureDir, sc *godog.ScenarioContext) {
+					sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
+						cancel()
+						return ctx, nil
+					})
+				}
+
+				// Act
+				got, err := newService(newExecutor(zap.NewNop(), initializer), 1).Run(ctx, ExecutionPlan{Path: filepath.Join(books, "smoke")})
+
+				// Assert
+				require.NoError(t, err)
+				outcomes := make([]Outcome, 0, 2)
+				for _, f := range got.Features {
+					for _, s := range f.Scenarios {
+						outcomes = append(outcomes, s.Outcome)
+					}
+				}
+				assert.ElementsMatch(t, []Outcome{OutcomeErrored, OutcomeSkipped}, outcomes)
+			})
+		})
+	}
 }

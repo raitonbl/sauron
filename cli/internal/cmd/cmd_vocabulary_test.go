@@ -152,10 +152,10 @@ func TestNewVocabularyCmdConfiguration(t *testing.T) {
 		c.SilenceUsage = true
 
 		// Act
-		_, errOut, err := executeWithErr(t, c, "--set", "no-equals")
+		r := executeWithErr(t, c, "--set", "no-equals")
 
 		// Assert
-		assertOneLineError(t, errOut, err, `config: override "no-equals" is not key=value`)
+		assertOneLineError(t, r.errOut, r.err, `config: override "no-equals" is not key=value`)
 	})
 }
 

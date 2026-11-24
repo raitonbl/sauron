@@ -32,9 +32,10 @@ type Retry struct {
 	Backoff     time.Duration `mapstructure:"backoff"`
 }
 
-func (r Retry) validate(registry string) error {
+// validate takes the key that holds the settings, such as http.download.
+func (r Retry) validate(key string) error {
 	if r.MaxAttempts < 1 {
-		return fmt.Errorf("registries.%s.max_attempts %d: at least 1", registry, r.MaxAttempts)
+		return fmt.Errorf("%s.max_attempts %d: at least 1", key, r.MaxAttempts)
 	}
 	return nil
 }
@@ -58,7 +59,7 @@ type ContainerRegistry struct {
 }
 
 func (r Registries) validate(servers map[string]Server) error {
-	errs := []error{r.Maven.validate("maven", servers), r.Npm.validate(servers), r.Container.validate("container")}
+	errs := []error{r.Maven.validate("maven", servers), r.Npm.validate(servers), r.Container.validate("registries.container")}
 	if p := r.Container.Provider; p != ProviderDocker && p != ProviderPodman {
 		errs = append(errs, oneOf("registries.container.provider", p, ProviderDocker, ProviderPodman))
 	}
@@ -79,7 +80,7 @@ func (r Registry) validate(name string, servers map[string]Server) error {
 	if _, ok := servers[r.Server]; r.Server != "" && !ok {
 		err = fmt.Errorf("registries.%s.server %q: not a server of http.servers", name, r.Server)
 	}
-	return errors.Join(err, r.Retry.validate(name))
+	return errors.Join(err, r.Retry.validate("registries."+name))
 }
 
 func (r Registries) public() map[string]any {

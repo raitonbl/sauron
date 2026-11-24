@@ -21,13 +21,14 @@ func TestExpectationsAwaitArtifacts(t *testing.T) {
 		have    []string
 		listErr error
 		wantErr error
+		wantMsg string
 	}{
 		{name: "every artifact", run: Run{Status: service.StatusSucceeded}, have: []string{"report", "sbom"}},
-		{name: "a missing artifact", run: Run{Status: service.StatusFailed}, have: []string{"report"}, wantErr: ErrNotMet},
-		{name: "the workflow never finishes", run: Run{Status: service.StatusRunning}, wantErr: watch.ErrExpired},
-		{name: "the workflow waits for a user", run: Run{Status: service.StatusWaiting}, wantErr: service.ErrUnexpectedStatus},
-		{name: "a status with no equivalent", run: Run{StatusErr: errNoEquivalent}, wantErr: errNoEquivalent},
-		{name: "the list fails", run: Run{Status: service.StatusSucceeded}, listErr: errList, wantErr: errList},
+		{name: "a missing artifact", run: Run{Status: service.StatusFailed}, have: []string{"report"}, wantErr: ErrNotMet, wantMsg: `acme: expectation not met: the workflow has no artifact "sbom"`},
+		{name: "the workflow never finishes", run: Run{Status: service.StatusRunning}, wantErr: watch.ErrExpired, wantMsg: "acme: watch: expired: context deadline exceeded: the workflow is RUNNING"},
+		{name: "the workflow waits for a user", run: Run{Status: service.StatusWaiting}, wantErr: service.ErrUnexpectedStatus, wantMsg: "acme: expect: workflow: service: unexpected status: WAITING, waiting for a user"},
+		{name: "a status with no equivalent", run: Run{StatusErr: errNoEquivalent}, wantErr: errNoEquivalent, wantMsg: "acme: expect: workflow: status has no equivalent"},
+		{name: "the list fails", run: Run{Status: service.StatusSucceeded}, listErr: errList, wantErr: errList, wantMsg: "acme: acme: cannot list"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -46,6 +47,9 @@ func TestExpectationsAwaitArtifacts(t *testing.T) {
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)
+				if tt.wantErr != nil {
+					assert.EqualError(t, err, tt.wantMsg)
+				}
 			})
 		})
 	}

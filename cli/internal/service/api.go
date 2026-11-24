@@ -8,9 +8,9 @@ import (
 
 var ErrNotImplemented = errors.New("executor: step not implemented")
 
-// ExecutionService runs a plan: every scenario in parallel with the others, up to the
-// pool's size, except that a feature file tagged @serial runs its scenarios one after
-// another; results keep the order written.
+// ExecutionService runs a plan: the ungrouped scenarios in parallel, each group's one at a
+// time in the order written, and never more than the run's limit at once; results keep
+// the order written.
 type ExecutionService interface {
 	Run(ctx context.Context, plan ExecutionPlan) (*ExecutionResult, error)
 }

@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
 )
 
 func TestCheckJobRow(t *testing.T) {
@@ -86,11 +87,16 @@ func TestCheckJobRows(t *testing.T) {
 		name         string
 		rows         []service.JobRow
 		exactly      bool
-		wantDone     bool
 		wantErrs     []error
 		wantMessages []string
 	}{
-		{name: "every row holds", rows: []service.JobRow{{Name: "lint"}}, wantDone: true},
+		{name: "every row holds", rows: []service.JobRow{{Name: "lint"}}},
+		{
+			name:         "every pending row is named",
+			rows:         []service.JobRow{{Name: "test"}, {Name: "deploy"}},
+			wantErrs:     []error{watch.ErrNotYet},
+			wantMessages: []string{`no job "test" yet; no job "deploy" yet`},
+		},
 		{name: "an unlisted job, exactly", rows: []service.JobRow{{Name: "lint"}}, exactly: true, wantErrs: []error{ErrNotMet}, wantMessages: []string{"job build is not in the table"}},
 		{
 			name:         "every failed row is named",
@@ -105,10 +111,12 @@ func TestCheckJobRows(t *testing.T) {
 			rows := tt.rows
 
 			// Act
-			_, done, err := checkJobRows(rows, jobs, member, tt.exactly)
+			err := checkJobRows(rows, jobs, member, tt.exactly)
 
 			// Assert
-			assert.Equal(t, tt.wantDone, done)
+			if tt.wantErrs == nil {
+				require.NoError(t, err)
+			}
 			for _, want := range tt.wantErrs {
 				require.ErrorIs(t, err, want)
 			}

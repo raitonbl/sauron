@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/cucumber/godog"
 	"go.uber.org/zap"
@@ -26,8 +27,8 @@ func newExecutor(logger *zap.Logger, initializer integration.Initializer) execut
 	return &godogExecutor{logger: logger.Named("executor"), initializer: initializer}
 }
 
-func (e *godogExecutor) Execute(ctx context.Context, b batch) (_ *report, err error) {
-	run := newRun(b)
+func (e *godogExecutor) Execute(ctx context.Context, s suite) (_ *report, err error) {
+	run := newRun(s)
 	for _, scenario := range run.stepless {
 		run.recordStepless(scenario)
 	}
@@ -35,38 +36,34 @@ func (e *godogExecutor) Execute(ctx context.Context, b batch) (_ *report, err er
 		return run.report(), nil
 	}
 
-	// The batch's folder, named after its feature file, holds its scenarios' folders; the
-	// random suffix keeps every batch, and every attempt at one, in a folder of its own.
-	dir, err := os.MkdirTemp(b.Root, featureName(b.Feature.Source.Path)+"-*")
-	if err != nil {
-		return nil, fmt.Errorf("executor: feature dir: %w", err)
+	// A suite cancelled while it waits still runs, so that godog records its scenarios skipped.
+	if release, holdErr := s.Slot.hold(ctx); holdErr == nil {
+		defer release()
 	}
-	defer func() {
-		if rmErr := os.RemoveAll(dir); rmErr != nil {
-			err = errors.Join(err, fmt.Errorf("executor: remove feature dir: %w", rmErr))
-		}
-	}()
 
-	feature := integration.Feature{Path: b.Feature.Source.Path, Dir: dir}
-	initializer := decorate(e.initializer, run.recording, skipping(ctx), run.logging, deadline(b.Timeout))
-	suite := godog.TestSuite{
+	dirs := &featureDirs{root: s.Root, made: map[string]string{}}
+	defer func() { err = errors.Join(err, dirs.remove()) }()
+
+	initializer := decorate(e.initializer, run.recording, skipping(ctx), s.Slot.scenario(), run.logging, deadline(s.Timeout))
+	godogSuite := godog.TestSuite{
 		Name:                "sauron",
-		ScenarioInitializer: func(sc *godog.ScenarioContext) { initializer(feature, sc) },
+		ScenarioInitializer: func(sc *godog.ScenarioContext) { initializer(dirs.dir, sc) },
 		Options: &godog.Options{
 			DefaultContext:  ctx,
 			Strict:          true,
 			Format:          "progress",
 			Output:          io.Discard,
 			FeatureContents: run.features,
-			Concurrency:     1,
+			Tags:            s.Tags,
+			Concurrency:     s.Concurrency,
 			// godog reads ./features when it has nothing else; it never should.
 			FS: emptyFS{},
 		},
 	}
 
-	status := suite.Run()
+	status := godogSuite.Run()
 	telemetry.WithTrace(ctx, e.logger).Debug(
-		"batch finished",
+		"suite finished",
 		zap.Int("scenarios", len(run.results)),
 		zap.Int("godog.status", status),
 	)
@@ -76,6 +73,42 @@ func (e *godogExecutor) Execute(ctx context.Context, b batch) (_ *report, err er
 	}
 
 	return run.report(), nil
+}
+
+// featureDirs makes each feature file's folder in root the first time one of its
+// scenarios asks, from any of the suite's goroutines. The random suffix keeps every suite,
+// and every attempt at one, in folders of its own.
+type featureDirs struct {
+	root string
+	mu   sync.Mutex
+	made map[string]string
+}
+
+func (d *featureDirs) dir(uri string) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if dir, ok := d.made[uri]; ok {
+		return dir, nil
+	}
+	dir, err := os.MkdirTemp(d.root, featureName(uri)+"-*")
+	if err != nil {
+		return "", fmt.Errorf("%w: feature dir: %w", errSetup, err)
+	}
+	d.made[uri] = dir
+	return dir, nil
+}
+
+// remove deletes every folder made, with what is left in it.
+func (d *featureDirs) remove() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var errs []error
+	for _, dir := range d.made {
+		if err := os.RemoveAll(dir); err != nil {
+			errs = append(errs, fmt.Errorf("executor: remove feature dir: %w", err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func featureName(path string) string {

@@ -30,7 +30,7 @@ func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*Va
 	for _, src := range sources {
 		feature, err := u.parser.Parse(ctx, src)
 		if err == nil {
-			err = u.checkSteps(feature)
+			err = errors.Join(service.CheckGroups(feature), u.checkSteps(feature))
 		}
 		result.Features = append(result.Features, ValidateFeatureReport{
 			Source:    src,

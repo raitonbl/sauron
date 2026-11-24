@@ -18,16 +18,13 @@ import (
 // expectPushPipelines makes each lookup of testSHA's push pipelines return the next
 // poll, then the last one again.
 func expectPushPipelines(tc *gltest.TestClient, polls ...[]*gl.PipelineInfo) {
-	n := 0
 	want := &gl.ListProjectPipelinesOptions{SHA: new(testSHA), Source: new(sourcePush)}
-	tc.MockPipelines.EXPECT().
-		ListProjectPipelines(testProject.ID, want, gomock.Any()).
-		DoAndReturn(func(any, *gl.ListProjectPipelinesOptions, ...gl.RequestOptionFunc) ([]*gl.PipelineInfo, *gl.Response, error) {
-			p := polls[min(n, len(polls)-1)]
-			n++
-			return p, &gl.Response{}, nil
-		}).
-		AnyTimes()
+	for i, p := range polls {
+		tc.MockPipelines.EXPECT().
+			ListProjectPipelines(testProject.ID, want, gomock.Any()).
+			Return(p, &gl.Response{}, nil).
+			MaxTimes(servings(i, len(polls)))
+	}
 }
 
 func newTriggeredAPI(t *testing.T) (*CI, *gltest.TestClient) {

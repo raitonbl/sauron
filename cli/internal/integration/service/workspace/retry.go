@@ -5,10 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"time"
 
+	"github.com/failsafe-go/failsafe-go"
+	"github.com/failsafe-go/failsafe-go/retrypolicy"
+
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 )
 
@@ -55,24 +60,69 @@ func (b retryableReads) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (w *Workspace) attempts(ctx context.Context, f *os.File, limit int64, fetch FetchFunc) error {
-	attempts := max(w.opts.MaxAttempts, 1)
-	delay := w.opts.Backoff
-	for attempt := 1; ; attempt++ {
-		err := w.attempt(ctx, f, limit, fetch)
-		if err == nil {
-			return nil
-		}
-		if attempt == attempts || !errors.Is(err, ErrRetryable) {
-			return fmt.Errorf("attempt %d of %d: %w", attempt, attempts, err)
-		}
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return fmt.Errorf("%w after attempt %d: %w", ctx.Err(), attempt, err)
-		case <-timer.C:
-		}
-		delay *= 2
+// jitterFactor spreads each delay by up to this share of itself either way, so callers that
+// failed together do not retry together.
+const jitterFactor = 0.2
+
+// Retry runs op again while it fails with ErrRetryable, up to r.MaxAttempts tries (fewer than
+// 1 is one), waiting r.Backoff before the second and doubling after each, give or take the
+// jitter. Any other result, service.ErrNotFound included, is returned at once, as op gave
+// it. A failure that used up the attempts reads "attempt N of M: <err>"; one that ends with
+// ctx reads "<ctx err> after attempt N: <err>".
+func Retry[T any](ctx context.Context, r config.Retry, op func(context.Context) (T, error)) (T, error) {
+	attempts := max(r.MaxAttempts, 1)
+	policy := retrypolicy.NewBuilder[T]().
+		WithMaxAttempts(attempts).
+		WithBackoff(r.Backoff, longestDelay(r.Backoff, attempts)).
+		WithJitterFactor(jitterFactor).
+		HandleErrors(ErrRetryable).
+		ReturnLastFailure().
+		Build()
+	var (
+		n    int
+		last error
+		got  T
+	)
+	v, err := failsafe.With(policy).WithContext(ctx).Get(func() (T, error) {
+		n++
+		got, last = op(ctx)
+		return got, last
+	})
+	switch {
+	case last == nil:
+		return got, nil // failsafe reports a context that ended during the attempt as a failure
+	case !errors.Is(err, last):
+		return v, fmt.Errorf("%w after attempt %d: %w", err, n, last)
+	case !errors.Is(err, ErrRetryable):
+		return v, last
 	}
+	return v, attemptFailure(n, attempts, err)
+}
+
+func attemptFailure(n, attempts int, err error) error {
+	return fmt.Errorf("attempt %d of %d: %w", n, attempts, err)
+}
+
+// longestDelay is the last of the delays that start at backoff and double, saturating.
+func longestDelay(backoff time.Duration, attempts int) time.Duration {
+	for range attempts - 2 {
+		if backoff > math.MaxInt64/2 {
+			break
+		}
+		backoff *= 2
+	}
+	return backoff
+}
+
+func (w *Workspace) attempts(ctx context.Context, f *os.File, limit int64, fetch FetchFunc) error {
+	attempts, n := max(w.opts.MaxAttempts, 1), 0
+	_, err := Retry(ctx, w.opts.Retry, func(ctx context.Context) (struct{}, error) {
+		n++
+		err := w.attempt(ctx, f, limit, fetch)
+		if err != nil && !errors.Is(err, ErrRetryable) {
+			err = attemptFailure(n, attempts, err) // Retry returns it as it is, and the fetch's failure names the attempt
+		}
+		return struct{}{}, err
+	})
+	return err
 }

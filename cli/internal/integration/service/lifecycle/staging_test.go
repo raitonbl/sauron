@@ -30,17 +30,17 @@ func TestWorktreeFileIsStagedWith(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			// No host call is expected: a host that is no WorktreeStater is not asked about the file.
-			w, _, _ := newWorktree(t)
-			tt.branch(w)
+			fx := newWorktree(t)
+			tt.branch(fx.worktree)
 			ctx := t.Context()
 
 			// Act
-			got, err := w.FileIsStagedWith(ctx, "VERSION", tt.content)
+			got, err := fx.worktree.FileIsStagedWith(ctx, "VERSION", tt.content)
 
 			// Assert
 			assert.Equal(t, ctx, got)
 			require.ErrorIs(t, err, tt.wantErr)
-			assert.Equal(t, tt.want, w.changes)
+			assert.Equal(t, tt.want, fx.worktree.changes)
 		})
 	}
 }
@@ -110,18 +110,18 @@ func TestWorktreeVersionIsStaged(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, h, _ := newWorktree(t)
-			onBranch(w, "develop")
-			h.On("Read", mock.Anything, tt.readPath, "develop").Return(File{Exists: true, Content: tt.read, Version: "c1"}, nil)
+			fx := newWorktree(t)
+			onBranch(fx.worktree, "develop")
+			fx.host.On("Read", mock.Anything, tt.readPath, "develop").Return(File{Exists: true, Content: tt.read, Version: "c1"}, nil)
 			ctx := t.Context()
 
 			// Act
-			got, err := w.VersionIsStaged(ctx, tt.eco, tt.path, tt.version)
+			got, err := fx.worktree.VersionIsStaged(ctx, tt.eco, tt.path, tt.version)
 
 			// Assert
 			assert.Equal(t, ctx, got)
 			require.NoError(t, err)
-			assert.Equal(t, []Change{{Path: tt.readPath, Content: tt.want, Exists: true, Version: "c1"}}, w.changes)
+			assert.Equal(t, []Change{{Path: tt.readPath, Content: tt.want, Exists: true, Version: "c1"}}, fx.worktree.changes)
 		})
 	}
 }
@@ -187,24 +187,24 @@ func TestWorktreeVersionIsStagedNPM(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, h, _ := newWorktree(t)
-			onBranch(w, "develop")
+			fx := newWorktree(t)
+			onBranch(fx.worktree, "develop")
 			for _, p := range []string{"package.json", "package-lock.json", "npm-shrinkwrap.json", "web/package.json", "web/package-lock.json", "web/npm-shrinkwrap.json"} {
 				if content, ok := tt.files[p]; ok {
-					h.On("Read", mock.Anything, p, "develop").Return(File{Exists: true, Content: content, Version: "c1"}, nil)
+					fx.host.On("Read", mock.Anything, p, "develop").Return(File{Exists: true, Content: content, Version: "c1"}, nil)
 					continue
 				}
-				h.On("Read", mock.Anything, p, "develop").Return(nil, ErrFileNotFound).Maybe()
+				fx.host.On("Read", mock.Anything, p, "develop").Return(nil, ErrFileNotFound).Maybe()
 			}
 
 			// Act
-			_, err := w.VersionIsStaged(t.Context(), service.EcosystemNPM, tt.path, "2.0.0")
+			_, err := fx.worktree.VersionIsStaged(t.Context(), service.EcosystemNPM, tt.path, "2.0.0")
 
 			// Assert
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, w.changes)
+			assert.Equal(t, tt.want, fx.worktree.changes)
 			for _, p := range tt.untouched {
-				h.AssertNotCalled(t, "Read", mock.Anything, p, "develop")
+				fx.host.AssertNotCalled(t, "Read", mock.Anything, p, "develop")
 			}
 		})
 	}
@@ -212,21 +212,21 @@ func TestWorktreeVersionIsStagedNPM(t *testing.T) {
 
 func TestWorktreeNPMLockfileBuildsOnWhatIsStaged(t *testing.T) {
 	// Arrange
-	w, h, _ := newWorktree(t)
-	onBranch(w, "develop")
-	w.changes = []Change{{Path: "package-lock.json", Content: lockfileV3, Exists: true, Version: "c0"}}
-	h.On("Read", mock.Anything, "package.json", "develop").Return(File{Exists: true, Content: stagedPackageJSON, Version: "c1"}, nil)
-	h.On("Read", mock.Anything, "npm-shrinkwrap.json", "develop").Return(nil, ErrFileNotFound)
+	fx := newWorktree(t)
+	onBranch(fx.worktree, "develop")
+	fx.worktree.changes = []Change{{Path: "package-lock.json", Content: lockfileV3, Exists: true, Version: "c0"}}
+	fx.host.On("Read", mock.Anything, "package.json", "develop").Return(File{Exists: true, Content: stagedPackageJSON, Version: "c1"}, nil)
+	fx.host.On("Read", mock.Anything, "npm-shrinkwrap.json", "develop").Return(nil, ErrFileNotFound)
 
 	// Act
-	_, err := w.VersionIsStaged(t.Context(), service.EcosystemNPM, "", "2.0.0")
+	_, err := fx.worktree.VersionIsStaged(t.Context(), service.EcosystemNPM, "", "2.0.0")
 
 	// Assert
 	require.NoError(t, err)
 	assert.Equal(t, []Change{
 		{Path: "package-lock.json", Content: lockfileV3b, Exists: true, Version: "c0"},
 		{Path: "package.json", Content: `{"name": "web", "version": "2.0.0"}`, Exists: true, Version: "c1"},
-	}, w.changes)
+	}, fx.worktree.changes)
 }
 
 // lockfileOf is the read of a lockfile that exists, with content.
@@ -248,46 +248,46 @@ func TestWorktreeNPMLockfileRejections(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, h, _ := newWorktree(t)
-			onBranch(w, "develop")
-			h.On("Read", mock.Anything, "package.json", "develop").Return(File{Exists: true, Content: stagedPackageJSON}, nil)
+			fx := newWorktree(t)
+			onBranch(fx.worktree, "develop")
+			fx.host.On("Read", mock.Anything, "package.json", "develop").Return(File{Exists: true, Content: stagedPackageJSON}, nil)
 			file, readErr := tt.lockfile()
-			h.On("Read", mock.Anything, "package-lock.json", "develop").Return(file, readErr)
-			h.On("Read", mock.Anything, "npm-shrinkwrap.json", "develop").Return(nil, ErrFileNotFound).Maybe()
+			fx.host.On("Read", mock.Anything, "package-lock.json", "develop").Return(file, readErr)
+			fx.host.On("Read", mock.Anything, "npm-shrinkwrap.json", "develop").Return(nil, ErrFileNotFound).Maybe()
 
 			// Act
-			_, err := w.VersionIsStaged(t.Context(), service.EcosystemNPM, "", "2.0.0")
+			_, err := fx.worktree.VersionIsStaged(t.Context(), service.EcosystemNPM, "", "2.0.0")
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
-			assert.Empty(t, w.changes, "package.json is not staged without its lockfile")
+			assert.Empty(t, fx.worktree.changes, "package.json is not staged without its lockfile")
 		})
 	}
 }
 
 func TestWorktreeVersionsOfOneFileBuildOnEachOther(t *testing.T) {
 	// Arrange
-	w, h, _ := newWorktree(t)
-	onBranch(w, "develop")
-	h.On("Read", mock.Anything, "go.mod", "develop").Return(File{Exists: true, Content: "module m\n\ngo 1.22\n"}, nil).Once()
+	fx := newWorktree(t)
+	onBranch(fx.worktree, "develop")
+	fx.host.On("Read", mock.Anything, "go.mod", "develop").Return(File{Exists: true, Content: "module m\n\ngo 1.22\n"}, nil).Once()
 
 	// Act
-	_, err1 := w.VersionIsStaged(t.Context(), service.EcosystemGo, "", "1.24")
-	_, err2 := w.VersionIsStaged(t.Context(), service.EcosystemGoToolchain, "", "go1.24.2")
+	_, err1 := fx.worktree.VersionIsStaged(t.Context(), service.EcosystemGo, "", "1.24")
+	_, err2 := fx.worktree.VersionIsStaged(t.Context(), service.EcosystemGoToolchain, "", "go1.24.2")
 
 	// Assert
 	require.NoError(t, err1)
 	require.NoError(t, err2)
-	assert.Equal(t, []Change{{Path: "go.mod", Content: "module m\n\ngo 1.24\n\ntoolchain go1.24.2\n", Exists: true}}, w.changes)
+	assert.Equal(t, []Change{{Path: "go.mod", Content: "module m\n\ngo 1.24\n\ntoolchain go1.24.2\n", Exists: true}}, fx.worktree.changes)
 }
 
 func TestWorktreeVersionIsStagedUnknownEcosystemNamesOneOwner(t *testing.T) {
 	// Arrange
-	w, _, _ := newWorktree(t)
-	onBranch(w, "develop")
+	fx := newWorktree(t)
+	onBranch(fx.worktree, "develop")
 
 	// Act
-	_, err := w.VersionIsStaged(t.Context(), "gradle", "", "2.0.0")
+	_, err := fx.worktree.VersionIsStaged(t.Context(), "gradle", "", "2.0.0")
 
 	// Assert
 	assert.EqualError(t, err, `service: unknown ecosystem: "gradle"`)
@@ -355,15 +355,15 @@ func TestWorktreeVersionIsStagedRejections(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			w, h, _ := newWorktree(t)
-			tt.setup(w, h)
+			fx := newWorktree(t)
+			tt.setup(fx.worktree, fx.host)
 
 			// Act
-			_, err := w.VersionIsStaged(t.Context(), tt.eco, "", "2.0.0")
+			_, err := fx.worktree.VersionIsStaged(t.Context(), tt.eco, "", "2.0.0")
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
-			assert.Empty(t, w.changes)
+			assert.Empty(t, fx.worktree.changes)
 		})
 	}
 }

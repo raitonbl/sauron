@@ -10,7 +10,10 @@ import (
 	"strings"
 )
 
-var errNoServer = errors.New("no <server>")
+var (
+	errNoServer = errors.New("no <server>")
+	errNoMirror = errors.New("no <mirror> of Maven Central")
+)
 
 var envReference = regexp.MustCompile(`\$\{env\.([^}]+)\}`)
 
@@ -91,8 +94,8 @@ func (s settings) credential(id string) (credential, error) {
 }
 
 // mirror is the first <mirror> of Maven Central: one whose mirrorOf is * or central,
-// unless it excludes central with !central.
-func (s settings) mirror() (mirror, bool, error) {
+// unless it excludes central with !central; errNoMirror when there is none.
+func (s settings) mirror() (mirror, error) {
 	for _, m := range s.Mirrors {
 		of := strings.Split(m.MirrorOf, ",")
 		for i := range of {
@@ -103,11 +106,11 @@ func (s settings) mirror() (mirror, bool, error) {
 		}
 		u, err := expand(m.URL)
 		if err != nil {
-			return mirror{}, false, fmt.Errorf("<mirror> %q: %w", m.ID, err)
+			return mirror{}, fmt.Errorf("<mirror> %q: %w", m.ID, err)
 		}
-		return mirror{id: m.ID, url: u}, true, nil
+		return mirror{id: m.ID, url: u}, nil
 	}
-	return mirror{}, false, nil
+	return mirror{}, errNoMirror
 }
 
 // expand replaces each ${env.NAME}; one that is not set is an error, never an empty value.

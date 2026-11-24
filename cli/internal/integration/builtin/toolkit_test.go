@@ -838,6 +838,7 @@ func TestAwaitProbesOnThePollSchedule(t *testing.T) {
 		answers   []error
 		wantCalls []time.Duration
 		wantErr   error
+		wantMsg   string
 	}{
 		{
 			name:      "a registry that has it at once is probed once",
@@ -857,6 +858,7 @@ func TestAwaitProbesOnThePollSchedule(t *testing.T) {
 			answers:   []error{service.ErrNotFound},
 			wantCalls: []time.Duration{0},
 			wantErr:   service.ErrNotFound,
+			wantMsg:   "service: not found",
 		},
 		{
 			name:      "another failure ends it at once",
@@ -864,6 +866,7 @@ func TestAwaitProbesOnThePollSchedule(t *testing.T) {
 			answers:   []error{service.ErrNotFound, errBoom},
 			wantCalls: []time.Duration{0, time.Second},
 			wantErr:   errBoom,
+			wantMsg:   "boom",
 		},
 		{
 			name:      "the wait ends while the registry still does not have it",
@@ -871,6 +874,7 @@ func TestAwaitProbesOnThePollSchedule(t *testing.T) {
 			answers:   []error{service.ErrNotFound},
 			wantCalls: []time.Duration{0, time.Second, 3 * time.Second},
 			wantErr:   service.ErrNotFound,
+			wantMsg:   "service: not found: watch: expired: context deadline exceeded",
 		},
 	}
 	for _, tt := range tests {
@@ -889,6 +893,9 @@ func TestAwaitProbesOnThePollSchedule(t *testing.T) {
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)
+				if tt.wantErr != nil {
+					assert.EqualError(t, err, tt.wantMsg)
+				}
 				assert.Equal(t, tt.wantCalls, calls)
 			})
 		})
@@ -1116,7 +1123,7 @@ func archiveFactory(t *testing.T, limits config.Archive) ToolkitFactory {
 
 func scenarioToolkit(t *testing.T, factory ToolkitFactory, s *runtime.State) *toolkit {
 	t.Helper()
-	tk, ok := factory(workspace.New(s, workspace.Options{MaxAttempts: 1}), s, s, &servicemock.MockBasedArtifactSource{}).(*toolkit)
+	tk, ok := factory(workspace.New(s, workspace.Options{Retry: config.Retry{MaxAttempts: 1}}), s, s, &servicemock.MockBasedArtifactSource{}).(*toolkit)
 	require.True(t, ok)
 	return tk
 }
@@ -1459,7 +1466,7 @@ func TestToolkitEndToEnd(t *testing.T) {
 			s := openState(t)
 			s.WithDir(t.TempDir())
 			tt.setup(t, s)
-			tk := factory(workspace.New(s, workspace.Options{MaxAttempts: 1}), s, s, &servicemock.MockBasedArtifactSource{})
+			tk := factory(workspace.New(s, workspace.Options{Retry: config.Retry{MaxAttempts: 1}}), s, s, &servicemock.MockBasedArtifactSource{})
 
 			// Act
 			err = tt.act(t.Context(), tk)

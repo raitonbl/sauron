@@ -247,6 +247,30 @@ linters:
           deny:
             - pkg: github.com/spf13/viper
               desc: only internal/app/config uses viper; take a decoded config.Configuration
+        # Retries and slots are failsafe-go policies, each behind one seam: the retry policy in
+        # integration/service/workspace (workspace.Retry), the bulkhead in internal/service.
+        failsaferetry:
+          files:
+            - "$all"
+            - "!**/internal/integration/service/workspace/**"
+          deny:
+            - pkg: github.com/failsafe-go/failsafe-go/retrypolicy
+              desc: retries go through workspace.Retry
+        failsafebulkhead:
+          files:
+            - "$all"
+            - "!**/internal/service/**"
+          deny:
+            - pkg: github.com/failsafe-go/failsafe-go/bulkhead
+              desc: only internal/service holds the run's slots
+        failsaferoot:
+          files:
+            - "$all"
+            - "!**/internal/integration/service/workspace/**"
+            - "!**/internal/service/**"
+          deny:
+            - pkg: github.com/failsafe-go/failsafe-go$
+              desc: only workspace.Retry and internal/service run failsafe policies
         # Files are read and written with os, and a path is an input: no filesystem is
         # injected. afero stays only as viper's own dependency.
         afero:

@@ -79,8 +79,8 @@ func (source) Match(ref, name string) bool {
 // "unit-test" names the job, or every member of a matrix job: GitHub names them
 // "unit-test (linux, 18)". "unit-test[linux, 18]" names one member.
 func matchesRef(ref, name string) bool {
-	if base, values, ok := expect.ParseJobRef(ref); ok {
-		return name == base+" ("+values+")"
+	if r := expect.ParseJobRef(ref); r.Member {
+		return name == r.Name+" ("+r.Values+")"
 	}
 	return name == ref || strings.HasPrefix(name, ref+" (")
 }

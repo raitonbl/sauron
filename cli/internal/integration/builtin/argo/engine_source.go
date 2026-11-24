@@ -67,11 +67,11 @@ func matchesRef(ref, name string) bool {
 	if m == nil {
 		return false
 	}
-	base, values, ok := expect.ParseJobRef(ref)
-	if !ok {
+	r := expect.ParseJobRef(ref)
+	if !r.Member {
 		return ref == m[1]
 	}
-	return base == m[1] && values == m[2]
+	return r.Name == m[1] && r.Values == m[2]
 }
 
 // It is WAITING while one of its suspend steps waits for a user.

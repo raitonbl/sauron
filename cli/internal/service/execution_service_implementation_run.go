@@ -15,7 +15,8 @@ import (
 type run struct {
 	logs     scenarioLogs
 	features []godog.Feature
-	source   Source
+	// sources are the suite's feature files by path, which is each pickle's Uri.
+	sources map[string]Source
 	// expected counts the scenarios godog runs: those with at least one step.
 	expected int
 	// stepless are the scenarios without a step, which godog fails before any hook
@@ -26,17 +27,20 @@ type run struct {
 	results []ScenarioResult
 }
 
-func newRun(b batch) *run {
-	r := &run{logs: b.Logs, source: b.Feature.Source}
-	if len(b.Feature.Pickles) > 0 {
-		r.features = []godog.Feature{{Name: b.Feature.Source.Path, Contents: b.Feature.Contents}}
-	}
-	for _, pickle := range b.Feature.Pickles {
-		if len(pickle.Steps) == 0 {
-			r.stepless = append(r.stepless, Scenario{Source: b.Feature.Source, Pickle: pickle})
-			continue
+func newRun(s suite) *run {
+	r := &run{logs: s.Logs, sources: make(map[string]Source, len(s.Features))}
+	for _, f := range s.Features {
+		r.sources[f.Source.Path] = f.Source
+		if len(f.Pickles) > 0 {
+			r.features = append(r.features, godog.Feature{Name: f.Source.Path, Contents: f.Contents})
 		}
-		r.expected++
+		for _, pickle := range f.Pickles {
+			if len(pickle.Steps) == 0 {
+				r.stepless = append(r.stepless, Scenario{Source: f.Source, Pickle: pickle})
+				continue
+			}
+			r.expected++
+		}
 	}
 	return r
 }
@@ -88,16 +92,21 @@ func (r *run) recordStepless(scenario Scenario) {
 }
 
 func (r *run) scenario(p *godog.Scenario) Scenario {
-	return Scenario{Source: r.source, Pickle: p}
+	return Scenario{Source: r.sources[p.Uri], Pickle: p}
 }
 
 func (r *run) report() *report {
 	results := slices.Clone(r.results)
-	slices.SortStableFunc(results, func(a, b ScenarioResult) int {
-		return cmp.Or(
-			cmp.Compare(a.Scenario.Line(), b.Scenario.Line()),
-			strings.Compare(strings.Join(a.Scenario.AstNodeIds, ","), strings.Join(b.Scenario.AstNodeIds, ",")),
-		)
-	})
+	slices.SortStableFunc(results, writtenOrder)
 	return &report{Scenarios: results}
+}
+
+// writtenOrder sorts results by feature file, then in the order written: by line, then
+// by AST ids.
+func writtenOrder(a, b ScenarioResult) int {
+	return cmp.Or(
+		strings.Compare(a.Scenario.Source.Path, b.Scenario.Source.Path),
+		cmp.Compare(a.Scenario.Line(), b.Scenario.Line()),
+		strings.Compare(strings.Join(a.Scenario.AstNodeIds, ","), strings.Join(b.Scenario.AstNodeIds, ",")),
+	)
 }

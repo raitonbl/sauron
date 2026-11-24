@@ -75,20 +75,20 @@ func textTarget(to reflect.Type) (_ reflect.Type, ok bool) {
 }
 
 // fromText unmarshals s into a new value of type to, when to or *to is a
-// TextUnmarshaler; ok is false otherwise.
-func fromText(s string, to reflect.Type) (_ reflect.Value, ok bool, _ error) {
+// TextUnmarshaler; the value is invalid, with no error, otherwise.
+func fromText(s string, to reflect.Type) (reflect.Value, error) {
 	t, ok := textTarget(to)
 	if !ok {
-		return reflect.Value{}, false, nil
+		return reflect.Value{}, nil
 	}
 	p := reflect.New(t)
 	if err := p.Interface().(encoding.TextUnmarshaler).UnmarshalText([]byte(s)); err != nil {
-		return reflect.Value{}, true, fmt.Errorf("step: %q is not a %v: %w", s, to, err)
+		return reflect.Value{}, fmt.Errorf("step: %q is not a %v: %w", s, to, err)
 	}
 	if t == to {
-		return p.Elem(), true, nil
+		return p.Elem(), nil
 	}
-	return p, true, nil
+	return p, nil
 }
 
 func convert(v reflect.Value, to reflect.Type) (reflect.Value, error) {
@@ -99,7 +99,7 @@ func convert(v reflect.Value, to reflect.Type) (reflect.Value, error) {
 		return reflect.Value{}, fmt.Errorf("step: no value for a %v", to)
 	}
 	if v.Kind() == reflect.String && !v.Type().AssignableTo(to) {
-		if out, ok, err := fromText(v.String(), to); ok {
+		if out, err := fromText(v.String(), to); err != nil || out.IsValid() {
 			return out, err
 		}
 	}

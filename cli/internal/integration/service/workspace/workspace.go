@@ -10,8 +10,8 @@ import (
 	"path"
 	"path/filepath"
 	"strconv"
-	"time"
 
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
@@ -25,9 +25,7 @@ type FetchFunc func(ctx context.Context, w io.Writer) error
 
 // Options bound each fetch. A MaxSize of 0 is no limit; fewer than 1 attempt is one.
 type Options struct {
-	MaxAttempts int
-	// Backoff is the wait after the first failed attempt; it doubles after each.
-	Backoff time.Duration
+	config.Retry
 	MaxSize int64
 }
 

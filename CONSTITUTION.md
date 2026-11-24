@@ -43,6 +43,7 @@ A fact or a rule lives in exactly one file: a fact in a README, a rule in a CONS
 
 ## Code style
 
+- **A function returns at most two results:** `(T, error)`, `(error)`, or the comma-ok `(T, bool)` for a lookup or parse that cannot fail. Values that belong together become a type; an optional result is the zero value (or an invalid `reflect.Value`), not a flag. A signature fixed by a library or an interface is exempt (client-go's `ScanAndCollect` callbacks, `io.RuneReader.ReadRune`).
 - **No compile-time interface assertions** (`var _ I = (*t)(nil)`).
 - **Comments are the exception.** Names, types and tests document the code. A comment, doc comment or package comment is written only for what they cannot say: (1) why complex logic is the way it is (an invariant, a limit, a security reason, a non-obvious algorithm); (2) a side effect (writes a file, starts a process, calls the network, changes shared state, blocks, cleans up); (3) a contract a reader would get wrong (ordering, units, concurrency, a surprising result). Never restate the name or signature, list parameters, narrate steps, name the interface or sentence implemented, or repeat the README. If a comment explains a name, rename it. The `// Arrange`, `// Act`, `// Assert` markers are structure and stay. Exported names under `internal/` need no doc comment; `plugin-sdk` keeps its doc comments. A package comment is one line; the rest is in the module's README.
 - **No exports without an outside user,** except the parameter types of exported functions.

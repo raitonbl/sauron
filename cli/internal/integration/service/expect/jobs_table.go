@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
 )
 
 func readsStart(rows []service.JobRow) bool {
@@ -28,7 +29,7 @@ func readsStage(rows []service.JobRow) bool {
 
 // checkJobRows checks every row, and, for an exact table, that no other job exists.
 // A row that can no longer hold fails the table at once, with every such row named.
-func checkJobRows(rows []service.JobRow, jobs []Job, match matcher, exactly bool) (string, bool, error) {
+func checkJobRows(rows []service.JobRow, jobs []Job, match matcher, exactly bool) error {
 	var pending []string
 	var failed []error
 	for _, r := range rows {
@@ -44,9 +45,12 @@ func checkJobRows(rows []service.JobRow, jobs []Job, match matcher, exactly bool
 		failed = append(failed, unlistedJobs(rows, jobs, match)...)
 	}
 	if len(failed) > 0 {
-		return "", false, errors.Join(failed...)
+		return errors.Join(failed...)
 	}
-	return strings.Join(pending, "; "), len(pending) == 0, nil
+	if len(pending) > 0 {
+		return watch.NotYet(strings.Join(pending, "; "))
+	}
+	return nil
 }
 
 // checkJobRow checks one row against every job its reference names. It returns what

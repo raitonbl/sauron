@@ -32,7 +32,7 @@ func TestRecord(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r := newRun(batch{})
+			r := newRun(suite{})
 
 			// Act
 			r.record(Scenario{}, tt.undefined, tt.err)

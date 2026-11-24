@@ -154,11 +154,11 @@ func TestMethod(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			got = nil
-			_, step, err := bind(t, NewBinder(nil), tt.declaration, tt.fn)
-			require.NoError(t, err)
+			bd := bind(t, NewBinder(nil), tt.declaration, tt.fn)
+			require.NoError(t, bd.err)
 
 			// Act
-			ctx, err := callStep(t, step, tt.args...)
+			ctx, err := callStep(t, bd.step, tt.args...)
 
 			// Assert
 			if tt.wantMsg != "" {
@@ -196,7 +196,7 @@ func TestMethodRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			_, _, err := bind(t, NewBinder(nil), tt.declaration, tt.fn)
+			err := bind(t, NewBinder(nil), tt.declaration, tt.fn).err
 
 			// Assert
 			assert.ErrorContains(t, err, tt.wantMsg)
@@ -287,8 +287,9 @@ func TestBinderFills(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			got = nil
-			expr, step, err := bind(t, NewBinder(resolver(values)), tt.declaration, tt.fn)
-			require.NoError(t, err)
+			bd := bind(t, NewBinder(resolver(values)), tt.declaration, tt.fn)
+			require.NoError(t, bd.err)
+			expr := bd.regexp
 			args := tt.args
 			if tt.text != "" {
 				m := regexp.MustCompile(expr).FindStringSubmatch(tt.text)
@@ -299,7 +300,7 @@ func TestBinderFills(t *testing.T) {
 			}
 
 			// Act
-			_, err = callStep(t, step, args...)
+			_, err := callStep(t, bd.step, args...)
 
 			// Assert
 			if tt.wantMsg != "" {
@@ -340,14 +341,14 @@ func TestBinderStepScope(t *testing.T) {
 				func() { events = append(events, "end") },
 			))
 			fn := reflect.ValueOf(tt.fn)
-			_, step, err := bind(t, b, `job "{string}"`, reflect.MakeFunc(fn.Type(), func(in []reflect.Value) []reflect.Value {
+			bd := bind(t, b, `job "{string}"`, reflect.MakeFunc(fn.Type(), func(in []reflect.Value) []reflect.Value {
 				events = append(events, "call")
 				return fn.Call(in)
 			}).Interface())
-			require.NoError(t, err)
+			require.NoError(t, bd.err)
 
 			// Act
-			_, err = callStep(t, step, tt.args...)
+			_, err := callStep(t, bd.step, tt.args...)
 
 			// Assert
 			assert.Equal(t, tt.want, events)

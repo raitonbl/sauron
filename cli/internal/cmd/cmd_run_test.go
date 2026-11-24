@@ -101,10 +101,10 @@ func TestNewRunCmdConfiguration(t *testing.T) {
 			c.SilenceUsage = true
 
 			// Act
-			_, errOut, err := executeWithErr(t, c, tt.args...)
+			r := executeWithErr(t, c, tt.args...)
 
 			// Assert
-			assertOneLineError(t, errOut, err, tt.wantMsg)
+			assertOneLineError(t, r.errOut, r.err, tt.wantMsg)
 		})
 	}
 }

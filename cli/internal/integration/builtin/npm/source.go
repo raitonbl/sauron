@@ -103,40 +103,45 @@ func (c chain) authorization(scope, rawURL string) (string, error) {
 	if path := strings.Trim(u.Path, "/"); path != "" {
 		target += path + "/"
 	}
+	var m match
 	found := false
-	var name, prefix string
-	var cred credential
 	for _, s := range []string{scope, ""} {
-		if name, prefix, cred, found = c.credentialOf(s, target); found || scope == "" {
+		if m, found = c.credentialOf(s, target); found || scope == "" {
 			break
 		}
 	}
 	if !found {
 		return "", nil
 	}
-	v, err := cred()
+	v, err := m.cred()
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", name, err)
+		return "", fmt.Errorf("%s: %w", m.name, err)
 	}
-	c.log.Debug("npm credential", zap.String("file", name), zap.String("prefix", prefix))
+	c.log.Debug("npm credential", zap.String("file", m.name), zap.String("prefix", m.prefix))
 	return v, nil
 }
 
+// match is the credential found for a registry, and the file and host prefix it comes from.
+type match struct {
+	name, prefix string
+	cred         credential
+}
+
 // credentialOf is the credential of scope for the registry whose host prefix holds target
-// and is the longest, and the file and prefix it comes from.
-func (c chain) credentialOf(scope, target string) (name, prefix string, cred credential, found bool) {
+// and is the longest.
+func (c chain) credentialOf(scope, target string) (best match, found bool) {
 	for _, s := range c.sources {
 		for _, rc := range s.credentials {
 			p, err := rc.prefix()
 			if rc.scope != scope || err != nil || !strings.HasPrefix(target, p) {
 				continue
 			}
-			if !found || len(p) > len(prefix) {
-				name, prefix, cred, found = s.name, p, rc.cred, true
+			if !found || len(p) > len(best.prefix) {
+				best, found = match{name: s.name, prefix: p, cred: rc.cred}, true
 			}
 		}
 	}
-	return name, prefix, cred, found
+	return best, found
 }
 
 // prefixOf is the host prefix, "//host/path/", of a registry's URL.
