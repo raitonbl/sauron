@@ -1,0 +1,41 @@
+package execution
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/fx"
+	"go.uber.org/zap"
+
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/service"
+	servicemock "github.com/delfimarime/sauron/cli/internal/service/mock"
+)
+
+func TestNewFxOptions(t *testing.T) {
+	// Arrange
+	var (
+		executions service.ExecutionService
+		runner     suiteRunner
+	)
+	app := fx.New(
+		fx.NopLogger,
+		fx.Supply(zap.NewNop(), config.Configuration{}),
+		fx.Provide(
+			func() service.FeatureParser { return &servicemock.MockBasedFeatureParser{} },
+			func() service.DiscoveryService { return &servicemock.MockBasedDiscoveryService{} },
+			func() service.ScenarioInitializer { return (&servicemock.MockBasedScenarioInitializer{}).Initialize },
+		),
+		NewFxOptions(),
+		fx.Populate(&executions, &runner),
+	)
+
+	// Act
+	err := app.Err()
+
+	// Assert
+	require.NoError(t, err)
+	assert.NotNil(t, executions)
+	assert.NotNil(t, runner)
+}
