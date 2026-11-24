@@ -40,7 +40,7 @@ func NewRunCmd(build config.BuildInfo, opts ...Option) *cobra.Command {
 			return nil
 		}),
 		RunE: func(c *cobra.Command, args []string) error {
-			monitor, err := newProgressTableMonitor(progress, c.ErrOrStderr())
+			monitor, err := newProgressTableMonitor(progress, c.ErrOrStderr(), terminalSize(c.ErrOrStderr()))
 			if err != nil {
 				return err
 			}
@@ -52,7 +52,7 @@ func NewRunCmd(build config.BuildInfo, opts ...Option) *cobra.Command {
 			if monitor != nil {
 				req.Monitor = monitor
 			}
-			err = run(c.Context(), c.OutOrStdout(), build, cfg, req, o.drain)
+			err = run(c.Context(), c.OutOrStdout(), build, cfg, req, o.drain, logsAboveTable(monitor)...)
 			if closeErr := monitor.Close(); err == nil {
 				return closeErr
 			}
@@ -103,21 +103,21 @@ func printResult(out io.Writer, table *progressTable, reportDir string, took tim
 	var b strings.Builder
 	if len(table.rows) > 0 {
 		f := newTableFormatter(table.rows)
-		b.WriteString(f.header() + "\n")
+		_, _ = b.WriteString(f.header() + "\n")
 		for _, r := range table.rows {
-			b.WriteString(f.row(r, time.Time{}) + "\n")
+			_, _ = b.WriteString(f.row(r, time.Time{}) + "\n")
 		}
 		if failures := table.failures(); len(failures) > 0 {
-			b.WriteString("\nFailures:\n")
+			_, _ = b.WriteString("\nFailures:\n")
 			for _, r := range failures {
-				b.WriteString(f.entry(r, time.Time{}) + "\n")
+				_, _ = b.WriteString(f.entry(r, time.Time{}) + "\n")
 			}
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString(table.totals(took) + "\n")
+	_, _ = b.WriteString(table.totals(took) + "\n")
 	if reportDir != "" {
-		b.WriteString("Report: " + reportDir + "\n")
+		_, _ = b.WriteString("Report: " + reportDir + "\n")
 	}
 	if _, err := io.WriteString(out, b.String()); err != nil {
 		return fmt.Errorf("print result: %w", err)

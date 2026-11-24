@@ -1123,7 +1123,7 @@ func archiveFactory(t *testing.T, limits config.Archive) ToolkitFactory {
 
 func scenarioToolkit(t *testing.T, factory ToolkitFactory, s *runtime.State) *toolkit {
 	t.Helper()
-	tk, ok := factory(workspace.New(s, workspace.Options{Retry: config.Retry{MaxAttempts: 1}}), s, s, &servicemock.MockBasedArtifactSource{}).(*toolkit)
+	tk, ok := factory(workspace.New(s, workspace.Options{MaxAttempts: 1}), s, s, &servicemock.MockBasedArtifactSource{}).(*toolkit)
 	require.True(t, ok)
 	return tk
 }
@@ -1466,7 +1466,7 @@ func TestToolkitEndToEnd(t *testing.T) {
 			s := openState(t)
 			s.WithDir(t.TempDir())
 			tt.setup(t, s)
-			tk := factory(workspace.New(s, workspace.Options{Retry: config.Retry{MaxAttempts: 1}}), s, s, &servicemock.MockBasedArtifactSource{})
+			tk := factory(workspace.New(s, workspace.Options{MaxAttempts: 1}), s, s, &servicemock.MockBasedArtifactSource{})
 
 			// Act
 			err = tt.act(t.Context(), tk)

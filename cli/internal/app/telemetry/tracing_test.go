@@ -1,6 +1,7 @@
 package telemetry
 
 import (
+	"io"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,21 +12,24 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
+	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestNewTracer(t *testing.T) {
 	tests := []struct {
-		name     string
-		exporter string
-		wantSDK  bool
-		wantMsg  string
+		name      string
+		exporter  string
+		newTracer func(lc fx.Lifecycle) *tracer
+		wantSDK   bool
+		wantMsg   string
 	}{
-		{name: "off by default, a no-op provider", exporter: ""},
-		{name: "on with an exporter, processed once started", exporter: "console", wantSDK: true},
-		{name: "an unknown exporter fails the start", exporter: "carrier-pigeon", wantSDK: true, wantMsg: "telemetry: tracing:"},
+		{name: "off, a no-op provider whatever the environment", exporter: "otlp", newTracer: func(fx.Lifecycle) *tracer { return newTracer() }},
+		{name: "recording, processed once started", wantSDK: true, newTracer: newRecordingTracerOf},
+		{name: "recording, an unknown exporter fails the start", exporter: "carrier-pigeon", wantSDK: true, newTracer: newRecordingTracerOf, wantMsg: "telemetry: tracing:"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -35,7 +39,7 @@ func TestNewTracer(t *testing.T) {
 			lc := fxtest.NewLifecycle(t)
 
 			// Act
-			tracer := newTracer(lc, build)
+			tracer := tt.newTracer(lc)
 			err := lc.Start(t.Context())
 
 			// Assert
@@ -52,6 +56,10 @@ func TestNewTracer(t *testing.T) {
 			require.NoError(t, lc.Stop(t.Context()))
 		})
 	}
+}
+
+func newRecordingTracerOf(lc fx.Lifecycle) *tracer {
+	return newRecordingTracer(newTracer(), lc, build, newConfiguration("error"), zapcore.AddSync(io.Discard), newTraceFileRouter())
 }
 
 func TestNewRelay(t *testing.T) {
@@ -125,4 +133,17 @@ func TestWithTrace(t *testing.T) {
 			assert.Equal(t, tt.want, logs.All()[0].ContextMap())
 		})
 	}
+}
+
+func TestNewProvider(t *testing.T) {
+	// Arrange
+	global := otel.GetTracerProvider()
+
+	// Act
+	provider := newProvider("sauron", "1.0.0")
+
+	// Assert
+	assert.NotEqual(t, global, provider, "a provider of its own")
+	assert.Same(t, global, otel.GetTracerProvider(), "the global is left alone")
+	require.NoError(t, provider.Shutdown(t.Context()))
 }

@@ -2,18 +2,23 @@ package usecase
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/alitto/pond/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
 	"github.com/delfimarime/sauron/cli/internal/service"
 	servicemock "github.com/delfimarime/sauron/cli/internal/service/mock"
 )
@@ -280,4 +285,48 @@ func TestNewVocabularyFxOptions(t *testing.T) {
 	// Assert
 	require.NoError(t, err)
 	assert.Equal(t, VocabularyMetadata{CLI: VocabularyCLI{Version: "1.0.0", Hash: "0123abc"}, Repository: "github", Engine: "argo"}, got.Metadata)
+}
+
+func TestNewValidateFxOptionsBuildsNoExporter(t *testing.T) {
+	tests := []struct {
+		name     string
+		exporter string
+	}{
+		{name: "an exporter validate does not build", exporter: "otlp"},
+		{name: "an invalid exporter validate never reads", exporter: "carrier-pigeon"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			t.Setenv("OTEL_TRACES_EXPORTER", tt.exporter)
+			var graph struct {
+				fx.In
+				UseCase  UseCase[ValidateRequest, *ValidateResult]
+				Provider trace.TracerProvider
+			}
+			app := fx.New(
+				fx.Supply(build, config.Configuration{Log: config.Log{Level: "error"}}, &http.Client{}),
+				fx.Provide(func(lc fx.Lifecycle) pond.Pool {
+					p := pond.NewPool(2)
+					lc.Append(fx.StopHook(p.StopAndWait))
+					return p
+				}),
+				telemetry.NewFxOptions(),
+				withDiscovery(&servicemock.MockBasedDiscoveryService{}),
+				NewValidateFxOptions(),
+				validateServices(),
+				fx.Populate(&graph),
+			)
+
+			// Act
+			err := app.Start(t.Context())
+
+			// Assert
+			require.NoError(t, err)
+			assert.NotNil(t, graph.UseCase)
+			_, isSDK := graph.Provider.(*sdktrace.TracerProvider)
+			assert.False(t, isSDK, "validate traces nothing")
+			require.NoError(t, app.Stop(t.Context()))
+		})
+	}
 }

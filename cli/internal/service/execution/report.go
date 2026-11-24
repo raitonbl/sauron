@@ -27,6 +27,7 @@ const reportAPIVersion = "sauron.delfimarime.github.io/v1alpha1"
 // the first error is kept for Close, and the writing goes on.
 type reportDirectoryWriter struct {
 	dirs      scenarioDirectories
+	files     scenarioTelemetryFileOpener
 	scenarios *scenarioRecords
 	// run is the run's overview but its totals, scenarios and verdict, which are read from scenarios.
 	run runReport
@@ -35,7 +36,7 @@ type reportDirectoryWriter struct {
 
 // newReportDirectoryWriter makes dir, with its parents, or takes it when it is empty: a run
 // never mixes its report with another's.
-func newReportDirectoryWriter(dir string, planned []service.PlannedScenario, build config.BuildInfo, cfg config.Configuration) (*reportDirectoryWriter, error) {
+func newReportDirectoryWriter(dir string, planned []service.PlannedScenario, build config.BuildInfo, cfg config.Configuration, router telemetryFileRouter) (*reportDirectoryWriter, error) {
 	entries, err := os.ReadDir(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -52,8 +53,10 @@ func newReportDirectoryWriter(dir string, planned []service.PlannedScenario, bui
 		plugins = append(plugins, runReportPlugin{Name: name, File: p.File})
 	}
 	slices.SortFunc(plugins, func(a, b runReportPlugin) int { return strings.Compare(a.Name, b.Name) })
+	dirs := newScenarioDirectories(dir, planned)
 	return &reportDirectoryWriter{
-		dirs:      newScenarioDirectories(dir, planned),
+		dirs:      dirs,
+		files:     scenarioTelemetryFileOpener{router: router, dirs: dirs, open: map[string]string{}},
 		scenarios: newScenarioRecords(planned),
 		run: runReport{
 			APIVersion:    reportAPIVersion,
@@ -73,6 +76,7 @@ func (w *reportDirectoryWriter) Notify(e service.Event) {
 		finished.Err = errors.Join(finished.Err, w.err)
 		e = finished
 	}
+	w.keep(w.files.notify(e))
 	w.scenarios.record(e)
 	w.keep(w.writeRunOverview(e))
 	var changed []*scenarioRecord
@@ -100,6 +104,45 @@ func (w *reportDirectoryWriter) keep(err error) {
 // Close gives the first error of a write.
 func (w *reportDirectoryWriter) Close() error {
 	return w.err
+}
+
+type telemetryFileRouter interface {
+	Open(traceID, dir string) error
+	Close(traceID string) error
+}
+
+// scenarioTelemetryFileOpener has the router open the run's telemetry files at the report's
+// root once the run starts, which telemetry closes once it stops, and a scenario's in its
+// folder while it runs. A scenario with no trace id has none.
+type scenarioTelemetryFileOpener struct {
+	router telemetryFileRouter
+	dirs   scenarioDirectories
+	// open is the trace id of each scenario whose files are open, by Location.
+	open map[string]string
+}
+
+func (o scenarioTelemetryFileOpener) notify(e service.Event) error {
+	switch e := e.(type) {
+	case service.RunStarted:
+		return o.router.Open("", o.dirs.root)
+	case service.ScenarioStarted:
+		if e.TraceID == "" {
+			return nil
+		}
+		if err := o.router.Open(e.TraceID, o.dirs.of(e.Scenario)); err != nil {
+			return err
+		}
+		o.open[e.Scenario.Location()] = e.TraceID
+	case service.ScenarioFinished:
+		location := e.Result.Scenario.Location()
+		traceID, ok := o.open[location]
+		if !ok {
+			return nil
+		}
+		delete(o.open, location)
+		return o.router.Close(traceID)
+	}
+	return nil
 }
 
 // scenarioRecords is what the report knows of each scenario, from its events.

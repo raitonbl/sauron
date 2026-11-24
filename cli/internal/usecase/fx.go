@@ -3,6 +3,7 @@ package usecase
 import (
 	"go.uber.org/fx"
 
+	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
 	"github.com/delfimarime/sauron/cli/internal/integration"
 	"github.com/delfimarime/sauron/cli/internal/integration/plugin"
 )
@@ -12,9 +13,10 @@ func catalogFxOptions() fx.Option {
 }
 
 // NewRunFxOptions launches and configures the declared plugins with the application, so a plugin that
-// does not start or refuses its settings fails the run before any scenario.
+// does not start or refuses its settings fails the run before any scenario. Only run traces.
 func NewRunFxOptions() fx.Option {
 	return fx.Options(
+		telemetry.WithTracing(),
 		catalogFxOptions(),
 		plugin.WithConfigure(),
 		fx.Provide(NewRunUseCase),

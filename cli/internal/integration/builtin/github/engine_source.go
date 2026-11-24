@@ -33,7 +33,7 @@ func (s source) Run(ctx context.Context, run int64) (expect.Run, error) {
 
 // GitHub says a job is manual only while it waits on an approval, so withStart changes nothing.
 func (s source) Jobs(ctx context.Context, run int64, _ bool) ([]expect.Job, error) {
-	opts := &gh.ListWorkflowJobsOptions{Filter: "latest", ListOptions: gh.ListOptions{PerPage: 100}}
+	opts := &gh.ListWorkflowJobsOptions{Filter: "latest", PerPage: 100}
 	native, err := collect(s.e.client.Actions.ListWorkflowJobsIter(ctx, s.e.state.owner, s.e.state.name, run, opts))
 	if err != nil {
 		return nil, fmt.Errorf(providerName+": jobs of run %d: %w", run, err)

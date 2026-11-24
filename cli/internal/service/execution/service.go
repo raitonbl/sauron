@@ -10,6 +10,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
 	"github.com/delfimarime/sauron/cli/internal/service"
 )
 
@@ -19,6 +20,7 @@ type executionService struct {
 	runner    suiteRunner
 	build     config.BuildInfo
 	cfg       config.Configuration
+	router    telemetryFileRouter
 }
 
 func newExecutionService(
@@ -29,8 +31,11 @@ func newExecutionService(
 	initializer service.ScenarioInitializer,
 	build config.BuildInfo,
 	cfg config.Configuration,
+	router *telemetry.TraceFileRouter,
 ) service.ExecutionService {
-	return &executionService{parser: parser, discovery: discovery, runner: newSuiteRunner(logger, tracer, initializer), build: build, cfg: cfg}
+	return &executionService{
+		parser: parser, discovery: discovery, runner: newSuiteRunner(logger, tracer, initializer), build: build, cfg: cfg, router: router,
+	}
 }
 
 func (s *executionService) Run(ctx context.Context, plan service.ExecutionPlan) (_ *service.ExecutionResult, err error) {
@@ -38,7 +43,7 @@ func (s *executionService) Run(ctx context.Context, plan service.ExecutionPlan) 
 	if err != nil {
 		return nil, err
 	}
-	r, err := newRun(suites, plan, s.runner, s.build, s.cfg)
+	r, err := newRun(suites, plan, s.runner, s.build, s.cfg, s.router)
 	if err != nil {
 		return nil, err
 	}

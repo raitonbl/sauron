@@ -10,6 +10,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
 	"github.com/delfimarime/sauron/cli/internal/service"
 	servicemock "github.com/delfimarime/sauron/cli/internal/service/mock"
 )
@@ -30,6 +31,7 @@ func TestNewFxOptions(t *testing.T) {
 			func() service.DiscoveryService { return &servicemock.MockBasedDiscoveryService{} },
 			func() service.ScenarioInitializer { return (&servicemock.MockBasedScenarioInitializer{}).Initialize },
 		),
+		telemetry.WithTracing(),
 		NewFxOptions(),
 		fx.Populate(&graph),
 	)

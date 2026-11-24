@@ -38,14 +38,14 @@ type run struct {
 	drain  <-chan struct{}
 }
 
-func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, build config.BuildInfo, cfg config.Configuration) (*run, error) {
+func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, build config.BuildInfo, cfg config.Configuration, router telemetryFileRouter) (*run, error) {
 	planned := plannedOf(suites.Features)
 	results := newScenarioResultCollector(planned)
 	monitors := []service.Monitor{results, plan.Monitor}
 	var report *reportDirectoryWriter
 	if plan.ReportDir != "" {
 		var err error
-		if report, err = newReportDirectoryWriter(plan.ReportDir, planned, build, cfg); err != nil {
+		if report, err = newReportDirectoryWriter(plan.ReportDir, planned, build, cfg, router); err != nil {
 			return nil, err
 		}
 		monitors = append(monitors, report)

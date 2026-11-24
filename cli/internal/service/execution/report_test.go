@@ -247,15 +247,23 @@ func (r reportRun) deployEvents() map[string][]service.Event {
 
 // writeReport notifies a report writer of the run at dir of events, after making the folder
 // mkdir in it, and closes it.
-func writeReport(t *testing.T, dir, mkdir string, features []service.Feature, events []service.Event) error {
+func writeReport(t *testing.T, dir, mkdir string, features []service.Feature, events []service.Event, router telemetryFileRouter) error {
 	t.Helper()
-	w, err := newReportDirectoryWriter(dir, plannedOf(features), reportBuild, reportConfig())
+	w, err := newReportDirectoryWriter(dir, plannedOf(features), reportBuild, reportConfig(), router)
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.FromSlash(mkdir)), 0o755))
 	for _, e := range events {
 		w.Notify(e)
 	}
 	return w.Close()
+}
+
+// acceptingRouter opens and closes every trace's files it is asked to.
+func acceptingRouter() *MockBasedTelemetryFileRouter {
+	router := &MockBasedTelemetryFileRouter{}
+	router.On("Open", mock.Anything, mock.Anything).Return(nil).Maybe()
+	router.On("Close", mock.Anything).Return(nil).Maybe()
+	return router
 }
 
 func readFile(t *testing.T, path string) string {
@@ -333,7 +341,7 @@ func TestScenarioBDDWriter(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "out")
 
 			// Act
-			err := writeReport(t, dir, tt.mkdir, r.features, tt.events)
+			err := writeReport(t, dir, tt.mkdir, r.features, tt.events, acceptingRouter())
 
 			// Assert
 			if tt.wantErr != nil {
@@ -384,7 +392,7 @@ func TestScenarioOverviewWriter(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "out")
 
 			// Act
-			err := writeReport(t, dir, tt.mkdir, r.features, tt.events)
+			err := writeReport(t, dir, tt.mkdir, r.features, tt.events, acceptingRouter())
 
 			// Assert
 			if tt.wantErr != nil {
@@ -453,7 +461,7 @@ func TestRunOverviewWriter(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "out")
 
 			// Act
-			err := writeReport(t, dir, tt.mkdir, r.features, tt.events)
+			err := writeReport(t, dir, tt.mkdir, r.features, tt.events, acceptingRouter())
 
 			// Assert
 			if tt.wantErr != nil {
@@ -472,7 +480,7 @@ func TestRunOverviewWriter(t *testing.T) {
 // newReportService is the execution service on runner, with reportConfig's secrets.
 func newReportService(runner suiteRunner) service.ExecutionService {
 	discovery, parser := realDiscovery()
-	return &executionService{parser: parser, discovery: discovery, runner: runner, cfg: reportConfig()}
+	return &executionService{parser: parser, discovery: discovery, runner: runner, cfg: reportConfig(), router: acceptingRouter()}
 }
 
 // finishAfter runs before, then tells the suite's monitor that each of its scenarios
@@ -615,6 +623,110 @@ func TestReportDirectoryWriterFailureFailsTheRun(t *testing.T) {
 			assert.Equal(t, "finished", overview.Status)
 			assert.Equal(t, tt.wantVerdict, overview.Verdict)
 			assert.Contains(t, overview.Error, err.Error())
+		})
+	}
+}
+
+var errRouter = errors.New("telemetry: open traces.jsonl: disk full")
+
+func TestScenarioTelemetryFileOpener(t *testing.T) {
+	r := newReportRun(t)
+	sec := time.Second
+	passed := service.ScenarioResult{Outcome: service.OutcomePassed, Step: 6, StepStatus: service.StepStatusPassed, Duration: 12 * sec}
+	startedDeploy := service.ScenarioStarted{Scenario: r.deploy, TraceID: reportTraceID, At: reportAt(sec)}
+	deployDir := func(dir string) string { return filepath.Join(dir, "deploy", "Deploys-on-tag") }
+	tests := []struct {
+		name   string
+		events []service.Event
+		// setup sets the router's expectations, in the order they must happen, for the report at dir.
+		setup   func(router *MockBasedTelemetryFileRouter, dir string)
+		wantErr error
+		wantMsg string
+	}{
+		{
+			name:   "the run's start opens the run's files at the report's root",
+			events: []service.Event{r.started()},
+			setup: func(router *MockBasedTelemetryFileRouter, dir string) {
+				router.On("Open", "", dir).Return(nil).Once()
+			},
+		},
+		{
+			name:   "a scenario's start opens its trace's files in its folder, its end closes them",
+			events: []service.Event{r.started(), startedDeploy, finished(r.deploy, 13*sec, passed)},
+			setup: func(router *MockBasedTelemetryFileRouter, dir string) {
+				mock.InOrder(
+					router.On("Open", "", dir).Return(nil).Once(),
+					router.On("Open", reportTraceID, deployDir(dir)).Return(nil).Once(),
+					router.On("Close", reportTraceID).Return(nil).Once(),
+				)
+			},
+		},
+		{
+			name: "a scenario started without a trace id opens and closes nothing",
+			events: []service.Event{
+				r.started(), service.ScenarioStarted{Scenario: r.deploy, At: reportAt(sec)}, finished(r.deploy, 13*sec, passed),
+			},
+			setup: func(router *MockBasedTelemetryFileRouter, dir string) {
+				router.On("Open", "", dir).Return(nil).Once()
+			},
+		},
+		{
+			name: "a scenario that never started closes nothing",
+			events: []service.Event{
+				r.started(), service.RunDraining{At: reportAt(sec)},
+				finished(r.deploy, sec, service.ScenarioResult{Outcome: service.OutcomeSkipped, Reason: service.OutcomeReasonDrained, Err: errDrained}),
+			},
+			setup: func(router *MockBasedTelemetryFileRouter, dir string) {
+				router.On("Open", "", dir).Return(nil).Once()
+			},
+		},
+		{
+			name:   "the run's files that cannot be opened fail the report",
+			events: []service.Event{r.started()},
+			setup: func(router *MockBasedTelemetryFileRouter, dir string) {
+				router.On("Open", "", dir).Return(errRouter).Once()
+			},
+			wantErr: errRouter, wantMsg: "execution: report",
+		},
+		{
+			name:   "a scenario's files that cannot be opened fail the report, and are not closed",
+			events: []service.Event{r.started(), startedDeploy, finished(r.deploy, 13*sec, passed)},
+			setup: func(router *MockBasedTelemetryFileRouter, dir string) {
+				router.On("Open", "", dir).Return(nil).Once()
+				router.On("Open", reportTraceID, deployDir(dir)).Return(errRouter).Once()
+			},
+			wantErr: errRouter, wantMsg: "execution: report",
+		},
+		{
+			name:   "a scenario's files that cannot be closed fail the report",
+			events: []service.Event{r.started(), startedDeploy, finished(r.deploy, 13*sec, passed)},
+			setup: func(router *MockBasedTelemetryFileRouter, dir string) {
+				router.On("Open", "", dir).Return(nil).Once()
+				router.On("Open", reportTraceID, deployDir(dir)).Return(nil).Once()
+				router.On("Close", reportTraceID).Return(errRouter).Once()
+			},
+			wantErr: errRouter, wantMsg: "execution: report",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := filepath.Join(t.TempDir(), "out")
+			router := &MockBasedTelemetryFileRouter{}
+			router.Test(t)
+			tt.setup(router, dir)
+
+			// Act
+			err := writeReport(t, dir, "", r.features, tt.events, router)
+
+			// Assert
+			router.AssertExpectations(t)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.ErrorContains(t, err, tt.wantMsg)
+				return
+			}
+			require.NoError(t, err)
 		})
 	}
 }

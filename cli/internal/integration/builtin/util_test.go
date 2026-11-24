@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
@@ -91,7 +90,7 @@ func runCase(t *testing.T, tt toolkitCase) {
 			service.PackageEcosystemNPM:   {resolver: m.npm, pullWait: tt.pullWait},
 		},
 		images: m.images, imageWait: tt.pullWait, runner: m.runner, containers: m.containers, java: "java",
-		ws: workspace.New(s, workspace.Options{Retry: config.Retry{MaxAttempts: 1}, MaxSize: tt.maxSize}), files: s, values: s, source: m.source,
+		ws: workspace.New(s, workspace.Options{MaxAttempts: 1, MaxSize: tt.maxSize}), files: s, values: s, source: m.source,
 	}
 
 	// Act

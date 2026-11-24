@@ -5,11 +5,16 @@ import (
 	"errors"
 	"fmt"
 
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace"
+	"go.opentelemetry.io/otel/sdk/resource"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"go.uber.org/fx"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
@@ -23,26 +28,42 @@ type tracer struct {
 	relay    Relay
 }
 
-// newTracer builds the provider from the OTEL_* environment. Its exporter is created
-// when the application starts, with the start's ctx, and flushed when it stops; spans
-// ended before are dropped. It is never installed as OpenTelemetry's global.
-func newTracer(lc fx.Lifecycle, build config.BuildInfo) *tracer {
-	if !enabled() {
-		return &tracer{provider: noop.NewTracerProvider(), off: true}
-	}
+// newTracer is the tracer of a command that records no span: WithTracing replaces it.
+func newTracer() *tracer {
+	return &tracer{provider: noop.NewTracerProvider(), off: true}
+}
+
+// newRecordingTracer sends a span, as it ends, to its trace's file through router, and in
+// batches to the exporter OTEL_TRACES_EXPORTER names, if any: console writes to stderr. The file
+// and OTLP see the spans masked. The
+// exporters are created when the application starts, with the start's ctx; spans ended before
+// are dropped. It stops by flushing them, then closing router's files. It is never installed
+// as OpenTelemetry's global.
+func newRecordingTracer(_ *tracer, lc fx.Lifecycle, build config.BuildInfo, cfg config.Configuration, stderr zapcore.WriteSyncer, router *TraceFileRouter) *tracer {
 	provider := newProvider(build.Name, build.Version)
 	t := &tracer{provider: provider}
 	lc.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error {
-			processor, err := newProcessor(ctx)
-			if err != nil {
-				return fmt.Errorf("telemetry: %w", err)
+			mask := config.NewSecretMask(cfg)
+			// The file client has nothing to start.
+			files := otlptrace.NewUnstarted(newSecretMaskingTraceClient(newSpanFileClient(router), mask))
+			processors := broadcastingSpanProcessor{sdktrace.NewSimpleSpanProcessor(files)}
+			if enabled() {
+				remote, err := newProcessor(ctx, mask, stderr)
+				if err != nil {
+					return fmt.Errorf("telemetry: %w", err)
+				}
+				processors = append(processors, remote)
 			}
-			provider.RegisterSpanProcessor(processor)
-			t.relay = relayInto(processor)
+			for _, p := range processors {
+				provider.RegisterSpanProcessor(p)
+			}
+			t.relay = relayInto(processors)
 			return nil
 		},
-		OnStop: provider.Shutdown,
+		OnStop: func(ctx context.Context) error {
+			return errors.Join(provider.Shutdown(ctx), router.close())
+		},
 	})
 	return t
 }
@@ -77,4 +98,10 @@ func WithTrace(ctx context.Context, logger *zap.Logger) *zap.Logger {
 		return logger
 	}
 	return logger.With(zap.String("trace.id", sc.TraceID().String()), zap.String("span.id", sc.SpanID().String()))
+}
+
+// newProvider's Shutdown must run before the process exits; a CLI otherwise loses its last spans.
+func newProvider(name, version string) *sdktrace.TracerProvider {
+	return sdktrace.NewTracerProvider(sdktrace.WithResource(resource.NewWithAttributes(semconv.SchemaURL,
+		semconv.ServiceName(name), semconv.ServiceVersion(version))))
 }
