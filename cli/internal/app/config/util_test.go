@@ -33,3 +33,12 @@ func validConfiguration() Configuration {
 		Registries: Registries{Maven: Registry{Retry: retry}, Npm: NpmRegistry{Registry: Registry{Retry: retry}}, Container: ContainerRegistry{Provider: ProviderDocker, Retry: retry}},
 	}
 }
+
+// clearHostEnv empties the variables that name the host's files, so a machine that sets
+// one (a CI runner's XDG_CONFIG_HOME) does not change what Load resolves.
+func clearHostEnv(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"NETRC", "MAVEN_SETTINGS", "NPM_CONFIG_USERCONFIG", "XDG_CONFIG_HOME"} {
+		t.Setenv(name, "")
+	}
+}

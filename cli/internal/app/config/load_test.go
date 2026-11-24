@@ -661,6 +661,7 @@ func TestLoad(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
+			clearHostEnv(t)
 			for k, v := range tt.env {
 				t.Setenv(k, v)
 			}
