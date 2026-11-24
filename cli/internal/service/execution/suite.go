@@ -39,8 +39,6 @@ type suite struct {
 
 // suiteSpec is one godog suite to run: the feature files it reads and its tag filter.
 type suiteSpec struct {
-	// Group is empty for the ungrouped suite.
-	Group    string
 	Tags     string
 	Features []service.Feature
 }
@@ -73,7 +71,7 @@ func planSuites(features []service.Feature) suitePlan {
 	filters := make([]string, 0, len(byGroup))
 	for _, g := range slices.Sorted(maps.Keys(byGroup)) {
 		filters = append(filters, "~"+service.GroupTagPrefix+g)
-		plan.Groups = append(plan.Groups, suiteSpec{Group: g, Tags: service.GroupTagPrefix + g, Features: byGroup[g]})
+		plan.Groups = append(plan.Groups, suiteSpec{Tags: service.GroupTagPrefix + g, Features: byGroup[g]})
 	}
 	if len(ungrouped) > 0 {
 		plan.Ungrouped = &suiteSpec{Tags: strings.Join(filters, "&&"), Features: ungrouped}
@@ -95,10 +93,4 @@ func groupsIn(f service.Feature) []string {
 func inGroup(f service.Feature, group string) service.Feature {
 	f.Pickles = slices.DeleteFunc(slices.Clone(f.Pickles), func(p *messages.Pickle) bool { return f.GroupOf(p) != group })
 	return f
-}
-
-// of is s running spec's scenarios.
-func (s suite) of(spec suiteSpec, concurrency int, permits permitPolicy) suite {
-	s.Features, s.Tags, s.Concurrency, s.Permits = spec.Features, spec.Tags, concurrency, permits
-	return s
 }

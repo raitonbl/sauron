@@ -2,7 +2,7 @@ package execution
 
 import (
 	"path/filepath"
-	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -26,19 +26,21 @@ func fileNames(features []service.Feature) []string {
 // scenariosBySuite is, by suite ("" for the ungrouped) and by file, the names of the
 // scenarios the suite holds.
 func scenariosBySuite(plan suitePlan) map[string]map[string][]string {
-	suites := plan.Groups
-	if plan.Ungrouped != nil {
-		suites = append(slices.Clone(suites), *plan.Ungrouped)
-	}
 	out := map[string]map[string][]string{}
-	for _, s := range suites {
-		out[s.Group] = map[string][]string{}
+	add := func(group string, s suiteSpec) {
+		out[group] = map[string][]string{}
 		for _, f := range s.Features {
 			for _, p := range f.Pickles {
 				name := filepath.Base(f.Source.Path)
-				out[s.Group][name] = append(out[s.Group][name], p.Name)
+				out[group][name] = append(out[group][name], p.Name)
 			}
 		}
+	}
+	for _, s := range plan.Groups {
+		add(strings.TrimPrefix(s.Tags, service.GroupTagPrefix), s)
+	}
+	if plan.Ungrouped != nil {
+		add("", *plan.Ungrouped)
 	}
 	return out
 }
@@ -62,9 +64,10 @@ func parseAll(t *testing.T, files [][2]string) []service.Feature {
 		contents[f[0]] = f[1]
 	}
 	dir := writeFiles(t, contents)
+	_, parser := realDiscovery()
 	var features []service.Feature
 	for _, f := range files {
-		feature, err := localFiles{}.Parse(t.Context(), service.Source{Path: filepath.Join(dir, f[0])})
+		feature, err := parser.Parse(t.Context(), service.Source{Path: filepath.Join(dir, f[0])})
 		require.NoError(t, err)
 		features = append(features, feature)
 	}
@@ -156,8 +159,8 @@ func TestPlanSuites(t *testing.T) {
 			}
 			assert.Len(t, got.Groups, len(tt.wantGroups))
 			for _, g := range got.Groups {
-				assert.Equal(t, "@sauron_group_"+g.Group, g.Tags)
-				assert.Equal(t, tt.wantGroups[g.Group], baseNames(g))
+				group := strings.TrimPrefix(g.Tags, service.GroupTagPrefix)
+				assert.Equal(t, tt.wantGroups[group], baseNames(g))
 			}
 			assertPlanHolds(t, got, tt.wantScenarios, tt.wantFeatures)
 		})

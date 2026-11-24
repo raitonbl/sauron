@@ -172,7 +172,7 @@ func epochPlus(d time.Duration) time.Time { return epoch.Add(d) }
 // empty, with one step per "<keyword> <text>".
 func tableScenario(path string, line int64, name, group string, steps ...string) service.PlannedScenario {
 	pickle := &messages.Pickle{Id: fmt.Sprintf("%s:%d", path, line), Name: name, Location: &messages.Location{Line: line}}
-	planned := service.PlannedScenario{Group: group, Steps: len(steps), Keywords: make([]string, 0, len(steps))}
+	planned := service.PlannedScenario{Group: group, Keywords: make([]string, 0, len(steps))}
 	for i, step := range steps {
 		keyword, text, _ := strings.Cut(step, " ")
 		planned.Keywords = append(planned.Keywords, keyword)
@@ -182,21 +182,8 @@ func tableScenario(path string, line int64, name, group string, steps ...string)
 	return planned
 }
 
-// resultOf is the result of a run of planned, with results grouped by feature file in the order
-// their files first come.
 func resultOf(planned []service.PlannedScenario, results ...service.ScenarioResult) *service.ExecutionResult {
-	r := &service.ExecutionResult{Planned: planned}
-	index := map[string]int{}
-	for _, res := range results {
-		i, ok := index[res.Scenario.Source.Path]
-		if !ok {
-			i = len(r.Features)
-			index[res.Scenario.Source.Path] = i
-			r.Features = append(r.Features, service.FeatureResult{Source: res.Scenario.Source})
-		}
-		r.Features[i].Scenarios = append(r.Features[i].Scenarios, res)
-	}
-	return r
+	return &service.ExecutionResult{Planned: planned, Results: results}
 }
 
 func evRunStarted(planned ...service.PlannedScenario) service.RunStarted {

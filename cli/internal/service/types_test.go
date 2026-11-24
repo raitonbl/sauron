@@ -28,22 +28,19 @@ func TestScenarioLine(t *testing.T) {
 	}
 }
 
-func TestResultPassed(t *testing.T) {
-	ok := FeatureResult{Scenarios: []ScenarioResult{{Outcome: OutcomePassed}}}
-	failed := FeatureResult{Scenarios: []ScenarioResult{{Outcome: OutcomePassed}, {Outcome: OutcomeErrored}}}
+func TestScenarioLocation(t *testing.T) {
 	tests := []struct {
-		name   string
-		result *ExecutionResult
-		want   bool
+		name     string
+		scenario Scenario
+		want     string
 	}{
-		{name: "no feature file", result: &ExecutionResult{}, want: true},
-		{name: "every feature file passed", result: &ExecutionResult{Features: []FeatureResult{{}, ok}}, want: true},
-		{name: "one failed scenario fails its feature file and the result", result: &ExecutionResult{Features: []FeatureResult{ok, failed}}, want: false},
+		{name: "no pickle", scenario: Scenario{Source: Source{Path: "a.feature"}}, want: "a.feature:0"},
+		{name: "its path and line", scenario: Scenario{Source: Source{Path: "books/b/a.feature"}, Pickle: &messages.Pickle{Location: &messages.Location{Line: 7}}}, want: "books/b/a.feature:7"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got := tt.result.Passed()
+			got := tt.scenario.Location()
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -51,21 +48,21 @@ func TestResultPassed(t *testing.T) {
 	}
 }
 
-func TestOutcomeString(t *testing.T) {
+func TestResultPassed(t *testing.T) {
 	tests := []struct {
-		outcome Outcome
-		want    string
+		name   string
+		result *ExecutionResult
+		want   bool
 	}{
-		{outcome: OutcomePassed, want: "passed"},
-		{outcome: OutcomeFailed, want: "failed"},
-		{outcome: OutcomeErrored, want: "errored"},
-		{outcome: OutcomeSkipped, want: "skipped"},
-		{outcome: Outcome(0), want: "unknown"},
+		{name: "no scenario", result: &ExecutionResult{}, want: true},
+		{name: "every scenario passed", result: &ExecutionResult{Results: []ScenarioResult{{Outcome: OutcomePassed}, {Outcome: OutcomePassed}}}, want: true},
+		{name: "one failed scenario fails the result", result: &ExecutionResult{Results: []ScenarioResult{{Outcome: OutcomePassed}, {Outcome: OutcomeErrored}}}, want: false},
+		{name: "one skipped scenario fails the result", result: &ExecutionResult{Results: []ScenarioResult{{Outcome: OutcomeSkipped}}}, want: false},
 	}
 	for _, tt := range tests {
-		t.Run(tt.want, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got := tt.outcome.String()
+			got := tt.result.Passed()
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -89,6 +86,70 @@ func TestFeatureGroupOf(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
 			got := tt.feature.GroupOf(tt.pickle)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestScenarioResultSetupAndCleanupFailed(t *testing.T) {
+	twoSteps := Scenario{Pickle: &messages.Pickle{Steps: []*messages.PickleStep{{Text: "a"}, {Text: "b"}}}}
+	tests := []struct {
+		name        string
+		result      ScenarioResult
+		wantSetup   bool
+		wantCleanup bool
+	}{
+		{name: "errored before any step ran, started or not", result: ScenarioResult{Scenario: twoSteps, Outcome: OutcomeErrored}, wantSetup: true},
+		{name: "failed before any step ran", result: ScenarioResult{Scenario: twoSteps, Outcome: OutcomeFailed}, wantSetup: true},
+		{name: "skipped before any step ran is no failure", result: ScenarioResult{Scenario: twoSteps, Outcome: OutcomeSkipped}},
+		{name: "a failed step", result: ScenarioResult{Scenario: twoSteps, Outcome: OutcomeFailed, Step: 2, StepStatus: StepStatusFailed}},
+		{
+			name:        "failed after the last step passed",
+			result:      ScenarioResult{Scenario: twoSteps, Outcome: OutcomeFailed, Step: 2, StepStatus: StepStatusPassed},
+			wantCleanup: true,
+		},
+		{
+			name:        "errored after the last step passed",
+			result:      ScenarioResult{Scenario: twoSteps, Outcome: OutcomeErrored, Step: 2, StepStatus: StepStatusPassed},
+			wantCleanup: true,
+		},
+		{name: "failed after a step before the last passed", result: ScenarioResult{Scenario: twoSteps, Outcome: OutcomeFailed, Step: 1, StepStatus: StepStatusPassed}},
+		{name: "passed after its last step", result: ScenarioResult{Scenario: twoSteps, Outcome: OutcomePassed, Step: 2, StepStatus: StepStatusPassed}},
+		{name: "no pickle to count its steps", result: ScenarioResult{Outcome: OutcomeFailed, Step: 2, StepStatus: StepStatusPassed}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			setup, cleanup := tt.result.SetupFailed(), tt.result.CleanupFailed()
+
+			// Assert
+			assert.Equal(t, tt.wantSetup, setup, "setup")
+			assert.Equal(t, tt.wantCleanup, cleanup, "cleanup")
+		})
+	}
+}
+
+func TestPlannedScenarioStepText(t *testing.T) {
+	steps := Scenario{Pickle: &messages.Pickle{Steps: []*messages.PickleStep{{Text: "a tag is pushed"}, {Text: "it deploys"}}}}
+	tests := []struct {
+		name    string
+		planned PlannedScenario
+		index   int
+		want    string
+	}{
+		{name: "with its keyword as written", planned: PlannedScenario{Scenario: steps, Keywords: []string{"Given", "And"}}, index: 1, want: "And it deploys"},
+		{name: "without a keyword", planned: PlannedScenario{Scenario: steps, Keywords: []string{"Given", ""}}, index: 1, want: "it deploys"},
+		{name: "fewer keywords than steps", planned: PlannedScenario{Scenario: steps}, index: 0, want: "a tag is pushed"},
+		{name: "past its last step", planned: PlannedScenario{Scenario: steps}, index: 2, want: ""},
+		{name: "before its first step", planned: PlannedScenario{Scenario: steps}, index: -1, want: ""},
+		{name: "no pickle", planned: PlannedScenario{}, index: 0, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got := tt.planned.StepText(tt.index)
 
 			// Assert
 			assert.Equal(t, tt.want, got)

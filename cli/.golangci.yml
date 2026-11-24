@@ -76,9 +76,11 @@ linters:
           deny:
             - pkg: github.com/delfimarime/sauron/cli/internal/service/execution
               desc: discovery and execution never import each other; they meet through the contracts
+        # Execution's tests parse with the real discovery; its production code never does.
         serviceexecution:
           files:
             - "**/internal/service/execution/**"
+            - "!**/internal/service/execution/*_test.go"
           deny:
             - pkg: github.com/delfimarime/sauron/cli/internal/service/discovery
               desc: discovery and execution never import each other; they meet through the contracts

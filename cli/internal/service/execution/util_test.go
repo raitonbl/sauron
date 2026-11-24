@@ -1,23 +1,20 @@
 package execution
 
 import (
-	"bytes"
-	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"testing"
 
-	gherkin "github.com/cucumber/gherkin/go/v42"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
+	"go.uber.org/fx"
 
 	"github.com/delfimarime/sauron/cli/internal/service"
+	discoveryservice "github.com/delfimarime/sauron/cli/internal/service/discovery"
 )
 
 var (
@@ -28,57 +25,22 @@ var (
 
 var noopTracer = noop.NewTracerProvider().Tracer("")
 
-// localFiles stands in for service/discovery, which this package must not import: it gives
-// the feature file at a path, or the ones directly in a folder read as a book, and parses
-// each one as newFeature does.
-type localFiles struct{}
-
-func (localFiles) Discover(_ context.Context, path string) ([]service.Source, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, fmt.Errorf("discovery: %w", err)
+// realDiscovery is service/discovery's service and parser, built from its fx options.
+func realDiscovery() (service.DiscoveryService, service.FeatureParser) {
+	var (
+		discovery service.DiscoveryService
+		parser    service.FeatureParser
+	)
+	app := fx.New(
+		fx.NopLogger,
+		fx.Supply(fx.Annotate(noopTracer, fx.As(new(trace.Tracer)))),
+		discoveryservice.NewFxOptions(),
+		fx.Populate(&discovery, &parser),
+	)
+	if err := app.Err(); err != nil {
+		panic(err)
 	}
-	if !info.IsDir() {
-		return []service.Source{{Path: path}}, nil
-	}
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		return nil, fmt.Errorf("discovery: %w", err)
-	}
-	var sources []service.Source
-	for _, e := range entries {
-		if !e.IsDir() && filepath.Ext(e.Name()) == ".feature" {
-			sources = append(sources, service.Source{Path: filepath.Join(path, e.Name()), Book: filepath.Base(path)})
-		}
-	}
-	return sources, nil
-}
-
-// Parse puts each scenario in the group of its first group tag, and reports no group error.
-func (localFiles) Parse(_ context.Context, src service.Source) (service.Feature, error) {
-	content, err := os.ReadFile(src.Path)
-	if err != nil {
-		return service.Feature{}, fmt.Errorf("parser: %w", err)
-	}
-	var next int
-	newID := func() string {
-		next++
-		return strconv.Itoa(next)
-	}
-	doc, err := gherkin.ParseGherkinDocument(bytes.NewReader(content), newID)
-	if err != nil {
-		return service.Feature{}, fmt.Errorf("parser: %s: %w", src.Path, err)
-	}
-	feature := service.Feature{Source: src, Contents: content, Pickles: gherkin.Pickles(*doc, src.Path, newID), Groups: map[string]string{}}
-	for _, p := range feature.Pickles {
-		for _, tag := range p.Tags {
-			if g, ok := strings.CutPrefix(tag.Name, service.GroupTagPrefix); ok {
-				feature.Groups[p.Id] = g
-				break
-			}
-		}
-	}
-	return feature, nil
+	return discovery, parser
 }
 
 // writeFiles writes files, by slash-separated path, under a new temporary directory and
@@ -98,7 +60,8 @@ func writeFiles(t *testing.T, files map[string]string) string {
 func newFeature(t *testing.T, path, content string) service.Feature {
 	t.Helper()
 	dir := writeFiles(t, map[string]string{path: content})
-	feature, err := localFiles{}.Parse(t.Context(), service.Source{Path: filepath.Join(dir, path)})
+	_, parser := realDiscovery()
+	feature, err := parser.Parse(t.Context(), service.Source{Path: filepath.Join(dir, path)})
 	require.NoError(t, err)
 	return feature
 }
@@ -179,22 +142,32 @@ type wantFeature struct {
 	outcomes  []service.Outcome
 }
 
-func featuresOf(dir string, results []service.FeatureResult) []wantFeature {
-	got := make([]wantFeature, 0, len(results))
-	for _, r := range results {
-		source := r.Source
+func featuresOf(dir string, results []service.ScenarioResult) []wantFeature {
+	features := byFeature(results)
+	got := make([]wantFeature, 0, len(features))
+	for _, feature := range features {
+		source := feature[0].Scenario.Source
 		source.Path, _ = filepath.Rel(dir, source.Path)
 		source.Path = filepath.ToSlash(source.Path)
 		f := wantFeature{source: source}
-		for _, s := range r.Scenarios {
-			if s.Scenario.Source != r.Source {
-				f.scenarios = append(f.scenarios, "from another file: "+s.Scenario.Name)
-				continue
-			}
+		for _, s := range feature {
 			f.scenarios = append(f.scenarios, s.Scenario.Name)
 			f.outcomes = append(f.outcomes, s.Outcome)
 		}
 		got = append(got, f)
 	}
 	return got
+}
+
+// byFeature splits results into runs of one feature file each: a file whose results are not
+// together comes twice.
+func byFeature(results []service.ScenarioResult) [][]service.ScenarioResult {
+	var features [][]service.ScenarioResult
+	for i, s := range results {
+		if i == 0 || s.Scenario.Source != results[i-1].Scenario.Source {
+			features = append(features, nil)
+		}
+		features[len(features)-1] = append(features[len(features)-1], s)
+	}
+	return features
 }

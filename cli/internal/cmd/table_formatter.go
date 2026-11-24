@@ -52,7 +52,7 @@ func (r *progressRow) cells(step int) [len(tableHeaders) - 1]string {
 	}
 	return [...]string{
 		r.scenario.Name,
-		fmt.Sprintf("%s:%d", r.scenario.Source.Path, r.scenario.Line()),
+		r.scenario.Location(),
 		group,
 		r.status,
 		fmt.Sprintf("%d/%d", step, r.steps),
@@ -98,31 +98,20 @@ func (r *progressRow) age(now time.Time) string {
 }
 
 // errorBlock says where a failed or errored scenario stopped and why: its setup, a step, or
-// its cleanup when its last step passed. A scenario with no error has none.
+// its cleanup. A scenario with no error has none.
 func (tableFormatter) errorBlock(r *progressRow) string {
-	if r.err == nil || (r.outcome != service.OutcomeFailed && r.outcome != service.OutcomeErrored) {
+	if r.result.Err == nil || (r.outcome != service.OutcomeFailed && r.outcome != service.OutcomeErrored) {
 		return ""
 	}
-	msg := strings.ReplaceAll(r.err.Error(), "\n", "\n"+strings.Repeat(" ", errorIndent))
+	msg := strings.ReplaceAll(r.result.Err.Error(), "\n", "\n"+strings.Repeat(" ", errorIndent))
 	switch {
-	case r.step == 0:
+	case r.result.SetupFailed():
 		return "  Setup:    " + msg
-	case r.step == r.steps && r.stepStatus == service.StepStatusPassed:
+	case r.result.CleanupFailed():
 		return "  Cleanup:  " + msg
 	}
-	return fmt.Sprintf("  Step %d/%d: %s\n  Error:    %s", r.step, r.steps, r.stepText(r.step-1), msg)
-}
-
-// stepText is the step at index with its keyword, as written.
-func (r *progressRow) stepText(index int) string {
-	if index >= len(r.scenario.Steps) {
-		return ""
-	}
-	text := r.scenario.Steps[index].Text
-	if index < len(r.keywords) && r.keywords[index] != "" {
-		text = r.keywords[index] + " " + text
-	}
-	return text
+	text := service.PlannedScenario{Scenario: r.scenario, Keywords: r.keywords}.StepText(r.step - 1)
+	return fmt.Sprintf("  Step %d/%d: %s\n  Error:    %s", r.step, r.steps, text, msg)
 }
 
 // formatAge is a duration without its zero units (41s, 6m19s, 12m, 1h4m), "-" when negative.

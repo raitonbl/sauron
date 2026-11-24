@@ -15,7 +15,7 @@ func TestRunUseCaseExecute(t *testing.T) {
 	monitor := &servicemock.MockBasedMonitor{}
 	drain := make(chan struct{})
 	plan := service.ExecutionPlan{Path: "books/smoke", ReportDir: "out", Monitor: monitor, Drain: drain}
-	result := &service.ExecutionResult{Features: []service.FeatureResult{{Source: service.Source{Path: "books/smoke/a.feature", Book: "smoke"}}}}
+	result := &service.ExecutionResult{Results: []service.ScenarioResult{{Scenario: service.Scenario{Source: service.Source{Path: "books/smoke/a.feature", Book: "smoke"}}, Outcome: service.OutcomePassed}}}
 	tests := []struct {
 		name    string
 		result  *service.ExecutionResult

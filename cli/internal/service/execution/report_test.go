@@ -162,7 +162,7 @@ func (r reportRun) started() service.RunStarted {
 	var planned []service.PlannedScenario
 	for _, f := range r.features {
 		for _, p := range f.Pickles {
-			planned = append(planned, service.PlannedScenario{Scenario: service.Scenario{Source: f.Source, Pickle: p}, Group: f.GroupOf(p), Steps: len(p.Steps)})
+			planned = append(planned, service.PlannedScenario{Scenario: service.Scenario{Source: f.Source, Pickle: p}, Group: f.GroupOf(p)})
 		}
 	}
 	return service.RunStarted{RunID: "run-1", At: reportEpoch, Scenarios: planned}
@@ -214,6 +214,12 @@ func (r reportRun) deployEvents() map[string][]service.Event {
 			step(s, 4, sec, 0, service.StepStatusSkipped, nil), step(s, 5, sec, 0, service.StepStatusSkipped, nil),
 			[]service.Event{finished(s, 2*sec, service.ScenarioResult{Outcome: service.OutcomeErrored, Duration: sec, Err: errFolder})},
 		),
+		"errored before it started": {r.started(),
+			finished(s, 0, service.ScenarioResult{Outcome: service.OutcomeErrored, Err: errFolder}),
+		},
+		"stopped after a step passed, before the last": slices.Concat([]service.Event{r.started(), started}, passedSteps(s, 0, 3), []service.Event{
+			finished(s, 7*sec, service.ScenarioResult{Outcome: service.OutcomeFailed, Step: 3, StepStatus: service.StepStatusPassed, Duration: 6 * sec, Err: errUndo}),
+		}),
 		"drained": {r.started(), service.RunDraining{At: reportAt(10 * sec)},
 			finished(s, 10*sec, service.ScenarioResult{Outcome: service.OutcomeSkipped, Reason: service.OutcomeReasonDrained, Err: errDrained}),
 		},
@@ -243,7 +249,7 @@ func (r reportRun) deployEvents() map[string][]service.Event {
 // mkdir in it, and closes it.
 func writeReport(t *testing.T, dir, mkdir string, features []service.Feature, events []service.Event) error {
 	t.Helper()
-	w, err := newReportDirectoryWriter(dir, features, reportBuild, reportConfig())
+	w, err := newReportDirectoryWriter(dir, plannedOf(features), reportBuild, reportConfig())
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.FromSlash(mkdir)), 0o755))
 	for _, e := range events {
@@ -301,11 +307,16 @@ func TestScenarioBDDWriter(t *testing.T) {
 		{name: "failed: the error under its step, the next steps skipped", events: deploy["failed"], file: "deploy/Deploys-on-tag/bdd.txt", golden: "bdd_failed.txt"},
 		{name: "the cleanup failed after the last step passed", events: deploy["cleanup failed"], file: "deploy/Deploys-on-tag/bdd.txt", golden: "bdd_cleanup_failed.txt"},
 		{name: "the setup failed before any step", events: deploy["setup failed"], file: "deploy/Deploys-on-tag/bdd.txt", golden: "bdd_setup_failed.txt"},
+		{name: "an error before it started is the setup's", events: deploy["errored before it started"], file: "deploy/Deploys-on-tag/bdd.txt", golden: "bdd_setup_failed_not_started.txt"},
+		{
+			name: "an error after a passed step before the last is not the cleanup's", events: deploy["stopped after a step passed, before the last"],
+			file: "deploy/Deploys-on-tag/bdd.txt", golden: "bdd_stopped_after_passed_step.txt",
+		},
 		{name: "skipped by a drain before it started", events: deploy["drained"], file: "deploy/Deploys-on-tag/bdd.txt", golden: "bdd_drained.txt"},
 		{name: "timed out", events: deploy["timed out"], file: "deploy/Deploys-on-tag/bdd.txt", golden: "bdd_timed_out.txt"},
 		{name: "an undefined step", events: deploy["undefined"], file: "deploy/Deploys-on-tag/bdd.txt", golden: "bdd_undefined.txt"},
 		{
-			name: "a scenario without steps",
+			name: "a scenario without steps: its error is the setup's",
 			events: []service.Event{r.started(), finished(r.stepless, 0, service.ScenarioResult{
 				Outcome: service.OutcomeErrored, Reason: service.OutcomeReasonNoSteps, Err: fmt.Errorf("%w: %q", errNoSteps, "Has no steps"),
 			})},
@@ -460,7 +471,8 @@ func TestRunOverviewWriter(t *testing.T) {
 
 // newReportService is the execution service on runner, with reportConfig's secrets.
 func newReportService(runner suiteRunner) service.ExecutionService {
-	return &executionService{parser: localFiles{}, discovery: localFiles{}, runner: runner, cfg: reportConfig()}
+	discovery, parser := realDiscovery()
+	return &executionService{parser: parser, discovery: discovery, runner: runner, cfg: reportConfig()}
 }
 
 // finishAfter runs before, then tells the suite's monitor that each of its scenarios
@@ -588,9 +600,8 @@ func TestReportDirectoryWriterFailureFailsTheRun(t *testing.T) {
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.ErrorContains(t, err, tt.wantMsg)
 			require.NotNil(t, res)
-			require.Len(t, res.Features, 1)
-			require.Len(t, res.Features[0].Scenarios, 1)
-			got := res.Features[0].Scenarios[0]
+			require.Len(t, res.Results, 1)
+			got := res.Results[0]
 			assert.Equal(t, tt.result.Outcome, got.Outcome)
 			assert.Equal(t, tt.result.Err, got.Err)
 			notified := resultsOf(events())

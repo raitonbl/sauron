@@ -44,7 +44,7 @@ func (s *executionService) Run(ctx context.Context, plan service.ExecutionPlan) 
 	}
 	defer func() { err = errors.Join(err, r.close()) }()
 	err = r.start(ctx)
-	return r.result(), err
+	return r.results.result(), err
 }
 
 // parse reads every feature file, and plans the suites, before anything runs. A file that

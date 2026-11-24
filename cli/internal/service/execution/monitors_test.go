@@ -3,6 +3,7 @@ package execution
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -208,8 +209,8 @@ func TestWithSecretMaskingDecorator(t *testing.T) {
 }
 
 // TestScenarioResultCollector notifies the collector of a run's events and checks the
-// result it gives: one FeatureResult per feature file, in the features' order, each with
-// its scenarios in the order written.
+// result it gives: the finished scenarios, by feature file in the features' order, each in
+// the order written.
 func TestScenarioResultCollector(t *testing.T) {
 	a := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n  Scenario: three\n    Given c\n")
 	b := newFeature(t, "b.feature", "Feature: b\n  Scenario: four\n    Given d\n")
@@ -240,7 +241,7 @@ func TestScenarioResultCollector(t *testing.T) {
 			name:     "only ScenarioFinished counts",
 			features: []service.Feature{a},
 			events: []service.Event{
-				service.RunStarted{Scenarios: []service.PlannedScenario{{Scenario: service.Scenario{Source: a.Source, Pickle: a.Pickles[0]}, Steps: 1}}},
+				service.RunStarted{Scenarios: []service.PlannedScenario{{Scenario: service.Scenario{Source: a.Source, Pickle: a.Pickles[0]}}}},
 				service.ScenarioWaiting{Scenario: service.Scenario{Source: a.Source, Pickle: a.Pickles[0]}},
 				service.ScenarioStarted{Scenario: service.Scenario{Source: a.Source, Pickle: a.Pickles[0]}},
 				service.StepFinished{Scenario: service.Scenario{Source: a.Source, Pickle: a.Pickles[0]}, Status: service.StepStatusPassed},
@@ -252,11 +253,10 @@ func TestScenarioResultCollector(t *testing.T) {
 			},
 		},
 		{
-			name:     "a feature file with no finished scenario keeps its place",
+			name:     "a feature file with no finished scenario has no result",
 			features: []service.Feature{a, b},
 			events:   []service.Event{finished(b, 0, service.OutcomePassed)},
 			want: []wantFeature{
-				{source: service.Source{Path: "a.feature"}},
 				{source: service.Source{Path: "b.feature"}, scenarios: []string{"four"}, outcomes: []service.Outcome{service.OutcomePassed}},
 			},
 		},
@@ -264,7 +264,7 @@ func TestScenarioResultCollector(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			collector := newScenarioResultCollector(tt.features)
+			collector := newScenarioResultCollector(plannedOf(tt.features))
 
 			// Act
 			for _, e := range tt.events {
@@ -274,7 +274,7 @@ func TestScenarioResultCollector(t *testing.T) {
 			// Assert
 			got := collector.result()
 			require.NotNil(t, got)
-			assert.Equal(t, tt.want, featuresOfFiles(got.Features))
+			assert.Equal(t, tt.want, featuresOfFiles(got.Results))
 		})
 	}
 }
@@ -283,7 +283,7 @@ func TestScenarioResultCollectorPlanned(t *testing.T) {
 	// Arrange
 	deploy := reportFeature(t, "deploy.feature", reportDeployFeature)
 	smoke := reportFeature(t, "smoke.feature", reportSmokeFeature)
-	collector := newScenarioResultCollector([]service.Feature{deploy, smoke})
+	collector := newScenarioResultCollector(plannedOf([]service.Feature{deploy, smoke}))
 	type planned struct {
 		name, group string
 		steps       int
@@ -296,7 +296,7 @@ func TestScenarioResultCollectorPlanned(t *testing.T) {
 	// Assert
 	described := make([]planned, 0, len(got))
 	for _, p := range got {
-		described = append(described, planned{name: p.Scenario.Name, group: p.Group, steps: p.Steps, keywords: p.Keywords})
+		described = append(described, planned{name: p.Scenario.Name, group: p.Group, steps: len(p.Scenario.Steps), keywords: p.Keywords})
 	}
 	assert.Equal(t, []planned{
 		{name: "Deploys on tag", group: "db", steps: 6, keywords: []string{"Given", "*", "And", "When", "Then", "But"}},
@@ -306,10 +306,10 @@ func TestScenarioResultCollectorPlanned(t *testing.T) {
 }
 
 // featuresOfFiles is featuresOf for results whose files are named by their base name.
-func featuresOfFiles(results []service.FeatureResult) []wantFeature {
-	got := featuresOf("", results)
-	for i, r := range results {
-		got[i].source.Path = filepath.Base(r.Source.Path)
+func featuresOfFiles(results []service.ScenarioResult) []wantFeature {
+	named := slices.Clone(results)
+	for i := range named {
+		named[i].Scenario.Source.Path = filepath.Base(named[i].Scenario.Source.Path)
 	}
-	return got
+	return featuresOf("", named)
 }

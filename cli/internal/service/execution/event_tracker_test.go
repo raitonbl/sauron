@@ -17,14 +17,6 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/service"
 )
 
-var stepStatusNames = map[service.StepStatus]string{
-	service.StepStatusPassed:    "passed",
-	service.StepStatusFailed:    "failed",
-	service.StepStatusSkipped:   "skipped",
-	service.StepStatusUndefined: "undefined",
-	service.StepStatusPending:   "pending",
-}
-
 // describe is an event as the tracker's tests compare it: when it came, after start, and
 // what it says. A step's error shows only as present or not.
 func describe(start time.Time, e service.Event) string {
@@ -36,7 +28,7 @@ func describe(start time.Time, e service.Event) string {
 	case service.StepStarted:
 		return fmt.Sprintf("%s step %d started", e.At.Sub(start), e.Index)
 	case service.StepFinished:
-		text := fmt.Sprintf("%s step %d %s", e.At.Sub(start), e.Index, stepStatusNames[e.Status])
+		text := fmt.Sprintf("%s step %d %s", e.At.Sub(start), e.Index, e.Status)
 		if e.Err != nil {
 			text += " (error)"
 		}
@@ -110,7 +102,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				"3s step 0 passed",
 				"3s finished s passed",
 			},
-			wantResult: wantResult{outcome: service.OutcomePassed, reason: service.OutcomeReasonNone, step: 1, stepStatus: service.StepStatusPassed, duration: 3 * time.Second},
+			wantResult: wantResult{outcome: service.OutcomePassed, step: 1, stepStatus: service.StepStatusPassed, duration: 3 * time.Second},
 		},
 		{
 			name:    "failed: the steps after the failing one are skipped",
@@ -127,7 +119,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				"3s step 2 skipped",
 				"3s finished s failed",
 			},
-			wantResult: wantResult{outcome: service.OutcomeFailed, reason: service.OutcomeReasonNone, step: 2, stepStatus: service.StepStatusFailed, duration: 3 * time.Second},
+			wantResult: wantResult{outcome: service.OutcomeFailed, step: 2, stepStatus: service.StepStatusFailed, duration: 3 * time.Second},
 			wantErr:    errBoom,
 			wantMsg:    "boom",
 		},
@@ -163,7 +155,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				"0s step 1 skipped",
 				"0s finished s errored",
 			},
-			wantResult: wantResult{outcome: service.OutcomeErrored, reason: service.OutcomeReasonNone, step: 1, stepStatus: service.StepStatusPending},
+			wantResult: wantResult{outcome: service.OutcomeErrored, step: 1, stepStatus: service.StepStatusPending},
 			wantErr:    godog.ErrPending,
 			wantMsg:    "step implementation is pending",
 		},
@@ -223,7 +215,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				"1h0m3s step 0 passed",
 				"1h0m3s finished s passed",
 			},
-			wantResult: wantResult{outcome: service.OutcomePassed, reason: service.OutcomeReasonNone, step: 1, stepStatus: service.StepStatusPassed, duration: 3 * time.Second},
+			wantResult: wantResult{outcome: service.OutcomePassed, step: 1, stepStatus: service.StepStatusPassed, duration: 3 * time.Second},
 		},
 		{
 			name:    "a group's scenario sends no ScenarioWaiting",
@@ -235,7 +227,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				"3s step 0 passed",
 				"3s finished s passed",
 			},
-			wantResult: wantResult{outcome: service.OutcomePassed, reason: service.OutcomeReasonNone, step: 1, stepStatus: service.StepStatusPassed, duration: 3 * time.Second},
+			wantResult: wantResult{outcome: service.OutcomePassed, step: 1, stepStatus: service.StepStatusPassed, duration: 3 * time.Second},
 		},
 		{
 			name:    "timed out",
@@ -269,7 +261,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				"0s step 1 skipped",
 				"0s finished s failed",
 			},
-			wantResult: wantResult{outcome: service.OutcomeFailed, reason: service.OutcomeReasonNone},
+			wantResult: wantResult{outcome: service.OutcomeFailed},
 			wantErr:    errHook,
 			wantMsg:    "hook failed",
 		},
@@ -285,7 +277,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				"3s step 0 passed",
 				"3s finished s failed",
 			},
-			wantResult: wantResult{outcome: service.OutcomeFailed, reason: service.OutcomeReasonNone, step: 1, stepStatus: service.StepStatusPassed, duration: 3 * time.Second},
+			wantResult: wantResult{outcome: service.OutcomeFailed, step: 1, stepStatus: service.StepStatusPassed, duration: 3 * time.Second},
 			wantErr:    errHook,
 			wantMsg:    "hook failed",
 		},
@@ -350,7 +342,7 @@ func TestClassifyOutcome(t *testing.T) {
 		{
 			name:        "no error passes",
 			wantOutcome: service.OutcomePassed,
-			wantReason:  service.OutcomeReasonNone,
+			wantReason:  "",
 		},
 		{
 			name:        "an undefined step names the step",
@@ -382,7 +374,7 @@ func TestClassifyOutcome(t *testing.T) {
 			name:        "a pending step errors",
 			err:         godog.ErrPending,
 			wantOutcome: service.OutcomeErrored,
-			wantReason:  service.OutcomeReasonNone,
+			wantReason:  "",
 			wantErr:     godog.ErrPending,
 			wantMsg:     "step implementation is pending",
 		},
@@ -390,7 +382,7 @@ func TestClassifyOutcome(t *testing.T) {
 			name:        "a setup error errors",
 			err:         fmt.Errorf("%w: feature dir: %w", errSetup, errOpen),
 			wantOutcome: service.OutcomeErrored,
-			wantReason:  service.OutcomeReasonNone,
+			wantReason:  "",
 			wantErr:     errOpen,
 			wantMsg:     "executor: feature dir: permission denied",
 		},
@@ -414,7 +406,7 @@ func TestClassifyOutcome(t *testing.T) {
 			name:        "any other error fails",
 			err:         errBoom,
 			wantOutcome: service.OutcomeFailed,
-			wantReason:  service.OutcomeReasonNone,
+			wantReason:  "",
 			wantErr:     errBoom,
 			wantMsg:     "boom",
 		},
@@ -431,7 +423,7 @@ func TestClassifyOutcome(t *testing.T) {
 			name:        "a deadline that is not the scenario's own fails it, not timed out",
 			err:         context.DeadlineExceeded,
 			wantOutcome: service.OutcomeFailed,
-			wantReason:  service.OutcomeReasonNone,
+			wantReason:  "",
 			wantErr:     context.DeadlineExceeded,
 			wantMsg:     "context deadline exceeded",
 		},

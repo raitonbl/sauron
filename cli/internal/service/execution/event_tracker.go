@@ -31,10 +31,6 @@ type scenarioEventTracker struct {
 	finished atomic.Int64
 }
 
-func newScenarioEventTracker(monitor service.Monitor, sources scenarioSources) *scenarioEventTracker {
-	return &scenarioEventTracker{monitor: monitor, sources: sources}
-}
-
 // scenarioProgress is what withStartAndStepEventsDecorator tells withFinishedEventDecorator.
 type scenarioProgress struct {
 	started time.Time

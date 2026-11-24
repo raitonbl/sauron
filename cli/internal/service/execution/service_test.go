@@ -35,7 +35,8 @@ const (
 
 // newService is the execution service on runner, with a limit of n scenarios at once.
 func newService(runner suiteRunner, n int) service.ExecutionService {
-	return newServiceOf(localFiles{}, localFiles{}, runner, n)
+	discovery, parser := realDiscovery()
+	return newServiceOf(parser, discovery, runner, n)
 }
 
 func newServiceOf(parser service.FeatureParser, discovery service.DiscoveryService, runner suiteRunner, n int) service.ExecutionService {
@@ -205,7 +206,7 @@ func TestExecutionServiceRun(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantFeatures, featuresOf(dir, got.Features))
+			assert.Equal(t, tt.wantFeatures, featuresOf(dir, got.Results))
 		})
 	}
 }
@@ -301,7 +302,7 @@ func TestExecutionServiceRunTwice(t *testing.T) {
 	// Assert
 	for i, path := range paths {
 		require.NoError(t, errs[i])
-		assert.Equal(t, []wantFeature{{source: service.Source{Path: path}, scenarios: []string{"y"}, outcomes: []service.Outcome{service.OutcomePassed}}}, featuresOf(dir, results[i].Features))
+		assert.Equal(t, []wantFeature{{source: service.Source{Path: path}, scenarios: []string{"y"}, outcomes: []service.Outcome{service.OutcomePassed}}}, featuresOf(dir, results[i].Results))
 	}
 	require.Len(t, roots, 2)
 	assert.NotEqual(t, roots[0], roots[1])
@@ -335,7 +336,7 @@ func TestExecutionServiceRunsSuitesAtOnce(t *testing.T) {
 
 	// Assert
 	require.NoError(t, err)
-	require.Len(t, got.Features, 2)
+	require.Len(t, got.Planned, 2)
 	exec.AssertExpectations(t)
 }
 
@@ -372,7 +373,8 @@ func TestExecutionServiceRunsGodogInParallel(t *testing.T) {
 
 	// Assert
 	require.NoError(t, err)
-	require.Len(t, got.Features, 3)
+	features := byFeature(got.Results)
+	require.Len(t, features, 3)
 	require.Len(t, dirs, 3)
 	for path, folders := range dirs {
 		require.Len(t, folders, 1, "the scenarios of %s share its folder", path)
@@ -382,14 +384,13 @@ func TestExecutionServiceRunsGodogInParallel(t *testing.T) {
 			assert.NoDirExists(t, filepath.Dir(dir), "the run's folder is removed after it")
 		}
 	}
-	for _, f := range got.Features {
-		names := make([]string, 0, len(f.Scenarios))
-		for _, s := range f.Scenarios {
-			assert.Equal(t, f.Source, s.Scenario.Source)
+	for _, f := range features {
+		names := make([]string, 0, len(f))
+		for _, s := range f {
 			assert.ErrorIs(t, s.Err, service.ErrNotImplemented)
 			names = append(names, s.Scenario.Name)
 		}
-		assert.Equal(t, []string{"one", "two", "three"}, names, "the scenarios of %s, in the order written", f.Source.Path)
+		assert.Equal(t, []string{"one", "two", "three"}, names, "the scenarios of %s, in the order written", f[0].Scenario.Source.Path)
 	}
 }
 
@@ -405,9 +406,10 @@ func TestExecutionServiceRunTraces(t *testing.T) {
 	}
 	cfg := config.Configuration{Execution: config.Execution{Concurrency: 1, ScenarioTimeout: 30 * time.Minute}}
 	monitor, events := recordEvents()
+	discovery, parser := realDiscovery()
 
 	// Act
-	_, err := newExecutionService(localFiles{}, localFiles{}, zap.NewNop(), tracer, initializer, config.BuildInfo{}, cfg).
+	_, err := newExecutionService(parser, discovery, zap.NewNop(), tracer, initializer, config.BuildInfo{}, cfg).
 		Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(books, "smoke"), Monitor: monitor})
 
 	// Assert
@@ -450,11 +452,13 @@ func (p *probe) initialize(_ service.FeatureDir, sc *godog.ScenarioContext) {
 	})
 }
 
-func namesOf(features []service.FeatureResult) [][]string {
+// namesOf is the names of results, by feature file.
+func namesOf(results []service.ScenarioResult) [][]string {
+	features := byFeature(results)
 	names := make([][]string, 0, len(features))
 	for _, f := range features {
 		var feature []string
-		for _, s := range f.Scenarios {
+		for _, s := range f {
 			feature = append(feature, s.Scenario.Name)
 		}
 		names = append(names, feature)
@@ -541,7 +545,7 @@ func TestExecutionServiceRunsScenariosInPermits(t *testing.T) {
 				// Assert
 				require.NoError(t, err)
 				assert.Equal(t, tt.wantPeak, peak)
-				assert.Equal(t, tt.wantNames, namesOf(got.Features))
+				assert.Equal(t, tt.wantNames, namesOf(got.Results))
 			})
 		})
 	}
@@ -665,10 +669,7 @@ func TestExecutionServiceRunFailsOnlyTheFeatureOfAFailingScenario(t *testing.T) 
 
 	// Assert
 	require.NoError(t, err)
-	require.Len(t, got.Features, 2)
-	assert.False(t, got.Features[0].Passed())
-	assert.Equal(t, []service.Outcome{service.OutcomePassed, service.OutcomeFailed}, []service.Outcome{got.Features[0].Scenarios[0].Outcome, got.Features[0].Scenarios[1].Outcome})
-	assert.True(t, got.Features[1].Passed())
+	assert.Equal(t, [][]service.Outcome{{service.OutcomePassed, service.OutcomeFailed}, {service.OutcomePassed}}, outcomesByFeature(got.Results))
 	assert.False(t, got.Passed())
 }
 
@@ -690,9 +691,9 @@ func TestExecutionServiceRunCancelled(t *testing.T) {
 	require.NoError(t, err)
 	hooks.AssertNotCalled(t, "BeforeScenario", mock.Anything, "two")
 	hooks.AssertNotCalled(t, "BeforeScenario", mock.Anything, "three")
-	require.Len(t, got.Features, 1)
+	require.Len(t, byFeature(got.Results), 1)
 	outcomes := make([]service.Outcome, 0, 3)
-	for _, s := range got.Features[0].Scenarios {
+	for _, s := range got.Results {
 		outcomes = append(outcomes, s.Outcome)
 	}
 	assert.Equal(t, []service.Outcome{service.OutcomeErrored, service.OutcomeSkipped, service.OutcomeSkipped}, outcomes)
@@ -735,10 +736,8 @@ func TestExecutionServiceRunCancelledWhileWaiting(t *testing.T) {
 				// Assert
 				require.NoError(t, err)
 				outcomes := make([]service.Outcome, 0, 2)
-				for _, f := range got.Features {
-					for _, s := range f.Scenarios {
-						outcomes = append(outcomes, s.Outcome)
-					}
+				for _, s := range got.Results {
+					outcomes = append(outcomes, s.Outcome)
 				}
 				assert.ElementsMatch(t, []service.Outcome{service.OutcomeErrored, service.OutcomeSkipped}, outcomes)
 			})
@@ -847,7 +846,6 @@ func TestExecutionServiceRunReturnsPartialResult(t *testing.T) {
 			},
 			wantFeatures: []wantFeature{
 				{source: service.Source{Path: "smoke/a.feature", Book: "smoke"}, scenarios: []string{"one"}, outcomes: []service.Outcome{service.OutcomePassed}},
-				{source: service.Source{Path: "smoke/g.feature", Book: "smoke"}},
 			},
 			wantErr: errBoom,
 			wantMsg: "execution: boom",
@@ -878,7 +876,7 @@ func TestExecutionServiceRunReturnsPartialResult(t *testing.T) {
 			// Assert
 			exec.AssertExpectations(t)
 			require.NotNil(t, got, "what ran is returned, error or not")
-			assert.Equal(t, tt.wantFeatures, featuresOf(dir, got.Features))
+			assert.Equal(t, tt.wantFeatures, featuresOf(dir, got.Results))
 			seen := events()
 			require.NotEmpty(t, seen)
 			started, ok := seen[0].(service.RunStarted)
@@ -904,14 +902,20 @@ func TestExecutionServiceRunReturnsPartialResult(t *testing.T) {
 }
 
 // drainingSteps binds "drain", which closes drain the first time, then lets the run's other
-// goroutines see it before the step ends, and "still runs", a step after it.
-func drainingSteps(drain chan struct{}) service.ScenarioInitializer {
+// goroutines see it before the step ends, "drain once a scenario waits", which does so once
+// waited is closed, and "still runs", a step after them.
+func drainingSteps(drain chan struct{}, waited <-chan struct{}) service.ScenarioInitializer {
 	var once sync.Once
+	closeDrain := func() error {
+		once.Do(func() { close(drain) })
+		time.Sleep(time.Second)
+		return nil
+	}
 	return func(_ service.FeatureDir, sc *godog.ScenarioContext) {
-		sc.Step(`^drain$`, func() error {
-			once.Do(func() { close(drain) })
-			time.Sleep(time.Second)
-			return nil
+		sc.Step(`^drain$`, closeDrain)
+		sc.Step(`^drain once a scenario waits$`, func() error {
+			<-waited
+			return closeDrain()
 		})
 		sc.Step(`^still runs$`, func() error { return nil })
 	}
@@ -923,18 +927,27 @@ type outcomeOf struct {
 	reason  service.OutcomeReason
 }
 
-func outcomesOf(features []service.FeatureResult) []outcomeOf {
+func outcomesOf(results []service.ScenarioResult) []outcomeOf {
 	var got []outcomeOf
-	for _, f := range features {
-		for _, s := range f.Scenarios {
-			got = append(got, outcomeOf{name: s.Scenario.Name, outcome: s.Outcome, reason: s.Reason})
+	for _, s := range results {
+		got = append(got, outcomeOf{name: s.Scenario.Name, outcome: s.Outcome, reason: s.Reason})
+	}
+	return got
+}
+
+func outcomesByFeature(results []service.ScenarioResult) [][]service.Outcome {
+	var got [][]service.Outcome
+	for _, f := range byFeature(results) {
+		var outcomes []service.Outcome
+		for _, s := range f {
+			outcomes = append(outcomes, s.Outcome)
 		}
+		got = append(got, outcomes)
 	}
 	return got
 }
 
 var reasonNames = map[service.OutcomeReason]string{
-	service.OutcomeReasonNone:      "",
 	service.OutcomeReasonCancelled: " cancelled",
 	service.OutcomeReasonDrained:   " drained",
 }
@@ -962,14 +975,21 @@ func scenarioEventsOf(events []service.Event, file string) []string {
 }
 
 // slowToWait takes a second over each ScenarioWaiting before monitor gets it, so that a group
-// racing a waiting scenario for the one permit always takes it first.
-func slowToWait(monitor service.Monitor) service.Monitor {
+// racing a waiting scenario for the one permit always takes it first; waited is closed once
+// monitor got the first.
+func slowToWait(monitor service.Monitor) (_ service.Monitor, waited <-chan struct{}) {
+	first := make(chan struct{})
+	var once sync.Once
 	return service.MonitorFunc(func(e service.Event) {
-		if _, ok := e.(service.ScenarioWaiting); ok {
+		_, waiting := e.(service.ScenarioWaiting)
+		if waiting {
 			time.Sleep(time.Second)
 		}
 		monitor.Notify(e)
-	})
+		if waiting {
+			once.Do(func() { close(first) })
+		}
+	}), first
 }
 
 func countDraining(events []service.Event) int {
@@ -984,11 +1004,14 @@ func countDraining(events []service.Event) int {
 
 // TestExecutionServiceDrain closes the drain from the first scenario's step, in a bubble. Two
 // groups race for the one permit, and which of them runs is not fixed; a waiting scenario
-// always loses the race to a group (slowToWait).
+// always loses the race to a group (slowToWait). A scenario initialised after the drain is
+// skipped without waiting, so the group drains only once the scenario waits.
 func TestExecutionServiceDrain(t *testing.T) {
 	const (
 		drained = "Feature: x\n  Scenario: y\n    Given drain\n"
-		three   = "Feature: x\n  Scenario: one\n    Given drain\n    And still runs\n  Scenario: two\n    Given drain\n  Scenario: three\n    Given drain\n"
+		// drainedOnceWaiting drains once the other suite's scenario waits for the permit.
+		drainedOnceWaiting = "Feature: x\n  Scenario: y\n    Given drain once a scenario waits\n"
+		three              = "Feature: x\n  Scenario: one\n    Given drain\n    And still runs\n  Scenario: two\n    Given drain\n  Scenario: three\n    Given drain\n"
 	)
 	var (
 		passed  = func(name string) outcomeOf { return outcomeOf{name: name, outcome: service.OutcomePassed} }
@@ -1025,7 +1048,7 @@ func TestExecutionServiceDrain(t *testing.T) {
 		{
 			name:  "a scenario waiting for a permit is skipped and never starts, while a group holds the permit",
 			limit: 1,
-			files: map[string]string{"smoke/a.feature": "@sauron_group_g\n" + drained, "smoke/b.feature": drained},
+			files: map[string]string{"smoke/a.feature": "@sauron_group_g\n" + drainedOnceWaiting, "smoke/b.feature": drained},
 			want:  []outcomeOf{passed("y"), skipped("y")},
 			wantEvents: map[string][]string{
 				"a.feature": {"started y", "finished y passed"},
@@ -1039,15 +1062,16 @@ func TestExecutionServiceDrain(t *testing.T) {
 				// Arrange
 				books := writeFiles(t, tt.files)
 				drain := make(chan struct{})
-				monitor, events := recordEvents()
+				recorder, events := recordEvents()
+				monitor, waited := slowToWait(recorder)
 
 				// Act
-				got, err := newService(newSuiteRunner(zap.NewNop(), noopTracer, drainingSteps(drain)), tt.limit).
-					Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(books, "smoke"), Monitor: slowToWait(monitor), Drain: drain})
+				got, err := newService(newSuiteRunner(zap.NewNop(), noopTracer, drainingSteps(drain, waited)), tt.limit).
+					Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(books, "smoke"), Monitor: monitor, Drain: drain})
 
 				// Assert
 				require.NoError(t, err)
-				assert.ElementsMatch(t, tt.want, outcomesOf(got.Features))
+				assert.ElementsMatch(t, tt.want, outcomesOf(got.Results))
 				assert.Equal(t, 1, countDraining(events()), "RunDraining once")
 				for file, want := range tt.wantEvents {
 					assert.Equal(t, want, scenarioEventsOf(events(), file), file)
@@ -1091,15 +1115,15 @@ func TestExecutionServiceDrainThenCancel(t *testing.T) {
 		// Assert
 		require.NoError(t, err)
 		assert.Equal(t, time.Minute, interruptedAfter, "the step ends at the cancel")
-		require.Len(t, got.Features, 1)
-		require.Len(t, got.Features[0].Scenarios, 2)
-		result := got.Features[0].Scenarios[0]
+		require.Len(t, byFeature(got.Results), 1)
+		require.Len(t, got.Results, 2)
+		result := got.Results[0]
 		assert.Equal(t, service.OutcomeFailed, result.Outcome)
 		assert.ErrorIs(t, result.Err, context.Canceled)
 		assert.Equal(t, []outcomeOf{
 			{name: "one", outcome: service.OutcomeFailed},
 			{name: "two", outcome: service.OutcomeSkipped, reason: service.OutcomeReasonDrained},
-		}, outcomesOf(got.Features), "the scenario not started at the drain stays Drained after the cancel")
+		}, outcomesOf(got.Results), "the scenario not started at the drain stays Drained after the cancel")
 		assert.Equal(t, 1, countDraining(events()), "RunDraining once")
 	})
 }
@@ -1122,7 +1146,7 @@ func TestExecutionServiceNilDrain(t *testing.T) {
 				monitor, events := recordEvents()
 
 				// Act
-				got, err := newService(newSuiteRunner(zap.NewNop(), noopTracer, drainingSteps(make(chan struct{}))), 1).
+				got, err := newService(newSuiteRunner(zap.NewNop(), noopTracer, drainingSteps(make(chan struct{}), nil)), 1).
 					Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(books, "smoke"), Monitor: monitor, Drain: tt.drain})
 
 				// Assert
@@ -1130,7 +1154,7 @@ func TestExecutionServiceNilDrain(t *testing.T) {
 				assert.Equal(t, []outcomeOf{
 					{name: "one", outcome: service.OutcomePassed},
 					{name: "two", outcome: service.OutcomePassed},
-				}, outcomesOf(got.Features))
+				}, outcomesOf(got.Results))
 				assert.Zero(t, countDraining(events()))
 			})
 		})

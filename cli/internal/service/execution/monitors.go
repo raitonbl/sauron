@@ -90,40 +90,31 @@ func (e *maskedError) Unwrap() error { return e.err }
 // ExecutionResult.
 type scenarioResultCollector struct {
 	planned []service.PlannedScenario
-	results []service.FeatureResult
-	index   map[string]int
+	// order is each planned scenario's place in the plan, by its Location.
+	order   map[string]int
+	results []service.ScenarioResult
 }
 
-func newScenarioResultCollector(features []service.Feature) *scenarioResultCollector {
-	c := &scenarioResultCollector{
-		planned: plannedOf(features),
-		results: make([]service.FeatureResult, len(features)),
-		index:   make(map[string]int, len(features)),
+func newScenarioResultCollector(planned []service.PlannedScenario) *scenarioResultCollector {
+	order := make(map[string]int, len(planned))
+	for i, p := range planned {
+		order[p.Scenario.Location()] = i
 	}
-	for i, f := range features {
-		c.results[i] = service.FeatureResult{Source: f.Source}
-		c.index[f.Source.Path] = i
-	}
-	return c
+	return &scenarioResultCollector{planned: planned, order: order}
 }
 
 func (c *scenarioResultCollector) Notify(e service.Event) {
-	finished, ok := e.(service.ScenarioFinished)
-	if !ok {
-		return
+	if finished, ok := e.(service.ScenarioFinished); ok {
+		c.results = append(c.results, finished.Result)
 	}
-	i := c.index[finished.Result.Scenario.Source.Path]
-	c.results[i].Scenarios = append(c.results[i].Scenarios, finished.Result)
 }
 
-// result is the run's planned scenarios, and one FeatureResult per feature file, in the
-// features' order, each in the order written.
+// result is the run's planned scenarios and the finished ones' results, in the plan's order.
 func (c *scenarioResultCollector) result() *service.ExecutionResult {
-	results := slices.Clone(c.results)
-	for i := range results {
-		results[i].Scenarios = slices.SortedStableFunc(slices.Values(results[i].Scenarios), writtenOrder)
-	}
-	return &service.ExecutionResult{Planned: c.planned, Features: results}
+	results := slices.SortedStableFunc(slices.Values(c.results), func(a, b service.ScenarioResult) int {
+		return cmp.Or(cmp.Compare(c.order[a.Scenario.Location()], c.order[b.Scenario.Location()]), writtenOrder(a, b))
+	})
+	return &service.ExecutionResult{Planned: c.planned, Results: results}
 }
 
 // writtenOrder sorts results by feature file, then in the order written: by line, then

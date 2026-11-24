@@ -37,9 +37,8 @@ type progressRow struct {
 	stopped bool
 
 	outcome service.Outcome
-	// stepStatus is how the step a finished scenario stopped at ended.
-	stepStatus service.StepStatus
-	err        error
+	// result is the finished scenario's.
+	result service.ScenarioResult
 	// since is when the scenario began to wait or to run.
 	since    time.Time
 	started  bool
@@ -47,18 +46,17 @@ type progressRow struct {
 }
 
 func newProgressRow(p service.PlannedScenario) *progressRow {
-	return &progressRow{scenario: p.Scenario, group: p.Group, keywords: p.Keywords, status: statusPending, steps: p.Steps}
+	return &progressRow{scenario: p.Scenario, group: p.Group, keywords: p.Keywords, status: statusPending, steps: len(p.Scenario.Steps)}
 }
 
-func (r *progressRow) finished() bool { return r.outcome != 0 }
+func (r *progressRow) finished() bool { return r.outcome != "" }
 
 func (r *progressRow) finish(res service.ScenarioResult) {
 	r.status = statusOf(res)
 	r.outcome = res.Outcome
 	r.step = res.Step
-	r.stepStatus = res.StepStatus
+	r.result = res
 	r.duration = res.Duration
-	r.err = res.Err
 	r.started = r.started || res.Step > 0 || res.Duration > 0
 }
 
@@ -79,27 +77,18 @@ func statusOf(res service.ScenarioResult) string {
 	}
 }
 
-// rowKey is a scenario's feature file and line: the pickle ids of the plan and of the suite's
-// own parse differ.
-type rowKey struct {
-	path string
-	line int64
-}
-
-func keyOf(s service.Scenario) rowKey { return rowKey{path: s.Source.Path, line: s.Line()} }
-
 // progressTable is the state of a run's scenarios, one row each in the order written, folded
 // from the run's events.
 type progressTable struct {
-	rows     []*progressRow
-	byKey    map[rowKey]*progressRow
-	start    time.Time
-	last     time.Time
-	draining bool
+	rows       []*progressRow
+	byLocation map[string]*progressRow
+	start      time.Time
+	last       time.Time
+	draining   bool
 }
 
 func newProgressTable() *progressTable {
-	return &progressTable{byKey: map[rowKey]*progressRow{}}
+	return &progressTable{byLocation: map[string]*progressRow{}}
 }
 
 // tableOfResult is the table of a run's result: its finished scenarios in the order planned,
@@ -109,11 +98,9 @@ func tableOfResult(result *service.ExecutionResult) *progressTable {
 	for _, p := range result.Planned {
 		t.add(p)
 	}
-	for _, f := range result.Features {
-		for _, res := range f.Scenarios {
-			if r := t.byKey[keyOf(res.Scenario)]; r != nil {
-				r.finish(res)
-			}
+	for _, res := range result.Results {
+		if r := t.byLocation[res.Scenario.Location()]; r != nil {
+			r.finish(res)
 		}
 	}
 	t.rows = slices.DeleteFunc(t.rows, func(r *progressRow) bool { return !r.finished() })
@@ -123,7 +110,7 @@ func tableOfResult(result *service.ExecutionResult) *progressTable {
 func (t *progressTable) add(p service.PlannedScenario) {
 	r := newProgressRow(p)
 	t.rows = append(t.rows, r)
-	t.byKey[keyOf(p.Scenario)] = r
+	t.byLocation[p.Scenario.Location()] = r
 }
 
 func (t *progressTable) apply(e service.Event) {
@@ -135,27 +122,27 @@ func (t *progressTable) apply(e service.Event) {
 		}
 	case service.ScenarioWaiting:
 		t.last = e.At
-		if r := t.byKey[keyOf(e.Scenario)]; r != nil {
+		if r := t.byLocation[e.Scenario.Location()]; r != nil {
 			r.status, r.since = statusWaiting, e.At
 		}
 	case service.ScenarioStarted:
 		t.last = e.At
-		if r := t.byKey[keyOf(e.Scenario)]; r != nil {
+		if r := t.byLocation[e.Scenario.Location()]; r != nil {
 			r.status, r.since, r.started, r.step = statusRunning, e.At, true, min(1, r.steps)
 		}
 	case service.StepStarted:
 		t.last = e.At
-		if r := t.byKey[keyOf(e.Scenario)]; r != nil && !r.stopped {
+		if r := t.byLocation[e.Scenario.Location()]; r != nil && !r.stopped {
 			r.step = e.Index + 1
 		}
 	case service.StepFinished:
 		t.last = e.At
-		if r := t.byKey[keyOf(e.Scenario)]; r != nil && e.Status != service.StepStatusPassed {
+		if r := t.byLocation[e.Scenario.Location()]; r != nil && e.Status != service.StepStatusPassed {
 			r.stopped = true
 		}
 	case service.ScenarioFinished:
 		t.last = e.At
-		if r := t.byKey[keyOf(e.Result.Scenario)]; r != nil {
+		if r := t.byLocation[e.Result.Scenario.Location()]; r != nil {
 			r.finish(e.Result)
 		}
 	case service.RunDraining:
@@ -203,7 +190,7 @@ func (t *progressTable) totals(elapsed time.Duration) string {
 			}
 		}
 		if n > 0 {
-			outcomes = append(outcomes, strconv.Itoa(n)+" "+o.String())
+			outcomes = append(outcomes, strconv.Itoa(n)+" "+string(o))
 		}
 	}
 	if len(outcomes) > 0 {

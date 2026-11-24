@@ -18,17 +18,20 @@ import (
 // run is one Run of the service, never reused: it owns the run's folder, permits and
 // monitor, the suites' results and the report.
 type run struct {
-	id     string
-	plan   suitePlan
-	runner suiteRunner
-	limit  concurrencyLimit
+	id   string
+	plan suitePlan
+	// planned is every scenario of the plan, in the order written.
+	planned []service.PlannedScenario
+	runner  suiteRunner
+	limit   concurrencyLimit
 	// concurrency is the limit's size, which the ungrouped suite runs godog at.
 	concurrency int
 	// dir holds a folder per feature file of each suite, which holds a folder per
 	// scenario: the files the scenarios share with their plugins.
 	dir     string
-	base    suite
 	monitor service.Monitor
+	// timeout bounds each scenario; zero means no deadline.
+	timeout time.Duration
 	results *scenarioResultCollector
 	// report is nil when the plan asks for none.
 	report *reportDirectoryWriter
@@ -36,12 +39,13 @@ type run struct {
 }
 
 func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, build config.BuildInfo, cfg config.Configuration) (*run, error) {
-	results := newScenarioResultCollector(suites.Features)
+	planned := plannedOf(suites.Features)
+	results := newScenarioResultCollector(planned)
 	monitors := []service.Monitor{results, plan.Monitor}
 	var report *reportDirectoryWriter
 	if plan.ReportDir != "" {
 		var err error
-		if report, err = newReportDirectoryWriter(plan.ReportDir, suites.Features, build, cfg); err != nil {
+		if report, err = newReportDirectoryWriter(plan.ReportDir, planned, build, cfg); err != nil {
 			return nil, err
 		}
 		monitors = append(monitors, report)
@@ -57,25 +61,22 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, bu
 	return &run{
 		id:          rand.Text(),
 		plan:        suites,
+		planned:     planned,
 		runner:      runner,
 		limit:       bulkhead.New[any](uint(concurrency)),
 		concurrency: concurrency,
 		dir:         dir,
-		base: suite{
-			Root:    dir,
-			Monitor: monitor,
-			Timeout: cfg.Execution.ScenarioTimeout,
-		},
-		monitor: monitor,
-		results: results,
-		report:  report,
-		drain:   plan.Drain,
+		monitor:     monitor,
+		timeout:     cfg.Execution.ScenarioTimeout,
+		results:     results,
+		report:      report,
+		drain:       plan.Drain,
 	}, nil
 }
 
 // start tells the monitor of the run's start and end, around its suites.
 func (r *run) start(ctx context.Context) error {
-	r.monitor.Notify(service.RunStarted{RunID: r.id, At: time.Now(), Scenarios: plannedOf(r.plan.Features)})
+	r.monitor.Notify(service.RunStarted{RunID: r.id, At: time.Now(), Scenarios: r.planned})
 	admission, stopAdmitting := r.admit(ctx)
 	err := r.runSuites(ctx, admission)
 	stopAdmitting()
@@ -114,7 +115,7 @@ func plannedOf(features []service.Feature) []service.PlannedScenario {
 				keywords = append(keywords, f.KeywordOf(step))
 			}
 			planned = append(planned, service.PlannedScenario{
-				Scenario: service.Scenario{Source: f.Source, Pickle: p}, Group: f.GroupOf(p), Steps: len(p.Steps), Keywords: keywords,
+				Scenario: service.Scenario{Source: f.Source, Pickle: p}, Group: f.GroupOf(p), Keywords: keywords,
 			})
 		}
 	}
@@ -139,21 +140,20 @@ func (r *run) runSuites(ctx, admission context.Context) error {
 }
 
 func (r *run) suites(admission context.Context) []suite {
-	base := r.base
-	base.Admission = admission
+	build := func(spec suiteSpec, concurrency int, permits permitPolicy) suite {
+		return suite{
+			Features: spec.Features, Tags: spec.Tags, Concurrency: concurrency, Permits: permits,
+			Admission: admission, Root: r.dir, Monitor: r.monitor, Timeout: r.timeout,
+		}
+	}
 	suites := make([]suite, 0, len(r.plan.Groups)+1)
 	if r.plan.Ungrouped != nil {
-		suites = append(suites, base.of(*r.plan.Ungrouped, r.concurrency, newPermitPerScenario(r.limit)))
+		suites = append(suites, build(*r.plan.Ungrouped, r.concurrency, newPermitPerScenario(r.limit)))
 	}
 	for _, group := range r.plan.Groups {
-		suites = append(suites, base.of(group, 1, permitPerGroup{r.limit}))
+		suites = append(suites, build(group, 1, permitPerGroup{r.limit}))
 	}
 	return suites
-}
-
-// result is what ran, also after a failed start.
-func (r *run) result() *service.ExecutionResult {
-	return r.results.result()
 }
 
 // close gives the report's first error, and removes the run's folder.

@@ -156,7 +156,7 @@ func TestWithScenarioSpansDecorator(t *testing.T) {
 			tracer := provider.Tracer("test")
 			monitor := &endedAtFinish{exporter: exporter, ended: map[string]map[trace.SpanID]bool{}}
 			in := newGodogSuiteInput(suiteOf(t, newFeature(t, "f.feature", tt.feature)))
-			tracker := newScenarioEventTracker(monitor, in.sources)
+			tracker := &scenarioEventTracker{monitor: monitor, sources: in.sources}
 			initializer := decorateInitializer(spanSteps(tracer),
 				tracker.withFinishedEventDecorator,
 				withScenarioSpansDecorator(tracer),
