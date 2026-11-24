@@ -1,0 +1,207 @@
+package execution
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync/atomic"
+	"time"
+
+	"github.com/cucumber/godog"
+
+	"github.com/delfimarime/sauron/cli/internal/service"
+)
+
+var (
+	errSetup   = errors.New("executor")
+	errSkipped = errors.New("executor: run cancelled")
+	errDrained = errors.New("executor: run drained")
+	errNoSteps = errors.New("executor: scenario has no steps")
+)
+
+// scenarioEventTracker turns one suite's godog hooks into events for monitor. Its decorators
+// share each scenario's progress through the scenario's ctx.
+type scenarioEventTracker struct {
+	monitor service.Monitor
+	sources scenarioSources
+	// finished counts the ScenarioFinished of the scenarios godog ran.
+	finished atomic.Int64
+}
+
+func newScenarioEventTracker(monitor service.Monitor, sources scenarioSources) *scenarioEventTracker {
+	return &scenarioEventTracker{monitor: monitor, sources: sources}
+}
+
+// scenarioProgress is what withStartAndStepEventsDecorator tells withFinishedEventDecorator.
+type scenarioProgress struct {
+	started time.Time
+	// step is the 1-based number of the last step that ran and was not skipped.
+	step int
+}
+
+type scenarioProgressKey struct{}
+
+// withFinishedEventDecorator sends ScenarioFinished after the cleanup, for a skipped scenario
+// too. godog runs the After hooks with the failing step, before the hooks of the steps it
+// skips after it, so the event waits for the last step's hooks.
+func (t *scenarioEventTracker) withFinishedEventDecorator(next service.ScenarioInitializer) service.ScenarioInitializer {
+	return func(dir service.FeatureDir, sc *godog.ScenarioContext) {
+		progress := &scenarioProgress{}
+		var (
+			pickle        *godog.Scenario
+			undefined     string
+			lastStepDone  bool
+			pendingResult *service.ScenarioResult
+		)
+		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
+			pickle = p
+			return context.WithValue(ctx, scenarioProgressKey{}, progress), nil
+		})
+		next(dir, sc)
+		sc.StepContext().After(func(ctx context.Context, st *godog.Step, status godog.StepResultStatus, _ error) (context.Context, error) {
+			if status == godog.StepUndefined && undefined == "" {
+				undefined = st.Text
+			}
+			if st.Id != pickle.Steps[len(pickle.Steps)-1].Id {
+				return ctx, nil
+			}
+			lastStepDone = true
+			if pendingResult != nil {
+				t.finish(*pendingResult, progress)
+			}
+			return ctx, nil
+		})
+		sc.After(func(ctx context.Context, p *godog.Scenario, err error) (context.Context, error) {
+			result := classifyOutcome(err, undefined, timedOut(ctx))
+			result.Scenario = t.sources.scenario(p)
+			if lastStepDone {
+				t.finish(result, progress)
+				return ctx, nil
+			}
+			pendingResult = &result
+			return ctx, nil
+		})
+	}
+}
+
+func (t *scenarioEventTracker) finish(result service.ScenarioResult, progress *scenarioProgress) {
+	at := time.Now()
+	if !progress.started.IsZero() {
+		result.Duration = at.Sub(progress.started)
+	}
+	result.Step = progress.step
+	t.monitor.Notify(service.ScenarioFinished{Result: result, At: at})
+	t.finished.Add(1)
+}
+
+func (t *scenarioEventTracker) withWaitEventDecorator(next service.ScenarioInitializer) service.ScenarioInitializer {
+	return func(dir service.FeatureDir, sc *godog.ScenarioContext) {
+		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
+			t.monitor.Notify(service.ScenarioWaiting{Scenario: t.sources.scenario(p), At: time.Now()})
+			return ctx, nil
+		})
+		next(dir, sc)
+	}
+}
+
+// withStartAndStepEventsDecorator runs inside withFinishedEventDecorator, which gives it the
+// scenario's progress. It sends nothing for a scenario cancelled while it waited for a permit:
+// godog still runs its later hooks, the step hooks included.
+func (t *scenarioEventTracker) withStartAndStepEventsDecorator(next service.ScenarioInitializer) service.ScenarioInitializer {
+	return func(dir service.FeatureDir, sc *godog.ScenarioContext) {
+		var (
+			scenario service.Scenario
+			progress *scenarioProgress
+		)
+		indexOf := func(st *godog.Step) int {
+			return slices.IndexFunc(scenario.Steps, func(s *godog.Step) bool { return s.Id == st.Id })
+		}
+		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
+			if ctx.Value(waitedOut{}) != nil {
+				return ctx, nil
+			}
+			scenario = t.sources.scenario(p)
+			progress, _ = ctx.Value(scenarioProgressKey{}).(*scenarioProgress)
+			progress.started = time.Now()
+			t.monitor.Notify(service.ScenarioStarted{Scenario: scenario, At: progress.started})
+			return ctx, nil
+		})
+		sc.StepContext().Before(func(ctx context.Context, st *godog.Step) (context.Context, error) {
+			if progress != nil {
+				t.monitor.Notify(service.StepStarted{Scenario: scenario, Index: indexOf(st), At: time.Now()})
+			}
+			return ctx, nil
+		})
+		next(dir, sc)
+		sc.StepContext().After(func(ctx context.Context, st *godog.Step, status godog.StepResultStatus, err error) (context.Context, error) {
+			if progress == nil {
+				return ctx, nil
+			}
+			index := indexOf(st)
+			stepStatus := stepStatusOf(status)
+			if stepStatus != service.StepStatusSkipped {
+				progress.step = index + 1
+			}
+			t.monitor.Notify(service.StepFinished{Scenario: scenario, Index: index, Status: stepStatus, Err: err, At: time.Now()})
+			return ctx, nil
+		})
+	}
+}
+
+// trackStepless finishes a scenario without steps, which godog fails before any hook runs.
+func (t *scenarioEventTracker) trackStepless(s service.Scenario, setupErr error) {
+	t.monitor.Notify(service.ScenarioFinished{
+		Result: service.ScenarioResult{
+			Scenario: s,
+			Outcome:  service.OutcomeErrored,
+			Reason:   service.OutcomeReasonNoSteps,
+			Err:      errors.Join(fmt.Errorf("%w: %q", errNoSteps, s.Name), setupErr),
+		},
+		At: time.Now(),
+	})
+}
+
+func stepStatusOf(status godog.StepResultStatus) service.StepStatus {
+	switch status {
+	case godog.StepPassed:
+		return service.StepStatusPassed
+	case godog.StepSkipped:
+		return service.StepStatusSkipped
+	case godog.StepUndefined:
+		return service.StepStatusUndefined
+	case godog.StepPending:
+		return service.StepStatusPending
+	default:
+		return service.StepStatusFailed
+	}
+}
+
+// classifyOutcome reads the error godog accumulated for a scenario, its steps' and every
+// hook's; undefined is the text of its first undefined step, and timedOut says whether its
+// own timeout ran out.
+func classifyOutcome(err error, undefined string, timedOut bool) service.ScenarioResult {
+	switch {
+	case err == nil:
+		return service.ScenarioResult{Outcome: service.OutcomePassed}
+	case errors.Is(err, errDrained):
+		return service.ScenarioResult{Outcome: service.OutcomeSkipped, Reason: service.OutcomeReasonDrained, Err: err}
+	case errors.Is(err, errSkipped):
+		return service.ScenarioResult{Outcome: service.OutcomeSkipped, Reason: service.OutcomeReasonCancelled, Err: err}
+	case errors.Is(err, godog.ErrUndefined) && undefined != "":
+		notImplemented := fmt.Errorf("%w: %q", service.ErrNotImplemented, undefined)
+		// godog wraps the undefined step's error once; anything else joined it.
+		if errors.Unwrap(err) != godog.ErrUndefined { //nolint:errorlint // the bare error, not one wrapping it
+			notImplemented = errors.Join(notImplemented, err)
+		}
+		return service.ScenarioResult{Outcome: service.OutcomeErrored, Reason: service.OutcomeReasonUndefined, Err: notImplemented}
+	case errors.Is(err, godog.ErrUndefined):
+		return service.ScenarioResult{Outcome: service.OutcomeErrored, Reason: service.OutcomeReasonUndefined, Err: err}
+	case errors.Is(err, godog.ErrPending), errors.Is(err, errSetup):
+		return service.ScenarioResult{Outcome: service.OutcomeErrored, Err: err}
+	case timedOut:
+		return service.ScenarioResult{Outcome: service.OutcomeFailed, Reason: service.OutcomeReasonTimedOut, Err: err}
+	default:
+		return service.ScenarioResult{Outcome: service.OutcomeFailed, Err: err}
+	}
+}
