@@ -139,6 +139,23 @@ func reparsed(s service.Scenario) service.Scenario {
 
 func reportAt(d time.Duration) time.Time { return reportEpoch.Add(d) }
 
+// reportFacts are facts with every key: a merge request whose event came at 12:00:04 in UTC+2,
+// and two runs.
+func reportFacts() service.ScenarioFacts {
+	return service.ScenarioFacts{
+		Branch:          "sauron/answers-on-health",
+		Commit:          "9fceb02d0ae598e95dc970b74767f19372d61af8",
+		MergeRequestID:  42,
+		MergeRequestURL: "https://gitlab.local/group/x/-/merge_requests/42",
+		GitEvent:        "merge_request",
+		GitEventAt:      reportAt(4 * time.Second).In(time.FixedZone("UTC+2", 2*60*60)),
+		Workflows: []service.WorkflowRun{
+			{ID: "1001", URL: "https://gitlab.local/group/x/-/pipelines/1001"},
+			{ID: "1002", URL: "https://gitlab.local/group/x/-/pipelines/1002"},
+		},
+	}
+}
+
 // reportRun is the features of the report tests, by path, and their scenarios as the suite
 // runner reports them.
 type reportRun struct {
@@ -359,6 +376,18 @@ func TestScenarioOverviewWriter(t *testing.T) {
 	r := newReportRun(t)
 	deploy := r.deployEvents()
 	sec := time.Second
+	// running is the health scenario running its second step, the first passed: its overview is
+	// scenario_overview_running.yaml, as a StepStarted writes nothing.
+	running := slices.Concat([]service.Event{
+		r.started(),
+		service.ScenarioWaiting{Scenario: r.health, At: reportAt(sec)},
+		service.ScenarioStarted{Scenario: r.health, TraceID: reportTraceID, At: reportAt(3 * sec)},
+	}, step(r.health, 0, 3*sec, 2*sec, service.StepStatusPassed, nil),
+		[]service.Event{service.StepStarted{Scenario: r.health, Index: 1, At: reportAt(5 * sec)}})
+	factsChanged := func(s service.Scenario, facts service.ScenarioFacts) service.ScenarioFactsChanged {
+		return service.ScenarioFactsChanged{Scenario: s, Facts: facts, At: reportAt(6 * sec)}
+	}
+	outsider := service.Scenario{Source: service.Source{Path: "other.feature"}, Pickle: r.health.Pickle}
 	tests := []struct {
 		name    string
 		events  []service.Event
@@ -369,6 +398,31 @@ func TestScenarioOverviewWriter(t *testing.T) {
 		wantMsg string
 	}{
 		{name: "pending from the run's start, with every step", events: []service.Event{r.started()}, file: "deploy/Deploys-on-tag/overview.yaml", golden: "scenario_overview_pending.yaml"},
+		{
+			name:   "the engine's facts, on disk once they changed, before the step ends",
+			events: append(slices.Clone(running), factsChanged(r.health, reportFacts())),
+			file:   "smoke/Answers-on-health/overview.yaml", golden: "scenario_overview_facts.yaml",
+		},
+		{
+			name: "facts that changed again replace those written",
+			events: append(slices.Clone(running),
+				factsChanged(r.health, service.ScenarioFacts{
+					Branch: "sauron/old", MergeRequestID: 7, MergeRequestURL: "https://gitlab.local/group/x/-/merge_requests/7",
+					Workflows: []service.WorkflowRun{{ID: "900", URL: "https://gitlab.local/group/x/-/pipelines/900"}},
+				}),
+				factsChanged(r.health, reportFacts())),
+			file: "smoke/Answers-on-health/overview.yaml", golden: "scenario_overview_facts.yaml",
+		},
+		{
+			name:   "facts with only a branch write only the branch",
+			events: append(slices.Clone(running), factsChanged(r.health, service.ScenarioFacts{Branch: "sauron/answers-on-health"})),
+			file:   "smoke/Answers-on-health/overview.yaml", golden: "scenario_overview_facts_branch_only.yaml",
+		},
+		{
+			name:   "facts of a scenario outside the plan change no file",
+			events: append(slices.Clone(running), factsChanged(outsider, reportFacts())),
+			file:   "smoke/Answers-on-health/overview.yaml", golden: "scenario_overview_running.yaml",
+		},
 		{
 			name: "running: its wait, its start, its trace and the steps that ran",
 			events: slices.Concat([]service.Event{

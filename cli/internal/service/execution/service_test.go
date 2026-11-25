@@ -358,7 +358,7 @@ func TestExecutionServiceRunsGodogInParallel(t *testing.T) {
 		mu   sync.Mutex
 		dirs = map[string]map[string]bool{}
 	)
-	initializer := func(dir service.FeatureDir, sc *godog.ScenarioContext) {
+	initializer := func(dir service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
 		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 			got, err := dir(p.Uri)
 			if !assert.NoError(t, err) { // not require: a hook runs on godog's goroutines, where FailNow must not
@@ -408,7 +408,7 @@ func TestExecutionServiceRunTraces(t *testing.T) {
 	books := writeFiles(t, map[string]string{"smoke/a.feature": minimal})
 	recorder := tracetest.NewSpanRecorder()
 	tracer := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)).Tracer("test")
-	initializer := func(_ service.FeatureDir, sc *godog.ScenarioContext) {
+	initializer := func(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
 		sc.Step(`^a$`, func() error { return nil })
 	}
 	cfg := config.Configuration{Execution: config.Execution{Concurrency: 1, ScenarioTimeout: 30 * time.Minute}}
@@ -441,7 +441,7 @@ type probe struct {
 	sleep  func(file, scenario string, line int64) time.Duration
 }
 
-func (p *probe) initialize(_ service.FeatureDir, sc *godog.ScenarioContext) {
+func (p *probe) initialize(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
 	sc.Before(func(ctx context.Context, s *godog.Scenario) (context.Context, error) {
 		file := featureName(s.Uri)
 		p.mu.Lock()
@@ -691,7 +691,7 @@ func TestExecutionServiceQueuedSuiteStartsWithItsWholeTimeout(t *testing.T) {
 			"smoke/h.feature": "@sauron_group_h\nFeature: x\n  Scenario: short\n    Given takes 1m\n",
 		})
 		var left time.Duration
-		initializer := func(_ service.FeatureDir, sc *godog.ScenarioContext) {
+		initializer := func(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
 			sc.Step(`^takes (\d+)m$`, func(ctx context.Context, minutes int) error {
 				if deadline, ok := ctx.Deadline(); ok && minutes == 1 {
 					left = time.Until(deadline)
@@ -734,7 +734,7 @@ func TestExecutionServiceRunFailsOnlyTheFeatureOfAFailingScenario(t *testing.T) 
 		"smoke/a.feature": "Feature: x\n  Scenario: one\n    Given ok\n  Scenario: two\n    Given fail\n",
 		"smoke/b.feature": "Feature: x\n  Scenario: three\n    Given ok\n",
 	})
-	initializer := func(_ service.FeatureDir, sc *godog.ScenarioContext) {
+	initializer := func(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
 		sc.Step(`^ok$`, func() error { return nil })
 		sc.Step(`^fail$`, func() error { return errBoom })
 	}
@@ -985,7 +985,7 @@ func drainingSteps(drain chan struct{}, waited <-chan struct{}) service.Scenario
 		time.Sleep(time.Second)
 		return nil
 	}
-	return func(_ service.FeatureDir, sc *godog.ScenarioContext) {
+	return func(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
 		sc.Step(`^drain$`, closeDrain)
 		sc.Step(`^drain once a scenario waits$`, func() error {
 			select {
@@ -1167,7 +1167,7 @@ func TestExecutionServiceDrainThenCancel(t *testing.T) {
 		defer cancel()
 		drain := make(chan struct{})
 		var interruptedAfter time.Duration
-		initializer := func(_ service.FeatureDir, sc *godog.ScenarioContext) {
+		initializer := func(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
 			sc.Step(`^drain and wait$`, func(ctx context.Context) error {
 				start := time.Now()
 				close(drain)

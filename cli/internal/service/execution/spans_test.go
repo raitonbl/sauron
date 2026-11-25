@@ -19,7 +19,7 @@ import (
 // spanSteps binds `step <name>`, whose call opens the span "call <name>", and `fails`; its
 // cleanup opens the span "cleanup <scenario>". Both spans start from the ctx godog gives.
 func spanSteps(tracer trace.Tracer) service.ScenarioInitializer {
-	return func(_ service.FeatureDir, sc *godog.ScenarioContext) {
+	return func(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
 		sc.Step(`^step (\w+)$`, func(ctx context.Context, name string) error {
 			_, span := tracer.Start(ctx, "call "+name)
 			span.End()
@@ -166,7 +166,7 @@ func TestWithScenarioSpansDecorator(t *testing.T) {
 			suite := godog.TestSuite{
 				Name: "sauron",
 				ScenarioInitializer: func(sc *godog.ScenarioContext) {
-					initializer(func(string) (string, error) { return dir, nil }, sc)
+					initializer(func(string) (string, error) { return dir, nil }, func(*godog.Scenario, service.ScenarioFacts) {}, sc)
 				},
 				Options: &godog.Options{
 					DefaultContext:  ctx,

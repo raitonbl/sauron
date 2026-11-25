@@ -360,7 +360,7 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 		// Arrange
 		s := suiteOf(t, a, b)
 		dirs := map[string][]string{}
-		initializer := func(dir service.FeatureDir, sc *godog.ScenarioContext) {
+		initializer := func(dir service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
 			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 				got, err := dir(p.Uri)
 				require.NoError(t, err)
@@ -389,7 +389,7 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 		// Arrange
 		s := suiteOf(t, b)
 		var dirs []string
-		initializer := func(dir service.FeatureDir, sc *godog.ScenarioContext) {
+		initializer := func(dir service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
 			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 				got, err := dir(p.Uri)
 				dirs = append(dirs, got)
@@ -413,7 +413,7 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 		// Arrange
 		s := suiteOf(t, b)
 		s.Root = filepath.Join(t.TempDir(), "missing")
-		initializer := func(dir service.FeatureDir, sc *godog.ScenarioContext) {
+		initializer := func(dir service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
 			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 				_, err := dir(p.Uri)
 				return ctx, err
@@ -437,7 +437,7 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 		requireLockable(t)
 		var locked string
 		t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
-		initializer := func(dir service.FeatureDir, sc *godog.ScenarioContext) {
+		initializer := func(dir service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
 			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 				got, err := dir(p.Uri)
 				require.NoError(t, err)
@@ -480,7 +480,7 @@ func TestSuiteRunnerRunTraces(t *testing.T) {
 			s := suiteOf(t, newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given a\n"))
 			monitor, events := recordEvents()
 			s.Monitor = monitor
-			initializer := func(_ service.FeatureDir, sc *godog.ScenarioContext) {
+			initializer := func(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
 				sc.Step(`^a$`, func() error { return nil })
 			}
 

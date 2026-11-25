@@ -32,14 +32,14 @@ func decorateInitializer(initializer service.ScenarioInitializer, decorators ...
 // scenario binds no step.
 func withAdmissionCheckDecorator(admission context.Context) scenarioDecoratorFunc {
 	return func(next service.ScenarioInitializer) service.ScenarioInitializer {
-		return func(dir service.FeatureDir, sc *godog.ScenarioContext) {
+		return func(dir service.FeatureDir, report service.FactsReporter, sc *godog.ScenarioContext) {
 			if cause := context.Cause(admission); cause != nil {
 				sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 					return ctx, skipped(cause)
 				})
 				return
 			}
-			next(dir, sc)
+			next(dir, report, sc)
 		}
 	}
 }
@@ -67,7 +67,7 @@ func timedOut(ctx context.Context) bool {
 // cleans up. The deadline's cause tells its own timeout from a deadline of the run's ctx.
 func withScenarioTimeoutDecorator(timeout time.Duration) scenarioDecoratorFunc {
 	return func(next service.ScenarioInitializer) service.ScenarioInitializer {
-		return func(dir service.FeatureDir, sc *godog.ScenarioContext) {
+		return func(dir service.FeatureDir, report service.FactsReporter, sc *godog.ScenarioContext) {
 			bounded := context.Context(nil)
 			release := context.CancelFunc(func() {})
 			sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
@@ -86,7 +86,7 @@ func withScenarioTimeoutDecorator(timeout time.Duration) scenarioDecoratorFunc {
 				}
 				return ctx, nil
 			})
-			next(dir, sc)
+			next(dir, report, sc)
 		}
 	}
 }

@@ -32,15 +32,25 @@ func describe(start time.Time, e service.Event) string {
 		return text
 	case service.ScenarioFinished:
 		return fmt.Sprintf("%s finished %s %s", e.At.Sub(start), e.Result.Scenario.Name, e.Result.Outcome)
+	case service.ScenarioFactsChanged:
+		return fmt.Sprintf("%s facts %s on %s", e.At.Sub(start), e.Scenario.Name, e.Facts.Branch)
 	default:
 		return fmt.Sprintf("unexpected %T", e)
 	}
 }
 
+func describeAll(start time.Time, events []service.Event) []string {
+	described := make([]string, 0, len(events))
+	for _, e := range events {
+		described = append(described, describe(start, e))
+	}
+	return described
+}
+
 // trackerSteps binds the steps the tracker's features use, and fails the setup with setupErr
 // and the cleanup with cleanupErr.
 func trackerSteps(setupErr, cleanupErr error) service.ScenarioInitializer {
-	return func(_ service.FeatureDir, sc *godog.ScenarioContext) {
+	return func(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
 		sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 			return ctx, setupErr
 		})
@@ -230,11 +240,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				// Assert
 				require.NoError(t, err)
 				got := events()
-				described := make([]string, 0, len(got))
-				for _, e := range got {
-					described = append(described, describe(start, e))
-				}
-				assert.Equal(t, tt.wantEvents, described)
+				assert.Equal(t, tt.wantEvents, describeAll(start, got))
 				require.NotEmpty(t, got)
 				finished, ok := got[len(got)-1].(service.ScenarioFinished)
 				require.True(t, ok, "the last event is the scenario's ScenarioFinished")
@@ -247,6 +253,122 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				}
 				assert.ErrorIs(t, result.Err, tt.wantErr)
 				assert.ErrorContains(t, result.Err, tt.wantMsg)
+			})
+		})
+	}
+}
+
+// factsSteps binds a step that passes and, when reports is set, reports after each step the
+// facts of a scenario that works on a branch named after it, as the integration root does.
+func factsSteps(reports bool) service.ScenarioInitializer {
+	return func(_ service.FeatureDir, report service.FactsReporter, sc *godog.ScenarioContext) {
+		var scenario *godog.Scenario
+		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
+			scenario = p
+			return ctx, nil
+		})
+		sc.Step(`^passes$`, func() error { return nil })
+		sc.StepContext().After(func(ctx context.Context, _ *godog.Step, _ godog.StepResultStatus, _ error) (context.Context, error) {
+			if reports {
+				report(scenario, factsOn(scenario.Name))
+			}
+			return ctx, nil
+		})
+	}
+}
+
+func factsOn(branch string) service.ScenarioFacts {
+	return service.ScenarioFacts{
+		Branch:    branch,
+		Workflows: []service.WorkflowRun{{ID: "run-" + branch, URL: "https://ci.local/runs/run-" + branch}},
+	}
+}
+
+func factsChangedIn(events []service.Event) []service.ScenarioFactsChanged {
+	var changed []service.ScenarioFactsChanged
+	for _, e := range events {
+		if c, ok := e.(service.ScenarioFactsChanged); ok {
+			changed = append(changed, c)
+		}
+	}
+	return changed
+}
+
+// TestScenarioEventTrackerFacts runs scenarios in a bubble, on the real suite runner, with an
+// initializer whose step hook reports facts, and pins the ScenarioFactsChanged the monitor
+// receives: when, for which planned scenario, with which facts.
+func TestScenarioEventTrackerFacts(t *testing.T) {
+	tests := []struct {
+		name        string
+		feature     string
+		concurrency int
+		reports     bool
+		wantEvents  []string
+		wantFacts   []string
+	}{
+		{
+			name:    "sent between the step's start and its end, for its scenario",
+			feature: "Feature: f\n  Scenario: s\n    Given passes\n",
+			reports: true,
+			wantEvents: []string{
+				"0s started s",
+				"0s step 0 started",
+				"0s facts s on s",
+				"0s step 0 passed",
+				"0s finished s passed",
+			},
+			wantFacts: []string{"s"},
+		},
+		{
+			name:        "two scenarios at once: each event names its own",
+			feature:     "Feature: f\n  Scenario: one\n    Given passes\n  Scenario: two\n    Given passes\n",
+			concurrency: 2,
+			reports:     true,
+			wantFacts:   []string{"one", "two"},
+		},
+		{
+			name:    "an initializer that never reports: no such event",
+			feature: "Feature: f\n  Scenario: s\n    Given passes\n",
+			wantEvents: []string{
+				"0s started s",
+				"0s step 0 started",
+				"0s step 0 passed",
+				"0s finished s passed",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				start := time.Now()
+				feature := newFeature(t, "f.feature", tt.feature)
+				monitor, events := recordEvents()
+				s := suiteOf(t, feature)
+				s.Monitor = monitor
+				s.Concurrency = max(tt.concurrency, 1)
+				planned := map[string]string{}
+				for _, p := range feature.Pickles {
+					planned[p.Name] = service.Scenario{Source: feature.Source, Pickle: p}.Location()
+				}
+
+				// Act
+				err := newSuiteRunner(zap.NewNop(), noopTracer, factsSteps(tt.reports)).Run(t.Context(), s)
+
+				// Assert
+				require.NoError(t, err)
+				got := events()
+				if tt.wantEvents != nil {
+					assert.Equal(t, tt.wantEvents, describeAll(start, got))
+				}
+				var reported []string
+				for _, changed := range factsChangedIn(got) {
+					reported = append(reported, changed.Scenario.Name)
+					assert.Equal(t, planned[changed.Scenario.Name], changed.Scenario.Location(), "found in the plan by its location")
+					assert.Equal(t, feature.Source, changed.Scenario.Source)
+					assert.Equal(t, factsOn(changed.Scenario.Name), changed.Facts)
+				}
+				assert.ElementsMatch(t, tt.wantFacts, reported)
 			})
 		})
 	}
@@ -371,7 +493,7 @@ func TestClassifyOutcome(t *testing.T) {
 	}
 }
 
-func passingAndFailingSteps(_ service.FeatureDir, sc *godog.ScenarioContext) {
+func passingAndFailingSteps(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
 	sc.Step(`^passes$`, func() error { return nil })
 	sc.Step(`^fails$`, func() error { return errBoom })
 }

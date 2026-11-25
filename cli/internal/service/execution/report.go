@@ -87,12 +87,19 @@ func (w *reportDirectoryWriter) Notify(e service.Event) {
 		if s := w.scenarios.of(e); s != nil {
 			changed = []*scenarioRecord{s}
 		}
+	case service.ScenarioFactsChanged:
+		if s := w.scenarios.of(e); s != nil {
+			w.writeOverview(s)
+		}
 	}
 	for _, s := range changed {
-		dir := w.dirs.of(s.Scenario)
-		w.keep(writeYAML(filepath.Join(dir, "overview.yaml"), overviewOf(s)))
-		w.keep(writeFile(filepath.Join(dir, "bdd.txt"), []byte(bddOf(s))))
+		w.writeOverview(s)
+		w.keep(writeFile(filepath.Join(w.dirs.of(s.Scenario), "bdd.txt"), []byte(bddOf(s))))
 	}
+}
+
+func (w *reportDirectoryWriter) writeOverview(s *scenarioRecord) {
+	w.keep(writeYAML(filepath.Join(w.dirs.of(s.Scenario), "overview.yaml"), overviewOf(s)))
 }
 
 func (w *reportDirectoryWriter) keep(err error) {
@@ -159,6 +166,7 @@ type scenarioRecord struct {
 	startedAt  time.Time
 	finishedAt time.Time
 	traceID    string
+	facts      service.ScenarioFacts
 	steps      []stepRecord
 	// result is nil until the scenario finished.
 	result *service.ScenarioResult
@@ -194,6 +202,8 @@ func (r *scenarioRecords) of(e service.Event) *scenarioRecord {
 		s = e.Scenario
 	case service.StepFinished:
 		s = e.Scenario
+	case service.ScenarioFactsChanged:
+		s = e.Scenario
 	case service.ScenarioFinished:
 		s = e.Result.Scenario
 	default:
@@ -220,6 +230,8 @@ func (r *scenarioRecords) record(e service.Event) {
 		if step := s.step(e.Index); step != nil {
 			step.status, step.duration, step.err = e.Status, e.At.Sub(step.startedAt), e.Err
 		}
+	case service.ScenarioFactsChanged:
+		s.facts = e.Facts
 	case service.ScenarioFinished:
 		result := e.Result
 		s.status, s.finishedAt, s.result = "finished", e.At, &result
@@ -376,22 +388,38 @@ func (w *reportDirectoryWriter) runOverview() runReport {
 }
 
 type scenarioReport struct {
-	APIVersion string               `yaml:"apiVersion"`
-	Kind       string               `yaml:"kind"`
-	Name       string               `yaml:"name"`
-	Feature    string               `yaml:"feature"`
-	Tags       []string             `yaml:"tags,omitempty"`
-	Group      string               `yaml:"group,omitempty"`
-	Status     string               `yaml:"status"`
-	Outcome    string               `yaml:"outcome,omitempty"`
-	Reason     string               `yaml:"reason,omitempty"`
-	Error      string               `yaml:"error,omitempty"`
-	WaitingAt  time.Time            `yaml:"waitingAt,omitempty"`
-	StartedAt  time.Time            `yaml:"startedAt,omitempty"`
-	FinishedAt time.Time            `yaml:"finishedAt,omitempty"`
-	Duration   time.Duration        `yaml:"duration,omitempty"`
-	TraceID    string               `yaml:"traceId,omitempty"`
-	Steps      []scenarioReportStep `yaml:"steps"`
+	APIVersion   string                      `yaml:"apiVersion"`
+	Kind         string                      `yaml:"kind"`
+	Name         string                      `yaml:"name"`
+	Feature      string                      `yaml:"feature"`
+	Tags         []string                    `yaml:"tags,omitempty"`
+	Group        string                      `yaml:"group,omitempty"`
+	Status       string                      `yaml:"status"`
+	Outcome      string                      `yaml:"outcome,omitempty"`
+	Reason       string                      `yaml:"reason,omitempty"`
+	Error        string                      `yaml:"error,omitempty"`
+	WaitingAt    time.Time                   `yaml:"waitingAt,omitempty"`
+	StartedAt    time.Time                   `yaml:"startedAt,omitempty"`
+	FinishedAt   time.Time                   `yaml:"finishedAt,omitempty"`
+	Duration     time.Duration               `yaml:"duration,omitempty"`
+	TraceID      string                      `yaml:"traceId,omitempty"`
+	Branch       string                      `yaml:"branch,omitempty"`
+	Commit       string                      `yaml:"commit,omitempty"`
+	MergeRequest *scenarioReportMergeRequest `yaml:"mergeRequest,omitempty"`
+	GitEvent     string                      `yaml:"gitEvent,omitempty"`
+	GitEventAt   time.Time                   `yaml:"gitEventAt,omitempty"`
+	Workflows    []scenarioReportWorkflow    `yaml:"workflows,omitempty"`
+	Steps        []scenarioReportStep        `yaml:"steps"`
+}
+
+type scenarioReportMergeRequest struct {
+	ID  int64  `yaml:"id"`
+	URL string `yaml:"url"`
+}
+
+type scenarioReportWorkflow struct {
+	ID  string `yaml:"id"`
+	URL string `yaml:"url"`
 }
 
 type scenarioReportStep struct {
@@ -419,7 +447,17 @@ func overviewOf(s *scenarioRecord) scenarioReport {
 		StartedAt:  utc(s.startedAt),
 		FinishedAt: utc(s.finishedAt),
 		TraceID:    s.traceID,
+		Branch:     s.facts.Branch,
+		Commit:     s.facts.Commit,
+		GitEvent:   s.facts.GitEvent,
+		GitEventAt: utc(s.facts.GitEventAt),
 		Steps:      make([]scenarioReportStep, 0, len(s.steps)),
+	}
+	if s.facts.MergeRequestID != 0 {
+		report.MergeRequest = &scenarioReportMergeRequest{ID: s.facts.MergeRequestID, URL: s.facts.MergeRequestURL}
+	}
+	for _, w := range s.facts.Workflows {
+		report.Workflows = append(report.Workflows, scenarioReportWorkflow(w))
 	}
 	if s.result != nil {
 		report.Duration = s.result.Duration

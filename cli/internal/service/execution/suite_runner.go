@@ -50,7 +50,7 @@ func (g *godogSuiteRunner) Run(ctx context.Context, s suite) (err error) {
 		withScenarioTimeoutDecorator(s.Timeout))
 	godogSuite := godog.TestSuite{
 		Name:                "sauron",
-		ScenarioInitializer: func(sc *godog.ScenarioContext) { initializer(dirs.dir, sc) },
+		ScenarioInitializer: func(sc *godog.ScenarioContext) { initializer(dirs.dir, tracker.reportFacts, sc) },
 		Options: &godog.Options{
 			DefaultContext:  ctx,
 			Strict:          true,

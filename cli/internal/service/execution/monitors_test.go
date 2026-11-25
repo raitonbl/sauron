@@ -181,6 +181,14 @@ func TestWithSecretMaskingDecorator(t *testing.T) {
 			name:  "an event without an error passes unchanged",
 			event: service.ScenarioStarted{Scenario: scenario, TraceID: "t"},
 		},
+		{
+			name: "the engine's facts pass unchanged",
+			event: service.ScenarioFactsChanged{Scenario: scenario, Facts: service.ScenarioFacts{
+				Branch: "sauron/a", Commit: "9fceb02", MergeRequestID: 42, MergeRequestURL: "https://gitlab.local/group/x/-/merge_requests/42",
+				GitEvent: "merge_request", GitEventAt: time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC),
+				Workflows: []service.WorkflowRun{{ID: "1001", URL: "https://gitlab.local/group/x/-/pipelines/1001"}},
+			}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -16,7 +16,7 @@ import (
 // the span ends once the cleanup has run, and before any event of the scenario's end.
 func withScenarioSpansDecorator(tracer trace.Tracer) scenarioDecoratorFunc {
 	return func(next service.ScenarioInitializer) service.ScenarioInitializer {
-		return func(dir service.FeatureDir, sc *godog.ScenarioContext) {
+		return func(dir service.FeatureDir, report service.FactsReporter, sc *godog.ScenarioContext) {
 			spans := &scenarioSpans{tracer: tracer}
 			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 				return spans.start(ctx, p), nil
@@ -24,7 +24,7 @@ func withScenarioSpansDecorator(tracer trace.Tracer) scenarioDecoratorFunc {
 			sc.StepContext().Before(func(ctx context.Context, st *godog.Step) (context.Context, error) {
 				return spans.startStep(ctx, st), nil
 			})
-			next(dir, sc)
+			next(dir, report, sc)
 			sc.StepContext().After(func(ctx context.Context, _ *godog.Step, _ godog.StepResultStatus, err error) (context.Context, error) {
 				return spans.endStep(ctx, err), nil
 			})

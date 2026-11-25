@@ -46,7 +46,7 @@ type scenarioProgressKey struct{}
 // too. godog runs the After hooks with the failing step, before the hooks of the steps it
 // skips after it, so the event waits for the last step's hooks.
 func (t *scenarioEventTracker) withFinishedEventDecorator(next service.ScenarioInitializer) service.ScenarioInitializer {
-	return func(dir service.FeatureDir, sc *godog.ScenarioContext) {
+	return func(dir service.FeatureDir, report service.FactsReporter, sc *godog.ScenarioContext) {
 		progress := &scenarioProgress{}
 		var (
 			pickle        *godog.Scenario
@@ -58,7 +58,7 @@ func (t *scenarioEventTracker) withFinishedEventDecorator(next service.ScenarioI
 			pickle = p
 			return context.WithValue(ctx, scenarioProgressKey{}, progress), nil
 		})
-		next(dir, sc)
+		next(dir, report, sc)
 		sc.StepContext().After(func(ctx context.Context, st *godog.Step, status godog.StepResultStatus, _ error) (context.Context, error) {
 			if status == godog.StepUndefined && undefined == "" {
 				undefined = st.Text
@@ -98,7 +98,7 @@ func (t *scenarioEventTracker) finish(result service.ScenarioResult, progress *s
 // withStartAndStepEventsDecorator runs inside withFinishedEventDecorator, which gives it the
 // scenario's progress.
 func (t *scenarioEventTracker) withStartAndStepEventsDecorator(next service.ScenarioInitializer) service.ScenarioInitializer {
-	return func(dir service.FeatureDir, sc *godog.ScenarioContext) {
+	return func(dir service.FeatureDir, report service.FactsReporter, sc *godog.ScenarioContext) {
 		var (
 			scenario service.Scenario
 			progress *scenarioProgress
@@ -117,7 +117,7 @@ func (t *scenarioEventTracker) withStartAndStepEventsDecorator(next service.Scen
 			t.monitor.Notify(service.StepStarted{Scenario: scenario, Index: indexOf(st), At: time.Now()})
 			return ctx, nil
 		})
-		next(dir, sc)
+		next(dir, report, sc)
 		sc.StepContext().After(func(ctx context.Context, st *godog.Step, status godog.StepResultStatus, err error) (context.Context, error) {
 			index := indexOf(st)
 			stepStatus, err := stepOutcomeOf(index, status, err)
@@ -128,6 +128,12 @@ func (t *scenarioEventTracker) withStartAndStepEventsDecorator(next service.Scen
 			return ctx, nil
 		})
 	}
+}
+
+// reportFacts is the reporter the initializer is handed. The integration's step hooks run inside
+// withStartAndStepEventsDecorator's, so the event comes between the step's start and its end.
+func (t *scenarioEventTracker) reportFacts(p *godog.Scenario, facts service.ScenarioFacts) {
+	t.monitor.Notify(service.ScenarioFactsChanged{Scenario: t.sources.scenario(p), Facts: facts, At: time.Now()})
 }
 
 // godogSetupFailed starts the error godog hands the first step, which then never runs, when a

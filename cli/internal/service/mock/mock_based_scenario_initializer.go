@@ -16,7 +16,7 @@ type MockBasedScenarioInitializer struct {
 	mock.Mock
 }
 
-func (m *MockBasedScenarioInitializer) Initialize(_ service.FeatureDir, sc *godog.ScenarioContext) {
+func (m *MockBasedScenarioInitializer) Initialize(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
 	sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 		return ctx, m.BeforeScenario(ctx, p.Name)
 	})
