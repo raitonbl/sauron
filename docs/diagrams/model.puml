@@ -1,0 +1,40 @@
+' Every C4 element once, as one procedure per element. The alias is the element's ID with dots as
+' underscores; the ID, name and description are written on the view's page (content/architecture).
+' A view includes the C4 library and style.puml first, then this file, and calls the elements it shows.
+
+' C1: the context of the sauron system
+!procedure $ctx_operator()
+Person(ctx_operator, "Operator", "Writes scenarios and the configuration, and runs sauron")
+!endprocedure
+
+!procedure $ctx_pluginauthor()
+Person(ctx_pluginauthor, "Plugin author", "Builds a plugin with plugin-sdk")
+!endprocedure
+
+!procedure $ctx_sauron()
+System(ctx_sauron, "sauron", "Runs Gherkin scenarios against CI engines in a closed vocabulary")
+!endprocedure
+
+!procedure $ctx_githost()
+System_Ext(ctx_githost, "Git host", "GitLab or GitHub: the project a scenario changes")
+!endprocedure
+
+!procedure $ctx_engine()
+System_Ext(ctx_engine, "Workflow engine", "GitLab CI, GitHub Actions or Argo Workflows: runs the workflows a scenario asserts on")
+!endprocedure
+
+!procedure $ctx_plugin()
+System_Ext(ctx_plugin, "Plugin", "Out-of-process extension that adds sentences")
+!endprocedure
+
+!procedure $ctx_artifacts()
+System_Ext(ctx_artifacts, "File servers and registries", "HTTP servers, Maven and npm registries and container registries that scenarios download from")
+!endprocedure
+
+!procedure $ctx_collector()
+System_Ext(ctx_collector, "Telemetry collector", "Receives the traces sauron exports over OTLP", $tags="optional")
+!endprocedure
+
+!procedure $ctx_report()
+SystemDb_Ext(ctx_report, "Report directory", "Where a run writes its report: overview, logs and traces")
+!endprocedure

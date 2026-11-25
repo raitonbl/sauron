@@ -1,0 +1,20 @@
+{% extends "index.html" %}
+
+{% block content %}
+<article class="landing">
+    <header class="doc__header">
+        <h1>{{ section.title }}</h1>
+        {% if section.description %}<p class="lead">{{ section.description }}</p>{% endif %}
+    </header>
+    {{ section.content | safe }}
+    {{ <records section={section} /> }}
+    <footer class="doc__footer">Sauron {{ config.extra.product_version }}</footer>
+</article>
+{% endblock content %}
+
+{% block next_link %}
+{% if section.subsections %}
+{% set next = get_section(path=section.subsections | first) %}
+<a class="next" href="{{ next.permalink | safe }}" aria-label="Next: {{ next.title }}" title="{{ next.title }}">›</a>
+{% endif %}
+{% endblock next_link %}

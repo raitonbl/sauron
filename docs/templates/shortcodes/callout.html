@@ -1,0 +1,12 @@
+{% component callout(kind) -%}
+{%- if kind == "note" %}{% set label = "Note" -%}
+{%- elif kind == "warning" %}{% set label = "Warning" -%}
+{%- elif kind == "security" %}{% set label = "Security" -%}
+{%- elif kind == "decision" %}{% set label = "Decision" -%}
+{%- elif kind == "inferred" %}{% set label = "Inferred: no source states this" -%}
+{%- else %}{{ throw(message="callout: unknown kind " ~ kind) }}{% endif -%}
+<aside class="callout callout--{{ kind }}">
+<p class="callout__label">{{ label }}</p>
+{{ body | markdown | safe }}
+</aside>
+{%- endcomponent callout %}

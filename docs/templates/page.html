@@ -1,0 +1,31 @@
+{% extends "index.html" %}
+
+{% block content %}
+<article class="doc doc--{{ page.extra.kind | default(value='narrative') }}">
+    <header class="doc__header">
+        <h1>{{ page.title }}</h1>
+        {{ <chips extra={page.extra} /> }}
+        {{ <tour page={page} /> }}
+        {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
+    </header>
+    {{ <related page={page} repository={config.extra.repository} /> }}
+    {{ page.content | safe }}
+    {% if page.extra.kind | default(value="") == "view" %}{{ <elements page={page} repository={config.extra.repository} /> }}{% endif %}
+    <footer class="doc__footer">Sauron {{ config.extra.product_version }}</footer>
+</article>
+{% endblock content %}
+
+{% block prev_link %}
+{% if page.lower %}
+<a class="previous" href="{{ page.lower.permalink | safe }}" aria-label="Previous: {{ page.lower.title }}" title="{{ page.lower.title }}">‹</a>
+{% else %}
+{% set parent = get_section(path=page.ancestors | last) %}
+<a class="previous" href="{{ parent.permalink | safe }}" aria-label="Up: {{ parent.title }}" title="{{ parent.title }}">‹</a>
+{% endif %}
+{% endblock prev_link %}
+
+{% block next_link %}
+{% if page.higher %}
+<a class="next" href="{{ page.higher.permalink | safe }}" aria-label="Next: {{ page.higher.title }}" title="{{ page.higher.title }}">›</a>
+{% endif %}
+{% endblock next_link %}

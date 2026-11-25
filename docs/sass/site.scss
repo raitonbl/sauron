@@ -1,0 +1,250 @@
+// Additions to Book's book.scss, for the site's own templates and shortcodes.
+
+$ink: #364149;
+$muted: #5f6b73;
+$line: #e2e5e8;
+$panel: #f6f7f8;
+$ok: #1f6f3a;
+$wait: #8a5300;
+$stop: #a12a2a;
+$off: #5f6b73;
+$info: #1d5c96;
+
+.lead {
+  font-size: 1.25em;
+  line-height: 1.5;
+  color: $ink;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+  margin: 0 0 0.85em;
+  font-size: 0.8em;
+}
+
+.chip,
+.badge {
+  display: inline-block;
+  padding: 0.05em 0.6em;
+  border: 1px solid $line;
+  border-radius: 1em;
+  color: $ink;
+  background: $panel;
+  white-space: nowrap;
+}
+
+.chip--id {
+  font-family: "Source Code Pro", Consolas, "Ubuntu Mono", Menlo, monospace;
+  font-weight: bold;
+}
+
+.chip--level {
+  border-style: dashed;
+}
+
+// A status is always its word plus a colour.
+.badge {
+  font-weight: bold;
+  background: #fff;
+}
+
+.badge--implemented, .badge--verified, .badge--delivered, .badge--accepted, .badge--mitigated {
+  color: $ok;
+  border-color: $ok;
+}
+
+.badge--proposed, .badge--planned, .badge--partial, .badge--partially-mitigated, .badge--unreviewed {
+  color: $wait;
+  border-color: $wait;
+}
+
+.badge--accepted-gap {
+  color: $stop;
+  border-color: $stop;
+}
+
+.badge--withdrawn, .badge--deprecated, .badge--superseded {
+  color: $off;
+  border-color: $off;
+}
+
+.tour {
+  color: $muted;
+  font-size: 0.85em;
+  margin-bottom: 0.4em;
+}
+
+.related {
+  margin: 0 0 1.5em;
+  padding: 0.6em 1em;
+  border: 1px solid $line;
+  border-radius: 4px;
+  background: $panel;
+  font-size: 0.9em;
+
+  dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.3em 1em;
+    margin: 0;
+  }
+
+  dt {
+    font-weight: bold;
+  }
+
+  dd {
+    margin: 0;
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+}
+
+.ref code {
+  margin-right: 0.2em;
+}
+
+.callout {
+  margin: 0 0 1em;
+  padding: 0.6em 1em;
+  border-left: 4px solid $info;
+  background: $panel;
+
+  &__label {
+    font-weight: bold;
+    color: $info;
+  }
+}
+
+.callout--warning {
+  border-left-color: $wait;
+
+  .callout__label {
+    color: $wait;
+  }
+}
+
+.callout--security {
+  border-left-color: $stop;
+
+  .callout__label {
+    color: $stop;
+  }
+}
+
+.callout--decision {
+  border-left-color: $ok;
+
+  .callout__label {
+    color: $ok;
+  }
+}
+
+.callout--inferred {
+  border-left-style: dashed;
+  border-left-color: $off;
+
+  .callout__label {
+    color: $off;
+  }
+}
+
+.takeaways {
+  margin: 0 0 1.5em;
+  padding: 0.6em 1em;
+  border-top: 2px solid $ink;
+  border-bottom: 1px solid $line;
+
+  &__label {
+    font-weight: bold;
+  }
+}
+
+.deep {
+  margin: 0 0 1em;
+  padding: 0.4em 1em;
+  border: 1px solid $line;
+  border-radius: 4px;
+
+  summary {
+    cursor: pointer;
+    font-weight: bold;
+  }
+}
+
+.diagram {
+  margin: 0 0 1.5em;
+
+  &__image svg {
+    max-width: 100%;
+    height: auto;
+  }
+
+  figcaption {
+    font-size: 0.85em;
+  }
+}
+
+.banner {
+  padding: 0.6em 1em;
+  border: 1px solid $wait;
+  border-radius: 4px;
+  color: $wait;
+  background: #fff8ec;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  margin-bottom: 1.5em;
+}
+
+.page__content table.records,
+.page__content table.elements {
+  margin: 0;
+  font-size: 0.85em;
+
+  td, th {
+    padding: 4px 8px;
+    vertical-align: top;
+    text-align: left;
+  }
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16em, 1fr));
+  gap: 1em;
+  margin: 0 0 1.5em;
+  padding: 0;
+  list-style: none;
+
+  li {
+    padding: 0.6em 1em;
+    border: 1px solid $line;
+    border-radius: 4px;
+  }
+
+  a {
+    font-weight: bold;
+  }
+
+  p {
+    margin: 0.3em 0 0;
+    font-size: 0.85em;
+    color: $muted;
+  }
+}
+
+.doc__footer {
+  margin-top: 3em;
+  padding-top: 0.6em;
+  border-top: 1px solid $line;
+  color: $muted;
+  font-size: 0.8em;
+}

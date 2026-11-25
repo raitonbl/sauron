@@ -1,0 +1,8 @@
+' Shared by every view. A view includes the C4 library, then this file, then model.puml.
+skinparam defaultFontName Helvetica
+skinparam wrapWidth 200
+skinparam maxMessageSize 120
+HIDE_STEREOTYPE()
+
+AddElementTag("optional", $bgColor="#f4f4f4", $fontColor="#333333", $borderColor="#7a7a7a", $legendText="optional: used only when configured")
+AddBoundaryTag("trust", $borderColor="#b3261e", $fontColor="#b3261e", $legendText="trust boundary")

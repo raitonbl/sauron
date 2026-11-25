@@ -1,0 +1,35 @@
+base_url = "https://delfimarime.github.io/sauron"
+title = "Sauron"
+description = "A CLI that tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary."
+default_language = "en"
+theme = "book"
+compile_sass = true
+build_search_index = true
+generate_feeds = false
+
+# The written side of every link between two traceable pages; templates generate the other side
+# with get_taxonomy_term. No taxonomy page is rendered.
+taxonomies = [
+  { name = "requirements", render = false },
+  { name = "elements", render = false },
+  { name = "adrs", render = false },
+  { name = "threats", render = false },
+]
+
+[search]
+# Book's book.js loads search_index.en.js with elasticlunr.
+index_format = "elasticlunr_javascript"
+include_title = true
+include_description = true
+include_content = true
+
+[link_checker]
+internal_level = "error"
+external_level = "warn"
+# scripts/check.py checks every repository link against the working tree (rule R10).
+skip_prefixes = ["https://github.com/Delfimarime/sauron"]
+
+[extra]
+repository = "https://github.com/Delfimarime/sauron"
+# The version in cli/package.json, shown in every page's footer.
+product_version = "0.0.1"

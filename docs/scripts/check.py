@@ -1,0 +1,733 @@
+#!/usr/bin/env python3
+"""The docs checker: rules R1 to R11 of the plan, over content/ and diagrams/ (never the build output).
+
+Prints "R<n> <file>: <message>" per violation and exits 1 on any; --list-ids prints every defined ID.
+Python 3.11+, standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import posixpath
+import re
+import sys
+import tomllib
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import unquote
+
+ROOT = Path(__file__).resolve().parent.parent  # docs/
+
+KINDS = ("narrative", "requirement", "feature", "view", "adr", "decision", "threat", "control")
+AUDIENCES = ("non-technical", "product-manager", "product-owner", "operator", "developer", "plugin-author", "security")
+LEVELS = ("overview", "detail", "reference")
+LISTINGS = ("requirements", "features", "records", "threats", "pages")
+VIEWS = ("c1", "c2", "c3", "sequence", "state", "dfd")
+TOP_KEYS = ("title", "description", "weight", "sort_by", "template", "slug", "taxonomies", "extra")
+NO_LINKS_FROM = ("requirement", "narrative", "view")
+MAX_VIEW_ELEMENTS = 12
+
+# ID scheme -> (kind of the page, directory under content/, digits of the number)
+SCHEMES = {
+    "REQ-F": ("requirement", "requirements/functional", 3),
+    "FEAT": ("feature", "features", 2),
+    "ADR": ("adr", "decisions/adr", 4),
+    "DEC": ("decision", "decisions/code", 3),
+    "THR": ("threat", "security/threats", 3),
+    "CTL": ("control", "security/controls", 3),
+    **{f"NFR-{q}": ("requirement", "requirements/quality", 3) for q in ("SEC", "OBS", "REL", "PRF", "PRT", "USE", "MNT", "SUP")},
+}
+RECORD_ID = re.compile(rf"^({'|'.join(SCHEMES)})-(\d+)$")
+NAME = r"[a-z0-9]+(?:\.[a-z0-9]+)*"
+ELEMENT_ID = re.compile(rf"^(?:ctx|ctr|cmp\.(?:run|int|host|sdk))\.{NAME}$")
+# the page that defines an element, by the prefix of its ID
+ELEMENT_FILES = {
+    "ctx": "architecture/context.md",
+    "ctr": "architecture/containers.md",
+    "cmp.run": "architecture/components/cli-run-pipeline.md",
+    "cmp.int": "architecture/components/cli-integration.md",
+    "cmp.host": "architecture/components/plugin-host.md",
+    "cmp.sdk": "architecture/components/plugin-sdk.md",
+}
+
+FRONT = re.compile(r"\A\+\+\+\r?\n(.*?)\r?\n\+\+\+[ \t]*(?:\r?\n(.*))?\Z", re.S)
+REF_CALL = re.compile(r"""<ref\s+id\s*=\s*["']([^"']+)["']""")
+DIAGRAM_CALL = re.compile(r"""<diagram\s+src\s*=\s*["']([^"']+)["']""")
+TAKEAWAYS = re.compile(r"\{%-?\s*<takeaways\s*>\s*-?%\}")
+PLACEHOLDER = re.compile(r"\b(?:TODO|TBD)\b|\b[Ll]orem\b")
+# fenced blocks and inline code quote identifiers (context.TODO), so R11 skips them
+CODE = re.compile(r"(?ms)^[ \t]*(```|~~~).*?^[ \t]*\1|`[^`\n]*`")
+# a Markdown link or image target that has no scheme and is not a Zola @/ link or an anchor
+RELATIVE_LINK = re.compile(r"\]\((?![a-zA-Z][a-zA-Z0-9+.-]*:|@/|#)([^)\s]+)")
+# static/ directories that make docs/vocabulary generates, so they may be absent when the checker runs
+GENERATED_STATIC = ("vocabulary",)
+ELEMENT_MACRO = re.compile(
+    r"^\s*(?:Person|System|Container|Component)(?:Db|Queue)?(?:_Ext)?\(\s*([A-Za-z0-9_]+)", re.M
+)
+REL_MACRO = re.compile(r"^\s*(?:Bi)?Rel[A-Za-z_]*\(\s*([A-Za-z0-9_]+)\s*,\s*([A-Za-z0-9_]+)", re.M)
+PROCEDURE_CALL = re.compile(r"\$([A-Za-z0-9_]+)\(")
+NOT_VIEWS = ("model", "style")
+
+
+@dataclass
+class Page:
+    file: str  # relative to docs/
+    path: str  # relative to content/
+    fm: dict = field(default_factory=dict)
+    body: str = ""
+    error: str = ""
+
+    @property
+    def is_index(self) -> bool:
+        return self.path.endswith("_index.md")
+
+    @property
+    def extra(self) -> dict:
+        extra = self.fm.get("extra")
+        return extra if isinstance(extra, dict) else {}
+
+    @property
+    def taxonomies(self) -> dict:
+        taxonomies = self.fm.get("taxonomies")
+        return taxonomies if isinstance(taxonomies, dict) else {}
+
+    @property
+    def kind(self) -> str:
+        kind = self.extra.get("kind")
+        return kind if isinstance(kind, str) else ""
+
+    def text_fields(self) -> list[str]:
+        return [v for v in (self.fm.get("title"), self.fm.get("description"), self.body) if isinstance(v, str)]
+
+
+@dataclass
+class Site:
+    root: Path
+    pages: list[Page]
+    model: str | None  # diagrams/model.puml, comments stripped
+    views: dict[str, str]  # diagrams/<view>.puml by name, comments stripped
+    repository: str
+    product_version: str | None = None  # [extra] product_version of config.toml
+    svgs: list[str] = field(default_factory=list)  # static/diagrams/*.svg by name
+    static_dirs: set[str] = field(default_factory=set)  # the top-level directories of static/
+
+    @property
+    def repo_root(self) -> Path:
+        return self.root.parent
+
+    def by_kind(self, kind: str) -> list[Page]:
+        return [p for p in self.pages if p.kind == kind and not p.is_index]
+
+
+Finding = tuple[str, str]  # file, message
+
+
+def strip_puml(text: str) -> str:
+    return re.sub(r"(?m)^\s*'.*$", "", re.sub(r"(?s)/'.*?'/", "", text))
+
+
+def load(root: Path) -> Site:
+    pages = []
+    content = root / "content"
+    for md in sorted(content.rglob("*.md")):
+        page = Page(file=md.relative_to(root).as_posix(), path=md.relative_to(content).as_posix())
+        match = FRONT.match(md.read_text(encoding="utf-8"))
+        if not match:
+            page.error = "no front matter between +++ lines"
+        else:
+            try:
+                page.fm = tomllib.loads(match.group(1))
+            except tomllib.TOMLDecodeError as e:
+                page.error = f"front matter is not valid TOML: {e}"
+            page.body = match.group(2) or ""
+        pages.append(page)
+    diagrams = root / "diagrams"
+    model = diagrams / "model.puml"
+    config = root / "config.toml"
+    extra = tomllib.loads(config.read_text(encoding="utf-8")).get("extra", {}) if config.is_file() else {}
+    repository = str(extra.get("repository", ""))
+    version = extra.get("product_version")
+    static = root / "static"
+    return Site(
+        root=root,
+        pages=pages,
+        model=strip_puml(model.read_text(encoding="utf-8")) if model.is_file() else None,
+        views={
+            p.stem: strip_puml(p.read_text(encoding="utf-8"))
+            for p in sorted(diagrams.glob("*.puml"))
+            if p.stem not in NOT_VIEWS
+        },
+        repository=repository.rstrip("/"),
+        product_version=str(version) if version is not None else None,
+        svgs=sorted(p.stem for p in (static / "diagrams").glob("*.svg")),
+        static_dirs={p.name for p in static.iterdir() if p.is_dir()} if static.is_dir() else set(),
+    )
+
+
+def alias(element_id: str) -> str:
+    return element_id.replace(".", "_")
+
+
+def as_list(value: object) -> list[str]:
+    """The strings of a value that is a string or a list of strings."""
+    return [value] if isinstance(value, str) else [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def elements_of(page: Page) -> list[dict]:
+    if page.kind != "view":
+        return []
+    elements = page.extra.get("elements")
+    return [e for e in elements if isinstance(e, dict)] if isinstance(elements, list) else []
+
+
+def defined_ids(site: Site) -> list[tuple[str, str]]:
+    """Every (ID, file) a page defines: records by extra.id, elements by the view page's tables."""
+    found = []
+    for p in site.pages:
+        if p.is_index:
+            continue
+        if isinstance(p.extra.get("id"), str):
+            found.append((p.extra["id"], p.file))
+        found += [(e["id"], p.file) for e in elements_of(p) if isinstance(e.get("id"), str)]
+    return found
+
+
+# --- R1: front matter --------------------------------------------------------------------------
+
+
+def one_of(*values: str) -> Callable[[object], str | None]:
+    return lambda v: None if v in values else f"must be one of {', '.join(values)}"
+
+
+def text(v: object) -> str | None:
+    return None if isinstance(v, str) and v.strip() else "must be a non-empty string"
+
+
+def flag(v: object) -> str | None:
+    return None if isinstance(v, bool) else "must be true or false"
+
+
+def strings(v: object) -> str | None:
+    ok = isinstance(v, str) or (isinstance(v, list) and all(isinstance(i, str) for i in v))
+    return None if ok else "must be a string or a list of strings"
+
+
+def anything(v: object) -> str | None:
+    return None
+
+
+def stride(v: object) -> str | None:
+    letters = [v] if isinstance(v, str) else v
+    ok = isinstance(letters, list) and letters and all(i in tuple("STRIDE") for i in letters)
+    return None if ok else "must be S, T, R, I, D or E, or a list of them"
+
+
+# kind -> (required extra keys, optional extra keys), each with a validator. The ADR keys status, date
+# and dated_by are validated by R5, which owns them.
+SPECS: dict[str, tuple[dict, dict]] = {
+    "narrative": ({}, {}),
+    "requirement": (
+        {
+            "id": text,
+            "area": text,
+            "priority": one_of("must", "should", "could", "unset"),
+            "status": one_of("proposed", "accepted", "implemented", "verified", "withdrawn"),
+            "origin": one_of("reverse-engineered", "spec"),
+            "reviewed": flag,
+        },
+        {"verified_by": strings},
+    ),
+    "feature": ({"id": text, "theme": text, "status": one_of("planned", "partial", "delivered")}, {}),
+    "view": ({"view": one_of(*VIEWS), "diagram": text}, {"elements": anything}),
+    "adr": (
+        {"id": text, "reviewed": flag},
+        {"status": anything, "date": anything, "dated_by": anything, "supersedes": strings, "rules": strings},
+    ),
+    "decision": (
+        {"id": text, "status": one_of("accepted", "deprecated", "superseded")},
+        {"enforced_by": text, "rule": strings},
+    ),
+    "threat": (
+        {
+            "id": text,
+            "boundary": one_of("TB-1", "TB-2", "TB-3", "TB-4", "TB-5"),
+            "stride": stride,
+            "likelihood": one_of("low", "medium", "high"),
+            "impact": one_of("low", "medium", "high"),
+            "status": one_of("mitigated", "partially-mitigated", "accepted-gap"),
+        },
+        {},
+    ),
+    "control": (
+        {"id": text, "status": one_of("implemented", "partial", "planned")},
+        {"implemented_in": strings, "verified_by": strings},
+    ),
+}
+# kind -> {taxonomy: required (1+)}; the written side of each link
+TAXONOMIES = {
+    "feature": {"requirements": True, "elements": True},
+    "adr": {"requirements": False, "elements": True},
+    "decision": {"adrs": False, "elements": False},
+    "threat": {"elements": True},
+    "control": {"threats": True, "requirements": False, "elements": False},
+}
+ELEMENT_REQUIRED = ("id", "name", "type", "does")
+ELEMENT_OPTIONAL = ("technology", "source")
+
+
+def r1(site: Site) -> Iterator[Finding]:
+    for p in site.pages:
+        if p.error:
+            yield p.file, p.error
+            continue
+        yield from front_matter(site, p)
+
+
+def front_matter(site: Site, p: Page) -> Iterator[Finding]:
+    fm, f = p.fm, p.file
+    for key in fm:
+        if key not in TOP_KEYS:
+            yield f, f"unknown front matter key '{key}'"
+    if text(fm.get("title")):
+        yield f, "title must be a non-empty string"
+    description = fm.get("description")
+    if description is not None and not (isinstance(description, str) and 20 <= len(description) <= 240):
+        yield f, "description (the lead) must be 20 to 240 characters"
+    weight = fm.get("weight")
+    if "weight" in fm and (not isinstance(weight, int) or isinstance(weight, bool)):
+        yield f, "weight must be an integer"
+    if "weight" not in fm and p.path != "_index.md":
+        yield f, "weight is required"
+    if p.is_index:
+        if "sort_by" in fm and fm["sort_by"] != "weight":
+            yield f, "sort_by must be \"weight\""
+        if "template" in fm and text(fm["template"]):
+            yield f, "template must be a non-empty string"
+    else:
+        for key in ("sort_by", "template"):
+            if key in fm:
+                yield f, f"{key} is only allowed in a section _index.md"
+    if not isinstance(fm.get("extra"), dict):
+        yield f, "[extra] table is required"
+        return
+    extra = p.extra
+    audience = extra.get("audience")
+    if audience is not None and not (
+        isinstance(audience, list) and all(a in AUDIENCES for a in audience)
+    ):
+        yield f, f"audience must be a list of: {', '.join(AUDIENCES)}"
+    if "level" in extra and extra["level"] not in LEVELS:
+        yield f, f"level must be one of {', '.join(LEVELS)}"
+    kind = extra.get("kind")
+    if kind not in KINDS:
+        yield f, f"kind must be one of {', '.join(KINDS)}"
+        return
+    if p.is_index and kind != "narrative":
+        yield f, "a section _index.md is kind \"narrative\""
+    required, optional = SPECS[kind]
+    allowed = {"kind", "audience", "level", *required, *optional}
+    if p.is_index:
+        allowed |= {"listing", "menu"}
+        if "listing" in extra and extra["listing"] not in LISTINGS:
+            yield f, f"listing must be one of {', '.join(LISTINGS)}"
+        if "menu" in extra and extra["menu"] != "index-only":
+            yield f, "menu must be \"index-only\""
+    for key in extra:
+        if key not in allowed:
+            yield f, f"unknown extra key '{key}' for kind {kind}"
+    for key, check in {**required, **optional}.items():
+        if key not in extra:
+            if key in required:
+                yield f, f"extra.{key} is required for kind {kind}"
+        elif (problem := check(extra[key])) is not None:
+            yield f, f"extra.{key} {problem}"
+    yield from taxonomies(p, kind)
+    if kind == "feature":
+        slug = fm.get("slug")
+        if not (isinstance(slug, str) and re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug)):
+            yield f, "slug is required for a feature: lowercase words joined by hyphens"
+    elif "slug" in fm:
+        yield f, "slug is only allowed on a feature"
+    if kind == "requirement" and extra.get("status") == "verified" and not extra.get("verified_by"):
+        yield f, "a verified requirement names its test in extra.verified_by"
+    if kind == "control" and extra.get("status") in ("implemented", "partial") and not extra.get("implemented_in"):
+        yield f, "an implemented or partial control names extra.implemented_in"
+    if kind == "view":
+        yield from view_elements(p)
+
+
+def taxonomies(p: Page, kind: str) -> Iterator[Finding]:
+    allowed = TAXONOMIES.get(kind, {})
+    if kind in NO_LINKS_FROM and "taxonomies" in p.fm:
+        yield p.file, f"a {kind} page writes no links: remove [taxonomies]"
+        return
+    if "taxonomies" in p.fm and not isinstance(p.fm["taxonomies"], dict):
+        yield p.file, "[taxonomies] must be a table"
+        return
+    for name, values in p.taxonomies.items():
+        if name not in allowed:
+            yield p.file, f"taxonomy '{name}' is not allowed for kind {kind}"
+        elif not (isinstance(values, list) and all(isinstance(v, str) for v in values)):
+            yield p.file, f"taxonomy '{name}' must be a list of IDs"
+    for name, mandatory in allowed.items():
+        if mandatory and not p.taxonomies.get(name):
+            yield p.file, f"taxonomy '{name}' needs 1+ IDs for kind {kind}"
+
+
+def view_elements(p: Page) -> Iterator[Finding]:
+    elements = p.extra.get("elements")
+    if p.extra.get("view") in ("c1", "c2", "c3") and not elements:
+        yield p.file, f"a {p.extra['view']} view defines its elements in [[extra.elements]]"
+    if elements is None:
+        return
+    if not (isinstance(elements, list) and all(isinstance(e, dict) for e in elements)):
+        yield p.file, "extra.elements must be an array of tables"
+        return
+    for e in elements:
+        label = e.get("id", "?")
+        for key in e:
+            if key not in (*ELEMENT_REQUIRED, *ELEMENT_OPTIONAL):
+                yield p.file, f"element {label}: unknown key '{key}'"
+        for key in ELEMENT_REQUIRED:
+            if text(e.get(key)):
+                yield p.file, f"element {label}: '{key}' must be a non-empty string"
+        for key in ELEMENT_OPTIONAL:
+            if key in e and not isinstance(e[key], str):
+                yield p.file, f"element {label}: '{key}' must be a string"
+
+
+# --- R2: IDs -----------------------------------------------------------------------------------
+
+
+def expected_file(element_id: str) -> tuple[str, str] | None:
+    """The (kind, file under content/) that must define a well-formed ID, or None."""
+    if match := RECORD_ID.match(element_id):
+        kind, directory, _ = SCHEMES[match.group(1)]
+        return kind, f"{directory}/{element_id.lower()}.md"
+    if ELEMENT_ID.match(element_id):
+        parts = element_id.split(".")
+        return "view", ELEMENT_FILES[".".join(parts[:2] if parts[0] == "cmp" else parts[:1])]
+    return None
+
+
+def r2(site: Site, complete: bool = False) -> Iterator[Finding]:
+    pages = {p.file: p for p in site.pages}
+    seen: dict[str, str] = {}
+    numbers: dict[str, set[int]] = {}
+    for element_id, file in defined_ids(site):
+        if element_id in seen:
+            yield file, f"{element_id} is already defined in {seen[element_id]}"
+            continue
+        seen[element_id] = file
+        expected = expected_file(element_id)
+        if expected is None:
+            yield file, f"{element_id} matches no ID scheme"
+            continue
+        kind, path = expected
+        if pages[file].kind != kind:
+            yield file, f"{element_id} belongs to a {kind} page"
+        if file != f"content/{path}":
+            yield file, f"{element_id} must be defined in content/{path}"
+        if match := RECORD_ID.match(element_id):
+            scheme, number = match.groups()
+            if len(number) != SCHEMES[scheme][2]:
+                yield file, f"{element_id} needs a {SCHEMES[scheme][2]}-digit number"
+            numbers.setdefault(scheme, set()).add(int(number))
+    if complete:
+        for scheme, found in sorted(numbers.items()):
+            missing = [str(n) for n in range(1, max(found) + 1) if n not in found]
+            if missing:
+                yield f"content/{SCHEMES[scheme][1]}", f"{scheme} is not numbered from 1 without a gap: missing {', '.join(missing)}"
+
+
+# --- R3: references ----------------------------------------------------------------------------
+
+TAXONOMY_PREFIX = {"requirements": ("REQ-F-", "NFR-"), "adrs": ("ADR-",), "threats": ("THR-",), "elements": ("ctx.", "ctr.", "cmp.")}
+
+
+def r3(site: Site) -> Iterator[Finding]:
+    known = {i for i, _ in defined_ids(site)}
+    for p in site.pages:
+        for name, values in p.taxonomies.items():
+            for value in as_list(values):
+                if name in TAXONOMY_PREFIX and not value.startswith(TAXONOMY_PREFIX[name]):
+                    yield p.file, f"taxonomy '{name}': {value} is not a {name} ID"
+                elif value not in known:
+                    yield p.file, f"taxonomy '{name}': {value} is not defined by any page"
+        for value in as_list(p.extra.get("supersedes")):
+            if value not in known:
+                yield p.file, f"supersedes: {value} is not defined by any page"
+        for value in REF_CALL.findall(p.body):
+            if value not in known:
+                yield p.file, f"<ref id=\"{value}\" />: no page defines {value}"
+
+
+# --- R4: requirements are delivered ------------------------------------------------------------
+
+
+def linked(pages: list[Page]) -> set[str]:
+    return {i for p in pages for i in as_list(p.taxonomies.get("requirements"))}
+
+
+def r4(site: Site) -> Iterator[Finding]:
+    by_feature = linked(site.by_kind("feature"))
+    by_any = by_feature | linked(site.by_kind("control")) | linked(site.by_kind("adr"))
+    for p in site.by_kind("requirement"):
+        req_id = p.extra.get("id")
+        if not isinstance(req_id, str):
+            continue
+        if req_id.startswith("REQ-F-") and p.extra.get("status") not in ("proposed", "withdrawn") and req_id not in by_feature:
+            yield p.file, f"{req_id} is not in the requirements of any feature"
+        elif req_id.startswith("NFR-") and req_id not in by_any:
+            yield p.file, f"{req_id} is not in the requirements of any feature, control or ADR"
+
+
+# --- R5: ADRs ----------------------------------------------------------------------------------
+
+ADR_STATUS = ("proposed", "accepted", "deprecated", "superseded")
+
+
+def valid_date(v: object) -> bool:
+    if isinstance(v, datetime.date):
+        return True
+    try:
+        return isinstance(v, str) and bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", v)) and bool(datetime.date.fromisoformat(v))
+    except ValueError:
+        return False
+
+
+def r5(site: Site) -> Iterator[Finding]:
+    adrs = site.by_kind("adr")
+    replaced = {i for p in adrs for i in as_list(p.extra.get("supersedes"))}
+    for p in adrs:
+        e = p.extra
+        if e.get("status") not in ADR_STATUS:
+            yield p.file, f"status must be one of {', '.join(ADR_STATUS)}"
+        if not valid_date(e.get("date")):
+            yield p.file, "date must be a date (YYYY-MM-DD)"
+        if e.get("dated_by") not in ("commit", "writing"):
+            yield p.file, "dated_by must be \"commit\" or \"writing\""
+        if e.get("status") == "superseded" and e.get("id") not in replaced:
+            yield p.file, f"{e.get('id')} is superseded but no ADR names it in supersedes"
+
+
+# --- R6: the C4 model and its views ------------------------------------------------------------
+
+
+def r6(site: Site) -> Iterator[Finding]:
+    on_pages = {alias(e["id"]): (e["id"], p.file) for p in site.pages for e in elements_of(p) if isinstance(e.get("id"), str)}
+    in_model = set(ELEMENT_MACRO.findall(site.model)) if site.model is not None else set()
+    for name in sorted(in_model - on_pages.keys()):
+        yield "diagrams/model.puml", f"{name} is defined in the model but no view page defines the element"
+    for name, (element_id, file) in sorted(on_pages.items()):
+        if name not in in_model:
+            yield file, f"element {element_id} has no alias {name} in diagrams/model.puml"
+    called: set[str] = set()
+    for view, source in site.views.items():
+        file = f"diagrams/{view}.puml"
+        calls = {c for c in PROCEDURE_CALL.findall(source) if c in in_model or c in on_pages}
+        written = set(ELEMENT_MACRO.findall(source))
+        called |= calls
+        for name in sorted(written):
+            yield file, f"defines {name} itself: an element is defined only in model.puml and called as ${name}()"
+        shown = calls | written
+        if len(shown) > MAX_VIEW_ELEMENTS:
+            yield file, f"shows {len(shown)} elements, at most {MAX_VIEW_ELEMENTS}"
+        for end in sorted({a for pair in REL_MACRO.findall(source) for a in pair}):
+            if end not in in_model and end not in on_pages:
+                yield file, f"Rel endpoint {end} is not a defined element"
+            elif end not in shown:
+                yield file, f"Rel endpoint {end} is not shown in this view: call ${end}()"
+    for name, (element_id, file) in sorted(on_pages.items()):
+        if name not in called:
+            yield file, f"element {element_id} is not called by any view"
+
+
+# --- R7: threats are controlled or known gaps --------------------------------------------------
+
+
+def r7(site: Site) -> Iterator[Finding]:
+    mitigated = {t for p in site.by_kind("control") for t in as_list(p.taxonomies.get("threats"))}
+    gaps = next((p for p in site.pages if p.path == "security/known-gaps.md"), None)
+    for p in site.by_kind("threat"):
+        threat = p.extra.get("id")
+        if not isinstance(threat, str) or threat in mitigated:
+            continue
+        if p.extra.get("status") != "accepted-gap":
+            yield p.file, f"{threat} is in the threats of no control and is not an accepted-gap"
+        elif gaps is None or threat not in gaps.body:
+            yield p.file, f"{threat} is an accepted-gap that content/security/known-gaps.md does not reference"
+
+
+# --- R8: lead, audience, level, takeaways ------------------------------------------------------
+
+
+def r8(site: Site) -> Iterator[Finding]:
+    for p in site.pages:
+        if p.error or not p.extra:
+            continue
+        if not (isinstance(p.fm.get("description"), str) and p.fm["description"].strip()):
+            yield p.file, "no lead: description is empty"
+        if not p.extra.get("audience"):
+            yield p.file, "no audience"
+        level = p.extra.get("level")
+        if not level:
+            yield p.file, "no level"
+        elif level != "reference" and p.kind in ("narrative", "feature", "view") and not TAKEAWAYS.search(p.body):
+            yield p.file, "no takeaways block (needed on a narrative, feature or view page above level reference)"
+
+
+# --- R9: diagrams ------------------------------------------------------------------------------
+
+
+def r9(site: Site) -> Iterator[Finding]:
+    used = set()
+    for p in site.pages:
+        for src in DIAGRAM_CALL.findall(p.body):
+            used.add(src)
+            if src not in site.views:
+                yield p.file, f"<diagram src=\"{src}\" />: diagrams/{src}.puml does not exist"
+        diagram = p.extra.get("diagram") if p.kind == "view" else None
+        if isinstance(diagram, str) and diagram not in site.views:
+            yield p.file, f"extra.diagram: diagrams/{diagram}.puml does not exist"
+    for view in site.views:
+        if view not in used:
+            yield f"diagrams/{view}.puml", "no page shows this view with <diagram src=... />"
+    for svg in site.svgs:
+        if svg not in site.views:
+            yield f"static/diagrams/{svg}.svg", f"no diagrams/{svg}.puml renders it: remove it"
+
+
+# --- R10: links into the repository ------------------------------------------------------------
+
+
+def slug(heading: str) -> str:
+    plain = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading)
+    return re.sub(r"[^\w\- ]", "", plain.lower()).replace(" ", "-")
+
+
+def anchors(path: Path) -> set[str]:
+    """The anchors GitHub gives the headings of a Markdown file, repeated ones suffixed -1, -2."""
+    counts: dict[str, int] = {}
+    found, fenced = set(), False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not fenced and (match := re.match(r"#{1,6}\s+(.*?)(?:\s+#+)?\s*$", line)):
+            s = slug(match.group(1))
+            found.add(s if s not in counts else f"{s}-{counts[s]}")
+            counts[s] = counts.get(s, 0) + 1
+    return found
+
+
+def repo_refs(p: Page, repository: str) -> Iterator[str]:
+    """Every repository-relative reference of a page, with its optional #anchor."""
+    for key in ("rules", "rule", "implemented_in"):
+        yield from as_list(p.extra.get(key))
+    for e in elements_of(p):
+        if isinstance(e.get("source"), str):
+            yield e["source"]
+    if repository:
+        # GitHub matches the owner and repository in any case; the path after main is exact
+        for match in re.finditer(re.escape(repository) + r"/(?:blob|tree)/main/([^\s)\]>\"'`]+)", p.body, re.I):
+            yield match.group(1).rstrip(".,;:")
+
+
+def url_of(p: Page) -> str:
+    """The page's URL path under base_url, without slashes at either end."""
+    parts = p.path.removesuffix(".md").split("/")
+    if parts[-1] == "_index":
+        parts.pop()
+    elif isinstance(p.fm.get("slug"), str):
+        parts[-1] = p.fm["slug"]
+    return "/".join(parts)
+
+
+def relative_links(site: Site, p: Page) -> Iterator[str]:
+    """The relative links of a body that do not resolve to a file of static/: neither Zola nor R10 checks them."""
+    for link in RELATIVE_LINK.findall(CODE.sub("", p.body)):
+        path = link.split("#")[0].split("?")[0]
+        resolved = posixpath.normpath(posixpath.join(url_of(p), path)) if not link.startswith("/") else ".."
+        top = resolved.split("/")[0]
+        if top == ".." or top not in site.static_dirs | set(GENERATED_STATIC):
+            yield link
+
+
+def r10(site: Site) -> Iterator[Finding]:
+    package = site.repo_root / "cli" / "package.json"
+    if site.product_version is not None and package.is_file():
+        version = str(json.loads(package.read_text(encoding="utf-8")).get("version"))
+        if site.product_version != version:
+            yield "config.toml", f"product_version {site.product_version} is not cli/package.json's version {version}"
+    cache: dict[Path, set[str]] = {}
+    for p in site.pages:
+        for link in relative_links(site, p):
+            yield p.file, (
+                f"relative link {link} is not a file of static/: link a page with @/ and a repository file "
+                f"with {site.repository or '<repository>'}/blob/main/<path>"
+            )
+        for ref in repo_refs(p, site.repository):
+            path, _, anchor = ref.partition("#")
+            if not path or path.startswith(("/", "http:", "https:")):
+                yield p.file, f"{ref} must be a path relative to the repository root"
+                continue
+            target = site.repo_root / path
+            if not target.exists():
+                yield p.file, f"{path} does not exist in the repository"
+            elif anchor and target.is_file() and target.suffix == ".md":
+                if target not in cache:
+                    cache[target] = anchors(target)
+                if unquote(anchor) not in cache[target]:
+                    yield p.file, f"{path} has no heading with the anchor #{anchor}"
+
+
+# --- R11: no placeholders ----------------------------------------------------------------------
+
+
+def r11(site: Site) -> Iterator[Finding]:
+    for p in site.pages:
+        for chunk in p.text_fields():
+            if match := PLACEHOLDER.search(CODE.sub("", chunk)):
+                yield p.file, f"contains the placeholder '{match.group(0)}'"
+                break
+
+
+RULES: dict[str, Callable[..., Iterator[Finding]]] = {
+    f"R{i}": rule for i, rule in enumerate((r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11), start=1)
+}
+
+
+def run(root: Path, only: list[str] | None = None, complete: bool = False) -> list[str]:
+    site = load(root)
+    lines = []
+    for name, rule in RULES.items():
+        if only and name not in only:
+            continue
+        findings = rule(site, complete) if name == "R2" else rule(site)
+        lines += [f"{name} {file}: {message}" for file, message in findings]
+    return lines
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check docs/content and docs/diagrams against rules R1 to R11.")
+    parser.add_argument("--only", help="comma-separated rules to run, e.g. R4,R7")
+    parser.add_argument("--list-ids", action="store_true", help="print every defined ID, one per line, and exit")
+    parser.add_argument("--complete", action="store_true", help="R2 also requires each ID scheme to be numbered from 1 without a gap")
+    args = parser.parse_args(argv)
+    if args.list_ids:
+        print("\n".join(i for i, _ in defined_ids(load(ROOT))))
+        return 0
+    only = [r.strip().upper() for r in args.only.split(",")] if args.only else None
+    if only and (unknown := [r for r in only if r not in RULES]):
+        parser.error(f"unknown rule {', '.join(unknown)}; rules are {', '.join(RULES)}")
+    lines = run(ROOT, only, args.complete)
+    if lines:
+        print("\n".join(lines))
+    return 1 if lines else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

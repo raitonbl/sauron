@@ -1,0 +1,30 @@
+@startuml c1-context
+!include <C4/C4_Context>
+!include style.puml
+!include model.puml
+
+LAYOUT_TOP_DOWN()
+title System context of sauron
+
+$ctx_operator()
+$ctx_pluginauthor()
+$ctx_sauron()
+$ctx_githost()
+$ctx_engine()
+$ctx_plugin()
+$ctx_artifacts()
+$ctx_collector()
+$ctx_report()
+
+Rel(ctx_operator, ctx_sauron, "Runs, validates and shows the vocabulary with", "CLI")
+Rel(ctx_operator, ctx_report, "Reads")
+Rel(ctx_pluginauthor, ctx_plugin, "Builds with plugin-sdk")
+Rel(ctx_sauron, ctx_githost, "Changes branches, commits and merge requests", "HTTP")
+Rel(ctx_sauron, ctx_engine, "Follows workflows, jobs, logs and artifacts", "HTTP")
+Rel(ctx_sauron, ctx_plugin, "Starts and calls", "gRPC")
+Rel(ctx_sauron, ctx_artifacts, "Downloads files, packages and images from", "HTTP")
+Rel(ctx_sauron, ctx_collector, "Exports traces to", "OTLP")
+Rel(ctx_sauron, ctx_report, "Writes")
+
+SHOW_LEGEND()
+@enduml

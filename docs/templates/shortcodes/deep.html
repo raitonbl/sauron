@@ -1,0 +1,6 @@
+{% component deep(title) -%}
+<details class="deep">
+<summary>{{ title | escape_html }}</summary>
+{{ body | markdown | safe }}
+</details>
+{%- endcomponent deep %}

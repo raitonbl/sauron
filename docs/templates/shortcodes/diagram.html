@@ -1,0 +1,9 @@
+{#- The SVG is inlined from its first <svg, leaving out the XML prolog. -#}
+{% component diagram(src, alt) -%}
+{%- set parts = load_data(path="static/diagrams/" ~ src ~ ".svg", format="plain") | split(pat="<svg") -%}
+{%- set svg = parts[1:] | join(sep="<svg") -%}
+<figure class="diagram">
+<div class="diagram__image" role="img" aria-label="{{ alt | escape_html }}"><svg{{ svg | safe }}</div>
+<figcaption><a href="{{ get_url(path='diagrams/' ~ src ~ '.svg') | safe }}">Open full size</a></figcaption>
+</figure>
+{%- endcomponent diagram %}
