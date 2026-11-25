@@ -1,0 +1,187 @@
+package runtime
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/delfimarime/sauron/plugin-sdk/step"
+)
+
+func TestData(t *testing.T) {
+	at := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
+	full := RunContext{
+		Parameters:    map[string]string{"version": "1.2.3"},
+		Configuration: map[string]any{"execution": map[string]any{"concurrency": 1}},
+		Repository:    Repository{Kind: "gitlab", URL: "https://gitlab.local"},
+		Engine:        Engine{Name: "argo-prod", Kind: "argo-workflows", URL: "https://argo.local", Namespace: "ci"},
+	}
+	tests := []struct {
+		name   string
+		rc     RunContext
+		writes func(*State)
+		want   map[string]any
+	}{
+		{
+			name:   "before any action",
+			rc:     RunContext{Engine: Engine{Name: "gitlab-ci", Kind: "gitlab"}},
+			writes: func(*State) {},
+			want: map[string]any{
+				"Parameters":    map[string]any{},
+				"Configuration": map[string]any{},
+				"Config":        map[string]any{},
+				"Repository":    map[string]any{"Kind": "", "URL": ""},
+				"Engine":        map[string]any{"Name": "gitlab-ci", "Kind": "gitlab", "URL": ""},
+				"Execution":     map[string]any{"Values": map[string]any{}},
+				"Values":        map[string]any{},
+			},
+		},
+		{
+			name: "every namespace",
+			rc:   full,
+			writes: func(s *State) {
+				_ = s.WithGitRef(step.GitRef{
+					Branch: "release/1", SHA: "0123456789abcdef", Event: step.EventMergeRequest, At: at,
+					MergeRequest: step.MergeRequest{ID: 4, URL: "https://gitlab.local/mr/4"},
+				})
+				_ = s.WithWorkflow(step.Workflow{ID: "42", URL: "https://gitlab.local/p/42"})
+				_ = s.Set("limit", 5*time.Minute)
+				_ = s.Set("tags", []string{"a", "b"})
+				s.WithDir("/tmp/s")
+				_ = s.SetFile("report", "report.json")
+			},
+			want: map[string]any{
+				"Parameters":    map[string]any{"version": "1.2.3"},
+				"Configuration": full.Configuration,
+				"Config":        full.Configuration,
+				"Repository":    map[string]any{"Kind": "gitlab", "URL": "https://gitlab.local"},
+				"Engine":        map[string]any{"Name": "argo-prod", "Kind": "argo-workflows", "URL": "https://argo.local", "Namespace": "ci"},
+				"Git": map[string]any{
+					"Branch": "release/1",
+					"Commit": map[string]any{"SHA": "0123456789abcdef", "ShortSHA": "01234567"},
+					"Event":  "merge_request",
+					"At":     "2026-11-22T10:00:00Z",
+				},
+				"MergeRequest": map[string]any{"ID": int64(4), "URL": "https://gitlab.local/mr/4"},
+				"Workflow":     map[string]any{"ID": "42", "URL": "https://gitlab.local/p/42"},
+				"Files":        map[string]any{"report": "/tmp/s/report.json"},
+				"Execution":    map[string]any{"Values": map[string]any{"limit": "5m0s", "tags": "a, b"}},
+				"Values":       map[string]any{"limit": "5m0s", "tags": "a, b"},
+			},
+		},
+		{
+			name: "a branch the context named, before a commit",
+			rc:   RunContext{},
+			writes: func(s *State) {
+				_ = s.WithGitRef(step.GitRef{Branch: "main"})
+			},
+			want: map[string]any{
+				"Parameters":    map[string]any{},
+				"Configuration": map[string]any{},
+				"Config":        map[string]any{},
+				"Repository":    map[string]any{"Kind": "", "URL": ""},
+				"Engine":        map[string]any{"Name": "", "Kind": "", "URL": ""},
+				"Git":           map[string]any{"Branch": "main"},
+				"Execution":     map[string]any{"Values": map[string]any{}},
+				"Values":        map[string]any{},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			s := NewState()
+			s.Open()
+			tt.writes(s)
+			s.Seal()
+
+			// Act
+			got, err := data(s, tt.rc)
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestDynamicValues(t *testing.T) {
+	// Act
+	got := DynamicValues()
+
+	// Assert
+	var paths []string
+	for _, v := range got {
+		paths = append(paths, v.Path)
+		assert.NotEmpty(t, v.Description, v.Path)
+	}
+	assert.IsIncreasing(t, paths)
+	for _, want := range []string{
+		".Parameters.<name>", ".Values.<key>", ".Execution.Values.<key>",
+		".Git.Branch", ".Git.Commit.SHA", ".Git.Commit.ShortSHA", ".Git.Event", ".Git.At",
+		".MergeRequest.ID", ".MergeRequest.URL", ".Workflow.ID", ".Workflow.URL", ".Files.<name>",
+		".Repository.Kind", ".Engine.Namespace", ".Configuration.repository.url", ".Config.engines.<name>.kind",
+	} {
+		assert.Contains(t, paths, want)
+	}
+}
+
+func TestDynamicValueDescriptionsAreUsed(t *testing.T) {
+	// Arrange
+	paths := map[string]bool{}
+	for _, v := range DynamicValues() {
+		paths[v.Path] = true
+	}
+
+	// Act
+	var stale []string
+	for path := range dynamicValueDescriptions {
+		if !paths[path] {
+			stale = append(stale, path)
+		}
+	}
+
+	// Assert
+	assert.Empty(t, stale)
+}
+
+func TestFormatConvertsBack(t *testing.T) {
+	tests := []struct {
+		placeholder string
+		value       any
+		want        string
+	}{
+		{placeholder: "string", value: "x", want: "x"},
+		{placeholder: "int", value: int64(-4), want: "-4"},
+		{placeholder: "float", value: 1.5, want: "1.5"},
+		{placeholder: "bool", value: true, want: "true"},
+		{placeholder: "duration", value: 90 * time.Second, want: "1m30s"},
+		{placeholder: "timestamp", value: time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC), want: "2026-11-22T10:00:00Z"},
+		{placeholder: "date", value: step.Date{Year: 2026, Month: time.November, Day: 22}, want: "2026-11-22"},
+		{placeholder: "size", value: step.Size(1500), want: "1500B"},
+		{placeholder: "[]int", value: []int64{80, 443}, want: "80, 443"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.placeholder, func(t *testing.T) {
+			// Arrange
+			d := single(t, "{"+tt.placeholder+"}")
+
+			// Act
+			got, err := format(tt.value)
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+			back, err := d.value(0, got, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tt.value, back)
+		})
+	}
+}
+
+func TestFormatRefuses(t *testing.T) {
+	_, err := format(step.Table{})
+	assert.ErrorContains(t, err, "is not a placeholder's value")
+}
