@@ -1,0 +1,46 @@
+@startuml c3-cli-integration
+!include <C4/C4_Component>
+!include style.puml
+!include model.puml
+
+LAYOUT_TOP_DOWN()
+title Components of the sauron CLI: the integration
+
+Container_Boundary(cli, "sauron CLI") {
+  $cmp_int_initializer()
+  $cmp_int_catalog()
+  $cmp_int_vocabulary()
+  $cmp_int_runtime()
+  $cmp_int_contracts()
+  $cmp_int_lifecycle()
+  $cmp_int_providers()
+  $cmp_int_toolkit()
+}
+
+$ctx_github()
+$ctx_gitlab()
+$ctx_argo()
+$ctx_artifacts()
+$ctx_container()
+
+Rel(cmp_int_initializer, cmp_int_catalog, "Binds every sentence of a scenario with")
+Rel(cmp_int_initializer, cmp_int_runtime, "Gives each scenario a State and a binder from")
+Rel(cmp_int_initializer, cmp_int_providers, "Gets each scenario's driver from")
+Rel(cmp_int_initializer, cmp_int_toolkit, "Builds each scenario's toolkit")
+Rel(cmp_int_catalog, cmp_int_vocabulary, "Reads the core sentences of")
+Rel(cmp_int_catalog, cmp_int_runtime, "Compiles each sentence against the types of")
+Rel(cmp_int_vocabulary, cmp_int_contracts, "Names the method each sentence calls on")
+Rel(cmp_int_runtime, cmp_int_providers, "Invokes a step's method on the driver of")
+Rel(cmp_int_runtime, cmp_int_toolkit, "Invokes a step's method on")
+Rel(cmp_int_providers, cmp_int_contracts, "Implements Repository, Engine and GitEngine of")
+Rel(cmp_int_providers, cmp_int_lifecycle, "Builds on")
+Rel(cmp_int_toolkit, cmp_int_contracts, "Implements the toolkit's contracts of")
+Rel(cmp_int_toolkit, cmp_int_providers, "Fetches CI artifacts through ArtifactSource of")
+Rel(cmp_int_providers, ctx_github, "Calls the API of", "HTTP")
+Rel(cmp_int_providers, ctx_gitlab, "Calls the API of", "HTTP")
+Rel(cmp_int_providers, ctx_argo, "Calls the Argo Server's API", "REST API")
+Rel(cmp_int_toolkit, ctx_artifacts, "Downloads and checks files and packages and reads image manifests and configs from", "HTTP")
+Rel(cmp_int_toolkit, ctx_container, "Runs, starts and removes containers with", "docker or podman CLI")
+
+SHOW_LEGEND()
+@enduml

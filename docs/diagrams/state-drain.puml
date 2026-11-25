@@ -1,0 +1,36 @@
+@startuml state-drain
+' The signals of cli/README.md (Commands and flags, Signals) and cmd/main.go (Entry point and wiring).
+' A state diagram, not C4: a run's states are not elements of the architecture.
+skinparam defaultFontName Helvetica
+skinparam wrapWidth 200
+skinparam shadowing false
+skinparam state {
+  BackgroundColor #ffffff
+  BorderColor #0b4884
+  FontColor #000000
+  ArrowColor #444444
+}
+hide empty description
+
+title Drain and cancel: sauron run under signals
+
+state Starting : the application starts;\nthe plugins launch and are configured
+state Running : the run's use case runs;\nsuites are admitted as permits free
+state Draining : no further scenario starts;\nrunning scenarios finish their steps and clean up
+state Cancelled : scenarios not started are skipped;\nthe running step fails; cleanup still runs
+state Stopping : the application stops;\nthe plugins are closed
+state Killed : the process is killed
+
+[*] --> Starting
+Starting --> Running
+Starting --> Stopping : first SIGINT or SIGTERM:\nthe command is cancelled
+Running --> Draining : first SIGINT
+Running --> Cancelled : SIGTERM
+Draining --> Cancelled : second SIGINT or SIGTERM
+Running --> Stopping : every suite finished
+Draining --> Stopping : every admitted suite finished
+Cancelled --> Stopping : every suite returned
+Cancelled --> Killed : a further SIGINT:\nits default handling is restored
+Stopping --> [*]
+Killed --> [*]
+@enduml

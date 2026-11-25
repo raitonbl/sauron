@@ -1,0 +1,37 @@
+@startuml c3-plugin-host
+!include <C4/C4_Component>
+!include style.puml
+!include model.puml
+
+LAYOUT_TOP_DOWN()
+title Components of the sauron CLI: the plugin host
+
+Container_Boundary(cli, "sauron CLI") {
+  $cmp_int_catalog()
+  $cmp_int_runtime()
+  $cmp_run_app()
+  $cmp_run_telemetry()
+  $cmp_host_registry()
+  $cmp_host_launcher()
+  $cmp_host_client()
+  $cmp_host_relay()
+  $cmp_host_logger()
+}
+
+$ctr_plugin()
+
+Rel(cmp_int_catalog, cmp_host_registry, "Reads the plugins' definitions from")
+Rel(cmp_host_registry, cmp_run_app, "Launches each plugin as a task of the worker pool of")
+Rel(cmp_host_registry, cmp_host_launcher, "Launches each plugin with")
+Rel(cmp_host_registry, cmp_host_client, "Reads capabilities, configures and executes through")
+Rel(cmp_host_registry, cmp_int_runtime, "Declares each sentence against the types of; applies a response's changes to the State of")
+Rel(cmp_host_launcher, ctr_plugin, "Starts with none of Sauron's environment; shakes hands with", "process, go-plugin")
+Rel(cmp_host_client, ctr_plugin, "Calls Capabilities, Configure and the operations of", "gRPC")
+Rel(cmp_host_client, cmp_host_relay, "Serves on a broker ID during Configure")
+Rel(ctr_plugin, cmp_host_relay, "Sends its spans to", "OTLP")
+Rel(ctr_plugin, cmp_host_logger, "Writes its log lines to", "stderr, hclog JSON")
+Rel(cmp_host_relay, cmp_run_telemetry, "Ends each span on the processors of")
+Rel(cmp_host_logger, cmp_run_telemetry, "Logs each line through the logger of")
+
+SHOW_LEGEND()
+@enduml

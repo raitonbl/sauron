@@ -1,0 +1,44 @@
+@startuml c2-containers
+!include <C4/C4_Container>
+!include style.puml
+!include model.puml
+
+LAYOUT_TOP_DOWN()
+title Containers of sauron
+
+$ctx_operator()
+
+System_Boundary(sauron, "sauron") {
+  $ctr_cli()
+  $ctr_plugin()
+  $ctr_vocabulary()
+  $ctr_report()
+}
+
+$ctx_github()
+$ctx_gitlab()
+$ctx_githubactions()
+$ctx_gitlabci()
+$ctx_argo()
+$ctx_artifacts()
+$ctx_container()
+$ctx_collector()
+
+Rel(ctx_operator, ctr_cli, "Runs run, validate, vocabulary; sends signals to", "CLI")
+Rel(ctx_operator, ctr_vocabulary, "Reads", "browser")
+Rel(ctx_operator, ctr_report, "Reads overview.yaml with a script", "YAML")
+Rel(ctr_cli, ctr_plugin, "Starts with none of its environment; calls", "go-plugin, gRPC")
+Rel(ctr_plugin, ctr_cli, "Sends its spans and its log lines to", "OTLP, stderr")
+Rel(ctr_cli, ctr_vocabulary, "Writes to a file, or serves on --addr", "HTML")
+Rel(ctr_cli, ctr_report, "Writes as the run goes", "files")
+Rel(ctr_cli, ctx_github, "Changes branches, commits and merge requests", "HTTP")
+Rel(ctr_cli, ctx_gitlab, "Changes branches, commits and merge requests", "HTTP")
+Rel(ctr_cli, ctx_githubactions, "Starts workflows, triggers jobs that wait for a person; follows workflows, jobs, logs and artifacts", "HTTP")
+Rel(ctr_cli, ctx_gitlabci, "Starts workflows, triggers jobs that wait for a person; follows workflows, jobs, logs and artifacts", "HTTP")
+Rel(ctr_cli, ctx_argo, "Starts workflows, triggers jobs that wait for a person; follows workflows, jobs, logs and artifacts", "REST API")
+Rel(ctr_cli, ctx_artifacts, "Downloads files and packages and reads image manifests and configs from", "HTTP")
+Rel(ctr_cli, ctx_container, "Runs containers with", "docker or podman CLI")
+Rel(ctr_cli, ctx_collector, "Exports traces to", "OTLP")
+
+SHOW_LEGEND()
+@enduml

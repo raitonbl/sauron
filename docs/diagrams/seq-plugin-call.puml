@@ -1,0 +1,44 @@
+@startuml seq-plugin-call
+!include <C4/C4_Sequence>
+!include style.puml
+!include model.puml
+
+title A plugin call
+
+Container_Boundary(cli, "sauron CLI")
+$cmp_int_catalog()
+$cmp_int_runtime()
+$cmp_host_registry()
+$cmp_host_launcher()
+$cmp_host_client()
+$cmp_host_relay()
+Boundary_End()
+Container_Boundary(plugin, "Plugin process")
+$cmp_sdk_extension()
+$cmp_sdk_relay()
+Boundary_End()
+
+== the application starts: launch ==
+Rel(cmp_host_registry, cmp_host_launcher, "launch the plugin, one task of the pool per plugin")
+Rel(cmp_host_launcher, cmp_sdk_extension, "start the binary with none of Sauron's environment; handshake", "go-plugin")
+Rel(cmp_host_registry, cmp_host_client, "Capabilities")
+Rel(cmp_host_client, cmp_sdk_extension, "Capabilities: answered from the Factory, with no settings", "gRPC")
+== configure: run only, once every plugin launched ==
+Rel(cmp_host_registry, cmp_host_client, "Configure with the plugin's settings")
+Rel(cmp_host_client, cmp_host_relay, "serve the OTLP TraceService on a broker ID")
+Rel(cmp_host_client, cmp_sdk_extension, "Configure: the settings and the trace broker ID", "gRPC")
+Rel(cmp_sdk_extension, cmp_sdk_relay, "dial the broker ID; install the relay")
+Rel(cmp_sdk_extension, cmp_sdk_extension, "build the Extension with the Factory's New and the settings")
+Rel(cmp_sdk_extension, cmp_host_client, "settings it rejects, as diagnostics, or none")
+== the catalog reads its sources ==
+Rel(cmp_int_catalog, cmp_host_registry, "Definitions: each sentence declared against the run's types")
+== a step that a plugin's sentence matches ==
+Rel(cmp_int_runtime, cmp_host_registry, "invoke the sentence with the filled values")
+Rel(cmp_host_registry, cmp_host_client, "Execute: the operation, the values, the State's snapshot, the files and their folder, the GitRef and the Workflow")
+Rel(cmp_host_client, cmp_sdk_extension, "the operation's full gRPC path", "gRPC")
+Rel(cmp_sdk_relay, cmp_host_relay, "each span as it ends", "OTLP")
+Rel(cmp_sdk_extension, cmp_host_client, "Response: changes, file changes, Error")
+Rel(cmp_host_registry, cmp_int_runtime, "apply the changes, then the file changes, to the State; then Error fails the step")
+== the application stops ==
+Rel(cmp_host_registry, cmp_host_client, "close the plugin")
+@enduml
