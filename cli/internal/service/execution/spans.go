@@ -36,18 +36,14 @@ func withScenarioSpansDecorator(tracer trace.Tracer) scenarioDecoratorFunc {
 	}
 }
 
-// scenarioSpans is the open spans of one scenario. A scenario cancelled while it waited for
-// a permit gets none, and neither do the steps godog skips once the scenario's After hooks
-// ran: the nil spans make every method a no-op for them.
+// scenarioSpans is the open spans of one scenario. The steps godog skips once the scenario's
+// After hooks ran get none: the nil spans make the step methods a no-op for them.
 type scenarioSpans struct {
 	tracer         trace.Tracer
 	scenario, step trace.Span
 }
 
 func (s *scenarioSpans) start(ctx context.Context, p *godog.Scenario) context.Context {
-	if ctx.Value(waitedOut{}) != nil {
-		return ctx
-	}
 	ctx, s.scenario = s.tracer.Start(ctx, "scenario "+p.Name, trace.WithNewRoot(), trace.WithLinks(trace.LinkFromContext(ctx)))
 	return ctx
 }
@@ -71,9 +67,6 @@ func (s *scenarioSpans) endStep(ctx context.Context, err error) context.Context 
 }
 
 func (s *scenarioSpans) end(err error) {
-	if s.scenario == nil {
-		return
-	}
 	telemetry.End(s.scenario, err)
 	s.scenario = nil
 }

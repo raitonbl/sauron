@@ -12,7 +12,6 @@ import (
 
 	"github.com/cucumber/godog"
 	messages "github.com/cucumber/messages/go/v34"
-	"github.com/failsafe-go/failsafe-go/bulkhead"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -25,12 +24,12 @@ import (
 )
 
 // suiteOf is a suite of features, without a timeout or a monitor that keeps anything,
-// that runs one scenario at a time, each taking a permit of its own, admitted for the test.
+// that runs one scenario at a time, admitted for the test.
 func suiteOf(t *testing.T, features ...service.Feature) suite {
 	t.Helper()
 	return suite{
 		Features: features, Root: t.TempDir(), Concurrency: 1, Admission: t.Context(),
-		Permits: newPermitPerScenario(bulkhead.New[any](1)), Monitor: service.MonitorFunc(func(service.Event) {}),
+		Monitor: service.MonitorFunc(func(service.Event) {}),
 	}
 }
 

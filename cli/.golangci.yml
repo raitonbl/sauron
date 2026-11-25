@@ -297,8 +297,9 @@ linters:
           deny:
             - pkg: github.com/spf13/viper
               desc: only internal/app/config uses viper; take a decoded config.Configuration
-        # Retries and permits are failsafe-go policies, each behind one seam: the retry policy in
-        # integration/service/workspace (workspace.Retry), the bulkhead in internal/service/execution.
+        # Retries are a failsafe-go policy behind one seam: integration/service/workspace
+        # (workspace.Retry). A run's permits are a golang.org/x/sync semaphore in
+        # internal/service/execution, which admits whole suites.
         failsaferetry:
           files:
             - "$all"
@@ -306,21 +307,20 @@ linters:
           deny:
             - pkg: github.com/failsafe-go/failsafe-go/retrypolicy
               desc: retries go through workspace.Retry
-        failsafebulkhead:
+        semaphore:
           files:
             - "$all"
             - "!**/internal/service/execution/**"
           deny:
-            - pkg: github.com/failsafe-go/failsafe-go/bulkhead
+            - pkg: golang.org/x/sync/semaphore
               desc: only internal/service/execution holds the run's permits
         failsaferoot:
           files:
             - "$all"
             - "!**/internal/integration/service/workspace/**"
-            - "!**/internal/service/execution/**"
           deny:
             - pkg: github.com/failsafe-go/failsafe-go$
-              desc: only workspace.Retry and internal/service/execution run failsafe policies
+              desc: only workspace.Retry runs failsafe policies
         # Files are read and written with os, and a path is an input: no filesystem is
         # injected. afero stays only as viper's own dependency.
         afero:

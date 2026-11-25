@@ -28,13 +28,6 @@ func decorateInitializer(initializer service.ScenarioInitializer, decorators ...
 	return initializer
 }
 
-// chainDecorators is decorators as one, the first outermost.
-func chainDecorators(decorators ...scenarioDecoratorFunc) scenarioDecoratorFunc {
-	return func(next service.ScenarioInitializer) service.ScenarioInitializer {
-		return decorateInitializer(next, decorators...)
-	}
-}
-
 // withAdmissionCheckDecorator does not call next once admission has ended, so a skipped
 // scenario binds no step.
 func withAdmissionCheckDecorator(admission context.Context) scenarioDecoratorFunc {

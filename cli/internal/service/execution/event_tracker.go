@@ -95,19 +95,8 @@ func (t *scenarioEventTracker) finish(result service.ScenarioResult, progress *s
 	t.finished.Add(1)
 }
 
-func (t *scenarioEventTracker) withWaitEventDecorator(next service.ScenarioInitializer) service.ScenarioInitializer {
-	return func(dir service.FeatureDir, sc *godog.ScenarioContext) {
-		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
-			t.monitor.Notify(service.ScenarioWaiting{Scenario: t.sources.scenario(p), At: time.Now()})
-			return ctx, nil
-		})
-		next(dir, sc)
-	}
-}
-
 // withStartAndStepEventsDecorator runs inside withFinishedEventDecorator, which gives it the
-// scenario's progress. It sends nothing for a scenario cancelled while it waited for a permit:
-// godog still runs its later hooks, the step hooks included.
+// scenario's progress.
 func (t *scenarioEventTracker) withStartAndStepEventsDecorator(next service.ScenarioInitializer) service.ScenarioInitializer {
 	return func(dir service.FeatureDir, sc *godog.ScenarioContext) {
 		var (
@@ -118,9 +107,6 @@ func (t *scenarioEventTracker) withStartAndStepEventsDecorator(next service.Scen
 			return slices.IndexFunc(scenario.Steps, func(s *godog.Step) bool { return s.Id == st.Id })
 		}
 		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
-			if ctx.Value(waitedOut{}) != nil {
-				return ctx, nil
-			}
 			scenario = t.sources.scenario(p)
 			progress, _ = ctx.Value(scenarioProgressKey{}).(*scenarioProgress)
 			progress.started = time.Now()
@@ -128,16 +114,11 @@ func (t *scenarioEventTracker) withStartAndStepEventsDecorator(next service.Scen
 			return ctx, nil
 		})
 		sc.StepContext().Before(func(ctx context.Context, st *godog.Step) (context.Context, error) {
-			if progress != nil {
-				t.monitor.Notify(service.StepStarted{Scenario: scenario, Index: indexOf(st), At: time.Now()})
-			}
+			t.monitor.Notify(service.StepStarted{Scenario: scenario, Index: indexOf(st), At: time.Now()})
 			return ctx, nil
 		})
 		next(dir, sc)
 		sc.StepContext().After(func(ctx context.Context, st *godog.Step, status godog.StepResultStatus, err error) (context.Context, error) {
-			if progress == nil {
-				return ctx, nil
-			}
 			index := indexOf(st)
 			stepStatus, err := stepOutcomeOf(index, status, err)
 			if stepStatus != service.StepStatusSkipped {

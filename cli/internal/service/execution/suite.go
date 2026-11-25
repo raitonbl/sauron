@@ -22,10 +22,11 @@ type suiteRunner interface {
 type suite struct {
 	// Features are the suite's feature files, in path order, each holding only the
 	// suite's pickles; Tags makes godog keep the same ones.
-	Features    []service.Feature
-	Tags        string
+	Features []service.Feature
+	Tags     string
+	// Concurrency is godog's, fixed when the suite is built, and the number of the run's
+	// permits the suite holds while it runs.
 	Concurrency int
-	Permits     permitPolicy
 	// Admission ends when the run admits no further scenario: on a drain, or with the run's
 	// ctx. The steps and the cleanup run on the run's ctx, which a drain does not end.
 	Admission context.Context

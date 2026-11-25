@@ -8,8 +8,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/alitto/pond/v2"
-	"github.com/failsafe-go/failsafe-go/bulkhead"
+	"golang.org/x/sync/semaphore"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/service"
@@ -23,8 +22,9 @@ type run struct {
 	// planned is every scenario of the plan, in the order written.
 	planned []service.PlannedScenario
 	runner  suiteRunner
-	limit   concurrencyLimit
-	// concurrency is the limit's size, which the ungrouped suite runs godog at.
+	// permits admit whole suites, each taking as many as its Concurrency; concurrency is
+	// their number, N.
+	permits     *semaphore.Weighted
 	concurrency int
 	// dir holds a folder per feature file of each suite, which holds a folder per
 	// scenario: the files the scenarios share with their plugins.
@@ -63,7 +63,7 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, bu
 		plan:        suites,
 		planned:     planned,
 		runner:      runner,
-		limit:       bulkhead.New[any](uint(concurrency)),
+		permits:     semaphore.NewWeighted(int64(concurrency)),
 		concurrency: concurrency,
 		dir:         dir,
 		monitor:     monitor,
@@ -86,16 +86,27 @@ func (r *run) start(ctx context.Context) error {
 
 // admit gives the run's admission, which ends with ctx, or with errDrained as its cause once
 // the drain is closed. Its watcher tells the monitor of the drain; stopAdmitting ends the
-// admission and waits for the watcher, so RunDraining never follows RunFinished.
+// admission and waits for the watcher, so RunDraining never follows RunFinished. A drain
+// closed before the run starts ends the admission before admit returns, so no suite is
+// admitted while the watcher has yet to see it.
 func (r *run) admit(ctx context.Context) (admission context.Context, stopAdmitting func()) {
 	admission, stop := context.WithCancelCause(ctx)
+	drain := func() {
+		r.monitor.Notify(service.RunDraining{At: time.Now()})
+		stop(errDrained)
+	}
+	select {
+	case <-r.drain:
+		drain()
+		return admission, func() { stop(nil) }
+	default:
+	}
 	watched := make(chan struct{})
 	go func() {
 		defer close(watched)
 		select {
 		case <-r.drain: // a nil drain blocks forever: the run never drains
-			r.monitor.Notify(service.RunDraining{At: time.Now()})
-			stop(errDrained)
+			drain()
 		case <-admission.Done():
 		}
 	}()
@@ -120,40 +131,6 @@ func plannedOf(features []service.Feature) []service.PlannedScenario {
 		}
 	}
 	return planned
-}
-
-// runSuites runs every suite at once, each a task of a pool of their number, so a suite
-// waits only for the run's permits, never for a worker. The pool is not stopped: once the
-// group is done its queue is empty, and its workers exit. The group does not take ctx: a
-// suite that has not started when ctx or the admission ends still runs, and records its
-// scenarios as skipped.
-func (r *run) runSuites(ctx, admission context.Context) error {
-	suites := r.suites(admission)
-	wg := pond.NewPool(len(suites)).NewGroup()
-	for _, s := range suites {
-		wg.SubmitErr(func() error { return r.runner.Run(ctx, s) })
-	}
-	if err := wg.Wait(); err != nil {
-		return fmt.Errorf("execution: %w", err)
-	}
-	return nil
-}
-
-func (r *run) suites(admission context.Context) []suite {
-	build := func(spec suiteSpec, concurrency int, permits permitPolicy) suite {
-		return suite{
-			Features: spec.Features, Tags: spec.Tags, Concurrency: concurrency, Permits: permits,
-			Admission: admission, Root: r.dir, Monitor: r.monitor, Timeout: r.timeout,
-		}
-	}
-	suites := make([]suite, 0, len(r.plan.Groups)+1)
-	if r.plan.Ungrouped != nil {
-		suites = append(suites, build(*r.plan.Ungrouped, r.concurrency, newPermitPerScenario(r.limit)))
-	}
-	for _, group := range r.plan.Groups {
-		suites = append(suites, build(group, 1, permitPerGroup{r.limit}))
-	}
-	return suites
 }
 
 // close gives the report's first error, and removes the run's folder.

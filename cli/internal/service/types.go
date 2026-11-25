@@ -172,8 +172,9 @@ func (p PlannedScenario) StepText(index int) string {
 	return text
 }
 
-// ScenarioWaiting is sent only by a scenario that waits for a permit of its own: a group's
-// scenarios never do.
+// ScenarioWaiting is sent by the run, before any of them starts, for each scenario of the first
+// suite that waits for its permits and of every suite behind it, stepless ones included. The
+// ungrouped suite is admitted first, while every permit is free, so only groups' scenarios wait.
 type ScenarioWaiting struct {
 	Scenario Scenario
 	At       time.Time

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/cucumber/godog"
-	"github.com/failsafe-go/failsafe-go/bulkhead"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -21,8 +20,6 @@ import (
 // what it says. A step's error shows only as present or not.
 func describe(start time.Time, e service.Event) string {
 	switch e := e.(type) {
-	case service.ScenarioWaiting:
-		return fmt.Sprintf("%s waiting %s", e.At.Sub(start), e.Scenario.Name)
 	case service.ScenarioStarted:
 		return fmt.Sprintf("%s started %s", e.At.Sub(start), e.Scenario.Name)
 	case service.StepStarted:
@@ -63,10 +60,6 @@ func trackerSteps(setupErr, cleanupErr error) service.ScenarioInitializer {
 	}
 }
 
-func perScenario(limit concurrencyLimit) permitPolicy { return newPermitPerScenario(limit) }
-
-func perGroup(limit concurrencyLimit) permitPolicy { return permitPerGroup{limit} }
-
 // TestScenarioEventTrackerEvents runs one scenario in a bubble, on the real suite runner, and
 // pins the events its monitor receives and the result its ScenarioFinished carries. A
 // passing step takes three seconds.
@@ -81,11 +74,11 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 	tests := []struct {
 		name       string
 		feature    string
-		permits    func(concurrencyLimit) permitPolicy
 		timeout    time.Duration
 		setupErr   error
 		cleanupErr error
-		setup      func(limit bulkhead.Bulkhead[any], cancel context.CancelFunc)
+		// cancelled cancels the run before the scenario.
+		cancelled  bool
 		wantEvents []string
 		wantResult wantResult
 		wantErr    error
@@ -94,9 +87,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 		{
 			name:    "passed",
 			feature: "Feature: f\n  Scenario: s\n    Given passes\n",
-			permits: perScenario,
 			wantEvents: []string{
-				"0s waiting s",
 				"0s started s",
 				"0s step 0 started",
 				"3s step 0 passed",
@@ -107,9 +98,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 		{
 			name:    "failed: the steps after the failing one are skipped",
 			feature: "Feature: f\n  Scenario: s\n    Given passes\n    When fails\n    Then passes\n",
-			permits: perScenario,
 			wantEvents: []string{
-				"0s waiting s",
 				"0s started s",
 				"0s step 0 started",
 				"3s step 0 passed",
@@ -126,9 +115,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 		{
 			name:    "undefined",
 			feature: "Feature: f\n  Scenario: s\n    Given passes\n    When is not defined\n    Then passes\n",
-			permits: perScenario,
 			wantEvents: []string{
-				"0s waiting s",
 				"0s started s",
 				"0s step 0 started",
 				"3s step 0 passed",
@@ -145,9 +132,7 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 		{
 			name:    "pending: errored at the pending step",
 			feature: "Feature: f\n  Scenario: s\n    Given is pending\n    Then passes\n",
-			permits: perScenario,
 			wantEvents: []string{
-				"0s waiting s",
 				"0s started s",
 				"0s step 0 started",
 				"0s step 0 pending (error)",
@@ -162,7 +147,6 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 		{
 			name:       "stepless: finished without starting",
 			feature:    "Feature: f\n  Scenario: s\n",
-			permits:    perScenario,
 			wantEvents: []string{"0s finished s errored"},
 			wantResult: wantResult{outcome: service.OutcomeErrored, reason: service.OutcomeReasonNoSteps},
 			wantErr:    errNoSteps,
@@ -171,71 +155,17 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 		{
 			name:       "skipped before init: the run was cancelled before the scenario",
 			feature:    "Feature: f\n  Scenario: s\n    Given passes\n",
-			permits:    perScenario,
-			setup:      func(_ bulkhead.Bulkhead[any], cancel context.CancelFunc) { cancel() },
+			cancelled:  true,
 			wantEvents: []string{"0s finished s skipped"},
 			wantResult: wantResult{outcome: service.OutcomeSkipped, reason: service.OutcomeReasonCancelled},
 			wantErr:    context.Canceled,
 			wantMsg:    "executor: run cancelled: context canceled",
 		},
 		{
-			name:    "cancelled while waiting for a permit: finished without starting",
-			feature: "Feature: f\n  Scenario: s\n    Given passes\n",
-			permits: perScenario,
-			setup: func(limit bulkhead.Bulkhead[any], cancel context.CancelFunc) {
-				_ = limit.TryAcquirePermit()
-				go func() {
-					time.Sleep(time.Hour)
-					cancel()
-				}()
-			},
-			wantEvents: []string{
-				"0s waiting s",
-				"1h0m0s finished s skipped",
-			},
-			wantResult: wantResult{outcome: service.OutcomeSkipped, reason: service.OutcomeReasonCancelled},
-			wantErr:    context.Canceled,
-			wantMsg:    "executor: run cancelled: context canceled",
-		},
-		{
-			name:    "the wait for a permit is not part of the duration",
-			feature: "Feature: f\n  Scenario: s\n    Given passes\n",
-			permits: perScenario,
-			setup: func(limit bulkhead.Bulkhead[any], _ context.CancelFunc) {
-				_ = limit.TryAcquirePermit()
-				go func() {
-					time.Sleep(time.Hour)
-					limit.ReleasePermit()
-				}()
-			},
-			wantEvents: []string{
-				"0s waiting s",
-				"1h0m0s started s",
-				"1h0m0s step 0 started",
-				"1h0m3s step 0 passed",
-				"1h0m3s finished s passed",
-			},
-			wantResult: wantResult{outcome: service.OutcomePassed, step: 1, stepStatus: service.StepStatusPassed, duration: 3 * time.Second},
-		},
-		{
-			name:    "a group's scenario sends no ScenarioWaiting",
-			feature: "Feature: f\n  Scenario: s\n    Given passes\n",
-			permits: perGroup,
-			wantEvents: []string{
-				"0s started s",
-				"0s step 0 started",
-				"3s step 0 passed",
-				"3s finished s passed",
-			},
-			wantResult: wantResult{outcome: service.OutcomePassed, step: 1, stepStatus: service.StepStatusPassed, duration: 3 * time.Second},
-		},
-		{
 			name:    "timed out",
 			feature: "Feature: f\n  Scenario: s\n    Given waits for the deadline\n    Then passes\n",
-			permits: perScenario,
 			timeout: time.Hour,
 			wantEvents: []string{
-				"0s waiting s",
 				"0s started s",
 				"0s step 0 started",
 				"1h0m0s step 0 failed (error)",
@@ -250,10 +180,8 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 		{
 			name:     "setup failed: no step ran, so every step is skipped and none is the one it stopped at",
 			feature:  "Feature: f\n  Scenario: s\n    Given passes\n    Then passes\n",
-			permits:  perScenario,
 			setupErr: errHook,
 			wantEvents: []string{
-				"0s waiting s",
 				"0s started s",
 				"0s step 0 started",
 				"0s step 0 skipped",
@@ -268,10 +196,8 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 		{
 			name:       "cleanup failed: finished after the cleanup, with its error, at a step that passed",
 			feature:    "Feature: f\n  Scenario: s\n    Given passes\n",
-			permits:    perScenario,
 			cleanupErr: errHook,
 			wantEvents: []string{
-				"0s waiting s",
 				"0s started s",
 				"0s step 0 started",
 				"3s step 0 passed",
@@ -288,15 +214,14 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				// Arrange
 				start := time.Now()
 				feature := newFeature(t, "f.feature", tt.feature)
-				limit := bulkhead.New[any](1)
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
-				if tt.setup != nil {
-					tt.setup(limit, cancel)
+				if tt.cancelled {
+					cancel()
 				}
 				monitor, events := recordEvents()
 				s := suiteOf(t, feature)
-				s.Permits, s.Timeout, s.Monitor = tt.permits(limit), tt.timeout, monitor
+				s.Timeout, s.Monitor = tt.timeout, monitor
 				s.Admission = ctx
 
 				// Act

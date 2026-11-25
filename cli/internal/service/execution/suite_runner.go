@@ -39,18 +39,12 @@ func (g *godogSuiteRunner) Run(ctx context.Context, s suite) (err error) {
 		return nil
 	}
 
-	// A suite not admitted while it waits still runs, so that godog records its scenarios skipped.
-	if release, holdErr := s.Permits.holdForSuite(s.Admission); holdErr == nil {
-		defer release()
-	}
-
 	dirs := &featureDirs{root: s.Root, made: map[string]string{}}
 	defer func() { err = errors.Join(err, dirs.remove()) }()
 
 	initializer := decorateInitializer(g.initializer,
 		tracker.withFinishedEventDecorator,
 		withAdmissionCheckDecorator(s.Admission),
-		s.Permits.scenarioPermitDecorator(tracker.withWaitEventDecorator),
 		withScenarioSpansDecorator(g.tracer),
 		tracker.withStartAndStepEventsDecorator,
 		withScenarioTimeoutDecorator(s.Timeout))
