@@ -209,6 +209,16 @@ linters:
               desc: providers never see the tools; they describe artifacts, the toolkit checks them
             - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/archive
               desc: providers never see the tools; they describe artifacts, the toolkit checks them
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/maven
+              desc: providers never see the tools; the toolkit resolves packages
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/npm
+              desc: providers never see the tools; the toolkit resolves packages
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/image
+              desc: providers never see the tools; the toolkit reads images
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/process
+              desc: providers never see the tools; the toolkit runs commands
+            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/container
+              desc: providers never see the tools; the toolkit runs containers
         # Extensions are out of process; they bind sentences, never provide the contract.
         plugin:
           files:

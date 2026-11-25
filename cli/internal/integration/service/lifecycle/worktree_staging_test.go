@@ -281,27 +281,16 @@ func TestWorktreeVersionsOfOneFileBuildOnEachOther(t *testing.T) {
 	assert.Equal(t, []Change{{Path: "go.mod", Content: "module m\n\ngo 1.24\n\ntoolchain go1.24.2\n", Exists: true}}, fx.worktree.changes)
 }
 
-func TestWorktreeVersionIsStagedUnknownEcosystemNamesOneOwner(t *testing.T) {
-	// Arrange
-	fx := newWorktree(t)
-	onBranch(fx.worktree, "develop")
-
-	// Act
-	_, err := fx.worktree.VersionIsStaged(t.Context(), "gradle", "", "2.0.0")
-
-	// Assert
-	assert.EqualError(t, err, `service: unknown ecosystem: "gradle"`)
-}
-
 func TestWorktreeVersionIsStagedRejections(t *testing.T) {
 	tests := []struct {
 		name    string
 		eco     service.Ecosystem
 		setup   func(*Worktree, *MockBasedWorktreeHost)
 		wantErr error
+		wantMsg string
 	}{
-		{name: "no branch", eco: service.EcosystemNPM, setup: func(*Worktree, *MockBasedWorktreeHost) {}, wantErr: ErrNoBranch},
-		{name: "an unknown ecosystem", eco: "gradle", setup: func(w *Worktree, _ *MockBasedWorktreeHost) { onBranch(w, "develop") }, wantErr: service.ErrUnknownEcosystem},
+		{name: "no branch", eco: service.EcosystemNPM, setup: func(*Worktree, *MockBasedWorktreeHost) {}, wantErr: ErrNoBranch, wantMsg: "acme: no branch: the context names neither a branch nor a merge request"},
+		{name: "an unknown ecosystem", eco: "gradle", setup: func(w *Worktree, _ *MockBasedWorktreeHost) { onBranch(w, "develop") }, wantErr: service.ErrUnknownEcosystem, wantMsg: `acme: unknown ecosystem: "gradle"`},
 		{
 			name: "the host fails to read",
 			eco:  service.EcosystemNPM,
@@ -310,6 +299,7 @@ func TestWorktreeVersionIsStagedRejections(t *testing.T) {
 				h.On("Read", mock.Anything, "package.json", "develop").Return(nil, errBoom)
 			},
 			wantErr: errBoom,
+			wantMsg: "acme: npm package version: boom",
 		},
 		{
 			name: "the manifest is not on the branch",
@@ -319,6 +309,7 @@ func TestWorktreeVersionIsStagedRejections(t *testing.T) {
 				h.On("Read", mock.Anything, "package.json", "develop").Return(nil, ErrFileNotFound)
 			},
 			wantErr: ErrFileNotFound,
+			wantMsg: "acme: npm package version: file not found",
 		},
 		{
 			name: "the host fails to read a companion",
@@ -330,6 +321,7 @@ func TestWorktreeVersionIsStagedRejections(t *testing.T) {
 				h.On("Read", mock.Anything, "npm-shrinkwrap.json", "develop").Return(nil, errBoom)
 			},
 			wantErr: errBoom,
+			wantMsg: "acme: npm lockfile version: boom",
 		},
 		{
 			name: "a shrinkwrap that is not JSON",
@@ -341,6 +333,7 @@ func TestWorktreeVersionIsStagedRejections(t *testing.T) {
 				h.On("Read", mock.Anything, "npm-shrinkwrap.json", "develop").Return(File{Exists: true, Content: "{"}, nil)
 			},
 			wantErr: errInvalidManifest,
+			wantMsg: `acme: npm lockfile version in "npm-shrinkwrap.json": invalid manifest: npm-shrinkwrap.json is not JSON`,
 		},
 		{
 			name: "no version",
@@ -350,6 +343,7 @@ func TestWorktreeVersionIsStagedRejections(t *testing.T) {
 				h.On("Read", mock.Anything, "package.json", "develop").Return(File{Exists: true, Content: `{"name": "web"}`}, nil)
 			},
 			wantErr: errNoManifestVersion,
+			wantMsg: `acme: npm package version in "package.json": no version declared in the manifest: package.json has no version`,
 		},
 	}
 	for _, tt := range tests {
@@ -363,6 +357,7 @@ func TestWorktreeVersionIsStagedRejections(t *testing.T) {
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
+			assert.EqualError(t, err, tt.wantMsg)
 			assert.Empty(t, fx.worktree.changes)
 		})
 	}

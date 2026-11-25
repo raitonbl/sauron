@@ -30,8 +30,8 @@ func TestAllFinished(t *testing.T) {
 	}{
 		{name: "every job finished", jobs: []Job{{Name: "a", Status: service.StatusSucceeded}, {Name: "b", Status: service.StatusFailed}}},
 		{name: "one still runs", jobs: []Job{{Name: "a", Status: service.StatusSucceeded}, {Name: "b", Status: service.StatusRunning}}, wantErr: watch.ErrNotYet, wantMsg: `job "b" is RUNNING`},
-		{name: "one waits for a user", jobs: []Job{{Name: "a", Status: service.StatusWaiting}}, wantErr: service.ErrUnexpectedStatus, wantMsg: "job a: service: unexpected status: WAITING, waiting for a user"},
-		{name: "a status with no equivalent", jobs: []Job{{Name: "a", StatusErr: errNoEquivalent}}, wantErr: errNoEquivalent, wantMsg: "job a: status has no equivalent"},
+		{name: "one waits for a user", jobs: []Job{{Name: "a", Status: service.StatusWaiting}}, wantErr: service.ErrUnexpectedStatus, wantMsg: "job a: unexpected status: WAITING, waiting for a user"},
+		{name: "a status with no equivalent", jobs: []Job{{Name: "a", StatusErr: errNoEquivalent}}, wantErr: errNoEquivalent, wantMsg: "status has no equivalent (job a)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -59,8 +59,8 @@ func TestAllJobsReached(t *testing.T) {
 	}{
 		{name: "every member reached it", jobs: []Job{{Name: "a", Status: service.StatusWaiting}, {Name: "b", Status: service.StatusWaiting}}},
 		{name: "one is still coming", jobs: []Job{{Name: "a", Status: service.StatusWaiting}, {Name: "b", Status: service.StatusPending}}, wantErr: watch.ErrNotYet, wantMsg: `job "b" is PENDING`},
-		{name: "one ended otherwise", jobs: []Job{{Name: "a", Status: service.StatusSkipped}}, wantErr: service.ErrUnexpectedStatus, wantMsg: "job a: service: unexpected status: ended SKIPPED, expected WAITING"},
-		{name: "a status with no equivalent", jobs: []Job{{Name: "a", StatusErr: errNoEquivalent}}, wantErr: errNoEquivalent, wantMsg: "job a: status has no equivalent"},
+		{name: "one ended otherwise", jobs: []Job{{Name: "a", Status: service.StatusSkipped}}, wantErr: service.ErrUnexpectedStatus, wantMsg: "job a: unexpected status: ended SKIPPED, expected WAITING"},
+		{name: "a status with no equivalent", jobs: []Job{{Name: "a", StatusErr: errNoEquivalent}}, wantErr: errNoEquivalent, wantMsg: "status has no equivalent (job a)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

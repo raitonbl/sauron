@@ -36,6 +36,7 @@ const (
 	registriesFile = "registries.yaml"
 	limitsFile     = "limits.yaml"
 	noCapFile      = "no-cap.yaml"
+	extraKeysFile  = "extra-keys.yaml"
 )
 
 var defaultRetry = Retry{MaxAttempts: 3, Backoff: 2 * time.Second}
@@ -131,6 +132,7 @@ func configDir(t *testing.T) string {
       file: /opt/nexus.plugin
 `,
 		parametersFile: header + "spec:\n  parameters:\n    version: 1.0\n",
+		extraKeysFile:  header + "spec:\n  timeout: 5m\n  execution:\n    timeout: 5m\n",
 		headerOnlyFile: header,
 		flatFile:       "execution:\n  concurrency: 2\n",
 		oldVersionFile: "apiVersion: sauron.delfimarime.github.io/v1alpha0\nkind: Configuration\nspec: {}\n",
@@ -657,6 +659,22 @@ func TestLoad(t *testing.T) {
 		{name: "a variable of Sauron's own passed to commands", opts: []Option{WithOverrides("execution.commands.environment=SAURON_REPOSITORY_TOKEN")}, wantMsg: `config: invalid: execution.commands.environment "SAURON_REPOSITORY_TOKEN": a SAURON_ variable is never passed to a command`},
 		{name: "a maven server with no settings.xml id", opts: []Option{WithFile(registriesFile), WithOverrides("http.servers.nexus.security.server=")}, wantMsg: `config: invalid: http.servers "nexus": security maven needs server`},
 		{name: "a malformed engine", opts: []Option{WithFile(file), WithOverrides("engines.argo-prod.refParameter=")}, wantMsg: `config: invalid: engine "argo-prod": refParameter is required`},
+		{name: "unknown keys in the file, by their paths", opts: []Option{WithFile(extraKeysFile)}, wantMsg: "config: invalid: unknown keys execution.timeout, timeout"},
+		{name: "an unknown key from the overrides", opts: []Option{WithOverrides("execution.timeout=5m")}, wantMsg: "config: invalid: unknown keys execution.timeout"},
+		{name: "an unknown key of a server, from the overrides", opts: []Option{WithFile(httpFile), WithOverrides("http.servers.nexus.security.realm=r")}, wantMsg: "config: invalid: unknown keys http.servers[nexus].security.realm"},
+		{name: "an unknown key of a plugin, outside its settings", opts: []Option{WithFile(pluginsFile), WithOverrides("plugins.nexus.version=1")}, wantMsg: "config: invalid: unknown keys plugins[nexus].version"},
+		{name: "an engine's unknown key, the engine's own error", opts: []Option{WithFile(file), WithOverrides("engines.argo-prod.timeout=5m")}, wantMsg: `config: invalid: engine "argo-prod": unknown keys timeout`},
+		{name: "a custom type's unknown keyword, the type's own error", opts: []Option{WithFile(typesFile), WithOverrides("types.replicas.multipleof=2")}, wantMsg: `config: invalid: type "replicas": unknown keywords multipleof`},
+		{name: "parameters from the overrides", opts: []Option{WithOverrides("parameters.version=1")}, wantMsg: "config: invalid: parameters belong to a run"},
+		{
+			name: "a variable naming no key is not read: the environment sets only known keys",
+			env:  map[string]string{"SAURON_EXECUTION_TIMEOUT": "5m"},
+			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, 30*time.Minute, cfg.Execution.ScenarioTimeout) },
+		},
+		{
+			name: "the variable prefix, kept for the messages",
+			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, "SAURON", cfg.EnvPrefix) },
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

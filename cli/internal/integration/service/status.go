@@ -9,7 +9,9 @@ import (
 var (
 	ErrUnknownStatus    = errors.New("service: unknown status")
 	errUnknownStartMode = errors.New("service: unknown start mode")
-	ErrUnexpectedStatus = errors.New("service: unexpected status")
+	// ErrUnexpectedStatus has no prefix: the provider or building block that returns it adds
+	// its own.
+	ErrUnexpectedStatus = errors.New("unexpected status")
 )
 
 type Status string

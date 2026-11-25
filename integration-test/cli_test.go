@@ -123,7 +123,7 @@ func TestRunWritesReport(t *testing.T) {
 	assert.Regexp(t, `(?m)^status: finished$`, run)
 	assert.Regexp(t, `(?m)^verdict: failed$`, run)
 	for _, dir := range scenarios {
-		assert.Regexp(t, `(?m)^outcome: (failed|errored)$`, readFile(t, filepath.Join(dir, "overview.yaml")))
+		assert.Regexp(t, `(?m)^outcome: failed$`, readFile(t, filepath.Join(dir, "overview.yaml")))
 		assert.FileExists(t, filepath.Join(dir, "bdd.txt"))
 	}
 	bdd := readFile(t, filepath.Join(scenarios[0], "bdd.txt"))

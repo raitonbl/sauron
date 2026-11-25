@@ -42,8 +42,7 @@ func withSerializedDeliveryDecorator(next service.Monitor) service.Monitor {
 	})
 }
 
-// withSecretMaskingDecorator masks the known secrets in the events' errors; the masked
-// error still wraps the original, so errors.Is and errors.As hold.
+// withSecretMaskingDecorator masks the known secrets in the events' errors.
 func withSecretMaskingDecorator(mask config.SecretMask) monitorDecoratorFunc {
 	return func(next service.Monitor) service.Monitor {
 		return service.MonitorFunc(func(e service.Event) { next.Notify(maskEvent(mask, e)) })
@@ -53,38 +52,18 @@ func withSecretMaskingDecorator(mask config.SecretMask) monitorDecoratorFunc {
 func maskEvent(mask config.SecretMask, e service.Event) service.Event {
 	switch e := e.(type) {
 	case service.StepFinished:
-		e.Err = maskError(mask, e.Err)
+		e.Err = mask.MaskError(e.Err)
 		return e
 	case service.ScenarioFinished:
-		e.Result.Err = maskError(mask, e.Result.Err)
+		e.Result.Err = mask.MaskError(e.Result.Err)
 		return e
 	case service.RunFinished:
-		e.Err = maskError(mask, e.Err)
+		e.Err = mask.MaskError(e.Err)
 		return e
 	default:
 		return e
 	}
 }
-
-func maskError(mask config.SecretMask, err error) error {
-	if err == nil {
-		return nil
-	}
-	text := mask.Mask(err.Error())
-	if text == err.Error() {
-		return err
-	}
-	return &maskedError{text: text, err: err}
-}
-
-type maskedError struct {
-	text string
-	err  error
-}
-
-func (e *maskedError) Error() string { return e.text }
-
-func (e *maskedError) Unwrap() error { return e.err }
 
 // scenarioResultCollector keeps the results of the ScenarioFinished events, for the run's
 // ExecutionResult.

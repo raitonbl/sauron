@@ -1,8 +1,8 @@
 # Sauron
 
-Sauron is a CLI that tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary. The product specification is the claude.ai doc "Sauron: product specification" (https://claude.ai/artifact/UENjj4ZPWKSWyMqBXUKQyJ).
+Sauron is a CLI that tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary. The product specification is the documentation site, https://delfimarime.github.io/sauron, built from [docs/](docs/README.md).
 
-**Status:** `run` binds every scenario's steps to the providers: the GitLab and GitHub providers implement every repository and engine sentence, and the Argo Workflows provider every engine sentence. A step no sentence matches errors its scenario as not implemented.
+**Status:** `run` binds every scenario's steps to the providers: the GitLab and GitHub providers implement every repository and engine sentence, and the Argo Workflows provider every engine sentence but the Git-only ones. A step no sentence matches errors its scenario as not implemented.
 
 The rules the code follows are in [CONSTITUTION.md](CONSTITUTION.md).
 
@@ -12,7 +12,7 @@ A monorepo of three independent Go 1.27 modules. Each has its own README (what i
 
 | Module | README | CONSTITUTION |
 |---|---|---|
-| `cli/` (`github.com/delfimarime/sauron/cli`) | [cli/README.md](cli/README.md): the `sauron` binary: its commands and flags, units of test, configuration, the language, the vocabulary and its document, telemetry, its architecture, `make cli/*` and `cli.yaml` | [cli/CONSTITUTION.md](cli/CONSTITUTION.md): layering and depguard, fx wiring, command and use-case shape, binding sentences, provider rules, the CLI's tests and mocks |
+| `cli/` (`github.com/delfimarime/sauron/cli`) | [cli/README.md](cli/README.md): the `sauron` binary: its commands and flags, units of test, configuration, the language, the vocabulary and its document, telemetry, its architecture, `make cli/*` and `cli.yaml` | [cli/CONSTITUTION.md](cli/CONSTITUTION.md): layering and depguard, configuration, fx wiring, command and use-case shape, binding sentences, provider rules, the CLI's tests and mocks |
 | `plugin-sdk/` (`github.com/delfimarime/sauron/plugin-sdk`) | [plugin-sdk/README.md](plugin-sdk/README.md): for plugin authors: the packages and why, a minimal plugin, the protocol and proto generation, versioning and releases, `make plugin-sdk/*` and `plugin-sdk.yaml` | [plugin-sdk/CONSTITUTION.md](plugin-sdk/CONSTITUTION.md): the SDK's layout, its depguard rules, generated code |
 | `integration-test/` (`github.com/delfimarime/sauron/integration-test`) | [integration-test/README.md](integration-test/README.md): what it checks and how, `testdata/`, running it, `integration-test.yaml` | [integration-test/CONSTITUTION.md](integration-test/CONSTITUTION.md): black box only, test data layout |
 
@@ -40,18 +40,19 @@ How they relate:
 There is no `go.work`: it is git-ignored, so create one locally if your IDE needs it.
 
 - `cli/`, `plugin-sdk/`, `integration-test/`: the modules above.
+- `docs/`: the documentation site (Zola): [docs/README.md](docs/README.md) and [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
 - `Makefile`: delegates to the modules (see [Commands](#commands)).
-- `.github/workflows/`: `ci.yaml` and one workflow per module (see [CI](#ci)).
+- `.github/workflows/`: `ci.yaml`, one workflow per module and `docs.yaml` (see [CI](#ci)).
 
 ## Commands
 
-Run them from the repo root; the root `Makefile` delegates `make <component>/<target>` to `<component>/Makefile` (`cli`, `plugin-sdk`, `integration-test`), e.g. `make cli/build`, `make plugin-sdk/test`, `make integration-test/test`. Each module's README lists its targets.
+Run them from the repo root; the root `Makefile` delegates `make <component>/<target>` to `<component>/Makefile` (`cli`, `plugin-sdk`, `integration-test`, `docs`), e.g. `make cli/build`, `make plugin-sdk/test`, `make integration-test/test`, `make docs/build`. Each module's README lists its targets, and [docs/README.md](docs/README.md#commands) the site's.
 
 ## Glossary
 
 | Term | Meaning |
 |---|---|
-| Feature / Scenario | A Gherkin file (`*.feature`), and one test in it. A feature file is a unit of its own: its scenarios run one after another, and feature files run in parallel. |
+| Feature / Scenario | A Gherkin file (`*.feature`), and one test in it. A feature file is a unit of its own, with its own verdict; scenarios in no group run in parallel, a group's one after another (see [Units of test](cli/README.md#units-of-test)). |
 | Book | A directory of tests: the feature files directly inside it. `run` and `validate` take one path, a feature file or a book. |
 | Step | One sentence of a scenario, with its block (a table or a doc string). The SDK's `step` package holds what a step works with: the value types and the run so far. |
 | Sentence | A step of the closed language, declared as an expression. |
@@ -65,14 +66,14 @@ Run them from the repo root; the root `Makefile` delegates `make <component>/<ta
 | Engine | What runs workflows and is asserted on: jobs, logs, artifacts, status. |
 | CI | An engine that is the repository's own (GitLab CI, GitHub Actions); it reacts to Git events. |
 | GitEngine | The contract of an engine that follows Git events. |
-| Service | An outside system a scenario drives (GitLab, GitHub, Argo Workflows): its contracts in `integration/service`, with their building blocks `lifecycle` and `expect`, and the built-in implementations in `builtin/*` (`gitlab`, `github`, `argo`). A built-in implementation is also called a provider. |
+| Service | An outside system a scenario drives (GitLab, GitHub, Argo Workflows): its contracts in `integration/service`, with their building blocks `lifecycle`, `expect` and `workspace`, and the built-in implementations in `builtin/*` (`gitlab`, `github`, `argo`). A built-in implementation is also called a provider. |
 | Lifecycle | What a service keeps for one scenario: the worktree it edits, the runs it follows and what it must undo (`service/lifecycle`). |
 | Driver | One scenario's repository and engine combined, as the vocabulary binds them; it also cleans up after the scenario. |
 | State | One scenario's shared memory: values, files, the GitRef and the Workflow. Writable only while a step runs. |
 | Scenario file | A file a scenario's steps and plugins share by name (its alias), as its path (`GetFile`/`SetFile`); a built-in step's download is one, and so is a file a plugin makes. It lives in the scenario's folder, inside its feature file's folder, inside the run's, and is removed when the scenario ends. |
-| Toolkit | A scenario's built-in file steps (download, checksum, archives, CI artifacts), built on its Workspace, State and driver (`builtin.Toolkit`). They are not plugins. |
+| Toolkit | A scenario's built-in tool steps (downloads, checksums, archives, CI artifacts, files, packages, images, commands, containers), built on its Workspace, State and driver (`builtin.Toolkit`). They are not plugins. |
 | Workspace | The building block that fetches a scenario's files into its folder: each source once, retried, size-capped (`integration/service/workspace`). |
-| Role | The part of the State a component may touch (`RepositoryState`, `EngineState`, `CIState`). |
+| Role | The part of the State a component may touch (`RepositoryState`, `EngineState`, `CIState`, `FileState`, `ValueState`). |
 | GitRef | What the repository last produced: branch, SHA, event, merge request. |
 | Workflow (run) | The pipeline or workflow execution the engine started or found. |
 | Dynamic value | A `{{ … }}` template in a step, filled from the run context and the State before the method runs. |
@@ -83,6 +84,6 @@ Run them from the repo root; the root `Makefile` delegates `make <component>/<ta
 
 ## CI
 
-`.github/workflows/ci.yaml` filters the changed paths and calls one workflow per module, each described in its module's README: `plugin-sdk.yaml`, `cli.yaml`, `integration-test.yaml`.
+`.github/workflows/ci.yaml` filters the changed paths and calls one workflow per module, each described in its module's README: `plugin-sdk.yaml`, `cli.yaml`, `integration-test.yaml`; and `docs.yaml`, which checks, builds and (from `main`) deploys the site, described in [docs/README.md](docs/README.md#workflow).
 
-A change to `plugin-sdk/` or `.github/` runs all three; a change to `cli/` or `integration-test/` runs `cli.yaml` and then the integration tests, which run on the `linux_amd64` binary `cli.yaml` built and scanned. A documentation-only change (`**/*.md`) runs none of them.
+A change to `plugin-sdk/` or `.github/` runs all three; a change to `cli/` or `integration-test/` runs `cli.yaml` and then the integration tests, which run on the `linux_amd64` binary `cli.yaml` built and scanned. Every change runs `docs.yaml`, because the site's pages link to files anywhere in the tree; a documentation-only change (`**/*.md`) runs none of the other three.

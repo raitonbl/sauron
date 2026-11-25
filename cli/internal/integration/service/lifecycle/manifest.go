@@ -5,9 +5,9 @@ import (
 	"path"
 )
 
-var errNoManifestVersion = errors.New("lifecycle: no version declared in the manifest")
+var errNoManifestVersion = errors.New("no version declared in the manifest")
 
-var errInvalidManifest = errors.New("lifecycle: invalid manifest")
+var errInvalidManifest = errors.New("invalid manifest")
 
 type manifestEditor struct {
 	Name string

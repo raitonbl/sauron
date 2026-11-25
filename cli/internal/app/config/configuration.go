@@ -20,6 +20,8 @@ type Configuration struct {
 	// Parameters belong to one run, never to the configuration file.
 	Parameters map[string]string `mapstructure:"-"`
 	Host       Host              `mapstructure:"-"`
+	// EnvPrefix is the one Load was given, so a message can name a variable it reads.
+	EnvPrefix  string            `mapstructure:"-"`
 	Execution  Execution         `mapstructure:"execution"`
 	Home       string            `mapstructure:"home"`
 	Plugins    map[string]Plugin `mapstructure:"plugins"`

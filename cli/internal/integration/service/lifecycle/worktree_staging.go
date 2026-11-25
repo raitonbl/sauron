@@ -51,7 +51,7 @@ var editors = map[service.Ecosystem]manifestEditor{
 func (w *Worktree) VersionIsStaged(ctx context.Context, eco service.Ecosystem, path, version string) (context.Context, error) {
 	e, ok := editors[eco]
 	if !ok {
-		return ctx, fmt.Errorf("%w: %q", service.ErrUnknownEcosystem, eco)
+		return ctx, w.errorf(service.ErrUnknownEcosystem, "%q", eco)
 	}
 	if path == "" {
 		path = e.Path

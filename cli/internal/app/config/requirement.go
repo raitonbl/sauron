@@ -24,7 +24,7 @@ func (c Configuration) Require(needs ...Requirement) error {
 func Credentials(c Configuration) error {
 	var errs []error
 	if c.Repository.IsSet() && c.Repository.Token == "" {
-		errs = append(errs, errors.New("repository: a token is required: set repository.token, --repository-token or the REPOSITORY_TOKEN environment variable"))
+		errs = append(errs, fmt.Errorf("repository: a token is required: set repository.token, --repository-token or the %s_REPOSITORY_TOKEN environment variable", c.EnvPrefix))
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.HTTP.Servers)) {
 		if err := c.HTTP.Servers[name].Security.credentials(); err != nil {

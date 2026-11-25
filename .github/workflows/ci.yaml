@@ -20,6 +20,7 @@ jobs:
       version-suffix: ${{ steps.version.outputs.suffix }}
       cli: ${{ steps.changes.outputs.cli }}
       plugin-sdk: ${{ steps.changes.outputs.plugin-sdk }}
+      docs: ${{ steps.changes.outputs.docs }}
     steps:
       # A push to a branch with an open pull request stops here: the pull request's run
       # checks the same commit merged into its target. main always runs.
@@ -63,7 +64,8 @@ jobs:
       # builds, so a plugin-sdk change checks all three, and a CLI or integration-test change
       # checks the CLI and then the tests.
       # A file counts when it matches a pattern and no negated one, so documentation
-      # (**/*.md) checks nothing.
+      # (**/*.md) checks no component. The site is the exception: its pages link to files
+      # anywhere in the tree (the READMEs, the code, the tests), so every change checks it.
       - id: changes
         if: steps.covered.outputs.run == 'true'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -80,6 +82,8 @@ jobs:
               - 'integration-test/**'
               - '.github/**'
               - '!**/*.md'
+            docs:
+              - '**'
 
   # Each component's concurrency group holds one run per branch: a newer push cancels the
   # older run, except on main, where every run has its own group and finishes.
@@ -112,3 +116,20 @@ jobs:
     with:
       version-suffix: ${{ needs.guard.outputs.version-suffix }}
       binary-artifact: cli-binary-linux_amd64
+
+  # Publishes to GitHub Pages from main only; elsewhere it checks and builds. On main, runs
+  # share one group and are never cancelled once started: a newer push waits, replacing any
+  # run still waiting, so the last deploy is always the newest commit's.
+  docs:
+    needs: guard
+    if: needs.guard.outputs.run == 'true' && needs.guard.outputs.docs == 'true'
+    concurrency:
+      group: ci-docs-${{ github.head_ref || github.ref_name }}
+      cancel-in-progress: ${{ github.ref_name != 'main' }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/docs.yaml
+    with:
+      deploy: ${{ github.ref_name == 'main' }}

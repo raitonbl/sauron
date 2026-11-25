@@ -20,7 +20,7 @@ type Run struct {
 
 func (r Run) state() (service.Status, error) {
 	if r.StatusErr != nil {
-		return "", fmt.Errorf("expect: workflow: %w", r.StatusErr)
+		return "", r.StatusErr
 	}
 	return r.Status, nil
 }
@@ -49,7 +49,7 @@ type Job struct {
 
 func (j Job) state() (service.Status, error) {
 	if j.StatusErr != nil {
-		return "", fmt.Errorf("job %s: %w", j.Name, j.StatusErr)
+		return "", fmt.Errorf("%w (job %s)", j.StatusErr, j.Name)
 	}
 	return j.Status, nil
 }

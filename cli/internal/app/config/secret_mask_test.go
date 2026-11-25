@@ -1,9 +1,12 @@
 package config
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSecretMask(t *testing.T) {
@@ -84,4 +87,47 @@ func TestSecretMask(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestSecretMaskMaskError(t *testing.T) {
+	errSentinel := errors.New("refused")
+	tests := []struct {
+		name    string
+		err     error
+		wantErr error
+		wantMsg string
+	}{
+		{name: "no error", err: nil, wantErr: nil},
+		{name: "an error with no secret", err: fmt.Errorf("gitlab: %w", errSentinel), wantErr: errSentinel, wantMsg: "gitlab: refused"},
+		{name: "an error with a secret still wraps it", err: fmt.Errorf("gitlab: token glpat-repository: %w", errSentinel), wantErr: errSentinel, wantMsg: "gitlab: token ***: refused"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			mask := NewSecretMask(Configuration{Repository: Repository{Token: "glpat-repository"}})
+
+			// Act
+			err := mask.MaskError(tt.err)
+
+			// Assert
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.EqualError(t, err, tt.wantMsg)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
+}
+
+func TestSecretMaskMaskErrorKeepsAnUnchangedError(t *testing.T) {
+	// Arrange
+	err := errors.New("gitlab: refused")
+	mask := NewSecretMask(Configuration{Repository: Repository{Token: "glpat-repository"}})
+
+	// Act
+	got := mask.MaskError(err)
+
+	// Assert
+	assert.Same(t, err, got)
 }

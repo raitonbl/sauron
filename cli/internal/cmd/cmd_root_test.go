@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -175,6 +176,60 @@ func TestNewWithDrainOutsideARun(t *testing.T) {
 				assert.ErrorIs(t, err, tt.wantErr)
 				assert.EqualError(t, err, tt.wantMsg)
 			})
+		})
+	}
+}
+
+// TestNewMasksSecrets fails each command that loads the configuration on a directory named
+// after the configured token.
+func TestNewMasksSecrets(t *testing.T) {
+	const token = "s3cr3t-token"
+	tests := []struct {
+		name    string
+		args    func(cfg, secretDir string) []string
+		wantErr error
+		wantMsg string
+	}{
+		{
+			name: "run",
+			args: func(cfg, secretDir string) []string {
+				return []string{"run", "--config", cfg, secretDir + "/a.feature", secretDir + "/report"}
+			},
+			wantErr: fs.ErrNotExist,
+			wantMsg: "run: execution: discovery: stat ***/a.feature: no such file or directory",
+		},
+		{
+			name: "validate",
+			args: func(cfg, secretDir string) []string {
+				return []string{"validate", "--config", cfg, secretDir + "/a.feature"}
+			},
+			wantErr: fs.ErrNotExist,
+			wantMsg: "validate: discovery: stat ***/a.feature: no such file or directory",
+		},
+		{
+			name: "vocabulary",
+			args: func(cfg, secretDir string) []string {
+				return []string{"vocabulary", "--config", cfg, "--format", "json", secretDir + "/v.json"}
+			},
+			wantErr: fs.ErrNotExist,
+			wantMsg: "write ***/v.json: open ***/v.json: no such file or directory",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			t.Setenv("SAURON_REPOSITORY_TOKEN", token)
+			cfg := writeConfig(t, specTokenless)
+			t.Chdir(filepath.Dir(cfg))
+			root := New(build.Name, build.Version, build.Hash)
+
+			// Act
+			r := executeWithErr(t, root, tt.args(filepath.Base(cfg), token)...)
+
+			// Assert
+			require.ErrorIs(t, r.err, tt.wantErr)
+			assert.EqualError(t, r.err, tt.wantMsg)
+			assert.Equal(t, "Error: "+tt.wantMsg+"\n", r.errOut)
 		})
 	}
 }

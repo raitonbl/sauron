@@ -44,3 +44,25 @@ func (m SecretMask) Mask(text string) string {
 	}
 	return m.replacer.Replace(text)
 }
+
+// MaskError returns err itself when it holds no secret; the masked error still wraps err,
+// so errors.Is and errors.As hold.
+func (m SecretMask) MaskError(err error) error {
+	if err == nil {
+		return nil
+	}
+	text := m.Mask(err.Error())
+	if text == err.Error() {
+		return err
+	}
+	return &maskedError{text: text, err: err}
+}
+
+type maskedError struct {
+	text string
+	err  error
+}
+
+func (e *maskedError) Error() string { return e.text }
+
+func (e *maskedError) Unwrap() error { return e.err }

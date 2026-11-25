@@ -174,7 +174,7 @@ func TestNewRunCmdConfiguration(t *testing.T) {
 		args    []string
 		wantMsg string
 	}{
-		{name: "no repository token", args: []string{"--config", noToken, w.book, unused}, wantMsg: "config: invalid: repository: a token is required: set repository.token, --repository-token or the REPOSITORY_TOKEN environment variable"},
+		{name: "no repository token", args: []string{"--config", noToken, w.book, unused}, wantMsg: "config: invalid: repository: a token is required: set repository.token, --repository-token or the SAURON_REPOSITORY_TOKEN environment variable"},
 		{name: "a bad override", args: []string{"--set", "no-equals", w.book, unused}, wantMsg: `config: override "no-equals" is not key=value`},
 		{name: "a malformed configuration", args: []string{"--repository-kind", "bitbucket", w.book, unused}, wantMsg: `config: invalid: repository: kind "bitbucket" is not gitlab or github`},
 	}

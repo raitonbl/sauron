@@ -18,6 +18,7 @@ depguard enforces these in `cli`:
 - **`builtin/**`** never imports the integration root or `plugin`, and, outside its tests, never imports `runtime`.
 - **The built-in tools and the providers never see each other.** The tools (`builtin/http`, `builtin/checksum`, `builtin/archive/**`, `builtin/maven`, `builtin/npm`, `builtin/image`, `builtin/process`, `builtin/container`) never import a provider (`builtin/github`, `gitlab`, `argo`), nor a provider a tool: they meet only in `builtin/toolkit.go`, the providers through `service.ArtifactSource`.
 - **`github.com/mholt/archives`**, and the decoders it is configured with (`github.com/klauspost/compress`, `github.com/mikelolasagasti/xz`, `github.com/ulikunitz/xz`), are imported only by `builtin/archive/codecs`: every call to them stays behind its `Codec`s.
+- **`os/exec`** is imported only by `builtin/process` and the plugin launcher (`plugin/launcher.go`): every scenario's program starts through its `Runner`.
 - **`github.com/google/go-containerregistry`** is imported only by `builtin/image`: every call to it stays behind its `Reader`.
 - **`github.com/failsafe-go/failsafe-go`** is confined to where it is used: `retrypolicy` and the root package only in `integration/service/workspace` (the one retry helper, which the toolkit's registry retries and the downloads call).
 - **`plugin/**`** never imports `service` or `builtin`: extensions are not providers.

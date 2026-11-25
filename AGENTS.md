@@ -9,6 +9,7 @@ Sauron: a Go multi-module repository that runs Gherkin scenarios against CI engi
 | `cli/` | the `sauron` binary | [cli/README.md](cli/README.md), [cli/CONSTITUTION.md](cli/CONSTITUTION.md) |
 | `plugin-sdk/` | the SDK for plugin authors | [plugin-sdk/README.md](plugin-sdk/README.md), [plugin-sdk/CONSTITUTION.md](plugin-sdk/CONSTITUTION.md) |
 | `integration-test/` | black-box tests of the binary | [integration-test/README.md](integration-test/README.md), [integration-test/CONSTITUTION.md](integration-test/CONSTITUTION.md) |
+| `docs/` | the documentation site (Zola), the product specification | [docs/README.md](docs/README.md), [docs/CONSTITUTION.md](docs/CONSTITUTION.md) |
 
 [README.md](README.md) covers the whole repository: status, how the modules relate, layout, CI routing and the glossary.
 
@@ -35,5 +36,5 @@ The user's skills and agents under `~/.claude/` apply. This is a personal projec
 </important>
 
 <important if="you need the product specification">
-The specification is a claude.ai doc, linked from [README.md](README.md). Read it with the docs tools, never with a web fetch.
+The specification is being written as the documentation site under `docs/content/`; [docs/README.md](docs/README.md) says where each kind of page lives. Its requirements are reverse-engineered (`reviewed = false`) until they are reconciled with the original specification, the claude.ai doc "Sauron: product specification" (https://claude.ai/artifact/UENjj4ZPWKSWyMqBXUKQyJ), which seeds them. Read that doc with the docs tools, never with a web fetch.
 </important>

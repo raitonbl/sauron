@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
@@ -96,9 +97,11 @@ func New[ID comparable](prefix string, locator Locator[ID], src Source[ID], fold
 	return x
 }
 
+// wrap adds the provider's prefix, unless err carries it already, as the errors of the
+// provider's Source and of the Locator do.
 func (x Expectations[ID]) wrap(err error) error {
-	if err == nil {
-		return nil
+	if err == nil || strings.HasPrefix(err.Error(), x.prefix+": ") {
+		return err
 	}
 	return fmt.Errorf("%s: %w", x.prefix, err)
 }
@@ -134,7 +137,7 @@ func (x Expectations[ID]) WorkflowStatusShouldBe(ctx context.Context, want servi
 		}
 		done, err := service.Reached(got, want)
 		if err != nil {
-			return fmt.Errorf("expect: workflow: %w", err)
+			return fmt.Errorf("workflow: %w", err)
 		}
 		if !done {
 			return watch.NotYet("the workflow is " + string(got))
@@ -168,7 +171,7 @@ func (x Expectations[ID]) awaitFinished(ctx context.Context, c func(ID, Run) err
 		}
 		done, err := service.Finished(st)
 		if err != nil {
-			return fmt.Errorf("expect: workflow: %w", err)
+			return fmt.Errorf("workflow: %w", err)
 		}
 		if !done {
 			return watch.NotYet("the workflow is " + string(st))

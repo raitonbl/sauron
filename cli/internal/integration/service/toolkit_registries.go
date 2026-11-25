@@ -56,7 +56,8 @@ type Images interface {
 	ImageDigestIsSaved(ctx context.Context, image, key string) (context.Context, error)
 }
 
-var ErrUnknownEcosystem = errors.New("service: unknown ecosystem")
+// ErrUnknownEcosystem has no prefix: whoever returns it adds its own.
+var ErrUnknownEcosystem = errors.New("unknown ecosystem")
 
 // PackageEcosystem is a registry a package can be looked up in.
 type PackageEcosystem string
@@ -70,7 +71,7 @@ var PackageEcosystems = []PackageEcosystem{PackageEcosystemMaven, PackageEcosyst
 
 func (e *PackageEcosystem) UnmarshalText(text []byte) error {
 	if !slices.Contains(PackageEcosystems, PackageEcosystem(text)) {
-		return fmt.Errorf("%w: %q", ErrUnknownEcosystem, text)
+		return fmt.Errorf("service: %w: %q", ErrUnknownEcosystem, text)
 	}
 	*e = PackageEcosystem(text)
 	return nil

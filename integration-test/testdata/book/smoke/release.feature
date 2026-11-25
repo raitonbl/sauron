@@ -2,7 +2,6 @@ Feature: Release
 
   Scenario: Release publishes the version from the commit
     Given the project "{{ .Parameters.project }}"
-    And the workflow engine "gitlab-ci"
     And a new branch matching "release/*" based on "main"
     And the npm package version is staged as "{{ .Parameters.version }}"
     When a commit is pushed

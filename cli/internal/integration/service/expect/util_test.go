@@ -17,6 +17,7 @@ var (
 	errBoom         = errors.New("boom")
 	errNoProject    = errors.New("acme: no project")
 	errNoEquivalent = errors.New("status has no equivalent")
+	errOwned        = errors.New("acme: status has no equivalent")
 )
 
 // inBubble runs f on a fake clock, with a ctx that ends after a minute, so watches
