@@ -13,17 +13,10 @@ priority = "unset"
 status = "verified"
 verified_by = [
   "cli/internal/service/execution/report_directories_test.go: TestScenarioDirectories",
+  "cli/internal/service/execution/report_directories_test.go: TestSlug",
   "integration-test/cli_test.go: TestRunWritesReport",
 ]
-origin = "reverse-engineered"
-reviewed = false
 +++
-
-## Rationale
-
-{% <callout kind="inferred"> %}
-The repository states the layout, not its reason. The likely one: scenarios run in parallel, and a folder each keeps one scenario's steps, logs and traces together.
-{% </callout> %}
 
 ## Acceptance
 
@@ -32,7 +25,7 @@ The repository states the layout, not its reason. The likely one: scenarios run 
 
 ## Verification
 
-`TestScenarioDirectories` checks every planned scenario's folder, the numbered ones included. `TestRunWritesReport` runs the built binary on a book and finds each scenario's folder.
+`TestScenarioDirectories` checks every planned scenario's folder, the numbered ones included. `TestSlug` checks how a scenario's name becomes its folder's name. `TestRunWritesReport` runs the built binary on a book and finds each scenario's folder.
 
 {% <deep title="Source"> %}
 The layout and the naming rules are in the CLI README, under [Units of test](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#units-of-test) and [Report directory](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#report-directory).

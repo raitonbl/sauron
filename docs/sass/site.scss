@@ -1,43 +1,29 @@
-// Additions to Book's book.scss, for the site's own templates and shortcodes.
-
-$ink: #364149;
-$muted: #5f6b73;
-$line: #e2e5e8;
-$panel: #f6f7f8;
-$ok: #1f6f3a;
-$wait: #8a5300;
-$stop: #a12a2a;
-$off: #5f6b73;
-$info: #1d5c96;
-
-.lead {
-  font-size: 1.25em;
-  line-height: 1.5;
-  color: $ink;
-}
+// Additions to Tanuki's styles for the site's own templates and components. Colours come only from
+// Tanuki's --color-* custom properties, so both its light and dark themes apply.
 
 .chips {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4em;
   margin: 0 0 0.85em;
-  font-size: 0.8em;
+  font-size: var(--text-xs);
 }
 
 .chip,
 .badge {
   display: inline-block;
   padding: 0.05em 0.6em;
-  border: 1px solid $line;
+  border: 1px solid var(--color-border-muted);
   border-radius: 1em;
-  color: $ink;
-  background: $panel;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-surface);
   white-space: nowrap;
 }
 
 .chip--id {
-  font-family: "Source Code Pro", Consolas, "Ubuntu Mono", Menlo, monospace;
-  font-weight: bold;
+  font-family: var(--font-mono);
+  font-weight: var(--font-semibold);
+  color: var(--color-text);
 }
 
 .chip--level {
@@ -46,43 +32,37 @@ $info: #1d5c96;
 
 // A status is always its word plus a colour.
 .badge {
-  font-weight: bold;
-  background: #fff;
+  font-weight: var(--font-semibold);
+  background: transparent;
 }
 
-.badge--implemented, .badge--verified, .badge--delivered, .badge--accepted, .badge--mitigated {
-  color: $ok;
-  border-color: $ok;
+.badge--implemented, .badge--verified, .badge--accepted, .badge--mitigated {
+  color: var(--color-success);
+  border-color: var(--color-success);
 }
 
-.badge--proposed, .badge--planned, .badge--partial, .badge--partially-mitigated, .badge--unreviewed {
-  color: $wait;
-  border-color: $wait;
+.badge--partial, .badge--partially-mitigated {
+  color: var(--color-warning);
+  border-color: var(--color-warning);
 }
 
 .badge--accepted-gap {
-  color: $stop;
-  border-color: $stop;
+  color: var(--color-error);
+  border-color: var(--color-error);
 }
 
-.badge--withdrawn, .badge--deprecated, .badge--superseded {
-  color: $off;
-  border-color: $off;
-}
-
-.tour {
-  color: $muted;
-  font-size: 0.85em;
-  margin-bottom: 0.4em;
+.badge--deprecated, .badge--superseded {
+  color: var(--color-text-muted);
+  border-color: var(--color-text-muted);
 }
 
 .related {
   margin: 0 0 1.5em;
   padding: 0.6em 1em;
-  border: 1px solid $line;
-  border-radius: 4px;
-  background: $panel;
-  font-size: 0.9em;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg-surface);
+  font-size: var(--text-sm);
 
   dl {
     display: grid;
@@ -92,7 +72,8 @@ $info: #1d5c96;
   }
 
   dt {
-    font-weight: bold;
+    font-weight: var(--font-semibold);
+    color: var(--color-text);
   }
 
   dd {
@@ -113,90 +94,76 @@ $info: #1d5c96;
 .callout {
   margin: 0 0 1em;
   padding: 0.6em 1em;
-  border-left: 4px solid $info;
-  background: $panel;
+  border-left: 4px solid var(--color-info);
+  background: var(--color-bg-surface);
 
   &__label {
-    font-weight: bold;
-    color: $info;
+    font-weight: var(--font-semibold);
+    color: var(--color-info);
   }
 }
 
 .callout--warning {
-  border-left-color: $wait;
+  border-left-color: var(--color-warning);
 
   .callout__label {
-    color: $wait;
+    color: var(--color-warning);
   }
 }
 
 .callout--security {
-  border-left-color: $stop;
+  border-left-color: var(--color-error);
 
   .callout__label {
-    color: $stop;
-  }
-}
-
-.callout--decision {
-  border-left-color: $ok;
-
-  .callout__label {
-    color: $ok;
-  }
-}
-
-.callout--inferred {
-  border-left-style: dashed;
-  border-left-color: $off;
-
-  .callout__label {
-    color: $off;
+    color: var(--color-error);
   }
 }
 
 .takeaways {
   margin: 0 0 1.5em;
   padding: 0.6em 1em;
-  border-top: 2px solid $ink;
-  border-bottom: 1px solid $line;
+  border-top: 2px solid var(--color-accent);
+  border-bottom: 1px solid var(--color-border);
 
   &__label {
-    font-weight: bold;
+    font-weight: var(--font-semibold);
   }
 }
 
 .deep {
   margin: 0 0 1em;
   padding: 0.4em 1em;
-  border: 1px solid $line;
-  border-radius: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
 
   summary {
     cursor: pointer;
-    font-weight: bold;
+    font-weight: var(--font-semibold);
   }
 }
 
+// The SVGs are drawn for a light background, so they sit on a white panel in both themes.
 .diagram {
   margin: 0 0 1.5em;
 
+  &__image {
+    padding: 1em;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: #fff;
+  }
+
   &__image svg {
+    display: block;
     max-width: 100%;
     height: auto;
+    margin: 0 auto;
   }
 
   figcaption {
-    font-size: 0.85em;
+    margin-top: 0.4em;
+    font-size: var(--text-sm);
   }
-}
-
-.banner {
-  padding: 0.6em 1em;
-  border: 1px solid $wait;
-  border-radius: 4px;
-  color: $wait;
-  background: #fff8ec;
 }
 
 .table-scroll {
@@ -204,10 +171,10 @@ $info: #1d5c96;
   margin-bottom: 1.5em;
 }
 
-.page__content table.records,
-.page__content table.elements {
+table.records,
+table.elements {
   margin: 0;
-  font-size: 0.85em;
+  font-size: var(--text-sm);
 
   td, th {
     padding: 4px 8px;
@@ -216,35 +183,40 @@ $info: #1d5c96;
   }
 }
 
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(16em, 1fr));
-  gap: 1em;
-  margin: 0 0 1.5em;
-  padding: 0;
-  list-style: none;
+// A sidebar heading is a <span>, not a link (V2): drop the hover Tanuki gives its linked heading.
+span.toc__section-title,
+span.toc__section-title:hover {
+  color: var(--color-text-muted);
+  background: none;
+  cursor: default;
+}
 
-  li {
-    padding: 0.6em 1em;
-    border: 1px solid $line;
-    border-radius: 4px;
+// The sidebar's subsections: a <details> instead of Tanuki's height-clipped .toc__collapsible.
+.toc__group {
+  > summary {
+    cursor: pointer;
+    list-style: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &::before {
+      content: "▸";
+      color: var(--color-text-muted);
+      transition: transform 0.15s ease;
+    }
   }
 
-  a {
-    font-weight: bold;
-  }
-
-  p {
-    margin: 0.3em 0 0;
-    font-size: 0.85em;
-    color: $muted;
+  &[open] > summary::before {
+    transform: rotate(90deg);
   }
 }
 
 .doc__footer {
   margin-top: 3em;
   padding-top: 0.6em;
-  border-top: 1px solid $line;
-  color: $muted;
-  font-size: 0.8em;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
 }

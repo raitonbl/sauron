@@ -10,8 +10,8 @@ import (
 // would hide more than it protects.
 const minSecretLength = 6
 
-// SecretMask replaces the configuration's credentials in a text with "***". Its zero value
-// masks nothing.
+// SecretMask replaces the configuration's credentials and the strings of its plugin settings in a
+// text with "***". Its zero value masks nothing.
 type SecretMask struct {
 	replacer *strings.Replacer
 }
@@ -23,6 +23,9 @@ func NewSecretMask(cfg Configuration) SecretMask {
 	}
 	for _, s := range cfg.HTTP.Servers {
 		secrets = append(secrets, s.Security.Password, s.Security.Token, s.Security.Value)
+	}
+	for _, p := range cfg.Plugins {
+		secrets = appendStrings(secrets, p.Settings)
 	}
 	secrets = slices.DeleteFunc(secrets, func(s string) bool { return len(s) < minSecretLength })
 	if len(secrets) == 0 {
@@ -36,6 +39,22 @@ func NewSecretMask(cfg Configuration) SecretMask {
 		pairs = append(pairs, s, "***")
 	}
 	return SecretMask{replacer: strings.NewReplacer(pairs...)}
+}
+
+func appendStrings(to []string, value any) []string {
+	switch v := value.(type) {
+	case string:
+		to = append(to, v)
+	case map[string]any:
+		for _, e := range v {
+			to = appendStrings(to, e)
+		}
+	case []any:
+		for _, e := range v {
+			to = appendStrings(to, e)
+		}
+	}
+	return to
 }
 
 func (m SecretMask) Mask(text string) string {

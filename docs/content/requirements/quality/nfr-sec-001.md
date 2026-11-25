@@ -20,15 +20,7 @@ verified_by = [
   "cli/internal/app/telemetry/logging_trace_file_core_test.go: TestTraceFileLogCore",
   "cli/internal/app/telemetry/tracing_secret_masking_client_test.go: TestSecretMaskingTraceClient",
 ]
-origin = "reverse-engineered"
-reviewed = false
 +++
-
-## Rationale
-
-{% <callout kind="inferred"> %}
-No source gives the reason. The likely one: a report, a CI log and a trace collector are read by people and systems that were never given the credentials.
-{% </callout> %}
 
 ## Acceptance
 

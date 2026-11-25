@@ -45,6 +45,27 @@ func TestSecretMask(t *testing.T) {
 			want: "***, ***, ***",
 		},
 		{
+			name: "a plugin's settings, nested in maps and lists",
+			cfg: Configuration{Plugins: map[string]Plugin{"vault": {Settings: map[string]any{
+				"token": "vault-token",
+				"auth":  map[string]any{"password": "vault-pass", "keys": []any{"key-one", 42, true}},
+			}}}},
+			text: "vault-token, vault-pass, key-one",
+			want: "***, ***, ***",
+		},
+		{
+			name: "a plugin's setting that is not a string is not masked, however long",
+			cfg:  Configuration{Plugins: map[string]Plugin{"vault": {Settings: map[string]any{"pin": 20241125, "ratio": 1234.5678}}}},
+			text: "pin 20241125 ratio 1234.5678",
+			want: "pin 20241125 ratio 1234.5678",
+		},
+		{
+			name: "a plugin's setting under six characters is not masked",
+			cfg:  Configuration{Plugins: map[string]Plugin{"vault": {Settings: map[string]any{"region": "eu-1"}}}},
+			text: "region eu-1",
+			want: "region eu-1",
+		},
+		{
 			name: "every occurrence",
 			cfg:  Configuration{Repository: Repository{Token: "abcdef"}},
 			text: "abcdef and abcdef again",

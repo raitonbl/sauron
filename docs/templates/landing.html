@@ -1,20 +1,25 @@
-{% extends "index.html" %}
+{% extends "base.html" %}
+
+{# base.html appends " | " and config.title to this block, so the block must not repeat it #}
+{% block title %}Documentation{% endblock title %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ get_url(path='site.css') | safe }}">
+{% endblock head %}
+
+{% block body_class %}landing{% endblock body_class %}
+
+{% block sidebar %}{% include "partials/sidebar.html" %}{% endblock sidebar %}
 
 {% block content %}
-<article class="landing">
-    <header class="doc__header">
-        <h1>{{ section.title }}</h1>
-        {% if section.description %}<p class="lead">{{ section.description }}</p>{% endif %}
+<article class="article doc doc--landing" aria-labelledby="article-title">
+    <header class="article__header article__header--docs">
+        <h1 id="article-title">{{ section.title }}</h1>
+        {% if section.description %}<p class="article__description">{{ section.description }}</p>{% endif %}
     </header>
-    {{ section.content | safe }}
-    {{ <records section={section} /> }}
+    <div class="article__content">
+        {{ section.content | safe }}
+    </div>
     <footer class="doc__footer">Sauron {{ config.extra.product_version }}</footer>
 </article>
 {% endblock content %}
-
-{% block next_link %}
-{% if section.subsections %}
-{% set next = get_section(path=section.subsections | first) %}
-<a class="next" href="{{ next.permalink | safe }}" aria-label="Next: {{ next.title }}" title="{{ next.title }}">›</a>
-{% endif %}
-{% endblock next_link %}

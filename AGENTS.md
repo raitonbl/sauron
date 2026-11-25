@@ -36,5 +36,5 @@ The user's skills and agents under `~/.claude/` apply. This is a personal projec
 </important>
 
 <important if="you need the product specification">
-The specification is being written as the documentation site under `docs/content/`; [docs/README.md](docs/README.md) says where each kind of page lives. Its requirements are reverse-engineered (`reviewed = false`) until they are reconciled with the original specification, the claude.ai doc "Sauron: product specification" (https://claude.ai/artifact/UENjj4ZPWKSWyMqBXUKQyJ), which seeds them. Read that doc with the docs tools, never with a web fetch.
+The specification is the documentation site under `docs/content/`: [docs/README.md](docs/README.md) says where each kind of page lives, and [docs/CONSTITUTION.md](docs/CONSTITUTION.md) how a page is written. It is the only specification.
 </important>

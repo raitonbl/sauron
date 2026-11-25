@@ -23,7 +23,7 @@ build:
 
 serve:
 	$(call require,zola,$(ZOLA_VERSION),$(ZOLA) --version)
-	$(ZOLA) serve
+	$(ZOLA) serve --drafts
 
 check:
 	$(call require,zola,$(ZOLA_VERSION),$(ZOLA) --version)

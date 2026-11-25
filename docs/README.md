@@ -1,17 +1,17 @@
 # Sauron documentation site
 
-`docs/` is a [Zola](https://www.getzola.org/) website and Sauron's product specification: its requirements, features, C4 architecture, decisions, threat model, and how to use and extend it, told as one story for seven audiences. Its address is <https://delfimarime.github.io/sauron>, where the `deploy` job publishes it from `main` once GitHub Pages is enabled in the repository settings (source: GitHub Actions); until then that address serves nothing. The rules every page follows are in [CONSTITUTION.md](CONSTITUTION.md); the vocabulary the pages use is the root README's [Glossary](../README.md#glossary).
+`docs/` is a [Zola](https://www.getzola.org/) website and release 1 of Sauron's documentation: what Sauron is, what it must do, what it offers, how it is built and why, how it is secured, and how to use and extend it, for seven audiences. Its address is <https://delfimarime.github.io/sauron>, where the `deploy` job publishes it from `main` once GitHub Pages is enabled in the repository settings (source: GitHub Actions); until then that address serves nothing. The rules every page follows are in [CONSTITUTION.md](CONSTITUTION.md); the vocabulary the pages use is the root README's [Glossary](../README.md#glossary).
 
 ## Layout
 
 ```
 docs/
-├── config.toml           base_url, taxonomies, search, link checker, [extra] repository and product_version
+├── config.toml           base_url, theme, taxonomies, search, link checker, [extra] mode, github and product_version
 ├── Makefile              the docs/* targets (see Commands)
-├── themes/book/          the Book theme, vendored with its LICENSE and one patched line (see Pinned versions)
-├── templates/            overrides of Book: index.html (the shell), landing.html, page.html, section.html;
+├── themes/tanuki/        the Tanuki theme, vendored unmodified (see The theme)
+├── templates/            base.html and partials/sidebar.html (shadow Tanuki's), page.html, landing.html;
 │                         Tera components: macros.html (the templates'), shortcodes/{ref,deep,callout,takeaways,diagram}.html (content's)
-├── sass/site.scss        additions to Book's styles
+├── sass/site.scss        additions to Tanuki's styles
 ├── content/              the pages (see Content)
 ├── diagrams/             model.puml, style.puml and one <view>.puml per diagram
 ├── static/diagrams/      the rendered SVGs, committed
@@ -26,89 +26,114 @@ Generated and git-ignored: `public/` (the built site), `static/vocabulary/` (the
 Run them from the repo root (see the root README's [Commands](../README.md#commands)).
 
 ```sh
-make docs/build        # the site into docs/public/
-make docs/serve        # the site on a local server, rebuilt on each change
-make docs/check        # check_test.py, then check.py (rules R1 to R11), then zola check
+make docs/build        # the site into docs/public/, drafts left out
+make docs/serve        # the site on a local server with the drafts, rebuilt on each change
+make docs/check        # check_test.py, then check.py, then zola check
 make docs/diagrams     # every view in diagrams/ to static/diagrams/<view>.svg (needs Docker)
 make docs/vocabulary   # builds the CLI, then the four vocabulary pages and documents
 ```
 
 `build`, `serve` and `check` refuse any Zola but the pinned one. `ZOLA` names the binary when the pinned one is not `zola` on the `PATH`: `make docs/build ZOLA=/path/to/zola-0.23.6`.
 
-`python3 docs/scripts/check.py` takes `--only R4,R7` (those rules only), `--list-ids` (every defined ID, one per line) and `--complete` (adds R2's clause that each ID scheme is numbered from 1 without a gap, which `make docs/check` leaves out while the catalogues are being written). The checker's tests run alone from `docs/`: `python3 -m unittest scripts/check_test.py`.
+`python3 docs/scripts/check.py` runs rules R1 to R14 and takes `--only R5,R6` (those rules only), `--list-ids` (every defined ID, one per line) and `--complete` (adds R4: every functional requirement is linked from a feature, every quality requirement from a feature, control or ADR; `make docs/check` runs without it). R4 runs only with `--complete`, so its rules are named as `--complete --only R4,R7`. The checker's tests run alone from `docs/`: `python3 -m unittest scripts/check_test.py`.
 
 ## Pinned versions
 
 | Tool | Pin | Used by |
 |---|---|---|
 | Zola | `0.23.6` (`ZOLA_VERSION` in `docs/Makefile`, and `zola@…` in the `check` and `build` jobs of `.github/workflows/docs.yaml`) | `build`, `serve`, `check` |
-| Book theme | `getzola/book` at `4d4c44d8fe36b6ed66844981b774a65260acb960`, vendored in `themes/book/` with one patched line: in `templates/index.html` line 66, `subsection.pages \| filter(attribute="path", value=current_path)` is `[p for p in subsection.pages if p.path == current_path]`, because Zola 0.23's Tera 2 has no `filter` filter and Book at that commit does not compile without the change | every page |
+| Tanuki theme | `raskell-io/tanuki` at `ef090fa62d255fb0c12d407a84ebecc85d7a2793` (MIT, `min_version = "0.23.0"`), in `themes/tanuki/` | every page |
 | PlantUML | `plantuml/plantuml:1.2026.10@sha256:2cf2f097652701319e29b9e6a809e68d4ddb06fbeeb696705c097da8fa6d0507` (`PLANTUML_IMAGE` in `docs/Makefile`) | `diagrams`: one image renders the same bytes on every machine |
 | C4-PlantUML | `2.14.0`, the standard library bundled in that image (each view's `!include <C4/…>`) | every view |
 | Python | 3.11 or later, standard library only (`tomllib`) | `check` |
 
 The actions in `.github/workflows/docs.yaml` are pinned by SHA there.
 
+## The theme
+
+`themes/tanuki/` holds five paths of Tanuki at the pinned commit, unmodified: `LICENSE`, `theme.toml`, `templates/`, `sass/` and `static/`. Nothing else of that repository is copied. `config.toml` sets `mode = "docs"`.
+
+| File in `templates/` | What it does |
+|---|---|
+| `base.html` | Tanuki's `base.html` at the pinned commit without its two JSON-LD blocks, which name another site as the publisher of every page |
+| `partials/sidebar.html` | Shadows Tanuki's partial with the navigation below, keeping its markup and class names so Tanuki's `navigation.js` still works |
+| `page.html` | Extends Tanuki's `page.html`: `block head` links `site.css`; `block content` prints the title, chips, lead, related box and body, a view's element table, and a catalogue page's table |
+| `landing.html` | The landing page (`content/_index.md`): title, lead and body |
+
+`base.html` and `partials/sidebar.html` are derived from Tanuki's files of the same name at the pinned commit; an upgrade of the theme re-derives both from the new commit. Kept as Tanuki ships them: the on-page table of contents, prev/next within a section, search (`search_index.en.js`, elasticlunr), the light and dark themes and their toggle, and the Geist fonts served from the site.
+
+**Navigation.** The sidebar lists the root pages as links, then each section as a heading that is not a link, with its pages and its subsections as collapsible groups, open when they hold the current page. A record's entry is its ID and title. A section or subsection with no published page is left out. Pages are in `weight` order; every section sorts its pages by weight (`sort_by = "weight"`), so prev/next follows weight too.
+
+**Sections render no page.** A section `_index.md` below the root has exactly these keys and no body:
+
+```toml
++++
+title = "Architecture"
+weight = 3
+sort_by = "weight"
+render = false                           # Zola writes no page for the section, and the sitemap omits it
+redirect_to = "architecture/context/"    # the section's first page; keeps the section out of the search index
++++
+```
+
 ## Content
+
+The release-1 layout. A file exists once its page is written.
 
 ```
 content/
-├── _index.md        the landing page
-├── paths/           one reading path per audience
-├── story/           the eight-step tour, 01 to 08
-├── product/         vision, problem, personas, scope, concepts
-├── requirements/    functional/req-f-NNN.md, quality/nfr-<q>-NNN.md
-├── features/        feat-NN.md
-├── architecture/    context.md, containers.md, crosscutting.md, components/, runtime/
-├── decisions/       adr/adr-NNNN.md, code/dec-NNN.md
-├── security/        the security pages, threats/thr-NNN.md, controls/ctl-NNN.md
-├── use/             guides for operators
-├── extend/          guides for plugin authors
-├── quality/         tests, CI and engineering rules
-└── project/         status, roadmap, contributing
+├── _index.md            the landing page
+├── story.md             the problem, what Sauron does, one run end to end
+├── mental-model.md      one diagram and the concepts
+├── who-this-is-for.md   per audience, what they find and where to start
+├── requirements/        catalogue.md (every requirement in one table), functional/req-f-NNN.md, quality/nfr-<q>-NNN.md
+├── features/            feat-01.md to feat-05.md
+├── architecture/        context.md (C1), containers.md (C2), components/ (C3), runtime/
+├── decisions/           adr-NNNN.md
+├── security/            threat-model.md (every threat in one table), trust-boundaries.md, known-gaps.md, reporting.md,
+│                        threats/thr-NNN.md, controls/ctl-NNN.md
+├── use/                 guides for operators
+├── extend/              guides for plugin authors
+├── quality/             test strategy, CI pipeline, engineering rules (links to the CONSTITUTION files)
+└── project/             status, contributing
 ```
 
-Only the section indexes and the exemplars of [Adding a page](#adding-a-page) exist so far; the other files are the target layout.
-
-A record's file name is its ID in lower case, so an ID gives its file: `ADR-0011` is `decisions/adr/adr-0011.md`.
+A record's file name is its ID in lower case, so an ID gives its file: `ADR-0011` is `decisions/adr-0011.md`.
 
 | ID | Scheme | File |
 |---|---|---|
 | Functional requirement | `REQ-F-NNN` | `requirements/functional/req-f-NNN.md` |
 | Quality requirement | `NFR-<q>-NNN`, `<q>` one of `SEC` `OBS` `REL` `PRF` `PRT` `USE` `MNT` `SUP` | `requirements/quality/nfr-<q>-NNN.md` |
 | Feature | `FEAT-NN` | `features/feat-NN.md` |
-| ADR | `ADR-NNNN` | `decisions/adr/adr-NNNN.md` |
-| Code decision | `DEC-NNN` | `decisions/code/dec-NNN.md` |
+| ADR | `ADR-NNNN` | `decisions/adr-NNNN.md` |
 | Threat | `THR-NNN` | `security/threats/thr-NNN.md` |
 | Control | `CTL-NNN` | `security/controls/ctl-NNN.md` |
 | Element | `ctx.<name>`, `ctr.<name>`, `cmp.<view>.<name>` with `<view>` one of `run` `int` `host` `sdk`; characters `[a-z0-9.]`, so a multi-word name is joined without a separator (`ctx.pluginauthor`, alias `ctx_pluginauthor`) | the view at its level: `architecture/context.md`, `architecture/containers.md`, `architecture/components/{cli-run-pipeline,cli-integration,plugin-host,plugin-sdk}.md` |
 
-The sidebar follows the sections and pages in `weight` order, and every section sorts its pages by weight (`sort_by = "weight"`), so prev/next follows weight too. A section with `extra.menu = "index-only"` (functional, quality, adr, code, threats, controls) lists no children in the sidebar; its index lists them.
-
 ## Front matter
 
-Every page and section has `title` (on one line), `description` (the lead, rendered large, 20 to 240 characters), `weight`, and:
+Every page has `title` (on one line), `description` (the lead, rendered large, 20 to 240 characters), `weight`, optionally `draft = true` at the top level, and:
 
 ```toml
 [extra]
-kind     = "narrative"   # narrative | requirement | feature | view | adr | decision | threat | control
+kind     = "narrative"   # narrative | requirement | feature | view | adr | threat | control
 audience = ["operator"]  # 1+ of: non-technical product-manager product-owner operator developer plugin-author security
 level    = "detail"      # overview | detail | reference
 ```
 
 | Kind | `[extra]` adds | `[taxonomies]`: the links written on this page |
 |---|---|---|
-| requirement | `id`, `area`, `priority` (must, should, could, unset), `status` (proposed, accepted, implemented, verified, withdrawn), `verified_by`, `origin` (reverse-engineered, spec), `reviewed` | none |
-| feature | `id`, `theme`, `status` (planned, partial, delivered); `slug` at the top level gives the URL | `requirements` (1+), `elements` (1+) |
+| narrative | `listing` (`requirements` or `threats`), only on `requirements/catalogue.md` and `security/threat-model.md`: the table shown under the body | none |
+| requirement | `id`, `area`, `priority` (must, should, could, unset), `status` (verified, implemented), `verified_by` (1+ tests when `verified`, empty when `implemented`) | none |
+| feature | `id`; `slug` at the top level gives the URL | `requirements` (1+), `elements` (1+) |
 | view | `view` (c1, c2, c3, sequence, state, dfd), `diagram`; for c1 to c3, `[[extra.elements]]` tables with `id`, `name`, `type`, `technology`, `does`, `source` | none |
-| adr | `id`, `status` (proposed, accepted, deprecated, superseded), `date`, `dated_by` (commit, writing), `supersedes`, `rules`, `reviewed` | `requirements`, `elements` (1+) |
-| decision | `id`, `status` (accepted, deprecated, superseded), `enforced_by`, `rule` | `adrs`, `elements` |
-| threat | `id`, `boundary` (TB-1 to TB-5), `stride` (S, T, R, I, D, E), `likelihood` and `impact` (low, medium, high), `status` (mitigated, partially-mitigated, accepted-gap) | `elements` (1+) |
-| control | `id`, `status` (implemented, partial, planned), `implemented_in`, `verified_by` | `threats` (1+), `requirements`, `elements` |
+| adr | `id`, `status` (proposed, accepted, deprecated, superseded), `date`, `dated_by` (commit, writing), `supersedes`, `rules` | `requirements`, `elements` (1+) |
+| threat | `id`, `boundary` (TB-1 to TB-5), `stride` (S, T, R, I, D, E), `status` (mitigated, partially-mitigated, accepted-gap); `likelihood` and `impact` (low, medium, high) only when the user rates the threat | `elements` (1+) |
+| control | `id`, `status` (implemented, partial), `implemented_in`, `verified_by` | `threats` (1+), `requirements`, `elements` |
 
-- `rules`, `rule`, `implemented_in` and an element's `source` hold repository-relative paths, optionally with an anchor (`cli/README.md#report-directory`); the templates render them as `<repository>/blob/main/<path>`.
-- A section `_index.md` is kind `narrative`, level `reference`, and adds `sort_by`, `extra.listing` (`requirements`, `features`, `records`, `threats` or `pages`: what its index lists) and, for the six sections above, `extra.menu`. The root `_index.md` sets `template = "landing.html"`.
-- The taxonomies (`requirements`, `elements`, `adrs`, `threats`) render no page; the templates read them to generate the other side of each link: "Delivered by", "Decided in", "Refined by" and "Controls" on the target, and "Linked from" in a view's element table.
+- `rules`, `implemented_in` and an element's `source` hold repository-relative paths, optionally with an anchor (`cli/README.md#report-directory`); the templates render them as `<github>/blob/main/<path>`, `<github>` being `[extra] github` in `config.toml`.
+- The root `_index.md` sets `template = "landing.html"`. A section `_index.md` below the root has the keys of [The theme](#the-theme) only.
+- The taxonomies (`requirements`, `elements`, `threats`) render no page; the templates read them to generate the other side of each link: "Delivered by", "Decided in" and "Controls" on the target, "Superseded by" on a replaced ADR, and "Linked from" in a view's element table.
 - The trust boundaries: TB-1 the operator's host and inputs into the `sauron` process; TB-2 `sauron` and a plugin process; TB-3 `sauron` and the Git hosts and engines; TB-4 `sauron` and downloaded content; TB-5 `sauron` and its outputs.
 - `product_version` in `config.toml` is shown in every footer and must equal `version` in [cli/package.json](../cli/package.json), because Zola cannot read a file outside the site; `check.py` (R10) fails when they differ.
 
@@ -120,7 +145,7 @@ Zola 0.23 has no shortcodes: a page calls the Tera components of `templates/shor
 |---|---|
 | `{{ <ref id="ADR-0011" /> }}` | The ID linked to its page, with its title (an element's name); an unknown ID fails the build |
 | `{% <deep title="For engineers"> %}…{% </deep> %}` | A collapsed block |
-| `{% <callout kind="inferred"> %}…{% </callout> %}` | An aside; `kind` is one of `note`, `warning`, `security`, `decision`, `inferred`; another fails the build |
+| `{% <callout kind="note"> %}…{% </callout> %}` | An aside; `kind` is one of `note`, `warning`, `security`; another fails the build |
 | `{% <takeaways> %}…{% </takeaways> %}` | At most three bullets; a fourth fails the build |
 | `{{ <diagram src="c1-context" alt="…" /> }}` | `static/diagrams/<src>.svg` inlined, with an "Open full size" link |
 
@@ -130,16 +155,15 @@ Copy the exemplar of its kind, give it the next free ID of its scheme, and run `
 
 | Kind | Exemplar | Then |
 |---|---|---|
-| requirement | `requirements/functional/req-f-001.md`, `requirements/quality/nfr-sec-001.md` | Name the proving test in `verified_by`; a new requirement is `reviewed = false` until the user reviews it. Link a `REQ-F` from a feature (from none only while it is `proposed` or `withdrawn`) and an `NFR` from a feature, control or ADR, never from itself |
-| feature | `features/feat-13.md` | Set `slug`; list the requirements it satisfies and the elements that realise it |
+| requirement | `requirements/functional/req-f-001.md`, `requirements/quality/nfr-sec-001.md` | Name the proving test in `verified_by` and set `status = "verified"`, or leave it empty with `status = "implemented"`. Link a `REQ-F` from a feature and an `NFR` from a feature, control or ADR, never from itself |
+| feature | `features/feat-01.md` | Set `slug`; list the requirements it satisfies and the elements that realise it |
 | view | `architecture/context.md` | Add the `.puml` view and render it (see Diagrams); define the elements at that level in `[[extra.elements]]` |
-| adr | `decisions/adr/adr-0011.md` | Date it from the introducing commit (`git log --reverse --date=short --format='%ad' -S'<symbol>' -- <path> \| head -1`, `dated_by = "commit"`), otherwise the writing date (`dated_by = "writing"`) |
-| decision | `decisions/code/dec-019.md` | Name the ADRs it refines and the rule it applies |
+| adr | `decisions/adr-0011.md` | Date it from the introducing commit (`git log --reverse --date=short --format='%ad' -S'<symbol>' -- <path> \| head -1`, `dated_by = "commit"`), otherwise the writing date (`dated_by = "writing"`); keep it `draft = true` until its alternatives are written |
 | threat | `security/threats/thr-001.md` | Name the boundary and the elements; with no control, `status = "accepted-gap"` and a line on `security/known-gaps.md` |
-| control | `security/controls/ctl-001.md` | List the threats it mitigates (1+); with status `implemented` or `partial`, name the code in `implemented_in` |
-| narrative | `story/04-*.md` | Kind `narrative`; a takeaways block unless the level is `reference` |
+| control | `security/controls/ctl-001.md` | List the threats it mitigates (1+); name the code in `implemented_in` |
+| narrative | `story.md` | Kind `narrative`; a takeaways block unless the level is `reference` |
 
-A new section needs its `_index.md`; a new ID scheme also needs a branch in the `path` component of `templates/macros.html`, which maps an ID to its file, and its entry in `SCHEMES` of `scripts/check.py` (an element prefix: `ELEMENT_ID` and `ELEMENT_FILES`; a taxonomy value: `TAXONOMY_PREFIX`).
+A new section needs its `_index.md` in the form of [The theme](#the-theme); a new ID scheme also needs a branch in the `path` component of `templates/macros.html`, which maps an ID to its file, and its entry in `SCHEMES` of `scripts/check.py` (an element prefix: `ELEMENT_ID` and `ELEMENT_FILES`; a taxonomy value: `TAXONOMY_PREFIX`).
 
 ## Diagrams
 
@@ -152,5 +176,5 @@ A new section needs its `_index.md`; a new ID scheme also needs a branch in the 
 ## Workflow
 
 1. Change pages, templates or views; render the diagrams after a `.puml` change and commit the SVGs with it.
-2. `make docs/serve` to read the result, `make docs/check` before committing.
+2. `make docs/serve` to read the result, drafts included; `make docs/check` before committing.
 3. CI: when `ci.yaml` calls `docs.yaml` is in the root README's [CI](../README.md#ci). Its jobs: `check` (`make docs/check`), `diagrams` (`make docs/diagrams`, then `git status --porcelain docs/static/diagrams` must print nothing, so a stale or uncommitted SVG fails; an SVG with no `.puml` fails R9 of `check`), `build` (`make docs/vocabulary docs/build`, uploaded as the Pages artifact) and, on `main` only, `deploy` to the `github-pages` environment, one deployment at a time (concurrency group `pages`). The deploy fails until GitHub Pages is enabled in the repository settings with GitHub Actions as its source, which is the repository owner's step.

@@ -2,7 +2,7 @@ base_url = "https://delfimarime.github.io/sauron"
 title = "Sauron"
 description = "A CLI that tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary."
 default_language = "en"
-theme = "book"
+theme = "tanuki"
 compile_sass = true
 build_search_index = true
 generate_feeds = false
@@ -12,12 +12,16 @@ generate_feeds = false
 taxonomies = [
   { name = "requirements", render = false },
   { name = "elements", render = false },
-  { name = "adrs", render = false },
   { name = "threats", render = false },
 ]
 
+[markdown.highlighting]
+theme = "catppuccin-mocha"
+style = "class"
+data_attr_position = "both"
+
 [search]
-# Book's book.js loads search_index.en.js with elasticlunr.
+# Tanuki's search.js loads search_index.en.js with elasticlunr.
 index_format = "elasticlunr_javascript"
 include_title = true
 include_description = true
@@ -29,7 +33,11 @@ external_level = "warn"
 # scripts/check.py checks every repository link against the working tree (rule R10).
 skip_prefixes = ["https://github.com/Delfimarime/sauron"]
 
+# Never define [extra.versions] (Tanuki's version picker), [extra.code_validation] (its WASM
+# validator, loaded with import()) or edit_url.
 [extra]
-repository = "https://github.com/Delfimarime/sauron"
+mode = "docs"
+# The repository: Tanuki's header and sidebar link it, the site's components build file links on it.
+github = "https://github.com/Delfimarime/sauron"
 # The version in cli/package.json, shown in every page's footer.
 product_version = "0.0.1"

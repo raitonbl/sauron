@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The docs checker: rules R1 to R11 of the plan, over content/ and diagrams/ (never the build output).
+"""The docs checker: rules R1 to R14 of the plan, over content/ and diagrams/ (never the build output).
 
 Prints "R<n> <file>: <message>" per violation and exits 1 on any; --list-ids prints every defined ID.
 Python 3.11+, standard library only.
@@ -21,21 +21,25 @@ from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent  # docs/
 
-KINDS = ("narrative", "requirement", "feature", "view", "adr", "decision", "threat", "control")
+KINDS = ("narrative", "requirement", "feature", "view", "adr", "threat", "control")
 AUDIENCES = ("non-technical", "product-manager", "product-owner", "operator", "developer", "plugin-author", "security")
 LEVELS = ("overview", "detail", "reference")
-LISTINGS = ("requirements", "features", "records", "threats", "pages")
+LISTINGS = ("requirements", "threats")
 VIEWS = ("c1", "c2", "c3", "sequence", "state", "dfd")
-TOP_KEYS = ("title", "description", "weight", "sort_by", "template", "slug", "taxonomies", "extra")
+TOP_KEYS = ("title", "description", "weight", "draft", "sort_by", "template", "slug", "render", "redirect_to", "taxonomies", "extra")
+# the only keys of a section _index.md below the root (R13): a section is structure and renders nothing
+SECTION_KEYS = ("title", "weight", "sort_by", "render", "redirect_to")
+ADR_HEADINGS = ("Context", "Decision", "Alternatives considered", "Consequences")
+MIN_BODY_WORDS = 20
+SOURCE_EXTENSIONS = "go|proto|mod|puml|py|scss|html|toml|yaml|yml|json|md"
 NO_LINKS_FROM = ("requirement", "narrative", "view")
-MAX_VIEW_ELEMENTS = 12
+MAX_VIEW_ELEMENTS = 13
 
 # ID scheme -> (kind of the page, directory under content/, digits of the number)
 SCHEMES = {
     "REQ-F": ("requirement", "requirements/functional", 3),
     "FEAT": ("feature", "features", 2),
-    "ADR": ("adr", "decisions/adr", 4),
-    "DEC": ("decision", "decisions/code", 3),
+    "ADR": ("adr", "decisions", 4),
     "THR": ("threat", "security/threats", 3),
     "CTL": ("control", "security/controls", 3),
     **{f"NFR-{q}": ("requirement", "requirements/quality", 3) for q in ("SEC", "OBS", "REL", "PRF", "PRT", "USE", "MNT", "SUP")},
@@ -85,6 +89,11 @@ class Page:
         return self.path.endswith("_index.md")
 
     @property
+    def is_section(self) -> bool:
+        """A section _index.md below the root."""
+        return self.is_index and self.path != "_index.md"
+
+    @property
     def extra(self) -> dict:
         extra = self.fm.get("extra")
         return extra if isinstance(extra, dict) else {}
@@ -109,7 +118,7 @@ class Site:
     pages: list[Page]
     model: str | None  # diagrams/model.puml, comments stripped
     views: dict[str, str]  # diagrams/<view>.puml by name, comments stripped
-    repository: str
+    repository: str  # [extra] github of config.toml
     product_version: str | None = None  # [extra] product_version of config.toml
     svgs: list[str] = field(default_factory=list)  # static/diagrams/*.svg by name
     static_dirs: set[str] = field(default_factory=set)  # the top-level directories of static/
@@ -148,7 +157,7 @@ def load(root: Path) -> Site:
     model = diagrams / "model.puml"
     config = root / "config.toml"
     extra = tomllib.loads(config.read_text(encoding="utf-8")).get("extra", {}) if config.is_file() else {}
-    repository = str(extra.get("repository", ""))
+    repository = str(extra.get("github", ""))
     version = extra.get("product_version")
     static = root / "static"
     return Site(
@@ -234,35 +243,27 @@ SPECS: dict[str, tuple[dict, dict]] = {
             "id": text,
             "area": text,
             "priority": one_of("must", "should", "could", "unset"),
-            "status": one_of("proposed", "accepted", "implemented", "verified", "withdrawn"),
-            "origin": one_of("reverse-engineered", "spec"),
-            "reviewed": flag,
+            "status": one_of("implemented", "verified"),
         },
         {"verified_by": strings},
     ),
-    "feature": ({"id": text, "theme": text, "status": one_of("planned", "partial", "delivered")}, {}),
+    "feature": ({"id": text}, {}),
     "view": ({"view": one_of(*VIEWS), "diagram": text}, {"elements": anything}),
     "adr": (
-        {"id": text, "reviewed": flag},
+        {"id": text},
         {"status": anything, "date": anything, "dated_by": anything, "supersedes": strings, "rules": strings},
-    ),
-    "decision": (
-        {"id": text, "status": one_of("accepted", "deprecated", "superseded")},
-        {"enforced_by": text, "rule": strings},
     ),
     "threat": (
         {
             "id": text,
             "boundary": one_of("TB-1", "TB-2", "TB-3", "TB-4", "TB-5"),
             "stride": stride,
-            "likelihood": one_of("low", "medium", "high"),
-            "impact": one_of("low", "medium", "high"),
             "status": one_of("mitigated", "partially-mitigated", "accepted-gap"),
         },
-        {},
+        {"likelihood": one_of("low", "medium", "high"), "impact": one_of("low", "medium", "high")},
     ),
     "control": (
-        {"id": text, "status": one_of("implemented", "partial", "planned")},
+        {"id": text, "status": one_of("implemented", "partial")},
         {"implemented_in": strings, "verified_by": strings},
     ),
 }
@@ -270,7 +271,6 @@ SPECS: dict[str, tuple[dict, dict]] = {
 TAXONOMIES = {
     "feature": {"requirements": True, "elements": True},
     "adr": {"requirements": False, "elements": True},
-    "decision": {"adrs": False, "elements": False},
     "threat": {"elements": True},
     "control": {"threats": True, "requirements": False, "elements": False},
 }
@@ -288,6 +288,12 @@ def r1(site: Site) -> Iterator[Finding]:
 
 def front_matter(site: Site, p: Page) -> Iterator[Finding]:
     fm, f = p.fm, p.file
+    if p.is_section:
+        if text(fm.get("title")):
+            yield f, "title must be a non-empty string"
+        if "weight" in fm and (not isinstance(fm["weight"], int) or isinstance(fm["weight"], bool)):
+            yield f, "weight must be an integer"
+        return  # R13 owns the keys of a section _index.md
     for key in fm:
         if key not in TOP_KEYS:
             yield f, f"unknown front matter key '{key}'"
@@ -299,8 +305,13 @@ def front_matter(site: Site, p: Page) -> Iterator[Finding]:
     weight = fm.get("weight")
     if "weight" in fm and (not isinstance(weight, int) or isinstance(weight, bool)):
         yield f, "weight must be an integer"
-    if "weight" not in fm and p.path != "_index.md":
+    if "weight" not in fm and not p.is_index:
         yield f, "weight is required"
+    if "draft" in fm and flag(fm["draft"]):
+        yield f, f"draft {flag(fm['draft'])}"
+    for key in ("render", "redirect_to"):
+        if key in fm:
+            yield f, f"{key} is only allowed in a section _index.md"
     if p.is_index:
         if "sort_by" in fm and fm["sort_by"] != "weight":
             yield f, "sort_by must be \"weight\""
@@ -329,12 +340,10 @@ def front_matter(site: Site, p: Page) -> Iterator[Finding]:
         yield f, "a section _index.md is kind \"narrative\""
     required, optional = SPECS[kind]
     allowed = {"kind", "audience", "level", *required, *optional}
-    if p.is_index:
-        allowed |= {"listing", "menu"}
+    if kind == "narrative":
+        allowed.add("listing")
         if "listing" in extra and extra["listing"] not in LISTINGS:
             yield f, f"listing must be one of {', '.join(LISTINGS)}"
-        if "menu" in extra and extra["menu"] != "index-only":
-            yield f, "menu must be \"index-only\""
     for key in extra:
         if key not in allowed:
             yield f, f"unknown extra key '{key}' for kind {kind}"
@@ -353,8 +362,10 @@ def front_matter(site: Site, p: Page) -> Iterator[Finding]:
         yield f, "slug is only allowed on a feature"
     if kind == "requirement" and extra.get("status") == "verified" and not extra.get("verified_by"):
         yield f, "a verified requirement names its test in extra.verified_by"
-    if kind == "control" and extra.get("status") in ("implemented", "partial") and not extra.get("implemented_in"):
-        yield f, "an implemented or partial control names extra.implemented_in"
+    if kind == "requirement" and extra.get("status") == "implemented" and extra.get("verified_by"):
+        yield f, "an implemented requirement has no extra.verified_by: that names the test of a verified one"
+    if kind == "control" and not extra.get("implemented_in"):
+        yield f, "a control names extra.implemented_in"
     if kind == "view":
         yield from view_elements(p)
 
@@ -413,10 +424,11 @@ def expected_file(element_id: str) -> tuple[str, str] | None:
     return None
 
 
-def r2(site: Site, complete: bool = False) -> Iterator[Finding]:
+def r2(site: Site) -> Iterator[Finding]:
+    """IDs are unique, well-formed and defined where their scheme says. A gap in the numbers is allowed: a
+    removed record leaves one, and an ID is never reused."""
     pages = {p.file: p for p in site.pages}
     seen: dict[str, str] = {}
-    numbers: dict[str, set[int]] = {}
     for element_id, file in defined_ids(site):
         if element_id in seen:
             yield file, f"{element_id} is already defined in {seen[element_id]}"
@@ -435,17 +447,11 @@ def r2(site: Site, complete: bool = False) -> Iterator[Finding]:
             scheme, number = match.groups()
             if len(number) != SCHEMES[scheme][2]:
                 yield file, f"{element_id} needs a {SCHEMES[scheme][2]}-digit number"
-            numbers.setdefault(scheme, set()).add(int(number))
-    if complete:
-        for scheme, found in sorted(numbers.items()):
-            missing = [str(n) for n in range(1, max(found) + 1) if n not in found]
-            if missing:
-                yield f"content/{SCHEMES[scheme][1]}", f"{scheme} is not numbered from 1 without a gap: missing {', '.join(missing)}"
 
 
 # --- R3: references ----------------------------------------------------------------------------
 
-TAXONOMY_PREFIX = {"requirements": ("REQ-F-", "NFR-"), "adrs": ("ADR-",), "threats": ("THR-",), "elements": ("ctx.", "ctr.", "cmp.")}
+TAXONOMY_PREFIX = {"requirements": ("REQ-F-", "NFR-"), "threats": ("THR-",), "elements": ("ctx.", "ctr.", "cmp.")}
 
 
 def r3(site: Site) -> Iterator[Finding]:
@@ -465,7 +471,7 @@ def r3(site: Site) -> Iterator[Finding]:
                 yield p.file, f"<ref id=\"{value}\" />: no page defines {value}"
 
 
-# --- R4: requirements are delivered ------------------------------------------------------------
+# --- R4: requirements are delivered (only under --complete: features arrive after the requirements) ---
 
 
 def linked(pages: list[Page]) -> set[str]:
@@ -479,7 +485,7 @@ def r4(site: Site) -> Iterator[Finding]:
         req_id = p.extra.get("id")
         if not isinstance(req_id, str):
             continue
-        if req_id.startswith("REQ-F-") and p.extra.get("status") not in ("proposed", "withdrawn") and req_id not in by_feature:
+        if req_id.startswith("REQ-F-") and req_id not in by_feature:
             yield p.file, f"{req_id} is not in the requirements of any feature"
         elif req_id.startswith("NFR-") and req_id not in by_any:
             yield p.file, f"{req_id} is not in the requirements of any feature, control or ADR"
@@ -499,11 +505,32 @@ def valid_date(v: object) -> bool:
         return False
 
 
+def headed_sections(body: str) -> dict[str, str]:
+    """The text under each level-2 heading of a body, up to the next level-2 heading; fenced blocks hold no heading."""
+    found: dict[str, list[str]] = {}
+    current, fenced = None, False
+    for line in body.splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not fenced and (match := re.match(r"##[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$", line)):
+            current = match.group(1).strip()
+            found.setdefault(current, [])
+            continue
+        if current is not None:
+            found[current].append(line)
+    return {heading: "\n".join(lines).strip() for heading, lines in found.items()}
+
+
 def r5(site: Site) -> Iterator[Finding]:
     adrs = site.by_kind("adr")
     replaced = {i for p in adrs for i in as_list(p.extra.get("supersedes"))}
     for p in adrs:
         e = p.extra
+        if p.fm.get("draft") is not True:
+            sections = headed_sections(p.body)
+            for heading in ADR_HEADINGS:
+                if not body_words(sections.get(heading, "")):
+                    yield p.file, f"no text under '## {heading}' (a page that is not a draft has all four ADR headings filled)"
         if e.get("status") not in ADR_STATUS:
             yield p.file, f"status must be one of {', '.join(ADR_STATUS)}"
         if not valid_date(e.get("date")):
@@ -567,7 +594,7 @@ def r7(site: Site) -> Iterator[Finding]:
 
 def r8(site: Site) -> Iterator[Finding]:
     for p in site.pages:
-        if p.error or not p.extra:
+        if p.error or p.is_section or not p.extra:
             continue
         if not (isinstance(p.fm.get("description"), str) and p.fm["description"].strip()):
             yield p.file, "no lead: description is empty"
@@ -625,7 +652,7 @@ def anchors(path: Path) -> set[str]:
 
 def repo_refs(p: Page, repository: str) -> Iterator[str]:
     """Every repository-relative reference of a page, with its optional #anchor."""
-    for key in ("rules", "rule", "implemented_in"):
+    for key in ("rules", "implemented_in"):
         yield from as_list(p.extra.get(key))
     for e in elements_of(p):
         if isinstance(e.get("source"), str):
@@ -686,36 +713,131 @@ def r10(site: Site) -> Iterator[Finding]:
 
 # --- R11: no placeholders ----------------------------------------------------------------------
 
+# what a release never says (V1) and a callout kind that is gone (V6)
+RETIRED = re.compile(r"reverse-engineered|not yet reviewed|<callout\s+kind\s*=\s*[\"']inferred[\"']", re.I)
+
 
 def r11(site: Site) -> Iterator[Finding]:
     for p in site.pages:
         for chunk in p.text_fields():
-            if match := PLACEHOLDER.search(CODE.sub("", chunk)):
+            plain = CODE.sub("", chunk)
+            if match := PLACEHOLDER.search(plain):
                 yield p.file, f"contains the placeholder '{match.group(0)}'"
+                break
+            if match := RETIRED.search(plain):
+                yield p.file, f"contains '{match.group(0)}', which a release page never says"
                 break
 
 
+# --- R12: no references to source lines (V7) ---------------------------------------------------
+
+FENCE = re.compile(r"(?ms)^[ \t]*(`{3,}|~{3,})[ \t]*([^\n]*)\n(.*?)(?:^[ \t]*\1|\Z)")
+# A line anchor (#L12) is refused on any file, Makefile and Dockerfile included; ':12' only after
+# a source extension or one of those names, so that ports and scenario ids pass.
+SOURCE_LINE = re.compile(rf"[\w./-]*(?:[\w-]\.(?:{SOURCE_EXTENSIONS})|Makefile|Dockerfile):\d+(?!\w)|[\w./-]*[\w-]#L\d+(?!\w)")
+SOURCE_LANGUAGES = {"go": "go", "golang": "go", "proto": "proto", "protobuf": "proto"}
+
+
+def fence_language(info: str) -> str:
+    """The language of a fence's info string; Zola joins its annotations with commas (go,linenos)."""
+    words = re.split(r"[\s,]+", info.strip())
+    return words[0].lower() if words else ""
+
+
+def front_matter_strings(value: object) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from front_matter_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from front_matter_strings(item)
+
+
+def r12(site: Site) -> Iterator[Finding]:
+    for p in site.pages:
+        for chunk in (*front_matter_strings(p.fm), FENCE.sub("", p.body)):
+            if match := SOURCE_LINE.search(chunk):
+                yield p.file, f"'{match.group(0)}' refers to a line of source: name the file or the symbol, never a line"
+                break
+        if not p.path.startswith("extend/"):
+            for fence in FENCE.finditer(p.body):
+                if language := SOURCE_LANGUAGES.get(fence_language(fence.group(2))):
+                    yield p.file, f"a fenced {language} block is only allowed under content/extend/"
+                    break
+
+
+# --- R13: a section is structure only (V2) -----------------------------------------------------
+
+
+def r13(site: Site) -> Iterator[Finding]:
+    for p in site.pages:
+        if not p.is_section or p.error:
+            continue
+        keys = ", ".join(SECTION_KEYS)
+        for key in SECTION_KEYS:
+            if key not in p.fm:
+                yield p.file, f"'{key}' is missing: a section _index.md has exactly {keys}"
+        for key in p.fm:
+            if key not in SECTION_KEYS:
+                yield p.file, f"'{key}' is not allowed in a section _index.md: it has exactly {keys}"
+        if "render" in p.fm and p.fm["render"] is not False:
+            yield p.file, "render must be false, so that no page is written at the section's URL"
+        if "redirect_to" in p.fm and text(p.fm["redirect_to"]):
+            yield p.file, "redirect_to must name the section's first page"
+        if "sort_by" in p.fm and p.fm["sort_by"] != "weight":
+            yield p.file, 'sort_by must be "weight"'
+        if p.body.strip():
+            yield p.file, "a section _index.md must have no body: it is structure only"
+
+
+# --- R14: a published page says something (V10) ------------------------------------------------
+
+COMPONENT_TAG = re.compile(r"(?s)\{%.*?%\}|\{\{.*?\}\}|<!--.*?-->")
+
+
+def body_words(body: str) -> int:
+    """The words of a body outside headings (fenced blocks keep their lines), component tags and HTML comments."""
+    lines, fenced = [], False
+    for line in COMPONENT_TAG.sub(" ", body).splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif fenced or not re.match(r"#{1,6}(\s|$)", line):
+            lines.append(line)
+    return sum(1 for word in " ".join(lines).split() if re.search(r"\w", word))
+
+
+def r14(site: Site) -> Iterator[Finding]:
+    for p in site.pages:
+        if p.error or p.is_section or p.fm.get("draft") is True:
+            continue
+        words = body_words(p.body)
+        if words < MIN_BODY_WORDS:
+            yield p.file, f"the body has {words} words outside headings and component tags, at least {MIN_BODY_WORDS} are needed (or draft = true)"
+
+
 RULES: dict[str, Callable[..., Iterator[Finding]]] = {
-    f"R{i}": rule for i, rule in enumerate((r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11), start=1)
+    f"R{i}": rule for i, rule in enumerate((r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14), start=1)
 }
+COMPLETE_ONLY = ("R4",)  # features arrive after the requirements they list
 
 
 def run(root: Path, only: list[str] | None = None, complete: bool = False) -> list[str]:
     site = load(root)
     lines = []
     for name, rule in RULES.items():
-        if only and name not in only:
+        if (only and name not in only) or (name in COMPLETE_ONLY and not complete):
             continue
-        findings = rule(site, complete) if name == "R2" else rule(site)
-        lines += [f"{name} {file}: {message}" for file, message in findings]
+        lines += [f"{name} {file}: {message}" for file, message in rule(site)]
     return lines
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Check docs/content and docs/diagrams against rules R1 to R11.")
-    parser.add_argument("--only", help="comma-separated rules to run, e.g. R4,R7")
+    parser = argparse.ArgumentParser(description="Check docs/content and docs/diagrams against rules R1 to R14.")
+    parser.add_argument("--only", help="comma-separated rules to run, e.g. R5,R6")
     parser.add_argument("--list-ids", action="store_true", help="print every defined ID, one per line, and exit")
-    parser.add_argument("--complete", action="store_true", help="R2 also requires each ID scheme to be numbered from 1 without a gap")
+    parser.add_argument("--complete", action="store_true", help=f"also run {', '.join(COMPLETE_ONLY)}: every requirement is delivered by a feature, control or ADR")
     args = parser.parse_args(argv)
     if args.list_ids:
         print("\n".join(i for i, _ in defined_ids(load(ROOT))))
@@ -723,6 +845,8 @@ def main(argv: list[str] | None = None) -> int:
     only = [r.strip().upper() for r in args.only.split(",")] if args.only else None
     if only and (unknown := [r for r in only if r not in RULES]):
         parser.error(f"unknown rule {', '.join(unknown)}; rules are {', '.join(RULES)}")
+    if only and not args.complete and (needs := [r for r in only if r in COMPLETE_ONLY]):
+        parser.error(f"{', '.join(needs)} runs only with --complete")
     lines = run(ROOT, only, args.complete)
     if lines:
         print("\n".join(lines))

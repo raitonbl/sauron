@@ -4,8 +4,7 @@
 {%- if id is starting_with(pat="REQ-F-") -%}requirements/functional/{{ lid }}.md
 {%- elif id is starting_with(pat="NFR-") -%}requirements/quality/{{ lid }}.md
 {%- elif id is starting_with(pat="FEAT-") -%}features/{{ lid }}.md
-{%- elif id is starting_with(pat="ADR-") -%}decisions/adr/{{ lid }}.md
-{%- elif id is starting_with(pat="DEC-") -%}decisions/code/{{ lid }}.md
+{%- elif id is starting_with(pat="ADR-") -%}decisions/{{ lid }}.md
 {%- elif id is starting_with(pat="THR-") -%}security/threats/{{ lid }}.md
 {%- elif id is starting_with(pat="CTL-") -%}security/controls/{{ lid }}.md
 {%- elif id is starting_with(pat="ctx.") -%}architecture/context.md
@@ -39,21 +38,10 @@
 <p class="chips">
 {%- if extra.id %}<span class="chip chip--id">{{ extra.id }}</span>{% endif -%}
 {%- if extra.status %}{{ <badge status={extra.status} /> }}{% endif -%}
-{%- if extra.reviewed is defined and not extra.reviewed %}<span class="badge badge--unreviewed">not yet reviewed</span>{% endif -%}
 {%- if extra.level %}<span class="chip chip--level">{{ extra.level | capitalize }}</span>{% endif -%}
 {%- for a in extra.audience | default(value=[]) %}<span class="chip chip--audience">{{ a | replace(from="-", to=" ") }}</span>{% endfor -%}
 </p>
 {%- endcomponent chips %}
-
-{# Story pages only: the reader's place in the eight-step tour. #}
-{% component tour(page) -%}
-{%- if page.ancestors | last == "story/_index.md" -%}
-{%- set story = get_section(path="story/_index.md") -%}
-{%- for p in story.pages -%}
-{%- if p.path == page.path %}<p class="tour">Step {{ loop.index }} of {{ story.pages | length }}</p>{% endif -%}
-{%- endfor -%}
-{%- endif -%}
-{%- endcomponent tour %}
 
 {# A front matter value that is a repository path, or a list of them, as links to the default branch. #}
 {% component repo_links(value, repository) -%}
@@ -76,16 +64,10 @@
 {%- if kind == "requirement" -%}
 {{ <fact label="Area" value={e.area | default(value="")} /> }}
 {{ <fact label="Priority" value={e.priority | default(value="")} /> }}
-{{ <fact label="Origin" value={e.origin | default(value="")} /> }}
 {{ <fact label="Verified by" value={e.verified_by | default(value="")} /> }}
-{%- elif kind == "feature" -%}
-{{ <fact label="Theme" value={e.theme | default(value="")} /> }}
 {%- elif kind == "adr" -%}
 {%- if e.date %}<dt>Date</dt><dd>{{ e.date }}{% if e.dated_by | default(value="") == "commit" %} (the introducing commit){% elif e.dated_by | default(value="") == "writing" %} (when this record was written){% endif %}</dd>{% endif -%}
 {%- if e.rules | default(value=[]) %}<dt>Rules</dt><dd>{{ <repo_links value={e.rules} repository={repository} /> }}</dd>{% endif -%}
-{%- elif kind == "decision" -%}
-{{ <fact label="Enforced by" value={e.enforced_by | default(value="")} /> }}
-{%- if e.rule | default(value="") %}<dt>Rule</dt><dd>{{ <repo_links value={e.rule} repository={repository} /> }}</dd>{% endif -%}
 {%- elif kind == "threat" -%}
 {{ <fact label="Boundary" value={e.boundary | default(value="")} /> }}
 {{ <fact label="STRIDE" value={e.stride | default(value="")} /> }}
@@ -95,29 +77,29 @@
 {%- if e.implemented_in | default(value="") %}<dt>Implemented in</dt><dd>{{ <repo_links value={e.implemented_in} repository={repository} /> }}</dd>{% endif -%}
 {{ <fact label="Verified by" value={e.verified_by | default(value="")} /> }}
 {%- endif -%}
-{%- for name in ["requirements", "threats", "adrs", "elements"] -%}
+{%- for name in ["requirements", "threats", "elements"] -%}
 {%- if name in page.taxonomies -%}
-<dt>{% if name == "adrs" %}ADRs{% else %}{{ name | capitalize }}{% endif %}</dt>
+<dt>{{ name | capitalize }}</dt>
 <dd><ul>{% for id in page.taxonomies[name] %}<li>{{ <link id={id} /> }}</li>{% endfor %}</ul></dd>
 {%- endif -%}
 {%- endfor -%}
 {%- if kind == "adr" -%}
 {%- if e.supersedes | default(value=[]) %}<dt>Supersedes</dt><dd><ul>{% for id in e.supersedes %}<li>{{ <link id={id} /> }}</li>{% endfor %}</ul></dd>{% endif -%}
-{%- set log = get_section(path="decisions/adr/_index.md") -%}
+{%- set log = get_section(path="decisions/_index.md") -%}
 {%- for p in log.pages -%}
 {%- set replaced = p.extra.supersedes | default(value=[]) -%}
 {%- if page.extra.id in replaced %}<dt>Superseded by</dt><dd><a class="ref" href="{{ p.permalink | safe }}"><code>{{ p.extra.id }}</code> {{ p.title }}</a></dd>{% endif -%}
 {%- endfor -%}
 {%- endif -%}
 {%- set term_kind = "" -%}
-{%- if kind == "requirement" %}{% set term_kind = "requirements" %}{% elif kind == "adr" %}{% set term_kind = "adrs" %}{% elif kind == "threat" %}{% set term_kind = "threats" %}{% endif -%}
+{%- if kind == "requirement" %}{% set term_kind = "requirements" %}{% elif kind == "threat" %}{% set term_kind = "threats" %}{% endif -%}
 {%- if term_kind -%}
 {%- set term = get_taxonomy_term(kind=term_kind, term=page.extra.id, required=false) -%}
 {%- if term -%}
-{%- for k in ["feature", "adr", "decision", "control"] -%}
+{%- for k in ["feature", "adr", "control"] -%}
 {%- set from = [t for t in term.pages if t.extra.kind == k] | sort(attribute="extra.id") -%}
 {%- if from -%}
-<dt>{% if k == "feature" %}Delivered by{% elif k == "adr" %}Decided in{% elif k == "decision" %}Refined by{% else %}Controls{% endif %}</dt>
+<dt>{% if k == "feature" %}Delivered by{% elif k == "adr" %}Decided in{% else %}Controls{% endif %}</dt>
 <dd><ul>{% for p in from %}<li><a class="ref" href="{{ p.permalink | safe }}"><code>{{ p.extra.id }}</code> {{ p.title }}</a></li>{% endfor %}</ul></dd>
 {%- endif -%}
 {%- endfor -%}
@@ -152,49 +134,37 @@
 {%- endif -%}
 {%- endcomponent elements %}
 
-{# A section's listing, by its extra.listing: cards of its pages and subsections, or a catalogue table
-   of every page in it and in its subsections. #}
-{% component records(section) -%}
-{%- set mode = section.extra.listing | default(value="pages") -%}
-{%- if mode == "pages" -%}
-{%- if section.pages or section.subsections -%}
-<ul class="cards">
-{%- for p in section.pages %}<li><a href="{{ p.permalink | safe }}">{{ p.title }}</a>{% if p.description %}<p>{{ p.description }}</p>{% endif %}</li>{% endfor -%}
-{%- for s in section.subsections %}{% set sub = get_section(path=s) %}<li><a href="{{ sub.permalink | safe }}">{{ sub.title }}</a>{% if sub.description %}<p>{{ sub.description }}</p>{% endif %}</li>{% endfor -%}
-</ul>
+{# The table a catalogue page shows under its body, by its extra.listing: every requirement, functional and
+   quality, or every threat. Likelihood and impact are columns only once a threat is rated. #}
+{% component records(listing) -%}
+{%- if listing == "requirements" -%}
+{%- set functional = get_section(path="requirements/functional/_index.md") -%}
+{%- set quality = get_section(path="requirements/quality/_index.md") -%}
+{%- set rows = [...functional.pages, ...quality.pages] -%}
+{%- elif listing == "threats" -%}
+{%- set threats = get_section(path="security/threats/_index.md") -%}
+{%- set rows = threats.pages -%}
+{%- else -%}{{ throw(message="records: unknown listing " ~ listing) }}
 {%- endif -%}
-{%- else -%}
-{%- set_global rows = section.pages -%}
-{%- for s in section.subsections -%}
-{%- set sub = get_section(path=s) -%}
-{%- set_global rows = [...rows, ...sub.pages] -%}
-{%- endfor -%}
-{%- if mode == "requirements" -%}
-{%- set unreviewed = [r for r in rows if r.extra.reviewed == false] -%}
-{%- if unreviewed %}<p class="banner" role="note"><strong>Draft:</strong> reverse-engineered, not yet reviewed. {{ unreviewed | length }} of {{ rows | length }} requirements were derived from the repository and have not been reviewed by the maintainer yet.</p>{% endif -%}
-{%- endif -%}
+{%- set rated = [r for r in rows if r.extra.likelihood | default(value="") or r.extra.impact | default(value="")] -%}
 {%- if rows -%}
 <div class="table-scroll">
 <table class="records">
 <thead><tr><th>ID</th><th>Title</th>
-{%- if mode == "requirements" %}<th>Area</th><th>Priority</th><th>Status</th><th>Delivered by</th>
-{%- elif mode == "features" %}<th>Theme</th><th>Status</th><th>Requirements</th>
-{%- elif mode == "threats" %}<th>Boundary</th><th>STRIDE</th><th>Likelihood</th><th>Impact</th><th>Status</th>
-{%- else %}<th>Status</th>
+{%- if listing == "requirements" %}<th>Area</th><th>Priority</th><th>Status</th><th>Delivered by</th>
+{%- else %}<th>Boundary</th><th>STRIDE</th>{% if rated %}<th>Likelihood</th><th>Impact</th>{% endif %}<th>Status</th>
 {%- endif %}</tr></thead>
 <tbody>
 {%- for p in rows -%}
 {%- set e = p.extra -%}
 <tr><td><code>{{ e.id | default(value="") }}</code></td><td><a href="{{ p.permalink | safe }}">{{ p.title }}</a></td>
-{%- if mode == "requirements" -%}
+{%- if listing == "requirements" -%}
 {%- set term = get_taxonomy_term(kind="requirements", term=e.id | default(value=""), required=false) -%}
 <td>{{ e.area | default(value="") }}</td><td>{{ e.priority | default(value="") }}</td><td>{{ <badge status={e.status | default(value="")} /> }}</td>
 <td>{% if term %}{% for f in [t for t in term.pages if t.extra.kind == "feature"] | sort(attribute="extra.id") %}<a href="{{ f.permalink | safe }}" title="{{ f.title }}"><code>{{ f.extra.id }}</code></a>{% if not loop.last %} {% endif %}{% endfor %}{% endif %}</td>
-{%- elif mode == "features" -%}
-<td>{{ e.theme | default(value="") }}</td><td>{{ <badge status={e.status | default(value="")} /> }}</td><td>{{ p.taxonomies.requirements | default(value=[]) | length }}</td>
-{%- elif mode == "threats" -%}
-<td>{{ e.boundary | default(value="") }}</td><td>{{ e.stride | default(value="") }}</td><td>{{ e.likelihood | default(value="") }}</td><td>{{ e.impact | default(value="") }}</td><td>{{ <badge status={e.status | default(value="")} /> }}</td>
 {%- else -%}
+<td>{{ e.boundary | default(value="") }}</td><td>{{ e.stride | default(value="") }}</td>
+{%- if rated %}<td>{{ e.likelihood | default(value="") }}</td><td>{{ e.impact | default(value="") }}</td>{% endif -%}
 <td>{{ <badge status={e.status | default(value="")} /> }}</td>
 {%- endif -%}
 </tr>
@@ -202,6 +172,5 @@
 </tbody>
 </table>
 </div>
-{%- endif -%}
 {%- endif -%}
 {%- endcomponent records %}
