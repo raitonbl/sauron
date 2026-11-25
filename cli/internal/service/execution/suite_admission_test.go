@@ -66,6 +66,8 @@ func TestSuiteAdmissionConcurrency(t *testing.T) {
 		limit  int
 		suites []string
 		want   map[string]int
+		// wantWaiting is each scenario of a suite that queued, the groups being admitted first.
+		wantWaiting []string
 	}{
 		{
 			name:   "no group: the ungrouped suite at the limit",
@@ -80,47 +82,56 @@ func TestSuiteAdmissionConcurrency(t *testing.T) {
 			want:   map[string]int{ungrouped: 2, "a": 1, "b": 1},
 		},
 		{
-			name:   "as many groups as permits: the ungrouped suite keeps one",
-			limit:  3,
-			suites: []string{ungrouped, "a", "b", "c"},
-			want:   map[string]int{ungrouped: 1, "a": 1, "b": 1, "c": 1},
+			name:        "as many groups as permits: the ungrouped suite keeps one",
+			limit:       3,
+			suites:      []string{ungrouped, "a", "b", "c"},
+			want:        map[string]int{ungrouped: 1, "a": 1, "b": 1, "c": 1},
+			wantWaiting: []string{"ungrouped at 0s"},
 		},
 		{
-			name:   "more groups than permits: the ungrouped suite keeps one",
-			limit:  1,
-			suites: []string{ungrouped, "a", "b"},
-			want:   map[string]int{ungrouped: 1, "a": 1, "b": 1},
+			name:        "more groups than permits: the ungrouped suite keeps one",
+			limit:       1,
+			suites:      []string{ungrouped, "a", "b"},
+			want:        map[string]int{ungrouped: 1, "a": 1, "b": 1},
+			wantWaiting: []string{"b at 0s", "ungrouped at 0s"},
 		},
 		{
-			name:   "no ungrouped scenario: only the groups, at 1 each",
-			limit:  2,
-			suites: []string{"a", "b", "c"},
-			want:   map[string]int{"a": 1, "b": 1, "c": 1},
+			name:        "no ungrouped scenario: only the groups, at 1 each",
+			limit:       2,
+			suites:      []string{"a", "b", "c"},
+			want:        map[string]int{"a": 1, "b": 1, "c": 1},
+			wantWaiting: []string{"c at 0s"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			dir := writeFiles(t, admissionFiles(tt.suites...))
-			var (
-				mu  sync.Mutex
-				got = map[string]int{}
-			)
-			exec := &MockBasedSuiteRunner{}
-			exec.On("Run", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
-				s := args.Get(1).(suite)
-				mu.Lock()
-				defer mu.Unlock()
-				got[suiteNameOf(s)] = s.Concurrency
-			}).Return(nil).Times(len(tt.suites))
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				dir := writeFiles(t, admissionFiles(tt.suites...))
+				monitor, events := recordEvents()
+				start := time.Now()
+				var (
+					mu  sync.Mutex
+					got = map[string]int{}
+				)
+				exec := &MockBasedSuiteRunner{}
+				exec.On("Run", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+					s := args.Get(1).(suite)
+					mu.Lock()
+					got[suiteNameOf(s)] = s.Concurrency
+					mu.Unlock()
+					time.Sleep(time.Second)
+				}).Return(nil).Times(len(tt.suites))
 
-			// Act
-			_, err := newService(exec, tt.limit).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "smoke")})
+				// Act
+				_, err := newService(exec, tt.limit).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "smoke"), Monitor: monitor})
 
-			// Assert
-			require.NoError(t, err)
-			exec.AssertExpectations(t)
-			assert.Equal(t, tt.want, got)
+				// Assert
+				require.NoError(t, err)
+				exec.AssertExpectations(t)
+				assert.Equal(t, tt.want, got)
+				assert.Equal(t, tt.wantWaiting, waitingOf(events(), start))
+			})
 		})
 	}
 }
@@ -178,12 +189,12 @@ func TestSuiteAdmissionQueue(t *testing.T) {
 		wantMsg      string
 	}{
 		{
-			name:         "a group waits for the one before it when the ungrouped suite holds a permit",
+			name:         "groups first: the last group and the ungrouped suite wait for the first groups' permits",
 			limit:        2,
 			suites:       []string{ungrouped, "a", "b", "c"},
 			sleep:        map[string]time.Duration{ungrouped: 30 * time.Second},
-			wantCalledAt: map[string]time.Duration{ungrouped: 0, "a": 0, "b": 10 * time.Second, "c": 20 * time.Second},
-			wantWaiting:  []string{"b at 0s", "c at 0s"},
+			wantCalledAt: map[string]time.Duration{"a": 0, "b": 0, "c": 10 * time.Second, ungrouped: 10 * time.Second},
+			wantWaiting:  []string{"c at 0s", "ungrouped at 0s"},
 		},
 		{
 			name:         "at a limit of 1 the groups run one after another, by name",
@@ -193,11 +204,11 @@ func TestSuiteAdmissionQueue(t *testing.T) {
 			wantWaiting:  []string{"b at 0s", "c at 0s"},
 		},
 		{
-			name:         "at a limit of 1 a group runs after the ungrouped suite",
+			name:         "at a limit of 1 the ungrouped suite runs after the group",
 			limit:        1,
 			suites:       []string{ungrouped, "a"},
-			wantCalledAt: map[string]time.Duration{ungrouped: 0, "a": 10 * time.Second},
-			wantWaiting:  []string{"a at 0s"},
+			wantCalledAt: map[string]time.Duration{"a": 0, ungrouped: 10 * time.Second},
+			wantWaiting:  []string{"ungrouped at 0s"},
 		},
 		{
 			name:         "no suite waits when every suite has its permits",

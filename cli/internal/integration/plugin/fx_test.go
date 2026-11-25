@@ -2,8 +2,10 @@ package plugin
 
 import (
 	"path/filepath"
+	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
@@ -31,7 +33,8 @@ func TestWithConfigure(t *testing.T) {
 			home := t.TempDir()
 			plugins := map[string]config.Plugin{}
 			exts := map[string]*MockBasedExtension{}
-			factories := map[string]*MockBasedExtensionFactory{}
+			var mu sync.Mutex
+			launches := map[string]int{}
 			for _, name := range []string{"deployer", "registry"} {
 				write(t, filepath.Join(home, "plugin", name), 0o755)
 				plugins[name] = config.Plugin{File: name, Settings: map[string]any{"name": name}}
@@ -39,13 +42,16 @@ func TestWithConfigure(t *testing.T) {
 				if tt.wantConfigure {
 					exts[name].On("Configure", mock.Anything, extension.Configuration{Settings: map[string]any{"name": name}}).Return(nil).Once()
 				}
-				factories[name] = &MockBasedExtensionFactory{}
-				factories[name].On("Launch").Return(exts[name], nil).Once()
 			}
 			app := fxtest.New(t,
 				graph(config.Configuration{Home: home, Plugins: plugins}, tt.opts...),
 				fx.Decorate(func(launcher) launcher {
-					return func(name, _ string) extensionFactory { return factories[name] }
+					return func(name, _ string) (pluginExtension, error) {
+						mu.Lock()
+						defer mu.Unlock()
+						launches[name]++
+						return exts[name], nil
+					}
 				}),
 			)
 
@@ -54,7 +60,7 @@ func TestWithConfigure(t *testing.T) {
 
 			// Assert
 			for name, ext := range exts {
-				factories[name].AssertExpectations(t)
+				assert.Equal(t, 1, launches[name], name)
 				ext.AssertExpectations(t)
 				ext.AssertCalled(t, "Close")
 				if !tt.wantConfigure {

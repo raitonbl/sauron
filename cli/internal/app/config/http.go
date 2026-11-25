@@ -62,19 +62,6 @@ const (
 	SecurityMaven      = "maven"
 )
 
-type Archive struct {
-	MaxExtractedSize  Size `mapstructure:"max_extracted_size"`
-	MaxEntries        int  `mapstructure:"max_entries"`
-	MaxSavedEntrySize Size `mapstructure:"max_saved_entry_size"`
-}
-
-func (a Archive) validate() error {
-	if a.MaxSavedEntrySize <= 0 {
-		return fmt.Errorf("archive.max_saved_entry_size %d: must be positive", a.MaxSavedEntrySize)
-	}
-	return nil
-}
-
 // validate never names a secret: a URL that holds credentials is refused without being quoted.
 func (h HTTP) validate(repository Repository) error {
 	errs := []error{h.TLS.validate(), h.Proxy.validate()}

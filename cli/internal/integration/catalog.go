@@ -77,7 +77,9 @@ func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runt
 			return fmt.Errorf("integration: sentence %q is declared by both %q and %q", d.Text, other, d.Source)
 		}
 		claimed[d.Text] = d.Source
-		d.Unsupported = d.Requires.unmetBy(cfg)
+		if d.GitOnly && !repositoryIsEngine(cfg) {
+			d.Unsupported = ErrNotGitEngine
+		}
 	}
 	c.definitions = all
 	return nil
@@ -112,8 +114,8 @@ func (c *catalog) Bind(sc StepRegistry, b *runtime.Binder, s Scope) error {
 	var errs []error
 	for _, d := range c.definitions {
 		inv := d.Bind
-		if err := d.Requires.unmetByEngine(s.Driver); err != nil {
-			inv = fails(err)
+		if _, ok := s.Driver.(service.GitEngine); d.GitOnly && !ok {
+			inv = fails(ErrNotGitEngine)
 		}
 		stepFunc, err := b.StepFunc(d.Declaration, inv(s))
 		if err != nil {
@@ -141,8 +143,9 @@ type Definition struct {
 	Declaration runtime.Declaration
 	// Columns are those of the sentence's {table}, with their placeholder types; nil
 	// without one or when its source names none.
-	Columns  []Column
-	Requires Requirement
+	Columns []Column
+	// GitOnly sentences need the repository's own CI as the engine.
+	GitOnly bool
 	// Unsupported is why the configured engine cannot carry the sentence out; nil when
 	// it can.
 	Unsupported error
@@ -168,28 +171,10 @@ type Scope struct {
 
 var ErrNotGitEngine = errors.New("integration: the sentence needs the repository's CI as the engine: `$ref: repository`")
 
-// The zero Requirement asks nothing.
-type Requirement int
-
-const (
-	GitEngine Requirement = iota + 1
-)
-
 // With no engine selected, the repository's own CI is the engine.
-func (r Requirement) unmetBy(cfg config.Configuration) error {
-	if r == GitEngine {
-		if e, ok := cfg.Engine(); ok && !e.IsRepository() {
-			return ErrNotGitEngine
-		}
-	}
-	return nil
-}
-
-func (r Requirement) unmetByEngine(e service.Engine) error {
-	if _, ok := e.(service.GitEngine); r == GitEngine && !ok {
-		return ErrNotGitEngine
-	}
-	return nil
+func repositoryIsEngine(cfg config.Configuration) bool {
+	e, ok := cfg.Engine()
+	return !ok || e.IsRepository()
 }
 
 type StepRegistry interface {

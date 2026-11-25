@@ -245,13 +245,10 @@ func TestCoreRequiresAGitEngineForItsSentences(t *testing.T) {
 	for _, tc := range sentenceCases {
 		t.Run(tc.sentence.text, func(t *testing.T) {
 			// Arrange
-			var want Requirement
-			if tc.api == typeOfGitEngine {
-				want = GitEngine
-			}
+			want := tc.api == typeOfGitEngine
 
 			// Act
-			got := tc.sentence.requires
+			got := tc.sentence.gitOnly
 
 			// Assert
 			assert.Equal(t, want, got)
@@ -333,7 +330,7 @@ func TestCoreSourceDefinitions(t *testing.T) {
 			want: Definition{
 				Keyword: "Then", Text: sentenceWorkflowShouldBeTriggered.text,
 				Description: sentenceWorkflowShouldBeTriggered.description, Example: sentenceWorkflowShouldBeTriggered.example, Source: "core",
-				Requires: GitEngine,
+				GitOnly: true,
 			},
 		},
 	}

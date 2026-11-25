@@ -41,10 +41,6 @@ func newPool(t *testing.T, size int) pond.Pool {
 	return p
 }
 
-type factoryFunc func() (pluginExtension, error)
-
-func (f factoryFunc) Launch() (pluginExtension, error) { return f() }
-
 // await fails a launch that waits for one that cannot have started yet.
 func await(ch <-chan struct{}) error {
 	select {
@@ -130,11 +126,10 @@ func (r *relayedSpans) names() []string {
 func started(t *testing.T, exts map[string]*MockBasedExtension, launchErr map[string]error) *grpcRegistry {
 	t.Helper()
 	r := &grpcRegistry{plugins: map[string]declaredPlugin{}, pool: newPool(t, max(1, len(exts)))}
-	for name, ext := range exts {
-		f := &MockBasedExtensionFactory{}
-		f.On("Launch").Return(ext, launchErr[name])
-		r.plugins[name] = declaredPlugin{factory: f, settings: settingsOf(name)}
+	for name := range exts {
+		r.plugins[name] = declaredPlugin{settings: settingsOf(name)}
 	}
+	r.launcher = func(name, _ string) (pluginExtension, error) { return exts[name], launchErr[name] }
 	return r
 }
 

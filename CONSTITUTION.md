@@ -32,7 +32,7 @@ A fact or a rule lives in exactly one file: a fact in a README, a rule in a CONS
 ## Tests
 
 - **In-package.** Tests live in the package they test, with no `<pkg>_test` packages, so unexported code can be tested directly.
-- **File-based.** `<file>_test.go` holds the tests of what `<file>.go` defines, and nothing else (`run.go` ⇒ `run_test.go`). The one exception is `util_test.go`: the fixtures that more than one test file of the package uses, with one `errBoom`. Small std-only helpers are copied per package under one name and signature; there is no shared test-helper package.
+- **File-based.** `<file>_test.go` holds the tests of what `<file>.go` defines, and nothing else (`run.go` ⇒ `run_test.go`). Two exceptions: `util_test.go`, the fixtures that more than one test file of the package uses, with one `errBoom`; and `cli/internal/usecase/plugin_test.go`, the test plugin its package's tests share, with that package's one `TestMain`. Small std-only helpers are copied per package under one name and signature; there is no shared test-helper package.
 - **Table-driven.** One `Test<Unit>` per behaviour, with `// Arrange`, `// Act`, `// Assert` in each case and per-case mock expectations (`setup func(...)`). Rows differ in data and `setup` only, never in a behaviour flag that an `if` reads in Arrange or Act; one `if tt.wantErr != nil` in Assert is allowed. Split a table only when the arrangement or the assertions differ. A one-row table is a plain Arrange-Act-Assert test.
 - **Mocks** are testify mocks named `MockBased<Interface>`. Where one lives:
   - **used by other packages' tests:** in `<pkg>/mock` (package `mock`), imported as `<pkg>mock`;

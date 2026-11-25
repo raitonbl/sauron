@@ -34,11 +34,10 @@ func newTracer() *tracer {
 }
 
 // newRecordingTracer sends a span, as it ends, to its trace's file through router, and in
-// batches to the exporter OTEL_TRACES_EXPORTER names, if any: console writes to stderr. The file
-// and OTLP see the spans masked. The
-// exporters are created when the application starts, with the start's ctx; spans ended before
-// are dropped. It stops by flushing them, then closing router's files. It is never installed
-// as OpenTelemetry's global.
+// batches to the exporter OTEL_TRACES_EXPORTER names, if any: console writes to stderr. Every
+// exporter sees the spans masked. The exporters are created when the application starts, with
+// the start's ctx; spans ended before are dropped. It stops by flushing them, then closing
+// router's files. It is never installed as OpenTelemetry's global.
 func newRecordingTracer(_ *tracer, lc fx.Lifecycle, build config.BuildInfo, cfg config.Configuration, stderr zapcore.WriteSyncer, router *TraceFileRouter) *tracer {
 	provider := newProvider(build.Name, build.Version)
 	t := &tracer{provider: provider}

@@ -304,32 +304,47 @@ func TestExecutionServiceRunTwice(t *testing.T) {
 	exec.AssertExpectations(t)
 }
 
-// TestExecutionServiceRunsSuitesAtOnce checks the ungrouped suite and a group run at the
-// same time when their permits fit in the limit: each suite waits until the other has started.
+// TestExecutionServiceRunsSuitesAtOnce runs, in a bubble, the ungrouped suite and the group
+// "g", each taking 10s: at once when their permits fit in the limit, else the group first.
 func TestExecutionServiceRunsSuitesAtOnce(t *testing.T) {
-	// Arrange
-	dir := writeFiles(t, map[string]string{"smoke/a.feature": minimal, "smoke/b.feature": "@sauron_group_g\n" + minimal})
-	var started sync.WaitGroup
-	started.Add(2)
-	both := make(chan struct{})
-	go func() { started.Wait(); close(both) }()
-	exec := &MockBasedSuiteRunner{}
-	exec.On("Run", mock.Anything, mock.Anything).Run(func(mock.Arguments) {
-		started.Done()
-		select {
-		case <-both:
-		case <-time.After(5 * time.Second):
-			t.Error("the suites did not run at the same time")
-		}
-	}).Return(nil).Twice()
+	tests := []struct {
+		name         string
+		limit        int
+		wantCalledAt map[string]time.Duration
+	}{
+		{
+			name:         "both permits fit: the suites run at once",
+			limit:        2,
+			wantCalledAt: map[string]time.Duration{"g": 0, ungrouped: 0},
+		},
+		{
+			name:         "at a limit of 1 the group runs first, then the ungrouped suite",
+			limit:        1,
+			wantCalledAt: map[string]time.Duration{"g": 0, ungrouped: 10 * time.Second},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				dir := writeFiles(t, admissionFiles(ungrouped, "g"))
+				clock := newSuiteClock(tt.limit)
+				exec := &MockBasedSuiteRunner{}
+				for _, name := range []string{ungrouped, "g"} {
+					exec.On("Run", mock.Anything, namedSuite(name)).Run(clock.run(name, 10*time.Second, nil)).Return(nil).Once()
+				}
 
-	// Act
-	got, err := newService(exec, 2).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "smoke")})
+				// Act
+				got, err := newService(exec, tt.limit).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "smoke")})
 
-	// Assert
-	require.NoError(t, err)
-	require.Len(t, got.Planned, 2)
-	exec.AssertExpectations(t)
+				// Assert
+				require.NoError(t, err)
+				require.Len(t, got.Planned, 2)
+				exec.AssertExpectations(t)
+				assert.Equal(t, tt.wantCalledAt, clock.calledAt)
+			})
+		})
+	}
 }
 
 // TestExecutionServiceRunsGodogInParallel runs the ungrouped suite and a group at once, on
@@ -640,8 +655,8 @@ func TestExecutionServiceGroupPermitIsNotLent(t *testing.T) {
 }
 
 // TestExecutionServiceGroupHoldsItsPermit runs, in a bubble at a limit of 1, a group of two
-// scenarios beside an ungrouped one: the ungrouped suite is admitted first, then the group,
-// whose scenarios run one after the other.
+// scenarios beside an ungrouped one: the group is admitted first, its scenarios run one after
+// the other, then the ungrouped suite.
 func TestExecutionServiceGroupHoldsItsPermit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange
@@ -661,7 +676,7 @@ func TestExecutionServiceGroupHoldsItsPermit(t *testing.T) {
 
 		// Assert
 		require.NoError(t, err)
-		assert.Equal(t, []string{"u1", "g1", "g2"}, started)
+		assert.Equal(t, []string{"g1", "g2", "u1"}, started)
 	})
 }
 
@@ -1060,8 +1075,8 @@ func countDraining(events []service.Event) int {
 }
 
 // TestExecutionServiceDrain closes the drain from the first scenario's step, in a bubble. The
-// suites are admitted in the plan's order, so a queued suite is the later one; the suite that
-// runs drains only once the queued one was announced.
+// groups are admitted first, by name, then the ungrouped suite; the suite that runs drains
+// only once the queued one was announced.
 func TestExecutionServiceDrain(t *testing.T) {
 	const (
 		drained = "Feature: x\n  Scenario: y\n    Given drain\n"
@@ -1106,13 +1121,13 @@ func TestExecutionServiceDrain(t *testing.T) {
 			},
 		},
 		{
-			name:  "a queued group is skipped while the ungrouped suite drains",
+			name:  "the queued ungrouped suite is skipped while a group drains",
 			limit: 1,
-			files: map[string]string{"smoke/a.feature": drainedOnceWaiting, "smoke/b.feature": "@sauron_group_h\n" + drained},
+			files: map[string]string{"smoke/a.feature": drained, "smoke/b.feature": "@sauron_group_h\n" + drainedOnceWaiting},
 			want:  []outcomeOf{passed("y"), skipped("y")},
 			wantEvents: map[string][]string{
-				"a.feature": {"started y", "finished y passed"},
-				"b.feature": {"waiting y", "finished y skipped drained"},
+				"a.feature": {"waiting y", "finished y skipped drained"},
+				"b.feature": {"started y", "finished y passed"},
 			},
 		},
 	}

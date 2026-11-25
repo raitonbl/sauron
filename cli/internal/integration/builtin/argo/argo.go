@@ -33,6 +33,10 @@ type Engine struct {
 	state     *state
 }
 
+type state struct {
+	undo lifecycle.Undo
+}
+
 // A scenario gets a new value, so scenarios never share state.
 func NewEngine(client Client, shared service.EngineState, refParameter, workflows string, opts ...expect.Option) *Engine {
 	e := &Engine{client: client, refParameter: refParameter, workflows: workflows, state: &state{}}

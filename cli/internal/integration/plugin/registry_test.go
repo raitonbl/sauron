@@ -108,9 +108,7 @@ func TestNewGrpcRegistry(t *testing.T) {
 			require.NoError(t, err)
 			got := make(map[string]string, len(r.plugins))
 			for name, p := range r.plugins {
-				f, ok := p.factory.(*grpcBasedExtensionFactory)
-				require.True(t, ok, "got %T", p.factory)
-				got[name] = f.path
+				got[name] = p.path
 				assert.Equal(t, extension.Configuration{Settings: cfg.Plugins[name].Settings}, p.settings, name)
 			}
 			assert.Equal(t, tt.want(home, elsewhere), got)
@@ -208,16 +206,18 @@ func TestGrpcRegistryStart(t *testing.T) {
 func TestGrpcRegistryLaunchesConcurrently(t *testing.T) {
 	// Arrange
 	aStarted, bStarted := make(chan struct{}), make(chan struct{})
-	r := &grpcRegistry{pool: newPool(t, 2), plugins: map[string]declaredPlugin{
-		"a": {factory: factoryFunc(func() (pluginExtension, error) {
+	launches := map[string]func() (pluginExtension, error){
+		"a": func() (pluginExtension, error) {
 			close(aStarted)
 			return capable(`a`), await(bStarted)
-		})},
-		"b": {factory: factoryFunc(func() (pluginExtension, error) {
+		},
+		"b": func() (pluginExtension, error) {
 			close(bStarted)
 			return capable(`b`), await(aStarted)
-		})},
-	}}
+		},
+	}
+	r := &grpcRegistry{pool: newPool(t, 2), plugins: map[string]declaredPlugin{"a": {}, "b": {}},
+		launcher: func(name, _ string) (pluginExtension, error) { return launches[name]() }}
 
 	// Act
 	err := r.start(t.Context())
@@ -230,17 +230,19 @@ func TestGrpcRegistryLaunchesConcurrently(t *testing.T) {
 func TestGrpcRegistryLaunchedInNameOrderWhateverTheFinishOrder(t *testing.T) {
 	// Arrange
 	cDone, bDone := make(chan struct{}), make(chan struct{})
-	r := &grpcRegistry{pool: newPool(t, 3), plugins: map[string]declaredPlugin{
-		"a": {factory: factoryFunc(func() (pluginExtension, error) { return capable(`a`), await(bDone) })},
-		"b": {factory: factoryFunc(func() (pluginExtension, error) {
+	launches := map[string]func() (pluginExtension, error){
+		"a": func() (pluginExtension, error) { return capable(`a`), await(bDone) },
+		"b": func() (pluginExtension, error) {
 			defer close(bDone)
 			return capable(`b`), await(cDone)
-		})},
-		"c": {factory: factoryFunc(func() (pluginExtension, error) {
+		},
+		"c": func() (pluginExtension, error) {
 			defer close(cDone)
 			return capable(`c`), nil
-		})},
-	}}
+		},
+	}
+	r := &grpcRegistry{pool: newPool(t, 3), plugins: map[string]declaredPlugin{"a": {}, "b": {}, "c": {}},
+		launcher: func(name, _ string) (pluginExtension, error) { return launches[name]() }}
 
 	// Act
 	err := r.start(t.Context())
@@ -610,9 +612,12 @@ func TestGrpcRegistryCustomTypes(t *testing.T) {
 				Operation:  "/" + deployerService + "/Deploy",
 			})
 			client := serve(t, factory, nil, extension.WithService(deployerService, (*deployer)(nil)))
-			plugins := &MockBasedExtensionFactory{}
-			plugins.On("Launch").Return(client, nil)
-			r := &grpcRegistry{plugins: map[string]declaredPlugin{"deployer": {factory: plugins}}, pool: newPool(t, 1), configure: true}
+			r := &grpcRegistry{
+				plugins:   map[string]declaredPlugin{"deployer": {}},
+				launcher:  func(string, string) (pluginExtension, error) { return client, nil },
+				pool:      newPool(t, 1),
+				configure: true,
+			}
 			require.NoError(t, r.start(t.Context()))
 			t.Cleanup(func() { _ = r.stop(t.Context()) })
 			bound := bindAll(t, r, typesOf(t, types), runtime.NewState())

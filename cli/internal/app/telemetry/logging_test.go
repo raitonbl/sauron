@@ -96,8 +96,6 @@ func TestNewLoggerTeesToFiles(t *testing.T) {
 		wantStderr   []string
 		wantFile     []string
 		wantScenario []string
-		// maskedInFile rows log the configuration's token; only the file's text is pinned.
-		maskedInFile bool
 	}{
 		{
 			name:  "a line goes to stderr and to the run's file",
@@ -137,15 +135,6 @@ func TestNewLoggerTeesToFiles(t *testing.T) {
 			wantStderr: []string{"fx event"},
 			wantFile:   []string{"fx event"},
 		},
-		{
-			name:  "a known secret is masked in the file",
-			level: "info",
-			log: func(logger *zap.Logger) {
-				logger.Info("push with " + knownSecret)
-			},
-			wantFile:     []string{"push with ***"},
-			maskedInFile: true,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -156,9 +145,7 @@ func TestNewLoggerTeesToFiles(t *testing.T) {
 			require.NoError(t, router.Open("", root))
 			require.NoError(t, router.Open(scenarioTraceID, filepath.Join(root, "s1")))
 			var stderr bytes.Buffer
-			cfg := newConfiguration(tt.level)
-			cfg.Repository = config.Repository{Token: knownSecret}
-			logger, err := newLogger(build, cfg, zapcore.AddSync(&stderr), router)
+			logger, err := newLogger(build, newConfiguration(tt.level), zapcore.AddSync(&stderr), router)
 			require.NoError(t, err)
 
 			// Act
@@ -172,11 +159,7 @@ func TestNewLoggerTeesToFiles(t *testing.T) {
 				onStderr = append(onStderr, e["message"].(string))
 				assert.Equal(t, "sauron", e["service.name"])
 			}
-			if tt.maskedInFile {
-				assert.Len(t, onStderr, 1)
-			} else {
-				assert.Equal(t, tt.wantStderr, onStderr)
-			}
+			assert.Equal(t, tt.wantStderr, onStderr)
 			assert.Equal(t, tt.wantFile, logMessagesIn(t, root))
 			assert.Equal(t, tt.wantScenario, logMessagesIn(t, filepath.Join(root, "s1")))
 			for _, e := range logEntriesIn(t, filepath.Join(root, logsFile)) {
@@ -184,6 +167,77 @@ func TestNewLoggerTeesToFiles(t *testing.T) {
 				assert.Contains(t, e, "ecs.version")
 				assert.Contains(t, e, "@timestamp")
 			}
+		})
+	}
+}
+
+func TestNewLoggerMasksStderr(t *testing.T) {
+	tests := []struct {
+		name     string
+		token    string
+		password string
+		log      func(logger *zap.Logger)
+		// wantMessage and wantDetail are the message and the detail field of the one line on
+		// stderr, the same line as in the scenario's logs.jsonl.
+		wantMessage string
+		wantDetail  string
+	}{
+		{
+			name:  "a known secret is masked in the message and in the fields",
+			token: knownSecret,
+			log: func(logger *zap.Logger) {
+				logger.Info("push with "+knownSecret, zap.String("detail", "token="+knownSecret))
+			},
+			wantMessage: "push with ***",
+			wantDetail:  "token=***",
+		},
+		{
+			name:     "a secret that JSON escapes is masked in the message and in the fields",
+			password: quotedSecret,
+			log: func(logger *zap.Logger) {
+				logger.Error("proxy "+quotedSecret+"\n refused", zap.String("detail", "password="+quotedSecret))
+			},
+			wantMessage: "proxy ***\n refused",
+			wantDetail:  "password=***",
+		},
+		{
+			name: "with no secrets configured the line is unchanged",
+			log: func(logger *zap.Logger) {
+				logger.Info("push with "+knownSecret, zap.String("detail", "token="+knownSecret))
+			},
+			wantMessage: "push with " + knownSecret,
+			wantDetail:  "token=" + knownSecret,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			root := t.TempDir()
+			router := newTraceFileRouter()
+			t.Cleanup(func() { assert.NoError(t, router.close()) })
+			require.NoError(t, router.Open("", root))
+			require.NoError(t, router.Open(scenarioTraceID, filepath.Join(root, "s1")))
+			var stderr bytes.Buffer
+			cfg := newConfiguration("info")
+			cfg.Repository = config.Repository{Token: tt.token}
+			cfg.HTTP = config.HTTP{Proxy: config.Proxy{Password: tt.password}}
+			logger, err := newLogger(build, cfg, zapcore.AddSync(&stderr), router)
+			require.NoError(t, err)
+
+			// Act
+			tt.log(logger.With(zap.String("trace.id", scenarioTraceID)))
+
+			// Assert
+			var onStderr []map[string]any
+			for line := range bytes.Lines(stderr.Bytes()) {
+				var e map[string]any
+				require.NoError(t, json.Unmarshal(line, &e))
+				onStderr = append(onStderr, e)
+			}
+			require.Len(t, onStderr, 1, stderr.String())
+			assert.Equal(t, tt.wantMessage, onStderr[0]["message"])
+			assert.Equal(t, tt.wantDetail, onStderr[0]["detail"])
+			assert.Equal(t, logEntriesIn(t, filepath.Join(root, "s1", logsFile)), onStderr)
 		})
 	}
 }

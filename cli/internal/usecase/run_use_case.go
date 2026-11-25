@@ -7,6 +7,16 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/service"
 )
 
+type RunRequest struct {
+	Path      string
+	ReportDir string
+	// Monitor and Drain may be nil.
+	Monitor service.Monitor
+	Drain   <-chan struct{}
+}
+
+type RunResult = service.ExecutionResult
+
 type runUseCase struct {
 	executions service.ExecutionService
 }

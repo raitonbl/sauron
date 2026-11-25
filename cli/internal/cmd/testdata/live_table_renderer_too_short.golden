@@ -1,4 +1,5 @@
-^[[1A^[[JDeploys on tag         deploy.feature:12    db       Failed      2/3    29s
+^[[2A^[[JDeploys on tag         deploy.feature:12    db       Failed      2/3    29s
   Step 2/3: When the pipeline runs
   Error:    gitlab: pipeline 123: failed
+... 1 running, 4 pending hidden
 2/7 scenarios   1 running, 4 pending   29s

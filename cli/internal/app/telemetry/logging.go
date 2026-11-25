@@ -12,15 +12,17 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
 
-// newLogger writes to out, and tees to the logs.jsonl files of router when the graph has one.
+// newLogger writes to out, and tees to the logs.jsonl files of router when the graph has one,
+// with the configuration's secrets masked in both.
 func newLogger(build config.BuildInfo, cfg config.Configuration, out zapcore.WriteSyncer, router *TraceFileRouter) (*zap.Logger, error) {
 	level, err := zapcore.ParseLevel(cfg.Log.Level)
 	if err != nil {
 		return nil, fmt.Errorf("telemetry: log level: %w", err)
 	}
-	core := ecszap.NewCore(ecszap.NewDefaultEncoderConfig(), out, level)
+	mask := config.NewSecretMask(cfg)
+	core := ecszap.NewCore(ecszap.NewDefaultEncoderConfig(), secretMaskingWriteSyncer{WriteSyncer: out, mask: mask}, level)
 	if router != nil {
-		core = zapcore.NewTee(core, newTraceFileLogCore(router, level, config.NewSecretMask(cfg)))
+		core = zapcore.NewTee(core, newTraceFileLogCore(router, level, mask))
 	}
 	return zap.New(core, zap.AddCaller()).With(
 		zap.String("service.name", build.Name),

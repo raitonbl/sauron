@@ -1,3 +1,4 @@
+// Package expect asserts on the run a scenario's expectations refer to, in the model of package service.
 package expect
 
 import (
@@ -13,6 +14,8 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
 	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
 )
+
+var ErrNotMet = errors.New("expectation not met")
 
 var (
 	errNoFolder    = errors.New("the scenario has no folder")

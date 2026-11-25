@@ -1,6 +1,8 @@
 package builtin
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -166,4 +168,29 @@ func noFile(alias string) func(t *testing.T, s *runtime.State) {
 		_, err := s.GetFile(alias)
 		assert.ErrorIs(t, err, step.ErrNoFile)
 	}
+}
+
+const appURL = "https://nexus.local/releases/app.zip"
+
+func second(_ context.Context, err error) error {
+	return err
+}
+
+type member struct {
+	name string
+	body string
+}
+
+func zipOf(t *testing.T, members ...member) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	for _, m := range members {
+		f, err := w.Create(m.name)
+		require.NoError(t, err)
+		_, err = f.Write([]byte(m.body))
+		require.NoError(t, err)
+	}
+	require.NoError(t, w.Close())
+	return b.Bytes()
 }

@@ -10,8 +10,8 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/service"
 )
 
-// suites builds the run's suites in the order they are admitted: the ungrouped suite, which
-// leaves a permit to each group but keeps one, then the groups by name, at 1 each. A suite
+// suites builds the run's suites in the order they are admitted: the groups by name, at 1
+// each, then the ungrouped suite, which leaves a permit to each group but keeps one. A suite
 // holds as many permits as its Concurrency.
 func (r *run) suites(admission context.Context) []suite {
 	build := func(spec suiteSpec, concurrency int) suite {
@@ -21,11 +21,11 @@ func (r *run) suites(admission context.Context) []suite {
 		}
 	}
 	suites := make([]suite, 0, len(r.plan.Groups)+1)
-	if r.plan.Ungrouped != nil {
-		suites = append(suites, build(*r.plan.Ungrouped, max(r.concurrency-len(r.plan.Groups), 1)))
-	}
 	for _, group := range r.plan.Groups {
 		suites = append(suites, build(group, 1))
+	}
+	if r.plan.Ungrouped != nil {
+		suites = append(suites, build(*r.plan.Ungrouped, max(r.concurrency-len(r.plan.Groups), 1)))
 	}
 	return suites
 }

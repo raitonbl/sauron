@@ -9,6 +9,29 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/service"
 )
 
+type ValidateRequest struct {
+	Path string
+}
+
+type ValidateResult struct {
+	Features []ValidateFeatureReport
+}
+
+func (u *ValidateResult) Valid() bool {
+	for _, f := range u.Features {
+		if f.Err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+type ValidateFeatureReport struct {
+	Source    service.Source
+	Scenarios int
+	Err       error
+}
+
 type validateUseCase struct {
 	parser    service.FeatureParser
 	discovery service.DiscoveryService

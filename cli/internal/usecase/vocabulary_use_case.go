@@ -13,6 +13,10 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
+type VocabularyRequest struct{}
+
+type VocabularyResult = Vocabulary
+
 var ErrVocabularyNoEngine = errors.New("vocabulary: the vocabulary depends on the engine; set --engine")
 
 type vocabularyUseCase struct {

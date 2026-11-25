@@ -169,78 +169,122 @@ func runeColumns(r rune) int {
 	return 1
 }
 
-// appendingTableRenderer writes the table as a log: every row once, then one more whenever its
-// status or step changes, and the footer after each finished row. No cursor codes.
+// silence is the longest the appending renderer goes without writing: the footer then says the
+// run is still alive.
+const silence = time.Minute
+
+// appendingTableRenderer writes the table as a log, with no cursor codes: every row once, then
+// one more whenever its status changes, and the footer after each finished row and after each
+// minute with nothing written.
 type appendingTableRenderer struct {
 	tableFormatter
-	out      io.Writer
-	listed   bool
-	printed  map[*progressRow]printedCells
-	finished int
-	draining bool
-	err      error
-}
+	out io.Writer
 
-type printedCells struct {
-	status string
-	step   int
+	mu sync.Mutex
+	// table is a copy of the table last drawn: the ticker writes its footer while the monitor
+	// folds the next event into the original.
+	table      *progressTable
+	printed    map[*progressRow]string
+	finished   int
+	draining   bool
+	written    time.Time
+	stopTicker chan struct{}
+	tickerDone chan struct{}
+	closed     bool
+	err        error
 }
 
 func newAppendingTableRenderer(out io.Writer) *appendingTableRenderer {
-	return &appendingTableRenderer{out: out, printed: map[*progressRow]printedCells{}}
+	return &appendingTableRenderer{out: out, printed: map[*progressRow]string{}}
 }
 
+// draw starts the ticker with the first frame, so a renderer of a run that never starts leaves
+// no goroutine.
 func (r *appendingTableRenderer) draw(t *progressTable) {
-	if r.err != nil || len(t.rows) == 0 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed || r.err != nil || len(t.rows) == 0 {
 		return
 	}
+	first := r.table == nil
+	r.table = snapshot(t)
 	var b strings.Builder
-	if !r.listed {
-		r.listed = true
+	if first {
 		r.tableFormatter = newTableFormatter(t.rows)
 		_, _ = b.WriteString(r.header() + "\n")
-		for _, row := range t.rows {
-			_, _ = b.WriteString(r.row(row, t.last) + "\n")
-			r.printed[row] = printedCells{row.status, row.step}
-		}
-		r.finished, _, _ = t.counts()
-		_, _ = b.WriteString(t.footer(t.last) + "\n")
-		r.write(b.String())
-		return
 	}
 	for _, row := range t.rows {
-		if now := (printedCells{row.status, row.step}); now != r.printed[row] {
-			r.printed[row] = now
+		if row.status != r.printed[row] {
+			r.printed[row] = row.status
 			_, _ = b.WriteString(r.entry(row, t.last) + "\n")
 		}
 	}
 	finished, _, _ := t.counts()
-	if finished > r.finished || (t.draining && !r.draining) {
+	if first || finished > r.finished || (t.draining && !r.draining) {
 		_, _ = b.WriteString(t.footer(t.last) + "\n")
 	}
 	r.finished, r.draining = finished, t.draining
 	r.write(b.String())
+	if first {
+		r.stopTicker, r.tickerDone = make(chan struct{}), make(chan struct{})
+		go r.tick(r.stopTicker, r.tickerDone)
+	}
+}
+
+func (r *appendingTableRenderer) tick(stop <-chan struct{}, done chan<- struct{}) {
+	defer close(done)
+	timer := time.NewTimer(silence)
+	defer timer.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-timer.C:
+			r.mu.Lock()
+			if r.err == nil && time.Since(r.written) >= silence {
+				r.write(r.table.footer(time.Now()) + "\n")
+			}
+			// After a failed write nothing is written again, so the timer would re-arm at once.
+			if r.err != nil {
+				r.mu.Unlock()
+				return
+			}
+			timer.Reset(time.Until(r.written.Add(silence)))
+			r.mu.Unlock()
+		}
+	}
 }
 
 func (r *appendingTableRenderer) write(s string) {
 	if s == "" {
 		return
 	}
+	r.written = time.Now()
 	if _, err := io.WriteString(r.out, s); err != nil {
 		r.err = fmt.Errorf("write progress: %w", err)
 	}
 }
 
-// Close returns the first error of writing.
+// Close stops the ticker, then returns the first error of writing.
 func (r *appendingTableRenderer) Close() error {
+	r.mu.Lock()
+	stop, done := r.stopTicker, r.tickerDone
+	r.closed, r.stopTicker = true, nil
+	r.mu.Unlock()
+	if stop != nil {
+		close(stop)
+		<-done
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	return r.err
 }
 
 // ageWidth is the widest AGE a narrow terminal keeps room for (59m59s).
 const ageWidth = 6
 
-// liveTableRenderer draws the table in place on a terminal. The rows still to finish and the
-// footer are a region at the bottom, erased and drawn again on each event, each second and
+// liveTableRenderer draws the table in place on a terminal. The header, the rows still to finish
+// and the footer are a region at the bottom, erased and drawn again on each event, each second and
 // around each log line; a finished row leaves it for the scrollback, with its error block.
 type liveTableRenderer struct {
 	tableFormatter
@@ -263,8 +307,8 @@ func newLiveTableRenderer(out io.Writer, size func() (width, height int)) *liveT
 	return &liveTableRenderer{out: out, size: size, scrolled: map[string]bool{}}
 }
 
-// draw starts the ticker with the first frame, which writes the header to the scrollback, so a
-// renderer of a run that never starts leaves no goroutine.
+// draw starts the ticker with the first frame, so a renderer of a run that never starts leaves
+// no goroutine.
 func (r *liveTableRenderer) draw(t *progressTable) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -273,14 +317,12 @@ func (r *liveTableRenderer) draw(t *progressTable) {
 	}
 	first := r.table == nil
 	r.table = snapshot(t)
-	if !first {
-		r.frame(t.last, false)
-		return
+	if first {
+		r.tableFormatter = newTableFormatter(r.table.rows)
+		r.stopTicker, r.tickerDone = make(chan struct{}), make(chan struct{})
+		go r.tick(r.stopTicker, r.tickerDone)
 	}
-	r.tableFormatter = newTableFormatter(r.table.rows)
-	r.stopTicker, r.tickerDone = make(chan struct{}), make(chan struct{})
-	go r.tick(r.stopTicker, r.tickerDone)
-	r.frame(t.last, true)
+	r.frame(t.last)
 }
 
 func (r *liveTableRenderer) tick(stop <-chan struct{}, done chan<- struct{}) {
@@ -294,23 +336,20 @@ func (r *liveTableRenderer) tick(stop <-chan struct{}, done chan<- struct{}) {
 		case <-ticker.C:
 			r.mu.Lock()
 			if !r.closed {
-				r.frame(time.Now(), false)
+				r.frame(time.Now())
 			}
 			r.mu.Unlock()
 		}
 	}
 }
 
-// frame erases the region, writes the header if asked and the rows finished since the last
-// frame to the scrollback, then draws the region again. Each line of the region is cut at the
+// frame erases the region, writes the rows finished since the last frame to the scrollback,
+// then draws the region again. Each line of the region is cut at the
 // terminal's width, since the erasure counts one line per line drawn; a line of the scrollback may wrap.
-func (r *liveTableRenderer) frame(now time.Time, withHeader bool) {
+func (r *liveTableRenderer) frame(now time.Time) {
 	width, height := r.size()
 	f := r.fitted(width)
 	var scrollback []string
-	if withHeader {
-		scrollback = append(scrollback, f.header())
-	}
 	for _, row := range r.table.rows {
 		if row.finished() && !r.scrolled[row.scenario.Location()] {
 			r.scrolled[row.scenario.Location()] = true
@@ -334,9 +373,9 @@ func (r *liveTableRenderer) frame(now time.Time, withHeader bool) {
 	r.write(b.String())
 }
 
-// region is the rows still to finish, running and waiting ones first, then the footer, in at
-// most height-1 lines: the rows that do not fit, pending ones first, give way to a count, and
-// the footer stays when no row fits.
+// region is the header, the rows still to finish, running and waiting ones first, and the
+// footer, in at most height-1 lines. What does not fit gives way in order: pending rows, running
+// rows, then the header; a line counts the hidden rows, and neither it nor the footer gives way.
 func (r *liveTableRenderer) region(f tableFormatter, height int, now time.Time) []string {
 	var active, pending []*progressRow
 	for _, row := range r.table.rows {
@@ -349,11 +388,15 @@ func (r *liveTableRenderer) region(f tableFormatter, height int, now time.Time) 
 		}
 	}
 	unfinished := append(active, pending...)
-	shown, room := unfinished, height-2
-	if len(unfinished) > room {
-		shown = unfinished[:max(room-1, 0)]
+	room := height - 2
+	lines := []string{f.header()}
+	shown := unfinished
+	if 1+len(unfinished) > room {
+		shown = unfinished[:max(room-2, 0)]
+		if room < 2 {
+			lines = nil
+		}
 	}
-	var lines []string
 	for _, row := range shown {
 		lines = append(lines, fittedRow(f, row, now))
 	}
@@ -363,7 +406,8 @@ func (r *liveTableRenderer) region(f tableFormatter, height int, now time.Time) 
 	return append(lines, r.table.footer(now))
 }
 
-// hiddenCount counts the rows a short terminal hides, Running and the others as the footer does.
+// hiddenCount counts the rows a short terminal hides, Running and the others as the footer does,
+// leaving out a count of zero.
 func hiddenCount(hidden []*progressRow) string {
 	running := 0
 	for _, row := range hidden {
@@ -371,10 +415,14 @@ func hiddenCount(hidden []*progressRow) string {
 			running++
 		}
 	}
-	if running == 0 {
-		return fmt.Sprintf("... %d more pending", len(hidden))
+	var parts []string
+	if running > 0 {
+		parts = append(parts, fmt.Sprintf("%d running", running))
 	}
-	return fmt.Sprintf("... %d more: %d running, %d pending", len(hidden), running, len(hidden)-running)
+	if pending := len(hidden) - running; pending > 0 {
+		parts = append(parts, fmt.Sprintf("%d pending", pending))
+	}
+	return "... " + strings.Join(parts, ", ") + " hidden"
 }
 
 // fitted is the formatter for a terminal's width: NAME gives up what the columns and the widest
@@ -415,7 +463,7 @@ func (r *liveTableRenderer) Write(p []byte) (int, error) {
 	}
 	if drawn {
 		r.regionLines = 0
-		r.frame(time.Now(), false)
+		r.frame(time.Now())
 	}
 	return len(p), nil
 }

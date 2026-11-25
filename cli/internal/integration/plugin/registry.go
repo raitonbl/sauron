@@ -10,12 +10,9 @@ import (
 	"slices"
 
 	"github.com/alitto/pond/v2"
-	"github.com/hashicorp/go-hclog"
-	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/fx"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
 	"github.com/delfimarime/sauron/cli/internal/integration"
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 	"github.com/delfimarime/sauron/plugin-sdk/extension"
@@ -23,20 +20,13 @@ import (
 
 type grpcRegistry struct {
 	plugins   map[string]declaredPlugin
+	launcher  launcher
 	pool      pond.Pool
 	configure bool
 	launched  []launchedPlugin
 }
 
 type configureOnStart bool
-
-type launcher func(name, path string) extensionFactory
-
-func newLauncher(logger hclog.Logger, relay telemetry.Relay, tp trace.TracerProvider) launcher {
-	return func(name, path string) extensionFactory {
-		return newGrpcBasedExtensionFactory(path, logger.Named(name), relay, tp)
-	}
-}
 
 func newGrpcRegistry(in struct {
 	fx.In
@@ -55,10 +45,10 @@ func newGrpcRegistry(in struct {
 		}
 		plugins[name] = declaredPlugin{
 			settings: extension.Configuration{Settings: p.Settings},
-			factory:  in.Launch(name, path),
+			path:     path,
 		}
 	}
-	r := &grpcRegistry{plugins: plugins, pool: in.Pool, configure: bool(in.Configure)}
+	r := &grpcRegistry{plugins: plugins, launcher: in.Launch, pool: in.Pool, configure: bool(in.Configure)}
 	in.Lifecycle.Append(fx.Hook{OnStart: r.start, OnStop: r.stop})
 	return r, nil
 }
@@ -114,7 +104,7 @@ func (r *grpcRegistry) launch(ctx context.Context) error {
 
 // The plugin is returned with its error once it has started, so that it is stopped.
 func (r *grpcRegistry) launchPlugin(ctx context.Context, name string) (launchedPlugin, error) {
-	ext, err := r.plugins[name].factory.Launch()
+	ext, err := r.launcher(name, r.plugins[name].path)
 	if err != nil {
 		return launchedPlugin{}, fmt.Errorf("plugin %q: %w", name, err)
 	}
@@ -172,7 +162,7 @@ type operation struct {
 }
 
 // Applies the changes the plugin made to the shared values, then those to the files, each in order.
-func (o operation) execute(ctx context.Context, shared sharedState, args []any) error {
+func (o operation) execute(ctx context.Context, shared *runtime.State, args []any) error {
 	resp, err := o.ext.Execute(ctx, extension.Request{Input: inputOf(shared), Method: o.method, Arguments: args})
 	if err != nil {
 		return fmt.Errorf("plugin %q: %w", o.plugin, err)
@@ -200,7 +190,7 @@ func (o operation) execute(ctx context.Context, shared sharedState, args []any) 
 	return resp.Error
 }
 
-func inputOf(shared sharedState) extension.Input {
+func inputOf(shared *runtime.State) extension.Input {
 	in := extension.Input{
 		Values: extension.NewValues(shared.Snapshot()),
 		Files:  extension.NewFiles(shared.Dir(), shared.Files()),
@@ -215,7 +205,7 @@ func inputOf(shared sharedState) extension.Input {
 }
 
 type declaredPlugin struct {
-	factory  extensionFactory
+	path     string
 	settings extension.Configuration
 }
 

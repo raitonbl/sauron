@@ -48,13 +48,8 @@ type extensionClient struct {
 	rpc    extensionpb.ExtensionServiceClient
 	conn   grpc.ClientConnInterface
 	kill   func()
-	broker acceptor
+	broker *goplugin.GRPCBroker
 	relay  telemetry.Relay
-}
-
-type acceptor interface {
-	NextId() uint32
-	AcceptAndServe(id uint32, newServer func([]grpc.ServerOption) *grpc.Server)
 }
 
 func (c *extensionClient) Configure(ctx context.Context, cfg extension.Configuration) error {

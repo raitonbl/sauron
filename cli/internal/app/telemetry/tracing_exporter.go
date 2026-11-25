@@ -9,7 +9,6 @@ import (
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
-	"go.opentelemetry.io/otel/exporters/stdout/stdouttrace"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
@@ -21,14 +20,14 @@ const (
 )
 
 // newExporter reads its other OTEL_EXPORTER_OTLP_* settings (endpoint, headers, timeout, TLS) from the
-// environment, and masks what OTLP sends with mask; console writes spans as JSON, unmasked, to
+// environment, and masks what it exports with mask; console writes spans as OTLP JSON Lines to
 // stderr, the writer the logger writes to, since stdout is the command's output.
 func newExporter(ctx context.Context, mask config.SecretMask, stderr io.Writer) (sdktrace.SpanExporter, error) {
 	switch name := os.Getenv(exporterEnv); name {
 	case "otlp":
 		return newOTLPExporter(ctx, mask)
 	case "console":
-		exporter, err := stdouttrace.New(stdouttrace.WithWriter(stderr))
+		exporter, err := otlptrace.New(ctx, newSecretMaskingTraceClient(newSpanConsoleClient(stderr), mask))
 		if err != nil {
 			return nil, fmt.Errorf("tracing: console exporter: %w", err)
 		}

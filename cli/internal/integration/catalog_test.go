@@ -49,7 +49,7 @@ func TestCatalogDefinitions(t *testing.T) {
 			for i, s := range core {
 				assert.Equal(t, s.text, got[i].Text)
 				assert.Equal(t, sourceCore, got[i].Source)
-				if s.requires == GitEngine {
+				if s.gitOnly {
 					assert.ErrorIs(t, got[i].Unsupported, tt.wantUnsupported)
 				} else {
 					assert.NoError(t, got[i].Unsupported)

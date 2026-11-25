@@ -360,6 +360,128 @@ func TestAppendingTableRenderer(t *testing.T) {
 	}
 }
 
+func TestAppendingTableRendererSilence(t *testing.T) {
+	a := tableScenario("a.feature", 1, "a", "", "Given a")
+	b := tableScenario("b.feature", 1, "b", "", "Given b")
+	c := tableScenario("c.feature", 1, "c", "", "Given c")
+	d := tableScenario("d.feature", 1, "d", "", "Given d")
+	s := time.Second
+	const (
+		rowA = "a      a.feature:1   <none>   Running     1/1    0s\n"
+		rowB = "b      b.feature:1   <none>   Running     1/1    0s\n"
+		rowC = "c      c.feature:1   <none>   Running     1/1    0s\n"
+		rowD = "d      d.feature:1   <none>   Running     1/1    0s\n"
+	)
+	// The first frame, written at the run's start, is left out of want.
+	tests := []struct {
+		name   string
+		events []service.Event
+		wait   time.Duration
+		want   string
+	}{
+		{
+			name:   "no footer before 60s of silence",
+			events: []service.Event{evStarted(a, 0)},
+			wait:   59*s + s/2,
+			want:   rowA,
+		},
+		{
+			name:   "a footer after 60s of silence",
+			events: []service.Event{evStarted(a, 0)},
+			wait:   60*s + s/2,
+			want:   rowA + "0/4 scenarios   1 running, 3 pending   1m00s\n",
+		},
+		{
+			name:   "a footer after each 60s of silence",
+			events: []service.Event{evStarted(a, 0)},
+			wait:   150 * s,
+			want:   rowA + "0/4 scenarios   1 running, 3 pending   1m00s\n" + "0/4 scenarios   1 running, 3 pending   2m00s\n",
+		},
+		{
+			name:   "no footer while rows keep coming",
+			events: []service.Event{evStarted(a, 0), evStarted(b, 50*s), evStarted(c, 100*s), evStarted(d, 150*s)},
+			wait:   200 * s,
+			want:   rowA + rowB + rowC + rowD,
+		},
+		{
+			name:   "the silence counts from the last line written",
+			events: []service.Event{evStarted(a, 0), evStarted(b, 50*s)},
+			wait:   110*s + s/2,
+			want:   rowA + rowB + "0/4 scenarios   2 running, 2 pending   1m50s\n",
+		},
+		{
+			name: "the footer of a finished scenario ends a silence",
+			events: []service.Event{
+				evStarted(a, 0),
+				evFinished(service.ScenarioResult{Scenario: a.Scenario, Outcome: service.OutcomePassed, Step: 1, StepStatus: service.StepStatusPassed, Duration: 30 * s}, 30*s),
+			},
+			wait: 90*s + s/2,
+			want: rowA +
+				"a      a.feature:1   <none>   Passed      1/1    30s\n" +
+				"1/4 scenarios   0 running, 3 pending   30s\n" +
+				"1/4 scenarios   0 running, 3 pending   1m30s\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				start := time.Now()
+				out := &syncBuffer{}
+				r := newAppendingTableRenderer(out)
+				table := newProgressTable()
+				play(r, table, start, evRunStarted(a, b, c, d))
+				out.Reset()
+
+				// Act
+				play(r, table, start, tt.events...)
+				time.Sleep(time.Until(start.Add(tt.wait)))
+				synctest.Wait()
+				got := out.String()
+				err := r.Close()
+				time.Sleep(2 * time.Minute)
+				synctest.Wait()
+
+				// Assert
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, got)
+				assert.Equal(t, got, out.String(), "nothing is written after Close")
+			})
+		})
+	}
+}
+
+func TestAppendingTableRendererWriteError(t *testing.T) {
+	a := tableScenario("a.feature", 1, "a", "", "Given a")
+	tests := []struct {
+		name    string
+		wait    time.Duration
+		wantErr error
+		wantMsg string
+	}{
+		{name: "a failed write stops the footers of silence", wait: 3 * time.Minute, wantErr: errWrite, wantMsg: "write progress"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				out, _ := newWriter(t, errWrite)
+				r := newAppendingTableRenderer(out)
+				play(r, newProgressTable(), time.Now(), evRunStarted(a))
+
+				// Act
+				time.Sleep(tt.wait)
+				synctest.Wait()
+				err := r.Close()
+
+				// Assert
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.ErrorContains(t, err, tt.wantMsg)
+			})
+		})
+	}
+}
+
 func TestLiveTableRenderer(t *testing.T) {
 	errPipeline := errors.New("gitlab: pipeline 123: failed")
 	health := tableScenario("smoke.feature", 3, "Answers on /health", "", "Given the service is up", "Then the health endpoint answers")
@@ -374,6 +496,10 @@ func TestLiveTableRenderer(t *testing.T) {
 	running := []service.Event{
 		evRunStarted(health, release, publish, notify, cache),
 		evStarted(health, 500*ms), evStarted(release, 500*ms), evStarted(publish, 500*ms), evWaiting(notify, 500*ms),
+	}
+	runningOnly := []service.Event{
+		evRunStarted(health, release, publish),
+		evStarted(health, 500*ms), evStarted(release, 500*ms), evStarted(publish, 500*ms),
 	}
 	// Events at half seconds never meet a tick, which comes at whole seconds after the first draw.
 	events := []service.Event{
@@ -399,10 +525,12 @@ func TestLiveTableRenderer(t *testing.T) {
 		evFinished(service.ScenarioResult{Scenario: deploy.Scenario, Outcome: service.OutcomeFailed, Step: 2, StepStatus: service.StepStatusFailed, Duration: 29 * time.Second, Err: errPipeline}, 29500*ms),
 	}
 	// Each golden is the frame of the last event alone. A frame erases the region drawn before
-	// it, writes the rows that finished since to the scrollback, then draws the region: the rows
-	// still to finish, running and waiting ones before pending ones, and the footer. The region
-	// keeps one line of the terminal free. When the terminal is narrow, NAME gives up what
-	// the columns and the widest AGE (6) lack, down to its header's width, and cuts its cells
+	// it, writes the rows that finished since to the scrollback, then draws the region: the
+	// header, the rows still to finish, running and waiting ones before pending ones, and the
+	// footer. The region keeps one line of the terminal free. When it is short, pending rows give
+	// way, then running rows, then the header, and a line counts the hidden rows; the footer and,
+	// while a row is hidden, that line never give way. When the terminal is narrow, NAME gives up
+	// what the columns and the widest AGE (6) lack, down to its header's width, and cuts its cells
 	// with "…"; then each line of the region is cut at the terminal's width.
 	tests := []struct {
 		name          string
@@ -410,14 +538,17 @@ func TestLiveTableRenderer(t *testing.T) {
 		events        []service.Event
 		golden        string
 	}{
-		{name: "the first frame writes the header to the scrollback and lists every scenario", width: 120, height: 40, events: events[:1], golden: "live_table_renderer_first.golden"},
-		{name: "a finished row leaves the region with its error block", width: 120, height: 40, events: events, golden: "live_table_renderer_wide.golden"},
+		{name: "the first frame draws the header in the region and lists every scenario", width: 120, height: 40, events: events[:1], golden: "live_table_renderer_first.golden"},
+		{name: "a finished row leaves the region with its error block, above the header", width: 120, height: 40, events: events, golden: "live_table_renderer_wide.golden"},
 		{name: "a narrow terminal shrinks NAME first", width: 66, height: 40, events: events, golden: "live_table_renderer_narrow.golden"},
 		{name: "a narrower terminal then cuts each line of the region at its width, not the scrollback's", width: 50, height: 40, events: events, golden: "live_table_renderer_narrower.golden"},
 		{name: "a wide character takes two columns of the terminal's width", width: 40, height: 40, events: []service.Event{evRunStarted(wide, health), evStarted(wide, 500*ms)}, golden: "live_table_renderer_wide_characters.golden"},
-		{name: "a short terminal hides the pending rows first", width: 120, height: 6, events: events, golden: "live_table_renderer_short.golden"},
+		{name: "a short terminal hides the pending rows first and counts them", width: 120, height: 6, events: events, golden: "live_table_renderer_short.golden"},
 		{name: "a short terminal that hides running rows counts the hidden rows as the footer does", width: 120, height: 5, events: running, golden: "live_table_renderer_short_running.golden"},
-		{name: "a terminal too short for any row keeps the footer", width: 120, height: 2, events: events, golden: "live_table_renderer_too_short.golden"},
+		{name: "a hidden-rows line leaves out the part that is zero", width: 120, height: 5, events: runningOnly, golden: "live_table_renderer_short_running_only.golden"},
+		{name: "a terminal with no room for a running row keeps the header, the hidden-rows line and the footer", width: 120, height: 4, events: events, golden: "live_table_renderer_no_running_row.golden"},
+		{name: "a terminal too short for the header keeps the hidden-rows line and the footer", width: 120, height: 3, events: events, golden: "live_table_renderer_too_short.golden"},
+		{name: "a terminal with no room but for the footer keeps the footer alone", width: 120, height: 2, events: events, golden: "live_table_renderer_footer_only.golden"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -479,7 +610,8 @@ func TestLiveTableRendererLogLine(t *testing.T) {
 	health := tableScenario("smoke.feature", 3, "Answers on /health", "", "Given the service is up", "Then the health endpoint answers")
 	const (
 		logLine = `{"log.level":"warn","message":"retrying"}` + "\n"
-		region  = "Answers on /health   smoke.feature:3   <none>   Running     1/2    0s\n" +
+		region  = "NAME                 FEATURE           GROUP    STATUS      STEP   AGE\n" +
+			"Answers on /health   smoke.feature:3   <none>   Running     1/2    0s\n" +
 			"0/1 scenarios   1 running, 0 pending   0s\n"
 	)
 	tests := []struct {
@@ -492,7 +624,7 @@ func TestLiveTableRendererLogLine(t *testing.T) {
 			setup: func(r *liveTableRenderer, table *progressTable, start time.Time) {
 				play(r, table, start, evRunStarted(health), evStarted(health, 0))
 			},
-			want: "^[[2A^[[J" + logLine + region,
+			want: "^[[3A^[[J" + logLine + region,
 		},
 		{
 			name:  "a log line before the first frame is written as it is",
@@ -577,7 +709,7 @@ func TestLiveTableRendererWriteError(t *testing.T) {
 // play applies each event to the table at its time and draws, as the monitor does. The events
 // are made at epoch plus an offset; they are moved to start plus that offset, and the bubble's
 // clock to it first, so the renderer's clock and the events' agree and the ticker draws in between.
-func play(r *liveTableRenderer, table *progressTable, start time.Time, events ...service.Event) {
+func play(r progressTableRenderer, table *progressTable, start time.Time, events ...service.Event) {
 	for _, e := range events {
 		e, at := inBubble(e, start)
 		time.Sleep(time.Until(at))

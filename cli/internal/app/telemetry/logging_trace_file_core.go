@@ -1,9 +1,7 @@
 package telemetry
 
 import (
-	"encoding/json"
 	"fmt"
-	"strings"
 
 	"go.elastic.co/ecszap"
 	"go.uber.org/zap/zapcore"
@@ -53,38 +51,6 @@ func (c traceFileLogCore) Write(ent zapcore.Entry, fields []zapcore.Field) error
 	defer buf.Free()
 	c.router.writeLog(traceIDOf(c.traceID, fields), []byte(maskJSONStrings(buf.String(), c.mask)))
 	return nil
-}
-
-// maskJSONStrings masks each string of the JSON line as it reads unescaped: the encoder escapes
-// a secret's quote, backslash or control character, so the escaped line no longer holds it.
-func maskJSONStrings(line string, mask config.SecretMask) string {
-	var b strings.Builder
-	for {
-		start := strings.IndexByte(line, '"')
-		if start < 0 {
-			b.WriteString(line)
-			return b.String()
-		}
-		end := start + 1
-		for line[end] != '"' {
-			if line[end] == '\\' {
-				end++
-			}
-			end++
-		}
-		b.WriteString(line[:start])
-		literal := line[start : end+1]
-		text := literal[1 : len(literal)-1]
-		if strings.ContainsRune(text, '\\') {
-			_ = json.Unmarshal([]byte(literal), &text) // the encoder wrote valid JSON
-		}
-		if masked := mask.Mask(text); masked != text {
-			quoted, _ := json.Marshal(masked) // a string always marshals
-			literal = string(quoted)
-		}
-		b.WriteString(literal)
-		line = line[end+1:]
-	}
 }
 
 func (traceFileLogCore) Sync() error { return nil }
