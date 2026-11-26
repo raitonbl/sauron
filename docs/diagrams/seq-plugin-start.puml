@@ -1,0 +1,63 @@
+@startuml seq-plugin-start
+!include <C4/C4_Sequence>
+!include style.puml
+!include model.puml
+
+title Hosting plugins
+
+Container_Boundary(cli, "Sauron CLI")
+$cmp_int_catalog()
+$cmp_host_registry()
+$cmp_host_launcher()
+$cmp_host_client()
+$cmp_host_relay()
+Boundary_End()
+$ctr_plugin()
+
+== the application starts: launch, in run, validate and vocabulary ==
+loop every plugin, one task of the pool each, at most execution.concurrency at once
+  Rel(cmp_host_registry, cmp_host_launcher, "launch the plugin by its name and file")
+  Rel(cmp_host_launcher, ctr_plugin, "start the binary with none of Sauron's environment; handshake at protocol version 5", "go-plugin")
+  Rel(cmp_host_launcher, cmp_host_registry, "the plugin's extension client")
+  Rel(cmp_host_registry, cmp_host_client, "Capabilities")
+  Rel(cmp_host_client, ctr_plugin, "Capabilities, with no settings", "gRPC")
+  Rel(ctr_plugin, cmp_host_client, "the sentences and the settings schema")
+  Rel(cmp_host_client, cmp_host_client, "decode and check the schema; parse each sentence")
+  Rel(cmp_host_client, cmp_host_registry, "the sentences and the schema, or why the launch fails")
+end
+== settings: validate and run, once every plugin launched ==
+Rel(cmp_host_registry, cmp_host_registry, "match every SAURON_PLUGIN_* variable to a setting; in name order, check each plugin's settings against its schema, lay the variables' values over them, check the required settings; add every sensitive value to the secret mask")
+== configure: run only ==
+loop every plugin, in name order
+  Rel(cmp_host_registry, cmp_host_client, "Configure with the plugin's resolved settings")
+  opt Sauron records traces
+    Rel(cmp_host_client, cmp_host_relay, "serve the OTLP TraceService on a new broker ID")
+  end
+  Rel(cmp_host_client, ctr_plugin, "Configure: the settings and the trace broker ID, 0 when traces are off", "gRPC")
+  opt the broker ID is not 0
+    Rel(ctr_plugin, cmp_host_relay, "dial the broker ID, to send its spans", "go-plugin broker")
+  end
+  Rel(ctr_plugin, ctr_plugin, "build what serves its operations from the settings")
+  Rel(ctr_plugin, cmp_host_client, "the settings it rejects, as diagnostics, or none")
+  Rel(cmp_host_client, cmp_host_registry, "the rejected settings as errors, or none")
+  break the plugin refuses its settings
+    Rel(cmp_host_registry, cmp_host_registry, "stop: the plugins after it are not configured")
+  end
+end
+alt a launch or a setting fails, or a plugin refuses its settings
+  Rel(cmp_host_registry, cmp_host_client, "close every plugin that started; the start fails")
+else every stage succeeds: the catalog's start, right after the registry's
+  Rel(cmp_int_catalog, cmp_host_registry, "Definitions, with the run's types")
+  alt a sentence names a type the configuration does not define, or one it cannot capture
+    Rel(cmp_host_registry, cmp_int_catalog, "the plugin, the sentence and why; the start fails")
+  else
+    Rel(cmp_host_registry, cmp_int_catalog, "each sentence declared against the types, keyword Then, the plugin's name as its source")
+    opt two sources declare one sentence
+      Rel(cmp_int_catalog, cmp_int_catalog, "the sentence and both sources; the start fails")
+    end
+  end
+end
+== the application stops, or its start failed after the registry's ==
+Rel(cmp_host_registry, cmp_host_client, "close every launched plugin, configured or not")
+Rel(cmp_host_client, ctr_plugin, "stop the process", "go-plugin")
+@enduml
