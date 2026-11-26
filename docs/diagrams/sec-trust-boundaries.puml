@@ -1,0 +1,62 @@
+@startuml sec-trust-boundaries
+!include <C4/C4_Container>
+' The legend swatch of a tag with no background is khaki; the trust boundaries have no fill.
+!$LEGEND_LIGHT_COLOR = "#FFFFFF"
+!include style.puml
+!include model.puml
+
+LAYOUT_TOP_DOWN()
+skinparam wrapWidth 160
+skinparam nodesep 40
+skinparam ranksep 70
+title The five trust boundaries of the sauron process
+SetDefaultLegendEntries("person\ncontainer\nexternal_system\nexternal_container")
+
+Boundary(tb1, "TB-1: the operator's host and inputs", $tags="trust") {
+  $ctx_operator()
+  $ctx_scenarioauthor()
+}
+
+Boundary(tb2, "TB-2: plugin processes", $tags="trust") {
+  $ctr_plugin()
+}
+
+$ctr_cli()
+$ctr_containerruntime()
+
+Boundary(tb5, "TB-5: outputs", $tags="trust") {
+  $ctr_report()
+}
+
+Boundary(tb3, "TB-3: Git hosts and engines", $tags="trust") {
+  $ctr_gitrepository()
+  $ctr_gitci()
+  $ctx_ciengine()
+}
+
+Boundary(tb4, "TB-4: downloaded content", $tags="trust") {
+  $ctr_fileserver()
+  $ctr_mavenregistry()
+  $ctr_npmregistry()
+  $ctr_containerregistry()
+}
+
+Rel(ctx_operator, ctr_cli, "Configuration, flags, variables, signals; the host's credential files")
+Rel(ctx_scenarioauthor, ctr_cli, "Feature files")
+Rel_L(ctr_cli, ctr_plugin, "Starts; settings, calls", "gRPC")
+Rel_R(ctr_plugin, ctr_cli, "Results, spans, log lines")
+Rel_R(ctr_cli, ctr_report, "Writes, masked")
+Rel_U(ctr_cli, ctr_gitrepository, "Changes, with the repository's token", "HTTP")
+Rel_U(ctr_cli, ctr_gitci, "Starts, follows, with the repository's token", "HTTP")
+Rel_U(ctr_cli, ctx_ciengine, "Starts, follows, with the engine's token", "HTTP")
+Rel(ctr_cli, ctr_fileserver, "Downloads files", "HTTP")
+Rel(ctr_cli, ctr_mavenregistry, "Downloads packages", "HTTP")
+Rel(ctr_cli, ctr_npmregistry, "Downloads packages", "HTTP")
+Rel(ctr_cli, ctr_containerregistry, "Reads manifests and configs", "HTTP")
+Rel(ctr_cli, ctr_containerruntime, "Runs containers with", "docker or podman CLI")
+Rel_R(ctr_containerruntime, ctr_containerregistry, "Pulls images")
+
+Lay_R(ctx_scenarioauthor, ctr_gitrepository)
+
+SHOW_LEGEND()
+@enduml
