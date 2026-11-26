@@ -19,8 +19,8 @@ then = "both steps pass"
 
 [[extra.criteria]]
 id = "REQ-F-006.2"
-given = "a script the scenario downloaded"
-when = "the step `file \"{string}\" is run` runs it"
+given = "a script the scenario downloaded as `cli`"
+when = "the step `file \"cli\" is run` runs it"
 then = "it runs in a new folder with stdin closed"
 
 [[extra.criteria]]

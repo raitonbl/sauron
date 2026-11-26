@@ -44,7 +44,7 @@ then = "it passes once the package is there"
 [[extra.criteria]]
 id = "REQ-F-005.6"
 given = "a host with no container daemon"
-when = "`the image \"…\" should exist` runs"
+when = "`the image \"registry.example.com/payments-api:1.4.0\" should exist` runs"
 then = "only the registry is asked for the manifest, with no daemon and no layers"
 
 [[extra.criteria]]
@@ -56,7 +56,7 @@ then = "the server serves it once"
 [[extra.criteria]]
 id = "REQ-F-005.8"
 given = "a file larger than `http.download.max_size`, which is 1GiB unless configured"
-when = "`the file \"…\" is downloaded as \"…\"` runs"
+when = "`the file \"https://downloads.example.com/app/1.4.0/app-linux-amd64.zip\" is downloaded as \"app\"` runs"
 then = "the step fails, saying the download is over the size limit, and the download is not retried"
 +++
 

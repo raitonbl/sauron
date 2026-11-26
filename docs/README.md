@@ -209,6 +209,7 @@ A new section needs its `_index.md` in the form of [The theme](#the-theme); a ne
 | `c3-plugin-host`, `seq-plugin-start` | the components that host plugins; launch, settings, configure and close | Sauron CLI > Hosting plugins |
 | `state-drain` | drain and cancel | Sauron CLI > Drain and cancel |
 | `c3-plugin-sdk`, `seq-plugin-call` | the components of the SDK; one operation, from the matching step to the applied response | Sauron plugin > Serving a plugin call |
+| `sec-trust-boundaries` | the five trust boundaries and what crosses each | Security > Trust boundaries |
 | `concepts` | the concepts the other pages use | Mental model |
 
 `make docs/diagrams` renders every `.puml` except `model.puml` and `style.puml` with `-tsvg -nometadata` into `static/diagrams/`, and the SVGs are committed beside their sources. A page shows a view with the `diagram` component.
