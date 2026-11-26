@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Sauron: a Go multi-module repository that runs Gherkin scenarios against CI engines. `CLAUDE.md` links to this file, which only says where to look: the knowledge lives in the README and CONSTITUTION files.
+Sauron: a Go multi-module repository that runs Gherkin scenarios against CI engines. `CLAUDE.md` links to this file, which only says where to look: the engineering facts live in the README files, the user-facing facts in the documentation site, and the rules in the CONSTITUTION files.
 
 ## Project map
 
@@ -9,9 +9,9 @@ Sauron: a Go multi-module repository that runs Gherkin scenarios against CI engi
 | `cli/` | the `sauron` binary | [cli/README.md](cli/README.md), [cli/CONSTITUTION.md](cli/CONSTITUTION.md) |
 | `plugin-sdk/` | the SDK for plugin authors | [plugin-sdk/README.md](plugin-sdk/README.md), [plugin-sdk/CONSTITUTION.md](plugin-sdk/CONSTITUTION.md) |
 | `integration-test/` | black-box tests of the binary | [integration-test/README.md](integration-test/README.md), [integration-test/CONSTITUTION.md](integration-test/CONSTITUTION.md) |
-| `docs/` | the documentation site (Zola), the product specification | [docs/README.md](docs/README.md), [docs/CONSTITUTION.md](docs/CONSTITUTION.md) |
+| `docs/` | the documentation site (Zola): the product specification and the user-facing facts | [docs/README.md](docs/README.md), [docs/CONSTITUTION.md](docs/CONSTITUTION.md) |
 
-[README.md](README.md) covers the whole repository: status, how the modules relate, layout, CI routing and the glossary.
+[README.md](README.md) covers the whole repository: how the modules relate, layout, commands and CI routing.
 
 <important if="you need to build, test, lint, generate or run anything">
 The commands are in the root `Makefile` (`make <module>/<target>`), listed in the Commands section of [README.md](README.md) and in each module's README.
@@ -23,6 +23,10 @@ Read [CONSTITUTION.md](CONSTITUTION.md) and the CONSTITUTION of the module you c
 
 <important if="you need to know where a change goes, how a package works or where something lives">
 Read the Architecture section of the module's README.
+</important>
+
+<important if="a change alters a command, a flag, a configuration key, a sentence rule, a report file, telemetry or the plugin contract">
+Update the page under `docs/content/` that holds it: [docs/README.md](docs/README.md) says which.
 </important>
 
 <important if="a change alters a documented fact or rule">

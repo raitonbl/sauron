@@ -11,6 +11,8 @@ level = "reference"
 
 Release 1 binds every step of a scenario to a provider when `sauron run` starts. This page says what each provider implements and what it leaves out. Planned work is on the [Roadmap](@/project/roadmap.md); what the controls leave open is on [Known gaps](@/security/known-gaps.md).
 
+<a id="status"></a>**Status:** `run` binds every scenario's steps to the providers: the GitLab and GitHub providers implement every repository and engine sentence, and the Argo Workflows provider every engine sentence but the Git-only ones. A step no sentence matches errors its scenario as not implemented.
+
 ## What each provider does
 
 A step that no sentence matches errors its scenario as not implemented.
@@ -21,7 +23,7 @@ A step that no sentence matches errors its scenario as not implemented.
 | GitHub | repository and engine | every repository sentence and every engine sentence |
 | Argo Workflows | engine only | every engine sentence but the Git-only ones |
 
-[The vocabulary](@/use/vocabulary.md) lists the sentences for each repository and engine.
+[The vocabulary](@/use/language-reference.md) lists the sentences for each repository and engine.
 
 ## What a provider does not support
 
@@ -37,15 +39,6 @@ A step that no sentence matches errors its scenario as not implemented.
 
 ## What is not done yet
 
-- The integration tests run the built binary against local fixtures and a server the test serves itself. Running them against the public GitHub service is still to do.
+- The integration tests run the built binary against local fixtures and a server the test serves itself. Running them against the public GitHub service is still to do; [CI pipeline](@/project/ci-pipeline.md) says how they run.
 - The macOS binaries are not signed.
 - A release of the plugin SDK is a Git tag made by hand; no release workflow exists.
-
-{% <deep title="Exact rules"> %}
-The source of truth is the READMEs:
-
-- [Status in the root README](https://github.com/Delfimarime/sauron/blob/main/README.md): what `run` binds.
-- [The language](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#the-language): the Git-only sentences and what each provider does not support.
-- [What the integration tests check](https://github.com/Delfimarime/sauron/blob/main/integration-test/README.md#what-it-checks-and-how): the black box and the setup still to do.
-- [CI in the CLI README](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#ci): the unsigned macOS binaries.
-{% </deep> %}

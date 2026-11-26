@@ -1,7 +1,7 @@
 +++
 title = "Reporting a vulnerability"
 description = "A vulnerability in Sauron is reported privately, through GitHub's private vulnerability reporting on the repository, and never in a public issue."
-weight = 4
+weight = 5
 
 [extra]
 kind = "narrative"
@@ -17,7 +17,7 @@ Open the repository's Security tab and choose "Report a vulnerability", or go st
 
 ## What to include
 
-- What `sauron version` prints: the name, the version and the commit, described under [Commands and flags](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#commands-and-flags).
+- What `sauron version` prints: the name, the version and the commit, described under [Commands and flags](@/use/commands.md#commands-and-flags).
 - The command and the configuration that show the problem, with every secret removed.
 - What happened, and what should have happened.
 

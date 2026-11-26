@@ -40,7 +40,7 @@ name = "protocol"
 type = "Component"
 details = "Go, gRPC, go-plugin. Package `plugin-sdk/protocol`. A host of another protocol version is refused at the handshake. Version 5 carries the settings schema in the `Capabilities` response; version 4 renamed the proto package to `sauron.extension.v1`, which changes every gRPC method path."
 role = "What Sauron and a plugin agree on: Handshake at protocol version 5, Kind, Propagator, the generated extensionpb, and the host's half of the codec (EncodeRequest, DecodeResponse, DecodeSchema)."
-source = "plugin-sdk/README.md#protocol"
+page = "extend/plugin-contract.md#protocol"
 
 [[extra.elements]]
 id = "cmp.sdk.api"
@@ -48,7 +48,7 @@ name = "Wire spec"
 type = "Component"
 details = "Protocol Buffers, buf. Module `plugin-sdk/api`. `make plugin-sdk/proto` generates `protocol/extensionpb`."
 role = "The protobuf contract, one buf module laid out by package under api/sauron/extension/v1. The gRPC code is generated where its go_package says, protocol/extensionpb."
-source = "plugin-sdk/README.md#protocol"
+page = "extend/plugin-contract.md#protocol"
 
 [[extra.elements]]
 id = "cmp.sdk.wire"
@@ -64,7 +64,7 @@ name = "internal/relay"
 type = "Component"
 details = "Go, OTLP. Package `plugin-sdk/internal/relay`, not for plugin authors."
 role = "The plugin side of the trace relay. Configure dials the broker ID Sauron sent and installs it; its exporter sends each span as it ends, with no retries."
-source = "plugin-sdk/README.md#protocol"
+page = "extend/plugin-contract.md#protocol"
 
 [[extra.elements]]
 id = "cmp.sdk.watch"
@@ -75,7 +75,7 @@ role = "A general-purpose library with no Sauron concept in it: Until polls a pr
 source = "plugin-sdk/README.md#packages"
 +++
 
-Serving a plugin call starts when a step matches a plugin's sentence and ends when the CLI has applied the plugin's response. It runs inside the [Sauron plugin](@/architecture/containers/sauron-plugin.md), on the packages of [plugin-sdk](https://github.com/Delfimarime/sauron/blob/main/plugin-sdk/README.md#packages), once [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md) has launched and configured the plugin; the step that calls the sentence is in [Executing a step](@/architecture/containers/sauron-cli/executing-a-step.md). A plugin author imports `extension`; it serves the plugin and holds the operations' one signature. `protocol` is the contract both sides share, and `step/expression` the one lexer both read sentences with. The SDK's internals, `internal/wire` and `internal/relay`, are not for plugin authors.
+Serving a plugin call starts when a step matches a plugin's sentence and ends when the CLI has applied the plugin's response. It runs inside the [Sauron plugin](@/architecture/containers/sauron-plugin.md), on the packages of [plugin-sdk](@/extend/building-a-plugin.md#packages), once [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md) has launched and configured the plugin; the step that calls the sentence is in [Executing a step](@/architecture/containers/sauron-cli/executing-a-step.md). A plugin author imports `extension`; it serves the plugin and holds the operations' one signature. `protocol` is the contract both sides share, and `step/expression` the one lexer both read sentences with. The SDK's internals, `internal/wire` and `internal/relay`, are not for plugin authors.
 
 The boxes in the "Sauron plugin" boundary are the packages of plugin-sdk as a plugin binary, the {{ <ref id="ctr.plugin" /> }}, holds them. The boxes in the "Sauron CLI" boundary are the CLI components that meet them, from [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md) and [Executing a step](@/architecture/containers/sauron-cli/executing-a-step.md).
 
@@ -106,3 +106,12 @@ Every operation takes an `OperationRequest` and returns an `OperationResponse`. 
 A plugin's `main` calls `extension.Serve` with its `extension.Factory`: `Capabilities()` and `Schema()` answer the first call, and `New` builds the `extension.Extension` from the settings when `Configure` arrives, or refuses one with an `extension.SettingError`. At `Configure`, `extension` first connects {{ <ref id="cmp.sdk.relay" /> }} to the broker ID Sauron sent, unless it is 0, then calls `New`. Settings `New` refuses, and an `Extension` that lacks an operation of a declared service, come back as diagnostics. A plugin is configured once; a second `Configure` is refused.
 
 A schema is checked on both sides. Each attribute has a type (string, number, bool, list of strings or object), and may be required or sensitive. A name is lower case letters, digits and `_`, starting with a letter; only a string, number or bool may be sensitive; only an object has attributes, at least one; no two attributes may read one `SAURON_PLUGIN_<NAME>_<PATH>` variable (`auth_token` beside `auth.token`). `Serve` refuses a schema that breaks these rules when the plugin starts, and the host refuses it again when it decodes the `Capabilities` response.
+
+## Decisions this workflow follows {#decisions}
+
+Each decision below shapes a step of the sequence above, named after its link.
+
+- {{ <ref id="ADR-0004" /> }}: **The call** reaches the plugin process over gRPC, at the operation's full path.
+- {{ <ref id="ADR-0005" /> }}: **Before `Configure`** the operations answer `FAILED_PRECONDITION`: a plugin declares its sentences and schema first, and gets its settings only with `Configure`.
+- {{ <ref id="ADR-0017" /> }}: **The request** carries the scenario's files by path with their folder, and **Applied** changes them before the step ends.
+- {{ <ref id="ADR-0015" /> }}: **Spans** go back to Sauron's relay, which ends them as its own.

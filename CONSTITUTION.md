@@ -15,7 +15,7 @@ Each module has its own constitution. Its rules add to these and, within its mod
 
 ## One file per fact or rule
 
-A fact or a rule lives in exactly one file: a fact in a README, a rule in a CONSTITUTION, the root's when it concerns more than one module, else its module's. When a change alters one, update the file that holds it, and never copy it into another; link to it instead. The documentation site under `docs/` is the one accepted overlap: its pages may retell a fact or rule for their readers, and on a conflict the README or CONSTITUTION holding it wins and the page is corrected.
+A fact or a rule lives in exactly one file. An engineering fact (build, layout, architecture, development commands) lives in a README. A user-facing fact (the glossary, configuration, the language, commands and flags, the report, telemetry, the plugin contract) lives on its one page of the documentation site under `docs/content/`, which [docs/README.md](docs/README.md) names. A rule lives in a CONSTITUTION, the root's when it concerns more than one module, else its module's. When a change alters one, update the file that holds it, and never copy it into another; link to it instead.
 
 ## Where code lives
 

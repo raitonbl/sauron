@@ -17,15 +17,16 @@ require = @out="$$($(3) 2>&1)"; echo "$$out" | grep -Eq '(^|[^0-9.])$(subst .,\.
 
 .PHONY: build serve check diagrams vocabulary
 
-build:
+# The Language reference loads the vocabulary documents, so every target that runs Zola regenerates them first.
+build: vocabulary
 	$(call require,zola,$(ZOLA_VERSION),$(ZOLA) --version)
 	$(ZOLA) build
 
-serve:
+serve: vocabulary
 	$(call require,zola,$(ZOLA_VERSION),$(ZOLA) --version)
 	$(ZOLA) serve --drafts
 
-check:
+check: vocabulary
 	$(call require,zola,$(ZOLA_VERSION),$(ZOLA) --version)
 	python3 -m unittest scripts/check_test.py
 	python3 scripts/check.py --complete
@@ -36,13 +37,11 @@ diagrams:
 	docker run --rm -v "$(CURDIR)/diagrams:/diagrams:ro" -v "$(CURDIR)/static/diagrams:/out" -w /diagrams \
 		$(PLANTUML_IMAGE) -tsvg -nometadata -o /out $(VIEWS)
 
-# The vocabulary of each configuration and engine: a page under static/ and a document under data/,
-# both generated (git-ignored), with the CLI built from this tree.
+# The vocabulary document of each configuration and engine under data/, generated (git-ignored) with the CLI
+# built from this tree.
 vocabulary:
 	$(MAKE) -C ../cli build
-	@set -e; for repository in $(REPOSITORIES); do for engine in $(ENGINES); do \
-		mkdir -p static/vocabulary/$$repository-$$engine data/vocabulary; \
+	@set -e; mkdir -p data/vocabulary; for repository in $(REPOSITORIES); do for engine in $(ENGINES); do \
 		echo "vocabulary $$repository-$$engine"; \
-		$(SAURON) vocabulary --config vocabulary/$$repository.yaml --engine $$engine --format html static/vocabulary/$$repository-$$engine/index.html; \
 		$(SAURON) vocabulary --config vocabulary/$$repository.yaml --engine $$engine --format yaml data/vocabulary/$$repository-$$engine.yaml; \
 	done; done

@@ -22,17 +22,17 @@ $ctr_report()
 Rel(ctx_operator, cmp_run_main, "sauron run <path> <report-dir>")
 Rel(cmp_run_main, cmp_run_cmd, "execute the root command, with the drain")
 Rel(cmp_run_cmd, cmp_run_config, "load the configuration; require the credentials")
-note right of cmp_run_cmd: a failure here is one error line,\nbefore any graph exists
-Rel(cmp_run_cmd, cmp_run_app, "execute the function, with the options of the run use case, the discovery and the execution service")
+note right of cmp_run_cmd: a failure here is one error line,\nbefore the application core is built
+Rel(cmp_run_cmd, cmp_run_app, "execute the function")
 == the application starts ==
 Rel(cmp_run_app, cmp_host_registry, "start: launch every plugin, check each one's settings against its schema, then configure each")
-Rel(cmp_run_app, cmp_run_cmd, "call the function with the run use case from the graph")
+Rel(cmp_run_app, cmp_run_cmd, "call the function with the run use case")
 Rel(cmp_run_cmd, cmp_run_usecase, "call Execute with the request, inside the drain")
 Rel(cmp_run_usecase, cmp_run_execution, "run the plan, with the progress table as its monitor")
 Rel(cmp_run_execution, cmp_run_discovery, "discover the feature files; parse every one")
 Rel(cmp_run_execution, ctr_report, "refuse a folder that is not empty; write the run's overview.yaml on RunStarted")
 loop each suite, groups first, then the scenarios in no group
-  Rel(cmp_run_execution, cmp_run_execution, "admit the suite once its permits are free; run it on godog")
+  Rel(cmp_run_execution, cmp_run_execution, "admit the suite once its permits are free; run it")
   loop each scenario of the suite
     Rel(cmp_run_execution, cmp_int_initializer, "bind the scenario's steps")
     Rel(cmp_run_execution, ctr_report, "rewrite the files each event changes")

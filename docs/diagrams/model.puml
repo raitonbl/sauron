@@ -87,7 +87,7 @@ Component(cmp_run_main, "Entry point", "cli/cmd", "Builds the root context and t
 !endprocedure
 
 !procedure $cmp_run_cmd()
-Component(cmp_run_cmd, "Commands", "internal/cmd, cobra", "One handler per command: flags, loading the configuration, printing the result")
+Component(cmp_run_cmd, "Commands", "internal/cmd", "One handler per command: flags, loading the configuration, printing the result")
 !endprocedure
 
 !procedure $cmp_run_config()
@@ -95,7 +95,7 @@ Component(cmp_run_config, "Configuration", "internal/app/config", "Loads and che
 !endprocedure
 
 !procedure $cmp_run_app()
-Component(cmp_run_app, "Application core", "internal/app, fx", "Builds the one secret mask and the graph every command shares; starts it, calls the command's function with the use case, stops it")
+Component(cmp_run_app, "Application core", "internal/app", "Builds the one secret mask and the components every command shares; calls the command's function with the use case")
 !endprocedure
 
 !procedure $cmp_run_telemetry()
@@ -115,7 +115,7 @@ Component(cmp_run_discovery, "Discovery and parser", "internal/service/discovery
 !endprocedure
 
 !procedure $cmp_run_execution()
-Component(cmp_run_execution, "Execution service", "internal/service/execution, godog", "Admits suites, runs them on godog, sends the events, writes the report")
+Component(cmp_run_execution, "Execution service", "internal/service/execution", "Admits suites, runs them, sends the events, writes the report")
 !endprocedure
 
 ' C3: the CLI integration
@@ -157,7 +157,7 @@ Component(cmp_host_registry, "Plugin registry", "internal/integration/plugin", "
 !endprocedure
 
 !procedure $cmp_host_launcher()
-Component(cmp_host_launcher, "Launcher", "go-plugin", "Starts a plugin binary with none of Sauron's environment; handshake")
+Component(cmp_host_launcher, "Launcher", "Go", "Starts a plugin binary with none of Sauron's environment; handshake")
 !endprocedure
 
 !procedure $cmp_host_client()
@@ -169,7 +169,7 @@ Component(cmp_host_relay, "Trace relay", "OTLP", "Receives a plugin's spans and 
 !endprocedure
 
 !procedure $cmp_host_logger()
-Component(cmp_host_logger, "Plugin logger", "hclog, zap", "Logs a plugin's stderr lines through Sauron's logger")
+Component(cmp_host_logger, "Plugin logger", "Go", "Logs a plugin's stderr lines through Sauron's logger")
 !endprocedure
 
 ' C3: the plugin SDK, in a plugin process

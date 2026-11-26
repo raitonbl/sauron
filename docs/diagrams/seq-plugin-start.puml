@@ -17,7 +17,7 @@ $ctr_plugin()
 == the application starts: launch, in run, validate and vocabulary ==
 loop every plugin, one task of the pool each, at most execution.concurrency at once
   Rel(cmp_host_registry, cmp_host_launcher, "launch the plugin by its name and file")
-  Rel(cmp_host_launcher, ctr_plugin, "start the binary with none of Sauron's environment; handshake at protocol version 5", "go-plugin")
+  Rel(cmp_host_launcher, ctr_plugin, "start the binary with none of Sauron's environment; handshake at protocol version 5", "process")
   Rel(cmp_host_launcher, cmp_host_registry, "the plugin's extension client")
   Rel(cmp_host_registry, cmp_host_client, "Capabilities")
   Rel(cmp_host_client, ctr_plugin, "Capabilities, with no settings", "gRPC")
@@ -35,7 +35,7 @@ loop every plugin, in name order
   end
   Rel(cmp_host_client, ctr_plugin, "Configure: the settings and the trace broker ID, 0 when traces are off", "gRPC")
   opt the broker ID is not 0
-    Rel(ctr_plugin, cmp_host_relay, "dial the broker ID, to send its spans", "go-plugin broker")
+    Rel(ctr_plugin, cmp_host_relay, "dial the broker ID, to send its spans", "gRPC")
   end
   Rel(ctr_plugin, ctr_plugin, "build what serves its operations from the settings")
   Rel(ctr_plugin, cmp_host_client, "the settings it rejects, as diagnostics, or none")
@@ -59,5 +59,5 @@ else every stage succeeds: the catalog's start, right after the registry's
 end
 == the application stops, or its start failed after the registry's ==
 Rel(cmp_host_registry, cmp_host_client, "close every launched plugin, configured or not")
-Rel(cmp_host_client, ctr_plugin, "stop the process", "go-plugin")
+Rel(cmp_host_client, ctr_plugin, "stop the process", "process")
 @enduml

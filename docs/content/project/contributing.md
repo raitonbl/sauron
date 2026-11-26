@@ -26,11 +26,19 @@ The [root README](https://github.com/Delfimarime/sauron/blob/main/README.md) cov
 
 ## Which file holds what
 
-The table names each module's README, for its facts, and its CONSTITUTION, for its rules. Three rules say where your change goes, and this page does not restate them:
+A fact or a rule has one home, and a change to it updates that file only:
+
+| It is | It lives in | For example |
+|---|---|---|
+| an engineering fact: how a module is built, laid out, structured or developed | the module's README | the build and test commands, the package layout, the architecture of a module |
+| a user-facing fact: what Sauron does and how you use it | one page of this site | the [glossary](@/concepts.md#glossary), the [configuration](@/use/configuration.md), the [language](@/use/writing-scenarios.md#the-language), the [commands and flags](@/use/commands.md#commands-and-flags), the [report and telemetry](@/use/report-and-telemetry.md), the [plugin contract](@/extend/plugin-contract.md) |
+| a rule: what code, tests or pages must follow | a CONSTITUTION | the root CONSTITUTION for every module, a module's own for that module |
+
+A README links the site page for a user-facing fact and does not copy it. A change to a command, a flag, a configuration key, a sentence rule, a report file, telemetry or the plugin contract updates the page of this site that holds it. Three rules say where your change goes, and this page does not restate them:
 
 - [One file per fact or rule](https://github.com/Delfimarime/sauron/blob/main/CONSTITUTION.md#one-file-per-fact-or-rule), in the root CONSTITUTION: which file holds a fact or a rule, and what a change to it updates.
 - [Precedence](https://github.com/Delfimarime/sauron/blob/main/CONSTITUTION.md#precedence), in the root CONSTITUTION: which constitution wins where.
-- [Which source wins](https://github.com/Delfimarime/sauron/blob/main/docs/CONSTITUTION.md#which-source-wins), in the Docs CONSTITUTION: what happens when a page of this site and a README disagree.
+- [Which source wins](https://github.com/Delfimarime/sauron/blob/main/docs/CONSTITUTION.md#which-source-wins), in the Docs CONSTITUTION: which source wins when a page of this site and a README differ.
 
 ## Commands
 

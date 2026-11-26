@@ -10,8 +10,6 @@ audience = ["product-manager", "product-owner", "operator"]
 level = "detail"
 id = "FEAT-04"
 acceptance = ["REQ-F-012.1", "REQ-F-012.2", "REQ-F-012.4", "REQ-F-012.5", "REQ-F-012.6"]
-
-[taxonomies]
 requirements = ["REQ-F-012"]
 elements = ["ctr.cli", "cmp.run.cmd", "cmp.run.usecase", "cmp.int.vocabulary", "cmp.int.catalog", "cmp.host.registry", "ctr.vocabulary", "ctr.plugin"]
 +++
@@ -19,7 +17,7 @@ elements = ["ctr.cli", "cmp.run.cmd", "cmp.run.usecase", "cmp.int.vocabulary", "
 **As an** operator, **I want** to see every sentence my scenarios can use with my repository, engine and plugins, **so that** I write a scenario with the words Sauron knows, offline or behind a firewall too.
 
 ```sh
-sauron vocabulary --engine ci
+sauron vocabulary --config sauron.yaml --engine ci
 ```
 
 The command prints `http://<addr>/` and serves the page there until Ctrl-C. The page and the document list each sentence with its example, such as this entry of the document for GitLab with its own CI:
@@ -54,11 +52,11 @@ The command prints `http://<addr>/` and serves the page there until Ctrl-C. The 
 **Without a file, the page is served.** With `html` and no file, the page is served on `--addr`, by default on the loopback address and a free port. The command prints `http://<addr>/` and serves the page until Ctrl-C ({{ <ref id="REQ-F-012.6" /> }}). It answers only `GET /`, and requests in flight finish for up to five seconds when it stops.
 
 {% <deep title="Exact rules"> %}
-The source of truth is the CLI README:
+The rules are on these pages:
 
-- [The vocabulary](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#the-vocabulary): what it holds, its outputs and the page.
-- [The vocabulary document](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#the-vocabulary-document): every key of the document and its order.
-- [Commands and flags](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#commands-and-flags): the flags of `vocabulary`.
+- [The vocabulary](@/use/commands.md#the-vocabulary): what it holds, its outputs and the page.
+- [The vocabulary document](@/use/language-reference.md#the-vocabulary-document): every key of the document and its order.
+- [Commands and flags](@/use/commands.md#commands-and-flags): the flags of `vocabulary`.
 {% </deep> %}
 
 {% <deep title="For engineers: where the vocabulary comes from"> %}

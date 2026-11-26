@@ -21,7 +21,7 @@ The operator runs `sauron run`, `validate`, `vocabulary` or `version` from a she
 |---|---|---|---|
 | {{ <ref id="ctx.operator" /> }} | Person | Runs the commands and reads what they print | Sends SIGINT or SIGTERM to drain or cancel a run |
 | {{ <ref id="ctr.cli" /> }} | Container | The binary this page describes | Go. `run`, `validate` and `vocabulary` each load one configuration and build one secret mask and one application graph |
-| {{ <ref id="ctr.plugin" /> }} | Container | Adds sentences that `run`, `validate` and `vocabulary` read | Go, plugin-sdk, go-plugin over gRPC. See [Sauron plugin](@/architecture/containers/sauron-plugin.md) |
+| {{ <ref id="ctr.plugin" /> }} | Container | Adds sentences that `run`, `validate` and `vocabulary` read | Go, plugin-sdk, gRPC. See [Sauron plugin](@/architecture/containers/sauron-plugin.md) |
 | {{ <ref id="ctr.vocabulary" /> }} | Container | What `vocabulary --format html` produces | HTML, CSS, JavaScript. Written to a file, or served on `--addr` |
 | {{ <ref id="ctr.report" /> }} | Container (folder) | What `run` writes and a script reads | YAML, text, JSON Lines. Rewritten on every event |
 | {{ <ref id="ctr.containerruntime" /> }} | Container | Runs the containers a scenario names | Docker or Podman, through its CLI |
@@ -38,7 +38,7 @@ The operator runs `sauron run`, `validate`, `vocabulary` or `version` from a she
 | `sauron vocabulary [file]` (alias `vocab`) | Shows the sentences, types and dynamic values the configuration allows | none | the plugins only (launched; sentences read) |
 | `sauron version` | Prints the name, the version and the commit | none | nothing; loads no configuration |
 
-`validate` reports a file that does not parse, each Git-only step when the engine is not the repository's own CI, and each literal value its placeholder's type refuses; a step no sentence matches is not reported. `vocabulary` needs an engine, from `--engine` or the configuration's `default: true`. Only `run` takes `--repository-url`, `--repository-token`, `--parameter` and `--progress`; only `vocabulary` takes `--format` and `--addr`. The flags of each command are in the CLI README's [Commands and flags](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#commands-and-flags).
+`validate` reports a file that does not parse, each Git-only step when the engine is not the repository's own CI, and each literal value its placeholder's type refuses; a step no sentence matches is not reported. `vocabulary` needs an engine, from `--engine` or the configuration's `default: true`. Only `run` takes `--repository-url`, `--repository-token`, `--parameter` and `--progress`; only `vocabulary` takes `--format` and `--addr`. The flags of each command are in [Commands and flags](@/use/commands.md#commands-and-flags).
 
 ## Configuration
 
@@ -50,13 +50,13 @@ The operator writes one file. It opens with `apiVersion: sauron.delfimarime.gith
 - **What a command needs.** Loading checks the structure. `run` then requires the credentials: without the repository's token it fails, naming `repository.token`, `--repository-token` and `SAURON_REPOSITORY_TOKEN`. `validate` and `vocabulary` require none.
 - **The engine.** A command's scenarios run on one engine: the one `--engine` names, else the one marked `default: true`, else the repository's own CI.
 
-Every key, default and error is in the CLI README's [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration).
+Every key, default and error is in [Configuration](@/use/configuration.md#configuration).
 
 ## Outputs
 
 - **The output** is the command's result, for people, and never has colour. `run` prints, when it ends, the table of every scenario that finished (`NAME`, `FEATURE`, `GROUP`, `STATUS`, `STEP`, `AGE`), then `Failures:` with each failed scenario, where it stopped and its error, then the totals and `Report: <report-dir>`. `validate` prints a line per feature file; `vocabulary` writes its document or the address it serves the page on.
 - **The error output** carries the log lines, the error a command fails with (`Error: …`) and, in `run`, the progress table. `--progress auto` redraws the table in place when the error output is a terminal, `CI` is not set and `TERM` is not `dumb`; otherwise it appends a row each time a scenario's status changes. `live`, `append` and `none` choose one.
-- **The report** is what a script reads: the run's `overview.yaml`, with its status and verdict, and a folder per scenario. See [Report directory](@/architecture/containers/report-directory.md).
+- **The report** is what a script reads: the run's `overview.yaml`, with its status and verdict, and a folder per scenario. See [Report directory](@/architecture/containers/overview.md#report-directory).
 - **The exit code** of `run` is non-zero when a feature file did not pass; that of `validate`, when a file is invalid. Any command that fails exits non-zero.
 
 ## The secret mask
@@ -67,7 +67,7 @@ A plugin's other settings are not masked. A number a plugin sends in a log line 
 
 ## Logs and traces
 
-**Logs.** `run`, `validate` and `vocabulary` log ECS JSON on the error output, and `version` logs nothing, each line tagged with `service.name` and `service.version`, at `log.level` (`info` by default; `debug` adds a line per HTTP request and the application's own events). `run` also writes the same lines, masked, to the report: a line carrying a scenario's `trace.id` to that scenario's `logs.jsonl`, any other to the run's. The run's file opens when the run starts, so a line logged before, while the application and the plugins start, is only on the error output. A plugin's log lines join Sauron's the same way.
+**Logs.** `run`, `validate` and `vocabulary` log ECS JSON on the error output, and `version` logs nothing, each line tagged with `service.name` and `service.version`, at `log.level` (`info` by default; `debug` adds a line per HTTP request). `run` also writes the same lines, masked, to the report: a line carrying a scenario's `trace.id` to that scenario's `logs.jsonl`, any other to the run's. The run's file opens when the run starts, so a line logged before, while the application and the plugins start, is only on the error output. A plugin's log lines join Sauron's the same way.
 
 **Traces.** Only `run` records traces, every span, and writes them as OTLP JSON Lines to the report's `traces.jsonl` files. With `OTEL_TRACES_EXPORTER=console` it also prints them on the error output; any other value is ignored, and no span leaves the host. The run has one root span (`sauron run`) holding `discover` and a `parse` per file. Each scenario has a trace of its own, linked to the root span: a `scenario <name>` span, ending after its cleanup, with a `step <text>` span per step that runs; the HTTP requests and the calls to a plugin that a step or the cleanup makes nest under them, in the scenario's trace. A plugin continues that trace and sends its spans back, so they land in the scenario's file. The plugins start before the root span: each call of their start, for their sentences and settings schema and `Configure`, is a trace of its own, written to the run's file when the run starts.
 
@@ -77,3 +77,5 @@ A plugin's other settings are not masked. A number a plugin sends in a log line 
 - [Executing a step](@/architecture/containers/sauron-cli/executing-a-step.md): one step of a scenario, through the sentences, the catalog, the runtime, the scenario initializer and the built-in providers and toolkit.
 - [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md): how the CLI launches, checks, configures and calls the plugins.
 - [Drain and cancel](@/architecture/containers/sauron-cli/drain-and-cancel.md): what SIGINT and SIGTERM do to a run.
+
+The decisions that shape how the CLI works inside are on [Design decisions](@/architecture/containers/sauron-cli/design-decisions.md), and each workflow page ends with the ones it follows.

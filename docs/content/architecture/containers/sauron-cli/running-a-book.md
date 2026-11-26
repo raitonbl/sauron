@@ -113,3 +113,20 @@ The execution service writes the overviews and `bdd.txt` to the {{ <ref id="ctr.
 {% <deep title="For engineers: the types of a run"> %}
 `app.Execute` builds the command's graph, starts it, calls the command's function with the run use case and stops it, even on failure; that function, `runWith`, calls `UseCase.Execute` with the `usecase.RunRequest` the command built. The plan is a `service.ExecutionPlan`; the events are `RunStarted`, `ScenarioWaiting`, `ScenarioStarted`, `StepStarted`, `StepFinished`, `ScenarioFactsChanged`, `ScenarioFinished`, `RunDraining` and `RunFinished`, delivered to every `service.Monitor`. `ExecutionResult.Passed` decides the exit code.
 {% </deep> %}
+
+## Decisions this workflow follows {#decisions}
+
+Each decision below shapes a step of the sequence above, named after its link.
+
+- {{ <ref id="ADR-0016" /> }}: **The command** runs on a context that a signal cancels, with the drain a first SIGINT closes.
+- {{ <ref id="ADR-0021" /> }}: **The command** loads the configuration, strictly decoded, before the application exists, and `run` requires the credentials.
+- {{ <ref id="ADR-0003" /> }}: **The command** takes the repository, the engine and the scenario timeout from the configuration, never from a scenario.
+- {{ <ref id="ADR-0014" /> }}: **The application starts** with the command's one secret mask: the errors the events carry reach the monitors masked, and the rest of an event, a step's text and a scenario's facts, reaches them as it is.
+- {{ <ref id="ADR-0024" /> }}: **The application starts** with tracing that writes spans to the report's files, and to the error output only on request.
+- {{ <ref id="ADR-0008" /> }}: **The plan** goes from the command to the use case, which reaches the execution service through the service contracts only.
+- {{ <ref id="ADR-0026" /> }}: **The plan** starts with the feature files: each is parsed as Gherkin, with each scenario's group and each step's keyword recorded as written.
+- {{ <ref id="ADR-0009" /> }}: **The suites** are one per group, run one scenario at a time, and one for the scenarios in no group, run in parallel.
+- {{ <ref id="ADR-0010" /> }}: **The suites** are admitted whole by their permits, groups first by name.
+- {{ <ref id="ADR-0012" /> }}: **The scenarios** send every event to the monitors: the progress table, the report and the run's result.
+- {{ <ref id="ADR-0013" /> }}: **The scenarios** each have a trace, and telemetry files every span and log line in its scenario's folder by trace id.
+- {{ <ref id="ADR-0011" /> }}: **The end** writes the verdict to the run's `overview.yaml`, which a script reads.

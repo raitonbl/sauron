@@ -10,8 +10,6 @@ audience = ["product-manager", "product-owner", "operator"]
 level = "detail"
 id = "FEAT-03"
 acceptance = ["REQ-F-011.1", "REQ-F-011.2", "REQ-F-011.3", "REQ-F-011.5"]
-
-[taxonomies]
 requirements = ["REQ-F-011"]
 elements = ["ctr.cli", "cmp.run.cmd", "cmp.run.usecase", "cmp.run.discovery", "cmp.int.catalog", "cmp.host.registry", "ctr.plugin"]
 +++
@@ -64,12 +62,12 @@ ok       integration-test/testdata/book/smoke/merge_request.feature (1 scenarios
 **Secrets are masked.** Each file's path and error are masked as the error output is, so a secret in a step or in a folder name reads `***`.
 
 {% <deep title="Exact rules"> %}
-The source of truth is the CLI README:
+The rules are on these pages:
 
-- [Commands and flags](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#commands-and-flags): the arguments and flags of `validate`, what it reports and its exit status.
-- [Units of test](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#units-of-test): what a feature file and a book are.
-- [The language](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#the-language): the Git-only sentences, typed values and custom placeholders.
-- [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration): the repository, the engines, `plugins` and `types`.
+- [Commands and flags](@/use/commands.md#commands-and-flags): the arguments and flags of `validate`, what it reports and its exit status.
+- [Units of test](@/use/writing-scenarios.md#units-of-test): what a feature file and a book are.
+- [The language](@/use/writing-scenarios.md#the-language): the Git-only sentences, typed values and custom placeholders.
+- [Configuration](@/use/configuration.md#configuration): the repository, the engines, `plugins` and `types`.
 {% </deep> %}
 
 {% <deep title="For engineers: where a check happens"> %}

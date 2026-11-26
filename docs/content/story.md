@@ -57,9 +57,9 @@ The report directory holds the result. Its `overview.yaml` gives the run's verdi
 
 ## Go deeper
 
-- [Your first run](@/use/first-run.md): the guide, from the built binary to a report.
+- [Getting started](@/use/getting-started.md): the guide, from the built binary to a report.
 - {{ <ref id="FEAT-01" /> }}: one feature file, from the command to the verdict.
 - {{ <ref id="ADR-0011" /> }}: why a script reads the report directory.
-- [Mental model](@/mental-model.md): the concepts in one diagram.
+- [Concepts and glossary](@/concepts.md): the concepts in one diagram, and the glossary.
 - [System context](@/architecture/context.md): the people and systems around a run.
-- [The vocabulary](@/use/vocabulary.md): the sentences a scenario can use.
+- [Language reference](@/use/language-reference.md): the sentences a scenario can use.

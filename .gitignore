@@ -254,7 +254,7 @@ prompt/
 .agents/
 # The site's build output and the vocabulary generated from the CLI (make docs/vocabulary).
 docs/public/
-docs/static/vocabulary/
 docs/data/vocabulary/
 # The bytecode Python writes for the checker's tests (make docs/check).
 docs/scripts/__pycache__/
+/.local/

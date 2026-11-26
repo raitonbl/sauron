@@ -10,7 +10,7 @@ level = "reference"
 listing = "requirements"
 +++
 
-The table lists the functional requirements (`REQ-F`), what Sauron does for you, then the non-functional ones (`NFR`), which come in two sets: the quality attributes (security, observability, reliability, performance, maintainability) and the constraints (platforms, supply chain). Each row links to the requirement's page, which states it as one sentence, with its acceptance criteria and its source.
+The table lists the functional requirements (`REQ-F`), what Sauron does for you, then the non-functional ones (`NFR`), which come in two sets: the quality attributes (security, observability, reliability, performance, maintainability) and the constraints (platforms, supply chain). Each row links to the requirement's section of its page, which states it as one sentence, with its acceptance criteria and its source.
 
 ## How to read the table
 

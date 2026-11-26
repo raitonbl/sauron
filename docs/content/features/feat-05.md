@@ -10,8 +10,6 @@ audience = ["product-manager", "product-owner", "operator", "plugin-author"]
 level = "detail"
 id = "FEAT-05"
 acceptance = ["REQ-F-007.1", "REQ-F-007.3", "REQ-F-007.4", "REQ-F-007.5", "REQ-F-007.6"]
-
-[taxonomies]
 requirements = ["REQ-F-007", "NFR-PRF-001", "NFR-MNT-001"]
 elements = ["ctr.plugin", "cmp.host.registry", "cmp.host.launcher", "cmp.host.client", "cmp.int.catalog", "cmp.sdk.extension", "cmp.sdk.protocol", "cmp.sdk.api"]
 +++
@@ -40,7 +38,7 @@ Feature: Greetings
     Then the greeting "Good morning, Ada" should be polite
 ```
 
-The plugin is the SDK README's [A minimal plugin](https://github.com/Delfimarime/sauron/blob/main/plugin-sdk/README.md#a-minimal-plugin): one sentence and one required setting, `salutation`.
+The plugin is [A minimal plugin](@/extend/building-a-plugin.md#a-minimal-plugin): one sentence and one required setting, `salutation`.
 
 {% <takeaways> %}
 - A plugin is a binary you declare by name in the configuration; its sentences join the vocabulary.
@@ -69,12 +67,12 @@ The plugin is the SDK README's [A minimal plugin](https://github.com/Delfimarime
 **Both sides keep one contract.** Sauron and a plugin agree on a versioned protocol, and a host of another version is refused at the handshake. The SDK's CI fails when the generated gRPC code differs from the protobuf contracts it comes from ({{ <ref id="NFR-MNT-001.1" /> }}).
 
 {% <deep title="Exact rules: keys, variables and diagnostics"> %}
-The source of truth is the READMEs:
+The rules are on these pages:
 
-- [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration): `plugins`, the schema, what each command does, the check, the types and the variables, and `types`.
-- [The language](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#the-language): custom placeholders.
-- [Plugins](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#plugins-internalintegrationplugin): how Sauron launches, checks and configures them.
-- [Settings schema](https://github.com/Delfimarime/sauron/blob/main/plugin-sdk/README.md#settings-schema), [Describing a sentence](https://github.com/Delfimarime/sauron/blob/main/plugin-sdk/README.md#describing-a-sentence) and [Protocol](https://github.com/Delfimarime/sauron/blob/main/plugin-sdk/README.md#protocol): what a plugin author declares and what the two sides agree on.
+- [Configuration](@/use/configuration.md#configuration): `plugins`, the schema, what each command does, the check, the types and the variables, and `types`.
+- [The language](@/use/writing-scenarios.md#the-language): custom placeholders.
+- [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md): how Sauron launches, checks and configures them.
+- [Settings schema](@/extend/plugin-contract.md#settings-schema), [Describing a sentence](@/extend/building-a-plugin.md#describing-a-sentence) and [Protocol](@/extend/plugin-contract.md#protocol): what a plugin author declares and what the two sides agree on.
 {% </deep> %}
 
 {% <deep title="For engineers: where plugins live"> %}

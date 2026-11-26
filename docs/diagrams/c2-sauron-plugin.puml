@@ -18,7 +18,7 @@ $ctx_ciengine()
 $ctx_external()
 
 Rel_R(ctx_pluginauthor, ctr_plugin, "Builds", "Go, plugin-sdk")
-Rel(ctr_cli, ctr_plugin, "Starts, configures, calls", "go-plugin, gRPC")
+Rel(ctr_cli, ctr_plugin, "Starts, configures, calls", "gRPC")
 Rel(ctr_plugin, ctr_cli, "Results, spans, log lines", "gRPC, OTLP, stderr")
 Rel(ctr_cli, ctx_ciengine, "Starts, follows workflows", "HTTP")
 Rel(ctx_ciengine, ctx_external, "Its workflows act on")

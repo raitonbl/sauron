@@ -5,19 +5,19 @@
 {% endblock head %}
 
 {% block content %}
+{%- set kind = page.extra.kind | default(value="narrative") -%}
 {%- set listing = page.extra.listing | default(value="") -%}
-<article class="article doc doc--{{ page.extra.kind | default(value='narrative') }}" aria-labelledby="article-title">
+<article class="article doc doc--{{ kind }}" aria-labelledby="article-title">
     <header class="article__header article__header--docs">
         <h1 id="article-title">{{ page.title }}</h1>
         {{ <chips extra={page.extra} /> }}
         {% if page.description %}<p class="article__description">{{ page.description | markdown(inline=true) | safe }}</p>{% endif %}
     </header>
-    {{ <related page={page} repository={config.extra.github} /> }}
+    {{ <related page={page} /> }}
     <div class="article__content">
-        {{ page.content | safe }}
-        {{ <criteria page={page} /> }}
+        {% if kind in ["requirement", "adr", "threat", "control"] %}{{ <record_page page={page} repository={config.extra.github} /> }}{% else %}{{ page.content | safe }}{% endif %}
         {{ <acceptance page={page} /> }}
-        {% if page.extra.kind | default(value="") == "view" %}{{ <elements page={page} repository={config.extra.github} /> }}{% endif %}
+        {% if kind == "view" %}{{ <elements page={page} repository={config.extra.github} /> }}{% endif %}
         {% if listing %}{{ <records listing={listing} /> }}{% endif %}
     </div>
     <footer class="doc__footer">Sauron {{ config.extra.product_version }}</footer>

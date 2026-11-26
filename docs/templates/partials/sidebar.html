@@ -3,7 +3,8 @@
    open when it holds the current page, and so is a subsection of it, three levels in all. A nested subsection
    that shares its path with a page of its parent is drawn in that page's place, with the page as its heading
    (a container and its workflows); the others follow the pages. A section or subsection with no published page
-   at any depth is left out. No numbers, no print link, no version block. #}
+   at any depth is left out. A top-level section whose one published page is its own is drawn as one link, titled
+   with the section's title (Decisions). No numbers, no print link, no version block. #}
 {% set root = get_section(path="_index.md") %}
 <aside id="sidebar" class="sidebar" role="complementary" aria-labelledby="sidebar-title">
     <div class="sidebar__resize-handle" aria-hidden="true" title="Drag to resize sidebar width"></div>
@@ -41,7 +42,14 @@
             {% set_global published = published + (nested_counted.pages | length) %}
             {% endfor %}
             {% endfor %}
-            {% if published > 0 %}
+            {% if published == 1 and top.pages | length == 1 %}
+            {% set pg = top.pages | first %}
+            <div class="toc__section">
+                <ul class="toc__list">
+                    <li class="toc__item"><a href="{{ pg.permalink | safe }}" class="toc__link{% if current_path is defined and current_path == pg.path %} active{% endif %}">{{ top.title }}</a></li>
+                </ul>
+            </div>
+            {% elif published > 0 %}
             <div class="toc__section">
                 <span class="toc__section-title">{{ top.title }}</span>
                 <ul class="toc__list">

@@ -194,6 +194,27 @@ table.elements {
   background: var(--color-bg-surface);
 }
 
+// A jump to an anchor (a record, a criterion, a boundary, a section) leaves room for Tanuki's sticky header,
+// so the heading it lands on is not hidden under it.
+article [id] {
+  scroll-margin-top: 6rem;
+}
+
+// A record of a record page: its heading, chips, lead and related box open a section set off from the next.
+.record {
+  margin: 0 0 2.5em;
+  padding-top: 1em;
+  border-top: 1px solid var(--color-border);
+
+  > h2 {
+    margin-top: 0;
+  }
+
+  > .chips {
+    margin-top: -0.4em;
+  }
+}
+
 // An acceptance criterion of a requirement: its ID chip, then Given, When and Then.
 .criterion {
   margin: 0 0 1em;
@@ -224,6 +245,55 @@ table.elements {
 // A feature's Acceptance: each criterion's sentence, then the link to it.
 .acceptance__source {
   color: var(--color-text-secondary);
+}
+
+// The Language reference: a sentence of the vocabulary, its keyword group and the tables of types and values.
+.vocabulary-group {
+  margin: 0 0 1.5em;
+}
+
+.sentence {
+  margin: 0 0 1em;
+  padding: 0.6em 1em;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+
+  p {
+    margin: 0 0 0.4em;
+  }
+
+  &__keyword {
+    font-weight: var(--font-semibold);
+    color: var(--color-accent);
+  }
+
+  &__meta,
+  &__where {
+    font-size: var(--text-sm);
+    color: var(--color-text-secondary);
+  }
+
+  &__example {
+    margin: 0.4em 0 0;
+    font-size: var(--text-sm);
+  }
+}
+
+table.vocabulary-table {
+  margin: 0;
+  font-size: var(--text-sm);
+
+  td, th {
+    padding: 4px 8px;
+    vertical-align: top;
+    text-align: left;
+  }
+
+  // A type's name is what a step types: never broken inside the word.
+  tr[id^="type-"] > td:first-child code {
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
 }
 
 // A sidebar heading is a <span>, not a link (V2): drop the hover Tanuki gives its linked heading.

@@ -10,8 +10,6 @@ audience = ["product-manager", "product-owner", "operator"]
 level = "detail"
 id = "FEAT-02"
 acceptance = ["REQ-F-008.3", "REQ-F-009.1", "REQ-F-009.3", "REQ-F-015.1", "REQ-F-014.1", "REQ-F-016.3"]
-
-[taxonomies]
 requirements = ["REQ-F-008", "REQ-F-009", "REQ-F-014", "REQ-F-015", "REQ-F-016", "NFR-OBS-001"]
 elements = ["ctr.cli", "cmp.run.main", "cmp.run.cmd", "cmp.run.discovery", "cmp.run.execution", "cmp.int.initializer", "cmp.run.telemetry", "cmp.host.logger", "ctr.report"]
 +++
@@ -100,15 +98,15 @@ report/
 **Logs are structured, and so are the plugins'.** Every log line Sauron writes on the error output is one ECS JSON object with `service.name` and `service.version`; the standard output stays for the command's output ({{ <ref id="NFR-OBS-001" /> }}). `run` also writes the lines, at `log.level`, to the `logs.jsonl` files: a line with a `trace.id` to its scenario's folder, any other to the run's. The lines a plugin writes with `extension.Logger` come back with Sauron's own, so those written while a scenario runs are in that scenario's `logs.jsonl`; the lines of the plugin's start-up reach only the error output, and once the plugin serves, any other write to its error output is lost. Each scenario's folder holds the spans and the log lines of its own trace ({{ <ref id="REQ-F-016.3" /> }}). In the logs and the spans, the credentials of the configuration and the values of sensitive plugin settings read `***` ({{ <ref id="NFR-SEC-001" /> }}).
 
 {% <deep title="Exact rules: flags, keys and defaults"> %}
-The source of truth is the CLI README:
+The rules are on these pages:
 
-- [Commands and flags](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#commands-and-flags): the arguments and flags of `run`, `--progress`, what the command prints and the signals.
-- [Units of test](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#units-of-test): a book, a feature file, how many scenarios run at once and how a group runs.
-- [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration): `execution` (`concurrency`, `scenario_timeout`) and `engines` (an engine's `concurrency`).
-- [Report directory](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#report-directory): every file of the report, the folder names and what is never written.
-- [Telemetry](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#telemetry): the logs, what is masked, the traces and the spans.
+- [Commands and flags](@/use/commands.md#commands-and-flags): the arguments and flags of `run`, `--progress`, what the command prints and the signals.
+- [Units of test](@/use/writing-scenarios.md#units-of-test): a book, a feature file, how many scenarios run at once and how a group runs.
+- [Configuration](@/use/configuration.md#configuration): `execution` (`concurrency`, `scenario_timeout`) and `engines` (an engine's `concurrency`).
+- [Report directory](@/use/report-and-telemetry.md#report-directory): every file of the report, the folder names and what is never written.
+- [Telemetry](@/use/report-and-telemetry.md#telemetry): the logs, what is masked, the traces and the spans.
 {% </deep> %}
 
 {% <deep title="For engineers: where a book runs"> %}
-The {{ <ref id="cmp.run.discovery" /> }} resolves the path into its feature files and parses each, recording each scenario's group. The {{ <ref id="cmp.run.execution" /> }} plans one suite for the scenarios in no group and one per group, admits whole suites by permits, groups first, and runs each on godog; it notifies a `Monitor` of the events of the run and writes the {{ <ref id="ctr.report" /> }}. The {{ <ref id="cmp.run.main" /> }} turns the signals into a drain and a cancel for the {{ <ref id="ctr.cli" /> }}, and the {{ <ref id="cmp.run.cmd" /> }} drains a run only while its use case runs and cancels the command at any other time; the commands also print the progress and the final table. The {{ <ref id="cmp.int.initializer" /> }} runs each scenario's cleanup, whatever its outcome. {{ <ref id="cmp.run.telemetry" /> }} records the spans and routes them and the log lines to the files of the scenario whose trace id they carry, and the {{ <ref id="cmp.host.logger" /> }} brings a plugin's log lines into Sauron's logger. The pipeline is on [Running a book](@/architecture/containers/sauron-cli/running-a-book.md), and the signals are on [Drain and cancel](@/architecture/containers/sauron-cli/drain-and-cancel.md). Admission per suite, groups first, is {{ <ref id="ADR-0010" /> }}; one trace per scenario is {{ <ref id="ADR-0013" /> }}; and the escalation of drain, cancel and kill is {{ <ref id="ADR-0016" /> }}.
+The {{ <ref id="cmp.run.discovery" /> }} resolves the path into its feature files and parses each, recording each scenario's group. The {{ <ref id="cmp.run.execution" /> }} plans one suite for the scenarios in no group and one per group, admits whole suites by permits, groups first, and runs each on the scenario runner; it notifies a `Monitor` of the events of the run and writes the {{ <ref id="ctr.report" /> }}. The {{ <ref id="cmp.run.main" /> }} turns the signals into a drain and a cancel for the {{ <ref id="ctr.cli" /> }}, and the {{ <ref id="cmp.run.cmd" /> }} drains a run only while its use case runs and cancels the command at any other time; the commands also print the progress and the final table. The {{ <ref id="cmp.int.initializer" /> }} runs each scenario's cleanup, whatever its outcome. {{ <ref id="cmp.run.telemetry" /> }} records the spans and routes them and the log lines to the files of the scenario whose trace id they carry, and the {{ <ref id="cmp.host.logger" /> }} brings a plugin's log lines into Sauron's logger. The pipeline is on [Running a book](@/architecture/containers/sauron-cli/running-a-book.md), and the signals are on [Drain and cancel](@/architecture/containers/sauron-cli/drain-and-cancel.md). Admission per suite, groups first, is {{ <ref id="ADR-0010" /> }}; one trace per scenario is {{ <ref id="ADR-0013" /> }}; and the escalation of drain, cancel and kill is {{ <ref id="ADR-0016" /> }}.
 {% </deep> %}

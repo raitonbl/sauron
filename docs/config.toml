@@ -7,13 +7,8 @@ compile_sass = true
 build_search_index = true
 generate_feeds = false
 
-# The written side of every link between two traceable pages; templates generate the other side
-# with get_taxonomy_term. No taxonomy page is rendered.
-taxonomies = [
-  { name = "requirements", render = false },
-  { name = "elements", render = false },
-  { name = "threats", render = false },
-]
+# No taxonomy: a record's links are its own keys, and the templates scan the record pages for the other side.
+# insert_anchor_links stays unset: page.html splits a record page's content at its <h2> tags.
 
 [markdown.highlighting]
 theme = "catppuccin-mocha"

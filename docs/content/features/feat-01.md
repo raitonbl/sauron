@@ -10,8 +10,6 @@ audience = ["product-manager", "product-owner", "operator"]
 level = "detail"
 id = "FEAT-01"
 acceptance = ["REQ-F-008.1", "REQ-F-008.2", "REQ-F-001.1", "REQ-F-013.5", "REQ-F-014.4"]
-
-[taxonomies]
 requirements = ["REQ-F-001", "REQ-F-002", "REQ-F-003", "REQ-F-004", "REQ-F-005", "REQ-F-006", "REQ-F-008", "REQ-F-010", "REQ-F-013", "REQ-F-014", "NFR-REL-001"]
 elements = ["ctr.cli", "cmp.run.cmd", "cmp.run.discovery", "cmp.run.execution", "cmp.int.initializer", "ctr.report"]
 +++
@@ -60,7 +58,7 @@ The integration tests run this scenario against a local server that serves `app.
 
 **A run has parameters.** `--parameter name=value`, repeatable, gives the run its own values, which a scenario reads as {% raw %}`{{ .Parameters.<name> }}`{% endraw %}. They are never in the configuration file.
 
-**Every step is a sentence.** Sauron reads the feature file before anything runs, then binds each step to a sentence of its vocabulary: [The vocabulary](@/use/vocabulary.md) lists them for each repository and engine. A step that no sentence matches errors its scenario as not implemented. A value is checked against the type of its placeholder before the step acts, and a value the type refuses fails the step, naming the placeholder. A dynamic value such as {% raw %}`{{ .Values.version }}`{% endraw %} is filled when its step runs, and a missing one fails the step.
+**Every step is a sentence.** Sauron reads the feature file before anything runs, then binds each step to a sentence of its vocabulary: [The vocabulary](@/use/language-reference.md) lists them for each repository and engine. A step that no sentence matches errors its scenario as not implemented. A value is checked against the type of its placeholder before the step acts, and a value the type refuses fails the step, naming the placeholder. A dynamic value such as {% raw %}`{{ .Values.version }}`{% endraw %} is filled when its step runs, and a missing one fails the step.
 
 **A scenario has a time limit.** A sentence that waits, for a workflow or a job, waits up to `execution.scenario_timeout`, 30 minutes by default. A scenario that runs out of time still cleans up.
 
@@ -73,15 +71,15 @@ The integration tests run this scenario against a local server that serves `app.
 **Each scenario leaves its evidence.** Its report is in a folder of its own, `<report-dir>/<feature>/<scenario>/` ({{ <ref id="REQ-F-014.2" /> }}). No parameter is written to the report, and the configuration's credentials and the values of sensitive plugin settings read `***` in it ({{ <ref id="NFR-SEC-001" /> }}).
 
 {% <deep title="Exact rules: flags, keys and defaults"> %}
-The source of truth is the CLI README:
+The rules are on these pages:
 
-- [Commands and flags](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#commands-and-flags): the arguments and flags of `run`, what it prints, and its signals.
-- [Units of test](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#units-of-test): what a feature file is and how its scenarios run.
-- [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration): the repository, the engines, which engine runs, `execution` and the parameters.
-- [The language](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#the-language): timing, quoting, typed values, dynamic values and the Git-only sentences.
-- [Report directory](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#report-directory): every file of the report.
+- [Commands and flags](@/use/commands.md#commands-and-flags): the arguments and flags of `run`, what it prints, and its signals.
+- [Units of test](@/use/writing-scenarios.md#units-of-test): what a feature file is and how its scenarios run.
+- [Configuration](@/use/configuration.md#configuration): the repository, the engines, which engine runs, `execution` and the parameters.
+- [The language](@/use/writing-scenarios.md#the-language): timing, quoting, typed values, dynamic values and the Git-only sentences.
+- [Report directory](@/use/report-and-telemetry.md#report-directory): every file of the report.
 {% </deep> %}
 
 {% <deep title="For engineers: where a run happens"> %}
-The run is the `ExecutionService` of `cli/internal/service/execution`. It discovers the feature file, parses it before anything runs, plans its suites and runs them on godog. The integration's initializer binds each scenario's steps to the sentences. The full account is in the CLI README, under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice). The closed vocabulary behind the sentences is {{ <ref id="ADR-0001" /> }}, the configuration's ownership of where and how a run happens is {{ <ref id="ADR-0003" /> }}, and the report directory as the machine contract is {{ <ref id="ADR-0011" /> }}.
+The run is the `ExecutionService` of `cli/internal/service/execution`. It discovers the feature file, parses it before anything runs, plans its suites and runs them on the scenario runner. The integration's initializer binds each scenario's steps to the sentences. The full account is in the CLI README, under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice). The closed vocabulary behind the sentences is {{ <ref id="ADR-0001" /> }}, the configuration's ownership of where and how a run happens is {{ <ref id="ADR-0003" /> }}, and the report directory as the machine contract is {{ <ref id="ADR-0011" /> }}.
 {% </deep> %}

@@ -31,6 +31,12 @@ jobs:
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: zola@0.23.6
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: |
+            cli/go.sum
+            plugin-sdk/go.sum
       - run: make docs/check
 
   # The committed SVGs must be what the pinned PlantUML image renders from the sources.
@@ -44,7 +50,7 @@ jobs:
       # A changed or uncommitted SVG prints a line and fails; check.py's R9 fails on one with no .puml.
       - run: test -z "$(git status --porcelain docs/static/diagrams | tee /dev/stderr)"
 
-  # The vocabulary pages come from the CLI built from this tree.
+  # The vocabulary documents come from the CLI built from this tree.
   build:
     needs: [check, diagrams]
     runs-on: ubuntu-24.04
