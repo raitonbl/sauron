@@ -4,4 +4,7 @@ skinparam wrapWidth 200
 skinparam maxMessageSize 120
 HIDE_STEREOTYPE()
 
-AddBoundaryTag("trust", $borderColor="#b3261e", $fontColor="#b3261e", $legendText="trust boundary")
+AddBoundaryTag("trust", $bgColor="#FDF3F2", $borderColor="#b3261e", $fontColor="#b3261e", $legendText="trust boundary")
+' C4-PlantUML fills foreign elements with light greys that white text does not read on; these have a contrast of 4.5 to 1 or more.
+UpdateElementStyle("external_system", $bgColor="#5F5F5F")
+UpdateElementStyle("external_container", $bgColor="#767676")

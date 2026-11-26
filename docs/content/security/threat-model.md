@@ -2,7 +2,6 @@
 title = "Threat model"
 description = "Every threat to Sauron in one table: the trust boundary its flow crosses, its STRIDE category and how far the controls answer it."
 weight = 1
-draft = true
 
 [extra]
 kind = "narrative"
@@ -20,3 +19,18 @@ Each row of the table below is one threat, and its title opens the threat's page
 The threats are not rated: no threat has a likelihood or an impact.
 
 ## Assumptions and scope
+
+These are trusted:
+
+- **The scenario author**, to write any Gherkin, and to name the registries, the URLs to download and the commands to run.
+- **The plugin author.** The operator chooses which plugins to declare.
+- **The configuration file**, as a whole, `plugins`, `http.servers` and `registries` included.
+- **The container engine the host names** with `DOCKER_HOST`, `DOCKER_CONTEXT`, `CONTAINER_HOST` or `CONTAINER_CONNECTION`: it is the operator's choice.
+- **The registry a scenario names**, and the token service that registry's challenge names, with the host's image credential: {{ <ref id="THR-008" /> }}, an accepted gap.
+- **What is piped into a `sauron` command**, which holds no secret: {{ <ref id="THR-009" /> }}, an accepted gap.
+
+Out of scope for release 1:
+
+- the host's operating system;
+- the CI engines and the Git hosts themselves;
+- the network between the host and them.

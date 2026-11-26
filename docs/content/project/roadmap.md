@@ -1,7 +1,7 @@
 +++
 title = "Roadmap"
 description = "The planned work that Sauron's READMEs state: signed macOS binaries and a release workflow."
-weight = 3
+weight = 4
 
 [extra]
 kind = "narrative"

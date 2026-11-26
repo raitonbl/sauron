@@ -10,7 +10,7 @@ audience = ["non-technical", "product-manager", "product-owner", "operator", "de
 level = "reference"
 +++
 
-This is the documentation of Sauron: what it is, what it must do, what it offers, how it is built, how it is secured and how to use it.
+This is the documentation of Sauron: what it is, what it must do, what it offers, how it is built, how it is secured, and how to use and extend it.
 
 Three pages come before the sections of the sidebar:
 

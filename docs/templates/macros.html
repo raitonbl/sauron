@@ -67,6 +67,15 @@
 {%- if value %}<dt>{{ label }}</dt><dd>{% if value is string %}{{ value }}{% else %}{{ value | join(sep=", ") }}{% endif %}</dd>{% endif -%}
 {%- endcomponent fact %}
 
+{# A threat's boundary as its fact: the boundary's ID, linked to its heading on the trust boundaries page. #}
+{% component boundary(id) -%}
+{%- if id %}<dt>Boundary</dt><dd>{{ <boundary_link id={id} /> }}</dd>{% endif -%}
+{%- endcomponent boundary %}
+
+{% component boundary_link(id) -%}
+<a href="{{ get_url(path="@/security/trust-boundaries.md") | safe }}#{{ id | lower }}">{{ id }}</a>
+{%- endcomponent boundary_link %}
+
 {# The related box under the lead: the record's facts, the links written on this page, and the links
    other pages write to it (from the taxonomy term named by this page's ID). #}
 {% component related(page, repository) -%}
@@ -82,7 +91,7 @@
 {%- if e.date %}<dt>Date</dt><dd>{{ e.date }}{% if e.dated_by | default(value="") == "commit" %} (the introducing commit){% elif e.dated_by | default(value="") == "writing" %} (when this record was written){% endif %}</dd>{% endif -%}
 {%- if e.rules | default(value=[]) %}<dt>Rules</dt><dd>{{ <repo_links value={e.rules} repository={repository} /> }}</dd>{% endif -%}
 {%- elif kind == "threat" -%}
-{{ <fact label="Boundary" value={e.boundary | default(value="")} /> }}
+{{ <boundary id={e.boundary | default(value="")} /> }}
 {{ <fact label="STRIDE" value={e.stride | default(value="")} /> }}
 {{ <fact label="Likelihood" value={e.likelihood | default(value="")} /> }}
 {{ <fact label="Impact" value={e.impact | default(value="")} /> }}
@@ -184,6 +193,21 @@ Given {{ c.given | markdown(inline=true) | safe }}, when {{ c.when | markdown(in
 {%- endif -%}
 {%- endcomponent acceptance %}
 
+{# A catalogue row's "Delivered by" cell: the features that list the requirement; else what the checker accepts for
+   it, under the label its own page uses: the controls that mitigate it ("Controls:"), else the records that decide
+   it ("Decided in:"). #}
+{% component delivered(term) -%}
+{%- if term -%}
+{%- set features = [t for t in term.pages if t.extra.kind == "feature"] | sort(attribute="extra.id") -%}
+{%- set controls = [t for t in term.pages if t.extra.kind == "control"] | sort(attribute="extra.id") -%}
+{%- set records = [t for t in term.pages if t.extra.kind == "adr"] | sort(attribute="extra.id") -%}
+{%- if features -%}{% for f in features %}<a href="{{ f.permalink | safe }}">{{ f.title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+{%- elif controls -%}Controls: {% for f in controls %}<a href="{{ f.permalink | safe }}">{{ f.title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+{%- elif records -%}Decided in: {% for f in records %}<a href="{{ f.permalink | safe }}">{{ f.title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+{%- endif -%}
+{%- endif -%}
+{%- endcomponent delivered %}
+
 {# The table a catalogue page shows under its body, by its extra.listing: every requirement, under a group row
    per set (functional, then the non-functional quality attributes and constraints), or every threat.
    Likelihood and impact are columns only once a threat is rated. #}
@@ -206,7 +230,7 @@ Given {{ c.given | markdown(inline=true) | safe }}, when {{ c.when | markdown(in
 {%- set term = get_taxonomy_term(kind="requirements", term=e.id | default(value=""), required=false) -%}
 <tr><td><code>{{ e.id | default(value="") }}</code></td><td><a href="{{ p.permalink | safe }}">{{ p.title }}</a></td>
 <td>{{ e.area | default(value="") }}</td><td>{{ e.priority | default(value="") }}</td>
-<td>{% if term %}{% for f in [t for t in term.pages if t.extra.kind == "feature"] | sort(attribute="extra.id") %}<a href="{{ f.permalink | safe }}">{{ f.title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</td>
+<td>{{ <delivered term={term} /> }}</td>
 </tr>
 {%- endfor -%}
 </tbody>
@@ -225,7 +249,7 @@ Given {{ c.given | markdown(inline=true) | safe }}, when {{ c.when | markdown(in
 {%- for p in rows -%}
 {%- set e = p.extra -%}
 <tr><td><code>{{ e.id | default(value="") }}</code></td><td><a href="{{ p.permalink | safe }}">{{ p.title }}</a></td>
-<td>{{ e.boundary | default(value="") }}</td><td>{{ e.stride | default(value="") }}</td>
+<td>{% if e.boundary | default(value="") %}{{ <boundary_link id={e.boundary} /> }}{% endif %}</td><td>{{ e.stride | default(value="") }}</td>
 {%- if rated %}<td>{{ e.likelihood | default(value="") }}</td><td>{{ e.impact | default(value="") }}</td>{% endif -%}
 <td>{{ <badge status={e.status | default(value="")} /> }}</td>
 </tr>

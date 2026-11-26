@@ -37,6 +37,12 @@ Scenario: The pipeline starts
 ```
 {% endraw %}
 
+A feature file that parses prints `ok`, its path and, in parentheses, its number of scenarios:
+
+```text
+ok       integration-test/testdata/book/smoke/merge_request.feature (1 scenarios)
+```
+
 {% <takeaways> %}
 - One verdict per feature file, `ok` or `invalid`, before anything runs.
 - No Git host and no engine are called, and no token is needed.
@@ -47,7 +53,7 @@ Scenario: The pipeline starts
 
 **You give a feature file or a book.** `sauron validate <path>` takes one path, a feature file or a book, and checks every feature file of it. A second path is refused and the command exits non-zero ({{ <ref id="REQ-F-011.6" /> }}). The flags `--config`, `--set` and `--engine` apply as for `run`; the repository's flags and `--parameter` are rejected as unknown, since nothing is sent to the Git host.
 
-**Each file gets one verdict.** Each feature file that parses prints `ok` with its path, and each one that does not parse prints `invalid` with its path, so a book whose files all parse prints one `ok` per feature file. The command exits zero when every file is `ok` and non-zero when one is `invalid` ({{ <ref id="REQ-F-011.1" /> }}, {{ <ref id="REQ-F-011.2" /> }}).
+**Each file gets one verdict.** Each feature file that parses prints `ok` with its path and its number of scenarios, and each one that does not parse prints `invalid` with its path, so a book whose files all parse prints one `ok` per feature file. The command exits zero when every file is `ok` and non-zero when one is `invalid` ({{ <ref id="REQ-F-011.1" /> }}, {{ <ref id="REQ-F-011.2" /> }}).
 
 **No credentials are needed.** The repository may have no token, and the files are checked all the same ({{ <ref id="REQ-F-011.3" /> }}). Nothing is called on the Git host or the engine.
 
@@ -67,5 +73,5 @@ The source of truth is the CLI README:
 {% </deep> %}
 
 {% <deep title="For engineers: where a check happens"> %}
-The {{ <ref id="cmp.run.cmd" /> }} runs `validate` and prints each file's verdict. The validate use case of the {{ <ref id="cmp.run.usecase" /> }} resolves and parses the feature files with the same discovery and parser as `run`, the {{ <ref id="cmp.run.discovery" /> }}, and passes every step to the {{ <ref id="cmp.int.catalog" /> }} (`Catalog.Check`), which reports a sentence the engine cannot carry out and a literal value its type refuses, without running the step. The {{ <ref id="cmp.host.registry" /> }} launches the plugins with the application and checks their settings against their schemas, without configuring them. The full account is in the CLI README, under [Architecture](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#architecture).
+The {{ <ref id="cmp.run.cmd" /> }} runs `validate` and prints each file's verdict. The validate use case of the {{ <ref id="cmp.run.usecase" /> }} resolves and parses the feature files with the same discovery and parser as `run`, the {{ <ref id="cmp.run.discovery" /> }}, and passes every step to the {{ <ref id="cmp.int.catalog" /> }} (`Catalog.Check`), which reports a sentence the engine cannot carry out and a literal value its type refuses, without running the step. The {{ <ref id="cmp.host.registry" /> }} launches the plugins with the application and checks their settings against their schemas, without configuring them. The full account is in the CLI README, under [Architecture](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#architecture). The versioned, strictly decoded configuration, and the commands that declare which credentials they need, are {{ <ref id="ADR-0021" /> }}.
 {% </deep> %}

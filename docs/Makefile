@@ -28,7 +28,7 @@ serve:
 check:
 	$(call require,zola,$(ZOLA_VERSION),$(ZOLA) --version)
 	python3 -m unittest scripts/check_test.py
-	python3 scripts/check.py
+	python3 scripts/check.py --complete
 	$(ZOLA) check
 
 diagrams:

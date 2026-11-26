@@ -28,14 +28,14 @@ Run them from the repo root (see the root README's [Commands](../README.md#comma
 ```sh
 make docs/build        # the site into docs/public/, drafts left out
 make docs/serve        # the site on a local server with the drafts, rebuilt on each change
-make docs/check        # check_test.py, then check.py, then zola check
+make docs/check        # check_test.py, then check.py --complete, then zola check
 make docs/diagrams     # every view in diagrams/ to static/diagrams/<view>.svg (needs Docker)
 make docs/vocabulary   # builds the CLI, then the four vocabulary pages and documents
 ```
 
 `build`, `serve` and `check` refuse any Zola but the pinned one. `ZOLA` names the binary when the pinned one is not `zola` on the `PATH`: `make docs/build ZOLA=/path/to/zola-0.23.6`.
 
-`python3 docs/scripts/check.py` runs rules R1 to R17 and takes `--only R5,R6` (those rules only), `--list-ids` (every defined ID, one per line) and `--complete` (adds R4: every functional requirement is linked from a feature, every non-functional requirement from a feature, control or ADR; `make docs/check` runs without it). R4 runs only with `--complete`, so its rules are named as `--complete --only R4,R7`. The checker's tests run alone from `docs/`: `python3 -m unittest scripts/check_test.py`.
+`python3 docs/scripts/check.py` runs rules R1 to R17 and takes `--only R5,R6` (those rules only), `--list-ids` (every defined ID, one per line) and `--complete` (adds R4: every functional requirement is linked from a feature, every non-functional requirement from a feature, control or ADR). `make docs/check` passes `--complete`, so a requirement nothing delivers fails it. R4 runs only with `--complete`, so its rules are named as `--complete --only R4,R7`. The checker's tests run alone from `docs/`: `python3 -m unittest scripts/check_test.py`.
 
 ## Pinned versions
 
@@ -100,9 +100,12 @@ content/
 ├── decisions/           adr-NNNN.md
 ├── security/            threat-model.md (every threat in one table), trust-boundaries.md, known-gaps.md, reporting.md,
 │                        threats/thr-NNN.md, controls/ctl-NNN.md
-├── use/                 guides for operators
-├── extend/              guides for plugin authors
-└── project/             roadmap.md (the planned work the user names), status, contributing
+├── use/                 guides for operators: first-run.md, commands.md, language.md, books-and-groups.md, configuration.md,
+│                        report-directory.md, vocabulary.md (links the generated vocabulary pages), telemetry.md
+├── extend/              guides for plugin authors: concepts.md, minimal-plugin.md, sentences.md, settings.md, protocol.md,
+│                        versioning.md
+└── project/             status.md, contributing.md (which README holds a fact and which CONSTITUTION a rule), ci-pipeline.md,
+                         roadmap.md (the planned work the user names)
 ```
 
 A record's file name is its ID in lower case, so an ID gives its file: `ADR-0011` is `decisions/adr-0011.md`. An element and an acceptance criterion have no page of their own: the page that defines them is in the File column, and the anchor is their ID.
@@ -163,7 +166,8 @@ A criterion has exactly these four keys, each a non-empty string, and reads "Giv
 - `rules` and an element's `source` hold repository-relative paths to a `.md` or `.proto` file, optionally with an anchor (`cli/README.md#report-directory`); the templates render them as `<github>/blob/main/<path>`, `<github>` being `[extra] github` in `config.toml`.
 - The root `_index.md` sets `template = "landing.html"`. A section `_index.md` below the root has the keys of [The theme](#the-theme) only.
 - The taxonomies (`requirements`, `elements`, `threats`) render no page; the templates read them to generate the other side of each link: "Delivered by", "Decided in" and "Controls" on the target, "Superseded by" on a replaced ADR, and "Linked from:", the last line of an element's Details cell in a view's element table.
-- The trust boundaries: TB-1 the operator's host and inputs into the `sauron` process; TB-2 `sauron` and a plugin process; TB-3 `sauron` and the Git hosts and engines; TB-4 `sauron` and downloaded content; TB-5 `sauron` and its outputs.
+- The catalogue's "Delivered by" cell lists the features that list the requirement. For a requirement no feature lists, it shows what R4 accepts for it, under the label the requirement's own page uses: `Controls:` and its controls, else `Decided in:` and its ADRs. No cell is empty.
+- The trust boundaries: TB-1 the operator's host and inputs into the `sauron` process; TB-2 `sauron` and a plugin process; TB-3 `sauron` and the Git hosts and engines; TB-4 `sauron` and downloaded content; TB-5 `sauron` and its outputs. A threat's `boundary` renders as a link, in its related box and in the Boundary column of the threat table, to that boundary's heading on `security/trust-boundaries.md`: the five headings there carry the ids `{#tb-1}` to `{#tb-5}`, the boundary's ID in lower case.
 - `product_version` in `config.toml` is shown in every footer and must equal `version` in [cli/package.json](../cli/package.json), because Zola cannot read a file outside the site; `check.py` (R10) fails when they differ.
 
 ## Components in content
@@ -197,7 +201,7 @@ A new section needs its `_index.md` in the form of [The theme](#the-theme); a ne
 
 ## Diagrams
 
-`diagrams/model.puml` defines every C4 element once, as one procedure per element (`!procedure $ctr_cli()` wrapping `Container(ctr_cli, …)`); the alias is the element ID with dots as underscores. The model is by role: an element is what a system or container does for Sauron, and the products that play the role are its technology label (the Git Repository Server is GitHub or GitLab). `style.puml` holds the shared skinparams and boundary tags. A view includes both, calls the elements it shows, writes its own `Rel` lines and draws its legend inside the diagram (`SHOW_LEGEND()`).
+`diagrams/model.puml` defines every C4 element once, as one procedure per element (`!procedure $ctr_cli()` wrapping `Container(ctr_cli, …)`); the alias is the element ID with dots as underscores. The model is by role: an element is what a system or container does for Sauron, and the products that play the role are its technology label (the Git Repository Server is GitHub or GitLab). `style.puml` holds the shared skinparams, the trust boundary's tag and the fills of the foreign elements (`external_system`, `external_container`), darker than C4-PlantUML's so that their white text has a contrast of 4.5 to 1 or more. A C4 view includes both, calls the elements it shows, writes its own `Rel` lines and draws its legend inside the diagram (`SHOW_LEGEND()`); a sequence view draws none. Two views are plain PlantUML and include neither, because what they draw is no element of the architecture: `concepts` (the concepts) and `state-drain` (a state diagram of a run's states).
 
 | View | Shows | Page |
 |---|---|---|

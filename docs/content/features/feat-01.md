@@ -83,5 +83,5 @@ The source of truth is the CLI README:
 {% </deep> %}
 
 {% <deep title="For engineers: where a run happens"> %}
-The run is the `ExecutionService` of `cli/internal/service/execution`. It discovers the feature file, parses it before anything runs, plans its suites and runs them on godog. The integration's initializer binds each scenario's steps to the sentences. The full account is in the CLI README, under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice).
+The run is the `ExecutionService` of `cli/internal/service/execution`. It discovers the feature file, parses it before anything runs, plans its suites and runs them on godog. The integration's initializer binds each scenario's steps to the sentences. The full account is in the CLI README, under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice). The closed vocabulary behind the sentences is {{ <ref id="ADR-0001" /> }}, the configuration's ownership of where and how a run happens is {{ <ref id="ADR-0003" /> }}, and the report directory as the machine contract is {{ <ref id="ADR-0011" /> }}.
 {% </deep> %}

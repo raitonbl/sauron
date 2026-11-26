@@ -202,6 +202,7 @@ func (d *Deployer) ServiceIsDeployedTo(ctx context.Context, _ extension.Request,
 
 - The SDK's version is the `version` in `plugin-sdk/package.json`.
 - A release is the Git tag `plugin-sdk/vX.Y.Z` of that version: Go finds a module in a subdirectory by tags prefixed with its path, so a plugin requires `github.com/delfimarime/sauron/plugin-sdk vX.Y.Z`.
+- A change of the protocol version (`protocol.Handshake`, version 5 today) is a new major version of the SDK; while the SDK is at 0.x, a new minor version. A plugin built with one SDK version speaks one protocol version.
 - No release workflow exists yet: tags are made by hand.
 
 ## Commands

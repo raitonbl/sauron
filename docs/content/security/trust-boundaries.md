@@ -11,7 +11,7 @@ view = "dfd"
 diagram = "sec-trust-boundaries"
 +++
 
-This view shows the `sauron` process and the five trust boundaries around it, where data enters or leaves the process from something it does not control. The sections below say, per boundary, what crosses it, in which direction, and the threats that name it. [Known gaps](@/security/known-gaps.md) lists what the controls leave open.
+This view shows the `sauron` process and the five trust boundaries around it, where data enters or leaves the process from something it does not control. The sections below say, per boundary, what crosses it, in which direction, and the threats that name it, which the [Threat model](@/security/threat-model.md) lists with their status. [Known gaps](@/security/known-gaps.md) lists what the controls leave open.
 
 {{ <diagram src="sec-trust-boundaries" alt="The Sauron CLI at the centre, with five trust boundaries around it. Above it, in the operator's host and inputs, the operator gives it the configuration, flags, variables, signals and the host's credential files, and the scenario author its feature files; in the Git hosts and engines, the CLI changes the Git repository and starts and follows workflows on the built-in CI Workflow Engine with the repository's token, and on the standalone CI Workflow Engine with the engine's token. To its left, in the plugin processes, it starts the Sauron plugin and sends it settings and calls over gRPC, and gets back results, spans and log lines. To its right, in the outputs, it writes the report directory, masked; its other output, the vocabulary page, is not drawn. Below it, in the downloaded content, it downloads files from the file server and packages from the Maven and npm registries and reads manifests and configs from the container registry. Outside the boundaries, beside the CLI, it runs containers with the container runtime, which pulls images from the container registry across the downloaded-content boundary." /> }}
 
@@ -35,7 +35,7 @@ What the CI does lies beyond the boundaries, and Sauron only observes it: the en
 | {{ <ref id="ctr.containerregistry" /> }} | External container | Hosts images | HTTP |
 | {{ <ref id="ctr.containerruntime" /> }} | Container | Runs the containers a scenario names | Docker or Podman |
 
-## TB-1: the operator's host and inputs
+## TB-1: the operator's host and inputs {#tb-1}
 
 Inward: the configuration file, `--set`, the `SAURON_` variables and the flags, credentials among them; the feature files and the plugin binaries; the host's credential files (`netrc`, Maven's `settings.xml`, the npm, pnpm and Yarn files, Docker's and Podman's image credentials); the signals that drain, cancel or kill a run.
 
@@ -43,19 +43,19 @@ Which container engine runs a container is an input here too. The container runt
 
 Threat: {{ <ref id="THR-002" /> }}.
 
-## TB-2: the plugin processes
+## TB-2: the plugin processes {#tb-2}
 
-Outward: the start, with none of Sauron's environment but with its standard input; in `run`, the plugin's settings; each call's values, files, GitRef and Workflow. Inward: the plugin's sentences and settings schema, each call's response, its spans and its log lines.
+Outward: the start, with none of Sauron's environment but with its standard input; in `run`, the plugin's settings; each call's values, files, Git ref and workflow run. Inward: the plugin's sentences and settings schema, each call's response, its spans and its log lines.
 
 Threats: {{ <ref id="THR-004" /> }}, {{ <ref id="THR-009" /> }}.
 
-## TB-3: the Git hosts and engines
+## TB-3: the Git hosts and engines {#tb-3}
 
 Only in `run`. Outward: the repository's token with the changes a scenario makes, and workflow starts, to the built-in engine with that token and to the Argo Server with the engine's token. Inward: workflows, jobs, statuses, logs and artifacts, which a Git host may serve from another host through a redirect.
 
 Threat: {{ <ref id="THR-003" /> }}, which also covers a server's credential on a redirect of a download.
 
-## TB-4: downloaded content
+## TB-4: downloaded content {#tb-4}
 
 Outward: each request's credential, if any, that its server or the host's files give, to the file server, the Maven and npm registries, a container registry and the token service that registry names; to each program a scenario runs, its arguments and the allowlisted environment; to the container runtime's CLI, the image, the arguments and the engine variables of TB-1, which pulls the image with the credential the host keeps for its registry, while a container gets none of the host's environment. Inward: files, Maven and npm packages and image manifests and configs; CI artifacts and the archives a sentence opens; the programs a scenario runs and the images its containers run from.
 
@@ -63,7 +63,7 @@ A container is content of this boundary wherever it runs. A container engine on 
 
 Threats: {{ <ref id="THR-005" /> }}, {{ <ref id="THR-006" /> }}, {{ <ref id="THR-007" /> }}, {{ <ref id="THR-008" /> }}.
 
-## TB-5: the outputs
+## TB-5: the outputs {#tb-5}
 
 Outward: the report directory; on the error output, the log lines, a run's progress, a command's error and, when `OTEL_TRACES_EXPORTER` is `console`, the spans; on the standard output, `run`'s result, `validate`'s lines and the vocabulary document; the {{ <ref id="ctr.vocabulary" /> }}, written to a file or served on `--addr`.
 

@@ -69,12 +69,12 @@ Run them from the repo root; the root `Makefile` delegates `make <component>/<ta
 | Service | An outside system a scenario drives (GitLab, GitHub, Argo Workflows): its contracts in `integration/service`, with their building blocks `lifecycle`, `expect` and `workspace`, and the built-in implementations in `builtin/*` (`gitlab`, `github`, `argo`). A built-in implementation is also called a provider. |
 | Lifecycle | What a service keeps for one scenario: the worktree it edits, the runs it follows and what it must undo (`service/lifecycle`). |
 | Driver | One scenario's repository and engine combined, as the vocabulary binds them; it also cleans up after the scenario. |
-| State | One scenario's shared memory: values, files, the GitRef and the Workflow. Writable only while a step runs. |
+| State | One scenario's shared memory: values, files, the Git ref and the Workflow. Writable only while a step runs. |
 | Scenario file | A file a scenario's steps and plugins share by name (its alias), as its path (`GetFile`/`SetFile`); a built-in step's download is one, and so is a file a plugin makes. It lives in the scenario's folder, inside its feature file's folder, inside the run's, and is removed when the scenario ends. |
 | Toolkit | A scenario's built-in tool steps (downloads, checksums, archives, CI artifacts, files, packages, images, commands, containers), built on its Workspace, State and driver (`builtin.Toolkit`). They are not plugins. |
 | Workspace | The building block that fetches a scenario's files into its folder: each source once, retried, size-capped (`integration/service/workspace`). |
 | Role | The part of the State a component may touch (`RepositoryState`, `EngineState`, `CIState`, `FileState`, `ValueState`). |
-| GitRef | What the repository last produced: branch, SHA, event, merge request. |
+| Git ref | The `GitRef` type: what the repository last produced: branch, SHA, event, merge request. |
 | Workflow (run) | The pipeline or workflow execution the engine started or found. |
 | Dynamic value | A `{{ … }}` template in a step, filled from the run context and the State before the method runs. |
 | Run context | Read-only facts of the run: parameters, public configuration, repository, engine. |

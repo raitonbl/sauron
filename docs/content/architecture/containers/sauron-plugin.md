@@ -75,7 +75,7 @@ The contract is one gRPC service, `sauron.extension.v1.ExtensionService`, in [ex
 1. After the handshake, `Capabilities` returns the sentences and the settings schema, with no settings. Every command that needs the sentences makes this call.
 2. Sauron checks the settings against the schema, with no call to the plugin.
 3. Only to run scenarios, `Configure` sends the checked settings once, with where to send spans; the settings the plugin rejects come back as diagnostics, and the first plugin that refuses its settings fails the start.
-4. Each operation is an RPC of the plugin's own service that the sentence names by its full path. It receives the step's values, a snapshot of the scenario's values, its files by path with their folder, and the last Git reference and workflow run when known. It returns the changes to the values, then to the files, which Sauron applies in order before the step ends, and an error, which fails the step. Until `Configure` succeeds, the operations answer `FAILED_PRECONDITION`.
+4. Each operation is an RPC of the plugin's own service that the sentence names by its full path. It receives the step's values, a snapshot of the scenario's values, its files by path with their folder, and the last Git ref and workflow run when known. It returns the changes to the values, then to the files, which Sauron applies in order before the step ends, and an error, which fails the step. Until `Configure` succeeds, the operations answer `FAILED_PRECONDITION`.
 
 An operation sees the scenario only by snapshot and path, and changes it only through its response. The protocol's versions are in the SDK README's [Protocol](https://github.com/Delfimarime/sauron/blob/main/plugin-sdk/README.md#protocol).
 
