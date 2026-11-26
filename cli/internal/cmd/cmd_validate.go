@@ -36,7 +36,7 @@ func NewValidateCmd(build config.BuildInfo) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return config.NewSecretMask(cfg).MaskError(validate(c.Context(), c.OutOrStdout(), build, cfg, usecase.ValidateRequest{Path: args[0]}))
+			return validate(c.Context(), c.OutOrStdout(), build, cfg, usecase.ValidateRequest{Path: args[0]})
 		},
 	}
 	flags.bindSource(c.Flags(), build)

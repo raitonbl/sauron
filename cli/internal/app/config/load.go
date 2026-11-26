@@ -52,7 +52,7 @@ func Load(envPrefix string, opts ...Option) (Configuration, error) {
 		return Configuration{}, fmt.Errorf("config: decode: %w", err)
 	}
 	// Engines and custom types keep their unknown keys for their own errors, and a plugin's settings
-	// take any key, so none of them is here.
+	// are checked by the plugin host against the plugin's schema, so none of them is here.
 	if len(decoded.Unused) > 0 {
 		return Configuration{}, fmt.Errorf("%w: unknown keys %s", ErrInvalid, strings.Join(slices.Sorted(slices.Values(decoded.Unused)), ", "))
 	}
@@ -80,6 +80,7 @@ func complete(cfg Configuration, envPrefix string, o options) (Configuration, er
 	if cfg.Parameters, err = parameters(envPrefix, os.Environ(), o.parameters); err != nil {
 		return Configuration{}, err
 	}
+	cfg.PluginEnvironment = pluginEnvironment(envPrefix, os.Environ())
 	return cfg, nil
 }
 
@@ -158,6 +159,20 @@ func parameters(envPrefix string, environ, given []string) (map[string]string, e
 		out[name] = value
 	}
 	return out, nil
+}
+
+// pluginEnvironment is environ's <envPrefix>_PLUGIN_<NAME>_<PATH> variables, by name. Neither
+// viper's <envPrefix>_PLUGINS_* nor go-plugin's cookie <envPrefix>_PLUGIN carries that prefix.
+func pluginEnvironment(envPrefix string, environ []string) map[string]string {
+	out := map[string]string{}
+	prefix := envPrefix + "_PLUGIN_"
+	for _, kv := range environ {
+		key, value, _ := strings.Cut(kv, "=")
+		if name, ok := strings.CutPrefix(key, prefix); ok && name != "" {
+			out[key] = value
+		}
+	}
+	return out
 }
 
 func expandHome(path string) (string, error) {

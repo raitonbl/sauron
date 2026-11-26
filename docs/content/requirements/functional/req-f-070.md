@@ -17,7 +17,7 @@ verified_by = [
 ]
 +++
 
-You add sentences by declaring a plugin binary, with optional `settings`. A missing or non-executable file fails every command that launches the plugins, naming the plugin. Plugin names and setting keys reach the plugin in lower case.
+You add sentences by declaring a plugin binary, with optional `settings`, which the plugin's schema governs. A missing or non-executable file fails every command that launches the plugins, naming the plugin. Plugin names and setting keys reach the plugin in lower case.
 
 ## Acceptance
 

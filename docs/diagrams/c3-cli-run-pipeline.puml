@@ -4,11 +4,11 @@
 !include model.puml
 
 LAYOUT_TOP_DOWN()
-title Components of the sauron CLI: the run pipeline
+title Components of the Sauron CLI: the run pipeline
 
 $ctx_operator()
 
-Container_Boundary(cli, "sauron CLI") {
+Container_Boundary(cli, "Sauron CLI") {
   $cmp_run_main()
   $cmp_run_cmd()
   $cmp_run_config()

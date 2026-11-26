@@ -4,41 +4,50 @@
 !include model.puml
 
 LAYOUT_TOP_DOWN()
-title Containers of sauron
+title Containers of Sauron, and what it touches of the systems around it
 
 $ctx_operator()
 
-System_Boundary(sauron, "sauron") {
+System_Boundary(sauron, "Sauron") {
   $ctr_cli()
   $ctr_plugin()
   $ctr_vocabulary()
   $ctr_report()
+  $ctr_containerruntime()
 }
 
-$ctx_github()
-$ctx_gitlab()
-$ctx_githubactions()
-$ctx_gitlabci()
-$ctx_argo()
-$ctx_artifacts()
-$ctx_container()
-$ctx_collector()
+System_Boundary(gitserver, "Git Repository Server") {
+  $ctr_gitrepository()
+  $ctr_gitci()
+}
+
+$ctx_ciengine()
+
+System_Boundary(artifactory, "Artifactory") {
+  $ctr_containerregistry()
+  $ctr_npmregistry()
+  $ctr_mavenregistry()
+  $ctr_fileserver()
+}
 
 Rel(ctx_operator, ctr_cli, "Runs run, validate, vocabulary; sends signals to", "CLI")
 Rel(ctx_operator, ctr_vocabulary, "Reads", "browser")
 Rel(ctx_operator, ctr_report, "Reads overview.yaml with a script", "YAML")
-Rel(ctr_cli, ctr_plugin, "Starts with none of its environment; calls", "go-plugin, gRPC")
-Rel(ctr_plugin, ctr_cli, "Sends its spans and its log lines to", "OTLP, stderr")
+Rel(ctr_cli, ctr_plugin, "Starts with none of its environment; reads its sentences and settings schema; configures; calls", "go-plugin, gRPC")
+Rel(ctr_plugin, ctr_cli, "Sends its spans and its log lines to", "OTLP on the go-plugin broker, stderr")
 Rel(ctr_cli, ctr_vocabulary, "Writes to a file, or serves on --addr", "HTML")
 Rel(ctr_cli, ctr_report, "Writes as the run goes", "files")
-Rel(ctr_cli, ctx_github, "Changes branches, commits and merge requests", "HTTP")
-Rel(ctr_cli, ctx_gitlab, "Changes branches, commits and merge requests", "HTTP")
-Rel(ctr_cli, ctx_githubactions, "Starts workflows, triggers jobs that wait for a person; follows workflows, jobs, logs and artifacts", "HTTP")
-Rel(ctr_cli, ctx_gitlabci, "Starts workflows, triggers jobs that wait for a person; follows workflows, jobs, logs and artifacts", "HTTP")
-Rel(ctr_cli, ctx_argo, "Starts workflows, triggers jobs that wait for a person; follows workflows, jobs, logs and artifacts", "REST API")
-Rel(ctr_cli, ctx_artifacts, "Downloads files and packages and reads image manifests and configs from", "HTTP")
-Rel(ctr_cli, ctx_container, "Runs containers with", "docker or podman CLI")
-Rel(ctr_cli, ctx_collector, "Exports traces to", "OTLP")
+Rel(ctr_cli, ctr_containerruntime, "Runs, starts and removes containers with", "docker or podman CLI")
+Rel(ctr_containerruntime, ctr_containerregistry, "Pulls the image of each container from")
+Rel(ctr_cli, ctr_gitrepository, "Changes branches, commits and merge requests", "HTTP")
+Rel(ctr_cli, ctr_gitci, "Starts workflows, triggers jobs that wait for a person; follows workflows, jobs, logs and artifacts", "HTTP")
+Rel(ctr_cli, ctx_ciengine, "Starts workflows, triggers jobs that wait for a person; follows workflows, jobs, logs and artifacts", "the Argo Server's REST API")
+Rel(ctr_cli, ctr_containerregistry, "Reads image manifests and configs from", "HTTP")
+Rel(ctr_cli, ctr_npmregistry, "Resolves and downloads packages from", "HTTP")
+Rel(ctr_cli, ctr_mavenregistry, "Resolves and downloads packages from", "HTTP")
+Rel(ctr_cli, ctr_fileserver, "Downloads files from", "HTTP")
+Rel(ctr_gitrepository, ctr_gitci, "Triggers workflows on pushes and merge requests")
+Rel(ctx_ciengine, ctr_gitrepository, "Its workflows read the project at the ref Sauron passes")
 
 SHOW_LEGEND()
 @enduml

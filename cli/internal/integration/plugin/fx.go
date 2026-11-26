@@ -18,6 +18,13 @@ func NewFxOptions() fx.Option {
 	)
 }
 
+// The graph launches the plugins and reads their capabilities only: it neither checks
+// their settings nor reads a variable of theirs, adds nothing to the mask and configures
+// none.
+func WithoutSettings() fx.Option {
+	return fx.Supply(skipSettingsOnStart(true))
+}
+
 // Configures every plugin once all have launched, before any scenario. It builds the
 // grpcRegistry even when nothing else in the graph needs it.
 func WithConfigure() fx.Option {

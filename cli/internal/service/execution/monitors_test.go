@@ -193,9 +193,10 @@ func TestWithSecretMaskingDecorator(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			mask := config.NewSecretMask(config.Configuration{Repository: config.Repository{Token: secret}})
+			mask := config.NewSecretMask(config.Configuration{})
 			next, received := recordEvents()
 			monitor := withSecretMaskingDecorator(mask)(next)
+			mask.Add(secret)
 
 			// Act
 			monitor.Notify(tt.event)

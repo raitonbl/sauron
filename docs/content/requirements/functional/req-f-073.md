@@ -18,11 +18,11 @@ verified_by = [
 ]
 +++
 
-A wrong plugin setting is found at the start, not halfway through a run. The plugins after the first one that refuses are not configured.
+A wrong plugin setting is found at the start, not halfway through a run. A plugin may refuse settings its schema allows, such as a URL that does not parse. The plugins after the first one that refuses are not configured.
 
 ## Acceptance
 
-- Given a plugin that requires a `url` setting and gets none, when `sauron run` starts, then it fails naming `url`.
+- Given a plugin that refuses a setting its schema allows, when `sauron run` starts, then it fails with the plugin's diagnostic, naming the plugin, before any scenario runs.
 
 ## Verification
 

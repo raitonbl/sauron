@@ -16,10 +16,10 @@ func (m *MockBasedExtension) Close() error {
 	return m.Called().Error(0)
 }
 
-func (m *MockBasedExtension) Capabilities(ctx context.Context) ([]extension.Capability, error) {
+func (m *MockBasedExtension) Capabilities(ctx context.Context) (pluginCapabilities, error) {
 	args := m.Called(ctx)
-	exprs, _ := args.Get(0).([]extension.Capability)
-	return exprs, args.Error(1)
+	capabilities, _ := args.Get(0).(pluginCapabilities)
+	return capabilities, args.Error(1)
 }
 
 func (m *MockBasedExtension) Configure(ctx context.Context, cfg extension.Configuration) error {

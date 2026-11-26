@@ -18,7 +18,7 @@ verified_by = [
 ]
 +++
 
-A misspelt key or a quoted number fails at once with the path to fix, instead of being ignored or guessed. Text from the environment and `--set` is parsed to the key's type, and text that does not parse is an error too. A plugin's `settings` take any key.
+A misspelt key or a quoted number fails at once with the path to fix, instead of being ignored or guessed. Text from the environment and `--set` is parsed to the key's type, and text that does not parse is an error too. A plugin's `settings` are not checked here: they are checked against the plugin's schema when the plugins start.
 
 ## Acceptance
 

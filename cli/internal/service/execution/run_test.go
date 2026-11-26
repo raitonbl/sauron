@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/service"
 )
 
@@ -55,7 +56,7 @@ func TestRunOpensTelemetryFilesOnlyWithAReport(t *testing.T) {
 			exec.On("Run", mock.Anything, mock.Anything).Run(startAndFinish(reportTraceID)).Return(nil).Once()
 			monitor, _ := recordEvents()
 			plan := service.ExecutionPlan{ReportDir: reportDir, Monitor: monitor}
-			r, err := newRun(planSuites(features), plan, exec, reportBuild, reportConfig(), router)
+			r, err := newRun(planSuites(features), plan, exec, reportBuild, reportConfig(), config.NewSecretMask(reportConfig()), router)
 			require.NoError(t, err)
 
 			// Act

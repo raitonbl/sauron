@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 
@@ -67,6 +68,55 @@ func TestWithConfigure(t *testing.T) {
 					ext.AssertNotCalled(t, "Configure", mock.Anything, mock.Anything)
 				}
 			}
+		})
+	}
+}
+
+// TestWithoutSettings checks that only a graph built with WithoutSettings starts with
+// settings the schema refuses and a variable that names no setting: it neither checks
+// nor reads them.
+func TestWithoutSettings(t *testing.T) {
+	tests := []struct {
+		name    string
+		opts    []fx.Option
+		wantMsg string
+	}{
+		{
+			name:    "a graph that checks the settings",
+			wantMsg: "SAURON_PLUGIN_GONE_TOKEN: names no setting of a configured plugin\nplugin \"registry\": settings: tokn: unknown attribute",
+		},
+		{name: "a graph without the settings stage", opts: []fx.Option{WithoutSettings()}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			home := t.TempDir()
+			write(t, filepath.Join(home, "plugin", "registry"), 0o755)
+			ext := capable(`the registry holds`)
+			cfg := config.Configuration{
+				Home: home, EnvPrefix: "SAURON",
+				Plugins:           map[string]config.Plugin{"registry": {File: "registry", Settings: map[string]any{"tokn": "x"}}},
+				PluginEnvironment: map[string]string{"SAURON_PLUGIN_GONE_TOKEN": "s3cret-stale"},
+			}
+			app := fx.New(
+				graph(cfg, append(tt.opts, fx.Invoke(func(*grpcRegistry) {}))...),
+				fx.Decorate(func(launcher) launcher {
+					return func(string, string) (pluginExtension, error) { return ext, nil }
+				}),
+			)
+
+			// Act
+			err := app.Start(t.Context())
+
+			// Assert
+			ext.AssertNotCalled(t, "Configure", mock.Anything, mock.Anything)
+			if tt.wantMsg != "" {
+				assert.EqualError(t, err, tt.wantMsg)
+				ext.AssertCalled(t, "Close")
+				return
+			}
+			require.NoError(t, err)
+			assert.NoError(t, app.Stop(t.Context()))
 		})
 	}
 }

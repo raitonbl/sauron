@@ -60,7 +60,7 @@ command is interrupted.`,
 			if err != nil {
 				return err
 			}
-			return config.NewSecretMask(cfg).MaskError(vocabulary(c.Context(), c.OutOrStdout(), build, cfg, o))
+			return vocabulary(c.Context(), c.OutOrStdout(), build, cfg, o)
 		},
 	}
 	flags.bindSource(c.Flags(), build)

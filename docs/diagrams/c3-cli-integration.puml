@@ -4,9 +4,9 @@
 !include model.puml
 
 LAYOUT_TOP_DOWN()
-title Components of the sauron CLI: the integration
+title Components of the Sauron CLI: the integration
 
-Container_Boundary(cli, "sauron CLI") {
+Container_Boundary(cli, "Sauron CLI") {
   $cmp_int_initializer()
   $cmp_int_catalog()
   $cmp_int_vocabulary()
@@ -17,11 +17,10 @@ Container_Boundary(cli, "sauron CLI") {
   $cmp_int_toolkit()
 }
 
-$ctx_github()
-$ctx_gitlab()
-$ctx_argo()
-$ctx_artifacts()
-$ctx_container()
+$ctx_gitserver()
+$ctx_ciengine()
+$ctx_artifactory()
+$ctr_containerruntime()
 
 Rel(cmp_int_initializer, cmp_int_catalog, "Binds every sentence of a scenario with")
 Rel(cmp_int_initializer, cmp_int_runtime, "Gives each scenario a State and a binder from")
@@ -36,11 +35,10 @@ Rel(cmp_int_providers, cmp_int_contracts, "Implements Repository, Engine and Git
 Rel(cmp_int_providers, cmp_int_lifecycle, "Builds on")
 Rel(cmp_int_toolkit, cmp_int_contracts, "Implements the toolkit's contracts of")
 Rel(cmp_int_toolkit, cmp_int_providers, "Fetches CI artifacts through ArtifactSource of")
-Rel(cmp_int_providers, ctx_github, "Calls the API of", "HTTP")
-Rel(cmp_int_providers, ctx_gitlab, "Calls the API of", "HTTP")
-Rel(cmp_int_providers, ctx_argo, "Calls the Argo Server's API", "REST API")
-Rel(cmp_int_toolkit, ctx_artifacts, "Downloads and checks files and packages and reads image manifests and configs from", "HTTP")
-Rel(cmp_int_toolkit, ctx_container, "Runs, starts and removes containers with", "docker or podman CLI")
+Rel(cmp_int_providers, ctx_gitserver, "Calls the API of the Git repository and of its built-in engine", "HTTP")
+Rel(cmp_int_providers, ctx_ciengine, "Calls the Argo Server's API", "REST API")
+Rel(cmp_int_toolkit, ctx_artifactory, "Downloads and checks files and packages and reads image manifests and configs from", "HTTP")
+Rel(cmp_int_toolkit, ctr_containerruntime, "Runs, starts and removes containers with", "docker or podman CLI")
 
 SHOW_LEGEND()
 @enduml

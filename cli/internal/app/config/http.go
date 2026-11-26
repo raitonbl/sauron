@@ -171,6 +171,20 @@ func checkURL(key, raw, advice string, schemes ...string) error {
 	}
 }
 
+// checkNoCredentials never quotes raw, which may hold a secret: the configuration loads
+// before any mask exists. It checks neither the scheme nor the host.
+func checkNoCredentials(key, raw, advice string) error {
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%s: not a URL", key)
+	case u.User != nil:
+		return fmt.Errorf("%s: holds credentials: %s", key, advice)
+	default:
+		return nil
+	}
+}
+
 func joinOr(values []string) string {
 	if len(values) == 1 {
 		return values[0]

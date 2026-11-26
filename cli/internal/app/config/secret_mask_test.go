@@ -3,6 +3,8 @@ package config
 import (
 	"errors"
 	"fmt"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -45,25 +47,13 @@ func TestSecretMask(t *testing.T) {
 			want: "***, ***, ***",
 		},
 		{
-			name: "a plugin's settings, nested in maps and lists",
+			name: "a plugin's settings are not masked, whatever they hold",
 			cfg: Configuration{Plugins: map[string]Plugin{"vault": {Settings: map[string]any{
 				"token": "vault-token",
-				"auth":  map[string]any{"password": "vault-pass", "keys": []any{"key-one", 42, true}},
+				"auth":  map[string]any{"password": "vault-pass", "keys": []any{"key-one"}},
 			}}}},
 			text: "vault-token, vault-pass, key-one",
-			want: "***, ***, ***",
-		},
-		{
-			name: "a plugin's setting that is not a string is not masked, however long",
-			cfg:  Configuration{Plugins: map[string]Plugin{"vault": {Settings: map[string]any{"pin": 20241125, "ratio": 1234.5678}}}},
-			text: "pin 20241125 ratio 1234.5678",
-			want: "pin 20241125 ratio 1234.5678",
-		},
-		{
-			name: "a plugin's setting under six characters is not masked",
-			cfg:  Configuration{Plugins: map[string]Plugin{"vault": {Settings: map[string]any{"region": "eu-1"}}}},
-			text: "region eu-1",
-			want: "region eu-1",
+			want: "vault-token, vault-pass, key-one",
 		},
 		{
 			name: "every occurrence",
@@ -78,16 +68,16 @@ func TestSecretMask(t *testing.T) {
 			want: "***",
 		},
 		{
-			name: "a value of six characters is masked",
-			cfg:  Configuration{Repository: Repository{Token: "123456"}},
-			text: "token 123456",
+			name: "a short value is masked",
+			cfg:  Configuration{Repository: Repository{Token: "12345"}},
+			text: "token 12345",
 			want: "token ***",
 		},
 		{
-			name: "a value under six characters is not",
-			cfg:  Configuration{Repository: Repository{Token: "12345"}},
-			text: "token 12345",
-			want: "token 12345",
+			name: "an empty value masks nothing",
+			cfg:  Configuration{Repository: Repository{Token: ""}},
+			text: "token",
+			want: "token",
 		},
 		{
 			name: "no secret, no change",
@@ -151,4 +141,75 @@ func TestSecretMaskMaskErrorKeepsAnUnchangedError(t *testing.T) {
 
 	// Assert
 	assert.Same(t, err, got)
+}
+
+func TestSecretMaskAdd(t *testing.T) {
+	tests := []struct {
+		name    string
+		cfg     Configuration
+		secrets []string
+		text    string
+		want    string
+	}{
+		{name: "a secret added after construction", secrets: []string{"vault-token"}, text: "Bearer vault-token", want: "Bearer ***"},
+		{name: "beside the configuration's", cfg: Configuration{Repository: Repository{Token: "glpat-repository"}}, secrets: []string{"vault-token"}, text: "glpat-repository, vault-token", want: "***, ***"},
+		{name: "a short secret is added", secrets: []string{"12345"}, text: "pin 12345", want: "pin ***"},
+		{name: "an empty secret is not added", secrets: []string{""}, text: "pin", want: "pin"},
+		{name: "a secret added twice is masked once", secrets: []string{"vault-token", "vault-token"}, text: "vault-token", want: "***"},
+		{name: "an added secret that holds a configured one masks whole", cfg: Configuration{Repository: Repository{Token: "abcdef"}}, secrets: []string{"abcdefgh"}, text: "abcdefgh abcdef", want: "*** ***"},
+		{name: "an added secret inside a configured one leaves it whole", cfg: Configuration{Repository: Repository{Token: "abcdefgh"}}, secrets: []string{"abcdef"}, text: "abcdefgh abcdef", want: "*** ***"},
+		{name: "nothing added, nothing changes", text: "vault-token", want: "vault-token"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			mask := NewSecretMask(tt.cfg)
+
+			// Act
+			mask.Add(tt.secrets...)
+
+			// Assert
+			assert.Equal(t, tt.want, mask.Mask(tt.text))
+		})
+	}
+}
+
+func TestSecretMaskZeroValueTakesAdditions(t *testing.T) {
+	// Arrange
+	var mask SecretMask
+	before := mask.Mask("vault-token")
+
+	// Act
+	mask.Add("vault-token")
+
+	// Assert
+	assert.Equal(t, "vault-token", before)
+	assert.Equal(t, "***", mask.Mask("vault-token"))
+}
+
+func TestSecretMaskAddWhileMasking(t *testing.T) {
+	// Arrange
+	mask := NewSecretMask(Configuration{Repository: Repository{Token: "glpat-repository"}})
+	secrets := make([]string, 50)
+	for i := range secrets {
+		secrets[i] = fmt.Sprintf("secret-%03d", i)
+	}
+	text := "glpat-repository " + strings.Join(secrets, " ")
+	var wg sync.WaitGroup
+
+	// Act
+	for range 4 {
+		wg.Go(func() {
+			for range 200 {
+				assert.NotContains(t, mask.Mask(text), "glpat-repository")
+			}
+		})
+	}
+	for _, s := range secrets {
+		wg.Go(func() { mask.Add(s) })
+	}
+	wg.Wait()
+
+	// Assert
+	assert.Equal(t, strings.TrimSpace(strings.Repeat("*** ", len(secrets)+1)), mask.Mask(text))
 }

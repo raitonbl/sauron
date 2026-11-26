@@ -41,7 +41,7 @@ func newService(runner suiteRunner, n int) service.ExecutionService {
 
 func newServiceOf(parser service.FeatureParser, discovery service.DiscoveryService, runner suiteRunner, n int) service.ExecutionService {
 	cfg := config.Configuration{Execution: config.Execution{Concurrency: n, ScenarioTimeout: 30 * time.Minute}}
-	return &executionService{parser: parser, discovery: discovery, runner: runner, cfg: cfg, router: acceptingRouter()}
+	return &executionService{parser: parser, discovery: discovery, runner: runner, cfg: cfg, mask: config.NewSecretMask(cfg), router: acceptingRouter()}
 }
 
 // wantSuite is what a suite runs: by feature file, under the test's folder, its
@@ -416,7 +416,7 @@ func TestExecutionServiceRunTraces(t *testing.T) {
 	discovery, parser := realDiscovery()
 
 	// Act
-	_, err := newExecutionService(parser, discovery, zap.NewNop(), tracer, initializer, config.BuildInfo{}, cfg, nil).
+	_, err := newExecutionService(parser, discovery, zap.NewNop(), tracer, initializer, config.BuildInfo{}, cfg, config.NewSecretMask(cfg), nil).
 		Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(books, "smoke"), Monitor: monitor})
 
 	// Assert

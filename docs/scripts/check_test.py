@@ -236,6 +236,11 @@ class TestRules(unittest.TestCase):
             self.tree.replace(feature, "weight = 1", "weight = 1\ndraft = false")
             self.tree.replace("content/security/threats/thr-002.md", 'status = "accepted-gap"', 'status = "accepted-gap"\nlikelihood = "high"\nimpact = "low"')
             self.assertEqual(self.run_rules(["R1"]), [])
+        with self.subTest("a c3 view may define no elements"):
+            self.setUp()
+            self.tree.replace(view, 'view = "c1"', 'view = "c3"')
+            self.tree.replace(view, ELEMENTS, "")
+            self.assertEqual(self.run_rules(["R1"]), [])
         with self.subTest("a section _index.md needs no [extra]"):
             self.setUp()
             self.assertEqual(self.run_rules(["R1"]), [])

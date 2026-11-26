@@ -42,14 +42,14 @@ func withSerializedDeliveryDecorator(next service.Monitor) service.Monitor {
 	})
 }
 
-// withSecretMaskingDecorator masks the known secrets in the events' errors.
-func withSecretMaskingDecorator(mask config.SecretMask) monitorDecoratorFunc {
+// withSecretMaskingDecorator masks mask's secrets, as it is at each event, in the events' errors.
+func withSecretMaskingDecorator(mask *config.SecretMask) monitorDecoratorFunc {
 	return func(next service.Monitor) service.Monitor {
 		return service.MonitorFunc(func(e service.Event) { next.Notify(maskEvent(mask, e)) })
 	}
 }
 
-func maskEvent(mask config.SecretMask, e service.Event) service.Event {
+func maskEvent(mask *config.SecretMask, e service.Event) service.Event {
 	switch e := e.(type) {
 	case service.StepFinished:
 		e.Err = mask.MaskError(e.Err)

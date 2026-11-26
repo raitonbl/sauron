@@ -4,11 +4,11 @@
 !include model.puml
 
 LAYOUT_TOP_DOWN()
-title Components of a plugin process: the plugin SDK
+title Components of a Sauron plugin: the plugin SDK
 
 $ctx_pluginauthor()
 
-Container_Boundary(plugin, "Plugin process") {
+Container_Boundary(plugin, "Sauron plugin") {
   $cmp_sdk_extension()
   $cmp_sdk_step()
   $cmp_sdk_expression()
@@ -19,7 +19,7 @@ Container_Boundary(plugin, "Plugin process") {
   $cmp_sdk_watch()
 }
 
-Container_Boundary(cli, "sauron CLI") {
+Container_Boundary(cli, "Sauron CLI") {
   $cmp_host_client()
   $cmp_host_relay()
   $cmp_int_runtime()
@@ -30,12 +30,12 @@ Rel(ctx_pluginauthor, cmp_sdk_extension, "Writes a plugin's main and operations 
 Rel(cmp_sdk_extension, cmp_sdk_expression, "Declares sentences and checks operations with")
 Rel(cmp_sdk_extension, cmp_sdk_step, "Converts values and re-exports the types of")
 Rel(cmp_sdk_extension, cmp_sdk_protocol, "Serves with the handshake of")
-Rel(cmp_sdk_extension, cmp_sdk_wire, "Decodes requests and encodes responses with")
+Rel(cmp_sdk_extension, cmp_sdk_wire, "Decodes requests, encodes responses and the settings schema, and checks the schema with")
 Rel(cmp_sdk_extension, cmp_sdk_relay, "Installs during Configure")
 Rel(cmp_sdk_protocol, cmp_sdk_wire, "Holds the host's half of the codec of")
 Rel(cmp_sdk_protocol, cmp_sdk_api, "Holds the code generated from")
 Rel(cmp_host_client, cmp_sdk_extension, "Calls Capabilities, Configure and the operations of", "gRPC")
-Rel(cmp_host_client, cmp_sdk_protocol, "Encodes requests and decodes responses with")
+Rel(cmp_host_client, cmp_sdk_protocol, "Encodes requests, decodes responses and decodes and checks the settings schema with")
 Rel(cmp_sdk_relay, cmp_host_relay, "Sends each span as it ends to", "OTLP")
 Rel(cmp_int_runtime, cmp_sdk_expression, "Compiles sentences from the words of")
 Rel(cmp_int_lifecycle, cmp_sdk_watch, "Waits with")

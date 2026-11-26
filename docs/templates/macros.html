@@ -9,10 +9,10 @@
 {%- elif id is starting_with(pat="CTL-") -%}security/controls/{{ lid }}.md
 {%- elif id is starting_with(pat="ctx.") -%}architecture/context.md
 {%- elif id is starting_with(pat="ctr.") -%}architecture/containers.md
-{%- elif id is starting_with(pat="cmp.run.") -%}architecture/components/cli-run-pipeline.md
-{%- elif id is starting_with(pat="cmp.int.") -%}architecture/components/cli-integration.md
-{%- elif id is starting_with(pat="cmp.host.") -%}architecture/components/plugin-host.md
-{%- elif id is starting_with(pat="cmp.sdk.") -%}architecture/components/plugin-sdk.md
+{%- elif id is starting_with(pat="cmp.run.") -%}quality/code-map/cli-run-pipeline.md
+{%- elif id is starting_with(pat="cmp.int.") -%}quality/code-map/cli-integration.md
+{%- elif id is starting_with(pat="cmp.host.") -%}quality/code-map/plugin-host.md
+{%- elif id is starting_with(pat="cmp.sdk.") -%}quality/code-map/plugin-sdk.md
 {%- else -%}{{ throw(message="unknown ID " ~ id) }}
 {%- endif -%}
 {%- endcomponent path %}

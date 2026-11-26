@@ -51,10 +51,10 @@ ELEMENT_ID = re.compile(rf"^(?:ctx|ctr|cmp\.(?:run|int|host|sdk))\.{NAME}$")
 ELEMENT_FILES = {
     "ctx": "architecture/context.md",
     "ctr": "architecture/containers.md",
-    "cmp.run": "architecture/components/cli-run-pipeline.md",
-    "cmp.int": "architecture/components/cli-integration.md",
-    "cmp.host": "architecture/components/plugin-host.md",
-    "cmp.sdk": "architecture/components/plugin-sdk.md",
+    "cmp.run": "quality/code-map/cli-run-pipeline.md",
+    "cmp.int": "quality/code-map/cli-integration.md",
+    "cmp.host": "quality/code-map/plugin-host.md",
+    "cmp.sdk": "quality/code-map/plugin-sdk.md",
 }
 
 FRONT = re.compile(r"\A\+\+\+\r?\n(.*?)\r?\n\+\+\+[ \t]*(?:\r?\n(.*))?\Z", re.S)
@@ -390,7 +390,8 @@ def taxonomies(p: Page, kind: str) -> Iterator[Finding]:
 
 def view_elements(p: Page) -> Iterator[Finding]:
     elements = p.extra.get("elements")
-    if p.extra.get("view") in ("c1", "c2", "c3") and not elements:
+    # a c3 view may only reuse elements of the views above it; R6 still needs every element defined once
+    if p.extra.get("view") in ("c1", "c2") and not elements:
         yield p.file, f"a {p.extra['view']} view defines its elements in [[extra.elements]]"
     if elements is None:
         return

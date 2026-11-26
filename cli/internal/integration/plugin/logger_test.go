@@ -16,6 +16,8 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
 
 func TestNewHCLogger(t *testing.T) {
@@ -23,6 +25,7 @@ func TestNewHCLogger(t *testing.T) {
 	tests := []struct {
 		name        string
 		level       zapcore.Level
+		secrets     []string
 		send        func(l hclog.Logger)
 		wantLevel   hclog.Level
 		wantEntries []zappedLine
@@ -35,6 +38,19 @@ func TestNewHCLogger(t *testing.T) {
 			wantEntries: []zappedLine{{
 				level: zapcore.InfoLevel, logger: "plugin.registry.bin", msg: "checking the image",
 				fields: map[string]any{"image": "nginx", "timestamp": "2026-11-25T10:00:00.000Z", "trace.id": "0af7651916cd43dd8448eb211c80319c"},
+			}},
+		},
+		{
+			name:    "a sensitive number is masked at any depth, as the mask holds its text",
+			level:   zapcore.DebugLevel,
+			secrets: []string{"424242"},
+			send: func(l hclog.Logger) {
+				l.Info("configured", "pin", float64(424242), "port", float64(8080), "pins", []any{float64(1424242), "424242"}, "auth", map[string]any{"pin": float64(424242)})
+			},
+			wantLevel: hclog.Debug,
+			wantEntries: []zappedLine{{
+				level: zapcore.InfoLevel, logger: "plugin.registry.bin", msg: "configured",
+				fields: map[string]any{"pin": "***", "port": float64(8080), "pins": []any{"1***", "424242"}, "auth": map[string]any{"pin": "***"}},
 			}},
 		},
 		{
@@ -77,7 +93,9 @@ func TestNewHCLogger(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			core, logs := observer.New(tt.level)
-			logger := newHCLogger(zap.New(core))
+			mask := &config.SecretMask{}
+			mask.Add(tt.secrets...)
+			logger := newHCLogger(zap.New(core), mask)
 
 			// Act
 			tt.send(logger.Named("registry").Named("bin"))

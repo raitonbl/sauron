@@ -88,13 +88,14 @@ content/
 ├── who-this-is-for.md   per audience, what they find and where to start
 ├── requirements/        catalogue.md (every requirement in one table), functional/req-f-NNN.md, quality/nfr-<q>-NNN.md
 ├── features/            feat-01.md to feat-05.md
-├── architecture/        context.md (C1), containers.md (C2), components/ (C3), runtime/
+├── architecture/        context.md (C1), containers.md (C2), components.md (C3, one plugin), runtime/
 ├── decisions/           adr-NNNN.md
 ├── security/            threat-model.md (every threat in one table), trust-boundaries.md, known-gaps.md, reporting.md,
 │                        threats/thr-NNN.md, controls/ctl-NNN.md
 ├── use/                 guides for operators
 ├── extend/              guides for plugin authors
-├── quality/             test strategy, CI pipeline, engineering rules (links to the CONSTITUTION files)
+├── quality/             code-map/ (the C4 component view of each package group, for contributors), test strategy,
+│                        CI pipeline, engineering rules (links to the CONSTITUTION files)
 └── project/             status, contributing
 ```
 
@@ -108,7 +109,7 @@ A record's file name is its ID in lower case, so an ID gives its file: `ADR-0011
 | ADR | `ADR-NNNN` | `decisions/adr-NNNN.md` |
 | Threat | `THR-NNN` | `security/threats/thr-NNN.md` |
 | Control | `CTL-NNN` | `security/controls/ctl-NNN.md` |
-| Element | `ctx.<name>`, `ctr.<name>`, `cmp.<view>.<name>` with `<view>` one of `run` `int` `host` `sdk`; characters `[a-z0-9.]`, so a multi-word name is joined without a separator (`ctx.pluginauthor`, alias `ctx_pluginauthor`) | the view at its level: `architecture/context.md`, `architecture/containers.md`, `architecture/components/{cli-run-pipeline,cli-integration,plugin-host,plugin-sdk}.md` |
+| Element | `ctx.<name>`, `ctr.<name>`, `cmp.<view>.<name>` with `<view>` one of `run` `int` `host` `sdk`; characters `[a-z0-9.]`, so a multi-word name is joined without a separator (`ctx.pluginauthor`, alias `ctx_pluginauthor`) | the view at its level: `architecture/context.md`, `architecture/containers.md`, `quality/code-map/{cli-run-pipeline,cli-integration,plugin-host,plugin-sdk}.md` |
 
 ## Front matter
 
@@ -126,7 +127,7 @@ level    = "detail"      # overview | detail | reference
 | narrative | `listing` (`requirements` or `threats`), only on `requirements/catalogue.md` and `security/threat-model.md`: the table shown under the body | none |
 | requirement | `id`, `area`, `priority` (must, should, could, unset), `status` (verified, implemented), `verified_by` (1+ tests when `verified`, empty when `implemented`) | none |
 | feature | `id`; `slug` at the top level gives the URL | `requirements` (1+), `elements` (1+) |
-| view | `view` (c1, c2, c3, sequence, state, dfd), `diagram`; for c1 to c3, `[[extra.elements]]` tables with `id`, `name`, `type`, `technology`, `does`, `source` | none |
+| view | `view` (c1, c2, c3, sequence, state, dfd), `diagram`; for c1 and c2, and for a c3 that defines elements, `[[extra.elements]]` tables with `id`, `name`, `type`, `technology`, `does`, `source` | none |
 | adr | `id`, `status` (proposed, accepted, deprecated, superseded), `date`, `dated_by` (commit, writing), `supersedes`, `rules` | `requirements`, `elements` (1+) |
 | threat | `id`, `boundary` (TB-1 to TB-5), `stride` (S, T, R, I, D, E), `status` (mitigated, partially-mitigated, accepted-gap); `likelihood` and `impact` (low, medium, high) only when the user rates the threat | `elements` (1+) |
 | control | `id`, `status` (implemented, partial), `implemented_in`, `verified_by` | `threats` (1+), `requirements`, `elements` |
@@ -157,7 +158,7 @@ Copy the exemplar of its kind, give it the next free ID of its scheme, and run `
 |---|---|---|
 | requirement | `requirements/functional/req-f-001.md`, `requirements/quality/nfr-sec-001.md` | Name the proving test in `verified_by` and set `status = "verified"`, or leave it empty with `status = "implemented"`. Link a `REQ-F` from a feature and an `NFR` from a feature, control or ADR, never from itself |
 | feature | `features/feat-01.md` | Set `slug`; list the requirements it satisfies and the elements that realise it |
-| view | `architecture/context.md` | Add the `.puml` view and render it (see Diagrams); define the elements at that level in `[[extra.elements]]` |
+| view | `architecture/context.md` | Add the `.puml` view and render it (see Diagrams); define the elements at that level in `[[extra.elements]]`, or none when it only reuses elements of the views above (`architecture/components.md`) |
 | adr | `decisions/adr-0011.md` | Date it from the introducing commit (`git log --reverse --date=short --format='%ad' -S'<symbol>' -- <path> \| head -1`, `dated_by = "commit"`), otherwise the writing date (`dated_by = "writing"`); keep it `draft = true` until its alternatives are written |
 | threat | `security/threats/thr-001.md` | Name the boundary and the elements; with no control, `status = "accepted-gap"` and a line on `security/known-gaps.md` |
 | control | `security/controls/ctl-001.md` | List the threats it mitigates (1+); name the code in `implemented_in` |
@@ -167,7 +168,7 @@ A new section needs its `_index.md` in the form of [The theme](#the-theme); a ne
 
 ## Diagrams
 
-`diagrams/model.puml` defines every C4 element once, as one procedure per element (`!procedure $ctr_cli()` wrapping `Container(ctr_cli, …)`); the alias is the element ID with dots as underscores. `style.puml` holds the shared skinparams, legend and boundary tags. A view (`c1-context.puml`, …) includes both, calls the elements it shows and writes its own `Rel` lines. `make docs/diagrams` renders every `.puml` except `model.puml` and `style.puml` with `-tsvg -nometadata` into `static/diagrams/`, and the SVGs are committed beside their sources. A page shows a view with the `diagram` component.
+`diagrams/model.puml` defines every C4 element once, as one procedure per element (`!procedure $ctr_cli()` wrapping `Container(ctr_cli, …)`); the alias is the element ID with dots as underscores. The model is by role: an element is what a system or container does for Sauron, and the products that play the role are its technology label (the Git Repository Server is GitHub or GitLab). C1 (`c1-context`) shows Sauron and the people and systems around it; C2 (`c2-containers`) opens Sauron and the foreign systems it touches into containers, each in its system's boundary; C3 (`c3-plugin`) zooms on one plugin and reuses four elements of C1 and C2. The four `c3-*` package views (`cmp.run`, `cmp.int`, `cmp.host`, `cmp.sdk`) are shown by the code-map pages under Quality. `style.puml` holds the shared skinparams, legend and boundary tags. A view (`c1-context.puml`, …) includes both, calls the elements it shows and writes its own `Rel` lines. `make docs/diagrams` renders every `.puml` except `model.puml` and `style.puml` with `-tsvg -nometadata` into `static/diagrams/`, and the SVGs are committed beside their sources. A page shows a view with the `diagram` component.
 
 ## Vocabulary
 

@@ -24,7 +24,8 @@ func NewRunFxOptions() fx.Option {
 }
 
 // NewValidateFxOptions takes the catalog once the plugins have launched with the application, so a
-// plugin's sentence the configuration cannot resolve, such as one with an undefined custom type, fails validate.
+// plugin's sentence the configuration cannot resolve, such as one with an undefined custom type, fails validate,
+// and so do settings a plugin's schema refuses. It configures none, so a required sensitive setting may be absent.
 func NewValidateFxOptions() fx.Option {
 	return fx.Options(
 		catalogFxOptions(),
@@ -32,10 +33,12 @@ func NewValidateFxOptions() fx.Option {
 	)
 }
 
-// NewVocabularyFxOptions launches the plugins with the application, so the catalog holds their sentences.
+// NewVocabularyFxOptions launches the plugins with the application, so the catalog holds their sentences;
+// it reads their sentences before any settings and never checks the settings.
 func NewVocabularyFxOptions() fx.Option {
 	return fx.Options(
 		catalogFxOptions(),
+		plugin.WithoutSettings(),
 		fx.Provide(NewVocabularyUseCase),
 	)
 }

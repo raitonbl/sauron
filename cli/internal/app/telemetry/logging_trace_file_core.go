@@ -12,17 +12,17 @@ import (
 const traceIDKey = "trace.id"
 
 // traceFileLogCore writes each line, as ECS, to the logs.jsonl that router picks by the line's
-// trace.id. The configuration's secrets are masked in each string of the encoded line, so in the
-// message and in every field.
+// trace.id. mask's secrets are masked in each string of the encoded line, so in the message and
+// in every field.
 type traceFileLogCore struct {
 	zapcore.LevelEnabler
 	enc     zapcore.Encoder
 	router  *TraceFileRouter
-	mask    config.SecretMask
+	mask    *config.SecretMask
 	traceID string
 }
 
-func newTraceFileLogCore(router *TraceFileRouter, level zapcore.LevelEnabler, mask config.SecretMask) zapcore.Core {
+func newTraceFileLogCore(router *TraceFileRouter, level zapcore.LevelEnabler, mask *config.SecretMask) zapcore.Core {
 	enc := zapcore.NewJSONEncoder(ecszap.NewDefaultEncoderConfig().ToZapCoreEncoderConfig())
 	return ecszap.WrapCore(traceFileLogCore{LevelEnabler: level, enc: enc, router: router, mask: mask})
 }

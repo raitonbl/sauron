@@ -19,7 +19,10 @@ type Configuration struct {
 	EngineName string            `mapstructure:"-"`
 	// Parameters belong to one run, never to the configuration file.
 	Parameters map[string]string `mapstructure:"-"`
-	Host       Host              `mapstructure:"-"`
+	// PluginEnvironment holds every <EnvPrefix>_PLUGIN_* variable set, by name; only the
+	// plugin host, which knows the plugins' schemas, resolves them.
+	PluginEnvironment map[string]string `mapstructure:"-"`
+	Host              Host              `mapstructure:"-"`
 	// EnvPrefix is the one Load was given, so a message can name a variable it reads.
 	EnvPrefix  string            `mapstructure:"-"`
 	Execution  Execution         `mapstructure:"execution"`

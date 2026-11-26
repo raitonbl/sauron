@@ -37,7 +37,7 @@ func TestNewLogger(t *testing.T) {
 			var out bytes.Buffer
 
 			// Act
-			logger, err := newLogger(build, newConfiguration(tt.level), zapcore.AddSync(&out), nil)
+			logger, err := newLogger(build, newConfiguration(tt.level), new(config.SecretMask), zapcore.AddSync(&out), nil)
 
 			// Assert
 			if tt.wantMsg != "" {
@@ -74,7 +74,7 @@ func TestNewFxEventLogger(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			var out bytes.Buffer
-			logger, err := newLogger(build, newConfiguration(tt.level), zapcore.AddSync(&out), nil)
+			logger, err := newLogger(build, newConfiguration(tt.level), new(config.SecretMask), zapcore.AddSync(&out), nil)
 			require.NoError(t, err)
 
 			// Act
@@ -145,7 +145,7 @@ func TestNewLoggerTeesToFiles(t *testing.T) {
 			require.NoError(t, router.Open("", root))
 			require.NoError(t, router.Open(scenarioTraceID, filepath.Join(root, "s1")))
 			var stderr bytes.Buffer
-			logger, err := newLogger(build, newConfiguration(tt.level), zapcore.AddSync(&stderr), router)
+			logger, err := newLogger(build, newConfiguration(tt.level), new(config.SecretMask), zapcore.AddSync(&stderr), router)
 			require.NoError(t, err)
 
 			// Act
@@ -171,20 +171,21 @@ func TestNewLoggerTeesToFiles(t *testing.T) {
 	}
 }
 
+// TestNewLoggerMasksStderr adds each secret to the mask once the logger is built, as the plugin
+// registry does.
 func TestNewLoggerMasksStderr(t *testing.T) {
 	tests := []struct {
-		name     string
-		token    string
-		password string
-		log      func(logger *zap.Logger)
+		name   string
+		secret string
+		log    func(logger *zap.Logger)
 		// wantMessage and wantDetail are the message and the detail field of the one line on
 		// stderr, the same line as in the scenario's logs.jsonl.
 		wantMessage string
 		wantDetail  string
 	}{
 		{
-			name:  "a known secret is masked in the message and in the fields",
-			token: knownSecret,
+			name:   "a known secret is masked in the message and in the fields",
+			secret: knownSecret,
 			log: func(logger *zap.Logger) {
 				logger.Info("push with "+knownSecret, zap.String("detail", "token="+knownSecret))
 			},
@@ -192,8 +193,8 @@ func TestNewLoggerMasksStderr(t *testing.T) {
 			wantDetail:  "token=***",
 		},
 		{
-			name:     "a secret that JSON escapes is masked in the message and in the fields",
-			password: quotedSecret,
+			name:   "a secret that JSON escapes is masked in the message and in the fields",
+			secret: quotedSecret,
 			log: func(logger *zap.Logger) {
 				logger.Error("proxy "+quotedSecret+"\n refused", zap.String("detail", "password="+quotedSecret))
 			},
@@ -218,11 +219,10 @@ func TestNewLoggerMasksStderr(t *testing.T) {
 			require.NoError(t, router.Open("", root))
 			require.NoError(t, router.Open(scenarioTraceID, filepath.Join(root, "s1")))
 			var stderr bytes.Buffer
-			cfg := newConfiguration("info")
-			cfg.Repository = config.Repository{Token: tt.token}
-			cfg.HTTP = config.HTTP{Proxy: config.Proxy{Password: tt.password}}
-			logger, err := newLogger(build, cfg, zapcore.AddSync(&stderr), router)
+			mask := new(config.SecretMask)
+			logger, err := newLogger(build, newConfiguration("info"), mask, zapcore.AddSync(&stderr), router)
 			require.NoError(t, err)
+			mask.Add(tt.secret)
 
 			// Act
 			tt.log(logger.With(zap.String("trace.id", scenarioTraceID)))

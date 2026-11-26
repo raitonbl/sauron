@@ -24,13 +24,13 @@ import (
 
 var errBoom = errors.New("boom")
 
-// baseGraph is what the application gives every use case: cfg, a silent logger, a no-op
+// baseGraph is what the application gives every use case: cfg and its mask, a silent logger, a no-op
 // tracer provider and its tracer, no relay, an HTTP client and a pool. extra adds what one use case needs on top.
 func baseGraph(cfg config.Configuration, extra ...fx.Option) fx.Option {
 	return fx.Options(
 		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
 		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider().Tracer(""), fx.As(new(trace.Tracer)))),
-		fx.Supply(cfg, zap.NewNop(), &http.Client{}),
+		fx.Supply(cfg, config.NewSecretMask(cfg), zap.NewNop(), &http.Client{}),
 		fx.Provide(func() telemetry.Relay { return nil }, func(lc fx.Lifecycle) pond.Pool {
 			p := pond.NewPool(2)
 			lc.Append(fx.StopHook(p.StopAndWait))

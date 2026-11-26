@@ -1,10 +1,11 @@
 ' Every C4 element once, as one procedure per element. The alias is the element's ID with dots as
-' underscores; the ID, name and description are written on the view's page (content/architecture).
-' A view includes the C4 library and style.puml first, then this file, and calls the elements it shows.
+' underscores; the ID, name and description are written on the view's page (content/architecture,
+' content/quality/code-map). A view includes the C4 library and style.puml first, then this file, and
+' calls the elements it shows. Products are technology labels, never elements.
 
-' C1: the context of the sauron system
+' C1: the context of the Sauron system, by role
 !procedure $ctx_scenarioauthor()
-Person(ctx_scenarioauthor, "Scenario author", "Writes the feature files: the scenarios sauron runs, in its closed vocabulary")
+Person(ctx_scenarioauthor, "Scenario author", "Writes the feature files: the scenarios Sauron runs, in its closed vocabulary")
 !endprocedure
 
 !procedure $ctx_operator()
@@ -16,52 +17,32 @@ Person(ctx_pluginauthor, "Plugin author", "Builds a plugin with plugin-sdk")
 !endprocedure
 
 !procedure $ctx_sauron()
-System(ctx_sauron, "sauron", "Tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary")
+System(ctx_sauron, "Sauron", "Performs tests on the CI workflows of projects hosted on the Git Repository Server, through the CI Workflow Engine, to validate that the CI behaves properly")
 !endprocedure
 
-!procedure $ctx_github()
-System_Ext(ctx_github, "GitHub", "Git host: the project a scenario changes")
+!procedure $ctx_gitserver()
+System_Ext(ctx_gitserver, "Git Repository Server", "Holds the source code of the projects under CI; also provides CI capabilities, being a CI Workflow Engine itself", $type="GitHub, GitLab")
 !endprocedure
 
-!procedure $ctx_gitlab()
-System_Ext(ctx_gitlab, "GitLab", "Git host: the project a scenario changes")
+!procedure $ctx_ciengine()
+System_Ext(ctx_ciengine, "CI Workflow Engine", "Executes CI workflows for projects hosted on the Git Repository Server", $type="Argo Workflows; GitHub Actions and GitLab CI as the Git server's own")
 !endprocedure
 
-!procedure $ctx_gitlabci()
-System_Ext(ctx_gitlabci, "GitLab CI", "CI engine: the repository's own, runs the workflows a scenario asserts on")
+!procedure $ctx_artifactory()
+System_Ext(ctx_artifactory, "Artifactory", "Holds the packages CI produces", $type="npm, Maven, container images, files")
 !endprocedure
 
-!procedure $ctx_githubactions()
-System_Ext(ctx_githubactions, "GitHub Actions", "CI engine: the repository's own, runs the workflows a scenario asserts on")
+!procedure $ctx_external()
+System_Ext(ctx_external, "External system", "Any system a plugin lets Sauron check")
 !endprocedure
 
-!procedure $ctx_argo()
-System_Ext(ctx_argo, "Argo Workflows", "Engine that is not the repository's own: runs the workflows a scenario asserts on")
-!endprocedure
-
-!procedure $ctx_artifacts()
-System_Ext(ctx_artifacts, "File servers and registries", "HTTP servers, Maven and npm registries and container registries that scenarios download files and packages from and read image manifests and configs from")
-!endprocedure
-
-!procedure $ctx_plugin()
-System_Ext(ctx_plugin, "Plugin", "Out-of-process extension that adds sentences")
-!endprocedure
-
-!procedure $ctx_container()
-System_Ext(ctx_container, "Container runtime (Docker or Podman)", "Runs the containers a scenario names, through the docker or podman CLI")
-!endprocedure
-
-!procedure $ctx_collector()
-System_Ext(ctx_collector, "OpenTelemetry collector", "Receives the traces sauron exports over OTLP", $tags="optional")
-!endprocedure
-
-' C2: the containers of the sauron system
+' C2: the containers of the Sauron system, and the parts of the foreign systems it touches
 !procedure $ctr_cli()
-Container(ctr_cli, "sauron CLI", "Go", "The sauron binary: runs, validates and lists the sentences of scenarios, drives the Git host, the engine and the tools, writes the report")
+Container(ctr_cli, "Sauron CLI", "Go", "The sauron binary: runs, validates and lists the sentences of scenarios, drives the Git repository, the engine and the tools, writes the report")
 !endprocedure
 
 !procedure $ctr_plugin()
-Container(ctr_plugin, "Plugin process", "Go, plugin-sdk, gRPC", "A plugin binary the CLI starts as a child process; serves the sentences it declares")
+Container(ctr_plugin, "Sauron plugin", "Go, plugin-sdk, gRPC", "A plugin process the CLI starts as a child process; serves the sentences it declares")
 !endprocedure
 
 !procedure $ctr_vocabulary()
@@ -70,6 +51,34 @@ Container(ctr_vocabulary, "Vocabulary page", "HTML, JavaScript", "One self-conta
 
 !procedure $ctr_report()
 ContainerDb(ctr_report, "Report directory", "YAML, JSON Lines, text", "The folder a run writes: overviews, steps as written, traces and logs")
+!endprocedure
+
+!procedure $ctr_containerruntime()
+Container(ctr_containerruntime, "Container runtime", "Docker or Podman", "Runs the containers a scenario names, on the engine the docker or podman CLI reaches, the local one by default")
+!endprocedure
+
+!procedure $ctr_gitrepository()
+Container_Ext(ctr_gitrepository, "Git repository", "GitHub, GitLab; HTTP API", "The project a scenario changes: branches, staged files, commits, merge requests")
+!endprocedure
+
+!procedure $ctr_gitci()
+Container_Ext(ctr_gitci, "Built-in CI Workflow Engine", "GitHub Actions, GitLab CI", "The Git server's own engine: reacts to Git events and runs the workflows a scenario asserts on")
+!endprocedure
+
+!procedure $ctr_containerregistry()
+Container_Ext(ctr_containerregistry, "Container registry", "", "Hosts the images the CI workflows build")
+!endprocedure
+
+!procedure $ctr_npmregistry()
+Container_Ext(ctr_npmregistry, "npm registry", "", "Hosts the packages the CI workflows publish")
+!endprocedure
+
+!procedure $ctr_mavenregistry()
+Container_Ext(ctr_mavenregistry, "Maven registry", "", "Hosts the packages the CI workflows publish")
+!endprocedure
+
+!procedure $ctr_fileserver()
+Container_Ext(ctr_fileserver, "File server", "HTTP", "Serves the files a scenario downloads")
 !endprocedure
 
 ' C3: the CLI run pipeline
@@ -86,7 +95,7 @@ Component(cmp_run_config, "Configuration", "internal/app/config", "Loads and che
 !endprocedure
 
 !procedure $cmp_run_app()
-Component(cmp_run_app, "Application core", "internal/app, fx", "The graph every command shares; starts it, calls the use case, stops it")
+Component(cmp_run_app, "Application core", "internal/app, fx", "Builds the one secret mask and the graph every command shares; starts it, calls the use case, stops it")
 !endprocedure
 
 !procedure $cmp_run_telemetry()
@@ -144,7 +153,7 @@ Component(cmp_int_toolkit, "Toolkit", "builtin, its tools, service/workspace", "
 
 ' C3: the CLI plugin host
 !procedure $cmp_host_registry()
-Component(cmp_host_registry, "Plugin registry", "internal/integration/plugin", "The plugins' catalog source: launch, configure, declare, close")
+Component(cmp_host_registry, "Plugin registry", "internal/integration/plugin", "The plugins' catalog source: launch, check the settings, configure, declare, close")
 !endprocedure
 
 !procedure $cmp_host_launcher()
@@ -152,7 +161,7 @@ Component(cmp_host_launcher, "Launcher", "go-plugin", "Starts a plugin binary wi
 !endprocedure
 
 !procedure $cmp_host_client()
-Component(cmp_host_client, "Extension client", "gRPC", "Capabilities, Configure, Execute and Close of one plugin")
+Component(cmp_host_client, "Extension client", "gRPC", "Capabilities with the schema, Configure, Execute and Close of one plugin")
 !endprocedure
 
 !procedure $cmp_host_relay()
@@ -165,7 +174,7 @@ Component(cmp_host_logger, "Plugin logger", "hclog, zap", "Logs a plugin's stder
 
 ' C3: the plugin SDK, in a plugin process
 !procedure $cmp_sdk_extension()
-Component(cmp_sdk_extension, "extension", "plugin-sdk/extension", "Serve, the Factory, the Extension and its operations")
+Component(cmp_sdk_extension, "extension", "plugin-sdk/extension", "Serve, the Factory and its settings schema, the Extension and its operations")
 !endprocedure
 
 !procedure $cmp_sdk_step()
@@ -185,7 +194,7 @@ Component(cmp_sdk_api, "Wire spec", "Protocol Buffers, buf", "The protobuf contr
 !endprocedure
 
 !procedure $cmp_sdk_wire()
-Component(cmp_sdk_wire, "internal/wire", "plugin-sdk/internal/wire", "The model of an operation call and the full codec")
+Component(cmp_sdk_wire, "internal/wire", "plugin-sdk/internal/wire", "The model of an operation call and of a settings schema, and the full codec")
 !endprocedure
 
 !procedure $cmp_sdk_relay()

@@ -5,7 +5,7 @@
 
 title A plugin call
 
-Container_Boundary(cli, "sauron CLI")
+Container_Boundary(cli, "Sauron CLI")
 $cmp_int_catalog()
 $cmp_int_runtime()
 $cmp_host_registry()
@@ -13,18 +13,22 @@ $cmp_host_launcher()
 $cmp_host_client()
 $cmp_host_relay()
 Boundary_End()
-Container_Boundary(plugin, "Plugin process")
+Container_Boundary(plugin, "Sauron plugin")
 $cmp_sdk_extension()
 $cmp_sdk_relay()
 Boundary_End()
 
-== the application starts: launch ==
+== the application starts: 1 launch, every command ==
 Rel(cmp_host_registry, cmp_host_launcher, "launch the plugin, one task of the pool per plugin")
-Rel(cmp_host_launcher, cmp_sdk_extension, "start the binary with none of Sauron's environment; handshake", "go-plugin")
+Rel(cmp_host_launcher, cmp_sdk_extension, "start the binary with none of Sauron's environment; handshake at protocol version 5", "go-plugin")
 Rel(cmp_host_registry, cmp_host_client, "Capabilities")
 Rel(cmp_host_client, cmp_sdk_extension, "Capabilities: answered from the Factory, with no settings", "gRPC")
-== configure: run only, once every plugin launched ==
-Rel(cmp_host_registry, cmp_host_client, "Configure with the plugin's settings")
+Rel(cmp_sdk_extension, cmp_host_client, "the sentences and the settings schema")
+Rel(cmp_host_client, cmp_host_registry, "the sentences and the decoded schema; a schema the host refuses fails the launch")
+== 2 settings: validate and run, never vocabulary, once every plugin launched ==
+Rel(cmp_host_registry, cmp_host_registry, "match every SAURON_PLUGIN_* variable to an attribute; check each plugin's settings against its schema; lay the variables' values over them; check the required attributes; add every sensitive value to the secret mask")
+== 3 configure: run only ==
+Rel(cmp_host_registry, cmp_host_client, "Configure with the plugin's resolved settings")
 Rel(cmp_host_client, cmp_host_relay, "serve the OTLP TraceService on a broker ID")
 Rel(cmp_host_client, cmp_sdk_extension, "Configure: the settings and the trace broker ID", "gRPC")
 Rel(cmp_sdk_extension, cmp_sdk_relay, "dial the broker ID; install the relay")

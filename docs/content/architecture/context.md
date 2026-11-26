@@ -1,6 +1,6 @@
 +++
 title = "System context"
-description = "Sauron seen from outside: the people who use it and the systems it drives, downloads from and exports traces to."
+description = "Sauron seen from outside, by role: the people who use it, the Git Repository Server and CI Workflow Engine it tests, the Artifactory it reads, and what a plugin checks."
 weight = 1
 
 [extra]
@@ -15,7 +15,7 @@ id = "ctx.scenarioauthor"
 name = "Scenario author"
 type = "Person"
 technology = "Gherkin"
-does = "Writes the feature files: the scenarios sauron runs, in its closed vocabulary."
+does = "Writes the feature files: the scenarios Sauron runs, in its closed vocabulary."
 source = "cli/README.md#the-vocabulary"
 
 [[extra.elements]]
@@ -36,96 +36,56 @@ source = "plugin-sdk/README.md#packages"
 
 [[extra.elements]]
 id = "ctx.sauron"
-name = "sauron"
+name = "Sauron"
 type = "Software system"
 technology = "Go"
-does = "Tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary."
+does = "Performs tests on the CI workflows of projects hosted on the Git Repository Server, through the CI Workflow Engine, to validate that the CI behaves properly."
 source = "README.md#sauron"
 
 [[extra.elements]]
-id = "ctx.github"
-name = "GitHub"
+id = "ctx.gitserver"
+name = "Git Repository Server"
 type = "External system"
-technology = "kind github, HTTP"
-does = "Git host: holds the project a scenario changes, its branches, staged files, commits and merge requests. The public service or GitHub Enterprise."
+technology = "GitHub, GitLab"
+does = "Holds the source code of the projects under CI; also provides CI capabilities, being a CI Workflow Engine itself."
 source = "cli/README.md#configuration"
 
 [[extra.elements]]
-id = "ctx.gitlab"
-name = "GitLab"
+id = "ctx.ciengine"
+name = "CI Workflow Engine"
 type = "External system"
-technology = "kind gitlab, HTTP"
-does = "Git host: holds the project a scenario changes, its branches, staged files, commits and merge requests."
+technology = "Argo Workflows; GitHub Actions and GitLab CI as the Git server's own"
+does = "Executes CI workflows for projects hosted on the Git Repository Server."
 source = "cli/README.md#configuration"
 
 [[extra.elements]]
-id = "ctx.gitlabci"
-name = "GitLab CI"
+id = "ctx.artifactory"
+name = "Artifactory"
 type = "External system"
-technology = "the repository's own CI, HTTP"
-does = "CI engine: reacts to Git events and runs the workflows a scenario asserts on: jobs, logs, artifacts and status."
+technology = "npm, Maven, container images, files"
+does = "Holds the packages CI produces: npm and Maven packages, container images and files."
 source = "cli/README.md#configuration"
 
 [[extra.elements]]
-id = "ctx.githubactions"
-name = "GitHub Actions"
+id = "ctx.external"
+name = "External system"
 type = "External system"
-technology = "the repository's own CI, HTTP"
-does = "CI engine: reacts to Git events and runs the workflows a scenario asserts on: jobs, logs, artifacts and status."
-source = "cli/README.md#configuration"
-
-[[extra.elements]]
-id = "ctx.argo"
-name = "Argo Workflows"
-type = "External system"
-technology = "kind argo-workflows, REST API"
-does = "Engine that is not the repository's own: runs the workflows a scenario starts and asserts on. Sauron reaches the Argo Server through its REST API."
-source = "cli/README.md#configuration"
-
-[[extra.elements]]
-id = "ctx.artifacts"
-name = "File servers and registries"
-type = "External system"
-technology = "HTTP, Maven, npm, container registries"
-does = "Serve the files and packages that a scenario downloads or checks, and the image manifests and configs it reads."
-source = "cli/README.md#configuration"
-
-[[extra.elements]]
-id = "ctx.container"
-name = "Container runtime (Docker or Podman)"
-type = "External system"
-technology = "docker or podman CLI"
-does = "Runs and starts the containers a scenario names. sauron calls the CLI that registries.container.provider names, docker by default or podman, and removes every container it started when the scenario ends."
-source = "cli/README.md#configuration"
-
-[[extra.elements]]
-id = "ctx.plugin"
-name = "Plugin"
-type = "External system"
-technology = "gRPC, go-plugin"
-does = "An out-of-process extension that sauron starts and calls to run the sentences it adds."
-source = "cli/README.md#plugins-internalintegrationplugin"
-
-[[extra.elements]]
-id = "ctx.collector"
-name = "OpenTelemetry collector"
-type = "External system"
-technology = "OTLP"
-does = "Optional: receives the traces sauron exports when OTEL_TRACES_EXPORTER is otlp."
-source = "cli/README.md#telemetry"
+technology = ""
+does = "Any system a plugin lets Sauron check: a CI workflow acts on it, and a plugin's sentences check what it did."
+source = "plugin-sdk/README.md#packages"
 +++
 
-{{ <diagram src="c1-context" alt="sauron at the centre. A scenario author writes feature files for it, an operator writes its configuration file, runs its commands and reads its report, and a plugin author builds plugins. sauron changes the Git hosts GitHub and GitLab, starts workflows and triggers jobs on the engines GitHub Actions, GitLab CI and Argo Workflows and follows them, downloads files and packages from file servers and registries and reads image manifests and configs from registries, runs containers through a container runtime, Docker or Podman, starts and calls plugins, and exports traces to an OpenTelemetry collector, which is optional." /> }}
+{{ <diagram src="c1-context" alt="Sauron at the centre. A scenario author writes feature files for it, an operator writes its configuration file, runs its commands and reads its report, and a plugin author builds plugins for it. Sauron changes branches, commits and merge requests on the Git Repository Server, starts and follows workflows on the CI Workflow Engine, downloads files and packages from Artifactory and reads image manifests and configs there, and checks an external system through a plugin's sentences. The CI Workflow Engine executes CI workflows for the projects hosted on the Git Repository Server, publishes the packages its workflows build to Artifactory, and its workflows act on the external system." /> }}
 
 {% <takeaways> %}
-- Three people meet `sauron`: the scenario author writes feature files, the operator runs the commands and reads the report, the plugin author builds plugins.
-- A scenario changes a Git host, GitHub or GitLab, and asserts on an engine: that host's own CI or Argo Workflows.
-- A plugin is a separate process that `sauron` starts, and the collector is used only when it is configured.
+- Three people meet Sauron: the scenario author writes feature files, the operator runs the commands and reads the report, the plugin author builds plugins.
+- Sauron changes a project on the Git Repository Server, starts and follows its CI on the CI Workflow Engine, then checks what that CI left behind: packages in Artifactory, or, through a plugin, any external system.
+- The systems are drawn by role; GitHub, GitLab, Argo Workflows and the registries are the products behind each role.
 {% </takeaways> %}
 
 ## Legend
 
-The diagram's legend gives the four shapes: a person, the system this site documents, an external system, and an external system that is optional, used only when configured. An arrow reads from its tail to its head, with the technology in brackets. The table at the end of the page defines each element once.
+The diagram's legend gives the three shapes: a person, the system this site documents, and an external system. A technology label in brackets names the products that play a role. An arrow reads from its tail to its head, with the technology in brackets. The table at the end of the page defines each element once.
 
 ## Relationships
 
@@ -133,34 +93,33 @@ The diagram's legend gives the four shapes: a person, the system this site docum
 |---|---|---|---|
 | {{ <ref id="ctx.scenarioauthor" /> }} | {{ <ref id="ctx.sauron" /> }} | Writes feature files for | Gherkin |
 | {{ <ref id="ctx.operator" /> }} | {{ <ref id="ctx.sauron" /> }} | Writes the configuration file of; runs, validates and shows the vocabulary with; reads the report of | CLI |
-| {{ <ref id="ctx.pluginauthor" /> }} | {{ <ref id="ctx.plugin" /> }} | Builds with `plugin-sdk` | |
-| {{ <ref id="ctx.sauron" /> }} | {{ <ref id="ctx.github" /> }}, {{ <ref id="ctx.gitlab" /> }} | Changes branches, commits and merge requests | HTTP |
-| {{ <ref id="ctx.sauron" /> }} | {{ <ref id="ctx.githubactions" /> }}, {{ <ref id="ctx.gitlabci" /> }}, {{ <ref id="ctx.argo" /> }} | Starts workflows, triggers jobs that wait for a person; follows workflows, jobs, logs and artifacts | HTTP |
-| {{ <ref id="ctx.sauron" /> }} | {{ <ref id="ctx.artifacts" /> }} | Downloads files and packages and reads image manifests and configs from | HTTP |
-| {{ <ref id="ctx.sauron" /> }} | {{ <ref id="ctx.container" /> }} | Runs and starts containers with, and removes them | docker or podman CLI |
-| {{ <ref id="ctx.sauron" /> }} | {{ <ref id="ctx.plugin" /> }} | Starts and calls | gRPC |
-| {{ <ref id="ctx.sauron" /> }} | {{ <ref id="ctx.collector" /> }} | Exports traces to | OTLP |
+| {{ <ref id="ctx.pluginauthor" /> }} | {{ <ref id="ctx.sauron" /> }} | Builds plugins for | Go, `plugin-sdk` |
+| {{ <ref id="ctx.sauron" /> }} | {{ <ref id="ctx.gitserver" /> }} | Changes branches, commits and merge requests | HTTP |
+| {{ <ref id="ctx.sauron" /> }} | {{ <ref id="ctx.ciengine" /> }} | Starts workflows, triggers jobs that wait for a person; follows workflows, jobs, logs and artifacts | HTTP |
+| {{ <ref id="ctx.sauron" /> }} | {{ <ref id="ctx.artifactory" /> }} | Downloads files and packages and reads image manifests and configs from | HTTP |
+| {{ <ref id="ctx.sauron" /> }} | {{ <ref id="ctx.external" /> }} | Checks, through a plugin's sentences | |
+| {{ <ref id="ctx.ciengine" /> }} | {{ <ref id="ctx.gitserver" /> }} | Executes CI workflows for the projects hosted on | the CI's doing |
+| {{ <ref id="ctx.ciengine" /> }} | {{ <ref id="ctx.artifactory" /> }} | Publishes the packages its workflows build to | the CI's doing |
+| {{ <ref id="ctx.ciengine" /> }} | {{ <ref id="ctx.external" /> }} | Its workflows act on | the CI's doing |
 
 ## Notes
 
-**One Git host and one engine at a time.** The configuration names exactly one repository, of kind `gitlab` or `github`, and the scenarios of a command run on one engine. The diagram shows every host and engine `sauron` can work with, not what one run reaches.
+**The CI's doing.** The last three relationships are what the CI does, not Sauron: Sauron only observes them, through the workflow it follows and through what it checks afterwards.
 
-**Two kinds of engine.** GitHub Actions and GitLab CI are the repository's own CI: an engine of the configuration that refers to the repository. Argo Workflows is an engine of its own kind, with its own address, and `sauron` reaches the Argo Server through its REST API. Three sentences, the Git-only ones, need the repository's own CI as the engine.
+**One Git Repository Server and one engine at a time.** The configuration names exactly one repository, of kind `gitlab` or `github`, and the scenarios of a command run on one engine. The engine is either the Git Repository Server's own CI, GitHub Actions or GitLab CI, or Argo Workflows, an engine of its own kind with its own address. Three sentences, the Git-only ones, need the server's own CI as the engine.
 
-**Downloads.** The file servers and the Maven, npm and container registries are each configured separately. Of an image, only the manifest and the config are read.
+**Artifactory is a role.** The file servers and the Maven, npm and container registries a scenario reads are each configured separately; together they hold what the CI produces. Of an image, only the manifest and the config are read.
 
-**Plugins.** Every plugin is declared in the configuration. `sauron` starts each one as a process, with none of its own environment, and calls it over gRPC.
+**Plugins are part of Sauron.** A plugin author builds a plugin, and the plugin runs as a process of Sauron (see [Containers](@/architecture/containers.md)). What it lets Sauron check is the external system.
 
-**Traces.** Only `run` records traces. It writes every span to the report, and also exports it to the collector when `OTEL_TRACES_EXPORTER` is `otlp`.
+**Traces.** Only `run` records traces, and it writes every span to its report. No trace leaves Sauron: with `OTEL_TRACES_EXPORTER` set to `console` the spans are also printed on the error output, and any other value is ignored.
 
-**Containers.** A scenario's containers run through the CLI of a container runtime, `docker` or `podman`, which `registries.container.provider` names. A container gets none of the host's environment, and every container a scenario started is removed when the scenario ends. Local programs, the files and jars a scenario runs, are not in this view: they run on the host `sauron` runs on.
-
-**Not in this view.** The report directory is a folder that `run` writes, not a system. The same holds for the host files that credentials are read from.
+**Not in this view.** The container runtime, Docker or Podman, runs the containers a scenario names, driven by the CLI through the docker or podman CLI on Sauron's host, so it is a container of Sauron in [Containers](@/architecture/containers.md). The report directory is a folder that `run` writes, and the host files that credentials are read from are files, not systems. Local programs, the files and jars a scenario runs, run on the same host.
 
 {% <deep title="Where the notes come from"> %}
-Each note retells the CLI README: [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration) for the repository, the engines, the servers, the registries and the plugins, [The language](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#the-language) for the Git-only sentences, the images and the containers, [Telemetry](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#telemetry) for the traces, and [Integration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#integration-internalintegration) and [Plugins](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#plugins-internalintegrationplugin) for the Argo client and the plugin process.
+Each note retells the CLI README: [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration) for the repository, the engines, the servers, the registries and the plugins, [The language](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#the-language) for the Git-only sentences, the images and the containers, [Telemetry](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#telemetry) for the traces, and [Plugins](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#plugins-internalintegrationplugin) for the plugin process.
 {% </deep> %}
 
 ## Zoom
 
-[Containers](@/architecture/containers.md) opens `sauron`: the CLI, the plugin processes it starts, the vocabulary page and the report directory.
+[Containers](@/architecture/containers.md) opens Sauron, the Git Repository Server and Artifactory: the CLI, the plugin processes it starts, the vocabulary page, the report directory and the container runtime, and the parts of each foreign system the CLI touches.

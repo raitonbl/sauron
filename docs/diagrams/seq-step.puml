@@ -5,7 +5,7 @@
 
 title A step
 
-Container_Boundary(cli, "sauron CLI")
+Container_Boundary(cli, "Sauron CLI")
 $cmp_run_execution()
 $cmp_int_runtime()
 $cmp_int_providers()

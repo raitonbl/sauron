@@ -2,20 +2,22 @@
 // side-effect checks: an image pushed, a package published, an analysis recorded.
 //
 // It holds what an extension's side uses: the contract (Factory, Extension, Operation,
-// Capability, the Request, Response and Values an operation works with, SettingError),
-// Serve with WithService, and HTTPClient, the HTTP client that propagates traces. What
-// Sauron and the plugin agree on, the handshake, the generated gRPC code and the host's
-// half of the codec, is in package protocol. Sauron's side, the factory that starts a
-// plugin binary and the client, is internal to Sauron (internal/integration/plugin).
+// Capability, the settings Schema, the Request, Response and Values an operation works
+// with, SettingError), Serve with WithService, and HTTPClient, the HTTP client that
+// propagates traces. What Sauron and the plugin agree on, the handshake, the generated
+// gRPC code and the host's half of the codec, is in package protocol. Sauron's side, the
+// factory that starts a plugin binary and the client, is internal to Sauron
+// (internal/integration/plugin).
 //
 // An external extension is configured the way Terraform configures a provider:
 //
 //   - a plugin's main calls Serve with its Factory and a WithService per service of
 //     operations; Serve refuses a capability whose operation cannot take its
-//     sentence's values;
+//     sentence's values, and a Schema that breaks the rules of Schema and Attribute;
 //   - Sauron starts the binary and calls the Capabilities RPC, which answers with the
-//     Factory's Capabilities, before any settings;
-//   - only to run scenarios, Sauron then calls the Configure RPC with the extension's
+//     Factory's Capabilities and Schema, before any settings;
+//   - Sauron checks the settings against the Schema;
+//   - only to run scenarios, Sauron then calls the Configure RPC with the checked
 //     settings, which calls the Factory's New. Settings it rejects come back as
 //     diagnostics, which Sauron turns back into the errors the Factory returned
 //     (SettingError names the setting). The operations answer FailedPrecondition until

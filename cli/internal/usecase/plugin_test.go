@@ -39,6 +39,21 @@ func (deployerFactory) Capabilities() []extension.Capability {
 	return []extension.Capability{{Expression: expression.MustParse(`deploy to "{environment}"`), Operation: "/" + deployerService + "/Deploy"}}
 }
 
+// Schema holds one attribute of each kind, refuse among them, and an optional object
+// with a required sensitive member.
+func (deployerFactory) Schema() extension.Schema {
+	return extension.Schema{
+		refuse:    {Type: extension.TypeString},
+		"retries": {Type: extension.TypeNumber},
+		"verbose": {Type: extension.TypeBool},
+		"hosts":   {Type: extension.TypeStringList},
+		"auth": {Type: extension.TypeObject, Attributes: extension.Schema{
+			"url":   {Type: extension.TypeString, Required: true},
+			"token": {Type: extension.TypeString, Required: true, Sensitive: true},
+		}},
+	}
+}
+
 func (deployerFactory) New(_ context.Context, c extension.Configuration) (extension.Extension, error) {
 	if reason, ok := c.Settings[refuse]; ok {
 		return nil, fmt.Errorf("%v", reason)

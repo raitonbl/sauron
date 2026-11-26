@@ -19,73 +19,18 @@ import (
 )
 
 func TestNewExporter(t *testing.T) {
-	tests := []struct {
-		name     string
-		exporter string
-		protocol string
-		want     any
-		// wantOut is in what the exporter writes of a span named "run" to the command's error output.
-		wantOut string
-		wantMsg string
-	}{
-		{name: "otlp over http/protobuf by default", exporter: "otlp", want: &otlptrace.Exporter{}},
-		{name: "otlp over grpc", exporter: "otlp", protocol: "grpc", want: &otlptrace.Exporter{}},
-		{name: "console writes OTLP JSON to the command's error output", exporter: "console", want: &otlptrace.Exporter{}, wantOut: `"name":"run"`},
-		{name: "an unknown exporter", exporter: "carrier-pigeon", wantMsg: `tracing: OTEL_TRACES_EXPORTER="carrier-pigeon": not otlp, console or none`},
-		{name: "an unknown OTLP protocol", exporter: "otlp", protocol: "http/json", wantMsg: `tracing: OTLP protocol "http/json": not grpc or http/protobuf`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			t.Setenv(exporterEnv, tt.exporter)
-			t.Setenv(tracesProtocolEnv, tt.protocol)
-			t.Setenv(protocolEnv, "")
+	// Arrange
+	var stderr bytes.Buffer
 
-			var stderr bytes.Buffer
+	// Act
+	got, err := newExporter(t.Context(), new(config.SecretMask), &stderr)
 
-			// Act
-			got, err := newExporter(t.Context(), config.SecretMask{}, &stderr)
-
-			// Assert
-			if tt.wantMsg != "" {
-				assert.EqualError(t, err, tt.wantMsg)
-				return
-			}
-			require.NoError(t, err)
-			assert.IsType(t, tt.want, got)
-			if tt.wantOut != "" {
-				require.NoError(t, got.ExportSpans(t.Context(), []sdktrace.ReadOnlySpan{tracetest.SpanStub{Name: "run"}.Snapshot()}))
-				assert.Contains(t, stderr.String(), tt.wantOut)
-			}
-			require.NoError(t, got.Shutdown(t.Context()))
-		})
-	}
-}
-
-func TestOTLPProtocol(t *testing.T) {
-	tests := []struct {
-		name    string
-		general string
-		traces  string
-		want    string
-	}{
-		{name: "http/protobuf by default", want: "http/protobuf"},
-		{name: "the general setting", general: "grpc", want: "grpc"},
-		{name: "the traces' own setting first", general: "http/protobuf", traces: "grpc", want: "grpc"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			t.Setenv(protocolEnv, tt.general)
-			t.Setenv(tracesProtocolEnv, tt.traces)
-
-			// Act
-			got := otlpProtocol()
-
-			// Assert
-			assert.Equal(t, tt.want, got)
-		})
-	}
+	// Assert
+	require.NoError(t, err)
+	assert.IsType(t, &otlptrace.Exporter{}, got)
+	require.NoError(t, got.ExportSpans(t.Context(), []sdktrace.ReadOnlySpan{tracetest.SpanStub{Name: "run"}.Snapshot()}))
+	assert.Contains(t, stderr.String(), `"name":"run"`)
+	require.NoError(t, got.Shutdown(t.Context()))
 }
 
 func TestEnabled(t *testing.T) {
@@ -96,7 +41,9 @@ func TestEnabled(t *testing.T) {
 	}{
 		{name: "unset is off"},
 		{name: "none is off", exporter: "none"},
-		{name: "an exporter is on", exporter: "otlp", want: true},
+		{name: "otlp is ignored", exporter: "otlp"},
+		{name: "an unknown value is ignored", exporter: "carrier-pigeon"},
+		{name: "console is on", exporter: "console", want: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -113,33 +60,18 @@ func TestEnabled(t *testing.T) {
 }
 
 func TestNewProcessor(t *testing.T) {
-	tests := []struct {
-		name     string
-		exporter string
-		wantMsg  string
-	}{
-		{name: "the exporter the environment names", exporter: "console"},
-		{name: "an unknown exporter", exporter: "carrier-pigeon", wantMsg: `tracing: OTEL_TRACES_EXPORTER="carrier-pigeon": not otlp, console or none`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			t.Setenv(exporterEnv, tt.exporter)
+	// Arrange
+	t.Setenv(exporterEnv, "console")
 
-			// Act
-			processor, err := newProcessor(t.Context(), config.SecretMask{}, io.Discard)
+	// Act
+	processor, err := newProcessor(t.Context(), new(config.SecretMask), io.Discard)
 
-			// Assert
-			if tt.wantMsg != "" {
-				assert.EqualError(t, err, tt.wantMsg)
-				return
-			}
-			require.NoError(t, err)
-			require.NoError(t, processor.Shutdown(t.Context()))
-		})
-	}
+	// Assert
+	require.NoError(t, err)
+	require.NoError(t, processor.Shutdown(t.Context()))
 }
 
+// TestNewExporterMasksConsoleSpans adds each secret to the mask once the exporter is built.
 func TestNewExporterMasksConsoleSpans(t *testing.T) {
 	traceID, err := trace.TraceIDFromHex(scenarioTraceID)
 	require.NoError(t, err)
@@ -154,9 +86,9 @@ func TestNewExporterMasksConsoleSpans(t *testing.T) {
 		}
 	}
 	tests := []struct {
-		name  string
-		token string
-		span  tracetest.SpanStub
+		name   string
+		secret string
+		span   tracetest.SpanStub
 		// wantAttributes and wantEventAttributes are the attributes of the span printed first and of
 		// its one event, if it has one.
 		wantAttributes      map[string]any
@@ -164,13 +96,13 @@ func TestNewExporterMasksConsoleSpans(t *testing.T) {
 	}{
 		{
 			name:           "a known secret in an attribute is masked",
-			token:          knownSecret,
+			secret:         knownSecret,
 			span:           stub([]attribute.KeyValue{attribute.String("detail", "token="+knownSecret)}, nil),
 			wantAttributes: map[string]any{"detail": "token=***"},
 		},
 		{
-			name:  "a known secret in an event is masked",
-			token: knownSecret,
+			name:   "a known secret in an event is masked",
+			secret: knownSecret,
 			span: stub(nil, []sdktrace.Event{{
 				Name:       "exception",
 				Attributes: []attribute.KeyValue{attribute.String("exception.message", "push with "+knownSecret+" refused")},
@@ -193,9 +125,10 @@ func TestNewExporterMasksConsoleSpans(t *testing.T) {
 			// Arrange
 			t.Setenv(exporterEnv, "console")
 			var stderr bytes.Buffer
-			mask := config.NewSecretMask(config.Configuration{Repository: config.Repository{Token: tt.token}})
+			mask := new(config.SecretMask)
 			exporter, err := newExporter(t.Context(), mask, &stderr)
 			require.NoError(t, err)
+			mask.Add(tt.secret)
 			t.Cleanup(func() { assert.NoError(t, exporter.Shutdown(context.WithoutCancel(t.Context()))) })
 
 			// Act

@@ -11,7 +11,7 @@ func NewFxOptions() fx.Option {
 	return fx.Options(
 		fx.Provide(
 			newStderr,
-			fx.Annotate(newLogger, fx.ParamTags(``, ``, ``, `optional:"true"`)),
+			fx.Annotate(newLogger, fx.ParamTags(``, ``, ``, ``, `optional:"true"`)),
 			newRelay,
 			newHTTPClientOption,
 			newTracer,
@@ -23,7 +23,7 @@ func NewFxOptions() fx.Option {
 }
 
 // WithTracing records the spans that the tracer of NewFxOptions drops: each goes to its trace's
-// file through the TraceFileRouter it provides, and to OTEL_TRACES_EXPORTER's exporter when set.
+// file through the TraceFileRouter it provides, and to the console when OTEL_TRACES_EXPORTER is console.
 func WithTracing() fx.Option {
 	return fx.Options(
 		fx.Provide(newTraceFileRouter),

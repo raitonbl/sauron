@@ -1,5 +1,7 @@
 package config
 
+import "errors"
+
 const (
 	KindGitLab = "gitlab"
 	KindGitHub = "github"
@@ -20,12 +22,12 @@ func (r Repository) isGit() bool {
 }
 
 func (r Repository) validate() error {
-	switch {
-	case !r.IsSet():
-		return nil
-	case !r.isGit():
-		return oneOf("repository: kind", r.Kind, KindGitLab, KindGitHub)
-	default:
+	if !r.IsSet() {
 		return nil
 	}
+	var err error
+	if !r.isGit() {
+		err = oneOf("repository: kind", r.Kind, KindGitLab, KindGitHub)
+	}
+	return errors.Join(err, checkNoCredentials("repository.url", r.URL, "set repository.token"))
 }

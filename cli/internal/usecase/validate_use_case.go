@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration"
 	"github.com/delfimarime/sauron/cli/internal/service"
 )
@@ -36,14 +37,16 @@ type validateUseCase struct {
 	parser    service.FeatureParser
 	discovery service.DiscoveryService
 	catalog   integration.Catalog
+	mask      *config.SecretMask
 }
 
-func NewValidateUseCase(parser service.FeatureParser, discovery service.DiscoveryService, catalog integration.Catalog) UseCase[ValidateRequest, *ValidateResult] {
-	return &validateUseCase{parser: parser, discovery: discovery, catalog: catalog}
+func NewValidateUseCase(parser service.FeatureParser, discovery service.DiscoveryService, catalog integration.Catalog, mask *config.SecretMask) UseCase[ValidateRequest, *ValidateResult] {
+	return &validateUseCase{parser: parser, discovery: discovery, catalog: catalog, mask: mask}
 }
 
 // Execute fails only when the path cannot be resolved; an invalid feature file is
-// reported in the ValidateResult.
+// reported in the ValidateResult. Each file's path and error are masked, since the
+// command prints them.
 func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*ValidateResult, error) {
 	sources, err := u.discovery.Discover(ctx, req.Path)
 	if err != nil {
@@ -54,10 +57,11 @@ func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*Va
 		// A group error comes with its feature, whose steps are still checked.
 		feature, err := u.parser.Parse(ctx, src)
 		err = errors.Join(err, u.checkSteps(feature))
+		src.Path = u.mask.Mask(src.Path)
 		result.Features = append(result.Features, ValidateFeatureReport{
 			Source:    src,
 			Scenarios: len(feature.Pickles),
-			Err:       err,
+			Err:       u.mask.MaskError(err),
 		})
 	}
 	return result, nil

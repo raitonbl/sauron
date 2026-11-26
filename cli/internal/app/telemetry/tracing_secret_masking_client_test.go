@@ -16,7 +16,7 @@ import (
 
 const maskedToken = "glpat-s3cr3t-token"
 
-var errCollector = errors.New("otlp: 503 Service Unavailable")
+var errUpload = errors.New("upload refused")
 
 // spanOf is one span in OTLP, its other fields set by fill.
 func spanOf(fill func(s *tracepb.Span)) []*tracepb.ResourceSpans {
@@ -31,6 +31,14 @@ func stringAttr(key, value string) *commonpb.KeyValue {
 
 func intAttr(key string, value int64) *commonpb.KeyValue {
 	return &commonpb.KeyValue{Key: key, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_IntValue{IntValue: value}}}
+}
+
+func doubleAttr(key string, value float64) *commonpb.KeyValue {
+	return &commonpb.KeyValue{Key: key, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_DoubleValue{DoubleValue: value}}}
+}
+
+func arrayOf(values ...*commonpb.AnyValue) *commonpb.AnyValue {
+	return &commonpb.AnyValue{Value: &commonpb.AnyValue_ArrayValue{ArrayValue: &commonpb.ArrayValue{Values: values}}}
 }
 
 func TestSecretMaskingTraceClient(t *testing.T) {
@@ -81,6 +89,40 @@ func TestSecretMaskingTraceClient(t *testing.T) {
 			}),
 		},
 		{
+			name: "a known secret in the span's and its events' names, arrays, lists and links is masked",
+			spans: spanOf(func(s *tracepb.Span) {
+				s.Name = "login " + maskedToken
+				s.Attributes = []*commonpb.KeyValue{
+					{Key: "vault.args", Value: arrayOf(str("-token"), str(maskedToken))},
+					{Key: "vault.auth", Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_KvlistValue{KvlistValue: &commonpb.KeyValueList{
+						Values: []*commonpb.KeyValue{stringAttr("token", maskedToken)},
+					}}}},
+				}
+				s.Events = []*tracepb.Span_Event{{Name: "login with " + maskedToken}}
+				s.Links = []*tracepb.Span_Link{{TraceId: relayTraceID, SpanId: relaySpanID, Attributes: []*commonpb.KeyValue{stringAttr("token", maskedToken)}}}
+			}),
+			want: spanOf(func(s *tracepb.Span) {
+				s.Name = "login ***"
+				s.Attributes = []*commonpb.KeyValue{
+					{Key: "vault.args", Value: arrayOf(str("-token"), str("***"))},
+					{Key: "vault.auth", Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_KvlistValue{KvlistValue: &commonpb.KeyValueList{
+						Values: []*commonpb.KeyValue{stringAttr("token", "***")},
+					}}}},
+				}
+				s.Events = []*tracepb.Span_Event{{Name: "login with ***"}}
+				s.Links = []*tracepb.Span_Link{{TraceId: relayTraceID, SpanId: relaySpanID, Attributes: []*commonpb.KeyValue{stringAttr("token", "***")}}}
+			}),
+		},
+		{
+			name: "a number whose text holds a known secret becomes its masked text",
+			spans: spanOf(func(s *tracepb.Span) {
+				s.Attributes = []*commonpb.KeyValue{intAttr("vault.pin", 424242), doubleAttr("vault.ratio", 424242.5), intAttr("http.response.status_code", 200)}
+			}),
+			want: spanOf(func(s *tracepb.Span) {
+				s.Attributes = []*commonpb.KeyValue{stringAttr("vault.pin", "***"), stringAttr("vault.ratio", "***.5"), intAttr("http.response.status_code", 200)}
+			}),
+		},
+		{
 			name: "a span with nothing secret passes as it is",
 			spans: spanOf(func(s *tracepb.Span) {
 				s.Attributes = []*commonpb.KeyValue{stringAttr("sauron.step", "Given a tag is pushed"), intAttr("http.response.status_code", 200)}
@@ -92,9 +134,9 @@ func TestSecretMaskingTraceClient(t *testing.T) {
 		{
 			name:      "the next client's failure is the upload's",
 			spans:     spanOf(func(*tracepb.Span) {}),
-			uploadErr: errCollector,
+			uploadErr: errUpload,
 			want:      spanOf(func(*tracepb.Span) {}),
-			wantErr:   errCollector,
+			wantErr:   errUpload,
 		},
 	}
 	for _, tt := range tests {
@@ -107,7 +149,9 @@ func TestSecretMaskingTraceClient(t *testing.T) {
 				got = args.Get(1).([]*tracepb.ResourceSpans)
 			}).Return(tt.uploadErr).Once()
 			next.On("Stop", mock.Anything).Return(nil).Once()
-			client := newSecretMaskingTraceClient(next, config.NewSecretMask(config.Configuration{Repository: config.Repository{Token: maskedToken}}))
+			mask := config.NewSecretMask(config.Configuration{Repository: config.Repository{Token: maskedToken}})
+			mask.Add("424242")
+			client := newSecretMaskingTraceClient(next, mask)
 			require.NoError(t, client.Start(t.Context()))
 
 			// Act

@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/delfimarime/sauron/plugin-sdk/internal/wire"
 	"github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb"
 )
 
@@ -62,6 +63,45 @@ func TestDecodeResponse(t *testing.T) {
 			// Assert
 			if tt.wantErr {
 				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestDecodeSchema(t *testing.T) {
+	tests := []struct {
+		name    string
+		in      map[string]*extensionpb.Attribute
+		want    Schema
+		wantErr string
+	}{
+		{
+			name: "a plugin's schema",
+			in: map[string]*extensionpb.Attribute{"auth": {Type: extensionpb.Attribute_TYPE_OBJECT, Required: true, Attributes: map[string]*extensionpb.Attribute{
+				"token": {Type: extensionpb.Attribute_TYPE_STRING, Sensitive: true, Description: "The API token."},
+			}}},
+			want: Schema{"auth": {Type: wire.TypeObject, Required: true, Attributes: Schema{
+				"token": {Type: wire.TypeString, Sensitive: true, Description: "The API token."},
+			}}},
+		},
+		{name: "no settings"},
+		{
+			name:    "a schema the SDK would refuse, from a plugin written in another language",
+			in:      map[string]*extensionpb.Attribute{"hosts": {Type: extensionpb.Attribute_TYPE_STRING_LIST, Sensitive: true}},
+			wantErr: `schema: attribute "hosts": a list of strings cannot be sensitive`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got, err := DecodeSchema(tt.in)
+
+			// Assert
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
 				return
 			}
 			require.NoError(t, err)

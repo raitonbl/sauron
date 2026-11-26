@@ -56,7 +56,7 @@ func NewRunCmd(build config.BuildInfo, opts ...Option) *cobra.Command {
 			if closeErr := monitor.Close(); err == nil {
 				err = closeErr
 			}
-			return config.NewSecretMask(cfg).MaskError(err)
+			return err
 		},
 	}
 	flags.bindSource(c.Flags(), build)

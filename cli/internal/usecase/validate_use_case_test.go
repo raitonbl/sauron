@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration"
 	integrationmock "github.com/delfimarime/sauron/cli/internal/integration/mock"
 	"github.com/delfimarime/sauron/cli/internal/service"
@@ -61,7 +62,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			discovery.On("Discover", mock.Anything, "smoke").Return(tt.sources, tt.err).Once()
 
 			// Act
-			got, err := NewValidateUseCase(newParser(t), discovery, passing()).Execute(t.Context(), ValidateRequest{Path: "smoke"})
+			got, err := NewValidateUseCase(newParser(t), discovery, passing(), new(config.SecretMask)).Execute(t.Context(), ValidateRequest{Path: "smoke"})
 
 			// Assert
 			discovery.AssertExpectations(t)
@@ -126,7 +127,7 @@ func TestValidateUseCaseExecuteChecksGitEngineSentences(t *testing.T) {
 			tt.setup(catalog)
 
 			// Act
-			got, err := NewValidateUseCase(newParser(t), discovery, catalog).Execute(t.Context(), ValidateRequest{Path: "git.feature"})
+			got, err := NewValidateUseCase(newParser(t), discovery, catalog, new(config.SecretMask)).Execute(t.Context(), ValidateRequest{Path: "git.feature"})
 
 			// Assert
 			require.NoError(t, err)
@@ -182,7 +183,7 @@ func TestValidateUseCaseExecuteChecksValues(t *testing.T) {
 			tt.setup(catalog)
 
 			// Act
-			got, err := NewValidateUseCase(newParser(t), discovery, catalog).Execute(t.Context(), ValidateRequest{Path: "deploy.feature"})
+			got, err := NewValidateUseCase(newParser(t), discovery, catalog, new(config.SecretMask)).Execute(t.Context(), ValidateRequest{Path: "deploy.feature"})
 
 			// Assert
 			require.NoError(t, err)
@@ -197,6 +198,34 @@ func TestValidateUseCaseExecuteChecksValues(t *testing.T) {
 			assert.EqualError(t, feature.Err, tt.wantMsg)
 		})
 	}
+}
+
+// TestValidateUseCaseExecuteMasksErrors proves validate prints no secret: each file's path and
+// error go through the graph's mask, with the configuration's credentials and the secrets added
+// since.
+func TestValidateUseCaseExecuteMasksErrors(t *testing.T) {
+	// Arrange
+	errRefused := errors.New("refused")
+	content := "Feature: x\n  Scenario: login\n    Given the tokens \"glpat-repository\" and \"vault-secret\"\n"
+	dir := writeFiles(t, map[string]string{"glpat-repository/login.feature": content})
+	src := service.Source{Path: filepath.Join(dir, "glpat-repository", "login.feature"), Book: "glpat-repository"}
+	discovery := &servicemock.MockBasedDiscoveryService{}
+	discovery.On("Discover", mock.Anything, "login.feature").Return([]service.Source{src}, nil).Once()
+	catalog := &integrationmock.MockBasedCatalog{}
+	catalog.On("Check", mock.Anything).Return(errRefused).Once()
+	mask := config.NewSecretMask(config.Configuration{Repository: config.Repository{Token: "glpat-repository"}})
+	uc := NewValidateUseCase(newParser(t), discovery, catalog, mask)
+	mask.Add("vault-secret")
+
+	// Act
+	got, err := uc.Execute(t.Context(), ValidateRequest{Path: "login.feature"})
+
+	// Assert
+	require.NoError(t, err)
+	require.Len(t, got.Features, 1)
+	assert.ErrorIs(t, got.Features[0].Err, errRefused)
+	assert.EqualError(t, got.Features[0].Err, `validate: line 2: scenario "login": "the tokens \"***\" and \"***\"": refused`)
+	assert.Equal(t, filepath.Join(dir, "***", "login.feature"), got.Features[0].Source.Path)
 }
 
 func TestValidateUseCaseGroupConflictMessage(t *testing.T) {
@@ -229,7 +258,7 @@ func TestValidateUseCaseGroupConflictMessage(t *testing.T) {
 			discovery.On("Discover", mock.Anything, "a.feature").Return([]service.Source{src}, nil).Once()
 
 			// Act
-			got, err := NewValidateUseCase(newParser(t), discovery, passing()).Execute(t.Context(), ValidateRequest{Path: "a.feature"})
+			got, err := NewValidateUseCase(newParser(t), discovery, passing(), new(config.SecretMask)).Execute(t.Context(), ValidateRequest{Path: "a.feature"})
 
 			// Assert
 			require.NoError(t, err)
@@ -282,7 +311,7 @@ func TestValidateUseCaseGroupConflictKeepsStepErrors(t *testing.T) {
 			tt.setup(catalog)
 
 			// Act
-			got, err := NewValidateUseCase(newParser(t), discovery, catalog).Execute(t.Context(), ValidateRequest{Path: "a.feature"})
+			got, err := NewValidateUseCase(newParser(t), discovery, catalog, new(config.SecretMask)).Execute(t.Context(), ValidateRequest{Path: "a.feature"})
 
 			// Assert
 			require.NoError(t, err)

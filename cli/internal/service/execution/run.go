@@ -38,7 +38,7 @@ type run struct {
 	drain  <-chan struct{}
 }
 
-func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, build config.BuildInfo, cfg config.Configuration, router telemetryFileRouter) (*run, error) {
+func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, router telemetryFileRouter) (*run, error) {
 	planned := plannedOf(suites.Features)
 	results := newScenarioResultCollector(planned)
 	monitors := []service.Monitor{results, plan.Monitor}
@@ -56,7 +56,7 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, bu
 	}
 	monitor := decorateMonitor(broadcastMonitor(monitors...),
 		withSerializedDeliveryDecorator,
-		withSecretMaskingDecorator(config.NewSecretMask(cfg)))
+		withSecretMaskingDecorator(mask))
 	concurrency := cfg.Concurrency()
 	return &run{
 		id:          rand.Text(),

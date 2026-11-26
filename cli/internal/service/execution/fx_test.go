@@ -24,7 +24,7 @@ func TestNewFxOptions(t *testing.T) {
 	}
 	app := fx.New(
 		fx.NopLogger,
-		fx.Supply(zap.NewNop(), config.BuildInfo{}, config.Configuration{}),
+		fx.Supply(zap.NewNop(), config.BuildInfo{}, config.Configuration{}, config.NewSecretMask(config.Configuration{})),
 		fx.Provide(
 			func() trace.Tracer { return noopTracer },
 			func() service.FeatureParser { return &servicemock.MockBasedFeatureParser{} },

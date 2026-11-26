@@ -69,7 +69,7 @@ This is how the repository's integration tests run [download.feature](https://gi
 
 **The file gets one verdict.** At the end the command prints the table of every scenario that finished, then `Failures:` with each failed scenario, where it stopped and its error, then the totals and `Report: <report-dir>`. The feature file passes when every one of its scenarios passes, and the command exits non-zero when it does not. What is printed is for people; a script reads the report's `overview.yaml`.
 
-**Each scenario leaves its evidence.** Its report is in a folder of its own, `<report-dir>/<feature>/<scenario>/` ({{ <ref id="REQ-F-001" /> }}). No parameter is written to the report, and the configuration's secrets read `***` in it ({{ <ref id="NFR-SEC-001" /> }}).
+**Each scenario leaves its evidence.** Its report is in a folder of its own, `<report-dir>/<feature>/<scenario>/` ({{ <ref id="REQ-F-001" /> }}). No parameter is written to the report, and the configuration's credentials and the values of sensitive plugin settings read `***` in it ({{ <ref id="NFR-SEC-001" /> }}).
 
 {% <deep title="Exact rules: flags, keys and defaults"> %}
 The source of truth is the CLI README:

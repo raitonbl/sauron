@@ -18,7 +18,7 @@ verified_by = [
 ]
 +++
 
-Credentials have one place each, a server's `security` or the proxy's `username` and `password`, so they are never printed as part of a URL. A URL with `user:pass@` in a step is refused too. The rule covers `http.proxy.url`, `http.servers.<name>.url` and the URLs of the file steps; the repository's `url` and an engine's `url` are not checked for credentials.
+Credentials have one place each, a server's `security` or the proxy's `username` and `password`, so they are never printed as part of a URL. A URL with `user:pass@` in a step is refused too. The rule covers `http.proxy.url`, `http.servers.<name>.url` and the URLs of the file steps. The repository's `url` and an engine's `url` follow a rule of their own, which fails the load.
 
 ## Acceptance
 

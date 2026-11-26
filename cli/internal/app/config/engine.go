@@ -59,6 +59,7 @@ func (e Engine) validateArgo() error {
 	if e.URL == "" {
 		errs = append(errs, errors.New("url is required: the address of the Argo Server"))
 	}
+	errs = append(errs, checkNoCredentials("url", e.URL, "set token"))
 	if e.Namespace == "" {
 		errs = append(errs, errors.New("namespace is required: the namespace of the workflow templates"))
 	}

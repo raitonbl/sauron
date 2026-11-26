@@ -534,7 +534,7 @@ func TestRunOverviewWriter(t *testing.T) {
 // newReportService is the execution service on runner, with reportConfig's secrets.
 func newReportService(runner suiteRunner) service.ExecutionService {
 	discovery, parser := realDiscovery()
-	return &executionService{parser: parser, discovery: discovery, runner: runner, cfg: reportConfig(), router: acceptingRouter()}
+	return &executionService{parser: parser, discovery: discovery, runner: runner, cfg: reportConfig(), mask: config.NewSecretMask(reportConfig()), router: acceptingRouter()}
 }
 
 // finishAfter runs before, then tells the suite's monitor that each of its scenarios

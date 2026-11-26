@@ -25,6 +25,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/plugin-sdk/extension"
 	"github.com/delfimarime/sauron/plugin-sdk/protocol"
 	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
@@ -63,6 +64,9 @@ func TestServePlugin(t *testing.T) {
 	_ = extension.Serve(t.Context(), servedFactory(), extension.WithService(registryService, (*registry)(nil)))
 }
 
+// servedSchema is the schema of servedFactory's settings.
+var servedSchema = extension.Schema{"url": {Type: extension.TypeString, Description: "The registry."}}
+
 // servedFactory declares one sentence, accepts settings with a url and rejects the
 // rest. Its operation logs with the SDK's logger and reports, as the "secret" value,
 // what the plugin process sees of secretEnv.
@@ -82,6 +86,7 @@ func servedFactory() extension.Factory {
 	ext.On("Close").Return(nil)
 	factory := &MockBasedFactory{}
 	factory.On("Capabilities").Return([]extension.Capability{{Expression: expression.MustParse(`the image "{string}" should exist`), Operation: imagePath}})
+	factory.On("Schema").Return(servedSchema)
 	factory.On("New", mock.Anything, mock.MatchedBy(func(c extension.Configuration) bool { return c.Settings["url"] != nil })).Return(ext, nil)
 	factory.On("New", mock.Anything, mock.Anything).Return(nil, &extension.SettingError{Key: "url", Err: errors.New("required")})
 	return factory
@@ -98,13 +103,13 @@ func TestLauncher(t *testing.T) {
 		hostVersion uint
 		wantMsg     string
 	}{
-		{name: "a plugin, which declares its sentences and refuses operations before Configure", path: self},
+		{name: "a plugin, which declares its sentences and its schema and refuses operations before Configure", path: self},
 		{name: "no such binary", path: filepath.Join(t.TempDir(), "missing"), wantMsg: "plugin: start"},
 		{
 			name:        "a host of protocol 2, which configured before reading the sentences",
 			path:        self,
 			hostVersion: 2,
-			wantMsg:     "Plugin version: 4, Client versions: [2]",
+			wantMsg:     "Plugin version: 5, Client versions: [2]",
 		},
 	}
 	for _, tt := range tests {
@@ -129,7 +134,10 @@ func TestLauncher(t *testing.T) {
 			t.Cleanup(func() { _ = ext.Close() })
 			capabilities, err := ext.Capabilities(t.Context())
 			require.NoError(t, err)
-			assert.Equal(t, []extension.Capability{{Expression: expression.MustParse(`the image "{string}" should exist`), Operation: imagePath}}, capabilities)
+			assert.Equal(t, pluginCapabilities{
+				sentences: []extension.Capability{{Expression: expression.MustParse(`the image "{string}" should exist`), Operation: imagePath}},
+				schema:    servedSchema,
+			}, capabilities)
 			_, err = ext.Execute(t.Context(), extension.Request{Method: imagePath})
 			assert.Equal(t, codes.FailedPrecondition, status.Code(errors.Unwrap(err)))
 		})
@@ -210,7 +218,7 @@ func TestLauncherPluginLogsCarryTheTrace(t *testing.T) {
 			// Arrange
 			core, logs := observer.New(zapcore.DebugLevel)
 			tp := tt.tracerProvider(t)
-			ext, err := newLauncher(newHCLogger(zap.New(core)), nil, tp)("registry", self)
+			ext, err := newLauncher(newHCLogger(zap.New(core), &config.SecretMask{}), nil, tp)("registry", self)
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = ext.Close() })
 			require.NoError(t, ext.Configure(t.Context(), extension.Configuration{Settings: map[string]any{"url": "https://nexus.local"}}))
