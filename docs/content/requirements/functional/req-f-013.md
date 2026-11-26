@@ -1,6 +1,6 @@
 +++
-title = "A live table that fits the terminal"
-description = "Where `--progress live` applies, the CLI shall redraw the table in place, move each finished scenario with its error to the scrollback, and fit the table to the terminal without hiding its footer."
+title = "Configure once: file, environment, flags"
+description = "The CLI shall read its settings from one configuration file, a `SAURON_` environment variable overriding a key and `--set key=value` overriding both, and refuse an unknown key or a mistyped value by its path."
 weight = 13
 
 [extra]
@@ -8,17 +8,42 @@ kind = "requirement"
 audience = ["product-owner", "operator", "developer"]
 level = "detail"
 id = "REQ-F-013"
-area = "progress"
-priority = "unset"
-status = "implemented"
+area = "configuration"
+priority = "must"
+
+[[extra.criteria]]
+id = "REQ-F-013.1"
+given = "a file with `execution.scenario_timeout: 45m` and `SAURON_EXECUTION_SCENARIO_TIMEOUT=1h`"
+when = "a command loads the configuration"
+then = "the timeout is one hour"
+
+[[extra.criteria]]
+id = "REQ-F-013.2"
+given = "`SAURON_EXECUTION_SCENARIO_TIMEOUT=1h` and `--set execution.scenario_timeout=2h`"
+when = "a command loads the configuration"
+then = "the timeout is two hours"
+
+[[extra.criteria]]
+id = "REQ-F-013.3"
+given = "`concurrency: \"2\"` under `execution` in the file"
+when = "a command loads it"
+then = "it fails naming `execution.concurrency` and the expected type"
+
+[[extra.criteria]]
+id = "REQ-F-013.4"
+given = "`--set execution.timeout=1m`"
+when = "a command loads the configuration"
+then = "it fails naming the unknown key `execution.timeout`"
+
+[[extra.criteria]]
+id = "REQ-F-013.5"
+given = "a configuration whose repository has no token"
+when = "`sauron run` starts"
+then = "it fails with an error naming the three ways to set the token"
 +++
 
-In a terminal you watch the scenarios still to finish at the bottom, while finished ones scroll away with their errors and log lines print above the table. A narrow terminal shortens `NAME` first, and a short one hides the pending, then the running scenarios, then the header, and counts what it hides.
-
-## Acceptance
-
-- Given a terminal too short for every row, when the table is redrawn, then the pending scenarios are hidden first, counted on a line, and the footer stays.
+The configuration, never the scenario, says where and how; that is what lets one feature file serve several engines and keeps secrets out of files.
 
 {% <deep title="Source"> %}
-The behaviour and its exact values are stated in the CLI README under [Commands and flags](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#commands-and-flags).
+The exact values are in the CLI README, under [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration).
 {% </deep> %}

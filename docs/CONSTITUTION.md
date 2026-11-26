@@ -23,29 +23,30 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 ## No pointers to code
 
 - **A page points at no code and no test.** A link into the repository, in a body or in a front matter path (`rules`, an element's `source`), targets a `.md` file (a README or a CONSTITUTION) or a `.proto` file (a contract), optionally at a heading. Never a Go file, a test file, a package directory, a fixture, a workflow or a Makefile.
-- **Outside fenced blocks and outside `content/extend/`, a page names no Go file (`<name>.go`) and no test function (`Test<Name>`).** Packages and types may be named where [Writing](#writing) allows them. A behaviour is shown by naming the component (`ref`) or the type, and a test by its test case.
+- **Outside fenced blocks and outside `content/extend/`, a page names no Go file (`<name>.go`) and no test function (`Test<Name>`).** Packages and types may be named where [Writing](#writing) allows them. A behaviour is shown by naming the component (`ref`) or the type.
 - **A page names no line of Sauron's source and quotes none of its code.** No `<file>:<line>` or `#L<line>` reference, and no `go` or `proto` code block outside `content/extend/`.
 - **Examples readers need stay:** Gherkin sentences, configuration snippets and CLI commands.
 
 ## Sections and drafts
 
 - **A section is structure, not a page.** Its `_index.md` holds only the keys the [README](README.md#the-theme) lists, has no body and renders nothing; the sidebar shows it as a heading. What a section offers is said by its pages.
+- **A container with workflow pages is the one exception, and only for Sauron CLI and Sauron plugin.** Its section shares its URL with the container page, and the sidebar heading of that section opens the container page. The section itself still renders nothing.
 - **No page is published empty.** A page exists once its content is written, and a page that is not a draft has a body of 20 words or more.
 - **A page that waits for the user is `draft = true`** (an ADR until its alternatives are written). `make docs/build` leaves drafts out and `make docs/serve` shows them.
 - **Nothing published links a draft;** the build fails when it does.
 
 ## IDs
 
-- **An ID is assigned once and never reused or renumbered.** A removed requirement, feature, threat or control leaves a gap in its scheme; a replaced ADR keeps its page with status `superseded` or `deprecated` and is named in the `supersedes` of the new one.
+- **An ID is assigned once and never reused or renumbered once the user has reviewed its record.** The requirements were renumbered once, before that review; from it on, their IDs are frozen like every other. A removed requirement, criterion, feature, threat or control leaves a gap in its scheme; a replaced ADR keeps its page with status `superseded` or `deprecated` and is named in the `supersedes` of the new one.
 - **IDs are flat** and follow the schemes in the [README](README.md#content); a requirement's area is a front matter field, so re-filing never renumbers.
 - **A record's file name is its ID** in lower case, and its `extra.id` equals it.
 - **An element is defined once,** in `[[extra.elements]]` of the view at its own level and as one procedure in `diagrams/model.puml`, with the same ID.
-- **A test case is defined once,** in `[[extra.cases]]` of the test plan, its ID `ITC-NNN`.
+- **An acceptance criterion is defined once,** in `[[extra.criteria]]` of its requirement's page; its ID is the requirement's ID and a number (`REQ-F-008.2`).
 
 ## Names, not IDs
 
-- **A link shows a name.** A requirement, feature, ADR, threat or control by its page's title, a test case by its name, an element by its name; `ref` prints them so. No link text is an ID.
-- **A record's ID shows in three places only:** the chip on the record's own page, the ID column of the catalogue and of the threat table, and each case on the test plan.
+- **A link shows a name.** A requirement, feature, ADR, threat or control by its page's title, a criterion as "<requirement title>, criterion <n>", an element by its name; `ref` prints them so. No link text is an ID.
+- **A record's ID shows in two places only:** the chip on the record's own page, and the ID column of the catalogue and of the threat table. A criterion's ID shows only as its chip on its requirement's page.
 - **A C4 element ID is never shown.** It stays a key (front matter, taxonomies, `ref`, `model.puml` aliases) and a hidden anchor; no title, description or body holds one outside `ref`, and no element table has an ID column.
 
 ## Links
@@ -59,7 +60,7 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
   | threat targets element | the threat | the element |
   | control mitigates threat, satisfies requirement, implemented in element | the control | the threat, the requirement, the element |
   | ADR supersedes ADR | the new ADR | the old ADR |
-  | test case verifies requirement | the test plan (the case's `requirements`) | the requirement (its Verification section), the Coverage page |
+  | feature accepts criterion | the feature (`acceptance`) | the feature's Acceptance section |
 
 - **A requirement links to nothing.** Its page has no hand-written link list.
 - **An ID in prose is written with `ref`,** and only an ID some page or element defines.
@@ -75,10 +76,10 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
   | Page | Skeleton | Words |
   |---|---|---|
   | Story | lead, picture, takeaways, 2 to 3 short sections, "go deeper" | 250 to 400 |
-  | Feature | lead, user story, example, behaviour, depth, acceptance | 500 to 900; FEAT-01 and FEAT-02 up to 1,500 |
-  | C4 view | see [Views](#views) | diagram plus 300 to 600; a container page under Containers up to 2,500 |
+  | Feature | lead, user story, example, behaviour, depth; the Acceptance section is generated | 500 to 900; FEAT-01 and FEAT-02 up to 1,500 |
+  | C4 view | see [Views](#views) | diagram plus 300 to 600; a container page under Containers up to 1,600; a workflow page two diagrams plus 300 to 1,200 |
   | ADR | the ADR template below | 300 to 700 |
-  | Requirement | statement, rationale where a source states one, acceptance; the Verification section is generated | 60 to 150 |
+  | Requirement | statement (`description`), why it is a requirement, the source box; the criteria are data | 30 to 120 |
   | Reference | tables first, prose only where needed | as needed |
 
 - **A narrative or feature page that is not `reference` has a `takeaways` block** of at most three bullets. A view has none.
@@ -88,7 +89,9 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 - **A view page has this shape, in order:** the lead (`description`); an intro of one or two paragraphs saying what the view shows and where to go deeper; the diagram, its legend drawn inside it; the relationships as prose right after the diagram, including what the CI does and Sauron only observes; then the Elements table, with the columns Element, Type, Role, Details.
 - **No Takeaways, no Legend or Relationships section, no relationships table, no Notes, no Zoom.** A fact a note held goes into an element's Details or into the prose; what a view leaves out is not listed.
 - **The Elements table.** On a view that defines elements, the generated table closes the page: the element's name links its own page, else its source; Details starts with the technology and ends with "Linked from:" and the pages that link the element, by name. A view that defines none (a container page) writes the table in Markdown right after the prose, each element by `ref`; its in-depth sections follow.
-- **A container page under Containers** describes one container Sauron owns in depth, holds the sequences that clarify it, and links down to its component pages.
+- **A container page under Containers** describes one container Sauron owns in depth and links down to its workflow pages under `## Workflows`. It shows no sequence, state or component view.
+- **A workflow page** is one thing a container does, in its container's section: the lead; an intro saying where the workflow starts and ends, its container page and the neighbouring workflows; its C3 component view and the relationships as prose; `## The sequence`, with its sequence view and the numbered steps; only the in-depth sections the workflow needs; then the generated Elements table. A workflow that has no component view of its own (Drain and cancel) opens on its state view and writes its Elements table in Markdown, each component by `ref`.
+- **Components are defined on workflow pages only:** each `cmp.*` element in `[[extra.elements]]` of the one workflow page whose C3 view shows it, and nowhere else.
 
 ### Requirements
 
@@ -102,14 +105,17 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
   | Unwanted behaviour | If …, then the CLI shall … |
   | Optional feature | Where …, the CLI shall … |
 
+- **A requirement traces to the problem or to operating Sauron safely.** The problem: define in one simplified natural language what CI should do, and assert it, whatever the engine. Operating safely: Sauron holds tokens and changes real repositories and pipelines. A behaviour the code merely has is not a requirement: it is a criterion of one, a fact of an ADR, or nothing.
+- **A requirement is functional (`REQ-F`) or non-functional (`NFR`).** A non-functional requirement is a quality attribute (security, observability, reliability, performance, maintainability) or a constraint (platforms, supply chain); its scheme says which, and its folder follows.
 - **A requirement states behaviour and links the exact value** (a default, a flag, a file layout) in its source instead of repeating it, so it survives a rename.
-- **A requirement is `verified` when the Then lines of one or more integration test cases observe the behaviour its statement requires, and `implemented` otherwise.** A case that only passes through a behaviour (a parameter filled so that a download works) does not verify it; a unit test never does. A `verified` requirement is listed by a case, and a requirement a case lists is `verified`. What the cases do not observe of a verified requirement is stated on the Coverage page.
-- **Nothing proposed or planned is a requirement;** planned work appears only on a roadmap page, and only when the user names it.
-- **Each requirement has a priority;** a `## Rationale` is written only when a source states one. **No Verification section is written by hand:** the templates generate it on a `verified` requirement, linking its cases by name.
+- **A requirement has one or more acceptance criteria,** each one Given, When, Then with one observable Then, about what a user relies on. Limits, defaults and per-engine detail stay in the README the requirement links. The criteria are front matter; the templates render them, anchored at their IDs. No Acceptance section and no link list is written by hand.
+- **Release 1 states what Sauron does, so a requirement has no status.**
+- **Nothing proposed or planned is a requirement;** planned work appears only on the roadmap page, and only when the user names it.
+- **Each requirement has a priority,** `unset` until the user sets it.
 
 ### ADR or not
 
-**An ADR records a decision that changes a container, a component, a contract or a quality trade-off.** A convention inside packages stays in its module's CONSTITUTION and is not published; the Quality section links to the CONSTITUTION files and restates none of their rules.
+**An ADR records a decision that changes a container, a component, a contract or a quality trade-off.** A convention inside packages stays in its module's CONSTITUTION and is not published.
 
 ### ADR template
 
@@ -121,15 +127,7 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 ### Features
 
 - **A feature is a capability of the user, and there are five** (`feat-01.md` to `feat-05.md`). Every functional requirement belongs to one of them; a requirement that fits none is raised with the user, never given a feature of its own.
-- **A feature page has a user story** (`**As a** …, **I want** …, **so that** …), **then `## Acceptance` criteria written as Given, When, Then;** a criterion that a test case checks ends with the case's `ref`.
-
-### Test cases
-
-- **A test case is one invocation of the built binary,** written as Given, When, Then about what the user sees: output, exit status, report. Cases are grouped by command (`version`, `validate`, `run`, `vocabulary`).
-- **Every Then line is asserted by the integration suite,** and nothing the suite asserts is left out. A case has 1+ Then lines.
-- **A case lists the requirements it verifies,** by the rule of [Requirements](#requirements); a case may list none.
-- **A case's name is a short sentence of what it shows;** no field names a file, a fixture or a test function.
-- **What no case reaches is stated on the Coverage page as facts,** each checked against the suite.
+- **A feature page has a user story** (`**As a** …, **I want** …, **so that** …). **Its Acceptance lines are criteria of the requirements it lists,** named in `acceptance`; the templates render each as its sentence, linked to it.
 
 ### Threats
 

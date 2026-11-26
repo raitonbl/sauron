@@ -1,6 +1,6 @@
 +++
-title = "Traces and log lines filed by scenario"
-description = "The CLI shall write a run's spans to `traces.jsonl` (OTLP JSON Lines) and its log lines to `logs.jsonl` (ECS JSON Lines), in the folder of the scenario whose trace they carry, else at the root."
+title = "Check with programs and containers"
+description = "The CLI shall offer sentences that run a scenario's file, a jar or a container and assert the exit code, the output and the error output of the last one run."
 weight = 6
 
 [extra]
@@ -8,17 +8,30 @@ kind = "requirement"
 audience = ["product-owner", "operator", "developer"]
 level = "detail"
 id = "REQ-F-006"
-area = "report"
-priority = "unset"
-status = "implemented"
+area = "programs"
+priority = "should"
+
+[[extra.criteria]]
+id = "REQ-F-006.1"
+given = "a script that exits with 3"
+when = "the scenario runs it and then checks the exit code 3"
+then = "both steps pass"
+
+[[extra.criteria]]
+id = "REQ-F-006.2"
+given = "a script the scenario downloaded"
+when = "the step `file \"{string}\" is run` runs it"
+then = "it runs in a new folder with stdin closed"
+
+[[extra.criteria]]
+id = "REQ-F-006.3"
+given = "a scenario that started a container"
+when = "it ends, passed or failed"
+then = "the container is removed"
 +++
 
-Each scenario's folder holds its own spans and log lines, its plugins' included, so you can read or load one scenario's telemetry without filtering the rest. The run's own spans, such as discovery and parsing, stay at the root. Every span is written whatever the exporter settings.
-
-## Acceptance
-
-- Given a run of two scenarios, when it ends, then each scenario's folder holds the spans and the log lines of its own trace, and the root holds the others.
+Some behaviour shows only when what the pipeline built is run: the scenario runs it and asserts the result, in the same language.
 
 {% <deep title="Source"> %}
-The behaviour and its exact values are stated in the CLI README under [Report directory](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#report-directory) and [Telemetry](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#telemetry).
+The exact values are in the CLI README, under [The language](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#the-language) and [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration).
 {% </deep> %}

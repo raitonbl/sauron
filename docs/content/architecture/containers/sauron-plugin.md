@@ -11,7 +11,7 @@ view = "c2"
 diagram = "c2-sauron-plugin"
 +++
 
-A Sauron plugin is a binary built with plugin-sdk that adds sentences to Sauron's language, so a scenario can check an external system a CI workflow acted on. This page shows what a plugin relates to, then goes through its process, its sentences and settings, what each command does with it, what it sends back, the protocol, and one plugin call from launch to a step. The SDK README's [A minimal plugin](https://github.com/Delfimarime/sauron/blob/main/plugin-sdk/README.md#a-minimal-plugin) shows how to write one; its packages are under [Components](#components).
+A Sauron plugin is a binary built with plugin-sdk that adds sentences to Sauron's language, so a scenario can check an external system a CI workflow acted on. This page shows what a plugin relates to, then goes through its process, its sentences and settings, what each command does with it, what it sends back and the protocol. The SDK README's [A minimal plugin](https://github.com/Delfimarime/sauron/blob/main/plugin-sdk/README.md#a-minimal-plugin) shows how to write one. How the CLI launches and configures a plugin, and how a plugin serves one call with the packages of plugin-sdk, are its two workflows, under [Workflows](#workflows).
 
 {{ <diagram src="c2-sauron-plugin" alt="The plugin author builds the Sauron plugin with Go and plugin-sdk. Inside the Sauron boundary, the Sauron CLI starts, configures and calls the plugin over go-plugin and gRPC, and the plugin returns its results and sends its spans and log lines back. The CLI starts and follows workflows on the CI Workflow Engine, whose workflows act on an external system; the plugin reads, with its own client, what its sentences check on that external system." /> }}
 
@@ -79,23 +79,7 @@ The contract is one gRPC service, `sauron.extension.v1.ExtensionService`, in [ex
 
 An operation sees the scenario only by snapshot and path, and changes it only through its response. The protocol's versions are in the SDK README's [Protocol](https://github.com/Delfimarime/sauron/blob/main/plugin-sdk/README.md#protocol).
 
-## A plugin call
+## Workflows
 
-{{ <diagram src="seq-plugin-call" alt="A sequence over time between the Sauron CLI and a Sauron plugin, in three stages at start. Launch: the plugin registry launches the plugin as a task of the pool; the launcher starts the binary with none of Sauron's environment and shakes hands over go-plugin at protocol version 5. The registry asks the extension client for the capabilities, which the plugin's extension answers from its Factory with no settings: the sentences and the settings schema; a schema the host refuses fails the launch. Settings, for validate and run, once every plugin launched: the registry matches every SAURON_PLUGIN_* variable to an attribute, checks each plugin's settings against its schema, lays the variables' values over them, checks the required attributes and adds every sensitive value to the secret mask. Configure, for run only: the registry configures the plugin with its resolved settings; the client serves the OTLP trace service on a broker ID and sends Configure with the settings and that ID; the plugin dials the broker ID and installs its relay, builds its Extension with the Factory's New and returns the settings it rejects, or none. The catalog then reads each sentence, declared against the run's types. When a step matches a plugin's sentence, the runtime invokes it; the registry sends Execute with the operation, the values, the State's snapshot, the files and their folder, the GitRef and the Workflow; the client calls the operation's full gRPC path; the plugin's relay sends each span as it ends; the response's changes, then its file changes, are applied to the State, then its Error fails the step. When the application stops, the plugin is closed." /> }}
-
-1. **Launch.** {{ <ref id="cmp.host.registry" /> }} launches the plugins concurrently, one task each. {{ <ref id="cmp.host.launcher" /> }} starts the binary with none of Sauron's environment and shakes hands at protocol version 5.
-2. **Capabilities.** {{ <ref id="cmp.host.client" /> }} reads the sentences, each with its description and example, and the settings schema in one call, which {{ <ref id="cmp.sdk.extension" /> }} answers with no settings. The client checks the schema again; one it refuses fails the launch, naming the plugin. `run`, `validate` and `vocabulary` all do this.
-3. **Settings, for `validate` and `run`.** Once every plugin has launched, the registry matches every `SAURON_PLUGIN_*` variable to a setting, then, plugin by plugin in name order, checks the configured settings against the schema, lays the variables' values over them, checks the required settings and adds every sensitive value to the secret mask.
-4. **Configure, for `run` only.** The registry configures each plugin in name order. The client serves a trace receiver of {{ <ref id="cmp.host.relay" /> }} and sends where it is with the settings; the plugin connects {{ <ref id="cmp.sdk.relay" /> }} to it, then builds what serves its operations from the settings.
-5. **The sentences.** {{ <ref id="cmp.int.catalog" /> }} reads them once the application has started, each declared against the run's types.
-6. **An operation.** When a step matches a plugin's sentence, {{ <ref id="cmp.int.runtime" /> }} calls it with the filled values. The registry sends the operation with the values, the scenario's snapshot, files and folder, and its Git reference and workflow run when recorded. The changes are applied, values then files, before the step ends; then the error, if any, fails the step.
-7. **Close.** When the application stops, every launched plugin is closed.
-
-{% <deep title="For engineers: the types of a plugin call"> %}
-A plugin's `main` calls `extension.Serve` with its `extension.Factory`: `Capabilities()` and `Schema()` answer the first call, and `New` builds the `extension.Extension` from the settings when `Configure` arrives, or refuses one with an `extension.SettingError`. The handshake is `protocol.Handshake`, and the host decodes the schema with `protocol.DecodeSchema`. The trace receiver is the OTLP `TraceService`, served on a go-plugin broker ID sent in `ConfigureRequest.trace_broker_id` (0 when traces are off). Every operation takes an `OperationRequest` and returns an `OperationResponse`. An operation logs with `extension.Logger(ctx)`.
-{% </deep> %}
-
-## Components
-
-- [CLI plugin host](@/architecture/components/plugin-host.md): the CLI's side, which launches, checks, configures, calls and closes the plugins and receives their spans and log lines.
-- [Plugin SDK](@/architecture/components/plugin-sdk.md): the plugin's side, what a plugin author imports.
+- [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md): the CLI's side, which launches, checks, configures and closes the plugins and receives their spans and log lines.
+- [Serving a plugin call](@/architecture/containers/sauron-plugin/serving-a-plugin-call.md): the plugin's side of one operation, with the packages of plugin-sdk a plugin author imports.

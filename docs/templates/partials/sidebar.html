@@ -1,7 +1,9 @@
 {# Shadows Tanuki's partials/sidebar.html (ef090fa62d255fb0c12d407a84ebecc85d7a2793), keeping its markup hooks for
    navigation.js. Sections render no page, so a heading is a <span>, never a link; a subsection is a <details>,
-   open when it holds the current page. A section or subsection with no published page is left out. No numbers,
-   no print link, no version block. #}
+   open when it holds the current page, and so is a subsection of it, three levels in all. A nested subsection
+   that shares its path with a page of its parent is drawn in that page's place, with the page as its heading
+   (a container and its workflows); the others follow the pages. A section or subsection with no published page
+   at any depth is left out. No numbers, no print link, no version block. #}
 {% set root = get_section(path="_index.md") %}
 <aside id="sidebar" class="sidebar" role="complementary" aria-labelledby="sidebar-title">
     <div class="sidebar__resize-handle" aria-hidden="true" title="Drag to resize sidebar width"></div>
@@ -33,8 +35,11 @@
             {% set_global published = top.pages | length %}
             {% for sub_path in top.subsections %}
             {% set counted = get_section(path=sub_path) %}
-            {% set sub_count = counted.pages | length %}
-            {% set_global published = published + sub_count %}
+            {% set_global published = published + (counted.pages | length) %}
+            {% for nested_path in counted.subsections %}
+            {% set nested_counted = get_section(path=nested_path) %}
+            {% set_global published = published + (nested_counted.pages | length) %}
+            {% endfor %}
             {% endfor %}
             {% if published > 0 %}
             <div class="toc__section">
@@ -45,13 +50,50 @@
                     {% endfor %}
                     {% for sub_path in top.subsections %}
                     {% set sub = get_section(path=sub_path) %}
-                    {% if sub.pages %}
+                    {% set_global sub_published = sub.pages | length %}
+                    {% for nested_path in sub.subsections %}
+                    {% set nested_counted = get_section(path=nested_path) %}
+                    {% set_global sub_published = sub_published + (nested_counted.pages | length) %}
+                    {% endfor %}
+                    {% if sub_published > 0 %}
+                    {% set page_files = [pg.relative_path for pg in sub.pages] %}
                     <li class="toc__item">
                         <details class="toc__group"{% if current_path is defined and current_path is starting_with(pat=sub.path) %} open{% endif %}>
                             <summary class="toc__link">{{ sub.title }}</summary>
                             <ul class="toc__list toc__list--nested">
                                 {% for pg in sub.pages %}
+                                {% set nested_path = pg.relative_path | replace(from=".md", to="/_index.md") %}
+                                {% if nested_path in sub.subsections %}{% set nested = get_section(path=nested_path) %}{% endif %}
+                                {% if nested_path in sub.subsections and nested.pages %}
+                                <li class="toc__item">
+                                    <details class="toc__group toc__group--nested"{% if current_path is defined and current_path is starting_with(pat=nested.path) %} open{% endif %}>
+                                        <summary class="toc__link"><a href="{{ pg.permalink | safe }}" class="toc__heading{% if current_path is defined and current_path == pg.path %} active{% endif %}">{{ pg.title }}</a></summary>
+                                        <ul class="toc__list toc__list--nested">
+                                            {% for npg in nested.pages %}
+                                            <li class="toc__item"><a href="{{ npg.permalink | safe }}" class="toc__link{% if current_path is defined and current_path == npg.path %} active{% endif %}">{{ npg.title }}</a></li>
+                                            {% endfor %}
+                                        </ul>
+                                    </details>
+                                </li>
+                                {% else %}
                                 <li class="toc__item"><a href="{{ pg.permalink | safe }}" class="toc__link{% if current_path is defined and current_path == pg.path %} active{% endif %}">{{ pg.title }}</a></li>
+                                {% endif %}
+                                {% endfor %}
+                                {% for nested_path in sub.subsections %}
+                                {% set nested = get_section(path=nested_path) %}
+                                {% set backing = nested_path | replace(from="/_index.md", to=".md") %}
+                                {% if nested.pages and backing not in page_files %}
+                                <li class="toc__item">
+                                    <details class="toc__group toc__group--nested"{% if current_path is defined and current_path is starting_with(pat=nested.path) %} open{% endif %}>
+                                        <summary class="toc__link">{{ nested.title }}</summary>
+                                        <ul class="toc__list toc__list--nested">
+                                            {% for npg in nested.pages %}
+                                            <li class="toc__item"><a href="{{ npg.permalink | safe }}" class="toc__link{% if current_path is defined and current_path == npg.path %} active{% endif %}">{{ npg.title }}</a></li>
+                                            {% endfor %}
+                                        </ul>
+                                    </details>
+                                </li>
+                                {% endif %}
                                 {% endfor %}
                             </ul>
                         </details>

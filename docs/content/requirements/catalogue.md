@@ -1,6 +1,6 @@
 +++
 title = "All requirements"
-description = "Every functional and quality requirement of Sauron in one table, with its area, its priority, its status and the features that deliver it."
+description = "Every functional and non-functional requirement of Sauron in one table, with its area, its priority and the features that deliver it."
 weight = 1
 
 [extra]
@@ -10,17 +10,13 @@ level = "reference"
 listing = "requirements"
 +++
 
-The table lists the functional requirements (`REQ-F`), what Sauron does for you, then the quality requirements (`NFR`), how well it does it: security, observability, reliability, performance, portability, usability, maintainability and supply chain. Each row links to the requirement's page, which states it as one sentence, with its acceptance criteria and its source; a verified one also lists the integration test cases that check it.
+The table lists the functional requirements (`REQ-F`), what Sauron does for you, then the non-functional ones (`NFR`), which come in two sets: the quality attributes (security, observability, reliability, performance, maintainability) and the constraints (platforms, supply chain). Each row links to the requirement's page, which states it as one sentence, with its acceptance criteria and its source.
 
 ## How to read the table
 
 - **Area** groups requirements on one subject, such as `report` or `plugins`. It never changes an ID.
-- **Status** says how the requirement is proven:
-  - `verified`: the Then lines of one or more integration test cases observe the behaviour it requires, and its page lists those cases under "Verification";
-  - `implemented`: Sauron behaves as its source states, but no integration test case observes it. What the cases leave unobserved is on [Coverage](@/quality/integration-tests/coverage.md).
-- **Priority** says how much the requirement matters to a release:
-  - `must`: a release does not ship without it;
-  - `should`: important, but a release may ship without it;
-  - `could`: wanted, when it costs little;
-  - `unset`: no priority has been given yet.
+- **Priority** says how central the requirement is to the problem Sauron solves: defining CI behaviour in one language and asserting it on any engine.
+  - `must`: without it, Sauron does not solve the problem;
+  - `should`: its users expect it, though Sauron solves the problem without it;
+  - `could`: a useful extra.
 - **Delivered by** names the features that satisfy the requirement.

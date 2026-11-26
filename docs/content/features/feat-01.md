@@ -9,9 +9,10 @@ kind = "feature"
 audience = ["product-manager", "product-owner", "operator"]
 level = "detail"
 id = "FEAT-01"
+acceptance = ["REQ-F-008.1", "REQ-F-008.2", "REQ-F-001.1", "REQ-F-013.5", "REQ-F-014.4"]
 
 [taxonomies]
-requirements = ["REQ-F-001", "NFR-SEC-001"]
+requirements = ["REQ-F-001", "REQ-F-002", "REQ-F-003", "REQ-F-004", "REQ-F-005", "REQ-F-006", "REQ-F-008", "REQ-F-010", "REQ-F-013", "REQ-F-014", "NFR-REL-001"]
 elements = ["ctr.cli", "cmp.run.cmd", "cmp.run.discovery", "cmp.run.execution", "cmp.int.initializer", "ctr.report"]
 +++
 
@@ -69,7 +70,7 @@ The integration tests run this scenario against a local server that serves `app.
 
 **The file gets one verdict.** At the end the command prints the table of every scenario that finished, then `Failures:` with each failed scenario, where it stopped and its error, then the totals and `Report: <report-dir>`. The feature file passes when every one of its scenarios passes, and the command exits non-zero when it does not. What is printed is for people; a script reads the report's `overview.yaml`.
 
-**Each scenario leaves its evidence.** Its report is in a folder of its own, `<report-dir>/<feature>/<scenario>/` ({{ <ref id="REQ-F-001" /> }}). No parameter is written to the report, and the configuration's credentials and the values of sensitive plugin settings read `***` in it ({{ <ref id="NFR-SEC-001" /> }}).
+**Each scenario leaves its evidence.** Its report is in a folder of its own, `<report-dir>/<feature>/<scenario>/` ({{ <ref id="REQ-F-014.2" /> }}). No parameter is written to the report, and the configuration's credentials and the values of sensitive plugin settings read `***` in it ({{ <ref id="NFR-SEC-001" /> }}).
 
 {% <deep title="Exact rules: flags, keys and defaults"> %}
 The source of truth is the CLI README:
@@ -84,12 +85,3 @@ The source of truth is the CLI README:
 {% <deep title="For engineers: where a run happens"> %}
 The run is the `ExecutionService` of `cli/internal/service/execution`. It discovers the feature file, parses it before anything runs, plans its suites and runs them on godog. The integration's initializer binds each scenario's steps to the sentences. The full account is in the CLI README, under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice).
 {% </deep> %}
-
-## Acceptance
-
-- Given a feature file whose scenario passes, when `sauron run` ends, then it exits zero and prints the scenario's row with the status `Passed`. Checked by {{ <ref id="ITC-007" /> }}.
-- Given a feature file whose scenario fails, when `sauron run` ends, then it exits non-zero and prints `Failures:` with the scenario's error. Checked by {{ <ref id="ITC-008" /> }}.
-- Given a step that no sentence matches, when `sauron run` ends, then the scenario's status is `Undefined`, its error says the step is not implemented and the command fails.
-- Given a file that does not end in `.feature`, when its path is resolved, then it is an error.
-- Given a configuration with no repository token, when `sauron run` starts, then it fails with one error line that says how to set the token.
-- Given a report directory that is not empty, when `sauron run` starts, then it is refused before anything runs.

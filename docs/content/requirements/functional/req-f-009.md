@@ -1,6 +1,6 @@
 +++
-title = "Run a book of feature files"
-description = "When the path given to `sauron run` is a directory, the CLI shall run as a book the `.feature` files directly inside it, ignoring its subdirectories and other files, and refuse a book with none."
+title = "Run scenarios concurrently, a group in order"
+description = "The CLI shall run the scenarios in no group in parallel, within the configured concurrency, and the scenarios of a group one at a time in the order written."
 weight = 9
 
 [extra]
@@ -8,18 +8,36 @@ kind = "requirement"
 audience = ["product-owner", "operator", "developer"]
 level = "detail"
 id = "REQ-F-009"
-area = "run"
-priority = "unset"
-status = "verified"
+area = "concurrency"
+priority = "should"
+
+[[extra.criteria]]
+id = "REQ-F-009.1"
+given = "`execution.concurrency` 2, three scenarios in no group and no engine cap"
+when = "the run starts"
+then = "at most two scenarios run at once"
+
+[[extra.criteria]]
+id = "REQ-F-009.2"
+given = "the selected engine's `concurrency` is 1"
+when = "the run starts"
+then = "no more than one scenario runs at once"
+
+[[extra.criteria]]
+id = "REQ-F-009.3"
+given = "two scenarios of the group `release` in two feature files"
+when = "the run starts"
+then = "the one written first finishes before the other starts"
+
+[[extra.criteria]]
+id = "REQ-F-009.4"
+given = "a scenario tagged with two different groups"
+when = "`sauron run` starts"
+then = "it fails and no scenario runs"
 +++
 
-A book puts feature files that belong together in one folder, so one command runs them all and writes one report. Each feature file keeps a verdict of its own, and the report adds the book's folder above the feature files'.
-
-## Acceptance
-
-- Given a directory with two feature files and a subdirectory, when you run `sauron run` on it, then the scenarios of the two files run and the subdirectory is ignored.
-- Given a directory with no feature file, when you run `sauron run` on it, then it is an error.
+Operating safely: CI tests are slow and share one repository and one engine, so the run must be fast without overloading the engine or letting scenarios that must not overlap collide.
 
 {% <deep title="Source"> %}
-The behaviour and its exact values are stated in the CLI README under [Units of test](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#units-of-test).
+The exact values are in the CLI README, under [Units of test](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#units-of-test) and [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration).
 {% </deep> %}

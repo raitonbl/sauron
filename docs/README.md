@@ -35,7 +35,7 @@ make docs/vocabulary   # builds the CLI, then the four vocabulary pages and docu
 
 `build`, `serve` and `check` refuse any Zola but the pinned one. `ZOLA` names the binary when the pinned one is not `zola` on the `PATH`: `make docs/build ZOLA=/path/to/zola-0.23.6`.
 
-`python3 docs/scripts/check.py` runs rules R1 to R17 and takes `--only R5,R6` (those rules only), `--list-ids` (every defined ID, one per line) and `--complete` (adds R4: every functional requirement is linked from a feature, every quality requirement from a feature, control or ADR; `make docs/check` runs without it). R4 runs only with `--complete`, so its rules are named as `--complete --only R4,R7`. The checker's tests run alone from `docs/`: `python3 -m unittest scripts/check_test.py`.
+`python3 docs/scripts/check.py` runs rules R1 to R17 and takes `--only R5,R6` (those rules only), `--list-ids` (every defined ID, one per line) and `--complete` (adds R4: every functional requirement is linked from a feature, every non-functional requirement from a feature, control or ADR; `make docs/check` runs without it). R4 runs only with `--complete`, so its rules are named as `--complete --only R4,R7`. The checker's tests run alone from `docs/`: `python3 -m unittest scripts/check_test.py`.
 
 ## Pinned versions
 
@@ -57,12 +57,12 @@ The actions in `.github/workflows/docs.yaml` are pinned by SHA there.
 |---|---|
 | `base.html` | Tanuki's `base.html` at the pinned commit without its two JSON-LD blocks, which name another site as the publisher of every page |
 | `partials/sidebar.html` | Shadows Tanuki's partial with the navigation below, keeping its markup and class names so Tanuki's `navigation.js` still works |
-| `page.html` | Extends Tanuki's `page.html`: `block head` links `site.css`; `block content` prints the title, chips, lead, related box and body, then the Verification section of a `verified` requirement, a view's element table, or what a page's `listing` names |
+| `page.html` | Extends Tanuki's `page.html`: `block head` links `site.css`; `block content` prints the title, chips, lead, related box and body, then a requirement's acceptance criteria, the Acceptance of a feature that lists criteria, a view's element table, or the table a page's `listing` names |
 | `landing.html` | The landing page (`content/_index.md`): title, lead and body |
 
 `base.html` and `partials/sidebar.html` are derived from Tanuki's files of the same name at the pinned commit; an upgrade of the theme re-derives both from the new commit. Kept as Tanuki ships them: the on-page table of contents, prev/next within a section, search (`search_index.en.js`, elasticlunr), the light and dark themes and their toggle, and the Geist fonts served from the site.
 
-**Navigation.** The sidebar lists the root pages as links, then each section as a heading that is not a link, with its pages and its subsections as collapsible groups, open when they hold the current page. A record's entry is its title; the catalogue is the index by ID. A section or subsection with no published page is left out. Pages are in `weight` order; every section sorts its pages by weight (`sort_by = "weight"`), so prev/next follows weight too.
+**Navigation.** The sidebar lists the root pages as links, then each section as a heading that is not a link, with its pages and its subsections as collapsible groups, open when the current page's path starts with theirs. A group holds its pages and its own subsections, nested one level more: three levels at most (Requirements > Non-functional > Quality attributes). A nested group's heading is not a link, except where a page has the group's path: then the heading opens that page, and the page is not listed again (Containers > Sauron CLI opens the Sauron CLI page, its workflows beneath it). A record's entry is its title; the catalogue is the index by ID. A section or subsection with no published page at any depth is left out. Pages are in `weight` order; every section sorts its pages by weight (`sort_by = "weight"`), so prev/next follows weight, within one section: a container page leads to its sibling containers, and its `## Workflows` list leads down.
 
 **Sections render no page.** A section `_index.md` below the root has exactly these keys and no body:
 
@@ -76,6 +76,8 @@ redirect_to = "architecture/context/"    # the section's first page; keeps the s
 +++
 ```
 
+**A section that shares its path with a page.** `architecture/containers/sauron-cli/_index.md` and `sauron-plugin/_index.md` sit beside the pages `sauron-cli.md` and `sauron-plugin.md` and hold their workflow pages. They have the same five keys, `redirect_to` their own path (`architecture/containers/sauron-cli/`), and render nothing: Zola writes the container page at that URL and the workflow pages beneath it, and the sidebar draws the container page as the group's heading. Only these two sections share a path with a page.
+
 ## Content
 
 The release-1 layout. A file exists once its page is written.
@@ -86,34 +88,36 @@ content/
 ├── story.md             the problem, what Sauron does, one run end to end
 ├── mental-model.md      one diagram and the concepts
 ├── who-this-is-for.md   per audience, what they find and where to start
-├── requirements/        catalogue.md (every requirement in one table), functional/req-f-NNN.md, quality/nfr-<q>-NNN.md
+├── requirements/        catalogue.md (every requirement in one table), functional/req-f-NNN.md,
+│                        non-functional/ quality-attributes/nfr-<q>-NNN.md, constraints/nfr-<q>-NNN.md
 ├── features/            feat-01.md to feat-05.md
 ├── architecture/        context.md (System context, C1);
 │                        containers/ overview.md (C2), then one page per container Sauron owns: sauron-cli.md,
 │                        sauron-plugin.md, vocabulary-page.md, report-directory.md, container-runtime.md;
-│                        components/ (C3): cli-run-pipeline.md, cli-integration.md, plugin-host.md, plugin-sdk.md
+│                        containers/sauron-cli/ (its workflows, C3): running-a-book.md, executing-a-step.md,
+│                        hosting-plugins.md, drain-and-cancel.md;
+│                        containers/sauron-plugin/ (its workflow, C3): serving-a-plugin-call.md
 ├── decisions/           adr-NNNN.md
 ├── security/            threat-model.md (every threat in one table), trust-boundaries.md, known-gaps.md, reporting.md,
 │                        threats/thr-NNN.md, controls/ctl-NNN.md
 ├── use/                 guides for operators
 ├── extend/              guides for plugin authors
-├── quality/             integration-tests/ test-plan.md (the cases), coverage.md (what they verify and what they miss);
-│                        CI pipeline, engineering rules (links to the CONSTITUTION files)
-└── project/             status, contributing
+└── project/             roadmap.md (the planned work the user names), status, contributing
 ```
 
-A record's file name is its ID in lower case, so an ID gives its file: `ADR-0011` is `decisions/adr-0011.md`. An element and a test case have no page of their own: the page that defines them is in the File column, and the anchor is their ID.
+A record's file name is its ID in lower case, so an ID gives its file: `ADR-0011` is `decisions/adr-0011.md`. An element and an acceptance criterion have no page of their own: the page that defines them is in the File column, and the anchor is their ID.
 
 | ID | Scheme | File |
 |---|---|---|
 | Functional requirement | `REQ-F-NNN` | `requirements/functional/req-f-NNN.md` |
-| Quality requirement | `NFR-<q>-NNN`, `<q>` one of `SEC` `OBS` `REL` `PRF` `PRT` `USE` `MNT` `SUP` | `requirements/quality/nfr-<q>-NNN.md` |
+| Non-functional requirement, quality attribute | `NFR-<q>-NNN`, `<q>` one of `SEC` `OBS` `REL` `PRF` `MNT` | `requirements/non-functional/quality-attributes/nfr-<q>-NNN.md` |
+| Non-functional requirement, constraint | `NFR-<q>-NNN`, `<q>` one of `PRT` `SUP` | `requirements/non-functional/constraints/nfr-<q>-NNN.md` |
+| Acceptance criterion | `<requirement ID>.<n>`, `n` from 1 (`REQ-F-008.2`) | `[[extra.criteria]]` of its requirement's page |
 | Feature | `FEAT-NN` | `features/feat-NN.md` |
 | ADR | `ADR-NNNN` | `decisions/adr-NNNN.md` |
 | Threat | `THR-NNN` | `security/threats/thr-NNN.md` |
 | Control | `CTL-NNN` | `security/controls/ctl-NNN.md` |
-| Element | `ctx.<name>`, `ctr.<name>`, `cmp.<view>.<name>` with `<view>` one of `run` `int` `host` `sdk`; characters `[a-z0-9.]`, so a multi-word name is joined without a separator (`ctx.pluginauthor`, alias `ctx_pluginauthor`) | the view at its level: `ctx.` in `architecture/context.md`, `ctr.` in `architecture/containers/overview.md`, `cmp.run.` `cmp.int.` `cmp.host.` `cmp.sdk.` in `architecture/components/{cli-run-pipeline,cli-integration,plugin-host,plugin-sdk}.md` |
-| Test case | `ITC-NNN` | `[[extra.cases]]` of `quality/integration-tests/test-plan.md` |
+| Element | `ctx.<name>`, `ctr.<name>`, `cmp.<view>.<name>` with `<view>` one of `run` `int` `host` `sdk`; characters `[a-z0-9.]`, so a multi-word name is joined without a separator (`ctx.pluginauthor`, alias `ctx_pluginauthor`) | the view at its level: `ctx.` in `architecture/context.md`, `ctr.` in `architecture/containers/overview.md`, `cmp.run.` `cmp.int.` `cmp.host.` in `architecture/containers/sauron-cli/{running-a-book,executing-a-step,hosting-plugins}.md`, `cmp.sdk.` in `architecture/containers/sauron-plugin/serving-a-plugin-call.md` |
 
 ## Front matter
 
@@ -128,13 +132,33 @@ level    = "detail"      # overview | detail | reference
 
 | Kind | `[extra]` adds | `[taxonomies]`: the links written on this page |
 |---|---|---|
-| narrative | `listing`, what is generated under the body: `requirements` on `requirements/catalogue.md`, `threats` on `security/threat-model.md`, `cases` on `quality/integration-tests/test-plan.md` (with its `[[extra.cases]]`, see [Integration tests](#integration-tests)), `coverage` on `quality/integration-tests/coverage.md` | none |
-| requirement | `id`, `area`, `priority` (must, should, could, unset), `status` (verified, implemented; the rule is in [CONSTITUTION.md](CONSTITUTION.md#requirements)) | none |
-| feature | `id`; `slug` at the top level gives the URL | `requirements` (1+), `elements` (1+) |
-| view | `view` (c1, c2, c3, sequence, state, dfd), `diagram`; on a view that defines elements (System context, Containers > Overview, the four Components pages), `[[extra.elements]]` tables with `id`, `name`, `type`, `role`, and optionally `details` (inline Markdown, the technology first), `source` (a README anchor) and `page` (the content path of the element's own page, for the five containers Sauron owns) | none |
+| narrative | `listing`, the table generated under the body: `requirements` on `requirements/catalogue.md`, `threats` on `security/threat-model.md` | none |
+| requirement | `id`, `area`, `priority` (must, should, could, unset), then 1+ `[[extra.criteria]]` tables (below); no `status` | none |
+| feature | `id`; `slug` at the top level gives the URL; optionally `acceptance`, the IDs of the criteria it is accepted by, each a criterion of a requirement it lists | `requirements` (1+), `elements` (1+) |
+| view | `view` (c1, c2, c3, sequence, state, dfd), `diagram`; on a view that defines elements (System context, Containers > Overview, the four workflow pages with a C3 view), `[[extra.elements]]` tables with `id`, `name`, `type`, `role`, and optionally `details` (inline Markdown, the technology first), `source` (a README anchor) and `page` (the content path of the element's own page, for the five containers Sauron owns) | none |
 | adr | `id`, `status` (proposed, accepted, deprecated, superseded), `date`, `dated_by` (commit, writing), `supersedes`, `rules` | `requirements`, `elements` (1+) |
 | threat | `id`, `boundary` (TB-1 to TB-5), `stride` (S, T, R, I, D, E), `status` (mitigated, partially-mitigated, accepted-gap); `likelihood` and `impact` (low, medium, high) only when the user rates the threat | `elements` (1+) |
 | control | `id`, `status` (implemented, partial) | `threats` (1+), `requirements`, `elements` (1+: the components that implement it) |
+
+A requirement's description is its EARS statement, and its acceptance criteria are data:
+
+```toml
+[extra]
+kind = "requirement"
+audience = ["product-owner", "operator", "developer"]
+level = "detail"
+id = "REQ-F-008"
+area = "run"
+priority = "unset"
+
+[[extra.criteria]]
+id = "REQ-F-008.1"                         # first key: the requirement's ID and a number, increasing
+given = "a feature file whose scenario passes"
+when = "`sauron run` ends"
+then = "it exits zero"                     # one observable outcome; inline Markdown; no final period
+```
+
+A criterion has exactly these four keys, each a non-empty string, and reads "Given {given}, when {when}, then {then}." `page.html` renders the criteria under the body as `## Acceptance criteria` (`id="acceptance"`), one block per criterion anchored at its ID, with its ID as a chip. On a feature with `acceptance`, it renders `## Acceptance` (`id="acceptance"`): each listed criterion's sentence, linked to it.
 
 - `rules` and an element's `source` hold repository-relative paths to a `.md` or `.proto` file, optionally with an anchor (`cli/README.md#report-directory`); the templates render them as `<github>/blob/main/<path>`, `<github>` being `[extra] github` in `config.toml`.
 - The root `_index.md` sets `template = "landing.html"`. A section `_index.md` below the root has the keys of [The theme](#the-theme) only.
@@ -148,7 +172,7 @@ Zola 0.23 has no shortcodes: a page calls the Tera components of `templates/shor
 
 | Call | Renders |
 |---|---|
-| `{{ <ref id="ADR-0011" /> }}` | The record's title, a test case's or an element's name, linked to its page: a record's own page, `quality/integration-tests/test-plan/#ITC-NNN` for a case, an element's `page` when it has one, else its defining view at `#<id>`. The ID is not printed; an unknown ID fails the build |
+| `{{ <ref id="ADR-0011" /> }}` | The record's title or an element's name, linked to its page: a record's own page; for a criterion (`REQ-F-008.2`), "<requirement title>, criterion <n>" linked to `#<id>` on its requirement's page; an element's `page` when it has one, else its defining view at `#<id>`. The ID is not printed; an unknown ID, or a criterion its requirement does not define, fails the build |
 | `{% <deep title="For engineers"> %}…{% </deep> %}` | A collapsed block |
 | `{% <callout kind="note"> %}…{% </callout> %}` | An aside; `kind` is one of `note`, `warning`, `security`; another fails the build |
 | `{% <takeaways> %}…{% </takeaways> %}` | At most three bullets; a fourth fails the build. Narrative and feature pages only, never a view |
@@ -160,40 +184,16 @@ Copy the exemplar of its kind, give it the next free ID of its scheme, and run `
 
 | Kind | Exemplar | Then |
 |---|---|---|
-| requirement | `requirements/functional/req-f-001.md`, `requirements/quality/nfr-sec-001.md` | `status = "implemented"`, unless a test case of the test plan lists it (then `verified`); write no Verification section. Link a `REQ-F` from a feature and an `NFR` from a feature, control or ADR, never from itself |
-| feature | `features/feat-01.md` | Set `slug`; list the requirements it satisfies and the elements that realise it |
+| requirement | `requirements/functional/req-f-001.md`, `requirements/non-functional/quality-attributes/nfr-sec-001.md`, `requirements/non-functional/constraints/nfr-prt-001.md` | File an `NFR` in the folder of its set (its `<q>`); write the statement as `description` and 1+ `[[extra.criteria]]`, numbered from 1; write no Acceptance section and no link list. Link a `REQ-F` from a feature and an `NFR` from a feature, control or ADR, never from itself |
+| feature | `features/feat-01.md` | Set `slug`; list the requirements it satisfies and the elements that realise it, and in `acceptance` the criteria it is accepted by |
 | view | `architecture/context.md` | Add the `.puml` view and render it (see Diagrams); define the elements at that level in `[[extra.elements]]`, or, when it only reuses elements defined elsewhere (`architecture/containers/sauron-cli.md`), write the Elements table in Markdown with the same four columns and each element by `ref` |
+| workflow page | `architecture/containers/sauron-cli/running-a-book.md` | Put it in its container's section (`containers/<container>/`); kind `view`, `view = "c3"` and its C3 view as `diagram`, its sequence under `## The sequence`, its components in `[[extra.elements]]` (the shape is in [CONSTITUTION.md](CONSTITUTION.md#views)); add a line for it to the container page's `## Workflows`. A container's first workflow page also needs the section `_index.md` of [The theme](#the-theme) |
 | adr | `decisions/adr-0011.md` | Date it from the introducing commit (`git log --reverse --date=short --format='%ad' -S'<symbol>' -- <path> \| head -1`, `dated_by = "commit"`), otherwise the writing date (`dated_by = "writing"`); keep it `draft = true` until its alternatives are written |
 | threat | `security/threats/thr-001.md` | Name the boundary and the elements; with no control, `status = "accepted-gap"` and a line on `security/known-gaps.md` |
 | control | `security/controls/ctl-001.md` | List the threats it mitigates (1+) and the components that implement it in `elements` (1+) |
-| test case | `ITC-001` in `quality/integration-tests/test-plan.md` | Add an `[[extra.cases]]` table with the next free `ITC` ID; set `status = "verified"` on each requirement it lists |
 | narrative | `story.md` | Kind `narrative`; a takeaways block unless the level is `reference` |
 
 A new section needs its `_index.md` in the form of [The theme](#the-theme); a new ID scheme also needs a branch in the `path` component of `templates/macros.html`, which maps an ID to its page, and its entry in `SCHEMES` of `scripts/check.py` (an element prefix: `ELEMENT_ID` and `ELEMENT_FILES`, the page that defines it; a taxonomy value: `TAXONOMY_PREFIX`).
-
-## Integration tests
-
-Quality > Integration tests holds two `narrative` pages at level `reference`. Their bodies are written by hand; `page.html` generates the rest from the test plan's cases.
-
-| Page | `listing` | Written | Generated under the body |
-|---|---|---|---|
-| `test-plan.md` | `cases` | `## Approach`, `## Environment` | `## Cases`, grouped by command (`version`, `validate`, `run`): each case's name, its ID, Given, When, Then and the requirements it verifies by name, anchored at its ID |
-| `coverage.md` | `coverage` | what `verified` and `implemented` mean; `## What no case reaches` | `## Summary` (verified of all, functional and quality); `## Matrix` (each verified requirement and its cases); `## Requirements no case verifies` |
-
-A case is a table of `[[extra.cases]]` in `test-plan.md`, its `id` and `name` first:
-
-```toml
-[[extra.cases]]
-id = "ITC-006"
-name = "A run of a book writes its report"
-command = "run"                      # version | validate | run | vocabulary
-given = "a book of two feature files, …"
-when = "you run `sauron run` on the book …"
-then = ["it exits non-zero", "…"]    # 1+ lines
-requirements = ["REQ-F-001", "…"]    # defined requirement IDs; may be empty
-```
-
-The cases are the one source of "test case verifies requirement": the Verification section of a `verified` requirement and the Coverage tables are generated from `requirements`. How a case is written is in [CONSTITUTION.md](CONSTITUTION.md#test-cases).
 
 ## Diagrams
 
@@ -204,9 +204,11 @@ The cases are the one source of "test case verifies requirement": the Verificati
 | `c1-context` | Sauron and the people and systems around it | Architecture > System context |
 | `c2-containers` | Sauron and the foreign systems it touches, opened into containers, each in its system's boundary | Containers > Overview |
 | `c2-sauron-cli`, `c2-sauron-plugin`, `c2-vocabulary-page`, `c2-report-directory`, `c2-container-runtime` | one container Sauron owns and what it relates to | the container's page under Containers |
-| `seq-run`, `seq-step`, `state-drain` | a run, a step, drain and cancel | Containers > Sauron CLI |
-| `seq-plugin-call` | a plugin call: launch, settings, configure, a step | Containers > Sauron plugin |
-| `c3-cli-run-pipeline`, `c3-cli-integration`, `c3-plugin-host`, `c3-plugin-sdk` | the components of one package group | its page under Components |
+| `c3-cli-run-pipeline`, `seq-run` | the components of a run and a run end to end | Sauron CLI > Running a book |
+| `c3-cli-integration`, `seq-step` | the components of a step and one step | Sauron CLI > Executing a step |
+| `c3-plugin-host`, `seq-plugin-start` | the components that host plugins; launch, settings, configure and close | Sauron CLI > Hosting plugins |
+| `state-drain` | drain and cancel | Sauron CLI > Drain and cancel |
+| `c3-plugin-sdk`, `seq-plugin-call` | the components of the SDK; one operation, from the matching step to the applied response | Sauron plugin > Serving a plugin call |
 | `concepts` | the concepts the other pages use | Mental model |
 
 `make docs/diagrams` renders every `.puml` except `model.puml` and `style.puml` with `-tsvg -nometadata` into `static/diagrams/`, and the SVGs are committed beside their sources. A page shows a view with the `diagram` component.

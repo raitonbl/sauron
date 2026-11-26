@@ -24,8 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent  # docs/
 KINDS = ("narrative", "requirement", "feature", "view", "adr", "threat", "control")
 AUDIENCES = ("non-technical", "product-manager", "product-owner", "operator", "developer", "plugin-author", "security")
 LEVELS = ("overview", "detail", "reference")
-LISTINGS = ("requirements", "threats", "cases", "coverage")
-COMMANDS = ("version", "validate", "run", "vocabulary")
+LISTINGS = ("requirements", "threats")
 VIEWS = ("c1", "c2", "c3", "sequence", "state", "dfd")
 TOP_KEYS = ("title", "description", "weight", "draft", "sort_by", "template", "slug", "render", "redirect_to", "taxonomies", "extra")
 # the only keys of a section _index.md below the root (R13): a section is structure and renders nothing
@@ -40,6 +39,9 @@ GO_FILE = re.compile(r"\b[A-Za-z0-9_]+\.go\b")
 TEST_FUNCTION = re.compile(r"\bTest[A-Z][A-Za-z0-9_]*")
 MAX_VIEW_ELEMENTS = 13
 
+# the folder is the set of a non-functional requirement: a quality attribute or a constraint
+QUALITY_ATTRIBUTES = "requirements/non-functional/quality-attributes"
+CONSTRAINTS = "requirements/non-functional/constraints"
 # ID scheme -> (kind of the page, directory under content/, digits of the number)
 SCHEMES = {
     "REQ-F": ("requirement", "requirements/functional", 3),
@@ -47,25 +49,25 @@ SCHEMES = {
     "ADR": ("adr", "decisions", 4),
     "THR": ("threat", "security/threats", 3),
     "CTL": ("control", "security/controls", 3),
-    **{f"NFR-{q}": ("requirement", "requirements/quality", 3) for q in ("SEC", "OBS", "REL", "PRF", "PRT", "USE", "MNT", "SUP")},
+    **{f"NFR-{q}": ("requirement", QUALITY_ATTRIBUTES, 3) for q in ("SEC", "OBS", "REL", "PRF", "MNT")},
+    **{f"NFR-{q}": ("requirement", CONSTRAINTS, 3) for q in ("PRT", "SUP")},
 }
 RECORD_ID = re.compile(rf"^({'|'.join(SCHEMES)})-(\d+)$")
+REQUIREMENT_SCHEMES = "|".join(scheme for scheme, (kind, _, _) in SCHEMES.items() if kind == "requirement")
+# <requirement ID>.<n>: group 1 is the requirement's ID, group 2 the number
+CRITERION_ID = re.compile(rf"^((?:{REQUIREMENT_SCHEMES})-\d+)\.(\d+)$")
+CRITERION_KEYS = ("id", "given", "when", "then")
 NAME = r"[a-z0-9]+(?:\.[a-z0-9]+)*"
 ELEMENT_ID = re.compile(rf"^(?:ctx|ctr|cmp\.(?:run|int|host|sdk))\.{NAME}$")
-CASE_ID = re.compile(r"^ITC-(\d+)$")
-CASE_DIGITS = 3
 # the page that defines an element, by the prefix of its ID
 ELEMENT_FILES = {
     "ctx": "architecture/context.md",
     "ctr": "architecture/containers/overview.md",
-    "cmp.run": "architecture/components/cli-run-pipeline.md",
-    "cmp.int": "architecture/components/cli-integration.md",
-    "cmp.host": "architecture/components/plugin-host.md",
-    "cmp.sdk": "architecture/components/plugin-sdk.md",
+    "cmp.run": "architecture/containers/sauron-cli/running-a-book.md",
+    "cmp.int": "architecture/containers/sauron-cli/executing-a-step.md",
+    "cmp.host": "architecture/containers/sauron-cli/hosting-plugins.md",
+    "cmp.sdk": "architecture/containers/sauron-plugin/serving-a-plugin-call.md",
 }
-# the one page that defines the integration test cases (ITC-), in [[extra.cases]]
-CASES_FILE = "quality/integration-tests/test-plan.md"
-CASE_KEYS = ("id", "name", "command", "given", "when", "then", "requirements")
 
 FRONT = re.compile(r"\A\+\+\+\r?\n(.*?)\r?\n\+\+\+[ \t]*(?:\r?\n(.*))?\Z", re.S)
 REF_CALL = re.compile(r"""<ref\s+id\s*=\s*["']([^"']+)["']""")
@@ -118,8 +120,15 @@ class Page:
         kind = self.extra.get("kind")
         return kind if isinstance(kind, str) else ""
 
+    @property
+    def criteria(self) -> list[dict]:
+        criteria = self.extra.get("criteria")
+        return [c for c in criteria if isinstance(c, dict)] if isinstance(criteria, list) else []
+
     def text_fields(self) -> list[str]:
-        return [v for v in (self.fm.get("title"), self.fm.get("description"), self.body) if isinstance(v, str)]
+        """The title, the lead, the body and the sentences of the criteria."""
+        sentences = [c[k] for c in self.criteria for k in CRITERION_KEYS[1:] if isinstance(c.get(k), str)]
+        return [v for v in (self.fm.get("title"), self.fm.get("description"), self.body) if isinstance(v, str)] + sentences
 
 
 @dataclass
@@ -202,22 +211,17 @@ def elements_of(page: Page) -> list[dict]:
     return [e for e in elements if isinstance(e, dict)] if isinstance(elements, list) else []
 
 
-def cases_of(page: Page) -> list[dict]:
-    cases = page.extra.get("cases")
-    return [c for c in cases if isinstance(c, dict)] if isinstance(cases, list) else []
-
-
 def defined_ids(site: Site) -> list[tuple[str, str]]:
-    """Every (ID, file) a page defines: records by extra.id, elements by the view page's tables, test cases by
-    the test plan's [[extra.cases]]."""
+    """Every (ID, file) a page defines: records by extra.id, criteria by [[extra.criteria]], elements by the view
+    page's tables."""
     found = []
     for p in site.pages:
         if p.is_index:
             continue
         if isinstance(p.extra.get("id"), str):
             found.append((p.extra["id"], p.file))
+        found += [(c["id"], p.file) for c in p.criteria if isinstance(c.get("id"), str)]
         found += [(e["id"], p.file) for e in elements_of(p) if isinstance(e.get("id"), str)]
-        found += [(c["id"], p.file) for c in cases_of(p) if isinstance(c.get("id"), str)]
     return found
 
 
@@ -245,6 +249,11 @@ def anything(v: object) -> str | None:
     return None
 
 
+def string_list(v: object) -> str | None:
+    ok = isinstance(v, list) and all(isinstance(i, str) for i in v)
+    return None if ok else "must be a list of criterion IDs"
+
+
 def stride(v: object) -> str | None:
     letters = [v] if isinstance(v, str) else v
     ok = isinstance(letters, list) and letters and all(i in tuple("STRIDE") for i in letters)
@@ -260,11 +269,11 @@ SPECS: dict[str, tuple[dict, dict]] = {
             "id": text,
             "area": text,
             "priority": one_of("must", "should", "could", "unset"),
-            "status": one_of("implemented", "verified"),
+            "criteria": anything,  # R16 owns the criteria
         },
         {},
     ),
-    "feature": ({"id": text}, {}),
+    "feature": ({"id": text}, {"acceptance": string_list}),  # R3 resolves the criteria it lists
     "view": ({"view": one_of(*VIEWS), "diagram": text}, {"elements": anything}),
     "adr": (
         {"id": text},
@@ -360,10 +369,9 @@ def front_matter(site: Site, p: Page) -> Iterator[Finding]:
     required, optional = SPECS[kind]
     allowed = {"kind", "audience", "level", *required, *optional}
     if kind == "narrative":
-        allowed.update(("listing", "cases"))
+        allowed.add("listing")
         if "listing" in extra and extra["listing"] not in LISTINGS:
             yield f, f"listing must be one of {', '.join(LISTINGS)}"
-        yield from case_keys(p)
     for key in extra:
         if key not in allowed:
             yield f, f"unknown extra key '{key}' for kind {kind}"
@@ -430,29 +438,17 @@ def view_elements(site: Site, p: Page) -> Iterator[Finding]:
             yield p.file, f"element {label}: page {e['page']} is not a view page under content/"
 
 
-def case_keys(p: Page) -> Iterator[Finding]:
-    cases = p.extra.get("cases")
-    if cases is None:
-        return
-    if not (isinstance(cases, list) and all(isinstance(c, dict) for c in cases)):
-        yield p.file, "extra.cases must be an array of tables"
-        return
-    for c in cases:
-        for key in c:
-            if key not in CASE_KEYS:
-                yield p.file, f"case {c.get('id', '?')}: unknown key '{key}'"
-
-
 # --- R2: IDs -----------------------------------------------------------------------------------
 
 
 def expected_file(element_id: str) -> tuple[str, str] | None:
-    """The (kind, file under content/) that must define a well-formed ID, or None."""
+    """The (kind, file under content/) that must define a well-formed ID, or None. A criterion is defined by its
+    requirement's page."""
+    if match := CRITERION_ID.match(element_id):
+        return expected_file(match.group(1))
     if match := RECORD_ID.match(element_id):
         kind, directory, _ = SCHEMES[match.group(1)]
         return kind, f"{directory}/{element_id.lower()}.md"
-    if CASE_ID.match(element_id):
-        return "narrative", CASES_FILE
     if ELEMENT_ID.match(element_id):
         parts = element_id.split(".")
         return "view", ELEMENT_FILES[".".join(parts[:2] if parts[0] == "cmp" else parts[:1])]
@@ -460,8 +456,8 @@ def expected_file(element_id: str) -> tuple[str, str] | None:
 
 
 def r2(site: Site) -> Iterator[Finding]:
-    """IDs (test cases included) are unique, well-formed and defined where their scheme says. A gap in the numbers is allowed: a
-    removed record leaves one, and an ID is never reused."""
+    """IDs (criteria included) are unique, well-formed and defined where their scheme says. A gap in the numbers is
+    allowed: a removed record or criterion leaves one, and an ID is never reused."""
     pages = {p.file: p for p in site.pages}
     seen: dict[str, str] = {}
     for element_id, file in defined_ids(site):
@@ -478,12 +474,11 @@ def r2(site: Site) -> Iterator[Finding]:
             yield file, f"{element_id} belongs to a {kind} page"
         if file != f"content/{path}":
             yield file, f"{element_id} must be defined in content/{path}"
-        if match := RECORD_ID.match(element_id):
+        record = criterion.group(1) if (criterion := CRITERION_ID.match(element_id)) else element_id
+        if match := RECORD_ID.match(record):
             scheme, number = match.groups()
             if len(number) != SCHEMES[scheme][2]:
                 yield file, f"{element_id} needs a {SCHEMES[scheme][2]}-digit number"
-        elif (match := CASE_ID.match(element_id)) and len(match.group(1)) != CASE_DIGITS:
-            yield file, f"{element_id} needs a {CASE_DIGITS}-digit number"
 
 
 # --- R3: references ----------------------------------------------------------------------------
@@ -492,20 +487,37 @@ TAXONOMY_PREFIX = {"requirements": ("REQ-F-", "NFR-"), "threats": ("THR-",), "el
 
 
 def r3(site: Site) -> Iterator[Finding]:
+    """Every ID a page names is defined. The requirements taxonomy takes requirement IDs, never a criterion's; a
+    feature's acceptance lists criteria of the requirements it lists."""
     known = {i for i, _ in defined_ids(site)}
     for p in site.pages:
         for name, values in p.taxonomies.items():
             for value in as_list(values):
                 if name in TAXONOMY_PREFIX and not value.startswith(TAXONOMY_PREFIX[name]):
                     yield p.file, f"taxonomy '{name}': {value} is not a {name} ID"
+                elif name == "requirements" and CRITERION_ID.match(value):
+                    yield p.file, f"taxonomy '{name}': {value} is a criterion, not a requirement ID"
                 elif value not in known:
                     yield p.file, f"taxonomy '{name}': {value} is not defined by any page"
+        if p.kind == "feature":
+            yield from acceptance(p, known)
         for value in as_list(p.extra.get("supersedes")):
             if value not in known:
                 yield p.file, f"supersedes: {value} is not defined by any page"
         for value in REF_CALL.findall(p.body):
             if value not in known:
                 yield p.file, f"<ref id=\"{value}\" />: no page defines {value}"
+
+
+def acceptance(p: Page, known: set[str]) -> Iterator[Finding]:
+    listed = set(as_list(p.taxonomies.get("requirements")))
+    for value in as_list(p.extra.get("acceptance")):
+        if not (match := CRITERION_ID.match(value)):
+            yield p.file, f"acceptance: {value} is not a criterion ID"
+        elif value not in known:
+            yield p.file, f"acceptance: {value} is not defined by any page"
+        elif match.group(1) not in listed:
+            yield p.file, f"acceptance: {value} is a criterion of {match.group(1)}, which this feature does not list"
 
 
 # --- R4: requirements are delivered (only under --complete: features arrive after the requirements) ---
@@ -808,6 +820,8 @@ def r12(site: Site) -> Iterator[Finding]:
 
 
 def r13(site: Site) -> Iterator[Finding]:
+    """Every section is ordinary, the two that share their URL with a container page included; K17b holds that exception
+    to those two."""
     for p in site.pages:
         if not p.is_section or p.error:
             continue
@@ -857,10 +871,10 @@ def r14(site: Site) -> Iterator[Finding]:
 
 
 def prose_strings(p: Page) -> Iterator[str]:
-    """The text a reader sees: title, description, body and the front matter strings that are text (not paths or cases)."""
+    """The text a reader sees: title, description, body and the front matter strings that are text (not paths)."""
     yield from (v for v in (p.fm.get("title"), p.fm.get("description"), p.body) if isinstance(v, str))
     for key, value in p.extra.items():
-        if key not in ("cases", "rules", "elements"):
+        if key not in ("rules", "elements"):
             yield from front_matter_strings(value)
     for e in elements_of(p):
         for key, value in e.items():
@@ -885,45 +899,43 @@ def r15(site: Site) -> Iterator[Finding]:
                 break
 
 
-# --- R16: integration test cases (S4) ----------------------------------------------------------
+# --- R16: acceptance criteria (S4) -------------------------------------------------------------
 
 
 def r16(site: Site) -> Iterator[Finding]:
-    """Each case is complete and lists defined requirements; a requirement is verified exactly when a case lists it."""
-    requirements = {
-        p.extra["id"]: p for p in site.by_kind("requirement") if isinstance(p.extra.get("id"), str)
-    }
-    listed: set[str] = set()
-    for p in site.pages:
-        for case in cases_of(p):
-            label = case.get("id", "?")
-            if list(case)[:2] != ["id", "name"]:
-                yield p.file, f"case {label}: 'id' and 'name' are its first two keys"
-            for key in ("id", "name", "given", "when"):
-                if text(case.get(key)):
-                    yield p.file, f"case {label}: '{key}' must be a non-empty string"
-            if case.get("command") not in COMMANDS:
-                yield p.file, f"case {label}: command must be one of {', '.join(COMMANDS)}"
-            then = case.get("then")
-            if not (isinstance(then, list) and then and all(isinstance(t, str) and t.strip() for t in then)):
-                yield p.file, f"case {label}: 'then' must be a list of 1+ non-empty lines"
-            ids = case.get("requirements")
-            if not (isinstance(ids, list) and all(isinstance(i, str) for i in ids)):
-                yield p.file, f"case {label}: 'requirements' must be a list of requirement IDs (empty if none)"
-                ids = []
-            for req_id in ids:
-                listed.add(req_id)
-                if req_id not in requirements:
-                    yield p.file, f"case {label}: {req_id} is not a requirement"
-                elif requirements[req_id].extra.get("status") != "verified":
-                    yield p.file, f"case {label}: {req_id} is listed by a case, so it is verified, not {requirements[req_id].extra.get('status')}"
-            for chunk in front_matter_strings(case):
-                if match := GO_FILE.search(chunk) or TEST_FUNCTION.search(chunk):
-                    yield p.file, f"case {label}: '{match.group(0)}' names code: a case names no file or function"
-                    break
-    for req_id, p in sorted(requirements.items()):
-        if p.extra.get("status") == "verified" and req_id not in listed:
-            yield p.file, f"{req_id} is verified but no integration test case lists it"
+    """A requirement has 1+ [[extra.criteria]] tables with exactly id, given, when and then, id first, each a non-empty
+    string; each id is the requirement's ID and a number, above the previous criterion's (a gap is allowed)."""
+    for p in site.by_kind("requirement"):
+        requirement = p.extra.get("id")
+        if not isinstance(requirement, str):
+            continue  # R1 reports it
+        criteria = p.extra.get("criteria")
+        if not isinstance(criteria, list) or not criteria:
+            yield p.file, "needs 1+ [[extra.criteria]] tables"
+            continue
+        if not all(isinstance(c, dict) for c in criteria):
+            yield p.file, "extra.criteria must be an array of tables"
+            continue
+        previous = 0
+        for position, criterion in enumerate(criteria, start=1):
+            label = criterion.get("id") if isinstance(criterion.get("id"), str) and criterion["id"].strip() else f"#{position}"
+            if list(criterion)[:1] != ["id"] and "id" in criterion:
+                yield p.file, f"criterion {label}: 'id' is its first key"
+            for key in criterion:
+                if key not in CRITERION_KEYS:
+                    yield p.file, f"criterion {label}: unknown key '{key}'"
+            for key in CRITERION_KEYS:
+                if text(criterion.get(key)):
+                    yield p.file, f"criterion {label}: '{key}' must be a non-empty string"
+            if not isinstance(criterion.get("id"), str):
+                continue
+            number = criterion["id"].removeprefix(f"{requirement}.")
+            if not re.fullmatch(r"[1-9]\d*", number) or criterion["id"] != f"{requirement}.{number}":
+                yield p.file, f"criterion {label}: id must be {requirement}.<n>, n a number from 1"
+            elif int(number) <= previous:
+                yield p.file, f"criterion {label}: its number must be above the previous criterion's"
+            else:
+                previous = int(number)
 
 
 # --- R17: the shape of a view page (S6) ---------------------------------------------------------

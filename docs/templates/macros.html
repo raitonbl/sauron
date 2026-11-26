@@ -1,27 +1,28 @@
-{# The content file that defines an ID: a record's own page, the view page that defines an element, or the
-   test plan that defines a test case. #}
+{# The content file that defines an ID: a record's own page, or the view page that defines an element. A
+   criterion's ID is its requirement's ID and ".<n>", so it gives the requirement's file. #}
 {% component path(id) -%}
 {%- set lid = id | lower -%}
+{%- if id is starting_with(pat="REQ-F-") or id is starting_with(pat="NFR-") -%}{% set lid = lid | split(pat=".") | first %}{% endif -%}
 {%- if id is starting_with(pat="REQ-F-") -%}requirements/functional/{{ lid }}.md
-{%- elif id is starting_with(pat="NFR-") -%}requirements/quality/{{ lid }}.md
+{%- elif id is starting_with(pat="NFR-PRT-") or id is starting_with(pat="NFR-SUP-") -%}requirements/non-functional/constraints/{{ lid }}.md
+{%- elif id is starting_with(pat="NFR-") -%}requirements/non-functional/quality-attributes/{{ lid }}.md
 {%- elif id is starting_with(pat="FEAT-") -%}features/{{ lid }}.md
 {%- elif id is starting_with(pat="ADR-") -%}decisions/{{ lid }}.md
 {%- elif id is starting_with(pat="THR-") -%}security/threats/{{ lid }}.md
 {%- elif id is starting_with(pat="CTL-") -%}security/controls/{{ lid }}.md
-{%- elif id is starting_with(pat="ITC-") -%}quality/integration-tests/test-plan.md
 {%- elif id is starting_with(pat="ctx.") -%}architecture/context.md
 {%- elif id is starting_with(pat="ctr.") -%}architecture/containers/overview.md
-{%- elif id is starting_with(pat="cmp.run.") -%}architecture/components/cli-run-pipeline.md
-{%- elif id is starting_with(pat="cmp.int.") -%}architecture/components/cli-integration.md
-{%- elif id is starting_with(pat="cmp.host.") -%}architecture/components/plugin-host.md
-{%- elif id is starting_with(pat="cmp.sdk.") -%}architecture/components/plugin-sdk.md
+{%- elif id is starting_with(pat="cmp.run.") -%}architecture/containers/sauron-cli/running-a-book.md
+{%- elif id is starting_with(pat="cmp.int.") -%}architecture/containers/sauron-cli/executing-a-step.md
+{%- elif id is starting_with(pat="cmp.host.") -%}architecture/containers/sauron-cli/hosting-plugins.md
+{%- elif id is starting_with(pat="cmp.sdk.") -%}architecture/containers/sauron-plugin/serving-a-plugin-call.md
 {%- else -%}{{ throw(message="unknown ID " ~ id) }}
 {%- endif -%}
 {%- endcomponent path %}
 
-{# A link that shows a name, never the ID: a record's title, a test case's name at its anchor on the test
-   plan, an element's name at its own page or at its row of the defining view. An ID nothing defines fails
-   the build. #}
+{# A link that shows a name, never the ID: a record's title; a criterion as "<requirement title>, criterion <n>"
+   at its anchor on the requirement's page; an element's name at its own page or at its row of the defining
+   view. An ID nothing defines fails the build. #}
 {% component link(id) -%}
 {%- set p = <path id={id} /> -%}
 {%- set target = get_page(path=p) -%}
@@ -34,10 +35,10 @@
 {%- else -%}
 <a class="ref" href="{{ target.permalink | safe }}#{{ id }}">{{ found[0].name }}</a>
 {%- endif -%}
-{%- elif id is starting_with(pat="ITC-") -%}
-{%- set found = [c for c in target.extra.cases | default(value=[]) if c.id == id] -%}
-{%- if not found %}{{ throw(message="test case " ~ id ~ " is not defined in " ~ p) }}{% endif -%}
-<a class="ref" href="{{ target.permalink | safe }}#{{ id }}">{{ found[0].name }}</a>
+{%- elif "." in id -%}
+{%- set found = [c for c in target.extra.criteria | default(value=[]) if c.id == id] -%}
+{%- if not found %}{{ throw(message="criterion " ~ id ~ " is not defined in " ~ p) }}{% endif -%}
+<a class="ref" href="{{ target.permalink | safe }}#{{ id }}">{{ target.title }}, criterion {{ id | split(pat=".") | last }}</a>
 {%- else -%}
 <a class="ref" href="{{ target.permalink | safe }}">{{ target.title }}</a>
 {%- endif -%}
@@ -50,7 +51,7 @@
 {% component chips(extra) -%}
 <p class="chips">
 {%- if extra.id %}<span class="chip chip--id">{{ extra.id }}</span>{% endif -%}
-{%- if extra.status %}{{ <badge status={extra.status} /> }}{% endif -%}
+{%- if extra.status and extra.kind | default(value="") != "requirement" %}{{ <badge status={extra.status} /> }}{% endif -%}
 {%- if extra.level %}<span class="chip chip--level">{{ extra.level | capitalize }}</span>{% endif -%}
 {%- for a in extra.audience | default(value=[]) %}<span class="chip chip--audience">{{ a | replace(from="-", to=" ") }}</span>{% endfor -%}
 </p>
@@ -144,127 +145,95 @@
 {%- endif -%}
 {%- endcomponent elements %}
 
-{# The table a catalogue page shows under its body, by its extra.listing: every requirement, functional and
-   quality, or every threat. Likelihood and impact are columns only once a threat is rated. #}
+{# A Given, When, Then sentence of a criterion, as the worksheet writes it. #}
+{% component sentence(c) -%}
+Given {{ c.given | markdown(inline=true) | safe }}, when {{ c.when | markdown(inline=true) | safe }}, then {{ c.then | markdown(inline=true) | safe }}.
+{%- endcomponent sentence %}
+
+{# A requirement's acceptance criteria, from its [[extra.criteria]]: each under an anchor of its ID, which its chip
+   shows. Nothing follows a criterion. #}
+{% component criteria(page) -%}
+{%- if page.extra.kind | default(value="") == "requirement" and page.extra.criteria | default(value=[]) -%}
+<h2 id="acceptance">Acceptance criteria</h2>
+{%- for c in page.extra.criteria -%}
+<section class="criterion" id="{{ c.id }}">
+<p class="chips"><span class="chip chip--id">{{ c.id }}</span></p>
+<dl class="criterion__steps">
+<dt>Given</dt><dd>{{ c.given | markdown(inline=true) | safe }}</dd>
+<dt>When</dt><dd>{{ c.when | markdown(inline=true) | safe }}</dd>
+<dt>Then</dt><dd>{{ c.then | markdown(inline=true) | safe }}</dd>
+</dl>
+</section>
+{%- endfor -%}
+{%- endif -%}
+{%- endcomponent criteria %}
+
+{# A feature's Acceptance, from its extra.acceptance: each criterion it lists, as its sentence and its link. #}
+{% component acceptance(page) -%}
+{%- if page.extra.kind | default(value="") == "feature" and page.extra.acceptance | default(value=[]) -%}
+<h2 id="acceptance">Acceptance</h2>
+<ul class="acceptance">
+{%- for id in page.extra.acceptance -%}
+{%- set p = <path id={id} /> -%}
+{%- set target = get_page(path=p) -%}
+{%- set found = [c for c in target.extra.criteria | default(value=[]) if c.id == id] -%}
+{%- if not found %}{{ throw(message="criterion " ~ id ~ " is not defined in " ~ p) }}{% endif -%}
+<li>{{ <sentence c={found[0]} /> }} <span class="acceptance__source">({{ <link id={id} /> }})</span></li>
+{%- endfor -%}
+</ul>
+{%- endif -%}
+{%- endcomponent acceptance %}
+
+{# The table a catalogue page shows under its body, by its extra.listing: every requirement, under a group row
+   per set (functional, then the non-functional quality attributes and constraints), or every threat.
+   Likelihood and impact are columns only once a threat is rated. #}
 {% component records(listing) -%}
 {%- if listing == "requirements" -%}
-{%- set functional = get_section(path="requirements/functional/_index.md") -%}
-{%- set quality = get_section(path="requirements/quality/_index.md") -%}
-{%- set rows = [...functional.pages, ...quality.pages] -%}
+{%- set groups = [
+    ["Functional", "requirements/functional/_index.md"],
+    ["Non-functional: quality attributes", "requirements/non-functional/quality-attributes/_index.md"],
+    ["Non-functional: constraints", "requirements/non-functional/constraints/_index.md"],
+] -%}
+<div class="table-scroll">
+<table class="records">
+<thead><tr><th>ID</th><th>Title</th><th>Area</th><th>Priority</th><th>Delivered by</th></tr></thead>
+{%- for g in groups -%}
+{%- set section = get_section(path=g[1]) -%}
+<tbody>
+<tr class="records__group"><th colspan="5" scope="rowgroup">{{ g[0] }}</th></tr>
+{%- for p in section.pages -%}
+{%- set e = p.extra -%}
+{%- set term = get_taxonomy_term(kind="requirements", term=e.id | default(value=""), required=false) -%}
+<tr><td><code>{{ e.id | default(value="") }}</code></td><td><a href="{{ p.permalink | safe }}">{{ p.title }}</a></td>
+<td>{{ e.area | default(value="") }}</td><td>{{ e.priority | default(value="") }}</td>
+<td>{% if term %}{% for f in [t for t in term.pages if t.extra.kind == "feature"] | sort(attribute="extra.id") %}<a href="{{ f.permalink | safe }}">{{ f.title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</td>
+</tr>
+{%- endfor -%}
+</tbody>
+{%- endfor -%}
+</table>
+</div>
 {%- elif listing == "threats" -%}
 {%- set threats = get_section(path="security/threats/_index.md") -%}
 {%- set rows = threats.pages -%}
-{%- else -%}{{ throw(message="records: unknown listing " ~ listing) }}
-{%- endif -%}
 {%- set rated = [r for r in rows if r.extra.likelihood | default(value="") or r.extra.impact | default(value="")] -%}
 {%- if rows -%}
 <div class="table-scroll">
 <table class="records">
-<thead><tr><th>ID</th><th>Title</th>
-{%- if listing == "requirements" %}<th>Area</th><th>Priority</th><th>Status</th><th>Delivered by</th>
-{%- else %}<th>Boundary</th><th>STRIDE</th>{% if rated %}<th>Likelihood</th><th>Impact</th>{% endif %}<th>Status</th>
-{%- endif %}</tr></thead>
+<thead><tr><th>ID</th><th>Title</th><th>Boundary</th><th>STRIDE</th>{% if rated %}<th>Likelihood</th><th>Impact</th>{% endif %}<th>Status</th></tr></thead>
 <tbody>
 {%- for p in rows -%}
 {%- set e = p.extra -%}
 <tr><td><code>{{ e.id | default(value="") }}</code></td><td><a href="{{ p.permalink | safe }}">{{ p.title }}</a></td>
-{%- if listing == "requirements" -%}
-{%- set term = get_taxonomy_term(kind="requirements", term=e.id | default(value=""), required=false) -%}
-<td>{{ e.area | default(value="") }}</td><td>{{ e.priority | default(value="") }}</td><td>{{ <badge status={e.status | default(value="")} /> }}</td>
-<td>{% if term %}{% for f in [t for t in term.pages if t.extra.kind == "feature"] | sort(attribute="extra.id") %}<a href="{{ f.permalink | safe }}">{{ f.title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</td>
-{%- else -%}
 <td>{{ e.boundary | default(value="") }}</td><td>{{ e.stride | default(value="") }}</td>
 {%- if rated %}<td>{{ e.likelihood | default(value="") }}</td><td>{{ e.impact | default(value="") }}</td>{% endif -%}
 <td>{{ <badge status={e.status | default(value="")} /> }}</td>
-{%- endif -%}
 </tr>
 {%- endfor -%}
 </tbody>
 </table>
 </div>
 {%- endif -%}
+{%- else -%}{{ throw(message="records: unknown listing " ~ listing) }}
+{%- endif -%}
 {%- endcomponent records %}
-
-{# A verified requirement's Verification section, from the cases that list it: the test plan writes the link. #}
-{% component verification(page) -%}
-{%- if page.extra.kind | default(value="") == "requirement" and page.extra.status | default(value="") == "verified" -%}
-{%- set plan = get_page(path="quality/integration-tests/test-plan.md") -%}
-{%- set by = [c for c in plan.extra.cases | default(value=[]) if page.extra.id in c.requirements | default(value=[])] -%}
-{%- if by -%}
-<h2 id="verification">Verification</h2>
-<p>Checked by the integration test cases:</p>
-<ul>{% for c in by %}<li><a class="ref" href="{{ plan.permalink | safe }}#{{ c.id }}">{{ c.name }}</a></li>{% endfor %}</ul>
-{%- endif -%}
-{%- endif -%}
-{%- endcomponent verification %}
-
-{# The test plan's cases, grouped by the command they run; each under an anchor of its ID. #}
-{% component cases(page) -%}
-{%- set all = page.extra.cases | default(value=[]) -%}
-{%- if all -%}
-<h2 id="cases">Cases</h2>
-{%- for command in ["version", "validate", "run", "vocabulary"] -%}
-{%- set group = [c for c in all if c.command == command] -%}
-{%- if group -%}
-<h3 id="cases-{{ command }}"><code>sauron {{ command }}</code></h3>
-{%- for c in group -%}
-<section class="case" id="{{ c.id }}">
-<h4 class="case__name">{{ c.name }} <span class="chip chip--id">{{ c.id }}</span></h4>
-<dl class="case__steps">
-<dt>Given</dt><dd>{{ c.given | markdown(inline=true) | safe }}</dd>
-<dt>When</dt><dd>{{ c.when | markdown(inline=true) | safe }}</dd>
-<dt>Then</dt><dd><ul>{% for line in c.then %}<li>{{ line | markdown(inline=true) | safe }}</li>{% endfor %}</ul></dd>
-<dt>Verifies</dt><dd>{% if c.requirements | default(value=[]) %}<ul>{% for id in c.requirements %}<li>{{ <link id={id} /> }}</li>{% endfor %}</ul>{% else %}No requirement{% endif %}</dd>
-</dl>
-</section>
-{%- endfor -%}
-{%- endif -%}
-{%- endfor -%}
-{%- endif -%}
-{%- endcomponent cases %}
-
-{# The coverage of the requirements by the test cases: the counts, the matrix of the verified ones and the
-   list of those no case verifies. #}
-{% component coverage() -%}
-{%- set plan = get_page(path="quality/integration-tests/test-plan.md") -%}
-{%- set cases = plan.extra.cases | default(value=[]) -%}
-{%- set fs = get_section(path="requirements/functional/_index.md") -%}
-{%- set qs = get_section(path="requirements/quality/_index.md") -%}
-{%- set functional = fs.pages | sort(attribute="extra.id") -%}
-{%- set quality = qs.pages | sort(attribute="extra.id") -%}
-{%- set vf = [r for r in functional if r.extra.status == "verified"] -%}
-{%- set vq = [r for r in quality if r.extra.status == "verified"] -%}
-<h2 id="summary">Summary</h2>
-<div class="table-scroll">
-<table class="coverage">
-<thead><tr><th>Requirements</th><th>Verified</th><th>Of</th></tr></thead>
-<tbody>
-<tr><td>Functional</td><td>{{ vf | length }}</td><td>{{ functional | length }}</td></tr>
-<tr><td>Quality</td><td>{{ vq | length }}</td><td>{{ quality | length }}</td></tr>
-<tr><td>All</td><td>{{ (vf | length) + (vq | length) }}</td><td>{{ (functional | length) + (quality | length) }}</td></tr>
-</tbody>
-</table>
-</div>
-<h2 id="matrix">Matrix</h2>
-<div class="table-scroll">
-<table class="coverage">
-<thead><tr><th>Requirement</th><th>Checked by</th></tr></thead>
-<tbody>
-{%- for r in [...vf, ...vq] -%}
-{%- set by = [c for c in cases if r.extra.id in c.requirements | default(value=[])] -%}
-<tr><td><a class="ref" href="{{ r.permalink | safe }}">{{ r.title }}</a></td>
-<td>{% for c in by %}<a class="ref" href="{{ plan.permalink | safe }}#{{ c.id }}">{{ c.name }}</a>{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>
-{%- endfor -%}
-</tbody>
-</table>
-</div>
-<h2 id="requirements-no-case-verifies">Requirements no case verifies</h2>
-{%- for label in ["Functional", "Quality"] -%}
-{%- if label == "Functional" %}{% set rows = functional %}{% else %}{% set rows = quality %}{% endif -%}
-{%- set open = [r for r in rows if r.extra.status != "verified"] -%}
-<details class="coverage__gaps">
-<summary>{{ label }}: {{ open | length }}</summary>
-<ul>{% for r in open %}<li><a class="ref" href="{{ r.permalink | safe }}">{{ r.title }}</a></li>{% endfor %}</ul>
-</details>
-{%- endfor -%}
-{%- endcomponent coverage %}

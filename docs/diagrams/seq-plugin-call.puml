@@ -3,46 +3,49 @@
 !include style.puml
 !include model.puml
 
-title A plugin call
+title Serving a plugin call
 
 Container_Boundary(cli, "Sauron CLI")
-$cmp_int_catalog()
 $cmp_int_runtime()
 $cmp_host_registry()
-$cmp_host_launcher()
 $cmp_host_client()
 $cmp_host_relay()
 Boundary_End()
 Container_Boundary(plugin, "Sauron plugin")
 $cmp_sdk_extension()
+$cmp_sdk_wire()
+$cmp_sdk_step()
 $cmp_sdk_relay()
 Boundary_End()
 
-== the application starts: 1 launch, every command ==
-Rel(cmp_host_registry, cmp_host_launcher, "launch the plugin, one task of the pool per plugin")
-Rel(cmp_host_launcher, cmp_sdk_extension, "start the binary with none of Sauron's environment; handshake at protocol version 5", "go-plugin")
-Rel(cmp_host_registry, cmp_host_client, "Capabilities")
-Rel(cmp_host_client, cmp_sdk_extension, "Capabilities: answered from the Factory, with no settings", "gRPC")
-Rel(cmp_sdk_extension, cmp_host_client, "the sentences and the settings schema")
-Rel(cmp_host_client, cmp_host_registry, "the sentences and the decoded schema; a schema the host refuses fails the launch")
-== 2 settings: validate and run, never vocabulary, once every plugin launched ==
-Rel(cmp_host_registry, cmp_host_registry, "match every SAURON_PLUGIN_* variable to an attribute; check each plugin's settings against its schema; lay the variables' values over them; check the required attributes; add every sensitive value to the secret mask")
-== 3 configure: run only ==
-Rel(cmp_host_registry, cmp_host_client, "Configure with the plugin's resolved settings")
-Rel(cmp_host_client, cmp_host_relay, "serve the OTLP TraceService on a broker ID")
-Rel(cmp_host_client, cmp_sdk_extension, "Configure: the settings and the trace broker ID", "gRPC")
-Rel(cmp_sdk_extension, cmp_sdk_relay, "dial the broker ID; install the relay")
-Rel(cmp_sdk_extension, cmp_sdk_extension, "build the Extension with the Factory's New and the settings")
-Rel(cmp_sdk_extension, cmp_host_client, "settings it rejects, as diagnostics, or none")
-== the catalog reads its sources ==
-Rel(cmp_int_catalog, cmp_host_registry, "Definitions: each sentence declared against the run's types")
-== a step that a plugin's sentence matches ==
-Rel(cmp_int_runtime, cmp_host_registry, "invoke the sentence with the filled values")
-Rel(cmp_host_registry, cmp_host_client, "Execute: the operation, the values, the State's snapshot, the files and their folder, the GitRef and the Workflow")
-Rel(cmp_host_client, cmp_sdk_extension, "the operation's full gRPC path", "gRPC")
-Rel(cmp_sdk_relay, cmp_host_relay, "each span as it ends", "OTLP")
-Rel(cmp_sdk_extension, cmp_host_client, "Response: changes, file changes, Error")
-Rel(cmp_host_registry, cmp_int_runtime, "apply the changes, then the file changes, to the State; then Error fails the step")
-== the application stops ==
-Rel(cmp_host_registry, cmp_host_client, "close the plugin")
+Rel(cmp_int_runtime, cmp_host_registry, "invoke the plugin's sentence with the filled values")
+Rel(cmp_host_registry, cmp_host_client, "Execute: the operation, the values, the State's snapshot, its files and their folder, the GitRef and the Workflow when recorded")
+Rel(cmp_host_client, cmp_sdk_extension, "the encoded OperationRequest, to the operation's full gRPC path, carrying Sauron's trace", "gRPC")
+alt Configure has not succeeded
+  Rel(cmp_sdk_extension, cmp_host_client, "FAILED_PRECONDITION")
+else configured
+  Rel(cmp_sdk_extension, cmp_sdk_wire, "decode the request: the values, the files and their folder, the GitRef, the Workflow, the sentence's values")
+  opt the operation takes the sentence's values as parameters
+    Rel(cmp_sdk_extension, cmp_sdk_step, "convert each value to its parameter's type")
+  end
+  Rel(cmp_sdk_extension, cmp_sdk_extension, "call the operation on the Extension that Configure built")
+  opt Sauron sent a trace broker ID
+    Rel(cmp_sdk_relay, cmp_host_relay, "each span as it ends", "OTLP")
+    Rel(cmp_host_relay, cmp_host_relay, "end each span on Sauron's span processors")
+  end
+  alt a value does not convert, or the operation returns an error
+    Rel(cmp_sdk_extension, cmp_host_client, "an error status")
+  else the operation returns its Response
+    Rel(cmp_sdk_extension, cmp_sdk_wire, "encode the response: the changes made through the values, then the Response's; the file changes in the same order; the Error as text")
+    Rel(cmp_sdk_extension, cmp_host_client, "OperationResponse: changes, file changes, error")
+  end
+end
+alt an error status
+  Rel(cmp_host_client, cmp_host_registry, "the error")
+  Rel(cmp_host_registry, cmp_int_runtime, "the error fails the step; nothing is applied")
+else an OperationResponse
+  Rel(cmp_host_client, cmp_host_registry, "the decoded Response")
+  Rel(cmp_host_registry, cmp_int_runtime, "set or unset each value on the State, in order, then each file")
+  Rel(cmp_host_registry, cmp_int_runtime, "the Response's error, which fails the step, or none")
+end
 @enduml

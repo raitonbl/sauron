@@ -10,16 +10,15 @@
     <header class="article__header article__header--docs">
         <h1 id="article-title">{{ page.title }}</h1>
         {{ <chips extra={page.extra} /> }}
-        {% if page.description %}<p class="article__description">{{ page.description }}</p>{% endif %}
+        {% if page.description %}<p class="article__description">{{ page.description | markdown(inline=true) | safe }}</p>{% endif %}
     </header>
     {{ <related page={page} repository={config.extra.github} /> }}
     <div class="article__content">
         {{ page.content | safe }}
-        {{ <verification page={page} /> }}
+        {{ <criteria page={page} /> }}
+        {{ <acceptance page={page} /> }}
         {% if page.extra.kind | default(value="") == "view" %}{{ <elements page={page} repository={config.extra.github} /> }}{% endif %}
-        {% if listing == "cases" %}{{ <cases page={page} /> }}
-        {% elif listing == "coverage" %}{{ <coverage /> }}
-        {% elif listing %}{{ <records listing={listing} /> }}{% endif %}
+        {% if listing %}{{ <records listing={listing} /> }}{% endif %}
     </div>
     <footer class="doc__footer">Sauron {{ config.extra.product_version }}</footer>
 </article>

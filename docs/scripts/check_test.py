@@ -49,11 +49,24 @@ ELEMENTS = (
     '[[extra.elements]]\nid = "ctx.sauron"\nname = "Sauron"\ntype = "System"\nrole = "Tests"\n'
     'details = "Go, one binary."\nsource = "README.md#some-heading"\n'
 )
-CASE = (
-    '[[extra.cases]]\nid = "ITC-001"\nname = "The version line"\ncommand = "version"\ngiven = "the built binary"\n'
-    'when = "you run `sauron version`"\nthen = ["it exits zero", "it prints one line"]\nrequirements = ["NFR-SEC-001"]\n'
-)
-TEST_PLAN = "content/quality/integration-tests/test-plan.md"
+NON_FUNCTIONAL = "content/requirements/non-functional"
+QUALITY_ATTRIBUTES = f"{NON_FUNCTIONAL}/quality-attributes"
+CONSTRAINTS = f"{NON_FUNCTIONAL}/constraints"
+CLI_WORKFLOWS = "content/architecture/containers/sauron-cli"
+
+
+def criteria(requirement: str, *numbers: int) -> str:
+    return "".join(
+        f'[[extra.criteria]]\nid = "{requirement}.{n}"\ngiven = "a feature file whose scenario passes"\n'
+        'when = "`sauron run` ends"\nthen = "it exits zero"\n'
+        for n in numbers
+    )
+
+
+def requirement(rid: str, area: str, *numbers: int) -> str:
+    return record("requirement", f'id = "{rid}"\narea = "{area}"\npriority = "unset"\n{criteria(rid, *numbers)}')
+
+ALL_REQUIREMENTS = '["REQ-F-001", "NFR-SEC-001", "NFR-PRT-001"]'
 
 # A tree that passes every rule, including R4 of --complete.
 VALID = {
@@ -66,22 +79,22 @@ VALID = {
     "content/requirements/_index.md": section("Requirements", "requirements/catalogue/"),
     "content/requirements/catalogue.md": narrative(extra='listing = "requirements"'),
     "content/requirements/functional/_index.md": section("Functional", "requirements/functional/req-f-001/"),
-    "content/requirements/quality/_index.md": section("Quality", "requirements/quality/nfr-sec-001/"),
+    f"{NON_FUNCTIONAL}/_index.md": section("Non-functional", "requirements/non-functional/quality-attributes/nfr-sec-001/"),
+    f"{QUALITY_ATTRIBUTES}/_index.md": section("Quality attributes", "requirements/non-functional/quality-attributes/nfr-sec-001/"),
+    f"{CONSTRAINTS}/_index.md": section("Constraints", "requirements/non-functional/constraints/nfr-prt-001/"),
     "content/use/_index.md": section("Use", "use/vocabulary/"),
     "content/use/vocabulary.md": narrative(body=PROSE + "[The page](../../vocabulary/gitlab-ci/), [a view](../../diagrams/c1-context.svg).\n"),
     "static/diagrams/c1-context.svg": "<svg/>\n",
     "content/requirements/functional/req-f-001.md": record(
-        "requirement", 'id = "REQ-F-001"\narea = "report"\npriority = "must"\nstatus = "implemented"'
+        "requirement", 'id = "REQ-F-001"\narea = "report"\npriority = "must"\n' + criteria("REQ-F-001", 1, 2)
     ),
-    "content/requirements/quality/nfr-sec-001.md": record(
-        "requirement",
-        'id = "NFR-SEC-001"\narea = "secrets"\npriority = "unset"\nstatus = "verified"',
-    ),
+    f"{QUALITY_ATTRIBUTES}/nfr-sec-001.md": requirement("NFR-SEC-001", "secrets", 1),
+    f"{CONSTRAINTS}/nfr-prt-001.md": requirement("NFR-PRT-001", "platforms", 1),
     "content/features/_index.md": section("Features", "features/run/"),
     "content/features/feat-01.md": record(
         "feature",
-        'id = "FEAT-01"',
-        taxonomies='[taxonomies]\nrequirements = ["REQ-F-001", "NFR-SEC-001"]\nelements = ["ctx.operator"]',
+        'id = "FEAT-01"\nacceptance = ["REQ-F-001.1", "NFR-SEC-001.1"]',
+        taxonomies=f"[taxonomies]\nrequirements = {ALL_REQUIREMENTS}\nelements = [\"ctx.operator\"]",
         top='slug = "run"',
         body=PROSE + TAKEAWAYS + 'See {{ <ref id="ADR-0001" /> }} and {{ <ref id="ctx.sauron" /> }}.\n',
     ),
@@ -118,10 +131,6 @@ VALID = {
         body=PROSE + '{{ <diagram src="c1-context" alt="Context" /> }}\n'
         + "See [the readme](https://github.com/Delfimarime/sauron/blob/main/README.md#some-heading).\n",
     ),
-    "content/quality/_index.md": section("Quality", "quality/integration-tests/test-plan/"),
-    "content/quality/integration-tests/_index.md": section("Integration tests", "quality/integration-tests/test-plan/"),
-    TEST_PLAN: narrative(extra='listing = "cases"\n' + CASE),
-    "content/quality/integration-tests/coverage.md": narrative(extra='listing = "coverage"'),
     "diagrams/model.puml": (
         "!procedure $ctx_operator()\nPerson(ctx_operator, \"Operator\", \"runs\")\n!endprocedure\n"
         "!procedure $ctx_sauron()\nSystem(ctx_sauron, \"Sauron\", \"tests\")\n!endprocedure\n"
@@ -196,7 +205,7 @@ class TestRules(unittest.TestCase):
             ("unknown top-level key", feature, "slug = ", "unknown front matter key 'colour'", 'colour = "red"\nslug = '),
             ("unknown extra key", feature, 'id = "FEAT-01"', "unknown extra key 'colour'", 'id = "FEAT-01"\ncolour = "red"'),
             ("missing required key", feature, 'id = "FEAT-01"', "extra.id is required", ""),
-            ("bad value", req, 'status = "implemented"', "extra.status must be one of", 'status = "done"'),
+            ("bad value", req, 'priority = "must"', "extra.priority must be one of", 'priority = "urgent"'),
             ("bad audience", feature, '["developer"]', "audience must be a list of", '["developer", "boss"]'),
             ("an audience Sauron does not have", feature, '["developer"]', "audience must be a list of", '["scenario-author"]'),
             ("bad level", feature, 'level = "detail"', "level must be one of", 'level = "deep"'),
@@ -204,20 +213,27 @@ class TestRules(unittest.TestCase):
             ("the decision kind is gone", feature, 'kind = "feature"', "kind must be one of", 'kind = "decision"'),
             ("short lead", feature, LEAD, "description (the lead) must be 20 to 240", 'description = "Too short"'),
             ("feature without slug", feature, 'slug = "run"\n', "slug is required for a feature", ""),
-            ("feature without requirements", feature, 'requirements = ["REQ-F-001", "NFR-SEC-001"]\n', "needs 1+ IDs", ""),
-            ("feature with an empty requirements list", feature, 'requirements = ["REQ-F-001", "NFR-SEC-001"]', "taxonomy 'requirements' needs 1+ IDs", "requirements = []"),
+            ("feature without requirements", feature, f"requirements = {ALL_REQUIREMENTS}\n", "needs 1+ IDs", ""),
+            ("feature with an empty requirements list", feature, f"requirements = {ALL_REQUIREMENTS}", "taxonomy 'requirements' needs 1+ IDs", "requirements = []"),
             ("feature without elements", feature, 'elements = ["ctx.operator"]', "taxonomy 'elements' needs 1+ IDs", "elements = []"),
             ("the adrs taxonomy is gone", feature, 'elements = ["ctx.operator"]', "taxonomy 'adrs' is not allowed", 'elements = ["ctx.operator"]\nadrs = ["ADR-0001"]'),
             ("requirement writes a link", req, '[extra]', "writes no links", '[taxonomies]\nelements = ["ctx.sauron"]\n[extra]'),
             ("requirement keeps origin", req, 'area = "report"', "unknown extra key 'origin'", 'area = "report"\norigin = "spec"'),
             ("requirement keeps reviewed", req, 'area = "report"', "unknown extra key 'reviewed'", 'area = "report"\nreviewed = true'),
-            ("requirement status accepted is gone", req, 'status = "implemented"', "extra.status must be one of implemented, verified", 'status = "accepted"'),
-            ("bad priority", req, 'priority = "must"', "extra.priority must be one of", 'priority = "urgent"'),
-            ("verified_by is gone from a requirement", req, 'status = "implemented"', "unknown extra key 'verified_by'", 'status = "implemented"\nverified_by = "cli/README.md"'),
+            ("a requirement with a status is refused", req, 'area = "report"', "unknown extra key 'status'", 'area = "report"\nstatus = "implemented"'),
+            ("a requirement with a status that is not converted", req, 'priority = "must"', "unknown extra key 'status'", 'priority = "must"\nstatus = "verified"'),
+            ("verified_by is gone from a requirement", req, 'area = "report"', "unknown extra key 'verified_by'", 'area = "report"\nverified_by = "cli/README.md"'),
+            ("a requirement without criteria", req, criteria("REQ-F-001", 1, 2), "extra.criteria is required for kind requirement", ""),
+            ("a requirement without an area", req, 'area = "report"\n', "extra.area is required", ""),
+            ("a feature accepts a list", feature, 'acceptance = ["REQ-F-001.1", "NFR-SEC-001.1"]', "extra.acceptance must be a list of criterion IDs", 'acceptance = "REQ-F-001.1"'),
+            ("a feature accepts strings", feature, 'acceptance = ["REQ-F-001.1", "NFR-SEC-001.1"]', "extra.acceptance must be a list of criterion IDs", "acceptance = [1]"),
+            ("acceptance is only for a feature", req, 'area = "report"', "unknown extra key 'acceptance' for kind requirement", 'area = "report"\nacceptance = ["REQ-F-001.1"]'),
+            ("criteria belong to a requirement", feature, 'id = "FEAT-01"', "unknown extra key 'criteria' for kind feature", 'id = "FEAT-01"\n' + criteria("FEAT-01", 1)),
             ("an unlisted listing", catalogue, 'listing = "requirements"', "listing must be one of", 'listing = "tests"'),
             ("cases on a feature", feature, 'level = "detail"', "unknown extra key 'cases'", 'level = "detail"\ncases = []'),
-            ("cases that are not tables", TEST_PLAN, CASE, "extra.cases must be an array of tables", "cases = [1]\n"),
-            ("a case with an unknown key", TEST_PLAN, 'command = "version"', "case ITC-001: unknown key 'file'", 'command = "version"\nfile = "x"'),
+            ("cases on a narrative", catalogue, 'listing = "requirements"', "unknown extra key 'cases'", 'listing = "requirements"\ncases = []'),
+            ("the cases listing is gone", catalogue, 'listing = "requirements"', "listing must be one of requirements, threats", 'listing = "cases"'),
+            ("the coverage listing is gone", catalogue, 'listing = "requirements"', "listing must be one of requirements, threats", 'listing = "coverage"'),
             ("page without weight", feature, "weight = 1", "weight is required", ""),
             ("sort_by on a page", feature, "weight = 1", "only allowed in a section _index.md", 'weight = 1\nsort_by = "weight"'),
             ("draft that is not a flag", feature, "weight = 1", "draft must be true or false", 'weight = 1\ndraft = "yes"'),
@@ -266,9 +282,14 @@ class TestRules(unittest.TestCase):
             self.tree.write("content/architecture/containers/sauron-cli.md", record("view", 'view = "c2"\ndiagram = "c1-context"'))
             self.tree.replace(view, 'details = "Go, one binary."', 'page = "architecture/containers/sauron-cli.md"')
             self.assertEqual(self.run_rules(["R1"]), [])
-        with self.subTest("the listings cases and coverage and a case's keys are known"):
+        with self.subTest("the threats listing is known"):
             self.setUp()
+            self.tree.replace(catalogue, 'listing = "requirements"', 'listing = "threats"')
             self.assertEqual(self.run_rules(["R1"]), [])
+        with self.subTest("a page that defines elements needs them"):
+            self.setUp()
+            self.tree.write(f"{CLI_WORKFLOWS}/running-a-book.md", record("view", 'view = "c3"\ndiagram = "c1-context"'))
+            self.assertFires("R1", f"{CLI_WORKFLOWS}/running-a-book.md", "defines its elements")
         with self.subTest("a section _index.md needs no [extra]"):
             self.setUp()
             self.assertEqual(self.run_rules(["R1"]), [])
@@ -284,14 +305,27 @@ class TestRules(unittest.TestCase):
             ("an adr lives in decisions/", lambda t: t.move(adr, "content/decisions/adr/adr-0001.md"), "content/decisions/adr/adr-0001.md", "must be defined in content/decisions/adr-0001.md"),
             ("wrong digits", lambda t: t.replace("content/features/feat-01.md", 'id = "FEAT-01"', 'id = "FEAT-001"'), "content/features/feat-01.md", "needs a 2-digit number"),
             ("wrong kind", lambda t: t.replace("content/features/feat-01.md", 'id = "FEAT-01"', 'id = "ADR-0002"'), "content/features/feat-01.md", "belongs to a adr page"),
-            ("bad quality", lambda t: t.replace("content/requirements/quality/nfr-sec-001.md", "NFR-SEC-001", "NFR-XXX-001"), "content/requirements/quality/nfr-sec-001.md", "matches no ID scheme"),
+            ("bad non-functional scheme", lambda t: t.replace(f"{QUALITY_ATTRIBUTES}/nfr-sec-001.md", 'id = "NFR-SEC-001"', 'id = "NFR-XXX-001"'), f"{QUALITY_ATTRIBUTES}/nfr-sec-001.md", "NFR-XXX-001 matches no ID scheme"),
+            ("the usability scheme is gone", lambda t: t.replace(f"{QUALITY_ATTRIBUTES}/nfr-sec-001.md", 'id = "NFR-SEC-001"', 'id = "NFR-USE-001"'), f"{QUALITY_ATTRIBUTES}/nfr-sec-001.md", "NFR-USE-001 matches no ID scheme"),
+            ("a constraint among the quality attributes", lambda t: t.move(f"{CONSTRAINTS}/nfr-prt-001.md", f"{QUALITY_ATTRIBUTES}/nfr-prt-001.md"), f"{QUALITY_ATTRIBUTES}/nfr-prt-001.md", f"NFR-PRT-001 must be defined in {CONSTRAINTS}/nfr-prt-001.md"),
+            ("a quality attribute among the constraints", lambda t: t.move(f"{QUALITY_ATTRIBUTES}/nfr-sec-001.md", f"{CONSTRAINTS}/nfr-sec-001.md"), f"{CONSTRAINTS}/nfr-sec-001.md", f"NFR-SEC-001 must be defined in {QUALITY_ATTRIBUTES}/nfr-sec-001.md"),
+            ("a non-functional requirement outside its folders", lambda t: t.move(f"{CONSTRAINTS}/nfr-prt-001.md", f"{NON_FUNCTIONAL}/nfr-prt-001.md"), f"{NON_FUNCTIONAL}/nfr-prt-001.md", f"NFR-PRT-001 must be defined in {CONSTRAINTS}/nfr-prt-001.md"),
+            ("the old quality folder is no folder of a set", lambda t: t.move(f"{QUALITY_ATTRIBUTES}/nfr-sec-001.md", "content/requirements/quality/nfr-sec-001.md"), "content/requirements/quality/nfr-sec-001.md", f"NFR-SEC-001 must be defined in {QUALITY_ATTRIBUTES}/nfr-sec-001.md"),
             ("element with a hyphen", lambda t: t.replace("content/architecture/context.md", "ctx.operator", "ctx.my-operator"), "content/architecture/context.md", "matches no ID scheme"),
             ("element on the wrong page", lambda t: t.replace("content/architecture/context.md", 'id = "ctx.operator"', 'id = "ctr.operator"'), "content/architecture/context.md", "ctr.operator must be defined in content/architecture/containers/overview.md"),
-            ("a component on its page", lambda t: t.replace("content/architecture/context.md", 'id = "ctx.operator"', 'id = "cmp.host.registry"'), "content/architecture/context.md", "cmp.host.registry must be defined in content/architecture/components/plugin-host.md"),
-            ("a case outside the test plan", lambda t: t.replace("content/quality/integration-tests/coverage.md", 'listing = "coverage"', 'listing = "coverage"\n' + CASE.replace("ITC-001", "ITC-002")), "content/quality/integration-tests/coverage.md", "ITC-002 must be defined in content/quality/integration-tests/test-plan.md"),
-            ("a duplicate case", lambda t: t.replace(TEST_PLAN, "[[extra.cases]]", CASE + "[[extra.cases]]"), TEST_PLAN, "ITC-001 is already defined"),
-            ("a case with the wrong digits", lambda t: t.replace(TEST_PLAN, "ITC-001", "ITC-1"), TEST_PLAN, "ITC-1 needs a 3-digit number"),
-            ("a case in no scheme", lambda t: t.replace(TEST_PLAN, "ITC-001", "TC-001"), TEST_PLAN, "TC-001 matches no ID scheme"),
+            ("a run component on its workflow page", lambda t: t.replace("content/architecture/context.md", 'id = "ctx.operator"', 'id = "cmp.run.pipeline"'), "content/architecture/context.md", f"cmp.run.pipeline must be defined in {CLI_WORKFLOWS}/running-a-book.md"),
+            ("a step component on its workflow page", lambda t: t.replace("content/architecture/context.md", 'id = "ctx.operator"', 'id = "cmp.int.executor"'), "content/architecture/context.md", f"cmp.int.executor must be defined in {CLI_WORKFLOWS}/executing-a-step.md"),
+            ("a host component on its workflow page", lambda t: t.replace("content/architecture/context.md", 'id = "ctx.operator"', 'id = "cmp.host.registry"'), "content/architecture/context.md", f"cmp.host.registry must be defined in {CLI_WORKFLOWS}/hosting-plugins.md"),
+            ("an SDK component on its workflow page", lambda t: t.replace("content/architecture/context.md", 'id = "ctx.operator"', 'id = "cmp.sdk.extension"'), "content/architecture/context.md", "cmp.sdk.extension must be defined in content/architecture/containers/sauron-plugin/serving-a-plugin-call.md"),
+            ("a run component on the old component page", lambda t: t.write("content/architecture/components/cli-run-pipeline.md", record("view", 'view = "c3"\ndiagram = "c1-context"\n[[extra.elements]]\nid = "cmp.run.pipeline"\nname = "Pipeline"\ntype = "Component"\nrole = "Runs"')), "content/architecture/components/cli-run-pipeline.md", f"cmp.run.pipeline must be defined in {CLI_WORKFLOWS}/running-a-book.md"),
+            ("a criterion defined twice", lambda t: t.replace("content/requirements/functional/req-f-001.md", 'id = "REQ-F-001.2"', 'id = "REQ-F-001.1"'), "content/requirements/functional/req-f-001.md", "REQ-F-001.1 is already defined"),
+            ("a criterion of another requirement", lambda t: t.replace("content/requirements/functional/req-f-001.md", 'id = "REQ-F-001.2"', 'id = "NFR-SEC-001.2"'), "content/requirements/functional/req-f-001.md", f"NFR-SEC-001.2 must be defined in {QUALITY_ATTRIBUTES}/nfr-sec-001.md"),
+            ("a criterion of a requirement no page defines", lambda t: t.replace("content/requirements/functional/req-f-001.md", 'id = "REQ-F-001.2"', 'id = "REQ-F-002.1"'), "content/requirements/functional/req-f-001.md", "REQ-F-002.1 must be defined in content/requirements/functional/req-f-002.md"),
+            ("a criterion with a one-digit requirement number", lambda t: t.replace("content/requirements/functional/req-f-001.md", 'id = "REQ-F-001.2"', 'id = "REQ-F-1.2"'), "content/requirements/functional/req-f-001.md", "REQ-F-1.2 needs a 3-digit number"),
+            ("a criterion in no scheme", lambda t: t.replace("content/requirements/functional/req-f-001.md", 'id = "REQ-F-001.2"', 'id = "AC-001.2"'), "content/requirements/functional/req-f-001.md", "AC-001.2 matches no ID scheme"),
+            ("a criterion without a number", lambda t: t.replace("content/requirements/functional/req-f-001.md", 'id = "REQ-F-001.2"', 'id = "REQ-F-001."'), "content/requirements/functional/req-f-001.md", "REQ-F-001. matches no ID scheme"),
+            ("a criterion on a feature", lambda t: t.replace("content/features/feat-01.md", 'id = "FEAT-01"', 'id = "FEAT-01"\n' + criteria("REQ-F-001", 3)), "content/features/feat-01.md", "REQ-F-001.3 belongs to a requirement page"),
+            ("a test case ID", lambda t: t.replace("content/story.md", 'kind = "narrative"', 'kind = "narrative"\nid = "ITC-001"'), "content/story.md", "ITC-001 matches no ID scheme"),
         ]
         for name, mutate, file, fragment in cases:
             with self.subTest(name):
@@ -304,6 +338,23 @@ class TestRules(unittest.TestCase):
         self.tree.replace("content/security/controls/ctl-001.md", "THR-001", "THR-002")
         self.assertEqual(self.run_rules(["R2"]), [])
 
+    def test_r2_allows_a_gap_in_the_criteria(self):
+        self.tree.replace("content/requirements/functional/req-f-001.md", 'id = "REQ-F-001.2"', 'id = "REQ-F-001.7"')
+        self.assertEqual(self.run_rules(["R2"]), [])
+
+    def test_r2_puts_each_scheme_in_its_folder(self):
+        for rid, folder in (
+            ("REQ-F-001", "content/requirements/functional"),
+            *((f"NFR-{q}-001", QUALITY_ATTRIBUTES) for q in ("SEC", "OBS", "REL", "PRF", "MNT")),
+            *((f"NFR-{q}-001", CONSTRAINTS) for q in ("PRT", "SUP")),
+        ):
+            with self.subTest(rid):
+                self.assertEqual(check.expected_file(rid), ("requirement", f"{folder[len('content/'):]}/{rid.lower()}.md"))
+                self.assertEqual(check.expected_file(f"{rid}.4"), check.expected_file(rid))
+        for rid in ("ITC-001", "NFR-USE-001", "NFR-USE-001.1"):
+            with self.subTest(rid):
+                self.assertIsNone(check.expected_file(rid))
+
     def test_r3(self):
         feature = "content/features/feat-01.md"
         adr = "content/decisions/adr-0001.md"
@@ -313,51 +364,71 @@ class TestRules(unittest.TestCase):
             ("wrong taxonomy type", lambda t: t.replace(feature, 'elements = ["ctx.operator"]', 'elements = ["REQ-F-001"]'), feature, "REQ-F-001 is not a elements ID"),
             ("ref", lambda t: t.replace(feature, '<ref id="ADR-0001"', '<ref id="ADR-0099"'), feature, '<ref id="ADR-0099" />'),
             ("supersedes", lambda t: t.replace(adr, 'dated_by = "commit"', 'dated_by = "commit"\nsupersedes = ["ADR-0042"]'), adr, "ADR-0042 is not defined"),
-            ("a ref to a case that does not exist", lambda t: t.replace(feature, '<ref id="ADR-0001"', '<ref id="ITC-009"'), feature, '<ref id="ITC-009" />'),
+            ("a ref to a criterion that does not exist", lambda t: t.replace(feature, '<ref id="ADR-0001"', '<ref id="REQ-F-001.9"'), feature, '<ref id="REQ-F-001.9" />'),
+            ("a ref to a test case", lambda t: t.replace(feature, '<ref id="ADR-0001"', '<ref id="ITC-001"'), feature, '<ref id="ITC-001" />'),
+            ("a criterion in the requirements taxonomy", lambda t: t.replace(feature, '"NFR-SEC-001", "NFR-PRT-001"]', '"NFR-SEC-001", "NFR-PRT-001", "REQ-F-001.1"]'), feature, "taxonomy 'requirements': REQ-F-001.1 is a criterion, not a requirement ID"),
+            ("a criterion in the requirements taxonomy of an adr", lambda t: t.replace(adr, 'requirements = ["REQ-F-001"]', 'requirements = ["REQ-F-001.1"]'), adr, "taxonomy 'requirements': REQ-F-001.1 is a criterion, not a requirement ID"),
+            ("an undefined requirement criterion", lambda t: t.replace(feature, '"NFR-SEC-001.1"', '"NFR-SEC-001.9"'), feature, "acceptance: NFR-SEC-001.9 is not defined by any page"),
+            ("an acceptance entry that is a requirement", lambda t: t.replace(feature, '"NFR-SEC-001.1"', '"NFR-SEC-001"'), feature, "acceptance: NFR-SEC-001 is not a criterion ID"),
+            ("an acceptance entry that is an element", lambda t: t.replace(feature, '"NFR-SEC-001.1"', '"ctx.sauron"'), feature, "acceptance: ctx.sauron is not a criterion ID"),
+            ("a criterion of a requirement the feature does not list", lambda t: t.replace(feature, 'requirements = ["REQ-F-001", "NFR-SEC-001", "NFR-PRT-001"]', 'requirements = ["REQ-F-001", "NFR-PRT-001"]'), feature, "acceptance: NFR-SEC-001.1 is a criterion of NFR-SEC-001, which this feature does not list"),
+            ("an acceptance entry of a test case", lambda t: t.replace(feature, '"NFR-SEC-001.1"', '"ITC-001"'), feature, "acceptance: ITC-001 is not a criterion ID"),
         ]
         for name, mutate, file, fragment in cases:
             with self.subTest(name):
                 self.setUp()
                 mutate(self.tree)
                 self.assertFires("R3", file, fragment)
-        with self.subTest("a ref to a case resolves"):
+        with self.subTest("a ref to a criterion resolves"):
             self.setUp()
-            self.tree.replace(feature, '<ref id="ADR-0001"', '<ref id="ITC-001"')
+            self.tree.replace(feature, '<ref id="ADR-0001"', '<ref id="REQ-F-001.2"')
+            self.assertEqual(self.run_rules(["R3"]), [])
+        with self.subTest("a ref to a criterion of another page resolves"):
+            self.setUp()
+            self.tree.replace(feature, '<ref id="ADR-0001"', '<ref id="NFR-PRT-001.1"')
+            self.assertEqual(self.run_rules(["R3"]), [])
+        with self.subTest("a feature may accept nothing"):
+            self.setUp()
+            self.tree.replace(feature, 'acceptance = ["REQ-F-001.1", "NFR-SEC-001.1"]', "acceptance = []")
+            self.assertEqual(self.run_rules(["R3"]), [])
+        with self.subTest("a feature that has no acceptance"):
+            self.setUp()
+            self.tree.replace(feature, '\nacceptance = ["REQ-F-001.1", "NFR-SEC-001.1"]', "")
             self.assertEqual(self.run_rules(["R3"]), [])
 
     def test_r4(self):
         feature = "content/features/feat-01.md"
         req = "content/requirements/functional/req-f-001.md"
-        both = 'requirements = ["REQ-F-001", "NFR-SEC-001"]'
+        sec = f"{QUALITY_ATTRIBUTES}/nfr-sec-001.md"
+        prt = f"{CONSTRAINTS}/nfr-prt-001.md"
+        both = f"requirements = {ALL_REQUIREMENTS}"
+        ctl = "content/security/controls/ctl-001.md"
         cases = [
-            ("functional not in a feature", lambda t: t.replace(feature, both, 'requirements = ["NFR-SEC-001"]'), req, "REQ-F-001 is not in the requirements of any feature"),
-            ("functional linked only from a control", lambda t: (t.replace(feature, both, 'requirements = ["NFR-SEC-001"]'), t.replace("content/security/controls/ctl-001.md", 'threats = ["THR-001"]', 'threats = ["THR-001"]\nrequirements = ["REQ-F-001"]')), req, "REQ-F-001 is not in the requirements of any feature"),
-            ("quality not linked", lambda t: t.replace(feature, both, 'requirements = ["REQ-F-001"]'), "content/requirements/quality/nfr-sec-001.md", "NFR-SEC-001 is not in the requirements"),
+            ("functional not in a feature", lambda t: t.replace(feature, both, 'requirements = ["NFR-SEC-001", "NFR-PRT-001"]'), req, "REQ-F-001 is not in the requirements of any feature"),
+            ("functional linked only from a control", lambda t: (t.replace(feature, both, 'requirements = ["NFR-SEC-001", "NFR-PRT-001"]'), t.replace(ctl, 'threats = ["THR-001"]', 'threats = ["THR-001"]\nrequirements = ["REQ-F-001"]')), req, "REQ-F-001 is not in the requirements of any feature"),
+            ("a quality attribute not linked", lambda t: t.replace(feature, both, 'requirements = ["REQ-F-001", "NFR-PRT-001"]'), sec, "NFR-SEC-001 is not in the requirements"),
+            ("a constraint not linked", lambda t: t.replace(feature, both, 'requirements = ["REQ-F-001", "NFR-SEC-001"]'), prt, "NFR-PRT-001 is not in the requirements"),
         ]
         for name, mutate, file, fragment in cases:
             with self.subTest(name):
                 self.setUp()
                 mutate(self.tree)
                 self.assertFires("R4", file, fragment)
-        with self.subTest("no status is exempt"):
-            self.setUp()
-            self.tree.replace(feature, both, 'requirements = ["NFR-SEC-001"]')
-            self.tree.replace(req, 'status = "implemented"', 'status = "verified"')
-            self.assertFires("R4", req, "REQ-F-001 is not in the requirements of any feature")
-        with self.subTest("quality linked from a control"):
-            self.setUp()
-            self.tree.replace(feature, both, 'requirements = ["REQ-F-001"]')
-            self.tree.replace("content/security/controls/ctl-001.md", 'threats = ["THR-001"]', 'threats = ["THR-001"]\nrequirements = ["NFR-SEC-001"]')
-            self.assertEqual(self.run_rules(["R4"]), [])
-        with self.subTest("quality linked from an ADR"):
-            self.setUp()
-            self.tree.replace(feature, both, 'requirements = ["REQ-F-001"]')
-            self.tree.replace("content/decisions/adr-0001.md", 'requirements = ["REQ-F-001"]', 'requirements = ["REQ-F-001", "NFR-SEC-001"]')
-            self.assertEqual(self.run_rules(["R4"]), [])
+        for name, requirements in (("a quality attribute", "NFR-SEC-001"), ("a constraint", "NFR-PRT-001")):
+            with self.subTest(f"{name} linked from a control"):
+                self.setUp()
+                self.tree.replace(feature, both, 'requirements = ["REQ-F-001", "NFR-SEC-001", "NFR-PRT-001"]'.replace(f', "{requirements}"', ""))
+                self.tree.replace(ctl, 'threats = ["THR-001"]', f'threats = ["THR-001"]\nrequirements = ["{requirements}"]')
+                self.assertEqual(self.run_rules(["R4"]), [])
+            with self.subTest(f"{name} linked from an ADR"):
+                self.setUp()
+                self.tree.replace(feature, both, 'requirements = ["REQ-F-001", "NFR-SEC-001", "NFR-PRT-001"]'.replace(f', "{requirements}"', ""))
+                self.tree.replace("content/decisions/adr-0001.md", 'requirements = ["REQ-F-001"]', f'requirements = ["REQ-F-001", "{requirements}"]')
+                self.assertEqual(self.run_rules(["R4"]), [])
         with self.subTest("runs only under complete"):
             self.setUp()
-            self.tree.replace(feature, both, 'requirements = ["NFR-SEC-001"]')
-            self.assertEqual(self.run_rules(complete=False), [])
+            self.tree.replace(feature, both, 'requirements = ["NFR-SEC-001", "NFR-PRT-001"]')
+            self.assertEqual(self.run_rules(["R4"], complete=False), [])
             self.assertNotEqual(self.run_rules(["R4"], complete=True), [])
 
     def test_r5(self):
@@ -539,6 +610,20 @@ class TestRules(unittest.TestCase):
             self.setUp()
             self.tree.replace(story, LEAD, 'description = "A lead sentence that says TODO and is long."')
             self.assertFires("R11", story, "placeholder")
+        req = "content/requirements/functional/req-f-001.md"
+        for key in ("given", "when", "then"):
+            with self.subTest(f"a criterion's {key}"):
+                self.setUp()
+                self.tree.replace(req, f'{key} = "', f'{key} = "TBD ')
+                self.assertFires("R11", req, "placeholder")
+        with self.subTest("a criterion that names an identifier in code"):
+            self.setUp()
+            self.tree.replace(req, 'then = "it exits zero"', 'then = "`context.TODO` is never called"')
+            self.assertEqual(self.run_rules(["R11"]), [])
+        with self.subTest("a criterion that says what a release never says"):
+            self.setUp()
+            self.tree.replace(req, 'then = "it exits zero"', 'then = "it is reverse-engineered"')
+            self.assertFires("R11", req, "a release page never says")
         for name, text in (
             ("a callout of kind inferred", '{% <callout kind="inferred"> %}\nGuess.\n{% </callout> %}'),
             ("the old wording", "The requirements are reverse-engineered."),
@@ -641,6 +726,14 @@ class TestRules(unittest.TestCase):
                 self.setUp()
                 mutate(self.tree)
                 self.assertFires("R13", index if "nested" not in name else "content/security/threats/_index.md", fragment)
+        with self.subTest("a section beside a page of the same URL is an ordinary section"):
+            self.setUp()
+            containers = "content/architecture/containers"
+            self.tree.write(f"{containers}/sauron-cli.md", record("view", 'view = "c2"\ndiagram = "c1-context"'))
+            self.tree.write(f"{containers}/sauron-cli/_index.md", section("Sauron CLI", "architecture/containers/sauron-cli/running-a-book/"))
+            self.assertEqual(self.run_rules(["R1", "R13"]), [])
+            self.tree.replace(f"{containers}/sauron-cli/_index.md", "render = false", "render = true")
+            self.assertFires("R13", f"{containers}/sauron-cli/_index.md", "render must be false")
         with self.subTest("the root _index.md is not a section"):
             self.setUp()
             self.assertEqual(self.run_rules(["R13"]), [])
@@ -722,6 +815,8 @@ class TestRules(unittest.TestCase):
             ("a test function named in the body", lambda t: t.replace(story, "- one point", "- TestSecretMask checks it"), story, "'TestSecretMask' names code"),
             ("a Go file named in the title", lambda t: t.replace(story, 'title = "A title"', 'title = "About run.go"'), story, "'run.go' names code"),
             ("a Go file named in the lead", lambda t: t.replace(story, LEAD, 'description = "The lead says registry.go is where it sits."'), story, "'registry.go' names code"),
+            ("a Go file named in a criterion's when", lambda t: t.replace("content/requirements/functional/req-f-001.md", 'when = "`sauron run` ends"', 'when = "main.go runs"'), "content/requirements/functional/req-f-001.md", "'main.go' names code"),
+            ("a test function named in a criterion's then", lambda t: t.replace("content/requirements/functional/req-f-001.md", 'then = "it exits zero"', 'then = "TestRun passes"'), "content/requirements/functional/req-f-001.md", "'TestRun' names code"),
             ("a Go file named in an element's details", lambda t: t.replace(view, 'details = "Go, one binary."', 'details = "Built in main.go."'), view, "'main.go' names code"),
         ]
         for name, mutate, file, fragment in cases:
@@ -756,54 +851,60 @@ class TestRules(unittest.TestCase):
             self.assertFires("R15", "content/extend/minimal-plugin.md", "cli/run.go points at code")
 
     def test_r16(self):
-        plan = TEST_PLAN
-        nfr = "content/requirements/quality/nfr-sec-001.md"
-        listed = 'requirements = ["NFR-SEC-001"]'
+        req = "content/requirements/functional/req-f-001.md"
+        nfr = f"{QUALITY_ATTRIBUTES}/nfr-sec-001.md"
+        constraint = f"{CONSTRAINTS}/nfr-prt-001.md"
+        first = 'id = "REQ-F-001.1"\ngiven = "a feature file whose scenario passes"\n'
         cases = [
-            ("no given", plan, 'given = "the built binary"\n', "case ITC-001: 'given' must be a non-empty string", ""),
-            ("no when", plan, 'when = "you run `sauron version`"\n', "case ITC-001: 'when' must be a non-empty string", ""),
-            ("no name", plan, 'name = "The version line"\n', "case ITC-001: 'name' must be a non-empty string", ""),
-            ("no command", plan, 'command = "version"\n', "case ITC-001: command must be one of", ""),
-            ("an unknown command", plan, 'command = "version"', "case ITC-001: command must be one of", 'command = "build"'),
-            ("no then", plan, 'then = ["it exits zero", "it prints one line"]\n', "case ITC-001: 'then' must be a list of 1+", ""),
-            ("an empty then", plan, 'then = ["it exits zero", "it prints one line"]', "case ITC-001: 'then' must be a list of 1+", "then = []"),
-            ("a then that is a string", plan, 'then = ["it exits zero", "it prints one line"]', "case ITC-001: 'then' must be a list of 1+", 'then = "it exits zero"'),
-            ("a blank then line", plan, '"it prints one line"', "case ITC-001: 'then' must be a list of 1+", '" "'),
-            ("no requirements key", plan, listed + "\n", "case ITC-001: 'requirements' must be a list", ""),
-            ("a requirement that does not exist", plan, listed, "case ITC-001: REQ-F-099 is not a requirement", 'requirements = ["NFR-SEC-001", "REQ-F-099"]'),
-            ("a requirement that is not an ID of a requirement", plan, listed, "case ITC-001: ADR-0001 is not a requirement", 'requirements = ["NFR-SEC-001", "ADR-0001"]'),
-            ("a requirement that is only implemented", plan, listed, "case ITC-001: REQ-F-001 is listed by a case, so it is verified, not implemented", 'requirements = ["NFR-SEC-001", "REQ-F-001"]'),
-            ("a verified requirement no case lists", nfr, "", "NFR-SEC-001 is verified but no integration test case lists it", None),
-            ("id and name are not the first two keys", plan, 'id = "ITC-001"\nname = "The version line"', "case ITC-001: 'id' and 'name' are its first two keys", 'name = "The version line"\nid = "ITC-001"'),
-            ("a Go file in a field", plan, 'given = "the built binary"', "case ITC-001: 'cli_test.go' names code", 'given = "the binary of cli_test.go"'),
-            ("a test function in a then line", plan, '"it exits zero"', "case ITC-001: 'TestVersion' names code", '"TestVersion passes"'),
-            ("a Go file in the name", plan, 'name = "The version line"', "case ITC-001: 'main.go' names code", 'name = "The main.go line"'),
+            ("no criteria", req, criteria("REQ-F-001", 1, 2), "needs 1+ [[extra.criteria]] tables", ""),
+            ("no criteria on a quality attribute", nfr, criteria("NFR-SEC-001", 1), "needs 1+ [[extra.criteria]] tables", ""),
+            ("no criteria on a constraint", constraint, criteria("NFR-PRT-001", 1), "needs 1+ [[extra.criteria]] tables", ""),
+            ("an empty list of criteria", req, criteria("REQ-F-001", 1, 2), "needs 1+ [[extra.criteria]] tables", "criteria = []\n"),
+            ("criteria that are not tables", req, criteria("REQ-F-001", 1, 2), "extra.criteria must be an array of tables", "criteria = [1]\n"),
+            ("no given", req, 'given = "a feature file whose scenario passes"\n', "criterion REQ-F-001.1: 'given' must be a non-empty string", ""),
+            ("no when", req, 'when = "`sauron run` ends"\n', "criterion REQ-F-001.1: 'when' must be a non-empty string", ""),
+            ("no then", req, 'then = "it exits zero"\n', "criterion REQ-F-001.1: 'then' must be a non-empty string", ""),
+            ("an empty then", req, 'then = "it exits zero"', "criterion REQ-F-001.1: 'then' must be a non-empty string", 'then = ""'),
+            ("a blank then", req, 'then = "it exits zero"', "criterion REQ-F-001.1: 'then' must be a non-empty string", 'then = "  "'),
+            ("a then that is a list", req, 'then = "it exits zero"', "criterion REQ-F-001.1: 'then' must be a non-empty string", 'then = ["it exits zero"]'),
+            ("a given that is a number", req, 'given = "a feature file whose scenario passes"', "criterion REQ-F-001.1: 'given' must be a non-empty string", "given = 3"),
+            ("no id", req, 'id = "REQ-F-001.1"\n', "criterion #1: 'id' must be a non-empty string", ""),
+            ("a fifth key", req, 'then = "it exits zero"', "criterion REQ-F-001.1: unknown key 'checked_by'", 'then = "it exits zero"\nchecked_by = "a case"'),
+            ("a name key", req, 'then = "it exits zero"', "criterion REQ-F-001.1: unknown key 'name'", 'then = "it exits zero"\nname = "Exit"'),
+            ("id is not the first key", req, first, "criterion REQ-F-001.1: 'id' is its first key", 'given = "a feature file whose scenario passes"\nid = "REQ-F-001.1"\n'),
+            ("the id of another requirement", req, 'id = "REQ-F-001.2"', "criterion NFR-SEC-001.2: id must be REQ-F-001.<n>", 'id = "NFR-SEC-001.2"'),
+            ("an id that is the requirement's own", req, 'id = "REQ-F-001.2"', "criterion REQ-F-001: id must be REQ-F-001.<n>", 'id = "REQ-F-001"'),
+            ("an id with a leading zero", req, 'id = "REQ-F-001.2"', "criterion REQ-F-001.02: id must be REQ-F-001.<n>", 'id = "REQ-F-001.02"'),
+            ("an id with the number zero", req, 'id = "REQ-F-001.1"', "criterion REQ-F-001.0: id must be REQ-F-001.<n>", 'id = "REQ-F-001.0"'),
+            ("numbers that do not increase", req, 'id = "REQ-F-001.1"', "criterion REQ-F-001.2: its number must be above the previous criterion's", 'id = "REQ-F-001.3"'),
+            ("numbers that repeat", req, 'id = "REQ-F-001.2"', "criterion REQ-F-001.1: its number must be above the previous criterion's", 'id = "REQ-F-001.1"'),
+            ("an id of a constraint's criterion that is another's", constraint, 'id = "NFR-PRT-001.1"', "criterion NFR-SEC-001.1: id must be NFR-PRT-001.<n>", 'id = "NFR-SEC-001.1"'),
         ]
         for name, file, old, fragment, new in cases:
             with self.subTest(name):
                 self.setUp()
-                if file == nfr:
-                    self.tree.replace(plan, listed, "requirements = []")
-                else:
-                    self.tree.replace(file, old, new)
-                self.assertFires("R16", nfr if file == nfr else file, fragment)
-        with self.subTest("a case that lists no requirement is allowed"):
+                self.tree.replace(file, old, new)
+                self.assertFires("R16", file, fragment)
+        with self.subTest("a gap in the numbers is allowed"):
             self.setUp()
-            self.tree.replace(plan, listed, "requirements = []")
-            self.tree.replace(nfr, 'status = "verified"', 'status = "implemented"')
+            self.tree.replace(req, 'id = "REQ-F-001.2"', 'id = "REQ-F-001.9"')
             self.assertEqual(self.run_rules(["R16"]), [])
-        with self.subTest("an implemented requirement that no case lists is allowed"):
+        with self.subTest("the numbers need not start at one"):
             self.setUp()
+            self.tree.replace(req, 'id = "REQ-F-001.1"', 'id = "REQ-F-001.5"')
+            self.tree.replace(req, 'id = "REQ-F-001.2"', 'id = "REQ-F-001.6"')
             self.assertEqual(self.run_rules(["R16"]), [])
-        with self.subTest("a verified requirement and no test plan"):
+        with self.subTest("a criterion carries markdown and a period inside a sentence"):
             self.setUp()
-            self.tree.remove(plan)
-            self.assertFires("R16", nfr, "NFR-SEC-001 is verified but no integration test case lists it")
-        with self.subTest("two cases list one requirement and one lists two"):
+            self.tree.replace(req, 'then = "it exits zero"', 'then = "it prints `a.b` and exits zero"')
+            self.assertEqual(self.run_rules(["R16"]), [])
+        with self.subTest("only a requirement is checked"):
             self.setUp()
-            self.tree.replace(plan, "[[extra.cases]]", CASE.replace("ITC-001", "ITC-002") + "[[extra.cases]]")
-            self.tree.replace(plan, listed + "\n", 'requirements = ["NFR-SEC-001", "REQ-F-001"]\n')
-            self.tree.replace("content/requirements/functional/req-f-001.md", 'status = "implemented"', 'status = "verified"')
+            self.tree.replace("content/features/feat-01.md", 'id = "FEAT-01"', 'id = "FEAT-01"\n' + criteria("FEAT-01", 1))
+            self.assertEqual(self.run_rules(["R16"]), [])
+        with self.subTest("a status and a case are no business of R16"):
+            self.setUp()
+            self.tree.replace(req, 'area = "report"', 'area = "report"\nstatus = "verified"\ncases = []')
             self.assertEqual(self.run_rules(["R16"]), [])
 
     def test_r17(self):
@@ -897,15 +998,28 @@ class TestCommand(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(
             sorted(out.split()),
-            sorted(["REQ-F-001", "NFR-SEC-001", "FEAT-01", "ADR-0001", "THR-001", "THR-002", "CTL-001", "ITC-001", "ctx.operator", "ctx.sauron"]),
+            sorted([
+                "REQ-F-001", "REQ-F-001.1", "REQ-F-001.2", "NFR-SEC-001", "NFR-SEC-001.1", "NFR-PRT-001", "NFR-PRT-001.1",
+                "FEAT-01", "ADR-0001", "THR-001", "THR-002", "CTL-001", "ctx.operator", "ctx.sauron",
+            ]),
         )
+
+    def test_list_ids_prints_no_test_case_and_each_criterion_once(self):
+        ids = self.main("--list-ids")[1].split()
+        self.assertEqual([i for i in ids if i.startswith("ITC-")], [])
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_list_ids_repeats_a_duplicate_criterion_so_uniq_finds_it(self):
+        self.tree.replace("content/requirements/functional/req-f-001.md", 'id = "REQ-F-001.2"', 'id = "REQ-F-001.1"')
+        self.assertEqual(self.main("--list-ids")[1].split().count("REQ-F-001.1"), 2)
 
     def test_list_ids_repeats_a_duplicate_so_uniq_finds_it(self):
         self.tree.replace("content/security/threats/thr-002.md", 'id = "THR-002"', 'id = "THR-001"')
         self.assertEqual(self.main("--list-ids")[1].split().count("THR-001"), 2)
 
     def test_complete_turns_on_r4(self):
-        self.tree.replace("content/features/feat-01.md", 'requirements = ["REQ-F-001", "NFR-SEC-001"]', 'requirements = ["NFR-SEC-001"]')
+        self.tree.replace("content/features/feat-01.md", f"requirements = {ALL_REQUIREMENTS}", 'requirements = ["NFR-SEC-001", "NFR-PRT-001"]')
+        self.tree.replace("content/features/feat-01.md", '"REQ-F-001.1", ', "")
         self.assertEqual(self.main()[0], 0)
         code, out = self.main("--complete")
         self.assertEqual(code, 1)
