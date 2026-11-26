@@ -11,9 +11,6 @@ id = "REQ-F-011"
 area = "run"
 priority = "unset"
 status = "verified"
-verified_by = [
-  "cli/internal/cmd/cmd_run_test.go: TestRunWith",
-]
 +++
 
 You see at a glance what passed and, for each failure, whether it stopped in Setup, in a step or in Cleanup. A run that fails as a whole still prints what ran, and one where no scenario finished prints nothing.
@@ -21,10 +18,6 @@ You see at a glance what passed and, for each failure, whether it stopped in Set
 ## Acceptance
 
 - Given a run with one failed scenario, when it ends, then the output lists the scenarios, then `Failures:` with the failed scenario's step and error, then the totals and the report directory.
-
-## Verification
-
-`TestRunWith` checks it; the files are listed under "Verified by".
 
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [Commands and flags](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#commands-and-flags).

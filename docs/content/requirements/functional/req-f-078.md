@@ -10,11 +10,7 @@ level = "detail"
 id = "REQ-F-078"
 area = "plugins"
 priority = "unset"
-status = "verified"
-verified_by = [
-  "cli/internal/app/config/custom_type_test.go: TestConfigurationValidateTypes",
-  "cli/internal/app/config/custom_type_test.go: TestTypeChecker",
-]
+status = "implemented"
 +++
 
 You give plugin sentences words of your domain, such as an `environment` that is one of `dev`, `staging` and `prod`, and Sauron checks them. Plugins never define types; the configuration does.
@@ -22,10 +18,6 @@ You give plugin sentences words of your domain, such as an `environment` that is
 ## Acceptance
 
 - Given a type of `type: object`, when a command loads the configuration, then it fails.
-
-## Verification
-
-`TestConfigurationValidateTypes` and `TestTypeChecker` check it; the files are listed under "Verified by".
 
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration) and the SDK README under [Custom placeholders](https://github.com/Delfimarime/sauron/blob/main/plugin-sdk/README.md#custom-placeholders).

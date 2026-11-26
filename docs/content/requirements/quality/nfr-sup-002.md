@@ -19,10 +19,6 @@ What ships is only what runs: test code and its libraries stay out of the binari
 
 - Given an import of testify outside a test file or a mock package, when the code is linted, then the lint fails.
 
-## Verification
-
-No named test proves this behaviour, so its status is implemented: the CLI behaves as its source states.
-
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the root CONSTITUTION under [Where code lives](https://github.com/Delfimarime/sauron/blob/main/CONSTITUTION.md#where-code-lives).
 {% </deep> %}

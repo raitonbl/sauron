@@ -10,11 +10,7 @@ level = "detail"
 id = "REQ-F-042"
 area = "language"
 priority = "unset"
-status = "verified"
-verified_by = [
-  "cli/internal/integration/builtin/driver_test.go: TestNewDriverFactoryCapsJobLogs",
-  "cli/internal/integration/service/expect/expectations_test.go: TestExpectationsReadLog",
-]
+status = "implemented"
 +++
 
 A step that reads a job's log stops at a size you set, and its message names the job and the limit, which you can raise in the configuration.
@@ -22,10 +18,6 @@ A step that reads a job's log stops at a size you set, and its message names the
 ## Acceptance
 
 - Given a job `build` whose log is larger than `execution.logs.max_size`, when a step reads that log, then it fails with `job build log: more than execution.logs.max_size`.
-
-## Verification
-
-`TestNewDriverFactoryCapsJobLogs` and `TestExpectationsReadLog` check it; the files are listed under "Verified by".
 
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration).

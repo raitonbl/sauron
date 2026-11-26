@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The docs checker: rules R1 to R14 of the plan, over content/ and diagrams/ (never the build output).
+"""The docs checker: rules R1 to R17 of the plan, over content/ and diagrams/ (never the build output).
 
 Prints "R<n> <file>: <message>" per violation and exits 1 on any; --list-ids prints every defined ID.
 Python 3.11+, standard library only.
@@ -24,7 +24,8 @@ ROOT = Path(__file__).resolve().parent.parent  # docs/
 KINDS = ("narrative", "requirement", "feature", "view", "adr", "threat", "control")
 AUDIENCES = ("non-technical", "product-manager", "product-owner", "operator", "developer", "plugin-author", "security")
 LEVELS = ("overview", "detail", "reference")
-LISTINGS = ("requirements", "threats")
+LISTINGS = ("requirements", "threats", "cases", "coverage")
+COMMANDS = ("version", "validate", "run", "vocabulary")
 VIEWS = ("c1", "c2", "c3", "sequence", "state", "dfd")
 TOP_KEYS = ("title", "description", "weight", "draft", "sort_by", "template", "slug", "render", "redirect_to", "taxonomies", "extra")
 # the only keys of a section _index.md below the root (R13): a section is structure and renders nothing
@@ -33,6 +34,10 @@ ADR_HEADINGS = ("Context", "Decision", "Alternatives considered", "Consequences"
 MIN_BODY_WORDS = 20
 SOURCE_EXTENSIONS = "go|proto|mod|puml|py|scss|html|toml|yaml|yml|json|md"
 NO_LINKS_FROM = ("requirement", "narrative", "view")
+# a link into the repository is kept only for these: the READMEs and CONSTITUTION files, and the contracts
+LINKABLE_SUFFIXES = (".md", ".proto")
+GO_FILE = re.compile(r"\b[A-Za-z0-9_]+\.go\b")
+TEST_FUNCTION = re.compile(r"\bTest[A-Z][A-Za-z0-9_]*")
 MAX_VIEW_ELEMENTS = 13
 
 # ID scheme -> (kind of the page, directory under content/, digits of the number)
@@ -47,15 +52,20 @@ SCHEMES = {
 RECORD_ID = re.compile(rf"^({'|'.join(SCHEMES)})-(\d+)$")
 NAME = r"[a-z0-9]+(?:\.[a-z0-9]+)*"
 ELEMENT_ID = re.compile(rf"^(?:ctx|ctr|cmp\.(?:run|int|host|sdk))\.{NAME}$")
+CASE_ID = re.compile(r"^ITC-(\d+)$")
+CASE_DIGITS = 3
 # the page that defines an element, by the prefix of its ID
 ELEMENT_FILES = {
     "ctx": "architecture/context.md",
-    "ctr": "architecture/containers.md",
-    "cmp.run": "quality/code-map/cli-run-pipeline.md",
-    "cmp.int": "quality/code-map/cli-integration.md",
-    "cmp.host": "quality/code-map/plugin-host.md",
-    "cmp.sdk": "quality/code-map/plugin-sdk.md",
+    "ctr": "architecture/containers/overview.md",
+    "cmp.run": "architecture/components/cli-run-pipeline.md",
+    "cmp.int": "architecture/components/cli-integration.md",
+    "cmp.host": "architecture/components/plugin-host.md",
+    "cmp.sdk": "architecture/components/plugin-sdk.md",
 }
+# the one page that defines the integration test cases (ITC-), in [[extra.cases]]
+CASES_FILE = "quality/integration-tests/test-plan.md"
+CASE_KEYS = ("id", "name", "command", "given", "when", "then", "requirements")
 
 FRONT = re.compile(r"\A\+\+\+\r?\n(.*?)\r?\n\+\+\+[ \t]*(?:\r?\n(.*))?\Z", re.S)
 REF_CALL = re.compile(r"""<ref\s+id\s*=\s*["']([^"']+)["']""")
@@ -192,8 +202,14 @@ def elements_of(page: Page) -> list[dict]:
     return [e for e in elements if isinstance(e, dict)] if isinstance(elements, list) else []
 
 
+def cases_of(page: Page) -> list[dict]:
+    cases = page.extra.get("cases")
+    return [c for c in cases if isinstance(c, dict)] if isinstance(cases, list) else []
+
+
 def defined_ids(site: Site) -> list[tuple[str, str]]:
-    """Every (ID, file) a page defines: records by extra.id, elements by the view page's tables."""
+    """Every (ID, file) a page defines: records by extra.id, elements by the view page's tables, test cases by
+    the test plan's [[extra.cases]]."""
     found = []
     for p in site.pages:
         if p.is_index:
@@ -201,6 +217,7 @@ def defined_ids(site: Site) -> list[tuple[str, str]]:
         if isinstance(p.extra.get("id"), str):
             found.append((p.extra["id"], p.file))
         found += [(e["id"], p.file) for e in elements_of(p) if isinstance(e.get("id"), str)]
+        found += [(c["id"], p.file) for c in cases_of(p) if isinstance(c.get("id"), str)]
     return found
 
 
@@ -245,7 +262,7 @@ SPECS: dict[str, tuple[dict, dict]] = {
             "priority": one_of("must", "should", "could", "unset"),
             "status": one_of("implemented", "verified"),
         },
-        {"verified_by": strings},
+        {},
     ),
     "feature": ({"id": text}, {}),
     "view": ({"view": one_of(*VIEWS), "diagram": text}, {"elements": anything}),
@@ -262,20 +279,22 @@ SPECS: dict[str, tuple[dict, dict]] = {
         },
         {"likelihood": one_of("low", "medium", "high"), "impact": one_of("low", "medium", "high")},
     ),
-    "control": (
-        {"id": text, "status": one_of("implemented", "partial")},
-        {"implemented_in": strings, "verified_by": strings},
-    ),
+    "control": ({"id": text, "status": one_of("implemented", "partial")}, {}),
 }
 # kind -> {taxonomy: required (1+)}; the written side of each link
 TAXONOMIES = {
     "feature": {"requirements": True, "elements": True},
     "adr": {"requirements": False, "elements": True},
     "threat": {"elements": True},
-    "control": {"threats": True, "requirements": False, "elements": False},
+    "control": {"threats": True, "requirements": False, "elements": True},
 }
-ELEMENT_REQUIRED = ("id", "name", "type", "does")
-ELEMENT_OPTIONAL = ("technology", "source")
+ELEMENT_REQUIRED = ("id", "name", "type", "role")
+ELEMENT_OPTIONAL = ("details", "source", "page")
+# keys an element no longer has, with what replaces them
+ELEMENT_REFUSED = {
+    "does": "it is 'role' now",
+    "technology": "the technology is the first words of 'details'",
+}
 
 
 def r1(site: Site) -> Iterator[Finding]:
@@ -341,9 +360,10 @@ def front_matter(site: Site, p: Page) -> Iterator[Finding]:
     required, optional = SPECS[kind]
     allowed = {"kind", "audience", "level", *required, *optional}
     if kind == "narrative":
-        allowed.add("listing")
+        allowed.update(("listing", "cases"))
         if "listing" in extra and extra["listing"] not in LISTINGS:
             yield f, f"listing must be one of {', '.join(LISTINGS)}"
+        yield from case_keys(p)
     for key in extra:
         if key not in allowed:
             yield f, f"unknown extra key '{key}' for kind {kind}"
@@ -360,14 +380,8 @@ def front_matter(site: Site, p: Page) -> Iterator[Finding]:
             yield f, "slug is required for a feature: lowercase words joined by hyphens"
     elif "slug" in fm:
         yield f, "slug is only allowed on a feature"
-    if kind == "requirement" and extra.get("status") == "verified" and not extra.get("verified_by"):
-        yield f, "a verified requirement names its test in extra.verified_by"
-    if kind == "requirement" and extra.get("status") == "implemented" and extra.get("verified_by"):
-        yield f, "an implemented requirement has no extra.verified_by: that names the test of a verified one"
-    if kind == "control" and not extra.get("implemented_in"):
-        yield f, "a control names extra.implemented_in"
     if kind == "view":
-        yield from view_elements(p)
+        yield from view_elements(site, p)
 
 
 def taxonomies(p: Page, kind: str) -> Iterator[Finding]:
@@ -388,20 +402,23 @@ def taxonomies(p: Page, kind: str) -> Iterator[Finding]:
             yield p.file, f"taxonomy '{name}' needs 1+ IDs for kind {kind}"
 
 
-def view_elements(p: Page) -> Iterator[Finding]:
+def view_elements(site: Site, p: Page) -> Iterator[Finding]:
     elements = p.extra.get("elements")
-    # a c3 view may only reuse elements of the views above it; R6 still needs every element defined once
-    if p.extra.get("view") in ("c1", "c2") and not elements:
-        yield p.file, f"a {p.extra['view']} view defines its elements in [[extra.elements]]"
+    # the page an ID prefix names defines those elements; any other view only shows them
+    if p.path in ELEMENT_FILES.values() and not elements:
+        yield p.file, "this page defines its elements in [[extra.elements]]"
     if elements is None:
         return
     if not (isinstance(elements, list) and all(isinstance(e, dict) for e in elements)):
         yield p.file, "extra.elements must be an array of tables"
         return
+    views = {q.path for q in site.pages if q.kind == "view"}
     for e in elements:
         label = e.get("id", "?")
         for key in e:
-            if key not in (*ELEMENT_REQUIRED, *ELEMENT_OPTIONAL):
+            if key in ELEMENT_REFUSED:
+                yield p.file, f"element {label}: '{key}' is refused: {ELEMENT_REFUSED[key]}"
+            elif key not in (*ELEMENT_REQUIRED, *ELEMENT_OPTIONAL):
                 yield p.file, f"element {label}: unknown key '{key}'"
         for key in ELEMENT_REQUIRED:
             if text(e.get(key)):
@@ -409,6 +426,21 @@ def view_elements(p: Page) -> Iterator[Finding]:
         for key in ELEMENT_OPTIONAL:
             if key in e and not isinstance(e[key], str):
                 yield p.file, f"element {label}: '{key}' must be a string"
+        if isinstance(e.get("page"), str) and e["page"] not in views:
+            yield p.file, f"element {label}: page {e['page']} is not a view page under content/"
+
+
+def case_keys(p: Page) -> Iterator[Finding]:
+    cases = p.extra.get("cases")
+    if cases is None:
+        return
+    if not (isinstance(cases, list) and all(isinstance(c, dict) for c in cases)):
+        yield p.file, "extra.cases must be an array of tables"
+        return
+    for c in cases:
+        for key in c:
+            if key not in CASE_KEYS:
+                yield p.file, f"case {c.get('id', '?')}: unknown key '{key}'"
 
 
 # --- R2: IDs -----------------------------------------------------------------------------------
@@ -419,6 +451,8 @@ def expected_file(element_id: str) -> tuple[str, str] | None:
     if match := RECORD_ID.match(element_id):
         kind, directory, _ = SCHEMES[match.group(1)]
         return kind, f"{directory}/{element_id.lower()}.md"
+    if CASE_ID.match(element_id):
+        return "narrative", CASES_FILE
     if ELEMENT_ID.match(element_id):
         parts = element_id.split(".")
         return "view", ELEMENT_FILES[".".join(parts[:2] if parts[0] == "cmp" else parts[:1])]
@@ -426,7 +460,7 @@ def expected_file(element_id: str) -> tuple[str, str] | None:
 
 
 def r2(site: Site) -> Iterator[Finding]:
-    """IDs are unique, well-formed and defined where their scheme says. A gap in the numbers is allowed: a
+    """IDs (test cases included) are unique, well-formed and defined where their scheme says. A gap in the numbers is allowed: a
     removed record leaves one, and an ID is never reused."""
     pages = {p.file: p for p in site.pages}
     seen: dict[str, str] = {}
@@ -448,6 +482,8 @@ def r2(site: Site) -> Iterator[Finding]:
             scheme, number = match.groups()
             if len(number) != SCHEMES[scheme][2]:
                 yield file, f"{element_id} needs a {SCHEMES[scheme][2]}-digit number"
+        elif (match := CASE_ID.match(element_id)) and len(match.group(1)) != CASE_DIGITS:
+            yield file, f"{element_id} needs a {CASE_DIGITS}-digit number"
 
 
 # --- R3: references ----------------------------------------------------------------------------
@@ -590,7 +626,7 @@ def r7(site: Site) -> Iterator[Finding]:
             yield p.file, f"{threat} is an accepted-gap that content/security/known-gaps.md does not reference"
 
 
-# --- R8: lead, audience, level, takeaways ------------------------------------------------------
+# --- R8: lead, audience, level, takeaways (a view has none: R17) ------------------------------------------------------
 
 
 def r8(site: Site) -> Iterator[Finding]:
@@ -604,8 +640,8 @@ def r8(site: Site) -> Iterator[Finding]:
         level = p.extra.get("level")
         if not level:
             yield p.file, "no level"
-        elif level != "reference" and p.kind in ("narrative", "feature", "view") and not TAKEAWAYS.search(p.body):
-            yield p.file, "no takeaways block (needed on a narrative, feature or view page above level reference)"
+        elif level != "reference" and p.kind in ("narrative", "feature") and not TAKEAWAYS.search(p.body):
+            yield p.file, "no takeaways block (needed on a narrative or feature page above level reference)"
 
 
 # --- R9: diagrams ------------------------------------------------------------------------------
@@ -653,8 +689,7 @@ def anchors(path: Path) -> set[str]:
 
 def repo_refs(p: Page, repository: str) -> Iterator[str]:
     """Every repository-relative reference of a page, with its optional #anchor."""
-    for key in ("rules", "implemented_in"):
-        yield from as_list(p.extra.get(key))
+    yield from as_list(p.extra.get("rules"))
     for e in elements_of(p):
         if isinstance(e.get("source"), str):
             yield e["source"]
@@ -818,8 +853,109 @@ def r14(site: Site) -> Iterator[Finding]:
             yield p.file, f"the body has {words} words outside headings and component tags, at least {MIN_BODY_WORDS} are needed (or draft = true)"
 
 
+# --- R15: no pointers to code (S1) ---------------------------------------------------------------
+
+
+def prose_strings(p: Page) -> Iterator[str]:
+    """The text a reader sees: title, description, body and the front matter strings that are text (not paths or cases)."""
+    yield from (v for v in (p.fm.get("title"), p.fm.get("description"), p.body) if isinstance(v, str))
+    for key, value in p.extra.items():
+        if key not in ("cases", "rules", "elements"):
+            yield from front_matter_strings(value)
+    for e in elements_of(p):
+        for key, value in e.items():
+            if key not in ("source", "page"):
+                yield from front_matter_strings(value)
+
+
+def r15(site: Site) -> Iterator[Finding]:
+    """A link into the repository is kept only for a .md or .proto file; outside fenced blocks and content/extend/
+    a page names no Go file and no test function."""
+    for p in site.pages:
+        for ref in repo_refs(p, site.repository):
+            path = ref.partition("#")[0]
+            if not path.endswith(LINKABLE_SUFFIXES):
+                yield p.file, f"{ref} points at code: link only .md and .proto files of the repository"
+        if p.path.startswith("extend/"):
+            continue
+        for chunk in prose_strings(p):
+            open_text = FENCE.sub("", chunk)
+            if match := GO_FILE.search(open_text) or TEST_FUNCTION.search(open_text):
+                yield p.file, f"'{match.group(0)}' names code: name the component or the type, never a Go file or a test function"
+                break
+
+
+# --- R16: integration test cases (S4) ----------------------------------------------------------
+
+
+def r16(site: Site) -> Iterator[Finding]:
+    """Each case is complete and lists defined requirements; a requirement is verified exactly when a case lists it."""
+    requirements = {
+        p.extra["id"]: p for p in site.by_kind("requirement") if isinstance(p.extra.get("id"), str)
+    }
+    listed: set[str] = set()
+    for p in site.pages:
+        for case in cases_of(p):
+            label = case.get("id", "?")
+            if list(case)[:2] != ["id", "name"]:
+                yield p.file, f"case {label}: 'id' and 'name' are its first two keys"
+            for key in ("id", "name", "given", "when"):
+                if text(case.get(key)):
+                    yield p.file, f"case {label}: '{key}' must be a non-empty string"
+            if case.get("command") not in COMMANDS:
+                yield p.file, f"case {label}: command must be one of {', '.join(COMMANDS)}"
+            then = case.get("then")
+            if not (isinstance(then, list) and then and all(isinstance(t, str) and t.strip() for t in then)):
+                yield p.file, f"case {label}: 'then' must be a list of 1+ non-empty lines"
+            ids = case.get("requirements")
+            if not (isinstance(ids, list) and all(isinstance(i, str) for i in ids)):
+                yield p.file, f"case {label}: 'requirements' must be a list of requirement IDs (empty if none)"
+                ids = []
+            for req_id in ids:
+                listed.add(req_id)
+                if req_id not in requirements:
+                    yield p.file, f"case {label}: {req_id} is not a requirement"
+                elif requirements[req_id].extra.get("status") != "verified":
+                    yield p.file, f"case {label}: {req_id} is listed by a case, so it is verified, not {requirements[req_id].extra.get('status')}"
+            for chunk in front_matter_strings(case):
+                if match := GO_FILE.search(chunk) or TEST_FUNCTION.search(chunk):
+                    yield p.file, f"case {label}: '{match.group(0)}' names code: a case names no file or function"
+                    break
+    for req_id, p in sorted(requirements.items()):
+        if p.extra.get("status") == "verified" and req_id not in listed:
+            yield p.file, f"{req_id} is verified but no integration test case lists it"
+
+
+# --- R17: the shape of a view page (S6) ---------------------------------------------------------
+
+VIEW_HEADINGS = ("legend", "relationships", "notes", "zoom")
+FROM_TO_TABLE = re.compile(r"(?im)^[ \t]*\|?[ \t]*From[ \t]*\|[ \t]*To[ \t]*(?:\||$)")
+ELEMENT_TEXT = re.compile(r"\b(?:ctx|ctr)\.[a-z0-9]+\b|\bcmp\.(?:run|int|host|sdk)\.[a-z0-9]+\b")
+REF_TAG = re.compile(r"<ref\b[^>]*>")
+
+
+def r17(site: Site) -> Iterator[Finding]:
+    for p in site.pages:
+        if p.error:
+            continue
+        if p.kind == "view":
+            open_text = FENCE.sub("", p.body)
+            if TAKEAWAYS.search(p.body):
+                yield p.file, "a view page has no takeaways block: the lead and the intro say it"
+            for line in open_text.splitlines():
+                if (match := re.match(r"#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$", line)) and match.group(1).lower() in VIEW_HEADINGS:
+                    yield p.file, f"a view page has no '{match.group(1)}' heading"
+            if FROM_TO_TABLE.search(open_text):
+                yield p.file, "a view page has no From | To table: the relationships are prose after the diagram"
+        for chunk in (p.fm.get("title"), p.fm.get("description"), REF_TAG.sub(" ", p.body)):
+            if isinstance(chunk, str) and (match := ELEMENT_TEXT.search(chunk)):
+                yield p.file, f"'{match.group(0)}' is an element ID: show the name, or link it with <ref id=... />"
+                break
+
+
 RULES: dict[str, Callable[..., Iterator[Finding]]] = {
-    f"R{i}": rule for i, rule in enumerate((r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14), start=1)
+    f"R{i}": rule
+    for i, rule in enumerate((r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, r16, r17), start=1)
 }
 COMPLETE_ONLY = ("R4",)  # features arrive after the requirements they list
 
@@ -835,7 +971,7 @@ def run(root: Path, only: list[str] | None = None, complete: bool = False) -> li
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Check docs/content and docs/diagrams against rules R1 to R14.")
+    parser = argparse.ArgumentParser(description="Check docs/content and docs/diagrams against rules R1 to R17.")
     parser.add_argument("--only", help="comma-separated rules to run, e.g. R5,R6")
     parser.add_argument("--list-ids", action="store_true", help="print every defined ID, one per line, and exit")
     parser.add_argument("--complete", action="store_true", help=f"also run {', '.join(COMPLETE_ONLY)}: every requirement is delivered by a feature, control or ADR")

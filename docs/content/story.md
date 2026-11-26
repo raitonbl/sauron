@@ -27,8 +27,6 @@ Feature: Merge request pipeline
     And the workflow status should be SUCCEEDED
 ```
 
-This scenario is one of the repository's [test fixtures](https://github.com/Delfimarime/sauron/blob/main/integration-test/testdata/book/smoke/merge_request.feature).
-
 {% <takeaways> %}
 - The problem: asserting how CI behaves, in one language, whatever the provider.
 - Sauron runs scenarios written in a closed Gherkin vocabulary against GitHub, GitLab and Argo Workflows.

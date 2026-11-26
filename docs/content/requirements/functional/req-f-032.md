@@ -10,11 +10,7 @@ level = "detail"
 id = "REQ-F-032"
 area = "configuration"
 priority = "unset"
-status = "verified"
-verified_by = [
-  "cli/internal/integration/builtin/http/download_test.go: TestDownloadSecurity",
-  "cli/internal/app/config/http_test.go: TestHTTPValidate",
-]
+status = "implemented"
 +++
 
 Download steps reach private file servers with no secret in the scenario. A server's credential is basic, bearer, a header, the repository's token, or read from `~/.netrc` or Maven's `settings.xml`, and the prefix ends on a `/` boundary.
@@ -22,10 +18,6 @@ Download steps reach private file servers with no secret in the scenario. A serv
 ## Acceptance
 
 - Given servers for `https://a.example/` and `https://a.example/repo/`, when a step downloads `https://a.example/repo/app.zip`, then the second server's credential is sent.
-
-## Verification
-
-`TestDownloadSecurity` and `TestHTTPValidate` check it; the files are listed under "Verified by".
 
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration).

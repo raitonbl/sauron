@@ -19,10 +19,6 @@ You run Sauron on a developer machine or a CI runner by copying one file, with n
 
 - Given a release, when you list its binaries, then there is one per operating system and architecture named here.
 
-## Verification
-
-No named test proves this behaviour, so its status is implemented: the CLI behaves as its source states.
-
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [CI](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#ci).
 {% </deep> %}

@@ -10,13 +10,7 @@ level = "detail"
 id = "NFR-REL-002"
 area = "network"
 priority = "unset"
-status = "verified"
-verified_by = [
-  "cli/internal/integration/builtin/http/download_test.go: TestDownloadMarksTransientFailuresRetryable",
-  "cli/internal/integration/builtin/http/download_test.go: TestDownloadFailuresAreNotRetried",
-  "cli/internal/integration/service/workspace/retry_test.go: TestRetry",
-  "cli/internal/integration/builtin/toolkit_retry_test.go: TestRetryingResolverRetriesTheRegistry",
-]
+status = "implemented"
 +++
 
 A flaky file server or registry does not fail your scenario on the first hiccup, while a 401, a 403 or another 4xx fails at once, as does a refused redirect.
@@ -24,10 +18,6 @@ A flaky file server or registry does not fail your scenario on the first hiccup,
 ## Acceptance
 
 - Given a server that answers 503 once and then the file, when a download step runs with `http.download.max_attempts` of 3, then the step passes.
-
-## Verification
-
-`TestDownloadMarksTransientFailuresRetryable`, `TestDownloadFailuresAreNotRetried`, `TestRetry` and `TestRetryingResolverRetriesTheRegistry` check it; the files are listed under "Verified by".
 
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration).

@@ -10,10 +10,7 @@ level = "detail"
 id = "REQ-F-058"
 area = "validate"
 priority = "unset"
-status = "verified"
-verified_by = [
-  "cli/internal/cmd/cmd_validate_test.go: TestNewValidateCmdConfiguration",
-]
+status = "implemented"
 +++
 
 Anyone who writes scenarios can validate them: `sauron validate` calls no Git host or engine. The plugin binaries must still be present, because their sentences are read.
@@ -21,10 +18,6 @@ Anyone who writes scenarios can validate them: `sauron validate` calls no Git ho
 ## Acceptance
 
 - Given a configuration whose repository has no token, when you run `sauron validate`, then it checks the files.
-
-## Verification
-
-`TestNewValidateCmdConfiguration` checks it; the files are listed under "Verified by".
 
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [Commands and flags](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#commands-and-flags) and [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration).

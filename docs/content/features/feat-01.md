@@ -18,7 +18,7 @@ elements = ["ctr.cli", "cmp.run.cmd", "cmp.run.discovery", "cmp.run.execution", 
 **As an** operator, **I want** to run the scenarios of one feature file against the repository and engine my configuration names, **so that** I know whether my CI behaves as the scenarios say.
 
 ```sh
-sauron run --config testdata/sauron.yaml --parameter base=<server URL> testdata/singleton/download.feature <report-dir>
+sauron run --config sauron.yaml --parameter base=<server URL> download.feature <report-dir>
 ```
 
 {% raw %}
@@ -43,7 +43,7 @@ Feature: Download
 ```
 {% endraw %}
 
-This is how the repository's integration tests run [download.feature](https://github.com/Delfimarime/sauron/blob/main/integration-test/testdata/singleton/download.feature), from the `integration-test` directory: the test serves `app.zip` and `SHA256SUMS` itself and gives the server's address as the parameter `base`.
+The integration tests run this scenario against a local server that serves `app.zip` and `SHA256SUMS`; the server's address is the parameter `base`.
 
 {% <takeaways> %}
 - One command, two arguments: the feature file and a report directory.
@@ -87,11 +87,9 @@ The run is the `ExecutionService` of `cli/internal/service/execution`. It discov
 
 ## Acceptance
 
-- Given a feature file whose scenario passes, when `sauron run` ends, then it exits zero and prints the scenario's row with the status `Passed`. Test: `TestRunDownloadsAndChecksAFile`.
-- Given a feature file whose scenario fails, when `sauron run` ends, then it exits non-zero and prints `Failures:` with the scenario's error. Test: `TestRunDownloadsAndChecksAFile`.
-- Given a step that no sentence matches, when `sauron run` ends, then the scenario's status is `Undefined`, its error says the step is not implemented and the command fails. Test: `TestNewRunCmd`.
-- Given a file that does not end in `.feature`, when its path is resolved, then it is an error. Test: `TestDiscoveryServiceDiscoverOnFs`.
-- Given a configuration with no repository token, when `sauron run` starts, then it fails with one error line that says how to set the token. Test: `TestNewRunCmdConfiguration`.
-- Given a report directory that is not empty, when `sauron run` starts, then it is refused before anything runs. Test: `TestNewRunCmdArguments`.
-
-`TestRunDownloadsAndChecksAFile` is in [integration-test/cli_test.go](https://github.com/Delfimarime/sauron/blob/main/integration-test/cli_test.go), `TestNewRunCmd`, `TestNewRunCmdConfiguration` and `TestNewRunCmdArguments` in [cmd_run_test.go](https://github.com/Delfimarime/sauron/blob/main/cli/internal/cmd/cmd_run_test.go), and `TestDiscoveryServiceDiscoverOnFs` in [discovery_test.go](https://github.com/Delfimarime/sauron/blob/main/cli/internal/service/discovery/discovery_test.go).
+- Given a feature file whose scenario passes, when `sauron run` ends, then it exits zero and prints the scenario's row with the status `Passed`. Checked by {{ <ref id="ITC-007" /> }}.
+- Given a feature file whose scenario fails, when `sauron run` ends, then it exits non-zero and prints `Failures:` with the scenario's error. Checked by {{ <ref id="ITC-008" /> }}.
+- Given a step that no sentence matches, when `sauron run` ends, then the scenario's status is `Undefined`, its error says the step is not implemented and the command fails.
+- Given a file that does not end in `.feature`, when its path is resolved, then it is an error.
+- Given a configuration with no repository token, when `sauron run` starts, then it fails with one error line that says how to set the token.
+- Given a report directory that is not empty, when `sauron run` starts, then it is refused before anything runs.

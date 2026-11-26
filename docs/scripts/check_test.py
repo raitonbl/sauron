@@ -45,10 +45,15 @@ def section(title: str, first_page: str) -> str:
 ADR_BODY = "".join(f"## {h}\n\n{PROSE}\n" for h in ("Context", "Decision", "Alternatives considered", "Consequences"))
 TAKEAWAYS = "{% <takeaways> %}\n- one point\n{% </takeaways> %}\n"
 ELEMENTS = (
-    '[[extra.elements]]\nid = "ctx.operator"\nname = "Operator"\ntype = "Person"\ndoes = "Runs scenarios"\n'
-    '[[extra.elements]]\nid = "ctx.sauron"\nname = "Sauron"\ntype = "System"\ntechnology = "Go"\ndoes = "Tests"\n'
-    'source = "README.md#some-heading"\n'
+    '[[extra.elements]]\nid = "ctx.operator"\nname = "Operator"\ntype = "Person"\nrole = "Runs scenarios"\n'
+    '[[extra.elements]]\nid = "ctx.sauron"\nname = "Sauron"\ntype = "System"\nrole = "Tests"\n'
+    'details = "Go, one binary."\nsource = "README.md#some-heading"\n'
 )
+CASE = (
+    '[[extra.cases]]\nid = "ITC-001"\nname = "The version line"\ncommand = "version"\ngiven = "the built binary"\n'
+    'when = "you run `sauron version`"\nthen = ["it exits zero", "it prints one line"]\nrequirements = ["NFR-SEC-001"]\n'
+)
+TEST_PLAN = "content/quality/integration-tests/test-plan.md"
 
 # A tree that passes every rule, including R4 of --complete.
 VALID = {
@@ -70,7 +75,7 @@ VALID = {
     ),
     "content/requirements/quality/nfr-sec-001.md": record(
         "requirement",
-        'id = "NFR-SEC-001"\narea = "secrets"\npriority = "unset"\nstatus = "verified"\nverified_by = "cli/README.md"',
+        'id = "NFR-SEC-001"\narea = "secrets"\npriority = "unset"\nstatus = "verified"',
     ),
     "content/features/_index.md": section("Features", "features/run/"),
     "content/features/feat-01.md": record(
@@ -103,16 +108,20 @@ VALID = {
     "content/security/controls/_index.md": section("Controls", "security/controls/ctl-001/"),
     "content/security/controls/ctl-001.md": record(
         "control",
-        'id = "CTL-001"\nstatus = "implemented"\nimplemented_in = ["README.md#some-heading-1"]',
-        taxonomies='[taxonomies]\nthreats = ["THR-001"]',
+        'id = "CTL-001"\nstatus = "implemented"',
+        taxonomies='[taxonomies]\nthreats = ["THR-001"]\nelements = ["ctx.sauron"]',
     ),
     "content/architecture/_index.md": section("Architecture", "architecture/context/"),
     "content/architecture/context.md": record(
         "view",
         'view = "c1"\ndiagram = "c1-context"\n' + ELEMENTS,
-        body=PROSE + '{{ <diagram src="c1-context" alt="Context" /> }}\n' + TAKEAWAYS
+        body=PROSE + '{{ <diagram src="c1-context" alt="Context" /> }}\n'
         + "See [the readme](https://github.com/Delfimarime/sauron/blob/main/README.md#some-heading).\n",
     ),
+    "content/quality/_index.md": section("Quality", "quality/integration-tests/test-plan/"),
+    "content/quality/integration-tests/_index.md": section("Integration tests", "quality/integration-tests/test-plan/"),
+    TEST_PLAN: narrative(extra='listing = "cases"\n' + CASE),
+    "content/quality/integration-tests/coverage.md": narrative(extra='listing = "coverage"'),
     "diagrams/model.puml": (
         "!procedure $ctx_operator()\nPerson(ctx_operator, \"Operator\", \"runs\")\n!endprocedure\n"
         "!procedure $ctx_sauron()\nSystem(ctx_sauron, \"Sauron\", \"tests\")\n!endprocedure\n"
@@ -181,6 +190,7 @@ class TestRules(unittest.TestCase):
         threat = "content/security/threats/thr-001.md"
         view = "content/architecture/context.md"
         catalogue = "content/requirements/catalogue.md"
+        ctl = "content/security/controls/ctl-001.md"
         cases = [
             ("no front matter", feature, None, "no front matter", None),
             ("unknown top-level key", feature, "slug = ", "unknown front matter key 'colour'", 'colour = "red"\nslug = '),
@@ -203,8 +213,11 @@ class TestRules(unittest.TestCase):
             ("requirement keeps reviewed", req, 'area = "report"', "unknown extra key 'reviewed'", 'area = "report"\nreviewed = true'),
             ("requirement status accepted is gone", req, 'status = "implemented"', "extra.status must be one of implemented, verified", 'status = "accepted"'),
             ("bad priority", req, 'priority = "must"', "extra.priority must be one of", 'priority = "urgent"'),
-            ("verified without a test", req, 'status = "implemented"', "names its test", 'status = "verified"'),
-            ("implemented with a test", req, 'status = "implemented"', "an implemented requirement has no extra.verified_by", 'status = "implemented"\nverified_by = "cli/README.md"'),
+            ("verified_by is gone from a requirement", req, 'status = "implemented"', "unknown extra key 'verified_by'", 'status = "implemented"\nverified_by = "cli/README.md"'),
+            ("an unlisted listing", catalogue, 'listing = "requirements"', "listing must be one of", 'listing = "tests"'),
+            ("cases on a feature", feature, 'level = "detail"', "unknown extra key 'cases'", 'level = "detail"\ncases = []'),
+            ("cases that are not tables", TEST_PLAN, CASE, "extra.cases must be an array of tables", "cases = [1]\n"),
+            ("a case with an unknown key", TEST_PLAN, 'command = "version"', "case ITC-001: unknown key 'file'", 'command = "version"\nfile = "x"'),
             ("page without weight", feature, "weight = 1", "weight is required", ""),
             ("sort_by on a page", feature, "weight = 1", "only allowed in a section _index.md", 'weight = 1\nsort_by = "weight"'),
             ("draft that is not a flag", feature, "weight = 1", "draft must be true or false", 'weight = 1\ndraft = "yes"'),
@@ -216,12 +229,20 @@ class TestRules(unittest.TestCase):
             ("threat without stride", threat, 'stride = ["T", "I"]\n', "extra.stride is required", ""),
             ("bad stride letter", threat, '["T", "I"]', "must be S, T, R, I, D or E", '["T", "X"]'),
             ("bad likelihood", threat, 'likelihood = "low"', "extra.likelihood must be one of", 'likelihood = "rare"'),
-            ("implemented control without a place", "content/security/controls/ctl-001.md", 'implemented_in = ["README.md#some-heading-1"]', "names extra.implemented_in", ""),
+            ("implemented_in is gone from a control", ctl, 'status = "implemented"', "unknown extra key 'implemented_in'", 'status = "implemented"\nimplemented_in = ["cli/README.md"]'),
+            ("verified_by is gone from a control", ctl, 'status = "implemented"', "unknown extra key 'verified_by'", 'status = "implemented"\nverified_by = "cli/README.md"'),
+            ("a control without elements", ctl, 'elements = ["ctx.sauron"]', "taxonomy 'elements' needs 1+ IDs", "elements = []"),
             ("a planned control is gone", "content/security/controls/ctl-001.md", 'status = "implemented"', "extra.status must be one of implemented, partial", 'status = "planned"'),
             ("an adr keeps reviewed", "content/decisions/adr-0001.md", 'dated_by = "commit"', "unknown extra key 'reviewed'", 'dated_by = "commit"\nreviewed = false'),
             ("view without elements", view, ELEMENTS, "defines its elements", ""),
             ("element missing a key", view, 'name = "Operator"\n', "element ctx.operator: 'name' must be a non-empty string", ""),
             ("element unknown key", view, 'type = "Person"', "element ctx.operator: unknown key 'colour'", 'type = "Person"\ncolour = "red"'),
+            ("element without a role", view, 'role = "Runs scenarios"\n', "element ctx.operator: 'role' must be a non-empty string", ""),
+            ("element keeps does", view, 'role = "Runs scenarios"', "element ctx.operator: 'does' is refused", 'role = "Runs scenarios"\ndoes = "Runs"'),
+            ("element keeps technology", view, 'type = "Person"', "element ctx.operator: 'technology' is refused", 'type = "Person"\ntechnology = "Go"'),
+            ("element details that is not a string", view, 'details = "Go, one binary."', "element ctx.sauron: 'details' must be a string", "details = 3"),
+            ("element page that does not exist", view, 'details = "Go, one binary."', "element ctx.sauron: page architecture/nowhere.md is not a view page", 'details = "Go, one binary."\npage = "architecture/nowhere.md"'),
+            ("element page that is not a view", view, 'details = "Go, one binary."', "element ctx.sauron: page story.md is not a view page", 'details = "Go, one binary."\npage = "story.md"'),
         ]
         for name, file, old, fragment, new in cases:
             with self.subTest(name):
@@ -236,10 +257,17 @@ class TestRules(unittest.TestCase):
             self.tree.replace(feature, "weight = 1", "weight = 1\ndraft = false")
             self.tree.replace("content/security/threats/thr-002.md", 'status = "accepted-gap"', 'status = "accepted-gap"\nlikelihood = "high"\nimpact = "low"')
             self.assertEqual(self.run_rules(["R1"]), [])
-        with self.subTest("a c3 view may define no elements"):
+        with self.subTest("a view that is no element page may define none"):
             self.setUp()
-            self.tree.replace(view, 'view = "c1"', 'view = "c3"')
-            self.tree.replace(view, ELEMENTS, "")
+            self.tree.write("content/architecture/containers/sauron-cli.md", record("view", 'view = "c2"\ndiagram = "c1-context"'))
+            self.assertEqual(self.run_rules(["R1"]), [])
+        with self.subTest("an element names an existing view as its page"):
+            self.setUp()
+            self.tree.write("content/architecture/containers/sauron-cli.md", record("view", 'view = "c2"\ndiagram = "c1-context"'))
+            self.tree.replace(view, 'details = "Go, one binary."', 'page = "architecture/containers/sauron-cli.md"')
+            self.assertEqual(self.run_rules(["R1"]), [])
+        with self.subTest("the listings cases and coverage and a case's keys are known"):
+            self.setUp()
             self.assertEqual(self.run_rules(["R1"]), [])
         with self.subTest("a section _index.md needs no [extra]"):
             self.setUp()
@@ -258,7 +286,12 @@ class TestRules(unittest.TestCase):
             ("wrong kind", lambda t: t.replace("content/features/feat-01.md", 'id = "FEAT-01"', 'id = "ADR-0002"'), "content/features/feat-01.md", "belongs to a adr page"),
             ("bad quality", lambda t: t.replace("content/requirements/quality/nfr-sec-001.md", "NFR-SEC-001", "NFR-XXX-001"), "content/requirements/quality/nfr-sec-001.md", "matches no ID scheme"),
             ("element with a hyphen", lambda t: t.replace("content/architecture/context.md", "ctx.operator", "ctx.my-operator"), "content/architecture/context.md", "matches no ID scheme"),
-            ("element on the wrong page", lambda t: t.replace("content/architecture/context.md", 'id = "ctx.operator"', 'id = "ctr.operator"'), "content/architecture/context.md", "ctr.operator must be defined in content/architecture/containers.md"),
+            ("element on the wrong page", lambda t: t.replace("content/architecture/context.md", 'id = "ctx.operator"', 'id = "ctr.operator"'), "content/architecture/context.md", "ctr.operator must be defined in content/architecture/containers/overview.md"),
+            ("a component on its page", lambda t: t.replace("content/architecture/context.md", 'id = "ctx.operator"', 'id = "cmp.host.registry"'), "content/architecture/context.md", "cmp.host.registry must be defined in content/architecture/components/plugin-host.md"),
+            ("a case outside the test plan", lambda t: t.replace("content/quality/integration-tests/coverage.md", 'listing = "coverage"', 'listing = "coverage"\n' + CASE.replace("ITC-001", "ITC-002")), "content/quality/integration-tests/coverage.md", "ITC-002 must be defined in content/quality/integration-tests/test-plan.md"),
+            ("a duplicate case", lambda t: t.replace(TEST_PLAN, "[[extra.cases]]", CASE + "[[extra.cases]]"), TEST_PLAN, "ITC-001 is already defined"),
+            ("a case with the wrong digits", lambda t: t.replace(TEST_PLAN, "ITC-001", "ITC-1"), TEST_PLAN, "ITC-1 needs a 3-digit number"),
+            ("a case in no scheme", lambda t: t.replace(TEST_PLAN, "ITC-001", "TC-001"), TEST_PLAN, "TC-001 matches no ID scheme"),
         ]
         for name, mutate, file, fragment in cases:
             with self.subTest(name):
@@ -280,12 +313,17 @@ class TestRules(unittest.TestCase):
             ("wrong taxonomy type", lambda t: t.replace(feature, 'elements = ["ctx.operator"]', 'elements = ["REQ-F-001"]'), feature, "REQ-F-001 is not a elements ID"),
             ("ref", lambda t: t.replace(feature, '<ref id="ADR-0001"', '<ref id="ADR-0099"'), feature, '<ref id="ADR-0099" />'),
             ("supersedes", lambda t: t.replace(adr, 'dated_by = "commit"', 'dated_by = "commit"\nsupersedes = ["ADR-0042"]'), adr, "ADR-0042 is not defined"),
+            ("a ref to a case that does not exist", lambda t: t.replace(feature, '<ref id="ADR-0001"', '<ref id="ITC-009"'), feature, '<ref id="ITC-009" />'),
         ]
         for name, mutate, file, fragment in cases:
             with self.subTest(name):
                 self.setUp()
                 mutate(self.tree)
                 self.assertFires("R3", file, fragment)
+        with self.subTest("a ref to a case resolves"):
+            self.setUp()
+            self.tree.replace(feature, '<ref id="ADR-0001"', '<ref id="ITC-001"')
+            self.assertEqual(self.run_rules(["R3"]), [])
 
     def test_r4(self):
         feature = "content/features/feat-01.md"
@@ -304,7 +342,7 @@ class TestRules(unittest.TestCase):
         with self.subTest("no status is exempt"):
             self.setUp()
             self.tree.replace(feature, both, 'requirements = ["NFR-SEC-001"]')
-            self.tree.replace(req, 'status = "implemented"', 'status = "verified"\nverified_by = "cli/README.md"')
+            self.tree.replace(req, 'status = "implemented"', 'status = "verified"')
             self.assertFires("R4", req, "REQ-F-001 is not in the requirements of any feature")
         with self.subTest("quality linked from a control"):
             self.setUp()
@@ -428,13 +466,17 @@ class TestRules(unittest.TestCase):
             ("no level", lambda t: t.replace(story, 'level = "detail"', ""), story, "no level"),
             ("no takeaways on a narrative", lambda t: t.replace(story, "{% <takeaways> %}", "{% <callout kind=\"note\"> %}"), story, "no takeaways block"),
             ("no takeaways on a feature", lambda t: t.replace("content/features/feat-01.md", "{% <takeaways> %}", "{% <callout kind=\"note\"> %}"), "content/features/feat-01.md", "no takeaways block"),
-            ("no takeaways on a view", lambda t: t.replace("content/architecture/context.md", "{% <takeaways> %}", "{% <callout kind=\"note\"> %}"), "content/architecture/context.md", "no takeaways block"),
         ]
         for name, mutate, file, fragment in cases:
             with self.subTest(name):
                 self.setUp()
                 mutate(self.tree)
                 self.assertFires("R8", file, fragment)
+        with self.subTest("a view needs no takeaways, whatever its level"):
+            self.setUp()
+            self.assertEqual(self.run_rules(["R8"]), [])
+            self.tree.replace("content/architecture/context.md", 'level = "detail"', 'level = "overview"')
+            self.assertEqual(self.run_rules(["R8"]), [])
         with self.subTest("a reference page needs no takeaways"):
             self.setUp()
             self.tree.replace(story, 'level = "detail"', 'level = "reference"')
@@ -466,7 +508,6 @@ class TestRules(unittest.TestCase):
             ("body link with a bad anchor", lambda t: t.replace(view, "#some-heading)", "#nowhere)"), view, "no heading with the anchor #nowhere"),
             ("rules", lambda t: t.replace("content/decisions/adr-0001.md", "README.md#some-heading", "README.md#missing"), "content/decisions/adr-0001.md", "#missing"),
             ("a rule that is a missing file", lambda t: t.replace("content/decisions/adr-0001.md", 'rules = ["README.md#some-heading"]', 'rules = ["cli/x.go"]'), "content/decisions/adr-0001.md", "cli/x.go does not exist"),
-            ("implemented_in", lambda t: t.replace("content/security/controls/ctl-001.md", "some-heading-1", "some-heading-2"), "content/security/controls/ctl-001.md", "#some-heading-2"),
             ("source", lambda t: t.replace(view, 'source = "README.md#some-heading"', 'source = "nope/"'), view, "nope/ does not exist"),
             ("absolute path", lambda t: t.replace(view, 'source = "README.md#some-heading"', 'source = "/README.md"'), view, "must be a path relative to the repository root"),
             ("repository URL in another case", lambda t: t.replace(view, link + "README.md#some-heading", "https://github.com/delfimarime/sauron/blob/main/nope.go"), view, "nope.go does not exist"),
@@ -532,7 +573,7 @@ class TestRules(unittest.TestCase):
             ("a source line in the title", lambda t: t.replace(story, 'title = "A title"', 'title = "Why run.go:7"'), story, "run.go:7'"),
             ("a source line in the lead", lambda t: t.replace(story, LEAD, 'description = "The lead points at check.py:12 for the rule."'), story, "check.py:12'"),
             ("a source line in an extra string", lambda t: t.replace(decision, 'rules = ["README.md#some-heading"]', 'rules = ["README.md#some-heading", "go.mod:3"]'), decision, "go.mod:3'"),
-            ("a source line in an element", lambda t: t.replace("content/architecture/context.md", 'does = "Tests"', 'does = "Tests, see x.yaml:9"'), "content/architecture/context.md", "x.yaml:9'"),
+            ("a source line in an element", lambda t: t.replace("content/architecture/context.md", 'role = "Tests"', 'role = "Tests, see x.yaml:9"'), "content/architecture/context.md", "x.yaml:9'"),
             ("a fenced go block", lambda t: t.replace(story, "- one point", "- one point\n\n```go\nfmt.Println()\n```\n"), story, "a fenced go block is only allowed under content/extend/"),
             ("a fenced proto block", lambda t: t.replace(story, "- one point", "- one point\n\n```proto highlight\nmessage A {}\n```\n"), story, "a fenced proto block"),
             ("a fenced Go block, upper case", lambda t: t.replace(story, "- one point", "- one point\n\n~~~Go\nfmt.Println()\n~~~\n"), story, "a fenced go block"),
@@ -663,6 +704,150 @@ class TestRules(unittest.TestCase):
             self.setUp()
             self.assertEqual(self.run_rules(["R14"]), [])
 
+    def test_r15(self):
+        story = "content/story.md"
+        view = "content/architecture/context.md"
+        adr = "content/decisions/adr-0001.md"
+        link = "https://github.com/Delfimarime/sauron/blob/main/"
+        cases = [
+            ("a link to a Go file", lambda t: t.replace(story, "- one point", f"- [x]({link}cli/internal/run.go)"), story, "cli/internal/run.go points at code"),
+            ("a link to a Go file, with an anchor", lambda t: t.replace(story, "- one point", f"- [x]({link}cli/run.go#symbol)"), story, "cli/run.go#symbol points at code"),
+            ("a link to a test file", lambda t: t.replace(story, "- one point", f"- [x]({link}cli/run_test.go)"), story, "cli/run_test.go points at code"),
+            ("a link to a package directory", lambda t: t.replace(story, "- one point", "- [x](https://github.com/Delfimarime/sauron/tree/main/cli/internal)"), story, "cli/internal points at code"),
+            ("a link to a fixture", lambda t: t.replace(story, "- one point", f"- [x]({link}integration-test/testdata/a.feature)"), story, "a.feature points at code"),
+            ("a rule that is a Go file", lambda t: t.replace(adr, 'rules = ["README.md#some-heading"]', 'rules = ["cli/x.go"]'), adr, "cli/x.go points at code"),
+            ("an element source that is a directory", lambda t: t.replace(view, 'source = "README.md#some-heading"', 'source = "cli/internal/"'), view, "cli/internal/ points at code"),
+            ("a Go file named in the body", lambda t: t.replace(story, "- one point", "- see secret_mask.go for it"), story, "'secret_mask.go' names code"),
+            ("a Go file named in inline code", lambda t: t.replace(story, "- one point", "- see `secret_mask.go` for it"), story, "'secret_mask.go' names code"),
+            ("a test function named in the body", lambda t: t.replace(story, "- one point", "- TestSecretMask checks it"), story, "'TestSecretMask' names code"),
+            ("a Go file named in the title", lambda t: t.replace(story, 'title = "A title"', 'title = "About run.go"'), story, "'run.go' names code"),
+            ("a Go file named in the lead", lambda t: t.replace(story, LEAD, 'description = "The lead says registry.go is where it sits."'), story, "'registry.go' names code"),
+            ("a Go file named in an element's details", lambda t: t.replace(view, 'details = "Go, one binary."', 'details = "Built in main.go."'), view, "'main.go' names code"),
+        ]
+        for name, mutate, file, fragment in cases:
+            with self.subTest(name):
+                self.setUp()
+                mutate(self.tree)
+                self.assertFires("R15", file, fragment)
+        passes = [
+            ("a link to a README with an anchor", f"- [x]({link}README.md#some-heading)"),
+            ("a link to a CONSTITUTION file", f"- [x]({link}cli/CONSTITUTION.md)"),
+            ("a link to a contract", f"- [x]({link}plugin-sdk/extension.proto)"),
+            ("a package and a type named", "- the `plugin` package and its Registry type, not a file"),
+            ("a word that merely looks like one", "- the Test plan, a Tester, a go command and a .go suffix"),
+            ("a Go file in a fenced block", "- one point\n\n```text\nsecret_mask.go TestSecretMask\n```\n"),
+        ]
+        for name, text in passes:
+            with self.subTest(name):
+                self.setUp()
+                self.tree.replace(story, "- one point", text)
+                self.assertEqual(self.run_rules(["R15"]), [])
+        with self.subTest("a rule that is a README passes"):
+            self.setUp()
+            self.assertEqual(self.run_rules(["R15"]), [])
+        with self.subTest("a Go file is named under content/extend/"):
+            self.setUp()
+            self.tree.write("content/extend/_index.md", section("Extend", "extend/minimal-plugin/"))
+            self.tree.write("content/extend/minimal-plugin.md", narrative(body=PROSE + "Write main.go and run TestMain.\n```go\nfmt.Println()\n```\n"))
+            self.assertEqual(self.run_rules(["R15"]), [])
+        with self.subTest("a link to a Go file is still refused under content/extend/"):
+            self.setUp()
+            self.tree.write("content/extend/minimal-plugin.md", narrative(body=PROSE + f"[x]({link}cli/run.go)\n"))
+            self.assertFires("R15", "content/extend/minimal-plugin.md", "cli/run.go points at code")
+
+    def test_r16(self):
+        plan = TEST_PLAN
+        nfr = "content/requirements/quality/nfr-sec-001.md"
+        listed = 'requirements = ["NFR-SEC-001"]'
+        cases = [
+            ("no given", plan, 'given = "the built binary"\n', "case ITC-001: 'given' must be a non-empty string", ""),
+            ("no when", plan, 'when = "you run `sauron version`"\n', "case ITC-001: 'when' must be a non-empty string", ""),
+            ("no name", plan, 'name = "The version line"\n', "case ITC-001: 'name' must be a non-empty string", ""),
+            ("no command", plan, 'command = "version"\n', "case ITC-001: command must be one of", ""),
+            ("an unknown command", plan, 'command = "version"', "case ITC-001: command must be one of", 'command = "build"'),
+            ("no then", plan, 'then = ["it exits zero", "it prints one line"]\n', "case ITC-001: 'then' must be a list of 1+", ""),
+            ("an empty then", plan, 'then = ["it exits zero", "it prints one line"]', "case ITC-001: 'then' must be a list of 1+", "then = []"),
+            ("a then that is a string", plan, 'then = ["it exits zero", "it prints one line"]', "case ITC-001: 'then' must be a list of 1+", 'then = "it exits zero"'),
+            ("a blank then line", plan, '"it prints one line"', "case ITC-001: 'then' must be a list of 1+", '" "'),
+            ("no requirements key", plan, listed + "\n", "case ITC-001: 'requirements' must be a list", ""),
+            ("a requirement that does not exist", plan, listed, "case ITC-001: REQ-F-099 is not a requirement", 'requirements = ["NFR-SEC-001", "REQ-F-099"]'),
+            ("a requirement that is not an ID of a requirement", plan, listed, "case ITC-001: ADR-0001 is not a requirement", 'requirements = ["NFR-SEC-001", "ADR-0001"]'),
+            ("a requirement that is only implemented", plan, listed, "case ITC-001: REQ-F-001 is listed by a case, so it is verified, not implemented", 'requirements = ["NFR-SEC-001", "REQ-F-001"]'),
+            ("a verified requirement no case lists", nfr, "", "NFR-SEC-001 is verified but no integration test case lists it", None),
+            ("id and name are not the first two keys", plan, 'id = "ITC-001"\nname = "The version line"', "case ITC-001: 'id' and 'name' are its first two keys", 'name = "The version line"\nid = "ITC-001"'),
+            ("a Go file in a field", plan, 'given = "the built binary"', "case ITC-001: 'cli_test.go' names code", 'given = "the binary of cli_test.go"'),
+            ("a test function in a then line", plan, '"it exits zero"', "case ITC-001: 'TestVersion' names code", '"TestVersion passes"'),
+            ("a Go file in the name", plan, 'name = "The version line"', "case ITC-001: 'main.go' names code", 'name = "The main.go line"'),
+        ]
+        for name, file, old, fragment, new in cases:
+            with self.subTest(name):
+                self.setUp()
+                if file == nfr:
+                    self.tree.replace(plan, listed, "requirements = []")
+                else:
+                    self.tree.replace(file, old, new)
+                self.assertFires("R16", nfr if file == nfr else file, fragment)
+        with self.subTest("a case that lists no requirement is allowed"):
+            self.setUp()
+            self.tree.replace(plan, listed, "requirements = []")
+            self.tree.replace(nfr, 'status = "verified"', 'status = "implemented"')
+            self.assertEqual(self.run_rules(["R16"]), [])
+        with self.subTest("an implemented requirement that no case lists is allowed"):
+            self.setUp()
+            self.assertEqual(self.run_rules(["R16"]), [])
+        with self.subTest("a verified requirement and no test plan"):
+            self.setUp()
+            self.tree.remove(plan)
+            self.assertFires("R16", nfr, "NFR-SEC-001 is verified but no integration test case lists it")
+        with self.subTest("two cases list one requirement and one lists two"):
+            self.setUp()
+            self.tree.replace(plan, "[[extra.cases]]", CASE.replace("ITC-001", "ITC-002") + "[[extra.cases]]")
+            self.tree.replace(plan, listed + "\n", 'requirements = ["NFR-SEC-001", "REQ-F-001"]\n')
+            self.tree.replace("content/requirements/functional/req-f-001.md", 'status = "implemented"', 'status = "verified"')
+            self.assertEqual(self.run_rules(["R16"]), [])
+
+    def test_r17(self):
+        view = "content/architecture/context.md"
+        story = "content/story.md"
+        cases = [
+            ("a takeaways block on a view", lambda t: t.replace(view, "See [the readme]", TAKEAWAYS + "See [the readme]"), view, "no takeaways block"),
+            ("a Legend heading", lambda t: t.replace(view, "See [the readme]", "## Legend\n\nBoxes.\n\nSee [the readme]"), view, "no 'Legend' heading"),
+            ("a Relationships heading", lambda t: t.replace(view, "See [the readme]", "### relationships\n\nSee [the readme]"), view, "no 'relationships' heading"),
+            ("a Notes heading", lambda t: t.replace(view, "See [the readme]", "## Notes ##\n\nSee [the readme]"), view, "no 'Notes' heading"),
+            ("a Zoom heading", lambda t: t.replace(view, "See [the readme]", "## Zoom\n\nSee [the readme]"), view, "no 'Zoom' heading"),
+            ("a From | To table", lambda t: t.replace(view, "See [the readme]", "| From | To | Label |\n|---|---|---|\n| a | b | c |\n\nSee [the readme]"), view, "no From | To table"),
+            ("a From | To table without outer pipes", lambda t: t.replace(view, "See [the readme]", "From | To\n--- | ---\na | b\n\nSee [the readme]"), view, "no From | To table"),
+            ("an element ID in the body", lambda t: t.replace(story, "- one point", "- one point about ctx.sauron"), story, "'ctx.sauron' is an element ID"),
+            ("an element ID in the title", lambda t: t.replace(story, 'title = "A title"', 'title = "About cmp.host.registry"'), story, "'cmp.host.registry' is an element ID"),
+            ("an element ID in the lead", lambda t: t.replace(story, LEAD, 'description = "The lead says ctr.cli is where it runs."'), story, "'ctr.cli' is an element ID"),
+            ("an element ID in the body of a view", lambda t: t.replace(view, "See [the readme]", "Also ctx.operator.\n\nSee [the readme]"), view, "'ctx.operator' is an element ID"),
+        ]
+        for name, mutate, file, fragment in cases:
+            with self.subTest(name):
+                self.setUp()
+                mutate(self.tree)
+                self.assertFires("R17", file, fragment)
+        passes = [
+            ("an element ID in a ref", story, "- one point {{ <ref id=\"ctx.sauron\" /> }} and {{ <ref id='cmp.host.registry' /> }}"),
+            ("a takeaways block on a narrative page", story, "- one point"),
+            ("a Notes heading on a narrative page", story, "- one point\n\n## Notes\n\nText.\n"),
+            ("a From | To table on a narrative page", story, "- one point\n\n| From | To |\n|---|---|\n| a | b |\n"),
+            ("a name that is no element ID", story, "- one point about ctx.Done, ctx_cancel and the ctx package"),
+        ]
+        for name, file, text in passes:
+            with self.subTest(name):
+                self.setUp()
+                self.tree.replace(file, "- one point", text)
+                self.assertEqual(self.run_rules(["R17"]), [])
+        with self.subTest("a view's headings and table headers that only look alike pass"):
+            self.setUp()
+            self.tree.replace(view, "See [the readme]", "## Elements\n\n| Element | Type | Role | Details |\n|---|---|---|---|\n\n## Notation\n\nSee [the readme]")
+            self.assertEqual(self.run_rules(["R17"]), [])
+        with self.subTest("a Legend heading in a fenced block passes"):
+            self.setUp()
+            self.tree.replace(view, "See [the readme]", "```text\n## Legend\n```\n\nSee [the readme]")
+            self.assertEqual(self.run_rules(["R17"]), [])
+
 
 class TestCommand(unittest.TestCase):
     def setUp(self):
@@ -695,11 +880,11 @@ class TestCommand(unittest.TestCase):
 
     def test_only_rejects_an_unknown_rule(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
-            self.main("--only", "R15")
+            self.main("--only", "R18")
         self.assertEqual(raised.exception.code, 2)
 
     def test_only_accepts_the_last_rules(self):
-        self.assertEqual(self.main("--only", "R12,R13,R14"), (0, ""))
+        self.assertEqual(self.main("--only", "R12,R13,R14,R15,R16,R17"), (0, ""))
 
     def test_only_r4_needs_complete(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
@@ -712,7 +897,7 @@ class TestCommand(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(
             sorted(out.split()),
-            sorted(["REQ-F-001", "NFR-SEC-001", "FEAT-01", "ADR-0001", "THR-001", "THR-002", "CTL-001", "ctx.operator", "ctx.sauron"]),
+            sorted(["REQ-F-001", "NFR-SEC-001", "FEAT-01", "ADR-0001", "THR-001", "THR-002", "CTL-001", "ITC-001", "ctx.operator", "ctx.sauron"]),
         )
 
     def test_list_ids_repeats_a_duplicate_so_uniq_finds_it(self):

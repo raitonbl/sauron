@@ -10,12 +10,7 @@ level = "detail"
 id = "REQ-F-029"
 area = "configuration"
 priority = "unset"
-status = "verified"
-verified_by = [
-  "cli/internal/app/config/configuration_test.go: TestConfigurationValidate",
-  "cli/internal/integration/builtin/driver_clients_test.go: TestNewGitlabClient",
-  "cli/internal/integration/builtin/driver_clients_test.go: TestNewGithubClient",
-]
+status = "implemented"
 +++
 
 The repository is the Git host project your scenarios change: its branches, staged files, commits and merge requests. You give its kind, URL and token in the configuration, with the `--repository-*` flags or with the `SAURON_REPOSITORY_*` variables.
@@ -23,10 +18,6 @@ The repository is the Git host project your scenarios change: its branches, stag
 ## Acceptance
 
 - Given a `github` repository with no `url`, when a command connects to the repository, then it uses the public GitHub service.
-
-## Verification
-
-`TestConfigurationValidate` checks the kinds, and `TestNewGitlabClient` and `TestNewGithubClient` check the service each `url` means; the files are listed under "Verified by".
 
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration).

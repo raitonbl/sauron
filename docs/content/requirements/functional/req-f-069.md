@@ -19,10 +19,6 @@ You find a sentence by words of its text, description or placeholders, narrow it
 
 - Given the page, when you type two words in the search box, then only the sentences that match both are shown.
 
-## Verification
-
-No named test proves this behaviour, so its status is implemented: the CLI behaves as its source states.
-
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [The vocabulary](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#the-vocabulary).
 {% </deep> %}

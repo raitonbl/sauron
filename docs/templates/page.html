@@ -5,6 +5,7 @@
 {% endblock head %}
 
 {% block content %}
+{%- set listing = page.extra.listing | default(value="") -%}
 <article class="article doc doc--{{ page.extra.kind | default(value='narrative') }}" aria-labelledby="article-title">
     <header class="article__header article__header--docs">
         <h1 id="article-title">{{ page.title }}</h1>
@@ -14,8 +15,11 @@
     {{ <related page={page} repository={config.extra.github} /> }}
     <div class="article__content">
         {{ page.content | safe }}
+        {{ <verification page={page} /> }}
         {% if page.extra.kind | default(value="") == "view" %}{{ <elements page={page} repository={config.extra.github} /> }}{% endif %}
-        {% if page.extra.listing | default(value="") %}{{ <records listing={page.extra.listing} /> }}{% endif %}
+        {% if listing == "cases" %}{{ <cases page={page} /> }}
+        {% elif listing == "coverage" %}{{ <coverage /> }}
+        {% elif listing %}{{ <records listing={listing} /> }}{% endif %}
     </div>
     <footer class="doc__footer">Sauron {{ config.extra.product_version }}</footer>
 </article>

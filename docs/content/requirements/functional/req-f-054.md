@@ -10,10 +10,7 @@ level = "detail"
 id = "REQ-F-054"
 area = "programs"
 priority = "unset"
-status = "verified"
-verified_by = [
-  "cli/internal/integration/builtin/toolkit_runs_test.go: TestToolkitRuns",
-]
+status = "implemented"
 +++
 
 You can run what a pipeline built and check how it behaves. `jar` uses `JAVA_HOME` when `execution.commands.environment` lists it, else `java` on `PATH`, and a missing java fails the step, naming it.
@@ -21,10 +18,6 @@ You can run what a pipeline built and check how it behaves. `jar` uses `JAVA_HOM
 ## Acceptance
 
 - Given a script the scenario downloaded, when the step `file "{string}" is run` runs it, then it runs in a new folder with stdin closed.
-
-## Verification
-
-`TestToolkitRuns` checks it; the files are listed under "Verified by".
 
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [The language](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#the-language).

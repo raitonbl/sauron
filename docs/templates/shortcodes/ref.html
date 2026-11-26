@@ -1,13 +1,16 @@
-{#- The label is read from the defining file: a page's title, or the name of the [[extra.elements]]
-    table whose id is the element's, wherever the name sits in that table. A missing file or element
-    fails the build. -#}
+{#- The link shows a name, never the ID. The name is read from the defining file: a page's title, or the name
+    of the [[extra.elements]] or [[extra.cases]] table whose id is the given one, wherever the name sits in
+    that table. An element with a page links that page; any other element or case links its anchor on the
+    defining page. A missing file, element or case fails the build. -#}
 {% component ref(id) -%}
 {%- set p = <path id={id} /> -%}
 {%- set want = "title" -%}
-{%- if id is starting_with(pat="ctx.") or id is starting_with(pat="ctr.") or id is starting_with(pat="cmp.") %}{% set want = "name" %}{% endif -%}
+{%- if id is starting_with(pat="ctx.") or id is starting_with(pat="ctr.") or id is starting_with(pat="cmp.") or id is starting_with(pat="ITC-") %}{% set want = "name" %}{% endif -%}
 {%- set_global label = "" -%}
+{%- set_global target = "" -%}
 {%- set_global matched = false -%}
 {%- set_global name = "" -%}
+{%- set_global own = "" -%}
 {%- for line in load_data(path="content/" ~ p, format="plain") | split(pat="\n") -%}
 {%- set parts = line | split(pat="=") -%}
 {%- set key = parts | first | trim -%}
@@ -15,14 +18,20 @@
 {%- if want == "title" -%}
 {%- if key == "title" %}{% set_global label = value %}{% break %}{% endif -%}
 {%- elif key is starting_with(pat="[") or key == "+++" -%}
-{#- a table or the front matter ends: the element is found once its table had both lines -#}
-{%- if matched and name %}{% set_global label = name %}{% break %}{% endif -%}
+{#- a table or the front matter ends: the element or case is found once its table had both lines -#}
+{%- if matched and name %}{% set_global label = name %}{% set_global target = own %}{% break %}{% endif -%}
 {%- set_global matched = false -%}
 {%- set_global name = "" -%}
+{%- set_global own = "" -%}
 {%- elif key == "id" and value == id %}{% set_global matched = true -%}
 {%- elif key == "name" %}{% set_global name = value -%}
+{%- elif key == "page" %}{% set_global own = value -%}
 {%- endif -%}
 {%- endfor -%}
 {%- if not label %}{{ throw(message="ref: " ~ id ~ " is not defined in content/" ~ p) }}{% endif -%}
-<a class="ref" href="{{ get_url(path='@/' ~ p) | safe }}{% if want == 'name' %}#{{ id }}{% endif %}"><code>{{ id }}</code> {{ label | escape_html }}</a>
+{%- if target -%}
+<a class="ref" href="{{ get_url(path='@/' ~ target) | safe }}">{{ label | escape_html }}</a>
+{%- else -%}
+<a class="ref" href="{{ get_url(path='@/' ~ p) | safe }}{% if want == 'name' %}#{{ id }}{% endif %}">{{ label | escape_html }}</a>
+{%- endif -%}
 {%- endcomponent ref %}

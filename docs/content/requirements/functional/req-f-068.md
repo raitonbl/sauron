@@ -10,11 +10,7 @@ level = "detail"
 id = "REQ-F-068"
 area = "vocabulary"
 priority = "unset"
-status = "verified"
-verified_by = [
-  "cli/internal/usecase/vocabulary_use_case_test.go: TestVocabularyUseCaseExecuteFollowsTheSchema",
-  "cli/internal/usecase/vocabulary_use_case_test.go: TestVocabularyUseCaseExecuteOrder",
-]
+status = "implemented"
 +++
 
 Tools can rely on the document's shape, and a new format gets a new `apiVersion`. Types are ordered by name, dynamic values by path, and sentences by keyword, then text, then source.
@@ -22,10 +18,6 @@ Tools can rely on the document's shape, and a new format gets a new `apiVersion`
 ## Acceptance
 
 - Given any configuration, when the document is written, then it validates against the JSON Schema of its `apiVersion`.
-
-## Verification
-
-`TestVocabularyUseCaseExecuteFollowsTheSchema` and `TestVocabularyUseCaseExecuteOrder` check it; the files are listed under "Verified by".
 
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [The vocabulary document](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#the-vocabulary-document).

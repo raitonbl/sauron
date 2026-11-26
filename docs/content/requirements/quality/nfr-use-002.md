@@ -10,10 +10,7 @@ level = "detail"
 id = "NFR-USE-002"
 area = "vocabulary"
 priority = "unset"
-status = "verified"
-verified_by = [
-  "cli/internal/cmd/web/web_test.go: TestRender",
-]
+status = "implemented"
 +++
 
 The page works offline and behind a firewall, and opening it sends nothing anywhere. It follows the system's light or dark theme, and without JavaScript it shows a notice.
@@ -21,10 +18,6 @@ The page works offline and behind a firewall, and opening it sends nothing anywh
 ## Acceptance
 
 - Given the generated page, when it is opened, then it requests nothing from another host.
-
-## Verification
-
-`TestRender` checks it; the files are listed under "Verified by".
 
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [The vocabulary](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#the-vocabulary).

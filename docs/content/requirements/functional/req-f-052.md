@@ -10,10 +10,7 @@ level = "detail"
 id = "REQ-F-052"
 area = "artifacts"
 priority = "unset"
-status = "verified"
-verified_by = [
-  "cli/internal/integration/builtin/toolkit_images_test.go: TestToolkitImages",
-]
+status = "implemented"
 +++
 
 You check what a pipeline pushed to a container registry without pulling layers or running a container daemon. A reference needs a tag or a digest: an image with no tag is refused, never taken as `latest`.
@@ -21,10 +18,6 @@ You check what a pipeline pushed to a container registry without pulling layers 
 ## Acceptance
 
 - Given an image reference with no tag, when an image step runs, then it fails instead of using `latest`.
-
-## Verification
-
-`TestToolkitImages` checks it; the files are listed under "Verified by".
 
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [The language](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#the-language).

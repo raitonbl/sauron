@@ -1,5 +1,5 @@
 @startuml state-drain
-' The signals of cli/README.md (Commands and flags, Signals) and cmd/main.go (Entry point and wiring).
+' The signals of cli/README.md: Commands and flags (Signals), Entry point and wiring.
 ' A state diagram, not C4: a run's states are not elements of the architecture.
 skinparam defaultFontName Helvetica
 skinparam wrapWidth 200

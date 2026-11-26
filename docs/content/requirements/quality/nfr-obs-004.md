@@ -10,10 +10,7 @@ level = "detail"
 id = "NFR-OBS-004"
 area = "logs"
 priority = "unset"
-status = "verified"
-verified_by = [
-  "cli/internal/app/telemetry/http_client_test.go: TestLoggingTransportRoundTrip",
-]
+status = "implemented"
 +++
 
 When a step behaves oddly against a Git host, an engine or a file server, the debug log shows every request it made and how each one ended.
@@ -21,10 +18,6 @@ When a step behaves oddly against a Git host, an engine or a file server, the de
 ## Acceptance
 
 - Given `log.level` `debug`, when a step makes a request, then a log line holds `http.request.method`, `url.full` without its query, and `http.response.status_code`.
-
-## Verification
-
-`TestLoggingTransportRoundTrip` checks it; the files are listed under "Verified by".
 
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [Telemetry](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#telemetry).

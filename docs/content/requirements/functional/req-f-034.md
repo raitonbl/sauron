@@ -10,11 +10,7 @@ level = "detail"
 id = "REQ-F-034"
 area = "engines"
 priority = "unset"
-status = "verified"
-verified_by = [
-  "cli/internal/app/config/configuration_test.go: TestConfigurationSelectEngine",
-  "cli/internal/app/config/load_test.go: TestLoad",
-]
+status = "implemented"
 +++
 
 You switch engines per run without touching a scenario. At most one engine may be the default, a single engine is not the default unless it says so, and `--engine` must name a configured engine.
@@ -22,10 +18,6 @@ You switch engines per run without touching a scenario. At most one engine may b
 ## Acceptance
 
 - Given the engines `gitlab-ci` (the default) and `argo`, when you run with `--engine argo`, then the scenarios run on Argo.
-
-## Verification
-
-`TestConfigurationSelectEngine` and `TestLoad` check it; the files are listed under "Verified by".
 
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration).

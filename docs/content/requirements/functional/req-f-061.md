@@ -19,10 +19,6 @@ Mistakes in dynamic values are found before the run. What a dynamic value fills 
 
 - Given a step whose dynamic value does not parse, when you validate its file, then the file is reported as `invalid`.
 
-## Verification
-
-No named test proves this behaviour, so its status is implemented: the CLI behaves as its source states.
-
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [The language](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#the-language).
 {% </deep> %}

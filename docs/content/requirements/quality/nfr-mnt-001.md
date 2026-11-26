@@ -19,10 +19,6 @@ Plugin authors and Sauron always agree on the wire: a contract changed without r
 
 - Given a contract under `plugin-sdk/api/` changed without regenerating the code, when CI runs, then the proto drift check fails.
 
-## Verification
-
-No named test proves this behaviour, so its status is implemented: the CLI behaves as its source states.
-
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the SDK README under [CI](https://github.com/Delfimarime/sauron/blob/main/plugin-sdk/README.md#ci).
 {% </deep> %}

@@ -1,7 +1,7 @@
 ' Every C4 element once, as one procedure per element. The alias is the element's ID with dots as
-' underscores; the ID, name and description are written on the view's page (content/architecture,
-' content/quality/code-map). A view includes the C4 library and style.puml first, then this file, and
-' calls the elements it shows. Products are technology labels, never elements.
+' underscores; the ID, name and role are written on the page that defines it, under content/architecture.
+' A view includes the C4 library and style.puml first, then this file, and calls the elements it shows.
+' Products are technology labels, never elements.
 
 ' C1: the context of the Sauron system, by role
 !procedure $ctx_scenarioauthor()
@@ -54,7 +54,7 @@ ContainerDb(ctr_report, "Report directory", "YAML, JSON Lines, text", "The folde
 !endprocedure
 
 !procedure $ctr_containerruntime()
-Container(ctr_containerruntime, "Container runtime", "Docker or Podman", "Runs the containers a scenario names, on the engine the docker or podman CLI reaches, the local one by default")
+Container(ctr_containerruntime, "Container runtime", "Docker or Podman", "Runs the containers a scenario names, driven through the docker or podman CLI")
 !endprocedure
 
 !procedure $ctr_gitrepository()

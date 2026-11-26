@@ -10,10 +10,7 @@ level = "detail"
 id = "REQ-F-040"
 area = "language"
 priority = "unset"
-status = "verified"
-verified_by = [
-  "cli/internal/integration/builtin/toolkit_test.go: TestAwaitProbesOnThePollSchedule",
-]
+status = "implemented"
 +++
 
 There is no `within`: a step waits as long as its scenario may take. `no workflow should be triggered` waits out the rest of the timeout before it passes, while `no job … should exist` checks once, after the workflow appears.
@@ -21,10 +18,6 @@ There is no `within`: a step waits as long as its scenario may take. `no workflo
 ## Acceptance
 
 - Given a registry that has a package only after a few probes, when a waiting step looks for it, then the step passes once a probe finds it.
-
-## Verification
-
-`TestAwaitProbesOnThePollSchedule` checks it; the files are listed under "Verified by".
 
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [The language](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#the-language) and [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration).

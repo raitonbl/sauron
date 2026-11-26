@@ -19,10 +19,6 @@ Every scenario has a time limit of its own, so a workflow run that never finishe
 
 - Given a scenario whose workflow run never finishes, when the scenario's timeout passes, then the scenario ends as timed out and its cleanup runs.
 
-## Verification
-
-No named test proves this behaviour, so its status is implemented: the CLI behaves as its source states.
-
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [The language](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#the-language) and [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#configuration).
 {% </deep> %}

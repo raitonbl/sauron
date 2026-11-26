@@ -10,11 +10,7 @@ level = "detail"
 id = "REQ-F-076"
 area = "plugins"
 priority = "unset"
-status = "verified"
-verified_by = [
-  "cli/internal/integration/plugin/registry_test.go: TestGrpcRegistryDefinitionsBind",
-  "cli/internal/integration/plugin/registry_test.go: TestGrpcRegistryDefinitionsSendTypedValues",
-]
+status = "implemented"
 +++
 
 A plugin works with what the scenario has learnt so far, such as the branch it pushed or the workflow run it started, and receives values already converted to their types.
@@ -22,10 +18,6 @@ A plugin works with what the scenario has learnt so far, such as the branch it p
 ## Acceptance
 
 - Given a plugin sentence with a typed placeholder, when a step matches it, then the operation receives the value as that type, not as text.
-
-## Verification
-
-`TestGrpcRegistryDefinitionsBind` and `TestGrpcRegistryDefinitionsSendTypedValues` check it; the files are listed under "Verified by".
 
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [Plugins](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#plugins-internalintegrationplugin).

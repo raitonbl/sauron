@@ -3,17 +3,20 @@
 !include style.puml
 !include model.puml
 
-LAYOUT_TOP_DOWN()
+LAYOUT_LEFT_RIGHT()
+skinparam wrapWidth 150
+skinparam nodesep 30
+skinparam ranksep 60
 title Containers of Sauron, and what it touches of the systems around it
 
 $ctx_operator()
 
 System_Boundary(sauron, "Sauron") {
+  $ctr_containerruntime()
   $ctr_cli()
   $ctr_plugin()
   $ctr_vocabulary()
   $ctr_report()
-  $ctr_containerruntime()
 }
 
 System_Boundary(gitserver, "Git Repository Server") {
@@ -30,24 +33,29 @@ System_Boundary(artifactory, "Artifactory") {
   $ctr_fileserver()
 }
 
-Rel(ctx_operator, ctr_cli, "Runs run, validate, vocabulary; sends signals to", "CLI")
-Rel(ctx_operator, ctr_vocabulary, "Reads", "browser")
-Rel(ctx_operator, ctr_report, "Reads overview.yaml with a script", "YAML")
-Rel(ctr_cli, ctr_plugin, "Starts with none of its environment; reads its sentences and settings schema; configures; calls", "go-plugin, gRPC")
-Rel(ctr_plugin, ctr_cli, "Sends its spans and its log lines to", "OTLP on the go-plugin broker, stderr")
-Rel(ctr_cli, ctr_vocabulary, "Writes to a file, or serves on --addr", "HTML")
-Rel(ctr_cli, ctr_report, "Writes as the run goes", "files")
-Rel(ctr_cli, ctr_containerruntime, "Runs, starts and removes containers with", "docker or podman CLI")
-Rel(ctr_containerruntime, ctr_containerregistry, "Pulls the image of each container from")
-Rel(ctr_cli, ctr_gitrepository, "Changes branches, commits and merge requests", "HTTP")
-Rel(ctr_cli, ctr_gitci, "Starts workflows, triggers jobs that wait for a person; follows workflows, jobs, logs and artifacts", "HTTP")
-Rel(ctr_cli, ctx_ciengine, "Starts workflows, triggers jobs that wait for a person; follows workflows, jobs, logs and artifacts", "the Argo Server's REST API")
-Rel(ctr_cli, ctr_containerregistry, "Reads image manifests and configs from", "HTTP")
-Rel(ctr_cli, ctr_npmregistry, "Resolves and downloads packages from", "HTTP")
-Rel(ctr_cli, ctr_mavenregistry, "Resolves and downloads packages from", "HTTP")
-Rel(ctr_cli, ctr_fileserver, "Downloads files from", "HTTP")
-Rel(ctr_gitrepository, ctr_gitci, "Triggers workflows on pushes and merge requests")
-Rel(ctx_ciengine, ctr_gitrepository, "Its workflows read the project at the ref Sauron passes")
+Rel_D(ctx_operator, ctr_cli, "Runs")
+Rel(ctx_operator, ctr_vocabulary, "Reads")
+Rel(ctx_operator, ctr_report, "Reads")
+Rel(ctr_cli, ctr_plugin, "Starts, calls", "gRPC")
+Rel(ctr_cli, ctr_vocabulary, "Writes or serves")
+Rel(ctr_cli, ctr_report, "Writes")
+Rel(ctr_cli, ctr_containerruntime, "Runs containers with")
+Rel(ctr_containerruntime, ctr_containerregistry, "Pulls images")
+Rel(ctr_cli, ctr_gitrepository, "Changes")
+Rel(ctr_cli, ctr_gitci, "Starts, follows")
+Rel(ctr_cli, ctx_ciengine, "Starts, follows")
+Rel(ctr_cli, ctr_containerregistry, "Reads")
+Rel(ctr_cli, ctr_npmregistry, "Downloads")
+Rel(ctr_cli, ctr_mavenregistry, "Downloads")
+Rel(ctr_cli, ctr_fileserver, "Downloads")
+Rel_R(ctr_gitrepository, ctr_gitci, "Triggers")
+Rel_L(ctx_ciengine, ctr_gitrepository, "Reads")
+
+Lay_D(ctr_vocabulary, ctr_gitrepository)
+Lay_R(ctr_containerregistry, ctr_npmregistry)
+Lay_R(ctr_npmregistry, ctr_mavenregistry)
+Lay_R(ctr_mavenregistry, ctr_fileserver)
+Lay_D(ctr_gitrepository, ctx_ciengine)
 
 SHOW_LEGEND()
 @enduml

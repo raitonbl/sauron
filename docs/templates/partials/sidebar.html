@@ -41,7 +41,7 @@
                 <span class="toc__section-title">{{ top.title }}</span>
                 <ul class="toc__list">
                     {% for pg in top.pages %}
-                    <li class="toc__item"><a href="{{ pg.permalink | safe }}" class="toc__link{% if current_path is defined and current_path == pg.path %} active{% endif %}">{% if pg.extra.id %}{{ pg.extra.id }} {% endif %}{{ pg.title }}</a></li>
+                    <li class="toc__item"><a href="{{ pg.permalink | safe }}" class="toc__link{% if current_path is defined and current_path == pg.path %} active{% endif %}">{{ pg.title }}</a></li>
                     {% endfor %}
                     {% for sub_path in top.subsections %}
                     {% set sub = get_section(path=sub_path) %}
@@ -51,7 +51,7 @@
                             <summary class="toc__link">{{ sub.title }}</summary>
                             <ul class="toc__list toc__list--nested">
                                 {% for pg in sub.pages %}
-                                <li class="toc__item"><a href="{{ pg.permalink | safe }}" class="toc__link{% if current_path is defined and current_path == pg.path %} active{% endif %}">{% if pg.extra.id %}{{ pg.extra.id }} {% endif %}{{ pg.title }}</a></li>
+                                <li class="toc__item"><a href="{{ pg.permalink | safe }}" class="toc__link{% if current_path is defined and current_path == pg.path %} active{% endif %}">{{ pg.title }}</a></li>
                                 {% endfor %}
                             </ul>
                         </details>

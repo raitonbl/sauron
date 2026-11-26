@@ -19,10 +19,6 @@ You know what each binary is made of, and a binary with a known serious vulnerab
 
 - Given a dependency with a known CRITICAL vulnerability, when the build scans the binary's SBOM, then the build fails.
 
-## Verification
-
-No named test proves this behaviour, so its status is implemented: the CLI behaves as its source states.
-
 {% <deep title="Source"> %}
 The behaviour and its exact values are stated in the CLI README under [CI](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#ci).
 {% </deep> %}
