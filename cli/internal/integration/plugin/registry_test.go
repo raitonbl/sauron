@@ -108,13 +108,12 @@ func TestNewGrpcRegistry(t *testing.T) {
 			require.NoError(t, err)
 			got := make(map[string]string, len(r.plugins))
 			for name, p := range r.plugins {
-				f, ok := p.factory.(*grpcBasedExtensionFactory)
-				require.True(t, ok, "got %T", p.factory)
-				got[name] = f.path
-				assert.Equal(t, extension.Configuration{Settings: cfg.Plugins[name].Settings}, p.settings, name)
+				got[name] = p.path
+				assert.Equal(t, cfg.Plugins[name].Settings, p.settings, name)
 			}
 			assert.Equal(t, tt.want(home, elsewhere), got)
 			assert.False(t, r.configure, "a graph without WithConfigure only launches")
+			assert.True(t, r.checkSettings, "a graph without WithoutSettings checks the settings")
 		})
 	}
 }
@@ -205,19 +204,172 @@ func TestGrpcRegistryStart(t *testing.T) {
 	}
 }
 
+func TestGrpcRegistryStartResolvesSettings(t *testing.T) {
+	tests := []struct {
+		name string
+		// settings are each plugin's in the configuration; every plugin's schema is vaultSchema.
+		settings      map[string]map[string]any
+		environment   map[string]string
+		checkSettings bool
+		configure     bool
+		// wantConfigured is what Configure receives, by plugin; one absent is not configured.
+		wantConfigured map[string]map[string]any
+		wantMasked     []string
+		wantUnmasked   []string
+		wantMsg        string
+	}{
+		{
+			name:     "the resolved settings sent to Configure, the environment's over the configuration's",
+			settings: map[string]map[string]any{"vault": {"retries": "3", "name": "vault"}, "other": nil},
+			environment: map[string]string{
+				"SAURON_PLUGIN_VAULT_AUTH_TOKEN": "s3cret-token", "SAURON_PLUGIN_VAULT_AUTH_URL": "https://vault.local", "SAURON_PLUGIN_VAULT_RETRIES": "5",
+			},
+			checkSettings: true,
+			configure:     true,
+			wantConfigured: map[string]map[string]any{
+				"vault": {"retries": float64(5), "name": "vault", "auth": map[string]any{"url": "https://vault.local", "token": "s3cret-token"}},
+				"other": {},
+			},
+			wantMasked: []string{"s3cret-token"},
+		},
+		{
+			name: "every failure reported, the variables' first, then by plugin and path, the sensitive values masked",
+			settings: map[string]map[string]any{
+				"a": {"auth": map[string]any{"url": "https://vault.local", "token": "s3cret-token"}},
+				"b": {"tokn": "x", "hosts": "h"},
+			},
+			environment:   map[string]string{"SAURON_PLUGIN_A_RETRIES": "many", "SAURON_PLUGIN_C_TOKEN": "s3cret-stale", "SAURON_PLUGIN_B_AUTH_PIN": "s3cret-pin"},
+			checkSettings: true,
+			configure:     true,
+			wantMasked:    []string{"s3cret-token", "s3cret-pin"},
+			wantMsg: "SAURON_PLUGIN_C_TOKEN: names no setting of a configured plugin\n" +
+				"plugin \"a\": settings: auth.token: is sensitive: set SAURON_PLUGIN_A_AUTH_TOKEN\n" +
+				"plugin \"a\": settings: SAURON_PLUGIN_A_RETRIES: not a number\n" +
+				"plugin \"b\": settings: SAURON_PLUGIN_B_AUTH_PIN: not a number\n" +
+				"plugin \"b\": settings: hosts: expected a list of strings, got a string\n" +
+				"plugin \"b\": settings: tokn: unknown attribute",
+		},
+		{
+			name:          "a required sensitive setting is required when the plugins are configured",
+			settings:      map[string]map[string]any{"vault": {"auth": map[string]any{"url": "https://vault.local"}}},
+			checkSettings: true,
+			configure:     true,
+			wantMsg:       `plugin "vault": settings: auth.token: is required`,
+		},
+		{
+			name:          "without Configure a required sensitive setting may be absent, and the rest is checked",
+			settings:      map[string]map[string]any{"vault": {"auth": map[string]any{"url": "https://vault.local"}}},
+			environment:   map[string]string{"SAURON_PLUGIN_VAULT_AUTH_PIN": "424242"},
+			checkSettings: true,
+			wantMasked:    []string{"424242"},
+		},
+		{
+			name:          "without Configure a setting the schema refuses still fails",
+			settings:      map[string]map[string]any{"vault": {"retries": "many"}},
+			checkSettings: true,
+			wantMsg:       `plugin "vault": settings: retries: expected a number, got a string`,
+		},
+		{
+			name:         "without the settings stage nothing is checked, read or masked",
+			settings:     map[string]map[string]any{"vault": {"tokn": "x", "auth": map[string]any{"token": "s3cret-token"}}},
+			environment:  map[string]string{"SAURON_PLUGIN_GONE_TOKEN": "s3cret-stale"},
+			wantUnmasked: []string{"s3cret-token", "s3cret-stale"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			mask := &config.SecretMask{}
+			r := &grpcRegistry{
+				plugins: map[string]declaredPlugin{}, pool: newPool(t, 2), mask: mask,
+				envPrefix: "SAURON", environment: tt.environment, checkSettings: tt.checkSettings, configure: tt.configure,
+			}
+			exts := vaults(r, tt.settings, tt.wantConfigured)
+
+			// Act
+			err := r.start(t.Context())
+			stopErr := r.stop(t.Context())
+
+			// Assert
+			assert.NoError(t, stopErr)
+			for _, secret := range tt.wantMasked {
+				assert.Equal(t, "***", mask.Mask(secret))
+			}
+			for _, secret := range tt.wantUnmasked {
+				assert.Equal(t, secret, mask.Mask(secret))
+			}
+			for _, ext := range exts {
+				ext.AssertExpectations(t)
+			}
+			if tt.wantMsg != "" {
+				assert.EqualError(t, err, tt.wantMsg)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
+}
+
+// TestGrpcRegistryStartReportsASetSharedVariableOnce: the operator set the variable, so
+// the settings it would set are not also reported missing.
+func TestGrpcRegistryStartReportsASetSharedVariableOnce(t *testing.T) {
+	// Arrange
+	r := &grpcRegistry{
+		plugins: map[string]declaredPlugin{}, pool: newPool(t, 2), mask: &config.SecretMask{},
+		envPrefix: "SAURON", environment: map[string]string{"SAURON_PLUGIN_VAULT_AUTH_TOKEN": "s3cret-token"},
+		checkSettings: true, configure: true,
+	}
+	exts := vaults(r, map[string]map[string]any{"vault": {"auth": map[string]any{"url": "https://vault.local"}}}, nil)
+	vaultAuth := &MockBasedExtension{}
+	vaultAuth.On("Capabilities", mock.Anything).Return(pluginCapabilities{schema: extension.Schema{"token": {Type: extension.TypeString, Required: true}}}, nil)
+	vaultAuth.On("Close").Return(nil)
+	exts["vault_auth"] = vaultAuth
+	r.plugins["vault_auth"] = declaredPlugin{}
+
+	// Act
+	err := r.start(t.Context())
+
+	// Assert
+	assert.EqualError(t, err, `SAURON_PLUGIN_VAULT_AUTH_TOKEN names plugin "vault" attribute auth.token and plugin "vault_auth" attribute token`)
+	for _, ext := range exts {
+		ext.AssertExpectations(t)
+	}
+}
+
+// vaults declares in r one plugin of vaultSchema per entry of settings, with those
+// settings, each expecting Configure with its entry of configured, if any, and nothing
+// else.
+func vaults(r *grpcRegistry, settings, configured map[string]map[string]any) map[string]*MockBasedExtension {
+	exts := map[string]*MockBasedExtension{}
+	for name := range settings {
+		ext := &MockBasedExtension{}
+		ext.On("Capabilities", mock.Anything).Return(pluginCapabilities{schema: vaultSchema}, nil)
+		ext.On("Close").Return(nil)
+		if want, ok := configured[name]; ok {
+			ext.On("Configure", mock.Anything, extension.Configuration{Settings: want}).Return(nil).Once()
+		}
+		exts[name] = ext
+		r.plugins[name] = declaredPlugin{settings: settings[name]}
+	}
+	r.launcher = func(name, _ string) (pluginExtension, error) { return exts[name], nil }
+	return exts
+}
+
 func TestGrpcRegistryLaunchesConcurrently(t *testing.T) {
 	// Arrange
 	aStarted, bStarted := make(chan struct{}), make(chan struct{})
-	r := &grpcRegistry{pool: newPool(t, 2), plugins: map[string]declaredPlugin{
-		"a": {factory: factoryFunc(func() (pluginExtension, error) {
+	launches := map[string]func() (pluginExtension, error){
+		"a": func() (pluginExtension, error) {
 			close(aStarted)
 			return capable(`a`), await(bStarted)
-		})},
-		"b": {factory: factoryFunc(func() (pluginExtension, error) {
+		},
+		"b": func() (pluginExtension, error) {
 			close(bStarted)
 			return capable(`b`), await(aStarted)
-		})},
-	}}
+		},
+	}
+	r := &grpcRegistry{pool: newPool(t, 2), plugins: map[string]declaredPlugin{"a": {}, "b": {}},
+		launcher: func(name, _ string) (pluginExtension, error) { return launches[name]() }}
 
 	// Act
 	err := r.start(t.Context())
@@ -230,17 +382,19 @@ func TestGrpcRegistryLaunchesConcurrently(t *testing.T) {
 func TestGrpcRegistryLaunchedInNameOrderWhateverTheFinishOrder(t *testing.T) {
 	// Arrange
 	cDone, bDone := make(chan struct{}), make(chan struct{})
-	r := &grpcRegistry{pool: newPool(t, 3), plugins: map[string]declaredPlugin{
-		"a": {factory: factoryFunc(func() (pluginExtension, error) { return capable(`a`), await(bDone) })},
-		"b": {factory: factoryFunc(func() (pluginExtension, error) {
+	launches := map[string]func() (pluginExtension, error){
+		"a": func() (pluginExtension, error) { return capable(`a`), await(bDone) },
+		"b": func() (pluginExtension, error) {
 			defer close(bDone)
 			return capable(`b`), await(cDone)
-		})},
-		"c": {factory: factoryFunc(func() (pluginExtension, error) {
+		},
+		"c": func() (pluginExtension, error) {
 			defer close(cDone)
 			return capable(`c`), nil
-		})},
-	}}
+		},
+	}
+	r := &grpcRegistry{pool: newPool(t, 3), plugins: map[string]declaredPlugin{"a": {}, "b": {}, "c": {}},
+		launcher: func(name, _ string) (pluginExtension, error) { return launches[name]() }}
 
 	// Act
 	err := r.start(t.Context())
@@ -610,9 +764,14 @@ func TestGrpcRegistryCustomTypes(t *testing.T) {
 				Operation:  "/" + deployerService + "/Deploy",
 			})
 			client := serve(t, factory, nil, extension.WithService(deployerService, (*deployer)(nil)))
-			plugins := &MockBasedExtensionFactory{}
-			plugins.On("Launch").Return(client, nil)
-			r := &grpcRegistry{plugins: map[string]declaredPlugin{"deployer": {factory: plugins}}, pool: newPool(t, 1), configure: true}
+			r := &grpcRegistry{
+				plugins:       map[string]declaredPlugin{"deployer": {}},
+				launcher:      func(string, string) (pluginExtension, error) { return client, nil },
+				pool:          newPool(t, 1),
+				mask:          &config.SecretMask{},
+				checkSettings: true,
+				configure:     true,
+			}
 			require.NoError(t, r.start(t.Context()))
 			t.Cleanup(func() { _ = r.stop(t.Context()) })
 			bound := bindAll(t, r, typesOf(t, types), runtime.NewState())

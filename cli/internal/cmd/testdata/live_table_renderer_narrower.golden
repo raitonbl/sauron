@@ -1,0 +1,10 @@
+^[[8A^[[JDep…   deploy.feature:12    db       Failed      2/3    29s
+  Step 2/3: When the pipeline runs
+  Error:    gitlab: pipeline 123: failed
+NAME   FEATURE              GROUP    STATUS      S
+Rol…   rollback.feature:8   <none>   Running     2
+Pub…   publish.feature:44   <none>   Waiting     0
+Tag…   release.feature:5    <none>   Pending     0
+Not…   notify.feature:9     <none>   Pending     0
+Cle…   cache.feature:2      <none>   Pending     0
+2/7 scenarios   1 running, 4 pending   29s

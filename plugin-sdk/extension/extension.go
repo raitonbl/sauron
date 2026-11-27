@@ -8,20 +8,26 @@ import (
 	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
 
-// Factory declares an extension's sentences and configures its Extension. A plugin
-// author implements it and hands it to Serve. Sauron reads Capabilities right after it
-// starts the plugin, before any settings, and sends the Configuration over the
-// Configure RPC, which calls New, only to run scenarios: as Terraform configures a
-// provider.
+// Factory declares an extension's sentences and the schema of its settings, and
+// configures its Extension. A plugin author implements it and hands it to Serve. Sauron
+// reads Capabilities and Schema right after it starts the plugin, before any settings,
+// and sends the Configuration over the Configure RPC, which calls New, only to run
+// scenarios: as Terraform configures a provider.
 type Factory interface {
 	// Capabilities returns the sentences the extension checks, each naming the full
 	// path of the operation that checks it. They are the same whatever the settings.
 	Capabilities() []Capability
+	// Schema is static, like Capabilities. Serve refuses one that breaks the rules of
+	// Schema and Attribute.
+	Schema() Schema
 	New(context.Context, Configuration) (Extension, error)
 }
 
 // Configuration is what an extension is configured with.
 type Configuration struct {
+	// Settings were checked by Sauron against the Factory's Schema, each of its
+	// attribute's Go type; an absent optional attribute is absent. New may still refuse
+	// them with a SettingError.
 	Settings map[string]any
 }
 

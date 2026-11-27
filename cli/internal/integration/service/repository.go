@@ -2,14 +2,9 @@ package service
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"slices"
 
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
-
-var ErrUnknownEcosystem = errors.New("service: unknown ecosystem")
 
 // Repository is the one Git host every scenario works on, GitLab or GitHub: the
 // project, the branch the scenario works on, its merge request, its staged changes and
@@ -52,21 +47,3 @@ const (
 	EcosystemGo          Ecosystem = "go"
 	EcosystemGoToolchain Ecosystem = "go toolchain"
 )
-
-// PackageEcosystem is a registry a package can be looked up in.
-type PackageEcosystem string
-
-const (
-	PackageEcosystemMaven PackageEcosystem = "maven"
-	PackageEcosystemNPM   PackageEcosystem = "npm"
-)
-
-var PackageEcosystems = []PackageEcosystem{PackageEcosystemMaven, PackageEcosystemNPM}
-
-func (e *PackageEcosystem) UnmarshalText(text []byte) error {
-	if !slices.Contains(PackageEcosystems, PackageEcosystem(text)) {
-		return fmt.Errorf("%w: %q", ErrUnknownEcosystem, text)
-	}
-	*e = PackageEcosystem(text)
-	return nil
-}

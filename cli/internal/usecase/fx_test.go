@@ -1,63 +1,105 @@
 package usecase
 
 import (
+	"fmt"
+	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/alitto/pond/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
-	tracenoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
 	"github.com/delfimarime/sauron/cli/internal/service"
 	servicemock "github.com/delfimarime/sauron/cli/internal/service/mock"
 )
+
+// repository is what run needs to build its providers.
+var repository = config.Repository{Kind: config.KindGitHub, Token: "t"}
 
 func TestNewRunFxOptions(t *testing.T) {
 	// Arrange
 	var uc UseCase[RunRequest, *RunResult]
 
 	// Act
-	fxtest.New(t, baseGraph(config.Configuration{}, runServices()), NewRunFxOptions(), fx.Populate(&uc))
+	fxtest.New(t, baseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), NewRunFxOptions(), runServices(), fx.Populate(&uc))
 
 	// Assert
 	assert.NotNil(t, uc)
 }
 
-// runServices is what the run use case needs beyond the base graph.
-func runServices() fx.Option {
-	return fx.Provide(func() service.ExecutionService { return &servicemock.MockBasedExecutionService{} })
-}
-
-// TestNewRunFxOptionsConfiguresThePlugins checks run sends each plugin its settings when
-// the application starts: the test plugin refuses the setting `refuse`, and run fails before a scenario.
+// TestNewRunFxOptionsConfiguresThePlugins checks run checks each plugin's settings against
+// its schema, then sends it the resolved settings when the application starts: the test
+// plugin refuses the setting `refuse`, and run fails before a scenario.
 func TestNewRunFxOptionsConfiguresThePlugins(t *testing.T) {
 	self, err := os.Executable()
 	require.NoError(t, err)
 	tests := []struct {
-		name     string
-		settings map[string]any
-		wantMsg  string
+		name        string
+		settings    map[string]any
+		environment map[string]string
+		wantMasked  []string
+		wantMsg     string
 	}{
-		{name: "settings the plugin takes"},
+		{name: "no settings"},
+		{
+			name:        "settings the plugin takes, text parsed and a secret from the environment masked",
+			settings:    map[string]any{"retries": "3", "verbose": true, "hosts": []any{"a"}, "auth": map[string]any{"url": "https://vault.local"}},
+			environment: map[string]string{"SAURON_PLUGIN_P_AUTH_TOKEN": "s3cret-token"},
+			wantMasked:  []string{"s3cret-token"},
+		},
 		{name: "settings the plugin refuses", settings: map[string]any{refuse: "refused"}, wantMsg: `plugin "p": refused`},
+		{
+			name:        "a value from the environment reaches the plugin",
+			environment: map[string]string{"SAURON_PLUGIN_P_REFUSE": "from the environment"},
+			wantMsg:     `plugin "p": from the environment`,
+		},
+		{name: "a setting its schema refuses", settings: map[string]any{"retries": "many"}, wantMsg: `plugin "p": settings: retries: expected a number, got a string`},
+		{
+			name:     "a required sensitive setting run has not got",
+			settings: map[string]any{"auth": map[string]any{"url": "https://vault.local"}},
+			wantMsg:  `plugin "p": settings: auth.token: is required`,
+		},
+		{
+			name:       "a sensitive setting in the configuration, refused and masked",
+			settings:   map[string]any{"auth": map[string]any{"url": "https://vault.local", "token": "s3cret-token"}},
+			wantMasked: []string{"s3cret-token"},
+			wantMsg:    `plugin "p": settings: auth.token: is sensitive: set SAURON_PLUGIN_P_AUTH_TOKEN`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			cfg := config.Configuration{Plugins: map[string]config.Plugin{"p": {File: self, Settings: tt.settings}}}
-			var uc UseCase[RunRequest, *RunResult]
-			app := fxtest.New(t, baseGraph(cfg, runServices()), NewRunFxOptions(), fx.Populate(&uc))
+			cfg := config.Configuration{
+				Repository:        repository,
+				EnvPrefix:         "SAURON",
+				Plugins:           map[string]config.Plugin{"p": {File: self, Settings: tt.settings}},
+				PluginEnvironment: tt.environment,
+				Types:             map[string]config.Type{"environment": {Type: config.TypeString}},
+			}
+			var (
+				uc   UseCase[RunRequest, *RunResult]
+				mask *config.SecretMask
+			)
+			app := fxtest.New(t, baseGraph(cfg, fx.Supply(build)), NewRunFxOptions(), runServices(), fx.Populate(&uc, &mask))
 
 			// Act
 			err := app.Start(t.Context())
 
 			// Assert
+			for _, secret := range tt.wantMasked {
+				assert.Equal(t, "***", mask.Mask(secret))
+			}
 			if tt.wantMsg != "" {
 				assert.ErrorContains(t, err, tt.wantMsg)
 				return
@@ -68,13 +110,63 @@ func TestNewRunFxOptionsConfiguresThePlugins(t *testing.T) {
 	}
 }
 
-// validateServices is what the validate use case needs beyond the base graph.
-func validateServices(discovery service.DiscoveryService) fx.Option {
-	return fx.Options(
-		fx.Provide(func() service.DiscoveryService { return discovery }),
-		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider().Tracer(""), fx.As(new(trace.Tracer)))),
-		fx.Provide(service.NewParser),
-	)
+// TestNewRunFxOptionsGroupErrorMessage runs the real discovery and execution on files:
+// run fails with the first group error in path order, only once every file is read.
+func TestNewRunFxOptionsGroupErrorMessage(t *testing.T) {
+	conflict := "@sauron_group_a\nFeature: x\n  @sauron_group_b\n  Scenario: s\n    Given a\n"
+	plain := "Feature: y\n  Scenario: u\n    Given a\n"
+	tests := []struct {
+		name  string
+		files map[string]string
+		// wantMsg is formatted with the book's path.
+		wantMsg string
+	}{
+		{
+			name:    "two scenarios in two groups report the first",
+			files:   map[string]string{"a.feature": conflict + "  @sauron_group_c\n  Scenario: t\n    Given a\n", "b.feature": plain},
+			wantMsg: "run: execution: group: scenario is in two groups: %s/a.feature:4: @sauron_group_a and @sauron_group_b",
+		},
+		{
+			name:    "two files in two groups report the first path",
+			files:   map[string]string{"a.feature": plain, "b.feature": conflict, "c.feature": strings.Replace(conflict, "group_b", "group_c", 1)},
+			wantMsg: "run: execution: group: scenario is in two groups: %s/b.feature:4: @sauron_group_a and @sauron_group_b",
+		},
+		{
+			name:    "an invalid group name",
+			files:   map[string]string{"a.feature": "Feature: x\n  @sauron_group_deploy,prod\n  Scenario: s\n    Given a\n"},
+			wantMsg: "run: execution: group: invalid name: %s/a.feature:3: @sauron_group_deploy,prod: no ',', '~' or '&&'",
+		},
+		{
+			name:  "a later file that cannot be parsed fails first",
+			files: map[string]string{"a.feature": conflict, "b.feature": plain + "    Feature: z\n"},
+			wantMsg: "run: execution: parser: %s/b.feature: Parser errors:\n(4:5): expected: #EOF, #TableRow, #DocStringSeparator, #StepLine, " +
+				"#TagLine, #ExamplesLine, #ScenarioLine, #RuleLine, #Comment, #Empty, got '    Feature: z'",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			files := make(map[string]string, len(tt.files))
+			for name, content := range tt.files {
+				files["smoke/"+name] = content
+			}
+			book := filepath.Join(writeFiles(t, files), "smoke")
+			var uc UseCase[RunRequest, *RunResult]
+			fxtest.New(t, baseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), NewRunFxOptions(), runServices(), fx.Populate(&uc))
+
+			// Act
+			got, err := uc.Execute(t.Context(), RunRequest{Path: book})
+
+			// Assert
+			assert.Nil(t, got)
+			assert.EqualError(t, err, fmt.Sprintf(tt.wantMsg, book))
+		})
+	}
+}
+
+// withDiscovery puts discovery in place of the graph's discovery service.
+func withDiscovery(discovery service.DiscoveryService) fx.Option {
+	return fx.Decorate(func(service.DiscoveryService) service.DiscoveryService { return discovery })
 }
 
 func TestNewValidateFxOptions(t *testing.T) {
@@ -82,32 +174,59 @@ func TestNewValidateFxOptions(t *testing.T) {
 	var uc UseCase[ValidateRequest, *ValidateResult]
 
 	// Act
-	fxtest.New(t, baseGraph(config.Configuration{}, validateServices(&servicemock.MockBasedDiscoveryService{})), NewValidateFxOptions(), fx.Populate(&uc))
+	fxtest.New(t, baseGraph(config.Configuration{}, withDiscovery(&servicemock.MockBasedDiscoveryService{})), NewValidateFxOptions(), validateServices(), fx.Populate(&uc))
 
 	// Assert
 	assert.NotNil(t, uc)
 }
 
 // TestNewValidateFxOptionsStartsThePlugins checks validate starts the plugins, so their
-// sentences are resolved against the configuration's custom types, without
-// configuring them.
+// sentences are resolved against the configuration's custom types, and checks their
+// settings, without credentials and without configuring them.
 func TestNewValidateFxOptionsStartsThePlugins(t *testing.T) {
 	self, err := os.Executable()
 	require.NoError(t, err)
+	environment := map[string]config.Type{"environment": {Type: config.TypeString}}
 	tests := []struct {
-		name    string
-		types   map[string]config.Type
-		wantMsg string
+		name        string
+		types       map[string]config.Type
+		settings    map[string]any
+		environment map[string]string
+		wantMsg     string
 	}{
-		{name: "the configuration defines the plugin's custom type", types: map[string]config.Type{"environment": {Type: config.TypeString}}},
+		{name: "the configuration defines the plugin's custom type", types: environment},
 		{name: "the configuration does not define it", wantMsg: `plugin "deployer": sentence "deploy to \"{environment}\"": runtime: "deploy to \"{environment}\"": {environment} is not a type the configuration defines`},
+		{
+			name:     "a required sensitive setting may be absent: validate has no credentials",
+			types:    environment,
+			settings: map[string]any{"auth": map[string]any{"url": "https://vault.local"}},
+		},
+		{
+			name:     "a setting its schema does not declare",
+			types:    environment,
+			settings: map[string]any{"tokn": "x"},
+			wantMsg:  `plugin "deployer": settings: tokn: unknown attribute`,
+		},
+		{
+			name:        "a variable that names no setting",
+			types:       environment,
+			environment: map[string]string{"SAURON_PLUGIN_GONE_TOKEN": "s3cret-stale"},
+			wantMsg:     "SAURON_PLUGIN_GONE_TOKEN: names no setting of a configured plugin",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			cfg := config.Configuration{Plugins: map[string]config.Plugin{"deployer": {File: self, Settings: map[string]any{refuse: errConfigured.Error()}}}, Types: tt.types}
+			settings := map[string]any{refuse: errConfigured.Error()}
+			maps.Copy(settings, tt.settings)
+			cfg := config.Configuration{
+				EnvPrefix:         "SAURON",
+				Plugins:           map[string]config.Plugin{"deployer": {File: self, Settings: settings}},
+				PluginEnvironment: tt.environment,
+				Types:             tt.types,
+			}
 			var uc UseCase[ValidateRequest, *ValidateResult]
-			app := fxtest.New(t, baseGraph(cfg, validateServices(&servicemock.MockBasedDiscoveryService{})), NewValidateFxOptions(), fx.Populate(&uc))
+			app := fxtest.New(t, baseGraph(cfg, withDiscovery(&servicemock.MockBasedDiscoveryService{})), NewValidateFxOptions(), validateServices(), fx.Populate(&uc))
 
 			// Act
 			err := app.Start(t.Context())
@@ -149,7 +268,7 @@ func TestNewValidateFxOptionsChecksCustomValues(t *testing.T) {
 				Types:   map[string]config.Type{"environment": {Type: config.TypeString, Pattern: "^[a-z]+$"}},
 			}
 			var uc UseCase[ValidateRequest, *ValidateResult]
-			app := fxtest.New(t, baseGraph(cfg, validateServices(discovery)), NewValidateFxOptions(), fx.Populate(&uc))
+			app := fxtest.New(t, baseGraph(cfg, withDiscovery(discovery)), NewValidateFxOptions(), validateServices(), fx.Populate(&uc))
 			app.RequireStart()
 			t.Cleanup(app.RequireStop)
 
@@ -186,6 +305,8 @@ func TestNewValidateFxOptionsChecksCoreSentences(t *testing.T) {
 		{name: "a status it refuses", step: "the workflow status should be DONE", wantMsg: `validate: line 2: scenario "y": "the workflow status should be DONE": {status} "DONE": service: unknown status: "DONE"`},
 		{name: "a Git-only step on the repository's own CI", step: "a workflow should be triggered"},
 		{name: "a Git-only step on another engine", cfg: argo, step: "a workflow should be triggered", wantMsg: `validate: line 2: scenario "y": "a workflow should be triggered": integration: `},
+		{name: "a start on the merge request with no repository named", step: "the workflow is started on the merge request"},
+		{name: "a start on the merge request on GitHub's own CI", cfg: github, step: "the workflow is started on the merge request", wantMsg: `validate: line 2: scenario "y": "the workflow is started on the merge request": integration: the engine cannot start`},
 		{name: "a step no sentence matches", step: "anything at all"},
 	}
 	for _, tt := range tests {
@@ -196,7 +317,7 @@ func TestNewValidateFxOptionsChecksCoreSentences(t *testing.T) {
 			discovery := &servicemock.MockBasedDiscoveryService{}
 			discovery.On("Discover", mock.Anything, "a.feature").Return([]service.Source{src}, nil).Once()
 			var uc UseCase[ValidateRequest, *ValidateResult]
-			app := fxtest.New(t, baseGraph(tt.cfg, validateServices(discovery)), NewValidateFxOptions(), fx.Populate(&uc))
+			app := fxtest.New(t, baseGraph(tt.cfg, withDiscovery(discovery)), NewValidateFxOptions(), validateServices(), fx.Populate(&uc))
 			app.RequireStart()
 			t.Cleanup(app.RequireStop)
 
@@ -228,4 +349,138 @@ func TestNewVocabularyFxOptions(t *testing.T) {
 	// Assert
 	require.NoError(t, err)
 	assert.Equal(t, VocabularyMetadata{CLI: VocabularyCLI{Version: "1.0.0", Hash: "0123abc"}, Repository: "github", Engine: "argo"}, got.Metadata)
+}
+
+// TestNewVocabularyFxOptionsStartsThePlugins checks vocabulary reads the plugins'
+// sentences before any settings: it neither checks nor sends them, so a setting the
+// plugin refuses, one its schema does not declare and a variable that names no setting
+// all leave the plugin's sentence in the vocabulary.
+func TestNewVocabularyFxOptionsStartsThePlugins(t *testing.T) {
+	self, err := os.Executable()
+	require.NoError(t, err)
+	tests := []struct {
+		name        string
+		settings    map[string]any
+		environment map[string]string
+	}{
+		{name: "a setting the plugin refuses at Configure", settings: map[string]any{refuse: errConfigured.Error()}},
+		{
+			name:        "a setting its schema does not declare, with a variable that names no setting",
+			settings:    map[string]any{"tokn": "x"},
+			environment: map[string]string{"SAURON_PLUGIN_GONE_TOKEN": "s3cret-stale"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			cfg := argo
+			cfg.EnvPrefix = "SAURON"
+			cfg.Plugins = map[string]config.Plugin{"deployer": {File: self, Settings: tt.settings}}
+			cfg.PluginEnvironment = tt.environment
+			cfg.Types = map[string]config.Type{"environment": {Type: config.TypeString}}
+			var uc UseCase[VocabularyRequest, *VocabularyResult]
+			app := fxtest.New(t, baseGraph(cfg, fx.Supply(build)), NewVocabularyFxOptions(), fx.Populate(&uc))
+			app.RequireStart()
+			t.Cleanup(app.RequireStop)
+
+			// Act
+			got, err := uc.Execute(t.Context(), VocabularyRequest{})
+
+			// Assert
+			require.NoError(t, err)
+			var sentences []string
+			for _, s := range got.Spec.Sentences {
+				if s.Source == "deployer" {
+					sentences = append(sentences, s.Text)
+				}
+			}
+			assert.Equal(t, []string{`deploy to "{environment}"`}, sentences)
+		})
+	}
+}
+
+func TestNewVocabularyFxOptionsBuildsNoExporter(t *testing.T) {
+	tests := []struct {
+		name     string
+		exporter string
+	}{
+		{name: "the exporter vocabulary does not build", exporter: "console"},
+		{name: "a value Sauron ignores", exporter: "carrier-pigeon"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			t.Setenv("OTEL_TRACES_EXPORTER", tt.exporter)
+			var graph struct {
+				fx.In
+				UseCase  UseCase[VocabularyRequest, *VocabularyResult]
+				Provider trace.TracerProvider
+			}
+			app := fx.New(
+				fx.Supply(build, config.Configuration{Log: config.Log{Level: "error"}}, new(config.SecretMask), &http.Client{}),
+				fx.Provide(func(lc fx.Lifecycle) pond.Pool {
+					p := pond.NewPool(2)
+					lc.Append(fx.StopHook(p.StopAndWait))
+					return p
+				}),
+				telemetry.NewFxOptions(),
+				NewVocabularyFxOptions(),
+				fx.Populate(&graph),
+			)
+
+			// Act
+			err := app.Start(t.Context())
+
+			// Assert
+			require.NoError(t, err)
+			assert.NotNil(t, graph.UseCase)
+			_, isSDK := graph.Provider.(*sdktrace.TracerProvider)
+			assert.False(t, isSDK, "vocabulary traces nothing")
+			require.NoError(t, app.Stop(t.Context()))
+		})
+	}
+}
+
+func TestNewValidateFxOptionsBuildsNoExporter(t *testing.T) {
+	tests := []struct {
+		name     string
+		exporter string
+	}{
+		{name: "the exporter validate does not build", exporter: "console"},
+		{name: "a value Sauron ignores", exporter: "carrier-pigeon"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			t.Setenv("OTEL_TRACES_EXPORTER", tt.exporter)
+			var graph struct {
+				fx.In
+				UseCase  UseCase[ValidateRequest, *ValidateResult]
+				Provider trace.TracerProvider
+			}
+			app := fx.New(
+				fx.Supply(build, config.Configuration{Log: config.Log{Level: "error"}}, new(config.SecretMask), &http.Client{}),
+				fx.Provide(func(lc fx.Lifecycle) pond.Pool {
+					p := pond.NewPool(2)
+					lc.Append(fx.StopHook(p.StopAndWait))
+					return p
+				}),
+				telemetry.NewFxOptions(),
+				withDiscovery(&servicemock.MockBasedDiscoveryService{}),
+				NewValidateFxOptions(),
+				validateServices(),
+				fx.Populate(&graph),
+			)
+
+			// Act
+			err := app.Start(t.Context())
+
+			// Assert
+			require.NoError(t, err)
+			assert.NotNil(t, graph.UseCase)
+			_, isSDK := graph.Provider.(*sdktrace.TracerProvider)
+			assert.False(t, isSDK, "validate traces nothing")
+			require.NoError(t, app.Stop(t.Context()))
+		})
+	}
 }

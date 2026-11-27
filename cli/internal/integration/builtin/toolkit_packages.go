@@ -12,7 +12,7 @@ import (
 func (t *toolkit) registry(eco service.PackageEcosystem) (registry, error) {
 	r, ok := t.registries[eco]
 	if !ok {
-		return registry{}, fmt.Errorf("%w: %q", service.ErrUnknownEcosystem, eco)
+		return registry{}, fmt.Errorf("builtin: %w: %q", service.ErrUnknownEcosystem, eco)
 	}
 	return r, nil
 }

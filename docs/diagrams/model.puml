@@ -1,0 +1,182 @@
+' Every C4 element once, as one procedure per element. The alias is the element's ID with dots as
+' underscores; the ID, name and role are written on the page that defines it, under content/architecture.
+' A view includes the C4 library and style.puml first, then this file, and calls the elements it shows.
+' Products are technology labels, never elements.
+
+' C1: the context of the Sauron system, by role
+!procedure $ctx_scenarioauthor()
+Person(ctx_scenarioauthor, "Scenario author", "Writes the feature files: the scenarios Sauron runs, in its closed vocabulary")
+!endprocedure
+
+!procedure $ctx_operator()
+Person(ctx_operator, "Operator", "Writes the configuration file, runs the sauron commands and reads what a run reports")
+!endprocedure
+
+!procedure $ctx_pluginauthor()
+Person(ctx_pluginauthor, "Plugin author", "Builds a plugin with plugin-sdk")
+!endprocedure
+
+!procedure $ctx_sauron()
+System(ctx_sauron, "Sauron", "Performs tests on the CI workflows of projects hosted on the Git Repository Server, through the CI Workflow Engine, to validate that the CI behaves properly")
+!endprocedure
+
+!procedure $ctx_gitserver()
+System_Ext(ctx_gitserver, "Git Repository Server", "Holds the source code of the projects under CI; also provides CI capabilities, being a CI Workflow Engine itself", $type="GitHub, GitLab")
+!endprocedure
+
+!procedure $ctx_ciengine()
+System_Ext(ctx_ciengine, "CI Workflow Engine", "Executes CI workflows for projects hosted on the Git Repository Server", $type="Argo Workflows; GitHub Actions and GitLab CI as the Git server's own")
+!endprocedure
+
+!procedure $ctx_artifactory()
+System_Ext(ctx_artifactory, "Artifactory", "Holds the packages CI produces", $type="npm, Maven, container images, files")
+!endprocedure
+
+!procedure $ctx_external()
+System_Ext(ctx_external, "External system", "Any system a plugin lets Sauron check")
+!endprocedure
+
+' C2: the containers of the Sauron system
+!procedure $ctr_cli()
+Container(ctr_cli, "Sauron CLI", "Go", "The sauron binary: runs, validates and lists the sentences of scenarios, drives the Git repository, the engine and the tools, writes the report")
+!endprocedure
+
+!procedure $ctr_plugin()
+Container(ctr_plugin, "Sauron plugin", "Go, plugin-sdk, gRPC", "A plugin process the CLI starts as a child process; serves the sentences it declares")
+!endprocedure
+
+!procedure $ctr_vocabulary()
+Container(ctr_vocabulary, "Vocabulary page", "HTML, JavaScript", "One self-contained page holding the vocabulary document; loads nothing from anywhere else")
+!endprocedure
+
+!procedure $ctr_report()
+ContainerDb(ctr_report, "Report directory", "YAML, JSON Lines, text", "The folder a run writes: overviews, steps as written, traces and logs")
+!endprocedure
+
+!procedure $ctr_containerruntime()
+Container(ctr_containerruntime, "Container runtime", "Docker or Podman", "Runs the containers a scenario names, driven through the docker or podman CLI")
+!endprocedure
+
+' C3: the CLI run pipeline
+!procedure $cmp_run_main()
+Component(cmp_run_main, "Entry point", "cli/cmd", "Builds the root context and turns SIGINT and SIGTERM into drain and cancel")
+!endprocedure
+
+!procedure $cmp_run_cmd()
+Component(cmp_run_cmd, "Commands", "internal/cmd", "One handler per command: flags, loading the configuration, printing the result")
+!endprocedure
+
+!procedure $cmp_run_config()
+Component(cmp_run_config, "Configuration", "internal/app/config", "Loads and checks the Configuration; its requirements; the secret mask")
+!endprocedure
+
+!procedure $cmp_run_app()
+Component(cmp_run_app, "Application core", "internal/app", "Builds the one secret mask and the graph every command shares; starts it, calls the command's function with the use case, stops it")
+!endprocedure
+
+!procedure $cmp_run_telemetry()
+Component(cmp_run_telemetry, "Telemetry", "internal/app/telemetry", "Logger and tracer; masks secrets; routes spans and log lines by trace id")
+!endprocedure
+
+!procedure $cmp_run_usecase()
+Component(cmp_run_usecase, "Use cases", "internal/usecase", "One use case per command: run, validate, vocabulary")
+!endprocedure
+
+!procedure $cmp_run_service()
+Component(cmp_run_service, "Service contracts", "internal/service", "The ports, the plan, the result, the events and Monitor")
+!endprocedure
+
+!procedure $cmp_run_discovery()
+Component(cmp_run_discovery, "Discovery and parser", "internal/service/discovery", "Resolves a path into feature files and parses each")
+!endprocedure
+
+!procedure $cmp_run_execution()
+Component(cmp_run_execution, "Execution service", "internal/service/execution", "Admits suites, runs them, sends the events, writes the report")
+!endprocedure
+
+' C3: the CLI integration
+!procedure $cmp_int_vocabulary()
+Component(cmp_int_vocabulary, "Core sentences", "internal/integration", "Every built-in sentence, declared once with the method it calls")
+!endprocedure
+
+!procedure $cmp_int_catalog()
+Component(cmp_int_catalog, "Catalog", "internal/integration", "The one catalog of sentences, core and plugins': compile, check, bind")
+!endprocedure
+
+!procedure $cmp_int_initializer()
+Component(cmp_int_initializer, "Scenario initializer", "internal/integration", "Gives each scenario its State, folder, binder, driver and toolkit; registers the cleanup")
+!endprocedure
+
+!procedure $cmp_int_runtime()
+Component(cmp_int_runtime, "Runtime", "internal/integration/runtime", "Types, declarations, the binder, dynamic values and the State")
+!endprocedure
+
+!procedure $cmp_int_contracts()
+Component(cmp_int_contracts, "Contracts", "internal/integration/service", "Repository, Engine, GitEngine, the roles and the toolkit's contracts")
+!endprocedure
+
+!procedure $cmp_int_lifecycle()
+Component(cmp_int_lifecycle, "Service building blocks", "service/lifecycle, service/expect", "Worktree, runs, undo and every workflow and job expectation")
+!endprocedure
+
+!procedure $cmp_int_providers()
+Component(cmp_int_providers, "Built-in providers", "builtin, builtin/gitlab, builtin/github, builtin/argo", "The driver factory and each scenario's driver")
+!endprocedure
+
+!procedure $cmp_int_toolkit()
+Component(cmp_int_toolkit, "Toolkit", "builtin, its tools, service/workspace", "Built-in file, package, image, command and container steps")
+!endprocedure
+
+' C3: the CLI plugin host
+!procedure $cmp_host_registry()
+Component(cmp_host_registry, "Plugin registry", "internal/integration/plugin", "The plugins' catalog source: launch, check the settings, configure, declare, close")
+!endprocedure
+
+!procedure $cmp_host_launcher()
+Component(cmp_host_launcher, "Launcher", "Go", "Starts a plugin binary with none of Sauron's environment; handshake")
+!endprocedure
+
+!procedure $cmp_host_client()
+Component(cmp_host_client, "Extension client", "gRPC", "Capabilities with the schema, Configure, Execute and Close of one plugin")
+!endprocedure
+
+!procedure $cmp_host_relay()
+Component(cmp_host_relay, "Trace relay", "OTLP", "Receives a plugin's spans and ends them on Sauron's processors")
+!endprocedure
+
+!procedure $cmp_host_logger()
+Component(cmp_host_logger, "Plugin logger", "Go", "Logs a plugin's stderr lines through Sauron's logger")
+!endprocedure
+
+' C3: the plugin SDK, in a plugin process
+!procedure $cmp_sdk_extension()
+Component(cmp_sdk_extension, "extension", "plugin-sdk/extension", "Serve, the Factory and its settings schema, the Extension and its operations")
+!endprocedure
+
+!procedure $cmp_sdk_step()
+Component(cmp_sdk_step, "step", "plugin-sdk/step", "The value types and the run so far: values, files, GitRef, Workflow")
+!endprocedure
+
+!procedure $cmp_sdk_expression()
+Component(cmp_sdk_expression, "step/expression", "plugin-sdk/step/expression", "How a sentence is written and parsed")
+!endprocedure
+
+!procedure $cmp_sdk_protocol()
+Component(cmp_sdk_protocol, "protocol", "plugin-sdk/protocol", "Handshake, Kind, Propagator, extensionpb, the host's half of the codec")
+!endprocedure
+
+!procedure $cmp_sdk_api()
+Component(cmp_sdk_api, "Wire spec", "Protocol Buffers, buf", "The protobuf contract the gRPC code is generated from")
+!endprocedure
+
+!procedure $cmp_sdk_wire()
+Component(cmp_sdk_wire, "internal/wire", "plugin-sdk/internal/wire", "The model of an operation call and of a settings schema, and the full codec")
+!endprocedure
+
+!procedure $cmp_sdk_relay()
+Component(cmp_sdk_relay, "internal/relay", "plugin-sdk/internal/relay", "The plugin side of the trace relay")
+!endprocedure
+
+!procedure $cmp_sdk_watch()
+Component(cmp_sdk_watch, "pkg/watch", "plugin-sdk/pkg/watch", "Polls a probe until it holds, fails or the deadline passes")
+!endprocedure

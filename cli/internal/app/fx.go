@@ -13,9 +13,9 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
 )
 
-func newFxOptions(build config.BuildInfo, cfg config.Configuration, opts ...fx.Option) fx.Option {
+func newFxOptions(build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, opts ...fx.Option) fx.Option {
 	return fx.Options(
-		fx.Supply(build, cfg),
+		fx.Supply(build, cfg, mask),
 		fx.Provide(newHTTPClient, newPool),
 		telemetry.NewFxOptions(),
 		fx.Options(opts...),
@@ -24,9 +24,11 @@ func newFxOptions(build config.BuildInfo, cfg config.Configuration, opts ...fx.O
 
 // A constructor that fails is reported by its own error, without fx's trace of the graph around it.
 // The application is stopped even when fn fails, so the OnStop hooks (closing plugin processes,
-// flushing the logger) always run.
+// flushing the logger) always run. The graph's one mask, which every output masks with and which
+// takes the secrets the graph learns, also masks the error returned.
 func Execute[T any](ctx context.Context, build config.BuildInfo, cfg config.Configuration, fn func(context.Context, T) error, opts ...fx.Option) error {
-	return invoke(ctx, newFxOptions(build, cfg, opts...), fn)
+	mask := config.NewSecretMask(cfg)
+	return mask.MaskError(invoke(ctx, newFxOptions(build, cfg, mask, opts...), fn))
 }
 
 func invoke[T any](ctx context.Context, graph fx.Option, fn func(context.Context, T) error) error {

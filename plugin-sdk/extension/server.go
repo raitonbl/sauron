@@ -20,13 +20,14 @@ import (
 )
 
 // Serve runs an extension plugin: the main of a plugin binary calls it with its Factory
-// and a WithService per service of operations. It returns at once when opts are wrong
-// or a capability's operation cannot take its sentence's values, and otherwise when
-// Sauron stops the plugin, once the Extension is closed.
+// and a WithService per service of operations. It returns at once when opts are wrong,
+// a capability's operation cannot take its sentence's values or the Factory's Schema
+// breaks the rules of Schema and Attribute, and otherwise when Sauron stops the plugin,
+// once the Extension is closed.
 //
 // Every call carries the trace context, and when Sauron records traces, the plugin's
 // spans (and those of the HTTP clients it builds with HTTPClient) go to Sauron,
-// which exports them with its own; the plugin needs no OTEL_* settings. They carry its
+// which records them with its own; the plugin needs no OTEL_* settings. They carry its
 // binary's name as service.name. ctx bounds the shutdown.
 func Serve(ctx context.Context, factory Factory, opts ...Option) error {
 	p, err := newGRPCPlugin(factory, opts...)
@@ -56,13 +57,14 @@ type grpcPlugin struct {
 	goplugin.NetRPCUnsupportedPlugin
 	factory      Factory
 	capabilities []Capability
+	schema       Schema
 	services     []service
 	server       *grpcServer
 	name         string
 }
 
 // newGRPCPlugin needs at least one WithService for the extension to have operations,
-// and every capability's operation to take its sentence's values.
+// every capability's operation to take its sentence's values, and a valid schema.
 func newGRPCPlugin(factory Factory, opts ...Option) (*grpcPlugin, error) {
 	var o options
 	for _, opt := range opts {
@@ -74,11 +76,13 @@ func newGRPCPlugin(factory Factory, opts ...Option) (*grpcPlugin, error) {
 	if err := errors.Join(o.errs...); err != nil {
 		return nil, err
 	}
-	capabilities := factory.Capabilities()
-	if err := accepts(o.services, capabilities); err != nil {
+	capabilities, schema := factory.Capabilities(), factory.Schema()
+	if err := errors.Join(accepts(o.services, capabilities), wire.CheckSchema(schema)); err != nil {
 		return nil, err
 	}
-	return &grpcPlugin{factory: factory, capabilities: capabilities, services: o.services, name: filepath.Base(os.Args[0])}, nil
+	return &grpcPlugin{
+		factory: factory, capabilities: capabilities, schema: schema, services: o.services, name: filepath.Base(os.Args[0]),
+	}, nil
 }
 
 // accepts tells whether the operation of every capability takes its sentence's values.
@@ -96,7 +100,9 @@ func accepts(services []service, capabilities []Capability) error {
 
 // GRPCServer registers the ExtensionService and the services of the operations.
 func (p *grpcPlugin) GRPCServer(broker *goplugin.GRPCBroker, s *grpc.Server) error {
-	p.server = &grpcServer{factory: p.factory, capabilities: p.capabilities, services: p.services, broker: broker, name: p.name}
+	p.server = &grpcServer{
+		factory: p.factory, capabilities: p.capabilities, schema: p.schema, services: p.services, broker: broker, name: p.name,
+	}
 	extensionpb.RegisterExtensionServiceServer(s, p.server)
 	for _, svc := range p.services {
 		s.RegisterService(svc.desc(p.server), p.server)
@@ -129,6 +135,7 @@ type grpcServer struct {
 	extensionpb.UnimplementedExtensionServiceServer
 	factory      Factory
 	capabilities []Capability
+	schema       Schema
 	services     []service
 	ext          Extension
 	mu           sync.Mutex
@@ -194,8 +201,8 @@ func (s *grpcServer) check(ext Extension) error {
 	return nil
 }
 
-// Capabilities needs no Configure: the sentences are the Factory's, the same whatever
-// the settings.
+// Capabilities needs no Configure: the sentences and the schema are the Factory's, the
+// same whatever the settings.
 func (s *grpcServer) Capabilities(context.Context, *extensionpb.CapabilitiesRequest) (*extensionpb.CapabilitiesResponse, error) {
 	out := make([]*extensionpb.Expression, 0, len(s.capabilities))
 	for _, c := range s.capabilities {
@@ -203,7 +210,7 @@ func (s *grpcServer) Capabilities(context.Context, *extensionpb.CapabilitiesRequ
 			Pattern: c.Expression.Text, Operation: c.Operation, Description: c.Description, Example: c.Example,
 		})
 	}
-	return &extensionpb.CapabilitiesResponse{Expressions: out}, nil
+	return &extensionpb.CapabilitiesResponse{Expressions: out, Schema: wire.EncodeSchema(s.schema)}, nil
 }
 
 // handler is the gRPC handler of the operation name, served at path.

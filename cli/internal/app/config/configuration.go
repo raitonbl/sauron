@@ -3,11 +3,15 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
+
+var ErrInvalid = errors.New("config: invalid")
 
 type Configuration struct {
 	Repository Repository        `mapstructure:"repository"`
@@ -15,7 +19,12 @@ type Configuration struct {
 	EngineName string            `mapstructure:"-"`
 	// Parameters belong to one run, never to the configuration file.
 	Parameters map[string]string `mapstructure:"-"`
-	Host       Host              `mapstructure:"-"`
+	// PluginEnvironment holds every <EnvPrefix>_PLUGIN_* variable set, by name; only the
+	// plugin host, which knows the plugins' schemas, resolves them.
+	PluginEnvironment map[string]string `mapstructure:"-"`
+	Host              Host              `mapstructure:"-"`
+	// EnvPrefix is the one Load was given, so a message can name a variable it reads.
+	EnvPrefix  string            `mapstructure:"-"`
 	Execution  Execution         `mapstructure:"execution"`
 	Home       string            `mapstructure:"home"`
 	Plugins    map[string]Plugin `mapstructure:"plugins"`
@@ -132,4 +141,56 @@ func (c Configuration) Public() map[string]any {
 		},
 		"registries": c.Registries.public(),
 	}
+}
+
+// validate leaves to the command that runs scenarios whether a repository or an engine is needed at all.
+func (c Configuration) validate(envPrefix string) error {
+	errs := []error{c.Repository.validate()}
+	var defaults []string
+	for _, name := range slices.Sorted(maps.Keys(c.Engines)) {
+		e := c.Engines[name]
+		if err := e.validate(c.Repository); err != nil {
+			errs = append(errs, fmt.Errorf("engine %q: %w", name, err))
+		}
+		if e.Default {
+			defaults = append(defaults, name)
+		}
+	}
+	if len(defaults) > 1 {
+		errs = append(errs, fmt.Errorf("engines %s are all default: mark at most one default: true", strings.Join(defaults, ", ")))
+	}
+	errs = append(errs, c.validatePlugins(), c.validateTypes(), c.HTTP.validate(c.Repository),
+		c.Registries.validate(c.HTTP.Servers), c.Execution.validate(), c.Execution.Commands.validate(envPrefix), c.Archive.validate())
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	return nil
+}
+
+func (c Configuration) selectEngine(name string) (string, error) {
+	if name != "" {
+		if _, ok := c.Engines[name]; !ok {
+			return "", fmt.Errorf("%w: engine %q is not configured; the engines are: %s", ErrInvalid, name, strings.Join(slices.Sorted(maps.Keys(c.Engines)), ", "))
+		}
+		return name, nil
+	}
+	for _, n := range slices.Sorted(maps.Keys(c.Engines)) {
+		if c.Engines[n].Default {
+			return n, nil
+		}
+	}
+	return "", nil
+}
+
+type Archive struct {
+	MaxExtractedSize  Size `mapstructure:"max_extracted_size"`
+	MaxEntries        int  `mapstructure:"max_entries"`
+	MaxSavedEntrySize Size `mapstructure:"max_saved_entry_size"`
+}
+
+func (a Archive) validate() error {
+	if a.MaxSavedEntrySize <= 0 {
+		return fmt.Errorf("archive.max_saved_entry_size %d: must be positive", a.MaxSavedEntrySize)
+	}
+	return nil
 }

@@ -1,5 +1,6 @@
 # Delegates only: `make <component>/<target>` runs <target> in <component>/Makefile, e.g.
-# make cli/build, make cli/test, make cli/lint, make plugin-sdk/test, make integration-test/test.
+# make cli/build, make cli/test, make cli/lint, make plugin-sdk/test, make integration-test/test,
+# make docs/build.
 
 .PHONY: FORCE
 
@@ -11,5 +12,8 @@ plugin-sdk/%: FORCE
 
 integration-test/%: FORCE
 	$(MAKE) -C integration-test $*
+
+docs/%: FORCE
+	$(MAKE) -C docs $*
 
 FORCE:

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
+	"sync"
 
 	"github.com/cucumber/godog"
 	"go.uber.org/zap"
@@ -13,13 +15,15 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
+	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 func newInitializer(
 	logger *zap.Logger, catalog Catalog, driver builtin.DriverFactory,
 	toolkitFactory builtin.ToolkitFactory, rc runtime.RunContext, cfg config.Configuration,
-) Initializer {
-	return func(dir FeatureDir, sc *godog.ScenarioContext) {
+) service.ScenarioInitializer {
+	return func(dir service.FeatureDir, report service.FactsReporter, sc *godog.ScenarioContext) {
 		shared := runtime.NewState()
 		// Registered first, so the scenario has its folder before any other hook runs.
 		sc.Before(makeDir(dir, shared))
@@ -31,6 +35,7 @@ func newInitializer(
 		ws := workspace.New(shared, downloads(cfg.HTTP.Download))
 		tk := toolkitFactory(ws, shared, shared, d)
 		err := catalog.Bind(sc, b, Scope{Driver: d, Tools: tk, Shared: shared})
+		reportEngineFacts(sc, shared, report)
 		opts := lifecycle.UndoOptions{MergeRequests: cfg.Execution.PostExecutionCleanup.Enabled}
 		sc.After(cleanup(func(ctx context.Context) error { return d.Cleanup(ctx, opts) }))
 		sc.After(cleanup(tk.Cleanup))
@@ -48,7 +53,7 @@ func downloads(d config.Download) workspace.Options {
 	return workspace.Options{Retry: d.Retry, MaxSize: int64(d.MaxSize)}
 }
 
-func makeDir(featureDir FeatureDir, shared *runtime.State) godog.BeforeScenarioHook {
+func makeDir(featureDir service.FeatureDir, shared *runtime.State) godog.BeforeScenarioHook {
 	return func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 		parent, err := featureDir(p.Uri)
 		if err != nil {
@@ -61,6 +66,46 @@ func makeDir(featureDir FeatureDir, shared *runtime.State) godog.BeforeScenarioH
 		shared.WithDir(dir)
 		return ctx, nil
 	}
+}
+
+// reportEngineFacts reports the scenario's engine facts each time the State's change them, so a
+// run's URL shows while the step that found it still waits on it: the Git ref, and every run
+// seen so far, as State keeps only the last. Each report has a Workflows slice of its own.
+func reportEngineFacts(sc *godog.ScenarioContext, shared *runtime.State, report service.FactsReporter) {
+	var (
+		mu       sync.Mutex
+		scenario *godog.Scenario
+		reported step.GitRef
+		runs     []service.WorkflowRun
+	)
+	sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		scenario = p
+		return ctx, nil
+	})
+	shared.OnFactsChange(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		ref, _ := shared.GitRef()
+		added := false
+		if w, ok := shared.Workflow(); ok && !slices.ContainsFunc(runs, func(r service.WorkflowRun) bool { return r.ID == w.ID }) {
+			runs, added = append(runs, service.WorkflowRun{ID: w.ID, URL: w.URL}), true
+		}
+		if ref == reported && !added {
+			return
+		}
+		reported = ref
+		report(scenario, service.ScenarioFacts{
+			Branch:          ref.Branch,
+			Commit:          ref.SHA,
+			MergeRequestID:  ref.MergeRequest.ID,
+			MergeRequestURL: ref.MergeRequest.URL,
+			GitEvent:        string(ref.Event),
+			GitEventAt:      ref.At,
+			Workflows:       slices.Clone(runs),
+		})
+	})
 }
 
 // Runs whatever the scenario's outcome.

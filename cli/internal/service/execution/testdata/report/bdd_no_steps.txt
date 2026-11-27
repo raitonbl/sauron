@@ -1,0 +1,5 @@
+# smoke.feature:7
+Scenario: Has no steps
+  Setup  # failed
+    Error: executor: scenario has no steps: "Has no steps"
+Outcome: errored (no-steps)

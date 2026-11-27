@@ -1,0 +1,16 @@
+# deploy.feature:7
+@sauron_group_db @slow
+Scenario: Deploys on tag
+  Given the project "group/x"  # passed 1s
+  * a tag is pushed  # passed 1s
+  And the tag is signed by:  # passed 1s
+    | key  | value   |
+    | algo | ed25519 |
+  When the pipeline runs with:  # failed 29m54s
+    """
+    stages: all
+    """
+    Error: context deadline exceeded
+  Then the pipeline succeeds  # skipped 0s
+  But no job is retried  # skipped 0s
+Outcome: failed (timed-out) in 30m1s

@@ -1,0 +1,52 @@
+base_url = "https://delfimarime.github.io/sauron"
+title = "Sauron"
+description = "A CLI that tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary."
+default_language = "en"
+theme = "devlab-theme"
+compile_sass = true
+build_search_index = true
+generate_feeds = false
+
+# No taxonomy: a record's links are its own keys. insert_anchor_links stays unset: a record page is split at its <h2> tags.
+
+[markdown.highlighting]
+light_theme = "github-light-high-contrast"
+dark_theme = "github-dark-high-contrast"
+
+[search]
+index_format = "elasticlunr_javascript"
+include_title = true
+include_description = true
+include_content = true
+
+[link_checker]
+internal_level = "error"
+external_level = "warn"
+# scripts/check.py checks every repository link against the working tree (rule R10).
+skip_prefixes = ["https://github.com/Delfimarime/sauron"]
+
+[extra]
+# The repository: check.py recognises a repository link by it.
+github = "https://github.com/Delfimarime/sauron"
+
+[extra.devlab.footer]
+# "Sauron " and the version in cli/package.json (check.py R10).
+note = "Sauron 0.0.1"
+links = [{ name = "GitHub", path = "https://github.com/Delfimarime/sauron", icon = "github" }]
+
+[extra.devlab.navigation]
+links = [
+  { name = "Home", path = "/" },
+  { collection = "introduction" },
+  { collection = "use" },
+  { collection = "architecture" },
+]
+
+[extra.devlab.collections.introduction]
+section = "introduction/_index.md"
+
+[extra.devlab.collections.use]
+section = "use/_index.md"
+
+[extra.devlab.collections.architecture]
+section = "architecture/_index.md"

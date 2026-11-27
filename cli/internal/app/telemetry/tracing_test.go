@@ -1,31 +1,38 @@
 package telemetry
 
 import (
+	"io"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
+	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/delfimarime/sauron/cli/internal/app/config"
 )
 
 func TestNewTracer(t *testing.T) {
 	tests := []struct {
-		name     string
-		exporter string
-		wantSDK  bool
-		wantMsg  string
+		name      string
+		exporter  string
+		newTracer func(lc fx.Lifecycle) *tracer
+		wantSDK   bool
 	}{
-		{name: "off by default, a no-op provider", exporter: ""},
-		{name: "on with an exporter, processed once started", exporter: "console", wantSDK: true},
-		{name: "an unknown exporter fails the start", exporter: "carrier-pigeon", wantSDK: true, wantMsg: "telemetry: tracing:"},
+		{name: "off, a no-op provider whatever the environment", exporter: "console", newTracer: func(fx.Lifecycle) *tracer { return newTracer() }},
+		{name: "recording, processed once started", wantSDK: true, newTracer: newRecordingTracerOf},
+		{name: "recording, an unknown exporter is ignored", exporter: "carrier-pigeon", wantSDK: true, newTracer: newRecordingTracerOf},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -35,7 +42,7 @@ func TestNewTracer(t *testing.T) {
 			lc := fxtest.NewLifecycle(t)
 
 			// Act
-			tracer := newTracer(lc, build)
+			tracer := tt.newTracer(lc)
 			err := lc.Start(t.Context())
 
 			// Assert
@@ -43,15 +50,39 @@ func TestNewTracer(t *testing.T) {
 			assert.Equal(t, tt.wantSDK, isSDK)
 			assert.Equal(t, tracer.provider, newTracerProvider(tracer))
 			assert.Same(t, global, otel.GetTracerProvider(), "never the global")
-			if tt.wantMsg != "" {
-				assert.ErrorContains(t, err, tt.wantMsg)
-				return
-			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantSDK, tracer.relay != nil)
 			require.NoError(t, lc.Stop(t.Context()))
 		})
 	}
+}
+
+func newRecordingTracerOf(lc fx.Lifecycle) *tracer {
+	return newRecordingTracer(newTracer(), lc, build, new(config.SecretMask), zapcore.AddSync(io.Discard), newTraceFileRouter())
+}
+
+// TestNewRecordingTracerMasksFiles adds the secret to the mask once the tracer has started, as
+// the plugin registry does.
+func TestNewRecordingTracerMasksFiles(t *testing.T) {
+	// Arrange
+	root := t.TempDir()
+	router := newTraceFileRouter()
+	mask := new(config.SecretMask)
+	lc := fxtest.NewLifecycle(t)
+	tracer := newRecordingTracer(newTracer(), lc, build, mask, zapcore.AddSync(io.Discard), router)
+	require.NoError(t, lc.Start(t.Context()))
+	require.NoError(t, router.Open("", root))
+	mask.Add(knownSecret)
+
+	// Act
+	_, span := newSpanTracer(tracer.provider, build).Start(t.Context(), "push", trace.WithAttributes(attribute.String("detail", "token="+knownSecret)))
+	span.End()
+
+	// Assert
+	require.NoError(t, lc.Stop(t.Context()))
+	spans := spansIn(t, filepath.Join(root, "traces.jsonl"))
+	require.Len(t, spans, 1)
+	assert.Equal(t, map[string]any{"detail": "token=***"}, attributesOf(spans[0].GetAttributes()))
 }
 
 func TestNewRelay(t *testing.T) {
@@ -123,6 +154,37 @@ func TestWithTrace(t *testing.T) {
 			// Assert
 			require.Equal(t, 1, logs.Len())
 			assert.Equal(t, tt.want, logs.All()[0].ContextMap())
+		})
+	}
+}
+
+func TestNewProvider(t *testing.T) {
+	tests := []struct {
+		name       string
+		sampler    string
+		samplerArg string
+	}{
+		{name: "every span sampled"},
+		{name: "every span sampled, OTEL_TRACES_SAMPLER=always_off ignored", sampler: "always_off"},
+		{name: "every span sampled, a ratio of 0 ignored", sampler: "traceidratio", samplerArg: "0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			t.Setenv("OTEL_TRACES_SAMPLER", tt.sampler)
+			t.Setenv("OTEL_TRACES_SAMPLER_ARG", tt.samplerArg)
+			global := otel.GetTracerProvider()
+
+			// Act
+			provider := newProvider("sauron", "1.0.0")
+			_, span := provider.Tracer("test").Start(t.Context(), "scenario")
+			span.End()
+
+			// Assert
+			assert.NotEqual(t, global, provider, "a provider of its own")
+			assert.Same(t, global, otel.GetTracerProvider(), "the global is left alone")
+			assert.True(t, span.SpanContext().IsSampled())
+			require.NoError(t, provider.Shutdown(t.Context()))
 		})
 	}
 }

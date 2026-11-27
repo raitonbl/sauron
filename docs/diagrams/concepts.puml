@@ -1,0 +1,41 @@
+@startuml concepts
+' The mental model, in the words of the root README's Glossary and cli/README.md. Plain PlantUML, not C4:
+' the concepts are not elements of the architecture, so model.puml does not define them.
+skinparam defaultFontName Helvetica
+skinparam wrapWidth 200
+skinparam shadowing false
+skinparam rectangle {
+  RoundCorner 8
+  FontColor #ffffff
+  BorderColor #0b4884
+  BackgroundColor #1168BD
+}
+skinparam rectangle<<outside>> {
+  BorderColor #6b6b6b
+  BackgroundColor #999999
+}
+skinparam ArrowColor #444444
+skinparam ArrowFontSize 12
+hide stereotype
+
+left to right direction
+title The mental model of sauron
+
+rectangle "**Book**\nA directory of tests: the feature files directly inside it" as book
+rectangle "**Feature**\nA Gherkin file (*.feature), a unit of its own with its own verdict" as feature
+rectangle "**Scenario**\nOne test in a feature file" as scenario
+rectangle "**Sentence**\nA step of the closed language, declared as an expression" as sentence
+rectangle "**Repository**\nThe Git host project a scenario changes: branches, staged files, commits, merge requests" as repository <<outside>>
+rectangle "**Engine**\nWhat runs workflows and is asserted on: jobs, logs, artifacts, status" as engine <<outside>>
+rectangle "**Run**\nsauron run: runs the scenarios of one feature file or book" as run
+rectangle "**Report**\nWhat a run writes to its report directory: overview, logs and traces" as report
+
+run --> book : runs one
+run --> feature : or runs one
+book --> feature : holds
+feature --> scenario : holds
+scenario --> sentence : steps are
+scenario --> repository : changes
+scenario --> engine : asserts on
+run --> report : writes
+@enduml

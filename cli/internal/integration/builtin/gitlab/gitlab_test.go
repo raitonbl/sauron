@@ -22,6 +22,7 @@ func TestContracts(t *testing.T) {
 	assert.Implements(t, (*service.Repository)(nil), r)
 	assert.NotImplements(t, (*service.GitEngine)(nil), r, "a repository alone has no CI")
 	assert.Implements(t, (*service.GitEngine)(nil), c)
+	assert.Implements(t, (*service.MergeRequestStarter)(nil), c)
 }
 
 func TestNewRepositoryGivesEachValueItsOwnState(t *testing.T) {

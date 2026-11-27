@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block layout_context %}{% set devlab_layout = "docs" %}{% endblock layout_context %}
+
+{% block content %}
+{% set is_docs_root = docs_context_path and section.path == docs_context_path %}
+<div class="docs-shell">
+  {% include "partials/docs-sidebar.html" %}
+
+  <div class="docs-content">
+{% include "partials/page-heading.html" %}
+
+    {% include "partials/translation-notice.html" %}
+
+    {% set toc_items = [] %}
+    {% if docs_toc_enabled %}{% set toc_items = section.toc %}{% endif %}
+    {% include "partials/docs-toc-inline.html" %}
+
+    {% if section.content %}
+    <div class="content">{% set item = section %}{% set body %}{% include "partials/site/body.html" %}{% endset %}{% set_global devlab_enhancement_content = body %}{{ body | safe }}</div>
+    {% else %}
+    {% include "partials/docs-overview.html" %}
+    {% endif %}
+  </div>
+
+  {% set toc_items = [] %}
+  {% if docs_toc_enabled %}{% set toc_items = section.toc %}{% endif %}
+  {% include "partials/docs-toc.html" %}
+</div>
+{% endblock content %}

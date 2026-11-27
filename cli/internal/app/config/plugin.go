@@ -8,7 +8,8 @@ import (
 	"slices"
 )
 
-// Plugin's name and the keys of its settings reach it in lower case: viper lowercases map keys.
+// Plugin's name and the keys of its settings reach it in lower case: viper lowercases map keys. The
+// plugin host checks the settings against the plugin's schema; Load does not.
 type Plugin struct {
 	File     string         `mapstructure:"file"`
 	Settings map[string]any `mapstructure:"settings"`

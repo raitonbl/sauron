@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"regexp"
 	"testing"
@@ -24,24 +25,26 @@ import (
 var errBoom = errors.New("boom")
 
 var (
-	gitCI    = config.Configuration{Engines: map[string]config.Engine{"ci": {Ref: config.RefRepository}}, EngineName: "ci"}
+	gitCI    = config.Configuration{Repository: config.Repository{Kind: config.KindGitLab}, Engines: map[string]config.Engine{"ci": {Ref: config.RefRepository}}, EngineName: "ci"}
+	githubCI = config.Configuration{Repository: config.Repository{Kind: config.KindGitHub}, Engines: map[string]config.Engine{"ci": {Ref: config.RefRepository}}, EngineName: "ci"}
 	argo     = config.Configuration{Engines: map[string]config.Engine{"argo": {Kind: config.KindArgoWorkflows}}, EngineName: "argo"}
 	replicas = map[string]config.Type{"replicas": {Type: config.TypeInteger, Maximum: new(5.0)}}
 )
 
 var (
-	typeOfRepository = reflect.TypeFor[service.Repository]()
-	typeOfEngine     = reflect.TypeFor[service.Engine]()
-	typeOfGitEngine  = reflect.TypeFor[service.GitEngine]()
-	typeOfDownloader = reflect.TypeFor[service.Downloader]()
-	typeOfChecksum   = reflect.TypeFor[service.Checksum]()
-	typeOfArchive    = reflect.TypeFor[service.Archive]()
-	typeOfArtifacts  = reflect.TypeFor[service.Artifacts]()
-	typeOfPackages   = reflect.TypeFor[service.Packages]()
-	typeOfFiles      = reflect.TypeFor[service.Files]()
-	typeOfImages     = reflect.TypeFor[service.Images]()
-	typeOfRuns       = reflect.TypeFor[service.Commands]()
-	typeOfContainers = reflect.TypeFor[service.Containers]()
+	typeOfRepository          = reflect.TypeFor[service.Repository]()
+	typeOfEngine              = reflect.TypeFor[service.Engine]()
+	typeOfGitEngine           = reflect.TypeFor[service.GitEngine]()
+	typeOfMergeRequestStarter = reflect.TypeFor[service.MergeRequestStarter]()
+	typeOfDownloader          = reflect.TypeFor[service.Downloader]()
+	typeOfChecksum            = reflect.TypeFor[service.Checksum]()
+	typeOfArchive             = reflect.TypeFor[service.Archive]()
+	typeOfArtifacts           = reflect.TypeFor[service.Artifacts]()
+	typeOfPackages            = reflect.TypeFor[service.Packages]()
+	typeOfFiles               = reflect.TypeFor[service.Files]()
+	typeOfImages              = reflect.TypeFor[service.Images]()
+	typeOfRuns                = reflect.TypeFor[service.Commands]()
+	typeOfContainers          = reflect.TypeFor[service.Containers]()
 )
 
 func typesOf(t *testing.T, cfg config.Configuration) runtime.Types {
@@ -77,22 +80,38 @@ func loaded(t *testing.T, cfg config.Configuration, sources ...Source) *catalog 
 	return c
 }
 
-// driverOf is a test driver of repository, engine and cleaner, a GitEngine when engine is one.
+type mergeRequestCI struct {
+	service.GitEngine
+	service.MergeRequestStarter
+}
+
 func driverOf(repository service.Repository, engine service.Engine, cleaner Cleaner) builtin.Driver {
-	if g, ok := engine.(service.GitEngine); ok {
+	g, git := engine.(service.GitEngine)
+	m, mergeRequest := engine.(service.MergeRequestStarter)
+	switch {
+	case git && mergeRequest:
+		return struct {
+			service.Repository
+			service.GitEngine
+			service.MergeRequestStarter
+			Cleaner
+			service.ArtifactSource
+		}{repository, g, m, cleaner, &servicemock.MockBasedArtifactSource{}}
+	case git:
 		return struct {
 			service.Repository
 			service.GitEngine
 			Cleaner
 			service.ArtifactSource
 		}{repository, g, cleaner, &servicemock.MockBasedArtifactSource{}}
+	default:
+		return struct {
+			service.Repository
+			service.Engine
+			Cleaner
+			service.ArtifactSource
+		}{repository, engine, cleaner, &servicemock.MockBasedArtifactSource{}}
 	}
-	return struct {
-		service.Repository
-		service.Engine
-		Cleaner
-		service.ArtifactSource
-	}{repository, engine, cleaner, &servicemock.MockBasedArtifactSource{}}
 }
 
 func idleCleaner() *MockBasedCleaner {
@@ -101,9 +120,10 @@ func idleCleaner() *MockBasedCleaner {
 	return c
 }
 
-// scopeOf returns a scope whose driver (a GitEngine when git) and tools answer every
-// method, and the mock that answers each contract's methods.
-func scopeOf(git bool) (Scope, map[reflect.Type]*mock.Mock) {
+// scopeOf returns a scope whose driver and tools answer every method, and the mock that
+// answers each contract's methods. A MergeRequestStarter's driver is also a GitEngine,
+// as GitLab's CI is.
+func scopeOf(engine reflect.Type) (Scope, map[reflect.Type]*mock.Mock) {
 	repository := &servicemock.MockBasedRepository{}
 	expectEvery(&repository.Mock, typeOfRepository)
 	tools := &builtinmock.MockBasedToolkit{}
@@ -128,16 +148,26 @@ func scopeOf(git bool) (Scope, map[reflect.Type]*mock.Mock) {
 		typeOfRuns:       &tools.MockBasedCommands.Mock,
 		typeOfContainers: &tools.MockBasedContainers.Mock,
 	}
-	if !git {
+	switch engine {
+	case typeOfEngine:
 		e := &servicemock.MockBasedEngine{}
 		expectEvery(&e.Mock, typeOfEngine)
 		mocks[typeOfEngine] = &e.Mock
 		return Scope{Driver: driverOf(repository, e, idleCleaner()), Tools: tools}, mocks
+	case typeOfGitEngine, typeOfMergeRequestStarter:
+		e := &servicemock.MockBasedGitEngine{}
+		expectEvery(&e.Mock, typeOfGitEngine)
+		mocks[typeOfEngine], mocks[typeOfGitEngine] = &e.Mock, &e.Mock
+		if engine == typeOfGitEngine {
+			return Scope{Driver: driverOf(repository, e, idleCleaner()), Tools: tools}, mocks
+		}
+		m := &servicemock.MockBasedMergeRequestStarter{}
+		expectEvery(&m.Mock, typeOfMergeRequestStarter)
+		mocks[typeOfMergeRequestStarter] = &m.Mock
+		return Scope{Driver: driverOf(repository, mergeRequestCI{e, m}, idleCleaner()), Tools: tools}, mocks
+	default:
+		panic(fmt.Sprintf("scopeOf: no test driver for %v", engine))
 	}
-	e := &servicemock.MockBasedGitEngine{}
-	expectEvery(&e.Mock, typeOfGitEngine)
-	mocks[typeOfEngine], mocks[typeOfGitEngine] = &e.Mock, &e.Mock
-	return Scope{Driver: driverOf(repository, e, idleCleaner()), Tools: tools}, mocks
 }
 
 type recorder map[string]any

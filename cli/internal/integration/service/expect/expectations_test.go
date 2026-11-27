@@ -28,8 +28,9 @@ func TestExpectationsWorkflowStatusShouldBe(t *testing.T) {
 		wantMsg string
 	}{
 		{name: "the status is reached", run: Run{Status: service.StatusSucceeded}, want: service.StatusSucceeded},
-		{name: "another final status", run: Run{Status: service.StatusFailed}, want: service.StatusSucceeded, wantErr: service.ErrUnexpectedStatus, wantMsg: "acme: expect: workflow: service: unexpected status: ended FAILED, expected SUCCEEDED"},
-		{name: "a status with no equivalent", run: Run{StatusErr: errNoEquivalent}, want: service.StatusSucceeded, wantErr: errNoEquivalent, wantMsg: "acme: expect: workflow: status has no equivalent"},
+		{name: "another final status", run: Run{Status: service.StatusFailed}, want: service.StatusSucceeded, wantErr: service.ErrUnexpectedStatus, wantMsg: "acme: workflow: unexpected status: ended FAILED, expected SUCCEEDED"},
+		{name: "a status with no equivalent", run: Run{StatusErr: errNoEquivalent}, want: service.StatusSucceeded, wantErr: errNoEquivalent, wantMsg: "acme: status has no equivalent"},
+		{name: "a status error that carries the prefix", run: Run{StatusErr: errOwned}, want: service.StatusSucceeded, wantErr: errOwned, wantMsg: "acme: status has no equivalent"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -66,7 +67,7 @@ func TestExpectationsWorkflowShouldTake(t *testing.T) {
 		{name: "at least, over the bound", sentence: Expectations[int64].WorkflowShouldTakeAtLeast, run: Run{Status: service.StatusSucceeded, Duration: 6 * time.Minute}},
 		{name: "at least, under the bound", sentence: Expectations[int64].WorkflowShouldTakeAtLeast, run: Run{Status: service.StatusSucceeded, Duration: 4 * time.Minute}, wantErr: ErrNotMet, wantMsg: "acme: expectation not met: workflow took 4m0s, at least 5m0s expected"},
 		{name: "at least, never finishes", sentence: Expectations[int64].WorkflowShouldTakeAtLeast, run: Run{Status: service.StatusRunning}, wantErr: watch.ErrExpired, wantMsg: "acme: watch: expired: context deadline exceeded: the workflow is RUNNING"},
-		{name: "at most, a workflow waiting for a user", sentence: Expectations[int64].WorkflowShouldTakeAtMost, run: Run{Status: service.StatusWaiting}, wantErr: service.ErrUnexpectedStatus, wantMsg: "acme: expect: workflow: service: unexpected status: WAITING, waiting for a user"},
+		{name: "at most, a workflow waiting for a user", sentence: Expectations[int64].WorkflowShouldTakeAtMost, run: Run{Status: service.StatusWaiting}, wantErr: service.ErrUnexpectedStatus, wantMsg: "acme: workflow: unexpected status: WAITING, waiting for a user"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -108,7 +109,8 @@ func TestExpectationsJobShouldTake(t *testing.T) {
 		{name: "at least, over the bound", sentence: Expectations[int64].JobShouldTakeAtLeast, jobs: []Job{built(6 * time.Minute)}},
 		{name: "at least, under the bound", sentence: Expectations[int64].JobShouldTakeAtLeast, jobs: []Job{built(4 * time.Minute)}, wantErr: ErrNotMet, wantMsg: "acme: expectation not met: job build took 4m0s, at least 5m0s expected"},
 		{name: "at least, never finishes", sentence: Expectations[int64].JobShouldTakeAtLeast, jobs: []Job{{Name: "build", Status: service.StatusRunning}}, wantErr: watch.ErrExpired, wantMsg: `acme: watch: expired: context deadline exceeded: job "build" is RUNNING`},
-		{name: "at least, a status with no equivalent", sentence: Expectations[int64].JobShouldTakeAtLeast, jobs: []Job{{Name: "build", StatusErr: errNoEquivalent}}, wantErr: errNoEquivalent, wantMsg: "acme: job build: status has no equivalent"},
+		{name: "at least, a status with no equivalent", sentence: Expectations[int64].JobShouldTakeAtLeast, jobs: []Job{{Name: "build", StatusErr: errNoEquivalent}}, wantErr: errNoEquivalent, wantMsg: "acme: status has no equivalent (job build)"},
+		{name: "a status error that carries the prefix", sentence: Expectations[int64].JobShouldTakeAtLeast, jobs: []Job{{Name: "build", StatusErr: errOwned}}, wantErr: errOwned, wantMsg: "acme: status has no equivalent (job build)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -144,9 +146,10 @@ func TestExpectationsAwaitFinishedJobs(t *testing.T) {
 		{name: "every job finished", jobs: []Job{{Name: "build: [a]", Status: service.StatusSucceeded}, {Name: "build: [b]", Status: service.StatusFailed}, {Name: "lint", Status: service.StatusRunning}}, wantUsed: []string{"build: [a]", "build: [b]"}},
 		{name: "one still runs", jobs: []Job{{Name: "build: [a]", Status: service.StatusSucceeded}, {Name: "build: [b]", Status: service.StatusRunning}}, wantErr: watch.ErrExpired, wantMsg: `acme: watch: expired: context deadline exceeded: job "build: [b]" is RUNNING`},
 		{name: "no job matches", jobs: []Job{{Name: "lint", Status: service.StatusSucceeded}}, wantErr: watch.ErrExpired, wantMsg: `acme: watch: expired: context deadline exceeded: no job "build" yet`},
-		{name: "a job waits for a user", jobs: []Job{{Name: "build", Status: service.StatusWaiting}}, wantErr: service.ErrUnexpectedStatus, wantMsg: "acme: job build: service: unexpected status: WAITING, waiting for a user"},
-		{name: "a status with no equivalent", jobs: []Job{{Name: "build", StatusErr: errNoEquivalent}}, wantErr: errNoEquivalent, wantMsg: "acme: job build: status has no equivalent"},
-		{name: "the use fails", jobs: []Job{{Name: "build", Status: service.StatusSucceeded}}, useErr: errUse, wantUsed: []string{"build"}, wantErr: errUse, wantMsg: "acme: acme: cannot use the jobs"},
+		{name: "a job waits for a user", jobs: []Job{{Name: "build", Status: service.StatusWaiting}}, wantErr: service.ErrUnexpectedStatus, wantMsg: "acme: job build: unexpected status: WAITING, waiting for a user"},
+		{name: "a status with no equivalent", jobs: []Job{{Name: "build", StatusErr: errNoEquivalent}}, wantErr: errNoEquivalent, wantMsg: "acme: status has no equivalent (job build)"},
+		{name: "a status error that carries the prefix", jobs: []Job{{Name: "build", StatusErr: errOwned}}, wantErr: errOwned, wantMsg: "acme: status has no equivalent (job build)"},
+		{name: "the use fails", jobs: []Job{{Name: "build", Status: service.StatusSucceeded}}, useErr: errUse, wantUsed: []string{"build"}, wantErr: errUse, wantMsg: "acme: cannot use the jobs"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -296,7 +299,7 @@ func TestExpectationsJobLogShould(t *testing.T) {
 		{name: "match: finished without it", sentence: matching(Expectations[int64].JobLogShouldMatch), job: done, setup: logs("failed"), wantErr: ErrNotMet, wantMsg: `acme: expectation not met: job build finished and its log does not match "built ok"`},
 		{name: "not match: finished without it", sentence: matching(Expectations[int64].JobLogShouldNotMatch), job: done, setup: logs("failed")},
 		{name: "not match: finished with a match", sentence: matching(Expectations[int64].JobLogShouldNotMatch), job: done, setup: logs("built ok"), wantErr: ErrNotMet, wantMsg: `acme: expectation not met: job build log should not match "built ok"`},
-		{name: "contain: a job waiting for a user", sentence: Expectations[int64].JobLogShouldContain, job: Job{Name: "build", Status: service.StatusWaiting}, setup: func(*MockBasedSource) {}, wantErr: service.ErrUnexpectedStatus, wantMsg: "acme: job build: service: unexpected status: WAITING, waiting for a user"},
+		{name: "contain: a job waiting for a user", sentence: Expectations[int64].JobLogShouldContain, job: Job{Name: "build", Status: service.StatusWaiting}, setup: func(*MockBasedSource) {}, wantErr: service.ErrUnexpectedStatus, wantMsg: "acme: job build: unexpected status: WAITING, waiting for a user"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -482,10 +485,10 @@ func TestExpectationsWorkflowShouldBeTriggered(t *testing.T) {
 	}{
 		{name: "a run appears", sentence: Expectations[int64].WorkflowShouldBeTriggered, looks: []error{errNotYet, nil}},
 		{name: "no run appears", sentence: Expectations[int64].WorkflowShouldBeTriggered, looks: []error{errNotYet}, wantErr: watch.ErrExpired, wantMsg: "acme: watch: expired: context deadline exceeded: no workflow found yet"},
-		{name: "the locator fails", sentence: Expectations[int64].WorkflowShouldBeTriggered, looks: []error{errAmbiguous}, wantErr: errAmbiguous, wantMsg: "acme: acme: more than one workflow matches"},
+		{name: "the locator fails", sentence: Expectations[int64].WorkflowShouldBeTriggered, looks: []error{errAmbiguous}, wantErr: errAmbiguous, wantMsg: "acme: more than one workflow matches"},
 		{name: "none, and no run appears", sentence: Expectations[int64].NoWorkflowShouldBeTriggered, looks: []error{errNotYet}},
 		{name: "none, but a run appears", sentence: Expectations[int64].NoWorkflowShouldBeTriggered, looks: []error{errNotYet, nil}, wantErr: ErrNotMet, wantMsg: "acme: expectation not met: run 901 was triggered"},
-		{name: "none, but the locator fails", sentence: Expectations[int64].NoWorkflowShouldBeTriggered, looks: []error{errAmbiguous}, wantErr: errAmbiguous, wantMsg: "acme: acme: more than one workflow matches"},
+		{name: "none, but the locator fails", sentence: Expectations[int64].NoWorkflowShouldBeTriggered, looks: []error{errAmbiguous}, wantErr: errAmbiguous, wantMsg: "acme: more than one workflow matches"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

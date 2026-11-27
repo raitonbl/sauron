@@ -1,19 +1,24 @@
 package plugin
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
 
+	goplugin "github.com/hashicorp/go-plugin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
 	"github.com/delfimarime/sauron/plugin-sdk/extension"
+	"github.com/delfimarime/sauron/plugin-sdk/protocol"
+	"github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb"
 	"github.com/delfimarime/sauron/plugin-sdk/step"
 	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
 )
@@ -69,6 +74,7 @@ func TestExtensionClientConfigure(t *testing.T) {
 			// Arrange
 			factory := &MockBasedFactory{}
 			factory.On("Capabilities").Return(nil)
+			factory.On("Schema").Return(extension.Schema(nil))
 			tt.setup(factory)
 			c := connect(t, factory)
 
@@ -124,28 +130,32 @@ func settingKeys(err error) []string {
 }
 
 func TestExtensionClientCapabilities(t *testing.T) {
+	exists := extension.Capability{
+		Expression:  expression.MustParse(`the image "{string}" should exist`),
+		Operation:   imagePath,
+		Description: "The image exists.",
+		Example:     `the image "alpine" should exist`,
+	}
+	schema := extension.Schema{
+		"url": {Type: extension.TypeString, Required: true, Description: "The registry."},
+		"auth": {Type: extension.TypeObject, Attributes: extension.Schema{
+			"token": {Type: extension.TypeString, Sensitive: true},
+		}},
+	}
 	tests := []struct {
 		name         string
 		capabilities []extension.Capability
-		want         []extension.Capability
+		schema       extension.Schema
+		want         pluginCapabilities
 		wantMsg      string
 	}{
 		{
-			name: "the plugin's capabilities, before Configure",
-			capabilities: []extension.Capability{{
-				Expression:  expression.MustParse(`the image "{string}" should exist`),
-				Operation:   imagePath,
-				Description: "The image exists.",
-				Example:     `the image "alpine" should exist`,
-			}},
-			want: []extension.Capability{{
-				Expression:  expression.MustParse(`the image "{string}" should exist`),
-				Operation:   imagePath,
-				Description: "The image exists.",
-				Example:     `the image "alpine" should exist`,
-			}},
+			name:         "the plugin's sentences and the schema of its settings, before Configure",
+			capabilities: []extension.Capability{exists},
+			schema:       schema,
+			want:         pluginCapabilities{sentences: []extension.Capability{exists}, schema: schema},
 		},
-		{name: "none", want: []extension.Capability{}},
+		{name: "none", want: pluginCapabilities{sentences: []extension.Capability{}}},
 		{
 			name:         "a sentence Sauron cannot read",
 			capabilities: []extension.Capability{{Expression: expression.Expression{Text: `job {Name}`}, Operation: "/acme.v1.Other/Job"}},
@@ -155,7 +165,9 @@ func TestExtensionClientCapabilities(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			factory := factoryOf(&registry{}, tt.capabilities...)
+			factory := &MockBasedFactory{}
+			factory.On("Capabilities").Return(tt.capabilities)
+			factory.On("Schema").Return(tt.schema)
 			c := connect(t, factory)
 
 			// Act
@@ -169,6 +181,70 @@ func TestExtensionClientCapabilities(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// foreignPlugin answers Capabilities with a schema of its own, as a plugin written
+// without the SDK, which checks none, could.
+type foreignPlugin struct {
+	goplugin.NetRPCUnsupportedPlugin
+	extensionpb.UnimplementedExtensionServiceServer
+
+	schema map[string]*extensionpb.Attribute
+}
+
+func (p *foreignPlugin) GRPCServer(_ *goplugin.GRPCBroker, s *grpc.Server) error {
+	extensionpb.RegisterExtensionServiceServer(s, p)
+	return nil
+}
+
+func (p *foreignPlugin) GRPCClient(context.Context, *goplugin.GRPCBroker, *grpc.ClientConn) (any, error) {
+	return nil, errors.New("foreignPlugin only serves")
+}
+
+func (p *foreignPlugin) Capabilities(context.Context, *extensionpb.CapabilitiesRequest) (*extensionpb.CapabilitiesResponse, error) {
+	return &extensionpb.CapabilitiesResponse{Schema: p.schema}, nil
+}
+
+func TestExtensionClientCapabilitiesRefusesASchema(t *testing.T) {
+	tests := []struct {
+		name    string
+		schema  map[string]*extensionpb.Attribute
+		wantMsg string
+	}{
+		{
+			name:    "a name viper could never match",
+			schema:  map[string]*extensionpb.Attribute{"authToken": {Type: extensionpb.Attribute_TYPE_STRING}},
+			wantMsg: `plugin: capabilities: schema: attribute "authToken": a name is [a-z][a-z0-9_]*`,
+		},
+		{
+			name: "a sensitive list and an object without attributes",
+			schema: map[string]*extensionpb.Attribute{
+				"hosts": {Type: extensionpb.Attribute_TYPE_STRING_LIST, Sensitive: true},
+				"auth":  {Type: extensionpb.Attribute_TYPE_OBJECT},
+			},
+			wantMsg: "plugin: capabilities: schema: attribute \"auth\": an object has at least one attribute\n" +
+				"schema: attribute \"hosts\": a list of strings cannot be sensitive",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			client, _ := goplugin.TestPluginGRPCConn(t, false, map[string]goplugin.Plugin{
+				string(protocol.KindExtension): &bothSides{server: &foreignPlugin{schema: tt.schema}, client: extensionPlugin{}},
+			})
+			t.Cleanup(func() { _ = client.Close() })
+			raw, err := client.Dispense(string(protocol.KindExtension))
+			require.NoError(t, err)
+			c, ok := raw.(*extensionClient)
+			require.True(t, ok)
+
+			// Act
+			_, err = c.Capabilities(t.Context())
+
+			// Assert
+			assert.EqualError(t, err, tt.wantMsg)
 		})
 	}
 }

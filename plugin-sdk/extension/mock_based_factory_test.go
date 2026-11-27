@@ -16,6 +16,11 @@ func (m *MockBasedFactory) Capabilities() []Capability {
 	return capabilities
 }
 
+func (m *MockBasedFactory) Schema() Schema {
+	schema, _ := m.Called().Get(0).(Schema)
+	return schema
+}
+
 func (m *MockBasedFactory) New(ctx context.Context, cfg Configuration) (Extension, error) {
 	args := m.Called(ctx, cfg)
 	ext, _ := args.Get(0).(Extension)

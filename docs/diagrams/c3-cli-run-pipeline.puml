@@ -1,0 +1,48 @@
+@startuml c3-cli-run-pipeline
+!include <C4/C4_Component>
+!include style.puml
+!include model.puml
+
+LAYOUT_TOP_DOWN()
+title Components of the Sauron CLI: the run pipeline
+
+$ctx_operator()
+
+Container_Boundary(cli, "Sauron CLI") {
+  $cmp_run_main()
+  $cmp_run_cmd()
+  $cmp_run_config()
+  $cmp_run_app()
+  $cmp_run_telemetry()
+  $cmp_run_usecase()
+  $cmp_run_service()
+  $cmp_run_discovery()
+  $cmp_run_execution()
+  $cmp_int_initializer()
+  $cmp_int_catalog()
+}
+
+$ctr_report()
+
+Rel(ctx_operator, cmp_run_main, "Runs a command; sends SIGINT and SIGTERM to", "CLI, signals")
+Rel(cmp_run_main, cmp_run_cmd, "Executes the root command, with the drain")
+Rel(cmp_run_cmd, cmp_run_config, "Loads the configuration and checks its requirements with")
+Rel(cmp_run_cmd, cmp_run_app, "Executes its function with the use case, in the graph of")
+Rel(cmp_run_cmd, cmp_run_usecase, "Builds the request and calls Execute of, inside the drain; adds the options of")
+Rel(cmp_run_cmd, cmp_run_discovery, "Adds the options of")
+Rel(cmp_run_cmd, cmp_run_execution, "Adds the options of")
+Rel(cmp_run_cmd, ctx_operator, "Prints the progress, the result and the errors to", "stderr, stdout")
+Rel(cmp_run_app, cmp_run_telemetry, "Builds the graph with")
+Rel(cmp_run_usecase, cmp_run_service, "Calls through the ports of")
+Rel(cmp_run_usecase, cmp_int_catalog, "Checks steps with; reads the definitions of")
+Rel(cmp_run_execution, cmp_run_service, "Implements ExecutionService of")
+Rel(cmp_run_discovery, cmp_run_service, "Implements DiscoveryService and FeatureParser of")
+Rel(cmp_run_execution, cmp_run_discovery, "Discovers and parses the feature files with")
+Rel(cmp_run_execution, cmp_int_initializer, "Binds every scenario's steps with")
+Rel(cmp_int_initializer, cmp_run_service, "Implements ScenarioInitializer of")
+Rel(cmp_run_execution, ctr_report, "Writes overview.yaml and bdd.txt to", "files")
+Rel(cmp_run_execution, cmp_run_telemetry, "Records the scenario and step spans with the tracer of; opens each scenario's files by trace id with the TraceFileRouter of")
+Rel(cmp_run_telemetry, ctr_report, "Writes traces.jsonl and logs.jsonl to", "files")
+
+SHOW_LEGEND()
+@enduml

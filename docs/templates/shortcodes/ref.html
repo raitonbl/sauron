@@ -1,0 +1,56 @@
+{#- The link shows a name, never the ID. The name is read from the file that holds the ID, as plain text (a
+    content component cannot call get_page): a record's heading, the line "## <title> {#<id in lower case>}" (a
+    feature is a record); for a criterion, its requirement's heading and its number, once a line "id = <the
+    criterion's ID>" is found; for an element, the name of the [[extra.elements]] table whose id is the given one,
+    wherever the name sits in that table. A record links its anchor; a criterion its anchor; an element with a
+    page that page (a section of it when the page ends in "#<anchor>"), any other element its row on the defining
+    page. A missing file, record, criterion or element fails the build. -#}
+{% component ref(id) -%}
+{%- set p = <home id={id} /> -%}
+{%- set p = p | trim -%}
+{%- set want = "record" -%}
+{%- set anchor = id | lower -%}
+{%- if id is starting_with(pat="ctx.") or id is starting_with(pat="ctr.") or id is starting_with(pat="cmp.") %}{% set want = "name" %}{% set anchor = id -%}
+{%- elif "." in id %}{% set want = "criterion" %}{% set anchor = id %}{% endif -%}
+{%- set heading = "{#" ~ (id | split(pat=".") | first | lower) ~ "}" -%}
+{%- set_global label = "" -%}
+{%- set_global title = "" -%}
+{%- set_global target = "" -%}
+{%- set_global matched = false -%}
+{%- set_global name = "" -%}
+{%- set_global own = "" -%}
+{%- for line in load_data(path="content/" ~ p, format="plain") | split(pat="\n") -%}
+{%- set line = line | trim_end -%}
+{%- if want == "record" or want == "criterion" -%}
+{%- if line is starting_with(pat="## ") and line is ending_with(pat=" " ~ heading) -%}
+{%- set_global title = line | split(pat=" " ~ heading) | first | replace(from="## ", to="") | trim -%}
+{%- if want == "record" %}{% set_global label = title %}{% break %}{% endif -%}
+{%- if matched %}{% break %}{% endif -%}
+{%- elif want == "criterion" -%}
+{%- set parts = line | split(pat="=") -%}
+{%- if parts | first | trim == "id" and parts[1:] | join(sep="=") | trim == '"' ~ id ~ '"' %}{% set_global matched = true %}{% endif -%}
+{%- endif -%}
+{%- else -%}
+{%- set parts = line | split(pat="=") -%}
+{%- set key = parts | first | trim -%}
+{%- set value = parts[1:] | join(sep="=") | trim | replace(from='\\"', to="%Q%") | trim_start(pat='"') | trim_end(pat='"') | replace(from="%Q%", to='"') -%}
+{%- if key is starting_with(pat="[") or key == "+++" -%}
+{#- a table or the front matter ends: the element is found once its table had both lines -#}
+{%- if matched and name %}{% set_global label = name %}{% set_global target = own %}{% break %}{% endif -%}
+{%- set_global matched = false -%}
+{%- set_global name = "" -%}
+{%- set_global own = "" -%}
+{%- elif key == "id" and value == id %}{% set_global matched = true -%}
+{%- elif key == "name" %}{% set_global name = value -%}
+{%- elif key == "page" %}{% set_global own = value -%}
+{%- endif -%}
+{%- endif -%}
+{%- endfor -%}
+{%- if want == "criterion" and matched and title %}{% set_global label = title ~ ", criterion " ~ (id | split(pat=".") | last) %}{% endif -%}
+{%- if not label %}{{ throw(message="ref: " ~ id ~ " is not defined in content/" ~ p) }}{% endif -%}
+{%- if target -%}
+<a class="ref" href="{{ get_url(path='@/' ~ target) | safe }}">{{ label | escape_html }}</a>
+{%- else -%}
+<a class="ref" href="{{ get_url(path='@/' ~ p) | safe }}{% if anchor %}#{{ anchor }}{% endif %}">{{ label | escape_html }}</a>
+{%- endif -%}
+{%- endcomponent ref %}

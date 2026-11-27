@@ -1,0 +1,21 @@
+@startuml c2-vocabulary-page
+!include <C4/C4_Container>
+!include style.puml
+!include model.puml
+
+LAYOUT_TOP_DOWN()
+title The vocabulary page
+
+$ctx_operator()
+
+System_Boundary(sauron, "Sauron") {
+  $ctr_cli()
+  $ctr_vocabulary()
+}
+
+Rel_D(ctx_operator, ctr_cli, "Runs sauron vocabulary", "CLI")
+Rel_R(ctr_cli, ctr_vocabulary, "Writes to a file, or serves on --addr", "HTML")
+Rel(ctx_operator, ctr_vocabulary, "Reads; downloads the document from", "browser")
+
+SHOW_LEGEND()
+@enduml

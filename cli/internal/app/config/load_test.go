@@ -36,6 +36,7 @@ const (
 	registriesFile = "registries.yaml"
 	limitsFile     = "limits.yaml"
 	noCapFile      = "no-cap.yaml"
+	extraKeysFile  = "extra-keys.yaml"
 )
 
 var defaultRetry = Retry{MaxAttempts: 3, Backoff: 2 * time.Second}
@@ -131,6 +132,7 @@ func configDir(t *testing.T) string {
       file: /opt/nexus.plugin
 `,
 		parametersFile: header + "spec:\n  parameters:\n    version: 1.0\n",
+		extraKeysFile:  header + "spec:\n  timeout: 5m\n  execution:\n    timeout: 5m\n",
 		headerOnlyFile: header,
 		flatFile:       "execution:\n  concurrency: 2\n",
 		oldVersionFile: "apiVersion: sauron.delfimarime.github.io/v1alpha0\nkind: Configuration\nspec: {}\n",
@@ -380,6 +382,16 @@ func TestLoad(t *testing.T) {
 			opts: []Option{WithParameters("version=1.2.3", "extra=a=b")},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, map[string]string{"version": "1.2.3", "env": "dev", "extra": "a=b"}, cfg.Parameters)
+			},
+		},
+		{
+			name: "plugin variables from the environment, by their full name, never a value of viper's or go-plugin's",
+			env: map[string]string{
+				"SAURON_PLUGIN_VAULT_AUTH_TOKEN": "s3cret-token", "SAURON_PLUGIN_GONE_X": "", "SAURON_PLUGIN_": "x",
+				"SAURON_PLUGINS_VAULT_SETTINGS_URL": "x", "SAURON_PLUGIN": "sauron",
+			},
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Equal(t, map[string]string{"SAURON_PLUGIN_VAULT_AUTH_TOKEN": "s3cret-token", "SAURON_PLUGIN_GONE_X": ""}, cfg.PluginEnvironment)
 			},
 		},
 		{name: "a parameter that is not name=value", opts: []Option{WithParameters("version")}, wantMsg: `config: invalid: parameter "version" is not name=value`},
@@ -656,7 +668,39 @@ func TestLoad(t *testing.T) {
 		{name: "another container provider", opts: []Option{WithOverrides("registries.container.provider=nerdctl")}, wantMsg: `config: invalid: registries.container.provider "nerdctl" is not docker or podman`},
 		{name: "a variable of Sauron's own passed to commands", opts: []Option{WithOverrides("execution.commands.environment=SAURON_REPOSITORY_TOKEN")}, wantMsg: `config: invalid: execution.commands.environment "SAURON_REPOSITORY_TOKEN": a SAURON_ variable is never passed to a command`},
 		{name: "a maven server with no settings.xml id", opts: []Option{WithFile(registriesFile), WithOverrides("http.servers.nexus.security.server=")}, wantMsg: `config: invalid: http.servers "nexus": security maven needs server`},
+		{
+			name:    "credentials in the repository's url, from the environment, never quoted",
+			env:     map[string]string{"SAURON_REPOSITORY_URL": "https://oauth2:" + secretPwd + "@gitlab.local"},
+			opts:    []Option{WithFile(file)},
+			wantMsg: "config: invalid: repository.url: holds credentials: set repository.token",
+		},
+		{
+			name:    "credentials in the repository's url, from the overrides, never quoted",
+			opts:    []Option{WithOverrides("repository.kind=gitlab", "repository.url=https://"+secretPwd+"@gitlab.local")},
+			wantMsg: "config: invalid: repository.url: holds credentials: set repository.token",
+		},
+		{
+			name:    "credentials in an engine's url, never quoted",
+			opts:    []Option{WithFile(file), WithOverrides("engines.argo-prod.url=https://u:" + secretPwd + "@argo.local")},
+			wantMsg: `config: invalid: engine "argo-prod": url: holds credentials: set token`,
+		},
 		{name: "a malformed engine", opts: []Option{WithFile(file), WithOverrides("engines.argo-prod.refParameter=")}, wantMsg: `config: invalid: engine "argo-prod": refParameter is required`},
+		{name: "unknown keys in the file, by their paths", opts: []Option{WithFile(extraKeysFile)}, wantMsg: "config: invalid: unknown keys execution.timeout, timeout"},
+		{name: "an unknown key from the overrides", opts: []Option{WithOverrides("execution.timeout=5m")}, wantMsg: "config: invalid: unknown keys execution.timeout"},
+		{name: "an unknown key of a server, from the overrides", opts: []Option{WithFile(httpFile), WithOverrides("http.servers.nexus.security.realm=r")}, wantMsg: "config: invalid: unknown keys http.servers[nexus].security.realm"},
+		{name: "an unknown key of a plugin, outside its settings", opts: []Option{WithFile(pluginsFile), WithOverrides("plugins.nexus.version=1")}, wantMsg: "config: invalid: unknown keys plugins[nexus].version"},
+		{name: "an engine's unknown key, the engine's own error", opts: []Option{WithFile(file), WithOverrides("engines.argo-prod.timeout=5m")}, wantMsg: `config: invalid: engine "argo-prod": unknown keys timeout`},
+		{name: "a custom type's unknown keyword, the type's own error", opts: []Option{WithFile(typesFile), WithOverrides("types.replicas.multipleof=2")}, wantMsg: `config: invalid: type "replicas": unknown keywords multipleof`},
+		{name: "parameters from the overrides", opts: []Option{WithOverrides("parameters.version=1")}, wantMsg: "config: invalid: parameters belong to a run"},
+		{
+			name: "a variable naming no key is not read: the environment sets only known keys",
+			env:  map[string]string{"SAURON_EXECUTION_TIMEOUT": "5m"},
+			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, 30*time.Minute, cfg.Execution.ScenarioTimeout) },
+		},
+		{
+			name: "the variable prefix, kept for the messages",
+			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, "SAURON", cfg.EnvPrefix) },
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -672,7 +716,8 @@ func TestLoad(t *testing.T) {
 
 			// Assert
 			if tt.wantMsg != "" {
-				assert.ErrorContains(t, err, tt.wantMsg)
+				require.ErrorContains(t, err, tt.wantMsg)
+				assert.NotContains(t, err.Error(), secretPwd)
 				return
 			}
 			require.NoError(t, err)

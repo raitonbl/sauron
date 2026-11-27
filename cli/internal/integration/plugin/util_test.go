@@ -41,10 +41,6 @@ func newPool(t *testing.T, size int) pond.Pool {
 	return p
 }
 
-type factoryFunc func() (pluginExtension, error)
-
-func (f factoryFunc) Launch() (pluginExtension, error) { return f() }
-
 // await fails a launch that waits for one that cannot have started yet.
 func await(ch <-chan struct{}) error {
 	select {
@@ -81,6 +77,7 @@ func (b *bothSides) GRPCClient(ctx context.Context, broker *goplugin.GRPCBroker,
 func factoryOf(ext extension.Extension, capabilities ...extension.Capability) *MockBasedFactory {
 	factory := &MockBasedFactory{}
 	factory.On("Capabilities").Return(capabilities)
+	factory.On("Schema").Return(extension.Schema(nil))
 	factory.On("New", mock.Anything, mock.Anything).Return(ext, nil).Maybe()
 	return factory
 }
@@ -129,14 +126,30 @@ func (r *relayedSpans) names() []string {
 
 func started(t *testing.T, exts map[string]*MockBasedExtension, launchErr map[string]error) *grpcRegistry {
 	t.Helper()
-	r := &grpcRegistry{plugins: map[string]declaredPlugin{}, pool: newPool(t, max(1, len(exts)))}
-	for name, ext := range exts {
-		f := &MockBasedExtensionFactory{}
-		f.On("Launch").Return(ext, launchErr[name])
-		r.plugins[name] = declaredPlugin{factory: f, settings: settingsOf(name)}
+	r := &grpcRegistry{plugins: map[string]declaredPlugin{}, pool: newPool(t, max(1, len(exts))), mask: &config.SecretMask{}, checkSettings: true}
+	for name := range exts {
+		r.plugins[name] = declaredPlugin{settings: settingsOf(name).Settings}
 	}
+	r.launcher = func(name, _ string) (pluginExtension, error) { return exts[name], launchErr[name] }
 	return r
 }
+
+// vaultSchema holds one attribute of each kind, and an optional object with a required
+// member and a required sensitive one.
+var vaultSchema = extension.Schema{
+	"name":    {Type: extension.TypeString},
+	"retries": {Type: extension.TypeNumber},
+	"verbose": {Type: extension.TypeBool},
+	"hosts":   {Type: extension.TypeStringList},
+	"auth": {Type: extension.TypeObject, Attributes: extension.Schema{
+		"url":   {Type: extension.TypeString, Required: true},
+		"token": {Type: extension.TypeString, Required: true, Sensitive: true},
+		"pin":   {Type: extension.TypeNumber, Sensitive: true},
+	}},
+}
+
+// nameSchema is the schema of every plugin capableOf builds: settingsOf's.
+var nameSchema = extension.Schema{"name": {Type: extension.TypeString}}
 
 func settingsOf(name string) extension.Configuration {
 	return extension.Configuration{Settings: map[string]any{"name": name}}
@@ -162,7 +175,7 @@ func capableOf(exprs ...expression.Expression) *MockBasedExtension {
 	for _, e := range exprs {
 		capabilities = append(capabilities, extension.Capability{Expression: e, Operation: "/acme.v1.Service/" + e.Text})
 	}
-	ext.On("Capabilities", mock.Anything).Return(capabilities, nil)
+	ext.On("Capabilities", mock.Anything).Return(pluginCapabilities{sentences: capabilities, schema: nameSchema}, nil)
 	ext.On("Close").Return(nil)
 	return ext
 }
@@ -195,7 +208,7 @@ func (r *registry) ImageShouldExist(ctx context.Context, req extension.Request) 
 func graph(cfg config.Configuration, opts ...fx.Option) fx.Option {
 	return fx.Options(
 		fx.NopLogger,
-		fx.Supply(cfg, zap.NewNop()),
+		fx.Supply(cfg, config.NewSecretMask(cfg), zap.NewNop()),
 		fx.Supply(fx.Annotate(noop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
 		fx.Provide(func() telemetry.Relay { return nil }, func(lc fx.Lifecycle) pond.Pool {
 			p := pond.NewPool(2)

@@ -6,9 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	"github.com/cucumber/godog"
@@ -25,6 +29,8 @@ import (
 	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
 	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
 	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
+	executionservice "github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/delfimarime/sauron/plugin-sdk/step"
 )
 
 const boundFeature = `Feature: bound
@@ -161,7 +167,7 @@ func TestNewInitializer(t *testing.T) {
 			featureDir := t.TempDir()
 
 			// Act
-			status := runFeature(t.Context(), loaded(t, tt.cfg, sources...), tt.cfg, driver, recordToolkits(&toolkits, cleansUp(nil)), in(featureDir), tt.feature)
+			status := runFeature(t.Context(), loaded(t, tt.cfg, sources...), tt.cfg, driver, recordToolkits(&toolkits, cleansUp(nil)), in(featureDir), ignoreFacts, tt.feature)
 
 			// Assert
 			assert.Equal(t, tt.wantStatus, status)
@@ -226,15 +232,15 @@ func TestNewInitializerScenarioDir(t *testing.T) {
 func TestNewInitializerScenarioDirFails(t *testing.T) {
 	tests := []struct {
 		name string
-		dir  func(t *testing.T) FeatureDir
+		dir  func(t *testing.T) executionservice.FeatureDir
 	}{
 		{
 			name: "a folder that cannot be made fails the scenario",
-			dir:  func(t *testing.T) FeatureDir { return in(filepath.Join(t.TempDir(), "missing")) },
+			dir:  func(t *testing.T) executionservice.FeatureDir { return in(filepath.Join(t.TempDir(), "missing")) },
 		},
 		{
 			name: "a feature file's folder that cannot be had fails the scenario",
-			dir: func(*testing.T) FeatureDir {
+			dir: func(*testing.T) executionservice.FeatureDir {
 				return func(string) (string, error) { return "", errBoom }
 			},
 		},
@@ -255,6 +261,54 @@ func TestNewInitializerScenarioDirFails(t *testing.T) {
 	}
 }
 
+func TestRemoveDir(t *testing.T) {
+	tests := []struct {
+		name    string
+		dir     func(t *testing.T) string
+		wantErr error
+		wantMsg string
+	}{
+		{
+			name: "a scenario without a folder removes nothing",
+			dir:  func(*testing.T) string { return "" },
+		},
+		{
+			name: "the folder is removed with what it holds",
+			dir: func(t *testing.T) string {
+				dir := filepath.Join(t.TempDir(), "scenario-1")
+				require.NoError(t, os.MkdirAll(filepath.Join(dir, "nested"), 0o750))
+				return dir
+			},
+		},
+		{
+			name:    "a folder that cannot be removed fails the scenario",
+			dir:     func(*testing.T) string { return "missing/." },
+			wantErr: syscall.EINVAL,
+			wantMsg: "integration: remove scenario dir: RemoveAll missing/.: invalid argument",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			shared := runtime.NewState()
+			dir := tt.dir(t)
+			shared.WithDir(dir)
+
+			// Act
+			_, err := removeDir(shared)(t.Context(), &godog.Scenario{}, nil)
+
+			// Assert
+			if tt.wantMsg != "" {
+				assert.ErrorIs(t, err, tt.wantErr)
+				assert.EqualError(t, err, tt.wantMsg)
+				return
+			}
+			require.NoError(t, err)
+			assert.NoDirExists(t, dir)
+		})
+	}
+}
+
 func TestNewInitializerToolkit(t *testing.T) {
 	// Arrange
 	const twoScenarios = failingFeature + `
@@ -269,7 +323,7 @@ func TestNewInitializerToolkit(t *testing.T) {
 	var toolkits []toolkitCall
 
 	// Act
-	status := runFeature(t.Context(), loaded(t, config.Configuration{}, coreSource{}), config.Configuration{}, driver, recordToolkits(&toolkits, cleansUp(nil)), in(t.TempDir()), twoScenarios)
+	status := runFeature(t.Context(), loaded(t, config.Configuration{}, coreSource{}), config.Configuration{}, driver, recordToolkits(&toolkits, cleansUp(nil)), in(t.TempDir()), ignoreFacts, twoScenarios)
 
 	// Assert
 	assert.Equal(t, 0, status)
@@ -348,7 +402,7 @@ func TestNewInitializerToolkitCleanup(t *testing.T) {
 			}
 
 			// Act
-			status := runFeature(ctx, loaded(t, config.Configuration{}, coreSource{}), config.Configuration{}, driver, recordToolkits(&toolkits, tt.setup), in(t.TempDir()), tt.feature)
+			status := runFeature(ctx, loaded(t, config.Configuration{}, coreSource{}), config.Configuration{}, driver, recordToolkits(&toolkits, tt.setup), in(t.TempDir()), ignoreFacts, tt.feature)
 
 			// Assert
 			assert.Equal(t, tt.wantStatus, status)
@@ -357,6 +411,209 @@ func TestNewInitializerToolkitCleanup(t *testing.T) {
 			c.AssertExpectations(t)
 		})
 	}
+}
+
+var (
+	pushedAt = time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
+	openedAt = time.Date(2026, 11, 25, 10, 5, 0, 0, time.UTC)
+)
+
+const mergeRequestURL = "https://gitlab.local/group/x/-/merge_requests/42"
+
+// factsSource declares sentences that write a scenario's State as the repository and the
+// engines do; the last records a run and fails.
+func factsSource(t *testing.T, types runtime.Types) Source {
+	t.Helper()
+	editRef := func(edit func(ref *step.GitRef, value string)) func(Scope) runtime.Invoker {
+		return func(s Scope) runtime.Invoker {
+			return runtime.Method(func(_ context.Context, value string) error {
+				ref, _ := s.Shared.GitRef()
+				edit(&ref, value)
+				return s.Shared.WithGitRef(ref)
+			})
+		}
+	}
+	run := func(err error) func(Scope) runtime.Invoker {
+		return func(s Scope) runtime.Invoker {
+			return runtime.Method(func(_ context.Context, id string) error {
+				if werr := s.Shared.WithWorkflow(step.Workflow{ID: id, URL: "https://ci.local/runs/" + id}); werr != nil {
+					return werr
+				}
+				return err
+			})
+		}
+	}
+	nothing := func(Scope) runtime.Invoker {
+		return runtime.Method(func(context.Context) error { return nil })
+	}
+	return sourceOf(t, slices.Concat(
+		declared(t, types, "facts", nothing, "nothing changes"),
+		declared(t, types, "facts", editRef(func(ref *step.GitRef, branch string) { ref.Branch = branch }), `the branch "{string}" is made`),
+		declared(t, types, "facts", editRef(func(ref *step.GitRef, sha string) {
+			ref.SHA, ref.Event, ref.At = sha, step.EventPush, pushedAt
+		}), `the commit "{string}" is pushed`),
+		declared(t, types, "facts", editRef(func(ref *step.GitRef, url string) {
+			ref.MergeRequest, ref.Event, ref.At = step.MergeRequest{ID: 42, URL: url}, step.EventMergeRequest, openedAt
+		}), `the merge request "{string}" is opened`),
+		declared(t, types, "facts", run(nil), `the run "{string}" is found`),
+		declared(t, types, "facts", run(errBoom), `the run "{string}" is started and the step fails`),
+	), nil)
+}
+
+type factsReport struct {
+	scenario string
+	facts    executionservice.ScenarioFacts
+}
+
+func recordFacts(reports *[]factsReport) executionservice.FactsReporter {
+	var mu sync.Mutex
+	return func(p *godog.Scenario, facts executionservice.ScenarioFacts) {
+		mu.Lock()
+		defer mu.Unlock()
+		*reports = append(*reports, factsReport{scenario: p.Name, facts: facts})
+	}
+}
+
+func runs(ids ...string) []executionservice.WorkflowRun {
+	out := make([]executionservice.WorkflowRun, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, executionservice.WorkflowRun{ID: id, URL: "https://ci.local/runs/" + id})
+	}
+	return out
+}
+
+// TestNewInitializerReportsFacts runs features through godog on the root's initializer and
+// pins the facts it reports after the steps that change the scenario's State.
+func TestNewInitializerReportsFacts(t *testing.T) {
+	tests := []struct {
+		name        string
+		feature     string
+		dir         func(t *testing.T) executionservice.FeatureDir
+		wantStatus  int
+		wantReports []factsReport
+	}{
+		{
+			name:    "steps that change nothing report nothing",
+			feature: "Feature: f\n  Scenario: s\n    Given nothing changes\n    And nothing changes\n",
+		},
+		{
+			name: "a branch, then a commit with a push: one report per changing step, each with everything so far",
+			feature: "Feature: f\n  Scenario: s\n    Given the branch \"sauron/a\" is made\n    And nothing changes\n" +
+				"    When the commit \"9fceb02\" is pushed\n",
+			wantReports: []factsReport{
+				{scenario: "s", facts: executionservice.ScenarioFacts{Branch: "sauron/a"}},
+				{scenario: "s", facts: executionservice.ScenarioFacts{Branch: "sauron/a", Commit: "9fceb02", GitEvent: "push", GitEventAt: pushedAt}},
+			},
+		},
+		{
+			name:    "a merge request: its id and URL",
+			feature: "Feature: f\n  Scenario: s\n    Given the merge request \"" + mergeRequestURL + "\" is opened\n",
+			wantReports: []factsReport{
+				{scenario: "s", facts: executionservice.ScenarioFacts{MergeRequestID: 42, MergeRequestURL: mergeRequestURL, GitEvent: "merge_request", GitEventAt: openedAt}},
+			},
+		},
+		{
+			name: "runs A, B, then A found again: A, then A and B, and no third report",
+			feature: "Feature: f\n  Scenario: s\n    Given the run \"A\" is found\n    And the run \"B\" is found\n" +
+				"    And the run \"A\" is found\n",
+			wantReports: []factsReport{
+				{scenario: "s", facts: executionservice.ScenarioFacts{Workflows: runs("A")}},
+				{scenario: "s", facts: executionservice.ScenarioFacts{Workflows: runs("A", "B")}},
+			},
+		},
+		{
+			name:       "a step that records a run and then fails still reports it",
+			feature:    "Feature: f\n  Scenario: s\n    Given the run \"A\" is started and the step fails\n    Then nothing changes\n",
+			wantStatus: 1,
+			wantReports: []factsReport{
+				{scenario: "s", facts: executionservice.ScenarioFacts{Workflows: runs("A")}},
+			},
+		},
+		{
+			name: "two scenarios: each report names its own and carries nothing of the other",
+			feature: "Feature: f\n" +
+				"  Scenario: one\n    Given the branch \"sauron/one\" is made\n    And the run \"A\" is found\n" +
+				"  Scenario: two\n    Given the run \"B\" is found\n",
+			wantReports: []factsReport{
+				{scenario: "one", facts: executionservice.ScenarioFacts{Branch: "sauron/one"}},
+				{scenario: "one", facts: executionservice.ScenarioFacts{Branch: "sauron/one", Workflows: runs("A")}},
+				{scenario: "two", facts: executionservice.ScenarioFacts{Workflows: runs("B")}},
+			},
+		},
+		{
+			name:    "a scenario whose setup failed runs no step, so it reports nothing",
+			feature: "Feature: f\n  Scenario: s\n    Given the branch \"sauron/a\" is made\n",
+			dir: func(*testing.T) executionservice.FeatureDir {
+				return func(string) (string, error) { return "", errBoom }
+			},
+			wantStatus: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			cfg := config.Configuration{}
+			catalog := loaded(t, cfg, coreSource{}, factsSource(t, typesOf(t, cfg)))
+			driver := driverOf(&servicemock.MockBasedRepository{}, &servicemock.MockBasedEngine{}, idleCleaner())
+			var toolkits []toolkitCall
+			dir := in(t.TempDir())
+			if tt.dir != nil {
+				dir = tt.dir(t)
+			}
+			var reports []factsReport
+
+			// Act
+			status := runFeature(t.Context(), catalog, cfg, driver, recordToolkits(&toolkits, cleansUp(nil)), dir, recordFacts(&reports), tt.feature)
+
+			// Assert
+			assert.Equal(t, tt.wantStatus, status)
+			assert.Equal(t, tt.wantReports, reports)
+		})
+	}
+}
+
+// TestNewInitializerReportsFactsWhileAStepRuns pins that a run found by a step that then waits
+// on it is reported before that step ends: the step passes only once the report came.
+func TestNewInitializerReportsFactsWhileAStepRuns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		cfg := config.Configuration{}
+		reported := make(chan struct{})
+		var (
+			once    sync.Once
+			reports []factsReport
+		)
+		record := recordFacts(&reports)
+		report := func(p *godog.Scenario, facts executionservice.ScenarioFacts) {
+			record(p, facts)
+			once.Do(func() { close(reported) })
+		}
+		awaits := func(s Scope) runtime.Invoker {
+			return runtime.Method(func(_ context.Context, id string) error {
+				if err := s.Shared.WithWorkflow(step.Workflow{ID: id, URL: "https://ci.local/runs/" + id}); err != nil {
+					return err
+				}
+				select {
+				case <-reported:
+					return nil
+				case <-time.After(time.Hour):
+					return errBoom
+				}
+			})
+		}
+		types := typesOf(t, cfg)
+		catalog := loaded(t, cfg, coreSource{}, sourceOf(t, declared(t, types, "facts", awaits, `the run "{string}" is found and awaited`), nil))
+		driver := driverOf(&servicemock.MockBasedRepository{}, &servicemock.MockBasedEngine{}, idleCleaner())
+		var toolkits []toolkitCall
+
+		// Act
+		status := runFeature(t.Context(), catalog, cfg, driver, recordToolkits(&toolkits, cleansUp(nil)), in(t.TempDir()), report,
+			"Feature: f\n  Scenario: s\n    Then the run \"A\" is found and awaited\n")
+
+		// Assert
+		assert.Equal(t, 0, status)
+		assert.Equal(t, []factsReport{{scenario: "s", facts: executionservice.ScenarioFacts{Workflows: runs("A")}}}, reports)
+	})
 }
 
 type toolkitCall struct {
@@ -383,25 +640,31 @@ func cleansUp(err error) func(tk *builtinmock.MockBasedToolkit) {
 }
 
 // in gives dir as the folder of every feature file.
-func in(dir string) FeatureDir {
+func in(dir string) executionservice.FeatureDir {
 	return func(string) (string, error) { return dir, nil }
 }
 
-func runScenario(t *testing.T, dir FeatureDir, driver builtin.Driver, feature string) int {
+func runScenario(t *testing.T, dir executionservice.FeatureDir, driver builtin.Driver, feature string) int {
 	t.Helper()
 	var toolkits []toolkitCall
 	cfg := config.Configuration{}
-	return runFeature(t.Context(), loaded(t, cfg, coreSource{}), cfg, driver, recordToolkits(&toolkits, cleansUp(nil)), dir, feature)
+	return runFeature(t.Context(), loaded(t, cfg, coreSource{}), cfg, driver, recordToolkits(&toolkits, cleansUp(nil)), dir, ignoreFacts, feature)
 }
+
+// ignoreFacts is the reporter of a test that does not look at the facts.
+func ignoreFacts(*godog.Scenario, executionservice.ScenarioFacts) {}
 
 // featurePath is the uri runFeature gives its feature file.
 const featurePath = "a.feature"
 
-func runFeature(ctx context.Context, catalog *catalog, cfg config.Configuration, driver builtin.Driver, tools builtin.ToolkitFactory, dir FeatureDir, contents string) int {
+func runFeature(
+	ctx context.Context, catalog *catalog, cfg config.Configuration, driver builtin.Driver, tools builtin.ToolkitFactory,
+	dir executionservice.FeatureDir, report executionservice.FactsReporter, contents string,
+) int {
 	drivers := func(service.CIState) builtin.Driver { return driver }
 	suite := godog.TestSuite{
 		ScenarioInitializer: func(sc *godog.ScenarioContext) {
-			newInitializer(zap.NewNop(), catalog, drivers, tools, rc, cfg)(dir, sc)
+			newInitializer(zap.NewNop(), catalog, drivers, tools, rc, cfg)(dir, report, sc)
 		},
 		Options: &godog.Options{
 			DefaultContext:  ctx,

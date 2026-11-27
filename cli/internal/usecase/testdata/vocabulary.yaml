@@ -732,7 +732,7 @@ spec:
             type: string
     - keyword: When
       text: the workflow is started on the merge request
-      description: Starts a merge request pipeline for the scenario's merge request, opened or named before. Git engines only, the repository's own CI; GitHub cannot start a run on a pull request, so push a commit to it instead.
+      description: Starts a merge request pipeline for the scenario's merge request, opened or named before. GitLab's own CI only; GitHub cannot start a run on a pull request, so push a commit to it instead.
       example: the workflow is started on the merge request
       source: core
       parameters: []

@@ -1,9 +1,10 @@
 // The gRPC contract between Sauron and an external extension, served over HashiCorp
 // go-plugin. Sauron starts the plugin and calls Capabilities right after the
-// handshake, with no settings: a plugin's sentences are static. Only to run scenarios
-// does it then call Configure once with the extension's settings, and only then the
-// operations, which answer FAILED_PRECONDITION until Configure succeeds: the same order
-// as Terraform's GetProviderSchema and ConfigureProvider.
+// handshake, with no settings: a plugin's sentences and the schema of its settings are
+// static. Only to run scenarios does it then call Configure once with the settings,
+// checked against that schema, and only then the operations, which answer
+// FAILED_PRECONDITION until Configure succeeds: the same order as Terraform's
+// GetProviderSchema and ConfigureProvider.
 //
 // An operation is any RPC a plugin serves with the signature
 //
@@ -28,13 +29,16 @@ service ExtensionService {
   // Configure receives the extension's settings, once, before any operation. Settings
   // the extension rejects come back as diagnostics, not as an RPC error.
   rpc Configure(ConfigureRequest) returns (ConfigureResponse);
-  // Capabilities returns the sentences the extension adds to the vocabulary. It needs
-  // no Configure, and its answer is the same whatever the settings.
+  // Capabilities returns the sentences the extension adds to the vocabulary and the
+  // schema of its settings. It needs no Configure, and its answer is the same whatever
+  // the settings.
   rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
 }
 
 message ConfigureRequest {
-  // The extensions.<name>.settings of the CLI configuration.
+  // The plugins.<name>.settings of Sauron's configuration with the values of the
+  // plugin's SAURON_PLUGIN_<NAME>_<PATH> variables laid over them, checked against the
+  // schema Capabilities returned. A number arrives as a number, whatever its source.
   google.protobuf.Struct settings = 1;
   // The go-plugin broker ID where Sauron serves the OTLP TraceService
   // (opentelemetry.proto.collector.trace.v1): the plugin exports its spans there, and
@@ -59,6 +63,32 @@ message CapabilitiesRequest {}
 
 message CapabilitiesResponse {
   repeated Expression expressions = 1;
+  // The settings Configure takes, by attribute name; empty when it takes none.
+  map<string, Attribute> schema = 2;
+}
+
+// Attribute is one setting of a plugin's schema. A name is [a-z][a-z0-9_]*, and no two
+// settings read one environment variable (auth.token and auth_token).
+message Attribute {
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    TYPE_STRING = 1;
+    TYPE_NUMBER = 2;
+    TYPE_BOOL = 3;
+    TYPE_STRING_LIST = 4;
+    TYPE_OBJECT = 5;
+  }
+  Type type = 1;
+  // Present, not non-empty. Checked when the object holding the attribute is present,
+  // as the settings always are and a required object is: it reaches Configure empty when
+  // none of its members is set.
+  bool required = 2;
+  // A secret: Sauron takes it only from the environment and masks it in its outputs.
+  // Only a string, a number or a bool may be sensitive.
+  bool sensitive = 3;
+  string description = 4;
+  // The members of a TYPE_OBJECT, at least one; empty for any other type.
+  map<string, Attribute> attributes = 5;
 }
 
 message Expression {

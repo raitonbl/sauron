@@ -1,0 +1,72 @@
+package execution
+
+import (
+	"context"
+
+	"github.com/cucumber/godog"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
+	"github.com/delfimarime/sauron/cli/internal/service"
+)
+
+// withScenarioSpansDecorator gives each scenario a trace of its own, linked to the run's
+// span, and each of its steps a span under the scenario's: what the integration records in a
+// step, and in the cleanup, nests under them. Its After hook is registered after next's, so
+// the span ends once the cleanup has run, and before any event of the scenario's end.
+func withScenarioSpansDecorator(tracer trace.Tracer) scenarioDecoratorFunc {
+	return func(next service.ScenarioInitializer) service.ScenarioInitializer {
+		return func(dir service.FeatureDir, report service.FactsReporter, sc *godog.ScenarioContext) {
+			spans := &scenarioSpans{tracer: tracer}
+			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
+				return spans.start(ctx, p), nil
+			})
+			sc.StepContext().Before(func(ctx context.Context, st *godog.Step) (context.Context, error) {
+				return spans.startStep(ctx, st), nil
+			})
+			next(dir, report, sc)
+			sc.StepContext().After(func(ctx context.Context, _ *godog.Step, _ godog.StepResultStatus, err error) (context.Context, error) {
+				return spans.endStep(ctx, err), nil
+			})
+			sc.After(func(ctx context.Context, _ *godog.Scenario, err error) (context.Context, error) {
+				spans.end(err)
+				return ctx, nil
+			})
+		}
+	}
+}
+
+// scenarioSpans is the open spans of one scenario. The steps godog skips once the scenario's
+// After hooks ran get none: the nil spans make the step methods a no-op for them.
+type scenarioSpans struct {
+	tracer         trace.Tracer
+	scenario, step trace.Span
+}
+
+func (s *scenarioSpans) start(ctx context.Context, p *godog.Scenario) context.Context {
+	ctx, s.scenario = s.tracer.Start(ctx, "scenario "+p.Name, trace.WithNewRoot(), trace.WithLinks(trace.LinkFromContext(ctx)))
+	return ctx
+}
+
+func (s *scenarioSpans) startStep(ctx context.Context, st *godog.Step) context.Context {
+	if s.scenario == nil {
+		return ctx
+	}
+	ctx, s.step = s.tracer.Start(trace.ContextWithSpan(ctx, s.scenario), "step "+st.Text)
+	return ctx
+}
+
+// endStep puts the scenario's span back in ctx, so the next step and the cleanup start under it.
+func (s *scenarioSpans) endStep(ctx context.Context, err error) context.Context {
+	if s.step == nil {
+		return ctx
+	}
+	telemetry.End(s.step, err)
+	s.step = nil
+	return trace.ContextWithSpan(ctx, s.scenario)
+}
+
+func (s *scenarioSpans) end(err error) {
+	telemetry.End(s.scenario, err)
+	s.scenario = nil
+}

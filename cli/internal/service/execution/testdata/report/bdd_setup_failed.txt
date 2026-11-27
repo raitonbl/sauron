@@ -1,0 +1,17 @@
+# deploy.feature:7
+@sauron_group_db @slow
+Scenario: Deploys on tag
+  Setup  # failed
+    Error: setup: scenario folder: disk full
+  Given the project "group/x"  # skipped 0s
+  * a tag is pushed  # skipped 0s
+  And the tag is signed by:  # skipped 0s
+    | key  | value   |
+    | algo | ed25519 |
+  When the pipeline runs with:  # skipped 0s
+    """
+    stages: all
+    """
+  Then the pipeline succeeds  # skipped 0s
+  But no job is retried  # skipped 0s
+Outcome: errored in 1s

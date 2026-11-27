@@ -1,0 +1,91 @@
+# The documentation site: checks, drift-checked diagrams, the Zola build and, when asked, the
+# deploy to GitHub Pages. ci.yaml calls it, deploying only from main; it also runs on its own
+# from the Actions tab. Every job is one Make target, so a failure reproduces with
+# `make docs/<target>`.
+name: docs
+
+on:
+  workflow_call:
+    inputs:
+      deploy:
+        description: Publish the built site to GitHub Pages; ci.yaml sets it on main only.
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Publish the built site to GitHub Pages.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: zola@0.23.6
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: |
+            cli/go.sum
+            plugin-sdk/go.sum
+      - run: make docs/check
+
+  # The committed SVGs must be what the pinned PlantUML image renders from the sources.
+  diagrams:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make docs/diagrams
+      # A changed or uncommitted SVG prints a line and fails; check.py's R9 fails on one with no .puml.
+      - run: test -z "$(git status --porcelain docs/static/diagrams | tee /dev/stderr)"
+
+  # The vocabulary documents come from the CLI built from this tree.
+  build:
+    needs: [check, diagrams]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: |
+            cli/go.sum
+            plugin-sdk/go.sum
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: zola@0.23.6
+      - run: make docs/vocabulary docs/build
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: docs/public
+
+  # Only main is published, even when dispatched from another branch with deploy ticked.
+  deploy:
+    if: inputs.deploy && github.ref_name == 'main'
+    needs: build
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

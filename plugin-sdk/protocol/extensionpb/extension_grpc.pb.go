@@ -1,9 +1,10 @@
 // The gRPC contract between Sauron and an external extension, served over HashiCorp
 // go-plugin. Sauron starts the plugin and calls Capabilities right after the
-// handshake, with no settings: a plugin's sentences are static. Only to run scenarios
-// does it then call Configure once with the extension's settings, and only then the
-// operations, which answer FAILED_PRECONDITION until Configure succeeds: the same order
-// as Terraform's GetProviderSchema and ConfigureProvider.
+// handshake, with no settings: a plugin's sentences and the schema of its settings are
+// static. Only to run scenarios does it then call Configure once with the settings,
+// checked against that schema, and only then the operations, which answer
+// FAILED_PRECONDITION until Configure succeeds: the same order as Terraform's
+// GetProviderSchema and ConfigureProvider.
 //
 // An operation is any RPC a plugin serves with the signature
 //
@@ -47,8 +48,9 @@ type ExtensionServiceClient interface {
 	// Configure receives the extension's settings, once, before any operation. Settings
 	// the extension rejects come back as diagnostics, not as an RPC error.
 	Configure(ctx context.Context, in *ConfigureRequest, opts ...grpc.CallOption) (*ConfigureResponse, error)
-	// Capabilities returns the sentences the extension adds to the vocabulary. It needs
-	// no Configure, and its answer is the same whatever the settings.
+	// Capabilities returns the sentences the extension adds to the vocabulary and the
+	// schema of its settings. It needs no Configure, and its answer is the same whatever
+	// the settings.
 	Capabilities(ctx context.Context, in *CapabilitiesRequest, opts ...grpc.CallOption) (*CapabilitiesResponse, error)
 }
 
@@ -87,8 +89,9 @@ type ExtensionServiceServer interface {
 	// Configure receives the extension's settings, once, before any operation. Settings
 	// the extension rejects come back as diagnostics, not as an RPC error.
 	Configure(context.Context, *ConfigureRequest) (*ConfigureResponse, error)
-	// Capabilities returns the sentences the extension adds to the vocabulary. It needs
-	// no Configure, and its answer is the same whatever the settings.
+	// Capabilities returns the sentences the extension adds to the vocabulary and the
+	// schema of its settings. It needs no Configure, and its answer is the same whatever
+	// the settings.
 	Capabilities(context.Context, *CapabilitiesRequest) (*CapabilitiesResponse, error)
 	mustEmbedUnimplementedExtensionServiceServer()
 }

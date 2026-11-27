@@ -1,0 +1,53 @@
+@startuml sec-trust-boundaries
+!include <C4/C4_Container>
+!include style.puml
+!include model.puml
+
+LAYOUT_TOP_DOWN()
+skinparam wrapWidth 150
+skinparam nodesep 30
+skinparam ranksep 70
+skinparam padding 4
+title The five trust boundaries of the sauron process
+SetDefaultLegendEntries("person\ncontainer\nexternal_system")
+
+Boundary(tb1, "TB-1: the operator's host and inputs", $tags="trust") {
+  $ctx_operator()
+  $ctx_scenarioauthor()
+}
+
+Boundary(tb2, "TB-2: the plugin processes", $tags="trust") {
+  $ctr_plugin()
+}
+
+$ctr_cli()
+$ctr_containerruntime()
+
+Boundary(tb5, "TB-5: the outputs", $tags="trust") {
+  $ctr_report()
+}
+
+Boundary(tb3, "TB-3: the Git hosts and engines", $tags="trust") {
+  $ctx_gitserver()
+  $ctx_ciengine()
+}
+
+Boundary(tb4, "TB-4: downloaded content", $tags="trust") {
+  $ctx_artifactory()
+}
+
+Rel(ctx_operator, ctr_cli, "Configuration, flags, variables, signals; the host's credential files")
+Rel(ctx_scenarioauthor, ctr_cli, "Feature files")
+Rel_R(ctr_cli, ctr_plugin, "Starts; settings, calls", "gRPC")
+Rel_L(ctr_plugin, ctr_cli, "Results, spans, log lines")
+Rel_U(ctr_cli, ctr_report, "Writes, masked")
+Rel_U(ctr_cli, ctx_gitserver, "Changes the repository; starts, follows its CI, with the repository's token", "HTTP")
+Rel_U(ctr_cli, ctx_ciengine, "Starts, follows, with the engine's token", "HTTP")
+Rel_L(ctr_cli, ctx_artifactory, "Downloads files and packages; reads image manifests and configs", "HTTP")
+Rel(ctr_cli, ctr_containerruntime, "Runs containers with", "docker or podman CLI")
+Rel_U(ctr_containerruntime, ctx_artifactory, "Pulls images")
+
+Lay_R(ctx_scenarioauthor, ctx_gitserver)
+
+SHOW_LEGEND()
+@enduml

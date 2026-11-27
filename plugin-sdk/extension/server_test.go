@@ -28,6 +28,7 @@ func TestNewGRPCPlugin(t *testing.T) {
 		name         string
 		opts         []Option
 		capabilities []Capability
+		schema       Schema
 		wantErr      string
 	}{
 		{
@@ -36,6 +37,23 @@ func TestNewGRPCPlugin(t *testing.T) {
 			capabilities: []Capability{{
 				Expression: expression.MustParse(`the image "{string}" should exist`), Operation: imagePath,
 			}},
+		},
+		{
+			name:   "a schema of settings",
+			opts:   []Option{WithService("acme.registry.v1.RegistryService", (*registry)(nil))},
+			schema: Schema{"url": {Type: TypeString, Required: true}, "auth": {Type: TypeObject, Attributes: Schema{"token": {Type: TypeString, Sensitive: true}}}},
+		},
+		{
+			name:    "a schema with a sensitive list, refused at start",
+			opts:    []Option{WithService("acme.registry.v1.RegistryService", (*registry)(nil))},
+			schema:  Schema{"hosts": {Type: TypeStringList, Sensitive: true}},
+			wantErr: `schema: attribute "hosts": a list of strings cannot be sensitive`,
+		},
+		{
+			name:    "a schema whose two settings read one variable, refused at start",
+			opts:    []Option{WithService("acme.registry.v1.RegistryService", (*registry)(nil))},
+			schema:  Schema{"auth_token": {Type: TypeString}, "auth": {Type: TypeObject, Attributes: Schema{"token": {Type: TypeString, Sensitive: true}}}},
+			wantErr: `schema: attributes "auth.token" and "auth_token" read one variable, SAURON_PLUGIN_<NAME>_AUTH_TOKEN`,
 		},
 		{
 			name: "a sentence whose operation's parameters take its values",
@@ -64,6 +82,7 @@ func TestNewGRPCPlugin(t *testing.T) {
 			// Arrange
 			factory := &MockBasedFactory{}
 			factory.On("Capabilities").Return(tt.capabilities).Maybe()
+			factory.On("Schema").Return(tt.schema).Maybe()
 
 			// Act
 			p, err := NewGRPCPlugin(factory, tt.opts...)
@@ -79,6 +98,7 @@ func TestNewGRPCPlugin(t *testing.T) {
 			require.True(t, ok, "got %T", p)
 			assert.Len(t, got.services, 1)
 			assert.Equal(t, tt.capabilities, got.capabilities)
+			assert.Equal(t, tt.schema, got.schema)
 		})
 	}
 }
@@ -239,23 +259,27 @@ func TestGrpcServerCapabilities(t *testing.T) {
 	tests := []struct {
 		name         string
 		capabilities []Capability
+		schema       Schema
 		configured   bool
 		want         []*extensionpb.Expression
+		wantSchema   map[string]*extensionpb.Attribute
 	}{
 		{
-			name: "the factory's sentences, before Configure",
+			name: "the factory's sentences and schema, before Configure",
 			capabilities: []Capability{{
 				Expression:  expression.MustParse(`the image "{string}" should exist`),
 				Operation:   imagePath,
 				Description: "The image exists.",
 				Example:     `the image "alpine" should exist`,
 			}},
+			schema: Schema{"url": {Type: TypeString, Required: true, Description: "The registry."}},
 			want: []*extensionpb.Expression{{
 				Pattern:     `the image "{string}" should exist`,
 				Operation:   imagePath,
 				Description: "The image exists.",
 				Example:     `the image "alpine" should exist`,
 			}},
+			wantSchema: map[string]*extensionpb.Attribute{"url": {Type: extensionpb.Attribute_TYPE_STRING, Required: true, Description: "The registry."}},
 		},
 		{
 			name:         "the same sentences once configured",
@@ -268,7 +292,7 @@ func TestGrpcServerCapabilities(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			s := &grpcServer{capabilities: tt.capabilities}
+			s := &grpcServer{capabilities: tt.capabilities, schema: tt.schema}
 			if tt.configured {
 				s.ext = &registry{}
 			}
@@ -282,6 +306,8 @@ func TestGrpcServerCapabilities(t *testing.T) {
 			for i, want := range tt.want {
 				assert.True(t, proto.Equal(want, resp.GetExpressions()[i]), "expression %d: %v", i, resp.GetExpressions()[i])
 			}
+			gotSchema := &extensionpb.CapabilitiesResponse{Schema: resp.GetSchema()}
+			assert.True(t, proto.Equal(&extensionpb.CapabilitiesResponse{Schema: tt.wantSchema}, gotSchema), "schema: %v", resp.GetSchema())
 		})
 	}
 }

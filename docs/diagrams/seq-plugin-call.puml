@@ -1,0 +1,51 @@
+@startuml seq-plugin-call
+!include <C4/C4_Sequence>
+!include style.puml
+!include model.puml
+
+title Serving a plugin call
+
+Container_Boundary(cli, "Sauron CLI")
+$cmp_int_runtime()
+$cmp_host_registry()
+$cmp_host_client()
+$cmp_host_relay()
+Boundary_End()
+Container_Boundary(plugin, "Sauron plugin")
+$cmp_sdk_extension()
+$cmp_sdk_wire()
+$cmp_sdk_step()
+$cmp_sdk_relay()
+Boundary_End()
+
+Rel(cmp_int_runtime, cmp_host_registry, "invoke the plugin's sentence with the filled values")
+Rel(cmp_host_registry, cmp_host_client, "Execute: the operation, the values, the State's snapshot, its files and their folder, the Git ref and the workflow run when recorded")
+Rel(cmp_host_client, cmp_sdk_extension, "the encoded OperationRequest, to the operation's full gRPC path, carrying Sauron's trace", "gRPC")
+alt Configure has not succeeded
+  Rel(cmp_sdk_extension, cmp_host_client, "FAILED_PRECONDITION")
+else configured
+  Rel(cmp_sdk_extension, cmp_sdk_wire, "decode the request: the values, the files and their folder, the Git ref, the workflow run, the sentence's values")
+  opt the operation takes the sentence's values as parameters
+    Rel(cmp_sdk_extension, cmp_sdk_step, "convert each value to its parameter's type")
+  end
+  Rel(cmp_sdk_extension, cmp_sdk_extension, "call the operation on the Extension that Configure built")
+  opt Sauron sent a trace broker ID
+    Rel(cmp_sdk_relay, cmp_host_relay, "each span as it ends", "OTLP")
+    Rel(cmp_host_relay, cmp_host_relay, "end each span on Sauron's span processors")
+  end
+  alt a value does not convert, or the operation returns an error
+    Rel(cmp_sdk_extension, cmp_host_client, "an error status")
+  else the operation returns its Response
+    Rel(cmp_sdk_extension, cmp_sdk_wire, "encode the response: the changes made through the values, then the Response's; the file changes in the same order; the Error as text")
+    Rel(cmp_sdk_extension, cmp_host_client, "OperationResponse: changes, file changes, error")
+  end
+end
+alt an error status
+  Rel(cmp_host_client, cmp_host_registry, "the error")
+  Rel(cmp_host_registry, cmp_int_runtime, "the error fails the step; nothing is applied")
+else an OperationResponse
+  Rel(cmp_host_client, cmp_host_registry, "the decoded Response")
+  Rel(cmp_host_registry, cmp_int_runtime, "set or unset each value on the State, in order, then each file")
+  Rel(cmp_host_registry, cmp_int_runtime, "the Response's error, which fails the step, or none")
+end
+@enduml

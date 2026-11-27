@@ -10,41 +10,42 @@ import (
 	"slices"
 
 	"github.com/alitto/pond/v2"
-	"github.com/hashicorp/go-hclog"
-	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/fx"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
 	"github.com/delfimarime/sauron/cli/internal/integration"
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 	"github.com/delfimarime/sauron/plugin-sdk/extension"
 )
 
 type grpcRegistry struct {
-	plugins   map[string]declaredPlugin
-	pool      pond.Pool
-	configure bool
-	launched  []launchedPlugin
+	plugins  map[string]declaredPlugin
+	launcher launcher
+	pool     pond.Pool
+	mask     *config.SecretMask
+	// envPrefix and environment are the configuration's: the prefix of every variable
+	// and the <envPrefix>_PLUGIN_* variables set.
+	envPrefix     string
+	environment   map[string]string
+	checkSettings bool
+	configure     bool
+	launched      []launchedPlugin
 }
 
-type configureOnStart bool
-
-type launcher func(name, path string) extensionFactory
-
-func newLauncher(logger hclog.Logger, relay telemetry.Relay, tp trace.TracerProvider) launcher {
-	return func(name, path string) extensionFactory {
-		return newGrpcBasedExtensionFactory(path, logger.Named(name), relay, tp)
-	}
-}
+type (
+	configureOnStart    bool
+	skipSettingsOnStart bool
+)
 
 func newGrpcRegistry(in struct {
 	fx.In
-	Lifecycle fx.Lifecycle
-	Pool      pond.Pool
-	Config    config.Configuration
-	Launch    launcher
-	Configure configureOnStart `optional:"true"`
+	Lifecycle    fx.Lifecycle
+	Pool         pond.Pool
+	Config       config.Configuration
+	Mask         *config.SecretMask
+	Launch       launcher
+	Configure    configureOnStart    `optional:"true"`
+	SkipSettings skipSettingsOnStart `optional:"true"`
 }) (*grpcRegistry, error) {
 	cfg := in.Config
 	plugins := make(map[string]declaredPlugin, len(cfg.Plugins))
@@ -53,12 +54,13 @@ func newGrpcRegistry(in struct {
 		if err != nil {
 			return nil, fmt.Errorf("plugin %q: %w", name, err)
 		}
-		plugins[name] = declaredPlugin{
-			settings: extension.Configuration{Settings: p.Settings},
-			factory:  in.Launch(name, path),
-		}
+		plugins[name] = declaredPlugin{settings: p.Settings, path: path}
 	}
-	r := &grpcRegistry{plugins: plugins, pool: in.Pool, configure: bool(in.Configure)}
+	r := &grpcRegistry{
+		plugins: plugins, launcher: in.Launch, pool: in.Pool, mask: in.Mask,
+		envPrefix: cfg.EnvPrefix, environment: cfg.PluginEnvironment,
+		checkSettings: !bool(in.SkipSettings), configure: bool(in.Configure),
+	}
 	in.Lifecycle.Append(fx.Hook{OnStart: r.start, OnStop: r.stop})
 	return r, nil
 }
@@ -81,12 +83,16 @@ func determineFileNameFrom(home, file string) (string, error) {
 	return path, nil
 }
 
-// On error it stops every plugin it launched, since fx does not stop a hook whose start
-// failed.
+// Three stages: launch, settings, configure; a graph that skips the settings never
+// configures. On error it stops every plugin it launched, since fx does not stop a hook
+// whose start failed.
 func (r *grpcRegistry) start(ctx context.Context) error {
 	err := r.launch(ctx)
-	if err == nil && r.configure {
-		err = r.configureAll(ctx)
+	if err == nil && r.checkSettings {
+		err = r.resolveSettings()
+		if err == nil && r.configure {
+			err = r.configureAll(ctx)
+		}
 	}
 	if err != nil {
 		return errors.Join(err, r.stop(ctx))
@@ -114,21 +120,52 @@ func (r *grpcRegistry) launch(ctx context.Context) error {
 
 // The plugin is returned with its error once it has started, so that it is stopped.
 func (r *grpcRegistry) launchPlugin(ctx context.Context, name string) (launchedPlugin, error) {
-	ext, err := r.plugins[name].factory.Launch()
+	ext, err := r.launcher(name, r.plugins[name].path)
 	if err != nil {
 		return launchedPlugin{}, fmt.Errorf("plugin %q: %w", name, err)
 	}
 	p := launchedPlugin{name: name, ext: ext}
-	p.capabilities, err = ext.Capabilities(ctx)
+	c, err := ext.Capabilities(ctx)
 	if err != nil {
 		return p, fmt.Errorf("plugin %q: %w", name, err)
 	}
+	p.capabilities, p.schema = c.sentences, c.schema
 	return p, nil
+}
+
+// Every failure is reported: the variables' first, then by plugin and path. Every
+// sensitive value met is added to the mask before then, a refused one included, except the
+// value of a variable two settings share, which neither setting uses.
+func (r *grpcRegistry) resolveSettings() error {
+	schemas := make(map[string]extension.Schema, len(r.launched))
+	for _, p := range r.launched {
+		schemas[p.name] = p.schema
+	}
+	environment, err := indexEnvironment(r.envPrefix, schemas, r.environment)
+	errs := []error{err}
+	var secrets []string
+	for i, p := range r.launched {
+		resolved := pluginSettings{
+			variablePrefix: variablePrefix(r.envPrefix, p.name),
+			schema:         p.schema,
+			configured:     r.plugins[p.name].settings,
+			environment:    environment[p.name].text,
+			refused:        environment[p.name].refused,
+			credentials:    r.configure,
+		}.resolve()
+		r.launched[i].settings = resolved.values
+		secrets = append(secrets, resolved.secrets...)
+		for _, d := range resolved.diagnostics {
+			errs = append(errs, fmt.Errorf("plugin %q: settings: %w", p.name, d))
+		}
+	}
+	r.mask.Add(secrets...)
+	return errors.Join(errs...)
 }
 
 func (r *grpcRegistry) configureAll(ctx context.Context) error {
 	for _, p := range r.launched {
-		if err := p.ext.Configure(ctx, r.plugins[p.name].settings); err != nil {
+		if err := p.ext.Configure(ctx, extension.Configuration{Settings: p.settings}); err != nil {
 			return fmt.Errorf("plugin %q: %w", p.name, err)
 		}
 	}
@@ -172,7 +209,7 @@ type operation struct {
 }
 
 // Applies the changes the plugin made to the shared values, then those to the files, each in order.
-func (o operation) execute(ctx context.Context, shared sharedState, args []any) error {
+func (o operation) execute(ctx context.Context, shared *runtime.State, args []any) error {
 	resp, err := o.ext.Execute(ctx, extension.Request{Input: inputOf(shared), Method: o.method, Arguments: args})
 	if err != nil {
 		return fmt.Errorf("plugin %q: %w", o.plugin, err)
@@ -200,7 +237,7 @@ func (o operation) execute(ctx context.Context, shared sharedState, args []any) 
 	return resp.Error
 }
 
-func inputOf(shared sharedState) extension.Input {
+func inputOf(shared *runtime.State) extension.Input {
 	in := extension.Input{
 		Values: extension.NewValues(shared.Snapshot()),
 		Files:  extension.NewFiles(shared.Dir(), shared.Files()),
@@ -215,12 +252,15 @@ func inputOf(shared sharedState) extension.Input {
 }
 
 type declaredPlugin struct {
-	factory  extensionFactory
-	settings extension.Configuration
+	path     string
+	settings map[string]any
 }
 
 type launchedPlugin struct {
 	name         string
 	ext          pluginExtension
 	capabilities []extension.Capability
+	schema       extension.Schema
+	// settings are the resolved ones Configure sends.
+	settings map[string]any
 }

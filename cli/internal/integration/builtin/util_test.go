@@ -1,6 +1,8 @@
 package builtin
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -14,7 +16,6 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
 	"github.com/delfimarime/sauron/cli/internal/integration/service"
 	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
@@ -91,7 +92,7 @@ func runCase(t *testing.T, tt toolkitCase) {
 			service.PackageEcosystemNPM:   {resolver: m.npm, pullWait: tt.pullWait},
 		},
 		images: m.images, imageWait: tt.pullWait, runner: m.runner, containers: m.containers, java: "java",
-		ws: workspace.New(s, workspace.Options{Retry: config.Retry{MaxAttempts: 1}, MaxSize: tt.maxSize}), files: s, values: s, source: m.source,
+		ws: workspace.New(s, workspace.Options{MaxAttempts: 1, MaxSize: tt.maxSize}), files: s, values: s, source: m.source,
 	}
 
 	// Act
@@ -167,4 +168,29 @@ func noFile(alias string) func(t *testing.T, s *runtime.State) {
 		_, err := s.GetFile(alias)
 		assert.ErrorIs(t, err, step.ErrNoFile)
 	}
+}
+
+const appURL = "https://nexus.local/releases/app.zip"
+
+func second(_ context.Context, err error) error {
+	return err
+}
+
+type member struct {
+	name string
+	body string
+}
+
+func zipOf(t *testing.T, members ...member) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	for _, m := range members {
+		f, err := w.Create(m.name)
+		require.NoError(t, err)
+		_, err = f.Write([]byte(m.body))
+		require.NoError(t, err)
+	}
+	require.NoError(t, w.Close())
+	return b.Bytes()
 }

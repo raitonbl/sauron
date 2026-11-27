@@ -1,0 +1,27 @@
+apiVersion: sauron.delfimarime.github.io/v1alpha1
+kind: ScenarioReport
+name: Answers on /health
+feature: smoke.feature:3
+status: running
+waitingAt: 2026-11-24T10:00:01Z
+startedAt: 2026-11-24T10:00:03Z
+traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+branch: sauron/answers-on-health
+commit: 9fceb02d0ae598e95dc970b74767f19372d61af8
+mergeRequest:
+  id: 42
+  url: https://gitlab.local/group/x/-/merge_requests/42
+gitEvent: merge_request
+gitEventAt: 2026-11-24T10:00:04Z
+workflows:
+  - id: "1001"
+    url: https://gitlab.local/group/x/-/pipelines/1001
+  - id: "1002"
+    url: https://gitlab.local/group/x/-/pipelines/1002
+steps:
+  - keyword: Given
+    text: the service is up
+    status: passed
+    duration: 2s
+  - keyword: Then
+    text: the health endpoint answers

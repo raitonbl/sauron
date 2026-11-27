@@ -1,0 +1,374 @@
+{# The content file that holds an ID: a record's page (a feature is a record of Features), or the view page that
+   defines an element. A criterion's ID is its requirement's ID and ".<n>", so it gives the requirement's page. An
+   ADR is on the one of the two ADR pages whose source holds its id line; an ID on neither fails the build. Works
+   in templates and in content. #}
+{% component home(id) -%}
+{%- if id is starting_with(pat="ctx.") -%}architecture/context.md
+{%- elif id is starting_with(pat="ctr.") -%}architecture/containers/overview.md
+{%- elif id is starting_with(pat="cmp.run.") -%}architecture/containers/sauron-cli/running-a-book.md
+{%- elif id is starting_with(pat="cmp.int.") -%}architecture/containers/sauron-cli/executing-a-step.md
+{%- elif id is starting_with(pat="cmp.host.") -%}architecture/containers/sauron-cli/hosting-plugins.md
+{%- elif id is starting_with(pat="cmp.sdk.") -%}architecture/containers/sauron-plugin/serving-a-plugin-call.md
+{%- else -%}
+{%- set rid = id | split(pat=".") | first -%}
+{%- if rid is starting_with(pat="REQ-F-") -%}introduction/requirements/functional.md
+{%- elif rid is starting_with(pat="NFR-PRT-") or rid is starting_with(pat="NFR-SUP-") -%}introduction/requirements/constraints.md
+{%- elif rid is starting_with(pat="NFR-") -%}introduction/requirements/quality-attributes.md
+{%- elif rid is starting_with(pat="THR-") -%}architecture/security/threats.md
+{%- elif rid is starting_with(pat="CTL-") -%}architecture/security/controls.md
+{%- elif rid is starting_with(pat="FEAT-") -%}introduction/features.md
+{%- elif rid is starting_with(pat="ADR-") -%}
+{%- set line = 'id = "' ~ rid ~ '"' -%}
+{%- set_global adr_home = "" -%}
+{%- for f in ["architecture/decisions/_index.md", "architecture/containers/sauron-cli/design-decisions.md"] -%}
+{%- if not adr_home and line in load_data(path="content/" ~ f, format="plain") %}{% set_global adr_home = f %}{% endif -%}
+{%- endfor -%}
+{%- if not adr_home %}{{ throw(message="ADR " ~ rid ~ " is on neither ADR page") }}{% endif -%}
+{{ adr_home }}
+{%- else -%}{{ throw(message="unknown ID " ~ id) }}
+{%- endif -%}
+{%- endif -%}
+{%- endcomponent home %}
+
+{# The URL of a content path that may end in "#<anchor>" (an element's page). #}
+{% component page_href(path) -%}
+{%- set parts = path | split(pat="#") -%}
+{%- if parts | first is ending_with(pat="_index.md") %}{% set target = get_section(path=parts | first) %}{% else %}{% set target = get_page(path=parts | first) %}{% endif -%}
+{{ target.permalink | safe }}{% if parts | length > 1 %}#{{ parts | last }}{% endif %}
+{%- endcomponent page_href %}
+
+{# A record of a record page as a link: its title, the heading the page's table of contents gives for its anchor
+   (the ID in lower case), to that anchor. #}
+{% component record_link(page, id) -%}
+{%- set lid = id | lower -%}
+{%- set heads = [h for h in page.toc if h.id == lid] -%}
+{%- if not heads %}{{ throw(message=id ~ " has no heading {#" ~ lid ~ "} in " ~ page.relative_path) }}{% endif -%}
+<a class="ref" href="{{ page.permalink | safe }}#{{ lid }}">{{ heads[0].title | safe }}</a>
+{%- endcomponent record_link %}
+
+{# A link that shows a name, never the ID: a record's title at its anchor (a feature's too); a criterion as
+   "<requirement title>, criterion <n>" at its anchor; an element's name at its own page or at its row of the
+   defining view. An ID nothing defines fails the build. #}
+{% component link(id) -%}
+{%- set p = <home id={id} /> -%}
+{%- set p = p | trim -%}
+{%- if p is ending_with(pat="_index.md") %}{% set target = get_section(path=p) %}{% else %}{% set target = get_page(path=p) %}{% endif -%}
+{%- if id is starting_with(pat="ctx.") or id is starting_with(pat="ctr.") or id is starting_with(pat="cmp.") -%}
+{%- set found = [el for el in target.extra.elements | default(value=[]) if el.id == id] -%}
+{%- if not found %}{{ throw(message="element " ~ id ~ " is not defined in " ~ p) }}{% endif -%}
+{%- if found[0].page | default(value="") -%}
+<a class="ref" href="{{ <page_href path={found[0].page} /> }}">{{ found[0].name }}</a>
+{%- else -%}
+<a class="ref" href="{{ target.permalink | safe }}#{{ id }}">{{ found[0].name }}</a>
+{%- endif -%}
+{%- else -%}
+{%- set rid = id | split(pat=".") | first -%}
+{%- set records = [r for r in target.extra.records | default(value=[]) if r.id == rid] -%}
+{%- if not records %}{{ throw(message="record " ~ rid ~ " is not defined in " ~ p) }}{% endif -%}
+{%- if "." in id -%}
+{%- set found = [c for c in records[0].criteria | default(value=[]) if c.id == id] -%}
+{%- if not found %}{{ throw(message="criterion " ~ id ~ " is not defined in " ~ p) }}{% endif -%}
+{%- set heads = [h for h in target.toc if h.id == rid | lower] -%}
+{%- if not heads %}{{ throw(message=rid ~ " has no heading in " ~ p) }}{% endif -%}
+<a class="ref" href="{{ target.permalink | safe }}#{{ id }}">{{ heads[0].title | safe }}, criterion {{ id | split(pat=".") | last }}</a>
+{%- else -%}
+{{ <record_link page={target} id={rid} /> }}
+{%- endif -%}
+{%- endif -%}
+{%- endcomponent link %}
+
+{# The other side of the written links: the records, features included, that name an ID in their keys. A
+   requirement is named in "requirements", a threat in "threats", an ADR in "supersedes", an element in
+   "elements". `kind` picks the pages: "feature", "adr", "threat", "control", or "any" (all four, by title). Each
+   link is the record's title to its anchor; `sep` is "li" for list items, else the text between two links. #}
+{% component linkers(id, kind, sep) -%}
+{%- if id is starting_with(pat="ctx.") or id is starting_with(pat="ctr.") or id is starting_with(pat="cmp.") %}{% set key = "elements" -%}
+{%- elif id is starting_with(pat="THR-") %}{% set key = "threats" -%}
+{%- elif id is starting_with(pat="ADR-") %}{% set key = "supersedes" -%}
+{%- else %}{% set key = "requirements" %}{% endif -%}
+{#- one line per link: its sort key (the ID, or the title for "any"), its title and its URL, tab-separated -#}
+{%- set_global lines = "" -%}
+{%- if kind == "feature" %}{% set paths = ["introduction/features.md"] -%}
+{%- elif kind == "adr" %}{% set paths = ["architecture/decisions/_index.md", "architecture/containers/sauron-cli/design-decisions.md"] -%}
+{%- elif kind == "threat" %}{% set paths = ["architecture/security/threats.md"] -%}
+{%- elif kind == "control" %}{% set paths = ["architecture/security/controls.md"] -%}
+{%- elif kind == "any" %}{% set paths = ["introduction/features.md", "architecture/decisions/_index.md", "architecture/containers/sauron-cli/design-decisions.md", "architecture/security/threats.md", "architecture/security/controls.md"] -%}
+{%- else %}{% set paths = [] %}{% endif -%}
+{%- for path in paths -%}
+{%- if path is ending_with(pat="_index.md") %}{% set pg = get_section(path=path) %}{% else %}{% set pg = get_page(path=path) %}{% endif -%}
+{%- for r in pg.extra.records | default(value=[]) -%}
+{%- if id in r[key] | default(value=[]) -%}
+{%- set lid = r.id | lower -%}
+{%- set heads = [h for h in pg.toc if h.id == lid] -%}
+{%- if not heads %}{{ throw(message=r.id ~ " has no heading {#" ~ lid ~ "} in " ~ path) }}{% endif -%}
+{%- if kind == "any" %}{% set sort_key = heads[0].title %}{% else %}{% set sort_key = r.id %}{% endif -%}
+{%- set_global lines = lines ~ sort_key ~ "\t" ~ heads[0].title ~ "\t" ~ pg.permalink ~ "#" ~ lid ~ "\n" -%}
+{%- endif -%}
+{%- endfor -%}
+{%- endfor -%}
+{%- set items = lines | trim_end | split(pat="\n") | sort -%}
+{%- for item in items -%}
+{%- if item -%}
+{%- set parts = item | split(pat="\t") -%}
+{%- if sep == "li" %}<li><a class="ref" href="{{ parts[2] | safe }}">{{ parts[1] | safe }}</a></li>
+{%- else %}<a class="ref" href="{{ parts[2] | safe }}">{{ parts[1] | safe }}</a>{% if not loop.last %}{{ sep }}{% endif %}
+{%- endif -%}
+{%- endif -%}
+{%- endfor -%}
+{%- endcomponent linkers %}
+
+{# A status as its word, in DevLab's badge of the tone it carries. #}
+{% component badge(status) -%}
+{%- if status in ["accepted", "implemented", "mitigated"] %}{% set tone = "success" -%}
+{%- elif status in ["partial", "partially-mitigated", "proposed"] %}{% set tone = "warning" -%}
+{%- elif status == "accepted-gap" %}{% set tone = "danger" -%}
+{%- else %}{% set tone = "neutral" %}{% endif -%}
+{{ <devlab.badge text={status | replace(from="-", to=" ")} tone={tone} /> }}
+{%- endcomponent badge %}
+
+{# A page's chips: its status (but for a requirement), its level and its audiences. #}
+{% component chips(extra) -%}
+<p class="chips">
+{%- if extra.status and extra.kind | default(value="") != "requirement" %}{{ <badge status={extra.status} /> }}{% endif -%}
+{%- if extra.level %}{{ <devlab.badge text={extra.level | capitalize} /> }}{% endif -%}
+{%- for a in extra.audience | default(value=[]) %}{{ <devlab.badge text={a | replace(from="-", to=" ")} /> }}{% endfor -%}
+</p>
+{%- endcomponent chips %}
+
+{# A record's chips: its ID and its status, when it has one. #}
+{% component record_chips(r) -%}
+<p class="chips">{{ <devlab.badge text={r.id} /> }}
+{%- if r.status | default(value="") %}{{ <badge status={r.status} /> }}{% endif -%}
+</p>
+{%- endcomponent record_chips %}
+
+{% component fact(label, value) -%}
+{%- if value %}<dt>{{ label }}</dt><dd>{% if value is string %}{{ value }}{% else %}{{ value | join(sep=", ") }}{% endif %}</dd>{% endif -%}
+{%- endcomponent fact %}
+
+{# A threat's boundary as its fact: the boundary's ID, linked to its heading on the threat model. #}
+{% component boundary(id) -%}
+{%- if id %}<dt>Boundary</dt><dd>{{ <boundary_link id={id} /> }}</dd>{% endif -%}
+{%- endcomponent boundary %}
+
+{% component boundary_link(id) -%}
+<a href="{{ get_url(path="@/architecture/security/threat-model.md") | safe }}#{{ id | lower }}">{{ id }}</a>
+{%- endcomponent boundary_link %}
+
+{# The written links of a record, one list per key. #}
+{% component written(values) -%}
+{%- for name in ["requirements", "threats", "elements"] -%}
+{%- if values[name] | default(value=[]) -%}
+<dt>{{ name | capitalize }}</dt>
+<dd><ul>{% for id in values[name] %}<li>{{ <link id={id} /> }}</li>{% endfor %}</ul></dd>
+{%- endif -%}
+{%- endfor -%}
+{%- endcomponent written %}
+
+{# A record's related box under its lead: its facts and written links, then the links other pages write to it. #}
+{% component record_related(kind, r) -%}
+<aside class="related" aria-label="Related to {{ r.id }}">
+<dl>
+{%- if kind == "requirement" -%}
+{{ <fact label="Area" value={r.area | default(value="")} /> }}
+{{ <fact label="Priority" value={r.priority | default(value="")} /> }}
+{%- elif kind == "adr" -%}
+{%- if r.date | default(value="") %}<dt>Date</dt><dd>{{ r.date }}{% if r.dated_by | default(value="") == "commit" %} (the introducing commit){% elif r.dated_by | default(value="") == "writing" %} (when this record was written){% endif %}</dd>{% endif -%}
+{%- elif kind == "threat" -%}
+{{ <boundary id={r.boundary | default(value="")} /> }}
+{{ <fact label="STRIDE" value={r.stride | default(value="")} /> }}
+{{ <fact label="Likelihood" value={r.likelihood | default(value="")} /> }}
+{{ <fact label="Impact" value={r.impact | default(value="")} /> }}
+{%- endif -%}
+{{ <written values={r} /> }}
+{%- if kind == "adr" -%}
+{%- if r.supersedes | default(value=[]) %}<dt>Supersedes</dt><dd><ul>{% for id in r.supersedes %}<li>{{ <link id={id} /> }}</li>{% endfor %}</ul></dd>{% endif -%}
+{%- set by = <linkers id={r.id} kind="adr" sep="li" /> -%}
+{%- if by %}<dt>Superseded by</dt><dd><ul>{{ by | safe }}</ul></dd>{% endif -%}
+{%- elif kind == "requirement" or kind == "threat" -%}
+{%- for k in ["feature", "adr", "control"] -%}
+{%- set from = <linkers id={r.id} kind={k} sep="li" /> -%}
+{%- if from -%}
+<dt>{% if k == "feature" %}Delivered by{% elif k == "adr" %}Decided in{% else %}Controls{% endif %}</dt>
+<dd><ul>{{ from | safe }}</ul></dd>
+{%- endif -%}
+{%- endfor -%}
+{%- endif -%}
+</dl>
+</aside>
+{%- endcomponent record_related %}
+
+{# A record page's body. Zola's HTML is split at each <h2 id=": chunk n is record n of [[extra.records]], and a
+   chunk whose id is not that record's ID in lower case fails the build. Each record is its heading, its chips,
+   its lead (the first paragraph), its related box, the rest of its section and, for a requirement, its
+   acceptance criteria, for a feature the list under its closing Acceptance heading. #}
+{% component record_page(page) -%}
+{%- set kind = page.extra.kind -%}
+{%- set records = page.extra.records | default(value=[]) -%}
+{%- set chunks = page.content | split(pat='<h2 id="') -%}
+{%- if chunks | length != records | length + 1 %}{{ throw(message=page.relative_path ~ " has " ~ (chunks | length - 1) ~ " ## headings and " ~ (records | length) ~ " records") }}{% endif -%}
+{{ chunks | first | safe }}
+{%- for r in records -%}
+{%- set lid = r.id | lower -%}
+{%- set chunk = chunks[loop.index] -%}
+{%- if not chunk is starting_with(pat=lid ~ '"') %}{{ throw(message=page.relative_path ~ ": the heading of record " ~ loop.index ~ " is not {#" ~ lid ~ "}") }}{% endif -%}
+{%- set halves = chunk | split(pat="</h2>") -%}
+{%- set opening = halves | first | split(pat='">') -%}
+{%- set title = opening[1:] | join(sep='">') -%}
+{%- set body = halves[1:] | join(sep="</h2>") | trim -%}
+{%- if body is starting_with(pat="<p>") -%}
+{%- set paragraphs = body | split(pat="</p>") -%}
+{%- set lead = (paragraphs | first) ~ "</p>" -%}
+{%- set body = paragraphs[1:] | join(sep="</p>") -%}
+{%- else -%}
+{%- set lead = "" -%}
+{%- endif -%}
+{#- a feature's Acceptance heading is the last of its Markdown section, so that the page's contents list it -#}
+{%- if kind == "feature" -%}
+{%- set heading = '<h3 id="' ~ lid ~ '-acceptance">Acceptance</h3>' -%}
+{%- set ends = body | trim is ending_with(pat=heading) -%}
+{%- if r.acceptance | default(value=[]) and not ends %}{{ throw(message=page.relative_path ~ ": record " ~ r.id ~ " lists acceptance criteria, so its section ends with the heading '### Acceptance {#" ~ lid ~ "-acceptance}'") }}{% endif -%}
+{%- if ends and not r.acceptance | default(value=[]) %}{{ throw(message=page.relative_path ~ ": record " ~ r.id ~ " has an Acceptance heading and no acceptance criteria") }}{% endif -%}
+{%- endif %}
+<section class="record" aria-labelledby="{{ lid }}">
+<h2 id="{{ lid }}">{{ title | safe }}</h2>
+{{ <record_chips r={r} /> }}
+{{ lead | safe }}
+{{ <record_related kind={kind} r={r} /> }}
+{{ body | safe }}
+{%- if kind == "requirement" %}{{ <criteria r={r} /> }}{% elif kind == "feature" %}{{ <acceptance r={r} /> }}{% endif %}
+</section>
+{%- endfor -%}
+{%- endcomponent record_page %}
+
+{# The element table of a C4 view: every element it defines, by name, under a hidden anchor of its ID. The name
+   links the element's own page (or a section of one) when it has one; the pages and records that link the
+   element close its Details cell. #}
+{% component elements(page) -%}
+{%- if page.extra.elements | default(value=[]) -%}
+{% <devlab.scroll_region label="Elements"> %}
+<table class="elements">
+<thead><tr><th>Element</th><th>Type</th><th>Role</th><th>Details</th></tr></thead>
+<tbody>
+{%- for el in page.extra.elements -%}
+{%- set from = <linkers id={el.id} kind="any" sep=", " /> -%}
+<tr id="{{ el.id }}">
+<td>{% if el.page | default(value="") %}<a href="{{ <page_href path={el.page} /> }}">{{ el.name }}</a>{% else %}{{ el.name }}{% endif %}</td>
+<td>{{ el.type | default(value="") }}</td>
+<td>{{ el.role | default(value="") }}</td>
+<td>{% if el.details | default(value="") %}{{ el.details | markdown(inline=true) | safe }}{% endif -%}
+{%- if from %}<span class="elements__linked">Linked from: {{ from | safe }}</span>{% endif %}</td>
+</tr>
+{%- endfor -%}
+</tbody>
+</table>
+{% </devlab.scroll_region> %}
+{%- endif -%}
+{%- endcomponent elements %}
+
+{# A Given, When, Then sentence of a criterion, as the worksheet writes it. #}
+{% component sentence(c) -%}
+Given {{ c.given | markdown(inline=true) | safe }}, when {{ c.when | markdown(inline=true) | safe }}, then {{ c.then | markdown(inline=true) | safe }}.
+{%- endcomponent sentence %}
+
+{# A requirement record's acceptance criteria: each under an anchor of its ID, which its chip shows. Nothing
+   follows a criterion in its record. #}
+{% component criteria(r) -%}
+{%- if r.criteria | default(value=[]) -%}
+<h3>Acceptance criteria</h3>
+{%- for c in r.criteria -%}
+<section class="criterion" id="{{ c.id }}">
+<p class="chips">{{ <devlab.badge text={c.id} /> }}</p>
+<dl class="criterion__steps">
+<dt>Given</dt><dd>{{ c.given | markdown(inline=true) | safe }}</dd>
+<dt>When</dt><dd>{{ c.when | markdown(inline=true) | safe }}</dd>
+<dt>Then</dt><dd>{{ c.then | markdown(inline=true) | safe }}</dd>
+</dl>
+</section>
+{%- endfor -%}
+{%- endif -%}
+{%- endcomponent criteria %}
+
+{# A feature record's Acceptance, under the heading its section ends with: each criterion it lists, as its sentence
+   and its link. #}
+{% component acceptance(r) -%}
+{%- if r.acceptance | default(value=[]) -%}
+<ul class="acceptance">
+{%- for id in r.acceptance -%}
+{%- set p = <home id={id} /> -%}
+{%- set p = p | trim -%}
+{%- if p is ending_with(pat="_index.md") %}{% set target = get_section(path=p) %}{% else %}{% set target = get_page(path=p) %}{% endif -%}
+{%- set rid = id | split(pat=".") | first -%}
+{%- set records = [x for x in target.extra.records | default(value=[]) if x.id == rid] -%}
+{%- if not records %}{{ throw(message="record " ~ rid ~ " is not defined in " ~ p) }}{% endif -%}
+{%- set found = [c for c in records[0].criteria | default(value=[]) if c.id == id] -%}
+{%- if not found %}{{ throw(message="criterion " ~ id ~ " is not defined in " ~ p) }}{% endif -%}
+<li>{{ <sentence c={found[0]} /> }} <span class="acceptance__source">({{ <link id={id} /> }})</span></li>
+{%- endfor -%}
+</ul>
+{%- endif -%}
+{%- endcomponent acceptance %}
+
+{# A catalogue row's "Delivered by" cell: the features that list the requirement; else what the checker accepts
+   for it, under the label its own record uses: the controls that mitigate it ("Controls:"), else the records that
+   decide it ("Decided in:"). #}
+{% component delivered(id) -%}
+{%- set features = <linkers id={id} kind="feature" sep=", " /> -%}
+{%- set controls = <linkers id={id} kind="control" sep=", " /> -%}
+{%- set records = <linkers id={id} kind="adr" sep=", " /> -%}
+{%- if features %}{{ features | safe }}
+{%- elif controls %}Controls: {{ controls | safe }}
+{%- elif records %}Decided in: {{ records | safe }}
+{%- endif -%}
+{%- endcomponent delivered %}
+
+{# The table a catalogue page shows under its body, by its extra.listing: every requirement record, under a group
+   row per page (functional, then the non-functional quality attributes and constraints), or every threat record.
+   Likelihood and impact are columns only once a threat is rated. #}
+{% component records(listing) -%}
+{%- if listing == "requirements" -%}
+{%- set groups = [
+    ["Functional", "introduction/requirements/functional.md"],
+    ["Non-functional: quality attributes", "introduction/requirements/quality-attributes.md"],
+    ["Non-functional: constraints", "introduction/requirements/constraints.md"],
+] -%}
+{% <devlab.scroll_region label="Requirements"> %}
+<table class="records">
+<thead><tr><th>ID</th><th>Title</th><th>Area</th><th>Priority</th><th>Delivered by</th></tr></thead>
+{%- for g in groups -%}
+{%- if g[1] is ending_with(pat="_index.md") %}{% set pg = get_section(path=g[1]) %}{% else %}{% set pg = get_page(path=g[1]) %}{% endif -%}
+<tbody>
+<tr class="records__group"><th colspan="5" scope="rowgroup">{{ g[0] }}</th></tr>
+{%- for r in pg.extra.records -%}
+<tr><td><code>{{ r.id }}</code></td><td>{{ <record_link page={pg} id={r.id} /> }}</td>
+<td>{{ r.area | default(value="") }}</td><td>{{ r.priority | default(value="") }}</td>
+<td>{{ <delivered id={r.id} /> }}</td>
+</tr>
+{%- endfor -%}
+</tbody>
+{%- endfor -%}
+</table>
+{% </devlab.scroll_region> %}
+{%- elif listing == "threats" -%}
+{%- set pg = get_page(path="architecture/security/threats.md") -%}
+{%- set rows = pg.extra.records | default(value=[]) -%}
+{%- set rated = [r for r in rows if r.likelihood | default(value="") or r.impact | default(value="")] -%}
+{%- if rows -%}
+{% <devlab.scroll_region label="Threats"> %}
+<table class="records">
+<thead><tr><th>ID</th><th>Title</th><th>Boundary</th><th>STRIDE</th>{% if rated %}<th>Likelihood</th><th>Impact</th>{% endif %}<th>Status</th></tr></thead>
+<tbody>
+{%- for r in rows -%}
+<tr><td><code>{{ r.id }}</code></td><td>{{ <record_link page={pg} id={r.id} /> }}</td>
+<td>{% if r.boundary | default(value="") %}{{ <boundary_link id={r.boundary} /> }}{% endif %}</td><td>{% set stride = r.stride | default(value="") %}{% if stride is string %}{{ stride }}{% else %}{{ stride | join(sep=", ") }}{% endif %}</td>
+{%- if rated %}<td>{{ r.likelihood | default(value="") }}</td><td>{{ r.impact | default(value="") }}</td>{% endif -%}
+<td>{{ <badge status={r.status | default(value="")} /> }}</td>
+</tr>
+{%- endfor -%}
+</tbody>
+</table>
+{% </devlab.scroll_region> %}
+{%- endif -%}
+{%- else -%}{{ throw(message="records: unknown listing " ~ listing) }}
+{%- endif -%}
+{%- endcomponent records %}

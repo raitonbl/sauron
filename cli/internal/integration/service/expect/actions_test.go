@@ -82,7 +82,7 @@ func TestExpectationsUserTriggersJobRejections(t *testing.T) {
 		{name: "variables the provider takes none of", src: func(t *testing.T) Source[int64] { return newTriggerSource(t, nil) }, opts: []Option{WithoutTriggerVariables(errApprovals)}, variables: variables, wantErr: errApprovals, wantMsg: "acme: approvals take no variables"},
 		{name: "the job finishes first", src: func(t *testing.T) Source[int64] {
 			return newTriggerSource(t, []Job{{Name: "deploy", Status: service.StatusSucceeded}})
-		}, wantErr: service.ErrUnexpectedStatus, wantMsg: "acme: job deploy: service: unexpected status: ended SUCCEEDED, expected WAITING"},
+		}, wantErr: service.ErrUnexpectedStatus, wantMsg: "acme: job deploy: unexpected status: ended SUCCEEDED, expected WAITING"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

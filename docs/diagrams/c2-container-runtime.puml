@@ -1,0 +1,21 @@
+@startuml c2-container-runtime
+!include <C4/C4_Container>
+!include style.puml
+!include model.puml
+
+LAYOUT_TOP_DOWN()
+title The container runtime
+
+System_Boundary(sauron, "Sauron") {
+  $ctr_cli()
+  $ctr_containerruntime()
+}
+
+$ctx_artifactory()
+
+Rel_R(ctr_cli, ctr_containerruntime, "Runs, starts, execs in and removes containers with", "docker or podman CLI")
+Rel_D(ctr_containerruntime, ctx_artifactory, "Pulls each image from")
+Rel_D(ctr_cli, ctx_artifactory, "Reads image manifests and configs from", "HTTP")
+
+SHOW_LEGEND()
+@enduml

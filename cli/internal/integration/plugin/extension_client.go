@@ -36,7 +36,7 @@ func (p extensionPlugin) GRPCClient(_ context.Context, broker *goplugin.GRPCBrok
 // the process, configured or not.
 type pluginExtension interface {
 	io.Closer
-	Capabilities(ctx context.Context) ([]extension.Capability, error)
+	Capabilities(ctx context.Context) (pluginCapabilities, error)
 	// Configure sends the settings, and the broker ID of Sauron's trace relay; the
 	// settings the plugin rejects come back as the errors its Factory returned.
 	Configure(ctx context.Context, cfg extension.Configuration) error
@@ -44,17 +44,17 @@ type pluginExtension interface {
 	Execute(ctx context.Context, req extension.Request) (extension.Response, error)
 }
 
+type pluginCapabilities struct {
+	sentences []extension.Capability
+	schema    extension.Schema
+}
+
 type extensionClient struct {
 	rpc    extensionpb.ExtensionServiceClient
 	conn   grpc.ClientConnInterface
 	kill   func()
-	broker acceptor
+	broker *goplugin.GRPCBroker
 	relay  telemetry.Relay
-}
-
-type acceptor interface {
-	NextId() uint32
-	AcceptAndServe(id uint32, newServer func([]grpc.ServerOption) *grpc.Server)
 }
 
 func (c *extensionClient) Configure(ctx context.Context, cfg extension.Configuration) error {
@@ -85,22 +85,26 @@ func (c *extensionClient) serveTraceRelay() uint32 {
 	return id
 }
 
-func (c *extensionClient) Capabilities(ctx context.Context) ([]extension.Capability, error) {
+func (c *extensionClient) Capabilities(ctx context.Context) (pluginCapabilities, error) {
 	resp, err := c.rpc.Capabilities(ctx, &extensionpb.CapabilitiesRequest{})
 	if err != nil {
-		return nil, fmt.Errorf("plugin: capabilities: %w", err)
+		return pluginCapabilities{}, fmt.Errorf("plugin: capabilities: %w", err)
 	}
-	out := make([]extension.Capability, 0, len(resp.GetExpressions()))
+	schema, err := protocol.DecodeSchema(resp.GetSchema())
+	if err != nil {
+		return pluginCapabilities{}, fmt.Errorf("plugin: capabilities: %w", err)
+	}
+	sentences := make([]extension.Capability, 0, len(resp.GetExpressions()))
 	for _, e := range resp.GetExpressions() {
 		expr, err := expression.Parse(e.GetPattern())
 		if err != nil {
-			return nil, fmt.Errorf("plugin: capabilities: sentence %q: %w", e.GetPattern(), err)
+			return pluginCapabilities{}, fmt.Errorf("plugin: capabilities: sentence %q: %w", e.GetPattern(), err)
 		}
-		out = append(out, extension.Capability{
+		sentences = append(sentences, extension.Capability{
 			Expression: expr, Operation: e.GetOperation(), Description: e.GetDescription(), Example: e.GetExample(),
 		})
 	}
-	return out, nil
+	return pluginCapabilities{sentences: sentences, schema: schema}, nil
 }
 
 func (c *extensionClient) Execute(ctx context.Context, req extension.Request) (extension.Response, error) {

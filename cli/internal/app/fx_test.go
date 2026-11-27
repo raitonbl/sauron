@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -86,12 +87,21 @@ func TestInvoke(t *testing.T) {
 }
 
 func TestExecute(t *testing.T) {
+	const token = "glpat-repository"
 	tests := []struct {
 		name    string
+		cfg     config.Configuration
 		callErr error
+		wantMsg string
 	}{
 		{name: "runs the use case between start and stop, on the base graph"},
-		{name: "returns the use case's error after stopping", callErr: errCall},
+		{name: "returns the use case's error after stopping", callErr: errCall, wantMsg: "cannot greet"},
+		{
+			name:    "masks the configuration's credentials in the error it returns",
+			cfg:     config.Configuration{Repository: config.Repository{Token: token}},
+			callErr: fmt.Errorf("token %s: %w", token, errCall),
+			wantMsg: "token ***: cannot greet",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -104,13 +114,38 @@ func TestExecute(t *testing.T) {
 			}
 
 			// Act
-			err := Execute(t.Context(), build, config.Configuration{}, call, opts)
+			err := Execute(t.Context(), build, tt.cfg, call, opts)
 
 			// Assert
-			assert.ErrorIs(t, err, tt.callErr)
 			assert.Equal(t, []string{"start", "call", "stop"}, events)
+			if tt.callErr != nil {
+				require.ErrorIs(t, err, tt.callErr)
+				assert.EqualError(t, err, tt.wantMsg)
+				return
+			}
+			require.NoError(t, err)
 		})
 	}
+}
+
+// TestExecuteSuppliesTheMask proves the graph's mask is the one Execute applies: a secret
+// added to it while the use case runs is masked in the error Execute returns.
+func TestExecuteSuppliesTheMask(t *testing.T) {
+	// Arrange
+	cfg := config.Configuration{Repository: config.Repository{Token: "glpat-repository"}}
+	var masked string
+
+	// Act
+	err := Execute(t.Context(), build, cfg, func(_ context.Context, mask *config.SecretMask) error {
+		masked = mask.Mask("glpat-repository")
+		mask.Add("added-at-run-time")
+		return fmt.Errorf("plugin: added-at-run-time: %w", errCall)
+	})
+
+	// Assert
+	assert.Equal(t, "***", masked)
+	require.ErrorIs(t, err, errCall)
+	assert.EqualError(t, err, "plugin: ***: cannot greet")
 }
 
 func TestExecuteSuppliesTheConfiguration(t *testing.T) {

@@ -2,9 +2,12 @@ package plugin
 
 import (
 	"path/filepath"
+	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 
@@ -31,7 +34,8 @@ func TestWithConfigure(t *testing.T) {
 			home := t.TempDir()
 			plugins := map[string]config.Plugin{}
 			exts := map[string]*MockBasedExtension{}
-			factories := map[string]*MockBasedExtensionFactory{}
+			var mu sync.Mutex
+			launches := map[string]int{}
 			for _, name := range []string{"deployer", "registry"} {
 				write(t, filepath.Join(home, "plugin", name), 0o755)
 				plugins[name] = config.Plugin{File: name, Settings: map[string]any{"name": name}}
@@ -39,13 +43,16 @@ func TestWithConfigure(t *testing.T) {
 				if tt.wantConfigure {
 					exts[name].On("Configure", mock.Anything, extension.Configuration{Settings: map[string]any{"name": name}}).Return(nil).Once()
 				}
-				factories[name] = &MockBasedExtensionFactory{}
-				factories[name].On("Launch").Return(exts[name], nil).Once()
 			}
 			app := fxtest.New(t,
 				graph(config.Configuration{Home: home, Plugins: plugins}, tt.opts...),
 				fx.Decorate(func(launcher) launcher {
-					return func(name, _ string) extensionFactory { return factories[name] }
+					return func(name, _ string) (pluginExtension, error) {
+						mu.Lock()
+						defer mu.Unlock()
+						launches[name]++
+						return exts[name], nil
+					}
 				}),
 			)
 
@@ -54,13 +61,62 @@ func TestWithConfigure(t *testing.T) {
 
 			// Assert
 			for name, ext := range exts {
-				factories[name].AssertExpectations(t)
+				assert.Equal(t, 1, launches[name], name)
 				ext.AssertExpectations(t)
 				ext.AssertCalled(t, "Close")
 				if !tt.wantConfigure {
 					ext.AssertNotCalled(t, "Configure", mock.Anything, mock.Anything)
 				}
 			}
+		})
+	}
+}
+
+// TestWithoutSettings checks that only a graph built with WithoutSettings starts with
+// settings the schema refuses and a variable that names no setting: it neither checks
+// nor reads them.
+func TestWithoutSettings(t *testing.T) {
+	tests := []struct {
+		name    string
+		opts    []fx.Option
+		wantMsg string
+	}{
+		{
+			name:    "a graph that checks the settings",
+			wantMsg: "SAURON_PLUGIN_GONE_TOKEN: names no setting of a configured plugin\nplugin \"registry\": settings: tokn: unknown attribute",
+		},
+		{name: "a graph without the settings stage", opts: []fx.Option{WithoutSettings()}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			home := t.TempDir()
+			write(t, filepath.Join(home, "plugin", "registry"), 0o755)
+			ext := capable(`the registry holds`)
+			cfg := config.Configuration{
+				Home: home, EnvPrefix: "SAURON",
+				Plugins:           map[string]config.Plugin{"registry": {File: "registry", Settings: map[string]any{"tokn": "x"}}},
+				PluginEnvironment: map[string]string{"SAURON_PLUGIN_GONE_TOKEN": "s3cret-stale"},
+			}
+			app := fx.New(
+				graph(cfg, append(tt.opts, fx.Invoke(func(*grpcRegistry) {}))...),
+				fx.Decorate(func(launcher) launcher {
+					return func(string, string) (pluginExtension, error) { return ext, nil }
+				}),
+			)
+
+			// Act
+			err := app.Start(t.Context())
+
+			// Assert
+			ext.AssertNotCalled(t, "Configure", mock.Anything, mock.Anything)
+			if tt.wantMsg != "" {
+				assert.EqualError(t, err, tt.wantMsg)
+				ext.AssertCalled(t, "Close")
+				return
+			}
+			require.NoError(t, err)
+			assert.NoError(t, app.Stop(t.Context()))
 		})
 	}
 }

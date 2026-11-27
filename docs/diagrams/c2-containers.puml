@@ -1,0 +1,43 @@
+@startuml c2-containers
+!include <C4/C4_Container>
+!include style.puml
+!include model.puml
+
+LAYOUT_TOP_DOWN()
+skinparam wrapWidth 130
+skinparam nodesep 30
+skinparam ranksep 60
+title Containers of Sauron, and the systems around it
+
+$ctx_operator()
+
+System_Boundary(sauron, "Sauron") {
+  $ctr_cli()
+  $ctr_plugin()
+  $ctr_vocabulary()
+  $ctr_report()
+  $ctr_containerruntime()
+}
+
+$ctx_gitserver()
+$ctx_ciengine()
+$ctx_artifactory()
+
+Rel_D(ctx_operator, ctr_cli, "Runs")
+Rel(ctx_operator, ctr_vocabulary, "Reads")
+Rel(ctx_operator, ctr_report, "Reads")
+Rel_R(ctr_cli, ctr_plugin, "Starts, calls", "gRPC")
+Rel(ctr_cli, ctr_vocabulary, "Writes or serves")
+Rel(ctr_cli, ctr_report, "Writes")
+Rel(ctr_cli, ctr_containerruntime, "Runs containers with")
+Rel(ctr_containerruntime, ctx_artifactory, "Pulls images from")
+Rel(ctr_cli, ctx_gitserver, "Changes the project; starts, follows its CI", "HTTP")
+Rel(ctr_cli, ctx_ciengine, "Starts, follows workflows", "HTTP")
+Rel(ctr_cli, ctx_artifactory, "Downloads files and packages, reads images", "HTTP")
+Rel_L(ctx_ciengine, ctx_gitserver, "Reads the project on")
+
+Lay_D(ctr_vocabulary, ctx_gitserver)
+Lay_D(ctr_report, ctx_ciengine)
+
+SHOW_LEGEND()
+@enduml

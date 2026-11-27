@@ -62,19 +62,6 @@ const (
 	SecurityMaven      = "maven"
 )
 
-type Archive struct {
-	MaxExtractedSize  Size `mapstructure:"max_extracted_size"`
-	MaxEntries        int  `mapstructure:"max_entries"`
-	MaxSavedEntrySize Size `mapstructure:"max_saved_entry_size"`
-}
-
-func (a Archive) validate() error {
-	if a.MaxSavedEntrySize <= 0 {
-		return fmt.Errorf("archive.max_saved_entry_size %d: must be positive", a.MaxSavedEntrySize)
-	}
-	return nil
-}
-
 // validate never names a secret: a URL that holds credentials is refused without being quoted.
 func (h HTTP) validate(repository Repository) error {
 	errs := []error{h.TLS.validate(), h.Proxy.validate()}
@@ -179,6 +166,20 @@ func checkURL(key, raw, advice string, schemes ...string) error {
 		return fmt.Errorf("%s: holds credentials: %s", key, advice)
 	case !slices.Contains(schemes, u.Scheme) || u.Host == "":
 		return fmt.Errorf("%s %q: not an absolute %s URL", key, raw, want)
+	default:
+		return nil
+	}
+}
+
+// checkNoCredentials never quotes raw, which may hold a secret: the configuration loads
+// before any mask exists. It checks neither the scheme nor the host.
+func checkNoCredentials(key, raw, advice string) error {
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%s: not a URL", key)
+	case u.User != nil:
+		return fmt.Errorf("%s: holds credentials: %s", key, advice)
 	default:
 		return nil
 	}

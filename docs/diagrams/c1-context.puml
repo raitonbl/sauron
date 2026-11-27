@@ -1,0 +1,30 @@
+@startuml c1-context
+!include <C4/C4_Context>
+!include style.puml
+!include model.puml
+
+LAYOUT_TOP_DOWN()
+title System context of Sauron
+
+$ctx_scenarioauthor()
+$ctx_operator()
+$ctx_pluginauthor()
+$ctx_sauron()
+$ctx_gitserver()
+$ctx_ciengine()
+$ctx_artifactory()
+$ctx_external()
+
+Rel(ctx_scenarioauthor, ctx_sauron, "Writes feature files for", "Gherkin")
+Rel(ctx_operator, ctx_sauron, "Configures, runs, reads the report of", "CLI")
+Rel(ctx_pluginauthor, ctx_sauron, "Builds plugins for", "Go, plugin-sdk")
+Rel_L(ctx_sauron, ctx_gitserver, "Changes branches, commits, merge requests", "HTTP")
+Rel(ctx_sauron, ctx_ciengine, "Starts and follows workflows", "HTTP")
+Rel(ctx_sauron, ctx_artifactory, "Reads files, packages, images", "HTTP")
+Rel(ctx_sauron, ctx_external, "Checks, through a plugin")
+Rel(ctx_ciengine, ctx_gitserver, "Runs the CI of the projects on")
+Rel(ctx_ciengine, ctx_artifactory, "Publishes packages to")
+Rel(ctx_ciengine, ctx_external, "Acts on")
+
+SHOW_LEGEND()
+@enduml

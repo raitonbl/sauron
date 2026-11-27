@@ -1,0 +1,36 @@
+' Shared by every view. A view includes the C4 library, then this file, then model.puml.
+skinparam defaultFontName Helvetica
+skinparam wrapWidth 200
+skinparam maxMessageSize 120
+HIDE_STEREOTYPE()
+
+AddBoundaryTag("trust", $bgColor="#FDF3F2", $borderColor="#b3261e", $fontColor="#b3261e", $legendText="trust boundary")
+' C4-PlantUML fills foreign systems with light greys that white text does not read on; these have a contrast of 4.5 to 1 or more.
+UpdateElementStyle("external_system", $bgColor="#5F5F5F")
+
+' The C4 library starts every legend entry with a white rectangle drawn in the element's border colour; on the
+' coloured band it reads as a missing glyph, so it is cut from each entry the views can show.
+!procedure $dropLegendMarker($tag)
+  !if (%variable_exists("$" + $tag + "LegendEntry"))
+    !$entry = %get_variable_value("$" + $tag + "LegendEntry")
+    !$marker = %strpos($entry, " <U+25AF></color> ")
+    !if ($marker >= 0)
+      !$open = %strpos($entry, "<color:")
+      !$entry = %substr($entry, 0, $open) + %substr($entry, $marker + %strlen(" <U+25AF></color> "))
+      %set_variable_value("$" + $tag + "LegendEntry", $entry)
+    !endif
+  !endif
+!endprocedure
+$dropLegendMarker("person")
+$dropLegendMarker("external_person")
+$dropLegendMarker("system")
+$dropLegendMarker("external_system")
+$dropLegendMarker("container")
+$dropLegendMarker("external_container")
+$dropLegendMarker("component")
+$dropLegendMarker("external_component")
+$dropLegendMarker("boundary")
+$dropLegendMarker("enterprise_boundary")
+$dropLegendMarker("system_boundary")
+$dropLegendMarker("container_boundary")
+$dropLegendMarker("trust_boundary")

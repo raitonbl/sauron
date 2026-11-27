@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const tokenRequired = "repository: a token is required: set repository.token, --repository-token or the REPOSITORY_TOKEN environment variable"
+const tokenRequired = "repository: a token is required: set repository.token, --repository-token or the SAURON_REPOSITORY_TOKEN environment variable"
 
 func TestCredentials(t *testing.T) {
 	tests := []struct {
@@ -40,7 +40,7 @@ func TestCredentials(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			cfg := Configuration{Repository: tt.repository, Engines: tt.engines, HTTP: HTTP{Servers: tt.servers}}
+			cfg := Configuration{EnvPrefix: "SAURON", Repository: tt.repository, Engines: tt.engines, HTTP: HTTP{Servers: tt.servers}}
 
 			// Act
 			err := Credentials(cfg)
@@ -68,7 +68,7 @@ func TestConfigurationRequire(t *testing.T) {
 		{name: "every requirement met", needs: []Requirement{failing(nil), Credentials}, cfg: Configuration{Repository: gitlab}},
 		{name: "a failing requirement", needs: []Requirement{failing(errA)}, wantMsg: []string{"config: invalid: a is missing"}},
 		{name: "every failure is reported", needs: []Requirement{failing(errA), failing(nil), failing(errB)}, wantMsg: []string{"a is missing", "b is missing"}},
-		{name: "credentials keep their message", needs: []Requirement{Credentials}, cfg: Configuration{Repository: Repository{Kind: KindGitHub}}, wantMsg: []string{"config: invalid: " + tokenRequired}},
+		{name: "credentials keep their message", needs: []Requirement{Credentials}, cfg: Configuration{EnvPrefix: "SAURON", Repository: Repository{Kind: KindGitHub}}, wantMsg: []string{"config: invalid: " + tokenRequired}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

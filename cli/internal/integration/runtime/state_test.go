@@ -53,6 +53,54 @@ func TestStateWrites(t *testing.T) {
 	}
 }
 
+// TestStateOnFactsChange pins that a change of the engine facts is told at once, outside the
+// lock (the callback reads the State back), and that nothing else, nor a sealed write, is told.
+func TestStateOnFactsChange(t *testing.T) {
+	ref := step.GitRef{Branch: "main", SHA: "abc"}
+	workflow := step.Workflow{ID: "42", URL: "https://ci/42"}
+	tests := []struct {
+		name      string
+		open      bool
+		write     func(*State) error
+		wantCalls int
+		wantRef   step.GitRef
+		wantRun   step.Workflow
+	}{
+		{name: "a Git ref", open: true, write: func(s *State) error { return s.WithGitRef(ref) }, wantCalls: 1, wantRef: ref},
+		{name: "a workflow", open: true, write: func(s *State) error { return s.WithWorkflow(workflow) }, wantCalls: 1, wantRun: workflow},
+		{name: "a value is not a fact", open: true, write: func(s *State) error { return s.Set("version", "1.0") }},
+		{name: "a sealed write changes nothing", write: func(s *State) error { return s.WithWorkflow(workflow) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			s := NewState()
+			var (
+				calls  int
+				gotRef step.GitRef
+				gotRun step.Workflow
+			)
+			s.OnFactsChange(func() {
+				calls++
+				gotRef, _ = s.GitRef()
+				gotRun, _ = s.Workflow()
+			})
+			s.Open()
+			if !tt.open {
+				s.Seal()
+			}
+
+			// Act
+			_ = tt.write(s)
+
+			// Assert
+			assert.Equal(t, tt.wantCalls, calls)
+			assert.Equal(t, tt.wantRef, gotRef)
+			assert.Equal(t, tt.wantRun, gotRun)
+		})
+	}
+}
+
 func TestStateValues(t *testing.T) {
 	tests := []struct {
 		name    string

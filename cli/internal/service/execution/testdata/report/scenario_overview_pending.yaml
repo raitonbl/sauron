@@ -1,0 +1,22 @@
+apiVersion: sauron.delfimarime.github.io/v1alpha1
+kind: ScenarioReport
+name: Deploys on tag
+feature: deploy.feature:7
+tags:
+  - '@sauron_group_db'
+  - '@slow'
+group: db
+status: pending
+steps:
+  - keyword: Given
+    text: the project "group/x"
+  - keyword: '*'
+    text: a tag is pushed
+  - keyword: And
+    text: 'the tag is signed by:'
+  - keyword: When
+    text: 'the pipeline runs with:'
+  - keyword: Then
+    text: the pipeline succeeds
+  - keyword: But
+    text: no job is retried

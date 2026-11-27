@@ -1,0 +1,201 @@
+// The styles of the site's own templates and components, after the theme's. Colours, spacing, radii and text
+// sizes come only from the theme's custom properties, so its light and dark modes both apply.
+
+// A page's or a record's chips: the theme's badges in a row.
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+}
+
+.related {
+  margin: 0 0 var(--space-6);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
+  font-size: var(--text-sm);
+
+  dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--space-1) var(--space-4);
+    margin: 0;
+  }
+
+  dt {
+    font-weight: 600;
+    color: var(--color-fg);
+  }
+
+  dd {
+    margin: 0;
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+}
+
+// The SVGs are drawn for a light background: their panel is the light mode's page colour, and in dark mode the
+// dark palette's lightest colour, its text colour.
+.diagram {
+  &__image {
+    padding: var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg);
+  }
+
+  // PlantUML writes each view's width and height inline on the SVG's root; only !important outranks an inline
+  // style, so both declarations carry it: without it the drawn size stays and the view is stretched.
+  &__image svg {
+    display: block;
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 auto;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .diagram__image {
+    background: var(--color-fg);
+  }
+}
+
+:root[data-theme="dark"] .diagram__image {
+  background: var(--color-fg);
+}
+
+// The Language reference's tables scroll inside their own box (the records and elements tables use the theme's
+// scroll region).
+.table-scroll {
+  overflow-x: auto;
+  margin: var(--space-5) 0;
+
+  > table {
+    display: table;
+    margin: 0;
+  }
+}
+
+table.records,
+table.elements,
+table.vocabulary-table {
+  font-size: var(--text-sm);
+}
+
+// A type's name is what a step types: never broken inside the word.
+table.vocabulary-table tr[id^="type-"] > td:first-child code {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+// A record's ID in a table is never broken, a name only between its words: the theme breaks links and code
+// anywhere, which shrinks a column of them to a few letters.
+table.records td:first-child code {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+table.elements td:first-child a,
+.content td a.ref {
+  overflow-wrap: normal;
+}
+
+// The pages that link an element: the last line of its Details cell.
+.elements__linked {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--color-muted);
+}
+
+// The group row before each set of the requirements catalogue.
+.records__group th {
+  padding-top: var(--space-3);
+  color: var(--color-fg);
+  background: var(--color-surface-strong);
+}
+
+// A jump to an anchor (a record, a criterion, an element's row, a boundary) leaves room for the sticky header.
+.content [id] {
+  scroll-margin-top: var(--sticky-offset);
+}
+
+// A record of a record page: its heading, chips, lead and related box open a section set off from the next.
+.record {
+  margin: 0 0 var(--space-10);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+
+  > h2 {
+    margin-top: 0;
+  }
+}
+
+// An acceptance criterion of a requirement: its ID chip, then Given, When and Then.
+.criterion {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+
+  .chips {
+    margin-bottom: var(--space-2);
+  }
+
+  &__steps {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--space-1) var(--space-4);
+    margin: 0;
+
+    dt {
+      font-weight: 600;
+    }
+
+    dd {
+      margin: 0;
+    }
+  }
+}
+
+// A feature's Acceptance: each criterion's sentence, then the link to it.
+.acceptance__source {
+  color: var(--color-muted);
+}
+
+// The Language reference: a sentence of the vocabulary, its keyword group and the tables of types and values.
+.vocabulary-group {
+  margin: 0 0 var(--space-6);
+}
+
+.sentence {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+
+  p {
+    margin: 0 0 var(--space-2);
+  }
+
+  &__keyword {
+    font-weight: 600;
+    color: var(--color-accent);
+  }
+
+  &__meta,
+  &__where {
+    font-size: var(--text-sm);
+    color: var(--color-muted);
+  }
+
+  &__example {
+    margin: var(--space-2) 0 0;
+    font-size: var(--text-sm);
+  }
+}

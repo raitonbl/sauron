@@ -1,0 +1,90 @@
+// Package execution runs a run's feature files on godog.
+package execution
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"go.opentelemetry.io/otel/trace"
+	"go.uber.org/zap"
+
+	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
+	"github.com/delfimarime/sauron/cli/internal/service"
+)
+
+type executionService struct {
+	parser    service.FeatureParser
+	discovery service.DiscoveryService
+	runner    suiteRunner
+	build     config.BuildInfo
+	cfg       config.Configuration
+	mask      *config.SecretMask
+	router    telemetryFileRouter
+}
+
+func newExecutionService(
+	parser service.FeatureParser,
+	discovery service.DiscoveryService,
+	logger *zap.Logger,
+	tracer trace.Tracer,
+	initializer service.ScenarioInitializer,
+	build config.BuildInfo,
+	cfg config.Configuration,
+	mask *config.SecretMask,
+	router *telemetry.TraceFileRouter,
+) service.ExecutionService {
+	return &executionService{
+		parser: parser, discovery: discovery, runner: newSuiteRunner(logger, tracer, initializer), build: build, cfg: cfg, mask: mask, router: router,
+	}
+}
+
+func (s *executionService) Run(ctx context.Context, plan service.ExecutionPlan) (_ *service.ExecutionResult, err error) {
+	suites, err := s.parse(ctx, plan.Path)
+	if err != nil {
+		return nil, err
+	}
+	r, err := newRun(suites, plan, s.runner, s.build, s.cfg, s.mask, s.router)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, r.close()) }()
+	err = r.start(ctx)
+	return r.results.result(), err
+}
+
+// parse reads every feature file, and plans the suites, before anything runs. A file that
+// cannot be read fails the run before a group error does.
+func (s *executionService) parse(ctx context.Context, path string) (suitePlan, error) {
+	sources, err := s.discovery.Discover(ctx, path)
+	if err != nil {
+		return suitePlan{}, fmt.Errorf("execution: %w", err)
+	}
+	features := make([]service.Feature, 0, len(sources))
+	var groupErr error
+	for _, src := range sources {
+		feature, err := s.parser.Parse(ctx, src)
+		switch {
+		case err == nil:
+		case len(feature.Pickles) == 0:
+			return suitePlan{}, fmt.Errorf("execution: %w", err)
+		case groupErr == nil:
+			groupErr = firstOf(err)
+		}
+		features = append(features, feature)
+	}
+	if groupErr != nil {
+		return suitePlan{}, fmt.Errorf("execution: %w", groupErr)
+	}
+	return planSuites(features), nil
+}
+
+// firstOf gives the first error err joins: a run reports one group error, validate them all.
+func firstOf(err error) error {
+	var joined interface{ Unwrap() []error }
+	if errors.As(err, &joined) {
+		return joined.Unwrap()[0]
+	}
+	return err
+}

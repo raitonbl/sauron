@@ -1,0 +1,2 @@
+{#- DevLab's slot under a page's description: the chips of a page of the site (a card section has no kind). -#}
+{% if context_item.extra.kind is defined %}{{ <chips extra={context_item.extra} /> }}{% endif %}

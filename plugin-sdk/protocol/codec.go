@@ -23,3 +23,13 @@ func EncodeRequest(req Request) (*extensionpb.OperationRequest, error) {
 func DecodeResponse(resp *extensionpb.OperationResponse) (Response, error) {
 	return wire.DecodeResponse(resp)
 }
+
+// Schema is the one package extension declares a Factory's settings with.
+type Schema = wire.Schema
+
+// DecodeSchema is the schema a CapabilitiesResponse carries, the host's half of its
+// codec. It refuses a schema the SDK's Serve would refuse, since a plugin may be written
+// in another language.
+func DecodeSchema(in map[string]*extensionpb.Attribute) (Schema, error) {
+	return wire.DecodeSchema(in)
+}

@@ -1,0 +1,37 @@
+@startuml c2-sauron-cli
+!include <C4/C4_Container>
+!include style.puml
+!include model.puml
+
+skinparam wrapWidth 160
+LAYOUT_TOP_DOWN()
+title The Sauron CLI and what it relates to
+
+$ctx_operator()
+
+System_Boundary(sauron, "Sauron") {
+  $ctr_cli()
+  $ctr_plugin()
+  $ctr_vocabulary()
+  $ctr_report()
+  $ctr_containerruntime()
+}
+
+$ctx_gitserver()
+$ctx_ciengine()
+$ctx_artifactory()
+
+Rel_D(ctx_operator, ctr_cli, "Runs the commands, sends signals", "shell")
+Rel(ctr_cli, ctr_plugin, "Starts, configures, calls", "gRPC")
+Rel(ctr_plugin, ctr_cli, "Spans, log lines", "OTLP, stderr")
+Rel(ctr_cli, ctr_vocabulary, "Writes or serves", "HTML")
+Rel(ctr_cli, ctr_report, "Writes as the run goes", "files")
+Rel(ctr_cli, ctr_containerruntime, "Runs containers with", "docker or podman CLI")
+Rel(ctr_cli, ctx_gitserver, "Changes the project", "HTTP")
+Rel(ctr_cli, ctx_ciengine, "Starts, follows workflows", "HTTP")
+Rel(ctr_cli, ctx_artifactory, "Downloads, reads", "HTTP")
+Rel(ctr_containerruntime, ctx_artifactory, "Pulls images from")
+Rel(ctx_ciengine, ctx_gitserver, "Runs the workflows of")
+
+SHOW_LEGEND()
+@enduml

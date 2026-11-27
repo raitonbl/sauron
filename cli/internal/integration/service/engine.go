@@ -50,9 +50,13 @@ type Engine interface {
 type GitEngine interface {
 	Engine
 
-	WorkflowIsStartedOnMergeRequest(ctx context.Context) (context.Context, error)
 	// A workflow the engine started on the last Git event.
 	WorkflowShouldBeTriggered(ctx context.Context) error
 	// No workflow appears on the last Git event before ctx is done.
 	NoWorkflowShouldBeTriggered(ctx context.Context) error
+}
+
+// GitHub's own CI has none: a pull request run starts only on a pull request event.
+type MergeRequestStarter interface {
+	WorkflowIsStartedOnMergeRequest(ctx context.Context) (context.Context, error)
 }

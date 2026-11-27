@@ -1,0 +1,14 @@
+apiVersion: sauron.delfimarime.github.io/v1alpha1
+kind: Configuration
+spec:
+  repository:
+    kind: gitlab
+  engines:
+    ci:
+      $ref: repository
+      default: true
+    argo:
+      kind: argo-workflows
+      url: https://argo.example.com
+      namespace: ci
+      refParameter: revision

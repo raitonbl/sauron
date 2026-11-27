@@ -1,0 +1,21 @@
+@startuml c2-report-directory
+!include <C4/C4_Container>
+!include style.puml
+!include model.puml
+
+LAYOUT_TOP_DOWN()
+title The report directory
+
+$ctx_operator()
+
+System_Boundary(sauron, "Sauron") {
+  $ctr_cli()
+  $ctr_report()
+}
+
+Rel_D(ctx_operator, ctr_cli, "Runs sauron run", "CLI")
+Rel_R(ctr_cli, ctr_report, "Writes as the run goes", "files")
+Rel(ctx_operator, ctr_report, "Reads overview.yaml with a script", "YAML")
+
+SHOW_LEGEND()
+@enduml
