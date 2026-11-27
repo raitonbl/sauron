@@ -11,7 +11,7 @@ view = "state"
 diagram = "state-drain"
 +++
 
-Drain and cancel is what the [Sauron CLI](@/architecture/containers/sauron-cli.md) does when the operator sends `sauron run` a signal: it starts with the first SIGINT or SIGTERM, and ends when the application has stopped, or when a further SIGINT kills the process. It acts on [Running a book](@/architecture/containers/sauron-cli/running-a-book.md): the suites the run admits and the scenarios they run, whose steps run as in [Executing a step](@/architecture/containers/sauron-cli/executing-a-step.md). The plugins close as in [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md).
+Drain and cancel is what the [Sauron CLI](@/architecture/containers/sauron-cli/_index.md) does when the operator sends `sauron run` a signal: it starts with the first SIGINT or SIGTERM, and ends when the application has stopped, or when a further SIGINT kills the process. It acts on [Running a book](@/architecture/containers/sauron-cli/running-a-book.md): the suites the run admits and the scenarios they run, whose steps run as in [Executing a step](@/architecture/containers/sauron-cli/executing-a-step.md). The plugins close as in [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md).
 
 The view below shows the states of one `sauron run` and the signal behind each transition. This workflow has no component view of its own: its components are drawn on Running a book and Executing a step, and the table below the states lists them.
 

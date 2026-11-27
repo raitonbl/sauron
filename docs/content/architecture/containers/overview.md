@@ -17,7 +17,7 @@ name = "Sauron CLI"
 type = "Container"
 role = "The sauron binary. It loads the configuration, runs, validates and lists the sentences of scenarios, drives the Git repository, the engine and the built-in tools, starts the plugins, and writes the report of a run."
 details = "Go. Four commands: `run`, `validate`, `vocabulary` and `version`. Only `run` reaches the systems around Sauron and needs credentials; `validate` and `vocabulary` call no Git repository or engine."
-page = "architecture/containers/sauron-cli.md"
+page = "architecture/containers/sauron-cli/_index.md"
 
 [[extra.elements]]
 id = "ctr.plugin"
@@ -26,7 +26,7 @@ type = "Container"
 role = "A plugin process: a binary built with plugin-sdk, which serves the sentences it declares."
 details = "Go, plugin-sdk, gRPC. The CLI starts it as a child process with none of its own environment. `run`, `validate` and `vocabulary` start every declared plugin and read its sentences and the schema of its settings; `run` and `validate` check its settings against that schema, and only `run` configures it and calls its operations. Its spans travel back to the CLI, which writes them with its own, and its log lines on stderr are logged by the CLI's logger."
 source = "cli/README.md#plugins-internalintegrationplugin"
-page = "architecture/containers/sauron-plugin.md"
+page = "architecture/containers/sauron-plugin/_index.md"
 
 [[extra.elements]]
 id = "ctr.vocabulary"

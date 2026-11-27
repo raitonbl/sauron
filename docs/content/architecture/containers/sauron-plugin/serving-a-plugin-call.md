@@ -75,7 +75,7 @@ role = "A general-purpose library with no Sauron concept in it: Until polls a pr
 source = "plugin-sdk/README.md#packages"
 +++
 
-Serving a plugin call starts when a step matches a plugin's sentence and ends when the CLI has applied the plugin's response. It runs inside the [Sauron plugin](@/architecture/containers/sauron-plugin.md), on the packages of [plugin-sdk](@/extend/building-a-plugin.md#packages), once [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md) has launched and configured the plugin; the step that calls the sentence is in [Executing a step](@/architecture/containers/sauron-cli/executing-a-step.md). A plugin author imports `extension`; it serves the plugin and holds the operations' one signature. `protocol` is the contract both sides share, and `step/expression` the one lexer both read sentences with. The SDK's internals, `internal/wire` and `internal/relay`, are not for plugin authors.
+Serving a plugin call starts when a step matches a plugin's sentence and ends when the CLI has applied the plugin's response. It runs inside the [Sauron plugin](@/architecture/containers/sauron-plugin/_index.md), on the packages of [plugin-sdk](@/extend/building-a-plugin.md#packages), once [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md) has launched and configured the plugin; the step that calls the sentence is in [Executing a step](@/architecture/containers/sauron-cli/executing-a-step.md). A plugin author imports `extension`; it serves the plugin and holds the operations' one signature. `protocol` is the contract both sides share, and `step/expression` the one lexer both read sentences with. The SDK's internals, `internal/wire` and `internal/relay`, are not for plugin authors.
 
 The boxes in the "Sauron plugin" boundary are the packages of plugin-sdk as a plugin binary, the {{ <ref id="ctr.plugin" /> }}, holds them. The boxes in the "Sauron CLI" boundary are the CLI components that meet them, from [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md) and [Executing a step](@/architecture/containers/sauron-cli/executing-a-step.md).
 
@@ -97,9 +97,9 @@ On the CLI side, the {{ <ref id="cmp.host.client" /> }} calls `Capabilities`, `C
 6. **The response.** `internal/wire` encodes the changes the operation made through the request's values, then those of its response; then the file changes, in the same order; then its error, as text.
 7. **Applied.** The changes are applied, values then files, before the step ends; then the error, if any, fails the step.
 
-{% <deep title="For engineers: the types of a plugin call"> %}
+{% <devlab.details summary="For engineers: the types of a plugin call"> %}
 Every operation takes an `OperationRequest` and returns an `OperationResponse`. The plugin's half of the codec is `internal/wire`'s `DecodeRequest` and `EncodeResponse`; the host's is `protocol.EncodeRequest` and `protocol.DecodeResponse`. An error the operation returns, or a value `step.Convert` refuses, is the gRPC status `Unknown`; the error in an `OperationResponse` is the check that failed. An operation logs with `extension.Logger(ctx)`.
-{% </deep> %}
+{% </devlab.details> %}
 
 ## Before the first operation
 

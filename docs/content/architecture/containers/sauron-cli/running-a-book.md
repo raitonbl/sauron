@@ -83,7 +83,7 @@ details = "Go. Package `internal/service/execution`. The `ExecutionService` make
 source = "cli/README.md#service-layer-internalservice"
 +++
 
-Running a book is what the [Sauron CLI](@/architecture/containers/sauron-cli.md) does for one `sauron run`: it starts when the operator runs the command on a feature file or a book, and ends when the command has printed the result and exits. A run is one `sauron run`; a workflow run is what an engine starts, and one run may follow many.
+Running a book is what the [Sauron CLI](@/architecture/containers/sauron-cli/_index.md) does for one `sauron run`: it starts when the operator runs the command on a feature file or a book, and ends when the command has printed the result and exits. A run is one `sauron run`; a workflow run is what an engine starts, and one run may follow many.
 
 Its component view opens the CLI at its run pipeline: the path from a command to its result. Each box is a component named by its Go package, and the table at the end of the page defines each one once. A command loads its configuration first, then runs its use case in an application graph that starts and stops around it. The use cases see contracts only: discovery, execution and the scenario initializer meet through the service contracts. The execution service owns a run: suites, permits, events and the report.
 
@@ -110,9 +110,9 @@ The execution service writes the overviews and `bdd.txt` to the {{ <ref id="ctr.
 
 `validate` parses and checks the steps against the catalog and reaches no Git host or engine; `vocabulary` reads the catalog's sentences. Both launch the plugins without configuring them. A report file that cannot be written changes no scenario's outcome, but the run's verdict is then `failed`.
 
-{% <deep title="For engineers: the types of a run"> %}
+{% <devlab.details summary="For engineers: the types of a run"> %}
 `app.Execute` builds the command's graph, starts it, calls the command's function with the run use case and stops it, even on failure; that function, `runWith`, calls `UseCase.Execute` with the `usecase.RunRequest` the command built. The plan is a `service.ExecutionPlan`; the events are `RunStarted`, `ScenarioWaiting`, `ScenarioStarted`, `StepStarted`, `StepFinished`, `ScenarioFactsChanged`, `ScenarioFinished`, `RunDraining` and `RunFinished`, delivered to every `service.Monitor`. `ExecutionResult.Passed` decides the exit code.
-{% </deep> %}
+{% </devlab.details> %}
 
 ## Decisions this workflow follows {#decisions}
 

@@ -14,11 +14,11 @@ Where a run leaves the outcome of each scenario, and what it logs, traces and ma
 
 `sauron run` writes everything it knows about a run into a folder. What it prints is for people; the folder is for a script, and for you when a scenario did not pass and you want to know where it stopped. A run also tells you what it did in two ways, log lines and traces, and both go to the report folder and can be read as the run goes. The [Containers overview](@/architecture/containers/overview.md#report-directory) shows who writes the folder and who reads it.
 
-{% <takeaways> %}
+{% <devlab.callout type="tip" title="Takeaways"> %}
 - A script reads the run's `overview.yaml`: its verdict and every scenario's outcome; each scenario has a folder of its own.
 - Logs are ECS JSON on the error output and in the report's `logs.jsonl` files, and a run records one trace per scenario in its `traces.jsonl` files.
 - Nothing that may be secret is written: the configuration's credentials read `***` in every output, within the limits below.
-{% </takeaways> %}
+{% </devlab.callout> %}
 
 ## What you need
 

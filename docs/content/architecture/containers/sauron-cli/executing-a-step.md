@@ -75,7 +75,7 @@ role = "The built-in tool steps, built per scenario on its workspace, State and 
 source = "cli/README.md#integration-internalintegration"
 +++
 
-Executing a step is what the [Sauron CLI](@/architecture/containers/sauron-cli.md) does for each step of a scenario while [Running a book](@/architecture/containers/sauron-cli/running-a-book.md): it starts when the execution service announces the step and ends when the step's end is announced, with its error or none. A step of a plugin's sentence is answered by the plugin, as in [Serving a plugin call](@/architecture/containers/sauron-plugin/serving-a-plugin-call.md), and a cancel fails the step that runs, as in [Drain and cancel](@/architecture/containers/sauron-cli/drain-and-cancel.md).
+Executing a step is what the [Sauron CLI](@/architecture/containers/sauron-cli/_index.md) does for each step of a scenario while [Running a book](@/architecture/containers/sauron-cli/running-a-book.md): it starts when the execution service announces the step and ends when the step's end is announced, with its error or none. A step of a plugin's sentence is answered by the plugin, as in [Serving a plugin call](@/architecture/containers/sauron-plugin/serving-a-plugin-call.md), and a cancel fails the step that runs, as in [Drain and cancel](@/architecture/containers/sauron-cli/drain-and-cancel.md).
 
 Its component view opens the CLI at its integration: the language of its scenarios and what carries it out, from the core sentences and the catalog to the runtime that runs a step, the contracts, the providers and the toolkit. A sentence is declared once, in the core table or by a plugin, and the catalog is the one place every command reads them from. The runtime runs any step the same way, and what is service-specific sits behind the contracts. A scenario gets its own State, folder, driver and toolkit, and its cleanup runs whatever its outcome.
 
@@ -99,9 +99,9 @@ The providers build on the {{ <ref id="cmp.int.lifecycle" /> }}. They call the A
 
 The State can be written only while a step runs. A step no sentence matches errors its scenario, naming the step; a Git-only sentence on Argo Workflows fails with the reason. The scenario's timeout bounds every step, and is lifted before the cleanup.
 
-{% <deep title="For engineers: the types of a step"> %}
+{% <devlab.details summary="For engineers: the types of a step"> %}
 The binder converts with `step.Convert` or a table decoder and calls the bound method through a `runtime.Invoker`. A step no sentence matches fails with `service.ErrNotImplemented`; a Git-only sentence on another engine with `integration.ErrNotGitEngine`. The facts travel as `ScenarioFactsChanged`, between `StepStarted` and `StepFinished`.
-{% </deep> %}
+{% </devlab.details> %}
 
 ## Decisions this workflow follows {#decisions}
 

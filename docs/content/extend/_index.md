@@ -1,7 +1,8 @@
 +++
 title = "Extend"
-weight = 7
+description = "How to add sentences to Sauron with a plugin: building one, and the contract a plugin and Sauron follow."
+weight = 3
 sort_by = "weight"
-render = false
-redirect_to = "extend/building-a-plugin/"
+template = "docs.html"
+page_template = "doc-page.html"
 +++

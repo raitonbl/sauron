@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The docs checker: rules R1 to R18 of the plan, over content/, diagrams/ and the links the READMEs and rule files make into the site (never the build output).
+"""The docs checker: rules R1 to R18 of the plan, over content/, config.toml, diagrams/ and the links the READMEs and rule files make into the site (never the build output).
 
 Prints "R<n> <file>: <message>" per violation and exits 1 on any; --list-ids prints every defined ID.
 Python 3.11+, standard library only.
@@ -22,23 +22,26 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parent.parent  # docs/
 
 KINDS = ("narrative", "requirement", "feature", "view", "adr", "threat", "control")
-# the kinds whose page holds 1+ records: [[extra.records]]; a feature stays one page with extra.id
-RECORD_KINDS = ("requirement", "adr", "threat", "control")
+# the kinds whose page holds 1+ records: [[extra.records]]
+RECORD_KINDS = ("requirement", "feature", "adr", "threat", "control")
 AUDIENCES = ("non-technical", "product-manager", "product-owner", "operator", "developer", "plugin-author", "security")
 LEVELS = ("overview", "detail", "reference")
 LISTINGS = ("requirements", "threats")
 VIEWS = ("c1", "c2", "c3", "sequence", "state", "dfd")
-TOP_KEYS = ("title", "description", "weight", "draft", "sort_by", "template", "slug", "render", "redirect_to", "aliases", "extra")
-# the only keys of a section _index.md below the root (R13): a section is structure and renders nothing
-SECTION_KEYS = ("title", "weight", "sort_by", "render", "redirect_to")
+TOP_KEYS = ("title", "description", "weight", "draft", "sort_by", "template", "page_template", "aliases", "extra")
+# the keys of a card section, a section _index.md with no body (R13); a collection root also has page_template
+CARD_KEYS = ("title", "description", "weight", "sort_by", "template")
+SECTION_TEMPLATE, COLLECTION_PAGE_TEMPLATE = "docs.html", "doc-page.html"
+# the only keys of the root _index.md (R13); its extra holds extra.devlab.home alone
+ROOT_KEYS = ("title", "description", "sort_by", "aliases", "extra")
+CARD_DESCRIPTION = (20, 240)
 ADR_HEADINGS = ("Context", "Decision", "Alternatives considered", "Consequences")
 MIN_BODY_WORDS = 20
 SOURCE_EXTENSIONS = "go|proto|mod|puml|py|scss|html|toml|yaml|yml|json|md"
 # a link into the repository is kept only for these: the READMEs and CONSTITUTION files, and the contracts
 LINKABLE_SUFFIXES = (".md", ".proto")
 # V3: the pages and the blocks where a repository link may stand
-DEVELOPER_PAGES = ("project/contributing.md", "project/ci-pipeline.md")
-DEVELOPER_DIRECTORIES = ("architecture/", "decisions/")
+DEVELOPER_DIRECTORIES = ("architecture/",)
 ADVISORY_PAGE, ADVISORY_PATH = "security/reporting.md", "security/advisories/"
 GO_FILE = re.compile(r"\b[A-Za-z0-9_]+\.go\b")
 TEST_FUNCTION = re.compile(r"\bTest[A-Z][A-Za-z0-9_]*")
@@ -60,16 +63,17 @@ REQUIREMENT_SCHEMES = "|".join(scheme for scheme, (kind, _) in SCHEMES.items() i
 # <requirement ID>.<n>: group 1 is the requirement's ID, group 2 the number
 CRITERION_ID = re.compile(rf"^((?:{REQUIREMENT_SCHEMES})-\d+)\.(\d+)$")
 CRITERION_KEYS = ("id", "given", "when", "then")
-# the page that defines the records of a scheme (R2); a feature's own file and an ADR's page are worked out below
+# the page that defines the records of a scheme (R2); an ADR's page is worked out below
 RECORD_PAGES = {
-    "REQ-F": "requirements/functional.md",
+    "REQ-F": "introduction/requirements/functional.md",
+    "FEAT": "introduction/features.md",
     "THR": "security/threats.md",
     "CTL": "security/controls.md",
-    **{f"NFR-{q}": "requirements/quality-attributes.md" for q in QUALITY_ATTRIBUTES},
-    **{f"NFR-{q}": "requirements/constraints.md" for q in CONSTRAINTS},
+    **{f"NFR-{q}": "introduction/requirements/quality-attributes.md" for q in QUALITY_ATTRIBUTES},
+    **{f"NFR-{q}": "introduction/requirements/constraints.md" for q in CONSTRAINTS},
 }
-# an ADR is on a page of decisions/ or on its container's design-decisions.md (A1)
-ADR_PAGE = re.compile(r"decisions/[a-z0-9-]+\.md|architecture/containers/([a-z0-9-]+)/design-decisions\.md")
+# an ADR is on the Decisions section or on its container's design-decisions.md (A1)
+ADR_PAGE = re.compile(r"architecture/decisions/_index\.md|architecture/containers/([a-z0-9-]+)/design-decisions\.md")
 NAME = r"[a-z0-9]+(?:\.[a-z0-9]+)*"
 ELEMENT_ID = re.compile(rf"^(?:ctx|ctr|cmp\.(?:run|int|host|sdk))\.{NAME}$")
 # the page that defines an element, by the prefix of its ID
@@ -91,7 +95,14 @@ SITE_LINKERS = (
 FRONT = re.compile(r"\A\+\+\+\r?\n(.*?)\r?\n\+\+\+[ \t]*(?:\r?\n(.*))?\Z", re.S)
 REF_CALL = re.compile(r"""<ref\s+id\s*=\s*["']([^"']+)["']""")
 DIAGRAM_CALL = re.compile(r"""<diagram\s+src\s*=\s*["']([^"']+)["']""")
-TAKEAWAYS = re.compile(r"\{%-?\s*<takeaways\s*>\s*-?%\}")
+# the Takeaways callout: the block from its opening tag to its closing tag, the bullets in group 1
+TAKEAWAYS = re.compile(
+    r"""(?s)\{%-?\s*<devlab\.callout\s+type\s*=\s*["']tip["']\s+title\s*=\s*["']Takeaways["']\s*>\s*-?%\}(.*?)\{%-?\s*</devlab\.callout>\s*-?%\}"""
+)
+BULLET = re.compile(r"(?m)^[ \t]*(?:[-*+]|\d+[.)])[ \t]")
+MAX_TAKEAWAYS = 3
+# the calls of the components DevLab's replace: refused (R11)
+GONE_CALL = re.compile(r"\{%-?\s*</?(?:deep|takeaways|callout)\b")
 PLACEHOLDER = re.compile(r"\b(?:TODO|TBD)\b|\b[Ll]orem\b")
 # fenced blocks and inline code quote identifiers (context.TODO), so R11 skips them
 CODE = re.compile(r"(?ms)^[ \t]*(```|~~~).*?^[ \t]*\1|`[^`\n]*`")
@@ -118,9 +129,27 @@ class Page:
         return self.path.endswith("_index.md")
 
     @property
+    def is_root(self) -> bool:
+        return self.path == "_index.md"
+
+    @property
     def is_section(self) -> bool:
         """A section _index.md below the root."""
-        return self.is_index and self.path != "_index.md"
+        return self.is_index and not self.is_root
+
+    @property
+    def has_body(self) -> bool:
+        return bool(self.body.strip())
+
+    @property
+    def is_card(self) -> bool:
+        """A section with no body: DevLab draws its title, its description and one card per child."""
+        return self.is_section and not self.has_body
+
+    @property
+    def is_page(self) -> bool:
+        """A page of the site: a page, or a section with a body. The root and the card sections are no page."""
+        return not self.is_index or (self.is_section and self.has_body)
 
     @property
     def extra(self) -> dict:
@@ -167,7 +196,10 @@ class Site:
     views: dict[str, str]  # diagrams/<view>.puml by name, comments stripped
     repository: str  # [extra] github of config.toml
     base_url: str = ""  # base_url of config.toml, the address of the site
-    product_version: str | None = None  # [extra] product_version of config.toml
+    footer_note: str | None = None  # [extra.devlab.footer] note of config.toml
+    configured: bool = False  # config.toml exists
+    collections: dict[str, object] = field(default_factory=dict)  # [extra.devlab.collections] of config.toml
+    navigation: list[object] = field(default_factory=list)  # [extra.devlab.navigation] links of config.toml
     svgs: list[str] = field(default_factory=list)  # static/diagrams/*.svg by name
     static_dirs: set[str] = field(default_factory=set)  # the top-level directories of static/
 
@@ -176,7 +208,7 @@ class Site:
         return self.root.parent
 
     def by_kind(self, kind: str) -> list[Page]:
-        return [p for p in self.pages if p.kind == kind and not p.is_index]
+        return [p for p in self.pages if p.kind == kind and p.is_page]
 
 
 Finding = tuple[str, str]  # file, message
@@ -206,8 +238,11 @@ def load(root: Path) -> Site:
     config = root / "config.toml"
     settings = tomllib.loads(config.read_text(encoding="utf-8")) if config.is_file() else {}
     extra = settings.get("extra", {})
+    devlab = extra.get("devlab", {})
     repository = str(extra.get("github", ""))
-    version = extra.get("product_version")
+    note = devlab.get("footer", {}).get("note")
+    collections = devlab.get("collections", {})
+    links = devlab.get("navigation", {}).get("links", [])
     static = root / "static"
     return Site(
         root=root,
@@ -220,7 +255,10 @@ def load(root: Path) -> Site:
         },
         repository=repository.rstrip("/"),
         base_url=str(settings.get("base_url", "")).rstrip("/"),
-        product_version=str(version) if version is not None else None,
+        footer_note=str(note) if note is not None else None,
+        configured=config.is_file(),
+        collections=collections if isinstance(collections, dict) else {},
+        navigation=links if isinstance(links, list) else [],
         svgs=sorted(p.stem for p in (static / "diagrams").glob("*.svg")),
         static_dirs={p.name for p in static.iterdir() if p.is_dir()} if static.is_dir() else set(),
     )
@@ -250,14 +288,12 @@ def record_pairs(pages: list[Page]) -> Iterator[tuple[Page, dict]]:
 
 
 def defined_ids(site: Site) -> list[tuple[str, str]]:
-    """Every (ID, file) a page defines: records by [[extra.records]], their criteria by [[extra.records.criteria]], a
-    feature by extra.id, elements by the view page's tables."""
+    """Every (ID, file) a page defines: records (the features included) by [[extra.records]], their criteria by
+    [[extra.records.criteria]], elements by the view page's tables."""
     found = []
     for p in site.pages:
-        if p.is_index:
+        if not p.is_page:
             continue
-        if isinstance(p.extra.get("id"), str):
-            found.append((p.extra["id"], p.file))
         for record in p.records:
             if isinstance(record.get("id"), str):
                 found.append((record["id"], p.file))
@@ -377,7 +413,7 @@ def stride(v: object) -> str | None:
 SPECS: dict[str, tuple[dict, dict]] = {
     "narrative": ({}, {}),
     "requirement": ({}, {}),
-    "feature": ({"id": text, "requirements": ids_1, "elements": ids_1}, {"acceptance": string_list}),  # R3 resolves them
+    "feature": ({}, {}),
     "view": ({"view": one_of(*VIEWS), "diagram": text}, {"elements": anything}),
     "adr": ({}, {}),
     "threat": ({}, {}),
@@ -395,6 +431,7 @@ RECORD_SPECS: dict[str, tuple[dict, dict]] = {
         },
         {},
     ),
+    "feature": ({"id": text, "requirements": ids_1, "elements": ids_1}, {"acceptance": string_list}),  # R3 resolves them
     "adr": (
         {"id": text, "elements": ids_1},
         {"status": anything, "date": anything, "dated_by": anything, "supersedes": strings, "rules": strings, "requirements": ids},
@@ -434,15 +471,18 @@ def r1(site: Site) -> Iterator[Finding]:
 
 def front_matter(site: Site, p: Page) -> Iterator[Finding]:
     fm, f = p.fm, p.file
-    if p.is_section:
+    if p.is_root:
+        yield from root_front_matter(p)
+        return  # R13 owns the rest of the root _index.md
+    if p.is_card:
         if text(fm.get("title")):
             yield f, "title must be a non-empty string"
         if "weight" in fm and (not isinstance(fm["weight"], int) or isinstance(fm["weight"], bool)):
             yield f, "weight must be an integer"
-        return  # R13 owns the keys of a section _index.md
+        return  # R13 owns the keys of a card section
     for key in fm:
         if key == "taxonomies":
-            yield f, "[taxonomies] is refused: a link is a key of a record, or of [extra] on a feature"
+            yield f, "[taxonomies] is refused: a link is a key of a record"
         elif key not in TOP_KEYS:
             yield f, f"unknown front matter key '{key}'"
     if text(fm.get("title")):
@@ -457,18 +497,16 @@ def front_matter(site: Site, p: Page) -> Iterator[Finding]:
         yield f, "weight is required"
     if "draft" in fm and flag(fm["draft"]):
         yield f, f"draft {flag(fm['draft'])}"
-    for key in ("render", "redirect_to"):
-        if key in fm:
-            yield f, f"{key} is only allowed in a section _index.md"
     if "aliases" in fm:
         yield from alias_paths(p)
     if p.is_index:
         if "sort_by" in fm and fm["sort_by"] != "weight":
             yield f, "sort_by must be \"weight\""
-        if "template" in fm and text(fm["template"]):
-            yield f, "template must be a non-empty string"
+        for key in ("template", "page_template"):
+            if key in fm and text(fm[key]):
+                yield f, f"{key} must be a non-empty string"
     else:
-        for key in ("sort_by", "template"):
+        for key in ("sort_by", "template", "page_template"):
             if key in fm:
                 yield f, f"{key} is only allowed in a section _index.md"
     if not isinstance(fm.get("extra"), dict):
@@ -486,8 +524,6 @@ def front_matter(site: Site, p: Page) -> Iterator[Finding]:
     if kind not in KINDS:
         yield f, f"kind must be one of {', '.join(KINDS)}"
         return
-    if p.is_index and kind != "narrative":
-        yield f, "a section _index.md is kind \"narrative\""
     required, optional = SPECS[kind]
     allowed = {"kind", "audience", "level", *required, *optional}
     if kind in RECORD_KINDS:
@@ -507,14 +543,22 @@ def front_matter(site: Site, p: Page) -> Iterator[Finding]:
             yield f, f"extra.{key} {problem}"
     if kind in RECORD_KINDS:
         yield from record_tables(p, kind)
-    if kind == "feature":
-        slug = fm.get("slug")
-        if not (isinstance(slug, str) and re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug)):
-            yield f, "slug is required for a feature: lowercase words joined by hyphens"
-    elif "slug" in fm:
-        yield f, "slug is only allowed on a feature"
     if kind == "view":
         yield from view_elements(site, p)
+
+
+def root_front_matter(p: Page) -> Iterator[Finding]:
+    """The root _index.md: its title, its lead, sort_by and aliases; R13 owns its other keys."""
+    fm, f = p.fm, p.file
+    if text(fm.get("title")):
+        yield f, "title must be a non-empty string"
+    description = fm.get("description")
+    if not (isinstance(description, str) and 20 <= len(description) <= 240):
+        yield f, "description (the lead) must be 20 to 240 characters"
+    if fm.get("sort_by") != "weight":
+        yield f, "sort_by must be \"weight\""
+    if "aliases" in fm:
+        yield from alias_paths(p)
 
 
 def alias_paths(p: Page) -> Iterator[Finding]:
@@ -528,11 +572,11 @@ def alias_paths(p: Page) -> Iterator[Finding]:
 
 
 def alias_collisions(site: Site) -> Iterator[Finding]:
-    """The build refuses an alias two pages claim and loses one that is a page's own path."""
-    pages = {url_of(p): p.file for p in site.pages if not p.is_section and not p.error}
+    """The build refuses an alias two pages claim and loses one that is a page's own path (a section's included)."""
+    pages = {url_of(p): p.file for p in site.pages if not p.error}
     claimed: dict[str, str] = {}
     for p in site.pages:
-        if p.error or p.is_section:
+        if p.error or p.is_card:
             continue
         for a in as_list(p.fm.get("aliases")):
             path = a.strip("/")
@@ -575,7 +619,7 @@ def view_elements(site: Site, p: Page) -> Iterator[Finding]:
     if not (isinstance(elements, list) and all(isinstance(e, dict) for e in elements)):
         yield p.file, "extra.elements must be an array of tables"
         return
-    pages = {q.path: q for q in site.pages if not q.is_index}
+    pages = {q.path: q for q in site.pages if q.is_page}
     for e in elements:
         label = e.get("id", "?")
         for key in e:
@@ -615,9 +659,9 @@ def home(element_id: str) -> Home | None:
         scheme = match.group(1)
         kind = SCHEMES[scheme][0]
         if scheme == "ADR":
-            hint = "a page of content/decisions/ or content/architecture/containers/<container>/design-decisions.md"
+            hint = "content/architecture/decisions/_index.md or content/architecture/containers/<container>/design-decisions.md"
             return Home(kind, ADR_PAGE, hint)
-        path = f"features/{element_id.lower()}.md" if scheme == "FEAT" else RECORD_PAGES[scheme]
+        path = RECORD_PAGES[scheme]
         return Home(kind, re.compile(re.escape(path)), f"content/{path}")
     if ELEMENT_ID.match(element_id):
         parts = element_id.split(".")
@@ -643,7 +687,7 @@ def id_order(record_id: str) -> tuple[str, int] | None:
 def r2(site: Site) -> Iterator[Finding]:
     """IDs (criteria included) are unique, well-formed and defined where their scheme says. A gap in the numbers is
     allowed: a removed record or criterion leaves one, and an ID is never reused. A record page's sections are its
-    records."""
+    records; so is a feature's."""
     pages = {p.file: p for p in site.pages}
     seen: dict[str, str] = {}
     for element_id, file in defined_ids(site):
@@ -665,7 +709,7 @@ def r2(site: Site) -> Iterator[Finding]:
             if len(number) != SCHEMES[scheme][1]:
                 yield file, f"{element_id} needs a {SCHEMES[scheme][1]}-digit number"
     for p in site.pages:
-        if not p.error and p.kind in RECORD_KINDS and not p.is_index:
+        if not p.error and p.kind in RECORD_KINDS and p.is_page:
             yield from record_page(p)
 
 
@@ -716,11 +760,7 @@ LINK_PREFIX = {"requirements": ("REQ-F-", "NFR-"), "threats": ("THR-",), "elemen
 
 
 def written_links(p: Page) -> Iterator[tuple[str, str, list[str]]]:
-    """(owner, key, IDs) of every link a page writes: a feature's [extra] keys, a record's keys."""
-    if p.kind == "feature":
-        for key in LINK_KEYS:
-            if key in p.extra:
-                yield str(p.extra.get("id", p.file)), key, as_list(p.extra[key])
+    """(owner, key, IDs) of every link a page writes: a record's keys."""
     for record in p.records:
         for key in LINK_KEYS:
             if key in record:
@@ -728,8 +768,8 @@ def written_links(p: Page) -> Iterator[tuple[str, str, list[str]]]:
 
 
 def r3(site: Site) -> Iterator[Finding]:
-    """Every ID a page names is defined. The requirements key takes requirement IDs, never a criterion's; a feature's
-    acceptance lists criteria of the requirements it lists."""
+    """Every ID a page names is defined. The requirements key takes requirement IDs, never a criterion's; a feature
+    record's acceptance lists criteria of the requirements it lists."""
     known = {i for i, _ in defined_ids(site)}
     for p in site.pages:
         for owner, key, values in written_links(p):
@@ -741,7 +781,8 @@ def r3(site: Site) -> Iterator[Finding]:
                 elif value not in known:
                     yield p.file, f"{owner} {key}: {value} is not defined by any page"
         if p.kind == "feature":
-            yield from acceptance(p, known)
+            for record in p.records:
+                yield from acceptance(p, record, known)
         for record in p.records:
             for value in as_list(record.get("supersedes")):
                 if value not in known:
@@ -751,22 +792,23 @@ def r3(site: Site) -> Iterator[Finding]:
                 yield p.file, f"<ref id=\"{value}\" />: no page defines {value}"
 
 
-def acceptance(p: Page, known: set[str]) -> Iterator[Finding]:
-    listed = set(as_list(p.extra.get("requirements")))
-    for value in as_list(p.extra.get("acceptance")):
+def acceptance(p: Page, record: dict, known: set[str]) -> Iterator[Finding]:
+    owner = record.get("id", p.file)
+    listed = set(as_list(record.get("requirements")))
+    for value in as_list(record.get("acceptance")):
         if not (match := CRITERION_ID.match(value)):
-            yield p.file, f"acceptance: {value} is not a criterion ID"
+            yield p.file, f"{owner} acceptance: {value} is not a criterion ID"
         elif value not in known:
-            yield p.file, f"acceptance: {value} is not defined by any page"
+            yield p.file, f"{owner} acceptance: {value} is not defined by any page"
         elif match.group(1) not in listed:
-            yield p.file, f"acceptance: {value} is a criterion of {match.group(1)}, which this feature does not list"
+            yield p.file, f"{owner} acceptance: {value} is a criterion of {match.group(1)}, which this feature does not list"
 
 
 # --- R4: requirements are delivered (only under --complete: features arrive after the requirements) ---
 
 
 def r4(site: Site) -> Iterator[Finding]:
-    by_feature = {i for p in site.by_kind("feature") for i in as_list(p.extra.get("requirements"))}
+    by_feature = {i for _, record in record_pairs(site.by_kind("feature")) for i in as_list(record.get("requirements"))}
     by_record = {
         i for _, record in record_pairs(site.by_kind("control") + site.by_kind("adr")) for i in as_list(record.get("requirements"))
     }
@@ -869,8 +911,15 @@ def r7(site: Site) -> Iterator[Finding]:
 
 
 def r8(site: Site) -> Iterator[Finding]:
+    """The root and the card sections are no page: they have no audience, level or takeaways. A narrative page above
+    level reference has a Takeaways callout, the feature page one per record; each has at most three bullets."""
     for p in site.pages:
-        if p.error or p.is_section or not p.extra:
+        if p.error or not p.is_page:
+            continue
+        for block in TAKEAWAYS.findall(p.body):
+            if (bullets := len(BULLET.findall(block))) > MAX_TAKEAWAYS:
+                yield p.file, f"a takeaways block has {bullets} bullets, at most {MAX_TAKEAWAYS}"
+        if not p.extra:
             continue
         if not (isinstance(p.fm.get("description"), str) and p.fm["description"].strip()):
             yield p.file, "no lead: description is empty"
@@ -879,8 +928,12 @@ def r8(site: Site) -> Iterator[Finding]:
         level = p.extra.get("level")
         if not level:
             yield p.file, "no level"
-        elif level != "reference" and p.kind in ("narrative", "feature") and not TAKEAWAYS.search(p.body):
-            yield p.file, "no takeaways block (needed on a narrative or feature page above level reference)"
+        elif level != "reference" and p.kind == "narrative" and not TAKEAWAYS.search(p.body):
+            yield p.file, "no takeaways block (needed on a narrative page above level reference)"
+        if p.kind == "feature":
+            for section in headed_sections(p.body, 2):
+                if not TAKEAWAYS.search(section.text):
+                    yield p.file, f"the section '## {section.title}' has no takeaways block (one per feature)"
 
 
 # --- R9: diagrams ------------------------------------------------------------------------------
@@ -954,8 +1007,6 @@ def url_of(p: Page) -> str:
     parts = p.path.removesuffix(".md").split("/")
     if parts[-1] == "_index":
         parts.pop()
-    elif isinstance(p.fm.get("slug"), str):
-        parts[-1] = p.fm["slug"]
     return "/".join(parts)
 
 
@@ -971,10 +1022,10 @@ def relative_links(site: Site, p: Page) -> Iterator[str]:
 
 def r10(site: Site) -> Iterator[Finding]:
     package = site.repo_root / "cli" / "package.json"
-    if site.product_version is not None and package.is_file():
+    if site.footer_note is not None and package.is_file():
         version = str(json.loads(package.read_text(encoding="utf-8")).get("version"))
-        if site.product_version != version:
-            yield "config.toml", f"product_version {site.product_version} is not cli/package.json's version {version}"
+        if site.footer_note != f"Sauron {version}":
+            yield "config.toml", f"footer note {site.footer_note!r} is not 'Sauron {version}': Sauron and cli/package.json's version"
     cache: dict[Path, set[str]] = {}
     for p in site.pages:
         for link in relative_links(site, p):
@@ -999,8 +1050,8 @@ def r10(site: Site) -> Iterator[Finding]:
 
 # --- R11: no placeholders ----------------------------------------------------------------------
 
-# what a release never says (V1) and a callout kind that is gone (V6)
-RETIRED = re.compile(r"reverse-engineered|not yet reviewed|<callout\s+kind\s*=\s*[\"']inferred[\"']", re.I)
+# what a release never says (V1)
+RETIRED = re.compile(r"reverse-engineered|not yet reviewed", re.I)
 
 
 def r11(site: Site) -> Iterator[Finding]:
@@ -1012,6 +1063,9 @@ def r11(site: Site) -> Iterator[Finding]:
                 break
             if match := RETIRED.search(plain):
                 yield p.file, f"contains '{match.group(0)}', which a release page never says"
+                break
+            if match := GONE_CALL.search(plain):
+                yield p.file, f"calls '{match.group(0)}', a component that is gone: use devlab.details or devlab.callout"
                 break
 
 
@@ -1054,30 +1108,113 @@ def r12(site: Site) -> Iterator[Finding]:
                     break
 
 
-# --- R13: a section is structure only (V2) -----------------------------------------------------
+# --- R13: the collections and the shapes of a section (V2) ---------------------------------------
 
 
 def r13(site: Site) -> Iterator[Finding]:
-    """Every section is ordinary, the two that share their URL with a container page included; K17b holds that exception
-    to those two."""
+    """A top-level directory of content/ is a collection, registered in config.toml and linked once in the
+    navigation after Home. A section is a card section (exactly its keys, a lead, no body, no [extra]) or a page of
+    the site (a body); a section sets template docs.html and a collection root also page_template; no page shares its
+    path with a section directory; the root is the landing alone."""
+    root = next((p for p in site.pages if p.is_root and not p.error), None)
+    if root is not None:
+        yield from root_landing(site, root)
+    yield from collections(site)
+    paths = {p.path for p in site.pages}
     for p in site.pages:
-        if not p.is_section or p.error:
-            continue
-        keys = ", ".join(SECTION_KEYS)
-        for key in SECTION_KEYS:
-            if key not in p.fm:
-                yield p.file, f"'{key}' is missing: a section _index.md has exactly {keys}"
-        for key in p.fm:
-            if key not in SECTION_KEYS:
-                yield p.file, f"'{key}' is not allowed in a section _index.md: it has exactly {keys}"
-        if "render" in p.fm and p.fm["render"] is not False:
-            yield p.file, "render must be false, so that no page is written at the section's URL"
-        if "redirect_to" in p.fm and text(p.fm["redirect_to"]):
-            yield p.file, "redirect_to must name the section's first page"
-        if "sort_by" in p.fm and p.fm["sort_by"] != "weight":
-            yield p.file, 'sort_by must be "weight"'
-        if p.body.strip():
-            yield p.file, "a section _index.md must have no body: it is structure only"
+        if p.is_section and not p.error:
+            yield from section_shape(p)
+        page_path = p.path.removesuffix("/_index.md") + ".md"
+        if p.is_section and page_path in paths:
+            yield p.file, f"{page_path} shares its path with this section: a page and a section of one URL show twice"
+
+
+def section_shape(p: Page) -> Iterator[Finding]:
+    fm, f = p.fm, p.file
+    collection_root = p.path.count("/") == 1
+    keys = (*CARD_KEYS, *(("page_template",) if collection_root else ()))
+    for key in keys:
+        if key not in fm:
+            yield f, f"'{key}' is missing: a section _index.md has {', '.join(keys)}"
+    if p.is_card:
+        for key in fm:
+            if key not in keys:
+                hint = " (a section with a body is a page)" if key == "extra" else ""
+                yield f, f"'{key}' is not allowed in a card section: it has exactly {', '.join(keys)}{hint}"
+        description = fm.get("description")
+        low, high = CARD_DESCRIPTION
+        if "description" in fm and not (isinstance(description, str) and low <= len(description) <= high):
+            yield f, f"the description of a card section must be {low} to {high} characters"
+    elif not collection_root and "page_template" in fm:
+        yield f, "page_template is only allowed on the root of a collection"
+    if "sort_by" in fm and fm["sort_by"] != "weight":
+        yield f, 'sort_by must be "weight"'
+    if "template" in fm and fm["template"] != SECTION_TEMPLATE:
+        yield f, f'template must be "{SECTION_TEMPLATE}": a section without it renders no sidebar'
+    if collection_root and "page_template" in fm and fm["page_template"] != COLLECTION_PAGE_TEMPLATE:
+        yield f, f'page_template must be "{COLLECTION_PAGE_TEMPLATE}"'
+
+
+def root_landing(site: Site, p: Page) -> Iterator[Finding]:
+    """The root _index.md: title, description, sort_by, aliases and [extra.devlab.home], no body."""
+    keys = ", ".join(ROOT_KEYS)
+    for key in p.fm:
+        if key not in ROOT_KEYS:
+            yield p.file, f"'{key}' is not allowed in the root _index.md: it has {keys}, and extra holds extra.devlab.home alone"
+    for key in ("title", "description", "sort_by"):
+        if key not in p.fm:
+            yield p.file, f"'{key}' is missing: the root _index.md has {keys}"
+    if p.has_body:
+        yield p.file, "the root _index.md must have no body: the landing blocks of [extra.devlab.home] are the page"
+    for key in p.extra:
+        if key != "devlab":
+            yield p.file, f"extra.{key} is not allowed in the root _index.md: extra holds extra.devlab.home alone"
+    devlab = p.extra.get("devlab")
+    if isinstance(devlab, dict):
+        for key in devlab:
+            if key != "home":
+                yield p.file, f"extra.devlab.{key} is not allowed in the root _index.md: extra holds extra.devlab.home alone"
+    home = devlab.get("home") if isinstance(devlab, dict) else None
+    if not isinstance(home, dict):
+        yield p.file, "extra.devlab.home is missing: it holds the landing blocks"
+        return
+    pages = {q.path for q in site.pages if not q.error}
+    blocks = home.get("blocks")
+    for block in blocks if isinstance(blocks, list) else []:
+        items = block.get("items") if isinstance(block, dict) else None
+        for item in items if isinstance(items, list) else []:
+            target = item.get("path") if isinstance(item, dict) else None
+            if isinstance(target, str):
+                path = target.partition("#")[0]
+                if not path.startswith("@/") or path.removeprefix("@/") not in pages:
+                    yield p.file, f"landing item {target}: a path is @/ and a file of content/"
+
+
+def collections(site: Site) -> Iterator[Finding]:
+    """config.toml registers exactly the top-level directories of content/, each linked once after Home."""
+    if not site.configured:
+        return
+    directories = sorted({p.path.split("/")[0] for p in site.pages if "/" in p.path})
+    for name in directories:
+        if not any(p.path == f"{name}/_index.md" for p in site.pages):
+            yield f"content/{name}", f"{name}/_index.md is missing: a top-level directory is a collection"
+        if name not in site.collections:
+            yield "config.toml", f"{name} is a top-level directory of content/: register it in [extra.devlab.collections.{name}]"
+    for name, table in site.collections.items():
+        if name not in directories:
+            yield "config.toml", f"[extra.devlab.collections.{name}] names no top-level directory of content/"
+        elif not (isinstance(table, dict) and table.get("section") == f"{name}/_index.md"):
+            yield "config.toml", f"[extra.devlab.collections.{name}] needs section = \"{name}/_index.md\""
+    links = [link for link in site.navigation if isinstance(link, dict)]
+    if not links or links[0].get("path") != "/":
+        yield "config.toml", "the first navigation link is Home: { name = \"Home\", path = \"/\" }"
+    linked = [link.get("collection") for link in links[1:]]
+    for name in site.collections:
+        if linked.count(name) != 1:
+            yield "config.toml", f"collection {name} is linked {linked.count(name)} times in [extra.devlab.navigation], once is needed"
+    for name in linked:
+        if name not in site.collections:
+            yield "config.toml", f"the navigation links {name!r}, which is no registered collection"
 
 
 # --- R14: a published page says something (V10) ------------------------------------------------
@@ -1097,9 +1234,10 @@ def body_words(body: str) -> int:
 
 
 def r14(site: Site) -> Iterator[Finding]:
-    """A page says something, and so does each record of a record page, and the paragraph that opens the page."""
+    """A page says something, and so does each record of a record page, and the paragraph that opens the page. The root
+    and the card sections are exempt; a section with a body is not."""
     for p in site.pages:
-        if p.error or p.is_section or p.fm.get("draft") is True:
+        if p.error or not p.is_page or p.fm.get("draft") is True:
             continue
         words = body_words(p.body)
         if words < MIN_BODY_WORDS:
@@ -1131,12 +1269,14 @@ def prose_strings(p: Page) -> Iterator[str]:
                 yield from front_matter_strings(value)
 
 
-# a deep block whose title starts "For engineers" is a developer surface wherever it stands
-FOR_ENGINEERS = re.compile(r"""(?s)\{%-?\s*<deep\s+title\s*=\s*(["'])For engineers.*?\1\s*>\s*-?%\}.*?\{%-?\s*</deep>\s*-?%\}""")
+# a devlab.details block whose summary starts "For engineers" is a developer surface wherever it stands
+FOR_ENGINEERS = re.compile(
+    r"""(?s)\{%-?\s*<devlab\.details\s+summary\s*=\s*(["'])For engineers.*?\1\s*>\s*-?%\}.*?\{%-?\s*</devlab\.details>\s*-?%\}"""
+)
 
 
 def is_developer_page(p: Page) -> bool:
-    return p.path in DEVELOPER_PAGES or p.path.startswith(DEVELOPER_DIRECTORIES)
+    return p.path.startswith(DEVELOPER_DIRECTORIES)
 
 
 def repository_links(body: str, repository: str) -> Iterator[str]:
@@ -1148,8 +1288,7 @@ def repository_links(body: str, repository: str) -> Iterator[str]:
 
 def r15(site: Site) -> Iterator[Finding]:
     """A link into the repository is kept only for a .md or .proto file, and only on a developer surface: the pages of
-    architecture/ and decisions/, Contributing, CI pipeline and a "For engineers" block; the one exception is where a
-    vulnerability is reported. Outside fenced blocks and content/extend/ a page names no Go file and no test function."""
+    architecture/ and a "For engineers" block; the one exception is where a vulnerability is reported. Outside fenced blocks and content/extend/ a page names no Go file and no test function."""
     for p in site.pages:
         for ref in repo_refs(p, site.repository):
             path = ref.partition("#")[0]
@@ -1241,11 +1380,11 @@ def r17(site: Site) -> Iterator[Finding]:
 
 
 def r18(site: Site) -> Iterator[Finding]:
-    """Every link to base_url in the files of SITE_LINKERS names a page of content/; its fragment is an explicit
-    heading id, a record or criterion anchor or an element ID of that page."""
+    """Every link to base_url in the files of SITE_LINKERS names a page of content/, a section with a body or a card
+    section; its fragment is an explicit heading id, a record or criterion anchor or an element ID of that page."""
     if not site.base_url:
         return
-    pages = {url_of(p): p for p in site.pages if not p.is_section and not p.error}
+    pages = {url_of(p): p for p in site.pages if not p.error}
     link = re.compile(re.escape(site.base_url) + r"(?![\w.-])([^\s)\]>\"'`<]*)")
     for name in SITE_LINKERS:
         file = site.repo_root / name

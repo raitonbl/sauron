@@ -1,7 +1,8 @@
 +++
 title = "Architecture"
-weight = 3
+description = "How Sauron is built: the systems around it, its containers and their workflows, and the decisions that shape it."
+weight = 4
 sort_by = "weight"
-render = false
-redirect_to = "architecture/context/"
+template = "docs.html"
+page_template = "doc-page.html"
 +++

@@ -7,7 +7,7 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 - **On a user-facing fact the site is the only home,** and the READMEs and CONSTITUTION files link its page. Configuration, the language, commands and flags, the report, telemetry and the plugin contract are such facts.
 - **On an engineering fact the README wins and the site is corrected.** Build, layout, architecture and development commands live in a README; a page that retells one is wrong when they disagree.
 - **On a requirement, the reasoning of a decision or a threat, `docs/` is the only home.** No README or CONSTITUTION gains them; they link here. A reason a README or CONSTITUTION already gives with its fact or rule stays there: the record quotes it, links it, and never moves it.
-- **The glossary is the page Concepts and glossary.** Pages use its words, one word per concept, and link to it.
+- **The glossary is the page Concepts.** Pages use its words, one word per concept, and link to it.
 
 ## A release
 
@@ -26,16 +26,15 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 ## No pointers to code
 
 - **A page points at no code and no test.** A link into the repository, in a body or in a front matter path (`rules`, an element's `source`), targets a `.md` file (a README or a CONSTITUTION) or a `.proto` file (a contract), optionally at a heading. Never a Go file, a test file, a package directory, a fixture, a workflow or a Makefile.
-- **A repository link appears only on a developer surface.** That is Contributing, CI pipeline, a `deep` block whose title starts "For engineers", and the pages under `architecture/` (Design decisions included) and `decisions/`: their bodies, an ADR's `rules` and an element's `source`. There a link targets a CONSTITUTION, a `.proto` file or a README section that stays in its README. Every other page holds no repository link, and outside code font it does not say "README"; the one exception is Reporting's link to GitHub's advisory form, where a report is filed.
+- **A repository link appears only on a developer surface.** That is a `devlab.details` block whose `summary` starts "For engineers" and the pages under `architecture/` (Decisions and Design decisions included): their bodies, an ADR's `rules` and an element's `source`. There a link targets a CONSTITUTION, a `.proto` file or a README section that stays in its README. Every other page holds no repository link, and outside code font it does not say "README"; the one exception is Reporting's link to GitHub's advisory form, where a report is filed.
 - **Outside fenced blocks and outside `content/extend/`, a page names no Go file (`<name>.go`) and no test function (`Test<Name>`).** Packages and types may be named where [Writing](#writing) allows them. A behaviour is shown by naming the component (`ref`) or the type.
 - **A page names no line of Sauron's source and quotes none of its code.** No `<file>:<line>` or `#L<line>` reference, and no `go` or `proto` code block outside `content/extend/`.
 - **Examples readers need stay:** Gherkin sentences, configuration snippets and CLI commands.
 
 ## Sections and drafts
 
-- **A section is structure, not a page.** Its `_index.md` holds only the keys the [README](README.md#the-theme) lists, has no body and renders nothing; the sidebar shows it as a heading. What a section offers is said by its pages.
-- **A section of one page shows as one link.** The sidebar draws that page as a single top-level link titled with the section's title, as Decisions is.
-- **A container with workflow pages is the one exception, and only for Sauron CLI and Sauron plugin.** Its section shares its URL with the container page, and the sidebar heading of that section opens the container page. The section itself still renders nothing.
+- **A collection is a top-level section of `content/`,** registered in `config.toml` and linked once in the navigation after Home. Its sidebar lists its pages and sub-sections.
+- **A section is one of two shapes:** a cards page, which holds only the keys the [README](README.md#the-theme) lists, has no body and has no `[extra]`, and the theme draws it as one card per child; or a page of the site, with `[extra]` and a body as any page of its kind (Requirements, Decisions, Sauron CLI and Sauron plugin).
 - **No page is published empty.** A page exists once its content is written, and a page that is not a draft has a body of 20 words or more.
 - **A page that waits for the user is `draft = true`** (the threat model until its assumptions are written). `make docs/build` leaves drafts out and `make docs/serve` shows them. A record is never a draft: an ADR joins its page once its alternatives are written.
 - **Nothing published links a draft;** the build fails when it does.
@@ -44,14 +43,14 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 
 - **An ID is assigned once and never reused or renumbered once the user has reviewed its record.** The requirements were renumbered once, before that review; from it on, their IDs are frozen like every other. A removed requirement, criterion, feature, threat or control leaves a gap in its scheme; a replaced ADR keeps its record with status `superseded` or `deprecated` and is named in the `supersedes` of the new one. An ID never changes with the page its record sits on.
 - **IDs are flat** and follow the schemes in the [README](README.md#content); a requirement's area is a front matter field, so re-filing never renumbers.
-- **A record is a section of its page, its anchor is its ID in lower case, and its title is its heading** (`## <title> {#<id>}`). A feature is one page: its `extra.id` is its ID as written (`FEAT-01`), and its file name is its ID in lower case.
+- **A record is a section of its page, its anchor is its ID in lower case, and its title is its heading** (`## <title> {#<id>}`). A feature is a record of Features: its heading is its title (`## Run a feature {#feat-01}`), its anchor is `#feat-nn`, and its section ends with the heading `### Acceptance {#feat-nn-acceptance}`, under which the templates list its acceptance criteria.
 - **An element is defined once,** in `[[extra.elements]]` of the view at its own level and as one procedure in `diagrams/model.puml`, with the same ID.
 - **An acceptance criterion is defined once,** in `[[extra.records.criteria]]` of its requirement's record; its ID is the requirement's ID and a number (`REQ-F-008.2`).
 
 ## Names, not IDs
 
 - **A link shows a name.** A requirement, feature, ADR, threat or control by its title, a criterion as "<requirement title>, criterion <n>", an element by its name; `ref` prints them so. No link text is an ID.
-- **A record's ID shows in two places only:** the chip on the record's own section, and the ID column of the catalogue and of the threat table. A criterion's ID shows only as its chip on its requirement's page.
+- **A record's ID shows in two places only:** the chip on the record's own section, and the ID column of the table of Requirements and of the threat table. A criterion's ID shows only as its chip on its requirement's page.
 - **A C4 element ID is never shown.** It stays a key (front matter, `ref`, `model.puml` aliases) and a hidden anchor; no title, description or body holds one outside `ref`, and no element table has an ID column.
 
 ## Links
@@ -74,28 +73,28 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 
 ## Writing
 
-- **Tone.** Plain, direct, present tense, second person in guides. Short sentences, one idea per paragraph. Say what something is before what it is made of; package and type names only in `deep` blocks, C3 views, ADRs, reference pages and the glossary, and in the Extend guides, whose readers code against the SDK's packages and types. No marketing adjectives: a claim is followed by its example or evidence. English only.
+- **Tone.** Plain, direct, present tense, second person in guides. Short sentences, one idea per paragraph. Say what something is before what it is made of; package and type names only in `devlab.details` blocks, C3 views, ADRs, reference pages and the glossary, and in the Extend guides, whose readers code against the SDK's packages and types. No marketing adjectives: a claim is followed by its example or evidence. English only.
 - **Audience, level and lead live in the front matter,** never typed in the body. There are seven audiences, listed in the [README](README.md#front-matter); the operator audience includes whoever writes scenarios.
 - **Skeleton and length:**
 
   | Page | Skeleton | Words |
   |---|---|---|
-  | Story | lead, picture, takeaways, 2 to 3 short sections, "go deeper" | 250 to 400 |
-  | Feature | lead, user story, example, behaviour, depth; the Acceptance section is generated | 500 to 900; FEAT-01 and FEAT-02 up to 1,500 |
+  | Overview | lead, picture, Takeaways callout, 2 to 3 short sections, the audiences and where each starts | 700 to 1,100 |
+  | Feature | per record: lead, user story, example, behaviour, depth, then the Acceptance heading, whose list is generated | 500 to 900 per record; FEAT-01 and FEAT-02 up to 1,500 |
   | C4 view | see [Views](#views) | diagram plus 300 to 600; the Containers overview up to 2,000; a container page under Containers up to 1,600; a workflow page two diagrams plus 300 to 1,200 |
   | ADR | the ADR template below | 300 to 700 per record |
-  | Guide | lead, takeaways unless the page is `reference`, what you need, the steps or the sections, what you get | 300 to 800, plus the sections moved into it from a README, as long as they need |
+  | Guide | lead, Takeaways callout unless the page is `reference`, what you need, the steps or the sections, what you get | 300 to 800, plus the sections moved into it from a README, as long as they need |
   | Requirement | statement (the lead), why it is a requirement, the source box; the criteria are data | 30 to 120 per record |
   | Reference | tables first, prose only where needed | as needed |
 
-- **A narrative or feature page that is not `reference` has a `takeaways` block** of at most three bullets. A view has none.
+- **A narrative page that is not `reference` has one Takeaways callout (`devlab.callout` with `type="tip"` and `title="Takeaways"`),** and each record of Features has one, each of at most three bullets. A view has none.
 
 ### Views
 
 - **A view page has this shape, in order:** the lead (`description`); an intro of one or two paragraphs saying what the view shows and where to go deeper; the diagram, its legend drawn inside it; the relationships as prose right after the diagram, including what the CI does and Sauron only observes; then the Elements table, with the columns Element, Type, Role, Details.
 - **No Takeaways, no Legend or Relationships section, no relationships table, no Notes, no Zoom.** A fact a note held goes into an element's Details or into the prose; what a view leaves out is not listed.
 - **The Elements table.** On a view that defines elements, the generated table closes the page: the element's name links its own page, else its source; Details starts with the technology and ends with "Linked from:" and the pages that link the element, by name. A view that defines none (a container page) writes the table in Markdown right after the prose, each element by `ref`; its in-depth sections follow.
-- **A container page under Containers** describes one container Sauron owns in depth and links down to its workflow pages under `## Workflows`. It shows no sequence, state or component view.
+- **A container page under Containers is its section's `_index.md`;** it describes one container Sauron owns in depth and links down to its workflow pages under `## Workflows`. It shows no sequence, state or component view.
 - **A workflow page** is one thing a container does, in its container's section: the lead; an intro saying where the workflow starts and ends, its container page and the neighbouring workflows; its C3 component view and the relationships as prose; `## The sequence`, with its sequence view and the numbered steps; only the in-depth sections the workflow needs; then the generated Elements table. A workflow that has no component view of its own (Drain and cancel) opens on its state view and writes its Elements table in Markdown, each component by `ref`.
 - **Components are defined on workflow pages only:** each `cmp.*` element in `[[extra.elements]]` of the one workflow page whose C3 view shows it, and nowhere else.
 
@@ -112,11 +111,11 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
   | Optional feature | Where …, the CLI shall … |
 
 - **A requirement traces to the problem or to operating Sauron safely.** The problem: define in one simplified natural language what CI should do, and assert it, whatever the engine. Operating safely: Sauron holds tokens and changes real repositories and pipelines. A behaviour the code merely has is not a requirement: it is a criterion of one, a fact of an ADR, or nothing.
-- **A requirement is functional (`REQ-F`) or non-functional (`NFR`).** A non-functional requirement is a quality attribute (security, observability, reliability, performance, maintainability) or a constraint (platforms, supply chain); its scheme says which, and so does the page that holds its record (`requirements/quality-attributes.md` or `requirements/constraints.md`).
+- **A requirement is functional (`REQ-F`) or non-functional (`NFR`).** A non-functional requirement is a quality attribute (security, observability, reliability, performance, maintainability) or a constraint (platforms, supply chain); its scheme says which, and so does the page that holds its record (`introduction/requirements/quality-attributes.md` or `introduction/requirements/constraints.md`).
 - **A requirement states behaviour and links the exact value** (a default, a flag, a file layout) in its source instead of repeating it, so it survives a rename.
 - **A requirement has one or more acceptance criteria,** each one Given, When, Then with one observable Then, about what a user relies on. Limits, defaults and per-engine detail stay on the page the requirement links. The criteria are front matter of the record; the templates render them, anchored at their IDs. No Acceptance section and no link list is written by hand.
 - **Release 1 states what Sauron does, so a requirement has no status.**
-- **Nothing proposed or planned is a requirement;** planned work appears only on the roadmap page, and only when the user names it.
+- **Nothing proposed or planned is a requirement;** no page states planned work.
 - **Each requirement has a priority,** `unset` until the user sets it.
 
 ### ADR or not
@@ -129,14 +128,14 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 
 `### Context`, `### Decision`, `### Alternatives considered`, `### Consequences`, at level 3 under the record's heading, each with text before the record is published.
 
-- **The title names the decision, not the mechanism.** The lead gives the decision and its why, and names no library, tool, package or type. The mechanism sits in the Decision's details or in a `deep` block "For engineers".
+- **The title names the decision, not the mechanism.** The lead gives the decision and its why, and names no library, tool, package or type. The mechanism sits in the Decision's details or in a `devlab.details` block "For engineers".
 - **Context, Decision and Consequences are prepared from the code and the READMEs.** "Decision" opens with the decision, is short and links to the fact or rule that states the outcome.
 - **The alternatives are supplied by the user:** the options considered and why each was not taken. Until the user gives them, the record is not written.
 
 ### Features
 
-- **A feature is a capability of the user, and there are five** (`feat-01.md` to `feat-05.md`). Every functional requirement belongs to one of them; a requirement that fits none is raised with the user, never given a feature of its own.
-- **A feature page has a user story** (`**As a** …, **I want** …, **so that** …). **Its Acceptance lines are criteria of the requirements it lists,** named in `acceptance`; the templates render each as its sentence, linked to it.
+- **A feature is a capability of the user, and there are five,** the records of Features. Every functional requirement belongs to one of them; a requirement that fits none is raised with the user, never given a feature of its own.
+- **A feature record has a user story** (`**As a** …, **I want** …, **so that** …). **Its Acceptance lines are criteria of the requirements it lists,** named in `acceptance`; the templates render each as its sentence, linked to it.
 
 ### Threats
 
@@ -146,9 +145,8 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 
 ## The site
 
-- **No external requests.** No page loads a script, stylesheet, font or image from another host; links to other sites are fine. `[extra.code_validation]` is never set, because it makes Tanuki's `code.js` load a module with `import()`.
-- **The theme is never edited, with no exception.** `themes/tanuki/` is the pinned upstream copy; every change is a shadowed or extended template in `templates/` or an addition in `sass/site.scss`, which uses Tanuki's `--color-*` custom properties only, so both its light and dark themes apply.
-- **The smallest thing that works.** The six components content calls (`templates/shortcodes/`) and the components in `templates/macros.html` are the whole template toolkit; a new one needs a page that cannot be written without it.
+- **No external requests.** No page loads a script, stylesheet, font or image from another host; links to other sites are fine.
+- **The theme is never edited, with no exception.** `themes/devlab-theme/` is the pinned upstream copy; every change is a shadowed or extended template in `templates/` or an addition in `sass/site.scss`, which uses DevLab's custom properties only, so both its light and dark themes apply. A derived layout differs from DevLab's by its one region.
+- **The smallest thing that works.** DevLab's components come first (`devlab.callout`, `devlab.details`, `devlab.cards`, `devlab.tabs`, `devlab.badge`); the site's own are `ref`, `diagram`, `vocabulary` and those of `templates/macros.html`. A new one needs a page that cannot be written without it. No page calls `devlab.diagram`: diagrams are PlantUML.
 - **Content components escape what they print.** Zola 0.23 renders content with autoescape off, so a component in `templates/shortcodes/` passes every value it prints from an argument or a file through `escape_html` (except Markdown it renders, through `markdown | safe`).
 - **Diagrams are rendered only by `make docs/diagrams`,** and a `.puml` change is committed with its SVG. A view shows at most 13 elements.
-- **One version, following `main`.** `[extra.versions]`, which turns on Tanuki's version picker, is never defined.

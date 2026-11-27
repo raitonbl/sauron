@@ -78,7 +78,7 @@ A number whose digits, written in full, hold a secret is written as its masked t
 
 {{ <ref id="THR-001" /> }} says what these limits leave open.
 
-{% <deep title="For engineers: where the mask sits"> %}
+{% <devlab.details summary="For engineers: where the mask sits"> %}
 - `config.SecretMask`, of {{ <ref id="cmp.run.config" /> }}, is the one rule. `Add` takes more secrets while the command runs; it is safe for concurrent use, and `Mask` takes no lock.
 - `app.Execute`, of {{ <ref id="cmp.run.app" /> }}, builds the command's one mask with `config.NewSecretMask`, supplies it to the graph, and masks the error it returns with `MaskError`; no other code builds one. The masked error still wraps the original.
 - {{ <ref id="cmp.host.registry" /> }} adds the sensitive values when it checks the settings, before the Configure stage.
@@ -86,8 +86,8 @@ A number whose digits, written in full, hold a secret is written as its masked t
 - `secretMaskingWriteSyncer` masks the lines of the error output, and `traceFileLogCore` those of `logs.jsonl`; both are part of {{ <ref id="cmp.run.telemetry" /> }}. Both mask each JSON string as it reads unescaped, so a secret the encoder escaped is still found. The log sink of {{ <ref id="cmp.host.logger" /> }} masks the numbers of a plugin's log lines.
 - `secretMaskingTraceClient`, of {{ <ref id="cmp.run.telemetry" /> }}, wraps the client of each span output: the files' and the console's.
 
-[Telemetry](@/use/report-and-telemetry.md#telemetry) and [The secret mask](@/architecture/containers/sauron-cli.md#the-secret-mask) describe the same paths. The single mask per command is {{ <ref id="ADR-0014" /> }}.
-{% </deep> %}
+[Telemetry](@/use/report-and-telemetry.md#telemetry) and [The secret mask](@/architecture/containers/sauron-cli/_index.md#the-secret-mask) describe the same paths. The single mask per command is {{ <ref id="ADR-0014" /> }}.
+{% </devlab.details> %}
 
 ## Credentials refused out of place and kept to their host {#ctl-002}
 
@@ -99,7 +99,7 @@ Each credential has one place: its own key of the configuration, the variable th
 
 | Where the credential is written | When it is refused | The failure |
 |---|---|---|
-| A user or a password in the repository's `url` or an engine's `url` | When a command loads the configuration | `config: invalid: repository.url: holds credentials: set repository.token`, or `engine "<name>": url: holds credentials: set token`; the URL is not quoted, since nothing masks it yet |
+| A user or a password in the repository's `url` or an engine's `url` | When a command loads the configuration | `config: invalid: repository.url: holds credentials: set repository.token`, or `engine "<name>": url: holds credentials: set token`; the URL is not quoted, since nothing masks it |
 | A user or a password in `http.proxy.url` or a server's `url` | When a command loads the configuration | `http.proxy.url: holds credentials: set http.proxy.username and http.proxy.password`, or `http.servers "<name>": url: holds credentials: set them under security` |
 | `user:pass@` in the URL of a download step | When the step runs | `http: the URL holds credentials: set them in http.servers` |
 | An `Authorization`, `Proxy-Authorization` or `Cookie` header of a download step, or the header the matched server's security sets | When the step runs | `http: header "<name>": credentials go in http.servers, never in a step`, or `http: header "<name>": set by server "<server>"` |
@@ -123,14 +123,14 @@ A credential that is in its place is sent only where it was set for. A server's 
 
 {{ <ref id="THR-002" /> }} and {{ <ref id="THR-003" /> }} say what these limits leave open.
 
-{% <deep title="For engineers: where the checks sit"> %}
+{% <devlab.details summary="For engineers: where the checks sit"> %}
 - The validation of `config.Configuration`, in {{ <ref id="cmp.run.config" /> }}, refuses a URL with a user: the repository's and each engine's without quoting it, because the load runs before the command's mask exists; the proxy's and each server's together with their scheme. `config.Credentials`, the requirement `sauron run` adds, asks for each server's secrets, so `validate` and `vocabulary` need none.
 - The settings stage of {{ <ref id="cmp.host.registry" /> }} runs `pluginSettings.resolve`, which reports a sensitive setting found in the configuration as an `extension.SettingError`; the stage adds every sensitive value it meets, a refused one included, to the mask before it returns, so before any diagnostic is printed.
 - The `Downloader` of `builtin/http`, part of {{ <ref id="cmp.int.toolkit" /> }}, refuses a URL with a user and the credential headers before a request is made, then sets the matched server's credential, else the authorization an npm registry read from the host's files. Each request gets a copy of the graph's client whose redirect policy deletes the server's header wherever the server does not match, because Go drops `Authorization` on a redirect to another domain but not a custom header.
 - `gitlab.NewHTTPClient`, of {{ <ref id="cmp.int.providers" /> }}, gives the GitLab client a copy of the graph's client whose redirect policy deletes `Private-Token`, `Job-Token`, `Authorization` and `Referer` off the scheme and host of the first request. The GitHub `CI` fetches an artifact's signed URL with the graph's plain client; the Argo client sets its bearer token on each request of the graph's client.
 
 [Configuration](@/use/configuration.md#configuration) and the CLI README's [Integration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#integration-internalintegration) describe the same checks.
-{% </deep> %}
+{% </devlab.details> %}
 
 ## Environment isolation of plugins, programs and containers {#ctl-003}
 
@@ -158,14 +158,14 @@ A name in `execution.commands.environment` that starts with `SAURON_`, the binar
 
 {{ <ref id="THR-004" /> }} and {{ <ref id="THR-005" /> }} say what these limits leave open.
 
-{% <deep title="For engineers: where the environment is built"> %}
+{% <devlab.details summary="For engineers: where the environment is built"> %}
 - The `launcher` of {{ <ref id="cmp.host.launcher" /> }} starts the binary with none of Sauron's environment.
 - `process.Runner`, of `builtin/process`, part of {{ <ref id="cmp.int.toolkit" /> }}, builds the environment of each command it starts from its names and that command's extra variables, dropping every name with the binary's prefix. The environment is never nil, because a nil one would pass the host's whole environment.
 - `builtin/container`, part of {{ <ref id="cmp.int.toolkit" /> }}, builds the CLI's arguments, `run --rm --pull=always --quiet`, `run -d` and `exec`, with no variable or volume for the container. It hands the engine variables to the same `process.Runner` in the command's own variables, so they reach the CLI and never a program.
 - The validation of `config.Commands`, in {{ <ref id="cmp.run.config" /> }}, refuses a listed name with the binary's prefix when the configuration loads.
 
 [Configuration](@/use/configuration.md#configuration), [The language](@/use/writing-scenarios.md#the-language) and [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md) describe the same environments. The plugin's environment, spans and stderr are {{ <ref id="ADR-0015" /> }}.
-{% </deep> %}
+{% </devlab.details> %}
 
 ## Archive checks before any entry is read {#ctl-004}
 
@@ -197,14 +197,14 @@ The expansion is counted on the bytes actually read, never on the sizes the arch
 
 {{ <ref id="THR-006" /> }} says what these limits leave open.
 
-{% <deep title="For engineers: where the checks sit"> %}
+{% <devlab.details summary="For engineers: where the checks sit"> %}
 - {{ <ref id="cmp.int.toolkit" /> }} builds each scenario its own `Archiver`, from the `archive` limits and the formats zip, tar, gzip over tar and the other compressions over tar, in that order. The engine holds the safety rules, so a format only walks its entries; a name is checked with `\` read as `/`.
 - A `Budget` is shared by the walks of one operation. A format reads what it inflates through `Limit`, which counts every byte, and the engine counts what it reads of the entries apart, so a tar's sparse holes count too.
 - The cap of a zstd window and of an xz dictionary is enforced by the decoders, which fail with an error that names the cap.
 - {{ <ref id="cmp.run.config" /> }} loads the limits as `Archive`, with `max_extracted_size`, `max_entries` and `max_saved_entry_size`.
 
 [Configuration](@/use/configuration.md#configuration) describes the limits and the CLI README's [Integration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#integration-internalintegration) the engine.
-{% </deep> %}
+{% </devlab.details> %}
 
 ## Package checksums verified while downloading {#ctl-005}
 
@@ -232,9 +232,9 @@ The bytes go to the file in the scenario's folder and to a hash at the same time
 
 {{ <ref id="THR-007" /> }} says what these limits leave open.
 
-{% <deep title="For engineers: where the check sits"> %}
+{% <devlab.details summary="For engineers: where the check sits"> %}
 - {{ <ref id="cmp.int.toolkit" /> }} holds one resolver per ecosystem, chosen by the `maven` or `npm` value of the sentence. A resolver returns a `Resolved` whose `Verify` starts the hash of one attempt, or is empty when the registry published no checksum.
 - `Verify` is used while `Workspace.Fetch` writes the file, through one function that serves a package's checksum and a CI artifact's published sha256 digest alike; a mismatch is an `integrity` error. The download goes to a temporary file that is renamed only when it succeeds.
 
 [The language](@/use/writing-scenarios.md#the-language) and the CLI README's [Integration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#integration-internalintegration) describe the check.
-{% </deep> %}
+{% </devlab.details> %}

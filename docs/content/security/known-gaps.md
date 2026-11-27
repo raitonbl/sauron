@@ -41,4 +41,4 @@ Each row is one item a threat's section of [Threats](@/security/threats.md) list
 | {{ <ref id="THR-008" /> }} | No control answers it: a scenario that names an image, in an image sentence or a container sentence, sends the host's credential for that image's registry, whichever registry it is; for an image sentence, the token service that registry names receives it too. | Accepted for release 1 |
 | {{ <ref id="THR-009" /> }} | No control answers it: a plugin can read the standard input of the `sauron` process that started it, whatever it carries. | Accepted for release 1 |
 
-The macOS binaries are not signed: macOS Gatekeeper refuses to open a downloaded binary that is not signed until the user allows it. Signed macOS binaries are planned, as the [Roadmap](@/project/roadmap.md) says.
+The macOS binaries are not signed: macOS Gatekeeper refuses to open a downloaded binary that is not signed until the user allows it.

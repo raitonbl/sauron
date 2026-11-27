@@ -11,11 +11,11 @@ level = "reference"
 
 The configuration says where and how your scenarios run, so that no scenario holds an address, a credential or a timeout ({{ <ref id="ADR-0003" /> }}). You write it once for your repository, your engines and your plugins.
 
-{% <takeaways> %}
+{% <devlab.callout type="tip" title="Takeaways"> %}
 - Every setting goes under `spec`, in a file that opens with `apiVersion` and `kind`. Values are decoded strictly, so a typo or a wrong type fails the load by its path ({{ <ref id="ADR-0021" /> }}).
 - A value comes from the file, from a `SAURON_` variable or from `--set`. Prefer variables for credentials; only `run` needs them.
 - Registries and their credentials come from a server you declare or from your host's own tool files, which Sauron reads itself: it runs no package client ({{ <ref id="ADR-0025" /> }}). Each plugin is declared by name.
-{% </takeaways> %}
+{% </devlab.callout> %}
 
 ## What you need
 

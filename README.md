@@ -2,7 +2,7 @@
 
 Sauron is a CLI that tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary. The product specification is the documentation site, https://delfimarime.github.io/sauron, built from [docs/](docs/README.md). Until GitHub Pages is enabled for the repository that address serves nothing: read the pages with `make docs/serve`, or in their source, `docs/content/<path>.md`.
 
-What `run` binds today is on the site's [Status](https://delfimarime.github.io/sauron/project/status/#status) page, and the terms the documentation uses are in its [Concepts and glossary](https://delfimarime.github.io/sauron/concepts/#glossary).
+The terms the documentation uses are in its [Concepts](https://delfimarime.github.io/sauron/introduction/concepts/#glossary).
 
 The rules the code follows are in [CONSTITUTION.md](CONSTITUTION.md).
 

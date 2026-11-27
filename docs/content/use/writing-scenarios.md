@@ -12,11 +12,11 @@ level = "detail"
 
 A scenario is written in Gherkin, and every step is one sentence of a closed vocabulary: the sentences Sauron declares and those of the plugins you declare, with no step code of yours ({{ <ref id="ADR-0001" /> }}). A scenario never names its engine or its repository: the configuration owns where and how it runs ({{ <ref id="ADR-0003" /> }}). There is no `within`: a scenario asserts how long a workflow or a job may take with `should take at most`.
 
-{% <takeaways> %}
+{% <devlab.callout type="tip" title="Takeaways"> %}
 - Every step is a sentence that `sauron vocabulary` lists for your configuration; the sentence decides whether a value is quoted, and its placeholder's type decides which values it takes.
 - A value may hold a dynamic value, filled when the step runs. Three sentences need the repository's own CI as the engine.
 - A book is a directory of feature files, each with its own verdict. Scenarios in no group overlap up to the concurrency you configure; a scenario tagged `@sauron_group_<name>` runs one at a time with its group, in the order written.
-{% </takeaways> %}
+{% </devlab.callout> %}
 
 ## What you need
 

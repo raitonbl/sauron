@@ -12,11 +12,11 @@ level = "detail"
 
 Sauron starts a plugin as a separate process and talks to it over gRPC. With the SDK you never write this part: `Serve` does. This page tells you what happens, in what order, for a plugin written in Go or in any other language.
 
-{% <takeaways> %}
+{% <devlab.callout type="tip" title="Takeaways"> %}
 - A plugin's `Factory` returns its settings schema, and an empty schema takes no settings.
 - A host and a plugin of different protocol versions are refused at the handshake.
 - Sauron reads a plugin's sentences and settings schema first, with no settings; only a run configures it.
-{% </takeaways> %}
+{% </devlab.callout> %}
 
 ## What you need
 
@@ -101,11 +101,11 @@ Sauron serves the OTLP trace service on a broker and sends its ID in `Configure`
 
 A plugin logs with `extension.Logger`, and Sauron's logger writes the lines, so a line carrying a trace id lands in its scenario's `logs.jsonl`. Why a plugin gets none of Sauron's environment is in {{ <ref id="ADR-0015" /> }}.
 
-{% <deep title="For engineers: the contract"> %}
+{% <devlab.details summary="For engineers: the contract"> %}
 The SDK's `protocol` package holds the handshake, and its `api/` folder the contract, in [extension.proto](https://github.com/Delfimarime/sauron/blob/main/plugin-sdk/api/sauron/extension/v1/extension.proto). The contract's package is `sauron.extension.v1`.
 
 [extension.proto](https://github.com/Delfimarime/sauron/blob/main/plugin-sdk/api/sauron/extension/v1/extension.proto) holds every message and field.
-{% </deep> %}
+{% </devlab.details> %}
 
 ## Versioning and releases {#versioning-and-releases}
 
@@ -114,11 +114,9 @@ The plugin SDK has a version of its own, and a plugin chooses the version it bui
 - The SDK's version is the `version` in `plugin-sdk/package.json`.
 - A release is the Git tag `plugin-sdk/vX.Y.Z` of that version: Go finds a module in a subdirectory by tags prefixed with its path, so a plugin requires `github.com/delfimarime/sauron/plugin-sdk vX.Y.Z`.
 - A change of the protocol version (`protocol.Handshake`, version 5 today) is a new major version of the SDK; while the SDK is at 0.x, a new minor version. A plugin built with one SDK version speaks one protocol version.
-- No release workflow exists yet: tags are made by hand.
+- No release workflow exists: tags are made by hand.
 
 The SDK's version and the protocol's are not the same number. The protocol is at version 5, and its version is in the handshake: when Sauron and your plugin speak different versions, the handshake fails before Sauron reads a sentence, with an error such as `incompatible API version … Plugin version: 5, Client versions: [2]`. The protocol's versions so far, and what each changed, are under [Protocol](@/extend/plugin-contract.md#protocol).
-
-A release workflow is on the [Roadmap](@/project/roadmap.md).
 
 ## What you get
 

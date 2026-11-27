@@ -1,7 +1,8 @@
 +++
 title = "Use"
-weight = 6
+description = "How to run Sauron: a first run, writing scenarios, and the references of the language, the configuration, the commands, the report and telemetry."
+weight = 2
 sort_by = "weight"
-render = false
-redirect_to = "use/getting-started/"
+template = "docs.html"
+page_template = "doc-page.html"
 +++

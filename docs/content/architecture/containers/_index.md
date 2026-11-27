@@ -1,7 +1,7 @@
 +++
 title = "Containers"
+description = "The containers of Sauron: an overview of all of them, then the Sauron CLI and the Sauron plugin, each with its workflows."
 weight = 2
 sort_by = "weight"
-render = false
-redirect_to = "architecture/containers/overview/"
+template = "docs.html"
 +++

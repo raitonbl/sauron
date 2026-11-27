@@ -128,7 +128,7 @@ rules = ["cli/CONSTITUTION.md#layering-and-dependencies"]
 elements = ["cmp.int.toolkit", "cmp.run.config", "ctr.mavenregistry", "ctr.npmregistry", "ctr.containerregistry"]
 +++
 
-Each section below is one decision about how the Sauron CLI works inside: its status and date, its context, the decision, the alternatives considered and its consequences. The decisions that shape the system as a whole, its product contracts, the boundaries between its containers and its system-wide rules, are on [Decisions](@/decisions/system.md).
+Each section below is one decision about how the Sauron CLI works inside: its status and date, its context, the decision, the alternatives considered and its consequences. The decisions that shape the system as a whole, its product contracts, the boundaries between its containers and its system-wide rules, are on [Decisions](@/architecture/decisions/_index.md).
 
 ## Built-in capabilities {#adr-0006}
 
@@ -144,9 +144,9 @@ The configuration holds exactly one repository and any number of named engines, 
 
 GitLab, GitHub and Argo Workflows are compiled into the CLI and run in process. A Git host and an engine are separate contracts, and each scenario's driver pairs the two.
 
-{% <deep title="For engineers"> %}
+{% <devlab.details summary="For engineers"> %}
 The providers are built in as `builtin/gitlab`, `builtin/github` and `builtin/argo`. The contracts stay apart: `integration/service` exposes `Repository`, the one Git host, and `Engine`, what runs workflows, with `GitEngine` embedding `Engine` for the repository's own CI. Only `integration/builtin` combines them, in `builtin.Driver`.
-{% </deep> %}
+{% </devlab.details> %}
 
 The CLI CONSTITUTION states the rule under [Layering and dependencies](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#layering-and-dependencies) and the provider rules under [Providers](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#providers); the CLI README lists the contracts under [Contracts](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#contracts-internalintegrationservice).
 
@@ -181,9 +181,9 @@ A run discovers and parses feature files, plans suites and runs them on the scen
 
 The CLI is commands, use cases, a service layer and the integration, in that order. The service layer runs scenarios through one port that the integration implements.
 
-{% <deep title="For engineers"> %}
+{% <devlab.details summary="For engineers"> %}
 The CLI is layered: `internal/cmd`, the commands; `internal/usecase`, one use case per command behind the one contract `usecase.UseCase[R, O]`; `internal/service`, the service layer's contracts, implemented by `service/discovery` and `service/execution`; and `internal/integration`, the language and its binding. `internal/app` is the base graph, and only `internal/cmd` imports it. The service layer never imports the integration: the integration root implements the service layer's one port, `service.ScenarioInitializer`, with which the execution service binds every scenario's steps. A lint rule enforces the order.
-{% </deep> %}
+{% </devlab.details> %}
 
 The CLI README describes the layers under [Architecture](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#architecture), and the CLI CONSTITUTION lists the import rules under [Layering and dependencies](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#layering-and-dependencies).
 
@@ -215,9 +215,9 @@ A run plans its scenarios into suites: one per group, run one scenario at a time
 
 A run plans its scenarios into suites before any of them runs: one suite for the scenarios in no group, and one per group. A group's suite runs one scenario at a time, in the order written; the suite of the scenarios in no group runs them in parallel. Several suites run at once in one process.
 
-{% <deep title="For engineers"> %}
+{% <devlab.details summary="For engineers"> %}
 The {{ <ref id="cmp.run.execution" /> }} parses every feature file before anything runs, then plans the suites: one suite for the scenarios in no group, and one per group, each feature file holding only the suite's scenarios. Each suite runs on the scenario runner: a group's at concurrency 1, so its scenarios run in the order written; the suite of the scenarios in no group at max(N - G, 1), N being the run's permits and G the number of groups.
-{% </deep> %}
+{% </devlab.details> %}
 
 The CLI README states the outcome under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice), and Writing scenarios under [Units of test](@/use/writing-scenarios.md#units-of-test).
 
@@ -280,9 +280,9 @@ A run tells what happens as events to monitors, such as the progress table, the 
 
 The execution service tells what happens in a run as events to monitors. The progress table, the report directory and the run's result are each one of them.
 
-{% <deep title="For engineers"> %}
+{% <devlab.details summary="For engineers"> %}
 The {{ <ref id="cmp.run.execution" /> }} tells what happens as events to a `Monitor`, a contract of the {{ <ref id="cmp.run.service" /> }}: `RunStarted`, `ScenarioWaiting`, `ScenarioStarted`, `StepStarted`, `StepFinished`, `ScenarioFactsChanged`, `ScenarioFinished`, `RunDraining` and `RunFinished`. Each run notifies one monitor, which passes every event to the result collector, to the plan's monitor, which `run` sets to its progress table, and to the report writer, through two decorators: one delivers one event at a time, the other masks the secrets.
-{% </deep> %}
+{% </devlab.details> %}
 
 The CLI README states the outcome under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice), and the Commands reference under [Commands and flags](@/use/commands.md#commands-and-flags).
 
@@ -379,9 +379,9 @@ A run changes real repositories and starts workflow runs, and each scenario undo
 
 The first SIGINT drains a run, the second SIGINT or any SIGTERM cancels it, and the next SIGINT kills the process. Every scenario that ran still cleans up after a drain or a cancel.
 
-{% <deep title="For engineers"> %}
+{% <devlab.details summary="For engineers"> %}
 The {{ <ref id="cmp.run.main" /> }} builds the root context and turns SIGINT and SIGTERM into it: the first SIGINT closes a drain channel, the second SIGINT or any SIGTERM cancels the context, and the default handling is then restored, so a further SIGINT kills the process. The root command hands the drain to every run.
-{% </deep> %}
+{% </devlab.details> %}
 
 The Commands reference states the outcome under [Commands and flags](@/use/commands.md#commands-and-flags) (Signals), and the CLI README under [Entry point and wiring](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#entry-point-and-wiring). [Drain and cancel](@/architecture/containers/sauron-cli/drain-and-cancel.md) shows the states.
 
@@ -414,7 +414,7 @@ A scenario's steps download files, packages and CI artifacts, and later steps ch
 
 A scenario's files are real files in a folder of its own, and steps and plugins share each one by its name, as its path. Each folder has one owner, which makes and removes it: each run makes its own temporary folder; the suite runner makes one in it per feature file of a suite; the {{ <ref id="cmp.int.initializer" /> }} makes each scenario's folder in its feature file's, and removes it, with every file in it, after the scenario's cleanup, whatever its outcome. The scenario's State ({{ <ref id="cmp.int.runtime" /> }}) names the files in the folder.
 
-The [Glossary](@/concepts.md#glossary) defines the scenario file; the CLI README states the outcome under [Integration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#integration-internalintegration), and the CLI CONSTITUTION the owner rule under [Providers](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#providers).
+The [Glossary](@/introduction/concepts.md#glossary) defines the scenario file; the CLI README states the outcome under [Integration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#integration-internalintegration), and the CLI CONSTITUTION the owner rule under [Providers](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#providers).
 
 ### Alternatives considered
 
@@ -446,9 +446,9 @@ A scenario's steps change the repository and follow the engine: they push a bran
 
 A scenario's engine facts are reported as soon as a step changes them. Through the `FactsReporter` of the initializer port, the integration tells the execution service everything known so far while or after a step changed it; the run sends a `ScenarioFactsChanged` event, and the report writer rewrites that scenario's `overview.yaml`. It writes them again when the step ends.
 
-{% <deep title="For engineers"> %}
+{% <devlab.details summary="For engineers"> %}
 The integration binds a scenario's steps through the service layer's initializer port, which it implements; the execution service runs the scenarios and writes the report.
-{% </deep> %}
+{% </devlab.details> %}
 
 Report and telemetry states the outcome under [Report directory](@/use/report-and-telemetry.md#report-directory), and the CLI README the contract under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice).
 

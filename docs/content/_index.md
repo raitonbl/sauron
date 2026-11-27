@@ -1,21 +1,18 @@
 +++
 title = "Sauron"
 description = "Sauron is a CLI that tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary."
-template = "landing.html"
 sort_by = "weight"
+aliases = ["project/status/", "project/contributing/", "project/ci-pipeline/", "project/roadmap/"]
 
-[extra]
-kind = "narrative"
-audience = ["non-technical", "product-manager", "product-owner", "operator", "developer", "plugin-author", "security"]
-level = "reference"
+[extra.devlab.home]
+blocks = [
+  { type = "hero" },
+  { type = "features", items = [
+    { title = "Understand", description = "What Sauron is, its concepts, its features and its requirements.", path = "@/introduction/_index.md" },
+    { title = "Try", description = "From the built binary to a report: a first configuration, one feature file, one run.", path = "@/use/getting-started.md" },
+    { title = "Write scenarios", description = "The sentences a scenario may use, how a value is written, and how books and groups run.", path = "@/use/writing-scenarios.md" },
+    { title = "Extend", description = "Add sentences of your own with a plugin.", path = "@/extend/_index.md" },
+    { title = "Run safely", description = "The threats, the controls and the gaps that remain.", path = "@/security/_index.md" },
+  ] },
+]
 +++
-
-This is the documentation of Sauron: what it is, what it must do, what it offers, how it is built, how it is secured, and how to use and extend it.
-
-Three pages come before the sections of the sidebar:
-
-- [Story](@/story.md): the problem Sauron addresses, what it does, and one scenario followed through a run.
-- [Concepts and glossary](@/concepts.md): the eight concepts the other pages use, in one diagram, and the glossary of the terms Sauron uses.
-- [Who this is for](@/who-this-is-for.md): what each audience finds here and where it starts.
-
-Each page of the sidebar shows, under its title, the audiences it is written for.

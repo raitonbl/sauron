@@ -51,7 +51,7 @@ role = "Writes each line of a plugin's stderr as one entry of Sauron's logger, n
 source = "cli/README.md#plugins-internalintegrationplugin"
 +++
 
-Hosting plugins starts when a command's application starts and ends when it stops. It is the [Sauron CLI](@/architecture/containers/sauron-cli.md)'s side of the plugins: the registry that launches them, checks their settings and configures them, and the relay and logger that bring back their spans and log lines. A plugin has three stages at start. What a plugin traces and logs comes back through Sauron, masked and written like Sauron's own. The plugin's side of one call is [Serving a plugin call](@/architecture/containers/sauron-plugin/serving-a-plugin-call.md), and the plugin itself is described on [Sauron plugin](@/architecture/containers/sauron-plugin.md).
+Hosting plugins starts when a command's application starts and ends when it stops. It is the [Sauron CLI](@/architecture/containers/sauron-cli/_index.md)'s side of the plugins: the registry that launches them, checks their settings and configures them, and the relay and logger that bring back their spans and log lines. A plugin has three stages at start. What a plugin traces and logs comes back through Sauron, masked and written like Sauron's own. The plugin's side of one call is [Serving a plugin call](@/architecture/containers/sauron-plugin/serving-a-plugin-call.md), and the plugin itself is described on [Sauron plugin](@/architecture/containers/sauron-plugin/_index.md).
 
 {{ <ref id="cmp.int.catalog" /> }} and {{ <ref id="cmp.int.runtime" /> }} are in [Executing a step](@/architecture/containers/sauron-cli/executing-a-step.md), which calls a plugin's sentence; {{ <ref id="cmp.run.app" /> }}, {{ <ref id="cmp.run.config" /> }} and {{ <ref id="cmp.run.telemetry" /> }} are in [Running a book](@/architecture/containers/sauron-cli/running-a-book.md).
 
@@ -71,9 +71,9 @@ The {{ <ref id="cmp.int.catalog" /> }} reads the plugins' definitions from the {
 6. **The sentences.** {{ <ref id="cmp.int.catalog" /> }} reads them right after the registry's start, while the application is still starting, each declared against the run's types. This is a fourth way for the start to fail: a sentence whose custom type the configuration does not define, or whose type cannot be captured, fails it, naming the plugin and the sentence, and so does a sentence that two sources declare, naming both. The application's start is then undone, which closes every plugin.
 7. **Close.** When the application stops, every launched plugin is closed, configured or not.
 
-{% <deep title="For engineers: the types of the start"> %}
+{% <devlab.details summary="For engineers: the types of the start"> %}
 `vocabulary`'s graph has `plugin.WithoutSettings()`, which skips the settings stage and so the Configure stage; `run`'s has `plugin.WithConfigure()`, which adds the Configure stage. The handshake is `protocol.Handshake`; the client decodes the schema with `protocol.DecodeSchema` and each sentence with `expression.Parse`. The trace receiver is the OTLP `TraceService`, served on a broker ID sent in `ConfigureRequest.trace_broker_id` (0 when traces are off).
-{% </deep> %}
+{% </devlab.details> %}
 
 ## Settings and their variables
 

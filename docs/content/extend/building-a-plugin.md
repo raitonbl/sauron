@@ -14,11 +14,11 @@ A plugin is a binary you build with the plugin SDK. It adds sentences that check
 
 A plugin lets a scenario check something Sauron does not know about: an external system that a CI workflow acted on. You write the plugin in Go with the plugin SDK, the operator declares the binary in the configuration, and the sentences it adds join Sauron's language. {{ <ref id="FEAT-05" /> }} shows what the operator sees.
 
-{% <takeaways> %}
+{% <devlab.callout type="tip" title="Takeaways"> %}
 - A plugin is a separate binary that adds sentences; it checks and does not act.
 - Sauron reads its sentences and the schema of its settings first, and configures it only to run scenarios.
 - Everything a plugin knows about a scenario arrives in the call, and it changes the scenario only through its response.
-{% </takeaways> %}
+{% </devlab.callout> %}
 
 ## What you need
 
@@ -251,6 +251,6 @@ A scenario then writes `Then the service is deployed to staging`. {{ <ref id="AD
 
 ## What you get
 
-A binary that you build once, and that an operator declares under `plugins`. Its sentences are in `sauron vocabulary`, and a scenario uses them like any other. [Sauron plugin](@/architecture/containers/sauron-plugin.md) shows the plugin in the architecture, and [Serving a plugin call](@/architecture/containers/sauron-plugin/serving-a-plugin-call.md) follows one operation from the matching step to the applied response.
+A binary that you build once, and that an operator declares under `plugins`. Its sentences are in `sauron vocabulary`, and a scenario uses them like any other. [Sauron plugin](@/architecture/containers/sauron-plugin/_index.md) shows the plugin in the architecture, and [Serving a plugin call](@/architecture/containers/sauron-plugin/serving-a-plugin-call.md) follows one operation from the matching step to the applied response.
 
 The schema of a plugin's settings, the protocol call by call and how the SDK is versioned are on [The plugin contract](@/extend/plugin-contract.md).

@@ -10,11 +10,11 @@ audience = ["operator"]
 level = "detail"
 +++
 
-{% <takeaways> %}
+{% <devlab.callout type="tip" title="Takeaways"> %}
 - Four things make a run: the binary, a configuration file, a feature file and the repository's token.
 - `sauron validate` checks the feature file first, with no token and no call to the Git host.
 - `sauron run` gives the feature file one verdict and leaves its evidence in the report directory.
-{% </takeaways> %}
+{% </devlab.callout> %}
 
 ## What you need
 

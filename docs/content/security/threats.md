@@ -129,7 +129,7 @@ A secret in a URL, a feature file or a committed configuration is printed, recor
 
 {{ <ref id="CTL-002" /> }} refuses each of them where it is written:
 
-- Loading the configuration fails on a `repository.url` that holds a user or a password ({{ <ref id="NFR-SEC-002.1" /> }}), and on an engine's URL that holds one; the message does not quote the URL, since nothing masks it yet. A proxy URL or a server URL with credentials fails the load too, pointing at `username` and `password` or at the server's `security`.
+- Loading the configuration fails on a `repository.url` that holds a user or a password ({{ <ref id="NFR-SEC-002.1" /> }}), and on an engine's URL that holds one; the message does not quote the URL, since nothing masks it. A proxy URL or a server URL with credentials fails the load too, pointing at `username` and `password` or at the server's `security`.
 - A download step fails on a `Proxy-Authorization` header, saying that credentials go in `http.servers` ({{ <ref id="NFR-SEC-002.2" /> }}), and so does one with an `Authorization` or `Cookie` header, the header the matched server's security sets, or a URL with `user:pass@`.
 - `sauron run` and `sauron validate` fail to start on a sensitive setting found in the configuration, naming the variable to set instead, `SAURON_PLUGIN_<NAME>_<PATH>`, and never its value ({{ <ref id="NFR-SEC-002.3" /> }}).
 

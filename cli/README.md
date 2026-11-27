@@ -1,6 +1,6 @@
 # Sauron CLI
 
-The `sauron` binary (`github.com/delfimarime/sauron/cli`). What Sauron is and the other modules are in the root [README](../README.md), and the glossary is on the documentation site, under [Concepts and glossary](https://delfimarime.github.io/sauron/concepts/#glossary); the rules this module follows are in [CONSTITUTION.md](CONSTITUTION.md), on top of the root [CONSTITUTION](../CONSTITUTION.md).
+The `sauron` binary (`github.com/delfimarime/sauron/cli`). What Sauron is and the other modules are in the root [README](../README.md), and the glossary is on the documentation site, under [Concepts](https://delfimarime.github.io/sauron/introduction/concepts/#glossary); the rules this module follows are in [CONSTITUTION.md](CONSTITUTION.md), on top of the root [CONSTITUTION](../CONSTITUTION.md).
 
 ## Layout
 

@@ -1,6 +1,6 @@
 {#- The link shows a name, never the ID. The name is read from the file that holds the ID, as plain text (a
-    content component cannot call get_page): a record's heading, the line "## <title> {#<id in lower case>}"; a
-    feature's title; for a criterion, its requirement's heading and its number, once a line "id = <the
+    content component cannot call get_page): a record's heading, the line "## <title> {#<id in lower case>}" (a
+    feature is a record); for a criterion, its requirement's heading and its number, once a line "id = <the
     criterion's ID>" is found; for an element, the name of the [[extra.elements]] table whose id is the given one,
     wherever the name sits in that table. A record links its anchor; a criterion its anchor; an element with a
     page that page (a section of it when the page ends in "#<anchor>"), any other element its row on the defining
@@ -11,7 +11,6 @@
 {%- set want = "record" -%}
 {%- set anchor = id | lower -%}
 {%- if id is starting_with(pat="ctx.") or id is starting_with(pat="ctr.") or id is starting_with(pat="cmp.") %}{% set want = "name" %}{% set anchor = id -%}
-{%- elif id is starting_with(pat="FEAT-") %}{% set want = "title" %}{% set anchor = "" -%}
 {%- elif "." in id %}{% set want = "criterion" %}{% set anchor = id %}{% endif -%}
 {%- set heading = "{#" ~ (id | split(pat=".") | first | lower) ~ "}" -%}
 {%- set_global label = "" -%}
@@ -35,9 +34,7 @@
 {%- set parts = line | split(pat="=") -%}
 {%- set key = parts | first | trim -%}
 {%- set value = parts[1:] | join(sep="=") | trim | replace(from='\\"', to="%Q%") | trim_start(pat='"') | trim_end(pat='"') | replace(from="%Q%", to='"') -%}
-{%- if want == "title" -%}
-{%- if key == "title" %}{% set_global label = value %}{% break %}{% endif -%}
-{%- elif key is starting_with(pat="[") or key == "+++" -%}
+{%- if key is starting_with(pat="[") or key == "+++" -%}
 {#- a table or the front matter ends: the element is found once its table had both lines -#}
 {%- if matched and name %}{% set_global label = name %}{% set_global target = own %}{% break %}{% endif -%}
 {%- set_global matched = false -%}

@@ -1,6 +1,6 @@
 # Sauron plugin SDK
 
-`github.com/delfimarime/sauron/plugin-sdk` is what a plugin author imports to write an extension, and what Sauron and a plugin agree on. What Sauron is and the other modules are in the root [README](../README.md), and the glossary is on the documentation site, under [Concepts and glossary](https://delfimarime.github.io/sauron/concepts/#glossary); the rules this module follows are in [CONSTITUTION.md](CONSTITUTION.md), on top of the root [CONSTITUTION](../CONSTITUTION.md).
+`github.com/delfimarime/sauron/plugin-sdk` is what a plugin author imports to write an extension, and what Sauron and a plugin agree on. What Sauron is and the other modules are in the root [README](../README.md), and the glossary is on the documentation site, under [Concepts](https://delfimarime.github.io/sauron/introduction/concepts/#glossary); the rules this module follows are in [CONSTITUTION.md](CONSTITUTION.md), on top of the root [CONSTITUTION](../CONSTITUTION.md).
 
 An external extension is configured the way Terraform configures a provider. The plugin's side is this module; Sauron's side is `cli/internal/integration/plugin` ([cli/README.md](../cli/README.md#plugins-internalintegrationplugin)), and how a user declares a plugin is in its [configuration](https://delfimarime.github.io/sauron/use/configuration/#configuration) (`plugins`).
 

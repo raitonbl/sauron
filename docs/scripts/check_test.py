@@ -39,8 +39,20 @@ def record(kind: str, extra: str, top: str = "", body: str = PROSE) -> str:
     return page(f'kind = "{kind}"\naudience = ["developer"]\nlevel = "detail"\n{extra}', top, body)
 
 
-def section(title: str, first_page: str) -> str:
-    return f'+++\ntitle = "{title}"\nweight = 1\nsort_by = "weight"\nrender = false\nredirect_to = "{first_page}"\n+++\n'
+CARD_LEAD = "A description of the section long enough for its card."
+SECTION_TOP = 'sort_by = "weight"\ntemplate = "docs.html"'
+
+
+def card(title: str, root: bool = True) -> str:
+    """A card section _index.md: exactly its keys, no body; a collection root also names the page template."""
+    page_template = 'page_template = "doc-page.html"\n' if root else ""
+    return f'+++\ntitle = "{title}"\ndescription = "{CARD_LEAD}"\nweight = 1\nsort_by = "weight"\ntemplate = "docs.html"\n{page_template}+++\n'
+
+
+ROOT = (
+    '+++\ntitle = "Sauron"\n' + LEAD + '\nsort_by = "weight"\n\n[extra.devlab.home]\nblocks = [\n  { type = "hero" },\n'
+    '  { type = "features", items = [\n    { title = "Use", description = "Run it.", path = "@/use/commands.md" },\n  ] },\n]\n+++\n'
+)
 
 
 def record_section(record_id: str, title: str = "A record", lead: str = RECORD_LEAD, text: str = PROSE) -> str:
@@ -49,21 +61,24 @@ def record_section(record_id: str, title: str = "A record", lead: str = RECORD_L
 
 
 ADR_TEXT = "".join(f"### {h}\n\n{PROSE}\n" for h in check.ADR_HEADINGS)
-TAKEAWAYS = "{% <takeaways> %}\n- one point\n{% </takeaways> %}\n"
+TAKEAWAYS_OPEN = '{% <devlab.callout type="tip" title="Takeaways"> %}'
+NOTE_OPEN = '{% <devlab.callout type="info" title="Note"> %}'
+TAKEAWAYS = f"{TAKEAWAYS_OPEN}\n- one point\n{{% </devlab.callout> %}}\n"
 ELEMENTS = (
     '[[extra.elements]]\nid = "ctx.operator"\nname = "Operator"\ntype = "Person"\nrole = "Runs scenarios"\n'
     '[[extra.elements]]\nid = "ctx.sauron"\nname = "Sauron"\ntype = "System"\nrole = "Tests"\n'
     'details = "Go, one binary."\nsource = "README.md#some-heading"\n'
 )
 CLI_WORKFLOWS = "content/architecture/containers/sauron-cli"
-FUNCTIONAL = "content/requirements/functional.md"
-QUALITY_ATTRIBUTES = "content/requirements/quality-attributes.md"
-CONSTRAINTS = "content/requirements/constraints.md"
+REQUIREMENTS = "content/introduction/requirements"
+FUNCTIONAL = f"{REQUIREMENTS}/functional.md"
+QUALITY_ATTRIBUTES = f"{REQUIREMENTS}/quality-attributes.md"
+CONSTRAINTS = f"{REQUIREMENTS}/constraints.md"
 THREATS = "content/security/threats.md"
 CONTROLS = "content/security/controls.md"
-SYSTEM_DECISIONS = "content/decisions/system.md"
+SYSTEM_DECISIONS = "content/architecture/decisions/_index.md"
 DESIGN_DECISIONS = f"{CLI_WORKFLOWS}/design-decisions.md"
-FEATURE = "content/features/feat-01.md"
+FEATURE = "content/introduction/features.md"
 VIEW = "content/architecture/context.md"
 
 
@@ -122,47 +137,67 @@ CONTROL = (
 ALL_REQUIREMENTS = '["REQ-F-001", "NFR-SEC-001", "NFR-PRT-001"]'
 
 
-def feature_page(extra: str = "", requirements: str = ALL_REQUIREMENTS, elements: str = '["ctx.operator"]') -> str:
+def feature_record(fid: str = "FEAT-01") -> str:
+    return (
+        f'[[extra.records]]\nid = "{fid}"\nacceptance = ["REQ-F-001.1", "NFR-SEC-001.1"]\n'
+        f'requirements = {ALL_REQUIREMENTS}\nelements = ["ctx.operator"]\n'
+    )
+
+
+FEATURE_TEXT = PROSE + TAKEAWAYS + 'See {{ <ref id="ADR-0001" /> }} and {{ <ref id="ctx.sauron" /> }}.\n'
+
+
+def feature_page(*features: str, top: str = "") -> str:
+    """The Features page: one record, one `## <title> {#feat-nn}` section with a takeaways callout, per feature."""
+    features = features or ("FEAT-01",)
     return record(
         "feature",
-        f'id = "FEAT-01"\nacceptance = ["REQ-F-001.1", "NFR-SEC-001.1"]\nrequirements = {requirements}\nelements = {elements}\n{extra}',
-        top='slug = "run"',
-        body=PROSE + TAKEAWAYS + 'See {{ <ref id="ADR-0001" /> }} and {{ <ref id="ctx.sauron" /> }}.\n',
+        "".join(feature_record(f) for f in features),
+        top=top,
+        body=PROSE + "".join(record_section(f, text=FEATURE_TEXT) for f in features),
     )
 
 
 # A tree that passes every rule, including R4 of --complete.
+COLLECTIONS = ("introduction", "use", "architecture", "security")
+NAVIGATION = ", ".join(f'{{ collection = "{c}" }}' for c in COLLECTIONS)
+CONFIG = (
+    f'base_url = "{SITE}"\n[extra]\ngithub = "https://github.com/Delfimarime/sauron"\n'
+    '[extra.devlab.footer]\nnote = "Sauron 0.0.1"\n'
+    f'[extra.devlab.navigation]\nlinks = [{{ name = "Home", path = "/" }}, {NAVIGATION}]\n'
+    + "".join(f'[extra.devlab.collections.{c}]\nsection = "{c}/_index.md"\n' for c in COLLECTIONS)
+)
+EMPTY_NAVIGATION = '[extra.devlab.navigation]\nlinks = [{ name = "Home", path = "/" }]\n'
 VALID = {
-    "config.toml": f'base_url = "{SITE}"\n[extra]\ngithub = "https://github.com/Delfimarime/sauron"\nproduct_version = "0.0.1"\n',
+    "config.toml": CONFIG,
     "../cli/package.json": '{\n  "name": "sauron",\n  "version": "0.0.1"\n}\n',
     "../README.md": "# Title\n\n## Some heading\n\n```\n# not a heading\n```\n\n## Some heading\n\n"
-    f"The [functional requirements]({SITE}/requirements/functional/#req-f-001) are on the site.\n",
-    "content/_index.md": '+++\ntitle = "Sauron"\n' + LEAD + '\ntemplate = "landing.html"\n[extra]\nkind = "narrative"\n'
-    'audience = ["developer"]\nlevel = "reference"\n+++\n' + PROSE,
-    "content/story.md": narrative("detail", PROSE + TAKEAWAYS),
-    "content/requirements/_index.md": section("Requirements", "requirements/catalogue/"),
-    "content/requirements/catalogue.md": narrative(extra='listing = "requirements"'),
+    f"The [functional requirements]({SITE}/introduction/requirements/functional/#req-f-001) are on the site.\n",
+    "content/_index.md": ROOT,
+    "content/introduction/_index.md": card("Introduction"),
+    "content/introduction/overview.md": narrative("detail", PROSE + TAKEAWAYS),
+    FEATURE: feature_page(),
+    f"{REQUIREMENTS}/_index.md": narrative(extra='listing = "requirements"', top=SECTION_TOP),
     FUNCTIONAL: requirement_page("REQ-F-001", "report", 1, 2, priority="must", top='aliases = ["requirements/functional/req-f-001/"]'),
     QUALITY_ATTRIBUTES: requirement_page("NFR-SEC-001", "secrets", 1),
     CONSTRAINTS: requirement_page("NFR-PRT-001", "platforms", 1),
-    "content/use/_index.md": section("Use", "use/commands/"),
+    "content/use/_index.md": card("Use"),
     "content/use/commands.md": narrative(body=PROSE + "[A page](../../diagrams/c1-context.svg).\n"),
     "static/diagrams/c1-context.svg": "<svg/>\n",
-    "content/features/_index.md": section("Features", "features/run/"),
-    FEATURE: feature_page(),
-    "content/decisions/_index.md": section("Decisions", "decisions/system/"),
-    SYSTEM_DECISIONS: adr_page("ADR-0001"),
+    "content/architecture/_index.md": card("Architecture"),
+    "content/architecture/containers/_index.md": card("Containers", root=False),
+    SYSTEM_DECISIONS: adr_page("ADR-0001", top=SECTION_TOP),
+    f"{CLI_WORKFLOWS}/_index.md": record("view", 'view = "c2"\ndiagram = "c1-context"', top=SECTION_TOP),
     DESIGN_DECISIONS: adr_page("ADR-0002", elements='["cmp.run.pipeline"]'),
     f"{CLI_WORKFLOWS}/running-a-book.md": record(
         "view",
         'view = "c3"\ndiagram = "c1-context"\n[[extra.elements]]\nid = "cmp.run.pipeline"\nname = "Pipeline"\n'
         'type = "Component"\nrole = "Runs"\n',
     ),
-    "content/security/_index.md": section("Security", "security/threat-model/"),
+    "content/security/_index.md": card("Security"),
     "content/security/known-gaps.md": narrative(body=PROSE + "Known: THR-002 is not mitigated.\n"),
     THREATS: threat_page(),
     CONTROLS: record("control", CONTROL, body=PROSE + record_section("CTL-001")),
-    "content/architecture/_index.md": section("Architecture", "architecture/context/"),
     VIEW: record(
         "view",
         'view = "c1"\ndiagram = "c1-context"\n' + ELEMENTS,
@@ -250,43 +285,52 @@ class TestRules(unittest.TestCase):
         for rel in list(VALID):
             if rel != "config.toml":
                 self.tree.remove(rel)
+        self.tree.write("config.toml", CONFIG[: CONFIG.index("[extra.devlab.navigation]")] + EMPTY_NAVIGATION)
         self.assertEqual(self.run_rules(), [])
 
     def test_r1(self):
-        catalogue = "content/requirements/catalogue.md"
+        catalogue = f"{REQUIREMENTS}/_index.md"
         control_record = 'id = "CTL-001"\nstatus = "implemented"'
         self.assertCases("R1", [
             ("no front matter", FEATURE, None, "no front matter", None),
-            ("unknown top-level key", FEATURE, "slug = ", "unknown front matter key 'colour'", 'colour = "red"\nslug = '),
-            ("unknown extra key", FEATURE, 'id = "FEAT-01"', "unknown extra key 'colour'", 'id = "FEAT-01"\ncolour = "red"'),
-            ("missing required key", FEATURE, 'id = "FEAT-01"\n', "extra.id is required", ""),
+            ("unknown top-level key", FEATURE, "weight = 1", "unknown front matter key 'colour'", 'colour = "red"\nweight = 1'),
+            ("unknown extra key", FEATURE, 'level = "detail"', "unknown extra key 'colour'", 'level = "detail"\ncolour = "red"'),
+            ("unknown key of a feature record", FEATURE, 'id = "FEAT-01"', "record FEAT-01: unknown key 'colour' for kind feature", 'id = "FEAT-01"\ncolour = "red"'),
+            ("a feature record without an id", FEATURE, 'id = "FEAT-01"\n', "record #1: 'id' is required for kind feature", ""),
             ("bad audience", FEATURE, '["developer"]', "audience must be a list of", '["developer", "boss"]'),
             ("an audience Sauron does not have", FEATURE, '["developer"]', "audience must be a list of", '["scenario-author"]'),
             ("bad level", FEATURE, 'level = "detail"', "level must be one of", 'level = "deep"'),
             ("bad kind", FEATURE, 'kind = "feature"', "kind must be one of", 'kind = "page"'),
             ("the decision kind is gone", FEATURE, 'kind = "feature"', "kind must be one of", 'kind = "decision"'),
             ("short lead", FEATURE, LEAD, "description (the lead) must be 20 to 240", 'description = "Too short"'),
-            ("feature without slug", FEATURE, 'slug = "run"\n', "slug is required for a feature", ""),
-            ("a slug on a record page", FUNCTIONAL, "weight = 1", "slug is only allowed on a feature", 'weight = 1\nslug = "x"'),
+            ("a page with an empty title", FEATURE, 'title = "A title"', "title must be a non-empty string", 'title = ""'),
+            ("a page weight that is not an integer", FEATURE, "weight = 1", "weight must be an integer", 'weight = "1"'),
+            ("a page without [extra]", "content/use/commands.md", '[extra]\nkind = "narrative"\naudience = ["developer"]\nlevel = "reference"\n', "[extra] table is required", ""),
+            ("a section template that is empty", SYSTEM_DECISIONS, 'template = "docs.html"', "template must be a non-empty string", 'template = ""'),
+            ("a section page_template that is no string", SYSTEM_DECISIONS, 'template = "docs.html"', "page_template must be a non-empty string", 'template = "docs.html"\npage_template = 3'),
+            ("a slug is gone", FEATURE, "weight = 1", "unknown front matter key 'slug'", 'weight = 1\nslug = "x"'),
             ("page without weight", FEATURE, "weight = 1", "weight is required", ""),
             ("sort_by on a page", FEATURE, "weight = 1", "only allowed in a section _index.md", 'weight = 1\nsort_by = "weight"'),
             ("draft that is not a flag", FEATURE, "weight = 1", "draft must be true or false", 'weight = 1\ndraft = "yes"'),
-            ("render on a page", FEATURE, "weight = 1", "render is only allowed in a section _index.md", "weight = 1\nrender = false"),
-            ("redirect_to on a page", FEATURE, "weight = 1", "redirect_to is only allowed in a section _index.md", 'weight = 1\nredirect_to = "x/"'),
+            ("page_template on a page", FEATURE, "weight = 1", "page_template is only allowed in a section _index.md", 'weight = 1\npage_template = "doc-page.html"'),
+            ("render is gone", FEATURE, "weight = 1", "unknown front matter key 'render'", "weight = 1\nrender = false"),
+            ("redirect_to is gone", FEATURE, "weight = 1", "unknown front matter key 'redirect_to'", 'weight = 1\nredirect_to = "x/"'),
             ("an unlisted listing", catalogue, 'listing = "requirements"', "listing must be one of", 'listing = "tests"'),
             ("listing on a feature", FEATURE, 'level = "detail"', "unknown extra key 'listing'", 'level = "detail"\nlisting = "requirements"'),
-            # links are keys of a feature or of a record, never taxonomies
+            # links are keys of a record, never taxonomies
             ("taxonomies on a feature", FEATURE, "[extra]", "[taxonomies] is refused", '[taxonomies]\nelements = ["ctx.sauron"]\n[extra]'),
             ("taxonomies on a record page", FUNCTIONAL, "[extra]", "[taxonomies] is refused", '[taxonomies]\nelements = ["ctx.sauron"]\n[extra]'),
             ("taxonomies on a narrative", catalogue, "[extra]", "[taxonomies] is refused", "[taxonomies]\n[extra]"),
-            ("feature without requirements", FEATURE, f"requirements = {ALL_REQUIREMENTS}\n", "extra.requirements is required for kind feature", ""),
-            ("feature with an empty requirements list", FEATURE, f"requirements = {ALL_REQUIREMENTS}", "extra.requirements needs 1+ IDs", "requirements = []"),
-            ("feature whose requirements are not a list", FEATURE, f"requirements = {ALL_REQUIREMENTS}", "extra.requirements must be a list of IDs", 'requirements = "REQ-F-001"'),
-            ("feature without elements", FEATURE, 'elements = ["ctx.operator"]\n', "extra.elements is required for kind feature", ""),
-            ("feature with an empty elements list", FEATURE, 'elements = ["ctx.operator"]', "extra.elements needs 1+ IDs", "elements = []"),
-            ("a feature accepts a list", FEATURE, 'acceptance = ["REQ-F-001.1", "NFR-SEC-001.1"]', "extra.acceptance must be a list of criterion IDs", 'acceptance = "REQ-F-001.1"'),
-            ("a feature accepts strings", FEATURE, 'acceptance = ["REQ-F-001.1", "NFR-SEC-001.1"]', "extra.acceptance must be a list of criterion IDs", "acceptance = [1]"),
-            ("a feature holds no records", FEATURE, 'id = "FEAT-01"', "unknown extra key 'records' for kind feature", 'id = "FEAT-01"\n' + requirement_record("REQ-F-009", "x", 1) + "[extra.x]\n"),
+            ("feature without requirements", FEATURE, f"requirements = {ALL_REQUIREMENTS}\n", "record FEAT-01: 'requirements' is required for kind feature", ""),
+            ("feature with an empty requirements list", FEATURE, f"requirements = {ALL_REQUIREMENTS}", "record FEAT-01: 'requirements' needs 1+ IDs", "requirements = []"),
+            ("feature whose requirements are not a list", FEATURE, f"requirements = {ALL_REQUIREMENTS}", "record FEAT-01: 'requirements' must be a list of IDs", 'requirements = "REQ-F-001"'),
+            ("feature without elements", FEATURE, 'elements = ["ctx.operator"]\n', "record FEAT-01: 'elements' is required for kind feature", ""),
+            ("feature with an empty elements list", FEATURE, 'elements = ["ctx.operator"]', "record FEAT-01: 'elements' needs 1+ IDs", "elements = []"),
+            ("a feature accepts a list", FEATURE, 'acceptance = ["REQ-F-001.1", "NFR-SEC-001.1"]', "record FEAT-01: 'acceptance' must be a list of criterion IDs", 'acceptance = "REQ-F-001.1"'),
+            ("a feature accepts strings", FEATURE, 'acceptance = ["REQ-F-001.1", "NFR-SEC-001.1"]', "record FEAT-01: 'acceptance' must be a list of criterion IDs", "acceptance = [1]"),
+            ("a feature record with a key it has not", FEATURE, 'elements = ["ctx.operator"]', "record FEAT-01: unknown key 'threats' for kind feature", 'elements = ["ctx.operator"]\nthreats = ["THR-001"]'),
+            ("a feature page without records", FEATURE, feature_record(), "extra.records needs 1+ [[extra.records]] tables for kind feature", ""),
+            ("a feature page with an id of its own", FEATURE, 'kind = "feature"', "unknown extra key 'id' for kind feature", 'kind = "feature"\nid = "FEAT-09"'),
             # a record page holds [[extra.records]]
             ("a record page without records", FUNCTIONAL, requirement_record("REQ-F-001", "report", 1, 2, priority="must"), "extra.records needs 1+ [[extra.records]] tables for kind requirement", ""),
             ("a record page with an id of its own", FUNCTIONAL, 'kind = "requirement"', "unknown extra key 'id' for kind requirement", 'kind = "requirement"\nid = "REQ-F-009"'),
@@ -315,9 +359,14 @@ class TestRules(unittest.TestCase):
             ("aliases that are not a list", FUNCTIONAL, 'aliases = ["requirements/functional/req-f-001/"]', "aliases must be a list of paths", 'aliases = "requirements/functional/req-f-001/"'),
             ("an alias without a trailing slash", FUNCTIONAL, 'aliases = ["requirements/functional/req-f-001/"]', "must end in / and not start with /", 'aliases = ["requirements/functional/req-f-001"]'),
             ("an alias with a leading slash", FUNCTIONAL, 'aliases = ["requirements/functional/req-f-001/"]', "must end in / and not start with /", 'aliases = ["/requirements/functional/req-f-001/"]'),
-            ("an alias that is a page's URL", FUNCTIONAL, 'aliases = ["requirements/functional/req-f-001/"]', "is the URL of the page content/story.md", 'aliases = ["story/"]'),
-            ("aliases are not an extra key", FEATURE, 'id = "FEAT-01"', "unknown extra key 'aliases' for kind feature", 'id = "FEAT-01"\naliases = ["x/"]'),
+            ("an alias that is a page's URL", FUNCTIONAL, 'aliases = ["requirements/functional/req-f-001/"]', "is the URL of the page content/introduction/overview.md", 'aliases = ["introduction/overview/"]'),
+            ("an alias that is a section's URL", FUNCTIONAL, 'aliases = ["requirements/functional/req-f-001/"]', "is the URL of the page content/introduction/requirements/_index.md", 'aliases = ["introduction/requirements/"]'),
+            ("aliases are not an extra key", FEATURE, 'level = "detail"', "unknown extra key 'aliases' for kind feature", 'level = "detail"\naliases = ["x/"]'),
             # views and their elements
+            ("view without its view", VIEW, 'view = "c1"\n', "extra.view is required for kind view", ""),
+            ("view with a view it has not", VIEW, 'view = "c1"', "extra.view must be one of", 'view = "c9"'),
+            ("view without its diagram", VIEW, 'diagram = "c1-context"\n', "extra.diagram is required for kind view", ""),
+            ("view whose diagram is empty", VIEW, 'diagram = "c1-context"', "extra.diagram must be a non-empty string", 'diagram = ""'),
             ("view without elements", VIEW, ELEMENTS, "defines its elements", ""),
             ("element missing a key", VIEW, 'name = "Operator"\n', "element ctx.operator: 'name' must be a non-empty string", ""),
             ("element unknown key", VIEW, 'type = "Person"', "element ctx.operator: unknown key 'colour'", 'type = "Person"\ncolour = "red"'),
@@ -326,20 +375,26 @@ class TestRules(unittest.TestCase):
             ("element keeps technology", VIEW, 'type = "Person"', "element ctx.operator: 'technology' is refused", 'type = "Person"\ntechnology = "Go"'),
             ("element details that is not a string", VIEW, 'details = "Go, one binary."', "element ctx.sauron: 'details' must be a string", "details = 3"),
             ("element page that does not exist", VIEW, 'details = "Go, one binary."', "element ctx.sauron: page architecture/nowhere.md is not a page under content/", 'details = "Go, one binary."\npage = "architecture/nowhere.md"'),
-            ("element page with an anchor that does not exist", VIEW, 'details = "Go, one binary."', "element ctx.sauron: page story.md has no heading id, record, criterion or element ID nowhere", 'details = "Go, one binary."\npage = "story.md#nowhere"'),
+            ("element page with an anchor that does not exist", VIEW, 'details = "Go, one binary."', "element ctx.sauron: page introduction/overview.md has no heading id, record, criterion or element ID nowhere", 'details = "Go, one binary."\npage = "introduction/overview.md#nowhere"'),
+            ("element page that is a card section", VIEW, 'details = "Go, one binary."', "element ctx.sauron: page use/_index.md is not a page under content/", 'details = "Go, one binary."\npage = "use/_index.md"'),
         ])
         self.assertPasses("R1", "draft = false is a flag", FEATURE, "weight = 1", "weight = 1\ndraft = false")
         self.assertPasses("R1", "the threats listing is known", catalogue, 'listing = "requirements"', 'listing = "threats"')
         self.assertPasses("R1", "optional ratings are known", THREATS, 'status = "accepted-gap"', 'status = "accepted-gap"\nlikelihood = "high"\nimpact = "low"')
         with self.subTest("a view that is no element page may define none"):
             self.setUp()
-            self.tree.write("content/architecture/containers/sauron-cli.md", record("view", 'view = "c2"\ndiagram = "c1-context"'))
             self.assertEqual(self.run_rules(["R1"]), [])
-        with self.subTest("an element names a page of the site with or without an anchor"):
+        with self.subTest("an element names a page of the site, a section with a body included, with or without an anchor"):
             self.setUp()
-            self.tree.write("content/architecture/containers/sauron-cli.md", record("view", 'view = "c2"\ndiagram = "c1-context"'))
             self.tree.write("content/use/guide.md", narrative(body=PROSE + "## The guide {#the-guide}\n\nText.\n"))
-            for page_ref in ("architecture/containers/sauron-cli.md", "use/guide.md#the-guide", "requirements/functional.md#req-f-001", "requirements/functional.md#REQ-F-001.2"):
+            for page_ref in (
+                "architecture/containers/sauron-cli/_index.md",
+                "architecture/decisions/_index.md#adr-0001",
+                "use/guide.md#the-guide",
+                "introduction/requirements/functional.md#req-f-001",
+                "introduction/requirements/functional.md#REQ-F-001.2",
+                "introduction/features.md#feat-01",
+            ):
                 self.tree.replace(VIEW, 'details = "Go, one binary."', f'details = "Go, one binary."\npage = "{page_ref}"')
                 self.assertEqual(self.run_rules(["R1"]), [], page_ref)
                 self.tree.replace(VIEW, f'\npage = "{page_ref}"', "")
@@ -351,7 +406,39 @@ class TestRules(unittest.TestCase):
             self.setUp()
             self.tree.replace(FEATURE, "weight = 1", 'weight = 1\naliases = ["requirements/functional/req-f-001/"]')
             self.assertFires("R1", FUNCTIONAL, f"alias requirements/functional/req-f-001/ is also claimed by {FEATURE}")
-        with self.subTest("a section _index.md needs no [extra]"):
+        with self.subTest("a card section _index.md needs no [extra]"):
+            self.setUp()
+            self.assertEqual(self.run_rules(["R1"]), [])
+        with self.subTest("a section with a body is checked as a page of its kind"):
+            self.setUp()
+            self.tree.replace(f"{REQUIREMENTS}/_index.md", 'kind = "narrative"', 'kind = "page"')
+            self.assertFires("R1", f"{REQUIREMENTS}/_index.md", "kind must be one of")
+            self.setUp()
+            self.tree.replace(SYSTEM_DECISIONS, 'status = "accepted"', 'status = "accepted"\ncolour = "red"')
+            self.assertFires("R1", SYSTEM_DECISIONS, "record ADR-0001: unknown key 'colour' for kind adr")
+        with self.subTest("a section with a body keeps its section keys"):
+            self.setUp()
+            self.assertEqual(self.run_rules(["R1"]), [])
+            self.tree.replace(SYSTEM_DECISIONS, 'sort_by = "weight"', 'sort_by = "title"')
+            self.assertFires("R1", SYSTEM_DECISIONS, 'sort_by must be "weight"')
+        with self.subTest("a card section has a title and an integer weight"):
+            self.setUp()
+            self.tree.replace("content/use/_index.md", 'title = "Use"', 'title = ""')
+            self.assertFires("R1", "content/use/_index.md", "title must be a non-empty string")
+            self.setUp()
+            self.tree.replace("content/use/_index.md", "weight = 1", 'weight = "1"')
+            self.assertFires("R1", "content/use/_index.md", "weight must be an integer")
+        for name, old, new, fragment in (
+            ("a short description", LEAD, 'description = "Too short"', "description (the lead) must be 20 to 240"),
+            ("no title", 'title = "Sauron"', 'title = ""', "title must be a non-empty string"),
+            ("a sort_by other than weight", 'sort_by = "weight"', 'sort_by = "title"', 'sort_by must be "weight"'),
+            ("an alias without a slash", LEAD, LEAD + '\naliases = ["old/page"]', "must end in / and not start with /"),
+        ):
+            with self.subTest(f"the root: {name}"):
+                self.setUp()
+                self.tree.replace("content/_index.md", old, new)
+                self.assertFires("R1", "content/_index.md", fragment)
+        with self.subTest("the root needs no kind, audience or level"):
             self.setUp()
             self.assertEqual(self.run_rules(["R1"]), [])
 
@@ -364,17 +451,18 @@ class TestRules(unittest.TestCase):
             ("no scheme", swap(FUNCTIONAL, 'id = "REQ-F-001"', 'id = "REQ-001"'), FUNCTIONAL, "REQ-001 matches no ID scheme"),
             ("the DEC scheme is gone", swap(SYSTEM_DECISIONS, 'id = "ADR-0001"', 'id = "DEC-001"'), SYSTEM_DECISIONS, "DEC-001 matches no ID scheme"),
             ("wrong digits", swap(FEATURE, 'id = "FEAT-01"', 'id = "FEAT-001"'), FEATURE, "needs a 2-digit number"),
-            ("a feature in another feature's file", swap(FEATURE, 'id = "FEAT-01"', 'id = "FEAT-02"'), FEATURE, "FEAT-02 must be defined in content/features/feat-02.md"),
+            ("a feature outside Features", lambda t: t.move(FEATURE, "content/introduction/other.md"), "content/introduction/other.md", "FEAT-01 must be defined in content/introduction/features.md"),
             ("wrong kind", swap(FEATURE, 'id = "FEAT-01"', 'id = "ADR-0003"'), FEATURE, "belongs to a adr page"),
-            ("a requirement on the threats page", swap(THREATS, 'id = "THR-002"', 'id = "REQ-F-002"'), THREATS, "REQ-F-002 must be defined in content/requirements/functional.md"),
+            ("a requirement on the threats page", swap(THREATS, 'id = "THR-002"', 'id = "REQ-F-002"'), THREATS, "REQ-F-002 must be defined in content/introduction/requirements/functional.md"),
             ("a threat on the controls page", swap(CONTROLS, 'id = "CTL-001"', 'id = "THR-003"'), CONTROLS, "THR-003 must be defined in content/security/threats.md"),
             ("a control on the threats page", swap(THREATS, 'id = "THR-002"', 'id = "CTL-002"'), THREATS, "CTL-002 must be defined in content/security/controls.md"),
             ("bad non-functional scheme", swap(QUALITY_ATTRIBUTES, 'id = "NFR-SEC-001"', 'id = "NFR-XXX-001"'), QUALITY_ATTRIBUTES, "NFR-XXX-001 matches no ID scheme"),
             ("the usability scheme is gone", swap(QUALITY_ATTRIBUTES, 'id = "NFR-SEC-001"', 'id = "NFR-USE-001"'), QUALITY_ATTRIBUTES, "NFR-USE-001 matches no ID scheme"),
-            ("a constraint among the quality attributes", swap(QUALITY_ATTRIBUTES, 'id = "NFR-SEC-001"', 'id = "NFR-SUP-001"'), QUALITY_ATTRIBUTES, "NFR-SUP-001 must be defined in content/requirements/constraints.md"),
-            ("a quality attribute among the constraints", swap(CONSTRAINTS, 'id = "NFR-PRT-001"', 'id = "NFR-OBS-001"'), CONSTRAINTS, "NFR-OBS-001 must be defined in content/requirements/quality-attributes.md"),
-            ("an adr outside decisions/ and the containers", lambda t: t.move(SYSTEM_DECISIONS, "content/other/system.md"), "content/other/system.md", "ADR-0001 must be defined in a page of content/decisions/"),
-            ("an adr on a container page that is not design-decisions", lambda t: t.move(DESIGN_DECISIONS, f"{CLI_WORKFLOWS}/notes.md"), f"{CLI_WORKFLOWS}/notes.md", "ADR-0002 must be defined in a page of content/decisions/"),
+            ("a constraint among the quality attributes", swap(QUALITY_ATTRIBUTES, 'id = "NFR-SEC-001"', 'id = "NFR-SUP-001"'), QUALITY_ATTRIBUTES, "NFR-SUP-001 must be defined in content/introduction/requirements/constraints.md"),
+            ("a quality attribute among the constraints", swap(CONSTRAINTS, 'id = "NFR-PRT-001"', 'id = "NFR-OBS-001"'), CONSTRAINTS, "NFR-OBS-001 must be defined in content/introduction/requirements/quality-attributes.md"),
+            ("an adr outside Decisions and the containers", lambda t: t.move(SYSTEM_DECISIONS, "content/other/system.md"), "content/other/system.md", "ADR-0001 must be defined in content/architecture/decisions/_index.md"),
+            ("an adr on another page of Decisions", lambda t: t.move(SYSTEM_DECISIONS, "content/architecture/decisions/other.md"), "content/architecture/decisions/other.md", "ADR-0001 must be defined in content/architecture/decisions/_index.md"),
+            ("an adr on a container page that is not design-decisions", lambda t: t.move(DESIGN_DECISIONS, f"{CLI_WORKFLOWS}/notes.md"), f"{CLI_WORKFLOWS}/notes.md", "ADR-0002 must be defined in content/architecture/decisions/_index.md or"),
             ("an adr of a container that names none of its components", swap(DESIGN_DECISIONS, 'elements = ["cmp.run.pipeline"]', 'elements = ["ctx.sauron"]'), DESIGN_DECISIONS, "record ADR-0002: elements name no component of the container sauron-cli"),
             ("an adr of a container that names another container's component", swap(DESIGN_DECISIONS, 'elements = ["cmp.run.pipeline"]', 'elements = ["ctx.sauron", "cmp.sdk.x"]'), DESIGN_DECISIONS, "elements name no component of the container sauron-cli"),
             ("an adr defined on both pages", lambda t: t.write(SYSTEM_DECISIONS, adr_page("ADR-0001", "ADR-0002")), SYSTEM_DECISIONS, "ADR-0002 is already defined"),
@@ -385,11 +473,11 @@ class TestRules(unittest.TestCase):
             ("a host component on its workflow page", swap(VIEW, 'id = "ctx.operator"', 'id = "cmp.host.registry"'), VIEW, "cmp.host.registry must be defined in content/architecture/containers/sauron-cli/hosting-plugins.md"),
             ("an SDK component on its workflow page", swap(VIEW, 'id = "ctx.operator"', 'id = "cmp.sdk.extension"'), VIEW, "cmp.sdk.extension must be defined in content/architecture/containers/sauron-plugin/serving-a-plugin-call.md"),
             ("a criterion defined twice", swap(FUNCTIONAL, 'id = "REQ-F-001.2"', 'id = "REQ-F-001.1"'), FUNCTIONAL, "REQ-F-001.1 is already defined"),
-            ("a criterion of a requirement on another page", swap(FUNCTIONAL, 'id = "REQ-F-001.2"', 'id = "NFR-SEC-001.2"'), FUNCTIONAL, "NFR-SEC-001.2 must be defined in content/requirements/quality-attributes.md"),
+            ("a criterion of a requirement on another page", swap(FUNCTIONAL, 'id = "REQ-F-001.2"', 'id = "NFR-SEC-001.2"'), FUNCTIONAL, "NFR-SEC-001.2 must be defined in content/introduction/requirements/quality-attributes.md"),
             ("a criterion with a one-digit requirement number", swap(FUNCTIONAL, 'id = "REQ-F-001.2"', 'id = "REQ-F-1.2"'), FUNCTIONAL, "REQ-F-1.2 needs a 3-digit number"),
             ("a criterion in no scheme", swap(FUNCTIONAL, 'id = "REQ-F-001.2"', 'id = "AC-001.2"'), FUNCTIONAL, "AC-001.2 matches no ID scheme"),
             ("a criterion without a number", swap(FUNCTIONAL, 'id = "REQ-F-001.2"', 'id = "REQ-F-001."'), FUNCTIONAL, "REQ-F-001. matches no ID scheme"),
-            ("a test case ID", swap("content/story.md", 'kind = "narrative"', 'kind = "narrative"\nid = "ITC-001"'), "content/story.md", "ITC-001 matches no ID scheme"),
+            ("a test case ID", swap(FUNCTIONAL, 'id = "REQ-F-001"', 'id = "ITC-001"'), FUNCTIONAL, "ITC-001 matches no ID scheme"),
             # a record page's sections are its records
             ("a record without a heading id", swap(FUNCTIONAL, "## A record {#req-f-001}", "## A record"), FUNCTIONAL, "the heading '## A record' has no {#id}"),
             ("a heading with another record's id", swap(FUNCTIONAL, "{#req-f-001}", "{#req-f-002}"), FUNCTIONAL, "the heading '## A record' is {#req-f-002} where record REQ-F-001 is due ({#req-f-001})"),
@@ -399,20 +487,23 @@ class TestRules(unittest.TestCase):
             ("records out of ID order", lambda t: t.write(THREATS, threat_page("THR-002", "THR-001")), THREATS, "records are in ID order: THR-001 comes after THR-002"),
             ("quality attributes out of order", lambda t: t.write(QUALITY_ATTRIBUTES, record("requirement", requirement_record("NFR-SEC-001", "a", 1) + requirement_record("NFR-OBS-001", "b", 1), body=PROSE + record_section("NFR-SEC-001") + record_section("NFR-OBS-001"))), QUALITY_ATTRIBUTES, "records are in ID order: NFR-OBS-001 comes after NFR-SEC-001"),
             ("a lead that is a list", swap(FUNCTIONAL, RECORD_LEAD, "- one item, then another, then a third"), FUNCTIONAL, "the first block under '## A record' must be a paragraph of 20 to 240 characters"),
-            ("a lead that is a block component", swap(FUNCTIONAL, RECORD_LEAD, '{% <callout kind="note"> %}\nA note long enough to be a lead.\n{% </callout> %}'), FUNCTIONAL, "must be a paragraph of 20 to 240 characters"),
+            ("a lead that is a block component", swap(FUNCTIONAL, RECORD_LEAD, '{% <devlab.callout type="info" title="Note"> %}\nA note long enough to be a lead.\n{% </devlab.callout> %}'), FUNCTIONAL, "must be a paragraph of 20 to 240 characters"),
             ("a lead that is too short", swap(FUNCTIONAL, RECORD_LEAD, "Too short."), FUNCTIONAL, "must be a paragraph of 20 to 240 characters"),
             ("a lead that is too long", swap(FUNCTIONAL, RECORD_LEAD, "word " * 60), FUNCTIONAL, "must be a paragraph of 20 to 240 characters"),
             ("a section that starts with a subheading", swap(SYSTEM_DECISIONS, f"{RECORD_LEAD}\n\n### Context", "### Context"), SYSTEM_DECISIONS, "must be a paragraph of 20 to 240 characters"),
+            ("a feature heading with another feature's id", swap(FEATURE, "{#feat-01}", "{#feat-02}"), FEATURE, "the heading '## A record' is {#feat-02} where record FEAT-01 is due ({#feat-01})"),
+            ("a feature without a section", lambda t: t.replace(FEATURE, record_section("FEAT-01", text=FEATURE_TEXT), ""), FEATURE, "record FEAT-01 has no '## <title> {#feat-01}' section"),
+            ("a feature whose lead is too short", swap(FEATURE, RECORD_LEAD, "Too short."), FEATURE, "must be a paragraph of 20 to 240 characters"),
         ]
         for name, mutate, file, fragment in cases:
             with self.subTest(name):
                 self.setUp()
                 mutate(self.tree)
                 self.assertFires("R2", file, fragment)
-        with self.subTest("an adr on a page of decisions/ other than system.md"):
+        with self.subTest("a section with a body is a record page"):
             self.setUp()
-            self.tree.move(SYSTEM_DECISIONS, "content/decisions/other.md")
-            self.assertEqual(self.run_rules(["R2"]), [])
+            self.tree.replace(SYSTEM_DECISIONS, "{#adr-0001}", "{#adr-0002}")
+            self.assertFires("R2", SYSTEM_DECISIONS, "is {#adr-0002} where record ADR-0001 is due")
         with self.subTest("a lead of exactly 20 and of 240 characters"):
             self.setUp()
             for lead in ("x" * 20, "x" * 240):
@@ -434,12 +525,12 @@ class TestRules(unittest.TestCase):
 
     def test_r2_puts_each_scheme_on_its_page(self):
         for rid, page_path in (
-            ("REQ-F-001", "requirements/functional.md"),
-            *((f"NFR-{q}-001", "requirements/quality-attributes.md") for q in ("SEC", "OBS", "REL", "PRF", "MNT")),
-            *((f"NFR-{q}-001", "requirements/constraints.md") for q in ("PRT", "SUP")),
+            ("REQ-F-001", "introduction/requirements/functional.md"),
+            *((f"NFR-{q}-001", "introduction/requirements/quality-attributes.md") for q in ("SEC", "OBS", "REL", "PRF", "MNT")),
+            *((f"NFR-{q}-001", "introduction/requirements/constraints.md") for q in ("PRT", "SUP")),
             ("THR-001", "security/threats.md"),
             ("CTL-001", "security/controls.md"),
-            ("FEAT-03", "features/feat-03.md"),
+            ("FEAT-03", "introduction/features.md"),
         ):
             with self.subTest(rid):
                 home = check.home(rid)
@@ -450,9 +541,9 @@ class TestRules(unittest.TestCase):
             with self.subTest(rid):
                 home = check.home(rid)
                 self.assertEqual(home.kind, "adr")
-                for path in ("decisions/system.md", "architecture/containers/sauron-cli/design-decisions.md", "architecture/containers/sauron-plugin/design-decisions.md"):
+                for path in ("architecture/decisions/_index.md", "architecture/containers/sauron-cli/design-decisions.md", "architecture/containers/sauron-plugin/design-decisions.md"):
                     self.assertTrue(home.where.fullmatch(path), path)
-                for path in ("decisions/adr-0001/x.md", "architecture/containers/sauron-cli.md", "security/threats.md"):
+                for path in ("decisions/system.md", "architecture/decisions/system.md", "architecture/containers/sauron-cli/_index.md", "security/threats.md"):
                     self.assertFalse(home.where.fullmatch(path), path)
         for rid in ("ITC-001", "NFR-USE-001", "NFR-USE-001.1"):
             with self.subTest(rid):
@@ -647,13 +738,18 @@ class TestRules(unittest.TestCase):
             self.assertEqual(self.run_rules(["R7"]), [])
 
     def test_r8(self):
-        story = "content/story.md"
+        story = "content/introduction/overview.md"
         cases = [
             ("no lead", lambda t: t.replace(story, LEAD, 'description = "  "'), story, "no lead"),
             ("no audience", lambda t: t.replace(story, 'audience = ["developer"]', "audience = []"), story, "no audience"),
             ("no level", lambda t: t.replace(story, 'level = "detail"', ""), story, "no level"),
-            ("no takeaways on a narrative", lambda t: t.replace(story, "{% <takeaways> %}", "{% <callout kind=\"note\"> %}"), story, "no takeaways block"),
-            ("no takeaways on a feature", lambda t: t.replace(FEATURE, "{% <takeaways> %}", "{% <callout kind=\"note\"> %}"), FEATURE, "no takeaways block"),
+            ("no takeaways on a narrative", lambda t: t.replace(story, TAKEAWAYS_OPEN, NOTE_OPEN), story, "no takeaways block"),
+            ("a callout of another type is no takeaways", lambda t: t.replace(story, 'type="tip"', 'type="info"'), story, "no takeaways block"),
+            ("a callout of another title is no takeaways", lambda t: t.replace(story, 'title="Takeaways"', 'title="Summary"'), story, "no takeaways block"),
+            ("no takeaways on a feature", lambda t: t.replace(FEATURE, TAKEAWAYS_OPEN, NOTE_OPEN), FEATURE, "the section '## A record' has no takeaways block"),
+            ("a fourth bullet", lambda t: t.replace(story, "- one point", "- one\n- two\n- three\n- four"), story, "a takeaways block has 4 bullets, at most 3"),
+            ("a fourth bullet, numbered", lambda t: t.replace(story, "- one point", "1. one\n2. two\n3. three\n4. four"), story, "a takeaways block has 4 bullets, at most 3"),
+            ("a fourth bullet on a feature", lambda t: t.replace(FEATURE, "- one point", "* one\n* two\n* three\n* four"), FEATURE, "a takeaways block has 4 bullets, at most 3"),
         ]
         for name, mutate, file, fragment in cases:
             with self.subTest(name):
@@ -673,9 +769,24 @@ class TestRules(unittest.TestCase):
             self.tree.replace(story, 'level = "detail"', 'level = "reference"')
             self.tree.replace(story, TAKEAWAYS, "")
             self.assertEqual(self.run_rules(["R8"]), [])
-        with self.subTest("a section _index.md has no lead, audience or level"):
+        with self.subTest("the root and a card section have no lead, audience, level or takeaways"):
             self.setUp()
             self.assertEqual(self.run_rules(["R8"]), [])
+        with self.subTest("three bullets pass"):
+            self.setUp()
+            self.tree.replace(story, "- one point", "- one\n- two\n- three")
+            self.assertEqual(self.run_rules(["R8"]), [])
+        with self.subTest("a section with a body is a page: it needs its lead, audience and level"):
+            self.setUp()
+            self.tree.replace(SYSTEM_DECISIONS, 'audience = ["developer"]', "audience = []")
+            self.assertFires("R8", SYSTEM_DECISIONS, "no audience")
+        with self.subTest("every feature has its own takeaways block"):
+            self.setUp()
+            self.tree.write(FEATURE, feature_page("FEAT-01", "FEAT-02"))
+            self.assertEqual(self.run_rules(["R8"]), [])
+            content = self.tree.read(FEATURE)
+            self.tree.write(FEATURE, content.replace(TAKEAWAYS, "", 1))
+            self.assertFires("R8", FEATURE, "the section '## A record' has no takeaways block")
 
     def test_r9(self):
         cases = [
@@ -692,7 +803,7 @@ class TestRules(unittest.TestCase):
 
     def test_r10(self):
         link = REPO
-        story = "content/story.md"
+        story = "content/introduction/overview.md"
         cases = [
             ("body link to a missing file", lambda t: t.replace(VIEW, link + "README.md#some-heading", link + "gone.md"), VIEW, "gone.md does not exist"),
             ("body link with a bad anchor", lambda t: t.replace(VIEW, "#some-heading)", "#nowhere)"), VIEW, "no heading with the anchor #nowhere"),
@@ -706,7 +817,9 @@ class TestRules(unittest.TestCase):
             ("relative link to a page", lambda t: t.replace(story, "- one point", "- one point [x](../next/)"), story, "relative link ../next/"),
             ("relative link to the generated vocabulary pages", lambda t: t.replace(story, "- one point", "- one point [x](../vocabulary/gitlab-ci/)"), story, "relative link ../vocabulary/gitlab-ci/"),
             ("root-relative link", lambda t: t.replace(story, "- one point", "- one point [x](/cli/README.md)"), story, "relative link /cli/README.md"),
-            ("product_version differs", lambda t: t.replace("../cli/package.json", '"0.0.1"', '"0.1.0"'), "config.toml", "product_version 0.0.1 is not cli/package.json's version 0.1.0"),
+            ("the footer note names another version", lambda t: t.replace("../cli/package.json", '"0.0.1"', '"0.1.0"'), "config.toml", "footer note 'Sauron 0.0.1' is not 'Sauron 0.1.0'"),
+            ("the footer note names another product", lambda t: t.replace("config.toml", 'note = "Sauron 0.0.1"', 'note = "Other 0.0.1"'), "config.toml", "footer note 'Other 0.0.1' is not 'Sauron 0.0.1'"),
+            ("the footer note has no version", lambda t: t.replace("config.toml", 'note = "Sauron 0.0.1"', 'note = "Sauron"'), "config.toml", "footer note 'Sauron' is not 'Sauron 0.0.1'"),
         ]
         for name, mutate, file, fragment in cases:
             with self.subTest(name):
@@ -724,7 +837,7 @@ class TestRules(unittest.TestCase):
             self.assertEqual(self.run_rules(["R10"]), [])
 
     def test_r11(self):
-        story = "content/story.md"
+        story = "content/introduction/overview.md"
         for word in ("TODO", "TBD", "Lorem ipsum"):
             with self.subTest(word):
                 self.setUp()
@@ -756,7 +869,6 @@ class TestRules(unittest.TestCase):
             self.tree.replace(FUNCTIONAL, 'then = "it exits zero"', 'then = "it is reverse-engineered"')
             self.assertFires("R11", FUNCTIONAL, "a release page never says")
         for name, text in (
-            ("a callout of kind inferred", '{% <callout kind="inferred"> %}\nGuess.\n{% </callout> %}'),
             ("the old wording", "The requirements are reverse-engineered."),
             ("the old wording, capitalised", "Reverse-Engineered from the code."),
             ("the old chip", "A page that is not yet reviewed."),
@@ -765,9 +877,24 @@ class TestRules(unittest.TestCase):
                 self.setUp()
                 self.tree.replace(story, "- one point", f"- one point\n\n{text}")
                 self.assertFires("R11", story, "a release page never says")
-        with self.subTest("a callout of another kind"):
+        for name, call, shown in (
+            ("a deep block", '{% <deep title="More"> %}\nText.\n{% </deep> %}', "{% <deep"),
+            ("the closing tag of a deep block", "{% </deep> %}", "{% </deep"),
+            ("a takeaways block", "{% <takeaways> %}\n- one\n{% </takeaways> %}", "{% <takeaways"),
+            ("a callout", '{% <callout kind="note"> %}\nA note.\n{% </callout> %}', "{% <callout"),
+            ("a call without a space", '{%<callout kind="note">%}', "{%<callout"),
+        ):
+            with self.subTest(f"{name} is a component that is gone"):
+                self.setUp()
+                self.tree.replace(story, "- one point", f"- one point\n\n{call}")
+                self.assertFires("R11", story, f"calls '{shown}', a component that is gone")
+        with self.subTest("a call that is gone, inside inline code or a fence, is quoted"):
             self.setUp()
-            self.tree.replace(story, "- one point", '- one point\n\n{% <callout kind="note"> %}\nA note.\n{% </callout> %}')
+            self.tree.replace(story, "- one point", "- one point\n\nThe call `{% <deep title=\"x\"> %}` is gone.\n\n```\n{% <callout> %}\n```\n")
+            self.assertEqual(self.run_rules(["R11"]), [])
+        with self.subTest("DevLab's components are no call that is gone"):
+            self.setUp()
+            self.tree.replace(story, "- one point", '- one point\n\n{% <devlab.callout type="info" title="Note"> %}\nA note.\n{% </devlab.callout> %}\n\n{% <devlab.details summary="More"> %}\nText.\n{% </devlab.details> %}')
             self.assertEqual(self.run_rules(["R11"]), [])
         with self.subTest("a word that merely contains one"):
             self.setUp()
@@ -779,7 +906,7 @@ class TestRules(unittest.TestCase):
             self.assertEqual(self.run_rules(["R11"]), [])
 
     def test_r12(self):
-        story = "content/story.md"
+        story = "content/introduction/overview.md"
         cases = [
             ("a source line in the body", lambda t: t.replace(story, "- one point", "- one point, see cli/run.go:42 for it"), story, "run.go:42' refers to a line of source"),
             ("a line anchor", lambda t: t.replace(story, "- one point", "- one point, see cli/run.go#L10 for it"), story, "run.go#L10'"),
@@ -826,7 +953,7 @@ class TestRules(unittest.TestCase):
                 self.assertEqual(self.run_rules(["R12"]), [])
         with self.subTest("a fenced go and proto block under content/extend/"):
             self.setUp()
-            self.tree.write("content/extend/_index.md", section("Extend", "extend/building-a-plugin/"))
+            self.tree.write("content/extend/_index.md", card("Extend"))
             self.tree.write("content/extend/building-a-plugin.md", narrative(body=PROSE + "```go\nfmt.Println()\n```\n```proto\nmessage A {}\n```\n"))
             self.assertEqual(self.run_rules(["R12"]), [])
         with self.subTest("a source line is still refused under content/extend/"):
@@ -836,52 +963,90 @@ class TestRules(unittest.TestCase):
 
     def test_r13(self):
         index = "content/use/_index.md"
+        containers = "content/architecture/containers/_index.md"
+        root = "content/_index.md"
         cases = [
-            ("a description", lambda t: t.replace(index, "weight = 1", "weight = 1\n" + LEAD), "'description' is not allowed in a section _index.md"),
-            ("an [extra] table", lambda t: t.write(index, section("Use", "use/commands/").rstrip("\n").removesuffix("+++") + '[extra]\nkind = "narrative"\n+++\n'), "'extra' is not allowed in a section _index.md"),
-            ("aliases", lambda t: t.replace(index, "weight = 1", 'weight = 1\naliases = ["x/"]'), "'aliases' is not allowed in a section _index.md"),
-            ("a template", lambda t: t.replace(index, "weight = 1", 'weight = 1\ntemplate = "section.html"'), "'template' is not allowed in a section _index.md"),
-            ("a draft flag", lambda t: t.replace(index, "weight = 1", "weight = 1\ndraft = true"), "'draft' is not allowed in a section _index.md"),
-            ("a body", lambda t: t.write(index, section("Use", "use/commands/") + "Some text.\n"), "a section _index.md must have no body"),
-            ("render true", lambda t: t.replace(index, "render = false", "render = true"), "render must be false"),
-            ("render a string", lambda t: t.replace(index, "render = false", 'render = "false"'), "render must be false"),
-            ("no render", lambda t: t.replace(index, "render = false\n", ""), "'render' is missing"),
-            ("no redirect_to", lambda t: t.replace(index, 'redirect_to = "use/commands/"\n', ""), "'redirect_to' is missing"),
-            ("an empty redirect_to", lambda t: t.replace(index, 'redirect_to = "use/commands/"', 'redirect_to = ""'), "redirect_to must name the section's first page"),
-            ("no sort_by", lambda t: t.replace(index, 'sort_by = "weight"\n', ""), "'sort_by' is missing"),
-            ("a sort_by other than weight", lambda t: t.replace(index, 'sort_by = "weight"', 'sort_by = "title"'), 'sort_by must be "weight"'),
-            ("no weight", lambda t: t.replace(index, "weight = 1\n", ""), "'weight' is missing"),
+            # a card section has exactly its keys
+            ("an [extra] table", index, lambda t: t.write(index, card("Use").rstrip("\n").removesuffix("+++") + '[extra]\nkind = "narrative"\n+++\n'), "'extra' is not allowed in a card section"),
+            ("aliases", index, lambda t: t.replace(index, "weight = 1", 'weight = 1\naliases = ["x/"]'), "'aliases' is not allowed in a card section"),
+            ("a draft flag", index, lambda t: t.replace(index, "weight = 1", "weight = 1\ndraft = true"), "'draft' is not allowed in a card section"),
+            ("render, which is gone", index, lambda t: t.replace(index, "weight = 1", "weight = 1\nrender = false"), "'render' is not allowed in a card section"),
+            ("no description", index, lambda t: t.replace(index, f'description = "{CARD_LEAD}"\n', ""), "'description' is missing"),
+            ("a short description", index, lambda t: t.replace(index, CARD_LEAD, "Too short."), "the description of a card section must be 20 to 240 characters"),
+            ("a long description", index, lambda t: t.replace(index, CARD_LEAD, "word " * 60), "the description of a card section must be 20 to 240 characters"),
+            ("no weight", index, lambda t: t.replace(index, "weight = 1\n", ""), "'weight' is missing"),
+            ("no sort_by", index, lambda t: t.replace(index, 'sort_by = "weight"\n', ""), "'sort_by' is missing"),
+            ("a sort_by other than weight", index, lambda t: t.replace(index, 'sort_by = "weight"', 'sort_by = "title"'), 'sort_by must be "weight"'),
+            # a section sets docs.html; a collection root also doc-page.html
+            ("no template", index, lambda t: t.replace(index, 'template = "docs.html"\n', ""), "'template' is missing"),
+            ("another template", index, lambda t: t.replace(index, 'template = "docs.html"', 'template = "section.html"'), 'template must be "docs.html"'),
+            ("no page_template on a collection root", index, lambda t: t.replace(index, 'page_template = "doc-page.html"\n', ""), "'page_template' is missing"),
+            ("another page_template on a collection root", index, lambda t: t.replace(index, 'page_template = "doc-page.html"', 'page_template = "page.html"'), 'page_template must be "doc-page.html"'),
+            ("page_template on a sub-section", containers, lambda t: t.replace(containers, "weight = 1", 'weight = 1\npage_template = "doc-page.html"'), "'page_template' is not allowed in a card section"),
+            ("no template on a sub-section", containers, lambda t: t.replace(containers, 'template = "docs.html"\n', ""), "'template' is missing"),
+            # a section with a body is a page: its keys are R1's, its template is R13's
+            ("a section with a body sets no template", SYSTEM_DECISIONS, lambda t: t.replace(SYSTEM_DECISIONS, 'template = "docs.html"\n', ""), "'template' is missing"),
+            ("a section with a body has another template", SYSTEM_DECISIONS, lambda t: t.replace(SYSTEM_DECISIONS, 'template = "docs.html"', 'template = "page.html"'), 'template must be "docs.html"'),
+            ("page_template on a section with a body below a collection root", SYSTEM_DECISIONS, lambda t: t.replace(SYSTEM_DECISIONS, "weight = 1", 'weight = 1\npage_template = "doc-page.html"'), "page_template is only allowed on the root of a collection"),
+            # no page shares its path with a section
+            ("a page beside a section of one URL", "content/use/_index.md", lambda t: t.write("content/use.md", narrative()), "use.md shares its path with this section"),
+            ("a container page beside its section", f"{CLI_WORKFLOWS}/_index.md", lambda t: t.write(f"{CLI_WORKFLOWS}.md", narrative()), "sauron-cli.md shares its path with this section"),
+            # the root is the landing alone
+            ("a template on the root", root, lambda t: t.replace(root, 'sort_by = "weight"', 'sort_by = "weight"\ntemplate = "landing.html"'), "'template' is not allowed in the root _index.md"),
+            ("a weight on the root", root, lambda t: t.replace(root, 'sort_by = "weight"', 'sort_by = "weight"\nweight = 1'), "'weight' is not allowed in the root _index.md"),
+            ("no sort_by on the root", root, lambda t: t.replace(root, 'sort_by = "weight"\n', ""), "'sort_by' is missing"),
+            ("a kind on the root", root, lambda t: t.replace(root, "[extra.devlab.home]", '[extra]\nkind = "narrative"\n\n[extra.devlab.home]'), "extra.kind is not allowed in the root _index.md"),
+            ("another table of extra.devlab on the root", root, lambda t: t.replace(root, "[extra.devlab.home]", "[extra.devlab.footer]\nnote = \"x\"\n\n[extra.devlab.home]"), "extra.devlab.footer is not allowed in the root _index.md"),
+            ("no landing on the root", root, lambda t: t.write(root, ROOT[: ROOT.index("\n[extra.devlab.home]")] + "+++\n"), "extra.devlab.home is missing"),
+            ("a body on the root", root, lambda t: t.write(root, ROOT + "Some text.\n"), "the root _index.md must have no body"),
+            ("a landing item that is no @/ path", root, lambda t: t.replace(root, "@/use/commands.md", "use/commands.md"), "landing item use/commands.md: a path is @/ and a file of content/"),
+            ("a landing item that names no file", root, lambda t: t.replace(root, "@/use/commands.md", "@/use/nowhere.md"), "landing item @/use/nowhere.md"),
+            # config.toml registers the collections
+            ("a directory that is not registered", "config.toml", lambda t: t.replace("config.toml", '[extra.devlab.collections.use]\nsection = "use/_index.md"\n', ""), "use is a top-level directory of content/: register it in [extra.devlab.collections.use]"),
+            ("a collection with no directory", "config.toml", lambda t: t.replace("config.toml", "[extra.devlab.navigation]", '[extra.devlab.collections.ghost]\nsection = "ghost/_index.md"\n[extra.devlab.navigation]'), "[extra.devlab.collections.ghost] names no top-level directory"),
+            ("a collection that names another section", "config.toml", lambda t: t.replace("config.toml", 'section = "use/_index.md"', 'section = "use/commands.md"'), '[extra.devlab.collections.use] needs section = "use/_index.md"'),
+            ("a directory with no _index.md", "content/extra", lambda t: t.write("content/extra/page.md", narrative()), "extra/_index.md is missing"),
+            ("a collection that is not linked", "config.toml", lambda t: t.replace("config.toml", '{ collection = "use" }, ', ""), "collection use is linked 0 times"),
+            ("a collection linked twice", "config.toml", lambda t: t.replace("config.toml", '{ collection = "use" }, ', '{ collection = "use" }, { collection = "use" }, '), "collection use is linked 2 times"),
+            ("a link to a collection that is not registered", "config.toml", lambda t: t.replace("config.toml", '{ collection = "use" }, ', '{ collection = "use" }, { collection = "ghost" }, '), "the navigation links 'ghost'"),
+            ("no Home first", "config.toml", lambda t: t.replace("config.toml", '{ name = "Home", path = "/" }, ', ""), "the first navigation link is Home"),
         ]
-        for name, mutate, fragment in cases:
+        for name, file, mutate, fragment in cases:
             with self.subTest(name):
                 self.setUp()
                 mutate(self.tree)
-                self.assertFires("R13", index, fragment)
-        with self.subTest("a section beside a page of the same URL is an ordinary section"):
-            self.setUp()
-            containers = "content/architecture/containers"
-            self.tree.write(f"{containers}/sauron-cli.md", record("view", 'view = "c2"\ndiagram = "c1-context"'))
-            self.tree.write(f"{containers}/sauron-cli/_index.md", section("Sauron CLI", "architecture/containers/sauron-cli/"))
-            self.assertEqual(self.run_rules(["R1", "R13"]), [])
-            self.tree.replace(f"{containers}/sauron-cli/_index.md", "render = false", "render = true")
-            self.assertFires("R13", f"{containers}/sauron-cli/_index.md", "render must be false")
-        with self.subTest("the root _index.md is not a section"):
+                self.assertFires("R13", file, fragment)
+        with self.subTest("a card section and a section with a body are both sections"):
             self.setUp()
             self.assertEqual(self.run_rules(["R13"]), [])
         with self.subTest("a section fault is reported by R13 only, once"):
             self.setUp()
-            self.tree.replace(index, "render = false", 'render = "false"')
-            self.tree.replace(index, 'redirect_to = "use/commands/"', 'redirect_to = ""')
-            self.tree.replace(index, 'sort_by = "weight"', 'sort_by = "title"\ntemplate = ""\ncolour = "red"')
+            self.tree.replace(index, 'sort_by = "weight"', 'sort_by = "title"\ncolour = "red"')
+            self.tree.replace(index, 'template = "docs.html"', 'template = "section.html"')
             self.assertEqual(self.run_rules(["R1"]), [])
-            self.assertEqual(len(self.run_rules(["R13"])), 5)
-        with self.subTest("a whitespace-only body is no body"):
+            self.assertEqual(len(self.run_rules(["R13"])), 3)
+        with self.subTest("a whitespace-only body is no body: the section stays a card"):
             self.setUp()
-            self.tree.write(index, section("Use", "use/commands/") + "\n  \n")
+            self.tree.write(index, card("Use") + "\n  \n")
+            self.assertEqual(self.run_rules(["R13"]), [])
+        with self.subTest("a section with a body may have aliases"):
+            self.setUp()
+            self.tree.replace(SYSTEM_DECISIONS, "weight = 1", 'weight = 1\naliases = ["decisions/system/"]')
+            self.assertEqual(self.run_rules(["R1", "R13"]), [])
+        with self.subTest("a section of a sub-directory needs no registration"):
+            self.setUp()
+            self.assertEqual(self.run_rules(["R13"]), [])
+        with self.subTest("a site with no config.toml has no collections to check"):
+            self.setUp()
+            self.tree.remove("config.toml")
+            self.assertEqual(self.run_rules(["R13"]), [])
+        with self.subTest("a landing item may carry an anchor"):
+            self.setUp()
+            self.tree.replace(root, "@/use/commands.md", "@/use/commands.md#start")
             self.assertEqual(self.run_rules(["R13"]), [])
 
     def test_r14(self):
-        story = "content/story.md"
+        story = "content/introduction/overview.md"
         use = "content/use/commands.md"
         short = "Only a few words here.\n"
         with self.subTest("a short body"):
@@ -894,7 +1059,7 @@ class TestRules(unittest.TestCase):
             self.assertFires("R14", use, "the body has 0 words")
         with self.subTest("headings and component tags do not count"):
             self.setUp()
-            padding = "# " + "word " * 30 + '\n{{ <ref id="ADR-0001" /> }}\n{% <callout kind="note" extra="' + "word " * 30 + '"> %}\n{% </callout> %}\n'
+            padding = "# " + "word " * 30 + '\n{{ <ref id="ADR-0001" /> }}\n{% <devlab.callout type="info" extra="' + "word " * 30 + '"> %}\n{% </devlab.callout> %}\n'
             self.tree.write(use, narrative(body=short + padding))
             self.assertFires("R14", use, "the body has 5 words")
         with self.subTest("an HTML comment does not count"):
@@ -921,13 +1086,17 @@ class TestRules(unittest.TestCase):
             self.setUp()
             self.tree.write(use, narrative(body=" ".join(["word"] * 19) + "\n"))
             self.assertFires("R14", use, "the body has 19 words")
-        with self.subTest("the root page is counted"):
-            self.setUp()
-            self.tree.replace("content/_index.md", PROSE, "")
-            self.assertFires("R14", "content/_index.md", "the body has 0 words")
-        with self.subTest("a section _index.md is not counted"):
+        with self.subTest("the root and a card section are not counted"):
             self.setUp()
             self.assertEqual(self.run_rules(["R14"]), [])
+        with self.subTest("a section with a body is counted"):
+            self.setUp()
+            self.tree.write(f"{REQUIREMENTS}/_index.md", narrative(extra='listing = "requirements"', top=SECTION_TOP, body=short))
+            self.assertFires("R14", f"{REQUIREMENTS}/_index.md", "the body has 5 words")
+        with self.subTest("a feature with a short section"):
+            self.setUp()
+            self.tree.replace(FEATURE, FEATURE_TEXT, "Short.\n")
+            self.assertFires("R14", FEATURE, "the section '## A record' has")
         with self.subTest("a record with a short section"):
             self.setUp()
             self.tree.replace(FUNCTIONAL, "Why it is a requirement, in plain words and a few of them more.\n", "")
@@ -945,7 +1114,7 @@ class TestRules(unittest.TestCase):
             self.assertEqual(self.run_rules(["R14"]), [])
 
     def test_r15(self):
-        story = "content/story.md"
+        story = "content/introduction/overview.md"
         cases = [
             ("a link to a Go file", lambda t: t.replace(VIEW, "See [the readme]", f"See [x]({REPO}cli/internal/run.go) and [the readme]"), VIEW, "cli/internal/run.go points at code"),
             ("a link to a Go file, with an anchor", lambda t: t.replace(VIEW, "See [the readme]", f"See [x]({REPO}cli/run.go#symbol) and [the readme]"), VIEW, "cli/run.go#symbol points at code"),
@@ -967,8 +1136,8 @@ class TestRules(unittest.TestCase):
             ("a repository link on a requirement page", lambda t: t.replace(FUNCTIONAL, "Why it is a requirement", f"[x]({REPO}cli/CONSTITUTION.md) is why it is a requirement"), FUNCTIONAL, "cli/CONSTITUTION.md is a repository link outside a developer surface"),
             ("a repository link on a feature", lambda t: t.replace(FEATURE, "See ", f"See [x]({REPO}README.md) and "), FEATURE, "README.md is a repository link outside a developer surface"),
             ("a repository link that is no file", lambda t: t.replace(story, "- one point", "- [x](https://github.com/Delfimarime/sauron/issues)"), story, "issues is a repository link outside a developer surface"),
-            ("a repository link in a deep block that is not for engineers", lambda t: t.replace(story, "- one point", f'- one\n\n{{% <deep title="Source"> %}}\n[x]({REPO}README.md)\n{{% </deep> %}}\n'), story, "README.md is a repository link outside a developer surface"),
-            ("a repository link after a for-engineers block", lambda t: t.replace(story, "- one point", f'- one\n\n{{% <deep title="For engineers: x"> %}}\nText.\n{{% </deep> %}}\n\n[x]({REPO}README.md)\n'), story, "README.md is a repository link outside a developer surface"),
+            ("a repository link in a details block that is not for engineers", lambda t: t.replace(story, "- one point", f'- one\n\n{{% <devlab.details summary="Source"> %}}\n[x]({REPO}README.md)\n{{% </devlab.details> %}}\n'), story, "README.md is a repository link outside a developer surface"),
+            ("a repository link after a for-engineers block", lambda t: t.replace(story, "- one point", f'- one\n\n{{% <devlab.details summary="For engineers: x"> %}}\nText.\n{{% </devlab.details> %}}\n\n[x]({REPO}README.md)\n'), story, "README.md is a repository link outside a developer surface"),
             ("an advisory form on another page", lambda t: t.replace(story, "- one point", "- [x](https://github.com/Delfimarime/sauron/security/advisories/new)"), story, "security/advisories/new is a repository link outside a developer surface"),
             ("a source on a user page", lambda t: t.write("content/use/internals.md", record("view", 'view = "c1"\ndiagram = "c1-context"\n[[extra.elements]]\nid = "ctx.x"\nname = "X"\ntype = "System"\nrole = "x"\nsource = "README.md"\n')), "content/use/internals.md", "README.md is a repository path outside a developer surface"),
             ("a rule on a user page", lambda t: t.write("content/use/decisions.md", adr_page("ADR-0007", top="aliases = []")), "content/use/decisions.md", "README.md#some-heading is a repository path outside a developer surface"),
@@ -982,7 +1151,7 @@ class TestRules(unittest.TestCase):
             ("a package and a type named", "- the `plugin` package and its Registry type, not a file"),
             ("a word that merely looks like one", "- the Test plan, a Tester, a go command and a .go suffix"),
             ("a Go file in a fenced block", "- one point\n\n```text\nsecret_mask.go TestSecretMask\n```\n"),
-            ("a link to a for-engineers block", f'- one\n\n{{% <deep title="For engineers: where it sits"> %}}\n[x]({REPO}cli/CONSTITUTION.md#a), [y]({REPO}plugin-sdk/extension.proto)\n{{% </deep> %}}\n'),
+            ("a link in a for-engineers block", f'- one\n\n{{% <devlab.details summary="For engineers: where it sits"> %}}\n[x]({REPO}cli/CONSTITUTION.md#a), [y]({REPO}plugin-sdk/extension.proto)\n{{% </devlab.details> %}}\n'),
             ("the address of the site, which is no repository", "- [x](https://example.github.io/sauron/use/)"),
         ]
         for name, text in passes:
@@ -994,10 +1163,9 @@ class TestRules(unittest.TestCase):
             self.setUp()
             self.assertEqual(self.run_rules(["R15"]), [])
         for name, file in (
-            ("Contributing", "content/project/contributing.md"),
-            ("CI pipeline", "content/project/ci-pipeline.md"),
             ("a page of architecture/", "content/architecture/containers/overview.md"),
-            ("a page of decisions/", "content/decisions/other.md"),
+            ("Decisions, a section with a body", SYSTEM_DECISIONS),
+            ("a container's section", f"{CLI_WORKFLOWS}/_index.md"),
         ):
             with self.subTest(f"a repository link passes on {name}"):
                 self.setUp()
@@ -1017,7 +1185,7 @@ class TestRules(unittest.TestCase):
             self.assertFires("R15", "content/security/reporting.md", "README.md is a repository link outside a developer surface")
         with self.subTest("a Go file is named under content/extend/"):
             self.setUp()
-            self.tree.write("content/extend/_index.md", section("Extend", "extend/building-a-plugin/"))
+            self.tree.write("content/extend/_index.md", card("Extend"))
             self.tree.write("content/extend/building-a-plugin.md", narrative(body=PROSE + "Write main.go and run TestMain.\n```go\nfmt.Println()\n```\n"))
             self.assertEqual(self.run_rules(["R15"]), [])
         with self.subTest("a link to a Go file is still refused under content/extend/"):
@@ -1083,7 +1251,7 @@ class TestRules(unittest.TestCase):
             self.assertEqual(self.run_rules(["R16"]), [])
 
     def test_r17(self):
-        story = "content/story.md"
+        story = "content/introduction/overview.md"
         cases = [
             ("a takeaways block on a view", lambda t: t.replace(VIEW, "See [the readme]", TAKEAWAYS + "See [the readme]"), VIEW, "no takeaways block"),
             ("a Legend heading", lambda t: t.replace(VIEW, "See [the readme]", "## Legend\n\nBoxes.\n\nSee [the readme]"), VIEW, "no 'Legend' heading"),
@@ -1119,6 +1287,15 @@ class TestRules(unittest.TestCase):
             self.setUp()
             self.tree.replace(VIEW, "See [the readme]", "## Elements\n\n| Element | Type | Role | Details |\n|---|---|---|---|\n\n## Notation\n\nSee [the readme]")
             self.assertEqual(self.run_rules(["R17"]), [])
+        with self.subTest("a container page is its section's _index.md, a view page like any other"):
+            self.setUp()
+            section_file = f"{CLI_WORKFLOWS}/_index.md"
+            self.tree.write(section_file, record("view", 'view = "c2"\ndiagram = "c1-context"', top=SECTION_TOP, body=PROSE + "## Legend\n\nBoxes.\n"))
+            self.assertFires("R17", section_file, "no 'Legend' heading")
+            self.tree.write(section_file, record("view", 'view = "c2"\ndiagram = "c1-context"', top=SECTION_TOP, body=PROSE + TAKEAWAYS))
+            self.assertFires("R17", section_file, "no takeaways block")
+            self.tree.write(section_file, record("view", 'view = "c2"\ndiagram = "c1-context"', top=SECTION_TOP, body=PROSE + "Also ctx.sauron.\n"))
+            self.assertFires("R17", section_file, "'ctx.sauron' is an element ID")
         with self.subTest("a Legend heading in a fenced block passes"):
             self.setUp()
             self.tree.replace(VIEW, "See [the readme]", "```text\n## Legend\n```\n\nSee [the readme]")
@@ -1133,11 +1310,13 @@ class TestRules(unittest.TestCase):
         cases = [
             ("a page that does not exist", link("/nowhere/"), "README.md", f"{SITE}/nowhere/ names no page of content/"),
             ("a page that is an old URL, an alias", link("/requirements/functional/req-f-001/"), "README.md", "names no page of content/"),
-            ("a section, which renders nothing", link("/requirements/"), "README.md", "names no page of content/"),
-            ("a fragment that is no id", link("/requirements/functional/#nowhere"), "README.md", "has no heading id, record, criterion or element ID nowhere"),
+            ("an old URL of a moved page", link("/requirements/functional/"), "README.md", "names no page of content/"),
+            ("a fragment on a card section", link("/use/#nowhere"), "README.md", "use/_index.md has no heading id, record, criterion or element ID nowhere"),
+            ("a fragment on a section with a body that is no id", link("/architecture/decisions/#nowhere"), "README.md", "has no heading id, record, criterion or element ID nowhere"),
+            ("a fragment that is no id", link("/introduction/requirements/functional/#nowhere"), "README.md", "has no heading id, record, criterion or element ID nowhere"),
             ("a heading that has no explicit id", link("/use/commands/#some-heading"), "README.md", "has no heading id, record, criterion or element ID some-heading"),
-            ("a record anchor in upper case", link("/requirements/functional/#REQ-F-001"), "README.md", "ID REQ-F-001"),
-            ("a criterion that does not exist", link("/requirements/functional/#REQ-F-001.9"), "README.md", "ID REQ-F-001.9"),
+            ("a record anchor in upper case", link("/introduction/requirements/functional/#REQ-F-001"), "README.md", "ID REQ-F-001"),
+            ("a criterion that does not exist", link("/introduction/requirements/functional/#REQ-F-001.9"), "README.md", "ID REQ-F-001.9"),
         ]
         for name, mutate, file, fragment in cases:
             with self.subTest(name):
@@ -1148,14 +1327,18 @@ class TestRules(unittest.TestCase):
         for name, target in (
             ("the address of the site", ""),
             ("the address with a slash", "/"),
-            ("a page", "/story/"),
-            ("a page without the trailing slash", "/story"),
-            ("a page and no fragment", "/requirements/functional/"),
-            ("a page by its slug", "/features/run/"),
+            ("a page", "/introduction/overview/"),
+            ("a page without the trailing slash", "/introduction/overview"),
+            ("a page and no fragment", "/introduction/requirements/functional/"),
+            ("a card section", "/use/"),
+            ("a collection root", "/introduction/"),
+            ("a section with a body", "/introduction/requirements/"),
+            ("a record of Decisions, a section with a body", "/architecture/decisions/#adr-0001"),
+            ("a feature of Features", "/introduction/features/#feat-01"),
             ("an explicit heading id", "/use/commands/#the-guide"),
             ("an inline anchor", "/use/commands/#anchor"),
-            ("a record anchor", "/requirements/functional/#req-f-001"),
-            ("a criterion anchor", "/requirements/functional/#REQ-F-001.2"),
+            ("a record anchor", "/introduction/requirements/functional/#req-f-001"),
+            ("a criterion anchor", "/introduction/requirements/functional/#REQ-F-001.2"),
             ("an element ID", "/architecture/context/#ctx.sauron"),
             ("an adr of the other page", "/architecture/containers/sauron-cli/design-decisions/#adr-0002"),
         ):
@@ -1166,8 +1349,8 @@ class TestRules(unittest.TestCase):
                 self.assertEqual(self.run_rules(["R18"]), [])
         with self.subTest("a link followed by punctuation resolves"):
             self.setUp()
-            self.tree.replace("../README.md", "are on the site.", f"are on the site (see {SITE}/story/, {SITE}/story/#nowhere.")
-            self.assertFires("R18", "README.md", "story.md has no heading id, record, criterion or element ID nowhere")
+            self.tree.replace("../README.md", "are on the site.", f"are on the site (see {SITE}/introduction/overview/, {SITE}/introduction/overview/#nowhere.")
+            self.assertFires("R18", "README.md", "overview.md has no heading id, record, criterion or element ID nowhere")
         for name in check.SITE_LINKERS:
             with self.subTest(f"{name} is read"):
                 self.setUp()
@@ -1185,12 +1368,12 @@ class TestRules(unittest.TestCase):
             self.assertEqual(self.run_rules(["R18"]), [])
         with self.subTest("a site with no base_url has nothing to check"):
             self.setUp()
-            self.tree.write("config.toml", '[extra]\ngithub = "https://github.com/Delfimarime/sauron"\nproduct_version = "0.0.1"\n')
+            self.tree.write("config.toml", '[extra]\ngithub = "https://github.com/Delfimarime/sauron"\n')
             link("/nowhere/")(self.tree)
             self.assertEqual(self.run_rules(["R18"]), [])
         with self.subTest("a base_url with a slash at its end"):
             self.setUp()
-            self.tree.write("config.toml", f'base_url = "{SITE}/"\n[extra]\ngithub = "https://github.com/Delfimarime/sauron"\nproduct_version = "0.0.1"\n')
+            self.tree.write("config.toml", f'base_url = "{SITE}/"\n[extra]\ngithub = "https://github.com/Delfimarime/sauron"\n')
             self.assertEqual(self.run_rules(["R18"]), [])
             link("/nowhere/")(self.tree)
             self.assertFires("R18", "README.md", "names no page")
@@ -1209,13 +1392,30 @@ class TestHelpers(unittest.TestCase):
 
     def test_a_lead_is_the_first_block_when_it_is_a_paragraph(self):
         self.assertEqual(check.lead("One line\nand two.\n\nThen more."), "One line and two.")
-        for block in ("- a list", "1. a list", "| a | b |", "> quoted", "### heading", "```\ncode\n```", "{% <callout> %}", ""):
+        for block in ("- a list", "1. a list", "| a | b |", "> quoted", "### heading", "```\ncode\n```", '{% <devlab.callout type="tip"> %}', ""):
             with self.subTest(block):
                 self.assertEqual(check.lead(block), "")
 
     def test_heading_ids_find_explicit_ids_and_inline_anchors_outside_fences(self):
         body = '# T {#top}\n## No id\n### Deep {#deep}\n<a id="mark"></a>text\n```\n## Fenced {#fenced}\n```\n'
         self.assertEqual(check.heading_ids(body), {"top", "deep", "mark"})
+
+    def test_a_page_is_a_page_or_a_section_with_a_body(self):
+        def page_at(path, body=""):
+            return check.Page(file=f"content/{path}", path=path, body=body)
+
+        self.assertTrue(page_at("use/commands.md").is_page)
+        self.assertTrue(page_at("architecture/decisions/_index.md", "Text.\n").is_page)
+        self.assertFalse(page_at("use/_index.md", "\n \n").is_page)
+        self.assertTrue(page_at("use/_index.md").is_card)
+        self.assertFalse(page_at("_index.md", "Text.\n").is_page)
+        self.assertTrue(page_at("_index.md").is_root)
+        self.assertFalse(page_at("_index.md").is_section)
+
+    def test_a_url_is_the_path_without_the_index(self):
+        for path, url in (("_index.md", ""), ("use/_index.md", "use"), ("use/commands.md", "use/commands")):
+            with self.subTest(path):
+                self.assertEqual(check.url_of(check.Page(file=path, path=path)), url)
 
     def test_the_order_of_ids_is_scheme_then_number(self):
         self.assertLess(check.id_order("NFR-MNT-001"), check.id_order("NFR-OBS-001"))
@@ -1243,10 +1443,10 @@ class TestCommand(unittest.TestCase):
         self.assertEqual(self.main(), (0, ""))
 
     def test_a_violation_is_printed_as_rule_file_message_and_exits_1(self):
-        self.tree.replace("content/story.md", "- one point", "- TODO")
+        self.tree.replace("content/introduction/overview.md", "- one point", "- TODO")
         code, out = self.main()
         self.assertEqual(code, 1)
-        self.assertRegex(out, r"^R11 content/story\.md: .*TODO")
+        self.assertRegex(out, r"^R11 content/introduction/overview\.md: .*TODO")
 
     def test_a_violation_of_r18_names_the_file_of_the_repository(self):
         self.tree.write("../cli/README.md", f"[x]({SITE}/nowhere/)\n")
@@ -1255,7 +1455,7 @@ class TestCommand(unittest.TestCase):
         self.assertRegex(out, r"^R18 cli/README\.md: ")
 
     def test_only_runs_the_named_rules(self):
-        self.tree.replace("content/story.md", "- one point", "- TODO")
+        self.tree.replace("content/introduction/overview.md", "- one point", "- TODO")
         self.assertEqual(self.main("--only", "R7,R12")[0], 0)
         self.assertEqual(self.main("--only", "R11")[0], 1)
 
@@ -1315,7 +1515,7 @@ class TestCommand(unittest.TestCase):
         self.assertEqual(self.main()[0], 0)
         code, out = self.main("--complete")
         self.assertEqual(code, 1)
-        self.assertRegex(out, r"^R4 content/requirements/functional\.md: ")
+        self.assertRegex(out, r"^R4 content/introduction/requirements/functional\.md: ")
 
 
 if __name__ == "__main__":
