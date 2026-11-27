@@ -1,0 +1,733 @@
++++
+title = "Functional requirements"
+description = "The functional requirements: what Sauron does for you, each stated as one sentence with its acceptance criteria."
+weight = 1
+aliases = ["requirements/functional/req-f-001/", "requirements/functional/req-f-002/", "requirements/functional/req-f-003/", "requirements/functional/req-f-004/", "requirements/functional/req-f-005/", "requirements/functional/req-f-006/", "requirements/functional/req-f-007/", "requirements/functional/req-f-008/", "requirements/functional/req-f-009/", "requirements/functional/req-f-010/", "requirements/functional/req-f-011/", "requirements/functional/req-f-012/", "requirements/functional/req-f-013/", "requirements/functional/req-f-014/", "requirements/functional/req-f-015/", "requirements/functional/req-f-016/", "requirements/functional/"]
+
+[extra]
+kind = "requirement"
+audience = ["product-owner", "operator", "developer", "plugin-author"]
+level = "detail"
+
+[[extra.records]]
+id = "REQ-F-001"
+area = "language"
+priority = "must"
+
+[[extra.records.criteria]]
+id = "REQ-F-001.1"
+given = "a step that no sentence matches"
+when = "`sauron run` ends"
+then = "the scenario's status is `Undefined`, its error says the step is not implemented and the command fails"
+
+[[extra.records.criteria]]
+id = "REQ-F-001.2"
+given = "a step that writes a status Sauron does not know"
+when = "the step runs"
+then = "it fails before it acts, naming `{status}` and the unknown status"
+
+[[extra.records.criteria]]
+id = "REQ-F-001.3"
+given = "`--parameter base=https://example.test`"
+when = "a step reads `.Parameters.base`"
+then = "it gets that URL"
+
+[[extra.records.criteria]]
+id = "REQ-F-001.4"
+given = "a step that reads a parameter or a value the scenario does not have"
+when = "the step runs"
+then = "it fails naming the missing value"
+
+[[extra.records]]
+id = "REQ-F-002"
+area = "repository"
+priority = "must"
+
+[[extra.records.criteria]]
+id = "REQ-F-002.1"
+given = "`the project \"platform/payments-api\"`, a new branch and a staged file"
+when = "`a commit is pushed` runs"
+then = "the scenario's one commit of everything staged is pushed to that branch, which is created first"
+
+[[extra.records.criteria]]
+id = "REQ-F-002.2"
+given = "a branch the scenario works on"
+when = "`a merge request is opened into \"main\"` runs"
+then = "a merge request (a pull request on GitHub) from that branch into `main` is open, any staged change committed first"
+
+[[extra.records.criteria]]
+id = "REQ-F-002.3"
+given = "`the maven project version is staged as \"1.4.0\"`"
+when = "the commit is pushed"
+then = "the root `pom.xml` holds that version and the rest of the file is unchanged; the same for npm, go and the go toolchain"
+
+[[extra.records.criteria]]
+id = "REQ-F-002.4"
+given = "a step that pushed a commit"
+when = "a later step reads `.Git.Branch` or `.Git.Commit.SHA`"
+then = "it gets the branch and the commit the repository produced"
+
+[[extra.records]]
+id = "REQ-F-003"
+area = "workflow"
+priority = "must"
+
+[[extra.records.criteria]]
+id = "REQ-F-003.1"
+given = "a commit the scenario pushed and the repository's own CI as the engine"
+when = "`a workflow should be triggered` runs"
+then = "it passes once the engine has started a workflow on that Git event"
+
+[[extra.records.criteria]]
+id = "REQ-F-003.2"
+given = "a branch"
+when = "`the workflow is started on the branch with the variables:` runs"
+then = "the workflow starts on that branch and each row is passed as an input on GitHub, a pipeline variable on GitLab, a template parameter on Argo"
+
+[[extra.records.criteria]]
+id = "REQ-F-003.3"
+given = "a workflow run"
+when = "`the workflow status should be SUCCEEDED` runs"
+then = "it waits until the run has that status, and fails at once when the run ends with another"
+
+[[extra.records.criteria]]
+id = "REQ-F-003.4"
+given = "a workflow run"
+when = "`the jobs should be:` runs with a table"
+then = "it waits until every job of the table exists and matches each filled cell (`runs after`, `start`, `status`), other jobs allowed, and fails at once when a row can no longer hold"
+
+[[extra.records.criteria]]
+id = "REQ-F-003.5"
+given = "a job that still runs"
+when = "`job \"unit-test\" log should not match \"panic:\"` runs"
+then = "it waits for the job to finish and holds if its log does not match"
+
+[[extra.records.criteria]]
+id = "REQ-F-003.6"
+given = "a GitLab job with artifacts"
+when = "`job \"build\" artifact \"dist/app.zip\" is downloaded as \"app\"` runs"
+then = "it waits until the job has finished and the file at that path becomes the scenario file `app`"
+
+[[extra.records]]
+id = "REQ-F-004"
+area = "engines"
+priority = "must"
+
+[[extra.records.criteria]]
+id = "REQ-F-004.1"
+given = "the engines `gitlab-ci` (the default) and `argo`"
+when = "you run with `--engine argo`"
+then = "the scenarios run on Argo"
+
+[[extra.records.criteria]]
+id = "REQ-F-004.2"
+given = "the vocabulary of any engine"
+when = "you read its `status` type"
+then = "it lists the same seven statuses: `PENDING`, `RUNNING`, `WAITING`, `SUCCEEDED`, `FAILED`, `CANCELED`, `SKIPPED`"
+
+[[extra.records.criteria]]
+id = "REQ-F-004.3"
+given = "the Argo engine"
+when = "the step `a workflow should be triggered` runs"
+then = "it fails"
+
+[[extra.records.criteria]]
+id = "REQ-F-004.4"
+given = "a sentence its engine does not support (a job artifact on GitHub, a workflow artifact on GitLab, an artifact download or `CANCELED` on Argo)"
+when = "the step runs"
+then = "it fails"
+
+[[extra.records]]
+id = "REQ-F-005"
+area = "artifacts"
+priority = "must"
+
+[[extra.records.criteria]]
+id = "REQ-F-005.1"
+given = "a server holding `app.zip` and its `SHA256SUMS`"
+when = "a scenario downloads the file and checks it against the checksum file"
+then = "the steps pass"
+
+[[extra.records.criteria]]
+id = "REQ-F-005.2"
+given = "a checksum file that does not match the archive"
+when = "the check runs"
+then = "the step fails with the error that the archive has another sha256 checksum"
+
+[[extra.records.criteria]]
+id = "REQ-F-005.3"
+given = "a downloaded archive"
+when = "steps assert its entries (`should contain`, `should not contain`, `should contain exactly`, an entry `should match`)"
+then = "each holds or fails on the archive's real entries"
+
+[[extra.records.criteria]]
+id = "REQ-F-005.4"
+given = "`archive \"app\" entry \"VERSION\" is saved as \"version\"`"
+when = "a later step reads `.Values.version`"
+then = "it gets the entry's content"
+
+[[extra.records.criteria]]
+id = "REQ-F-005.5"
+given = "a package that the registry has only after a few probes"
+when = "`should exist` runs within its `pull_wait`"
+then = "it passes once the package is there"
+
+[[extra.records.criteria]]
+id = "REQ-F-005.6"
+given = "a host with no container daemon"
+when = "`the image \"registry.example.com/payments-api:1.4.0\" should exist` runs"
+then = "only the registry is asked for the manifest, with no daemon and no layers"
+
+[[extra.records.criteria]]
+id = "REQ-F-005.7"
+given = "two steps of a scenario that download the same URL with the same headers, neither with `again`"
+when = "the scenario runs"
+then = "the server serves it once"
+
+[[extra.records.criteria]]
+id = "REQ-F-005.8"
+given = "a file larger than `http.download.max_size`, which is 1GiB unless configured"
+when = "`the file \"https://downloads.example.com/app/1.4.0/app-linux-amd64.zip\" is downloaded as \"app\"` runs"
+then = "the step fails, saying the download is over the size limit, and the download is not retried"
+
+[[extra.records]]
+id = "REQ-F-006"
+area = "programs"
+priority = "should"
+
+[[extra.records.criteria]]
+id = "REQ-F-006.1"
+given = "a script that exits with 3"
+when = "the scenario runs it and then checks the exit code 3"
+then = "both steps pass"
+
+[[extra.records.criteria]]
+id = "REQ-F-006.2"
+given = "a script the scenario downloaded as `cli`"
+when = "the step `file \"cli\" is run` runs it"
+then = "it runs in a new folder with stdin closed"
+
+[[extra.records.criteria]]
+id = "REQ-F-006.3"
+given = "a scenario that started a container"
+when = "it ends, passed or failed"
+then = "the container is removed"
+
+[[extra.records]]
+id = "REQ-F-007"
+area = "plugins"
+priority = "should"
+
+[[extra.records.criteria]]
+id = "REQ-F-007.1"
+given = "a plugin `deployer` with one sentence"
+when = "you list the vocabulary"
+then = "the sentence appears as `Then` with the source `deployer`"
+
+[[extra.records.criteria]]
+id = "REQ-F-007.2"
+given = "a plugin sentence with a typed placeholder"
+when = "a step matches it"
+then = "the operation receives the value as that type, with the scenario's values and files, and its Git ref and workflow when recorded"
+
+[[extra.records.criteria]]
+id = "REQ-F-007.3"
+given = "an operation that sets a value and a file"
+when = "its step ends"
+then = "a later step reads both"
+
+[[extra.records.criteria]]
+id = "REQ-F-007.4"
+given = "`auth.tokn`, a key the schema does not declare"
+when = "`sauron validate` starts"
+then = "it fails with `plugin \"vault\": settings: auth.tokn: unknown attribute`"
+
+[[extra.records.criteria]]
+id = "REQ-F-007.5"
+given = "`SAURON_PLUGIN_VAULT_AUTH_TOKEN`"
+when = "`sauron run` starts"
+then = "the plugin `vault` receives its value as `auth.token`"
+
+[[extra.records.criteria]]
+id = "REQ-F-007.6"
+given = "a plugin that refuses a setting its schema allows"
+when = "`sauron run` starts"
+then = "it fails with the plugin's diagnostic, naming the plugin, before any scenario runs"
+
+[[extra.records]]
+id = "REQ-F-008"
+area = "run"
+priority = "must"
+
+[[extra.records.criteria]]
+id = "REQ-F-008.1"
+given = "a feature file whose scenario passes"
+when = "`sauron run` ends"
+then = "it exits zero"
+
+[[extra.records.criteria]]
+id = "REQ-F-008.2"
+given = "a feature file whose scenario fails"
+when = "`sauron run` ends"
+then = "it exits non-zero"
+
+[[extra.records.criteria]]
+id = "REQ-F-008.3"
+given = "a book of two feature files"
+when = "you run `sauron run` on it"
+then = "the scenarios of both files run"
+
+[[extra.records.criteria]]
+id = "REQ-F-008.4"
+given = "a run in which a scenario failed"
+when = "it ends"
+then = "the output holds each finished scenario's row with its status, `Failures:` with each failed scenario's error, and the totals"
+
+[[extra.records.criteria]]
+id = "REQ-F-008.5"
+given = "the variable `CI` is set"
+when = "`sauron run` runs with `--progress auto`"
+then = "the progress table is appended on the error output, not redrawn"
+
+[[extra.records.criteria]]
+id = "REQ-F-008.6"
+given = "a run in a terminal"
+when = "it ends"
+then = "its summary on the output holds no colour codes"
+
+[[extra.records]]
+id = "REQ-F-009"
+area = "concurrency"
+priority = "should"
+
+[[extra.records.criteria]]
+id = "REQ-F-009.1"
+given = "`execution.concurrency` 2, three scenarios in no group and no engine cap"
+when = "the run starts"
+then = "at most two scenarios run at once"
+
+[[extra.records.criteria]]
+id = "REQ-F-009.2"
+given = "the selected engine's `concurrency` is 1"
+when = "the run starts"
+then = "no more than one scenario runs at once"
+
+[[extra.records.criteria]]
+id = "REQ-F-009.3"
+given = "two scenarios of the group `release` in two feature files"
+when = "the run starts"
+then = "the one written first finishes before the other starts"
+
+[[extra.records.criteria]]
+id = "REQ-F-009.4"
+given = "a scenario tagged with two different groups"
+when = "`sauron run` starts"
+then = "it fails and no scenario runs"
+
+[[extra.records]]
+id = "REQ-F-010"
+area = "cleanup"
+priority = "must"
+
+[[extra.records.criteria]]
+id = "REQ-F-010.1"
+given = "a scenario that created a branch and started a pipeline that still runs"
+when = "the scenario fails"
+then = "the branch is deleted and the pipeline is cancelled"
+
+[[extra.records.criteria]]
+id = "REQ-F-010.2"
+given = "a commit the scenario pushed to a branch that already existed"
+when = "the scenario ends"
+then = "the commit is not undone"
+
+[[extra.records.criteria]]
+id = "REQ-F-010.3"
+given = "`execution.post_execution_cleanup.enabled` is true and a scenario that opened a merge request"
+when = "the scenario ends"
+then = "the merge request is closed"
+
+[[extra.records.criteria]]
+id = "REQ-F-010.4"
+given = "a scenario that downloaded a file"
+when = "it ends"
+then = "its folder and the file are gone"
+
+[[extra.records.criteria]]
+id = "REQ-F-010.5"
+given = "a scenario whose workflow run never finishes"
+when = "the scenario's timeout passes"
+then = "the scenario ends as timed out and its cleanup runs"
+
+[[extra.records]]
+id = "REQ-F-011"
+area = "validate"
+priority = "should"
+
+[[extra.records.criteria]]
+id = "REQ-F-011.1"
+given = "a book or a feature file whose files all parse"
+when = "you run `sauron validate` on it"
+then = "it prints `ok` with the path of each feature file and exits zero"
+
+[[extra.records.criteria]]
+id = "REQ-F-011.2"
+given = "a feature file that does not parse"
+when = "you run `sauron validate` on it"
+then = "it prints `invalid` with its path and exits non-zero"
+
+[[extra.records.criteria]]
+id = "REQ-F-011.3"
+given = "a configuration whose repository has no token"
+when = "you run `sauron validate`"
+then = "it checks the files"
+
+[[extra.records.criteria]]
+id = "REQ-F-011.4"
+given = "the default engine is Argo"
+when = "you validate a scenario with the step `a workflow should be triggered`"
+then = "that step is reported"
+
+[[extra.records.criteria]]
+id = "REQ-F-011.5"
+given = "a custom type `environment` with the pattern `^[a-z]+$` and a step that writes `\"Prod\"` for it"
+when = "you validate"
+then = "it reports `{environment} \"Prod\": does not match ^[a-z]+$`"
+
+[[extra.records.criteria]]
+id = "REQ-F-011.6"
+given = "a book and a feature file"
+when = "you run `sauron validate` with both paths"
+then = "it exits non-zero, refusing the second path"
+
+[[extra.records]]
+id = "REQ-F-012"
+area = "vocabulary"
+priority = "should"
+
+[[extra.records.criteria]]
+id = "REQ-F-012.1"
+given = "Sauron's own sentences"
+when = "the vocabulary is generated"
+then = "every one of them is listed with its example"
+
+[[extra.records.criteria]]
+id = "REQ-F-012.2"
+given = "an Argo engine"
+when = "you run `sauron vocabulary`"
+then = "the Git-only sentences are not listed"
+
+[[extra.records.criteria]]
+id = "REQ-F-012.3"
+given = "a configuration whose repository has no token"
+when = "you run `sauron vocabulary`"
+then = "it lists the vocabulary"
+
+[[extra.records.criteria]]
+id = "REQ-F-012.4"
+given = "`--format yaml` and a file name"
+when = "the command ends"
+then = "the file holds the vocabulary document"
+
+[[extra.records.criteria]]
+id = "REQ-F-012.5"
+given = "`--format html` and a file name"
+when = "the command ends"
+then = "the file is one page that requests nothing from another host when it is opened"
+
+[[extra.records.criteria]]
+id = "REQ-F-012.6"
+given = "no file and no `--format`"
+when = "you run `sauron vocabulary`"
+then = "it prints `http://<addr>/` and serves the page there until Ctrl-C"
+
+[[extra.records]]
+id = "REQ-F-013"
+area = "configuration"
+priority = "must"
+
+[[extra.records.criteria]]
+id = "REQ-F-013.1"
+given = "a file with `execution.scenario_timeout: 45m` and `SAURON_EXECUTION_SCENARIO_TIMEOUT=1h`"
+when = "a command loads the configuration"
+then = "the timeout is one hour"
+
+[[extra.records.criteria]]
+id = "REQ-F-013.2"
+given = "`SAURON_EXECUTION_SCENARIO_TIMEOUT=1h` and `--set execution.scenario_timeout=2h`"
+when = "a command loads the configuration"
+then = "the timeout is two hours"
+
+[[extra.records.criteria]]
+id = "REQ-F-013.3"
+given = "`concurrency: \"2\"` under `execution` in the file"
+when = "a command loads it"
+then = "it fails naming `execution.concurrency` and the expected type"
+
+[[extra.records.criteria]]
+id = "REQ-F-013.4"
+given = "`--set execution.timeout=1m`"
+when = "a command loads the configuration"
+then = "it fails naming the unknown key `execution.timeout`"
+
+[[extra.records.criteria]]
+id = "REQ-F-013.5"
+given = "a configuration whose repository has no token"
+when = "`sauron run` starts"
+then = "it fails with an error naming the three ways to set the token"
+
+[[extra.records]]
+id = "REQ-F-014"
+area = "report"
+priority = "should"
+
+[[extra.records.criteria]]
+id = "REQ-F-014.1"
+given = "a run that finished with one failed scenario"
+when = "a script reads the run's `overview.yaml`"
+then = "its kind is `RunReport`, its status `finished` and its verdict `failed`"
+
+[[extra.records.criteria]]
+id = "REQ-F-014.2"
+given = "a feature file or a book"
+when = "`sauron run` writes its report"
+then = "each scenario has one folder, `<report-dir>/[<book>/]<feature>/<scenario>`, with its `overview.yaml` and its `bdd.txt`"
+
+[[extra.records.criteria]]
+id = "REQ-F-014.3"
+given = "a scenario that ran"
+when = "you open its `bdd.txt`"
+then = "it holds the scenario's title and each step with its keyword as written"
+
+[[extra.records.criteria]]
+id = "REQ-F-014.4"
+given = "a report directory that holds a file or a folder"
+when = "`sauron run` starts"
+then = "it fails before any scenario runs"
+
+[[extra.records.criteria]]
+id = "REQ-F-014.5"
+given = "a report directory that does not exist"
+when = "`sauron run` starts"
+then = "the folder and its parents are made"
+
+[[extra.records.criteria]]
+id = "REQ-F-014.6"
+given = "a run that is still going"
+when = "you read its `overview.yaml`"
+then = "its status is `running` and the scenarios finished so far are there"
+
+[[extra.records]]
+id = "REQ-F-015"
+area = "signals"
+priority = "should"
+
+[[extra.records.criteria]]
+id = "REQ-F-015.1"
+given = "a run with one scenario running and two waiting"
+when = "you press Ctrl-C once"
+then = "the two waiting scenarios are skipped as drained and the running one finishes and cleans up"
+
+[[extra.records.criteria]]
+id = "REQ-F-015.2"
+given = "a drained run whose scenarios still run"
+when = "a second SIGINT arrives"
+then = "the running step of each scenario fails and its cleanup runs"
+
+[[extra.records.criteria]]
+id = "REQ-F-015.3"
+given = "a run"
+when = "a SIGTERM arrives"
+then = "the run is cancelled as by a second SIGINT"
+
+[[extra.records]]
+id = "REQ-F-016"
+area = "traces"
+priority = "could"
+
+[[extra.records.criteria]]
+id = "REQ-F-016.1"
+given = "a scenario of three steps"
+when = "the run ends"
+then = "its trace holds a `scenario <name>` span with three `step <text>` spans under it, none nested in another"
+
+[[extra.records.criteria]]
+id = "REQ-F-016.2"
+given = "a scenario that ran"
+when = "you read its `overview.yaml`"
+then = "its trace id is in it"
+
+[[extra.records.criteria]]
+id = "REQ-F-016.3"
+given = "a run of two scenarios"
+when = "it ends"
+then = "each scenario's folder holds the spans and the log lines of its own trace, and the root holds the others"
+
+[[extra.records.criteria]]
+id = "REQ-F-016.4"
+given = "a plugin that records a span during a step"
+when = "the run ends"
+then = "the span is in the scenario's `traces.jsonl`, in the scenario's trace"
++++
+
+Each section below is one functional requirement: its title, the requirement in one sentence, why it is one, and its acceptance criteria, each with an anchor of its own. [Requirements](@/introduction/requirements/_index.md) lists every requirement in one table, with its area, its priority and the features that deliver it.
+
+## Describe CI behaviour in a closed vocabulary {#req-f-001}
+
+The CLI shall bind every step of a scenario to one sentence of its closed vocabulary and check each value against its placeholder's type before the step acts.
+
+This is the "single language": what a scenario may say is fixed, typed and the same whatever the provider; nobody writes step code.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [The language](@/use/writing-scenarios.md#the-language) and [Configuration](@/use/configuration.md#configuration).
+{% </devlab.details> %}
+
+## Trigger CI by changing the repository {#req-f-002}
+
+When a step changes the repository, the CLI shall make the change in the configured Git host's project: a branch, staged files, the scenario's one commit, a merge request.
+
+A CI reacts to Git events, so a scenario must cause the event whose effect it then asserts.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [The language](@/use/writing-scenarios.md#the-language) and [Report directory](@/use/report-and-telemetry.md#report-directory).
+{% </devlab.details> %}
+
+## Follow a workflow and assert its jobs, logs and artifacts {#req-f-003}
+
+While a step waits on a workflow, the CLI shall follow the workflow a Git event triggered or a step started and assert it, its jobs, their logs and their artifacts until the condition holds, cannot hold, or the scenario's timeout ends it.
+
+The heart of the problem: find the workflow the change caused, wait on it with no sleep and no `within`, and assert how the CI behaved (order, start mode, logs, what it kept), not only whether a job ran.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [The language](@/use/writing-scenarios.md#the-language) and [Configuration](@/use/configuration.md#configuration).
+{% </devlab.details> %}
+
+## Assert on any engine {#req-f-004}
+
+The CLI shall run a command's scenarios against the one repository, on GitLab or GitHub, and the one engine the configuration selects, the repository's own CI or Argo Workflows, a scenario naming neither.
+
+"Regardless of the provider": the same feature file runs on GitLab CI, GitHub Actions or Argo Workflows, which is where a standard way of testing pays off.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [Configuration](@/use/configuration.md#configuration) and [The language](@/use/writing-scenarios.md#the-language).
+{% </devlab.details> %}
+
+## Check what CI published {#req-f-005}
+
+The CLI shall offer sentences that fetch and check what a pipeline published: a file and its checksum, an archive's entries, a Maven or npm package and a container image.
+
+A pipeline's behaviour includes what it leaves behind; asserting "the job passed" is not enough.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [The language](@/use/writing-scenarios.md#the-language), [Configuration](@/use/configuration.md#configuration) and [Executing a step](@/architecture/containers/sauron-cli/executing-a-step.md).
+{% </devlab.details> %}
+
+## Check with programs and containers {#req-f-006}
+
+The CLI shall offer sentences that run a scenario's file, a jar or a container and assert the exit code, the output and the error output of the last one run.
+
+Some behaviour shows only when what the pipeline built is run: the scenario runs it and asserts the result, in the same language.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [The language](@/use/writing-scenarios.md#the-language) and [Configuration](@/use/configuration.md#configuration).
+{% </devlab.details> %}
+
+## Extend the vocabulary with plugins {#req-f-007}
+
+Where the configuration declares a plugin, the CLI shall add its sentences to the vocabulary, call its operation when a step matches one, and configure it for a run only once its settings pass the schema it declares.
+
+No closed vocabulary covers every team's CI; a plugin adds the checks of one domain without opening the language to step code, and a wrong setting stops the run at its start, never halfway through a scenario that already changed the repository.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [Configuration](@/use/configuration.md#configuration), [The language](@/use/writing-scenarios.md#the-language), [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md), [Settings schema](@/extend/plugin-contract.md#settings-schema) and [Protocol](@/extend/plugin-contract.md#protocol).
+{% </devlab.details> %}
+
+## Run a feature file or a book {#req-f-008}
+
+When `sauron run <path> <report-dir>` is given a feature file or a book, the CLI shall run its scenarios, show their progress and, without colour, their summary, and exit non-zero when a feature file did not pass.
+
+The one command that tests the CI; its exit code lets a pipeline gate on the verdict, and its summary lands in CI logs and files.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [Commands and flags](@/use/commands.md#commands-and-flags) and [Units of test](@/use/writing-scenarios.md#units-of-test).
+{% </devlab.details> %}
+
+## Run scenarios concurrently, a group in order {#req-f-009}
+
+The CLI shall run the scenarios in no group in parallel, within the configured concurrency, and the scenarios of a group one at a time in the order written.
+
+Operating safely: CI tests are slow and share one repository and one engine, so the run must be fast without overloading the engine or letting scenarios that must not overlap collide.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [Units of test](@/use/writing-scenarios.md#units-of-test) and [Configuration](@/use/configuration.md#configuration).
+{% </devlab.details> %}
+
+## Clean up after each scenario {#req-f-010}
+
+When a scenario ends, whatever its outcome, the CLI shall undo what the scenario created on the Git host and the engine and remove the scenario's files.
+
+Operating safely: a test that triggers real CI must leave no branch, merge request, running pipeline or file behind, even when it fails, times out or is interrupted.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [Configuration](@/use/configuration.md#configuration) and [The language](@/use/writing-scenarios.md#the-language).
+{% </devlab.details> %}
+
+## Validate before running {#req-f-011}
+
+When the user runs `sauron validate <path>`, the CLI shall check every feature file of the feature file or book without credentials, give each a verdict, `ok` or `invalid`, and exit non-zero when one is invalid.
+
+Operating safely: a mistake in a scenario is found before anything reaches the Git host or the engine, by anyone, with no token.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [Commands and flags](@/use/commands.md#commands-and-flags), [Units of test](@/use/writing-scenarios.md#units-of-test) and [The language](@/use/writing-scenarios.md#the-language).
+{% </devlab.details> %}
+
+## Discover the vocabulary {#req-f-012}
+
+When the user runs `sauron vocabulary`, the CLI shall show every sentence, placeholder type and dynamic value a scenario can use with the configured repository, engine and plugins, as a document for tools or as one self-contained page.
+
+A closed language is usable only if its author can see every sentence that applies to their repository, engine and plugins, offline or behind a firewall too.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [The vocabulary](@/use/commands.md#the-vocabulary) and [The vocabulary document](@/use/language-reference.md#the-vocabulary-document).
+{% </devlab.details> %}
+
+## Configure once: file, environment, flags {#req-f-013}
+
+The CLI shall read its settings from one configuration file, a `SAURON_` environment variable overriding a key and `--set key=value` overriding both, and refuse an unknown key or a mistyped value by its path.
+
+The configuration, never the scenario, says where and how; that is what lets one feature file serve several engines and keeps secrets out of files.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [Configuration](@/use/configuration.md#configuration).
+{% </devlab.details> %}
+
+## A report for people and scripts {#req-f-014}
+
+The CLI shall write a run's result to the report directory: the run's overview for scripts and, for each scenario, a folder with its overview and its steps as written.
+
+A verdict on CI behaviour needs evidence a pipeline can gate on and a person can read: what ran where, which step failed and why.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [Report directory](@/use/report-and-telemetry.md#report-directory) and [Units of test](@/use/writing-scenarios.md#units-of-test).
+{% </devlab.details> %}
+
+## Stop gracefully {#req-f-015}
+
+When a signal arrives during a run, the CLI shall stop the run by degrees: a first SIGINT drains it, a second SIGINT or a SIGTERM cancels it, and every scenario that ran still cleans up.
+
+Operating safely: stopping a run, by hand or from a CI job that is cancelled, must not leave branches, merge requests or pipelines behind.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [Commands and flags](@/use/commands.md#commands-and-flags).
+{% </devlab.details> %}
+
+## Trace a run {#req-f-016}
+
+The CLI shall record one trace per scenario of a run and write every span to the report, in the folder of the scenario whose trace it carries.
+
+CI tests wait on outside systems; when one is slow or fails, the trace shows which step, which request and which plugin call.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [Telemetry](@/use/report-and-telemetry.md#telemetry) and [Report directory](@/use/report-and-telemetry.md#report-directory).
+{% </devlab.details> %}
