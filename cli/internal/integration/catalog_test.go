@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -23,13 +24,16 @@ func textsOf(definitions []Definition) []string {
 
 func TestCatalogDefinitions(t *testing.T) {
 	tests := []struct {
-		name            string
-		cfg             config.Configuration
-		wantUnsupported error
+		name                  string
+		cfg                   config.Configuration
+		wantGitOnly           error
+		wantMergeRequestStart error
 	}{
-		{name: "the repository's own CI carries out the Git-only sentences", cfg: gitCI},
+		{name: "GitLab's own CI carries out every sentence", cfg: gitCI},
 		{name: "no engine selected is the repository's own CI", cfg: config.Configuration{}},
-		{name: "another engine keeps them, unsupported", cfg: argo, wantUnsupported: ErrNotGitEngine},
+		{name: "no engine selected on GitHub is its own CI", cfg: config.Configuration{Repository: githubCI.Repository}, wantMergeRequestStart: ErrNoMergeRequestStart},
+		{name: "GitHub's own CI keeps the start on a merge request, unsupported", cfg: githubCI, wantMergeRequestStart: ErrNoMergeRequestStart},
+		{name: "another engine keeps the Git-only sentences, unsupported", cfg: argo, wantGitOnly: ErrNotGitEngine, wantMergeRequestStart: ErrNotGitEngine},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -49,9 +53,12 @@ func TestCatalogDefinitions(t *testing.T) {
 			for i, s := range core {
 				assert.Equal(t, s.text, got[i].Text)
 				assert.Equal(t, sourceCore, got[i].Source)
-				if s.gitOnly {
-					assert.ErrorIs(t, got[i].Unsupported, tt.wantUnsupported)
-				} else {
+				switch {
+				case s.mergeRequestStart:
+					assert.ErrorIs(t, got[i].Unsupported, tt.wantMergeRequestStart)
+				case s.gitOnly:
+					assert.ErrorIs(t, got[i].Unsupported, tt.wantGitOnly)
+				default:
 					assert.NoError(t, got[i].Unsupported)
 				}
 			}
@@ -119,6 +126,9 @@ func TestCatalogCheck(t *testing.T) {
 		{name: "a Git-only step on the repository's own CI", cfg: gitCI, text: "a workflow should be triggered"},
 		{name: "a Git-only step with no engine selected", text: "no workflow should be triggered"},
 		{name: "a Git-only step on another engine", cfg: argo, text: "the workflow is started on the merge request", wantErr: ErrNotGitEngine},
+		{name: "a start on the merge request on GitLab's own CI", cfg: gitCI, text: "the workflow is started on the merge request"},
+		{name: "a start on the merge request with no repository named", text: "the workflow is started on the merge request"},
+		{name: "a start on the merge request on GitHub's own CI", cfg: githubCI, text: "the workflow is started on the merge request", wantErr: ErrNoMergeRequestStart},
 		{name: "a Git-only sentence inside another text", cfg: argo, text: "then a workflow should be triggered twice"},
 		{name: "a built-in value its type refuses", cfg: gitCI, text: "the workflow status should be DONE", wantErr: service.ErrUnknownStatus, wantMsg: `{status} "DONE": service: unknown status: "DONE"`},
 		{name: "a regular expression that does not compile", cfg: gitCI, text: `job "build" log should match "(unclosed"`, wantMsg: `{regexp} "(unclosed": error parsing regexp`},
@@ -164,7 +174,7 @@ func TestCatalogBind(t *testing.T) {
 	tests := []struct {
 		name        string
 		setup       func(t *testing.T, types runtime.Types) []Source
-		git         bool
+		engine      reflect.Type
 		text        string
 		args        []any
 		want        []any
@@ -176,16 +186,19 @@ func TestCatalogBind(t *testing.T) {
 			setup: func(t *testing.T, types runtime.Types) []Source {
 				return []Source{sourceOf(t, declared(t, types, "deployer", records, "scale to {replicas}"), nil)}
 			},
-			text: "scale to {replicas}", args: []any{"3"}, want: []any{int64(3)},
+			engine: typeOfEngine, text: "scale to {replicas}", args: []any{"3"}, want: []any{int64(3)},
 		},
-		{name: "a Git-only sentence on the repository's own CI", git: true, text: "a workflow should be triggered"},
-		{name: "a Git-only sentence on another engine fails", text: "a workflow should be triggered", wantErr: ErrNotGitEngine},
+		{name: "a Git-only sentence on the repository's own CI", engine: typeOfGitEngine, text: "a workflow should be triggered"},
+		{name: "a Git-only sentence on another engine fails", engine: typeOfEngine, text: "a workflow should be triggered", wantErr: ErrNotGitEngine},
+		{name: "a start on the merge request on a CI that has one", engine: typeOfMergeRequestStarter, text: "the workflow is started on the merge request"},
+		{name: "a start on the merge request on a CI that has none fails", engine: typeOfGitEngine, text: "the workflow is started on the merge request", wantErr: ErrNoMergeRequestStart},
+		{name: "a start on the merge request on another engine fails", engine: typeOfEngine, text: "the workflow is started on the merge request", wantErr: ErrNotGitEngine},
 		{
 			name: "a method that does not fit its sentence is reported, the others bound",
 			setup: func(t *testing.T, types runtime.Types) []Source {
 				return []Source{sourceOf(t, declared(t, types, "misfit", takesNothing, `the misfit holds "{string}"`), nil)}
 			},
-			text: "a commit is pushed", wantBindMsg: `expression: "the misfit holds \"{string}\"" has 1 values, the function takes 0`,
+			engine: typeOfEngine, text: "a commit is pushed", wantBindMsg: `expression: "the misfit holds \"{string}\"" has 1 values, the function takes 0`,
 		},
 	}
 	for _, tt := range tests {
@@ -199,7 +212,7 @@ func TestCatalogBind(t *testing.T) {
 				sources = append(sources, tt.setup(t, typesOf(t, cfg))...)
 			}
 			c := loaded(t, cfg, sources...)
-			scope, _ := scopeOf(tt.git)
+			scope, _ := scopeOf(tt.engine)
 			steps := recorder{}
 
 			// Act
@@ -229,7 +242,7 @@ func (r *exprRecorder) Step(expr, _ any) { *r = append(*r, expr) }
 func TestCatalogBindPassesTheCompiledMatcher(t *testing.T) {
 	// Arrange
 	c := loaded(t, gitCI, coreSource{})
-	scope, _ := scopeOf(true)
+	scope, _ := scopeOf(typeOfMergeRequestStarter)
 	steps := exprRecorder{}
 
 	// Act

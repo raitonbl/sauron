@@ -237,18 +237,6 @@ func TestEngineWorkflowIsStartedOnCommitFailsToReadTheRun(t *testing.T) {
 	assert.Equal(t, testRun, runOf(t, e), "recorded for cleanup")
 }
 
-func TestEngineWorkflowIsStartedOnMergeRequestIsUnsupported(t *testing.T) {
-	// Arrange
-	// No route is set: GitHub has no equivalent.
-	e, _ := newEngine(t)
-
-	// Act
-	_, err := e.WorkflowIsStartedOnMergeRequest(t.Context())
-
-	// Assert
-	require.ErrorIs(t, err, ErrUnsupported)
-}
-
 func TestEngineUserTriggersJob(t *testing.T) {
 	waiting := map[string]any{"id": 5, "name": "deploy", "status": "waiting"}
 	tests := []struct {

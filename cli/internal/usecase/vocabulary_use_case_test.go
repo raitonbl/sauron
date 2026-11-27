@@ -45,6 +45,12 @@ var gitlab = config.Configuration{
 	},
 }
 
+var github = config.Configuration{
+	Repository: config.Repository{Kind: config.KindGitHub, URL: "https://github.com"},
+	Engines:    map[string]config.Engine{"actions": {Ref: config.RefRepository}},
+	EngineName: "actions",
+}
+
 // argo is a configuration whose engine is not the repository's own CI.
 var argo = config.Configuration{
 	Repository: config.Repository{Kind: config.KindGitHub, URL: "https://github.com"},
@@ -117,17 +123,23 @@ var gitOnly = []string{
 
 func TestVocabularyUseCaseExecute(t *testing.T) {
 	tests := []struct {
-		name          string
-		cfg           config.Configuration
-		wantMetadata  VocabularyMetadata
-		wantGitEngine bool
-		wantErr       error
+		name         string
+		cfg          config.Configuration
+		wantMetadata VocabularyMetadata
+		wantGitOnly  []string
+		wantErr      error
 	}{
 		{
-			name:          "the repository's own CI has the Git-only sentences",
-			cfg:           gitlab,
-			wantMetadata:  VocabularyMetadata{CLI: VocabularyCLI{Version: "1.0.0", Hash: "0123abc"}, Repository: "gitlab", Engine: "gitlab-ci"},
-			wantGitEngine: true,
+			name:         "GitLab's own CI has the Git-only sentences",
+			cfg:          gitlab,
+			wantMetadata: VocabularyMetadata{CLI: VocabularyCLI{Version: "1.0.0", Hash: "0123abc"}, Repository: "gitlab", Engine: "gitlab-ci"},
+			wantGitOnly:  gitOnly,
+		},
+		{
+			name:         "GitHub's own CI has them but the start on the merge request",
+			cfg:          github,
+			wantMetadata: VocabularyMetadata{CLI: VocabularyCLI{Version: "1.0.0", Hash: "0123abc"}, Repository: "github", Engine: "actions"},
+			wantGitOnly:  gitOnly[1:],
 		},
 		{
 			name:         "another engine has none",
@@ -154,7 +166,7 @@ func TestVocabularyUseCaseExecute(t *testing.T) {
 			assert.Equal(t, vocabularyKind, got.Kind)
 			assert.Equal(t, tt.wantMetadata, got.Metadata)
 			for _, text := range gitOnly {
-				assert.Equal(t, tt.wantGitEngine, slices.Contains(texts(got.Spec.Sentences), text), text)
+				assert.Equal(t, slices.Contains(tt.wantGitOnly, text), slices.Contains(texts(got.Spec.Sentences), text), text)
 			}
 			assert.NotEmpty(t, got.Spec.DynamicValues)
 		})

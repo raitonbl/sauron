@@ -22,7 +22,7 @@ These sentences are in all four documents. A placeholder links its type under [P
 
 ## What a Git host or an engine adds
 
-A sentence below is in both documents of that Git host or of that engine, and in no other. A part that adds no sentence says so.
+A sentence below is in both documents of that Git host or of that engine, and in no other; a sentence of GitLab with its own CI is in that document alone. A part that adds no sentence says so.
 
 ### GitLab
 
@@ -37,6 +37,12 @@ A sentence below is in both documents of that Git host or of that engine, and in
 These sentences need the repository's own CI as the engine; [The language](@/use/writing-scenarios.md#the-language) says what `validate` reports when the engine is another.
 
 {{ <vocabulary part="ci" /> }}
+
+### GitLab with its own CI
+
+This sentence needs GitLab's own CI as the engine: GitHub cannot start a run on a pull request.
+
+{{ <vocabulary part="gitlab-ci" /> }}
 
 ### Argo Workflows
 

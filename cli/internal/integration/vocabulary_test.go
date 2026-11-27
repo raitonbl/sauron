@@ -25,7 +25,7 @@ import (
 )
 
 var contractTypes = []reflect.Type{
-	typeOfRepository, typeOfEngine, typeOfGitEngine, typeOfDownloader, typeOfChecksum, typeOfArchive, typeOfArtifacts,
+	typeOfRepository, typeOfEngine, typeOfGitEngine, typeOfMergeRequestStarter, typeOfDownloader, typeOfChecksum, typeOfArchive, typeOfArtifacts,
 	typeOfPackages, typeOfFiles, typeOfImages, typeOfRuns, typeOfContainers,
 }
 
@@ -128,7 +128,7 @@ var sentenceCases = []sentenceCase{
 	{sentenceJobLogShouldNotMatch, typeOfEngine, "JobLogShouldNotMatch", []any{"v1", regexp.MustCompile("v2")}, nil},
 	{sentenceJobShouldHaveAnArtifact, typeOfEngine, "JobShouldHaveTheArtifacts", []any{"v1", []string{"v2"}}, nil},
 	{sentenceJobShouldHaveTheArtifacts, typeOfEngine, "JobShouldHaveTheArtifacts", []any{"v1", []string{"report"}}, artifactsTable},
-	{sentenceWorkflowIsStartedOnMergeRequest, typeOfGitEngine, "WorkflowIsStartedOnMergeRequest", []any{}, nil},
+	{sentenceWorkflowIsStartedOnMergeRequest, typeOfMergeRequestStarter, "WorkflowIsStartedOnMergeRequest", []any{}, nil},
 	{sentenceWorkflowShouldBeTriggered, typeOfGitEngine, "WorkflowShouldBeTriggered", []any{}, nil},
 	{sentenceNoWorkflowShouldBeTriggered, typeOfGitEngine, "NoWorkflowShouldBeTriggered", []any{}, nil},
 	{sentenceFileIsDownloaded, typeOfDownloader, "FileIsDownloaded", []any{urlSample(1), "v2", []service.Header(nil)}, nil},
@@ -245,13 +245,15 @@ func TestCoreRequiresAGitEngineForItsSentences(t *testing.T) {
 	for _, tc := range sentenceCases {
 		t.Run(tc.sentence.text, func(t *testing.T) {
 			// Arrange
-			want := tc.api == typeOfGitEngine
+			wantMergeRequestStart := tc.api == typeOfMergeRequestStarter
+			wantGitOnly := tc.api == typeOfGitEngine || wantMergeRequestStart
 
 			// Act
-			got := tc.sentence.gitOnly
+			s := tc.sentence
 
 			// Assert
-			assert.Equal(t, want, got)
+			assert.Equal(t, wantGitOnly, s.gitOnly)
+			assert.Equal(t, wantMergeRequestStart, s.mergeRequestStart)
 		})
 	}
 }
@@ -330,7 +332,7 @@ func TestCoreSourceDefinitions(t *testing.T) {
 			want: Definition{
 				Keyword: "Then", Text: sentenceWorkflowShouldBeTriggered.text,
 				Description: sentenceWorkflowShouldBeTriggered.description, Example: sentenceWorkflowShouldBeTriggered.example, Source: "core",
-				GitOnly: true,
+				gitOnly: true,
 			},
 		},
 	}
@@ -520,7 +522,7 @@ func TestSentenceDeclarations(t *testing.T) {
 		t.Run(tc.sentence.text, func(t *testing.T) {
 			// Arrange
 			s := tc.sentence
-			scope, mocks := scopeOf(true)
+			scope, mocks := scopeOf(typeOfMergeRequestStarter)
 			steps := recorder{}
 			bindErr := loaded(t, gitCI, coreSource{}).Bind(steps, runtime.NewBinder(nil, decoders()...), scope)
 
@@ -700,16 +702,18 @@ func assertCalls(t *testing.T, tc sentenceCase, stepFunc any, want *mock.Mock, m
 
 func TestCoreBinds(t *testing.T) {
 	tests := []struct {
-		name string
-		git  bool
+		name    string
+		engine  reflect.Type
+		wantErr map[reflect.Type]error
 	}{
-		{name: "a plain engine"},
-		{name: "the repository's CI", git: true},
+		{name: "a plain engine", engine: typeOfEngine, wantErr: map[reflect.Type]error{typeOfGitEngine: ErrNotGitEngine, typeOfMergeRequestStarter: ErrNotGitEngine}},
+		{name: "a repository's CI that starts on no merge request", engine: typeOfGitEngine, wantErr: map[reflect.Type]error{typeOfMergeRequestStarter: ErrNoMergeRequestStart}},
+		{name: "a repository's CI that starts on a merge request", engine: typeOfMergeRequestStarter},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			scope, mocks := scopeOf(tt.git)
+			scope, mocks := scopeOf(tt.engine)
 			steps := recorder{}
 
 			// Act
@@ -719,17 +723,16 @@ func TestCoreBinds(t *testing.T) {
 			require.NoError(t, err)
 			want := 0
 			for _, tc := range sentenceCases {
-				m, ok := mocks[tc.api]
 				stepFunc, bound := steps[tc.sentence.regexp()]
 				want++
 				if !assert.True(t, bound, "%s.%s is not bound", tc.api.Name(), tc.method) {
 					continue
 				}
-				if !ok { // a Git-only sentence on a plain engine
-					assert.ErrorIs(t, call(t, tc, stepFunc), ErrNotGitEngine, "%s.%s", tc.api.Name(), tc.method)
+				if wantErr, unsupported := tt.wantErr[tc.api]; unsupported {
+					assert.ErrorIs(t, call(t, tc, stepFunc), wantErr, "%s.%s", tc.api.Name(), tc.method)
 					continue
 				}
-				assertCalls(t, tc, stepFunc, m, mocks)
+				assertCalls(t, tc, stepFunc, mocks[tc.api], mocks)
 			}
 			assert.Len(t, steps, want, "no sentence beyond the grammar")
 		})
@@ -758,7 +761,7 @@ func TestCoreRejectsBeforeTheMethod(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			scope, mocks := scopeOf(false)
+			scope, mocks := scopeOf(typeOfEngine)
 			steps := recorder{}
 			require.NoError(t, loaded(t, argo, coreSource{}).Bind(steps, runtime.NewBinder(nil, decoders()...), scope))
 

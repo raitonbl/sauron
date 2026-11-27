@@ -441,6 +441,12 @@ given = "no file and no `--format`"
 when = "you run `sauron vocabulary`"
 then = "it prints `http://<addr>/` and serves the page there until Ctrl-C"
 
+[[extra.records.criteria]]
+id = "REQ-F-012.7"
+given = "GitHub's own CI"
+when = "you run `sauron vocabulary`"
+then = "`the workflow is started on the merge request` is not listed"
+
 [[extra.records]]
 id = "REQ-F-013"
 area = "configuration"

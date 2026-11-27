@@ -15,7 +15,7 @@ id = "cmp.int.vocabulary"
 name = "Core sentences"
 type = "Component"
 details = "Go. Package `internal/integration`. The core table is the one source of the built-in sentences: `coreSource` feeds it to the catalog."
-role = "Every built-in sentence, declared once in the core table with its expression, keyword, description, example, table columns, whether it is Git-only and the method it calls on the scenario's driver or toolkit; the decoders of its tables."
+role = "Every built-in sentence, declared once in the core table with its expression, keyword, description, example, table columns, whether it is Git-only, whether it starts a workflow on a merge request, and the method it calls on the scenario's driver or toolkit; the decoders of its tables."
 
 [[extra.elements]]
 id = "cmp.int.catalog"
@@ -42,8 +42,8 @@ role = "How a step runs, with nothing service-specific: the registry of placehol
 id = "cmp.int.contracts"
 name = "Contracts"
 type = "Component"
-details = "Go. Package `internal/integration/service`. Its contracts are `Repository`, `Engine` and `GitEngine`."
-role = "What a provider and a tool implement: Repository, Engine and GitEngine, the roles of the State each sees, the status model, the table schemas and the toolkit's contracts. A contract method sets no timeout of its own."
+details = "Go. Package `internal/integration/service`. Its contracts are `Repository`, `Engine`, `GitEngine` and `MergeRequestStarter`."
+role = "What a provider and a tool implement: Repository, Engine, GitEngine and MergeRequestStarter, the roles of the State each sees, the status model, the table schemas and the toolkit's contracts. A contract method sets no timeout of its own."
 
 [[extra.elements]]
 id = "cmp.int.lifecycle"

@@ -133,7 +133,7 @@ The configuration holds exactly one repository and any number of named engines, 
 GitLab, GitHub and Argo Workflows are compiled into the CLI and run in process. A Git host and an engine are separate contracts, and each scenario's driver pairs the two.
 
 {% <devlab.details summary="For engineers"> %}
-The providers are built in as `builtin/gitlab`, `builtin/github` and `builtin/argo`. The contracts stay apart: `integration/service` exposes `Repository`, the one Git host, and `Engine`, what runs workflows, with `GitEngine` embedding `Engine` for the repository's own CI. Only `integration/builtin` combines them, in `builtin.Driver`.
+The providers are built in as `builtin/gitlab`, `builtin/github` and `builtin/argo`. The contracts stay apart: `integration/service` exposes `Repository`, the one Git host, and `Engine`, what runs workflows, with `GitEngine` embedding `Engine` for the repository's own CI, and `MergeRequestStarter` for an engine that starts a workflow on a merge request. Only `integration/builtin` combines them, in `builtin.Driver`.
 {% </devlab.details> %}
 
 The built-in tools and the providers meet only in the toolkit, and scenarios share no state.
@@ -147,9 +147,9 @@ Repository and Engine are separate so that one repository can pair with a differ
 ### Consequences
 
 - Each scenario gets one driver ({{ <ref id="cmp.int.providers" /> }}): the Git provider's CI when the engine is `$ref: repository` or none is selected; otherwise the Git provider's `Repository` paired with Argo, whose cleanup undoes the engine's workflow runs, then the repository's.
-- Argo Workflows is a plain `Engine`, not a `GitEngine`. The three Git-only sentences are bound all the same and fail with `integration.ErrNotGitEngine` when they run ({{ <ref id="REQ-F-004.3" /> }}); `sauron validate` reports them beforehand, and the vocabulary leaves them out.
+- Argo Workflows is a plain `Engine`, not a `GitEngine`. The three Git-only sentences are bound all the same and fail with `integration.ErrNotGitEngine` when they run ({{ <ref id="REQ-F-004.3" /> }}); `sauron validate` reports them beforehand, and the vocabulary leaves them out. GitHub's CI is a `GitEngine` but no `MergeRequestStarter`: there the start on the merge request fails with `integration.ErrNoMergeRequestStart`, and is reported and left out the same way.
 - The driver factory has one switch on the repository kind and one on the engine kind. An unknown kind fails, naming it, and no kind falls back to another. Building a driver needs a repository, so `run` fails without one.
-- A provider implements only the calls to its service; the rules every provider shares are in the building blocks `lifecycle` and `expect` ({{ <ref id="cmp.int.lifecycle" /> }}). What a provider cannot do returns its `ErrUnsupported`, matching the list under "What each provider does not support" in [The language](@/use/writing-scenarios.md#the-language).
+- A provider implements only the calls to its service; the rules every provider shares are in the building blocks `lifecycle` and `expect` ({{ <ref id="cmp.int.lifecycle" /> }}). What a provider cannot do returns its `ErrUnsupported`, matching the list under "What each provider does not support" in [The language](@/use/writing-scenarios.md#the-language), but the start on a pull request: GitHub's CI has no method for it, and the sentence is refused before a provider is called.
 - A provider value belongs to one scenario and pushes an undo the moment it creates something; workflow runs are cancelled or stopped, never deleted.
 - Providers implement methods and never see the vocabulary: only the integration root binds the sentences.
 - A plugin is not a provider. `plugin` never imports `service` or `builtin`, and a plugin adds sentences ({{ <ref id="ADR-0004" /> }}).

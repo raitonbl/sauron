@@ -35,7 +35,30 @@ func TestNewDriverFactory(t *testing.T) {
 		{
 			name: "GitLab and its CI",
 			cfg:  config.Configuration{Repository: config.Repository{Kind: config.KindGitLab, Token: "t"}},
-			want: func(t *testing.T, d Driver) { assert.IsType(t, &gitlab.CI{}, d) },
+			want: func(t *testing.T, d Driver) {
+				assert.IsType(t, &gitlab.CI{}, d)
+				assert.Implements(t, (*service.MergeRequestStarter)(nil), d)
+			},
+		},
+		{
+			name: "GitLab and its CI, named",
+			cfg: config.Configuration{
+				Repository: config.Repository{Kind: config.KindGitLab, Token: "t"},
+				Engines:    map[string]config.Engine{"ci": {Ref: config.RefRepository}},
+				EngineName: "ci",
+			},
+			want: func(t *testing.T, d Driver) {
+				assert.IsType(t, &gitlab.CI{}, d)
+				assert.Implements(t, (*service.MergeRequestStarter)(nil), d)
+			},
+		},
+		{
+			name: "GitHub and its CI",
+			cfg:  config.Configuration{Repository: config.Repository{Kind: config.KindGitHub, Token: "t"}},
+			want: func(t *testing.T, d Driver) {
+				assert.IsType(t, &github.CI{}, d)
+				assert.NotImplements(t, (*service.MergeRequestStarter)(nil), d, "GitHub starts no run on a pull request")
+			},
 		},
 		{
 			name: "GitHub and its CI, named",
@@ -44,7 +67,10 @@ func TestNewDriverFactory(t *testing.T) {
 				Engines:    map[string]config.Engine{"ci": {Ref: config.RefRepository}},
 				EngineName: "ci",
 			},
-			want: func(t *testing.T, d Driver) { assert.IsType(t, &github.CI{}, d) },
+			want: func(t *testing.T, d Driver) {
+				assert.IsType(t, &github.CI{}, d)
+				assert.NotImplements(t, (*service.MergeRequestStarter)(nil), d, "GitHub starts no run on a pull request")
+			},
 		},
 		{
 			name: "GitHub and Argo Workflows",
@@ -55,6 +81,7 @@ func TestNewDriverFactory(t *testing.T) {
 				assert.IsType(t, &github.Repository{}, p.cleanableRepository)
 				assert.IsType(t, &argo.Engine{}, p.cleanableEngine)
 				assert.NotImplements(t, (*service.GitEngine)(nil), d, "Argo is not the repository's CI")
+				assert.NotImplements(t, (*service.MergeRequestStarter)(nil), d, "Argo is not the repository's CI")
 			},
 		},
 	}

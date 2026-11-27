@@ -20,6 +20,7 @@ func TestContracts(t *testing.T) {
 	assert.Implements(t, (*service.Repository)(nil), r)
 	assert.NotImplements(t, (*service.GitEngine)(nil), r, "a repository alone has no CI")
 	assert.Implements(t, (*service.GitEngine)(nil), c)
+	assert.NotImplements(t, (*service.MergeRequestStarter)(nil), c, "GitHub starts no run on a pull request")
 }
 
 func TestIsNotFound(t *testing.T) {

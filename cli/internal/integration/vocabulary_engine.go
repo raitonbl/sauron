@@ -232,12 +232,15 @@ var (
 
 var (
 	sentenceWorkflowIsStartedOnMergeRequest = sentence{
-		text:        `the workflow is started on the merge request`,
-		keyword:     keywordWhen,
-		description: "Starts a merge request pipeline for the scenario's merge request, opened or named before. Git engines only, the repository's own CI; GitHub cannot start a run on a pull request, so push a commit to it instead.",
-		example:     "the workflow is started on the merge request",
-		gitOnly:     true,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(gitEngine(s).WorkflowIsStartedOnMergeRequest) },
+		text:              `the workflow is started on the merge request`,
+		keyword:           keywordWhen,
+		description:       "Starts a merge request pipeline for the scenario's merge request, opened or named before. GitLab's own CI only; GitHub cannot start a run on a pull request, so push a commit to it instead.",
+		example:           "the workflow is started on the merge request",
+		gitOnly:           true,
+		mergeRequestStart: true,
+		bind: func(s Scope) runtime.Invoker {
+			return runtime.Method(mergeRequestStarter(s).WorkflowIsStartedOnMergeRequest)
+		},
 	}
 	sentenceWorkflowShouldBeTriggered = sentence{
 		text:        `a workflow should be triggered`,

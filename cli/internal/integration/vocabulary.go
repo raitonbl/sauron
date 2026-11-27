@@ -27,9 +27,10 @@ type sentence struct {
 	description string
 	// example is written as in a scenario without its keyword; a block follows on the
 	// next lines, indented by two spaces.
-	example string
-	table   []step.Column
-	gitOnly bool
+	example           string
+	table             []step.Column
+	gitOnly           bool
+	mergeRequestStart bool
 	// bind is a closure when the sentence only maps its arguments to the method's.
 	bind func(Scope) runtime.Invoker
 }
@@ -179,7 +180,8 @@ func (coreSource) Definitions(_ context.Context, types runtime.Types) ([]Definit
 		}
 		def := Definition{
 			Keyword: string(s.keyword), Text: s.text, Description: s.description, Example: s.example,
-			Source: sourceCore, Declaration: d, GitOnly: s.gitOnly, Bind: s.bind,
+			Source: sourceCore, Declaration: d, Bind: s.bind,
+			gitOnly: s.gitOnly, mergeRequestStart: s.mergeRequestStart,
 		}
 		for _, c := range s.table {
 			t, ok := columns[c.Name]
@@ -202,6 +204,13 @@ func columnTypes() map[string]string {
 func gitEngine(s Scope) service.GitEngine {
 	g, _ := s.Driver.(service.GitEngine)
 	return g
+}
+
+// Nil on an engine that is none: Catalog.Bind binds the start on a merge request only
+// to an engine that is one.
+func mergeRequestStarter(s Scope) service.MergeRequestStarter {
+	m, _ := s.Driver.(service.MergeRequestStarter)
+	return m
 }
 
 // versionIsStaged binds a staging sentence that names no path: the root manifest.

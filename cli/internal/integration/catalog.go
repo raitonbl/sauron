@@ -77,8 +77,8 @@ func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runt
 			return fmt.Errorf("integration: sentence %q is declared by both %q and %q", d.Text, other, d.Source)
 		}
 		claimed[d.Text] = d.Source
-		if d.GitOnly && !repositoryIsEngine(cfg) {
-			d.Unsupported = ErrNotGitEngine
+		if err := d.unsupported(repositoryIsEngine(cfg), startsOnMergeRequest(cfg)); err != nil {
+			d.Unsupported = err
 		}
 	}
 	c.definitions = all
@@ -111,11 +111,13 @@ func (c *catalog) Check(text string) error {
 }
 
 func (c *catalog) Bind(sc StepRegistry, b *runtime.Binder, s Scope) error {
+	_, git := s.Driver.(service.GitEngine)
+	_, mergeRequest := s.Driver.(service.MergeRequestStarter)
 	var errs []error
 	for _, d := range c.definitions {
 		inv := d.Bind
-		if _, ok := s.Driver.(service.GitEngine); d.GitOnly && !ok {
-			inv = fails(ErrNotGitEngine)
+		if err := d.unsupported(git, mergeRequest); err != nil {
+			inv = fails(err)
 		}
 		stepFunc, err := b.StepFunc(d.Declaration, inv(s))
 		if err != nil {
@@ -144,12 +146,14 @@ type Definition struct {
 	// Columns are those of the sentence's {table}, with their placeholder types; nil
 	// without one or when its source names none.
 	Columns []Column
-	// GitOnly sentences need the repository's own CI as the engine.
-	GitOnly bool
 	// Unsupported is why the configured engine cannot carry the sentence out; nil when
 	// it can.
 	Unsupported error
 	Bind        func(Scope) runtime.Invoker
+
+	// gitOnly sentences need the repository's own CI as the engine.
+	gitOnly           bool
+	mergeRequestStart bool
 }
 
 type Column struct {
@@ -169,12 +173,32 @@ type Scope struct {
 	Shared *runtime.State
 }
 
-var ErrNotGitEngine = errors.New("integration: the sentence needs the repository's CI as the engine: `$ref: repository`")
+var (
+	ErrNotGitEngine        = errors.New("integration: the sentence needs the repository's CI as the engine: `$ref: repository`")
+	ErrNoMergeRequestStart = errors.New("integration: the engine cannot start a workflow on a merge request: push a commit to it instead")
+)
+
+func (d Definition) unsupported(git, mergeRequest bool) error {
+	switch {
+	case d.gitOnly && !git:
+		return ErrNotGitEngine
+	case d.mergeRequestStart && !mergeRequest:
+		return ErrNoMergeRequestStart
+	default:
+		return nil
+	}
+}
 
 // With no engine selected, the repository's own CI is the engine.
 func repositoryIsEngine(cfg config.Configuration) bool {
 	e, ok := cfg.Engine()
 	return !ok || e.IsRepository()
+}
+
+// Only GitHub's own CI is refused: validate takes a configuration that names no
+// repository, and reports nothing for it.
+func startsOnMergeRequest(cfg config.Configuration) bool {
+	return repositoryIsEngine(cfg) && cfg.Repository.Kind != config.KindGitHub
 }
 
 type StepRegistry interface {

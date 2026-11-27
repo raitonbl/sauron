@@ -305,6 +305,8 @@ func TestNewValidateFxOptionsChecksCoreSentences(t *testing.T) {
 		{name: "a status it refuses", step: "the workflow status should be DONE", wantMsg: `validate: line 2: scenario "y": "the workflow status should be DONE": {status} "DONE": service: unknown status: "DONE"`},
 		{name: "a Git-only step on the repository's own CI", step: "a workflow should be triggered"},
 		{name: "a Git-only step on another engine", cfg: argo, step: "a workflow should be triggered", wantMsg: `validate: line 2: scenario "y": "a workflow should be triggered": integration: `},
+		{name: "a start on the merge request with no repository named", step: "the workflow is started on the merge request"},
+		{name: "a start on the merge request on GitHub's own CI", cfg: github, step: "the workflow is started on the merge request", wantMsg: `validate: line 2: scenario "y": "the workflow is started on the merge request": integration: the engine cannot start`},
 		{name: "a step no sentence matches", step: "anything at all"},
 	}
 	for _, tt := range tests {

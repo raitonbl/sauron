@@ -29,7 +29,7 @@ elements = ["ctr.cli", "cmp.run.cmd", "cmp.run.usecase", "cmp.run.discovery", "c
 
 [[extra.records]]
 id = "FEAT-04"
-acceptance = ["REQ-F-012.1", "REQ-F-012.2", "REQ-F-012.4", "REQ-F-012.5", "REQ-F-012.6"]
+acceptance = ["REQ-F-012.1", "REQ-F-012.2", "REQ-F-012.4", "REQ-F-012.5", "REQ-F-012.6", "REQ-F-012.7"]
 requirements = ["REQ-F-012"]
 elements = ["ctr.cli", "cmp.run.cmd", "cmp.run.usecase", "cmp.int.vocabulary", "cmp.int.catalog", "cmp.host.registry", "ctr.vocabulary", "ctr.plugin"]
 
@@ -266,7 +266,7 @@ ok       integration-test/testdata/book/smoke/merge_request.feature (1 scenarios
 
 **No credentials are needed.** The repository may have no token, and the files are checked all the same ({{ <ref id="REQ-F-011.3" /> }}). Nothing is called on the Git host or the engine.
 
-**It reports what `run` would trip on.** Besides a file that does not parse, it reports each Git-only step when the engine, the default one or the one `--engine` names, is not the repository's own CI, so the step `a workflow should be triggered` is reported when the default engine is Argo Workflows ({{ <ref id="REQ-F-011.4" /> }}). It also reports each literal value its placeholder's type refuses, whatever the type, built-in or custom, in Sauron's sentences or a plugin's ({{ <ref id="REQ-F-011.5" /> }}). A value that holds a dynamic value is not checked, and a step that no sentence matches is not reported.
+**It reports what `run` would trip on.** Besides a file that does not parse, it reports each Git-only step when the engine, the default one or the one `--engine` names, is not the repository's own CI, so the step `a workflow should be triggered` is reported when the default engine is Argo Workflows ({{ <ref id="REQ-F-011.4" /> }}). With GitHub's own CI it reports each step `the workflow is started on the merge request`, which GitHub cannot carry out. It also reports each literal value its placeholder's type refuses, whatever the type, built-in or custom, in Sauron's sentences or a plugin's ({{ <ref id="REQ-F-011.5" /> }}). A value that holds a dynamic value is not checked, and a step that no sentence matches is not reported.
 
 **Plugins are launched.** To read a plugin's sentences and the schema of its settings, the command starts every declared plugin, so its binary must be there. It checks the settings against the schema as `run` does, but a required sensitive setting may be absent. A plugin that does not start, whose sentence names a type the configuration does not define, or whose settings the schema refuses, fails the command.
 
@@ -318,7 +318,7 @@ The command prints `http://<addr>/` and serves the page there until Ctrl-C. The 
 
 **It lists what you can write.** The vocabulary holds the sentences usable with the configured repository and engine, with every declared plugin's sentences added, every built-in placeholder type, used or not, together with the configuration's custom types, and every field a dynamic value may read. Every one of Sauron's own sentences is listed with its example ({{ <ref id="REQ-F-012.1" /> }}).
 
-**The engine decides which sentences.** The command needs an engine, from `--engine` or the configuration's default one, and fails when it has none. With an Argo Workflows engine the Git-only sentences are not listed ({{ <ref id="REQ-F-012.2" /> }}).
+**The engine decides which sentences.** The command needs an engine, from `--engine` or the configuration's default one, and fails when it has none. With an Argo Workflows engine the Git-only sentences are not listed ({{ <ref id="REQ-F-012.2" /> }}), and with GitHub's own CI `the workflow is started on the merge request` is not ({{ <ref id="REQ-F-012.7" /> }}).
 
 **No credentials are needed.** The command calls no Git host and no engine, and a repository with no token loads all the same ({{ <ref id="REQ-F-012.3" /> }}). It launches the plugins to read their sentences only: it neither checks their settings nor sends them.
 

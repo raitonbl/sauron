@@ -40,7 +40,7 @@ The operator runs `sauron run`, `validate`, `vocabulary` or `version` from a she
 | `sauron vocabulary [file]` (alias `vocab`) | Shows the sentences, types and dynamic values the configuration allows | none | the plugins only (launched; sentences read) |
 | `sauron version` | Prints the name, the version and the commit | none | nothing; loads no configuration |
 
-`validate` reports a file that does not parse, each Git-only step when the engine is not the repository's own CI, and each literal value its placeholder's type refuses; a step no sentence matches is not reported. `vocabulary` needs an engine, from `--engine` or the configuration's `default: true`. Only `run` takes `--repository-url`, `--repository-token`, `--parameter` and `--progress`; only `vocabulary` takes `--format` and `--addr`. The flags of each command are in [Commands and flags](@/use/commands.md#commands-and-flags).
+`validate` reports a file that does not parse, each Git-only step when the engine is not the repository's own CI, each step `the workflow is started on the merge request` when it is GitHub's own CI, and each literal value its placeholder's type refuses; a step no sentence matches is not reported. `vocabulary` needs an engine, from `--engine` or the configuration's `default: true`. Only `run` takes `--repository-url`, `--repository-token`, `--parameter` and `--progress`; only `vocabulary` takes `--format` and `--addr`. The flags of each command are in [Commands and flags](@/use/commands.md#commands-and-flags).
 
 ## Configuration
 

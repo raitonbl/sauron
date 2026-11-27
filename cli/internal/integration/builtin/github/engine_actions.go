@@ -48,11 +48,6 @@ func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, variables []service.
 	return ctx, e.CheckHead(run, r.GetHeadSHA(), ref.SHA)
 }
 
-// GitHub has no equivalent: a pull request run starts only on a pull request event.
-func (e *CI) WorkflowIsStartedOnMergeRequest(ctx context.Context) (context.Context, error) {
-	return ctx, fmt.Errorf("%w: GitHub cannot start a workflow on a pull request: push a commit to it instead", ErrUnsupported)
-}
-
 // GitHub returns the run; an older Enterprise Server does not, and the run is then found by its
 // workflow, branch and, when known, commit, and dispatch returns 0.
 func (e *CI) dispatch(ctx context.Context, branch, sha string, variables []service.Variable) (int64, error) {

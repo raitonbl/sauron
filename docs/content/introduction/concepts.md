@@ -53,6 +53,7 @@ Every run writes a report to the report directory it is given.
 | Engine | What runs workflows and is asserted on: jobs, logs, artifacts, status. |
 | CI | An engine that is the repository's own (GitLab CI, GitHub Actions); it reacts to Git events. |
 | GitEngine | The contract of an engine that follows Git events. |
+| MergeRequestStarter | The contract of an engine that starts a workflow on a merge request: GitLab's CI has it, GitHub's does not. |
 | Service | An outside system a scenario drives (GitLab, GitHub, Argo Workflows): its contracts in `integration/service`, with their building blocks `lifecycle`, `expect` and `workspace`, and the built-in implementations in `builtin/*` (`gitlab`, `github`, `argo`). A built-in implementation is also called a provider. |
 | Lifecycle | What a service keeps for one scenario: the worktree it edits, the runs it follows and what it must undo (`service/lifecycle`). |
 | Driver | One scenario's repository and engine combined, as the vocabulary binds them; it also cleans up after the scenario. |

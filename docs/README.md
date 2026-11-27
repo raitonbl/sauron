@@ -296,7 +296,7 @@ Zola 0.23 has no shortcodes: a page calls Tera components. DevLab's come first, 
 |---|---|
 | `{{ <ref id="ADR-0011" /> }}` | A name, linked: a record's title, to its anchor on its page (`#adr-0011`, `#feat-03`); for a criterion (`REQ-F-008.2`), "<requirement title>, criterion <n>" linked to `#<id>` on its requirement's page; an element's name, to its `page` when it has one, else to its defining view at `#<id>`. The ID is not printed; an unknown ID, or a criterion its requirement does not define, fails the build. A content component cannot load a page, so `ref` reads the file that holds the ID as plain text: a record's name is its heading line, the one that ends with `{#<id in lower case>}` |
 | `{{ <diagram src="c1-context" alt="…" /> }}` | `static/diagrams/<src>.svg` inlined, with an "Open full size" link |
-| `{{ <vocabulary part="common" /> }}` | One part of the Language reference, from the four vocabulary documents (see [Vocabulary](#vocabulary)); `part` is one of `common`, `gitlab`, `github`, `ci`, `argo`, `types`, `values`. Only `use/language-reference.md` calls it |
+| `{{ <vocabulary part="common" /> }}` | One part of the Language reference, from the four vocabulary documents (see [Vocabulary](#vocabulary)); `part` is one of `common`, `gitlab`, `github`, `ci`, `gitlab-ci`, `argo`, `types`, `values`. Only `use/language-reference.md` calls it |
 
 A `ref` renders inside the body of a `devlab.details` or `devlab.callout` block. A fenced code block needs no call: DevLab adds its language label and its copy button. The templates print every chip through `devlab.badge` (in `macros.html`). `check.py` (R11) refuses the three calls the site no longer has: `<deep`, `<takeaways` and `<callout`.
 
@@ -347,6 +347,7 @@ Zola builds `content/use/language-reference.md` from the four documents: under e
 |---|---|
 | `common` | the sentences in all four documents, grouped under Given, When, Then |
 | `gitlab`, `github` | the sentences in both documents of that Git host and in none of the other |
+| `gitlab-ci` | the sentences in the document of GitLab with its own CI and in no other |
 | `ci`, `argo` | the sentences in both documents of that engine and in none of the other; `argo`, the last part, also prints a sentence held in any other combination, naming its documents, so none is dropped |
 | `types`, `values` | one table each, of the placeholder types and of the dynamic values; a type or value not in all four names its documents |
 
