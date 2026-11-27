@@ -50,10 +50,12 @@
     background: var(--color-bg);
   }
 
+  // PlantUML writes each view's width and height inline on the SVG's root; only !important outranks an inline
+  // style, so both declarations carry it: without it the drawn size stays and the view is stretched.
   &__image svg {
     display: block;
-    max-width: 100%;
-    height: auto;
+    width: 100% !important;
+    height: auto !important;
     margin: 0 auto;
   }
 }

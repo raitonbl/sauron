@@ -335,7 +335,7 @@ A new sub-section needs its `_index.md` in one of the two shapes of [The theme](
 | `sec-trust-boundaries` | the five trust boundaries and what crosses each | Architecture > Security > Threat model |
 | `concepts` | the concepts the other pages use | Introduction > Concepts |
 
-`make docs/diagrams` renders every `.puml` except `model.puml` and `style.puml` with `-tsvg -nometadata` into `static/diagrams/`, and the SVGs are committed beside their sources. A page shows a view with the `diagram` component.
+`make docs/diagrams` renders every `.puml` except `model.puml` and `style.puml` with `-tsvg -nometadata` into `static/diagrams/`, and the SVGs are committed beside their sources. A page shows a view with the `diagram` component, scaled to the column's width with its proportions kept, reduced or enlarged; "Open full size" opens the SVG itself, at its own size.
 
 ## Vocabulary
 
