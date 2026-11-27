@@ -3,59 +3,41 @@
 !include style.puml
 !include model.puml
 
-LAYOUT_LEFT_RIGHT()
-skinparam wrapWidth 150
+LAYOUT_TOP_DOWN()
+skinparam wrapWidth 130
 skinparam nodesep 30
 skinparam ranksep 60
-title Containers of Sauron, and what it touches of the systems around it
+title Containers of Sauron, and the systems around it
 
 $ctx_operator()
 
 System_Boundary(sauron, "Sauron") {
-  $ctr_containerruntime()
   $ctr_cli()
   $ctr_plugin()
   $ctr_vocabulary()
   $ctr_report()
+  $ctr_containerruntime()
 }
 
-System_Boundary(gitserver, "Git Repository Server") {
-  $ctr_gitrepository()
-  $ctr_gitci()
-}
-
+$ctx_gitserver()
 $ctx_ciengine()
-
-System_Boundary(artifactory, "Artifactory") {
-  $ctr_containerregistry()
-  $ctr_npmregistry()
-  $ctr_mavenregistry()
-  $ctr_fileserver()
-}
+$ctx_artifactory()
 
 Rel_D(ctx_operator, ctr_cli, "Runs")
 Rel(ctx_operator, ctr_vocabulary, "Reads")
 Rel(ctx_operator, ctr_report, "Reads")
-Rel(ctr_cli, ctr_plugin, "Starts, calls", "gRPC")
+Rel_R(ctr_cli, ctr_plugin, "Starts, calls", "gRPC")
 Rel(ctr_cli, ctr_vocabulary, "Writes or serves")
 Rel(ctr_cli, ctr_report, "Writes")
 Rel(ctr_cli, ctr_containerruntime, "Runs containers with")
-Rel(ctr_containerruntime, ctr_containerregistry, "Pulls images")
-Rel(ctr_cli, ctr_gitrepository, "Changes")
-Rel(ctr_cli, ctr_gitci, "Starts, follows")
-Rel(ctr_cli, ctx_ciengine, "Starts, follows")
-Rel(ctr_cli, ctr_containerregistry, "Reads")
-Rel(ctr_cli, ctr_npmregistry, "Downloads")
-Rel(ctr_cli, ctr_mavenregistry, "Downloads")
-Rel(ctr_cli, ctr_fileserver, "Downloads")
-Rel_R(ctr_gitrepository, ctr_gitci, "Triggers")
-Rel_L(ctx_ciengine, ctr_gitrepository, "Reads")
+Rel(ctr_containerruntime, ctx_artifactory, "Pulls images from")
+Rel(ctr_cli, ctx_gitserver, "Changes the project; starts, follows its CI", "HTTP")
+Rel(ctr_cli, ctx_ciengine, "Starts, follows workflows", "HTTP")
+Rel(ctr_cli, ctx_artifactory, "Downloads files and packages, reads images", "HTTP")
+Rel_L(ctx_ciengine, ctx_gitserver, "Reads the project on")
 
-Lay_D(ctr_vocabulary, ctr_gitrepository)
-Lay_R(ctr_containerregistry, ctr_npmregistry)
-Lay_R(ctr_npmregistry, ctr_mavenregistry)
-Lay_R(ctr_mavenregistry, ctr_fileserver)
-Lay_D(ctr_gitrepository, ctx_ciengine)
+Lay_D(ctr_vocabulary, ctx_gitserver)
+Lay_D(ctr_report, ctx_ciengine)
 
 SHOW_LEGEND()
 @enduml

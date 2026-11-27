@@ -1,6 +1,6 @@
 +++
 title = "Overview"
-description = "Inside Sauron: the CLI, the plugin processes, the vocabulary page, the report directory and the container runtime; around it, what the CLI touches of each foreign system."
+description = "Inside Sauron: the CLI, the plugin processes, the vocabulary page, the report directory and the container runtime; around it, the systems the CLI reaches and the roles each provides."
 weight = 1
 aliases = ["architecture/containers/vocabulary-page/", "architecture/containers/report-directory/", "architecture/containers/container-runtime/"]
 
@@ -25,7 +25,6 @@ name = "Sauron plugin"
 type = "Container"
 role = "A plugin process: a binary built with plugin-sdk, which serves the sentences it declares."
 details = "Go, plugin-sdk, gRPC. The CLI starts it as a child process with none of its own environment. `run`, `validate` and `vocabulary` start every declared plugin and read its sentences and the schema of its settings; `run` and `validate` check its settings against that schema, and only `run` configures it and calls its operations. Its spans travel back to the CLI, which writes them with its own, and its log lines on stderr are logged by the CLI's logger."
-source = "cli/README.md#plugins-internalintegrationplugin"
 page = "architecture/containers/sauron-plugin/_index.md"
 
 [[extra.elements]]
@@ -51,61 +50,13 @@ type = "Container"
 role = "Runs the containers a scenario names."
 details = "Docker or Podman. The CLI calls the CLI that `registries.container.provider` names, `docker` by default or `podman`, which reaches the engine the host's `DOCKER_HOST`, `DOCKER_CONTEXT`, `CONTAINER_HOST` or `CONTAINER_CONNECTION` names. Every container a scenario started is removed when the scenario ends."
 page = "architecture/containers/overview.md#container-runtime"
-
-[[extra.elements]]
-id = "ctr.gitrepository"
-name = "Git repository"
-type = "External container"
-role = "The project a scenario changes, on the Git Repository Server: its branches, staged files, commits and merge requests."
-details = "GitHub, GitLab; HTTP API. The one repository of the configuration, of kind `gitlab` or `github`."
-page = "use/configuration.md#configuration"
-
-[[extra.elements]]
-id = "ctr.gitci"
-name = "Built-in CI Workflow Engine"
-type = "External container"
-role = "The Git Repository Server's own engine: reacts to Git events and runs the workflows a scenario asserts on, their jobs, logs, artifacts and status."
-details = "GitHub Actions, GitLab CI. An engine written `$ref: repository`, and the one that runs when no engine is selected. The Git-only sentences need it."
-page = "use/configuration.md#configuration"
-
-[[extra.elements]]
-id = "ctr.containerregistry"
-name = "Container registry"
-type = "External container"
-role = "Hosts the images the CI workflows build."
-details = "HTTP. The CLI reads only an image's manifest and config, with no daemon and no layers; the container runtime pulls the image of each container a scenario runs. The credentials are the host's."
-page = "use/configuration.md#configuration"
-
-[[extra.elements]]
-id = "ctr.npmregistry"
-name = "npm registry"
-type = "External container"
-role = "Hosts the npm packages the CI workflows publish."
-details = "HTTP. The `http.servers` entry `registries.npm.server` names, else the registry the host's npm, pnpm or Yarn configuration gives, else `registry.npmjs.org`."
-page = "use/configuration.md#configuration"
-
-[[extra.elements]]
-id = "ctr.mavenregistry"
-name = "Maven registry"
-type = "External container"
-role = "Hosts the Maven packages the CI workflows publish."
-details = "HTTP. The `http.servers` entry `registries.maven.server` names, else Maven Central or the mirror of Central that the host's `settings.xml` sets."
-page = "use/configuration.md#configuration"
-
-[[extra.elements]]
-id = "ctr.fileserver"
-name = "File server"
-type = "External container"
-role = "Serves the files a scenario downloads."
-details = "HTTP. An `http.servers` entry names a URL prefix and the credential its requests carry; a request that matches none carries no credential."
-page = "use/configuration.md#configuration"
 +++
 
-This view opens Sauron into its containers: the Sauron CLI, which does the work, and what it starts, writes or serves: the plugin processes, the vocabulary page, the report directory and the container runtime. Around it, the Git Repository Server and Artifactory open into the parts the CLI touches; the CI Workflow Engine drawn on its own is the standalone engine, Argo Workflows. [System context](@/architecture/context.md) shows Sauron whole.
+This view opens Sauron into its containers: the Sauron CLI, which does the work, and what it starts, writes or serves: the plugin processes, the vocabulary page, the report directory and the container runtime. Around it, the Git Repository Server and Artifactory are drawn whole, and the table below the diagram names the roles each provides; the CI Workflow Engine drawn on its own is the standalone engine, Argo Workflows, though its box keeps the label of System context, where the role also covers GitHub Actions and GitLab CI, the Git server's own engines. [System context](@/architecture/context.md) shows Sauron whole.
 
-The Sauron CLI and the Sauron plugin each have a page of their own, linked from the table below; the vocabulary page, the report directory and the container runtime are the last three sections of this page. The Sauron CLI carries four workflows, each with its components: [Running a book](@/architecture/containers/sauron-cli/running-a-book.md), [Executing a step](@/architecture/containers/sauron-cli/executing-a-step.md), [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md) and [Drain and cancel](@/architecture/containers/sauron-cli/drain-and-cancel.md); the Sauron plugin carries one, [Serving a plugin call](@/architecture/containers/sauron-plugin/serving-a-plugin-call.md).
+The Sauron CLI and the Sauron plugin each have a page of their own, linked from the table at the end of this page; the vocabulary page, the report directory and the container runtime are the last three sections of this page. The Sauron CLI carries four workflows, each with its components: [Running a book](@/architecture/containers/sauron-cli/running-a-book.md), [Executing a step](@/architecture/containers/sauron-cli/executing-a-step.md), [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md) and [Drain and cancel](@/architecture/containers/sauron-cli/drain-and-cancel.md); the Sauron plugin carries one, [Serving a plugin call](@/architecture/containers/sauron-plugin/serving-a-plugin-call.md).
 
-{{ <diagram src="c2-containers" alt="Inside the Sauron boundary: the Sauron CLI, the Sauron plugin, the vocabulary page, the report directory and the container runtime. The operator runs the CLI and reads the vocabulary page and the report directory. The CLI starts and calls the plugin over gRPC, writes or serves the vocabulary page, writes the report directory and runs containers with the container runtime, which pulls images from the container registry. In the Git Repository Server boundary, the CLI changes the Git repository and starts and follows workflows on the built-in CI Workflow Engine, which the repository triggers. The CLI also starts and follows workflows on the standalone CI Workflow Engine, which reads the Git repository. In the Artifactory boundary, the CLI reads the container registry and downloads from the npm registry, the Maven registry and the file server." /> }}
+{{ <diagram src="c2-containers" alt="Inside the Sauron boundary: the Sauron CLI, the Sauron plugin, the vocabulary page, the report directory and the container runtime. The operator runs the CLI and reads the vocabulary page and the report directory. The CLI starts and calls the plugin over gRPC, writes or serves the vocabulary page, writes the report directory and runs containers with the container runtime, which pulls images from Artifactory. Outside the boundary, over HTTP, the CLI changes the project on the Git Repository Server and starts and follows its CI, starts and follows workflows on the CI Workflow Engine, and downloads files and packages from Artifactory and reads images there. The CI Workflow Engine reads the project on the Git Repository Server." /> }}
 
 The operator runs the CLI's commands and sends a run its signals, reads the vocabulary page in a browser, and reads the report directory's `overview.yaml` with a script; what `run` prints is for people.
 
@@ -113,7 +64,14 @@ The CLI starts each plugin, with none of the CLI's environment, reads its senten
 
 Toward the foreign systems the CLI speaks HTTP. It changes branches, commits and merge requests in the Git repository. On the built-in CI Workflow Engine it starts workflows and triggers jobs that wait for a person, then follows workflows, jobs, logs and artifacts; it does the same on the standalone engine through the Argo Server's REST API. It reads image manifests and configs from the container registry, resolves and downloads packages from the npm and Maven registries, and downloads files from the file server.
 
-Two arrows are the CI's doing, which Sauron only observes. The Git repository triggers workflows of the built-in engine on pushes and merge requests, and a Git-only sentence checks that the last Git event triggered a workflow, or none. The standalone engine's workflows read the project at the ref Sauron passes, in the template parameter that `refParameter` names.
+Two relations are the CI's doing, which Sauron only observes; the first happens inside the Git Repository Server and is not drawn. The Git repository triggers workflows of the built-in engine on pushes and merge requests, and a Git-only sentence checks that the last Git event triggered a workflow, or none. The standalone engine's workflows read the project at the ref Sauron passes, in the template parameter that `refParameter` names.
+
+| Element | Type | Role | Details |
+|---|---|---|---|
+| {{ <ref id="ctx.operator" /> }} | Person | Runs the CLI's commands and sends a run its signals; reads the vocabulary page and the report directory | A browser, for the page; a script, for `overview.yaml` |
+| {{ <ref id="ctx.gitserver" /> }} | External system | Two roles. **The Git repository**: the project a scenario changes, its branches, staged files, commits and merge requests. **The built-in CI Workflow Engine**: the server's own engine, which reacts to Git events and runs the workflows a scenario asserts on, their jobs, logs, artifacts and status | GitHub, GitLab; HTTP API. The one repository of the configuration, of kind `gitlab` or `github`. Its engine is GitHub Actions or GitLab CI: an engine written `$ref: repository`, and the one that runs when no engine is selected. The Git-only sentences need that engine |
+| {{ <ref id="ctx.ciengine" /> }} | External system | The standalone engine: runs the workflows a scenario starts and asserts on | Argo Workflows, through the Argo Server's REST API |
+| {{ <ref id="ctx.artifactory" /> }} | External system | Four roles. **The container registry** hosts the images the CI workflows build. **The npm registry** and **the Maven registry** host the packages the CI workflows publish. **The file server** serves the files a scenario downloads | HTTP. Images: the CLI reads only an image's manifest and config, with no daemon and no layers; the container runtime pulls the image of each container a scenario runs; the credentials are the host's. npm: the `http.servers` entry `registries.npm.server` names, else the registry the host's npm, pnpm or Yarn configuration gives, else `registry.npmjs.org`. Maven: the `http.servers` entry `registries.maven.server` names, else Maven Central or the mirror of Central that the host's `settings.xml` sets. Files: an `http.servers` entry names a URL prefix and the credential its requests carry; a request that matches none carries no credential |
 
 ## Vocabulary page {#vocabulary-page}
 
@@ -151,7 +109,7 @@ Its files and folders, when they are written, which folder a run accepts and wha
 
 The container runtime is Docker or Podman. The Sauron CLI drives it through the `docker` or `podman` CLI on its own host when a scenario runs or starts a container. This view shows the runtime between the CLI and the container registry.
 
-{{ <diagram src="c2-container-runtime" alt="Inside the Sauron boundary, the Sauron CLI runs, starts, execs in and removes containers with the container runtime, through the docker or podman CLI. The container runtime pulls each image from the container registry, in the Artifactory boundary. The CLI also reads image manifests and configs from the container registry, over HTTP." /> }}
+{{ <diagram src="c2-container-runtime" alt="Inside the Sauron boundary, the Sauron CLI runs, starts, execs in and removes containers with the container runtime, through the docker or podman CLI. The container runtime pulls each image from Artifactory, its container registry. The CLI also reads image manifests and configs from Artifactory, over HTTP." /> }}
 
 The CLI runs, starts, execs in and removes containers with the runtime's own CLI, and the runtime pulls the image of each container from the container registry. The image sentences are another path: the CLI reads an image's manifest and config from the container registry itself, over HTTP, with no daemon and no layers, so checking an image needs no runtime.
 
@@ -159,6 +117,6 @@ The CLI runs, starts, execs in and removes containers with the runtime's own CLI
 |---|---|---|---|
 | {{ <ref id="ctr.cli" /> }} | Container | Runs the container sentences of a scenario, and removes the containers it started | Go; calls the runtime's CLI |
 | {{ <ref id="ctr.containerruntime" /> }} | Container | Runs the containers a scenario names | Docker or Podman |
-| {{ <ref id="ctr.containerregistry" /> }} | External container | Hosts the images | HTTP; the credentials are the host's |
+| {{ <ref id="ctx.artifactory" /> }} | External system | Its container registry hosts the images | HTTP; the credentials are the host's |
 
 `registries.container.provider` names the CLI the containers run with: `docker`, the default, or `podman`, as [Configuration](@/use/configuration.md#configuration) says. Docker and Podman take the same arguments, so the provider is only the binary's name. What each container sentence does, which engine variables the provider's CLI gets, and what a container gets and leaves behind are in [The language](@/use/writing-scenarios.md#the-language).

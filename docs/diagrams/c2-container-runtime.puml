@@ -11,13 +11,11 @@ System_Boundary(sauron, "Sauron") {
   $ctr_containerruntime()
 }
 
-System_Boundary(artifactory, "Artifactory") {
-  $ctr_containerregistry()
-}
+$ctx_artifactory()
 
 Rel_R(ctr_cli, ctr_containerruntime, "Runs, starts, execs in and removes containers with", "docker or podman CLI")
-Rel_D(ctr_containerruntime, ctr_containerregistry, "Pulls each image from")
-Rel_D(ctr_cli, ctr_containerregistry, "Reads image manifests and configs from", "HTTP")
+Rel_D(ctr_containerruntime, ctx_artifactory, "Pulls each image from")
+Rel_D(ctr_cli, ctx_artifactory, "Reads image manifests and configs from", "HTTP")
 
 SHOW_LEGEND()
 @enduml

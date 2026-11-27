@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import html
 import json
 import posixpath
 import re
@@ -29,8 +30,10 @@ LEVELS = ("overview", "detail", "reference")
 LISTINGS = ("requirements", "threats")
 VIEWS = ("c1", "c2", "c3", "sequence", "state", "dfd")
 TOP_KEYS = ("title", "description", "weight", "draft", "sort_by", "template", "page_template", "aliases", "extra")
-# the keys of a card section, a section _index.md with no body (R13); a collection root also has page_template
+# the keys of a card section, a section _index.md with no body (R13); a collection root also has page_template, and
+# any card section may list aliases, the old URLs of a section that moved
 CARD_KEYS = ("title", "description", "weight", "sort_by", "template")
+CARD_OPTIONAL = ("aliases",)
 SECTION_TEMPLATE, COLLECTION_PAGE_TEMPLATE = "docs.html", "doc-page.html"
 # the only keys of the root _index.md (R13); its extra holds extra.devlab.home alone
 ROOT_KEYS = ("title", "description", "sort_by", "aliases", "extra")
@@ -38,11 +41,15 @@ CARD_DESCRIPTION = (20, 240)
 ADR_HEADINGS = ("Context", "Decision", "Alternatives considered", "Consequences")
 MIN_BODY_WORDS = 20
 SOURCE_EXTENSIONS = "go|proto|mod|puml|py|scss|html|toml|yaml|yml|json|md"
-# a link into the repository is kept only for these: the READMEs and CONSTITUTION files, and the contracts
-LINKABLE_SUFFIXES = (".md", ".proto")
-# V3: the pages and the blocks where a repository link may stand
-DEVELOPER_DIRECTORIES = ("architecture/",)
-ADVISORY_PAGE, ADVISORY_PATH = "security/reporting.md", "security/advisories/"
+# the only links into the repository a page keeps (R15): the plugin contract's .proto files and Reporting's advisory form
+CONTRACT_PAGE, CONTRACT_SUFFIX = "use/extend/plugin-contract.md", ".proto"
+ADVISORY_PAGE, ADVISORY_PATH = "architecture/security/reporting.md", "security/advisories/"
+# the one prefix of content/ where code may be quoted and Go files named (R12, R15)
+CODE_PREFIX = "use/extend/"
+# a page names neither (R15)
+REPOSITORY_FILES = re.compile(r"README|CONSTITUTION", re.I)
+# what renders as nothing between two letters: a tag, a comment, a soft hyphen or a zero-width character (R15)
+INVISIBLE = re.compile(r"<!--.*?-->|<[^<>\n]*>|[\u00ad\u200b-\u200d\u2060\ufeff]")
 GO_FILE = re.compile(r"\b[A-Za-z0-9_]+\.go\b")
 TEST_FUNCTION = re.compile(r"\bTest[A-Z][A-Za-z0-9_]*")
 MAX_VIEW_ELEMENTS = 13
@@ -67,8 +74,8 @@ CRITERION_KEYS = ("id", "given", "when", "then")
 RECORD_PAGES = {
     "REQ-F": "introduction/requirements/functional.md",
     "FEAT": "introduction/features.md",
-    "THR": "security/threats.md",
-    "CTL": "security/controls.md",
+    "THR": "architecture/security/threats.md",
+    "CTL": "architecture/security/controls.md",
     **{f"NFR-{q}": "introduction/requirements/quality-attributes.md" for q in QUALITY_ATTRIBUTES},
     **{f"NFR-{q}": "introduction/requirements/constraints.md" for q in CONSTRAINTS},
 }
@@ -108,6 +115,9 @@ PLACEHOLDER = re.compile(r"\b(?:TODO|TBD)\b|\b[Ll]orem\b")
 CODE = re.compile(r"(?ms)^[ \t]*(```|~~~).*?^[ \t]*\1|`[^`\n]*`")
 # a Markdown link or image target that has no scheme and is not a Zola @/ link or an anchor
 RELATIVE_LINK = re.compile(r"\]\((?![a-zA-Z][a-zA-Z0-9+.-]*:|@/|#)([^)\s]+)")
+# the same target in a reference definition ([n]: target; a footnote [^n]: is none) and in an HTML <a href>
+REFERENCE_LINK = re.compile(r"(?m)^[ ]{0,3}\[(?!\^)[^\]\n]+\]:[ \t]*<?(?![a-zA-Z][a-zA-Z0-9+.-]*:|@/|#)([^\s>]+)")
+HTML_LINK = re.compile(r"""<a\b[^>]*?\bhref\s*=\s*["']?(?![a-zA-Z][a-zA-Z0-9+.-]*:|@/|#)([^"'\s>]+)""", re.I)
 ELEMENT_MACRO = re.compile(
     r"^\s*(?:Person|System|Container|Component)(?:Db|Queue)?(?:_Ext)?\(\s*([A-Za-z0-9_]+)", re.M
 )
@@ -179,7 +189,7 @@ def criteria_of(record: dict) -> list[dict]:
 
 
 # keys of a record that hold IDs, paths or a date, not text a reader reads
-NOT_TEXT = ("id", "date", "rules", "elements", "requirements", "threats", "supersedes")
+NOT_TEXT = ("id", "date", "elements", "requirements", "threats", "supersedes")
 
 
 def record_strings(record: dict) -> Iterator[str]:
@@ -434,7 +444,7 @@ RECORD_SPECS: dict[str, tuple[dict, dict]] = {
     "feature": ({"id": text, "requirements": ids_1, "elements": ids_1}, {"acceptance": string_list}),  # R3 resolves them
     "adr": (
         {"id": text, "elements": ids_1},
-        {"status": anything, "date": anything, "dated_by": anything, "supersedes": strings, "rules": strings, "requirements": ids},
+        {"status": anything, "date": anything, "dated_by": anything, "supersedes": strings, "requirements": ids},
     ),
     "threat": (
         {
@@ -452,11 +462,16 @@ RECORD_SPECS: dict[str, tuple[dict, dict]] = {
     ),
 }
 ELEMENT_REQUIRED = ("id", "name", "type", "role")
-ELEMENT_OPTIONAL = ("details", "source", "page")
+ELEMENT_OPTIONAL = ("details", "page")
 # keys an element no longer has, with what replaces them
 ELEMENT_REFUSED = {
     "does": "it is 'role' now",
     "technology": "the technology is the first words of 'details'",
+    "source": "state it on the page; an element links only its 'page'",
+}
+# keys a record no longer has, with what replaces them
+RECORD_REFUSED = {
+    "rules": "the record states the rule it sets in its own text",
 }
 
 
@@ -479,6 +494,8 @@ def front_matter(site: Site, p: Page) -> Iterator[Finding]:
             yield f, "title must be a non-empty string"
         if "weight" in fm and (not isinstance(fm["weight"], int) or isinstance(fm["weight"], bool)):
             yield f, "weight must be an integer"
+        if "aliases" in fm:
+            yield from alias_paths(p)
         return  # R13 owns the keys of a card section
     for key in fm:
         if key == "taxonomies":
@@ -572,11 +589,11 @@ def alias_paths(p: Page) -> Iterator[Finding]:
 
 
 def alias_collisions(site: Site) -> Iterator[Finding]:
-    """The build refuses an alias two pages claim and loses one that is a page's own path (a section's included)."""
+    """The build refuses an alias two pages claim (a card section's included) and loses one that is a page's own path."""
     pages = {url_of(p): p.file for p in site.pages if not p.error}
     claimed: dict[str, str] = {}
     for p in site.pages:
-        if p.error or p.is_card:
+        if p.error:
             continue
         for a in as_list(p.fm.get("aliases")):
             path = a.strip("/")
@@ -599,7 +616,9 @@ def record_tables(p: Page, kind: str) -> Iterator[Finding]:
     for position, record in enumerate(records, start=1):
         label = record["id"] if isinstance(record.get("id"), str) and record["id"].strip() else f"#{position}"
         for key in record:
-            if key not in (*required, *optional):
+            if key in RECORD_REFUSED:
+                yield p.file, f"record {label}: '{key}' is refused: {RECORD_REFUSED[key]}"
+            elif key not in (*required, *optional):
                 yield p.file, f"record {label}: unknown key '{key}' for kind {kind}"
         for key, check in {**required, **optional}.items():
             if key not in record:
@@ -896,7 +915,7 @@ def r6(site: Site) -> Iterator[Finding]:
 
 def r7(site: Site) -> Iterator[Finding]:
     mitigated = {t for _, record in record_pairs(site.by_kind("control")) for t in as_list(record.get("threats"))}
-    gaps = next((p for p in site.pages if p.path == "security/known-gaps.md"), None)
+    gaps = next((p for p in site.pages if p.path == "architecture/security/known-gaps.md"), None)
     for p, record in record_pairs(site.by_kind("threat")):
         threat = record.get("id")
         if not isinstance(threat, str) or threat in mitigated:
@@ -904,7 +923,7 @@ def r7(site: Site) -> Iterator[Finding]:
         if record.get("status") != "accepted-gap":
             yield p.file, f"{threat} is in the threats of no control and is not an accepted-gap"
         elif gaps is None or threat not in gaps.body:
-            yield p.file, f"{threat} is an accepted-gap that content/security/known-gaps.md does not reference"
+            yield p.file, f"{threat} is an accepted-gap that content/architecture/security/known-gaps.md does not reference"
 
 
 # --- R8: lead, audience, level, takeaways (a view has none: R17) ------------------------------------------------------
@@ -960,46 +979,12 @@ def r9(site: Site) -> Iterator[Finding]:
 # --- R10: links into the repository ------------------------------------------------------------
 
 
-def slug(heading: str) -> str:
-    plain = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading)
-    return re.sub(r"[^\w\- ]", "", plain.lower()).replace(" ", "-")
-
-
-def anchors(path: Path) -> set[str]:
-    """The anchors GitHub gives the headings of a Markdown file, repeated ones suffixed -1, -2."""
-    counts: dict[str, int] = {}
-    found, fenced = set(), False
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.lstrip().startswith(("```", "~~~")):
-            fenced = not fenced
-        elif not fenced and (match := re.match(r"#{1,6}\s+(.*?)(?:\s+#+)?\s*$", line)):
-            s = slug(match.group(1))
-            found.add(s if s not in counts else f"{s}-{counts[s]}")
-            counts[s] = counts.get(s, 0) + 1
-    return found
-
-
-def front_matter_refs(p: Page) -> Iterator[str]:
-    """The repository paths a page's front matter holds: the rules of its records and the source of its elements."""
-    for record in p.records:
-        yield from as_list(record.get("rules"))
-    for e in elements_of(p):
-        if isinstance(e.get("source"), str):
-            yield e["source"]
-
-
 def body_refs(body: str, repository: str) -> Iterator[str]:
     """The repository-relative paths of the links a body writes to files and directories, each with its optional #anchor."""
     if repository:
         # GitHub matches the owner and repository in any case; the path after main is exact
         for match in re.finditer(re.escape(repository) + r"/(?:blob|tree)/main/([^\s)\]>\"'`]+)", body, re.I):
             yield match.group(1).rstrip(".,;:")
-
-
-def repo_refs(p: Page, repository: str) -> Iterator[str]:
-    """Every repository-relative reference of a page, with its optional #anchor."""
-    yield from front_matter_refs(p)
-    yield from body_refs(p.body, repository)
 
 
 def url_of(p: Page) -> str:
@@ -1012,7 +997,8 @@ def url_of(p: Page) -> str:
 
 def relative_links(site: Site, p: Page) -> Iterator[str]:
     """The relative links of a body that do not resolve to a file of static/: neither Zola nor R10 checks them."""
-    for link in RELATIVE_LINK.findall(CODE.sub("", p.body)):
+    body = html.unescape(CODE.sub("", p.body))
+    for link in (*RELATIVE_LINK.findall(body), *REFERENCE_LINK.findall(body), *HTML_LINK.findall(body)):
         path = link.split("#")[0].split("?")[0]
         resolved = posixpath.normpath(posixpath.join(url_of(p), path)) if not link.startswith("/") else ".."
         top = resolved.split("/")[0]
@@ -1026,26 +1012,18 @@ def r10(site: Site) -> Iterator[Finding]:
         version = str(json.loads(package.read_text(encoding="utf-8")).get("version"))
         if site.footer_note != f"Sauron {version}":
             yield "config.toml", f"footer note {site.footer_note!r} is not 'Sauron {version}': Sauron and cli/package.json's version"
-    cache: dict[Path, set[str]] = {}
     for p in site.pages:
         for link in relative_links(site, p):
             yield p.file, (
-                f"relative link {link} is not a file of static/: link a page with @/ and a repository file "
-                f"with {site.repository or '<repository>'}/blob/main/<path>"
+                f"relative link {link} is not a file of static/: link a page of the site with @/"
             )
-        for ref in repo_refs(p, site.repository):
-            path, _, anchor = ref.partition("#")
+        for ref in body_refs(p.body, site.repository):
+            path = ref.partition("#")[0]
             if not path or path.startswith(("/", "http:", "https:")):
                 yield p.file, f"{ref} must be a path relative to the repository root"
                 continue
-            target = site.repo_root / path
-            if not target.exists():
+            if not (site.repo_root / path).exists():
                 yield p.file, f"{path} does not exist in the repository"
-            elif anchor and target.is_file() and target.suffix == ".md":
-                if target not in cache:
-                    cache[target] = anchors(target)
-                if unquote(anchor) not in cache[target]:
-                    yield p.file, f"{path} has no heading with the anchor #{anchor}"
 
 
 # --- R11: no placeholders ----------------------------------------------------------------------
@@ -1101,10 +1079,10 @@ def r12(site: Site) -> Iterator[Finding]:
             if match := SOURCE_LINE.search(chunk):
                 yield p.file, f"'{match.group(0)}' refers to a line of source: name the file or the symbol, never a line"
                 break
-        if not p.path.startswith("extend/"):
+        if not p.path.startswith(CODE_PREFIX):
             for fence in FENCE.finditer(p.body):
                 if language := SOURCE_LANGUAGES.get(fence_language(fence.group(2))):
-                    yield p.file, f"a fenced {language} block is only allowed under content/extend/"
+                    yield p.file, f"a fenced {language} block is only allowed under content/{CODE_PREFIX}"
                     break
 
 
@@ -1113,9 +1091,9 @@ def r12(site: Site) -> Iterator[Finding]:
 
 def r13(site: Site) -> Iterator[Finding]:
     """A top-level directory of content/ is a collection, registered in config.toml and linked once in the
-    navigation after Home. A section is a card section (exactly its keys, a lead, no body, no [extra]) or a page of
-    the site (a body); a section sets template docs.html and a collection root also page_template; no page shares its
-    path with a section directory; the root is the landing alone."""
+    navigation after Home. A section is a card section (exactly its keys, and aliases if it moved; a lead, no body, no
+    [extra]) or a page of the site (a body); a section sets template docs.html and a collection root also
+    page_template; no page shares its path with a section directory; the root is the landing alone."""
     root = next((p for p in site.pages if p.is_root and not p.error), None)
     if root is not None:
         yield from root_landing(site, root)
@@ -1138,9 +1116,9 @@ def section_shape(p: Page) -> Iterator[Finding]:
             yield f, f"'{key}' is missing: a section _index.md has {', '.join(keys)}"
     if p.is_card:
         for key in fm:
-            if key not in keys:
+            if key not in (*keys, *CARD_OPTIONAL):
                 hint = " (a section with a body is a page)" if key == "extra" else ""
-                yield f, f"'{key}' is not allowed in a card section: it has exactly {', '.join(keys)}{hint}"
+                yield f, f"'{key}' is not allowed in a card section: it has exactly {', '.join(keys)}, and may list {', '.join(CARD_OPTIONAL)}{hint}"
         description = fm.get("description")
         low, high = CARD_DESCRIPTION
         if "description" in fm and not (isinstance(description, str) and low <= len(description) <= high):
@@ -1251,7 +1229,7 @@ def r14(site: Site) -> Iterator[Finding]:
                     yield p.file, f"the section '## {section.title}' has {section_words} words outside headings and component tags, at least {MIN_BODY_WORDS} are needed"
 
 
-# --- R15: no pointers to code (S1) ---------------------------------------------------------------
+# --- R15: no pointers to the repository ----------------------------------------------------------
 
 
 def prose_strings(p: Page) -> Iterator[str]:
@@ -1265,42 +1243,62 @@ def prose_strings(p: Page) -> Iterator[str]:
             yield from front_matter_strings(value)
     for e in elements_of(p):
         for key, value in e.items():
-            if key not in ("source", "page"):
+            if key != "page":
                 yield from front_matter_strings(value)
 
 
-# a devlab.details block whose summary starts "For engineers" is a developer surface wherever it stands
-FOR_ENGINEERS = re.compile(
-    r"""(?s)\{%-?\s*<devlab\.details\s+summary\s*=\s*(["'])For engineers.*?\1\s*>\s*-?%\}.*?\{%-?\s*</devlab\.details>\s*-?%\}"""
-)
+def repository_links(text: str, repository: str) -> Iterator[tuple[bool, str]]:
+    """Every link into the repository, by any scheme, on github.com with or without www, or on
+    raw.githubusercontent.com: whether it is written with the repository's own address, and the path after the
+    address (the empty string for the address alone)."""
+    if not repository:
+        return
+    named = re.fullmatch(r"https?://(?:www\.)?github\.com/([\w.-]+?)/([\w.-]+?)/?", repository, re.I)
+    if named:
+        owner, name = (re.escape(part) for part in named.groups())
+        host = r"(?:https?:)?//(?:(?:www\.)?github\.com|raw\.githubusercontent\.com)"
+        address = rf"{host}/{owner}/{name}(?:\.git)?"
+    else:
+        address = re.escape(repository)
+    for match in re.finditer(rf"({address})(?![\w.-])(?:/([^\s)\]>\"'`]*))?", text, re.I):
+        yield match.group(1).lower() == repository.rstrip("/").lower(), (match.group(2) or "").rstrip(".,;:")
 
 
-def is_developer_page(p: Page) -> bool:
-    return p.path.startswith(DEVELOPER_DIRECTORIES)
-
-
-def repository_links(body: str, repository: str) -> Iterator[str]:
-    """The path after the repository's address (and after blob/main/ or tree/main/) of every link into it."""
-    if repository:
-        for match in re.finditer(re.escape(repository) + r"/(?:(?:blob|tree)/main/)?([^\s)\]>\"'`]*)", body, re.I):
-            yield match.group(1).rstrip(".,;:")
+def kept_link(p: Page, own: bool, link: str) -> bool:
+    """The two links into the repository a page keeps, written with the repository's own address: the .proto contract
+    of the plugin on main, whose existence R10 checks, and the advisory form."""
+    if not own:
+        return False
+    path = link.partition("#")[0].partition("?")[0]
+    return (p.path == CONTRACT_PAGE and path.startswith("blob/main/") and path.endswith(CONTRACT_SUFFIX)) or (
+        p.path == ADVISORY_PAGE and link.startswith(ADVISORY_PATH)
+    )
 
 
 def r15(site: Site) -> Iterator[Finding]:
-    """A link into the repository is kept only for a .md or .proto file, and only on a developer surface: the pages of
-    architecture/ and a "For engineers" block; the one exception is where a vulnerability is reported. Outside fenced blocks and content/extend/ a page names no Go file and no test function."""
+    """A page points at no file of the repository: outside fenced blocks it says neither README nor CONSTITUTION, in
+    any case, in its body or in a front matter string, and it links the repository, on any GitHub host, only for the
+    .proto contract on main from the plugin contract page and the advisory form on Reporting. Outside fenced blocks and content/use/extend/ it names no
+    Go file and no test function."""
     for p in site.pages:
-        for ref in repo_refs(p, site.repository):
-            path = ref.partition("#")[0]
-            if not path.endswith(LINKABLE_SUFFIXES):
-                yield p.file, f"{ref} points at code: link only .md and .proto files of the repository"
-        if not is_developer_page(p):
-            for ref in front_matter_refs(p):
-                yield p.file, f"{ref} is a repository path outside a developer surface: link the page of the site that holds it"
-            for link in repository_links(FOR_ENGINEERS.sub(" ", p.body), site.repository):
-                if not (p.path == ADVISORY_PAGE and link.startswith(ADVISORY_PATH)):
-                    yield p.file, f"{link} is a repository link outside a developer surface: link the page of the site that holds it"
-        if p.path.startswith("extend/"):
+        for chunk in (*front_matter_strings(p.fm), p.body):
+            for line in FENCE.sub("", chunk).splitlines():
+                # as rendered first, so that an entity or a tag between two letters hides no word
+                for text in (INVISIBLE.sub("", html.unescape(line)), line):
+                    if match := REPOSITORY_FILES.search(text):
+                        around = text[max(0, match.start() - 30) : match.end() + 30].strip()
+                        yield p.file, (
+                            f"'{match.group(0)}' names a file of the repository (...{around}...): "
+                            "state the fact or link the page of the site that holds it"
+                        )
+                        break
+            for own, link in repository_links(html.unescape(chunk), site.repository):
+                if not kept_link(p, own, link):
+                    yield p.file, (
+                        f"{link or site.repository} is a link into the repository: only the .proto contract on the plugin "
+                        "contract page and the advisory form on Reporting stay"
+                    )
+        if p.path.startswith(CODE_PREFIX):
             continue
         for chunk in prose_strings(p):
             open_text = FENCE.sub("", chunk)

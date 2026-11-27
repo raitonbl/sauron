@@ -4,12 +4,12 @@
 !include model.puml
 
 LAYOUT_TOP_DOWN()
-skinparam wrapWidth 180
-skinparam nodesep 40
+skinparam wrapWidth 150
+skinparam nodesep 30
 skinparam ranksep 70
 skinparam padding 4
 title The five trust boundaries of the sauron process
-SetDefaultLegendEntries("person\ncontainer\nexternal_system\nexternal_container")
+SetDefaultLegendEntries("person\ncontainer\nexternal_system")
 
 Boundary(tb1, "TB-1: the operator's host and inputs", $tags="trust") {
   $ctx_operator()
@@ -28,34 +28,26 @@ Boundary(tb5, "TB-5: the outputs", $tags="trust") {
 }
 
 Boundary(tb3, "TB-3: the Git hosts and engines", $tags="trust") {
-  $ctr_gitrepository()
-  $ctr_gitci()
+  $ctx_gitserver()
   $ctx_ciengine()
 }
 
 Boundary(tb4, "TB-4: downloaded content", $tags="trust") {
-  $ctr_containerregistry()
-  $ctr_mavenregistry()
-  $ctr_npmregistry()
-  $ctr_fileserver()
+  $ctx_artifactory()
 }
 
 Rel(ctx_operator, ctr_cli, "Configuration, flags, variables, signals; the host's credential files")
 Rel(ctx_scenarioauthor, ctr_cli, "Feature files")
-Rel_L(ctr_cli, ctr_plugin, "Starts; settings, calls", "gRPC")
-Rel_R(ctr_plugin, ctr_cli, "Results, spans, log lines")
-Rel_R(ctr_cli, ctr_report, "Writes, masked")
-Rel_U(ctr_cli, ctr_gitrepository, "Changes, with the repository's token", "HTTP")
-Rel_U(ctr_cli, ctr_gitci, "Starts, follows, with the repository's token", "HTTP")
+Rel_R(ctr_cli, ctr_plugin, "Starts; settings, calls", "gRPC")
+Rel_L(ctr_plugin, ctr_cli, "Results, spans, log lines")
+Rel_U(ctr_cli, ctr_report, "Writes, masked")
+Rel_U(ctr_cli, ctx_gitserver, "Changes the repository; starts, follows its CI, with the repository's token", "HTTP")
 Rel_U(ctr_cli, ctx_ciengine, "Starts, follows, with the engine's token", "HTTP")
-Rel(ctr_cli, ctr_fileserver, "Downloads files", "HTTP")
-Rel(ctr_cli, ctr_mavenregistry, "Downloads packages", "HTTP")
-Rel(ctr_cli, ctr_npmregistry, "Downloads packages", "HTTP")
-Rel(ctr_cli, ctr_containerregistry, "Reads manifests and configs", "HTTP")
+Rel_L(ctr_cli, ctx_artifactory, "Downloads files and packages; reads image manifests and configs", "HTTP")
 Rel(ctr_cli, ctr_containerruntime, "Runs containers with", "docker or podman CLI")
-Rel_R(ctr_containerruntime, ctr_containerregistry, "Pulls images")
+Rel_U(ctr_containerruntime, ctx_artifactory, "Pulls images")
 
-Lay_R(ctx_scenarioauthor, ctr_gitrepository)
+Lay_R(ctx_scenarioauthor, ctx_gitserver)
 
 SHOW_LEGEND()
 @enduml

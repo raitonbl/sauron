@@ -26,7 +26,7 @@ external_level = "warn"
 skip_prefixes = ["https://github.com/Delfimarime/sauron"]
 
 [extra]
-# The repository: the site's components build file links on it.
+# The repository: check.py recognises a repository link by it.
 github = "https://github.com/Delfimarime/sauron"
 
 [extra.devlab.footer]
@@ -39,9 +39,7 @@ links = [
   { name = "Home", path = "/" },
   { collection = "introduction" },
   { collection = "use" },
-  { collection = "extend" },
   { collection = "architecture" },
-  { collection = "security" },
 ]
 
 [extra.devlab.collections.introduction]
@@ -50,11 +48,5 @@ section = "introduction/_index.md"
 [extra.devlab.collections.use]
 section = "use/_index.md"
 
-[extra.devlab.collections.extend]
-section = "extend/_index.md"
-
 [extra.devlab.collections.architecture]
 section = "architecture/_index.md"
-
-[extra.devlab.collections.security]
-section = "security/_index.md"

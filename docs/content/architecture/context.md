@@ -32,7 +32,6 @@ name = "Plugin author"
 type = "Person"
 role = "Builds a plugin binary with plugin-sdk to add sentences to the vocabulary."
 details = "Go, plugin-sdk. A plugin is part of Sauron: it runs as a process of Sauron, which the CLI starts and calls."
-source = "plugin-sdk/README.md#packages"
 
 [[extra.elements]]
 id = "ctx.sauron"
@@ -40,7 +39,6 @@ name = "Sauron"
 type = "Software system"
 role = "Performs tests on the CI workflows of projects hosted on the Git Repository Server, through the CI Workflow Engine, to validate that the CI behaves properly."
 details = "Go."
-source = "README.md#sauron"
 
 [[extra.elements]]
 id = "ctx.gitserver"
@@ -72,12 +70,11 @@ name = "External system"
 type = "External system"
 role = "Any system a plugin lets Sauron check: a CI workflow acts on it, and a plugin's sentences check what it did."
 details = "Reached through a plugin, which is part of Sauron; what the plugin lets Sauron check is the external system."
-source = "plugin-sdk/README.md#packages"
 +++
 
 This view shows Sauron from outside: the three people who meet it, the systems it tests and reads, and what a plugin lets it check. Sauron changes a project on the Git Repository Server, starts and follows its CI on the CI Workflow Engine, then checks what that CI left behind: packages in Artifactory or, through a plugin, any external system.
 
-The systems are drawn by role: GitHub, GitLab, Argo Workflows and the registries are the products behind each role. [Containers](@/architecture/containers/overview.md) opens Sauron, the Git Repository Server and Artifactory into the parts the CLI touches.
+The systems are drawn by role: GitHub, GitLab, Argo Workflows and the registries are the products behind each role. [Containers](@/architecture/containers/overview.md) opens Sauron into its containers and names the roles the Git Repository Server and Artifactory provide.
 
 {{ <diagram src="c1-context" alt="Sauron at the centre. A scenario author writes feature files for it, an operator configures it, runs it and reads its report, and a plugin author builds plugins for it. Sauron changes branches, commits and merge requests on the Git Repository Server, starts and follows workflows on the CI Workflow Engine, reads files, packages and images from Artifactory, and checks an external system through a plugin. The CI Workflow Engine runs the CI of the projects on the Git Repository Server, publishes packages to Artifactory and acts on the external system." /> }}
 

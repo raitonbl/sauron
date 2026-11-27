@@ -36,7 +36,7 @@ System_Ext(ctx_artifactory, "Artifactory", "Holds the packages CI produces", $ty
 System_Ext(ctx_external, "External system", "Any system a plugin lets Sauron check")
 !endprocedure
 
-' C2: the containers of the Sauron system, and the parts of the foreign systems it touches
+' C2: the containers of the Sauron system
 !procedure $ctr_cli()
 Container(ctr_cli, "Sauron CLI", "Go", "The sauron binary: runs, validates and lists the sentences of scenarios, drives the Git repository, the engine and the tools, writes the report")
 !endprocedure
@@ -55,30 +55,6 @@ ContainerDb(ctr_report, "Report directory", "YAML, JSON Lines, text", "The folde
 
 !procedure $ctr_containerruntime()
 Container(ctr_containerruntime, "Container runtime", "Docker or Podman", "Runs the containers a scenario names, driven through the docker or podman CLI")
-!endprocedure
-
-!procedure $ctr_gitrepository()
-Container_Ext(ctr_gitrepository, "Git repository", "GitHub, GitLab; HTTP API", "The project a scenario changes: branches, staged files, commits, merge requests")
-!endprocedure
-
-!procedure $ctr_gitci()
-Container_Ext(ctr_gitci, "Built-in CI Workflow Engine", "GitHub Actions, GitLab CI", "The Git server's own engine: reacts to Git events and runs the workflows a scenario asserts on")
-!endprocedure
-
-!procedure $ctr_containerregistry()
-Container_Ext(ctr_containerregistry, "Container registry", "", "Hosts the images the CI workflows build")
-!endprocedure
-
-!procedure $ctr_npmregistry()
-Container_Ext(ctr_npmregistry, "npm registry", "", "Hosts the packages the CI workflows publish")
-!endprocedure
-
-!procedure $ctr_mavenregistry()
-Container_Ext(ctr_mavenregistry, "Maven registry", "", "Hosts the packages the CI workflows publish")
-!endprocedure
-
-!procedure $ctr_fileserver()
-Container_Ext(ctr_fileserver, "File server", "HTTP", "Serves the files a scenario downloads")
 !endprocedure
 
 ' C3: the CLI run pipeline

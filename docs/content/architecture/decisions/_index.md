@@ -1,7 +1,7 @@
 +++
 title = "Decisions"
 description = "The system decisions: the ones that shape Sauron as a whole, its product contracts, the boundaries between its containers and the rules every part follows."
-weight = 3
+weight = 4
 sort_by = "weight"
 template = "docs.html"
 aliases = ["decisions/adr-0001/", "decisions/adr-0002/", "decisions/adr-0003/", "decisions/adr-0004/", "decisions/adr-0005/", "decisions/adr-0011/", "decisions/adr-0015/", "decisions/adr-0018/", "decisions/adr-0019/", "decisions/adr-0021/", "decisions/adr-0022/", "decisions/system/"]
@@ -17,7 +17,6 @@ status = "accepted"
 date = "2026-11-18"
 dated_by = "commit"
 supersedes = []
-rules = ["cli/CONSTITUTION.md#language-and-binding"]
 requirements = ["REQ-F-001"]
 elements = ["ctx.scenarioauthor", "cmp.int.vocabulary", "cmp.int.catalog", "cmp.int.runtime"]
 
@@ -27,7 +26,6 @@ status = "accepted"
 date = "2026-11-22"
 dated_by = "commit"
 supersedes = []
-rules = ["README.md#modules", "CONSTITUTION.md#where-code-lives"]
 elements = ["ctr.cli", "ctr.plugin", "cmp.sdk.protocol"]
 
 [[extra.records]]
@@ -36,7 +34,6 @@ status = "accepted"
 date = "2026-11-22"
 dated_by = "commit"
 supersedes = []
-rules = ["cli/CONSTITUTION.md#language-and-binding"]
 requirements = ["REQ-F-003", "REQ-F-004", "REQ-F-010"]
 elements = ["cmp.run.config", "cmp.int.providers", "cmp.run.execution"]
 
@@ -46,7 +43,6 @@ status = "accepted"
 date = "2026-11-22"
 dated_by = "commit"
 supersedes = []
-rules = ["plugin-sdk/README.md#protocol", "cli/README.md#plugins-internalintegrationplugin", "CONSTITUTION.md#where-code-lives"]
 requirements = ["REQ-F-007", "NFR-MNT-001"]
 elements = ["ctr.plugin", "cmp.host.launcher", "cmp.host.client", "cmp.host.registry", "cmp.sdk.protocol", "cmp.sdk.api"]
 
@@ -56,7 +52,6 @@ status = "accepted"
 date = "2026-11-26"
 dated_by = "commit"
 supersedes = []
-rules = ["plugin-sdk/README.md#protocol", "cli/CONSTITUTION.md#wiring"]
 requirements = ["REQ-F-007"]
 elements = ["cmp.host.registry", "cmp.host.client", "cmp.sdk.protocol", "cmp.sdk.extension"]
 
@@ -66,7 +61,6 @@ status = "accepted"
 date = "2026-11-24"
 dated_by = "commit"
 supersedes = []
-rules = []
 requirements = ["REQ-F-008", "REQ-F-014"]
 elements = ["ctr.report", "cmp.run.cmd", "cmp.run.execution"]
 
@@ -76,7 +70,6 @@ status = "accepted"
 date = "2026-11-22"
 dated_by = "commit"
 supersedes = []
-rules = ["cli/README.md#plugins-internalintegrationplugin", "plugin-sdk/README.md#protocol"]
 requirements = ["NFR-SEC-003", "NFR-OBS-001", "REQ-F-016"]
 elements = ["cmp.host.launcher", "cmp.host.relay", "cmp.host.logger", "ctr.plugin"]
 
@@ -86,7 +79,6 @@ status = "accepted"
 date = "2026-11-22"
 dated_by = "commit"
 supersedes = []
-rules = ["cli/CONSTITUTION.md#layering-and-dependencies"]
 requirements = ["REQ-F-012"]
 elements = ["ctr.vocabulary", "cmp.run.cmd", "cmp.run.usecase"]
 
@@ -96,7 +88,6 @@ status = "accepted"
 date = "2026-11-22"
 dated_by = "commit"
 supersedes = []
-rules = ["cli/CONSTITUTION.md#configuration"]
 requirements = ["REQ-F-007", "REQ-F-011"]
 elements = ["cmp.run.config", "cmp.int.runtime", "cmp.host.registry", "cmp.sdk.expression"]
 
@@ -106,7 +97,6 @@ status = "accepted"
 date = "2026-11-22"
 dated_by = "commit"
 supersedes = []
-rules = ["cli/CONSTITUTION.md#configuration"]
 requirements = ["REQ-F-011", "REQ-F-012", "REQ-F-013"]
 elements = ["cmp.run.config", "cmp.run.cmd"]
 
@@ -116,7 +106,6 @@ status = "accepted"
 date = "2026-11-18"
 dated_by = "commit"
 supersedes = []
-rules = ["CONSTITUTION.md#tooling-and-ci", "cli/README.md#commands", "cli/README.md#ci"]
 requirements = ["NFR-PRT-001", "NFR-SUP-001"]
 elements = ["ctr.cli", "cmp.run.main", "cmp.run.cmd"]
 
@@ -126,7 +115,6 @@ status = "accepted"
 date = "2026-11-18"
 dated_by = "commit"
 supersedes = []
-rules = ["cli/CONSTITUTION.md#language-and-binding", "cli/CONSTITUTION.md#layering-and-dependencies", "cli/README.md#service-layer-internalservice"]
 requirements = ["REQ-F-001", "REQ-F-008"]
 elements = ["ctx.scenarioauthor", "cmp.run.discovery", "cmp.run.execution"]
 +++
@@ -149,7 +137,7 @@ A sentence is declared as an expression: words and typed placeholders, such as `
 
 The vocabulary is closed. A step is one of the sentences Sauron declares in its core table or one that a declared plugin declares ({{ <ref id="ADR-0004" /> }}), and nothing else: a scenario's author adds no sentence and writes no step definition. Each sentence is declared once, and only Sauron binds it. Every core sentence carries a keyword, a description and an example; a plugin's sentence may come without a description or an example, and then shows empty in `sauron vocabulary`, and Sauron gives it the keyword `Then`.
 
-Concepts states the outcome in its [Glossary](@/introduction/concepts.md#glossary), and Writing scenarios under [The language](@/use/writing-scenarios.md#the-language); the rules are in the CLI CONSTITUTION's [Language and binding](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#language-and-binding).
+A sentence is declared, never written as a regular expression. Concepts states the outcome in its [Glossary](@/introduction/concepts.md#glossary), and Writing scenarios under [The language](@/use/writing-scenarios.md#the-language).
 
 ### Alternatives considered
 
@@ -177,9 +165,7 @@ Sauron is also tested from the outside: a test runs the built binary and checks 
 
 ### Decision
 
-Sauron's source tree holds three independent Go modules, each with its own README and CONSTITUTION: `cli`, the `sauron` binary; `plugin-sdk`, what a plugin author imports and what Sauron and a plugin agree on ({{ <ref id="cmp.sdk.protocol" /> }}); and `integration-test`, the black-box tests. `cli` depends on `plugin-sdk`, never the reverse, and `integration-test` imports neither.
-
-The root README states the modules under [Modules](https://github.com/Delfimarime/sauron/blob/main/README.md#modules), and the root CONSTITUTION where code goes under [Where code lives](https://github.com/Delfimarime/sauron/blob/main/CONSTITUTION.md#where-code-lives).
+Sauron's source tree holds three independent Go modules: `cli`, the `sauron` binary; `plugin-sdk`, what a plugin author imports and what Sauron and a plugin agree on ({{ <ref id="cmp.sdk.protocol" /> }}); and `integration-test`, the black-box tests. `cli` depends on `plugin-sdk`, never the reverse, and `integration-test` imports neither.
 
 ### Alternatives considered
 
@@ -214,7 +200,7 @@ The configuration says where and how a scenario runs; the scenario says only wha
 
 There is no `within`. How long a workflow or a job may take is the scenario's to assert, with `should take at most`.
 
-Configuration reference states the outcome under [Configuration](@/use/configuration.md#configuration), and Writing scenarios under [The language](@/use/writing-scenarios.md#the-language) (Engines and timing); the rule that timeouts belong to the scenario is in the CLI CONSTITUTION's [Language and binding](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#language-and-binding).
+Configuration reference states the outcome under [Configuration](@/use/configuration.md#configuration), and Writing scenarios under [The language](@/use/writing-scenarios.md#the-language) (Engines and timing).
 
 ### Alternatives considered
 
@@ -242,12 +228,12 @@ The closed vocabulary ({{ <ref id="ADR-0001" /> }}) holds Sauron's own sentences
 An extension runs out of process. A plugin declares sentences and serves one operation for each: it adds sentences to the vocabulary and is not a provider. A plugin is a separate binary built with `plugin-sdk`, which Sauron starts as a child process and talks to over gRPC; it is configured the way Terraform configures a provider.
 
 {% <devlab.details summary="For engineers: where the shared code lives"> %}
-Sauron is three Go modules. `cli` builds the `sauron` binary and depends on `plugin-sdk`, never the reverse. The root CONSTITUTION puts in `plugin-sdk` what a plugin author calls and what host and plugin must both agree on: the wire, the handshake, trace propagation and which Go type each parameter type delivers.
+Sauron is three Go modules. `cli` builds the `sauron` binary and depends on `plugin-sdk`, never the reverse. `plugin-sdk` holds what a plugin author calls and what host and plugin must both agree on: the wire, the handshake, trace propagation and which Go type each parameter type delivers.
 
 The protocol, the generated gRPC code and the codec live in `plugin-sdk`; Sauron's client stays in the CLI.
 {% </devlab.details> %}
 
-Concepts states the outcome in its [Glossary](@/introduction/concepts.md#glossary), The plugin contract under [Protocol](@/extend/plugin-contract.md#protocol) and the CLI README under [Plugins](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#plugins-internalintegrationplugin); the root CONSTITUTION's [Where code lives](https://github.com/Delfimarime/sauron/blob/main/CONSTITUTION.md#where-code-lives) places the shared code.
+Concepts states the outcome in its [Glossary](@/introduction/concepts.md#glossary), and The plugin contract under [Protocol](@/use/extend/plugin-contract.md#protocol).
 
 ### Alternatives considered
 
@@ -263,7 +249,7 @@ gRPC to a child process gives a language-neutral contract, process isolation and
 - A plugin's sentences appear in the vocabulary with the keyword `Then` and the plugin's name as their source ({{ <ref id="REQ-F-007.1" /> }}): a plugin checks, it does not act.
 - A matching step calls the operation by its full gRPC path, with each value converted to its type, the scenario's values and files, and its Git ref and workflow run when recorded ({{ <ref id="REQ-F-007.2" /> }}). A plugin changes the scenario's values and files only through the changes its response carries, applied before the step ends ({{ <ref id="REQ-F-007.3" /> }}). Files travel by path, never by content.
 - A plugin process gets none of Sauron's environment and none of its HTTP transport: it has its own network and whatever its settings give it.
-- The wire is the protobuf contract of the SDK, [extension.proto](https://github.com/Delfimarime/sauron/blob/main/plugin-sdk/api/sauron/extension/v1/extension.proto). A plugin of another protocol version is refused at the handshake, and Sauron refuses the same settings schema from a plugin written in another language as the SDK would.
+- The wire is the protobuf contract of the SDK, which The plugin contract links under [Protocol](@/use/extend/plugin-contract.md#protocol). A plugin of another protocol version is refused at the handshake, and Sauron refuses the same settings schema from a plugin written in another language as the SDK would.
 - The generated gRPC code is committed; the SDK's CI generates it again and fails on any difference ({{ <ref id="NFR-MNT-001.1" /> }}).
 - The plugin host never imports the providers' contracts or `builtin`, which holds the providers and the built-in tools. The CLI's lint rules enforce it: extensions are not providers.
 
@@ -291,7 +277,7 @@ The calls follow one order, as Terraform reads a provider's schema before it con
 A plugin's `Factory` declares its sentences (`Capabilities`) and the schema of its settings (`Schema`), both static, and builds the extension from the settings (`New`). The protocol has moved these calls before: version 3 moved the sentences before `Configure`, and version 5, the current one, added the schema to the `Capabilities` response.
 {% </devlab.details> %}
 
-The plugin contract states the order under [Protocol](@/extend/plugin-contract.md#protocol), Configuration reference what each command does under [Configuration](@/use/configuration.md#configuration) (`plugins`), and the CLI CONSTITUTION's [Wiring](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#wiring) which command's graph configures and which checks no setting. Building a plugin gives the reason for the first step under [A minimal plugin](@/extend/building-a-plugin.md#a-minimal-plugin): the sentences are static, the same whatever the settings, so Sauron reads them before it sends any.
+The plugin contract states the order under [Protocol](@/use/extend/plugin-contract.md#protocol), and Configuration reference what each command does under [Configuration](@/use/configuration.md#configuration) (`plugins`). Building a plugin gives the reason for the first step under [A minimal plugin](@/use/extend/building-a-plugin.md#a-minimal-plugin): the sentences are static, the same whatever the settings, so Sauron reads them before it sends any.
 
 ### Alternatives considered
 
@@ -358,7 +344,7 @@ A plugin's telemetry comes back through Sauron.
 In `Configure`, Sauron serves the OTLP `TraceService` on a broker ID and sends that ID; the plugin continues the trace from each call's `traceparent` and sends its spans there, and Sauron ends each on its own span processors, as if it had ended in Sauron. The lines the plugin host parses from the plugin's stderr are written as entries of Sauron's logger.
 {% </devlab.details> %}
 
-The CLI README states the outcome under [Plugins](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#plugins-internalintegrationplugin), Report and telemetry under [Telemetry](@/use/report-and-telemetry.md#telemetry), and The plugin contract the plugin's half under [Protocol](@/extend/plugin-contract.md#protocol).
+Report and telemetry states the outcome under [Telemetry](@/use/report-and-telemetry.md#telemetry), and The plugin contract the plugin's half under [Protocol](@/use/extend/plugin-contract.md#protocol).
 
 ### Alternatives considered
 
@@ -390,7 +376,7 @@ The documentation site generates its four vocabulary documents with the command.
 
 The vocabulary is one document in two forms. The `Vocabulary` document, in JSON or YAML, declares an `apiVersion` and a `kind`, and each `apiVersion` has its JSON Schema in a directory of its own. The page is one HTML file with its CSS, its script and the document inside, and it loads nothing from anywhere else.
 
-Commands reference states the outcome under [The vocabulary](@/use/commands.md#the-vocabulary), and Language reference under [The vocabulary document](@/use/language-reference.md#the-vocabulary-document); the CLI CONSTITUTION's [Layering and dependencies](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#layering-and-dependencies) holds the page's rule.
+The page's renderer takes the document as data. Commands reference states the outcome under [The vocabulary](@/use/commands.md#the-vocabulary), and Language reference under [The vocabulary document](@/use/language-reference.md#the-vocabulary-document).
 
 ### Alternatives considered
 
@@ -426,7 +412,7 @@ A type is a subset of JSON Schema for one simple type. `type` is `string`, `inte
 Sauron and the plugins read sentences with the same lexer, {{ <ref id="cmp.sdk.expression" /> }}: an unknown lowercase identifier in a declaration, such as `{environment}`, parses as a custom placeholder whose Go type is not known.
 {% </devlab.details> %}
 
-The CLI CONSTITUTION states the rule under [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#configuration); Configuration reference gives the keywords under [Configuration](@/use/configuration.md#configuration) (`types`), and Building a plugin what a plugin author writes under [Custom placeholders](@/extend/building-a-plugin.md#custom-placeholders).
+Configuration reference gives the keywords under [Configuration](@/use/configuration.md#configuration) (`types`), and Building a plugin what a plugin author writes under [Custom placeholders](@/use/extend/building-a-plugin.md#custom-placeholders).
 
 ### Alternatives considered
 
@@ -460,7 +446,7 @@ Only `run` calls a Git host or an engine. `validate` checks feature files and `v
 - **File values are decoded strictly; only text is parsed.** A value in the file must have the YAML type its key declares, and nothing is converted. Environment and `--set` text is parsed to the key's type.
 - **Loading checks the structure only.** What a command needs beyond it is a requirement the command declares when it loads the configuration: `run` declares the credentials, `validate` and `vocabulary` none.
 
-The CLI CONSTITUTION states the three rules under [Configuration](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#configuration), with the reason for the last: a command that calls no service needs no credentials. Configuration reference gives the file, the types of values and the requirements per command under [Configuration](@/use/configuration.md#configuration).
+The reason for the last rule: a command that calls no service needs no credentials. Configuration reference gives the file, the types of values and the requirements per command under [Configuration](@/use/configuration.md#configuration).
 
 ### Alternatives considered
 
@@ -491,12 +477,10 @@ The CLI is one Go binary. It holds the tokens of the Git host and the engine ({{
 
 The build is pinned, static and scanned:
 
-- **Pinned tools and actions.** golangci-lint and trivy are pinned to the versions in the CLI README's Commands (2.14.0 and 0.76.2), and the targets that use them refuse another version. GitHub Actions are pinned by SHA. Each CI job is one Make target.
+- **Pinned tools and actions.** golangci-lint is pinned to 2.14.0 and trivy to 0.76.2, and the targets that use them refuse another version. GitHub Actions are pinned by SHA. Each CI job is one Make target.
 - **Static binaries.** Every binary is built with no cgo, for macOS and Linux on amd64 and arm64, cross-compiled on Ubuntu.
 - **SBOM and vulnerability gate.** Each binary gets a CycloneDX SBOM made by trivy, and trivy scans it: a known HIGH or CRITICAL vulnerability fails the job.
 - **A stamped version.** The build sets the binary's name, version and commit, which `sauron version` prints.
-
-The root CONSTITUTION states the rules under [Tooling and CI](https://github.com/Delfimarime/sauron/blob/main/CONSTITUTION.md#tooling-and-ci), and the CLI README the outcome under [Commands](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#commands) and [CI](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#ci).
 
 ### Alternatives considered
 
@@ -536,8 +520,6 @@ A scenario is a Gherkin feature file. Given/When/Then reads as plain language, i
 - The CLI parses a `.feature` file, recording each scenario's group and each step's keyword as written, `And` and `But` included, and runs a suite on the scenario runner.
 - The scenario runner may be imported only by the service contracts (the initializer port and its mock), `service/execution`, the integration root (step registration), `integration/runtime` and `integration/plugin`. A lint rule enforces it in `cli`.
 - The scenario runner receives only what it converts itself (strings and the block); typed values come from the binder.
-
-The CLI README states the parser and the runner under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice), and the CLI CONSTITUTION which packages may import the scenario runner under [Layering and dependencies](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#layering-and-dependencies) and what it receives under [Language and binding](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#language-and-binding).
 {% </devlab.details> %}
 
 ### Alternatives considered

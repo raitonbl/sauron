@@ -639,7 +639,7 @@ Where the configuration declares a plugin, the CLI shall add its sentences to th
 No closed vocabulary covers every team's CI; a plugin adds the checks of one domain without opening the language to step code, and a wrong setting stops the run at its start, never halfway through a scenario that already changed the repository.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Configuration](@/use/configuration.md#configuration), [The language](@/use/writing-scenarios.md#the-language), [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md), [Settings schema](@/extend/plugin-contract.md#settings-schema) and [Protocol](@/extend/plugin-contract.md#protocol).
+The exact values are in [Configuration](@/use/configuration.md#configuration), [The language](@/use/writing-scenarios.md#the-language), [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md), [Settings schema](@/use/extend/plugin-contract.md#settings-schema) and [Protocol](@/use/extend/plugin-contract.md#protocol).
 {% </devlab.details> %}
 
 ## Run a feature file or a book {#req-f-008}

@@ -196,7 +196,7 @@ The SDK's CI shall fail when the generated plugin gRPC code differs from the pro
 Extending the vocabulary is safe only while Sauron and a plugin agree on the wire.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Protocol](@/extend/plugin-contract.md#protocol) and {{ <ref id="ADR-0004" /> }}.
+The exact values are in [Protocol](@/use/extend/plugin-contract.md#protocol) and {{ <ref id="ADR-0004" /> }}.
 {% </devlab.details> %}
 
 ## Structured logs, Sauron's and its plugins' {#nfr-obs-001}

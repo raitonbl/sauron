@@ -43,10 +43,11 @@ CARD_LEAD = "A description of the section long enough for its card."
 SECTION_TOP = 'sort_by = "weight"\ntemplate = "docs.html"'
 
 
-def card(title: str, root: bool = True) -> str:
-    """A card section _index.md: exactly its keys, no body; a collection root also names the page template."""
+def card(title: str, root: bool = True, aliases: str = "") -> str:
+    """A card section _index.md: exactly its keys, no body; a collection root also names the page template, and a
+    section that moved lists its old URLs."""
     page_template = 'page_template = "doc-page.html"\n' if root else ""
-    return f'+++\ntitle = "{title}"\ndescription = "{CARD_LEAD}"\nweight = 1\nsort_by = "weight"\ntemplate = "docs.html"\n{page_template}+++\n'
+    return f'+++\ntitle = "{title}"\ndescription = "{CARD_LEAD}"\nweight = 1\n{aliases}sort_by = "weight"\ntemplate = "docs.html"\n{page_template}+++\n'
 
 
 ROOT = (
@@ -67,19 +68,26 @@ TAKEAWAYS = f"{TAKEAWAYS_OPEN}\n- one point\n{{% </devlab.callout> %}}\n"
 ELEMENTS = (
     '[[extra.elements]]\nid = "ctx.operator"\nname = "Operator"\ntype = "Person"\nrole = "Runs scenarios"\n'
     '[[extra.elements]]\nid = "ctx.sauron"\nname = "Sauron"\ntype = "System"\nrole = "Tests"\n'
-    'details = "Go, one binary."\nsource = "README.md#some-heading"\n'
+    'details = "Go, one binary."\n'
 )
 CLI_WORKFLOWS = "content/architecture/containers/sauron-cli"
 REQUIREMENTS = "content/introduction/requirements"
 FUNCTIONAL = f"{REQUIREMENTS}/functional.md"
 QUALITY_ATTRIBUTES = f"{REQUIREMENTS}/quality-attributes.md"
 CONSTRAINTS = f"{REQUIREMENTS}/constraints.md"
-THREATS = "content/security/threats.md"
-CONTROLS = "content/security/controls.md"
+SECURITY = "content/architecture/security"
+THREATS = f"{SECURITY}/threats.md"
+CONTROLS = f"{SECURITY}/controls.md"
+KNOWN_GAPS = f"{SECURITY}/known-gaps.md"
+REPORTING = f"{SECURITY}/reporting.md"
+EXTEND = "content/use/extend"
+PLUGIN_CONTRACT = f"{EXTEND}/plugin-contract.md"
+ADVISORY = "https://github.com/Delfimarime/sauron/security/advisories/new"
 SYSTEM_DECISIONS = "content/architecture/decisions/_index.md"
 DESIGN_DECISIONS = f"{CLI_WORKFLOWS}/design-decisions.md"
 FEATURE = "content/introduction/features.md"
 VIEW = "content/architecture/context.md"
+MARK = "See [the commands]"  # the sentence that closes the view page: the tests splice around it
 
 
 def criteria(requirement_id: str, *numbers: int) -> str:
@@ -106,7 +114,7 @@ def requirement_page(rid: str, area: str, *numbers: int, priority: str = "unset"
 def adr_record(adr_id: str, elements: str = '["ctx.sauron"]', extra: str = "") -> str:
     return (
         f'[[extra.records]]\nid = "{adr_id}"\nstatus = "accepted"\ndate = 2026-01-11\ndated_by = "commit"\n'
-        f'rules = ["README.md#some-heading"]\nrequirements = ["REQ-F-001"]\nelements = {elements}\n{extra}'
+        f'requirements = ["REQ-F-001"]\nelements = {elements}\n{extra}'
     )
 
 
@@ -159,7 +167,7 @@ def feature_page(*features: str, top: str = "") -> str:
 
 
 # A tree that passes every rule, including R4 of --complete.
-COLLECTIONS = ("introduction", "use", "architecture", "security")
+COLLECTIONS = ("introduction", "use", "architecture")
 NAVIGATION = ", ".join(f'{{ collection = "{c}" }}' for c in COLLECTIONS)
 CONFIG = (
     f'base_url = "{SITE}"\n[extra]\ngithub = "https://github.com/Delfimarime/sauron"\n'
@@ -183,6 +191,12 @@ VALID = {
     CONSTRAINTS: requirement_page("NFR-PRT-001", "platforms", 1),
     "content/use/_index.md": card("Use"),
     "content/use/commands.md": narrative(body=PROSE + "[A page](../../diagrams/c1-context.svg).\n"),
+    f"{EXTEND}/_index.md": card("Extend", root=False, aliases='aliases = ["extend/"]\n'),
+    PLUGIN_CONTRACT: narrative(
+        body=PROSE + f"The [contract]({REPO}plugin-sdk/extension.proto) is the wire.\n",
+        top='aliases = ["extend/plugin-contract/"]',
+    ),
+    "../plugin-sdk/extension.proto": 'syntax = "proto3";\n',
     "static/diagrams/c1-context.svg": "<svg/>\n",
     "content/architecture/_index.md": card("Architecture"),
     "content/architecture/containers/_index.md": card("Containers", root=False),
@@ -194,15 +208,16 @@ VALID = {
         'view = "c3"\ndiagram = "c1-context"\n[[extra.elements]]\nid = "cmp.run.pipeline"\nname = "Pipeline"\n'
         'type = "Component"\nrole = "Runs"\n',
     ),
-    "content/security/_index.md": card("Security"),
-    "content/security/known-gaps.md": narrative(body=PROSE + "Known: THR-002 is not mitigated.\n"),
+    f"{SECURITY}/_index.md": card("Security", root=False, aliases='aliases = ["security/"]\n'),
+    KNOWN_GAPS: narrative(body=PROSE + "Known: THR-002 is not mitigated.\n"),
+    REPORTING: narrative(body=PROSE + f"[The form]({ADVISORY}) takes a report.\n"),
     THREATS: threat_page(),
     CONTROLS: record("control", CONTROL, body=PROSE + record_section("CTL-001")),
     VIEW: record(
         "view",
         'view = "c1"\ndiagram = "c1-context"\n' + ELEMENTS,
         body=PROSE + '{{ <diagram src="c1-context" alt="Context" /> }}\n'
-        + f"See [the readme]({REPO}README.md#some-heading).\n",
+        + "See [the commands](@/use/commands.md).\n",
     ),
     "diagrams/model.puml": (
         "!procedure $ctx_operator()\nPerson(ctx_operator, \"Operator\", \"runs\")\n!endprocedure\n"
@@ -344,6 +359,8 @@ class TestRules(unittest.TestCase):
             ("an adr record with empty elements", SYSTEM_DECISIONS, 'elements = ["ctx.sauron"]', "record ADR-0001: 'elements' needs 1+ IDs", "elements = []"),
             ("an adr record whose requirements are not a list", SYSTEM_DECISIONS, 'requirements = ["REQ-F-001"]', "record ADR-0001: 'requirements' must be a list of IDs", 'requirements = "REQ-F-001"'),
             ("an adr record keeps reviewed", SYSTEM_DECISIONS, 'dated_by = "commit"', "record ADR-0001: unknown key 'reviewed'", 'dated_by = "commit"\nreviewed = false'),
+            ("an adr record keeps rules", SYSTEM_DECISIONS, 'dated_by = "commit"', "record ADR-0001: 'rules' is refused: the record states the rule it sets in its own text", 'dated_by = "commit"\nrules = ["README.md"]'),
+            ("an adr record keeps empty rules", DESIGN_DECISIONS, 'dated_by = "commit"', "record ADR-0002: 'rules' is refused", 'dated_by = "commit"\nrules = []'),
             ("records on a narrative", catalogue, 'listing = "requirements"', "unknown extra key 'records' for kind narrative", 'listing = "requirements"\n[[extra.records]]\nid = "X"'),
             ("a threat without stride", THREATS, 'stride = ["T", "I"]\n', "record THR-001: 'stride' is required", ""),
             ("a bad stride letter", THREATS, '["T", "I"]', "record THR-001: 'stride' must be S, T, R, I, D or E", '["T", "X"]'),
@@ -361,6 +378,12 @@ class TestRules(unittest.TestCase):
             ("an alias with a leading slash", FUNCTIONAL, 'aliases = ["requirements/functional/req-f-001/"]', "must end in / and not start with /", 'aliases = ["/requirements/functional/req-f-001/"]'),
             ("an alias that is a page's URL", FUNCTIONAL, 'aliases = ["requirements/functional/req-f-001/"]', "is the URL of the page content/introduction/overview.md", 'aliases = ["introduction/overview/"]'),
             ("an alias that is a section's URL", FUNCTIONAL, 'aliases = ["requirements/functional/req-f-001/"]', "is the URL of the page content/introduction/requirements/_index.md", 'aliases = ["introduction/requirements/"]'),
+            ("aliases of a card section that is not a list", f"{EXTEND}/_index.md", 'aliases = ["extend/"]', "aliases must be a list of paths", 'aliases = "extend/"'),
+            ("an alias of a card section without a trailing slash", f"{EXTEND}/_index.md", 'aliases = ["extend/"]', "must end in / and not start with /", 'aliases = ["extend"]'),
+            ("an alias of a card section with a leading slash", f"{EXTEND}/_index.md", 'aliases = ["extend/"]', "must end in / and not start with /", 'aliases = ["/extend/"]'),
+            ("an alias of a card section that is a page's URL", f"{EXTEND}/_index.md", 'aliases = ["extend/"]', "alias introduction/overview/ is the URL of the page content/introduction/overview.md", 'aliases = ["introduction/overview/"]'),
+            ("an alias of a card section that is a section's URL", f"{EXTEND}/_index.md", 'aliases = ["extend/"]', "alias use/ is the URL of the page content/use/_index.md", 'aliases = ["use/"]'),
+            ("an alias two sections claim", f"{EXTEND}/_index.md", 'aliases = ["extend/"]', "alias security/ is also claimed by content/architecture/security/_index.md", 'aliases = ["security/"]'),
             ("aliases are not an extra key", FEATURE, 'level = "detail"', "unknown extra key 'aliases' for kind feature", 'level = "detail"\naliases = ["x/"]'),
             # views and their elements
             ("view without its view", VIEW, 'view = "c1"\n', "extra.view is required for kind view", ""),
@@ -373,6 +396,7 @@ class TestRules(unittest.TestCase):
             ("element without a role", VIEW, 'role = "Runs scenarios"\n', "element ctx.operator: 'role' must be a non-empty string", ""),
             ("element keeps does", VIEW, 'role = "Runs scenarios"', "element ctx.operator: 'does' is refused", 'role = "Runs scenarios"\ndoes = "Runs"'),
             ("element keeps technology", VIEW, 'type = "Person"', "element ctx.operator: 'technology' is refused", 'type = "Person"\ntechnology = "Go"'),
+            ("element keeps source", VIEW, 'details = "Go, one binary."', "element ctx.sauron: 'source' is refused: state it on the page; an element links only its 'page'", 'details = "Go, one binary."\nsource = "README.md#some-heading"'),
             ("element details that is not a string", VIEW, 'details = "Go, one binary."', "element ctx.sauron: 'details' must be a string", "details = 3"),
             ("element page that does not exist", VIEW, 'details = "Go, one binary."', "element ctx.sauron: page architecture/nowhere.md is not a page under content/", 'details = "Go, one binary."\npage = "architecture/nowhere.md"'),
             ("element page with an anchor that does not exist", VIEW, 'details = "Go, one binary."', "element ctx.sauron: page introduction/overview.md has no heading id, record, criterion or element ID nowhere", 'details = "Go, one binary."\npage = "introduction/overview.md#nowhere"'),
@@ -454,8 +478,8 @@ class TestRules(unittest.TestCase):
             ("a feature outside Features", lambda t: t.move(FEATURE, "content/introduction/other.md"), "content/introduction/other.md", "FEAT-01 must be defined in content/introduction/features.md"),
             ("wrong kind", swap(FEATURE, 'id = "FEAT-01"', 'id = "ADR-0003"'), FEATURE, "belongs to a adr page"),
             ("a requirement on the threats page", swap(THREATS, 'id = "THR-002"', 'id = "REQ-F-002"'), THREATS, "REQ-F-002 must be defined in content/introduction/requirements/functional.md"),
-            ("a threat on the controls page", swap(CONTROLS, 'id = "CTL-001"', 'id = "THR-003"'), CONTROLS, "THR-003 must be defined in content/security/threats.md"),
-            ("a control on the threats page", swap(THREATS, 'id = "THR-002"', 'id = "CTL-002"'), THREATS, "CTL-002 must be defined in content/security/controls.md"),
+            ("a threat on the controls page", swap(CONTROLS, 'id = "CTL-001"', 'id = "THR-003"'), CONTROLS, "THR-003 must be defined in content/architecture/security/threats.md"),
+            ("a control on the threats page", swap(THREATS, 'id = "THR-002"', 'id = "CTL-002"'), THREATS, "CTL-002 must be defined in content/architecture/security/controls.md"),
             ("bad non-functional scheme", swap(QUALITY_ATTRIBUTES, 'id = "NFR-SEC-001"', 'id = "NFR-XXX-001"'), QUALITY_ATTRIBUTES, "NFR-XXX-001 matches no ID scheme"),
             ("the usability scheme is gone", swap(QUALITY_ATTRIBUTES, 'id = "NFR-SEC-001"', 'id = "NFR-USE-001"'), QUALITY_ATTRIBUTES, "NFR-USE-001 matches no ID scheme"),
             ("a constraint among the quality attributes", swap(QUALITY_ATTRIBUTES, 'id = "NFR-SEC-001"', 'id = "NFR-SUP-001"'), QUALITY_ATTRIBUTES, "NFR-SUP-001 must be defined in content/introduction/requirements/constraints.md"),
@@ -528,8 +552,8 @@ class TestRules(unittest.TestCase):
             ("REQ-F-001", "introduction/requirements/functional.md"),
             *((f"NFR-{q}-001", "introduction/requirements/quality-attributes.md") for q in ("SEC", "OBS", "REL", "PRF", "MNT")),
             *((f"NFR-{q}-001", "introduction/requirements/constraints.md") for q in ("PRT", "SUP")),
-            ("THR-001", "security/threats.md"),
-            ("CTL-001", "security/controls.md"),
+            ("THR-001", "architecture/security/threats.md"),
+            ("CTL-001", "architecture/security/controls.md"),
             ("FEAT-03", "introduction/features.md"),
         ):
             with self.subTest(rid):
@@ -543,7 +567,7 @@ class TestRules(unittest.TestCase):
                 self.assertEqual(home.kind, "adr")
                 for path in ("architecture/decisions/_index.md", "architecture/containers/sauron-cli/design-decisions.md", "architecture/containers/sauron-plugin/design-decisions.md"):
                     self.assertTrue(home.where.fullmatch(path), path)
-                for path in ("decisions/system.md", "architecture/decisions/system.md", "architecture/containers/sauron-cli/_index.md", "security/threats.md"):
+                for path in ("decisions/system.md", "architecture/decisions/system.md", "architecture/containers/sauron-cli/_index.md", "security/threats.md", "architecture/security/threats.md"):
                     self.assertFalse(home.where.fullmatch(path), path)
         for rid in ("ITC-001", "NFR-USE-001", "NFR-USE-001.1"):
             with self.subTest(rid):
@@ -722,8 +746,8 @@ class TestRules(unittest.TestCase):
     def test_r7(self):
         cases = [
             ("uncontrolled and not a gap", self.uncontrolled, THREATS, "THR-001 is in the threats of no control and is not an accepted-gap"),
-            ("gap not on known-gaps", lambda t: t.replace("content/security/known-gaps.md", "THR-002", "nothing"), THREATS, "THR-002 is an accepted-gap that content/security/known-gaps.md does not reference"),
-            ("gap without known-gaps", lambda t: t.remove("content/security/known-gaps.md"), THREATS, "known-gaps.md does not reference"),
+            ("gap not on known-gaps", lambda t: t.replace(KNOWN_GAPS, "THR-002", "nothing"), THREATS, "THR-002 is an accepted-gap that content/architecture/security/known-gaps.md does not reference"),
+            ("gap without known-gaps", lambda t: t.remove(KNOWN_GAPS), THREATS, "known-gaps.md does not reference"),
             ("a threat that a control no longer names", lambda t: t.replace(CONTROLS, 'threats = ["THR-001"]', 'threats = ["THR-002"]'), THREATS, "THR-001 is in the threats of no control"),
         ]
         for name, mutate, file, fragment in cases:
@@ -734,7 +758,7 @@ class TestRules(unittest.TestCase):
         with self.subTest("a gap that a control mitigates needs no known-gaps entry"):
             self.setUp()
             self.tree.replace(CONTROLS, 'threats = ["THR-001"]', 'threats = ["THR-001", "THR-002"]')
-            self.tree.remove("content/security/known-gaps.md")
+            self.tree.remove(KNOWN_GAPS)
             self.assertEqual(self.run_rules(["R7"]), [])
 
     def test_r8(self):
@@ -804,19 +828,18 @@ class TestRules(unittest.TestCase):
     def test_r10(self):
         link = REPO
         story = "content/introduction/overview.md"
+        contract = f"{REPO}plugin-sdk/extension.proto"
         cases = [
-            ("body link to a missing file", lambda t: t.replace(VIEW, link + "README.md#some-heading", link + "gone.md"), VIEW, "gone.md does not exist"),
-            ("body link with a bad anchor", lambda t: t.replace(VIEW, "#some-heading)", "#nowhere)"), VIEW, "no heading with the anchor #nowhere"),
-            ("rules", lambda t: t.replace(SYSTEM_DECISIONS, "README.md#some-heading", "README.md#missing"), SYSTEM_DECISIONS, "#missing"),
-            ("rules of a record on the other page", lambda t: t.replace(DESIGN_DECISIONS, "README.md#some-heading", "README.md#missing"), DESIGN_DECISIONS, "#missing"),
-            ("a rule that is a missing file", lambda t: t.replace(SYSTEM_DECISIONS, 'rules = ["README.md#some-heading"]', 'rules = ["cli/x.go"]'), SYSTEM_DECISIONS, "cli/x.go does not exist"),
-            ("source", lambda t: t.replace(VIEW, 'source = "README.md#some-heading"', 'source = "nope/"'), VIEW, "nope/ does not exist"),
-            ("absolute path", lambda t: t.replace(VIEW, 'source = "README.md#some-heading"', 'source = "/README.md"'), VIEW, "must be a path relative to the repository root"),
-            ("repository URL in another case", lambda t: t.replace(VIEW, link + "README.md#some-heading", "https://github.com/delfimarime/sauron/blob/main/nope.go"), VIEW, "nope.go does not exist"),
+            ("body link to a missing file", lambda t: t.replace(PLUGIN_CONTRACT, contract, link + "gone.proto"), PLUGIN_CONTRACT, "gone.proto does not exist"),
+            ("body link to a missing directory", lambda t: t.replace(PLUGIN_CONTRACT, contract, link.replace("blob", "tree") + "plugin-sdk/nope"), PLUGIN_CONTRACT, "plugin-sdk/nope does not exist"),
+            ("repository URL in another case", lambda t: t.replace(PLUGIN_CONTRACT, contract, "https://github.com/delfimarime/sauron/blob/main/nope.proto"), PLUGIN_CONTRACT, "nope.proto does not exist"),
             ("relative link out of the site", lambda t: t.replace(story, "- one point", "- one point [x](../../cli/NOPE.md)"), story, "relative link ../../cli/NOPE.md"),
             ("relative link to a page", lambda t: t.replace(story, "- one point", "- one point [x](../next/)"), story, "relative link ../next/"),
             ("relative link to the generated vocabulary pages", lambda t: t.replace(story, "- one point", "- one point [x](../vocabulary/gitlab-ci/)"), story, "relative link ../vocabulary/gitlab-ci/"),
             ("root-relative link", lambda t: t.replace(story, "- one point", "- one point [x](/cli/README.md)"), story, "relative link /cli/README.md"),
+            ("relative link in a reference definition", lambda t: t.replace(story, "- one point", "- one point [x][n]\n\n[n]: ../../cli/notes.md"), story, "relative link ../../cli/notes.md"),
+            ("relative link in a reference definition in angle brackets", lambda t: t.replace(story, "- one point", "- one point [x][n]\n\n[n]: <../../AGENTS.md>"), story, "relative link ../../AGENTS.md"),
+            ("relative link in an HTML anchor", lambda t: t.replace(story, "- one point", '- one point <a href="../../../cli/notes.md">x</a>'), story, "relative link ../../../cli/notes.md"),
             ("the footer note names another version", lambda t: t.replace("../cli/package.json", '"0.0.1"', '"0.1.0"'), "config.toml", "footer note 'Sauron 0.0.1' is not 'Sauron 0.1.0'"),
             ("the footer note names another product", lambda t: t.replace("config.toml", 'note = "Sauron 0.0.1"', 'note = "Other 0.0.1"'), "config.toml", "footer note 'Other 0.0.1' is not 'Sauron 0.0.1'"),
             ("the footer note has no version", lambda t: t.replace("config.toml", 'note = "Sauron 0.0.1"', 'note = "Sauron"'), "config.toml", "footer note 'Sauron' is not 'Sauron 0.0.1'"),
@@ -826,14 +849,16 @@ class TestRules(unittest.TestCase):
                 self.setUp()
                 mutate(self.tree)
                 self.assertFires("R10", file, fragment)
-        with self.subTest("a directory and an anchor on a non-Markdown file pass"):
+        with self.subTest("a directory and a file with an anchor pass"):
             self.setUp()
-            (self.repo / "cli").mkdir(exist_ok=True)
-            (self.repo / "cli" / "x.go").write_text("package x\n", encoding="utf-8")
-            self.tree.replace(SYSTEM_DECISIONS, 'rules = ["README.md#some-heading"]', 'rules = ["cli", "cli/x.go#anchor"]')
+            self.tree.replace(PLUGIN_CONTRACT, contract, link.replace("blob", "tree") + "plugin-sdk) and [y](" + contract + "#anchor")
             self.assertEqual(self.run_rules(["R10"]), [])
         with self.subTest("a link to a file of static/ passes"):
             self.setUp()
+            self.assertEqual(self.run_rules(["R10"]), [])
+        with self.subTest("a footnote and an HTML anchor with no href pass"):
+            self.setUp()
+            self.tree.replace(story, "- one point", '- one point[^1] <a id="mark"></a>\n\n[^1]: a note on it')
             self.assertEqual(self.run_rules(["R10"]), [])
 
     def test_r11(self):
@@ -914,10 +939,10 @@ class TestRules(unittest.TestCase):
             ("a source line in inline code", lambda t: t.replace(story, "- one point", "- one point, see `cli/run.go:42` for it"), story, "run.go:42'"),
             ("a source line in the title", lambda t: t.replace(story, 'title = "A title"', 'title = "Why run.go:7"'), story, "run.go:7'"),
             ("a source line in the lead", lambda t: t.replace(story, LEAD, 'description = "The lead points at check.py:12 for the rule."'), story, "check.py:12'"),
-            ("a source line in a record's rules", lambda t: t.replace(SYSTEM_DECISIONS, 'rules = ["README.md#some-heading"]', 'rules = ["README.md#some-heading", "go.mod:3"]'), SYSTEM_DECISIONS, "go.mod:3'"),
+            ("a source line in a record's alias", lambda t: t.replace(FUNCTIONAL, 'aliases = ["requirements/functional/req-f-001/"]', 'aliases = ["requirements/go.mod:3/"]'), FUNCTIONAL, "go.mod:3'"),
             ("a source line in a criterion", lambda t: t.replace(FUNCTIONAL, 'then = "it exits zero"', 'then = "it exits as run.go:3 does"'), FUNCTIONAL, "run.go:3'"),
             ("a source line in an element", lambda t: t.replace(VIEW, 'role = "Tests"', 'role = "Tests, see x.yaml:9"'), VIEW, "x.yaml:9'"),
-            ("a fenced go block", lambda t: t.replace(story, "- one point", "- one point\n\n```go\nfmt.Println()\n```\n"), story, "a fenced go block is only allowed under content/extend/"),
+            ("a fenced go block", lambda t: t.replace(story, "- one point", "- one point\n\n```go\nfmt.Println()\n```\n"), story, "a fenced go block is only allowed under content/use/extend/"),
             ("a fenced proto block", lambda t: t.replace(story, "- one point", "- one point\n\n```proto highlight\nmessage A {}\n```\n"), story, "a fenced proto block"),
             ("a fenced Go block, upper case", lambda t: t.replace(story, "- one point", "- one point\n\n~~~Go\nfmt.Println()\n~~~\n"), story, "a fenced go block"),
             ("a fenced go block with Zola's comma annotations", lambda t: t.replace(story, "- one point", "- one point\n\n```go,linenos\nfmt.Println()\n```\n"), story, "a fenced go block"),
@@ -951,15 +976,21 @@ class TestRules(unittest.TestCase):
                 self.setUp()
                 self.tree.replace(story, "- one point", text)
                 self.assertEqual(self.run_rules(["R12"]), [])
-        with self.subTest("a fenced go and proto block under content/extend/"):
+        with self.subTest("a fenced go and proto block under content/use/extend/"):
             self.setUp()
-            self.tree.write("content/extend/_index.md", card("Extend"))
-            self.tree.write("content/extend/building-a-plugin.md", narrative(body=PROSE + "```go\nfmt.Println()\n```\n```proto\nmessage A {}\n```\n"))
+            self.tree.write(f"{EXTEND}/building-a-plugin.md", narrative(body=PROSE + "```go\nfmt.Println()\n```\n```proto\nmessage A {}\n```\n"))
             self.assertEqual(self.run_rules(["R12"]), [])
-        with self.subTest("a source line is still refused under content/extend/"):
+        with self.subTest("a fenced go block is refused under the old content/extend/ and elsewhere under content/use/"):
             self.setUp()
-            self.tree.write("content/extend/building-a-plugin.md", narrative(body=PROSE + "See run.go:3.\n"))
-            self.assertFires("R12", "content/extend/building-a-plugin.md", "run.go:3'")
+            self.tree.write("content/extend/building-a-plugin.md", narrative(body=PROSE + "```go\nfmt.Println()\n```\n"))
+            self.assertFires("R12", "content/extend/building-a-plugin.md", "a fenced go block is only allowed under content/use/extend/")
+            self.setUp()
+            self.tree.write("content/use/extension.md", narrative(body=PROSE + "```go\nfmt.Println()\n```\n"))
+            self.assertFires("R12", "content/use/extension.md", "a fenced go block is only allowed under content/use/extend/")
+        with self.subTest("a source line is still refused under content/use/extend/"):
+            self.setUp()
+            self.tree.write(f"{EXTEND}/building-a-plugin.md", narrative(body=PROSE + "See run.go:3.\n"))
+            self.assertFires("R12", f"{EXTEND}/building-a-plugin.md", "run.go:3'")
 
     def test_r13(self):
         index = "content/use/_index.md"
@@ -968,7 +999,8 @@ class TestRules(unittest.TestCase):
         cases = [
             # a card section has exactly its keys
             ("an [extra] table", index, lambda t: t.write(index, card("Use").rstrip("\n").removesuffix("+++") + '[extra]\nkind = "narrative"\n+++\n'), "'extra' is not allowed in a card section"),
-            ("aliases", index, lambda t: t.replace(index, "weight = 1", 'weight = 1\naliases = ["x/"]'), "'aliases' is not allowed in a card section"),
+            ("a key a card section has not, next to aliases", index, lambda t: t.replace(index, "weight = 1", 'weight = 1\naliases = ["x/"]\ncolour = "red"'), "'colour' is not allowed in a card section: it has exactly title, description, weight, sort_by, template, page_template, and may list aliases"),
+            ("page_template on a card sub-section that lists aliases", f"{EXTEND}/_index.md", lambda t: t.replace(f"{EXTEND}/_index.md", "weight = 1", 'weight = 1\npage_template = "doc-page.html"'), "'page_template' is not allowed in a card section"),
             ("a draft flag", index, lambda t: t.replace(index, "weight = 1", "weight = 1\ndraft = true"), "'draft' is not allowed in a card section"),
             ("render, which is gone", index, lambda t: t.replace(index, "weight = 1", "weight = 1\nrender = false"), "'render' is not allowed in a card section"),
             ("no description", index, lambda t: t.replace(index, f'description = "{CARD_LEAD}"\n', ""), "'description' is missing"),
@@ -1029,6 +1061,16 @@ class TestRules(unittest.TestCase):
             self.setUp()
             self.tree.write(index, card("Use") + "\n  \n")
             self.assertEqual(self.run_rules(["R13"]), [])
+        with self.subTest("a card section may list aliases: a collection root and a sub-section"):
+            self.setUp()
+            self.tree.replace(index, "weight = 1", 'weight = 1\naliases = ["old-use/"]')
+            self.assertEqual(self.run_rules(["R1", "R13"]), [])
+            self.assertIn("aliases", self.tree.read(f"{EXTEND}/_index.md"))
+            self.assertEqual(self.run_rules(["R1", "R13"]), [])
+        with self.subTest("a card section without aliases passes"):
+            self.setUp()
+            self.tree.replace(f"{EXTEND}/_index.md", 'aliases = ["extend/"]\n', "")
+            self.assertEqual(self.run_rules(["R1", "R13"]), [])
         with self.subTest("a section with a body may have aliases"):
             self.setUp()
             self.tree.replace(SYSTEM_DECISIONS, "weight = 1", 'weight = 1\naliases = ["decisions/system/"]')
@@ -1115,14 +1157,45 @@ class TestRules(unittest.TestCase):
 
     def test_r15(self):
         story = "content/introduction/overview.md"
+        contract = f"{REPO}plugin-sdk/extension.proto"
+        refused = "is a link into the repository"
         cases = [
-            ("a link to a Go file", lambda t: t.replace(VIEW, "See [the readme]", f"See [x]({REPO}cli/internal/run.go) and [the readme]"), VIEW, "cli/internal/run.go points at code"),
-            ("a link to a Go file, with an anchor", lambda t: t.replace(VIEW, "See [the readme]", f"See [x]({REPO}cli/run.go#symbol) and [the readme]"), VIEW, "cli/run.go#symbol points at code"),
-            ("a link to a test file", lambda t: t.replace(VIEW, "See [the readme]", f"See [x]({REPO}cli/run_test.go) and [the readme]"), VIEW, "cli/run_test.go points at code"),
-            ("a link to a package directory", lambda t: t.replace(VIEW, "See [the readme]", "See [x](https://github.com/Delfimarime/sauron/tree/main/cli/internal) and [the readme]"), VIEW, "cli/internal points at code"),
-            ("a link to a fixture", lambda t: t.replace(VIEW, "See [the readme]", f"See [x]({REPO}integration-test/testdata/a.feature) and [the readme]"), VIEW, "a.feature points at code"),
-            ("a rule that is a Go file", lambda t: t.replace(SYSTEM_DECISIONS, 'rules = ["README.md#some-heading"]', 'rules = ["cli/x.go"]'), SYSTEM_DECISIONS, "cli/x.go points at code"),
-            ("an element source that is a directory", lambda t: t.replace(VIEW, 'source = "README.md#some-heading"', 'source = "cli/internal/"'), VIEW, "cli/internal/ points at code"),
+            ("a link to a Go file", lambda t: t.replace(VIEW, MARK, f"See [x]({REPO}cli/internal/run.go) and {MARK}"), VIEW, f"cli/internal/run.go {refused}"),
+            ("a link to a Go file, with an anchor", lambda t: t.replace(VIEW, MARK, f"See [x]({REPO}cli/run.go#symbol) and {MARK}"), VIEW, f"cli/run.go#symbol {refused}"),
+            ("a link to a test file", lambda t: t.replace(VIEW, MARK, f"See [x]({REPO}cli/run_test.go) and {MARK}"), VIEW, f"cli/run_test.go {refused}"),
+            ("a link to a package directory", lambda t: t.replace(VIEW, MARK, f"See [x](https://github.com/Delfimarime/sauron/tree/main/cli/internal) and {MARK}"), VIEW, f"cli/internal {refused}"),
+            ("a link to a fixture", lambda t: t.replace(VIEW, MARK, f"See [x]({REPO}integration-test/testdata/a.feature) and {MARK}"), VIEW, f"a.feature {refused}"),
+            ("a link to a Markdown file", lambda t: t.replace(story, "- one point", f"- [x]({REPO}docs/notes.md)"), story, f"docs/notes.md {refused}"),
+            ("a link to a Markdown file, with an anchor", lambda t: t.replace(story, "- one point", f"- [x]({REPO}docs/notes.md#a-heading)"), story, f"docs/notes.md#a-heading {refused}"),
+            ("a link to a Markdown file on a requirement page", lambda t: t.replace(FUNCTIONAL, "Why it is a requirement", f"[x]({REPO}cli/notes.md) is why it is a requirement"), FUNCTIONAL, f"cli/notes.md {refused}"),
+            ("a link to a Markdown file on a feature", lambda t: t.replace(FEATURE, "See ", f"See [x]({REPO}notes.md) and "), FEATURE, f"notes.md {refused}"),
+            ("a link to a Markdown file on a page of architecture/", lambda t: t.write("content/architecture/containers/overview.md", narrative(body=PROSE + f"[x]({REPO}cli/notes.md#a)\n")), "content/architecture/containers/overview.md", f"cli/notes.md#a {refused}"),
+            ("a link to a Markdown file on Decisions", lambda t: t.write(SYSTEM_DECISIONS, narrative(body=PROSE + f"[x]({REPO}notes.md)\n")), SYSTEM_DECISIONS, f"notes.md {refused}"),
+            ("a link to a Markdown file in a container's section", lambda t: t.write(f"{CLI_WORKFLOWS}/_index.md", narrative(body=PROSE + f"[x]({REPO}notes.md)\n")), f"{CLI_WORKFLOWS}/_index.md", f"notes.md {refused}"),
+            ("a repository link that is no file", lambda t: t.replace(story, "- one point", "- [x](https://github.com/Delfimarime/sauron/issues)"), story, f"issues {refused}"),
+            ("a repository link over http", lambda t: t.replace(story, "- one point", "- [x](http://github.com/Delfimarime/sauron/blob/main/cli/notes.md)"), story, f"cli/notes.md {refused}"),
+            ("a repository link on www.github.com", lambda t: t.replace(story, "- one point", "- [x](https://www.github.com/Delfimarime/sauron/blob/main/cli/notes.md)"), story, f"cli/notes.md {refused}"),
+            ("a repository link on raw.githubusercontent.com", lambda t: t.replace(story, "- one point", "- [x](https://raw.githubusercontent.com/Delfimarime/sauron/main/cli/notes.md)"), story, f"cli/notes.md {refused}"),
+            ("the clone address of the repository", lambda t: t.replace(story, "- one point", "- [x](https://github.com/Delfimarime/sauron.git)"), story, refused),
+            ("a repository link in a reference definition", lambda t: t.replace(story, "- one point", f"- [x][n]\n\n[n]: {REPO}cli/notes.md"), story, f"cli/notes.md {refused}"),
+            ("a repository link in an HTML anchor", lambda t: t.replace(story, "- one point", f'- <a href="{REPO}cli/notes.md">x</a>'), story, f"cli/notes.md {refused}"),
+            ("a repository link written with an entity", lambda t: t.replace(story, "- one point", "- [x](https&#58;//github.com/Delfimarime/sauron/blob/main/cli/notes.md)"), story, f"cli/notes.md {refused}"),
+            ("the .proto contract on another ref", lambda t: t.replace(PLUGIN_CONTRACT, contract, "https://github.com/Delfimarime/sauron/blob/v9/plugin-sdk/extension.proto"), PLUGIN_CONTRACT, f"blob/v9/plugin-sdk/extension.proto {refused}"),
+            ("a repository link on the plugin contract page that ends in .proto but is no file", lambda t: t.replace(PLUGIN_CONTRACT, contract, "https://github.com/Delfimarime/sauron/issues?q=x.proto"), PLUGIN_CONTRACT, f"issues?q=x.proto {refused}"),
+            ("a Markdown file whose query ends in .proto", lambda t: t.replace(PLUGIN_CONTRACT, contract, f"{REPO}AGENTS.md?x=.proto"), PLUGIN_CONTRACT, f"AGENTS.md?x=.proto {refused}"),
+            ("the .proto contract on www.github.com", lambda t: t.replace(PLUGIN_CONTRACT, contract, "https://www.github.com/Delfimarime/sauron/blob/main/plugin-sdk/extension.proto"), PLUGIN_CONTRACT, f"plugin-sdk/extension.proto {refused}"),
+            ("the address of the repository alone", lambda t: t.replace(story, "- one point", "- [x](https://github.com/Delfimarime/sauron)"), story, f"https://github.com/Delfimarime/sauron {refused}"),
+            ("a repository link in a for-engineers block", lambda t: t.replace(story, "- one point", f'- one\n\n{{% <devlab.details summary="For engineers: x"> %}}\n[x]({REPO}notes.md)\n{{% </devlab.details> %}}\n'), story, f"notes.md {refused}"),
+            ("a repository link in a details block", lambda t: t.replace(story, "- one point", f'- one\n\n{{% <devlab.details summary="Source"> %}}\n[x]({REPO}notes.md)\n{{% </devlab.details> %}}\n'), story, f"notes.md {refused}"),
+            ("a repository link in a front matter string", lambda t: t.replace(VIEW, 'details = "Go, one binary."', f'details = "Go, one binary, see {REPO}notes.md."'), VIEW, f"notes.md {refused}"),
+            ("a .proto link on another page", lambda t: t.replace(story, "- one point", f"- [x]({contract})"), story, f"plugin-sdk/extension.proto {refused}"),
+            ("a .proto link on a page of use/extend/ that is not the contract", lambda t: t.write(f"{EXTEND}/building-a-plugin.md", narrative(body=PROSE + f"[x]({contract})\n")), f"{EXTEND}/building-a-plugin.md", f"plugin-sdk/extension.proto {refused}"),
+            ("a Markdown link on the plugin contract page", lambda t: t.replace(PLUGIN_CONTRACT, contract, f"{REPO}docs/notes.md"), PLUGIN_CONTRACT, f"docs/notes.md {refused}"),
+            ("a link to a Go file on the plugin contract page", lambda t: t.replace(PLUGIN_CONTRACT, contract, f"{REPO}cli/run.go"), PLUGIN_CONTRACT, f"cli/run.go {refused}"),
+            ("an advisory form on another page", lambda t: t.replace(story, "- one point", f"- [x]({ADVISORY})"), story, f"security/advisories/new {refused}"),
+            ("another repository link on Reporting", lambda t: t.replace(REPORTING, "takes a report", f"takes a report, [x]({REPO}notes.md)"), REPORTING, f"notes.md {refused}"),
+            ("the advisory form on the plugin contract page", lambda t: t.replace(PLUGIN_CONTRACT, "is the wire", f"is the wire, [x]({ADVISORY})"), PLUGIN_CONTRACT, f"security/advisories/new {refused}"),
+            # code
             ("a Go file named in the body", lambda t: t.replace(story, "- one point", "- see secret_mask.go for it"), story, "'secret_mask.go' names code"),
             ("a Go file named in inline code", lambda t: t.replace(story, "- one point", "- see `secret_mask.go` for it"), story, "'secret_mask.go' names code"),
             ("a test function named in the body", lambda t: t.replace(story, "- one point", "- TestSecretMask checks it"), story, "'TestSecretMask' names code"),
@@ -1131,67 +1204,93 @@ class TestRules(unittest.TestCase):
             ("a Go file named in a criterion's when", lambda t: t.replace(FUNCTIONAL, 'when = "`sauron run` ends"', 'when = "main.go runs"'), FUNCTIONAL, "'main.go' names code"),
             ("a test function named in a criterion's then", lambda t: t.replace(FUNCTIONAL, 'then = "it exits zero"', 'then = "TestRun passes"'), FUNCTIONAL, "'TestRun' names code"),
             ("a Go file named in an element's details", lambda t: t.replace(VIEW, 'details = "Go, one binary."', 'details = "Built in main.go."'), VIEW, "'main.go' names code"),
-            # V3: a repository link only on a developer surface
-            ("a repository link on a user page", lambda t: t.replace(story, "- one point", f"- [x]({REPO}README.md#some-heading)"), story, "README.md#some-heading is a repository link outside a developer surface"),
-            ("a repository link on a requirement page", lambda t: t.replace(FUNCTIONAL, "Why it is a requirement", f"[x]({REPO}cli/CONSTITUTION.md) is why it is a requirement"), FUNCTIONAL, "cli/CONSTITUTION.md is a repository link outside a developer surface"),
-            ("a repository link on a feature", lambda t: t.replace(FEATURE, "See ", f"See [x]({REPO}README.md) and "), FEATURE, "README.md is a repository link outside a developer surface"),
-            ("a repository link that is no file", lambda t: t.replace(story, "- one point", "- [x](https://github.com/Delfimarime/sauron/issues)"), story, "issues is a repository link outside a developer surface"),
-            ("a repository link in a details block that is not for engineers", lambda t: t.replace(story, "- one point", f'- one\n\n{{% <devlab.details summary="Source"> %}}\n[x]({REPO}README.md)\n{{% </devlab.details> %}}\n'), story, "README.md is a repository link outside a developer surface"),
-            ("a repository link after a for-engineers block", lambda t: t.replace(story, "- one point", f'- one\n\n{{% <devlab.details summary="For engineers: x"> %}}\nText.\n{{% </devlab.details> %}}\n\n[x]({REPO}README.md)\n'), story, "README.md is a repository link outside a developer surface"),
-            ("an advisory form on another page", lambda t: t.replace(story, "- one point", "- [x](https://github.com/Delfimarime/sauron/security/advisories/new)"), story, "security/advisories/new is a repository link outside a developer surface"),
-            ("a source on a user page", lambda t: t.write("content/use/internals.md", record("view", 'view = "c1"\ndiagram = "c1-context"\n[[extra.elements]]\nid = "ctx.x"\nname = "X"\ntype = "System"\nrole = "x"\nsource = "README.md"\n')), "content/use/internals.md", "README.md is a repository path outside a developer surface"),
-            ("a rule on a user page", lambda t: t.write("content/use/decisions.md", adr_page("ADR-0007", top="aliases = []")), "content/use/decisions.md", "README.md#some-heading is a repository path outside a developer surface"),
         ]
         for name, mutate, file, fragment in cases:
             with self.subTest(name):
                 self.setUp()
                 mutate(self.tree)
                 self.assertFires("R15", file, fragment)
+        named = "names a file of the repository"
+        words = [
+            ("README in the body", story, "- one point", "- one point, see the README"),
+            ("README in lower case", story, "- one point", "- one point, see the readme"),
+            ("README in the plural", story, "- one point", "- one point, see the READMEs"),
+            ("CONSTITUTION in the body", story, "- one point", "- one point, the CONSTITUTION says"),
+            ("CONSTITUTION in mixed case", story, "- one point", "- one point, the Constitution says"),
+            ("CONSTITUTION in lower case", story, "- one point", "- one point, the constitution says"),
+            ("a file name that holds the word", story, "- one point", "- one point, see cli/README.md"),
+            ("the word in a heading", story, "- one point", "- one point\n\n## The README\n\nText.\n"),
+            ("the word in a table", story, "- one point", "- one point\n\n| A | B |\n|---|---|\n| the CONSTITUTION | x |\n"),
+            ("the word in a link's text", story, "- one point", "- [the README](@/use/commands.md)"),
+            ("the word in a for-engineers block", story, "- one point", '- one\n\n{% <devlab.details summary="For engineers: x"> %}\nSee the CLI README.\n{% </devlab.details> %}\n'),
+            ("the word in a callout", story, "- one point", '- one\n\n{% <devlab.callout type="info" title="Note"> %}\nThe README.\n{% </devlab.callout> %}\n'),
+            ("the word in the title", story, 'title = "A title"', 'title = "The README"'),
+            ("the word in the lead", story, LEAD, 'description = "A lead sentence that sends the reader to the CONSTITUTION."'),
+            ("the word in a record's text", FUNCTIONAL, "Why it is a requirement", "Why it is a requirement, says the README, and"),
+            ("the word in a record's key", FUNCTIONAL, 'area = "report"', 'area = "the README"'),
+            ("the word in a criterion", FUNCTIONAL, 'then = "it exits zero"', 'then = "it exits as the README says"'),
+            ("the word in an element's role", VIEW, 'role = "Tests"', 'role = "Tests, as the CONSTITUTION says"'),
+            ("the word in an element's details", VIEW, 'details = "Go, one binary."', 'details = "Go, one binary, see the README."'),
+            ("the word in an adr", SYSTEM_DECISIONS, "### Context\n\n", "### Context\n\nThe CONSTITUTION gives the rule. "),
+            ("the word on a page of use/extend/", PLUGIN_CONTRACT, "is the wire", "is the wire, said the README"),
+            ("the word written with an entity", story, "- one point", "- one point, the READ&#77;E file"),
+            ("the word split by a tag", story, "- one point", "- one point, the READ<span></span>ME file"),
+            ("the word split by a soft hyphen", story, "- one point", "- one point, the CONSTI&shy;TUTION says"),
+        ]
+        self.assertCases("R15", [(name, file, old, named, new) for name, file, old, new in words])
         passes = [
             ("a package and a type named", "- the `plugin` package and its Registry type, not a file"),
             ("a word that merely looks like one", "- the Test plan, a Tester, a go command and a .go suffix"),
+            ("words that merely look like the two", "- a read me note, a constituent and a readable page"),
             ("a Go file in a fenced block", "- one point\n\n```text\nsecret_mask.go TestSecretMask\n```\n"),
-            ("a link in a for-engineers block", f'- one\n\n{{% <devlab.details summary="For engineers: where it sits"> %}}\n[x]({REPO}cli/CONSTITUTION.md#a), [y]({REPO}plugin-sdk/extension.proto)\n{{% </devlab.details> %}}\n'),
+            ("the words in a fenced block", "- one point\n\n```text\nsee the README and the CONSTITUTION\n```\n"),
+            ("the words in a tilde fence of a language", "- one point\n\n~~~yaml\nreadme: true\n~~~\n"),
             ("the address of the site, which is no repository", "- [x](https://example.github.io/sauron/use/)"),
+            ("a link to a page of the site", "- [x](@/use/commands.md)"),
         ]
         for name, text in passes:
             with self.subTest(name):
                 self.setUp()
                 self.tree.replace(story, "- one point", text)
                 self.assertEqual(self.run_rules(["R15"]), [])
-        with self.subTest("a rule that is a README passes"):
+        with self.subTest("the valid tree keeps its two links into the repository"):
             self.setUp()
+            self.assertIn(contract, self.tree.read(PLUGIN_CONTRACT))
+            self.assertIn(ADVISORY, self.tree.read(REPORTING))
             self.assertEqual(self.run_rules(["R15"]), [])
-        for name, file in (
-            ("a page of architecture/", "content/architecture/containers/overview.md"),
-            ("Decisions, a section with a body", SYSTEM_DECISIONS),
-            ("a container's section", f"{CLI_WORKFLOWS}/_index.md"),
-        ):
-            with self.subTest(f"a repository link passes on {name}"):
-                self.setUp()
-                self.tree.write(file, narrative(body=PROSE + f"[x]({REPO}cli/CONSTITUTION.md#a) and [y]({REPO}plugin-sdk/extension.proto).\n"))
-                self.assertEqual(self.run_rules(["R15"]), [])
-            with self.subTest(f"a link to a Go file is still refused on {name}"):
-                self.setUp()
-                self.tree.write(file, narrative(body=PROSE + f"[x]({REPO}cli/run.go)\n"))
-                self.assertFires("R15", file, "cli/run.go points at code")
-        with self.subTest("Reporting's advisory form passes"):
+        with self.subTest("the .proto link of the plugin contract may carry an anchor or name another .proto file"):
             self.setUp()
-            self.tree.write("content/security/reporting.md", narrative(body=PROSE + "[the form](https://github.com/Delfimarime/sauron/security/advisories/new)\n"))
+            self.tree.replace(PLUGIN_CONTRACT, contract, f"{contract}#a-message")
             self.assertEqual(self.run_rules(["R15"]), [])
-        with self.subTest("another repository link on Reporting is refused"):
-            self.setUp()
-            self.tree.write("content/security/reporting.md", narrative(body=PROSE + f"[the form](https://github.com/Delfimarime/sauron/security/advisories/new) and [x]({REPO}README.md)\n"))
-            self.assertFires("R15", "content/security/reporting.md", "README.md is a repository link outside a developer surface")
-        with self.subTest("a Go file is named under content/extend/"):
-            self.setUp()
-            self.tree.write("content/extend/_index.md", card("Extend"))
-            self.tree.write("content/extend/building-a-plugin.md", narrative(body=PROSE + "Write main.go and run TestMain.\n```go\nfmt.Println()\n```\n"))
+            self.tree.replace(PLUGIN_CONTRACT, f"{contract}#a-message", f"{REPO}plugin-sdk/api/other.proto")
             self.assertEqual(self.run_rules(["R15"]), [])
-        with self.subTest("a link to a Go file is still refused under content/extend/"):
+        with self.subTest("the advisory form may carry a query"):
             self.setUp()
-            self.tree.write("content/extend/building-a-plugin.md", narrative(body=PROSE + f"[x]({REPO}cli/run.go)\n"))
-            self.assertFires("R15", "content/extend/building-a-plugin.md", "cli/run.go points at code")
+            self.tree.replace(REPORTING, ADVISORY, f"{ADVISORY}?x=1")
+            self.assertEqual(self.run_rules(["R15"]), [])
+        with self.subTest("a Go file is named under content/use/extend/"):
+            self.setUp()
+            self.tree.write(f"{EXTEND}/building-a-plugin.md", narrative(body=PROSE + "Write main.go and run TestMain.\n```go\nfmt.Println()\n```\n"))
+            self.assertEqual(self.run_rules(["R15"]), [])
+        with self.subTest("a Go file is still named outside content/use/extend/ in a page of the old content/extend/"):
+            self.setUp()
+            self.tree.write("content/extend/building-a-plugin.md", narrative(body=PROSE + "Write main.go.\n"))
+            self.assertFires("R15", "content/extend/building-a-plugin.md", "'main.go' names code")
+        with self.subTest("the words are refused under content/use/extend/ too"):
+            self.setUp()
+            self.tree.write(f"{EXTEND}/building-a-plugin.md", narrative(body=PROSE + "See the README.\n"))
+            self.assertFires("R15", f"{EXTEND}/building-a-plugin.md", named)
+        with self.subTest("a link to a Go file is still refused under content/use/extend/"):
+            self.setUp()
+            self.tree.write(f"{EXTEND}/building-a-plugin.md", narrative(body=PROSE + f"[x]({REPO}cli/run.go)\n"))
+            self.assertFires("R15", f"{EXTEND}/building-a-plugin.md", f"cli/run.go {refused}")
+        with self.subTest("each line that names a file is a finding"):
+            self.setUp()
+            self.tree.replace(story, "- one point", "- the README\n- the CONSTITUTION\n- neither")
+            lines = [line for line in self.run_rules(["R15"]) if line.startswith(f"R15 {story}:")]
+            self.assertEqual(len(lines), 2, lines)
+            self.assertIn("'README'", lines[0])
+            self.assertIn("'CONSTITUTION'", lines[1])
 
     def test_r16(self):
         nfr = QUALITY_ATTRIBUTES
@@ -1253,17 +1352,17 @@ class TestRules(unittest.TestCase):
     def test_r17(self):
         story = "content/introduction/overview.md"
         cases = [
-            ("a takeaways block on a view", lambda t: t.replace(VIEW, "See [the readme]", TAKEAWAYS + "See [the readme]"), VIEW, "no takeaways block"),
-            ("a Legend heading", lambda t: t.replace(VIEW, "See [the readme]", "## Legend\n\nBoxes.\n\nSee [the readme]"), VIEW, "no 'Legend' heading"),
-            ("a Relationships heading", lambda t: t.replace(VIEW, "See [the readme]", "### relationships\n\nSee [the readme]"), VIEW, "no 'relationships' heading"),
-            ("a Notes heading", lambda t: t.replace(VIEW, "See [the readme]", "## Notes ##\n\nSee [the readme]"), VIEW, "no 'Notes' heading"),
-            ("a Zoom heading", lambda t: t.replace(VIEW, "See [the readme]", "## Zoom\n\nSee [the readme]"), VIEW, "no 'Zoom' heading"),
-            ("a From | To table", lambda t: t.replace(VIEW, "See [the readme]", "| From | To | Label |\n|---|---|---|\n| a | b | c |\n\nSee [the readme]"), VIEW, "no From | To table"),
-            ("a From | To table without outer pipes", lambda t: t.replace(VIEW, "See [the readme]", "From | To\n--- | ---\na | b\n\nSee [the readme]"), VIEW, "no From | To table"),
+            ("a takeaways block on a view", lambda t: t.replace(VIEW, "See [the commands]", TAKEAWAYS + "See [the commands]"), VIEW, "no takeaways block"),
+            ("a Legend heading", lambda t: t.replace(VIEW, "See [the commands]", "## Legend\n\nBoxes.\n\nSee [the commands]"), VIEW, "no 'Legend' heading"),
+            ("a Relationships heading", lambda t: t.replace(VIEW, "See [the commands]", "### relationships\n\nSee [the commands]"), VIEW, "no 'relationships' heading"),
+            ("a Notes heading", lambda t: t.replace(VIEW, "See [the commands]", "## Notes ##\n\nSee [the commands]"), VIEW, "no 'Notes' heading"),
+            ("a Zoom heading", lambda t: t.replace(VIEW, "See [the commands]", "## Zoom\n\nSee [the commands]"), VIEW, "no 'Zoom' heading"),
+            ("a From | To table", lambda t: t.replace(VIEW, "See [the commands]", "| From | To | Label |\n|---|---|---|\n| a | b | c |\n\nSee [the commands]"), VIEW, "no From | To table"),
+            ("a From | To table without outer pipes", lambda t: t.replace(VIEW, "See [the commands]", "From | To\n--- | ---\na | b\n\nSee [the commands]"), VIEW, "no From | To table"),
             ("an element ID in the body", lambda t: t.replace(story, "- one point", "- one point about ctx.sauron"), story, "'ctx.sauron' is an element ID"),
             ("an element ID in the title", lambda t: t.replace(story, 'title = "A title"', 'title = "About cmp.host.registry"'), story, "'cmp.host.registry' is an element ID"),
             ("an element ID in the lead", lambda t: t.replace(story, LEAD, 'description = "The lead says ctr.cli is where it runs."'), story, "'ctr.cli' is an element ID"),
-            ("an element ID in the body of a view", lambda t: t.replace(VIEW, "See [the readme]", "Also ctx.operator.\n\nSee [the readme]"), VIEW, "'ctx.operator' is an element ID"),
+            ("an element ID in the body of a view", lambda t: t.replace(VIEW, "See [the commands]", "Also ctx.operator.\n\nSee [the commands]"), VIEW, "'ctx.operator' is an element ID"),
             ("an element ID in the body of a record page", lambda t: t.replace(FUNCTIONAL, "Why it is a requirement", "Why ctx.sauron is a requirement"), FUNCTIONAL, "'ctx.sauron' is an element ID"),
         ]
         for name, mutate, file, fragment in cases:
@@ -1285,7 +1384,7 @@ class TestRules(unittest.TestCase):
                 self.assertEqual(self.run_rules(["R17"]), [])
         with self.subTest("a view's headings and table headers that only look alike pass"):
             self.setUp()
-            self.tree.replace(VIEW, "See [the readme]", "## Elements\n\n| Element | Type | Role | Details |\n|---|---|---|---|\n\n## Notation\n\nSee [the readme]")
+            self.tree.replace(VIEW, "See [the commands]", "## Elements\n\n| Element | Type | Role | Details |\n|---|---|---|---|\n\n## Notation\n\nSee [the commands]")
             self.assertEqual(self.run_rules(["R17"]), [])
         with self.subTest("a container page is its section's _index.md, a view page like any other"):
             self.setUp()
@@ -1298,7 +1397,7 @@ class TestRules(unittest.TestCase):
             self.assertFires("R17", section_file, "'ctx.sauron' is an element ID")
         with self.subTest("a Legend heading in a fenced block passes"):
             self.setUp()
-            self.tree.replace(VIEW, "See [the readme]", "```text\n## Legend\n```\n\nSee [the readme]")
+            self.tree.replace(VIEW, "See [the commands]", "```text\n## Legend\n```\n\nSee [the commands]")
             self.assertEqual(self.run_rules(["R17"]), [])
 
     def test_r18(self):
@@ -1317,6 +1416,10 @@ class TestRules(unittest.TestCase):
             ("a heading that has no explicit id", link("/use/commands/#some-heading"), "README.md", "has no heading id, record, criterion or element ID some-heading"),
             ("a record anchor in upper case", link("/introduction/requirements/functional/#REQ-F-001"), "README.md", "ID REQ-F-001"),
             ("a criterion that does not exist", link("/introduction/requirements/functional/#REQ-F-001.9"), "README.md", "ID REQ-F-001.9"),
+            ("the old URL of Extend", link("/extend/"), "README.md", "names no page of content/"),
+            ("the old URL of a page of Extend", link("/extend/plugin-contract/#protocol"), "README.md", "names no page of content/"),
+            ("the old URL of Security", link("/security/"), "README.md", "names no page of content/"),
+            ("the old URL of a page of Security", link("/security/threats/"), "README.md", "names no page of content/"),
         ]
         for name, mutate, file, fragment in cases:
             with self.subTest(name):
@@ -1331,6 +1434,11 @@ class TestRules(unittest.TestCase):
             ("a page without the trailing slash", "/introduction/overview"),
             ("a page and no fragment", "/introduction/requirements/functional/"),
             ("a card section", "/use/"),
+            ("a card sub-section that moved", "/use/extend/"),
+            ("a page of a card sub-section that moved", "/use/extend/plugin-contract/"),
+            ("the Security card sub-section", "/architecture/security/"),
+            ("a threat of Threats", "/architecture/security/threats/#thr-001"),
+            ("a control of Controls", "/architecture/security/controls/#ctl-001"),
             ("a collection root", "/introduction/"),
             ("a section with a body", "/introduction/requirements/"),
             ("a record of Decisions, a section with a body", "/architecture/decisions/#adr-0001"),

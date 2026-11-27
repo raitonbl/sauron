@@ -16,7 +16,6 @@ name = "extension"
 type = "Component"
 details = "Go. Package `plugin-sdk/extension`. Every operation is an `extension.Operation`: a `Request` in, a `Response` out; `WithService` serves a Go type's operation methods by reflection, with the sentence's values as parameters after the `Request`. An operation changes Sauron's values and files only through its changes, which travel back in order. The sentences are the `Factory`'s `Capabilities` and the settings schema its `Schema`: both static, the same whatever the settings, so Sauron reads them, in one `Capabilities` call, before it sends any; an empty schema takes no settings. `Configure` calls the `Factory`'s `New` with the settings, and the operations answer `FailedPrecondition` until it has succeeded."
 role = "What a plugin's main and its operations use: Serve with the plugin's Factory and one WithService per service, the Factory's Capabilities, Schema and New, the settings schema's types (Schema, Attribute and the Type constants), the Extension and its operations, Request and Response, Logger, HTTPClient and SettingError."
-source = "plugin-sdk/README.md#packages"
 
 [[extra.elements]]
 id = "cmp.sdk.step"
@@ -24,7 +23,6 @@ name = "step"
 type = "Component"
 details = "Go. Package `plugin-sdk/step`."
 role = "What a step works with: the value types (Table, DocString, Glob, Date, Size), Convert, and the run so far: `GitRef`, `Workflow`, `MergeRequest`, the Values and Files interfaces."
-source = "plugin-sdk/README.md#packages"
 
 [[extra.elements]]
 id = "cmp.sdk.expression"
@@ -32,7 +30,6 @@ name = "step/expression"
 type = "Component"
 details = "Go. Package `plugin-sdk/step/expression`, the one lexer both sides read sentences with."
 role = "How a sentence is written: Parse and MustParse, Expression with its words, parameters and block, the parameter types and the Go type each delivers, quoting, custom placeholders (CheckCustomName) and Accepts."
-source = "plugin-sdk/README.md#packages"
 
 [[extra.elements]]
 id = "cmp.sdk.protocol"
@@ -40,7 +37,7 @@ name = "protocol"
 type = "Component"
 details = "Go, gRPC. Package `plugin-sdk/protocol`. A host of another protocol version is refused at the handshake. Version 5 carries the settings schema in the `Capabilities` response; version 4 renamed the proto package to `sauron.extension.v1`, which changes every gRPC method path."
 role = "What Sauron and a plugin agree on: Handshake at protocol version 5, Kind, Propagator, the generated extensionpb, and the host's half of the codec (EncodeRequest, DecodeResponse, DecodeSchema)."
-page = "extend/plugin-contract.md#protocol"
+page = "use/extend/plugin-contract.md#protocol"
 
 [[extra.elements]]
 id = "cmp.sdk.api"
@@ -48,7 +45,7 @@ name = "Wire spec"
 type = "Component"
 details = "Protocol Buffers, buf. Module `plugin-sdk/api`. `make plugin-sdk/proto` generates `protocol/extensionpb`."
 role = "The protobuf contract, one buf module laid out by package under api/sauron/extension/v1. The gRPC code is generated where its go_package says, protocol/extensionpb."
-page = "extend/plugin-contract.md#protocol"
+page = "use/extend/plugin-contract.md#protocol"
 
 [[extra.elements]]
 id = "cmp.sdk.wire"
@@ -56,7 +53,6 @@ name = "internal/wire"
 type = "Component"
 details = "Go. Package `plugin-sdk/internal/wire`, not for plugin authors. `CheckSchema` is the schema's check."
 role = "The model of an operation call (Request, Response, Values, Files, changes) and of a settings schema, the full codec and the schema's checks (CheckSchema), which extension and protocol both serve; each mapping is round-trip tested there."
-source = "plugin-sdk/README.md#packages"
 
 [[extra.elements]]
 id = "cmp.sdk.relay"
@@ -64,7 +60,7 @@ name = "internal/relay"
 type = "Component"
 details = "Go, OTLP. Package `plugin-sdk/internal/relay`, not for plugin authors."
 role = "The plugin side of the trace relay. Configure dials the broker ID Sauron sent and installs it; its exporter sends each span as it ends, with no retries."
-page = "extend/plugin-contract.md#protocol"
+page = "use/extend/plugin-contract.md#protocol"
 
 [[extra.elements]]
 id = "cmp.sdk.watch"
@@ -72,10 +68,9 @@ name = "pkg/watch"
 type = "Component"
 details = "Go. Package `plugin-sdk/pkg/watch`. The CLI imports it too: its expectations wait with `watch.Await`, its toolkit with `watch.Until`."
 role = "A general-purpose library with no Sauron concept in it: Until polls a probe until it returns a value, fails or the ctx deadline passes; Await, Check and NotYet build on it."
-source = "plugin-sdk/README.md#packages"
 +++
 
-Serving a plugin call starts when a step matches a plugin's sentence and ends when the CLI has applied the plugin's response. It runs inside the [Sauron plugin](@/architecture/containers/sauron-plugin/_index.md), on the packages of [plugin-sdk](@/extend/building-a-plugin.md#packages), once [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md) has launched and configured the plugin; the step that calls the sentence is in [Executing a step](@/architecture/containers/sauron-cli/executing-a-step.md). A plugin author imports `extension`; it serves the plugin and holds the operations' one signature. `protocol` is the contract both sides share, and `step/expression` the one lexer both read sentences with. The SDK's internals, `internal/wire` and `internal/relay`, are not for plugin authors.
+Serving a plugin call starts when a step matches a plugin's sentence and ends when the CLI has applied the plugin's response. It runs inside the [Sauron plugin](@/architecture/containers/sauron-plugin/_index.md), on the packages of [plugin-sdk](@/use/extend/building-a-plugin.md#packages), once [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md) has launched and configured the plugin; the step that calls the sentence is in [Executing a step](@/architecture/containers/sauron-cli/executing-a-step.md). A plugin author imports `extension`; it serves the plugin and holds the operations' one signature. `protocol` is the contract both sides share, and `step/expression` the one lexer both read sentences with. The SDK's internals, `internal/wire` and `internal/relay`, are not for plugin authors.
 
 The boxes in the "Sauron plugin" boundary are the packages of plugin-sdk as a plugin binary, the {{ <ref id="ctr.plugin" /> }}, holds them. The boxes in the "Sauron CLI" boundary are the CLI components that meet them, from [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md) and [Executing a step](@/architecture/containers/sauron-cli/executing-a-step.md).
 

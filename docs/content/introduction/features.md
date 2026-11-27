@@ -113,7 +113,7 @@ The rules are on these pages:
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where a run happens"> %}
-The run is the `ExecutionService` of `cli/internal/service/execution`. It discovers the feature file, parses it before anything runs, plans its suites and runs them on the scenario runner. The integration's initializer binds each scenario's steps to the sentences. The full account is in the CLI README, under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice). The closed vocabulary behind the sentences is {{ <ref id="ADR-0001" /> }}, the configuration's ownership of where and how a run happens is {{ <ref id="ADR-0003" /> }}, and the report directory as the machine contract is {{ <ref id="ADR-0011" /> }}.
+The run is the `ExecutionService` of `cli/internal/service/execution`. It discovers the feature file, parses it before anything runs, plans its suites and runs them on the scenario runner. The integration's initializer binds each scenario's steps to the sentences. The closed vocabulary behind the sentences is {{ <ref id="ADR-0001" /> }}, the configuration's ownership of where and how a run happens is {{ <ref id="ADR-0003" /> }}, and the report directory as the machine contract is {{ <ref id="ADR-0011" /> }}.
 {% </devlab.details> %}
 
 ### Acceptance {#feat-01-acceptance}
@@ -282,7 +282,7 @@ The rules are on these pages:
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where a check happens"> %}
-The {{ <ref id="cmp.run.cmd" /> }} runs `validate` and prints each file's verdict. The validate use case of the {{ <ref id="cmp.run.usecase" /> }} resolves and parses the feature files with the same discovery and parser as `run`, the {{ <ref id="cmp.run.discovery" /> }}, and passes every step to the {{ <ref id="cmp.int.catalog" /> }} (`Catalog.Check`), which reports a sentence the engine cannot carry out and a literal value its type refuses, without running the step. The {{ <ref id="cmp.host.registry" /> }} launches the plugins with the application and checks their settings against their schemas, without configuring them. The full account is in the CLI README, under [Architecture](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#architecture). The versioned, strictly decoded configuration, and the commands that declare which credentials they need, are {{ <ref id="ADR-0021" /> }}.
+The {{ <ref id="cmp.run.cmd" /> }} runs `validate` and prints each file's verdict. The validate use case of the {{ <ref id="cmp.run.usecase" /> }} resolves and parses the feature files with the same discovery and parser as `run`, the {{ <ref id="cmp.run.discovery" /> }}, and passes every step to the {{ <ref id="cmp.int.catalog" /> }} (`Catalog.Check`), which reports a sentence the engine cannot carry out and a literal value its type refuses, without running the step. The {{ <ref id="cmp.host.registry" /> }} launches the plugins with the application and checks their settings against their schemas, without configuring them. The versioned, strictly decoded configuration, and the commands that declare which credentials they need, are {{ <ref id="ADR-0021" /> }}.
 {% </devlab.details> %}
 
 ### Acceptance {#feat-03-acceptance}
@@ -337,7 +337,7 @@ The rules are on these pages:
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where the vocabulary comes from"> %}
-Every built-in sentence is declared once in the {{ <ref id="cmp.int.vocabulary" /> }}, and the {{ <ref id="cmp.int.catalog" /> }} serves the vocabulary the same sentences that `run` binds (`Catalog.Definitions`), a plugin's read from the {{ <ref id="cmp.host.registry" /> }}, which launches the plugins and reads their sentences only. The vocabulary use case of the {{ <ref id="cmp.run.usecase" /> }} builds the vocabulary document, and the {{ <ref id="cmp.run.cmd" /> }} writes the document to a file or the standard output, and the page to a file, or serves the {{ <ref id="ctr.vocabulary" /> }} on `--addr`. The page holds its data inline. The full account is in the CLI README, under [Integration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#integration-internalintegration). The vocabulary as a versioned document and a self-contained page is {{ <ref id="ADR-0018" /> }}.
+Every built-in sentence is declared once in the {{ <ref id="cmp.int.vocabulary" /> }}, and the {{ <ref id="cmp.int.catalog" /> }} serves the vocabulary the same sentences that `run` binds (`Catalog.Definitions`), a plugin's read from the {{ <ref id="cmp.host.registry" /> }}, which launches the plugins and reads their sentences only. The vocabulary use case of the {{ <ref id="cmp.run.usecase" /> }} builds the vocabulary document, and the {{ <ref id="cmp.run.cmd" /> }} writes the document to a file or the standard output, and the page to a file, or serves the {{ <ref id="ctr.vocabulary" /> }} on `--addr`. The page holds its data inline. The vocabulary as a versioned document and a self-contained page is {{ <ref id="ADR-0018" /> }}.
 {% </devlab.details> %}
 
 ### Acceptance {#feat-04-acceptance}
@@ -370,7 +370,7 @@ Feature: Greetings
     Then the greeting "Good morning, Ada" should be polite
 ```
 
-The plugin is [A minimal plugin](@/extend/building-a-plugin.md#a-minimal-plugin): one sentence and one required setting, `salutation`.
+The plugin is [A minimal plugin](@/use/extend/building-a-plugin.md#a-minimal-plugin): one sentence and one required setting, `salutation`.
 
 {% <devlab.callout type="tip" title="Takeaways"> %}
 - A plugin is a binary you declare by name in the configuration; its sentences join the vocabulary.
@@ -404,7 +404,7 @@ The rules are on these pages:
 - [Configuration](@/use/configuration.md#configuration): `plugins`, the schema, what each command does, the check, the types and the variables, and `types`.
 - [The language](@/use/writing-scenarios.md#the-language): custom placeholders.
 - [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md): how Sauron launches, checks and configures them.
-- [Settings schema](@/extend/plugin-contract.md#settings-schema), [Describing a sentence](@/extend/building-a-plugin.md#describing-a-sentence) and [Protocol](@/extend/plugin-contract.md#protocol): what a plugin author declares and what the two sides agree on.
+- [Settings schema](@/use/extend/plugin-contract.md#settings-schema), [Describing a sentence](@/use/extend/building-a-plugin.md#describing-a-sentence) and [Protocol](@/use/extend/plugin-contract.md#protocol): what a plugin author declares and what the two sides agree on.
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where plugins live"> %}

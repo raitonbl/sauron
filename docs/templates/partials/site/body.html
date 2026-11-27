@@ -2,6 +2,6 @@
     the page or the section. A record page's body is its records; a view ends with its element table; a page with
     a listing ends with that table. -#}
 {%- set kind = item.extra.kind | default(value="narrative") -%}
-{% if kind in ["requirement", "feature", "adr", "threat", "control"] %}{{ <record_page page={item} repository={config.extra.github} /> }}{% else %}{{ item.content | safe }}{% endif %}
-{% if kind == "view" %}{{ <elements page={item} repository={config.extra.github} /> }}{% endif %}
+{% if kind in ["requirement", "feature", "adr", "threat", "control"] %}{{ <record_page page={item} /> }}{% else %}{{ item.content | safe }}{% endif %}
+{% if kind == "view" %}{{ <elements page={item} /> }}{% endif %}
 {% if item.extra.listing | default(value="") %}{{ <records listing={item.extra.listing} /> }}{% endif %}

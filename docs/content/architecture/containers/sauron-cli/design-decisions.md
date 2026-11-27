@@ -15,7 +15,6 @@ status = "accepted"
 date = "2026-11-22"
 dated_by = "commit"
 supersedes = []
-rules = ["cli/CONSTITUTION.md#providers", "cli/CONSTITUTION.md#layering-and-dependencies", "cli/README.md#contracts-internalintegrationservice"]
 requirements = ["REQ-F-004"]
 elements = ["cmp.int.contracts", "cmp.int.providers", "cmp.int.lifecycle"]
 
@@ -25,7 +24,6 @@ status = "accepted"
 date = "2026-11-22"
 dated_by = "commit"
 supersedes = []
-rules = ["cli/README.md#architecture", "cli/CONSTITUTION.md#layering-and-dependencies"]
 elements = ["cmp.run.cmd", "cmp.run.usecase", "cmp.run.service", "cmp.run.execution", "cmp.run.app", "cmp.int.initializer"]
 
 [[extra.records]]
@@ -34,7 +32,6 @@ status = "accepted"
 date = "2026-11-24"
 dated_by = "commit"
 supersedes = []
-rules = ["cli/README.md#service-layer-internalservice"]
 requirements = ["REQ-F-009"]
 elements = ["cmp.run.execution", "cmp.run.discovery"]
 
@@ -44,7 +41,6 @@ status = "accepted"
 date = "2026-11-25"
 dated_by = "commit"
 supersedes = []
-rules = ["cli/README.md#service-layer-internalservice", "cli/CONSTITUTION.md#wiring"]
 requirements = ["REQ-F-009"]
 elements = ["cmp.run.execution"]
 
@@ -54,7 +50,6 @@ status = "accepted"
 date = "2026-11-24"
 dated_by = "commit"
 supersedes = []
-rules = ["cli/README.md#service-layer-internalservice"]
 requirements = ["REQ-F-008"]
 elements = ["cmp.run.service", "cmp.run.execution", "cmp.run.cmd", "ctr.report"]
 
@@ -64,7 +59,6 @@ status = "accepted"
 date = "2026-11-24"
 dated_by = "commit"
 supersedes = []
-rules = []
 requirements = ["REQ-F-016"]
 elements = ["cmp.run.telemetry", "cmp.run.execution", "ctr.report"]
 
@@ -74,7 +68,6 @@ status = "accepted"
 date = "2026-11-24"
 dated_by = "commit"
 supersedes = []
-rules = ["cli/CONSTITUTION.md#wiring"]
 requirements = ["NFR-SEC-001", "NFR-SEC-002"]
 elements = ["cmp.run.app", "cmp.run.config", "cmp.run.telemetry", "cmp.run.execution", "cmp.host.registry"]
 
@@ -84,7 +77,6 @@ status = "accepted"
 date = "2026-11-24"
 dated_by = "commit"
 supersedes = []
-rules = ["cli/README.md#entry-point-and-wiring"]
 requirements = ["REQ-F-015"]
 elements = ["cmp.run.main", "cmp.run.cmd", "cmp.run.execution", "cmp.int.initializer"]
 
@@ -94,7 +86,6 @@ status = "accepted"
 date = "2026-11-23"
 dated_by = "commit"
 supersedes = []
-rules = ["cli/README.md#integration-internalintegration", "cli/CONSTITUTION.md#providers"]
 requirements = ["REQ-F-010"]
 elements = ["cmp.int.initializer", "cmp.int.runtime", "cmp.int.toolkit", "cmp.run.execution", "cmp.host.registry"]
 
@@ -104,7 +95,6 @@ status = "accepted"
 date = "2026-11-25"
 dated_by = "commit"
 supersedes = []
-rules = ["cli/README.md#service-layer-internalservice"]
 requirements = []
 elements = ["cmp.int.initializer", "cmp.run.service", "cmp.run.execution", "ctr.report"]
 
@@ -114,7 +104,6 @@ status = "accepted"
 date = "2026-11-26"
 dated_by = "commit"
 supersedes = []
-rules = []
 requirements = []
 elements = ["cmp.run.telemetry", "ctr.report"]
 
@@ -124,8 +113,7 @@ status = "accepted"
 date = "2026-11-24"
 dated_by = "commit"
 supersedes = []
-rules = ["cli/CONSTITUTION.md#layering-and-dependencies"]
-elements = ["cmp.int.toolkit", "cmp.run.config", "ctr.mavenregistry", "ctr.npmregistry", "ctr.containerregistry"]
+elements = ["cmp.int.toolkit", "cmp.run.config", "ctx.artifactory"]
 +++
 
 Each section below is one decision about how the Sauron CLI works inside: its status and date, its context, the decision, the alternatives considered and its consequences. The decisions that shape the system as a whole, its product contracts, the boundaries between its containers and its system-wide rules, are on [Decisions](@/architecture/decisions/_index.md).
@@ -148,7 +136,7 @@ GitLab, GitHub and Argo Workflows are compiled into the CLI and run in process. 
 The providers are built in as `builtin/gitlab`, `builtin/github` and `builtin/argo`. The contracts stay apart: `integration/service` exposes `Repository`, the one Git host, and `Engine`, what runs workflows, with `GitEngine` embedding `Engine` for the repository's own CI. Only `integration/builtin` combines them, in `builtin.Driver`.
 {% </devlab.details> %}
 
-The CLI CONSTITUTION states the rule under [Layering and dependencies](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#layering-and-dependencies) and the provider rules under [Providers](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#providers); the CLI README lists the contracts under [Contracts](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#contracts-internalintegrationservice).
+The built-in tools and the providers meet only in the toolkit, and scenarios share no state.
 
 ### Alternatives considered
 
@@ -161,7 +149,7 @@ Repository and Engine are separate so that one repository can pair with a differ
 - Each scenario gets one driver ({{ <ref id="cmp.int.providers" /> }}): the Git provider's CI when the engine is `$ref: repository` or none is selected; otherwise the Git provider's `Repository` paired with Argo, whose cleanup undoes the engine's workflow runs, then the repository's.
 - Argo Workflows is a plain `Engine`, not a `GitEngine`. The three Git-only sentences are bound all the same and fail with `integration.ErrNotGitEngine` when they run ({{ <ref id="REQ-F-004.3" /> }}); `sauron validate` reports them beforehand, and the vocabulary leaves them out.
 - The driver factory has one switch on the repository kind and one on the engine kind. An unknown kind fails, naming it, and no kind falls back to another. Building a driver needs a repository, so `run` fails without one.
-- A provider implements only the calls to its service; the rules every provider shares are in the building blocks `lifecycle` and `expect` ({{ <ref id="cmp.int.lifecycle" /> }}). What a provider cannot do returns its `ErrUnsupported`, as the README lists per provider.
+- A provider implements only the calls to its service; the rules every provider shares are in the building blocks `lifecycle` and `expect` ({{ <ref id="cmp.int.lifecycle" /> }}). What a provider cannot do returns its `ErrUnsupported`, matching the list under "What each provider does not support" in [The language](@/use/writing-scenarios.md#the-language).
 - A provider value belongs to one scenario and pushes an undo the moment it creates something; workflow runs are cancelled or stopped, never deleted.
 - Providers implement methods and never see the vocabulary: only the integration root binds the sentences.
 - A plugin is not a provider. `plugin` never imports `service` or `builtin`, and a plugin adds sentences ({{ <ref id="ADR-0004" /> }}).
@@ -182,10 +170,8 @@ A run discovers and parses feature files, plans suites and runs them on the scen
 The CLI is commands, use cases, a service layer and the integration, in that order. The service layer runs scenarios through one port that the integration implements.
 
 {% <devlab.details summary="For engineers"> %}
-The CLI is layered: `internal/cmd`, the commands; `internal/usecase`, one use case per command behind the one contract `usecase.UseCase[R, O]`; `internal/service`, the service layer's contracts, implemented by `service/discovery` and `service/execution`; and `internal/integration`, the language and its binding. `internal/app` is the base graph, and only `internal/cmd` imports it. The service layer never imports the integration: the integration root implements the service layer's one port, `service.ScenarioInitializer`, with which the execution service binds every scenario's steps. A lint rule enforces the order.
+The CLI is layered: `internal/cmd`, the commands; `internal/usecase`, one use case per command behind the one contract `usecase.UseCase[R, O]`; `internal/service`, the service layer's contracts, implemented by `service/discovery` and `service/execution`; and `internal/integration`, the language and its binding. `internal/app` is the base graph, and only `internal/cmd` imports it. The service layer never imports the integration: the integration root implements the service layer's one port, `service.ScenarioInitializer`, with which the execution service binds every scenario's steps. The service layer imports neither the commands nor the use cases, and nothing under the integration imports them. A lint rule enforces the order.
 {% </devlab.details> %}
-
-The CLI README describes the layers under [Architecture](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#architecture), and the CLI CONSTITUTION lists the import rules under [Layering and dependencies](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#layering-and-dependencies).
 
 ### Alternatives considered
 
@@ -219,7 +205,7 @@ A run plans its scenarios into suites before any of them runs: one suite for the
 The {{ <ref id="cmp.run.execution" /> }} parses every feature file before anything runs, then plans the suites: one suite for the scenarios in no group, and one per group, each feature file holding only the suite's scenarios. Each suite runs on the scenario runner: a group's at concurrency 1, so its scenarios run in the order written; the suite of the scenarios in no group at max(N - G, 1), N being the run's permits and G the number of groups.
 {% </devlab.details> %}
 
-The CLI README states the outcome under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice), and Writing scenarios under [Units of test](@/use/writing-scenarios.md#units-of-test).
+Writing scenarios states the outcome under [Units of test](@/use/writing-scenarios.md#units-of-test).
 
 ### Alternatives considered
 
@@ -250,7 +236,7 @@ A run has N permits: `execution.concurrency`, lowered to the selected engine's `
 
 The permits admit whole suites, never a scenario. They are a weighted semaphore of N, made per run, and a suite holds as many permits as its concurrency. The run asks for each suite's permits in turn, all at once: the groups first, in the order of their names, then the suite of the scenarios in no group. It gives them back when the suite ends, whatever ends it. Each admitted suite runs as a task of a pool made for the run with one worker per suite, so a suite waits only for its permits, never for a worker.
 
-Writing scenarios states the outcome under [Units of test](@/use/writing-scenarios.md#units-of-test), the CLI README under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice), and the CLI CONSTITUTION the pool rule under [Wiring](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#wiring).
+Apart from the suites, whatever runs in parallel runs on the application's one pool, sized by `execution.concurrency`. Writing scenarios states the outcome under [Units of test](@/use/writing-scenarios.md#units-of-test).
 
 ### Alternatives considered
 
@@ -284,7 +270,7 @@ The execution service tells what happens in a run as events to monitors. The pro
 The {{ <ref id="cmp.run.execution" /> }} tells what happens as events to a `Monitor`, a contract of the {{ <ref id="cmp.run.service" /> }}: `RunStarted`, `ScenarioWaiting`, `ScenarioStarted`, `StepStarted`, `StepFinished`, `ScenarioFactsChanged`, `ScenarioFinished`, `RunDraining` and `RunFinished`. Each run notifies one monitor, which passes every event to the result collector, to the plan's monitor, which `run` sets to its progress table, and to the report writer, through two decorators: one delivers one event at a time, the other masks the secrets.
 {% </devlab.details> %}
 
-The CLI README states the outcome under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice), and the Commands reference under [Commands and flags](@/use/commands.md#commands-and-flags).
+The Commands reference states the outcome under [Commands and flags](@/use/commands.md#commands-and-flags).
 
 ### Alternatives considered
 
@@ -345,11 +331,11 @@ A command writes to several outputs: log lines on the error output and in the re
 
 ### Decision
 
-Each command has one mask. `app.Execute` builds the command's `SecretMask` from the configuration's credentials. The log lines, the spans, the errors the events carry and, in `validate`, each file's path and error mask with it, writing `***` in a secret's place, and it masks the error `Execute` returns. The rest of an event is not masked: a step's text and a scenario's facts reach the report and the progress table as they are. Secrets are added to it while the command runs: the plugin registry adds each sensitive setting's value when the plugins start, before any plugin is configured and before any diagnostic is printed. No other code builds a mask; the CLI's CONSTITUTION gives the reason: a second instance would miss the secrets added to the first.
+Each command has one mask. `app.Execute` builds the command's `SecretMask` from the configuration's credentials. The log lines, the spans, the errors the events carry and, in `validate`, each file's path and error mask with it, writing `***` in a secret's place, and it masks the error `Execute` returns. The rest of an event is not masked: a step's text and a scenario's facts reach the report and the progress table as they are. Secrets are added to it while the command runs: the plugin registry adds each sensitive setting's value when the plugins start, before any plugin is configured and before any diagnostic is printed. No other code outside the tests builds a mask: a second instance would miss the secrets added to the first.
 
 What may be secret is not written to the report at all: no parameter, and the configuration without its tokens, passwords or plugin settings. A sensitive setting comes only from its variable.
 
-The rule is stated in the CLI CONSTITUTION's [Wiring](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#wiring), and the outcome in Report and telemetry, under [Telemetry](@/use/report-and-telemetry.md#telemetry) and [Report directory](@/use/report-and-telemetry.md#report-directory).
+Report and telemetry states the outcome under [Telemetry](@/use/report-and-telemetry.md#telemetry) and [Report directory](@/use/report-and-telemetry.md#report-directory).
 
 ### Alternatives considered
 
@@ -383,7 +369,7 @@ The first SIGINT drains a run, the second SIGINT or any SIGTERM cancels it, and 
 The {{ <ref id="cmp.run.main" /> }} builds the root context and turns SIGINT and SIGTERM into it: the first SIGINT closes a drain channel, the second SIGINT or any SIGTERM cancels the context, and the default handling is then restored, so a further SIGINT kills the process. The root command hands the drain to every run.
 {% </devlab.details> %}
 
-The Commands reference states the outcome under [Commands and flags](@/use/commands.md#commands-and-flags) (Signals), and the CLI README under [Entry point and wiring](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#entry-point-and-wiring). [Drain and cancel](@/architecture/containers/sauron-cli/drain-and-cancel.md) shows the states.
+The Commands reference states the outcome under [Commands and flags](@/use/commands.md#commands-and-flags) (Signals). [Drain and cancel](@/architecture/containers/sauron-cli/drain-and-cancel.md) shows the states.
 
 ### Alternatives considered
 
@@ -414,7 +400,7 @@ A scenario's steps download files, packages and CI artifacts, and later steps ch
 
 A scenario's files are real files in a folder of its own, and steps and plugins share each one by its name, as its path. Each folder has one owner, which makes and removes it: each run makes its own temporary folder; the suite runner makes one in it per feature file of a suite; the {{ <ref id="cmp.int.initializer" /> }} makes each scenario's folder in its feature file's, and removes it, with every file in it, after the scenario's cleanup, whatever its outcome. The scenario's State ({{ <ref id="cmp.int.runtime" /> }}) names the files in the folder.
 
-The [Glossary](@/introduction/concepts.md#glossary) defines the scenario file; the CLI README states the outcome under [Integration](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#integration-internalintegration), and the CLI CONSTITUTION the owner rule under [Providers](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#providers).
+The [Glossary](@/introduction/concepts.md#glossary) defines the scenario file.
 
 ### Alternatives considered
 
@@ -450,7 +436,7 @@ A scenario's engine facts are reported as soon as a step changes them. Through t
 The integration binds a scenario's steps through the service layer's initializer port, which it implements; the execution service runs the scenarios and writes the report.
 {% </devlab.details> %}
 
-Report and telemetry states the outcome under [Report directory](@/use/report-and-telemetry.md#report-directory), and the CLI README the contract under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice).
+Report and telemetry states the outcome under [Report directory](@/use/report-and-telemetry.md#report-directory).
 
 ### Alternatives considered
 
@@ -510,7 +496,7 @@ Sauron takes a registry and its credentials from the configuration's `http.serve
 - With no server, Maven is Maven Central, or the mirror of Central that the host's `settings.xml` sets, and npm reads the host's npm, pnpm or Yarn configuration, as `registries.npm.client` chooses. Sauron never runs the client.
 - Image credentials are the host's: Docker's `config.json` and credential helpers, Podman's `auth.json`. `http.servers` does not apply to images.
 
-The Configuration reference states the outcome under [Configuration](@/use/configuration.md#configuration) (`registries` and `http`): authentication is what the host already has, and Sauron stores no new secret. The CLI CONSTITUTION's [Layering and dependencies](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#layering-and-dependencies) holds the rule for the host's paths.
+The Configuration reference states the outcome under [Configuration](@/use/configuration.md#configuration) (`registries` and `http`): authentication is what the host already has, and Sauron stores no new secret. Of the host's paths, each tool receives only its own, and what a missing file means is the tool's to say.
 
 ### Alternatives considered
 

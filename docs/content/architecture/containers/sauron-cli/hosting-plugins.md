@@ -16,7 +16,6 @@ name = "Plugin registry"
 type = "Component"
 details = "Go. Package `internal/integration/plugin`. `grpcRegistry` is an `integration.Source`: the catalog calls its `Definitions(ctx, types)`. Each plugin's sentence has the keyword `Then` and the plugin's name as its source, and a custom type the configuration does not define fails the start, naming the plugin and the sentence. A bind sends the plugin the operation, the filled values, the State's snapshot, its files with their folder, and the Git ref and workflow run when recorded, then applies the response's changes before the step ends. The start has three stages, described under the sequence; every launch failure is reported and every plugin that started is stopped when any fails."
 role = "The plugins' catalog source (grpcRegistry), built from the declared plugins. Launches every plugin when the application starts, checks their settings against their schemas unless the graph exempts them, configures them in a graph that asks for it, declares their sentences, runs a plugin's sentence, and closes every plugin when the application stops."
-source = "cli/README.md#plugins-internalintegrationplugin"
 
 [[extra.elements]]
 id = "cmp.host.launcher"
@@ -24,7 +23,6 @@ name = "Launcher"
 type = "Component"
 details = "Go. Package `internal/integration/plugin`. It passes the plugin none of Sauron's environment, `OTEL_*` included: a `SAURON_PLUGIN_*` value reaches the plugin only as a setting, through `Configure`."
 role = "Starts a plugin binary with none of Sauron's environment and shakes hands with protocol.Handshake. It does not configure."
-source = "cli/README.md#plugins-internalintegrationplugin"
 
 [[extra.elements]]
 id = "cmp.host.client"
@@ -32,7 +30,6 @@ name = "Extension client"
 type = "Component"
 details = "Go, gRPC. Package `internal/integration/plugin`. It reads `Capabilities`, decodes the schema with `protocol.DecodeSchema` of the plugin SDK, sends `Configure` and invokes an operation through the protocol's codec."
 role = "Sauron's side of one plugin: reads Capabilities, the sentences and the settings schema, decoding and checking the schema with protocol.DecodeSchema; sends the settings and the trace broker ID with Configure, invokes an operation with Execute through the protocol's codec, and closes the plugin."
-source = "cli/README.md#plugins-internalintegrationplugin"
 
 [[extra.elements]]
 id = "cmp.host.relay"
@@ -40,7 +37,6 @@ name = "Trace relay"
 type = "Component"
 details = "Go, OTLP. Package `internal/integration/plugin`, serving the OTLP TraceService; it hands each span to the graph's `telemetry.Relay`. The plugin continues the trace from each call's `traceparent`. Plugins send no spans before `Configure`."
 role = "Serves the OTLP TraceService on a broker ID during Configure, and ends each span a plugin sends on Sauron's own span processors, as if it had ended in Sauron."
-source = "cli/README.md#plugins-internalintegrationplugin"
 
 [[extra.elements]]
 id = "cmp.host.logger"
@@ -48,7 +44,6 @@ name = "Plugin logger"
 type = "Component"
 details = "Go. Package `internal/integration/plugin`."
 role = "Writes each line of a plugin's stderr as one entry of Sauron's logger, named plugin.<name> or plugin.<name>.<binary>, at the line's level; a line with a trace.id is routed as any of Sauron's."
-source = "cli/README.md#plugins-internalintegrationplugin"
 +++
 
 Hosting plugins starts when a command's application starts and ends when it stops. It is the [Sauron CLI](@/architecture/containers/sauron-cli/_index.md)'s side of the plugins: the registry that launches them, checks their settings and configures them, and the relay and logger that bring back their spans and log lines. A plugin has three stages at start. What a plugin traces and logs comes back through Sauron, masked and written like Sauron's own. The plugin's side of one call is [Serving a plugin call](@/architecture/containers/sauron-plugin/serving-a-plugin-call.md), and the plugin itself is described on [Sauron plugin](@/architecture/containers/sauron-plugin/_index.md).

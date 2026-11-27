@@ -14,8 +14,8 @@
 {%- if rid is starting_with(pat="REQ-F-") -%}introduction/requirements/functional.md
 {%- elif rid is starting_with(pat="NFR-PRT-") or rid is starting_with(pat="NFR-SUP-") -%}introduction/requirements/constraints.md
 {%- elif rid is starting_with(pat="NFR-") -%}introduction/requirements/quality-attributes.md
-{%- elif rid is starting_with(pat="THR-") -%}security/threats.md
-{%- elif rid is starting_with(pat="CTL-") -%}security/controls.md
+{%- elif rid is starting_with(pat="THR-") -%}architecture/security/threats.md
+{%- elif rid is starting_with(pat="CTL-") -%}architecture/security/controls.md
 {%- elif rid is starting_with(pat="FEAT-") -%}introduction/features.md
 {%- elif rid is starting_with(pat="ADR-") -%}
 {%- set line = 'id = "' ~ rid ~ '"' -%}
@@ -90,9 +90,9 @@
 {%- set_global lines = "" -%}
 {%- if kind == "feature" %}{% set paths = ["introduction/features.md"] -%}
 {%- elif kind == "adr" %}{% set paths = ["architecture/decisions/_index.md", "architecture/containers/sauron-cli/design-decisions.md"] -%}
-{%- elif kind == "threat" %}{% set paths = ["security/threats.md"] -%}
-{%- elif kind == "control" %}{% set paths = ["security/controls.md"] -%}
-{%- elif kind == "any" %}{% set paths = ["introduction/features.md", "architecture/decisions/_index.md", "architecture/containers/sauron-cli/design-decisions.md", "security/threats.md", "security/controls.md"] -%}
+{%- elif kind == "threat" %}{% set paths = ["architecture/security/threats.md"] -%}
+{%- elif kind == "control" %}{% set paths = ["architecture/security/controls.md"] -%}
+{%- elif kind == "any" %}{% set paths = ["introduction/features.md", "architecture/decisions/_index.md", "architecture/containers/sauron-cli/design-decisions.md", "architecture/security/threats.md", "architecture/security/controls.md"] -%}
 {%- else %}{% set paths = [] %}{% endif -%}
 {%- for path in paths -%}
 {%- if path is ending_with(pat="_index.md") %}{% set pg = get_section(path=path) %}{% else %}{% set pg = get_page(path=path) %}{% endif -%}
@@ -142,12 +142,6 @@
 </p>
 {%- endcomponent record_chips %}
 
-{# A front matter value that is a repository path, or a list of them, as links to the default branch. #}
-{% component repo_links(value, repository) -%}
-{%- if value is string %}{% set value = [value] %}{% endif -%}
-{%- for path in value %}<a href="{{ repository | safe }}/blob/main/{{ path | safe }}"><code>{{ path }}</code></a>{% if not loop.last %}, {% endif %}{% endfor -%}
-{%- endcomponent repo_links %}
-
 {% component fact(label, value) -%}
 {%- if value %}<dt>{{ label }}</dt><dd>{% if value is string %}{{ value }}{% else %}{{ value | join(sep=", ") }}{% endif %}</dd>{% endif -%}
 {%- endcomponent fact %}
@@ -158,7 +152,7 @@
 {%- endcomponent boundary %}
 
 {% component boundary_link(id) -%}
-<a href="{{ get_url(path="@/security/threat-model.md") | safe }}#{{ id | lower }}">{{ id }}</a>
+<a href="{{ get_url(path="@/architecture/security/threat-model.md") | safe }}#{{ id | lower }}">{{ id }}</a>
 {%- endcomponent boundary_link %}
 
 {# The written links of a record, one list per key. #}
@@ -172,7 +166,7 @@
 {%- endcomponent written %}
 
 {# A record's related box under its lead: its facts and written links, then the links other pages write to it. #}
-{% component record_related(kind, r, repository) -%}
+{% component record_related(kind, r) -%}
 <aside class="related" aria-label="Related to {{ r.id }}">
 <dl>
 {%- if kind == "requirement" -%}
@@ -180,7 +174,6 @@
 {{ <fact label="Priority" value={r.priority | default(value="")} /> }}
 {%- elif kind == "adr" -%}
 {%- if r.date | default(value="") %}<dt>Date</dt><dd>{{ r.date }}{% if r.dated_by | default(value="") == "commit" %} (the introducing commit){% elif r.dated_by | default(value="") == "writing" %} (when this record was written){% endif %}</dd>{% endif -%}
-{%- if r.rules | default(value=[]) %}<dt>Rules</dt><dd>{{ <repo_links value={r.rules} repository={repository} /> }}</dd>{% endif -%}
 {%- elif kind == "threat" -%}
 {{ <boundary id={r.boundary | default(value="")} /> }}
 {{ <fact label="STRIDE" value={r.stride | default(value="")} /> }}
@@ -209,7 +202,7 @@
    chunk whose id is not that record's ID in lower case fails the build. Each record is its heading, its chips,
    its lead (the first paragraph), its related box, the rest of its section and, for a requirement, its
    acceptance criteria, for a feature the list under its closing Acceptance heading. #}
-{% component record_page(page, repository) -%}
+{% component record_page(page) -%}
 {%- set kind = page.extra.kind -%}
 {%- set records = page.extra.records | default(value=[]) -%}
 {%- set chunks = page.content | split(pat='<h2 id="') -%}
@@ -241,7 +234,7 @@
 <h2 id="{{ lid }}">{{ title | safe }}</h2>
 {{ <record_chips r={r} /> }}
 {{ lead | safe }}
-{{ <record_related kind={kind} r={r} repository={repository} /> }}
+{{ <record_related kind={kind} r={r} /> }}
 {{ body | safe }}
 {%- if kind == "requirement" %}{{ <criteria r={r} /> }}{% elif kind == "feature" %}{{ <acceptance r={r} /> }}{% endif %}
 </section>
@@ -249,9 +242,9 @@
 {%- endcomponent record_page %}
 
 {# The element table of a C4 view: every element it defines, by name, under a hidden anchor of its ID. The name
-   links the element's own page (or a section of one), else its source; the pages and records that link the
+   links the element's own page (or a section of one) when it has one; the pages and records that link the
    element close its Details cell. #}
-{% component elements(page, repository) -%}
+{% component elements(page) -%}
 {%- if page.extra.elements | default(value=[]) -%}
 {% <devlab.scroll_region label="Elements"> %}
 <table class="elements">
@@ -260,7 +253,7 @@
 {%- for el in page.extra.elements -%}
 {%- set from = <linkers id={el.id} kind="any" sep=", " /> -%}
 <tr id="{{ el.id }}">
-<td>{% if el.page | default(value="") %}<a href="{{ <page_href path={el.page} /> }}">{{ el.name }}</a>{% elif el.source | default(value="") %}<a href="{{ repository | safe }}/blob/main/{{ el.source | safe }}">{{ el.name }}</a>{% else %}{{ el.name }}{% endif %}</td>
+<td>{% if el.page | default(value="") %}<a href="{{ <page_href path={el.page} /> }}">{{ el.name }}</a>{% else %}{{ el.name }}{% endif %}</td>
 <td>{{ el.type | default(value="") }}</td>
 <td>{{ el.role | default(value="") }}</td>
 <td>{% if el.details | default(value="") %}{{ el.details | markdown(inline=true) | safe }}{% endif -%}
@@ -357,7 +350,7 @@ Given {{ c.given | markdown(inline=true) | safe }}, when {{ c.when | markdown(in
 </table>
 {% </devlab.scroll_region> %}
 {%- elif listing == "threats" -%}
-{%- set pg = get_page(path="security/threats.md") -%}
+{%- set pg = get_page(path="architecture/security/threats.md") -%}
 {%- set rows = pg.extra.records | default(value=[]) -%}
 {%- set rated = [r for r in rows if r.likelihood | default(value="") or r.impact | default(value="")] -%}
 {%- if rows -%}
