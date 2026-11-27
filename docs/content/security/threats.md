@@ -314,7 +314,7 @@ For the image sentences, the credential is set only on a request for the registr
 
 ### Mitigation
 
-No control answers this threat. For an image sentence, Sauron gives the image sentences the host's keychain and the transport that carries `http.tls` and `http.proxy`, and sets no rule of its own on where the credential goes. For a container sentence, the container runtime's CLI pulls with the host's credential, and Sauron passes it the variables as they are.
+No control answers this threat. For an image sentence, Sauron uses the host's keychain and the transport that carries `http.tls` and `http.proxy`, and sets no rule of its own on where the credential goes. For a container sentence, the container runtime's CLI pulls with the host's credential, and Sauron passes it the variables as they are.
 
 ### What remains
 

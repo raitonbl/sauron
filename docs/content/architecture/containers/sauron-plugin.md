@@ -27,7 +27,7 @@ The plugin author builds the plugin, and the operator declares it in the configu
 
 ## A process of its own
 
-- **Declared by name.** Every plugin is declared under `plugins.<name>` in the configuration, with a `file`, absolute or relative to `<home>/plugin/`, that must exist and be executable, or every command that launches the plugins fails, naming the plugin.
+- **Declared by name.** Every plugin is declared under `plugins.<name>` in the configuration, with a `file`, absolute or relative to `<home>/plugin/`, that must exist and be executable, or every command that launches the plugins fails, naming the plugin. Plugin names and setting keys reach the plugin in lower case.
 - **None of Sauron's environment.** The CLI starts the binary with none of its own environment, `OTEL_*` included. The plugin has its own network and gets neither Sauron's HTTP client nor anything under `http` or `archive`: what it needs, an address or a token, reaches it only as a setting.
 - **A handshake.** The two sides agree on protocol version 5 before anything else; a host of another version is refused there.
 - **Its lifetime.** The plugins launch concurrently when a command's application starts, at most `execution.concurrency` at once, and every launched plugin is closed when the application stops, configured or not.
@@ -66,7 +66,7 @@ Every diagnostic is in [Configuration](@/use/configuration.md#configuration) (`p
 
 **Spans.** When `run` records traces, configuring the plugin also hands it a channel back to Sauron. The plugin continues Sauron's trace from each call and sends each span as it ends, with no retries. Sauron ends those spans as its own: they land in the scenario's `traces.jsonl` and, with `OTEL_TRACES_EXPORTER=console`, on the error output. A plugin sends no span before it is configured, so its launch is not traced by it.
 
-**Log lines.** A line an operation writes with the SDK's logger reaches Sauron and is written with Sauron's own lines: at `log.level`, masked, and in `run`, in the `logs.jsonl` of the scenario whose trace it carries. A line with no trace, a panic for instance, goes to the run's file once the run has started; the lines of the plugin's start-up come before the run's file opens, so only the error output has them. A plugin gets no level setting: Sauron drops the lines below its own.
+**Log lines.** A line an operation writes with the SDK's logger reaches Sauron and is written with Sauron's own lines: at `log.level`, masked, and in `run`, in the `logs.jsonl` of the scenario whose trace it carries. A line with no trace, a panic for instance, goes to the run's file once the run has started; the lines of the plugin's start-up come before the run's file opens, so only the error output has them. Once the plugin serves, Sauron discards anything else the plugin writes to its error output: only `extension.Logger` still reaches Sauron. A plugin gets no level setting: Sauron drops the lines below its own.
 
 ## The protocol
 

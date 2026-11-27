@@ -29,6 +29,7 @@ Rel(cmp_host_registry, cmp_host_client, "Reads capabilities, configures and exec
 Rel(cmp_host_registry, cmp_int_runtime, "Declares each sentence against the types of; applies a response's changes to the State of")
 Rel(cmp_host_launcher, ctr_plugin, "Starts with none of Sauron's environment; shakes hands with", "process")
 Rel(cmp_host_launcher, cmp_run_telemetry, "Dials each plugin with the GRPCClientHandler of, which records a span per call and carries its traceparent; hands the client the Relay of")
+Rel(cmp_host_launcher, cmp_host_logger, "Hands the plugin's stderr to a copy, named for the plugin, of")
 Rel(cmp_host_client, ctr_plugin, "Calls Capabilities, Configure and the operations of", "gRPC")
 Rel(cmp_host_client, cmp_host_relay, "Serves on a broker ID during Configure")
 Rel(ctr_plugin, cmp_host_relay, "Sends its spans to", "OTLP")

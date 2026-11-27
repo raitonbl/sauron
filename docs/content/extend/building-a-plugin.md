@@ -44,7 +44,7 @@ A plugin adds sentences, and nothing else. A sentence is written as the scenario
 6. The operation answers with a response. An error in it fails the step; the changes to values, then to files, are applied in order before the step ends, so a later step reads what an earlier one set.
 7. When the command ends, Sauron closes the plugin.
 
-A plugin gets none of Sauron's environment: a value reaches it only as a setting. The lines an operation logs with the SDK's `extension.Logger(ctx)` carry the scenario's trace id, so Sauron writes them, masked, with its own and, in `run`, in that scenario's `logs.jsonl`. When Sauron records traces, the spans the plugin ends are relayed through Sauron.
+A plugin gets none of Sauron's environment: a value reaches it only as a setting. The lines an operation logs with the SDK's `extension.Logger(ctx)` carry the scenario's trace id, so Sauron writes them, masked, with its own and, in `run`, in that scenario's `logs.jsonl`; once the plugin serves, Sauron discards anything else it writes to its error output. When Sauron records traces, the spans the plugin ends are relayed through Sauron.
 
 ## Packages {#packages}
 

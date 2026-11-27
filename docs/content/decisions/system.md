@@ -151,7 +151,7 @@ Concepts and glossary states the outcome in its [Glossary](@/concepts.md#glossar
 
 ### Alternatives considered
 
-**Authors write their own step definitions** (Go code, godog-style): each team would grow its own dialect, so scenarios would no longer be one language and could not move between engines. Step code would also need maintaining and reviewing.
+**Authors write their own step definitions** (Go code): each team would grow its own dialect, so scenarios would no longer be one language and could not move between engines. Step code would also need maintaining and reviewing.
 
 ### Consequences
 
@@ -192,7 +192,7 @@ The root README states the modules under [Modules](https://github.com/Delfimarim
 - The SDK has its own version, the `version` in `plugin-sdk/package.json`. A release is the Git tag `plugin-sdk/vX.Y.Z`, and a plugin requires the module at that version.
 - `integration-test` runs the binary that `make cli/build` produces, unless `SAURON_BINARY` names another, so it tests what a user runs.
 - CI calls one workflow per module. A change to `plugin-sdk/` runs all three; a change to `cli/` or `integration-test/` runs the CLI's workflow, then the integration tests on the binary it built.
-- No binary links a test dependency: testify stays in tests and mock packages, and godog is never linked into a plugin binary. depguard enforces both in `cli` and `plugin-sdk`.
+- No binary links a test dependency: the test library stays in tests and mock packages, and the scenario runner is never linked into a plugin binary. Lint rules enforce both in `cli` and `plugin-sdk`.
 
 ## Environment-neutral scenarios: the configuration chooses where and how {#adr-0003}
 
@@ -237,7 +237,7 @@ The closed vocabulary ({{ <ref id="ADR-0001" /> }}) holds Sauron's own sentences
 
 ### Decision
 
-An extension runs out of process. A plugin declares sentences and serves one operation for each: it adds sentences to the vocabulary and is not a provider. A plugin is a separate binary built with `plugin-sdk`, which Sauron starts as a child process and talks to over gRPC, through HashiCorp go-plugin; it is configured the way Terraform configures a provider.
+An extension runs out of process. A plugin declares sentences and serves one operation for each: it adds sentences to the vocabulary and is not a provider. A plugin is a separate binary built with `plugin-sdk`, which Sauron starts as a child process and talks to over gRPC; it is configured the way Terraform configures a provider.
 
 {% <deep title="For engineers: where the shared code lives"> %}
 Sauron is three Go modules. `cli` builds the `sauron` binary and depends on `plugin-sdk`, never the reverse. The root CONSTITUTION puts in `plugin-sdk` what a plugin author calls and what host and plugin must both agree on: the wire, the handshake, trace propagation and which Go type each parameter type delivers.
@@ -253,7 +253,7 @@ Concepts and glossary states the outcome in its [Glossary](@/concepts.md#glossar
 
 **One script run per step:** there would be no typed contract and no state between calls.
 
-gRPC through go-plugin gives a language-neutral contract, process isolation and a versioned handshake.
+gRPC to a child process gives a language-neutral contract, process isolation and a versioned handshake.
 
 ### Consequences
 
@@ -263,7 +263,7 @@ gRPC through go-plugin gives a language-neutral contract, process isolation and 
 - A plugin process gets none of Sauron's environment and none of its HTTP transport: it has its own network and whatever its settings give it.
 - The wire is the protobuf contract of the SDK, [extension.proto](https://github.com/Delfimarime/sauron/blob/main/plugin-sdk/api/sauron/extension/v1/extension.proto). A plugin of another protocol version is refused at the handshake, and Sauron refuses the same settings schema from a plugin written in another language as the SDK would.
 - The generated gRPC code is committed; the SDK's CI generates it again and fails on any difference ({{ <ref id="NFR-MNT-001.1" /> }}).
-- The plugin host never imports the providers' contracts or `builtin`, which holds the providers and the built-in tools. The CLI's depguard rules enforce it: extensions are not providers.
+- The plugin host never imports the providers' contracts or `builtin`, which holds the providers and the built-in tools. The CLI's lint rules enforce it: extensions are not providers.
 
 ## Plugins declare their sentences and settings before they are configured {#adr-0005}
 
@@ -342,7 +342,7 @@ A plugin starts with none of Sauron's environment, so it never receives Sauron's
 
 ### Context
 
-A plugin is a separate binary built with the SDK; Sauron starts it and talks to it over gRPC, through go-plugin ({{ <ref id="FEAT-05" /> }}). Sauron's environment can hold its tokens, such as `SAURON_REPOSITORY_TOKEN`, and OpenTelemetry's `OTEL_*` variables.
+A plugin is a separate binary built with the SDK; Sauron starts it and talks to it over gRPC ({{ <ref id="FEAT-05" /> }}). Sauron's environment can hold its tokens, such as `SAURON_REPOSITORY_TOKEN`, and OpenTelemetry's `OTEL_*` variables.
 
 Sauron writes its log lines as ECS JSON, masked, and in `run` files every span and log line by its trace id, in the folder of the scenario whose trace it carries ({{ <ref id="ADR-0013" /> }}). A plugin's operations run inside a scenario's step.
 
@@ -353,7 +353,7 @@ The launcher starts a plugin binary with none of Sauron's environment, `OTEL_*` 
 A plugin's telemetry comes back through Sauron.
 
 {% <deep title="For engineers: how spans and log lines come back"> %}
-In `Configure`, Sauron serves the OTLP `TraceService` on a go-plugin broker ID and sends that ID; the plugin continues the trace from each call's `traceparent` and sends its spans there, and Sauron ends each on its own span processors, as if it had ended in Sauron. The lines go-plugin parses from the plugin's stderr are written as entries of Sauron's logger.
+In `Configure`, Sauron serves the OTLP `TraceService` on a broker ID and sends that ID; the plugin continues the trace from each call's `traceparent` and sends its spans there, and Sauron ends each on its own span processors, as if it had ended in Sauron. The lines the plugin host parses from the plugin's stderr are written as entries of Sauron's logger.
 {% </deep> %}
 
 The CLI README states the outcome under [Plugins](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#plugins-internalintegrationplugin), Report and telemetry under [Telemetry](@/use/report-and-telemetry.md#telemetry), and The plugin contract the plugin's half under [Protocol](@/extend/plugin-contract.md#protocol).
@@ -368,10 +368,10 @@ The CLI README states the outcome under [Plugins](https://github.com/Delfimarime
 
 - A plugin cannot read Sauron's tokens from its environment ({{ <ref id="NFR-SEC-003.1" /> }}). What it needs comes as settings: from the configuration, or from a `SAURON_PLUGIN_<NAME>_<PATH>` variable that Sauron reads and resolves against the plugin's schema.
 - A span a plugin records during a step is in that scenario's `traces.jsonl`, in the scenario's trace ({{ <ref id="REQ-F-016.4" /> }}), and on the error output with Sauron's own when `OTEL_TRACES_EXPORTER` is `console`.
-- A plugin sends no span before `Configure`, so its launch is not traced by it. Its exporter sends each span as it ends, with no retries, because go-plugin closes the broker before the plugin exits.
+- A plugin sends no span before `Configure`, so its launch is not traced by it. Its exporter sends each span as it ends, with no retries.
 - A line an operation logs with `extension.Logger(ctx)` carries the call's trace id and lands in that scenario's `logs.jsonl` ({{ <ref id="NFR-OBS-001.2" /> }}), at `log.level` and masked; a line with no trace id goes to the run's. Plugins get no level setting.
-- The logger names a plugin's lines `plugin.<name>.<binary>` and go-plugin's own `plugin.<name>`. A line that is not hclog JSON is logged whole, as its message.
-- Once the plugin serves, go-plugin replaces its `os.Stderr` with a stream Sauron discards: only `extension.Logger` still reaches Sauron, and any other write to `os.Stderr` is lost.
+- The logger names a plugin's lines `plugin.<name>.<binary>` and the plugin host's own `plugin.<name>`. A line that is not a JSON log line is logged whole, as its message.
+- Once the plugin serves, Sauron discards anything else the plugin writes to its error output: only `extension.Logger` still reaches Sauron.
 - The lines of a plugin's start-up come before the run, so they reach only the error output.
 
 ## A discoverable vocabulary: a versioned document and a self-contained page {#adr-0018}
@@ -531,11 +531,11 @@ A feature file is a Gherkin file (`*.feature`), and a scenario is one test in it
 A scenario is a Gherkin feature file. Given/When/Then reads as plain language, it is widely known, editors support it, and Go has a mature runner.
 
 {% <deep title="For engineers: the parser and the runner"> %}
-- The CLI parses a `.feature` file with `cucumber/gherkin`, recording each scenario's group and each step's keyword as written, `And` and `But` included, and runs a suite on `cucumber/godog`.
-- godog may be imported only by the service contracts (the initializer port and its mock), `service/execution`, the integration root (step registration), `integration/runtime` and `integration/plugin`. depguard enforces it in `cli`.
-- godog receives only what it converts itself (strings and the block); typed values come from the binder.
+- The CLI parses a `.feature` file, recording each scenario's group and each step's keyword as written, `And` and `But` included, and runs a suite on the scenario runner.
+- The scenario runner may be imported only by the service contracts (the initializer port and its mock), `service/execution`, the integration root (step registration), `integration/runtime` and `integration/plugin`. A lint rule enforces it in `cli`.
+- The scenario runner receives only what it converts itself (strings and the block); typed values come from the binder.
 
-The CLI README states the parser and the runner under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice), and the CLI CONSTITUTION which packages may import godog under [Layering and dependencies](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#layering-and-dependencies) and what it receives under [Language and binding](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#language-and-binding).
+The CLI README states the parser and the runner under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice), and the CLI CONSTITUTION which packages may import the scenario runner under [Layering and dependencies](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#layering-and-dependencies) and what it receives under [Language and binding](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#language-and-binding).
 {% </deep> %}
 
 ### Alternatives considered
@@ -549,5 +549,5 @@ The CLI README states the parser and the runner under [Service layer](https://gi
 - A group is a tag: a scenario tagged `@sauron_group_<name>`, on its Feature, a Rule, the Scenario or Outline, or an Examples table, belongs to the group `<name>` (see [Units of test](@/use/writing-scenarios.md#units-of-test)).
 - A step's keyword is kept as written, `And` and `But` included: the report and the printed failures show each step with its keyword as written (see [Report directory](@/use/report-and-telemetry.md#report-directory)).
 - A sentence's `keyword` in the vocabulary is the usual Gherkin keyword; plugins' sentences are always `Then` (see [The vocabulary document](@/use/language-reference.md#the-vocabulary-document)).
-- godog stays out of every contract: `step.Table` and `step.DocString` are the only block models a bound function takes. godog is never linked into a plugin binary; depguard enforces it in `cli` and `plugin-sdk`.
+- The scenario runner stays out of every contract: `step.Table` and `step.DocString` are the only block models a bound function takes. It is never linked into a plugin binary; a lint rule enforces it in `cli` and `plugin-sdk`.
 - The vocabulary ({{ <ref id="ADR-0001" /> }}) and the suites ({{ <ref id="ADR-0009" /> }}) build on it.

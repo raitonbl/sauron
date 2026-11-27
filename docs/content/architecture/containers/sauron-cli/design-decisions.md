@@ -173,16 +173,16 @@ The CLI is layered as commands, use cases, a service layer and the integration, 
 
 ### Context
 
-The CLI has three commands that load a configuration and do work, `run`, `validate` and `vocabulary`, and `version`, which loads none. Each of the three loads its configuration before anything starts and runs on an fx graph: the base graph that every invocation shares (the build, the configuration, its secret mask, telemetry, the HTTP client and the worker pool), plus the options of its use case.
+The CLI has three commands that load a configuration and do work, `run`, `validate` and `vocabulary`, and `version`, which loads none. Each of the three loads its configuration before anything starts and runs on the base graph that every invocation shares (the build, the configuration, its secret mask, telemetry, the HTTP client and the worker pool), plus the options of its use case.
 
-A run discovers and parses feature files, plans suites and runs them on godog. Each scenario's steps need what knows the language: the sentences, the binder, the State, the providers, the tools and the plugins.
+A run discovers and parses feature files, plans suites and runs them on the scenario runner. Each scenario's steps need what knows the language: the sentences, the binder, the State, the providers, the tools and the plugins.
 
 ### Decision
 
 The CLI is commands, use cases, a service layer and the integration, in that order. The service layer runs scenarios through one port that the integration implements.
 
 {% <deep title="For engineers"> %}
-The CLI is layered: `internal/cmd`, the cobra commands; `internal/usecase`, one use case per command behind the one contract `usecase.UseCase[R, O]`; `internal/service`, the service layer's contracts, implemented by `service/discovery` and `service/execution`; and `internal/integration`, the language and its binding. `internal/app` is the base graph, and only `internal/cmd` imports it. The service layer never imports the integration: the integration root implements the service layer's one port, `service.ScenarioInitializer`, with which the execution service binds every scenario's steps. depguard enforces the order.
+The CLI is layered: `internal/cmd`, the commands; `internal/usecase`, one use case per command behind the one contract `usecase.UseCase[R, O]`; `internal/service`, the service layer's contracts, implemented by `service/discovery` and `service/execution`; and `internal/integration`, the language and its binding. `internal/app` is the base graph, and only `internal/cmd` imports it. The service layer never imports the integration: the integration root implements the service layer's one port, `service.ScenarioInitializer`, with which the execution service binds every scenario's steps. A lint rule enforces the order.
 {% </deep> %}
 
 The CLI README describes the layers under [Architecture](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#architecture), and the CLI CONSTITUTION lists the import rules under [Layering and dependencies](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#layering-and-dependencies).
@@ -199,8 +199,8 @@ The CLI README describes the layers under [Architecture](https://github.com/Delf
 - The integration root is the only part of `internal/integration` that imports `internal/service`, and only for the port and its two function types, `FeatureDir` and `FactsReporter`.
 - The port is the service layer's, not the only way in: the validate and vocabulary use cases read the integration's `Catalog` directly, and `internal/usecase` is the only importer of the integration root outside it.
 - A command adds the service scopes its use case needs beside the use case's options, `discovery` and `execution` for `run`, `discovery` for `validate`, so `internal/usecase` sees the service contracts only.
-- Use cases never import cobra, pflag or `internal/cmd`. The application's core never imports cobra, `internal/cmd`, `internal/usecase`, `internal/service` or `internal/integration`. depguard enforces each rule.
-- godog is confined: only the port and its mock, `service/execution`, the integration root, `integration/runtime` and `integration/plugin` import it.
+- Use cases never import the command line's libraries or `internal/cmd`. The application's core never imports the command line's libraries, `internal/cmd`, `internal/usecase`, `internal/service` or `internal/integration`. A lint rule enforces each rule.
+- The scenario runner is confined: only the port and its mock, `service/execution`, the integration root, `integration/runtime` and `integration/plugin` import it.
 - A command is tested through its sub-function with a mocked use case.
 
 ## Parallel execution with ordered groups {#adr-0009}
@@ -216,9 +216,7 @@ A run plans its scenarios into suites: one per group, run one scenario at a time
 A run plans its scenarios into suites before any of them runs: one suite for the scenarios in no group, and one per group. A group's suite runs one scenario at a time, in the order written; the suite of the scenarios in no group runs them in parallel. Several suites run at once in one process.
 
 {% <deep title="For engineers"> %}
-godog (`cucumber/godog`) runs the scenarios of the feature files it is given, keeps those a tag filter selects, and runs them at one concurrency.
-
-The {{ <ref id="cmp.run.execution" /> }} parses every feature file before anything runs, then plans the suites: one suite for the scenarios in no group, and one per group, each feature file holding only the suite's scenarios, with the tag filter that makes godog keep the same ones. Each suite runs on godog: a group's at concurrency 1, so its scenarios run in the order written; the suite of the scenarios in no group at max(N - G, 1), N being the run's permits and G the number of groups.
+The {{ <ref id="cmp.run.execution" /> }} parses every feature file before anything runs, then plans the suites: one suite for the scenarios in no group, and one per group, each feature file holding only the suite's scenarios. Each suite runs on the scenario runner: a group's at concurrency 1, so its scenarios run in the order written; the suite of the scenarios in no group at max(N - G, 1), N being the run's permits and G the number of groups.
 {% </deep> %}
 
 The CLI README states the outcome under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice), and Writing scenarios under [Units of test](@/use/writing-scenarios.md#units-of-test).
@@ -227,17 +225,17 @@ The CLI README states the outcome under [Service layer](https://github.com/Delfi
 
 **A Gherkin runner of Sauron's own:** it would re-implement parsing and step matching.
 
-**A single godog run:** it cannot keep a group's scenarios in order while other scenarios run concurrently.
+**A single suite:** it cannot keep a group's scenarios in order while other scenarios run concurrently.
 
 ### Consequences
 
-- A scenario in two different groups, or a group name with a `,`, a `~` or a `&&`, which godog would read as a tag expression, is a `group:` error found while parsing: `run` fails before any scenario runs ({{ <ref id="REQ-F-009.4" /> }}), and `validate` reports it for its file.
-- The suite of the scenarios in no group exists only when one such scenario does; its tag filter excludes every group.
+- A scenario in two different groups, or a group name with a `,`, a `~` or a `&&`, is a `group:` error found while parsing: `run` fails before any scenario runs ({{ <ref id="REQ-F-009.4" /> }}), and `validate` reports it for its file.
+- The suite of the scenarios in no group exists only when one such scenario does.
 - A group spans feature files: its suite holds each feature file that has one of its scenarios, the files in path order.
-- Every suite is a task of the run's pool, and the suite of the scenarios in no group runs them on godog's own goroutines. godog must share no state between suites, and a test run with the race detector guards it.
+- Every suite is a task of the run's pool, and the suite of the scenarios in no group runs them on the scenario runner's own goroutines. The scenario runner must share no state between suites, and a test run with the race detector guards it.
 - The suite runner knows nothing of books. It returns only the suite's error and tells the run's monitor of every scenario it reached; a suite's error does not stop the suites behind it, and the run's error is that of the first admitted suite that failed.
-- godog parses the files again, with other ids, so the plan, a suite, the report and the progress table find a scenario by its location, `path:line`.
-- A scenario with no steps, which godog fails before any hook runs, is finished by the suite runner itself, and the count of finished scenarios is its check that godog ran every one.
+- The plan, a suite, the report and the progress table find a scenario by its location, `path:line`.
+- A scenario with no steps is finished by the suite runner itself, and the count of finished scenarios is its check that the scenario runner ran every one.
 - The suite runner makes a folder per feature file of a suite, with a random suffix, so every suite and every attempt has folders of its own.
 
 ## Bounded concurrency, groups admitted first {#adr-0010}
@@ -246,11 +244,11 @@ A run's permits admit whole suites, never a scenario, so a group's scenarios kee
 
 ### Context
 
-A run has N permits: `execution.concurrency`, lowered to the selected engine's `concurrency` when that key is set ({{ <ref id="REQ-F-009.1" /> }}, {{ <ref id="REQ-F-009.2" /> }}). Its scenarios run as godog suites, one per group at concurrency 1 and one for the scenarios in no group at max(N - G, 1), G being the number of groups ({{ <ref id="ADR-0009" /> }}). A suite's concurrency is fixed for the run, and a suite keeps its worker for as long as its scenarios run.
+A run has N permits: `execution.concurrency`, lowered to the selected engine's `concurrency` when that key is set ({{ <ref id="REQ-F-009.1" /> }}, {{ <ref id="REQ-F-009.2" /> }}). Its scenarios run as suites, one per group at concurrency 1 and one for the scenarios in no group at max(N - G, 1), G being the number of groups ({{ <ref id="ADR-0009" /> }}). A suite's concurrency is fixed for the run, and a suite keeps its worker for as long as its scenarios run.
 
 ### Decision
 
-The permits admit whole suites, never a scenario. They are a `semaphore.Weighted` of N, made per run, and a suite holds as many permits as its concurrency. The run asks for each suite's permits in turn, all at once: the groups first, in the order of their names, then the suite of the scenarios in no group. It gives them back when the suite ends, whatever ends it. Each admitted suite runs as a task of a pool made for the run with one worker per suite, so a suite waits only for its permits, never for a worker.
+The permits admit whole suites, never a scenario. They are a weighted semaphore of N, made per run, and a suite holds as many permits as its concurrency. The run asks for each suite's permits in turn, all at once: the groups first, in the order of their names, then the suite of the scenarios in no group. It gives them back when the suite ends, whatever ends it. Each admitted suite runs as a task of a pool made for the run with one worker per suite, so a suite waits only for its permits, never for a worker.
 
 Writing scenarios states the outcome under [Units of test](@/use/writing-scenarios.md#units-of-test), the CLI README under [Service layer](https://github.com/Delfimarime/sauron/blob/main/cli/README.md#service-layer-internalservice), and the CLI CONSTITUTION the pool rule under [Wiring](https://github.com/Delfimarime/sauron/blob/main/cli/CONSTITUTION.md#wiring).
 
@@ -265,7 +263,7 @@ Groups go first, sorted by name, so a run's order is deterministic.
 - A group holds one permit for its whole life, and its permit is not lent to the scenarios in no group once the group has ended. The scenarios in no group hold their permits from when they get them until the last of them ends.
 - A group's scenarios run one after another in the order written, across the run's feature files ({{ <ref id="REQ-F-009.3" /> }}).
 - While a suite waits for its permits, its scenarios and those of the suites behind it show `Waiting`; the run sends `ScenarioWaiting` once for each.
-- When the run is drained or cancelled before a suite has its permits, the scenarios of that suite and of the suites behind it are skipped, as drained or cancelled, without calling godog: no hook runs and no folder is made.
+- When the run is drained or cancelled before a suite has its permits, the scenarios of that suite and of the suites behind it are skipped, as drained or cancelled, without calling the scenario runner: no hook runs and no folder is made.
 - A suite's wait is outside its scenarios' timeouts and durations.
 - The suites run on a pool of their own, not on the application's, because a suite keeps its worker for as long as its scenarios run and must never wait for a worker or take one from the application's pool. The permits, not a pool, bound the scenarios' concurrency.
 - A suite's error does not stop the suites behind it: their permits are still asked for, in the same order.
@@ -276,7 +274,7 @@ A run tells what happens as events to monitors, such as the progress table, the 
 
 ### Context
 
-`sauron run` shows its progress as a table on the error output while it runs, chosen with `--progress` ({{ <ref id="REQ-F-008" /> }}) ({{ <ref id="FEAT-02" /> }}). It writes its report to the report directory as it goes, and prints the final table and sets its exit code from what ran. Its scenarios run on several suites at once, some of them on godog's own goroutines, and a step learns facts of the engine, such as a workflow run's URL, while it still waits. No output may hold a secret ({{ <ref id="ADR-0014" /> }}).
+`sauron run` shows its progress as a table on the error output while it runs, chosen with `--progress` ({{ <ref id="REQ-F-008" /> }}) ({{ <ref id="FEAT-02" /> }}). It writes its report to the report directory as it goes, and prints the final table and sets its exit code from what ran. Its scenarios run on several suites at once, some of them on the scenario runner's own goroutines, and a step learns facts of the engine, such as a workflow run's URL, while it still waits. No output may hold a secret ({{ <ref id="ADR-0014" /> }}).
 
 ### Decision
 
@@ -301,7 +299,7 @@ The CLI README states the outcome under [Service layer](https://github.com/Delfi
 - The run's result is built from the `ScenarioFinished` events, and the final table from the result alone, not from the progress table.
 - A step's engine facts reach the monitors as `ScenarioFactsChanged`, which only the report writer handles: a workflow run's URL is in the scenario's `overview.yaml` while the step that found it still waits on it.
 - The plan's monitor is optional: a nil monitor is skipped.
-- Every planned scenario ends with one `ScenarioFinished`, a skipped one included, and the suite runner counts them to check that godog ran every scenario.
+- Every planned scenario ends with one `ScenarioFinished`, a skipped one included, and the suite runner counts them to check that the scenario runner ran every scenario.
 
 ## A per-scenario report with its own traces and logs {#adr-0013}
 
@@ -427,7 +425,7 @@ The [Glossary](@/concepts.md#glossary) defines the scenario file; the CLI README
 ### Consequences
 
 - When a scenario ends, its folder and its files are gone ({{ <ref id="REQ-F-010.4" /> }}); a scenario's files never outlive it.
-- The folders are real folders, because plugins read and write them by path: files are read and written with `os`, and no filesystem is injected.
+- The folders are real folders, because plugins read and write them by path: files are read and written on disk, and no filesystem is injected.
 - A plugin receives the scenario's files by path, never their content, and the folder. It writes a file in the folder before naming it, and Sauron applies its file changes before the step ends ({{ <ref id="cmp.host.registry" /> }}).
 - A file a step fetches is written under the scenario's folder, as a `.part` file until it is complete. A later step names it by its alias or its URL, and only a file given an alias (`as "<name>"`) is in the `.Files` dynamic values and reaches a plugin.
 - Each program the {{ <ref id="cmp.int.toolkit" /> }} runs locally gets a new empty folder under the scenario's.

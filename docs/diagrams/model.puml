@@ -95,7 +95,7 @@ Component(cmp_run_config, "Configuration", "internal/app/config", "Loads and che
 !endprocedure
 
 !procedure $cmp_run_app()
-Component(cmp_run_app, "Application core", "internal/app", "Builds the one secret mask and the components every command shares; calls the command's function with the use case")
+Component(cmp_run_app, "Application core", "internal/app", "Builds the one secret mask and the graph every command shares; starts it, calls the command's function with the use case, stops it")
 !endprocedure
 
 !procedure $cmp_run_telemetry()

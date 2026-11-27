@@ -38,7 +38,7 @@ source = "plugin-sdk/README.md#packages"
 id = "cmp.sdk.protocol"
 name = "protocol"
 type = "Component"
-details = "Go, gRPC, go-plugin. Package `plugin-sdk/protocol`. A host of another protocol version is refused at the handshake. Version 5 carries the settings schema in the `Capabilities` response; version 4 renamed the proto package to `sauron.extension.v1`, which changes every gRPC method path."
+details = "Go, gRPC. Package `plugin-sdk/protocol`. A host of another protocol version is refused at the handshake. Version 5 carries the settings schema in the `Capabilities` response; version 4 renamed the proto package to `sauron.extension.v1`, which changes every gRPC method path."
 role = "What Sauron and a plugin agree on: Handshake at protocol version 5, Kind, Propagator, the generated extensionpb, and the host's half of the codec (EncodeRequest, DecodeResponse, DecodeSchema)."
 page = "extend/plugin-contract.md#protocol"
 
