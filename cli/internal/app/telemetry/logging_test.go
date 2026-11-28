@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -238,6 +239,41 @@ func TestNewLoggerMasksStderr(t *testing.T) {
 			assert.Equal(t, tt.wantMessage, onStderr[0]["message"])
 			assert.Equal(t, tt.wantDetail, onStderr[0]["detail"])
 			assert.Equal(t, logEntriesIn(t, filepath.Join(root, "s1", logsFile)), onStderr)
+		})
+	}
+}
+
+func TestNewLoggerClock(t *testing.T) {
+	tests := []struct {
+		name  string
+		local *time.Location
+	}{
+		{name: "timestamps are UTC", local: time.FixedZone("CEST", 2*60*60)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			local := time.Local
+			time.Local = tt.local
+			t.Cleanup(func() { time.Local = local })
+			root := t.TempDir()
+			router := newTraceFileRouter()
+			t.Cleanup(func() { assert.NoError(t, router.close()) })
+			require.NoError(t, router.Open("", root))
+			var stderr bytes.Buffer
+			logger, err := newLogger(build, newConfiguration("info"), new(config.SecretMask), zapcore.AddSync(&stderr), router)
+			require.NoError(t, err)
+
+			// Act
+			logger.Info("scenario started")
+
+			// Assert
+			var onStderr map[string]any
+			require.NoError(t, json.Unmarshal(stderr.Bytes(), &onStderr))
+			inFile := logEntriesIn(t, filepath.Join(root, logsFile))
+			require.Len(t, inFile, 1)
+			assert.Regexp(t, `Z$`, onStderr["@timestamp"])
+			assert.Regexp(t, `Z$`, inFile[0]["@timestamp"])
 		})
 	}
 }

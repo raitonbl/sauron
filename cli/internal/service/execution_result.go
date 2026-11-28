@@ -50,13 +50,29 @@ func (r ScenarioResult) failedOrErrored() bool {
 	return r.Outcome == OutcomeFailed || r.Outcome == OutcomeErrored
 }
 
+// State is the state of an execution, a feature, a scenario or a step.
+type State string
+
+const (
+	StateStarting   State = "STARTING"
+	StateRunning    State = "RUNNING"
+	StateCancelling State = "CANCELLING"
+	StateWaiting    State = "WAITING"
+	StatePassed     State = "PASSED"
+	StateFailed     State = "FAILED"
+	StateErrored    State = "ERRORED"
+	StateSkipped    State = "SKIPPED"
+	StateCancelled  State = "CANCELLED"
+)
+
 type Outcome string
 
 const (
-	OutcomePassed  Outcome = "passed"
-	OutcomeFailed  Outcome = "failed"
-	OutcomeErrored Outcome = "errored"
-	OutcomeSkipped Outcome = "skipped"
+	OutcomePassed    = Outcome(StatePassed)
+	OutcomeFailed    = Outcome(StateFailed)
+	OutcomeErrored   = Outcome(StateErrored)
+	OutcomeSkipped   = Outcome(StateSkipped)
+	OutcomeCancelled = Outcome(StateCancelled)
 )
 
 // OutcomeReason says why a scenario got its outcome, when the outcome alone does not. Empty
@@ -64,19 +80,66 @@ const (
 type OutcomeReason string
 
 const (
-	OutcomeReasonUndefined OutcomeReason = "undefined"
-	OutcomeReasonTimedOut  OutcomeReason = "timed-out"
-	OutcomeReasonNoSteps   OutcomeReason = "no-steps"
-	OutcomeReasonCancelled OutcomeReason = "cancelled"
-	OutcomeReasonDrained   OutcomeReason = "drained"
+	OutcomeReasonUndefined OutcomeReason = "UNDEFINED"
+	OutcomeReasonTimedOut  OutcomeReason = "TIMED-OUT"
+	OutcomeReasonNoSteps   OutcomeReason = "NO-STEPS"
+	OutcomeReasonDrained   OutcomeReason = "DRAINED"
 )
 
 type StepStatus string
 
 const (
-	StepStatusPassed    StepStatus = "passed"
-	StepStatusFailed    StepStatus = "failed"
-	StepStatusSkipped   StepStatus = "skipped"
-	StepStatusUndefined StepStatus = "undefined"
-	StepStatusPending   StepStatus = "pending"
+	StepStatusPassed    = StepStatus(StatePassed)
+	StepStatusFailed    = StepStatus(StateFailed)
+	StepStatusErrored   = StepStatus(StateErrored)
+	StepStatusSkipped   = StepStatus(StateSkipped)
+	StepStatusCancelled = StepStatus(StateCancelled)
 )
+
+// ScenarioCount is how many scenarios are in each state a scenario can hold; it always lists
+// all seven.
+type ScenarioCount struct {
+	Waiting   int `yaml:"WAITING" json:"WAITING"`
+	Running   int `yaml:"RUNNING" json:"RUNNING"`
+	Passed    int `yaml:"PASSED" json:"PASSED"`
+	Failed    int `yaml:"FAILED" json:"FAILED"`
+	Errored   int `yaml:"ERRORED" json:"ERRORED"`
+	Skipped   int `yaml:"SKIPPED" json:"SKIPPED"`
+	Cancelled int `yaml:"CANCELLED" json:"CANCELLED"`
+}
+
+func (c ScenarioCount) Total() int {
+	return c.Waiting + c.Running + c.Passed + c.Failed + c.Errored + c.Skipped + c.Cancelled
+}
+
+// move counts one scenario out of from and into to; an empty from only adds it, and a word
+// no scenario holds is ignored.
+func (c *ScenarioCount) move(from, to State) {
+	if n := c.of(from); n != nil {
+		*n--
+	}
+	if n := c.of(to); n != nil {
+		*n++
+	}
+}
+
+func (c *ScenarioCount) of(s State) *int {
+	switch s {
+	case StateWaiting:
+		return &c.Waiting
+	case StateRunning:
+		return &c.Running
+	case StatePassed:
+		return &c.Passed
+	case StateFailed:
+		return &c.Failed
+	case StateErrored:
+		return &c.Errored
+	case StateSkipped:
+		return &c.Skipped
+	case StateCancelled:
+		return &c.Cancelled
+	default:
+		return nil
+	}
+}

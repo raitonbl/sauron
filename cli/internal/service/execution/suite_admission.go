@@ -94,7 +94,7 @@ func (r *run) notifyWaiting(queued []suite) {
 // it reached them after the admission ended for cause.
 func (r *run) notifyNeverAdmitted(cause error, neverAdmitted []suite) {
 	for _, scenario := range scenariosOf(neverAdmitted) {
-		result := classifyOutcome(skipped(cause), "", false)
+		result := classifyOutcome(skipped(cause), "", false, false)
 		result.Scenario = scenario
 		r.monitor.Notify(service.ScenarioFinished{Result: result, At: time.Now()})
 	}

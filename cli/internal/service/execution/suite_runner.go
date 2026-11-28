@@ -31,7 +31,7 @@ func newSuiteRunner(logger *zap.Logger, tracer trace.Tracer, initializer service
 
 func (g *godogSuiteRunner) Run(ctx context.Context, s suite) (err error) {
 	in := newGodogSuiteInput(s)
-	tracker := &scenarioEventTracker{monitor: s.Monitor, sources: in.sources}
+	tracker := &scenarioEventTracker{monitor: s.Monitor, sources: in.sources, run: ctx}
 	for _, scenario := range in.stepless {
 		tracker.trackStepless(scenario)
 	}

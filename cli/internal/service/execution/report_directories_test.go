@@ -89,7 +89,7 @@ func TestScenarioDirectories(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			dirs := newScenarioDirectories("out", plannedOf(tt.features))
+			dirs := newScenarioDirectories("out", plannedScenariosOf(tt.features))
 			scenarios := godogScenarios(tt.features)
 
 			// Act

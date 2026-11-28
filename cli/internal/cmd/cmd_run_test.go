@@ -35,7 +35,7 @@ func TestNewRunCmd(t *testing.T) {
 		{
 			name:      "writes the report and fails on an undefined step",
 			args:      []string{"--config", w.cfg, "--set", "log.level=error", w.collection, report},
-			want:      []string{"Deploy waits", filepath.Join(w.collection, "deploy.feature") + ":2", "Undefined", "Failures:", "  Step 1/1: Given a", service.ErrNotImplemented.Error(), "1/1 scenarios   1 errored"},
+			want:      []string{"Deploy waits", filepath.Join(w.collection, "deploy.feature") + ":2", "Undefined", "Failures:", "  Step 1/1: Given a", service.ErrNotImplemented.Error(), "1/1 scenarios   1 ERRORED"},
 			wantFiles: []string{filepath.Join(report, "smoke", "deploy", "Deploy-waits", "bdd.txt")},
 			wantErr:   errScenariosFailed,
 		},
@@ -85,9 +85,9 @@ func TestNewRunCmdArguments(t *testing.T) {
 		{
 			name:       "writes the report to the second argument, created, and names it last",
 			args:       []string{"--config", w.cfg, w.collection, report},
-			want:       []string{"Deploy waits", "Undefined", "1/1 scenarios   1 errored"},
+			want:       []string{"Deploy waits", "Undefined", "1/1 scenarios   1 ERRORED"},
 			wantSuffix: "\nReport: " + report + "\n",
-			wantFiles:  []string{"overview.yaml", "smoke/deploy/Deploy-waits/overview.yaml", "smoke/deploy/Deploy-waits/bdd.txt"},
+			wantFiles:  []string{"overview.yaml", "smoke/deploy/Deploy-waits/scenario.yaml", "smoke/deploy/Deploy-waits/bdd.txt"},
 			wantErr:    errScenariosFailed,
 		},
 		{
@@ -210,7 +210,7 @@ func TestRunWith(t *testing.T) {
 		passedOutput = `NAME      FEATURE                         GROUP   STATUS      STEP   AGE
 deploys   collections/smoke/a.feature:3   db      Passed      2/2    48s
 
-1/1 scenarios   1 passed   48s
+1/1 scenarios   1 PASSED   48s
 Report: out
 `
 		mixedOutput = `NAME         FEATURE                         GROUP    STATUS      STEP   AGE
@@ -223,7 +223,7 @@ waits        collections/smoke/a.feature:9   <none>   Undefined   2/3    3s
   Step 2/3: When the pipeline succeeds
   Error:    executor: step not implemented
 
-3/3 scenarios   1 passed, 1 errored, 1 skipped   12m04s
+3/3 scenarios   1 PASSED, 1 ERRORED, 1 SKIPPED   12m04s
 Report: out
 `
 	)

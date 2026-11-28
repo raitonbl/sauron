@@ -47,15 +47,40 @@ func TestConfigurationPublic(t *testing.T) {
 			name: "empty",
 			cfg:  Configuration{},
 			want: map[string]any{
-				"repository": map[string]any{"kind": "", "url": ""},
-				"engines":    map[string]any{},
 				"execution": map[string]any{
 					"concurrency":            0,
 					"scenario_timeout":       "0s",
 					"post_execution_cleanup": map[string]any{"enabled": false},
-					"commands":               map[string]any{"environment": []string{}, "max_output": int64(0)},
+					"commands":               map[string]any{"max_output": int64(0)},
 				},
-				"registries": Registries{}.public(),
+				"registries": map[string]any{
+					"container": map[string]any{"pull_wait": "0s"},
+					"maven":     map[string]any{"pull_wait": "0s"},
+					"npm":       map[string]any{"pull_wait": "0s"},
+				},
+			},
+		},
+		{
+			name: "empty values are left out",
+			cfg: Configuration{
+				Repository: Repository{Kind: KindGitLab, URL: "https://gitlab.local"},
+				Engines:    map[string]Engine{"ci": {Ref: RefRepository}},
+				Registries: Registries{Container: ContainerRegistry{Provider: ProviderDocker}},
+			},
+			want: map[string]any{
+				"repository": map[string]any{"kind": "gitlab", "url": "https://gitlab.local"},
+				"engines":    map[string]any{"ci": map[string]any{"$ref": "repository"}},
+				"execution": map[string]any{
+					"concurrency":            0,
+					"scenario_timeout":       "0s",
+					"post_execution_cleanup": map[string]any{"enabled": false},
+					"commands":               map[string]any{"max_output": int64(0)},
+				},
+				"registries": map[string]any{
+					"container": map[string]any{"provider": "docker", "pull_wait": "0s"},
+					"maven":     map[string]any{"pull_wait": "0s"},
+					"npm":       map[string]any{"pull_wait": "0s"},
+				},
 			},
 		},
 		{
@@ -81,8 +106,8 @@ func TestConfigurationPublic(t *testing.T) {
 			want: map[string]any{
 				"repository": map[string]any{"kind": "gitlab", "url": "https://gitlab.local"},
 				"engines": map[string]any{
-					"gitlab-ci": map[string]any{"kind": "", "url": "", "namespace": "", "refParameter": "", "$ref": "repository"},
-					"argo-prod": map[string]any{"kind": "argo-workflows", "url": "https://argo.local", "namespace": "ci", "refParameter": "git-ref", "$ref": ""},
+					"gitlab-ci": map[string]any{"$ref": "repository"},
+					"argo-prod": map[string]any{"kind": "argo-workflows", "url": "https://argo.local", "namespace": "ci", "refParameter": "git-ref"},
 				},
 				"execution": map[string]any{
 					"concurrency":            1,
@@ -90,7 +115,11 @@ func TestConfigurationPublic(t *testing.T) {
 					"post_execution_cleanup": map[string]any{"enabled": true},
 					"commands":               map[string]any{"environment": []string{"JAVA_HOME"}, "max_output": int64(1 << 20)},
 				},
-				"registries": Registries{Maven: Registry{Server: "nexus", PullWait: time.Minute}, Container: ContainerRegistry{Provider: ProviderDocker}}.public(),
+				"registries": map[string]any{
+					"container": map[string]any{"provider": "docker", "pull_wait": "0s"},
+					"maven":     map[string]any{"server": "nexus", "pull_wait": "1m0s"},
+					"npm":       map[string]any{"pull_wait": "0s"},
+				},
 			},
 		},
 	}
@@ -108,6 +137,27 @@ func TestConfigurationPublic(t *testing.T) {
 			assert.NotContains(t, fmt.Sprint(got), "token")
 		})
 	}
+}
+
+func TestConfigurationPublicWithEmpty(t *testing.T) {
+	// Arrange
+	cfg := Configuration{Engines: map[string]Engine{"ci": {Ref: RefRepository}}}
+
+	// Act
+	got := cfg.PublicWithEmpty()
+
+	// Assert
+	assert.Equal(t, map[string]any{
+		"repository": map[string]any{"kind": "", "url": ""},
+		"engines":    map[string]any{"ci": map[string]any{"kind": "", "url": "", "namespace": "", "refParameter": "", "$ref": "repository"}},
+		"execution": map[string]any{
+			"concurrency":            0,
+			"scenario_timeout":       "0s",
+			"post_execution_cleanup": map[string]any{"enabled": false},
+			"commands":               map[string]any{"environment": []string{}, "max_output": int64(0)},
+		},
+		"registries": Registries{}.public(),
+	}, got)
 }
 
 func TestCommandsValidate(t *testing.T) {

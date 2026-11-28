@@ -749,7 +749,8 @@ func TestExecutionServiceRunFailsOnlyTheFeatureOfAFailingScenario(t *testing.T) 
 }
 
 // TestExecutionServiceRunCancelled cancels the run during the first scenario, with room
-// for one at a time: the scenarios still queued are skipped, without a hook run.
+// for one at a time: the running scenario is cancelled, and the scenarios still queued are
+// cancelled without a hook run.
 func TestExecutionServiceRunCancelled(t *testing.T) {
 	// Arrange
 	collections := writeFiles(t, map[string]string{"smoke/a.feature": "Feature: x\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n  Scenario: three\n    Given c\n"})
@@ -771,12 +772,12 @@ func TestExecutionServiceRunCancelled(t *testing.T) {
 	for _, s := range got.Results {
 		outcomes = append(outcomes, s.Outcome)
 	}
-	assert.Equal(t, []service.Outcome{service.OutcomeErrored, service.OutcomeSkipped, service.OutcomeSkipped}, outcomes)
+	assert.Equal(t, []service.Outcome{service.OutcomeCancelled, service.OutcomeCancelled, service.OutcomeCancelled}, outcomes)
 }
 
 // TestExecutionServiceRunCancelledWhileWaiting runs two suites with room for one: the scenario
 // of the suite admitted first cancels the run, and the other suite, queued for the permit, is
-// skipped without running a hook.
+// cancelled without running a hook.
 func TestExecutionServiceRunCancelledWhileWaiting(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -812,7 +813,7 @@ func TestExecutionServiceRunCancelledWhileWaiting(t *testing.T) {
 				for _, s := range got.Results {
 					outcomes = append(outcomes, s.Outcome)
 				}
-				assert.ElementsMatch(t, []service.Outcome{service.OutcomeErrored, service.OutcomeSkipped}, outcomes)
+				assert.ElementsMatch(t, []service.Outcome{service.OutcomeCancelled, service.OutcomeCancelled}, outcomes)
 			})
 		})
 	}
@@ -1025,8 +1026,7 @@ func outcomesByFeature(results []service.ScenarioResult) [][]service.Outcome {
 }
 
 var reasonNames = map[service.OutcomeReason]string{
-	service.OutcomeReasonCancelled: " cancelled",
-	service.OutcomeReasonDrained:   " drained",
+	service.OutcomeReasonDrained: " DRAINED",
 }
 
 // scenarioEventsOf describes, in order, the scenario events of the feature file named file.
@@ -1116,8 +1116,8 @@ func TestExecutionServiceDrain(t *testing.T) {
 			files: map[string]string{"smoke/a.feature": "@sauron_group_g\n" + drainedOnceWaiting, "smoke/b.feature": "@sauron_group_h\n" + drained},
 			want:  []outcomeOf{passed("y"), skipped("y")},
 			wantEvents: map[string][]string{
-				"a.feature": {"started y", "finished y passed"},
-				"b.feature": {"waiting y", "finished y skipped drained"},
+				"a.feature": {"started y", "finished y PASSED"},
+				"b.feature": {"waiting y", "finished y SKIPPED DRAINED"},
 			},
 		},
 		{
@@ -1126,8 +1126,8 @@ func TestExecutionServiceDrain(t *testing.T) {
 			files: map[string]string{"smoke/a.feature": drained, "smoke/b.feature": "@sauron_group_h\n" + drainedOnceWaiting},
 			want:  []outcomeOf{passed("y"), skipped("y")},
 			wantEvents: map[string][]string{
-				"a.feature": {"waiting y", "finished y skipped drained"},
-				"b.feature": {"started y", "finished y passed"},
+				"a.feature": {"waiting y", "finished y SKIPPED DRAINED"},
+				"b.feature": {"started y", "finished y PASSED"},
 			},
 		},
 	}
@@ -1157,7 +1157,8 @@ func TestExecutionServiceDrain(t *testing.T) {
 }
 
 // TestExecutionServiceDrainThenCancel drains the run, then cancels it a minute later: the
-// running step, which would wait an hour, ends at the cancel, not at the drain. A scenario
+// running step, which would wait an hour, ends at the cancel, not at the drain, and its scenario
+// is cancelled. A scenario
 // that had not started at the drain stays Skipped with reason Drained after the cancel.
 func TestExecutionServiceDrainThenCancel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -1193,10 +1194,10 @@ func TestExecutionServiceDrainThenCancel(t *testing.T) {
 		require.Len(t, byFeature(got.Results), 1)
 		require.Len(t, got.Results, 2)
 		result := got.Results[0]
-		assert.Equal(t, service.OutcomeFailed, result.Outcome)
+		assert.Equal(t, service.OutcomeCancelled, result.Outcome)
 		assert.ErrorIs(t, result.Err, context.Canceled)
 		assert.Equal(t, []outcomeOf{
-			{name: "one", outcome: service.OutcomeFailed},
+			{name: "one", outcome: service.OutcomeCancelled},
 			{name: "two", outcome: service.OutcomeSkipped, reason: service.OutcomeReasonDrained},
 		}, outcomesOf(got.Results), "the scenario not started at the drain stays Drained after the cancel")
 		assert.Equal(t, 1, countDraining(events()), "RunDraining once")

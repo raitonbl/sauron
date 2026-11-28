@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -68,17 +67,17 @@ func TestValidate(t *testing.T) {
 		{
 			name: "a collection: each of its feature files",
 			args: []string{"validate", collectionSmoke},
-			want: []string{"ok       " + collectionSmoke + "/merge_request.feature", "ok       " + collectionSmoke + "/release.feature"},
+			want: []string{"ok       smoke/merge_request.feature (1 scenarios)", "ok       smoke/release.feature (1 scenarios)"},
 		},
 		{
 			name: "one feature of a collection given directly",
 			args: []string{"validate", collectionSmoke + "/release.feature"},
-			want: []string{"ok       " + collectionSmoke + "/release.feature (1 scenarios)"},
+			want: []string{"ok       release.feature (1 scenarios)"},
 		},
 		{
 			name:    "singleton feature with a syntax error",
 			args:    []string{"validate", singletonBroken},
-			want:    []string{"invalid  " + singletonBroken},
+			want:    []string{"invalid  broken.feature:\n         line 5: SYNTAX "},
 			wantErr: true,
 		},
 		{
@@ -119,25 +118,17 @@ func TestRunWritesReport(t *testing.T) {
 	require.Error(t, err, out)
 	assert.Contains(t, out, "Report: "+report)
 	run := readFile(t, filepath.Join(report, "overview.yaml"))
-	assert.Regexp(t, `(?m)^kind: RunReport$`, run)
-	assert.Regexp(t, `(?m)^status: finished$`, run)
-	assert.Regexp(t, `(?m)^verdict: failed$`, run)
+	assert.Regexp(t, `(?m)^kind: ExecutionReport$`, run)
+	assert.Regexp(t, `(?m)^state: FAILED$`, run)
+	assert.Contains(t, run, "parameters: {unused_secret: p4ram-value}", "a parameter is not a secret")
 	for _, dir := range scenarios {
-		assert.Regexp(t, `(?m)^outcome: failed$`, readFile(t, filepath.Join(dir, "overview.yaml")))
+		assert.Regexp(t, `(?m)^state: FAILED$`, readFile(t, filepath.Join(dir, "scenario.yaml")))
 		assert.FileExists(t, filepath.Join(dir, "bdd.txt"))
+		assert.NoFileExists(t, filepath.Join(dir, "logs.jsonl"), "at info a scenario logs nothing, so the file is never created")
 	}
 	bdd := readFile(t, filepath.Join(scenarios[0], "bdd.txt"))
 	assert.Contains(t, bdd, "Scenario: Deploy waits for a manual trigger")
 	assert.Contains(t, bdd, `  And the branch "develop"`, "a step's keyword as written")
-	require.NoError(t, filepath.WalkDir(report, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		content := readFile(t, path)
-		assert.NotContains(t, content, "unused_secret", "no parameter in %s", path)
-		assert.NotContains(t, content, "p4ram-value", "no parameter in %s", path)
-		return nil
-	}))
 }
 
 func readFile(t *testing.T, path string) string {
@@ -181,12 +172,12 @@ func TestRunDownloadsAndChecksAFile(t *testing.T) {
 				sum := sha256.Sum256(archive)
 				return hex.EncodeToString(sum[:]) + "  app.zip\n"
 			},
-			want: []string{row(singletonDownload, 3, "Passed"), `1/1 scenarios {3}1 passed`},
+			want: []string{row(singletonDownload, 3, "Passed"), `1/1 scenarios {3}1 PASSED`},
 		},
 		{
 			name:    "the archive does not match its checksum file",
 			sums:    func([]byte) string { return hex.EncodeToString(make([]byte, sha256.Size)) + "  app.zip\n" },
-			want:    []string{row(singletonDownload, 3, "Failed"), `Failures:`, "app.zip has the sha256 checksum", `1/1 scenarios {3}1 failed`},
+			want:    []string{row(singletonDownload, 3, "Failed"), `Failures:`, "app.zip has the sha256 checksum", `1/1 scenarios {3}1 FAILED`},
 			wantErr: true,
 		},
 	}

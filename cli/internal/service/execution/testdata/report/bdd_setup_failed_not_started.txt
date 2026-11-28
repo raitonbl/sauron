@@ -1,6 +1,6 @@
 # deploy.feature:7
 @sauron_group_db @slow
 Scenario: Deploys on tag
-  Setup  # failed
+  Setup  # FAILED
     Error: setup: scenario folder: disk full
-Outcome: errored
+Outcome: ERRORED

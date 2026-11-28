@@ -171,3 +171,9 @@ func byFeature(results []service.ScenarioResult) [][]service.ScenarioResult {
 	}
 	return features
 }
+
+// plannedScenariosOf is plannedOf's scenarios.
+func plannedScenariosOf(features []service.Feature) []service.PlannedScenario {
+	_, planned := plannedOf(features)
+	return planned
+}

@@ -100,8 +100,8 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 			wantEvents: []string{
 				"0s started s",
 				"0s step 0 started",
-				"3s step 0 passed",
-				"3s finished s passed",
+				"3s step 0 PASSED",
+				"3s finished s PASSED",
 			},
 			wantResult: wantResult{outcome: service.OutcomePassed, step: 1, stepStatus: service.StepStatusPassed, duration: 3 * time.Second},
 		},
@@ -111,12 +111,12 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 			wantEvents: []string{
 				"0s started s",
 				"0s step 0 started",
-				"3s step 0 passed",
+				"3s step 0 PASSED",
 				"3s step 1 started",
-				"3s step 1 failed (error)",
+				"3s step 1 FAILED (error)",
 				"3s step 2 started",
-				"3s step 2 skipped",
-				"3s finished s failed",
+				"3s step 2 SKIPPED",
+				"3s finished s FAILED",
 			},
 			wantResult: wantResult{outcome: service.OutcomeFailed, step: 2, stepStatus: service.StepStatusFailed, duration: 3 * time.Second},
 			wantErr:    errBoom,
@@ -128,14 +128,14 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 			wantEvents: []string{
 				"0s started s",
 				"0s step 0 started",
-				"3s step 0 passed",
+				"3s step 0 PASSED",
 				"3s step 1 started",
-				"3s step 1 undefined (error)",
+				"3s step 1 ERRORED (error)",
 				"3s step 2 started",
-				"3s step 2 skipped",
-				"3s finished s errored",
+				"3s step 2 SKIPPED",
+				"3s finished s ERRORED",
 			},
-			wantResult: wantResult{outcome: service.OutcomeErrored, reason: service.OutcomeReasonUndefined, step: 2, stepStatus: service.StepStatusUndefined, duration: 3 * time.Second},
+			wantResult: wantResult{outcome: service.OutcomeErrored, reason: service.OutcomeReasonUndefined, step: 2, stepStatus: service.StepStatusErrored, duration: 3 * time.Second},
 			wantErr:    service.ErrNotImplemented,
 			wantMsg:    `executor: step not implemented: "is not defined"`,
 		},
@@ -145,19 +145,19 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 			wantEvents: []string{
 				"0s started s",
 				"0s step 0 started",
-				"0s step 0 pending (error)",
+				"0s step 0 ERRORED (error)",
 				"0s step 1 started",
-				"0s step 1 skipped",
-				"0s finished s errored",
+				"0s step 1 SKIPPED",
+				"0s finished s ERRORED",
 			},
-			wantResult: wantResult{outcome: service.OutcomeErrored, step: 1, stepStatus: service.StepStatusPending},
+			wantResult: wantResult{outcome: service.OutcomeErrored, step: 1, stepStatus: service.StepStatusErrored},
 			wantErr:    godog.ErrPending,
 			wantMsg:    "step implementation is pending",
 		},
 		{
 			name:       "stepless: finished without starting",
 			feature:    "Feature: f\n  Scenario: s\n",
-			wantEvents: []string{"0s finished s errored"},
+			wantEvents: []string{"0s finished s ERRORED"},
 			wantResult: wantResult{outcome: service.OutcomeErrored, reason: service.OutcomeReasonNoSteps},
 			wantErr:    errNoSteps,
 			wantMsg:    `executor: scenario has no steps: "s"`,
@@ -166,8 +166,8 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 			name:       "skipped before init: the run was cancelled before the scenario",
 			feature:    "Feature: f\n  Scenario: s\n    Given passes\n",
 			cancelled:  true,
-			wantEvents: []string{"0s finished s skipped"},
-			wantResult: wantResult{outcome: service.OutcomeSkipped, reason: service.OutcomeReasonCancelled},
+			wantEvents: []string{"0s finished s CANCELLED"},
+			wantResult: wantResult{outcome: service.OutcomeCancelled},
 			wantErr:    context.Canceled,
 			wantMsg:    "executor: run cancelled: context canceled",
 		},
@@ -178,10 +178,10 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 			wantEvents: []string{
 				"0s started s",
 				"0s step 0 started",
-				"1h0m0s step 0 failed (error)",
+				"1h0m0s step 0 FAILED (error)",
 				"1h0m0s step 1 started",
-				"1h0m0s step 1 skipped",
-				"1h0m0s finished s failed",
+				"1h0m0s step 1 SKIPPED",
+				"1h0m0s finished s FAILED",
 			},
 			wantResult: wantResult{outcome: service.OutcomeFailed, reason: service.OutcomeReasonTimedOut, step: 1, stepStatus: service.StepStatusFailed, duration: time.Hour},
 			wantErr:    context.DeadlineExceeded,
@@ -194,10 +194,10 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 			wantEvents: []string{
 				"0s started s",
 				"0s step 0 started",
-				"0s step 0 skipped",
+				"0s step 0 SKIPPED",
 				"0s step 1 started",
-				"0s step 1 skipped",
-				"0s finished s failed",
+				"0s step 1 SKIPPED",
+				"0s finished s FAILED",
 			},
 			wantResult: wantResult{outcome: service.OutcomeFailed},
 			wantErr:    errHook,
@@ -210,8 +210,8 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 			wantEvents: []string{
 				"0s started s",
 				"0s step 0 started",
-				"3s step 0 passed",
-				"3s finished s failed",
+				"3s step 0 PASSED",
+				"3s finished s FAILED",
 			},
 			wantResult: wantResult{outcome: service.OutcomeFailed, step: 1, stepStatus: service.StepStatusPassed, duration: 3 * time.Second},
 			wantErr:    errHook,
@@ -314,8 +314,8 @@ func TestScenarioEventTrackerFacts(t *testing.T) {
 				"0s started s",
 				"0s step 0 started",
 				"0s facts s on s",
-				"0s step 0 passed",
-				"0s finished s passed",
+				"0s step 0 PASSED",
+				"0s finished s PASSED",
 			},
 			wantFacts: []string{"s"},
 		},
@@ -332,8 +332,8 @@ func TestScenarioEventTrackerFacts(t *testing.T) {
 			wantEvents: []string{
 				"0s started s",
 				"0s step 0 started",
-				"0s step 0 passed",
-				"0s finished s passed",
+				"0s step 0 PASSED",
+				"0s finished s PASSED",
 			},
 		},
 	}
@@ -381,6 +381,7 @@ func TestClassifyOutcome(t *testing.T) {
 		err         error
 		undefined   string
 		timedOut    bool
+		cancelled   bool
 		wantOutcome service.Outcome
 		wantReason  service.OutcomeReason
 		wantErr     error
@@ -434,10 +435,10 @@ func TestClassifyOutcome(t *testing.T) {
 			wantMsg:     "executor: feature dir: permission denied",
 		},
 		{
-			name:        "a cancelled run skips",
+			name:        "a cancelled run cancels",
 			err:         fmt.Errorf("%w: %w", errSkipped, context.Canceled),
-			wantOutcome: service.OutcomeSkipped,
-			wantReason:  service.OutcomeReasonCancelled,
+			wantOutcome: service.OutcomeCancelled,
+			wantReason:  "",
 			wantErr:     context.Canceled,
 			wantMsg:     "executor: run cancelled: context canceled",
 		},
@@ -474,11 +475,63 @@ func TestClassifyOutcome(t *testing.T) {
 			wantErr:     context.DeadlineExceeded,
 			wantMsg:     "context deadline exceeded",
 		},
+		{
+			name:        "a step that failed after the cancel cancels, with no reason",
+			err:         errBoom,
+			cancelled:   true,
+			wantOutcome: service.OutcomeCancelled,
+			wantReason:  "",
+			wantErr:     errBoom,
+			wantMsg:     "boom",
+		},
+		{
+			name:        "a scenario never admitted cancels, with no reason",
+			err:         skipped(context.Canceled),
+			wantOutcome: service.OutcomeCancelled,
+			wantReason:  "",
+			wantErr:     context.Canceled,
+			wantMsg:     "executor: run cancelled: context canceled",
+		},
+		{
+			name:        "a drained scenario stays skipped, drained, under a cancel",
+			err:         errDrained,
+			cancelled:   true,
+			wantOutcome: service.OutcomeSkipped,
+			wantReason:  service.OutcomeReasonDrained,
+			wantErr:     errDrained,
+			wantMsg:     "executor: run drained",
+		},
+		{
+			name:        "the cancel wins over an undefined step",
+			err:         undefinedA,
+			undefined:   "x",
+			cancelled:   true,
+			wantOutcome: service.OutcomeCancelled,
+			wantReason:  "",
+			wantErr:     godog.ErrUndefined,
+			wantMsg:     "step is undefined: a",
+		},
+		{
+			name:        "no error passes under a cancel",
+			cancelled:   true,
+			wantOutcome: service.OutcomePassed,
+			wantReason:  "",
+		},
+		{
+			name:        "the cancel wins over the scenario's own timeout",
+			err:         errBoom,
+			timedOut:    true,
+			cancelled:   true,
+			wantOutcome: service.OutcomeCancelled,
+			wantReason:  "",
+			wantErr:     errBoom,
+			wantMsg:     "boom",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got := classifyOutcome(tt.err, tt.undefined, tt.timedOut)
+			got := classifyOutcome(tt.err, tt.undefined, tt.timedOut, tt.cancelled)
 
 			// Assert
 			assert.Equal(t, tt.wantOutcome, got.Outcome)
@@ -496,6 +549,7 @@ func TestClassifyOutcome(t *testing.T) {
 func passingAndFailingSteps(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
 	sc.Step(`^passes$`, func() error { return nil })
 	sc.Step(`^fails$`, func() error { return errBoom })
+	sc.Step(`^is pending$`, func() error { return godog.ErrPending })
 }
 
 // TestWithStartAndStepEventsDecoratorStepStatuses runs one scenario on the real suite runner
@@ -508,6 +562,9 @@ func TestWithStartAndStepEventsDecoratorStepStatuses(t *testing.T) {
 		wantStep     int
 		wantErr      error
 		wantMsg      string
+		// wantStepErr and wantStepMsg are the error of the first step's StepFinished.
+		wantStepErr error
+		wantStepMsg string
 	}{
 		{
 			name:         "every step passed",
@@ -526,10 +583,32 @@ func TestWithStartAndStepEventsDecoratorStepStatuses(t *testing.T) {
 		{
 			name:         "the steps after an undefined step are skipped",
 			feature:      "Feature: f\n  Scenario: s\n    Given is not defined\n    Then passes\n",
-			wantStatuses: []service.StepStatus{service.StepStatusUndefined, service.StepStatusSkipped},
+			wantStatuses: []service.StepStatus{service.StepStatusErrored, service.StepStatusSkipped},
 			wantStep:     1,
 			wantErr:      service.ErrNotImplemented,
 			wantMsg:      `executor: step not implemented: "is not defined"`,
+			wantStepErr:  service.ErrNotImplemented,
+			wantStepMsg:  `executor: step not implemented: "is not defined"`,
+		},
+		{
+			name:         "an undefined step is errored, its error naming its text",
+			feature:      "Feature: f\n  Scenario: s\n    Given the project \"group/x\"\n",
+			wantStatuses: []service.StepStatus{service.StepStatusErrored},
+			wantStep:     1,
+			wantErr:      service.ErrNotImplemented,
+			wantMsg:      `executor: step not implemented: "the project \"group/x\""`,
+			wantStepErr:  service.ErrNotImplemented,
+			wantStepMsg:  `executor: step not implemented: "the project \"group/x\""`,
+		},
+		{
+			name:         "a pending step is errored with godog's error",
+			feature:      "Feature: f\n  Scenario: s\n    Given is pending\n    Then passes\n",
+			wantStatuses: []service.StepStatus{service.StepStatusErrored, service.StepStatusSkipped},
+			wantStep:     1,
+			wantErr:      godog.ErrPending,
+			wantMsg:      "step implementation is pending",
+			wantStepErr:  godog.ErrPending,
+			wantStepMsg:  "step implementation is pending",
 		},
 	}
 	for _, tt := range tests {
@@ -545,13 +624,16 @@ func TestWithStartAndStepEventsDecoratorStepStatuses(t *testing.T) {
 
 			// Assert
 			require.NoError(t, err)
-			var statuses []service.StepStatus
-			for _, e := range events() {
-				if finished, ok := e.(service.StepFinished); ok {
-					statuses = append(statuses, finished.Status)
-				}
+			finished := stepsFinishedIn(events(), "s")
+			statuses := make([]service.StepStatus, 0, len(finished))
+			for _, f := range finished {
+				statuses = append(statuses, f.Status)
 			}
 			assert.Equal(t, tt.wantStatuses, statuses)
+			if tt.wantStepErr != nil {
+				assert.ErrorIs(t, finished[0].Err, tt.wantStepErr)
+				assert.EqualError(t, finished[0].Err, tt.wantStepMsg)
+			}
 			results := resultsOf(events())
 			require.Len(t, results, 1)
 			assert.Equal(t, tt.wantStep, results[0].Step)
@@ -561,6 +643,105 @@ func TestWithStartAndStepEventsDecoratorStepStatuses(t *testing.T) {
 			}
 			assert.ErrorIs(t, results[0].Err, tt.wantErr)
 			assert.EqualError(t, results[0].Err, tt.wantMsg)
+		})
+	}
+}
+
+func stepsFinishedIn(events []service.Event, scenario string) []service.StepFinished {
+	var finished []service.StepFinished
+	for _, e := range events {
+		if f, ok := e.(service.StepFinished); ok && f.Scenario.Name == scenario {
+			finished = append(finished, f)
+		}
+	}
+	return finished
+}
+
+// cancelSteps binds the steps of TestScenarioEventTrackerCancel. cancel ends the run: after
+// the cleanup of the scenario "first" when cancelAfterFirst is set, and once a step waits for
+// it otherwise.
+func cancelSteps(cancel context.CancelFunc, cancelAfterFirst bool) service.ScenarioInitializer {
+	return func(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
+		sc.Step(`^passes$`, func() error { return nil })
+		sc.Step(`^fails$`, func() error { return errBoom })
+		sc.Step(`^waits for the cancel$`, func(ctx context.Context) error {
+			cancel()
+			<-ctx.Done()
+			return ctx.Err()
+		})
+		sc.After(func(ctx context.Context, p *godog.Scenario, _ error) (context.Context, error) {
+			if cancelAfterFirst && p.Name == "first" {
+				cancel()
+			}
+			return ctx, nil
+		})
+	}
+}
+
+// TestScenarioEventTrackerCancel runs three scenarios at concurrency 1 and cancels the run
+// during the first: the boundary is the first step that did not pass.
+func TestScenarioEventTrackerCancel(t *testing.T) {
+	tests := []struct {
+		name             string
+		firstStep        string
+		cancelAfterFirst bool
+		wantFirstSteps   []service.StepStatus
+		wantOutcomes     map[string]service.Outcome
+	}{
+		{
+			name:             "a step that failed before the cancel keeps the scenario failed, though it cleans up during it",
+			firstStep:        "fails",
+			cancelAfterFirst: true,
+			wantFirstSteps:   []service.StepStatus{service.StepStatusFailed, service.StepStatusSkipped},
+			wantOutcomes: map[string]service.Outcome{
+				"first": service.OutcomeFailed, "second": service.OutcomeCancelled, "third": service.OutcomeCancelled,
+			},
+		},
+		{
+			name:           "a step the cancel interrupted is cancelled, and so is its scenario",
+			firstStep:      "waits for the cancel",
+			wantFirstSteps: []service.StepStatus{service.StepStatusCancelled, service.StepStatusSkipped},
+			wantOutcomes: map[string]service.Outcome{
+				"first": service.OutcomeCancelled, "second": service.OutcomeCancelled, "third": service.OutcomeCancelled,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			feature := newFeature(t, "f.feature", "Feature: f\n"+
+				"  Scenario: first\n    Given "+tt.firstStep+"\n    Then passes\n"+
+				"  Scenario: second\n    Given passes\n"+
+				"  Scenario: third\n    Given passes\n")
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			monitor, events := recordEvents()
+			s := suiteOf(t, feature)
+			s.Monitor, s.Admission, s.Concurrency = monitor, ctx, 1
+
+			// Act
+			err := newSuiteRunner(zap.NewNop(), noopTracer, cancelSteps(cancel, tt.cancelAfterFirst)).Run(ctx, s)
+
+			// Assert
+			require.NoError(t, err)
+			got := events()
+			var firstSteps []service.StepStatus
+			for _, f := range stepsFinishedIn(got, "first") {
+				firstSteps = append(firstSteps, f.Status)
+			}
+			assert.Equal(t, tt.wantFirstSteps, firstSteps)
+			outcomes := map[string]service.Outcome{}
+			for _, r := range resultsOf(got) {
+				outcomes[r.Scenario.Name] = r.Outcome
+			}
+			assert.Equal(t, tt.wantOutcomes, outcomes)
+			var started []string
+			for _, e := range got {
+				if e, ok := e.(service.ScenarioStarted); ok {
+					started = append(started, e.Scenario.Name)
+				}
+			}
+			assert.Equal(t, []string{"first"}, started, "a scenario not started when cancelled never starts")
 		})
 	}
 }

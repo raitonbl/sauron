@@ -20,6 +20,7 @@ import (
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
+	"github.com/delfimarime/sauron/cli/internal/integration"
 	"github.com/delfimarime/sauron/cli/internal/service"
 	servicemock "github.com/delfimarime/sauron/cli/internal/service/mock"
 )
@@ -139,7 +140,7 @@ func TestNewRunFxOptionsGroupErrorMessage(t *testing.T) {
 		{
 			name:  "a later file that cannot be parsed fails first",
 			files: map[string]string{"a.feature": conflict, "b.feature": plain + "    Feature: z\n"},
-			wantMsg: "run: execution: parser: %s/b.feature: Parser errors:\n(4:5): expected: #EOF, #TableRow, #DocStringSeparator, #StepLine, " +
+			wantMsg: "run: execution: parser: %s/b.feature: (4:5): expected: #EOF, #TableRow, #DocStringSeparator, #StepLine, " +
 				"#TagLine, #ExamplesLine, #ScenarioLine, #RuleLine, #Comment, #Empty, got '    Feature: z'",
 		},
 	}
@@ -253,7 +254,7 @@ func TestNewValidateFxOptionsChecksCustomValues(t *testing.T) {
 		wantMsg string
 	}{
 		{name: "a value the type takes", step: `deploy to "prod"`},
-		{name: "a value the type refuses", step: `deploy to "Prod"`, wantMsg: `validate: line 2: scenario "y": "deploy to \"Prod\"": {environment} "Prod": does not match ^[a-z]+$`},
+		{name: "a value the type refuses", step: `deploy to "Prod"`, wantMsg: `{environment} "Prod": does not match ^[a-z]+$`},
 		{name: "a dynamic value is known only when the step runs", step: `deploy to "{{ .Values.env }}"`},
 	}
 	for _, tt := range tests {
@@ -277,12 +278,12 @@ func TestNewValidateFxOptionsChecksCustomValues(t *testing.T) {
 
 			// Assert
 			require.NoError(t, err)
-			require.Len(t, got.Features, 1)
+			require.Len(t, got.Feature, 1)
 			if tt.wantMsg == "" {
-				assert.NoError(t, got.Features[0].Err)
+				assert.Empty(t, got.Feature[0].Problem)
 				return
 			}
-			assert.EqualError(t, got.Features[0].Err, tt.wantMsg)
+			assert.Equal(t, []ValidateProblem{{Type: ProblemInvalidValue, Line: 3, Reason: tt.wantMsg}}, got.Feature[0].Problem)
 		})
 	}
 }
@@ -296,18 +297,18 @@ func TestNewValidateFxOptionsChecksCoreSentences(t *testing.T) {
 		EngineName: "argo",
 	}
 	tests := []struct {
-		name    string
-		cfg     config.Configuration
-		step    string
-		wantMsg string
+		name string
+		cfg  config.Configuration
+		step string
+		want ValidateProblem
 	}{
 		{name: "a status it takes", step: "the workflow status should be SUCCEEDED"},
-		{name: "a status it refuses", step: "the workflow status should be DONE", wantMsg: `validate: line 2: scenario "y": "the workflow status should be DONE": {status} "DONE": service: unknown status: "DONE"`},
+		{name: "a status it refuses", step: "the workflow status should be DONE", want: ValidateProblem{Type: ProblemInvalidValue, Line: 3, Reason: `{status} "DONE": service: unknown status: "DONE"`}},
 		{name: "a Git-only step on the repository's own CI", step: "a workflow should be triggered"},
-		{name: "a Git-only step on another engine", cfg: argo, step: "a workflow should be triggered", wantMsg: `validate: line 2: scenario "y": "a workflow should be triggered": integration: `},
+		{name: "a Git-only step on another engine", cfg: argo, step: "a workflow should be triggered", want: ValidateProblem{Type: ProblemUnsupportedStep, Line: 3, Reason: integration.ErrNotGitEngine.Error()}},
 		{name: "a start on the merge request with no repository named", step: "the workflow is started on the merge request"},
-		{name: "a start on the merge request on GitHub's own CI", cfg: github, step: "the workflow is started on the merge request", wantMsg: `validate: line 2: scenario "y": "the workflow is started on the merge request": integration: the engine cannot start`},
-		{name: "a step no sentence matches", step: "anything at all"},
+		{name: "a start on the merge request on GitHub's own CI", cfg: github, step: "the workflow is started on the merge request", want: ValidateProblem{Type: ProblemUnsupportedStep, Line: 3, Reason: integration.ErrNoMergeRequestStart.Error()}},
+		{name: "a step no sentence matches", step: "anything at all", want: ValidateProblem{Type: ProblemUndefinedStep, Line: 3, Reason: `no sentence matches "anything at all"`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -326,12 +327,12 @@ func TestNewValidateFxOptionsChecksCoreSentences(t *testing.T) {
 
 			// Assert
 			require.NoError(t, err)
-			require.Len(t, got.Features, 1)
-			if tt.wantMsg == "" {
-				assert.NoError(t, got.Features[0].Err)
+			require.Len(t, got.Feature, 1)
+			if tt.want == (ValidateProblem{}) {
+				assert.Empty(t, got.Feature[0].Problem)
 				return
 			}
-			assert.ErrorContains(t, got.Features[0].Err, tt.wantMsg)
+			assert.Equal(t, []ValidateProblem{tt.want}, got.Feature[0].Problem)
 		})
 	}
 }

@@ -1,11 +1,13 @@
 package usecase
 
 import (
+	"encoding/json"
 	"errors"
-	"path/filepath"
-	"strings"
+	"fmt"
+	"strconv"
 	"testing"
 
+	messages "github.com/cucumber/messages/go/v34"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -17,326 +19,233 @@ import (
 	servicemock "github.com/delfimarime/sauron/cli/internal/service/mock"
 )
 
-// passing is a catalog that takes every step.
-func passing() *integrationmock.MockBasedCatalog {
+type testStep struct {
+	text string
+	line int64
+}
+
+type testScenario struct {
+	line  int64
+	steps []testStep
+}
+
+// featureOf is a parsed feature of src: one pickle per scenario, each step at its line.
+func featureOf(src service.Source, name string, scenarios ...testScenario) service.Feature {
+	f := service.Feature{Name: name, Source: src, Lines: map[string]int64{}}
+	for i, sc := range scenarios {
+		p := &messages.Pickle{Id: "p" + strconv.Itoa(i), Location: &messages.Location{Line: sc.line}}
+		for j, s := range sc.steps {
+			id := fmt.Sprintf("p%d-s%d", i, j)
+			p.Steps = append(p.Steps, &messages.PickleStep{Id: id, Text: s.text})
+			f.Lines[id] = s.line
+		}
+		f.Pickles = append(f.Pickles, p)
+	}
+	return f
+}
+
+// parserOf parses each source into its feature, with its error.
+func parserOf(sources []service.Source, features map[string]service.Feature, errs map[string]error) *servicemock.MockBasedFeatureParser {
+	parser := &servicemock.MockBasedFeatureParser{}
+	for _, src := range sources {
+		parser.On("Parse", mock.Anything, src).Return(features[src.Path], errs[src.Path]).Once()
+	}
+	return parser
+}
+
+// catalogOf refuses each text of checks with its error and takes every other.
+func catalogOf(checks map[string]error) *integrationmock.MockBasedCatalog {
 	catalog := &integrationmock.MockBasedCatalog{}
-	catalog.On("Check", mock.Anything).Return(nil)
+	for text, err := range checks {
+		catalog.On("Check", text).Return(err)
+	}
+	catalog.On("Check", mock.Anything).Return(nil).Maybe()
 	return catalog
 }
 
 func TestValidateUseCaseExecute(t *testing.T) {
-	dir := writeFiles(t, map[string]string{
-		"smoke/ok.feature":       "Feature: x\n  Scenario: y\n    Given a\n",
-		"smoke/conflict.feature": "@sauron_group_a\nFeature: x\n  @sauron_group_b\n  Scenario: y\n    Given a\n",
-		"smoke/broken.feature":   "Feature: x\n  Scenario: y\n    Given a\n    this line is not a step\n",
-	})
-	ok := service.Source{Path: filepath.Join(dir, "smoke", "ok.feature"), Collection: "smoke"}
-	broken := service.Source{Path: filepath.Join(dir, "smoke", "broken.feature"), Collection: "smoke"}
-	conflict := service.Source{Path: filepath.Join(dir, "smoke", "conflict.feature"), Collection: "smoke"}
+	errRefused := errors.New(`{environment} "Prod": does not match ^[a-z]+$`)
+	errSecret := errors.New(`{token} "glpat-x": refused`)
+	errGroup := fmt.Errorf("%w: scenario is in two groups: a.feature:6: @sauron_group_a and @sauron_group_b", service.ErrGroup)
+	approvals := service.Source{Path: "/work/approvals.feature"}
+	deploy := service.Source{Path: "/work/smoke/deploy.feature", Collection: "smoke"}
+	secret := service.Source{Path: "/work/glpat-x/login.feature", Collection: "glpat-x"}
+	fourScenarios := func(moon testStep) service.Feature {
+		return featureOf(approvals, "Manual approvals",
+			testScenario{line: 3, steps: []testStep{{text: "a pipeline", line: 4}}},
+			testScenario{line: 6, steps: []testStep{{text: "a pipeline", line: 7}}},
+			testScenario{line: 9, steps: []testStep{{text: "a pipeline", line: 10}}},
+			testScenario{line: 12, steps: []testStep{{text: "a pipeline", line: 13}, moon}},
+		)
+	}
 	tests := []struct {
-		name    string
-		sources []service.Source
-		err     error
-		want    []ValidateFeatureReport
-		wantMsg []string
-		wantErr error
+		name     string
+		sources  []service.Source
+		features map[string]service.Feature
+		parseErr map[string]error
+		checks   map[string]error
+		mask     *config.SecretMask
+		discover error
+		want     *ValidateResult
+		wantJSON string
+		wantErr  error
 	}{
 		{
-			name:    "reports every feature file",
-			sources: []service.Source{broken, ok},
-			want:    []ValidateFeatureReport{{Source: broken}, {Source: ok, Scenarios: 1}},
-			wantMsg: []string{"parser: " + broken.Path, ""},
+			name:    "a valid collection",
+			sources: []service.Source{approvals, deploy},
+			features: map[string]service.Feature{
+				approvals.Path: fourScenarios(testStep{text: "the moon is full", line: 14}),
+				deploy.Path:    featureOf(deploy, "Deploy", testScenario{line: 2, steps: []testStep{{text: "a pipeline", line: 3}}}),
+			},
+			want: &ValidateResult{State: ValidationOK, Feature: []ValidateFeature{
+				{Path: "approvals.feature", Name: "Manual approvals", NumberOfScenarios: 4},
+				{Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 1},
+			}},
 		},
 		{
-			name:    "reports a group conflict on its file only",
-			sources: []service.Source{conflict, ok},
-			want:    []ValidateFeatureReport{{Source: conflict, Scenarios: 1}, {Source: ok, Scenarios: 1}},
-			wantMsg: []string{"@sauron_group_a and @sauron_group_b", ""},
+			name:     "an undefined step",
+			sources:  []service.Source{approvals},
+			features: map[string]service.Feature{approvals.Path: fourScenarios(testStep{text: "the moon is full", line: 14})},
+			checks:   map[string]error{"the moon is full": integration.ErrUndefinedStep},
+			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+				Path: "approvals.feature", Name: "Manual approvals", NumberOfScenarios: 4,
+				Problem: []ValidateProblem{{Type: ProblemUndefinedStep, Line: 14, Reason: `no sentence matches "the moon is full"`}},
+			}}},
+			wantJSON: `{"state":"INVALID","feature":[{"path":"approvals.feature","name":"Manual approvals","numberOfScenarios":4,"problem":[{"type":"UNDEFINED-STEP","line":14,"reason":"no sentence matches \"the moon is full\""}]}]}`,
 		},
-		{name: "returns the discovery's error", err: errBoom, wantErr: errBoom},
+		{
+			name:     "an unsupported step",
+			sources:  []service.Source{deploy},
+			features: map[string]service.Feature{deploy.Path: featureOf(deploy, "Deploy", testScenario{line: 2, steps: []testStep{{text: "a workflow should be triggered", line: 3}}})},
+			checks:   map[string]error{"a workflow should be triggered": integration.ErrNotGitEngine},
+			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+				Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 1,
+				Problem: []ValidateProblem{{Type: ProblemUnsupportedStep, Line: 3, Reason: integration.ErrNotGitEngine.Error()}},
+			}}},
+		},
+		{
+			name:     "a start on a merge request the engine cannot carry out is unsupported",
+			sources:  []service.Source{deploy},
+			features: map[string]service.Feature{deploy.Path: featureOf(deploy, "Deploy", testScenario{line: 2, steps: []testStep{{text: "the workflow is started on the merge request", line: 3}}})},
+			checks:   map[string]error{"the workflow is started on the merge request": integration.ErrNoMergeRequestStart},
+			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+				Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 1,
+				Problem: []ValidateProblem{{Type: ProblemUnsupportedStep, Line: 3, Reason: integration.ErrNoMergeRequestStart.Error()}},
+			}}},
+		},
+		{
+			name:     "a refused value",
+			sources:  []service.Source{deploy},
+			features: map[string]service.Feature{deploy.Path: featureOf(deploy, "Deploy", testScenario{line: 2, steps: []testStep{{text: `deploy to "Prod"`, line: 3}}})},
+			checks:   map[string]error{`deploy to "Prod"`: errRefused},
+			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+				Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 1,
+				Problem: []ValidateProblem{{Type: ProblemInvalidValue, Line: 3, Reason: `{environment} "Prod": does not match ^[a-z]+$`}},
+			}}},
+		},
+		{
+			name:     "a syntax error",
+			sources:  []service.Source{deploy},
+			parseErr: map[string]error{deploy.Path: errors.Join(&service.LineError{Line: 3, Err: errors.New("parser: (3:5): expected a step")})},
+			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+				Path: "smoke/deploy.feature", NumberOfScenarios: 0,
+				Problem: []ValidateProblem{{Type: ProblemSyntax, Line: 3, Reason: "parser: (3:5): expected a step"}},
+			}}},
+		},
+		{
+			name:     "a parse error that names no line",
+			sources:  []service.Source{deploy},
+			parseErr: map[string]error{deploy.Path: errors.New("parser: no such file")},
+			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+				Path:    "smoke/deploy.feature",
+				Problem: []ValidateProblem{{Type: ProblemSyntax, Reason: "parser: no such file"}},
+			}}},
+		},
+		{
+			name:    "a group conflict keeps the step problems",
+			sources: []service.Source{deploy},
+			features: map[string]service.Feature{deploy.Path: featureOf(deploy, "Deploy",
+				testScenario{line: 3, steps: []testStep{{text: "an unknown step", line: 4}}},
+				testScenario{line: 6, steps: []testStep{{text: "a pipeline", line: 7}}},
+			)},
+			parseErr: map[string]error{deploy.Path: errors.Join(&service.LineError{Line: 6, Err: errGroup})},
+			checks:   map[string]error{"an unknown step": integration.ErrUndefinedStep},
+			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+				Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 2,
+				Problem: []ValidateProblem{
+					{Type: ProblemUndefinedStep, Line: 4, Reason: `no sentence matches "an unknown step"`},
+					{Type: ProblemGroup, Line: 6, Reason: errGroup.Error()},
+				},
+			}}},
+		},
+		{
+			name:    "an outline's rows report a step once",
+			sources: []service.Source{deploy},
+			features: map[string]service.Feature{deploy.Path: featureOf(deploy, "Deploy",
+				testScenario{line: 7, steps: []testStep{{text: "the moon is full", line: 3}}},
+				testScenario{line: 8, steps: []testStep{{text: "the moon is full", line: 3}}},
+			)},
+			checks: map[string]error{"the moon is full": integration.ErrUndefinedStep},
+			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+				Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 2,
+				Problem: []ValidateProblem{{Type: ProblemUndefinedStep, Line: 3, Reason: `no sentence matches "the moon is full"`}},
+			}}},
+		},
+		{
+			name:     "path and reasons are masked",
+			sources:  []service.Source{secret},
+			features: map[string]service.Feature{secret.Path: featureOf(secret, "Login", testScenario{line: 2, steps: []testStep{{text: `the token "glpat-x"`, line: 3}}})},
+			checks:   map[string]error{`the token "glpat-x"`: errSecret},
+			mask:     config.NewSecretMask(config.Configuration{Repository: config.Repository{Token: "glpat-x"}}),
+			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+				Path: "***/login.feature", Name: "Login", NumberOfScenarios: 1,
+				Problem: []ValidateProblem{{Type: ProblemInvalidValue, Line: 3, Reason: `{token} "***": refused`}},
+			}}},
+		},
+		{name: "an unknown path is an error", discover: errBoom, wantErr: errBoom},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			discovery := &servicemock.MockBasedDiscoveryService{}
-			discovery.On("Discover", mock.Anything, "smoke").Return(tt.sources, tt.err).Once()
+			discovery.On("Discover", mock.Anything, "collection").Return(tt.sources, tt.discover).Once()
+			parser := parserOf(tt.sources, tt.features, tt.parseErr)
+			catalog := catalogOf(tt.checks)
+			mask := tt.mask
+			if mask == nil {
+				mask = new(config.SecretMask)
+			}
 
 			// Act
-			got, err := NewValidateUseCase(newParser(t), discovery, passing(), new(config.SecretMask)).Execute(t.Context(), ValidateRequest{Path: "smoke"})
+			got, err := NewValidateUseCase(parser, discovery, catalog, mask).Execute(t.Context(), ValidateRequest{Path: "collection"})
 
 			// Assert
 			discovery.AssertExpectations(t)
+			parser.AssertExpectations(t)
 			if tt.wantErr != nil {
+				assert.Nil(t, got)
 				assert.ErrorIs(t, err, tt.wantErr)
 				return
 			}
 			require.NoError(t, err)
-			require.Len(t, got.Features, len(tt.want))
-			for i, want := range tt.want {
-				assert.Equal(t, want.Source, got.Features[i].Source)
-				assert.Equal(t, want.Scenarios, got.Features[i].Scenarios)
-				if tt.wantMsg[i] == "" {
-					assert.NoError(t, got.Features[i].Err)
-				} else {
-					assert.ErrorContains(t, got.Features[i].Err, tt.wantMsg[i])
-				}
+			assert.Equal(t, tt.want, got)
+			if tt.wantJSON != "" {
+				b, err := json.Marshal(got)
+				require.NoError(t, err)
+				assert.Equal(t, tt.wantJSON, string(b))
 			}
-		})
-	}
-}
-
-func TestValidateUseCaseExecuteChecksGitEngineSentences(t *testing.T) {
-	content := "Feature: x\n" +
-		"  Scenario: merge request\n" +
-		"    Given the project \"group/x\"\n" +
-		"    When the workflow is started on the merge request\n" +
-		"    Then a workflow should be triggered\n" +
-		"    And no workflow should be triggered\n"
-	src := service.Source{Path: filepath.Join(writeFiles(t, map[string]string{"git.feature": content}), "git.feature")}
-	gitOnly := []string{"the workflow is started on the merge request", "a workflow should be triggered", "no workflow should be triggered"}
-	tests := []struct {
-		name    string
-		setup   func(*integrationmock.MockBasedCatalog)
-		wantMsg []string
-	}{
-		{
-			name:  "the engine carries them out",
-			setup: func(c *integrationmock.MockBasedCatalog) { c.On("Check", mock.Anything).Return(nil).Times(4) },
-		},
-		{
-			name: "an engine that does not reports each one",
-			setup: func(c *integrationmock.MockBasedCatalog) {
-				c.On("Check", `the project "group/x"`).Return(nil).Once()
-				for _, text := range gitOnly {
-					c.On("Check", text).Return(integration.ErrNotGitEngine).Once()
-				}
-			},
-			wantMsg: []string{
-				`validate: line 2: scenario "merge request": "the workflow is started on the merge request": integration: the sentence needs`,
-				`validate: line 2: scenario "merge request": "a workflow should be triggered"`,
-				`validate: line 2: scenario "merge request": "no workflow should be triggered"`,
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			discovery := &servicemock.MockBasedDiscoveryService{}
-			discovery.On("Discover", mock.Anything, "git.feature").Return([]service.Source{src}, nil).Once()
-			catalog := &integrationmock.MockBasedCatalog{}
-			tt.setup(catalog)
-
-			// Act
-			got, err := NewValidateUseCase(newParser(t), discovery, catalog, new(config.SecretMask)).Execute(t.Context(), ValidateRequest{Path: "git.feature"})
-
-			// Assert
-			require.NoError(t, err)
-			catalog.AssertExpectations(t)
-			require.Len(t, got.Features, 1)
-			feature := got.Features[0]
-			assert.Equal(t, 1, feature.Scenarios)
-			if tt.wantMsg == nil {
-				assert.NoError(t, feature.Err)
-				return
-			}
-			assert.ErrorIs(t, feature.Err, integration.ErrNotGitEngine)
-			for _, want := range tt.wantMsg {
-				assert.ErrorContains(t, feature.Err, want)
-			}
-		})
-	}
-}
-
-func TestValidateUseCaseExecuteChecksValues(t *testing.T) {
-	errRefused := errors.New(`{replicas} "9": greater than 5`)
-	content := "Feature: x\n" +
-		"  Scenario: deploy\n" +
-		"    Given the project \"group/x\"\n" +
-		"    Then \"api\" is deployed to prod with 9 replicas\n"
-	src := service.Source{Path: filepath.Join(writeFiles(t, map[string]string{"deploy.feature": content}), "deploy.feature")}
-	tests := []struct {
-		name    string
-		setup   func(*integrationmock.MockBasedCatalog)
-		wantMsg string
-	}{
-		{
-			name: "every value the plugins' types take",
-			setup: func(catalog *integrationmock.MockBasedCatalog) {
-				catalog.On("Check", mock.Anything).Return(nil).Twice()
-			},
-		},
-		{
-			name: "a value a plugin's type refuses, at its scenario",
-			setup: func(catalog *integrationmock.MockBasedCatalog) {
-				catalog.On("Check", `the project "group/x"`).Return(nil).Once()
-				catalog.On("Check", `"api" is deployed to prod with 9 replicas`).Return(errRefused).Once()
-			},
-			wantMsg: `validate: line 2: scenario "deploy": "\"api\" is deployed to prod with 9 replicas": {replicas} "9": greater than 5`,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			discovery := &servicemock.MockBasedDiscoveryService{}
-			discovery.On("Discover", mock.Anything, "deploy.feature").Return([]service.Source{src}, nil).Once()
-			catalog := &integrationmock.MockBasedCatalog{}
-			tt.setup(catalog)
-
-			// Act
-			got, err := NewValidateUseCase(newParser(t), discovery, catalog, new(config.SecretMask)).Execute(t.Context(), ValidateRequest{Path: "deploy.feature"})
-
-			// Assert
-			require.NoError(t, err)
-			catalog.AssertExpectations(t)
-			require.Len(t, got.Features, 1)
-			feature := got.Features[0]
-			if tt.wantMsg == "" {
-				assert.NoError(t, feature.Err)
-				return
-			}
-			assert.ErrorIs(t, feature.Err, errRefused)
-			assert.EqualError(t, feature.Err, tt.wantMsg)
-		})
-	}
-}
-
-// TestValidateUseCaseExecuteMasksErrors proves validate prints no secret: each file's path and
-// error go through the graph's mask, with the configuration's credentials and the secrets added
-// since.
-func TestValidateUseCaseExecuteMasksErrors(t *testing.T) {
-	// Arrange
-	errRefused := errors.New("refused")
-	content := "Feature: x\n  Scenario: login\n    Given the tokens \"glpat-repository\" and \"vault-secret\"\n"
-	dir := writeFiles(t, map[string]string{"glpat-repository/login.feature": content})
-	src := service.Source{Path: filepath.Join(dir, "glpat-repository", "login.feature"), Collection: "glpat-repository"}
-	discovery := &servicemock.MockBasedDiscoveryService{}
-	discovery.On("Discover", mock.Anything, "login.feature").Return([]service.Source{src}, nil).Once()
-	catalog := &integrationmock.MockBasedCatalog{}
-	catalog.On("Check", mock.Anything).Return(errRefused).Once()
-	mask := config.NewSecretMask(config.Configuration{Repository: config.Repository{Token: "glpat-repository"}})
-	uc := NewValidateUseCase(newParser(t), discovery, catalog, mask)
-	mask.Add("vault-secret")
-
-	// Act
-	got, err := uc.Execute(t.Context(), ValidateRequest{Path: "login.feature"})
-
-	// Assert
-	require.NoError(t, err)
-	require.Len(t, got.Features, 1)
-	assert.ErrorIs(t, got.Features[0].Err, errRefused)
-	assert.EqualError(t, got.Features[0].Err, `validate: line 2: scenario "login": "the tokens \"***\" and \"***\"": refused`)
-	assert.Equal(t, filepath.Join(dir, "***", "login.feature"), got.Features[0].Source.Path)
-}
-
-func TestValidateUseCaseGroupConflictMessage(t *testing.T) {
-	tests := []struct {
-		name    string
-		content string
-		wantMsg string
-	}{
-		{
-			name:    "a scenario in two groups",
-			content: "@sauron_group_a\nFeature: x\n  @sauron_group_b\n  Scenario: y\n    Given a\n",
-			wantMsg: "group: scenario is in two groups: a.feature:4: @sauron_group_a and @sauron_group_b",
-		},
-		{
-			name:    "a group name godog would read as a filter",
-			content: "Feature: x\n  @sauron_group_deploy,prod\n  Scenario: y\n    Given a\n",
-			wantMsg: "group: invalid name: a.feature:3: @sauron_group_deploy,prod: no ',', '~' or '&&'",
-		},
-		{
-			name:    "a scenario in one group",
-			content: "Feature: x\n  @sauron_group_deploy\n  Scenario: y\n    Given a\n",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			dir := writeFiles(t, map[string]string{"a.feature": tt.content})
-			src := service.Source{Path: filepath.Join(dir, "a.feature")}
-			discovery := &servicemock.MockBasedDiscoveryService{}
-			discovery.On("Discover", mock.Anything, "a.feature").Return([]service.Source{src}, nil).Once()
-
-			// Act
-			got, err := NewValidateUseCase(newParser(t), discovery, passing(), new(config.SecretMask)).Execute(t.Context(), ValidateRequest{Path: "a.feature"})
-
-			// Assert
-			require.NoError(t, err)
-			discovery.AssertExpectations(t)
-			require.Len(t, got.Features, 1)
-			report := got.Features[0]
-			assert.Equal(t, 1, report.Scenarios)
-			if tt.wantMsg == "" {
-				assert.NoError(t, report.Err)
-				return
-			}
-			require.Error(t, report.Err)
-			assert.Equal(t, tt.wantMsg, strings.ReplaceAll(report.Err.Error(), dir+string(filepath.Separator), ""))
-		})
-	}
-}
-
-func TestValidateUseCaseGroupConflictKeepsStepErrors(t *testing.T) {
-	errUnknown := errors.New("no such sentence")
-	content := "@sauron_group_a\nFeature: x\n" +
-		"  @sauron_group_b\n  Scenario: y\n    Given a known step\n    When an unknown step\n" +
-		"  Scenario: z\n    Given a known step\n"
-	tests := []struct {
-		name          string
-		setup         func(*integrationmock.MockBasedCatalog)
-		wantScenarios int
-		wantErr       error
-		wantMsg       string
-	}{
-		{
-			name: "the group error and the step error, in that order",
-			setup: func(c *integrationmock.MockBasedCatalog) {
-				c.On("Check", "a known step").Return(nil).Twice()
-				c.On("Check", "an unknown step").Return(errUnknown).Once()
-			},
-			wantScenarios: 2,
-			wantErr:       errUnknown,
-			wantMsg: "group: scenario is in two groups: a.feature:4: @sauron_group_a and @sauron_group_b\n" +
-				`validate: line 4: scenario "y": "an unknown step": no such sentence`,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			dir := writeFiles(t, map[string]string{"a.feature": content})
-			src := service.Source{Path: filepath.Join(dir, "a.feature")}
-			discovery := &servicemock.MockBasedDiscoveryService{}
-			discovery.On("Discover", mock.Anything, "a.feature").Return([]service.Source{src}, nil).Once()
-			catalog := &integrationmock.MockBasedCatalog{}
-			tt.setup(catalog)
-
-			// Act
-			got, err := NewValidateUseCase(newParser(t), discovery, catalog, new(config.SecretMask)).Execute(t.Context(), ValidateRequest{Path: "a.feature"})
-
-			// Assert
-			require.NoError(t, err)
-			discovery.AssertExpectations(t)
-			catalog.AssertExpectations(t)
-			require.Len(t, got.Features, 1)
-			report := got.Features[0]
-			assert.Equal(t, tt.wantScenarios, report.Scenarios)
-			require.ErrorIs(t, report.Err, tt.wantErr)
-			assert.Equal(t, tt.wantMsg, strings.ReplaceAll(report.Err.Error(), dir+string(filepath.Separator), ""))
 		})
 	}
 }
 
 func TestValidateResultValid(t *testing.T) {
-	valid := ValidateFeatureReport{Scenarios: 1}
-	invalid := ValidateFeatureReport{Err: errBoom}
 	tests := []struct {
 		name   string
 		result *ValidateResult
 		want   bool
 	}{
-		{name: "no feature file", result: &ValidateResult{}, want: true},
-		{name: "every feature file valid", result: &ValidateResult{Features: []ValidateFeatureReport{valid, valid}}, want: true},
-		{name: "one invalid feature file makes the result invalid", result: &ValidateResult{Features: []ValidateFeatureReport{valid, invalid}}, want: false},
+		{name: "OK", result: &ValidateResult{State: ValidationOK}, want: true},
+		{name: "INVALID", result: &ValidateResult{State: ValidationInvalid}, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

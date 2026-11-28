@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	gherkin "github.com/cucumber/gherkin/go/v42"
 	messages "github.com/cucumber/messages/go/v34"
+	"github.com/oklog/ulid/v2"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
@@ -20,10 +22,13 @@ import (
 )
 
 var (
-	errGroupConflict = errors.New("group: scenario is in two groups")
+	errGroupConflict = fmt.Errorf("%w: scenario is in two groups", service.ErrGroup)
 	// errGroupName reports a group name that godog's tag filter would read as an expression.
-	errGroupName = errors.New("group: invalid name")
+	errGroupName = fmt.Errorf("%w: invalid name", service.ErrGroup)
 )
+
+// syntaxErrorLine is a line of gherkin's error message that names a "(line:column): " of the file.
+var syntaxErrorLine = regexp.MustCompile(`^\((\d+):\d+\): `)
 
 type featureParser struct {
 	tracer trace.Tracer
@@ -50,36 +55,71 @@ func (p *featureParser) parse(ctx context.Context, src service.Source) (feature 
 	if err != nil {
 		return service.Feature{}, fmt.Errorf("parser: %w", err)
 	}
-	var next int
-	newID := func() string {
-		next++
-		return strconv.Itoa(next)
-	}
+	newID := func() string { return ulid.Make().String() }
 	doc, err := gherkin.ParseGherkinDocument(bytes.NewReader(content), newID)
 	if err != nil {
-		return service.Feature{}, fmt.Errorf("parser: %s: %w", src.Path, err)
+		return service.Feature{}, syntaxError(src.Path, err)
 	}
 	pickles := gherkin.Pickles(*doc, src.Path, newID)
-	return service.Feature{Source: src, Contents: content, Pickles: pickles, Keywords: keywordsOf(doc, pickles)}, nil
+	feature = service.Feature{ID: newID(), Source: src, Contents: content, Pickles: pickles}
+	if doc.Feature != nil {
+		feature.Name = doc.Feature.Name
+		feature.Description = descriptionOf(doc.Feature.Description)
+	}
+	feature.Keywords, feature.Lines = stepsOf(doc, pickles)
+	return feature, nil
 }
 
-// keywordsOf maps each pickle step to the keyword of the step it was made from: the first of
-// its AST node ids, the others being an outline's row.
-func keywordsOf(doc *messages.GherkinDocument, pickles []*messages.Pickle) map[string]string {
-	written := writtenKeywords(doc)
-	keywords := map[string]string{}
+// syntaxError splits gherkin's message, whose types are unexported, into one error per line
+// it names.
+func syntaxError(path string, err error) error {
+	var errs []error
+	for _, line := range strings.Split(err.Error(), "\n") {
+		m := syntaxErrorLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		n, _ := strconv.ParseInt(m[1], 10, 64)
+		errs = append(errs, &service.LineError{Line: n, Err: fmt.Errorf("parser: %s: %s", path, line)})
+	}
+	if len(errs) == 0 {
+		return &service.LineError{Err: fmt.Errorf("parser: %s: %w", path, err)}
+	}
+	return errors.Join(errs...)
+}
+
+func descriptionOf(description string) string {
+	lines := strings.Split(strings.TrimSpace(description), "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimSpace(l)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// stepsOf gives each pickle step the keyword and the line of the step it was made from: the
+// first of its AST node ids, the others being an outline's row.
+func stepsOf(doc *messages.GherkinDocument, pickles []*messages.Pickle) (keywords map[string]string, lines map[string]int64) {
+	written := writtenSteps(doc)
+	keywords, lines = map[string]string{}, map[string]int64{}
 	for _, p := range pickles {
 		for _, s := range p.Steps {
-			keywords[s.Id] = written[s.AstNodeIds[0]]
+			step := written[s.AstNodeIds[0]]
+			if step == nil {
+				continue
+			}
+			keywords[s.Id] = strings.TrimSpace(step.Keyword)
+			if step.Location != nil {
+				lines[s.Id] = step.Location.Line
+			}
 		}
 	}
-	return keywords
+	return keywords, lines
 }
 
-// writtenKeywords is the keyword of each step of doc, by AST node id: the backgrounds' and the
-// scenarios', a rule's included.
-func writtenKeywords(doc *messages.GherkinDocument) map[string]string {
-	written := map[string]string{}
+// writtenSteps is each step of doc by AST node id: the backgrounds' and the scenarios', a
+// rule's included.
+func writtenSteps(doc *messages.GherkinDocument) map[string]*messages.Step {
+	written := map[string]*messages.Step{}
 	keep := func(background *messages.Background, scenario *messages.Scenario) {
 		var steps []*messages.Step
 		switch {
@@ -89,7 +129,7 @@ func writtenKeywords(doc *messages.GherkinDocument) map[string]string {
 			steps = scenario.Steps
 		}
 		for _, s := range steps {
-			written[s.Id] = strings.TrimSpace(s.Keyword)
+			written[s.Id] = s
 		}
 	}
 	if doc.Feature == nil {
@@ -114,7 +154,7 @@ func groupsOf(pickles []*messages.Pickle) (map[string]string, error) {
 	for _, p := range pickles {
 		g, err := groupOf(p)
 		if err != nil {
-			errs = append(errs, err)
+			errs = append(errs, &service.LineError{Line: service.Scenario{Pickle: p}.Line(), Err: err})
 			continue
 		}
 		if g != "" {

@@ -66,7 +66,8 @@ func maskEvent(mask *config.SecretMask, e service.Event) service.Event {
 }
 
 // scenarioResultCollector keeps the results of the ScenarioFinished events, for the run's
-// ExecutionResult.
+// ExecutionResult, each with the planned scenario found by its Location: godog parses the
+// files again, so the scenario a result carries has other ids than the plan's.
 type scenarioResultCollector struct {
 	planned []service.PlannedScenario
 	// order is each planned scenario's place in the plan, by its Location.
@@ -83,9 +84,15 @@ func newScenarioResultCollector(planned []service.PlannedScenario) *scenarioResu
 }
 
 func (c *scenarioResultCollector) Notify(e service.Event) {
-	if finished, ok := e.(service.ScenarioFinished); ok {
-		c.results = append(c.results, finished.Result)
+	finished, ok := e.(service.ScenarioFinished)
+	if !ok {
+		return
 	}
+	result := finished.Result
+	if i, planned := c.order[result.Scenario.Location()]; planned {
+		result.Scenario = c.planned[i].Scenario
+	}
+	c.results = append(c.results, result)
 }
 
 // result is the run's planned scenarios and the finished ones' results, in the plan's order.

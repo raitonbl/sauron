@@ -26,6 +26,7 @@ const (
 	statusFailed    = "Failed"
 	statusErrored   = "Errored"
 	statusSkipped   = "Skipped"
+	statusCancelled = "Cancelled"
 	statusUndefined = "Undefined"
 	statusTimedOut  = "TimedOut"
 )
@@ -73,6 +74,8 @@ func statusOf(res service.ScenarioResult) string {
 		return statusPassed
 	case res.Outcome == service.OutcomeSkipped:
 		return statusSkipped
+	case res.Outcome == service.OutcomeCancelled:
+		return statusCancelled
 	case res.Outcome == service.OutcomeFailed && res.Reason == service.OutcomeReasonTimedOut:
 		return statusTimedOut
 	case res.Outcome == service.OutcomeFailed:
@@ -189,7 +192,7 @@ func (t *progressTable) totals(elapsed time.Duration) string {
 	finished, _, _ := t.counts()
 	parts := []string{fmt.Sprintf("%d/%d scenarios", finished, len(t.rows))}
 	var outcomes []string
-	for _, o := range []service.Outcome{service.OutcomePassed, service.OutcomeFailed, service.OutcomeErrored, service.OutcomeSkipped} {
+	for _, o := range []service.Outcome{service.OutcomePassed, service.OutcomeFailed, service.OutcomeErrored, service.OutcomeSkipped, service.OutcomeCancelled} {
 		n := 0
 		for _, r := range t.rows {
 			if r.outcome == o {

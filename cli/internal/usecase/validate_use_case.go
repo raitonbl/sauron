@@ -1,13 +1,26 @@
 package usecase
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/integration"
 	"github.com/delfimarime/sauron/cli/internal/service"
+)
+
+const (
+	ValidationOK      = "OK"
+	ValidationInvalid = "INVALID"
+
+	ProblemSyntax          = "SYNTAX"
+	ProblemGroup           = "GROUP"
+	ProblemUndefinedStep   = "UNDEFINED-STEP"
+	ProblemUnsupportedStep = "UNSUPPORTED-STEP"
+	ProblemInvalidValue    = "INVALID-VALUE"
 )
 
 type ValidateRequest struct {
@@ -15,22 +28,25 @@ type ValidateRequest struct {
 }
 
 type ValidateResult struct {
-	Features []ValidateFeatureReport
+	State   string            `json:"state"`
+	Feature []ValidateFeature `json:"feature,omitempty"`
 }
 
-func (u *ValidateResult) Valid() bool {
-	for _, f := range u.Features {
-		if f.Err != nil {
-			return false
-		}
-	}
-	return true
+func (r *ValidateResult) Valid() bool {
+	return r.State == ValidationOK
 }
 
-type ValidateFeatureReport struct {
-	Source    service.Source
-	Scenarios int
-	Err       error
+type ValidateFeature struct {
+	Path              string            `json:"path"`
+	Name              string            `json:"name,omitempty"`
+	NumberOfScenarios int               `json:"numberOfScenarios"`
+	Problem           []ValidateProblem `json:"problem,omitempty"`
+}
+
+type ValidateProblem struct {
+	Type   string `json:"type"`
+	Line   int64  `json:"line,omitempty"`
+	Reason string `json:"reason"`
 }
 
 type validateUseCase struct {
@@ -45,37 +61,87 @@ func NewValidateUseCase(parser service.FeatureParser, discovery service.Discover
 }
 
 // Execute fails only when the path cannot be resolved; an invalid feature file is
-// reported in the ValidateResult. Each file's path and error are masked, since the
-// command prints them.
+// reported in the ValidateResult. Each file's path and reasons are masked, since they
+// are printed.
 func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*ValidateResult, error) {
 	sources, err := u.discovery.Discover(ctx, req.Path)
 	if err != nil {
 		return nil, fmt.Errorf("validate: %w", err)
 	}
-	result := &ValidateResult{Features: make([]ValidateFeatureReport, 0, len(sources))}
+	result := &ValidateResult{State: ValidationOK, Feature: make([]ValidateFeature, 0, len(sources))}
 	for _, src := range sources {
 		// A group error comes with its feature, whose steps are still checked.
 		feature, err := u.parser.Parse(ctx, src)
-		err = errors.Join(err, u.checkSteps(feature))
-		src.Path = u.mask.Mask(src.Path)
-		result.Features = append(result.Features, ValidateFeatureReport{
-			Source:    src,
-			Scenarios: len(feature.Pickles),
-			Err:       u.mask.MaskError(err),
-		})
+		problems := append(parseProblems(err), u.stepProblems(feature)...)
+		f := ValidateFeature{
+			Path:              u.mask.Mask(src.RelativePath()),
+			Name:              feature.Name,
+			NumberOfScenarios: len(feature.Pickles),
+			Problem:           u.distinct(problems),
+		}
+		if len(f.Problem) > 0 {
+			result.State = ValidationInvalid
+		}
+		result.Feature = append(result.Feature, f)
 	}
 	return result, nil
 }
 
-func (u *validateUseCase) checkSteps(feature service.Feature) error {
-	var errs []error
+// parseProblems is one problem per error the parser joined.
+func parseProblems(err error) []ValidateProblem {
+	if err == nil {
+		return nil
+	}
+	errs := []error{err}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		errs = joined.Unwrap()
+	}
+	problems := make([]ValidateProblem, 0, len(errs))
+	for _, e := range errs {
+		p := ValidateProblem{Type: ProblemSyntax, Reason: e.Error()}
+		if errors.Is(e, service.ErrGroup) {
+			p.Type = ProblemGroup
+		}
+		if le, ok := errors.AsType[*service.LineError](e); ok {
+			p.Line = le.Line
+		}
+		problems = append(problems, p)
+	}
+	return problems
+}
+
+func (u *validateUseCase) stepProblems(feature service.Feature) []ValidateProblem {
+	var problems []ValidateProblem
 	for _, p := range feature.Pickles {
-		sc := service.Scenario{Source: feature.Source, Pickle: p}
 		for _, s := range p.Steps {
-			if err := u.catalog.Check(s.Text); err != nil {
-				errs = append(errs, fmt.Errorf("validate: line %d: scenario %q: %q: %w", sc.Line(), p.Name, s.Text, err))
+			err := u.catalog.Check(s.Text)
+			if err == nil {
+				continue
 			}
+			problem := ValidateProblem{Type: ProblemInvalidValue, Line: feature.LineOf(s), Reason: err.Error()}
+			switch {
+			case errors.Is(err, integration.ErrUndefinedStep):
+				problem.Type, problem.Reason = ProblemUndefinedStep, fmt.Sprintf("no sentence matches %q", s.Text)
+			case errors.Is(err, integration.ErrNotGitEngine), errors.Is(err, integration.ErrNoMergeRequestStart):
+				problem.Type = ProblemUnsupportedStep
+			}
+			problems = append(problems, problem)
 		}
 	}
-	return errors.Join(errs...)
+	return problems
+}
+
+// distinct masks the reasons, reports an outline's rows once and sorts by line, then type.
+func (u *validateUseCase) distinct(problems []ValidateProblem) []ValidateProblem {
+	var out []ValidateProblem
+	for _, p := range problems {
+		p.Reason = u.mask.Mask(p.Reason)
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b ValidateProblem) int {
+		return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Type, b.Type))
+	})
+	return out
 }

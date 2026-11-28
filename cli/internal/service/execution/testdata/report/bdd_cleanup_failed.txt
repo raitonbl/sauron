@@ -1,17 +1,17 @@
 # deploy.feature:7
 @sauron_group_db @slow
 Scenario: Deploys on tag
-  Given the project "group/x"  # passed 1s
-  * a tag is pushed  # passed 1s
-  And the tag is signed by:  # passed 1s
+  Given the project "group/x"  # PASSED 1s
+  * a tag is pushed  # PASSED 1s
+  And the tag is signed by:  # PASSED 1s
     | key  | value   |
     | algo | ed25519 |
-  When the pipeline runs with:  # passed 1s
+  When the pipeline runs with:  # PASSED 1s
     """
     stages: all
     """
-  Then the pipeline succeeds  # passed 1s
-  But no job is retried  # passed 1s
-  Cleanup  # failed
+  Then the pipeline succeeds  # PASSED 1s
+  But no job is retried  # PASSED 1s
+  Cleanup  # FAILED
     Error: undo: delete branch release/1: 403
-Outcome: failed in 12s
+Outcome: FAILED in 12s

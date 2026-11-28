@@ -1,9 +1,9 @@
 # deploy.feature:7
 @sauron_group_db @slow
 Scenario: Deploys on tag
-  Given the project "group/x"  # passed 1s
-  * a tag is pushed  # passed 1s
-  And the tag is signed by:  # passed 1s
+  Given the project "group/x"  # PASSED 1s
+  * a tag is pushed  # PASSED 1s
+  And the tag is signed by:  # PASSED 1s
     | key  | value   |
     | algo | ed25519 |
-Outcome: failed in 6s
+Outcome: FAILED in 6s

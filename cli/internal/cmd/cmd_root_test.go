@@ -83,7 +83,7 @@ func TestNewWithDrain(t *testing.T) {
 		{
 			name:        "the option's drain reaches the run, which skips its scenarios as drained",
 			withDrain:   true,
-			wantOut:     "skipped",
+			wantOut:     "SKIPPED",
 			wantMissing: service.ErrNotImplemented.Error(),
 		},
 		{

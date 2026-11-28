@@ -60,7 +60,7 @@ func TestProgressTable(t *testing.T) {
 		{Outcome: service.OutcomeErrored, Reason: service.OutcomeReasonUndefined, Step: 1, Err: service.ErrNotImplemented},
 		{Outcome: service.OutcomeErrored, Step: 1, Err: errBoom},
 		{Outcome: service.OutcomeErrored, Reason: service.OutcomeReasonNoSteps, Err: errBoom},
-		{Outcome: service.OutcomeSkipped, Reason: service.OutcomeReasonCancelled, Err: errBoom},
+		{Outcome: service.OutcomeCancelled, Err: errBoom},
 		{Outcome: service.OutcomeSkipped, Reason: service.OutcomeReasonDrained, Err: errBoom},
 	}
 	var every []service.PlannedScenario
@@ -191,7 +191,7 @@ func TestProgressTable(t *testing.T) {
 				"s3     x.feature:4   <none>   Undefined   1/1    0s",
 				"s4     x.feature:5   <none>   Errored     1/1    0s",
 				"s5     x.feature:6   <none>   Errored     0/1    -",
-				"s6     x.feature:7   <none>   Skipped     0/1    -",
+				"s6     x.feature:7   <none>   Cancelled   0/1    -",
 				"s7     x.feature:8   <none>   Skipped     0/1    -",
 			},
 			wantFooter: "8/8 scenarios   0 running, 0 pending   12m04s",
@@ -298,7 +298,7 @@ func TestTableOfResult(t *testing.T) {
 		"waits        collections/smoke/a.feature:9   <none>   Undefined   2/3    3s",
 		"rolls back   collections/smoke/b.feature:5   <none>   Skipped     0/1    -",
 	}, got, "the finished scenarios in the order planned, each in its planned group")
-	assert.Equal(t, "3/3 scenarios   1 passed, 1 errored, 1 skipped   12m04s", table.totals(12*time.Minute+4*time.Second))
+	assert.Equal(t, "3/3 scenarios   1 PASSED, 1 ERRORED, 1 SKIPPED   12m04s", table.totals(12*time.Minute+4*time.Second))
 }
 
 func TestProgressTableTotals(t *testing.T) {
@@ -308,12 +308,12 @@ func TestProgressTableTotals(t *testing.T) {
 		elapsed time.Duration
 		want    string
 	}{
-		{name: "one outcome", results: []service.Outcome{service.OutcomePassed}, elapsed: 48 * time.Second, want: "1/1 scenarios   1 passed   48s"},
+		{name: "one outcome", results: []service.Outcome{service.OutcomePassed}, elapsed: 48 * time.Second, want: "1/1 scenarios   1 PASSED   48s"},
 		{
 			name:    "the four outcomes in order, none of zero",
 			results: []service.Outcome{service.OutcomeSkipped, service.OutcomeFailed, service.OutcomePassed, service.OutcomeErrored, service.OutcomePassed},
 			elapsed: 31*time.Minute + 12*time.Second,
-			want:    "5/5 scenarios   2 passed, 1 failed, 1 errored, 1 skipped   31m12s",
+			want:    "5/5 scenarios   2 PASSED, 1 FAILED, 1 ERRORED, 1 SKIPPED   31m12s",
 		},
 	}
 	for _, tt := range tests {

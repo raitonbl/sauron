@@ -3,6 +3,7 @@ package telemetry
 
 import (
 	"fmt"
+	"time"
 
 	"go.elastic.co/ecszap"
 	"go.uber.org/fx/fxevent"
@@ -23,7 +24,7 @@ func newLogger(build config.BuildInfo, cfg config.Configuration, mask *config.Se
 	if router != nil {
 		core = zapcore.NewTee(core, newTraceFileLogCore(router, level, mask))
 	}
-	return zap.New(core, zap.AddCaller()).With(
+	return zap.New(core, zap.AddCaller(), zap.WithClock(utcClock{})).With(
 		zap.String("service.name", build.Name),
 		zap.String("service.version", build.Version),
 	), nil
@@ -35,3 +36,10 @@ func newFxEventLogger(logger *zap.Logger) fxevent.Logger {
 	l.UseLogLevel(zapcore.DebugLevel)
 	return l
 }
+
+// utcClock dates log lines in UTC, whatever the machine's zone.
+type utcClock struct{}
+
+func (utcClock) Now() time.Time { return time.Now().UTC() }
+
+func (utcClock) NewTicker(d time.Duration) *time.Ticker { return time.NewTicker(d) }

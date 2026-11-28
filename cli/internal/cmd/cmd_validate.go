@@ -57,12 +57,15 @@ func validateWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase
 		return err
 	}
 	var b strings.Builder
-	for _, f := range result.Features {
-		if f.Err != nil {
-			fmt.Fprintf(&b, "invalid  %s: %s\n", f.Source.Path, strings.ReplaceAll(f.Err.Error(), "\n", "\n         "))
+	for _, f := range result.Feature {
+		if len(f.Problem) == 0 {
+			fmt.Fprintf(&b, "ok       %s (%d scenarios)\n", f.Path, f.NumberOfScenarios)
 			continue
 		}
-		fmt.Fprintf(&b, "ok       %s (%d scenarios)\n", f.Source.Path, f.Scenarios)
+		fmt.Fprintf(&b, "invalid  %s:\n", f.Path)
+		for _, p := range f.Problem {
+			fmt.Fprintf(&b, "         line %d: %s %s\n", p.Line, p.Type, strings.ReplaceAll(p.Reason, "\n", "\n         "))
+		}
 	}
 	if _, err := io.WriteString(out, b.String()); err != nil {
 		return fmt.Errorf("print report: %w", err)

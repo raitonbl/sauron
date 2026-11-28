@@ -29,6 +29,8 @@ type scenarioEventTracker struct {
 	sources scenarioSources
 	// finished counts the ScenarioFinished of the scenarios godog ran.
 	finished atomic.Int64
+	// run is the suite's ctx: once it is done, the run is being cancelled.
+	run context.Context
 }
 
 // scenarioProgress is what withStartAndStepEventsDecorator tells withFinishedEventDecorator.
@@ -38,6 +40,9 @@ type scenarioProgress struct {
 	step int
 	// stepStatus is how that step ended.
 	stepStatus service.StepStatus
+	// cancelled says whether the run was cancelled when the first step that did not pass
+	// finished; withFinishedEventDecorator decides it at the cleanup when no step failed.
+	cancelled bool
 }
 
 type scenarioProgressKey struct{}
@@ -73,7 +78,7 @@ func (t *scenarioEventTracker) withFinishedEventDecorator(next service.ScenarioI
 			return ctx, nil
 		})
 		sc.After(func(ctx context.Context, p *godog.Scenario, err error) (context.Context, error) {
-			result := classifyOutcome(err, undefined, timedOut(ctx))
+			result := classifyOutcome(err, undefined, timedOut(ctx), t.cancelledAtCleanup(progress))
 			result.Scenario = t.sources.scenario(p)
 			if lastStepDone {
 				t.finish(result, progress)
@@ -103,9 +108,7 @@ func (t *scenarioEventTracker) withStartAndStepEventsDecorator(next service.Scen
 			scenario service.Scenario
 			progress *scenarioProgress
 		)
-		indexOf := func(st *godog.Step) int {
-			return slices.IndexFunc(scenario.Steps, func(s *godog.Step) bool { return s.Id == st.Id })
-		}
+		indexOf := func(st *godog.Step) int { return stepIndexOf(scenario.Pickle, st) }
 		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 			scenario = t.sources.scenario(p)
 			progress, _ = ctx.Value(scenarioProgressKey{}).(*scenarioProgress)
@@ -114,15 +117,17 @@ func (t *scenarioEventTracker) withStartAndStepEventsDecorator(next service.Scen
 			return ctx, nil
 		})
 		sc.StepContext().Before(func(ctx context.Context, st *godog.Step) (context.Context, error) {
-			t.monitor.Notify(service.StepStarted{Scenario: scenario, Index: indexOf(st), At: time.Now()})
+			t.monitor.Notify(service.StepStarted{Scenario: scenario, Index: indexOf(st), SpanID: spanIDOf(ctx), At: time.Now()})
 			return ctx, nil
 		})
 		next(dir, report, sc)
 		sc.StepContext().After(func(ctx context.Context, st *godog.Step, status godog.StepResultStatus, err error) (context.Context, error) {
 			index := indexOf(st)
-			stepStatus, err := stepOutcomeOf(index, status, err)
+			cancelling := t.cancelling()
+			stepStatus, err := stepOutcomeOf(index, st, status, err, cancelling)
 			if stepStatus != service.StepStatusSkipped {
 				progress.step, progress.stepStatus = index+1, stepStatus
+				progress.cancelled = cancelling && stepStatus != service.StepStatusPassed
 			}
 			t.monitor.Notify(service.StepFinished{Scenario: scenario, Index: index, Status: stepStatus, Err: err, At: time.Now()})
 			return ctx, nil
@@ -141,12 +146,39 @@ func (t *scenarioEventTracker) reportFacts(p *godog.Scenario, facts service.Scen
 const godogSetupFailed = "before scenario hook failed: "
 
 // stepOutcomeOf is how the step at index ended, and its error: a first step that godog handed a
-// failed setup's error never ran, so it is skipped.
-func stepOutcomeOf(index int, status godog.StepResultStatus, err error) (service.StepStatus, error) {
+// failed setup's error never ran, so it is skipped; one that failed once the run was cancelled
+// was interrupted by the cancel.
+func stepOutcomeOf(index int, st *godog.Step, status godog.StepResultStatus, err error, cancelled bool) (service.StepStatus, error) {
 	if index == 0 && err != nil && strings.HasPrefix(err.Error(), godogSetupFailed) {
 		return service.StepStatusSkipped, nil
 	}
-	return stepStatusOf(status), err
+	switch status {
+	case godog.StepPassed:
+		return service.StepStatusPassed, err
+	case godog.StepSkipped:
+		return service.StepStatusSkipped, err
+	case godog.StepUndefined:
+		return service.StepStatusErrored, fmt.Errorf("%w: %q", service.ErrNotImplemented, st.Text)
+	case godog.StepPending:
+		return service.StepStatusErrored, err
+	}
+	if cancelled {
+		return service.StepStatusCancelled, err
+	}
+	return service.StepStatusFailed, err
+}
+
+func (t *scenarioEventTracker) cancelling() bool {
+	return t.run.Err() != nil
+}
+
+// cancelledAtCleanup is progress.cancelled when a step did not pass, and whether the run is
+// being cancelled now otherwise.
+func (t *scenarioEventTracker) cancelledAtCleanup(progress *scenarioProgress) bool {
+	if progress.stepStatus == "" || progress.stepStatus == service.StepStatusPassed {
+		return t.cancelling()
+	}
+	return progress.cancelled
 }
 
 // trackStepless finishes a scenario without steps, which godog fails before any hook runs.
@@ -170,32 +202,30 @@ func traceIDOf(ctx context.Context) string {
 	return ""
 }
 
-func stepStatusOf(status godog.StepResultStatus) service.StepStatus {
-	switch status {
-	case godog.StepPassed:
-		return service.StepStatusPassed
-	case godog.StepSkipped:
-		return service.StepStatusSkipped
-	case godog.StepUndefined:
-		return service.StepStatusUndefined
-	case godog.StepPending:
-		return service.StepStatusPending
-	default:
-		return service.StepStatusFailed
+// spanIDOf is the id of ctx's span, "" when it has none.
+func spanIDOf(ctx context.Context) string {
+	if sc := trace.SpanContextFromContext(ctx); sc.HasSpanID() {
+		return sc.SpanID().String()
 	}
+	return ""
+}
+
+// stepIndexOf is st's 0-based index in p, by its id.
+func stepIndexOf(p *godog.Scenario, st *godog.Step) int {
+	return slices.IndexFunc(p.Steps, func(s *godog.Step) bool { return s.Id == st.Id })
 }
 
 // classifyOutcome reads the error godog accumulated for a scenario, its steps' and every
-// hook's; undefined is the text of its first undefined step, and timedOut says whether its
-// own timeout ran out.
-func classifyOutcome(err error, undefined string, timedOut bool) service.ScenarioResult {
+// hook's; undefined is the text of its first undefined step, timedOut says whether its own
+// timeout ran out, and cancelled whether the run's cancel ended it.
+func classifyOutcome(err error, undefined string, timedOut, cancelled bool) service.ScenarioResult {
 	switch {
 	case err == nil:
 		return service.ScenarioResult{Outcome: service.OutcomePassed}
 	case errors.Is(err, errDrained):
 		return service.ScenarioResult{Outcome: service.OutcomeSkipped, Reason: service.OutcomeReasonDrained, Err: err}
-	case errors.Is(err, errSkipped):
-		return service.ScenarioResult{Outcome: service.OutcomeSkipped, Reason: service.OutcomeReasonCancelled, Err: err}
+	case errors.Is(err, errSkipped), cancelled:
+		return service.ScenarioResult{Outcome: service.OutcomeCancelled, Err: err}
 	case errors.Is(err, godog.ErrUndefined) && undefined != "":
 		notImplemented := fmt.Errorf("%w: %q", service.ErrNotImplemented, undefined)
 		// godog wraps the undefined step's error once; anything else joined it.

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/cucumber/godog"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
@@ -40,10 +41,12 @@ func withScenarioSpansDecorator(tracer trace.Tracer) scenarioDecoratorFunc {
 // After hooks ran get none: the nil spans make the step methods a no-op for them.
 type scenarioSpans struct {
 	tracer         trace.Tracer
+	pickle         *godog.Scenario
 	scenario, step trace.Span
 }
 
 func (s *scenarioSpans) start(ctx context.Context, p *godog.Scenario) context.Context {
+	s.pickle = p
 	ctx, s.scenario = s.tracer.Start(ctx, "scenario "+p.Name, trace.WithNewRoot(), trace.WithLinks(trace.LinkFromContext(ctx)))
 	return ctx
 }
@@ -52,7 +55,8 @@ func (s *scenarioSpans) startStep(ctx context.Context, st *godog.Step) context.C
 	if s.scenario == nil {
 		return ctx
 	}
-	ctx, s.step = s.tracer.Start(trace.ContextWithSpan(ctx, s.scenario), "step "+st.Text)
+	ctx, s.step = s.tracer.Start(trace.ContextWithSpan(ctx, s.scenario), "step "+st.Text,
+		trace.WithAttributes(attribute.Int(service.StepIndexAttribute, stepIndexOf(s.pickle, st))))
 	return ctx
 }
 

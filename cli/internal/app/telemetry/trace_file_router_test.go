@@ -36,9 +36,11 @@ func TestTraceFileRouter(t *testing.T) {
 		name string
 		act  func(t *testing.T, tracer trace.Tracer, router *TraceFileRouter, root string) error
 		// want is the spans' names of each folder's traces.jsonl, by folder under root.
-		want    map[string][]string
-		wantErr error
-		wantMsg string
+		want map[string][]string
+		// wantAbsent are files, under root, that must not exist.
+		wantAbsent []string
+		wantErr    error
+		wantMsg    string
 	}{
 		{
 			name: "a span of an opened trace lands in its folder's file, made if absent",
@@ -49,7 +51,8 @@ func TestTraceFileRouter(t *testing.T) {
 				end()
 				return nil
 			},
-			want: map[string][]string{"deploy/Deploys-on-tag": {"step", "scenario"}, ".": nil},
+			want:       map[string][]string{"deploy/Deploys-on-tag": {"step", "scenario"}},
+			wantAbsent: []string{tracesFile},
 		},
 		{
 			name: "a span of no opened trace lands in the run's file",
@@ -99,26 +102,77 @@ func TestTraceFileRouter(t *testing.T) {
 			want: map[string][]string{"s1": {"a step", "a"}, "s2": {"b step", "b"}, ".": nil},
 		},
 		{
-			name: "a folder that cannot be made fails the open",
+			name: "nothing written leaves no file",
 			act: func(t *testing.T, _ trace.Tracer, router *TraceFileRouter, root string) error {
-				require.NoError(t, os.WriteFile(filepath.Join(root, "blocked"), []byte("a file"), 0o600))
-				return router.Open(scenarioTraceID, filepath.Join(root, "blocked", "s1"))
+				require.NoError(t, router.Open("", root))
+				require.NoError(t, router.Open(scenarioTraceID, filepath.Join(root, "s1")))
+				require.NoError(t, router.Close(scenarioTraceID))
+				return router.close()
 			},
-			wantErr: syscall.ENOTDIR, wantMsg: "telemetry",
+			wantAbsent: []string{tracesFile, logsFile, filepath.Join("s1", tracesFile), filepath.Join("s1", logsFile)},
 		},
 		{
-			name: "a traces.jsonl that cannot be opened fails the open",
-			act: func(t *testing.T, _ trace.Tracer, router *TraceFileRouter, root string) error {
-				require.NoError(t, os.MkdirAll(filepath.Join(root, "s1", tracesFile), 0o755))
-				return router.Open(scenarioTraceID, filepath.Join(root, "s1"))
+			name: "a file appears with its first line",
+			act: func(t *testing.T, tracer trace.Tracer, router *TraceFileRouter, root string) error {
+				require.NoError(t, router.Open("", root))
+				_, end, _ := openScenario(t, tracer, router, root, "scenario", "s1")
+				end()
+				return nil
 			},
-			wantErr: syscall.EISDIR, wantMsg: "telemetry",
+			want:       map[string][]string{"s1": {"scenario"}},
+			wantAbsent: []string{tracesFile, logsFile, filepath.Join("s1", logsFile)},
+		},
+		{
+			name: "spans held before the run are written at Open",
+			act: func(t *testing.T, tracer trace.Tracer, router *TraceFileRouter, root string) error {
+				endSpan(t, tracer, "plugin start")
+				return router.Open("", root)
+			},
+			want: map[string][]string{".": {"plugin start"}},
+		},
+		{
+			name: "a file that cannot be created fails the run",
+			act: func(t *testing.T, tracer trace.Tracer, router *TraceFileRouter, root string) error {
+				require.NoError(t, os.WriteFile(filepath.Join(root, "blocked"), []byte("a file"), 0o600))
+				require.NoError(t, router.Open("", root))
+				_, end, traceID := openScenario(t, tracer, router, root, "scenario", "blocked")
+				end()
+				err := router.Close(traceID)
+				require.NoError(t, router.Close(traceID))
+				return err
+			},
+			wantErr: syscall.ENOTDIR, wantMsg: "telemetry: ",
+		},
+		{
+			name: "a trace opened twice writes to its latest folder",
+			act: func(t *testing.T, tracer trace.Tracer, router *TraceFileRouter, root string) error {
+				child, end, traceID := openScenario(t, tracer, router, root, "scenario", "s1")
+				child("first")
+				require.NoError(t, router.Open(traceID, filepath.Join(root, "s2")))
+				child("second")
+				end()
+				return nil
+			},
+			want: map[string][]string{"s1": {"first"}, "s2": {"second", "scenario"}},
+		},
+		{
+			name: "after Close a trace's lines go to the run's",
+			act: func(t *testing.T, tracer trace.Tracer, router *TraceFileRouter, root string) error {
+				require.NoError(t, router.Open("", root))
+				child, end, traceID := openScenario(t, tracer, router, root, "scenario", "s1")
+				child("step")
+				require.NoError(t, router.Close(traceID))
+				end()
+				return nil
+			},
+			want: map[string][]string{"s1": {"step"}, ".": {"scenario"}},
 		},
 		{
 			name: "a span that cannot be written fails the next close, not its write",
 			act: func(t *testing.T, _ trace.Tracer, router *TraceFileRouter, root string) error {
 				require.NoError(t, router.Open("", root))
 				require.NoError(t, router.Open(scenarioTraceID, filepath.Join(root, "s1")))
+				router.write(otherTraceID, []byte("{}\n"))
 				require.NoError(t, router.files[""].Close())
 				router.write(otherTraceID, []byte("{}\n"))
 				return router.Close(scenarioTraceID)
@@ -129,6 +183,7 @@ func TestTraceFileRouter(t *testing.T) {
 			name: "a log line that cannot be written fails the next open, not its write",
 			act: func(t *testing.T, _ trace.Tracer, router *TraceFileRouter, root string) error {
 				require.NoError(t, router.Open("", root))
+				router.writeLog(otherTraceID, []byte("{}\n"))
 				require.NoError(t, router.logs[""].Close())
 				router.writeLog(otherTraceID, []byte("{}\n"))
 				return router.Open(scenarioTraceID, filepath.Join(root, "s1"))
@@ -140,6 +195,7 @@ func TestTraceFileRouter(t *testing.T) {
 			act: func(t *testing.T, _ trace.Tracer, router *TraceFileRouter, root string) error {
 				require.NoError(t, router.Open("", root))
 				require.NoError(t, router.Open(scenarioTraceID, filepath.Join(root, "s1")))
+				router.writeLog(scenarioTraceID, []byte("{}\n"))
 				require.NoError(t, router.logs[scenarioTraceID].Close())
 				router.writeLog(scenarioTraceID, []byte("{}\n"))
 				router.logs[scenarioTraceID] = nil
@@ -151,8 +207,8 @@ func TestTraceFileRouter(t *testing.T) {
 			name: "a write failure not yet reported fails the stop",
 			act: func(t *testing.T, _ trace.Tracer, router *TraceFileRouter, root string) error {
 				require.NoError(t, router.Open("", root))
-				logs := router.logs[""]
-				require.NoError(t, logs.Close())
+				router.writeLog(otherTraceID, []byte("{}\n"))
+				require.NoError(t, router.logs[""].Close())
 				router.writeLog(otherTraceID, []byte("{}\n"))
 				router.logs[""] = nil
 				return router.close()
@@ -163,6 +219,7 @@ func TestTraceFileRouter(t *testing.T) {
 			name: "a file that cannot be closed fails the close",
 			act: func(t *testing.T, _ trace.Tracer, router *TraceFileRouter, root string) error {
 				require.NoError(t, router.Open(scenarioTraceID, filepath.Join(root, "s1")))
+				router.write(scenarioTraceID, []byte("{}\n"))
 				require.NoError(t, router.files[scenarioTraceID].Close())
 				return router.Close(scenarioTraceID)
 			},
@@ -188,6 +245,9 @@ func TestTraceFileRouter(t *testing.T) {
 			require.NoError(t, err)
 			for dir, want := range tt.want {
 				assert.Equal(t, want, namesIn(t, filepath.Join(root, dir)), dir)
+			}
+			for _, path := range tt.wantAbsent {
+				assert.NoFileExists(t, filepath.Join(root, path))
 			}
 		})
 	}

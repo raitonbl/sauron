@@ -129,12 +129,12 @@ func TestCatalogCheck(t *testing.T) {
 		{name: "a start on the merge request on GitLab's own CI", cfg: gitCI, text: "the workflow is started on the merge request"},
 		{name: "a start on the merge request with no repository named", text: "the workflow is started on the merge request"},
 		{name: "a start on the merge request on GitHub's own CI", cfg: githubCI, text: "the workflow is started on the merge request", wantErr: ErrNoMergeRequestStart},
-		{name: "a Git-only sentence inside another text", cfg: argo, text: "then a workflow should be triggered twice"},
+		{name: "a Git-only sentence inside another text", cfg: argo, text: "then a workflow should be triggered twice", wantErr: ErrUndefinedStep},
 		{name: "a built-in value its type refuses", cfg: gitCI, text: "the workflow status should be DONE", wantErr: service.ErrUnknownStatus, wantMsg: `{status} "DONE": service: unknown status: "DONE"`},
 		{name: "a regular expression that does not compile", cfg: gitCI, text: `job "build" log should match "(unclosed"`, wantMsg: `{regexp} "(unclosed": error parsing regexp`},
 		{name: "a custom value its type refuses", cfg: gitCI, text: "scale to 6", wantMsg: `{replicas} "6": greater than 5`},
 		{name: "a dynamic value is known only when the step runs", cfg: gitCI, text: "scale to {{ .Values.n }}"},
-		{name: "a step no sentence matches", cfg: gitCI, text: "anything"},
+		{name: "a step no sentence matches", cfg: gitCI, text: "anything", wantErr: ErrUndefinedStep},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

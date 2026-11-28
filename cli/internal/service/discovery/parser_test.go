@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	messages "github.com/cucumber/messages/go/v34"
+	"github.com/oklog/ulid/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
@@ -258,4 +260,123 @@ func TestParserKeepsStepKeywords(t *testing.T) {
 			assert.Equal(t, tt.wantKeywords, keywords)
 		})
 	}
+}
+
+func TestFeatureParser(t *testing.T) {
+	parse := func(t *testing.T, content string) (service.Feature, string, error) {
+		t.Helper()
+		path := filepath.Join(writeFiles(t, map[string]string{"a.feature": content}), "a.feature")
+		got, err := newFeatureParser(noop.NewTracerProvider().Tracer("")).Parse(t.Context(), service.Source{Path: path})
+		return got, path, err
+	}
+	stepLines := func(f service.Feature, p *messages.Pickle) []int64 {
+		var lines []int64
+		for _, s := range p.Steps {
+			lines = append(lines, f.LineOf(s))
+		}
+		return lines
+	}
+	ids := func(f service.Feature) []string {
+		got := []string{f.ID}
+		for _, p := range f.Pickles {
+			got = append(got, p.Id)
+		}
+		return got
+	}
+
+	t.Run("feature data", func(t *testing.T) {
+		// Arrange
+		content := "Feature: Deploy\n  Rolls out\n  on tag\n\n  Background:\n    Given a\n\n  Scenario: S\n    When b\n    And c\n"
+
+		// Act
+		got, _, err := parse(t, content)
+
+		// Assert
+		require.NoError(t, err)
+		assert.Equal(t, "Deploy", got.Name)
+		assert.Equal(t, "Rolls out\non tag", got.Description)
+		require.Len(t, got.Pickles, 1)
+		for _, id := range ids(got) {
+			_, err := ulid.ParseStrict(id)
+			assert.NoError(t, err, id)
+		}
+		assert.Equal(t, []int64{6, 9, 10}, stepLines(got, got.Pickles[0]))
+		var keywords []string
+		for _, s := range got.Pickles[0].Steps {
+			keywords = append(keywords, got.KeywordOf(s))
+		}
+		assert.Equal(t, []string{"Given", "When", "And"}, keywords)
+	})
+
+	t.Run("an outline's rows share their step lines and have ids of their own", func(t *testing.T) {
+		// Arrange
+		content := "Feature: x\n  Scenario Outline: <v>\n    Given <v>\n    And then <v>\n" +
+			"    Examples:\n      | v |\n      | 1 |\n      | 2 |\n"
+
+		// Act
+		got, _, err := parse(t, content)
+
+		// Assert
+		require.NoError(t, err)
+		require.Len(t, got.Pickles, 2)
+		assert.NotEqual(t, got.Pickles[0].Id, got.Pickles[1].Id)
+		assert.Equal(t, []int64{3, 4}, stepLines(got, got.Pickles[0]))
+		assert.Equal(t, []int64{3, 4}, stepLines(got, got.Pickles[1]))
+	})
+
+	t.Run("ids differ across parses and across files", func(t *testing.T) {
+		// Arrange
+		dir := writeFiles(t, map[string]string{"a.feature": minimal, "b.feature": minimal})
+		parser := newFeatureParser(noop.NewTracerProvider().Tracer(""))
+		seen := map[string]bool{}
+
+		for _, name := range []string{"a.feature", "a.feature", "b.feature"} {
+			// Act
+			got, err := parser.Parse(t.Context(), service.Source{Path: filepath.Join(dir, name)})
+
+			// Assert
+			require.NoError(t, err)
+			for _, id := range ids(got) {
+				assert.False(t, seen[id], id)
+				seen[id] = true
+			}
+		}
+	})
+
+	t.Run("a syntax error names each line", func(t *testing.T) {
+		// Arrange
+		content := "Feature: x\n  Scenario: y\n    Given a\n    bad one\n    Given b\n    bad two\n"
+
+		// Act
+		_, path, err := parse(t, content)
+
+		// Assert
+		require.Error(t, err)
+		assert.True(t, strings.HasPrefix(err.Error(), "parser: "+path+": "), err.Error())
+		joined, ok := err.(interface{ Unwrap() []error })
+		require.True(t, ok)
+		var lines []int64
+		for _, e := range joined.Unwrap() {
+			var lineErr *service.LineError
+			require.ErrorAs(t, e, &lineErr)
+			lines = append(lines, lineErr.Line)
+		}
+		assert.Equal(t, []int64{4, 6}, lines)
+	})
+
+	t.Run("a group error wraps ErrGroup and names the scenario's line", func(t *testing.T) {
+		// Arrange
+		content := "Feature: x\n  Scenario: a\n    Given a\n  @sauron_group_a @sauron_group_b\n  Scenario: b\n    Given a\n"
+
+		// Act
+		got, _, err := parse(t, content)
+
+		// Assert
+		require.ErrorIs(t, err, service.ErrGroup)
+		var lineErr *service.LineError
+		require.ErrorAs(t, err, &lineErr)
+		assert.Equal(t, int64(5), lineErr.Line)
+		assert.NotEmpty(t, got.ID)
+		assert.Len(t, got.Pickles, 2)
+	})
 }

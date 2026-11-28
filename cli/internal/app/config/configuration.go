@@ -121,8 +121,14 @@ func (c Configuration) Concurrency() int {
 	return n
 }
 
-// Public holds no token and no plugin settings, which may hold some.
+// Public is PublicWithEmpty without its empty values.
 func (c Configuration) Public() map[string]any {
+	return prune(c.PublicWithEmpty())
+}
+
+// PublicWithEmpty holds no token and no plugin settings, which may hold some. It keeps every key, so a dynamic value
+// may name one that is not set.
+func (c Configuration) PublicWithEmpty() map[string]any {
 	engines := make(map[string]any, len(c.Engines))
 	for name, e := range c.Engines {
 		engines[name] = map[string]any{"kind": e.Kind, "url": e.URL, "namespace": e.Namespace, "refParameter": e.RefParameter, "$ref": e.Ref}
@@ -141,6 +147,27 @@ func (c Configuration) Public() map[string]any {
 		},
 		"registries": c.Registries.public(),
 	}
+}
+
+// prune drops, recursively, the keys whose value is an empty string, list or map, a map it empties included.
+func prune(m map[string]any) map[string]any {
+	for k, v := range m {
+		switch v := v.(type) {
+		case map[string]any:
+			if len(prune(v)) == 0 {
+				delete(m, k)
+			}
+		case string:
+			if v == "" {
+				delete(m, k)
+			}
+		case []string:
+			if len(v) == 0 {
+				delete(m, k)
+			}
+		}
+	}
+	return m
 }
 
 // validate leaves to the command that runs scenarios whether a repository or an engine is needed at all.

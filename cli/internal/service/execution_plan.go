@@ -1,6 +1,9 @@
 package service
 
 type ExecutionPlan struct {
+	// ID is the run's id; empty, the run makes a ULID.
+	ID   string
+	Name string
 	Path string
 	// ReportDir is where the run's report is written: absent, it is made; not empty, the run
 	// is refused. Empty writes no report.
@@ -12,11 +15,24 @@ type ExecutionPlan struct {
 	Drain <-chan struct{}
 }
 
+type PlannedFeature struct {
+	ID          string
+	Name        string
+	Description string
+	Source      Source
+}
+
 type PlannedScenario struct {
-	Scenario Scenario
-	Group    string
+	// Scenario's Id is the scenario's ULID.
+	Scenario  Scenario
+	FeatureID string
+	Group     string
 	// Keywords are its steps' keywords as written, in order.
 	Keywords []string
+	// Lines are its steps' lines, in order.
+	Lines []int64
+	// Directory is its folder in the report, relative to the report directory, '/' separated.
+	Directory string
 }
 
 // StepText is the step at index with its keyword as written, "" when it has no such step.

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"testing"
 
 	messages "github.com/cucumber/messages/go/v34"
@@ -69,4 +70,36 @@ func TestFeatureGroupOf(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestSourceRelativePath(t *testing.T) {
+	tests := []struct {
+		name   string
+		source Source
+		want   string
+	}{
+		{name: "in a collection", source: Source{Path: "/a/smoke/x.feature", Collection: "smoke"}, want: "smoke/x.feature"},
+		{name: "given directly", source: Source{Path: "/a/smoke/x.feature"}, want: "x.feature"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got := tt.source.RelativePath()
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestLineError(t *testing.T) {
+	// Arrange
+	cause := errors.New("bad line")
+
+	// Act
+	err := error(&LineError{Line: 3, Err: cause})
+
+	// Assert
+	assert.Equal(t, "bad line", err.Error())
+	assert.ErrorIs(t, err, cause)
 }

@@ -257,15 +257,15 @@ func TestSuiteRunnerRunCancelledBeforeStart(t *testing.T) {
 	hooks.AssertNotCalled(t, "AfterScenario", mock.Anything, mock.Anything, mock.Anything)
 	require.Len(t, results, 2)
 	for _, got := range results {
-		assert.Equal(t, service.OutcomeSkipped, got.Outcome, got.Scenario.Name)
+		assert.Equal(t, service.OutcomeCancelled, got.Outcome, got.Scenario.Name)
 		assert.ErrorIs(t, got.Err, errSkipped)
 		assert.ErrorIs(t, got.Err, context.Canceled)
 	}
 }
 
 // TestSuiteRunnerRunCancelledWhileRunning covers a run cancelled during its first scenario: that
-// scenario still runs its AfterScenario hooks on a ctx that is not cancelled, and the
-// scenarios that had not started are skipped.
+// scenario still runs its AfterScenario hooks on a ctx that is not cancelled, and it and the
+// scenarios that had not started are cancelled.
 func TestSuiteRunnerRunCancelledWhileRunning(t *testing.T) {
 	// Arrange
 	feature := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n")
@@ -290,8 +290,8 @@ func TestSuiteRunnerRunCancelledWhileRunning(t *testing.T) {
 	hooks.AssertExpectations(t)
 	hooks.AssertNotCalled(t, "BeforeScenario", mock.Anything, "two")
 	require.Len(t, results, 2)
-	assert.Equal(t, service.OutcomeErrored, results[0].Outcome)
-	assert.Equal(t, service.OutcomeSkipped, results[1].Outcome)
+	assert.Equal(t, service.OutcomeCancelled, results[0].Outcome)
+	assert.Equal(t, service.OutcomeCancelled, results[1].Outcome)
 }
 
 // TestSuiteRunnerRunSuite runs suites of several feature files, as the execution service builds them.

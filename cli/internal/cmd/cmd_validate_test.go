@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,7 +9,6 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/service"
 	"github.com/delfimarime/sauron/cli/internal/usecase"
 	usecasemock "github.com/delfimarime/sauron/cli/internal/usecase/mock"
 )
@@ -18,14 +16,16 @@ import (
 // TestNewValidateCmd drives the command from its flags to its output, through the real
 // graph on the operating system's filesystem.
 func TestNewValidateCmd(t *testing.T) {
-	w := newWorkspace(t)
+	w := newValidWorkspace(t)
 	tests := []struct {
 		name    string
 		args    []string
 		want    string
+		wantErr error
 		wantMsg string
 	}{
-		{name: "reports a valid collection", args: []string{"--config", w.cfg, "--set", "log.level=error", w.collection}, want: "ok       " + filepath.Join(w.collection, "deploy.feature") + " (1 scenarios)"},
+		{name: "reports a valid collection", args: []string{"--config", w.cfg, "--set", "log.level=error", w.collection}, want: "ok       smoke/deploy.feature (1 scenarios)"},
+		{name: "reports a step no sentence matches", args: []string{"--config", w.cfg, "--set", "log.level=error", w.undefined}, want: "invalid  undefined.feature:\n         line 3: UNDEFINED-STEP no sentence matches \"the moon is full\"\n", wantErr: errInvalidFeatures},
 		{name: "needs a path", wantMsg: "accepts 1 arg(s), received 0"},
 		{name: "takes one path", args: []string{w.collection, w.collection}, wantMsg: "accepts 1 arg(s), received 2"},
 		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", w.collection}, wantMsg: "unknown flag: --parameter"},
@@ -41,20 +41,40 @@ func TestNewValidateCmd(t *testing.T) {
 			out, err := execute(t, c, tt.args...)
 
 			// Assert
-			if tt.wantMsg != "" {
+			switch {
+			case tt.wantMsg != "":
 				assert.ErrorContains(t, err, tt.wantMsg)
 				return
+			case tt.wantErr != nil:
+				assert.ErrorIs(t, err, tt.wantErr)
+			default:
+				assert.NoError(t, err)
 			}
-			assert.NoError(t, err)
 			assert.Contains(t, out, tt.want)
 		})
 	}
 }
 
+type validWorkspace struct {
+	workspace
+	// undefined is a feature file, beside the collection, whose step no sentence matches.
+	undefined string
+}
+
+// newValidWorkspace is newWorkspace whose collection's step is a sentence validate takes.
+func newValidWorkspace(t *testing.T) validWorkspace {
+	t.Helper()
+	w := validWorkspace{workspace: newWorkspace(t)}
+	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    When the workflow is started on the branch\n"), 0o600))
+	w.undefined = filepath.Join(filepath.Dir(w.collection), "undefined.feature")
+	require.NoError(t, os.WriteFile(w.undefined, []byte("Feature: x\n  Scenario: y\n    Given the moon is full\n"), 0o600))
+	return w
+}
+
 // TestNewValidateCmdConfiguration checks validate declares no requirement, so a
 // repository with no token is fine, and a bad configuration is one error line.
 func TestNewValidateCmdConfiguration(t *testing.T) {
-	w := newWorkspace(t)
+	w := newValidWorkspace(t)
 	noToken := newTokenlessConfig(t)
 	t.Run("no repository token", func(t *testing.T) {
 		// Arrange
@@ -65,7 +85,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 
 		// Assert
 		require.NoError(t, err)
-		assert.Contains(t, out, "ok       "+filepath.Join(w.collection, "deploy.feature"))
+		assert.Contains(t, out, "ok       smoke/deploy.feature")
 	})
 	t.Run("a bad override", func(t *testing.T) {
 		// Arrange
@@ -121,8 +141,7 @@ func TestNewValidateCmdEngine(t *testing.T) {
 }
 
 func TestValidateWith(t *testing.T) {
-	src := service.Source{Path: "collections/smoke/a.feature"}
-	valid := &usecase.ValidateResult{Features: []usecase.ValidateFeatureReport{{Source: src, Scenarios: 2}}}
+	valid := &usecase.ValidateResult{State: usecase.ValidationOK, Feature: []usecase.ValidateFeature{{Path: "smoke/a.feature", NumberOfScenarios: 2}}}
 	tests := []struct {
 		name     string
 		result   *usecase.ValidateResult
@@ -135,22 +154,25 @@ func TestValidateWith(t *testing.T) {
 		{
 			name:   "every feature file valid",
 			result: valid,
-			want:   []string{"ok       collections/smoke/a.feature (2 scenarios)\n"},
+			want:   []string{"ok       smoke/a.feature (2 scenarios)\n"},
 		},
 		{
 			name: "an invalid feature file makes the command invalid",
-			result: &usecase.ValidateResult{Features: []usecase.ValidateFeatureReport{
-				{Source: src, Err: errors.New("parser errors")},
+			result: &usecase.ValidateResult{State: usecase.ValidationInvalid, Feature: []usecase.ValidateFeature{
+				{Path: "smoke/a.feature", Problem: []usecase.ValidateProblem{{Type: usecase.ProblemSyntax, Line: 3, Reason: "parser errors"}}},
 			}},
-			want:    []string{"invalid  collections/smoke/a.feature: parser errors\n"},
+			want:    []string{"invalid  smoke/a.feature:\n         line 3: SYNTAX parser errors\n"},
 			wantErr: errInvalidFeatures,
 		},
 		{
-			name: "each line of a joined error is indented under its feature",
-			result: &usecase.ValidateResult{Features: []usecase.ValidateFeatureReport{
-				{Source: src, Err: errors.Join(errors.New("first"), errors.New("second"))},
+			name: "each problem is one indented line under its feature",
+			result: &usecase.ValidateResult{State: usecase.ValidationInvalid, Feature: []usecase.ValidateFeature{
+				{Path: "smoke/a.feature", NumberOfScenarios: 1, Problem: []usecase.ValidateProblem{
+					{Type: usecase.ProblemGroup, Line: 4, Reason: "first"},
+					{Type: usecase.ProblemUndefinedStep, Line: 5, Reason: `no sentence matches "x"`},
+				}},
 			}},
-			want:    []string{"invalid  collections/smoke/a.feature: first\n         second\n"},
+			want:    []string{"invalid  smoke/a.feature:\n         line 4: GROUP first\n         line 5: UNDEFINED-STEP no sentence matches \"x\"\n"},
 			wantErr: errInvalidFeatures,
 		},
 		{name: "use case error", err: errBoom, wantErr: errBoom},

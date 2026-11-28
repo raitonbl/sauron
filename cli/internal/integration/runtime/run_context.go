@@ -28,7 +28,7 @@ type Engine struct {
 func NewRunContext(cfg config.Configuration) RunContext {
 	rc := RunContext{
 		Parameters:    cfg.Parameters,
-		Configuration: cfg.Public(),
+		Configuration: cfg.PublicWithEmpty(),
 		Repository:    Repository{Kind: cfg.Repository.Kind, URL: cfg.Repository.URL},
 		Engine:        Engine{Name: cfg.EngineName},
 	}

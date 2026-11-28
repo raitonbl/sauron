@@ -9,6 +9,7 @@ import (
 	"github.com/cucumber/godog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
@@ -116,6 +117,35 @@ func assertScenarioSpans(t *testing.T, exported exportedSpans, monitor *endedAtF
 	assert.Equal(t, []string{traceID.String()}, started, "scenario %s: ScenarioStarted carries its trace id", scenario)
 }
 
+// runSpannedSuite runs feature on godog, under ctx, through the tracker's decorators around
+// withScenarioSpansDecorator, telling monitor of its events.
+func runSpannedSuite(t *testing.T, ctx context.Context, tracer trace.Tracer, feature string, monitor service.Monitor) {
+	t.Helper()
+	in := newGodogSuiteInput(suiteOf(t, newFeature(t, "f.feature", feature)))
+	tracker := &scenarioEventTracker{monitor: monitor, sources: in.sources, run: t.Context()}
+	initializer := decorateInitializer(spanSteps(tracer),
+		tracker.withFinishedEventDecorator,
+		withScenarioSpansDecorator(tracer),
+		tracker.withStartAndStepEventsDecorator)
+	dir := t.TempDir()
+	suite := godog.TestSuite{
+		Name: "sauron",
+		ScenarioInitializer: func(sc *godog.ScenarioContext) {
+			initializer(func(string) (string, error) { return dir, nil }, func(*godog.Scenario, service.ScenarioFacts) {}, sc)
+		},
+		Options: &godog.Options{
+			DefaultContext:  ctx,
+			Strict:          true,
+			Format:          "progress",
+			Output:          io.Discard,
+			FeatureContents: in.features,
+			Concurrency:     1,
+			FS:              emptyFS{},
+		},
+	}
+	suite.Run()
+}
+
 // TestWithScenarioSpansDecorator runs features on godog, through the tracker's decorators
 // around withScenarioSpansDecorator, under a run's span, and checks the spans exported and
 // the events sent.
@@ -155,32 +185,10 @@ func TestWithScenarioSpansDecorator(t *testing.T) {
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
 			tracer := provider.Tracer("test")
 			monitor := &endedAtFinish{exporter: exporter, ended: map[string]map[trace.SpanID]bool{}}
-			in := newGodogSuiteInput(suiteOf(t, newFeature(t, "f.feature", tt.feature)))
-			tracker := &scenarioEventTracker{monitor: monitor, sources: in.sources}
-			initializer := decorateInitializer(spanSteps(tracer),
-				tracker.withFinishedEventDecorator,
-				withScenarioSpansDecorator(tracer),
-				tracker.withStartAndStepEventsDecorator)
-			dir := t.TempDir()
 			ctx, runSpan := tracer.Start(t.Context(), "run")
-			suite := godog.TestSuite{
-				Name: "sauron",
-				ScenarioInitializer: func(sc *godog.ScenarioContext) {
-					initializer(func(string) (string, error) { return dir, nil }, func(*godog.Scenario, service.ScenarioFacts) {}, sc)
-				},
-				Options: &godog.Options{
-					DefaultContext:  ctx,
-					Strict:          true,
-					Format:          "progress",
-					Output:          io.Discard,
-					FeatureContents: in.features,
-					Concurrency:     1,
-					FS:              emptyFS{},
-				},
-			}
 
 			// Act
-			suite.Run()
+			runSpannedSuite(t, ctx, tracer, tt.feature, monitor)
 			runSpan.End()
 
 			// Assert
@@ -201,4 +209,61 @@ func TestWithScenarioSpansDecorator(t *testing.T) {
 			assert.ErrorContains(t, results[0].Err, tt.wantMsg)
 		})
 	}
+}
+
+// TestStepSpanIndexAndID checks each step span's index attribute and that StepStarted carries
+// the step span's id, "" with a tracer that records none.
+func TestStepSpanIndexAndID(t *testing.T) {
+	const feature = "Feature: f\n  Scenario: a\n    Given step a1\n    When step a2\n    Then step a3\n"
+	tests := []struct {
+		name string
+		// recorded says whether the tracer records spans.
+		recorded bool
+	}{
+		{name: "a recording tracer: the step span's id and index", recorded: true},
+		{name: "a no-op tracer: no span id", recorded: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			exporter := tracetest.NewInMemoryExporter()
+			tracer := noopTracer
+			if tt.recorded {
+				tracer = sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter)).Tracer("test")
+			}
+			monitor, events := recordEvents()
+
+			// Act
+			runSpannedSuite(t, t.Context(), tracer, feature, monitor)
+
+			// Assert
+			stepSpans := map[string]tracetest.SpanStub{}
+			for _, s := range exporter.GetSpans() {
+				stepSpans[s.Name] = s
+			}
+			spanIDs := stepSpanIDsOf(events())
+			require.Len(t, spanIDs, 3)
+			for i, name := range []string{"step step a1", "step step a2", "step step a3"} {
+				span, ok := stepSpans[name]
+				require.Equal(t, tt.recorded, ok, "step %d has a span only when recorded", i)
+				wantID := ""
+				if ok {
+					wantID = span.SpanContext.SpanID().String()
+					assert.Contains(t, span.Attributes, attribute.Int(service.StepIndexAttribute, i), "step %d: its index", i)
+				}
+				assert.Equal(t, wantID, spanIDs[i], "step %d: StepStarted carries its span's id", i)
+			}
+		})
+	}
+}
+
+// stepSpanIDsOf keeps the span ids of events' StepStarted, in the order sent.
+func stepSpanIDsOf(events []service.Event) []string {
+	var ids []string
+	for _, e := range events {
+		if started, ok := e.(service.StepStarted); ok {
+			ids = append(ids, started.SpanID)
+		}
+	}
+	return ids
 }

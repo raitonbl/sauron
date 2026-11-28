@@ -9,9 +9,17 @@ type Event interface {
 	event()
 }
 
+// StepIndexAttribute is the step span's attribute holding the step's 0-based index.
+const StepIndexAttribute = "sauron.step.index"
+
+// RunStarted's Path is the plan's path made absolute; Features and Scenarios are in the order
+// written.
 type RunStarted struct {
 	RunID     string
+	Name      string
+	Path      string
 	At        time.Time
+	Features  []PlannedFeature
 	Scenarios []PlannedScenario
 }
 
@@ -31,9 +39,11 @@ type ScenarioStarted struct {
 
 // StepStarted and StepFinished come for every step after the scenario started, those skipped
 // after a failure included. Index is 0-based.
+// SpanID is the step span's hex id, "" without a span.
 type StepStarted struct {
 	Scenario Scenario
 	Index    int
+	SpanID   string
 	At       time.Time
 }
 
@@ -82,6 +92,11 @@ type RunDraining struct {
 	At time.Time
 }
 
+// RunCancelling comes once, when the run's ctx is cancelled before the run finished.
+type RunCancelling struct {
+	At time.Time
+}
+
 type RunFinished struct {
 	Err error
 	At  time.Time
@@ -95,6 +110,7 @@ func (StepFinished) event()         {}
 func (ScenarioFactsChanged) event() {}
 func (ScenarioFinished) event()     {}
 func (RunDraining) event()          {}
+func (RunCancelling) event()        {}
 func (RunFinished) event()          {}
 
 // Monitor is told of a run's events. The execution service delivers one event at a time,

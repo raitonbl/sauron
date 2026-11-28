@@ -12,12 +12,10 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/fx"
-	"go.uber.org/fx/fxtest"
 	"go.uber.org/zap"
 
 	"github.com/delfimarime/sauron/cli/internal/app/config"
 	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
-	"github.com/delfimarime/sauron/cli/internal/service"
 	"github.com/delfimarime/sauron/cli/internal/service/discovery"
 	"github.com/delfimarime/sauron/cli/internal/service/execution"
 )
@@ -51,14 +49,6 @@ func writeFiles(t *testing.T, files map[string]string) string {
 		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	}
 	return dir
-}
-
-// newParser is the discovery package's parser, built by its own options.
-func newParser(t *testing.T) service.FeatureParser {
-	t.Helper()
-	var parser service.FeatureParser
-	fxtest.New(t, baseGraph(config.Configuration{}), discovery.NewFxOptions(), fx.Populate(&parser))
-	return parser
 }
 
 // runServices and validateServices are the service layer the commands wire beside each use case.

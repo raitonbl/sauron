@@ -318,16 +318,17 @@ func splitByFeature(results []service.ScenarioResult, name string) (named, other
 // skippedAs is the result of a scenario skipped before it started: its reason, and an error
 // that is each of errs and reads msg.
 type skippedAs struct {
-	reason service.OutcomeReason
-	errs   []error
-	msg    string
+	outcome service.Outcome
+	reason  service.OutcomeReason
+	errs    []error
+	msg     string
 }
 
 func (want skippedAs) assert(t *testing.T, results []service.ScenarioResult) {
 	t.Helper()
 	for _, result := range results {
 		name := result.Scenario.Name
-		assert.Equal(t, service.OutcomeSkipped, result.Outcome, name)
+		assert.Equal(t, want.outcome, result.Outcome, name)
 		assert.Equal(t, want.reason, result.Reason, name)
 		assert.Zero(t, result.Duration, name)
 		assert.Zero(t, result.Step, name)
@@ -350,9 +351,9 @@ func TestSuiteAdmissionEndsBeforeASuiteIsAdmitted(t *testing.T) {
 		drainIt         = func(e ends) { e.drain(); time.Sleep(time.Second) }
 		cancelIt        = func(e ends) { e.cancel() }
 		drainThenCancel = func(e ends) { drainIt(e); e.cancel(); time.Sleep(time.Second) }
-		drained         = skippedAs{reason: service.OutcomeReasonDrained, errs: []error{errDrained}, msg: "executor: run drained"}
+		drained         = skippedAs{outcome: service.OutcomeSkipped, reason: service.OutcomeReasonDrained, errs: []error{errDrained}, msg: "executor: run drained"}
 		cancelled       = skippedAs{
-			reason: service.OutcomeReasonCancelled, errs: []error{errSkipped, context.Canceled}, msg: "executor: run cancelled: context canceled",
+			outcome: service.OutcomeCancelled, errs: []error{errSkipped, context.Canceled}, msg: "executor: run cancelled: context canceled",
 		}
 	)
 	tests := []struct {
@@ -375,7 +376,7 @@ func TestSuiteAdmissionEndsBeforeASuiteIsAdmitted(t *testing.T) {
 			admitted: "g",
 			end:      drainIt,
 			wantEvents: map[string][]string{
-				"h.feature:h": {"waiting h", "finished h skipped drained"},
+				"h.feature:h": {"waiting h", "finished h SKIPPED DRAINED"},
 			},
 			wantSkipped:  drained,
 			wantDraining: 1,
@@ -387,7 +388,7 @@ func TestSuiteAdmissionEndsBeforeASuiteIsAdmitted(t *testing.T) {
 			admitted: "g",
 			end:      cancelIt,
 			wantEvents: map[string][]string{
-				"h.feature:h": {"waiting h", "finished h skipped cancelled"},
+				"h.feature:h": {"waiting h", "finished h CANCELLED"},
 			},
 			wantSkipped: cancelled,
 		},
@@ -398,7 +399,7 @@ func TestSuiteAdmissionEndsBeforeASuiteIsAdmitted(t *testing.T) {
 			admitted: "g",
 			end:      drainThenCancel,
 			wantEvents: map[string][]string{
-				"h.feature:h": {"waiting h", "finished h skipped drained"},
+				"h.feature:h": {"waiting h", "finished h SKIPPED DRAINED"},
 			},
 			wantSkipped:  drained,
 			wantDraining: 1,
@@ -410,8 +411,8 @@ func TestSuiteAdmissionEndsBeforeASuiteIsAdmitted(t *testing.T) {
 			admitted: "g",
 			end:      drainIt,
 			wantEvents: map[string][]string{
-				"h.feature:h": {"waiting h", "finished h skipped drained"},
-				"i.feature:i": {"waiting i", "finished i skipped drained"},
+				"h.feature:h": {"waiting h", "finished h SKIPPED DRAINED"},
+				"i.feature:i": {"waiting i", "finished i SKIPPED DRAINED"},
 			},
 			wantSkipped:  drained,
 			wantDraining: 1,
@@ -423,8 +424,8 @@ func TestSuiteAdmissionEndsBeforeASuiteIsAdmitted(t *testing.T) {
 			admitted: "g",
 			end:      drainIt,
 			wantEvents: map[string][]string{
-				"h.feature:y":     {"waiting y", "finished y skipped drained"},
-				"h.feature:empty": {"waiting empty", "finished empty skipped drained"},
+				"h.feature:y":     {"waiting y", "finished y SKIPPED DRAINED"},
+				"h.feature:empty": {"waiting empty", "finished empty SKIPPED DRAINED"},
 			},
 			wantSkipped:  drained,
 			wantDraining: 1,
@@ -435,8 +436,8 @@ func TestSuiteAdmissionEndsBeforeASuiteIsAdmitted(t *testing.T) {
 			files: admissionFiles("g", "h"),
 			end:   cancelIt,
 			wantEvents: map[string][]string{
-				"g.feature:g": {"finished g skipped cancelled"},
-				"h.feature:h": {"finished h skipped cancelled"},
+				"g.feature:g": {"finished g CANCELLED"},
+				"h.feature:h": {"finished h CANCELLED"},
 			},
 			wantSkipped: cancelled,
 		},
@@ -446,8 +447,8 @@ func TestSuiteAdmissionEndsBeforeASuiteIsAdmitted(t *testing.T) {
 			files: admissionFiles("g", "h"),
 			end:   drainIt,
 			wantEvents: map[string][]string{
-				"g.feature:g": {"finished g skipped drained"},
-				"h.feature:h": {"finished h skipped drained"},
+				"g.feature:g": {"finished g SKIPPED DRAINED"},
+				"h.feature:h": {"finished h SKIPPED DRAINED"},
 			},
 			wantSkipped:  drained,
 			wantDraining: 1,

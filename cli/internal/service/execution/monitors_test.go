@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	messages "github.com/cucumber/messages/go/v34"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -182,6 +183,18 @@ func TestWithSecretMaskingDecorator(t *testing.T) {
 			event: service.ScenarioStarted{Scenario: scenario, TraceID: "t"},
 		},
 		{
+			name:  "the cancel passes unchanged",
+			event: service.RunCancelling{At: time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)},
+		},
+		{
+			name: "the run's start passes unchanged",
+			event: service.RunStarted{
+				RunID: "01JDZ8K3V7Q2M4N6P8R0S2T4V6", Name: "Release check", Path: "/c/smoke",
+				Features:  []service.PlannedFeature{{ID: "01JDZ8K3V7Q2M4N6P8R0S2T4V7", Name: "Smoke", Source: scenario.Source}},
+				Scenarios: []service.PlannedScenario{{Scenario: scenario, FeatureID: "01JDZ8K3V7Q2M4N6P8R0S2T4V7", Lines: []int64{3}, Directory: "a/s"}},
+			},
+		},
+		{
 			name: "the engine's facts pass unchanged",
 			event: service.ScenarioFactsChanged{Scenario: scenario, Facts: service.ScenarioFacts{
 				Branch: "sauron/a", Commit: "9fceb02", MergeRequestID: 42, MergeRequestURL: "https://gitlab.local/group/x/-/merge_requests/42",
@@ -273,7 +286,7 @@ func TestScenarioResultCollector(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			collector := newScenarioResultCollector(plannedOf(tt.features))
+			collector := newScenarioResultCollector(plannedScenariosOf(tt.features))
 
 			// Act
 			for _, e := range tt.events {
@@ -288,11 +301,46 @@ func TestScenarioResultCollector(t *testing.T) {
 	}
 }
 
+// TestScenarioResultCollectorPlannedIDs checks that a result carries the planned scenario's id,
+// not the id of the pickle godog parsed again.
+func TestScenarioResultCollectorPlannedIDs(t *testing.T) {
+	feature := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n")
+	planned := service.Scenario{Source: feature.Source, Pickle: feature.Pickles[0]}
+	reparsed := func(location *messages.Location) service.Scenario {
+		pickle := *feature.Pickles[0]
+		pickle.Id = "1"
+		pickle.Location = location
+		return service.Scenario{Source: feature.Source, Pickle: &pickle}
+	}
+	tests := []struct {
+		name     string
+		finished service.Scenario
+		wantID   string
+	}{
+		{name: "a re-parsed scenario gets the planned id", finished: reparsed(feature.Pickles[0].Location), wantID: planned.Id},
+		{name: "a scenario that is not planned keeps its own id", finished: reparsed(&messages.Location{Line: 99}), wantID: "1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			collector := newScenarioResultCollector([]service.PlannedScenario{{Scenario: planned}})
+
+			// Act
+			collector.Notify(service.ScenarioFinished{Result: service.ScenarioResult{Scenario: tt.finished, Outcome: service.OutcomePassed}})
+
+			// Assert
+			got := collector.result()
+			require.Len(t, got.Results, 1)
+			assert.Equal(t, tt.wantID, got.Results[0].Scenario.Id)
+		})
+	}
+}
+
 func TestScenarioResultCollectorPlanned(t *testing.T) {
 	// Arrange
-	deploy := reportFeature(t, "deploy.feature", reportDeployFeature)
-	smoke := reportFeature(t, "smoke.feature", reportSmokeFeature)
-	collector := newScenarioResultCollector(plannedOf([]service.Feature{deploy, smoke}))
+	deploy := godogFeature(t, "deploy.feature", reportDeployFeature)
+	smoke := godogFeature(t, "smoke.feature", reportSmokeFeature)
+	collector := newScenarioResultCollector(plannedScenariosOf([]service.Feature{deploy, smoke}))
 	type planned struct {
 		name, group string
 		steps       int

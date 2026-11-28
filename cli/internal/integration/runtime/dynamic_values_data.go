@@ -158,7 +158,7 @@ var aliases = map[string]string{".Config.": ".Configuration.", ".Values.": ".Exe
 func DynamicValues() []DynamicValue {
 	rc := RunContext{
 		Parameters:    map[string]string{"<name>": ""},
-		Configuration: config.Configuration{Engines: map[string]config.Engine{"<name>": {}}}.Public(),
+		Configuration: config.Configuration{Engines: map[string]config.Engine{"<name>": {}}}.PublicWithEmpty(),
 		Engine:        Engine{Namespace: "-"},
 	}
 	d, err := data(completeSource{}, rc)

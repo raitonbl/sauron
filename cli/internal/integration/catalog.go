@@ -27,7 +27,7 @@ type Catalog interface {
 	Definitions() []Definition
 	// Check reports why the sentence a step's text matches cannot run as written: the
 	// engine cannot carry it out, or a literal value its type refuses. A value holding
-	// a dynamic value is not checked, and a text no sentence matches passes.
+	// a dynamic value is not checked; a text no sentence matches is ErrUndefinedStep.
 	Check(text string) error
 	// Bind binds every sentence to sc with b, for the scenario s. A sentence s's engine
 	// cannot carry out is bound all the same, and fails with the reason.
@@ -107,7 +107,7 @@ func (c *catalog) Check(text string) error {
 		}
 		return d.Declaration.Check(captures)
 	}
-	return nil
+	return ErrUndefinedStep
 }
 
 func (c *catalog) Bind(sc StepRegistry, b *runtime.Binder, s Scope) error {
@@ -174,6 +174,7 @@ type Scope struct {
 }
 
 var (
+	ErrUndefinedStep       = errors.New("integration: no sentence matches")
 	ErrNotGitEngine        = errors.New("integration: the sentence needs the repository's CI as the engine: `$ref: repository`")
 	ErrNoMergeRequestStart = errors.New("integration: the engine cannot start a workflow on a merge request: push a commit to it instead")
 )
