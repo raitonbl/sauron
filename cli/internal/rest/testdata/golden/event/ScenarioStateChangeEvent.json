@@ -1,0 +1,56 @@
+{
+  "eventId": "01M8GP5BJ857HFC4ZR7RATXSNP",
+  "eventTime": "2026-11-28T09:00:45Z",
+  "eventType": "ScenarioStateChangeEvent",
+  "event": {
+    "executionId": "01M8GP3TQRW088ZJQAN1ZWNZ86",
+    "scenario": {
+      "id": "01M8GP3WPC7BESTJQ5A2C701EV",
+      "href": "/api/v1/execution/01M8GP3TQRW088ZJQAN1ZWNZ86/scenario/01M8GP3WPC7BESTJQ5A2C701EV",
+      "featureId": "01M8GP3VQ0XV756EAVK8JAZM6J",
+      "name": "New push cancels the old pipeline",
+      "tag": [
+        "@gitlab",
+        "@slow"
+      ],
+      "line": 33,
+      "executionGroup": "gitlab",
+      "state": "RUNNING",
+      "waitingDate": "2026-11-28T09:00:00Z",
+      "startDate": "2026-11-28T09:01:22Z",
+      "stepCount": 5,
+      "finishedStepCount": 3,
+      "currentStep": {
+        "index": 3,
+        "keyword": "And",
+        "text": "a second commit is pushed"
+      }
+    },
+    "feature": {
+      "id": "01M8GP3VQ0XV756EAVK8JAZM6J",
+      "name": "Merge request pipelines",
+      "description": "Pipelines for merge requests",
+      "path": "gitlab/merge_request.feature",
+      "state": "RUNNING",
+      "startDate": "2026-11-28T09:00:22Z",
+      "scenarioCount": {
+        "WAITING": 2,
+        "RUNNING": 2,
+        "PASSED": 2,
+        "FAILED": 1,
+        "ERRORED": 0,
+        "SKIPPED": 0,
+        "CANCELLED": 0
+      }
+    },
+    "executionCount": {
+      "WAITING": 8,
+      "RUNNING": 3,
+      "PASSED": 11,
+      "FAILED": 2,
+      "ERRORED": 1,
+      "SKIPPED": 1,
+      "CANCELLED": 1
+    }
+  }
+}

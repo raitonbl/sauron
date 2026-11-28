@@ -1,0 +1,22 @@
+{
+  "name": "sauron-webapp",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@fontsource/inter": "5.3.0",
+    "@fontsource/jetbrains-mono": "5.3.0",
+    "@fontsource/space-grotesk": "5.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@happy-dom/global-registrator": "21.0.4",
+    "@testing-library/react": "16.3.3",
+    "@types/bun": "1.4.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "happy-dom": "21.0.4",
+    "typescript": "7.0.2"
+  }
+}

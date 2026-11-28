@@ -1,0 +1,58 @@
+# The web app's checks: lint, unit tests and the bundle the CLI embeds.
+# It runs from the Actions tab until ci.yaml routes webapp/ changes to it.
+# Each job reproduces with `make webapp/<target>`.
+name: webapp
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: webapp
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: tools
+        run: echo "bun=$(make -s print-BUN_VERSION)" >> "$GITHUB_OUTPUT"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ steps.tools.outputs.bun }}
+      - run: make lint
+      # bun.lock must already match package.json.
+      - run: git diff --exit-code bun.lock
+
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: tools
+        run: echo "bun=$(make -s print-BUN_VERSION)" >> "$GITHUB_OUTPUT"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ steps.tools.outputs.bun }}
+      - run: make test
+
+  # Builds the bundle into cli/internal/rest/ui/dist and checks it against the bundle rules.
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: tools
+        run: echo "bun=$(make -s print-BUN_VERSION)" >> "$GITHUB_OUTPUT"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ steps.tools.outputs.bun }}
+      - run: make build

@@ -35,7 +35,7 @@ func TestScenarioLocation(t *testing.T) {
 		want     string
 	}{
 		{name: "no pickle", scenario: Scenario{Source: Source{Path: "a.feature"}}, want: "a.feature:0"},
-		{name: "its path and line", scenario: Scenario{Source: Source{Path: "books/b/a.feature"}, Pickle: &messages.Pickle{Location: &messages.Location{Line: 7}}}, want: "books/b/a.feature:7"},
+		{name: "its path and line", scenario: Scenario{Source: Source{Path: "collections/b/a.feature"}, Pickle: &messages.Pickle{Location: &messages.Location{Line: 7}}}, want: "collections/b/a.feature:7"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

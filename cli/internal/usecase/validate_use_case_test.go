@@ -30,9 +30,9 @@ func TestValidateUseCaseExecute(t *testing.T) {
 		"smoke/conflict.feature": "@sauron_group_a\nFeature: x\n  @sauron_group_b\n  Scenario: y\n    Given a\n",
 		"smoke/broken.feature":   "Feature: x\n  Scenario: y\n    Given a\n    this line is not a step\n",
 	})
-	ok := service.Source{Path: filepath.Join(dir, "smoke", "ok.feature"), Book: "smoke"}
-	broken := service.Source{Path: filepath.Join(dir, "smoke", "broken.feature"), Book: "smoke"}
-	conflict := service.Source{Path: filepath.Join(dir, "smoke", "conflict.feature"), Book: "smoke"}
+	ok := service.Source{Path: filepath.Join(dir, "smoke", "ok.feature"), Collection: "smoke"}
+	broken := service.Source{Path: filepath.Join(dir, "smoke", "broken.feature"), Collection: "smoke"}
+	conflict := service.Source{Path: filepath.Join(dir, "smoke", "conflict.feature"), Collection: "smoke"}
 	tests := []struct {
 		name    string
 		sources []service.Source
@@ -208,7 +208,7 @@ func TestValidateUseCaseExecuteMasksErrors(t *testing.T) {
 	errRefused := errors.New("refused")
 	content := "Feature: x\n  Scenario: login\n    Given the tokens \"glpat-repository\" and \"vault-secret\"\n"
 	dir := writeFiles(t, map[string]string{"glpat-repository/login.feature": content})
-	src := service.Source{Path: filepath.Join(dir, "glpat-repository", "login.feature"), Book: "glpat-repository"}
+	src := service.Source{Path: filepath.Join(dir, "glpat-repository", "login.feature"), Collection: "glpat-repository"}
 	discovery := &servicemock.MockBasedDiscoveryService{}
 	discovery.On("Discover", mock.Anything, "login.feature").Return([]service.Source{src}, nil).Once()
 	catalog := &integrationmock.MockBasedCatalog{}

@@ -1,0 +1,46 @@
+import { type JSX, useState } from "react";
+import type { ApiClient } from "../api/client";
+import { ConnectionBanner } from "../components/connection-banner";
+import { useExecution } from "../hooks/use-execution";
+import { useNow } from "../hooks/use-now";
+import { executionActions } from "../lib/execution";
+import { isFinished } from "../state/execution";
+import { ExecutionOverview } from "./execution-overview";
+import { ExecutionRemoved } from "./execution-removed";
+import { StopDialog } from "./stop-dialog";
+
+interface ExecutionLiveProps {
+  client: ApiClient;
+  executionId: string;
+}
+
+export function ExecutionLive({ client, executionId }: ExecutionLiveProps): JSX.Element {
+  const live = useExecution(client, executionId);
+  const view = "state" in live ? live.state : undefined;
+  const ticking = live.status === "live" && view !== undefined && !isFinished(view.execution.state);
+  const now = useNow(ticking);
+  const [stopping, setStopping] = useState(false);
+
+  if (view?.removed === true) {
+    return <ExecutionRemoved />;
+  }
+  return (
+    <div className="home">
+      <ConnectionBanner live={live} />
+      {view !== undefined && (
+        <ExecutionOverview view={view} now={now} onStop={() => setStopping(true)} />
+      )}
+      {stopping &&
+        view !== undefined &&
+        executionActions(view.execution.state).includes("stop") && (
+          <StopDialog
+            execution={view.execution}
+            onClose={() => setStopping(false)}
+            onStop={async () => {
+              await client.cancelExecution(executionId);
+            }}
+          />
+        )}
+    </div>
+  );
+}

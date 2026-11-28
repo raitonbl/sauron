@@ -1,0 +1,80 @@
+{
+  "id": "01M8GP3WPB4Q2CE1D33DD7Z4HR",
+  "href": "/api/v1/execution/01M8GP3TQRW088ZJQAN1ZWNZ86/scenario/01M8GP3WPB4Q2CE1D33DD7Z4HR",
+  "featureId": "01M8GP3VQ0XV756EAVK8JAZM6J",
+  "name": "A failed job blocks the merge",
+  "tag": [
+    "@gitlab"
+  ],
+  "line": 24,
+  "executionGroup": "gitlab",
+  "state": "FAILED",
+  "waitingDate": "2026-11-28T09:00:00Z",
+  "startDate": "2026-11-28T09:01:02Z",
+  "completionDate": "2026-11-28T09:02:23Z",
+  "stepCount": 6,
+  "finishedStepCount": 6,
+  "engine": {
+    "branch": "sauron/failed-job-3be71a",
+    "commit": "5c0d2f1",
+    "mergeRequest": {
+      "id": 479,
+      "url": "https://gitlab.example/acme/app/-/merge_requests/479"
+    },
+    "gitEvent": "push",
+    "gitEventDate": "2026-11-28T09:00:30Z",
+    "workflow": [
+      {
+        "id": "91790",
+        "url": "https://gitlab.example/acme/app/-/pipelines/91790"
+      }
+    ]
+  },
+  "step": [
+    {
+      "index": 0,
+      "keyword": "Given",
+      "text": "the project \"acme/app\"",
+      "startDate": "2026-11-28T09:01:02Z",
+      "state": "PASSED",
+      "duration": 900
+    },
+    {
+      "index": 1,
+      "keyword": "And",
+      "text": "the branch \"main\"",
+      "startDate": "2026-11-28T09:01:05Z",
+      "state": "PASSED",
+      "duration": 1150
+    },
+    {
+      "index": 2,
+      "keyword": "When",
+      "text": "a commit is pushed",
+      "startDate": "2026-11-28T09:01:08Z",
+      "state": "PASSED",
+      "duration": 1400
+    },
+    {
+      "index": 3,
+      "keyword": "And",
+      "text": "a second commit is pushed",
+      "startDate": "2026-11-28T09:01:11Z",
+      "state": "FAILED",
+      "duration": 1650,
+      "error": "the push was rejected: \"main\" is protected\nremote: you are not allowed to push to a protected branch"
+    },
+    {
+      "index": 4,
+      "keyword": "Then",
+      "text": "the pipeline of the first commit is \"canceled\"",
+      "state": "SKIPPED"
+    },
+    {
+      "index": 5,
+      "keyword": "And",
+      "text": "the pipeline of the second commit is \"running\"",
+      "state": "SKIPPED"
+    }
+  ]
+}

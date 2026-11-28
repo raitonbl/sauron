@@ -33,7 +33,17 @@ func (*deployer) Deploy(context.Context, extension.Request, string) (extension.R
 	return extension.Response{}, nil
 }
 
+const (
+	deployerName        = "deployer"
+	deployerDescription = "Deploys to environments"
+	deployerVersion     = "1.2.3"
+)
+
 type deployerFactory struct{}
+
+func (deployerFactory) Metadata() extension.Metadata {
+	return extension.Metadata{Name: deployerName, Description: deployerDescription, Version: deployerVersion}
+}
 
 func (deployerFactory) Capabilities() []extension.Capability {
 	return []extension.Capability{{Expression: expression.MustParse(`deploy to "{environment}"`), Operation: "/" + deployerService + "/Deploy"}}

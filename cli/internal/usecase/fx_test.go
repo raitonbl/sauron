@@ -118,7 +118,7 @@ func TestNewRunFxOptionsGroupErrorMessage(t *testing.T) {
 	tests := []struct {
 		name  string
 		files map[string]string
-		// wantMsg is formatted with the book's path.
+		// wantMsg is formatted with the collection's path.
 		wantMsg string
 	}{
 		{
@@ -150,16 +150,16 @@ func TestNewRunFxOptionsGroupErrorMessage(t *testing.T) {
 			for name, content := range tt.files {
 				files["smoke/"+name] = content
 			}
-			book := filepath.Join(writeFiles(t, files), "smoke")
+			collection := filepath.Join(writeFiles(t, files), "smoke")
 			var uc UseCase[RunRequest, *RunResult]
 			fxtest.New(t, baseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), NewRunFxOptions(), runServices(), fx.Populate(&uc))
 
 			// Act
-			got, err := uc.Execute(t.Context(), RunRequest{Path: book})
+			got, err := uc.Execute(t.Context(), RunRequest{Path: collection})
 
 			// Assert
 			assert.Nil(t, got)
-			assert.EqualError(t, err, fmt.Sprintf(tt.wantMsg, book))
+			assert.EqualError(t, err, fmt.Sprintf(tt.wantMsg, collection))
 		})
 	}
 }

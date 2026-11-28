@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -35,17 +36,17 @@ func TestDiscoveryServiceDiscoverOnFs(t *testing.T) {
 		wantErr error
 	}{
 		{
-			name: "a book: the feature files directly inside it, sorted",
+			name: "a collection: the feature files directly inside it, sorted",
 			path: "smoke",
-			want: []service.Source{{Path: "smoke/a.feature", Book: "smoke"}, {Path: "smoke/b.feature", Book: "smoke"}},
+			want: []service.Source{{Path: "smoke/a.feature", Collection: "smoke"}, {Path: "smoke/b.feature", Collection: "smoke"}},
 		},
-		{name: "a book given with a trailing slash", path: "smoke/", want: []service.Source{{Path: "smoke/a.feature", Book: "smoke"}, {Path: "smoke/b.feature", Book: "smoke"}}},
+		{name: "a collection given with a trailing slash", path: "smoke/", want: []service.Source{{Path: "smoke/a.feature", Collection: "smoke"}, {Path: "smoke/b.feature", Collection: "smoke"}}},
 		{name: "a feature file given directly", path: "other/single.feature", want: []service.Source{{Path: "other/single.feature"}}},
-		{name: "a book with feature files only in subdirectories", path: "empty", wantErr: errEmptyBook},
+		{name: "a collection with feature files only in subdirectories", path: "empty", wantErr: errEmptyCollection},
 		{name: "a file with another extension", path: "other/notes.txt", wantErr: errNotFeature},
 		{name: "a .gherkin file", path: "smoke/c.gherkin", wantErr: errNotFeature},
 		{name: "a missing path", path: "absent", wantErr: fs.ErrNotExist},
-		{name: "an unreadable book", setup: func(t *testing.T, dir string) { unreadable(t, filepath.Join(dir, "smoke")) }, path: "smoke", wantErr: fs.ErrPermission},
+		{name: "an unreadable collection", setup: func(t *testing.T, dir string) { unreadable(t, filepath.Join(dir, "smoke")) }, path: "smoke", wantErr: fs.ErrPermission},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -66,6 +67,9 @@ func TestDiscoveryServiceDiscoverOnFs(t *testing.T) {
 			// Assert
 			if tt.wantErr != nil {
 				assert.ErrorIs(t, err, tt.wantErr)
+				if errors.Is(tt.wantErr, errEmptyCollection) {
+					assert.ErrorContains(t, err, "discovery: collection holds no feature file")
+				}
 				return
 			}
 			require.NoError(t, err)

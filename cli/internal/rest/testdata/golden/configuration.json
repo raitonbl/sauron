@@ -1,0 +1,41 @@
+[
+  {
+    "key": "engines.gitlab-ci.token",
+    "sensitive": true
+  },
+  {
+    "key": "engines.gitlab-ci.url",
+    "value": "https://gitlab.example"
+  },
+  {
+    "key": "execution.commands.environment",
+    "value": [
+      "PATH",
+      "HOME"
+    ]
+  },
+  {
+    "key": "execution.commands.max_output",
+    "value": 65536
+  },
+  {
+    "key": "execution.post_execution_cleanup.enabled",
+    "value": true
+  },
+  {
+    "key": "execution.scenario_timeout",
+    "value": "5m"
+  },
+  {
+    "key": "registries.npm.url",
+    "value": "https://registry.npmjs.org"
+  },
+  {
+    "key": "repository.token",
+    "sensitive": true
+  },
+  {
+    "key": "repository.url",
+    "value": "https://gitlab.example/acme/app"
+  }
+]

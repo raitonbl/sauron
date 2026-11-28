@@ -92,23 +92,23 @@ func writeConfig(t *testing.T, spec string) string {
 	return path
 }
 
-// workspace is a directory on the operating system's filesystem holding one book and a
+// workspace is a directory on the operating system's filesystem holding one collection and a
 // configuration file.
 type workspace struct {
-	book string
-	cfg  string
+	collection string
+	cfg        string
 }
 
-// newWorkspace writes a book of one feature file and a configuration file under a
+// newWorkspace writes a collection of one feature file and a configuration file under a
 // temporary directory. Its repository is a local port nothing listens on: a scenario
 // binds its steps against it, and one that calls it fails at once.
 func newWorkspace(t *testing.T) workspace {
 	t.Helper()
 	cfg := writeConfig(t, specLocalRepository)
 	dir := filepath.Dir(cfg)
-	w := workspace{book: filepath.Join(dir, "smoke"), cfg: cfg}
-	require.NoError(t, os.MkdirAll(w.book, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(w.book, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given a\n"), 0o600))
+	w := workspace{collection: filepath.Join(dir, "smoke"), cfg: cfg}
+	require.NoError(t, os.MkdirAll(w.collection, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given a\n"), 0o600))
 	return w
 }
 

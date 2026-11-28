@@ -86,6 +86,7 @@ func servedFactory() extension.Factory {
 	ext.On("Close").Return(nil)
 	factory := &MockBasedFactory{}
 	factory.On("Capabilities").Return([]extension.Capability{{Expression: expression.MustParse(`the image "{string}" should exist`), Operation: imagePath}})
+	factory.On("Metadata").Return(testMetadata)
 	factory.On("Schema").Return(servedSchema)
 	factory.On("New", mock.Anything, mock.MatchedBy(func(c extension.Configuration) bool { return c.Settings["url"] != nil })).Return(ext, nil)
 	factory.On("New", mock.Anything, mock.Anything).Return(nil, &extension.SettingError{Key: "url", Err: errors.New("required")})
@@ -109,7 +110,7 @@ func TestLauncher(t *testing.T) {
 			name:        "a host of protocol 2, which configured before reading the sentences",
 			path:        self,
 			hostVersion: 2,
-			wantMsg:     "Plugin version: 5, Client versions: [2]",
+			wantMsg:     "Plugin version: 1, Client versions: [2]",
 		},
 	}
 	for _, tt := range tests {

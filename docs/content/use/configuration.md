@@ -267,4 +267,4 @@ spec:
 
 ## Related pages
 
-The credentials of the configuration read `***` in the logs and the traces; see **What is masked** under [Telemetry](@/use/report-and-telemetry.md#telemetry). Sauron checks a plugin's settings against the schema the plugin declares, and a sensitive setting comes only from its SAURON_PLUGIN_ variable: see [Settings](@/use/extend/plugin-contract.md). `execution` sets the run's concurrency; see [Books and groups](@/use/writing-scenarios.md#books-and-groups) for how a book and its groups use it.
+The credentials of the configuration read `***` in the logs and the traces; see **What is masked** under [Telemetry](@/use/report-and-telemetry.md#telemetry). Sauron checks a plugin's settings against the schema the plugin declares, and a sensitive setting comes only from its SAURON_PLUGIN_ variable: see [Settings](@/use/extend/plugin-contract.md). `execution` sets the run's concurrency; see [Books and groups](@/use/writing-scenarios.md#collections-and-groups) for how a book and its groups use it.

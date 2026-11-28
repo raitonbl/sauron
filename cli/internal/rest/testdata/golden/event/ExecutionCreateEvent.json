@@ -1,0 +1,27 @@
+{
+  "eventId": "01M8GP57N8D72FM5VP5V1KK7QG",
+  "eventTime": "2026-11-28T09:00:41Z",
+  "eventType": "ExecutionCreateEvent",
+  "event": {
+    "id": "01M8GP3TQRW088ZJQAN1ZWNZ86",
+    "href": "/api/v1/execution/01M8GP3TQRW088ZJQAN1ZWNZ86",
+    "name": "Release check",
+    "path": "/home/dev/cli/features",
+    "parameters": {
+      "version": "0.1.0"
+    },
+    "maximumConcurrency": 4,
+    "reportDirectory": "/home/dev/cli/reports/release-check",
+    "state": "STARTING",
+    "creationDate": "2026-11-28T08:59:55Z",
+    "scenarioCount": {
+      "WAITING": 0,
+      "RUNNING": 0,
+      "PASSED": 0,
+      "FAILED": 0,
+      "ERRORED": 0,
+      "SKIPPED": 0,
+      "CANCELLED": 0
+    }
+  }
+}

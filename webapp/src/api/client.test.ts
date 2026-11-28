@@ -1,0 +1,355 @@
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { type ApiClient, createApiClient, type FetchFn, isApiError } from "./client";
+import { DecodeError } from "./decode";
+
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/rest/testdata/golden");
+
+interface Call {
+  url: string;
+  init: RequestInit | undefined;
+}
+
+interface Answer {
+  status?: number;
+  body?: string | null;
+  headers?: Record<string, string>;
+}
+
+async function golden(file: string): Promise<string> {
+  return Bun.file(join(GOLDEN, file)).text();
+}
+
+function fakeFetch(answer: Answer): { fetchFn: FetchFn; calls: Call[] } {
+  const calls: Call[] = [];
+  const fetchFn: FetchFn = async (url, init) => {
+    calls.push({ url, init });
+    return new Response(answer.body ?? null, {
+      status: answer.status ?? 200,
+      headers: answer.headers,
+    });
+  };
+  return { fetchFn, calls };
+}
+
+function header(init: RequestInit | undefined, name: string): string | null {
+  return new Headers(init?.headers).get(name);
+}
+
+async function rejection(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise;
+  } catch (e) {
+    return e;
+  }
+  throw new Error("expected a rejection");
+}
+
+describe("TestClientRequests", () => {
+  interface Row {
+    name: string;
+    call: (c: ApiClient) => Promise<unknown>;
+    answer: () => Promise<Answer>;
+    method: string;
+    url: string;
+    headers?: Record<string, string>;
+    body?: string;
+    resolves?: unknown;
+  }
+
+  const ok = (file: string) => async (): Promise<Answer> => ({ body: await golden(file) });
+
+  const rows: Row[] = [
+    {
+      name: "getInfo",
+      call: (c) => c.getInfo(),
+      answer: ok("info.json"),
+      method: "GET",
+      url: "/api/v1/info",
+    },
+    {
+      name: "listConfiguration",
+      call: (c) => c.listConfiguration(),
+      answer: ok("configuration.json"),
+      method: "GET",
+      url: "/api/v1/configuration",
+    },
+    {
+      name: "listPlugins",
+      call: (c) => c.listPlugins(),
+      answer: ok("plugin.json"),
+      method: "GET",
+      url: "/api/v1/plugin",
+    },
+    {
+      name: "getVocabulary",
+      call: (c) => c.getVocabulary(),
+      answer: ok("vocabulary.json"),
+      method: "GET",
+      url: "/api/v1/vocabulary",
+      headers: { Accept: "application/json" },
+    },
+    {
+      name: "getVocabularyText yaml",
+      call: (c) => c.getVocabularyText("yaml"),
+      answer: async () => ({ body: "apiVersion: v1\n" }),
+      method: "GET",
+      url: "/api/v1/vocabulary",
+      headers: { Accept: "application/yaml" },
+      resolves: "apiVersion: v1\n",
+    },
+    {
+      name: "validate",
+      call: (c) => c.validate("/x"),
+      answer: ok("validation-ok.json"),
+      method: "POST",
+      url: "/api/v1/validation",
+      headers: { "Content-Type": "application/json" },
+      body: '{"path":"/x"}',
+    },
+    {
+      name: "listExecutions without limit",
+      call: (c) => c.listExecutions(),
+      answer: ok("execution-list.json"),
+      method: "GET",
+      url: "/api/v1/execution",
+    },
+    {
+      name: "createExecution",
+      call: (c) => c.createExecution({ name: "n", path: "/p", reportDirectory: "/r" }),
+      answer: async () => ({ status: 201, body: await golden("execution.json") }),
+      method: "POST",
+      url: "/api/v1/execution",
+      headers: { "Content-Type": "application/json" },
+      body: '{"name":"n","path":"/p","reportDirectory":"/r"}',
+    },
+    {
+      name: "getExecution",
+      call: (c) => c.getExecution("01A"),
+      answer: ok("execution.json"),
+      method: "GET",
+      url: "/api/v1/execution/01A",
+    },
+    {
+      name: "cancelExecution",
+      call: (c) => c.cancelExecution("01A"),
+      answer: ok("execution.json"),
+      method: "PATCH",
+      url: "/api/v1/execution/01A",
+      headers: { "Content-Type": "application/json" },
+      body: '{"state":"CANCELLING"}',
+    },
+    {
+      name: "deleteExecution resolves undefined on 204",
+      call: (c) => c.deleteExecution("01A"),
+      answer: async () => ({ status: 204 }),
+      method: "DELETE",
+      url: "/api/v1/execution/01A",
+      resolves: undefined,
+    },
+    {
+      name: "listFeatures",
+      call: (c) => c.listFeatures("01A"),
+      answer: ok("feature-list.json"),
+      method: "GET",
+      url: "/api/v1/execution/01A/feature",
+    },
+    {
+      name: "listScenarios with a query",
+      call: (c) => c.listScenarios("01A", { featureId: "01F", state: "RUNNING" }),
+      answer: ok("scenario-list.json"),
+      method: "GET",
+      url: "/api/v1/execution/01A/scenario?featureId=01F&state=RUNNING",
+    },
+    {
+      name: "listScenarios without a query",
+      call: (c) => c.listScenarios("01A"),
+      answer: ok("scenario-list.json"),
+      method: "GET",
+      url: "/api/v1/execution/01A/scenario",
+    },
+    {
+      name: "getScenario",
+      call: (c) => c.getScenario("01A", "01S"),
+      answer: ok("scenario.json"),
+      method: "GET",
+      url: "/api/v1/execution/01A/scenario/01S",
+    },
+    {
+      name: "listLog",
+      call: (c) => c.listLog("01A", "01S", 12, 1000),
+      answer: ok("log.json"),
+      method: "GET",
+      url: "/api/v1/execution/01A/scenario/01S/log?offset=12&limit=1000",
+    },
+    {
+      name: "getTrace",
+      call: (c) => c.getTrace("01A", "01S"),
+      answer: ok("trace.json"),
+      method: "GET",
+      url: "/api/v1/execution/01A/scenario/01S/trace",
+    },
+    {
+      name: "path segments are encoded",
+      call: (c) => c.getScenario("a/b", "c d"),
+      answer: ok("scenario.json"),
+      method: "GET",
+      url: "/api/v1/execution/a%2Fb/scenario/c%20d",
+    },
+  ];
+
+  test.each(rows)("$name", async (row) => {
+    // Arrange
+    const { fetchFn, calls } = fakeFetch(await row.answer());
+    const client = createApiClient(fetchFn);
+
+    // Act
+    const result = await row.call(client);
+
+    // Assert
+    expect(calls).toHaveLength(1);
+    const call = calls[0];
+    expect(call?.url).toBe(row.url);
+    expect(call?.init?.method ?? "GET").toBe(row.method);
+    for (const [name, value] of Object.entries(row.headers ?? {})) {
+      expect(header(call?.init, name)).toBe(value);
+    }
+    if (row.body === undefined) {
+      expect(call?.init?.body ?? undefined).toBeUndefined();
+      expect(header(call?.init, "Content-Type")).toBeNull();
+    } else {
+      expect(call?.init?.body).toBe(row.body);
+    }
+    if ("resolves" in row) {
+      expect(result).toEqual(row.resolves);
+    }
+  });
+});
+
+describe("TestClientReadsTheHeaders", () => {
+  interface ListRow {
+    name: string;
+    headers: Record<string, string>;
+    want: { totalCount: number; resultCount: number; eventId?: string };
+  }
+
+  interface SnapshotRow {
+    name: string;
+    headers: Record<string, string>;
+    want: string | undefined;
+  }
+
+  test.each<ListRow>([
+    {
+      name: "list with every header",
+      headers: {
+        "X-Total-Count": "27",
+        "X-Result-Count": "27",
+        "X-Event-Id": "01JE0000000000000000000009",
+      },
+      want: { totalCount: 27, resultCount: 27, eventId: "01JE0000000000000000000009" },
+    },
+    {
+      name: "list without headers falls back to the items",
+      headers: {},
+      want: { totalCount: 27, resultCount: 27 },
+    },
+  ])("$name", async ({ headers, want }) => {
+    // Arrange
+    const { fetchFn } = fakeFetch({ body: await golden("scenario-list.json"), headers });
+    const client = createApiClient(fetchFn);
+
+    // Act
+    const listed = await client.listScenarios("01A");
+
+    // Assert
+    expect(listed.items).toHaveLength(27);
+    const { items: _, ...counts } = listed;
+    expect(counts).toEqual(want);
+  });
+
+  test.each<SnapshotRow>([
+    {
+      name: "snapshot with X-Event-Id",
+      headers: { "X-Event-Id": "01JE0000000000000000000009" },
+      want: "01JE0000000000000000000009",
+    },
+    { name: "snapshot without X-Event-Id", headers: {}, want: undefined },
+  ])("$name", async ({ headers, want }) => {
+    // Arrange
+    const { fetchFn } = fakeFetch({ body: await golden("execution.json"), headers });
+    const client = createApiClient(fetchFn);
+
+    // Act
+    const snapshot = await client.getExecution("01A");
+
+    // Assert
+    expect(snapshot.eventId).toBe(want);
+    expect(snapshot.value.name).toBe("Release check");
+  });
+});
+
+describe("TestClientErrors", () => {
+  test.each([
+    {
+      name: "409 EXECUTION_NAME_TAKEN",
+      answer: async (): Promise<Answer> => ({
+        status: 409,
+        body: await golden("error/EXECUTION_NAME_TAKEN.json"),
+      }),
+      check: (e: unknown) => {
+        expect(isApiError(e, "EXECUTION_NAME_TAKEN")).toBe(true);
+        expect(isApiError(e, "NOT_FOUND")).toBe(false);
+        expect(isApiError(e) && e.status).toBe(409);
+      },
+    },
+    {
+      name: "400 INVALID_REQUEST keeps detail and validation",
+      answer: async (): Promise<Answer> => ({
+        status: 400,
+        body: await golden("error/INVALID_REQUEST.json"),
+      }),
+      check: (e: unknown) => {
+        expect(isApiError(e, "INVALID_REQUEST")).toBe(true);
+        if (!isApiError(e)) throw new Error("not an ApiError");
+        expect(e.body.detail).toHaveLength(3);
+        expect(e.body.validation?.state).toBe("INVALID");
+      },
+    },
+    {
+      name: "502 with an HTML body is INTERNAL",
+      answer: async (): Promise<Answer> => ({ status: 502, body: "<html></html>" }),
+      check: (e: unknown) => {
+        if (!isApiError(e)) throw new Error("not an ApiError");
+        expect(e.status).toBe(502);
+        expect(e.body.code).toBe("INTERNAL");
+        expect(e.body.reason).toStartWith("502");
+      },
+    },
+    {
+      name: "502 with an empty body is INTERNAL",
+      answer: async (): Promise<Answer> => ({ status: 502 }),
+      check: (e: unknown) => {
+        expect(isApiError(e, "INTERNAL")).toBe(true);
+      },
+    },
+    {
+      name: "200 whose body fails its decoder is a DecodeError",
+      answer: async (): Promise<Answer> => ({ body: '{"name":"x"}' }),
+      check: (e: unknown) => {
+        expect(e).toBeInstanceOf(DecodeError);
+        expect(isApiError(e)).toBe(false);
+      },
+    },
+  ])("$name", async ({ answer, check }) => {
+    // Arrange
+    const { fetchFn } = fakeFetch(await answer());
+    const client = createApiClient(fetchFn);
+
+    // Act
+    const e = await rejection(client.getExecution("01A"));
+
+    // Assert
+    check(e);
+  });
+});

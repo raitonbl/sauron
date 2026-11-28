@@ -74,6 +74,7 @@ func TestExtensionClientConfigure(t *testing.T) {
 			// Arrange
 			factory := &MockBasedFactory{}
 			factory.On("Capabilities").Return(nil)
+			factory.On("Metadata").Return(testMetadata)
 			factory.On("Schema").Return(extension.Schema(nil))
 			tt.setup(factory)
 			c := connect(t, factory)
@@ -167,6 +168,7 @@ func TestExtensionClientCapabilities(t *testing.T) {
 			// Arrange
 			factory := &MockBasedFactory{}
 			factory.On("Capabilities").Return(tt.capabilities)
+			factory.On("Metadata").Return(testMetadata)
 			factory.On("Schema").Return(tt.schema)
 			c := connect(t, factory)
 

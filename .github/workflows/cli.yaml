@@ -1,8 +1,8 @@
 # The CLI's checks: lint, unit tests on Linux and macOS, the binaries for macOS and Linux
-# (amd64, arm64), and one SBOM per binary scanned for vulnerabilities. ci.yaml calls it,
-# then runs the integration tests on the linux_amd64 binary built here; it also runs on its
-# own from the Actions tab. Every job is one Make target, so a failure reproduces with
-# `make cli/<target>`.
+# (amd64, arm64; the build job also builds the web app, with Bun), and one SBOM per binary
+# scanned for vulnerabilities. ci.yaml calls it, then runs the integration tests on the
+# linux_amd64 binary built here; it also runs on its own from the Actions tab. Every job is
+# one Make target, so a failure reproduces with `make cli/<target>`.
 name: cli
 
 on:
@@ -92,6 +92,12 @@ jobs:
           cache-dependency-path: |
             cli/go.sum
             plugin-sdk/go.sum
+      # The web app's bundle is built once per target; Bun's version is the one webapp/Makefile pins.
+      - id: tools
+        run: echo "bun=$(make -s -C ../webapp print-BUN_VERSION)" >> "$GITHUB_OUTPUT"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ steps.tools.outputs.bun }}
       - run: make dist GOOS="${TARGET%_*}" GOARCH="${TARGET#*_}"
         env:
           TARGET: ${{ matrix.target }}

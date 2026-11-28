@@ -34,12 +34,12 @@ func TestNewRunCmd(t *testing.T) {
 	}{
 		{
 			name:      "writes the report and fails on an undefined step",
-			args:      []string{"--config", w.cfg, "--set", "log.level=error", w.book, report},
-			want:      []string{"Deploy waits", filepath.Join(w.book, "deploy.feature") + ":2", "Undefined", "Failures:", "  Step 1/1: Given a", service.ErrNotImplemented.Error(), "1/1 scenarios   1 errored"},
+			args:      []string{"--config", w.cfg, "--set", "log.level=error", w.collection, report},
+			want:      []string{"Deploy waits", filepath.Join(w.collection, "deploy.feature") + ":2", "Undefined", "Failures:", "  Step 1/1: Given a", service.ErrNotImplemented.Error(), "1/1 scenarios   1 errored"},
 			wantFiles: []string{filepath.Join(report, "smoke", "deploy", "Deploy-waits", "bdd.txt")},
 			wantErr:   errScenariosFailed,
 		},
-		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.book, report}, wantMsg: "config: read /absent.yaml"},
+		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.collection, report}, wantMsg: "config: read /absent.yaml"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -84,7 +84,7 @@ func TestNewRunCmdArguments(t *testing.T) {
 	}{
 		{
 			name:       "writes the report to the second argument, created, and names it last",
-			args:       []string{"--config", w.cfg, w.book, report},
+			args:       []string{"--config", w.cfg, w.collection, report},
 			want:       []string{"Deploy waits", "Undefined", "1/1 scenarios   1 errored"},
 			wantSuffix: "\nReport: " + report + "\n",
 			wantFiles:  []string{"overview.yaml", "smoke/deploy/Deploy-waits/overview.yaml", "smoke/deploy/Deploy-waits/bdd.txt"},
@@ -92,14 +92,14 @@ func TestNewRunCmdArguments(t *testing.T) {
 		},
 		{
 			name:    "a report directory that is not empty is refused before anything runs",
-			args:    []string{"--config", w.cfg, w.book, full},
+			args:    []string{"--config", w.cfg, w.collection, full},
 			wantErr: fs.ErrExist,
 			wantMsg: "not empty",
 		},
-		{name: "an empty report directory is refused before anything runs", args: []string{"--config", w.cfg, w.book, ""}, wantErr: errNoReportDir, wantMsg: "<report-dir> is empty"},
+		{name: "an empty report directory is refused before anything runs", args: []string{"--config", w.cfg, w.collection, ""}, wantErr: errNoReportDir, wantMsg: "<report-dir> is empty"},
 		{name: "needs a path and a report directory", wantMsg: "accepts 2 arg(s), received 0"},
-		{name: "a path alone is not enough", args: []string{w.book}, wantMsg: "accepts 2 arg(s), received 1"},
-		{name: "takes two arguments only", args: []string{w.book, unused, unused}, wantMsg: "accepts 2 arg(s), received 3"},
+		{name: "a path alone is not enough", args: []string{w.collection}, wantMsg: "accepts 2 arg(s), received 1"},
+		{name: "takes two arguments only", args: []string{w.collection, unused, unused}, wantMsg: "accepts 2 arg(s), received 3"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -159,7 +159,7 @@ func TestNewRunCmdIgnoresUnusableMavenSettingsWithoutAMavenStep(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	// Act
-	_, err := execute(t, NewRunCmd(build), "--config", w.cfg, w.book, filepath.Join(t.TempDir(), "report"))
+	_, err := execute(t, NewRunCmd(build), "--config", w.cfg, w.collection, filepath.Join(t.TempDir(), "report"))
 
 	// Assert
 	assert.ErrorIs(t, err, errScenariosFailed)
@@ -174,9 +174,9 @@ func TestNewRunCmdConfiguration(t *testing.T) {
 		args    []string
 		wantMsg string
 	}{
-		{name: "no repository token", args: []string{"--config", noToken, w.book, unused}, wantMsg: "config: invalid: repository: a token is required: set repository.token, --repository-token or the SAURON_REPOSITORY_TOKEN environment variable"},
-		{name: "a bad override", args: []string{"--set", "no-equals", w.book, unused}, wantMsg: `config: override "no-equals" is not key=value`},
-		{name: "a malformed configuration", args: []string{"--repository-kind", "bitbucket", w.book, unused}, wantMsg: `config: invalid: repository: kind "bitbucket" is not gitlab or github`},
+		{name: "no repository token", args: []string{"--config", noToken, w.collection, unused}, wantMsg: "config: invalid: repository: a token is required: set repository.token, --repository-token or the SAURON_REPOSITORY_TOKEN environment variable"},
+		{name: "a bad override", args: []string{"--set", "no-equals", w.collection, unused}, wantMsg: `config: override "no-equals" is not key=value`},
+		{name: "a malformed configuration", args: []string{"--repository-kind", "bitbucket", w.collection, unused}, wantMsg: `config: invalid: repository: kind "bitbucket" is not gitlab or github`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -194,9 +194,9 @@ func TestNewRunCmdConfiguration(t *testing.T) {
 }
 
 func TestRunWith(t *testing.T) {
-	deploys := tableScenario("books/smoke/a.feature", 3, "deploys", "db", "Given the service is up", "Then the service answers")
-	waits := tableScenario("books/smoke/a.feature", 9, "waits", "", "Given the service is up", "When the pipeline succeeds", "Then the service is down")
-	rollsBack := tableScenario("books/smoke/b.feature", 5, "rolls back", "", "Given a tag is pushed")
+	deploys := tableScenario("collections/smoke/a.feature", 3, "deploys", "db", "Given the service is up", "Then the service answers")
+	waits := tableScenario("collections/smoke/a.feature", 9, "waits", "", "Given the service is up", "When the pipeline succeeds", "Then the service is down")
+	rollsBack := tableScenario("collections/smoke/b.feature", 5, "rolls back", "", "Given a tag is pushed")
 	passed := resultOf([]service.PlannedScenario{deploys},
 		service.ScenarioResult{Scenario: deploys.Scenario, Outcome: service.OutcomePassed, Step: 2, Duration: 48 * time.Second},
 	)
@@ -207,19 +207,19 @@ func TestRunWith(t *testing.T) {
 	)
 	unfinished := resultOf([]service.PlannedScenario{deploys})
 	const (
-		passedOutput = `NAME      FEATURE                   GROUP   STATUS      STEP   AGE
-deploys   books/smoke/a.feature:3   db      Passed      2/2    48s
+		passedOutput = `NAME      FEATURE                         GROUP   STATUS      STEP   AGE
+deploys   collections/smoke/a.feature:3   db      Passed      2/2    48s
 
 1/1 scenarios   1 passed   48s
 Report: out
 `
-		mixedOutput = `NAME         FEATURE                   GROUP    STATUS      STEP   AGE
-deploys      books/smoke/a.feature:3   db       Passed      2/2    48s
-waits        books/smoke/a.feature:9   <none>   Undefined   2/3    3s
-rolls back   books/smoke/b.feature:5   <none>   Skipped     0/1    -
+		mixedOutput = `NAME         FEATURE                         GROUP    STATUS      STEP   AGE
+deploys      collections/smoke/a.feature:3   db       Passed      2/2    48s
+waits        collections/smoke/a.feature:9   <none>   Undefined   2/3    3s
+rolls back   collections/smoke/b.feature:5   <none>   Skipped     0/1    -
 
 Failures:
-waits        books/smoke/a.feature:9   <none>   Undefined   2/3    3s
+waits        collections/smoke/a.feature:9   <none>   Undefined   2/3    3s
   Step 2/3: When the pipeline succeeds
   Error:    executor: step not implemented
 
@@ -249,7 +249,7 @@ Report: out
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Arrange
-				req := usecase.RunRequest{Path: "books/smoke", ReportDir: "out"}
+				req := usecase.RunRequest{Path: "collections/smoke", ReportDir: "out"}
 				uc := &usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult]{}
 				uc.On("Execute", mock.Anything, req).Run(func(mock.Arguments) { time.Sleep(tt.took) }).Return(tt.result, tt.err).Once()
 				out, written := newWriter(t, tt.writeErr)
@@ -297,7 +297,7 @@ func TestNewRunCmdProgress(t *testing.T) {
 			args := append([]string{"--config", w.cfg, "--set", "log.level=error"}, tt.progress...)
 
 			// Act
-			r := executeWithErr(t, c, append(args, w.book, filepath.Join(t.TempDir(), "report"))...)
+			r := executeWithErr(t, c, append(args, w.collection, filepath.Join(t.TempDir(), "report"))...)
 
 			// Assert
 			if tt.wantErr != nil {

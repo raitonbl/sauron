@@ -20,6 +20,7 @@ jobs:
       version-suffix: ${{ steps.version.outputs.suffix }}
       cli: ${{ steps.changes.outputs.cli }}
       plugin-sdk: ${{ steps.changes.outputs.plugin-sdk }}
+      webapp: ${{ steps.changes.outputs.webapp }}
       docs: ${{ steps.changes.outputs.docs }}
     steps:
       # A push to a branch with an open pull request stops here: the pull request's run
@@ -60,9 +61,10 @@ jobs:
       # private repository. The job uploads nothing, so the token never leaves it.
       - if: steps.covered.outputs.run == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The CLI builds against plugin-sdk and the integration tests run the binary cli.yaml
-      # builds, so a plugin-sdk change checks all three, and a CLI or integration-test change
-      # checks the CLI and then the tests.
+      # The CLI builds against plugin-sdk and embeds the web app's bundle, and the integration
+      # tests run the binary cli.yaml builds, so a plugin-sdk change checks all three, a webapp/
+      # change checks the web app and the CLI that embeds it, then the integration tests, and
+      # a CLI or integration-test change checks the CLI and then the tests.
       # A file counts when it matches a pattern and no negated one, so documentation
       # (**/*.md) checks no component. The site is the exception: its pages link to files
       # anywhere in the tree (the READMEs, the code, the tests), so every change checks it.
@@ -76,9 +78,15 @@ jobs:
               - 'plugin-sdk/**'
               - '.github/**'
               - '!**/*.md'
+            webapp:
+              - 'webapp/**'
+              - 'cli/internal/rest/testdata/golden/**'
+              - '.github/**'
+              - '!**/*.md'
             cli:
               - 'cli/**'
               - 'plugin-sdk/**'
+              - 'webapp/**'
               - 'integration-test/**'
               - '.github/**'
               - '!**/*.md'
@@ -94,6 +102,14 @@ jobs:
       group: ci-plugin-sdk-${{ github.ref_name == 'main' && github.run_id || github.head_ref || github.ref_name }}
       cancel-in-progress: ${{ github.ref_name != 'main' }}
     uses: ./.github/workflows/plugin-sdk.yaml
+
+  webapp:
+    needs: guard
+    if: needs.guard.outputs.run == 'true' && needs.guard.outputs.webapp == 'true'
+    concurrency:
+      group: ci-web-${{ github.ref_name == 'main' && github.run_id || github.head_ref || github.ref_name }}
+      cancel-in-progress: ${{ github.ref_name != 'main' }}
+    uses: ./.github/workflows/webapp.yaml
 
   cli:
     needs: guard

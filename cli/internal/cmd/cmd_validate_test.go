@@ -25,12 +25,12 @@ func TestNewValidateCmd(t *testing.T) {
 		want    string
 		wantMsg string
 	}{
-		{name: "reports a valid book", args: []string{"--config", w.cfg, "--set", "log.level=error", w.book}, want: "ok       " + filepath.Join(w.book, "deploy.feature") + " (1 scenarios)"},
+		{name: "reports a valid collection", args: []string{"--config", w.cfg, "--set", "log.level=error", w.collection}, want: "ok       " + filepath.Join(w.collection, "deploy.feature") + " (1 scenarios)"},
 		{name: "needs a path", wantMsg: "accepts 1 arg(s), received 0"},
-		{name: "takes one path", args: []string{w.book, w.book}, wantMsg: "accepts 1 arg(s), received 2"},
-		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", w.book}, wantMsg: "unknown flag: --parameter"},
-		{name: "--repository-url is unknown", args: []string{"--repository-url", "u", w.book}, wantMsg: "unknown flag: --repository-url"},
-		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.book}, wantMsg: "config: read /absent.yaml"},
+		{name: "takes one path", args: []string{w.collection, w.collection}, wantMsg: "accepts 1 arg(s), received 2"},
+		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", w.collection}, wantMsg: "unknown flag: --parameter"},
+		{name: "--repository-url is unknown", args: []string{"--repository-url", "u", w.collection}, wantMsg: "unknown flag: --repository-url"},
+		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.collection}, wantMsg: "config: read /absent.yaml"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -61,11 +61,11 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 		c := NewValidateCmd(build)
 
 		// Act
-		out, err := execute(t, c, "--config", noToken, w.book)
+		out, err := execute(t, c, "--config", noToken, w.collection)
 
 		// Assert
 		require.NoError(t, err)
-		assert.Contains(t, out, "ok       "+filepath.Join(w.book, "deploy.feature"))
+		assert.Contains(t, out, "ok       "+filepath.Join(w.collection, "deploy.feature"))
 	})
 	t.Run("a bad override", func(t *testing.T) {
 		// Arrange
@@ -73,7 +73,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 		c.SilenceUsage = true
 
 		// Act
-		r := executeWithErr(t, c, "--set", "no-equals", w.book)
+		r := executeWithErr(t, c, "--set", "no-equals", w.collection)
 
 		// Assert
 		assertOneLineError(t, r.errOut, r.err, `config: override "no-equals" is not key=value`)
@@ -121,7 +121,7 @@ func TestNewValidateCmdEngine(t *testing.T) {
 }
 
 func TestValidateWith(t *testing.T) {
-	src := service.Source{Path: "books/smoke/a.feature"}
+	src := service.Source{Path: "collections/smoke/a.feature"}
 	valid := &usecase.ValidateResult{Features: []usecase.ValidateFeatureReport{{Source: src, Scenarios: 2}}}
 	tests := []struct {
 		name     string
@@ -135,14 +135,14 @@ func TestValidateWith(t *testing.T) {
 		{
 			name:   "every feature file valid",
 			result: valid,
-			want:   []string{"ok       books/smoke/a.feature (2 scenarios)\n"},
+			want:   []string{"ok       collections/smoke/a.feature (2 scenarios)\n"},
 		},
 		{
 			name: "an invalid feature file makes the command invalid",
 			result: &usecase.ValidateResult{Features: []usecase.ValidateFeatureReport{
 				{Source: src, Err: errors.New("parser errors")},
 			}},
-			want:    []string{"invalid  books/smoke/a.feature: parser errors\n"},
+			want:    []string{"invalid  collections/smoke/a.feature: parser errors\n"},
 			wantErr: errInvalidFeatures,
 		},
 		{
@@ -150,7 +150,7 @@ func TestValidateWith(t *testing.T) {
 			result: &usecase.ValidateResult{Features: []usecase.ValidateFeatureReport{
 				{Source: src, Err: errors.Join(errors.New("first"), errors.New("second"))},
 			}},
-			want:    []string{"invalid  books/smoke/a.feature: first\n         second\n"},
+			want:    []string{"invalid  collections/smoke/a.feature: first\n         second\n"},
 			wantErr: errInvalidFeatures,
 		},
 		{name: "use case error", err: errBoom, wantErr: errBoom},
@@ -159,7 +159,7 @@ func TestValidateWith(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			req := usecase.ValidateRequest{Path: "books/smoke"}
+			req := usecase.ValidateRequest{Path: "collections/smoke"}
 			uc := &usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]{}
 			uc.On("Execute", mock.Anything, req).Return(tt.result, tt.err).Once()
 			out, written := newWriter(t, tt.writeErr)

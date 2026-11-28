@@ -11,8 +11,8 @@ const GroupTagPrefix = "@sauron_group_"
 
 type Source struct {
 	Path string
-	// Book is empty for a feature file given directly.
-	Book string
+	// Collection is empty for a feature file given directly.
+	Collection string
 }
 
 type Feature struct {

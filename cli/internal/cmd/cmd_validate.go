@@ -29,7 +29,7 @@ func NewValidateCmd(build config.BuildInfo) *cobra.Command {
 	)
 	c := &cobra.Command{
 		Use:   "validate <path>",
-		Short: "Check a feature file (.feature) or the feature files of a book (a folder) without running them",
+		Short: "Check a feature file (.feature) or the feature files of a collection (a folder) without running them",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			cfg, err := loadConfig(build, flags)

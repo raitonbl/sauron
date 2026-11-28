@@ -75,7 +75,7 @@ A plugin's other settings are not masked. A number a plugin sends in a log line 
 
 ## Workflows
 
-- [Running a book](@/architecture/containers/sauron-cli/running-a-book.md): one `sauron run`, from the command to its verdict, through the entry point, the commands, the configuration, the application core, telemetry, the use cases and the execution service.
+- [Running a book](@/architecture/containers/sauron-cli/running-a-collection.md): one `sauron run`, from the command to its verdict, through the entry point, the commands, the configuration, the application core, telemetry, the use cases and the execution service.
 - [Executing a step](@/architecture/containers/sauron-cli/executing-a-step.md): one step of a scenario, through the sentences, the catalog, the runtime, the scenario initializer and the built-in providers and toolkit.
 - [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md): how the CLI launches, checks, configures and calls the plugins.
 - [Drain and cancel](@/architecture/containers/sauron-cli/drain-and-cancel.md): what SIGINT and SIGTERM do to a run.

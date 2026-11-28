@@ -1,0 +1,115 @@
+import type { Scenario, ScenarioState, ScenarioSummary, Step, StepState } from "../api/types";
+import { clock } from "./format";
+import { safeHref } from "./href";
+
+export type ScenarioFilter = "ALL" | ScenarioState;
+
+export interface FilterChip {
+  filter: ScenarioFilter;
+  label: string;
+  count: number;
+}
+
+const ALWAYS_SHOWN: readonly ScenarioFilter[] = ["ALL", "FAILED", "RUNNING", "WAITING", "PASSED"];
+const SHOWN_ABOVE_ZERO: readonly ScenarioState[] = ["ERRORED", "SKIPPED", "CANCELLED"];
+const TAGS_SHOWN = 4;
+
+const labelOf = (filter: ScenarioFilter): string =>
+  filter.charAt(0) + filter.slice(1).toLowerCase();
+
+const countOf = (scenarios: readonly ScenarioSummary[], filter: ScenarioFilter): number =>
+  filter === "ALL" ? scenarios.length : scenarios.filter((s) => s.state === filter).length;
+
+export function filterChips(scenarios: readonly ScenarioSummary[]): readonly FilterChip[] {
+  const extra = SHOWN_ABOVE_ZERO.filter((state) => countOf(scenarios, state) > 0);
+  return [...ALWAYS_SHOWN, ...extra].map((filter) => ({
+    filter,
+    label: labelOf(filter),
+    count: countOf(scenarios, filter),
+  }));
+}
+
+export function filterScenarios(
+  scenarios: readonly ScenarioSummary[],
+  filter: ScenarioFilter,
+  query: string,
+): readonly ScenarioSummary[] {
+  const needle = query.trim().toLowerCase();
+  return scenarios.filter(
+    (s) =>
+      (filter === "ALL" || s.state === filter) &&
+      (needle === "" ||
+        s.name.toLowerCase().includes(needle) ||
+        (s.tag ?? []).some((t) => t.toLowerCase().includes(needle))),
+  );
+}
+
+export function visibleTags(tags: readonly string[] = []): {
+  shown: readonly string[];
+  more: number;
+} {
+  return { shown: tags.slice(0, TAGS_SHOWN), more: Math.max(0, tags.length - TAGS_SHOWN) };
+}
+
+// The step being run, counted from 1; without a current step, the one after the last finished.
+export function stepPosition(scenario: ScenarioSummary): number {
+  const position =
+    scenario.currentStep === undefined
+      ? scenario.finishedStepCount + 1
+      : scenario.currentStep.index + 1;
+  return Math.min(position, scenario.stepCount);
+}
+
+const STEP_WORDS: Readonly<Record<StepState, string>> = {
+  RUNNING: "Running",
+  PASSED: "Passed",
+  FAILED: "Failed",
+  ERRORED: "Errored",
+  SKIPPED: "Skipped",
+  CANCELLED: "Cancelled",
+};
+
+// A running step's clock ticks from its start; a skipped or cancelled one never ran, so no clock.
+export function stepStatus(step: Step, now: number): string {
+  if (step.state === undefined) {
+    return "Not started";
+  }
+  const word = STEP_WORDS[step.state];
+  if (step.state === "SKIPPED" || step.state === "CANCELLED") {
+    return word;
+  }
+  const took =
+    step.duration ??
+    (step.state === "RUNNING" && step.startDate !== undefined
+      ? now - Date.parse(step.startDate)
+      : undefined);
+  return took === undefined ? word : `${word} · ${clock(took, "ms")}`;
+}
+
+export interface Detail {
+  label: string;
+  value: string;
+  href?: string;
+}
+
+function detail(label: string, value: string | undefined, url?: string): Detail[] {
+  if (value === undefined || value === "") {
+    return [];
+  }
+  const href = safeHref(url);
+  return [href === undefined ? { label, value } : { label, value, href }];
+}
+
+export function scenarioDetails(scenario: Scenario, engineName: string): readonly Detail[] {
+  const engine = scenario.engine ?? {};
+  return [
+    ...detail("ENGINE", engineName),
+    ...detail("GROUP", scenario.executionGroup),
+    ...detail("BRANCH", engine.branch),
+    ...detail("COMMIT", engine.commit),
+    ...(engine.mergeRequest === undefined
+      ? []
+      : detail("MERGE REQUEST", `!${engine.mergeRequest.id}`, engine.mergeRequest.url)),
+    ...(engine.workflow ?? []).flatMap((w) => detail("WORKFLOW", `#${w.id}`, w.url)),
+  ];
+}

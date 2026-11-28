@@ -274,10 +274,10 @@ func TestProgressTable(t *testing.T) {
 
 func TestTableOfResult(t *testing.T) {
 	// Arrange
-	deploys := tableScenario("books/smoke/a.feature", 3, "deploys", "db", "Given a", "Then b")
-	waits := tableScenario("books/smoke/a.feature", 9, "waits", "", "Given a", "When b", "Then c")
-	unfinished := tableScenario("books/smoke/a.feature", 12, "never finished", "db", "Given a")
-	other := tableScenario("books/smoke/b.feature", 5, "rolls back", "", "Given a")
+	deploys := tableScenario("collections/smoke/a.feature", 3, "deploys", "db", "Given a", "Then b")
+	waits := tableScenario("collections/smoke/a.feature", 9, "waits", "", "Given a", "When b", "Then c")
+	unfinished := tableScenario("collections/smoke/a.feature", 12, "never finished", "db", "Given a")
+	other := tableScenario("collections/smoke/b.feature", 5, "rolls back", "", "Given a")
 	result := resultOf([]service.PlannedScenario{deploys, waits, unfinished, other},
 		service.ScenarioResult{Scenario: deploys.Scenario, Outcome: service.OutcomePassed, Step: 2, Duration: 48 * time.Second},
 		service.ScenarioResult{Scenario: waits.Scenario, Outcome: service.OutcomeErrored, Reason: service.OutcomeReasonUndefined, Step: 2, Duration: 3 * time.Second, Err: errors.New("x")},
@@ -294,9 +294,9 @@ func TestTableOfResult(t *testing.T) {
 		got = append(got, f.row(r, time.Time{}))
 	}
 	assert.Equal(t, []string{
-		"deploys      books/smoke/a.feature:3   db       Passed      2/2    48s",
-		"waits        books/smoke/a.feature:9   <none>   Undefined   2/3    3s",
-		"rolls back   books/smoke/b.feature:5   <none>   Skipped     0/1    -",
+		"deploys      collections/smoke/a.feature:3   db       Passed      2/2    48s",
+		"waits        collections/smoke/a.feature:9   <none>   Undefined   2/3    3s",
+		"rolls back   collections/smoke/b.feature:5   <none>   Skipped     0/1    -",
 	}, got, "the finished scenarios in the order planned, each in its planned group")
 	assert.Equal(t, "3/3 scenarios   1 passed, 1 errored, 1 skipped   12m04s", table.totals(12*time.Minute+4*time.Second))
 }

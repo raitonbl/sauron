@@ -32,7 +32,7 @@ func NewRunCmd(build config.BuildInfo, opts ...Option) *cobra.Command {
 	o := newOptions(opts)
 	c := &cobra.Command{
 		Use:   "run <path> <report-dir>",
-		Short: "Run the scenarios of a feature file (.feature) or of the feature files of a book (a folder), and write their report to <report-dir>",
+		Short: "Run the scenarios of a feature file (.feature) or of the feature files of a collection (a folder), and write their report to <report-dir>",
 		Args: cobra.MatchAll(cobra.ExactArgs(2), func(_ *cobra.Command, args []string) error {
 			if args[1] == "" {
 				return errNoReportDir

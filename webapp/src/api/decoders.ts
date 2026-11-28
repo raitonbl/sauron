@@ -1,0 +1,306 @@
+import { arr, bool, type Decoder, num, obj, oneOf, opt, raw, rec, type Shape, str } from "./decode";
+import {
+  type ApiErrorBody,
+  type CurrentStep,
+  type EngineFacts,
+  type Entry,
+  type EntryValue,
+  EVENT_TYPES,
+  type EventEnvelope,
+  type Execution,
+  type ExecutionCreate,
+  type ExecutionState,
+  type Feature,
+  type Info,
+  type LogEntry,
+  type Plugin,
+  type Scenario,
+  type ScenarioCount,
+  type ScenarioState,
+  type ScenarioSummary,
+  type Step,
+  type Trace,
+  type TraceRequest,
+  type TraceStep,
+  type Validation,
+  type Vocabulary,
+} from "./types";
+
+const executionState = oneOf<ExecutionState>(
+  "STARTING",
+  "RUNNING",
+  "CANCELLING",
+  "PASSED",
+  "FAILED",
+  "ERRORED",
+  "CANCELLED",
+);
+const scenarioState = oneOf<ScenarioState>(
+  "WAITING",
+  "RUNNING",
+  "PASSED",
+  "FAILED",
+  "ERRORED",
+  "SKIPPED",
+  "CANCELLED",
+);
+const stepState = oneOf("RUNNING", "PASSED", "FAILED", "ERRORED", "SKIPPED", "CANCELLED");
+
+const scenarioCount: Decoder<ScenarioCount> = obj<ScenarioCount>({
+  WAITING: num,
+  RUNNING: num,
+  PASSED: num,
+  FAILED: num,
+  ERRORED: num,
+  SKIPPED: num,
+  CANCELLED: num,
+});
+
+const scalar: Decoder<string | number | boolean> = (value, path = "value") =>
+  typeof value === "boolean"
+    ? value
+    : typeof value === "number"
+      ? num(value, path)
+      : str(value, path);
+
+const entryValue: Decoder<EntryValue> = (value, path = "value") =>
+  Array.isArray(value) ? arr(scalar)(value, path) : scalar(value, path);
+
+// A sensitive entry keeps only its key: a value sent beside "sensitive": true is never read.
+export const decodeEntry: Decoder<Entry> = (value, path = "value") => {
+  const head = obj({ key: str, sensitive: opt(bool) })(value, path);
+  if (head.sensitive === true) {
+    return { key: head.key, sensitive: true };
+  }
+  return obj({ key: str, value: opt(entryValue) })(value, path);
+};
+
+export const decodeInfo: Decoder<Info> = obj<Info>({
+  version: str,
+  hash: opt(str),
+  repository: obj({ kind: str }),
+  engine: obj({ name: str, kind: str }),
+  maximumConcurrency: num,
+});
+
+export const decodePlugin: Decoder<Plugin> = obj<Plugin>({
+  id: str,
+  name: str,
+  description: opt(str),
+  version: str,
+  setting: opt(arr(decodeEntry)),
+});
+
+export const decodeValidation: Decoder<Validation> = obj<Validation>({
+  state: oneOf("OK", "INVALID"),
+  feature: opt(
+    arr(
+      obj({
+        path: str,
+        name: opt(str),
+        numberOfScenarios: num,
+        problem: opt(
+          arr(
+            obj({
+              type: oneOf("SYNTAX", "GROUP", "UNDEFINED-STEP", "UNSUPPORTED-STEP", "INVALID-VALUE"),
+              line: opt(num),
+              reason: str,
+            }),
+          ),
+        ),
+      }),
+    ),
+  ),
+});
+
+export const decodeExecutionCreate: Decoder<ExecutionCreate> = obj<ExecutionCreate>({
+  name: str,
+  path: str,
+  reportDirectory: str,
+  parameters: opt(rec(str)),
+  maximumConcurrency: opt(num),
+});
+
+export const decodeExecution: Decoder<Execution> = obj<Execution>({
+  id: str,
+  href: str,
+  name: str,
+  path: str,
+  parameters: opt(rec(str)),
+  maximumConcurrency: num,
+  reportDirectory: str,
+  state: executionState,
+  error: opt(str),
+  creationDate: str,
+  startDate: opt(str),
+  completionDate: opt(str),
+  scenarioCount,
+});
+
+export const decodeFeature: Decoder<Feature> = obj<Feature>({
+  id: str,
+  name: opt(str),
+  description: opt(str),
+  path: str,
+  state: scenarioState,
+  startDate: opt(str),
+  completionDate: opt(str),
+  scenarioCount,
+});
+
+const currentStep: Decoder<CurrentStep> = obj<CurrentStep>({ index: num, keyword: str, text: str });
+
+const scenarioSummaryShape: Shape<ScenarioSummary> = {
+  id: str,
+  href: str,
+  featureId: str,
+  name: str,
+  tag: opt(arr(str)),
+  line: num,
+  executionGroup: opt(str),
+  state: scenarioState,
+  reason: opt(oneOf("UNDEFINED", "TIMED-OUT", "NO-STEPS", "DRAINED")),
+  error: opt(str),
+  waitingDate: opt(str),
+  startDate: opt(str),
+  completionDate: opt(str),
+  stepCount: num,
+  finishedStepCount: num,
+  currentStep: opt(currentStep),
+};
+
+export const decodeScenarioSummary: Decoder<ScenarioSummary> =
+  obj<ScenarioSummary>(scenarioSummaryShape);
+
+const step: Decoder<Step> = obj<Step>({
+  index: num,
+  keyword: str,
+  text: str,
+  state: opt(stepState),
+  startDate: opt(str),
+  duration: opt(num),
+  error: opt(str),
+});
+
+const engineFacts: Decoder<EngineFacts> = obj<EngineFacts>({
+  branch: opt(str),
+  commit: opt(str),
+  mergeRequest: opt(obj({ id: num, url: opt(str) })),
+  gitEvent: opt(str),
+  gitEventDate: opt(str),
+  workflow: opt(arr(obj({ id: str, url: opt(str) }))),
+});
+
+export const decodeScenario: Decoder<Scenario> = obj<Scenario>({
+  ...scenarioSummaryShape,
+  engine: opt(engineFacts),
+  step: opt(arr(step)),
+});
+
+export const decodeLogEntry: Decoder<LogEntry> = obj<LogEntry>({
+  time: opt(str),
+  level: opt(str),
+  message: opt(str),
+  field: opt(rec(raw)),
+});
+
+const traceRequest: Decoder<TraceRequest> = obj<TraceRequest>({
+  method: str,
+  url: opt(str),
+  status: opt(num),
+  startDate: opt(str),
+  duration: num,
+});
+
+const traceStep: Decoder<TraceStep> = obj<TraceStep>({
+  index: num,
+  keyword: opt(str),
+  text: opt(str),
+  startDate: opt(str),
+  duration: opt(num),
+  state: opt(stepState),
+  request: opt(arr(traceRequest)),
+});
+
+export const decodeTrace: Decoder<Trace> = obj<Trace>({
+  traceId: opt(str),
+  startDate: opt(str),
+  duration: opt(num),
+  step: opt(arr(traceStep)),
+  request: opt(arr(traceRequest)),
+});
+
+export const decodeVocabulary: Decoder<Vocabulary> = obj<Vocabulary>({
+  apiVersion: str,
+  kind: str,
+  metadata: obj({ cli: obj({ version: str, hash: str }), repository: str, engine: str }),
+  spec: obj({
+    types: arr(obj({ name: str, description: str, schema: rec(raw), builtin: bool })),
+    dynamicValues: arr(obj({ path: str, description: str })),
+    sentences: arr(
+      obj({
+        keyword: str,
+        text: str,
+        description: str,
+        example: str,
+        source: str,
+        parameters: arr(obj({ name: str, type: str })),
+        block: opt(
+          obj({
+            kind: oneOf("table", "docstring"),
+            columns: opt(arr(obj({ name: str, required: bool, type: str }))),
+          }),
+        ),
+      }),
+    ),
+  }),
+});
+
+export const decodeApiErrorBody: Decoder<ApiErrorBody> = obj<ApiErrorBody>({
+  code: str,
+  reason: str,
+  message: opt(str),
+  detail: opt(arr(obj({ field: opt(str), code: str, reason: str }))),
+  validation: opt(decodeValidation),
+});
+
+const executionAttributes = obj({ id: str, scenarioCount });
+const executionDelete = obj({ id: str });
+const scenarioStateChange = obj({
+  executionId: str,
+  scenario: decodeScenarioSummary,
+  feature: decodeFeature,
+  executionCount: scenarioCount,
+});
+const scenarioAttributeValueChange = obj({
+  executionId: str,
+  scenario: obj({ id: str, currentStep: opt(currentStep), finishedStepCount: num }),
+  step: opt(step),
+  engine: opt(engineFacts),
+});
+const streamReset = obj<Record<string, never>>({});
+
+export const decodeEventEnvelope: Decoder<EventEnvelope> = (value, path = "value") => {
+  const { eventId, eventTime, eventType, event } = obj({
+    eventId: str,
+    eventTime: str,
+    eventType: oneOf(...EVENT_TYPES),
+    event: raw,
+  })(value, path);
+  const at = `${path}.event`;
+  switch (eventType) {
+    case "ExecutionCreateEvent":
+    case "ExecutionStateChangeEvent":
+      return { eventId, eventTime, eventType, event: decodeExecution(event, at) };
+    case "ExecutionAttributeValueChangeEvent":
+      return { eventId, eventTime, eventType, event: executionAttributes(event, at) };
+    case "ExecutionDeleteEvent":
+      return { eventId, eventTime, eventType, event: executionDelete(event, at) };
+    case "ScenarioStateChangeEvent":
+      return { eventId, eventTime, eventType, event: scenarioStateChange(event, at) };
+    case "ScenarioAttributeValueChangeEvent":
+      return { eventId, eventTime, eventType, event: scenarioAttributeValueChange(event, at) };
+    case "StreamResetEvent":
+      return { eventId, eventTime, eventType, event: streamReset(event, at) };
+  }
+};

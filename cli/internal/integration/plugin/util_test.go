@@ -74,9 +74,12 @@ func (b *bothSides) GRPCClient(ctx context.Context, broker *goplugin.GRPCBroker,
 	return b.client.GRPCClient(ctx, broker, conn)
 }
 
+var testMetadata = extension.Metadata{Name: "registry", Description: "Checks images", Version: "0.3.1"}
+
 func factoryOf(ext extension.Extension, capabilities ...extension.Capability) *MockBasedFactory {
 	factory := &MockBasedFactory{}
 	factory.On("Capabilities").Return(capabilities)
+	factory.On("Metadata").Return(testMetadata)
 	factory.On("Schema").Return(extension.Schema(nil))
 	factory.On("New", mock.Anything, mock.Anything).Return(ext, nil).Maybe()
 	return factory

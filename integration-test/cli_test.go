@@ -22,10 +22,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The fixtures: a book is a folder holding many feature files, under testdata/book/<name>;
+// The fixtures: a collection is a folder holding many feature files, under testdata/collection/<name>;
 // a singleton is one feature file on its own, under testdata/singleton.
 const (
-	bookSmoke       = "testdata/book/smoke"
+	collectionSmoke = "testdata/collection/smoke"
 	singletonBroken = "testdata/singleton/broken.feature"
 	// singletonDownload downloads {{ .Parameters.base }}/app.zip and checks it.
 	singletonDownload = "testdata/singleton/download.feature"
@@ -66,14 +66,14 @@ func TestValidate(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name: "a book: each of its feature files",
-			args: []string{"validate", bookSmoke},
-			want: []string{"ok       " + bookSmoke + "/merge_request.feature", "ok       " + bookSmoke + "/release.feature"},
+			name: "a collection: each of its feature files",
+			args: []string{"validate", collectionSmoke},
+			want: []string{"ok       " + collectionSmoke + "/merge_request.feature", "ok       " + collectionSmoke + "/release.feature"},
 		},
 		{
-			name: "one feature of a book given directly",
-			args: []string{"validate", bookSmoke + "/release.feature"},
-			want: []string{"ok       " + bookSmoke + "/release.feature (1 scenarios)"},
+			name: "one feature of a collection given directly",
+			args: []string{"validate", collectionSmoke + "/release.feature"},
+			want: []string{"ok       " + collectionSmoke + "/release.feature (1 scenarios)"},
 		},
 		{
 			name:    "singleton feature with a syntax error",
@@ -83,7 +83,7 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name:    "one path only",
-			args:    []string{"validate", bookSmoke, singletonBroken},
+			args:    []string{"validate", collectionSmoke, singletonBroken},
 			want:    []string{"accepts 1 arg(s), received 2"},
 			wantErr: true,
 		},
@@ -112,7 +112,7 @@ func TestRunWritesReport(t *testing.T) {
 	}
 
 	// Act
-	out, err := sauron(t, "run", "--config", unreachable, "--parameter", "unused_secret=p4ram-value", bookSmoke, report)
+	out, err := sauron(t, "run", "--config", unreachable, "--parameter", "unused_secret=p4ram-value", collectionSmoke, report)
 
 	// Assert
 	// The repository is unreachable, so every scenario fails.

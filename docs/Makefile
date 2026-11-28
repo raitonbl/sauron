@@ -40,7 +40,7 @@ diagrams:
 # The vocabulary document of each configuration and engine under data/, generated (git-ignored) with the CLI
 # built from this tree.
 vocabulary:
-	$(MAKE) -C ../cli build
+	$(MAKE) -C ../cli compile
 	@set -e; mkdir -p data/vocabulary; for repository in $(REPOSITORIES); do for engine in $(ENGINES); do \
 		echo "vocabulary $$repository-$$engine"; \
 		$(SAURON) vocabulary --config vocabulary/$$repository.yaml --engine $$engine --format yaml data/vocabulary/$$repository-$$engine.yaml; \

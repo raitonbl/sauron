@@ -71,7 +71,7 @@ And job "publish" log should contain "{{ .Git.Commit.ShortSHA | upper }}"
 
 What a template may read and call is under [The language](@/use/writing-scenarios.md#the-language), and every field it may read is in the [Language reference](@/use/language-reference.md#dynamic-values).
 
-## Books and groups {#books-and-groups}
+## Collections and groups {#collections-and-groups}
 
 Run every feature file of a directory with one command, let scenarios overlap up to the concurrency you set, and put the ones that must not overlap in a group.
 

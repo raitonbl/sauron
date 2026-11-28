@@ -1,0 +1,164 @@
+# Sauron web app
+
+The browser UI that `sauron` serves. It is a React app built by Bun into `cli/internal/rest/ui/dist`, which the CLI embeds. Its rules are in [CONSTITUTION.md](CONSTITUTION.md).
+
+## Layout
+
+| Path | What it holds |
+|---|---|
+| `package.json`, `bun.lock`, `bunfig.toml`, `tsconfig.json`, `biome.json` | exact-pinned dependencies; the test preload; compiler and linter settings |
+| `Makefile` | the targets below; Bun pinned |
+| `scripts/` | `bundle-check.ts`: `scanBundle`, the rules a built bundle must obey |
+| `tests/` | `setup.ts` registers happy-dom for component tests; `bundle.test.ts` runs `scanBundle` over the real `dist/` |
+| `dev/` | the dev server: a proxy to a running `sauron`, or a fixture API |
+| `src/` | `index.html` (entry page), `main.tsx` (mount), `app.tsx` (route → page), `fonts.ts` (registers the fonts), `assets/` (the logo) |
+| `src/api/` | the API's types, decoders, `fetch` client and event stream |
+| `src/state/`, `src/lib/` | pure functions: reducers, formatters, routing, grouping |
+| `src/hooks/` | the only code that touches `history`, `localStorage`, timers, the stream and the client |
+| `src/components/`, `src/pages/` | function components that render what hooks hand them |
+| `src/styles/` | colour tokens for both themes, base styles, components, page layouts |
+
+## Architecture
+
+Three layers, each testable without the one above:
+
+1. `src/api` holds the API's types, the decoders that narrow `unknown` at the boundary, the `fetch` client and `watch`, which opens the event stream before the GET and drops the events the GET already holds.
+2. `src/state` and `src/lib` hold pure functions: the event reducers, formatters, the router, the theme choice and link checks.
+3. `src/pages` and `src/components` render what hooks hand them. `src/hooks` is the only code that touches `history`, `localStorage`, timers, `watch` and the client.
+
+`App` reads `GET /info` first. While it loads, the Loading page shows; a 401 shows the session-ended text, any other failure "Sauron is not answering." with Retry. Once it answers, `AppShell` (header, navigation, theme toggle) draws the page of the current route.
+
+### Routes
+
+| Path | Page |
+|---|---|
+| `/` | home |
+| `/vocabulary` | vocabulary |
+| `/vocabulary/types` | vocabulary types |
+| `/configuration` | configuration |
+| `/plugins` | plugins |
+| `/execution/<id>` | execution live |
+| `/execution/<id>/feature/<fid>` | feature |
+| `/execution/<id>/scenario/<sid>` | scenario |
+| `/execution/<id>/scenario/<sid>/logs` | logs |
+| `/execution/<id>/scenario/<sid>/traces` | traces |
+
+`src/lib/route.ts` turns a path into a route and back; ids are URL-encoded. Any other path is the not-found page. Links navigate with `history.pushState`, so the server only answers `index.html` for a deep link.
+
+### Pages
+
+Every page reads `/api/v1`. "Live" means the page holds its state through `watch`: it opens the event stream, then the GETs, and applies the events after them.
+
+| Page | File | Endpoints |
+|---|---|---|
+| loading | `src/pages/loading.tsx` (drawn by `src/app.tsx`) | `GET /info` |
+| home | `src/pages/home.tsx` | live: `GET /event`, `GET /execution`; `DELETE /execution/{id}` |
+| stop dialog | `src/pages/stop-dialog.tsx` | `PATCH /execution/{id}` (`CANCELLING`) |
+| new execution | `src/pages/new-execution-dialog.tsx` (steps: `new-execution-details.tsx`, `new-execution-files.tsx`, `new-execution-configuration.tsx`) | `POST /validation`, `POST /execution` |
+| execution live | `src/pages/execution-live.tsx` | live: `GET /event?executionId=<id>`, `GET /execution/{id}`, `GET /execution/{id}/feature`, `GET /execution/{id}/scenario`; `PATCH /execution/{id}` |
+| feature | `src/pages/feature.tsx` | as execution live |
+| scenario | `src/pages/scenario.tsx` | as execution live, plus `GET /execution/{id}/scenario/{sid}` |
+| logs | `src/pages/logs.tsx` | as scenario, plus `GET /execution/{id}/scenario/{sid}/log?offset=<n>&limit=1000` every 2 s while the scenario is `WAITING` or `RUNNING`, then once more |
+| traces | `src/pages/traces.tsx` | as scenario, plus `GET /execution/{id}/scenario/{sid}/trace` every 5 s under the same condition |
+| vocabulary | `src/pages/vocabulary.tsx` (header and tabs: `vocabulary-frame.tsx`) | `GET /vocabulary` (JSON; the downloads ask `Accept: application/json` or `application/yaml`) |
+| vocabulary types | `src/pages/vocabulary-types.tsx` | as vocabulary |
+| configuration | `src/pages/configuration.tsx` | `GET /configuration`; the concurrency row comes from `GET /info` |
+| plugins | `src/pages/plugins.tsx` (one card: `plugin-card.tsx`) | `GET /plugin` |
+| not found | `src/pages/not-found.tsx` | none |
+
+`src/lib/configuration.ts` groups the configuration into sections by key prefix (repository, engine, scenarios, commands, package registries) and puts any key it does not know under "Other", so no entry is hidden. A sensitive entry or plugin setting is drawn `****` by `MaskedValue`.
+
+### Look
+
+The boards are in `.agents/artifacts/webapp/design/project`; the tokens of `src/styles/tokens.css` are their colours, one dark and one light value per token. `<html data-theme>` selects the theme: the first visit follows `prefers-color-scheme`, then the toggle's choice is kept in `localStorage` under `sauron.theme`.
+
+## Tests
+
+Tests sit beside the file they test (`x.ts` ⇒ `x.test.ts`) and run with `bun test`:
+
+- `make webapp/test` runs the unit tests (`src/api`, `src/state`, `src/lib`, `dev/`, `scripts/`) and the component tests (`src/components`, `src/pages`, `src/app.test.tsx`), which render into happy-dom (registered by `tests/setup.ts`). Page tests read the golden fixtures, through a stub client or the real client over a fake `fetch`.
+- `make webapp/build` runs `tests/bundle.test.ts` after the build: `scanBundle` over the real `dist/`.
+
+## Commands
+
+Run them from the repo root (the root `Makefile` delegates to `webapp/Makefile`). Each refuses to run with a Bun other than 1.4.5.
+
+```sh
+make webapp/install    # bun install --frozen-lockfile
+make webapp/build      # the bundle into cli/internal/rest/ui/dist, the licences, then tests/bundle.test.ts
+make webapp/lint       # tsc --noEmit, then biome ci
+make webapp/test       # bun test src dev scripts
+make webapp/dev        # the dev server, proxying /api to a running sauron
+make webapp/fixtures   # the dev server, answering /api from the golden fixtures
+make webapp/preview    # build, then serve dist/ with the golden fixtures
+```
+
+## Developing
+
+The dev server (`dev/server.ts`) listens on `http://127.0.0.1:3000`. It serves the app from `src/index.html` with Bun's development bundling, which reloads on change, and answers `/api/*` in one of three ways.
+
+### Against a running sauron
+
+```sh
+make webapp/dev SAURON_URL='<the URL sauron prints>'
+```
+
+The server refuses to start without `SAURON_URL`. It opens that URL once, the way a browser does, and keeps the session cookie from the answer. It then forwards every `/api` request to that sauron with the same method, path, query and body, and rewrites three headers, because sauron accepts only its own:
+
+- `Host` and `Origin` become sauron's.
+- `Cookie` becomes the session cookie.
+
+Answers stream back as they arrive, so the event stream flows. Any `Set-Cookie` is removed.
+
+### Against the golden fixtures
+
+```sh
+make webapp/fixtures
+```
+
+`dev/fixtures.ts` answers every `/api/v1` request from `cli/internal/rest/testdata/golden/`:
+
+- Every GET answers its fixture with `X-Event-Id: 01JE0000000000000000000000`, which is below every event fixture's id. Lists honour `offset`, `limit`, `state` (executions and scenarios) and `featureId` (scenarios), and answer `X-Total-Count` (the items that match) and `X-Result-Count` (the items in the page).
+- `GET …/scenario/{sid}` answers `scenario-failed.json` when `sid` is that fixture's id, and `scenario.json` for any other id.
+- `GET /vocabulary` with `Accept: application/yaml` answers the same document as YAML.
+- `POST /validation` answers `validation-invalid.json` when the path contains `invalid`, 400 `PATH_NOT_FOUND` when it contains `missing`, and `validation-ok.json` for any other path.
+- `POST /execution` answers 400 `INVALID_REQUEST` (three details) when the name is `taken`, and 201 `execution.json` with a `Location` otherwise.
+- `PATCH /execution/{id}` answers `execution.json` with the state `CANCELLING`. `DELETE` answers 204.
+- An id `unknown` anywhere in the path answers 404 `NOT_FOUND`.
+- `GET /event` sends one event fixture every second, in id order: scenario events only with `executionId`, `ExecutionAttributeValueChangeEvent` only without it, and never `StreamResetEvent`. A `: keep-alive` comment follows every 15 seconds.
+
+### The built bundle under the server's policy
+
+```sh
+make webapp/preview
+```
+
+This builds the bundle, then serves `cli/internal/rest/ui/dist` with the fixtures. A path that is no file answers `index.html`, as sauron does for client routes. Every answer carries `Content-Security-Policy: default-src 'self'`, so a font, script or style the policy would block fails here too.
+
+## The bundle
+
+`make webapp/build` runs:
+
+```sh
+bun build ./src/index.html --production --public-path / --sourcemap=none --outdir ../cli/internal/rest/ui/dist
+```
+
+- `--production` minifies and sets `NODE_ENV=production`; without it the bundle is React's development build.
+- `--public-path /` makes every asset URL absolute. The server answers `index.html` for client routes such as `/execution/<id>/…`, where a relative URL would not resolve.
+- `--sourcemap=none`: no source maps ship.
+
+Asset names carry a hash (`<name>-<hash>.<ext>`), so every file but `index.html` can be cached for ever. The build first empties `dist/` but keeps its `.gitkeep`.
+
+Fonts (Space Grotesk, Inter, JetBrains Mono; `latin` and `latin-ext`; woff2) are imported from `src/fonts.ts` and registered with the `FontFace` API. A CSS `@font-face url()` would be inlined by Bun as a `data:` URL, which the server's content security policy (`default-src 'self'`) blocks.
+
+The licences of the runtime packages (the three font families, `react`, `react-dom`, `scheduler`) are copied into `dist/licenses/`. `tests/bundle.test.ts` then checks the bundle: no outside URL, no source map, hashed assets, absolute asset URLs, no inline script or style, no `data:` URL, no unexpected file, every licence present.
+
+## The API contract
+
+The types of `src/api/types.ts` are written by hand from the design's §4 (the REST API, its errors and the event stream). Every response passes a decoder of `src/api/decoders.ts` before the app reads it: a decoder narrows `unknown` into its type, drops keys the type does not name, and throws a `DecodeError` naming the path of a bad value (`execution.scenarioCount.PASSED: expected number`).
+
+The golden fixtures, one JSON body per shape, per event type and per error code, live in `cli/internal/rest/testdata/golden/`. They are hand-written until the REST handler tests write them. `TestFixturesDecode` decodes every one and expects it back unchanged, so a key the types do not know fails it: it is the drift alarm between the server and the UI. `TestEveryFixtureIsCovered` fails when a fixture file has no row in its table.
+
+## CI
+
+`.github/workflows/web.yaml` runs three jobs: lint (with `bun.lock` unchanged), test and build. Each installs the Bun that `make -s print-BUN_VERSION` prints.

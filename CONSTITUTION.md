@@ -11,6 +11,7 @@ Each module has its own constitution. Its rules add to these and, within its mod
 | `cli/` | [cli/CONSTITUTION.md](cli/CONSTITUTION.md): layering and depguard, configuration, fx wiring, command and use-case shape, language and binding, providers, the CLI's tests and mocks |
 | `plugin-sdk/` | [plugin-sdk/CONSTITUTION.md](plugin-sdk/CONSTITUTION.md): the SDK's layout, its depguard rules, generated code, its mocks |
 | `integration-test/` | [integration-test/CONSTITUTION.md](integration-test/CONSTITUTION.md): black box only, test data layout |
+| `webapp/` | [webapp/CONSTITUTION.md](webapp/CONSTITUTION.md): the bundle loads nothing from outside, the API's decoders and live state, components, masking, the web app's tests |
 | `docs/` | [docs/CONSTITUTION.md](docs/CONSTITUTION.md): writing, IDs, one-side links, citing sources, which source wins |
 
 ## One file per fact or rule
@@ -27,7 +28,7 @@ A fact or a rule lives in exactly one file. An engineering fact (build, layout, 
   When workflow-provider plugins come, their contracts move into `plugin-sdk` by the same rule.
 - **The client stays with the host.** The SDK ships the shared wire and the plugin's server; Sauron's client and factory live in `cli`.
 - **No `cli/pkg`.** Nothing outside Sauron imports the CLI; a public library goes in `plugin-sdk/pkg` if it has no Sauron concept, or is not public at all.
-- **Dependency direction:** `cli` → `plugin-sdk`, never the reverse. `cli/go.mod` commits `replace github.com/delfimarime/sauron/plugin-sdk => ../plugin-sdk`, because `go.work` is git-ignored.
+- **Dependency direction:** `cli` → `plugin-sdk`, never the reverse. `cli/go.mod` commits `replace github.com/delfimarime/sauron/plugin-sdk => ../plugin-sdk`, because `go.work` is git-ignored. The web app is the one component that is not Go: it builds into `cli/internal/rest/ui/dist`, which `cli` embeds; `cli` never imports `web`'s source and `web` imports nothing from the Go modules.
 - **No test dependency in any binary.** testify appears only in `_test.go` files and in `mock` packages (`**/mock/**`), so neither `sauron` nor a plugin binary links it. godog is never linked into a plugin binary. depguard enforces it in `cli` and `plugin-sdk`.
 
 ## Tests
@@ -51,9 +52,9 @@ A fact or a rule lives in exactly one file. An engineering fact (build, layout, 
 
 ## Tooling and CI
 
-- **Pinned tools:** golangci-lint, trivy and buf (via `go run`) are pinned to the versions in each module's README Commands ([cli](cli/README.md#commands), [plugin-sdk](plugin-sdk/README.md#commands)), buf's generators in `plugin-sdk/buf.gen.yaml`; the targets that use golangci-lint or trivy refuse another version.
+- **Pinned tools:** golangci-lint, trivy and buf (via `go run`) are pinned to the versions in each module's README Commands ([cli](cli/README.md#commands), [plugin-sdk](plugin-sdk/README.md#commands)), buf's generators in `plugin-sdk/buf.gen.yaml`; Bun is pinned in `webapp/Makefile` (see [webapp](webapp/README.md#commands)). The targets that use golangci-lint, trivy or Bun refuse another version.
 - **Linters, in both modules:** the standard set plus depguard, errorlint, forbidigo, gocognit (15) and wrapcheck (errors of Sauron's own modules and gRPC status errors are not wrapped).
-- **One Make target per CI job,** so a failure reproduces with `make <component>/<target>`.
+- **One Make target per CI job, in every component, `webapp` included,** so a failure reproduces with `make <component>/<target>`.
 - **`go.mod` and `go.sum` are tidy** in every module, `integration-test` included, although CI checks it only where a module's README says so.
 - **GitHub Actions are pinned by SHA.**
 - **Shared VS Code settings are versioned on purpose:** `.vscode/{settings,tasks,launch,extensions}.json` and `.vscode/*.code-snippets` are un-ignored. Everything else under `.vscode/`, and all of `.idea/`, is ignored.

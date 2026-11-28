@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Sauron: a Go multi-module repository that runs Gherkin scenarios against CI engines. `CLAUDE.md` links to this file, which only says where to look: the engineering facts live in the README files, the user-facing facts in the documentation site, and the rules in the CONSTITUTION files.
+Sauron: a Go multi-module repository with a web app that runs Gherkin scenarios against CI engines. `CLAUDE.md` links to this file, which only says where to look: the engineering facts live in the README files, the user-facing facts in the documentation site, and the rules in the CONSTITUTION files.
 
 ## Project map
 
@@ -9,6 +9,7 @@ Sauron: a Go multi-module repository that runs Gherkin scenarios against CI engi
 | `cli/` | the `sauron` binary | [cli/README.md](cli/README.md), [cli/CONSTITUTION.md](cli/CONSTITUTION.md) |
 | `plugin-sdk/` | the SDK for plugin authors | [plugin-sdk/README.md](plugin-sdk/README.md), [plugin-sdk/CONSTITUTION.md](plugin-sdk/CONSTITUTION.md) |
 | `integration-test/` | black-box tests of the binary | [integration-test/README.md](integration-test/README.md), [integration-test/CONSTITUTION.md](integration-test/CONSTITUTION.md) |
+| `webapp/` | the web app: the React source of the pages `sauron` serves, built into the bundle the CLI embeds | [webapp/README.md](webapp/README.md), [webapp/CONSTITUTION.md](webapp/CONSTITUTION.md) |
 | `docs/` | the documentation site (Zola): the product specification and the user-facing facts | [docs/README.md](docs/README.md), [docs/CONSTITUTION.md](docs/CONSTITUTION.md) |
 
 [README.md](README.md) covers the whole repository: how the modules relate, layout, commands and CI routing.

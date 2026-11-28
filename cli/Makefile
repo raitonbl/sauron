@@ -19,15 +19,31 @@ TRIVY_VERSION         := 0.76.2
 require = @out="$$($(3) 2>&1)"; echo "$$out" | grep -Eq '(^|[^0-9.])$(subst .,\.,$(2))([^0-9.]|$$)' || \
 	{ echo "$(1) $(2) is required; found: $$(echo "$$out" | head -1)"; exit 1; }
 
-.PHONY: build dist sbom scan lint test cover
+# The web app's bundle (webapp/), embedded into the binary. WEBAPP is empty until webapp/ exists, and
+# can be set on the command line: make build WEBAPP=webapp.
+WEBAPP    := $(if $(wildcard ../webapp/Makefile),webapp)
+BUNDLE    := internal/rest/ui/dist/index.html
+GO_BUILD  := CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)"
+BUNDLE_OK := $(if $(WEBAPP),@test -f $(BUNDLE) || { echo 'the web app bundle is missing: run make webapp/build'; exit 1; })
 
-build:
-	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(APP_NAME) ./cmd
+.PHONY: webapp compile build dist sbom scan lint test cover
+
+webapp:
+	$(MAKE) -C ../webapp build
+
+# bin/sauron without the bundle: the embedded web app is the placeholder page. Needs no Bun.
+compile:
+	$(GO_BUILD) -o bin/$(APP_NAME) ./cmd
+
+build: $(WEBAPP)
+	$(BUNDLE_OK)
+	$(GO_BUILD) -o bin/$(APP_NAME) ./cmd
 
 # The binary for one platform, bin/<GOOS>_<GOARCH>/sauron. It is static (no cgo), so a
 # Linux binary runs on any distribution of its architecture.
-dist:
-	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(GOOS)_$(GOARCH)/$(APP_NAME) ./cmd
+dist: $(WEBAPP)
+	$(BUNDLE_OK)
+	GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO_BUILD) -o bin/$(GOOS)_$(GOARCH)/$(APP_NAME) ./cmd
 
 # The bill of materials of one platform's binary, as CycloneDX JSON: the Go modules
 # compiled into it, read from the build information Go embeds (kept by -s -w).

@@ -4,14 +4,14 @@
 
 ## What it checks and how
 
-- A black box: the tests (`cli_test.go`) execute the binary and check its output, exit status and report, such as `sauron version`, `sauron validate` of books and feature files, and `sauron run` of a book and of a feature file. They import neither `cli` nor `plugin-sdk`.
+- A black box: the tests (`cli_test.go`) execute the binary and check its output, exit status and report, such as `sauron version`, `sauron validate` of collections and feature files, and `sauron run` of a collection and of a feature file. They import neither `cli` nor `plugin-sdk`.
 - A server a run needs is served by the test itself, in-process (`httptest`), and reaches the run as a test parameter: `download.feature` downloads from `--parameter base=<server URL>`.
-- `SAURON_BINARY` names the binary; by default `../cli/bin/sauron`, which `make cli/build` produces.
+- `SAURON_BINARY` names the binary; by default `../cli/bin/sauron`, which `make cli/build` produces (`make cli/compile` is the same binary without the web app).
 - It will run against the public GitHub service; that setup is still to do.
 
 ## `testdata/`
 
-- `testdata/book/<name>/` holds books;
+- `testdata/collection/<name>/` holds collections;
 - `testdata/singleton/` holds single feature files such as `broken.feature`;
 - `testdata/sauron.yaml` is the configuration every `run` takes: its repository is a local port nothing listens on, so no test reaches the network.
 
@@ -20,7 +20,7 @@
 From the repo root:
 
 ```sh
-make integration-test/test  # needs make cli/build first, or SAURON_BINARY=<path>
+make integration-test/test  # needs make cli/compile first, or SAURON_BINARY=<path>
 ```
 
 ## CI

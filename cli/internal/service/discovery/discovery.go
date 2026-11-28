@@ -20,8 +20,8 @@ import (
 const featureExtension = ".feature"
 
 var (
-	errNotFeature = errors.New("discovery: not a feature file")
-	errEmptyBook  = errors.New("discovery: book holds no feature file")
+	errNotFeature      = errors.New("discovery: not a feature file")
+	errEmptyCollection = errors.New("discovery: collection holds no feature file")
 )
 
 type discoveryService struct {
@@ -50,7 +50,7 @@ func (d *discoveryService) discover(path string) ([]service.Source, error) {
 		return nil, fmt.Errorf("discovery: %w", err)
 	}
 	if info.IsDir() {
-		return d.discoverBook(path)
+		return d.discoverCollection(path)
 	}
 	if !d.isFeature(path) {
 		return nil, fmt.Errorf("%w: %s (expected *%s)", errNotFeature, path, featureExtension)
@@ -58,21 +58,21 @@ func (d *discoveryService) discover(path string) ([]service.Source, error) {
 	return []service.Source{{Path: path}}, nil
 }
 
-// discoverBook does not read subdirectories.
-func (d *discoveryService) discoverBook(dir string) ([]service.Source, error) {
+// discoverCollection does not read subdirectories.
+func (d *discoveryService) discoverCollection(dir string) ([]service.Source, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("discovery: read book %s: %w", dir, err)
+		return nil, fmt.Errorf("discovery: read collection %s: %w", dir, err)
 	}
-	book := filepath.Base(dir)
+	collection := filepath.Base(dir)
 	var sources []service.Source
 	for _, entry := range entries {
 		if !entry.IsDir() && d.isFeature(entry.Name()) {
-			sources = append(sources, service.Source{Path: filepath.Join(dir, entry.Name()), Book: book})
+			sources = append(sources, service.Source{Path: filepath.Join(dir, entry.Name()), Collection: collection})
 		}
 	}
 	if len(sources) == 0 {
-		return nil, fmt.Errorf("%w: %s", errEmptyBook, dir)
+		return nil, fmt.Errorf("%w: %s", errEmptyCollection, dir)
 	}
 	slices.SortFunc(sources, func(a, b service.Source) int { return cmp.Compare(a.Path, b.Path) })
 	return sources, nil

@@ -27,8 +27,8 @@ func godogScenarios(features []service.Feature) []service.Scenario {
 }
 
 func TestScenarioDirectories(t *testing.T) {
-	feature := func(book, path string, names ...string) service.Feature {
-		f := service.Feature{Source: service.Source{Path: path, Book: book}}
+	feature := func(collection, path string, names ...string) service.Feature {
+		f := service.Feature{Source: service.Source{Path: path, Collection: collection}}
 		for i, name := range names {
 			f.Pickles = append(f.Pickles, &messages.Pickle{Id: path + name, Name: name, Location: &messages.Location{Line: int64(2 * (i + 1))}})
 		}
@@ -46,8 +46,8 @@ func TestScenarioDirectories(t *testing.T) {
 			want:     []string{"deploy/Deploy-waits"},
 		},
 		{
-			name:     "a book's feature files",
-			features: []service.Feature{feature("smoke", "books/smoke/a.feature", "Deploy"), feature("smoke", "books/smoke/b.feature", "Deploy")},
+			name:     "a collection's feature files",
+			features: []service.Feature{feature("smoke", "collections/smoke/a.feature", "Deploy"), feature("smoke", "collections/smoke/b.feature", "Deploy")},
 			want:     []string{"smoke/a/Deploy", "smoke/b/Deploy"},
 		},
 		{
@@ -62,7 +62,7 @@ func TestScenarioDirectories(t *testing.T) {
 		},
 		{
 			name:     "feature files that differ only by case are numbered by their scenarios",
-			features: []service.Feature{feature("smoke", "books/smoke/A.feature", "Deploy"), feature("smoke", "books/smoke/a.feature", "Deploy")},
+			features: []service.Feature{feature("smoke", "collections/smoke/A.feature", "Deploy"), feature("smoke", "collections/smoke/a.feature", "Deploy")},
 			want:     []string{"smoke/A/Deploy", "smoke/a/Deploy[2]"},
 		},
 		{

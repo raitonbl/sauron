@@ -65,6 +65,20 @@ message CapabilitiesResponse {
   repeated Expression expressions = 1;
   // The settings Configure takes, by attribute name; empty when it takes none.
   map<string, Attribute> schema = 2;
+  // Who the plugin is, as its author declared it; static, like the sentences and the
+  // schema.
+  Metadata metadata = 3;
+}
+
+// Metadata is a plugin describing itself. Sauron shows it and records it; it is not
+// the plugin's identity, which is the name the operator gave it in the configuration.
+message Metadata {
+  // Required: the plugin's own name, such as "acme-registry".
+  string name = 1;
+  // Optional: what the plugin checks, in a sentence or two.
+  string description = 2;
+  // Required: the plugin's version, free text, such as "1.4.0".
+  string version = 3;
 }
 
 // Attribute is one setting of a plugin's schema. A name is [a-z][a-z0-9_]*, and no two

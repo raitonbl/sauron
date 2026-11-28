@@ -13,7 +13,7 @@ import (
 // maxNameBytes bounds a scenario's folder name, its [n] aside, well under a file system's 255.
 const maxNameBytes = 100
 
-// scenarioDirectories is each scenario's folder in the report, [<book>/]<feature file
+// scenarioDirectories is each scenario's folder in the report, [<collection>/]<feature file
 // name>/<scenario name>, fixed in the order written before any scenario runs. A folder whose
 // path is another's, letter case aside, such as another row of an outline whose name has no
 // placeholder, gets [2], then [3] and so on: a case-insensitive file system would merge them.
@@ -28,7 +28,7 @@ func newScenarioDirectories(root string, planned []service.PlannedScenario) scen
 	rel := map[string]string{}
 	for _, p := range planned {
 		s := p.Scenario
-		dir := filepath.Join(s.Source.Book, featureName(s.Source.Path), slug(s.Name))
+		dir := filepath.Join(s.Source.Collection, featureName(s.Source.Path), slug(s.Name))
 		folded := strings.ToLower(dir)
 		seen[folded]++
 		if n := seen[folded]; n > 1 {
