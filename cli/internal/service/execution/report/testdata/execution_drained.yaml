@@ -1,0 +1,49 @@
+apiVersion: sauron.raitonbl.github.io/v1
+kind: ExecutionReport
+id: 01JDZ8K3V7Q2M4N6P8R0S2T4V6
+name: Release check
+state: FAILED
+scenarioCount: {WAITING: 0, RUNNING: 0, PASSED: 1, FAILED: 0, ERRORED: 0, SKIPPED: 2, CANCELLED: 0}
+startDate: 2026-11-24T10:00:00Z
+drainDate: 2026-11-24T10:00:10Z
+completionDate: 2026-11-24T10:00:10Z
+feature:
+  - id: 01JDZ9A0B1C2D3E4F5G6H7J8K9
+    name: Deploy
+    path: deploy.feature
+    state: SKIPPED
+    scenario:
+      - {id: 01JDZA00000000000000000000, line: 7, state: SKIPPED, reason: DRAINED, name: Deploys on tag, directory: deploy/Deploys-on-tag, executionGroup: db}
+  - id: 01JDZ9A0B1C2D3E4F5G6H7J8KA
+    name: Smoke
+    path: smoke.feature
+    state: SKIPPED
+    scenario:
+      - {id: 01JDZA00000000000000000001, line: 3, state: PASSED, name: Answers on /health, directory: smoke/Answers-on-health}
+      - {id: 01JDZA00000000000000000002, line: 7, state: SKIPPED, reason: DRAINED, name: Has no steps, directory: smoke/Has-no-steps}
+path: /home/dev/features
+parameters: {release_token: p4ram-value}
+maximumConcurrency: 2
+sauron: {version: 1.4.0, hash: abc1234}
+plugin:
+  - {alias: acme, name: acme, version: 0.3.1, file: /opt/sauron/acme}
+configuration:
+  engines:
+    ci:
+      $ref: repository
+  execution:
+    commands:
+      max_output: 0
+    post_execution_cleanup:
+      enabled: false
+    scenario_timeout: 30m0s
+  registries:
+    container:
+      pull_wait: 0s
+    maven:
+      pull_wait: 0s
+    npm:
+      pull_wait: 0s
+  repository:
+    kind: gitlab
+    url: https://gitlab.local

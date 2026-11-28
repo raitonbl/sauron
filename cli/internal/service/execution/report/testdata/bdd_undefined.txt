@@ -1,0 +1,16 @@
+# deploy.feature:7
+@sauron_group_db @slow
+Scenario: Deploys on tag
+  Given the project "group/x"  # ERRORED 0s
+    Error: executor: step not implemented: "the project \"group/x\""
+  * a tag is pushed  # SKIPPED
+  And the tag is signed by:  # SKIPPED
+    | key  | value   |
+    | algo | ed25519 |
+  When the pipeline runs with:  # SKIPPED
+    """
+    stages: all
+    """
+  Then the pipeline succeeds  # SKIPPED
+  But no job is retried  # SKIPPED
+Outcome: ERRORED (UNDEFINED) in 1s

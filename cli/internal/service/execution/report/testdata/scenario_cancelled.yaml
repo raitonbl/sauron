@@ -1,0 +1,58 @@
+apiVersion: sauron.raitonbl.github.io/v1
+kind: ScenarioReport
+id: 01JDZA00000000000000000000
+executionId: 01JDZ8K3V7Q2M4N6P8R0S2T4V6
+featureId: 01JDZ9A0B1C2D3E4F5G6H7J8K9
+name: Deploys on tag
+path: deploy.feature
+line: 7
+tag: ['@sauron_group_db', '@slow']
+executionGroup: db
+state: CANCELLED
+failedStep: 2
+waitingDate: 2026-11-24T10:00:00Z
+startDate: 2026-11-24T10:00:01Z
+completionDate: 2026-11-24T10:00:07Z
+duration: 6000
+traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+step:
+  - index: 0
+    line: 4
+    keyword: Given
+    text: the project "group/x"
+    state: PASSED
+    startDate: 2026-11-24T10:00:01Z
+    duration: 1000
+    spanId: 7a1f0c22d4e5b6a3
+  - index: 1
+    line: 8
+    keyword: '*'
+    text: a tag is pushed
+    state: PASSED
+    startDate: 2026-11-24T10:00:03Z
+    duration: 1000
+    spanId: 7a1f0c22d4e5b6a4
+  - index: 2
+    line: 9
+    keyword: And
+    text: 'the tag is signed by:'
+    state: CANCELLED
+    startDate: 2026-11-24T10:00:05Z
+    duration: 600
+    spanId: 7a1f0c22d4e5b6a5
+    error: context canceled
+  - index: 3
+    line: 12
+    keyword: When
+    text: 'the pipeline runs with:'
+    state: SKIPPED
+  - index: 4
+    line: 16
+    keyword: Then
+    text: the pipeline succeeds
+    state: SKIPPED
+  - index: 5
+    line: 17
+    keyword: But
+    text: no job is retried
+    state: SKIPPED
