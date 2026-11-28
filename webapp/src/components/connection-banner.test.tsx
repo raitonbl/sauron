@@ -6,7 +6,7 @@ import { decodeApiErrorBody } from "../api/decoders";
 import type { Live } from "../api/stream";
 import { ConnectionBanner } from "./connection-banner";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/server/rest/testdata/golden");
 
 async function apiError(status: number, code: string): Promise<ApiError> {
   const body: unknown = await Bun.file(join(GOLDEN, "error", `${code}.json`)).json();

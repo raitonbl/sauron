@@ -7,7 +7,7 @@ import { decodeApiErrorBody, decodeExecution, decodeInfo } from "../api/decoders
 import type { Execution, Info } from "../api/types";
 import { Home } from "./home";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/server/rest/testdata/golden");
 
 const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).json();
 

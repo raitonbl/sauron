@@ -20,7 +20,7 @@ import {
 } from "./decoders";
 import { EVENT_TYPES } from "./types";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/server/rest/testdata/golden");
 
 const ERROR_CODES = [
   "INVALID_REQUEST",

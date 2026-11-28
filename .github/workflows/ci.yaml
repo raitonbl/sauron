@@ -80,7 +80,7 @@ jobs:
               - '!**/*.md'
             webapp:
               - 'webapp/**'
-              - 'cli/internal/rest/testdata/golden/**'
+              - 'cli/internal/server/rest/testdata/golden/**'
               - '.github/**'
               - '!**/*.md'
             cli:

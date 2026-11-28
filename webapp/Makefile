@@ -1,6 +1,6 @@
 # Bun is pinned here; every target that runs it refuses another version.
 BUN_VERSION := 1.4.5
-DIST        := ../cli/internal/rest/ui/dist
+DIST        := ../cli/internal/server/webapp/dist
 
 FONT_FAMILIES := inter space-grotesk jetbrains-mono
 JS_LICENCES   := react react-dom scheduler

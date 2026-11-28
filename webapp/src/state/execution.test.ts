@@ -21,7 +21,7 @@ import {
 } from "../api/types";
 import { applyExecutionEvent, type ExecutionView, isFinished } from "./execution";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/server/rest/testdata/golden");
 
 let execution: Execution;
 let features: Feature[] = [];

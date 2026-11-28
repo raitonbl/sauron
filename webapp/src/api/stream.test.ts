@@ -4,7 +4,7 @@ import { ApiError } from "./client";
 import { decodeApiErrorBody } from "./decoders";
 import { type EventSourceLike, type Live, smallestEventId, watch } from "./stream";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/server/rest/testdata/golden");
 
 type State = string[];
 type Loaded = { state: State; eventId?: string };

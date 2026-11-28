@@ -1,7 +1,10 @@
 import { join } from "node:path";
 import { EVENT_TYPES } from "../src/api/types";
 
-export const GOLDEN_DIR: string = join(import.meta.dir, "../../cli/internal/rest/testdata/golden");
+export const GOLDEN_DIR: string = join(
+  import.meta.dir,
+  "../../cli/internal/server/rest/testdata/golden",
+);
 export const FIXTURE_EVENT_ID = "01JE0000000000000000000000";
 
 type Read = (file: string) => Promise<unknown>;

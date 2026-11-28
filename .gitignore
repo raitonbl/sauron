@@ -252,8 +252,8 @@ go.work.sum
 sbom/
 prompt/
 # The web app's bundle (make webapp/build), embedded by the CLI; only .gitkeep is tracked.
-cli/internal/rest/ui/dist/*
-!cli/internal/rest/ui/dist/.gitkeep
+cli/internal/server/webapp/dist/*
+!cli/internal/server/webapp/dist/.gitkeep
 .agents/
 # The site's build output and the vocabulary generated from the CLI (make docs/vocabulary).
 docs/public/
