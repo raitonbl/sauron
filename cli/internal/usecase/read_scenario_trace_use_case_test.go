@@ -1,0 +1,261 @@
+package usecase
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	testTraceID  = "4bf92f3577b34da6a3ce929d0e0e4736"
+	testRootSpan = "cccccccccccccccc"
+	testStepSpan = "aaaaaaaaaaaaaaaa"
+	testMidSpan  = "bbbbbbbbbbbbbbbb"
+	testHTTPSpan = "dddddddddddddddd"
+	testHTTPURL  = "https://gitlab.example/api/v4/projects/1"
+)
+
+// spanLine is one OTLP JSON line holding one span; an int attribute is written as intValue.
+func spanLine(spanID, parentID string, start, end time.Time, attrs map[string]any) string {
+	attributes := make([]map[string]any, 0, len(attrs))
+	for k, v := range attrs {
+		value := map[string]any{"stringValue": fmt.Sprint(v)}
+		if n, ok := v.(int); ok {
+			value = map[string]any{"intValue": strconv.Itoa(n)}
+		}
+		attributes = append(attributes, map[string]any{"key": k, "value": value})
+	}
+	span := map[string]any{
+		"traceId":           testTraceID,
+		"spanId":            spanID,
+		"parentSpanId":      parentID,
+		"name":              "span " + spanID,
+		"startTimeUnixNano": strconv.FormatInt(start.UnixNano(), 10),
+		"endTimeUnixNano":   strconv.FormatInt(end.UnixNano(), 10),
+		"attributes":        attributes,
+	}
+	line := map[string]any{"resourceSpans": []any{map[string]any{"scopeSpans": []any{map[string]any{"spans": []any{span}}}}}}
+	data, err := json.Marshal(line)
+	if err != nil {
+		panic(err)
+	}
+	return string(data) + "\n"
+}
+
+func httpSpan(spanID, parentID, url string, startMillis int, status int) string {
+	attrs := map[string]any{"http.request.method": "GET", "url.full": url}
+	if status != 0 {
+		attrs["http.response.status_code"] = status
+	}
+	start := atSecond(2).Add(time.Duration(startMillis) * time.Millisecond)
+	return spanLine(spanID, parentID, start, start.Add(445*time.Millisecond), attrs)
+}
+
+func plainSpan(spanID, parentID string) string {
+	return spanLine(spanID, parentID, atSecond(1), atSecond(3), nil)
+}
+
+// scenarioWithTwoSteps is scenario A started with both steps finished; step 1's span is testStepSpan.
+func scenarioWithTwoSteps(t *testing.T) []service.Event {
+	t.Helper()
+	_, scenarios := runEvents(t)
+	a := scenarios[0]
+	return []service.Event{
+		service.ScenarioStartedEvent{Scenario: a, TraceID: testTraceID, At: atSecond(1)},
+		service.StepStartedEvent{Scenario: a, Index: 0, SpanID: "eeeeeeeeeeeeeeee", At: atSecond(1)},
+		service.StepFinishedEvent{Scenario: a, Index: 0, Status: service.StepStatusPassed, At: atSecond(2)},
+		service.StepStartedEvent{Scenario: a, Index: 1, SpanID: testStepSpan, At: atSecond(2)},
+		service.StepFinishedEvent{Scenario: a, Index: 1, Status: service.StepStatusPassed, At: atSecond(3)},
+	}
+}
+
+func registryWithScenarioTrace(t *testing.T, file *string) (*executionRegistry, string) {
+	t.Helper()
+	r, l := startedRegistry(t, scenarioWithTwoSteps(t)...)
+	e := createRunning(t, r, l, "First")
+	dir, _, err := e.scenarioDirectory(testScenarioA)
+	require.NoError(t, err)
+	if file != nil {
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "traces.jsonl"), []byte(*file), 0o644))
+	}
+	return r, e.view.ID
+}
+
+// assertTraceRequests checks the number of requests under each step and the top-level URLs in order.
+func assertTraceRequests(t *testing.T, got *Trace, wantStep []int, wantTop []string) {
+	t.Helper()
+	require.Len(t, got.Step, len(wantStep))
+	for i, n := range wantStep {
+		assert.Len(t, got.Step[i].Request, n, "step %d", i)
+	}
+	top := make([]string, 0, len(got.Request))
+	for _, request := range got.Request {
+		top = append(top, request.URL)
+	}
+	if wantTop == nil {
+		wantTop = []string{}
+	}
+	assert.Equal(t, wantTop, top)
+}
+
+func TestStripQuery(t *testing.T) {
+	tests := []struct {
+		raw  string
+		want string
+	}{
+		{raw: "https://gitlab.example/api/v4/projects?private_token=s3cr3t&x=1", want: "https://gitlab.example/api/v4/projects"},
+		{raw: "https://user:pw@host/p#frag", want: "https://host/p"},
+		{raw: "https://host/p", want: "https://host/p"},
+		{raw: "://bad?token=1", want: "://bad"},
+		{raw: "https://oauth2:tok%zz@host/p", want: "https://host/p"},
+		{raw: "https://oauth2:tok%zz@host/p?private_token=s3cr3t#f", want: "https://host/p"},
+		{raw: "https://a@b:tok%zz@host", want: "https://host"},
+		{raw: "oauth2:tok%zz@host/p", want: "host/p"},
+		{raw: "https://host/p%zz@q", want: "https://host/p%zz@q"},
+		{raw: "", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.raw, func(t *testing.T) {
+			// Arrange
+			raw := tt.raw
+
+			// Act
+			got := stripQuery(raw)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestReadScenarioTraceUseCase(t *testing.T) {
+	tests := []struct {
+		name        string
+		file        *string
+		executionID string
+		scenarioID  string
+		wantStep    []int // the number of requests under each step
+		wantTop     []string
+		wantKind    ErrorKind
+		assert      func(t *testing.T, got *Trace)
+	}{
+		{
+			name:     "no file",
+			wantStep: []int{0, 0},
+			assert: func(t *testing.T, got *Trace) {
+				assert.Equal(t, testTraceID, got.TraceID)
+				assert.Equal(t, atSecond(1), got.StartDate)
+				assert.Equal(t, 0, got.Step[0].Index)
+				assert.Equal(t, "When", got.Step[0].Keyword)
+				assert.Equal(t, "a commit is pushed", got.Step[0].Text)
+				assert.Equal(t, "PASSED", got.Step[0].State)
+				assert.Equal(t, atSecond(1), got.Step[0].StartDate)
+				assert.Equal(t, int64(1000), got.Step[0].Duration)
+				assert.NotContains(t, jsonObject(t, got), "request")
+			},
+		},
+		{
+			name:     "request under its step",
+			file:     new(httpSpan(testHTTPSpan, testStepSpan, testHTTPURL, 0, 404)),
+			wantStep: []int{0, 1},
+			assert: func(t *testing.T, got *Trace) {
+				want := TraceRequest{Method: "GET", URL: testHTTPURL, Status: 404, StartDate: atSecond(2), Duration: 445}
+				assert.Equal(t, want, got.Step[1].Request[0])
+				assert.Equal(t, time.UTC, got.Step[1].Request[0].StartDate.Location())
+			},
+		},
+		{
+			name:     "request under a nested span",
+			file:     new(httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200) + plainSpan(testMidSpan, testStepSpan)),
+			wantStep: []int{0, 1},
+		},
+		{
+			name:     "ancestor not written yet",
+			file:     new(httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200)),
+			wantStep: []int{0, 0},
+			wantTop:  []string{testHTTPURL},
+		},
+		{
+			name:     "request outside any step",
+			file:     new(plainSpan(testRootSpan, "") + httpSpan(testHTTPSpan, testRootSpan, testHTTPURL, 0, 200)),
+			wantStep: []int{0, 0},
+			wantTop:  []string{testHTTPURL},
+		},
+		{
+			name:     "query string stripped",
+			file:     new(httpSpan(testHTTPSpan, testStepSpan, "https://x.example/a?token=s3cr3t", 0, 200)),
+			wantStep: []int{0, 1},
+			assert: func(t *testing.T, got *Trace) {
+				assert.Equal(t, "https://x.example/a", got.Step[1].Request[0].URL)
+				data, err := json.Marshal(got)
+				require.NoError(t, err)
+				assert.NotContains(t, string(data), "s3cr3t")
+			},
+		},
+		{
+			name:     "no status yet",
+			file:     new(httpSpan(testHTTPSpan, testStepSpan, testHTTPURL, 0, 0)),
+			wantStep: []int{0, 1},
+			assert: func(t *testing.T, got *Trace) {
+				request := jsonObject(t, got.Step[1].Request[0])
+				assert.NotContains(t, request, "status")
+				assert.Contains(t, request, "duration")
+			},
+		},
+		{
+			name:     "ordered",
+			file:     new(httpSpan("1111111111111111", "", "https://x.example/late", 300, 200) + httpSpan("2222222222222222", "", "https://x.example/early", 100, 200)),
+			wantStep: []int{0, 0},
+			wantTop:  []string{"https://x.example/early", "https://x.example/late"},
+		},
+		{
+			name:     "garbage and half lines",
+			file:     new("not json\n" + httpSpan(testHTTPSpan, "", testHTTPURL, 0, 200) + `{"resourceSpans":[`),
+			wantStep: []int{0, 0},
+			wantTop:  []string{testHTTPURL},
+		},
+		{
+			name:     "parent cycle",
+			file:     new(plainSpan(testMidSpan, testRootSpan) + plainSpan(testRootSpan, testMidSpan) + httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200)),
+			wantStep: []int{0, 0},
+			wantTop:  []string{testHTTPURL},
+		},
+		{name: "unknown execution", executionID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", wantKind: ErrorKindNotFound},
+		{name: "unknown scenario", scenarioID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", wantKind: ErrorKindNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			r, executionID := registryWithScenarioTrace(t, tt.file)
+			req := ReadScenarioTraceRequest{
+				ExecutionID: cmp.Or(tt.executionID, executionID),
+				ScenarioID:  cmp.Or(tt.scenarioID, testScenarioA),
+			}
+			uc := NewReadScenarioTraceUseCase(r)
+
+			// Act
+			got, err := uc.Execute(t.Context(), req)
+
+			// Assert
+			if tt.wantKind != 0 {
+				refusal(t, err, tt.wantKind)
+				return
+			}
+			require.NoError(t, err)
+			assertTraceRequests(t, got, tt.wantStep, tt.wantTop)
+			if tt.assert != nil {
+				tt.assert(t, got)
+			}
+		})
+	}
+}

@@ -17,7 +17,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 	"github.com/raitonbl/sauron/cli/internal/service/discovery"
-	"github.com/raitonbl/sauron/cli/internal/service/execution"
+	executionservice "github.com/raitonbl/sauron/cli/internal/service/execution"
 )
 
 var errBoom = errors.New("boom")
@@ -60,7 +60,7 @@ func writeFiles(t *testing.T, files map[string]string) string {
 
 // runServices and validateServices are the service layer the commands wire beside each use case.
 func runServices() fx.Option {
-	return fx.Options(discovery.NewFxOptions(), execution.NewFxOptions())
+	return fx.Options(discovery.NewFxOptions(), executionservice.NewFxOptions())
 }
 
 func validateServices() fx.Option {

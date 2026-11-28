@@ -10,6 +10,9 @@ import (
 )
 
 type RunRequest struct {
+	// ID and Name may be empty: the run then makes its own id.
+	ID        string
+	Name      string
 	Path      string
 	ReportDir string
 	// Monitor and Drain may be nil.
@@ -31,7 +34,7 @@ func NewRunUseCase(executions service.ExecutionService, plugins plugin.Descripto
 
 // Execute returns what ran together with the run's error.
 func (u *runUseCase) Execute(ctx context.Context, req RunRequest) (*RunResult, error) {
-	plan := service.ExecutionPlan{Path: req.Path, ReportDir: req.ReportDir, Monitor: req.Monitor, Drain: req.Drain, Plugins: u.reportedPlugins()}
+	plan := service.ExecutionPlan{ID: req.ID, Name: req.Name, Path: req.Path, ReportDir: req.ReportDir, Monitor: req.Monitor, Drain: req.Drain, Plugins: u.reportedPlugins()}
 	result, err := u.executions.Run(ctx, plan)
 	if err != nil {
 		return result, fmt.Errorf("run: %w", err)

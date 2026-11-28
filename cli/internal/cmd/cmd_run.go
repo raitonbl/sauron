@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -13,21 +12,25 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/cmd/components"
 	"github.com/raitonbl/sauron/cli/internal/service/discovery"
 	"github.com/raitonbl/sauron/cli/internal/service/execution"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
 
+const defaultRefresh = 60 * time.Second
+
 var (
 	// errScenariosFailed makes the command exit non-zero once the results are printed.
 	errScenariosFailed = errors.New("one or more feature files did not pass")
 	errNoReportDir     = errors.New("<report-dir> is empty: every run writes a report")
+	errRefresh         = errors.New("--refresh must be greater than zero")
 )
 
 func NewRunCmd(build config.BuildInfo, opts ...Option) *cobra.Command {
 	var (
-		progress string
-		flags    configFlags
+		refresh time.Duration
+		flags   configFlags
 	)
 	o := newOptions(opts)
 	c := &cobra.Command{
@@ -40,87 +43,74 @@ func NewRunCmd(build config.BuildInfo, opts ...Option) *cobra.Command {
 			return nil
 		}),
 		RunE: func(c *cobra.Command, args []string) error {
-			monitor, err := newProgressTableMonitor(progress, c.ErrOrStderr(), terminalSize(c.ErrOrStderr()))
-			if err != nil {
-				return err
+			if refresh <= 0 {
+				return errRefresh
 			}
-			cfg, err := loadConfig(build, flags, config.Credentials)
+			cfg, err := loadConfig(build, flags, config.Credentials, config.EngineSelected)
 			if err != nil {
 				return err
 			}
 			req := usecase.RunRequest{Path: args[0], ReportDir: args[1], Drain: o.drain.channel()}
-			if monitor != nil {
-				req.Monitor = monitor
-			}
-			err = run(c.Context(), c.OutOrStdout(), build, cfg, req, o.drain, logsAboveTable(monitor)...)
-			if closeErr := monitor.Close(); err == nil {
-				err = closeErr
-			}
-			return err
+			return run(c.Context(), c.OutOrStdout(), c.ErrOrStderr(), build, cfg, req, refresh, o.drain)
 		},
 	}
 	flags.bindSource(c.Flags(), build)
 	flags.bindTarget(c.Flags(), build)
-	c.Flags().StringVar(&progress, "progress", progressAuto, "show the scenarios' progress on the error output: auto, live, append or none")
+	flags.bindConcurrency(c.Flags())
+	c.Flags().DurationVar(&refresh, "refresh", defaultRefresh, "the longest silence on the error output before a line saying how the run is doing")
 	return c
 }
 
+type runDeps struct {
+	fx.In
+	Validate usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult]
+	Run      usecase.UseCase[usecase.RunRequest, *usecase.RunResult]
+	Mask     *config.SecretMask
+}
+
 // run's drain drains the run only while its use case runs: before, while the application
-// starts and configures the plugins, and after, while it stops, it cancels the command.
-func run(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.RunRequest, drain *drainSignal, opts ...fx.Option) error {
-	opts = append(opts, usecase.NewRunFxOptions(), discovery.NewFxOptions(), execution.NewFxOptions())
-	return app.Execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.RunRequest, *usecase.RunResult]) error {
-		return drain.whileRunning(func() error { return runWith(ctx, out, uc, req) })
+// starts, validates and configures the plugins, and after, while it stops, it cancels the command.
+func run(ctx context.Context, out, errOut io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.RunRequest, refresh time.Duration, drain *drainSignal, opts ...fx.Option) error {
+	opts = append(opts, usecase.NewRunFxOptions(), fx.Provide(usecase.NewValidateUseCase), discovery.NewFxOptions(), execution.NewFxOptions())
+	return app.Execute(ctx, build, cfg, func(ctx context.Context, deps runDeps) error {
+		return runWith(ctx, out, errOut, deps, req, refresh, drain)
 	}, opts...)
 }
 
-func runWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase.RunRequest, *usecase.RunResult], req usecase.RunRequest) error {
-	began := time.Now()
-	result, err := uc.Execute(ctx, req)
-	if result == nil {
+// runWith refuses an invalid collection before anything starts; the lines go to errOut and the
+// closing output to out, once the run has started.
+func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req usecase.RunRequest, refresh time.Duration, drain *drainSignal) error {
+	validation, err := deps.Validate.Execute(ctx, usecase.ValidateRequest{Path: req.Path})
+	if err != nil {
 		return err
 	}
-	table := tableOfResult(result)
-	if err != nil && len(table.rows) == 0 {
+	if !validation.Valid() {
+		return errors.Join(errInvalidFeatures, components.WriteValidation(errOut, validation))
+	}
+	printer := newRunPrinter(errOut, refresh, deps.Mask)
+	defer printer.Close()
+	req.Monitor = printer
+	var result *usecase.RunResult
+	err = drain.whileRunning(func() error {
+		var runErr error
+		result, runErr = deps.Run.Execute(ctx, req)
+		return runErr
+	})
+	closing := printer.Closing()
+	if closing == "" {
 		return err
 	}
-	printErr := printResult(out, table, req.ReportDir, time.Since(began))
+	// No heartbeat may follow the closing output.
+	printer.Close()
+	var printErr error
+	if _, werr := io.WriteString(out, deps.Mask.Mask(closing+"\nReport: "+req.ReportDir+"\n")); werr != nil {
+		printErr = fmt.Errorf("print result: %w", werr)
+	}
 	switch {
-	case err != nil:
+	case err != nil || printErr != nil:
 		return errors.Join(err, printErr)
-	case printErr != nil:
-		return printErr
-	case !result.Passed():
+	case result != nil && !result.Passed():
 		return errScenariosFailed
-	}
-	return nil
-}
-
-// printResult writes the final table, then the failures with their error blocks, then the totals
-// and where the report is: complete without the progress on the error output. A table with no
-// row is left out.
-func printResult(out io.Writer, table *progressTable, reportDir string, took time.Duration) error {
-	var b strings.Builder
-	if len(table.rows) > 0 {
-		f := newTableFormatter(table.rows)
-		_, _ = b.WriteString(f.header() + "\n")
-		for _, r := range table.rows {
-			_, _ = b.WriteString(f.row(r, time.Time{}) + "\n")
-		}
-		if failures := table.failures(); len(failures) > 0 {
-			_, _ = b.WriteString("\nFailures:\n")
-			for _, r := range failures {
-				_, _ = b.WriteString(f.entry(r, time.Time{}) + "\n")
-			}
-		}
-		b.WriteString("\n")
-	}
-	_, _ = b.WriteString(table.totals(took) + "\n")
-	if reportDir != "" {
-		_, _ = b.WriteString("Report: " + reportDir + "\n")
-	}
-	if _, err := io.WriteString(out, b.String()); err != nil {
-		return fmt.Errorf("print result: %w", err)
 	}
 	return nil
 }

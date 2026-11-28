@@ -50,6 +50,19 @@ func TestConfigFlagsBind(t *testing.T) {
 			wantFlags: []string{"repository-kind", "repository-url", "repository-token", "engine", "parameter"},
 		},
 		{
+			name:      "the concurrency flag",
+			bind:      func(f *configFlags, set *pflag.FlagSet) { f.bindConcurrency(set) },
+			args:      []string{"--concurrency", "4"},
+			want:      configFlags{concurrency: 4, concurrencyBound: true},
+			wantFlags: []string{"concurrency"},
+		},
+		{
+			name:      "the concurrency flag defaults to one",
+			bind:      func(f *configFlags, set *pflag.FlagSet) { f.bindConcurrency(set) },
+			want:      configFlags{concurrency: 1, concurrencyBound: true},
+			wantFlags: []string{"concurrency"},
+		},
+		{
 			name:    "a flag the command does not register is unknown",
 			bind:    func(f *configFlags, set *pflag.FlagSet) { f.bindEngine(set) },
 			args:    []string{"--repository-url", "u"},
@@ -100,6 +113,30 @@ func TestConfigFlagsBindUsage(t *testing.T) {
 	assert.Contains(t, set.Lookup("config").Usage, "SAURON_*")
 	assert.Contains(t, set.Lookup("repository-token").Usage, "SAURON_REPOSITORY_TOKEN")
 	assert.Contains(t, set.Lookup("parameter").Usage, "SAURON_PARAMETER_<NAME>")
+}
+
+func TestConfigFlagsOptions(t *testing.T) {
+	tests := []struct {
+		name string
+		bind func(f *configFlags, set *pflag.FlagSet)
+		want int
+	}{
+		{name: "without --concurrency", bind: bindAll, want: 5},
+		{name: "with --concurrency", bind: func(f *configFlags, set *pflag.FlagSet) { bindAll(f, set); f.bindConcurrency(set) }, want: 6},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			var flags configFlags
+			tt.bind(&flags, pflag.NewFlagSet("test", pflag.ContinueOnError))
+
+			// Act
+			got := flags.options()
+
+			// Assert
+			assert.Len(t, got, tt.want)
+		})
+	}
 }
 
 func TestConfigFlagsRepositoryOverrides(t *testing.T) {

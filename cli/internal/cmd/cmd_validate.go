@@ -3,15 +3,14 @@ package cmd
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
-	"strings"
 
 	"github.com/spf13/cobra"
 	"go.uber.org/fx"
 
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/cmd/components"
 	"github.com/raitonbl/sauron/cli/internal/service/discovery"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
@@ -32,7 +31,7 @@ func NewValidateCmd(build config.BuildInfo) *cobra.Command {
 		Short: "Check a feature file (.feature) or the feature files of a collection (a folder) without running them",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			cfg, err := loadConfig(build, flags)
+			cfg, err := loadConfig(build, flags, config.EngineSelected)
 			if err != nil {
 				return err
 			}
@@ -56,19 +55,8 @@ func validateWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase
 	if err != nil {
 		return err
 	}
-	var b strings.Builder
-	for _, f := range result.Feature {
-		if len(f.Problem) == 0 {
-			fmt.Fprintf(&b, "ok       %s (%d scenarios)\n", f.Path, f.NumberOfScenarios)
-			continue
-		}
-		fmt.Fprintf(&b, "invalid  %s:\n", f.Path)
-		for _, p := range f.Problem {
-			fmt.Fprintf(&b, "         line %d: %s %s\n", p.Line, p.Type, strings.ReplaceAll(p.Reason, "\n", "\n         "))
-		}
-	}
-	if _, err := io.WriteString(out, b.String()); err != nil {
-		return fmt.Errorf("print report: %w", err)
+	if err := components.WriteValidation(out, result); err != nil {
+		return err
 	}
 	if !result.Valid() {
 		return errInvalidFeatures

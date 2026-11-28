@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -24,8 +25,8 @@ func TestNewValidateCmd(t *testing.T) {
 		wantErr error
 		wantMsg string
 	}{
-		{name: "reports a valid collection", args: []string{"--config", w.cfg, "--set", "log.level=error", w.collection}, want: "ok       smoke/deploy.feature (1 scenarios)"},
-		{name: "reports a step no sentence matches", args: []string{"--config", w.cfg, "--set", "log.level=error", w.undefined}, want: "invalid  undefined.feature:\n         line 3: UNDEFINED-STEP no sentence matches \"the moon is full\"\n", wantErr: errInvalidFeatures},
+		{name: "reports a valid collection", args: []string{"--config", w.cfg, "--set", "log.level=error", w.collection}, want: "OK\n"},
+		{name: "reports a step no sentence matches", args: []string{"--config", w.cfg, "--set", "log.level=error", w.undefined}, want: "INVALID\nundefined.feature:3 UNDEFINED-STEP no sentence matches \"the moon is full\"\n", wantErr: errInvalidFeatures},
 		{name: "needs a path", wantMsg: "accepts 1 arg(s), received 0"},
 		{name: "takes one path", args: []string{w.collection, w.collection}, wantMsg: "accepts 1 arg(s), received 2"},
 		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", w.collection}, wantMsg: "unknown flag: --parameter"},
@@ -71,7 +72,7 @@ func newValidWorkspace(t *testing.T) validWorkspace {
 	return w
 }
 
-// TestNewValidateCmdConfiguration checks validate declares no requirement, so a
+// TestNewValidateCmdConfiguration checks validate needs an engine but no credentials, so a
 // repository with no token is fine, and a bad configuration is one error line.
 func TestNewValidateCmdConfiguration(t *testing.T) {
 	w := newValidWorkspace(t)
@@ -85,7 +86,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 
 		// Assert
 		require.NoError(t, err)
-		assert.Contains(t, out, "ok       smoke/deploy.feature")
+		assert.Equal(t, "OK\n", out)
 	})
 	t.Run("a bad override", func(t *testing.T) {
 		// Arrange
@@ -98,6 +99,29 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 		// Assert
 		assertOneLineError(t, r.errOut, r.err, `config: override "no-equals" is not key=value`)
 	})
+	t.Run("no engine is configured", func(t *testing.T) {
+		// Arrange
+		c := NewValidateCmd(build)
+		c.SilenceUsage = true
+
+		// Act
+		r := executeWithErr(t, c, "--config", writeConfig(t, specGitLab), w.collection)
+
+		// Assert
+		assertOneLineError(t, r.errOut, r.err, "engine: none is configured: declare one under engines")
+	})
+}
+
+func TestValidateFlags(t *testing.T) {
+	// Arrange
+	c := NewValidateCmd(build)
+	var got []string
+
+	// Act
+	c.Flags().VisitAll(func(f *pflag.Flag) { got = append(got, f.Name) })
+
+	// Assert
+	assert.ElementsMatch(t, []string{"config", "set", "engine"}, got)
 }
 
 // TestNewValidateCmdEngine checks the Git-only sentences against the engine --engine
@@ -113,9 +137,9 @@ func TestNewValidateCmdEngine(t *testing.T) {
 		wantErr error
 		wantMsg string
 	}{
-		{name: "no --engine: the default engine, the repository's CI", args: []string{"--config", cfg}, want: "ok       "},
-		{name: "--engine selects a Git engine", args: []string{"--config", cfg, "--engine", "ci"}, want: "ok       "},
-		{name: "--engine selects Argo: the Git-only sentence is reported", args: []string{"--config", cfg, "--engine", "argo"}, want: "invalid  ", wantErr: errInvalidFeatures},
+		{name: "no --engine: the default engine, the repository's CI", args: []string{"--config", cfg}, want: "OK\n"},
+		{name: "--engine selects a Git engine", args: []string{"--config", cfg, "--engine", "ci"}, want: "OK\n"},
+		{name: "--engine selects Argo: the Git-only sentence is reported", args: []string{"--config", cfg, "--engine", "argo"}, want: "INVALID\n", wantErr: errInvalidFeatures},
 		{name: "--engine names no configured engine", args: []string{"--config", cfg, "--engine", "jenkins"}, wantMsg: `engine "jenkins" is not configured`},
 	}
 	for _, tt := range tests {
@@ -147,36 +171,36 @@ func TestValidateWith(t *testing.T) {
 		result   *usecase.ValidateResult
 		err      error
 		writeErr error
-		want     []string
+		want     string
 		wantErr  error
 		wantMsg  string
 	}{
 		{
 			name:   "every feature file valid",
 			result: valid,
-			want:   []string{"ok       smoke/a.feature (2 scenarios)\n"},
+			want:   "OK\n",
 		},
 		{
 			name: "an invalid feature file makes the command invalid",
 			result: &usecase.ValidateResult{State: usecase.ValidationInvalid, Feature: []usecase.ValidateFeature{
 				{Path: "smoke/a.feature", Problem: []usecase.ValidateProblem{{Type: usecase.ProblemSyntax, Line: 3, Reason: "parser errors"}}},
 			}},
-			want:    []string{"invalid  smoke/a.feature:\n         line 3: SYNTAX parser errors\n"},
+			want:    "INVALID\nsmoke/a.feature:3 SYNTAX parser errors\n",
 			wantErr: errInvalidFeatures,
 		},
 		{
-			name: "each problem is one indented line under its feature",
+			name: "each problem is one line",
 			result: &usecase.ValidateResult{State: usecase.ValidationInvalid, Feature: []usecase.ValidateFeature{
 				{Path: "smoke/a.feature", NumberOfScenarios: 1, Problem: []usecase.ValidateProblem{
 					{Type: usecase.ProblemGroup, Line: 4, Reason: "first"},
 					{Type: usecase.ProblemUndefinedStep, Line: 5, Reason: `no sentence matches "x"`},
 				}},
 			}},
-			want:    []string{"invalid  smoke/a.feature:\n         line 4: GROUP first\n         line 5: UNDEFINED-STEP no sentence matches \"x\"\n"},
+			want:    "INVALID\nsmoke/a.feature:4 GROUP first\nsmoke/a.feature:5 UNDEFINED-STEP no sentence matches \"x\"\n",
 			wantErr: errInvalidFeatures,
 		},
 		{name: "use case error", err: errBoom, wantErr: errBoom},
-		{name: "an output that cannot be written", result: valid, writeErr: errWrite, wantErr: errWrite, wantMsg: "print report"},
+		{name: "an output that cannot be written", result: valid, writeErr: errWrite, wantErr: errWrite, wantMsg: "print validation"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -197,8 +221,8 @@ func TestValidateWith(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
-			for _, w := range tt.want {
-				assert.Contains(t, written.String(), w)
+			if tt.writeErr == nil {
+				assert.Equal(t, tt.want, written.String())
 			}
 		})
 	}

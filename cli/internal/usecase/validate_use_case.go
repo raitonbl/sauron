@@ -60,13 +60,18 @@ func NewValidateUseCase(parser service.FeatureParser, discovery service.Discover
 	return &validateUseCase{parser: parser, discovery: discovery, catalog: catalog, mask: mask}
 }
 
-// Execute fails only when the path cannot be resolved; an invalid feature file is
-// reported in the ValidateResult. Each file's path and reasons are masked, since they
-// are printed.
+// Execute fails only when the path cannot be resolved, with a PATH_NOT_FOUND Error; an invalid feature file is
+// reported in the ValidateResult. The error's message and each file's path and reasons are masked, since
+// they are printed or sent in a response.
 func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*ValidateResult, error) {
 	sources, err := u.discovery.Discover(ctx, req.Path)
-	if err != nil {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return nil, fmt.Errorf("validate: %w", err)
+	}
+	if err != nil {
+		e := invalid(CodePathNotFound, "the path cannot be read", fmt.Errorf("validate: %w", err))
+		e.Message = u.mask.Mask(e.Message)
+		return nil, e
 	}
 	result := &ValidateResult{State: ValidationOK, Feature: make([]ValidateFeature, 0, len(sources))}
 	for _, src := range sources {

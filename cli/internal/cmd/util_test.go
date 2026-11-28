@@ -106,7 +106,7 @@ func newWorkspace(t *testing.T) workspace {
 	dir := filepath.Dir(cfg)
 	w := workspace{collection: filepath.Join(dir, "smoke"), cfg: cfg}
 	require.NoError(t, os.MkdirAll(w.collection, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given a\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n"), 0o600))
 	return w
 }
 
@@ -206,13 +206,4 @@ func evFinished(result service.ScenarioResult, at time.Duration) service.Scenari
 
 func evDraining(at time.Duration) service.RunDrainingEvent {
 	return service.RunDrainingEvent{At: epochPlus(at)}
-}
-
-// tableOf folds the events into a progress table.
-func tableOf(events ...service.Event) *progressTable {
-	t := newProgressTable()
-	for _, e := range events {
-		t.apply(e)
-	}
-	return t
 }

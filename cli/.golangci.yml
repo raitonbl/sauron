@@ -114,6 +114,7 @@ linters:
             - "!**/internal/service/execution/**"
             - "!**/internal/cmd/cmd_run.go"
             - "!**/internal/cmd/cmd_validate.go"
+            - "!**/internal/cmd/execution_launcher.go"
             - "!**/internal/usecase/*_test.go"
           deny:
             - pkg: github.com/raitonbl/sauron/cli/internal/service/discovery
@@ -279,22 +280,6 @@ linters:
           deny:
             - pkg: github.com/cucumber/godog
               desc: godog is used only by the service contracts, service/execution, the integration root, the runtime and the plugin host
-        # The page's renderer takes the document as data: it knows nothing of what builds it.
-        web:
-          files:
-            - "**/internal/cmd/web/**"
-            - "!$test"
-          deny:
-            - pkg: github.com/spf13/cobra
-              desc: the page's renderer knows nothing of the command line
-            - pkg: github.com/raitonbl/sauron/cli/internal/app
-              desc: the page's renderer takes the document as data
-            - pkg: github.com/raitonbl/sauron/cli/internal/usecase
-              desc: the page's renderer takes the document as data
-            - pkg: github.com/raitonbl/sauron/cli/internal/service
-              desc: the page's renderer takes the document as data
-            - pkg: github.com/raitonbl/sauron/cli/internal/integration
-              desc: the page's renderer takes the document as data
         # The application's core (lifecycle, configuration, telemetry, HTTP client) is the
         # bottom of the stack: it knows nothing of what runs on it.
         app:

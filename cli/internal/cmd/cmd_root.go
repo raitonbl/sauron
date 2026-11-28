@@ -88,7 +88,7 @@ func New(appName, appVersion, appHash string, opts ...Option) *cobra.Command {
 		},
 	}
 	c.AddCommand(
-		NewRunCmd(build, opts...), NewValidateCmd(build), NewVocabularyCmd(build), NewVersionCmd(build),
+		NewRunCmd(build, opts...), NewValidateCmd(build), NewShowCmd(build), NewExportCmd(build), NewVersionCmd(build),
 	)
 	return c
 }

@@ -42,3 +42,33 @@ func NewVocabularyFxOptions() fx.Option {
 		fx.Provide(NewVocabularyUseCase),
 	)
 }
+
+// NewServerFxOptions is what the web server runs on: the plugins launched with their settings checked,
+// never configured, and every use case the API calls. The graph must also hold an ExecutionLauncher
+// and the discovery service, which the command adds.
+func NewServerFxOptions() fx.Option {
+	return fx.Options(
+		catalogFxOptions(),
+		fx.Provide(
+			NewValidateUseCase,
+			NewVocabularyUseCase,
+			newEventHub,
+			newExecutionRegistry,
+			NewCreateExecutionUseCase,
+			NewCancelExecutionUseCase,
+			NewDeleteExecutionUseCase,
+			NewListExecutionsUseCase,
+			NewGetExecutionUseCase,
+			NewListFeaturesUseCase,
+			NewListScenariosUseCase,
+			NewGetScenarioUseCase,
+			NewSubscribeEventsUseCase,
+			NewReadScenarioLogUseCase,
+			NewReadScenarioTraceUseCase,
+			NewGetInfoUseCase,
+			NewGetConfigurationUseCase,
+			NewListPluginsUseCase,
+			func(r *executionRegistry) StopExecutions { return r.stop },
+		),
+	)
+}

@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -507,6 +509,92 @@ func TestNewValidateFxOptionsBuildsNoExporter(t *testing.T) {
 			_, isSDK := graph.Provider.(*sdktrace.TracerProvider)
 			assert.False(t, isSDK, "validate traces nothing")
 			require.NoError(t, app.Stop(t.Context()))
+		})
+	}
+}
+
+// TestNewServerFxOptions checks the server's graph launches the plugins with their settings checked
+// and never configured, and that the registry and the use cases share one hub.
+func TestNewServerFxOptions(t *testing.T) {
+	self, err := os.Executable()
+	require.NoError(t, err)
+	tests := []struct {
+		name     string
+		settings map[string]any
+		wantMsg  string
+	}{
+		{name: "a setting the plugin would refuse if it were configured", settings: map[string]any{refuse: errConfigured.Error()}},
+		{name: "a setting its schema refuses", settings: map[string]any{refuse: errConfigured.Error(), "retries": "many"}, wantMsg: `plugin "p": settings: retries: expected a number, got a string`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			cfg := config.Configuration{
+				EnvPrefix: "SAURON",
+				Plugins:   map[string]config.Plugin{"p": {File: self, Settings: tt.settings}},
+				Types:     map[string]config.Type{"environment": {Type: config.TypeString, Pattern: "^[a-z]+$"}},
+			}
+			dir := writeFiles(t, map[string]string{"smoke/a.feature": "Feature: x\n  Scenario: y\n    Then deploy to \"prod\"\n"})
+			launcher := ExecutionLauncher(func(context.Context, config.Configuration, RunRequest) (*RunResult, error) { return nil, errBoom })
+			var graph struct {
+				fx.In
+				Info          UseCase[GetInfoRequest, *GetInfoResult]
+				Configuration UseCase[GetConfigurationRequest, *GetConfigurationResult]
+				Plugins       UseCase[ListPluginsRequest, *ListPluginsResult]
+				Create        UseCase[CreateExecutionRequest, *CreateExecutionResult]
+				List          UseCase[ListExecutionsRequest, *ListExecutionsResult]
+				Get           UseCase[GetExecutionRequest, *GetExecutionResult]
+				Cancel        UseCase[CancelExecutionRequest, *CancelExecutionResult]
+				Delete        UseCase[DeleteExecutionRequest, *DeleteExecutionResult]
+				Features      UseCase[ListFeaturesRequest, *ListFeaturesResult]
+				Scenarios     UseCase[ListScenariosRequest, *ListScenariosResult]
+				Scenario      UseCase[GetScenarioRequest, *GetScenarioResult]
+				Log           UseCase[ReadScenarioLogRequest, *ReadScenarioLogResult]
+				Trace         UseCase[ReadScenarioTraceRequest, *ReadScenarioTraceResult]
+				Subscribe     UseCase[SubscribeEventsRequest, *SubscribeEventsResult]
+				Validate      UseCase[ValidateRequest, *ValidateResult]
+				Vocabulary    UseCase[VocabularyRequest, *VocabularyResult]
+				Stop          StopExecutions
+				Registry      *executionRegistry
+				Hub           *eventHub
+			}
+			app := fxtest.New(t, baseGraph(cfg, fx.Supply(build, launcher)), NewServerFxOptions(), validateServices(), fx.Populate(&graph))
+
+			// Act
+			err := app.Start(t.Context())
+
+			// Assert
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
+				return
+			}
+			require.NoError(t, err)
+			t.Cleanup(app.RequireStop)
+			assert.Same(t, graph.Hub, graph.Registry.hub)
+			plugins, err := graph.Plugins.Execute(t.Context(), ListPluginsRequest{})
+			require.NoError(t, err)
+			require.Len(t, plugins.Items, 1)
+			assert.Equal(t, "p", plugins.Items[0].ID)
+
+			sub, err := graph.Subscribe.Execute(t.Context(), SubscribeEventsRequest{})
+			require.NoError(t, err)
+			req := CreateExecutionRequest{Name: "Release check", Path: filepath.Join(dir, "smoke"), ReportDirectory: filepath.Join(dir, "out")}
+			created, err := graph.Create.Execute(t.Context(), req)
+			require.NoError(t, err)
+			select {
+			case ev := <-sub.Events:
+				assert.Equal(t, EventTypeExecutionCreate, ev.Type)
+				assert.Contains(t, string(ev.Data), created.ID)
+			case <-time.After(5 * time.Second):
+				t.Fatal("the subscriber got no event")
+			}
+
+			require.NoError(t, graph.Stop(t.Context()))
+			req.Name = "Another"
+			_, err = graph.Create.Execute(t.Context(), req)
+			var e *Error
+			require.ErrorAs(t, err, &e)
+			assert.Equal(t, CodeShuttingDown, e.Code)
 		})
 	}
 }

@@ -19,7 +19,7 @@ docs/
 ├── content/              the pages (see Content)
 ├── diagrams/             model.puml, style.puml and one <view>.puml per diagram
 ├── static/diagrams/      the rendered SVGs, committed
-├── vocabulary/           gitlab.yaml, github.yaml: credential-free configurations for `sauron vocabulary`
+├── vocabulary/           gitlab.yaml, github.yaml: credential-free configurations for `sauron export vocabulary`
 ├── data/vocabulary/      the four vocabulary documents the Language reference is built from, generated (see Vocabulary)
 └── scripts/              check.py (the checker) and check_test.py
 ```
@@ -339,7 +339,7 @@ A new sub-section needs its `_index.md` in one of the two shapes of [The theme](
 
 ## Vocabulary
 
-`make docs/vocabulary` builds `cli/bin/sauron`, then runs `sauron vocabulary --format yaml` for each configuration in `vocabulary/` (`gitlab`, `github`) and each engine (`ci`, `argo`), into `data/vocabulary/<repository>-<engine>.yaml`: four vocabulary documents. The configurations hold no token and no plugin; what the command does is on the site's [Commands reference](https://raitonbl.github.io/sauron/use/commands/#the-vocabulary), and the document's format on its [Language reference](https://raitonbl.github.io/sauron/use/language-reference/#the-vocabulary-document). Nothing generated is committed, because the documents carry the commit hash.
+`make docs/vocabulary` builds `cli/bin/sauron`, then runs `sauron export vocabulary --format yaml` for each configuration in `vocabulary/` (`gitlab`, `github`) and each engine (`ci`, `argo`), into `data/vocabulary/<repository>-<engine>.yaml`: four vocabulary documents. The configurations hold no token and no plugin; what the command does is on the site's [Commands reference](https://raitonbl.github.io/sauron/use/commands/#the-vocabulary), and the document's format on its [Language reference](https://raitonbl.github.io/sauron/use/language-reference/#the-vocabulary-document). Nothing generated is committed, because the documents carry the commit hash.
 
 Zola builds `content/use/language-reference.md` from the four documents: under each of its headings the page calls the `vocabulary` component (`templates/shortcodes/vocabulary.html`), which loads them with `load_data`, so `zola build` and `zola check` fail without them. A sentence is keyed by its keyword and text, and its part is the documents that hold it:
 
@@ -351,7 +351,7 @@ Zola builds `content/use/language-reference.md` from the four documents: under e
 | `ci`, `argo` | the sentences in both documents of that engine and in none of the other; `argo`, the last part, also prints a sentence held in any other combination, naming its documents, so none is dropped |
 | `types`, `values` | one table each, of the placeholder types and of the dynamic values; a type or value not in all four names its documents |
 
-Every value the component prints is escaped (the descriptions hold `{{ … }}` and `<alias>`). The site hosts no page that `sauron vocabulary --format html` writes: the four old addresses (`vocabulary/<repository>-<engine>/`) redirect to the Language reference.
+Every value the component prints is escaped (the descriptions hold `{{ … }}` and `<alias>`). The site hosts no vocabulary page: the four old addresses (`vocabulary/<repository>-<engine>/`) redirect to the Language reference.
 
 ## Workflow
 

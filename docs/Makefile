@@ -43,5 +43,5 @@ vocabulary:
 	$(MAKE) -C ../cli compile
 	@set -e; mkdir -p data/vocabulary; for repository in $(REPOSITORIES); do for engine in $(ENGINES); do \
 		echo "vocabulary $$repository-$$engine"; \
-		$(SAURON) vocabulary --config vocabulary/$$repository.yaml --engine $$engine --format yaml data/vocabulary/$$repository-$$engine.yaml; \
+		$(SAURON) export vocabulary --config vocabulary/$$repository.yaml --engine $$engine --format yaml data/vocabulary/$$repository-$$engine.yaml; \
 	done; done

@@ -1,9 +1,13 @@
 package cmd
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -14,6 +18,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 	usecasemock "github.com/raitonbl/sauron/cli/internal/usecase/mock"
@@ -25,19 +30,23 @@ func TestNewRunCmd(t *testing.T) {
 	w := newWorkspace(t)
 	report := filepath.Join(t.TempDir(), "report")
 	tests := []struct {
-		name      string
-		args      []string
-		want      []string
-		wantFiles []string
-		wantErr   error
-		wantMsg   string
+		name       string
+		args       []string
+		wantErrOut []string
+		wantOut    []string
+		wantSuffix string
+		wantFiles  []string
+		wantErr    error
+		wantMsg    string
 	}{
 		{
-			name:      "writes the report and fails on an undefined step",
-			args:      []string{"--config", w.cfg, "--set", "log.level=error", w.collection, report},
-			want:      []string{"Deploy waits", filepath.Join(w.collection, "deploy.feature") + ":2", "Undefined", "Failures:", "  Step 1/1: Given a", service.ErrNotImplemented.Error(), "1/1 scenarios   1 ERRORED"},
-			wantFiles: []string{filepath.Join(report, "smoke", "deploy", "Deploy-waits", "bdd.txt")},
-			wantErr:   errScenariosFailed,
+			name:       "a failing scenario writes its line, the closing output and the report",
+			args:       []string{"--config", w.cfg, "--set", "log.level=error", w.collection, report},
+			wantErrOut: []string{`(?m)^sauron: RUNNING  1 scenario in 1 feature$`, `(?m)^FAILED +Deploy waits  .*deploy\.feature:2  1/1  \S+$`},
+			wantOut:    []string{"sauron: FAILED  0 passed, 1 failed  "},
+			wantSuffix: "\nReport: " + report + "\n",
+			wantFiles:  []string{"overview.yaml", "smoke/deploy/Deploy-waits/scenario.yaml", "smoke/deploy/Deploy-waits/bdd.txt"},
+			wantErr:    errScenariosFailed,
 		},
 		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.collection, report}, wantMsg: "config: read /absent.yaml"},
 	}
@@ -45,20 +54,25 @@ func TestNewRunCmd(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			c := NewRunCmd(build)
+			c.SilenceUsage = true
 
 			// Act
-			out, err := execute(t, c, tt.args...)
+			r := executeWithErr(t, c, tt.args...)
 
 			// Assert
 			if tt.wantErr != nil {
-				assert.ErrorIs(t, err, tt.wantErr)
+				assert.ErrorIs(t, r.err, tt.wantErr)
 			}
-			assert.ErrorContains(t, err, tt.wantMsg)
-			for _, want := range tt.want {
-				assert.Contains(t, out, want)
+			assert.ErrorContains(t, r.err, tt.wantMsg)
+			for _, want := range tt.wantErrOut {
+				assert.Regexp(t, want, r.errOut)
 			}
+			for _, want := range tt.wantOut {
+				assert.Contains(t, r.out, want)
+			}
+			assert.True(t, strings.HasSuffix(r.out, tt.wantSuffix), "ends with %q:\n%s", tt.wantSuffix, r.out)
 			for _, f := range tt.wantFiles {
-				assert.FileExists(t, f)
+				assert.FileExists(t, filepath.Join(report, filepath.FromSlash(f)))
 			}
 		})
 	}
@@ -85,7 +99,7 @@ func TestNewRunCmdArguments(t *testing.T) {
 		{
 			name:       "writes the report to the second argument, created, and names it last",
 			args:       []string{"--config", w.cfg, w.collection, report},
-			want:       []string{"Deploy waits", "Undefined", "1/1 scenarios   1 ERRORED"},
+			want:       []string{"sauron: FAILED  0 passed, 1 failed  "},
 			wantSuffix: "\nReport: " + report + "\n",
 			wantFiles:  []string{"overview.yaml", "smoke/deploy/Deploy-waits/scenario.yaml", "smoke/deploy/Deploy-waits/bdd.txt"},
 			wantErr:    errScenariosFailed,
@@ -141,11 +155,11 @@ func TestNewRunCmdFlags(t *testing.T) {
 	c.Flags().VisitAll(func(f *pflag.Flag) { got = append(got, f.Name) })
 
 	// Assert
-	assert.ElementsMatch(t, []string{"config", "set", "repository-kind", "repository-url", "repository-token", "engine", "parameter", "progress"}, got)
+	assert.ElementsMatch(t, []string{"config", "set", "repository-kind", "repository-url", "repository-token", "engine", "parameter", "refresh", "concurrency"}, got)
+	assert.Equal(t, "1m0s", c.Flags().Lookup("refresh").DefValue)
+	assert.Equal(t, "1", c.Flags().Lookup("concurrency").DefValue)
 }
 
-// TestNewRunCmdConfiguration checks run declares the credentials: it fails without the
-// repository's token, with one error line.
 func TestNewRunCmdIgnoresUnusableMavenSettingsWithoutAMavenStep(t *testing.T) {
 	// Arrange
 	w := newWorkspace(t)
@@ -165,6 +179,8 @@ func TestNewRunCmdIgnoresUnusableMavenSettingsWithoutAMavenStep(t *testing.T) {
 	assert.ErrorIs(t, err, errScenariosFailed)
 }
 
+// TestNewRunCmdConfiguration checks run declares the credentials: it fails without the
+// repository's token, with one error line.
 func TestNewRunCmdConfiguration(t *testing.T) {
 	w := newWorkspace(t)
 	noToken := newTokenlessConfig(t)
@@ -193,124 +209,284 @@ func TestNewRunCmdConfiguration(t *testing.T) {
 	}
 }
 
-func TestRunWith(t *testing.T) {
-	deploys := tableScenario("collections/smoke/a.feature", 3, "deploys", "db", "Given the service is up", "Then the service answers")
-	waits := tableScenario("collections/smoke/a.feature", 9, "waits", "", "Given the service is up", "When the pipeline succeeds", "Then the service is down")
-	rollsBack := tableScenario("collections/smoke/b.feature", 5, "rolls back", "", "Given a tag is pushed")
-	passed := resultOf([]service.PlannedScenario{deploys},
-		service.ScenarioResult{Scenario: deploys.Scenario, Outcome: service.OutcomePassed, Step: 2, Duration: 48 * time.Second},
-	)
-	mixed := resultOf([]service.PlannedScenario{deploys, waits, rollsBack},
-		service.ScenarioResult{Scenario: deploys.Scenario, Outcome: service.OutcomePassed, Step: 2, Duration: 48 * time.Second},
-		service.ScenarioResult{Scenario: waits.Scenario, Outcome: service.OutcomeErrored, Reason: service.OutcomeReasonUndefined, Step: 2, Duration: 3 * time.Second, Err: service.ErrNotImplemented},
-		service.ScenarioResult{Scenario: rollsBack.Scenario, Outcome: service.OutcomeSkipped, Reason: service.OutcomeReasonDrained, Err: errBoom},
-	)
-	unfinished := resultOf([]service.PlannedScenario{deploys})
-	const (
-		passedOutput = `NAME      FEATURE                         GROUP   STATUS      STEP   AGE
-deploys   collections/smoke/a.feature:3   db      Passed      2/2    48s
+// TestNewRunCmdNeedsAnEngine refuses a configuration with no engine before any graph.
+func TestNewRunCmdNeedsAnEngine(t *testing.T) {
+	// Arrange
+	w := newWorkspace(t)
+	cfg := writeConfig(t, specGitLab+"    token: t\n")
+	report := filepath.Join(t.TempDir(), "report")
+	c := NewRunCmd(build)
+	c.SilenceUsage = true
 
-1/1 scenarios   1 PASSED   48s
-Report: out
-`
-		mixedOutput = `NAME         FEATURE                         GROUP    STATUS      STEP   AGE
-deploys      collections/smoke/a.feature:3   db       Passed      2/2    48s
-waits        collections/smoke/a.feature:9   <none>   Undefined   2/3    3s
-rolls back   collections/smoke/b.feature:5   <none>   Skipped     0/1    -
+	// Act
+	r := executeWithErr(t, c, "--config", cfg, w.collection, report)
 
-Failures:
-waits        collections/smoke/a.feature:9   <none>   Undefined   2/3    3s
-  Step 2/3: When the pipeline succeeds
-  Error:    executor: step not implemented
+	// Assert
+	assertOneLineError(t, r.errOut, r.err, "engine: none is configured")
+	assert.NoDirExists(t, report)
+}
 
-3/3 scenarios   1 PASSED, 1 ERRORED, 1 SKIPPED   12m04s
-Report: out
-`
-	)
+// TestNewRunCmdRefusesAnInvalidCollection prints the validation report and starts nothing.
+func TestNewRunCmdRefusesAnInvalidCollection(t *testing.T) {
+	// Arrange
+	w := newWorkspace(t)
+	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given a sentence nobody wrote\n"), 0o600))
+	report := filepath.Join(t.TempDir(), "report")
+	c := NewRunCmd(build)
+	c.SilenceUsage = true
+
+	// Act
+	r := executeWithErr(t, c, "--config", w.cfg, w.collection, report)
+
+	// Assert
+	require.ErrorIs(t, r.err, errInvalidFeatures)
+	assert.True(t, strings.HasPrefix(r.errOut, "INVALID\n"), r.errOut)
+	assert.Contains(t, r.errOut, "deploy.feature:3 UNDEFINED-STEP ")
+	assert.NotContains(t, r.errOut, "RUNNING")
+	assert.NotContains(t, r.errOut, "FAILED")
+	assert.Empty(t, r.out)
+	assert.NoDirExists(t, report)
+}
+
+// TestNewRunCmdOutputChannels pins the plain output whatever the terminal says.
+func TestNewRunCmdOutputChannels(t *testing.T) {
 	tests := []struct {
-		name     string
-		result   *usecase.RunResult
-		err      error
-		took     time.Duration
-		writeErr error
-		want     string
-		wantErr  error
-		wantMsg  string
+		name string
+		env  map[string]string
 	}{
-		{name: "every scenario passed", result: passed, took: 48 * time.Second, want: passedOutput},
-		{name: "a failed scenario lists its failure and fails the command", result: mixed, took: 12*time.Minute + 4*time.Second, want: mixedOutput, wantErr: errScenariosFailed},
-		{name: "a run that failed prints what ran, then fails", result: mixed, err: errBoom, took: 12*time.Minute + 4*time.Second, want: mixedOutput, wantErr: errBoom},
-		{name: "a run that failed before any scenario prints nothing", err: errBoom, wantErr: errBoom},
-		{name: "a run that failed before any scenario finished prints nothing", result: unfinished, err: errBoom, wantErr: errBoom},
-		{name: "a run of no scenario prints its totals and its report", result: resultOf(nil), took: 3 * time.Second, want: "0/0 scenarios   3s\nReport: out\n"},
-		{name: "an output that cannot be written", result: passed, writeErr: errWrite, wantErr: errWrite, wantMsg: "print result"},
+		{name: "an interactive terminal", env: map[string]string{"TERM": "xterm", "CI": ""}},
+		{name: "a CI with a dumb terminal", env: map[string]string{"TERM": "dumb", "CI": "true"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+			if tt.env["CI"] == "" {
+				require.NoError(t, os.Unsetenv("CI"))
+			}
+			w := newWorkspace(t)
+			report := filepath.Join(t.TempDir(), "report")
+			c := NewRunCmd(build)
+			c.SilenceUsage = true
+
+			// Act
+			r := executeWithErr(t, c, "--config", w.cfg, w.collection, report)
+
+			// Assert
+			require.ErrorIs(t, r.err, errScenariosFailed)
+			for _, s := range []string{r.out, r.errOut} {
+				assert.NotContains(t, s, "\x1b")
+				assert.NotContains(t, s, "\r")
+			}
+			assert.Regexp(t, `(?m)^FAILED +Deploy waits  `, r.errOut)
+			assert.NotContains(t, r.out, "Deploy waits")
+			lines := strings.Split(strings.TrimSuffix(r.out, "\n"), "\n")
+			assert.Equal(t, "Report: "+report, lines[len(lines)-1])
+		})
+	}
+}
+
+func TestNewRunCmdConcurrency(t *testing.T) {
+	w := newWorkspace(t)
+	tests := []struct {
+		name    string
+		flags   []string
+		wantErr error
+		wantMsg string
+	}{
+		{name: "two at once runs", flags: []string{"--concurrency", "2"}, wantErr: errScenariosFailed},
+		{name: "zero is refused", flags: []string{"--concurrency", "0"}, wantMsg: "concurrency"},
+		{name: "more than the machine's CPUs is refused", flags: []string{"--concurrency", strconv.Itoa(runtime.GOMAXPROCS(0) + 1)}, wantMsg: "concurrency"},
+		{name: "a refresh of zero is refused", flags: []string{"--refresh", "0"}, wantMsg: errRefresh.Error()},
+		{name: "a negative refresh is refused", flags: []string{"--refresh", "-1s"}, wantMsg: errRefresh.Error()},
+		{name: "a refresh of five minutes is accepted", flags: []string{"--refresh", "5m"}, wantErr: errScenariosFailed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			report := filepath.Join(t.TempDir(), "report")
+			c := NewRunCmd(build)
+			c.SilenceUsage = true
+			args := append([]string{"--config", w.cfg}, tt.flags...)
+
+			// Act
+			r := executeWithErr(t, c, append(args, w.collection, report)...)
+
+			// Assert
+			if tt.wantErr != nil {
+				assert.ErrorIs(t, r.err, tt.wantErr)
+				assert.DirExists(t, report)
+				return
+			}
+			assertOneLineError(t, r.errOut, r.err, tt.wantMsg)
+			assert.NoDirExists(t, report)
+		})
+	}
+}
+
+func TestRunWith(t *testing.T) {
+	a := printerScenario(3, "deploys")
+	planned := []service.PlannedScenario{a}
+	passed := resultOf(planned, service.ScenarioResult{Scenario: a.Scenario, Outcome: service.OutcomePassed, Duration: 48 * time.Second})
+	failed := resultOf(planned, service.ScenarioResult{Scenario: a.Scenario, Outcome: service.OutcomeFailed, Duration: 48 * time.Second})
+	ok := &usecase.ValidateResult{State: usecase.ValidationOK}
+	invalid := &usecase.ValidateResult{State: usecase.ValidationInvalid, Feature: []usecase.ValidateFeature{
+		{Path: "books/smoke/a.feature", Problem: []usecase.ValidateProblem{{Type: "UNDEFINED-STEP", Line: 4, Reason: "no sentence matches"}}},
+	}}
+	// finish runs one scenario of 48s to outcome o.
+	finish := func(o service.Outcome) func(service.Monitor) {
+		return func(m service.Monitor) {
+			m.Notify(printerRunStarted(a))
+			m.Notify(evStarted(a, 0))
+			time.Sleep(48 * time.Second)
+			m.Notify(printerFinished(a, o, 48*time.Second))
+			m.Notify(service.RunFinishedEvent{At: epochPlus(48 * time.Second)})
+		}
+	}
+	const startLine = "sauron: RUNNING  1 scenario in 1 feature\n"
+	tests := []struct {
+		name        string
+		validation  *usecase.ValidateResult
+		validateErr error
+		events      func(service.Monitor)
+		result      *usecase.RunResult
+		runErr      error
+		noRun       bool
+		writeErr    error
+		wantOut     string
+		wantErrOut  string
+		wantErr     error
+		wantMsg     string
+	}{
+		{
+			name:       "every scenario passed",
+			validation: ok, events: finish(service.OutcomePassed), result: passed,
+			wantOut:    "sauron: PASSED  1 passed, 0 failed  48s\nReport: out\n",
+			wantErrOut: startLine + "PASSED     deploys  books/smoke/a.feature:3  1/1  48s\n",
+		},
+		{
+			name:       "a failed scenario fails the command",
+			validation: ok, events: finish(service.OutcomeFailed), result: failed,
+			wantOut:    "sauron: FAILED  0 passed, 1 failed  48s\nReport: out\n",
+			wantErrOut: startLine + "FAILED     deploys  books/smoke/a.feature:3  1/1  48s\n",
+			wantErr:    errScenariosFailed,
+		},
+		{
+			name:       "a run that failed after it started prints the closing output",
+			validation: ok, events: finish(service.OutcomeFailed), result: failed, runErr: errBoom,
+			wantOut:    "sauron: FAILED  0 passed, 1 failed  48s\nReport: out\n",
+			wantErrOut: startLine + "FAILED     deploys  books/smoke/a.feature:3  1/1  48s\n",
+			wantErr:    errBoom,
+		},
+		{
+			name:       "a run that failed before it started prints nothing",
+			validation: ok, runErr: errBoom,
+			wantErr: errBoom,
+		},
+		{
+			name:       "the closing output cannot be written",
+			validation: ok, events: finish(service.OutcomePassed), result: passed, writeErr: errWrite,
+			wantErrOut: startLine + "PASSED     deploys  books/smoke/a.feature:3  1/1  48s\n",
+			wantErr:    errWrite, wantMsg: "print result",
+		},
+		{
+			name:       "an INVALID collection prints the validation and runs nothing",
+			validation: invalid, noRun: true,
+			wantErrOut: "INVALID\nbooks/smoke/a.feature:4 UNDEFINED-STEP no sentence matches\n",
+			wantErr:    errInvalidFeatures,
+		},
+		{
+			name:        "a validation that fails runs nothing",
+			validateErr: errBoom, noRun: true,
+			wantErr: errBoom,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Arrange
-				req := usecase.RunRequest{Path: "collections/smoke", ReportDir: "out"}
-				uc := &usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult]{}
-				uc.On("Execute", mock.Anything, req).Run(func(mock.Arguments) { time.Sleep(tt.took) }).Return(tt.result, tt.err).Once()
+				req := usecase.RunRequest{Path: "books/smoke", ReportDir: "out"}
+				validate := &usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]{}
+				validate.On("Execute", mock.Anything, usecase.ValidateRequest{Path: req.Path}).Return(tt.validation, tt.validateErr).Once()
+				run := &usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult]{}
+				if !tt.noRun {
+					expectRun(run, req, tt.events).Return(tt.result, tt.runErr).Once()
+				}
+				deps := runDeps{Validate: validate, Run: run, Mask: config.NewSecretMask(config.Configuration{})}
 				out, written := newWriter(t, tt.writeErr)
+				var errOut bytes.Buffer
 
 				// Act
-				err := runWith(t.Context(), out, uc, req)
+				err := runWith(t.Context(), out, &errOut, deps, req, time.Minute, nil)
 
 				// Assert
-				uc.AssertExpectations(t)
-				if tt.wantErr != nil {
-					require.ErrorIs(t, err, tt.wantErr)
-					assert.ErrorContains(t, err, tt.wantMsg)
-				} else {
-					require.NoError(t, err)
+				validate.AssertExpectations(t)
+				run.AssertExpectations(t)
+				if tt.noRun {
+					run.AssertNotCalled(t, "Execute", mock.Anything, mock.Anything)
 				}
+				assertErr(t, err, tt.wantErr, tt.wantMsg)
 				if tt.writeErr == nil {
-					assert.Equal(t, tt.want, written.String())
+					assert.Equal(t, tt.wantOut, written.String())
 				}
+				assert.Equal(t, tt.wantErrOut, errOut.String())
 			})
 		})
 	}
 }
 
-func TestNewRunCmdProgress(t *testing.T) {
-	w := newWorkspace(t)
-	tests := []struct {
-		name         string
-		progress     []string
-		wantErrOut   []string
-		wantNoErrOut []string
-		wantErr      error
-		wantMsg      string
-	}{
-		{name: "append writes a row per change to stderr", progress: []string{"--progress", "append"}, wantErrOut: []string{"NAME", "Pending", "Undefined", "0/1 scenarios"}, wantErr: errScenariosFailed},
-		{name: "live behaves as append where stderr is not a terminal", progress: []string{"--progress", "live"}, wantErrOut: []string{"NAME", "Pending", "Undefined"}, wantErr: errScenariosFailed},
-		{name: "auto appends where stderr is not a terminal", wantErrOut: []string{"NAME", "Pending", "Undefined"}, wantErr: errScenariosFailed},
-		{name: "none writes no progress", progress: []string{"--progress", "none"}, wantNoErrOut: []string{"NAME", "Pending"}, wantErr: errScenariosFailed},
-		{name: "another mode is refused", progress: []string{"--progress", "bogus"}, wantMsg: `--progress "bogus"`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			c := NewRunCmd(build)
-			c.SilenceUsage = true
-			args := append([]string{"--config", w.cfg, "--set", "log.level=error"}, tt.progress...)
+// expectRun expects a run of a request that carries the printer, and feeds it the events.
+func expectRun(run *usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult], req usecase.RunRequest, events func(service.Monitor)) *mock.Call {
+	carriesThePrinter := mock.MatchedBy(func(r usecase.RunRequest) bool {
+		return r.Monitor != nil && r.Path == req.Path && r.ReportDir == req.ReportDir
+	})
+	return run.On("Execute", mock.Anything, carriesThePrinter).Run(func(args mock.Arguments) {
+		if events != nil {
+			events(args.Get(1).(usecase.RunRequest).Monitor)
+		}
+	})
+}
 
-			// Act
-			r := executeWithErr(t, c, append(args, w.collection, filepath.Join(t.TempDir(), "report"))...)
-
-			// Assert
-			if tt.wantErr != nil {
-				require.ErrorIs(t, r.err, tt.wantErr)
-			}
-			assert.ErrorContains(t, r.err, tt.wantMsg)
-			for _, want := range tt.wantErrOut {
-				assert.Contains(t, r.errOut, want)
-			}
-			for _, no := range tt.wantNoErrOut {
-				assert.NotContains(t, r.errOut, no)
-			}
-			assert.NotContains(t, r.errOut, "\x1b", "no ANSI byte")
-		})
+func assertErr(t *testing.T, err, wantErr error, wantMsg string) {
+	t.Helper()
+	if wantErr == nil {
+		require.NoError(t, err)
+		return
 	}
+	require.ErrorIs(t, err, wantErr)
+	assert.ErrorContains(t, err, wantMsg)
+}
+
+// heartbeat is a line of the printer's heartbeat or of a drain.
+var heartbeat = regexp.MustCompile(`(?m)^sauron: (RUNNING|WAITING)  \d+ running`)
+
+// TestRunWithHeartbeatEndsWithTheRun writes no heartbeat after the closing output.
+func TestRunWithHeartbeatEndsWithTheRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		a := printerScenario(3, "deploys")
+		validate := &usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]{}
+		validate.On("Execute", mock.Anything, mock.Anything).Return(&usecase.ValidateResult{State: usecase.ValidationOK}, nil)
+		run := &usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult]{}
+		run.On("Execute", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+			m := args.Get(1).(usecase.RunRequest).Monitor
+			m.Notify(printerRunStarted(a))
+			m.Notify(evStarted(a, 0))
+			time.Sleep(90 * time.Second)
+			m.Notify(printerFinished(a, service.OutcomePassed, 90*time.Second))
+			m.Notify(service.RunFinishedEvent{})
+		}).Return(resultOf([]service.PlannedScenario{a}, service.ScenarioResult{Scenario: a.Scenario, Outcome: service.OutcomePassed}), nil)
+		deps := runDeps{Validate: validate, Run: run, Mask: config.NewSecretMask(config.Configuration{})}
+		var out, errOut lockedBuffer
+
+		// Act
+		err := runWith(t.Context(), &out, &errOut, deps, usecase.RunRequest{Path: "p", ReportDir: "out"}, time.Minute, nil)
+		time.Sleep(10 * time.Minute)
+
+		// Assert
+		require.NoError(t, err)
+		assert.Len(t, heartbeat.FindAllString(errOut.String(), -1), 1, errOut.String())
+	})
 }

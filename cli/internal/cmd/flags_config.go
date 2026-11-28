@@ -14,6 +14,9 @@ type configFlags struct {
 	repositoryURL   string
 	repositoryToken string
 	parameters      []string
+	concurrency     int
+	// concurrencyBound keeps --concurrency out of the options of the commands that do not take it.
+	concurrencyBound bool
 }
 
 func (f *configFlags) bindSource(flags *pflag.FlagSet, build config.BuildInfo) {
@@ -37,16 +40,25 @@ func (f *configFlags) bindTarget(flags *pflag.FlagSet, build config.BuildInfo) {
 	flags.StringArrayVar(&f.parameters, "parameter", nil, "test parameter name=value, repeatable, read as {{ .Parameters.name }}; over "+build.EnvPrefix()+"_PARAMETER_<NAME>")
 }
 
+func (f *configFlags) bindConcurrency(flags *pflag.FlagSet) {
+	flags.IntVar(&f.concurrency, "concurrency", 1, "the most scenarios that run at once, at most the machine's logical CPUs")
+	f.concurrencyBound = true
+}
+
 // options put the --repository-* flags after --set, so they win over it; --engine
 // selects among the engines both configure.
 func (f configFlags) options() []config.Option {
-	return []config.Option{
+	opts := []config.Option{
 		config.WithFile(f.file),
 		config.WithOverrides(f.set...),
 		config.WithOverrides(f.repositoryOverrides()...),
 		config.WithEngine(f.engine),
 		config.WithParameters(f.parameters...),
 	}
+	if f.concurrencyBound {
+		opts = append(opts, config.WithConcurrency(f.concurrency))
+	}
+	return opts
 }
 
 func (f configFlags) repositoryOverrides() []string {
