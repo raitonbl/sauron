@@ -1,0 +1,30 @@
+apiVersion: sauron.delfimarime.github.io/v1
+kind: ScenarioReport
+id: 01JDZA00000000000000000001
+executionId: 01JDZ8K3V7Q2M4N6P8R0S2T4V6
+featureId: 01JDZ9A0B1C2D3E4F5G6H7J8KA
+name: Answers on /health
+path: smoke.feature
+line: 3
+state: RUNNING
+waitingDate: 2026-11-24T10:00:00Z
+startDate: 2026-11-24T10:00:03Z
+traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+engine:
+  branch: sauron/answers-on-health
+step:
+  - index: 0
+    line: 4
+    keyword: Given
+    text: the service is up
+    state: PASSED
+    startDate: 2026-11-24T10:00:03Z
+    duration: 2000
+    spanId: 7a1f0c22d4e5b6a3
+  - index: 1
+    line: 5
+    keyword: Then
+    text: the health endpoint answers
+    state: RUNNING
+    startDate: 2026-11-24T10:00:05Z
+    spanId: 7a1f0c22d4e5b6a4
