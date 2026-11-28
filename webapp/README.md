@@ -1,6 +1,6 @@
 # Sauron web app
 
-The browser UI that `sauron` serves. It is a React app built by Bun into `cli/internal/server/webapp/dist`, which the CLI embeds. Its rules are in [CONSTITUTION.md](CONSTITUTION.md).
+The browser UI that `sauron` serves. It is a React app built by Bun into `cli/internal/server/webapp/static`, which the CLI embeds. Its rules are in [CONSTITUTION.md](CONSTITUTION.md).
 
 ## Layout
 
@@ -85,7 +85,7 @@ Run them from the repo root (the root `Makefile` delegates to `webapp/Makefile`)
 
 ```sh
 make webapp/install    # bun install --frozen-lockfile
-make webapp/build      # the bundle into cli/internal/server/webapp/dist, the licences, then tests/bundle.test.ts
+make webapp/build      # the bundle into cli/internal/server/webapp/static, the licences, then tests/bundle.test.ts
 make webapp/lint       # tsc --noEmit, then biome ci
 make webapp/test       # bun test src dev scripts
 make webapp/dev        # the dev server, proxying /api to a running sauron
@@ -133,14 +133,14 @@ make webapp/fixtures
 make webapp/preview
 ```
 
-This builds the bundle, then serves `cli/internal/server/webapp/dist` with the fixtures. A path that is no file answers `index.html`, as sauron does for client routes. Every answer carries `Content-Security-Policy: default-src 'self'`, so a font, script or style the policy would block fails here too.
+This builds the bundle, then serves `cli/internal/server/webapp/static` with the fixtures. A path that is no file answers `index.html`, as sauron does for client routes. Every answer carries `Content-Security-Policy: default-src 'self'`, so a font, script or style the policy would block fails here too.
 
 ## The bundle
 
 `make webapp/build` runs:
 
 ```sh
-bun build ./src/index.html --production --public-path / --sourcemap=none --outdir ../cli/internal/server/webapp/dist
+bun build ./src/index.html --production --public-path / --sourcemap=none --outdir ../cli/internal/server/webapp/static
 ```
 
 - `--production` minifies and sets `NODE_ENV=production`; without it the bundle is React's development build.

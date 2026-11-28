@@ -36,7 +36,7 @@ How they relate:
      │ runs the built binary (black box)
   integration-test
 
-  webapp ──builds into──► cli/internal/server/webapp/dist ──go:embed──► cli
+  webapp ──builds into──► cli/internal/server/webapp/static ──go:embed──► cli
 ```
 
 - `cli` builds against the sibling `plugin-sdk` through the `replace` in `cli/go.mod`.

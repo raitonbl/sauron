@@ -22,7 +22,7 @@ require = @out="$$($(3) 2>&1)"; echo "$$out" | grep -Eq '(^|[^0-9.])$(subst .,\.
 # The web app's bundle (webapp/), embedded into the binary. WEBAPP is empty until webapp/ exists, and
 # can be set on the command line: make build WEBAPP=webapp.
 WEBAPP    := $(if $(wildcard ../webapp/Makefile),webapp)
-BUNDLE    := internal/server/webapp/dist/index.html
+BUNDLE    := internal/server/webapp/static/index.html
 GO_BUILD  := CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)"
 BUNDLE_OK := $(if $(WEBAPP),@test -f $(BUNDLE) || { echo 'the web app bundle is missing: run make webapp/build'; exit 1; })
 

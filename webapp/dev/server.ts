@@ -8,7 +8,7 @@ import { proxyRequest, signIn } from "./proxy";
 
 const PORT = 3000;
 const HOSTNAME = "127.0.0.1";
-const DIST = resolve(import.meta.dir, "../../cli/internal/server/webapp/dist");
+const DIST = resolve(import.meta.dir, "../../cli/internal/server/webapp/static");
 const CSP = "default-src 'self'";
 
 const fixtures = process.argv.includes("--fixtures");
