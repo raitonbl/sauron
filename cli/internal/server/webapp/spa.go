@@ -34,6 +34,13 @@ func Handler() http.Handler {
 	return newSPA(static)
 }
 
+func cacheOf(name string) string {
+	if hashed.MatchString(path.Base(name)) {
+		return cacheAsset
+	}
+	return cacheIndex
+}
+
 func newSPA(static fs.FS) http.Handler {
 	index, err := fs.ReadFile(static, indexName)
 	if err != nil {
@@ -49,11 +56,7 @@ func newSPA(static fs.FS) http.Handler {
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		if name != "" && name != indexName && err == nil {
 			if info, statErr := fs.Stat(static, name); statErr == nil && !info.IsDir() {
-				cache := cacheIndex
-				if hashed.MatchString(path.Base(name)) {
-					cache = cacheAsset
-				}
-				w.Header().Set("Cache-Control", cache)
+				w.Header().Set("Cache-Control", cacheOf(name))
 				files.ServeHTTP(w, r)
 				return
 			}
