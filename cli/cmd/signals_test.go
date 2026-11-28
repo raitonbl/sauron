@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -25,6 +26,7 @@ func TestEscalatingSignals(t *testing.T) {
 		name          string
 		signals       []os.Signal
 		cancelParent  bool
+		termDrains    bool
 		wantDrained   bool
 		wantCancelled bool
 	}{
@@ -34,6 +36,11 @@ func TestEscalatingSignals(t *testing.T) {
 		{name: "SIGTERM cancels at once, without a drain", signals: []os.Signal{syscall.SIGTERM}, wantCancelled: true},
 		{name: "SIGTERM while draining cancels", signals: []os.Signal{os.Interrupt, syscall.SIGTERM}, wantDrained: true, wantCancelled: true},
 		{name: "the parent's cancel cancels, without a drain", cancelParent: true, wantCancelled: true},
+		{name: "SIGTERM drains like a first SIGINT", signals: []os.Signal{syscall.SIGTERM}, termDrains: true, wantDrained: true},
+		{name: "SIGTERM then SIGTERM cancels", signals: []os.Signal{syscall.SIGTERM, syscall.SIGTERM}, termDrains: true, wantDrained: true, wantCancelled: true},
+		{name: "SIGTERM then SIGINT cancels", signals: []os.Signal{syscall.SIGTERM, os.Interrupt}, termDrains: true, wantDrained: true, wantCancelled: true},
+		{name: "SIGINT then SIGTERM cancels", signals: []os.Signal{os.Interrupt, syscall.SIGTERM}, termDrains: true, wantDrained: true, wantCancelled: true},
+		{name: "SIGTERM still cancels at once without termDrains", signals: []os.Signal{syscall.SIGTERM}, wantCancelled: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -42,7 +49,9 @@ func TestEscalatingSignals(t *testing.T) {
 				parent, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				signals := make(chan os.Signal, 1)
-				ctx, drain := escalate(parent, signals)
+				var termDrains atomic.Bool
+				termDrains.Store(tt.termDrains)
+				ctx, drain := escalate(parent, signals, &termDrains)
 
 				// Act
 				for _, s := range tt.signals {
@@ -66,7 +75,7 @@ func TestEscalatingSignals(t *testing.T) {
 // into a cancel without a drain.
 func TestEscalatingSignalsListens(t *testing.T) {
 	// Arrange
-	ctx, drain := escalatingSignals(t.Context(), syscall.SIGTERM)
+	ctx, drain := escalatingSignals(t.Context(), nil, syscall.SIGTERM)
 
 	// Act
 	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))

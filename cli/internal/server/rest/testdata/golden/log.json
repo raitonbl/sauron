@@ -29,8 +29,8 @@
     "level": "INFO",
     "message": "response received",
     "field": {
-      "http.response.status_code": 200,
-      "duration": 212
+      "duration": 212,
+      "http.response.status_code": 200
     }
   },
   {

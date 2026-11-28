@@ -42,16 +42,18 @@ type executionRegistry struct {
 	launcher   ExecutionLauncher
 	validate   UseCase[ValidateRequest, *ValidateResult]
 	hub        *eventHub
+	mask       *config.SecretMask
 	now        func() time.Time
 }
 
-func newExecutionRegistry(cfg config.Configuration, launcher ExecutionLauncher, validate UseCase[ValidateRequest, *ValidateResult], hub *eventHub) *executionRegistry {
+func newExecutionRegistry(cfg config.Configuration, launcher ExecutionLauncher, validate UseCase[ValidateRequest, *ValidateResult], hub *eventHub, mask *config.SecretMask) *executionRegistry {
 	return &executionRegistry{
 		executions: map[string]*execution{},
 		cfg:        cfg,
 		launcher:   launcher,
 		validate:   validate,
 		hub:        hub,
+		mask:       mask,
 		now:        time.Now,
 	}
 }
@@ -94,6 +96,7 @@ func (r *executionRegistry) create(ctx context.Context, req CreateExecutionReque
 		cancel: cancel,
 		done:   make(chan struct{}),
 		hub:    r.hub,
+		mask:   r.mask,
 		now:    r.now,
 	}
 	r.executions[id] = e
@@ -298,6 +301,8 @@ type execution struct {
 	// done is closed when the launcher has returned.
 	done chan struct{}
 	hub  *eventHub
+	// mask is the server's: every error the execution keeps is masked with it, whatever the launcher masked.
+	mask *config.SecretMask
 	now  func() time.Time
 }
 
@@ -305,7 +310,7 @@ type execution struct {
 func (e *execution) Notify(ev service.Event) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	ev = cutErrors(ev)
+	ev = cleanErrors(e.mask, ev)
 	change := e.state.Apply(ev)
 	id := e.view.ID
 	_, runStarted := ev.(service.RunStartedEvent)
@@ -332,22 +337,26 @@ func (e *execution) Notify(ev service.Event) {
 	}
 }
 
-// cutErrors cuts a step's error, and the scenario's error that repeats it, to maxErrorBytes, so
-// the fold still sees them as the same text.
-func cutErrors(ev service.Event) service.Event {
+// cleanErrors masks a step's error and a scenario's, then cuts them to maxErrorBytes; the scenario's
+// error that repeats its step's stays the same text, so the fold still sees them as one.
+func cleanErrors(mask *config.SecretMask, ev service.Event) service.Event {
 	switch e := ev.(type) {
 	case service.StepFinishedEvent:
-		if e.Err != nil && len(e.Err.Error()) > maxErrorBytes {
-			e.Err = errors.New(cut(e.Err.Error(), maxErrorBytes))
-		}
+		e.Err = cleanError(mask, e.Err)
 		return e
 	case service.ScenarioFinishedEvent:
-		if e.Result.Err != nil && len(e.Result.Err.Error()) > maxErrorBytes {
-			e.Result.Err = errors.New(cut(e.Result.Err.Error(), maxErrorBytes))
-		}
+		e.Result.Err = cleanError(mask, e.Result.Err)
 		return e
 	}
 	return ev
+}
+
+func cleanError(mask *config.SecretMask, err error) error {
+	err = mask.MaskError(err)
+	if err != nil && len(err.Error()) > maxErrorBytes {
+		return errors.New(cut(err.Error(), maxErrorBytes))
+	}
+	return err
 }
 
 func (e *execution) snapshot() Execution {
@@ -377,7 +386,7 @@ func (e *execution) finish(result *RunResult, err error) {
 	case !e.started || err != nil:
 		e.view.State = service.StateErrored
 		if err != nil {
-			e.view.Error = cut(err.Error(), maxErrorBytes)
+			e.view.Error = cut(e.mask.Mask(err.Error()), maxErrorBytes)
 		}
 	case result != nil && !result.Passed():
 		e.view.State = service.StateFailed

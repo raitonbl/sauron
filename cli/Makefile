@@ -19,12 +19,11 @@ TRIVY_VERSION         := 0.76.2
 require = @out="$$($(3) 2>&1)"; echo "$$out" | grep -Eq '(^|[^0-9.])$(subst .,\.,$(2))([^0-9.]|$$)' || \
 	{ echo "$(1) $(2) is required; found: $$(echo "$$out" | head -1)"; exit 1; }
 
-# The web app's bundle (webapp/), embedded into the binary. WEBAPP is empty until webapp/ exists, and
-# can be set on the command line: make build WEBAPP=webapp.
-WEBAPP    := $(if $(wildcard ../webapp/Makefile),webapp)
+# The web app's bundle (webapp/), embedded into the binary: build and dist fail without it.
+WEBAPP    := webapp
 BUNDLE    := internal/server/webapp/static/index.html
 GO_BUILD  := CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)"
-BUNDLE_OK := $(if $(WEBAPP),@test -f $(BUNDLE) || { echo 'the web app bundle is missing: run make webapp/build'; exit 1; })
+BUNDLE_OK := @test -f $(BUNDLE) || { echo 'the web app bundle is missing: run make webapp/build'; exit 1; }
 
 .PHONY: webapp compile build dist sbom scan lint test cover
 

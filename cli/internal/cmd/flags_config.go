@@ -32,10 +32,14 @@ func (f *configFlags) bindRepositoryKind(flags *pflag.FlagSet) {
 	flags.StringVar(&f.repositoryKind, "repository-kind", "", "repository kind (gitlab or github), over the configuration")
 }
 
-func (f *configFlags) bindTarget(flags *pflag.FlagSet, build config.BuildInfo) {
+func (f *configFlags) bindRepository(flags *pflag.FlagSet, build config.BuildInfo) {
 	f.bindRepositoryKind(flags)
 	flags.StringVar(&f.repositoryURL, "repository-url", "", "repository URL, over the configuration")
 	flags.StringVar(&f.repositoryToken, "repository-token", "", "repository token, over the configuration; prefer "+build.EnvPrefix()+"_REPOSITORY_TOKEN, which stays out of shell history")
+}
+
+func (f *configFlags) bindTarget(flags *pflag.FlagSet, build config.BuildInfo) {
+	f.bindRepository(flags, build)
 	f.bindEngine(flags)
 	flags.StringArrayVar(&f.parameters, "parameter", nil, "test parameter name=value, repeatable, read as {{ .Parameters.name }}; over "+build.EnvPrefix()+"_PARAMETER_<NAME>")
 }

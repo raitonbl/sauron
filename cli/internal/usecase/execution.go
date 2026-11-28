@@ -68,7 +68,7 @@ type Scenario struct {
 	FinishedStepCount int          `json:"finishedStepCount"`
 	CurrentStep       *CurrentStep `json:"currentStep,omitempty"`
 	// Engine and Step are the full form's only.
-	Engine  *Engine `json:"engine,omitempty"`
+	Engine  *Engine `json:"engine,omitzero"`
 	Step    []Step  `json:"step,omitempty"`
 	EventID string  `json:"-"`
 }

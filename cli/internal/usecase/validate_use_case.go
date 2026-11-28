@@ -45,7 +45,7 @@ type ValidateFeature struct {
 
 type ValidateProblem struct {
 	Type   string `json:"type"`
-	Line   int64  `json:"line,omitempty"`
+	Line   int64  `json:"line,omitzero"`
 	Reason string `json:"reason"`
 }
 

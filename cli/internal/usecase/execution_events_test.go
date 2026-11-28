@@ -241,6 +241,63 @@ func TestExecutionNotifyCutsALongStepError(t *testing.T) {
 	assert.Empty(t, got.Error, "the scenario's error repeats the step's and is not kept twice")
 }
 
+func TestExecutionMasksEveryErrorItKeeps(t *testing.T) {
+	leak := errors.New("GET https://gitlab.example/api?private_token=" + testSecret + ": 401")
+	tests := []struct {
+		name string
+		act  func(e *execution, sc []service.Scenario)
+	}{
+		{
+			name: "a step's error",
+			act: func(e *execution, sc []service.Scenario) {
+				e.Notify(service.StepFinishedEvent{Scenario: sc[0], Index: 0, Status: service.StepStatusFailed, Err: leak, At: atSecond(3)})
+				e.Notify(scenarioFinished(sc[0], service.OutcomeFailed, leak, 4))
+			},
+		},
+		{
+			name: "a scenario's error no step holds",
+			act: func(e *execution, sc []service.Scenario) {
+				e.Notify(service.StepFinishedEvent{Scenario: sc[0], Index: 0, Status: service.StepStatusPassed, At: atSecond(3)})
+				e.Notify(scenarioFinished(sc[0], service.OutcomeErrored, leak, 4))
+			},
+		},
+		{
+			name: "the launcher's error",
+			act:  func(e *execution, _ []service.Scenario) { e.finish(nil, leak) },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			started, sc := runEvents(t)
+			hub := newEventHub()
+			sub := hub.subscribe("", "")
+			e := newTestExecution(t, hub)
+			for _, ev := range []service.Event{started, service.ScenarioStartedEvent{Scenario: sc[0], At: atSecond(1)},
+				service.StepStartedEvent{Scenario: sc[0], Index: 0, At: atSecond(2)}} {
+				e.Notify(ev)
+			}
+
+			// Act
+			tt.act(e, sc)
+
+			// Assert
+			kept := []any{e.snapshot()}
+			for s := range e.state.Scenarios() {
+				kept = append(kept, scenarioOf(s, true))
+			}
+			data, err := json.Marshal(kept)
+			require.NoError(t, err)
+			events, _ := queued(sub.Events)
+			for _, ev := range events {
+				data = append(data, ev.Data...)
+			}
+			assert.NotContains(t, string(data), testSecret)
+			assert.Contains(t, string(data), "private_token=***")
+		})
+	}
+}
+
 func TestExecutionNotifyNeverBlocks(t *testing.T) {
 	// Arrange
 	started, sc := runEvents(t)

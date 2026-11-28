@@ -191,7 +191,7 @@ func newTestRegistry(t *testing.T, launcher ExecutionLauncher) (*executionRegist
 	t.Helper()
 	validate := &usecasemock.MockBasedUseCase[ValidateRequest, *ValidateResult]{}
 	validate.On("Execute", mock.Anything, mock.Anything).Return(validOneFeature, nil).Maybe()
-	r := newExecutionRegistry(config.Configuration{EngineName: "gitlab"}, launcher, validate, newEventHub())
+	r := newExecutionRegistry(config.Configuration{EngineName: "gitlab"}, launcher, validate, newEventHub(), testMask())
 	r.now = func() time.Time { return testNow }
 	t.Cleanup(func() {
 		r.mu.RLock()

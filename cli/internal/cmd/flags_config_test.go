@@ -43,6 +43,19 @@ func TestConfigFlagsBind(t *testing.T) {
 			wantFlags: []string{"repository-kind"},
 		},
 		{
+			name:      "the repository flags, without --parameter",
+			bind:      func(f *configFlags, set *pflag.FlagSet) { f.bindRepository(set, build) },
+			args:      []string{"--repository-kind", "github", "--repository-url", "https://github.local", "--repository-token", "t"},
+			want:      configFlags{repositoryKind: "github", repositoryURL: "https://github.local", repositoryToken: "t"},
+			wantFlags: []string{"repository-kind", "repository-url", "repository-token"},
+		},
+		{
+			name:    "the repository flags do not take --parameter",
+			bind:    func(f *configFlags, set *pflag.FlagSet) { f.bindRepository(set, build) },
+			args:    []string{"--parameter", "a=b"},
+			wantMsg: "unknown flag: --parameter",
+		},
+		{
 			name:      "the target flags",
 			bind:      func(f *configFlags, set *pflag.FlagSet) { f.bindTarget(set, build) },
 			args:      []string{"--repository-kind", "gitlab", "--repository-url", "https://gitlab.local", "--repository-token", "a=b", "--engine", "ci", "--parameter", "v=1", "--parameter", "e=a=b"},

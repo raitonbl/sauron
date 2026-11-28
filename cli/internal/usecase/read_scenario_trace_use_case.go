@@ -21,7 +21,7 @@ type ReadScenarioTraceRequest struct{ ExecutionID, ScenarioID string }
 type Trace struct {
 	TraceID   string      `json:"traceId,omitempty"`
 	StartDate time.Time   `json:"startDate,omitzero"`
-	Duration  int64       `json:"duration,omitempty"`
+	Duration  int64       `json:"duration,omitzero"`
 	Step      []TraceStep `json:"step,omitempty"`
 	// Request holds the requests under no step.
 	Request []TraceRequest `json:"request,omitempty"`
@@ -33,14 +33,14 @@ type TraceStep struct {
 	Text      string         `json:"text,omitempty"`
 	State     string         `json:"state,omitempty"`
 	StartDate time.Time      `json:"startDate,omitzero"`
-	Duration  int64          `json:"duration,omitempty"`
+	Duration  int64          `json:"duration,omitzero"`
 	Request   []TraceRequest `json:"request,omitempty"`
 }
 
 type TraceRequest struct {
 	Method    string    `json:"method,omitempty"`
 	URL       string    `json:"url,omitempty"`
-	Status    int       `json:"status,omitempty"`
+	Status    int       `json:"status,omitzero"`
 	StartDate time.Time `json:"startDate,omitzero"`
 	Duration  int64     `json:"duration"`
 }

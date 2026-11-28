@@ -1,7 +1,6 @@
 [
   {
     "id": "01M8GP3TQRW088ZJQAN1ZWNZ86",
-    "href": "/api/v1/execution/01M8GP3TQRW088ZJQAN1ZWNZ86",
     "name": "Release check",
     "path": "/home/dev/cli/features",
     "parameters": {
@@ -20,13 +19,16 @@
       "ERRORED": 1,
       "SKIPPED": 1,
       "CANCELLED": 1
-    }
+    },
+    "href": "/api/v1/execution/01M8GP3TQRW088ZJQAN1ZWNZ86"
   },
   {
     "id": "01M8GNE0G057CJFQC3GERN9MKP",
-    "href": "/api/v1/execution/01M8GNE0G057CJFQC3GERN9MKP",
     "name": "Nightly smoke",
     "path": "/home/dev/app/features",
+    "parameters": {
+      "environment": "staging"
+    },
     "maximumConcurrency": 2,
     "reportDirectory": "/home/dev/app/reports/nightly-smoke",
     "state": "RUNNING",
@@ -41,13 +43,10 @@
       "SKIPPED": 0,
       "CANCELLED": 0
     },
-    "parameters": {
-      "environment": "staging"
-    }
+    "href": "/api/v1/execution/01M8GNE0G057CJFQC3GERN9MKP"
   },
   {
     "id": "01M8GJP400HWG44PAKJVQDJ7TW",
-    "href": "/api/v1/execution/01M8GJP400HWG44PAKJVQDJ7TW",
     "name": "Hotfix 0.0.9",
     "path": "/home/dev/cli/features",
     "maximumConcurrency": 2,
@@ -63,11 +62,11 @@
       "ERRORED": 0,
       "SKIPPED": 0,
       "CANCELLED": 4
-    }
+    },
+    "href": "/api/v1/execution/01M8GJP400HWG44PAKJVQDJ7TW"
   },
   {
     "id": "01M8G4YNG0RQB0HP1VJWTAV79T",
-    "href": "/api/v1/execution/01M8G4YNG0RQB0HP1VJWTAV79T",
     "name": "Merge request checks",
     "path": "/home/dev/app/features",
     "maximumConcurrency": 2,
@@ -84,11 +83,11 @@
       "ERRORED": 0,
       "SKIPPED": 0,
       "CANCELLED": 0
-    }
+    },
+    "href": "/api/v1/execution/01M8G4YNG0RQB0HP1VJWTAV79T"
   },
   {
     "id": "01M8DWVHC0XHXYXY6YN04Z7NS4",
-    "href": "/api/v1/execution/01M8DWVHC0XHXYXY6YN04Z7NS4",
     "name": "Release 0.0.8",
     "path": "/home/dev/cli/features",
     "maximumConcurrency": 2,
@@ -105,11 +104,11 @@
       "ERRORED": 0,
       "SKIPPED": 1,
       "CANCELLED": 0
-    }
+    },
+    "href": "/api/v1/execution/01M8DWVHC0XHXYXY6YN04Z7NS4"
   },
   {
     "id": "01M8BAETC07QT5WZKGV0WAVGKE",
-    "href": "/api/v1/execution/01M8BAETC07QT5WZKGV0WAVGKE",
     "name": "Schedule review",
     "path": "/home/dev/app/features",
     "maximumConcurrency": 2,
@@ -126,6 +125,7 @@
       "ERRORED": 0,
       "SKIPPED": 0,
       "CANCELLED": 6
-    }
+    },
+    "href": "/api/v1/execution/01M8BAETC07QT5WZKGV0WAVGKE"
   }
 ]

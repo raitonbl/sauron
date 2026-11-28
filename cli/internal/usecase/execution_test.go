@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
@@ -20,6 +21,9 @@ const (
 	testScenarioA   = "01JDZ8SAAAAAAAAAAAAAAAAAAA"
 	testScenarioB   = "01JDZ8SBBBBBBBBBBBBBBBBBBB"
 )
+
+// testSecret is in every test execution's mask.
+const testSecret = "glpat-s3cr3t"
 
 var testNow = time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 
@@ -42,8 +46,15 @@ func newTestExecution(t *testing.T, hub *eventHub) *execution {
 		cancel: func() {},
 		done:   make(chan struct{}),
 		hub:    hub,
+		mask:   testMask(),
 		now:    func() time.Time { return testNow },
 	}
+}
+
+func testMask() *config.SecretMask {
+	mask := &config.SecretMask{}
+	mask.Add(testSecret)
+	return mask
 }
 
 func testPlannedScenario(id string, line int64) service.PlannedScenario {

@@ -15,7 +15,7 @@ import (
 type Entry struct {
 	Key       string `json:"key"`
 	Value     any    `json:"value,omitempty"`
-	Sensitive bool   `json:"sensitive,omitempty"`
+	Sensitive bool   `json:"sensitive,omitzero"`
 }
 
 func newEntry(key string, value any, sensitive bool) Entry {

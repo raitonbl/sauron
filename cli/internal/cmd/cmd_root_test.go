@@ -1,12 +1,20 @@
 package cmd
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"io"
 	"io/fs"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	neturl "net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -15,6 +23,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/fx"
+	"go.uber.org/zap/zapcore"
 )
 
 func TestNew(t *testing.T) {
@@ -282,4 +292,415 @@ func TestNewMasksSecrets(t *testing.T) {
 			assert.Equal(t, "Error: "+tt.wantMsg+"\n", r.errOut)
 		})
 	}
+}
+
+func TestNewRootServes(t *testing.T) {
+	// Arrange
+	root := New(build.Name, build.Version, build.Hash)
+
+	// Act
+	runE := root.RunE
+
+	// Assert
+	assert.NotNil(t, runE)
+}
+
+func TestNewRootRefuses(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    []string
+		wantMsg string
+	}{
+		{name: "--parameter is not a flag of the root", args: []string{"--parameter", "a=b"}, wantMsg: "unknown flag: --parameter"},
+		{name: "a positional argument", args: []string{"extra"}, wantMsg: `unknown command "extra" for "sauron"`},
+		{name: "the root's flags are not persistent", args: []string{"validate", "--repository-url", "x"}, wantMsg: "unknown flag: --repository-url"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			root := New(build.Name, build.Version, build.Hash)
+
+			// Act
+			_, err := execute(t, root, tt.args...)
+
+			// Assert
+			assert.ErrorContains(t, err, tt.wantMsg)
+		})
+	}
+}
+
+func TestNewRootFlagsStayOnTheRoot(t *testing.T) {
+	// Arrange
+	root := New(build.Name, build.Version, build.Hash)
+
+	// Act
+	out, err := execute(t, root, "run", "--help")
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(out, "--repository-url"))
+}
+
+func TestServerConfig(t *testing.T) {
+	const (
+		specOneEngine = `spec:
+  repository:
+    kind: gitlab
+    url: https://gitlab.local
+    token: t
+  engines:
+    ci:
+      $ref: repository
+`
+		specNoDefault = `spec:
+  repository:
+    kind: gitlab
+    url: https://gitlab.local
+    token: t
+  engines:
+    ci:
+      $ref: repository
+    argo:
+      kind: argo-workflows
+      url: https://argo.local
+      namespace: ci
+      refParameter: git-ref
+`
+		specNoEngine = `spec:
+  repository:
+    kind: gitlab
+    url: https://gitlab.local
+    token: t
+`
+	)
+	tests := []struct {
+		name       string
+		spec       string
+		flags      configFlags
+		wantEngine string
+		wantURL    string
+		wantToken  string
+		wantMsgs   []string
+	}{
+		{name: "the environment's parameters are ignored", spec: specLocalRepository, wantEngine: "ci", wantURL: "http://127.0.0.1:1", wantToken: "unused"},
+		{name: "a single engine is selected without default", spec: specOneEngine, wantEngine: "ci", wantURL: "https://gitlab.local", wantToken: "t"},
+		{name: "two engines and none default", spec: specNoDefault, wantMsgs: []string{"argo, ci are configured and none is default"}},
+		{name: "no engine", spec: specNoEngine, wantMsgs: []string{"engine: none is configured"}},
+		{name: "a repository without a token", spec: specTokenless, wantMsgs: []string{"repository.token"}},
+		{
+			name:       "the flags are applied",
+			spec:       specTwoEngines,
+			flags:      configFlags{set: []string{"repository.url=https://other.local"}, repositoryToken: "flag-token", engine: "argo"},
+			wantEngine: "argo",
+			wantURL:    "https://other.local",
+			wantToken:  "flag-token",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			t.Setenv(build.EnvPrefix()+"_REPOSITORY_TOKEN", "")
+			t.Setenv(build.EnvPrefix()+"_PARAMETER_VERSION", "1")
+			flags := tt.flags
+			flags.file = writeConfig(t, tt.spec)
+
+			// Act
+			cfg, err := serverConfig(build, flags)
+
+			// Assert
+			if tt.wantMsgs != nil {
+				for _, msg := range tt.wantMsgs {
+					assert.ErrorContains(t, err, msg)
+				}
+				return
+			}
+			require.NoError(t, err)
+			assert.Empty(t, cfg.Parameters)
+			assert.Equal(t, tt.wantEngine, cfg.EngineName)
+			assert.Equal(t, tt.wantURL, cfg.Repository.URL)
+			assert.Equal(t, tt.wantToken, cfg.Repository.Token)
+		})
+	}
+}
+
+func TestServeWith(t *testing.T) {
+	const url = "http://127.0.0.1:4242/?token=tok"
+	returnsNil := func(context.Context) error { return nil }
+	waitsForCtx := func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	newStop := func() chan struct{} { return make(chan struct{}) }
+	noStop := func() chan struct{} { return nil }
+	tests := []struct {
+		name           string
+		writeErr       error
+		newStop        func() chan struct{}
+		stopExecutions func(context.Context) error
+		signal         func(stop chan struct{}, cancel context.CancelFunc)
+		wantCalls      []error
+		wantErr        error
+		wantMsg        string
+	}{
+		{
+			name:           "a first Ctrl+C stops the executions with the live ctx",
+			newStop:        newStop,
+			stopExecutions: returnsNil,
+			signal:         func(stop chan struct{}, _ context.CancelFunc) { close(stop) },
+			wantCalls:      []error{nil},
+		},
+		{
+			name:           "a second Ctrl+C ends the wait for the executions",
+			newStop:        newStop,
+			stopExecutions: waitsForCtx,
+			signal: func(stop chan struct{}, cancel context.CancelFunc) {
+				close(stop)
+				synctest.Wait()
+				cancel()
+			},
+			wantCalls: []error{nil},
+			wantErr:   context.Canceled,
+			wantMsg:   "shut down: context canceled",
+		},
+		{
+			// The signal handler closes the same channel for a SIGTERM while the server runs.
+			name:           "a SIGTERM turned into a drain stops like a first Ctrl+C",
+			newStop:        newStop,
+			stopExecutions: returnsNil,
+			signal:         func(stop chan struct{}, _ context.CancelFunc) { close(stop) },
+			wantCalls:      []error{nil},
+		},
+		{
+			name:           "a ctx cancelled with no drain does not stop the executions",
+			newStop:        newStop,
+			stopExecutions: returnsNil,
+			signal:         func(_ chan struct{}, cancel context.CancelFunc) { cancel() },
+			wantErr:        context.Canceled,
+			wantMsg:        "serve: context canceled",
+		},
+		{
+			name:           "no drain given never stops the executions",
+			newStop:        noStop,
+			stopExecutions: returnsNil,
+			signal:         func(_ chan struct{}, cancel context.CancelFunc) { cancel() },
+			wantErr:        context.Canceled,
+			wantMsg:        "serve: context canceled",
+		},
+		{
+			name:           "a failed shutdown is returned",
+			newStop:        newStop,
+			stopExecutions: func(context.Context) error { return errBoom },
+			signal:         func(stop chan struct{}, _ context.CancelFunc) { close(stop) },
+			wantCalls:      []error{nil},
+			wantErr:        errBoom,
+			wantMsg:        "shut down: boom",
+		},
+		{
+			name:           "the URL cannot be printed",
+			writeErr:       errWrite,
+			newStop:        newStop,
+			stopExecutions: returnsNil,
+			signal:         func(chan struct{}, context.CancelFunc) {},
+			wantErr:        errWrite,
+			wantMsg:        "print address: broken pipe",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				out, written := newWriter(t, tt.writeErr)
+				stop := tt.newStop()
+				var calls []error
+				stopExecutions := func(ctx context.Context) error {
+					calls = append(calls, ctx.Err())
+					return tt.stopExecutions(ctx)
+				}
+				done := make(chan error, 1)
+				go func() { done <- serveWith(ctx, out, url, stop, stopExecutions) }()
+				synctest.Wait()
+				printed := written.String()
+
+				// Act
+				tt.signal(stop, cancel)
+				err := <-done
+
+				// Assert
+				assert.Equal(t, url+"\n", printed)
+				assert.Equal(t, tt.wantCalls, calls)
+				if tt.wantMsg != "" {
+					assert.ErrorIs(t, err, tt.wantErr)
+					assert.EqualError(t, err, tt.wantMsg)
+					return
+				}
+				assert.NoError(t, err)
+			})
+		})
+	}
+}
+
+// liveServer is a server started by startServing: its printed URL, its address and the end of
+// the function that runs it.
+type liveServer struct {
+	url, base, token string
+	done             chan error
+}
+
+// startServing runs serve with out a pipe, in a goroutine, and returns once it printed the URL.
+func startServing(t *testing.T, serve func(out io.Writer) error) liveServer {
+	t.Helper()
+	r, w := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := serve(w)
+		_ = w.Close()
+		done <- err
+	}()
+	line, err := bufio.NewReader(r).ReadString('\n')
+	require.NoError(t, err)
+	go func() { _, _ = io.Copy(io.Discard, r) }()
+	u, err := neturl.Parse(strings.TrimSuffix(line, "\n"))
+	require.NoError(t, err)
+	return liveServer{url: u.String(), base: "http://" + u.Host, token: u.Query().Get("token"), done: done}
+}
+
+func newClient(t *testing.T, withJar bool) *http.Client {
+	t.Helper()
+	c := &http.Client{Timeout: 10 * time.Second}
+	if withJar {
+		jar, err := cookiejar.New(nil)
+		require.NoError(t, err)
+		c.Jar = jar
+	}
+	return c
+}
+
+func get(t *testing.T, c *http.Client, url string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+	require.NoError(t, err)
+	resp, err := c.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp.StatusCode, string(body)
+}
+
+// TestServe runs the root command on the real graph and a real socket.
+func TestServe(t *testing.T) {
+	// Arrange
+	t.Setenv("SAURON_LOG_LEVEL", "error")
+	cfg := writeConfig(t, specLocalRepository)
+	stop := make(chan struct{})
+	var termDrains atomic.Bool
+	root := New(build.Name, build.Version, build.Hash, WithDrain(stop), WithTermDrains(&termDrains))
+	root.SetErr(io.Discard)
+	root.SetArgs([]string{"--config", cfg})
+	srv := startServing(t, func(out io.Writer) error {
+		root.SetOut(out)
+		return root.ExecuteContext(t.Context())
+	})
+	withJar := newClient(t, true)
+
+	// Act
+	pageStatus, _ := get(t, withJar, srv.url)
+	infoStatus, infoBody := get(t, withJar, srv.base+"/api/v1/info")
+	anonymousStatus, _ := get(t, newClient(t, false), srv.base+"/api/v1/info")
+	drainsWhileServing := termDrains.Load()
+
+	// Assert
+	assert.Equal(t, http.StatusOK, pageStatus)
+	assert.Equal(t, http.StatusOK, infoStatus)
+	var info struct {
+		Engine             struct{ Name string } `json:"engine"`
+		MaximumConcurrency int                   `json:"maximumConcurrency"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(infoBody), &info))
+	assert.Equal(t, "ci", info.Engine.Name)
+	assert.Equal(t, runtime.GOMAXPROCS(0), info.MaximumConcurrency)
+	assert.Equal(t, http.StatusUnauthorized, anonymousStatus)
+	assert.True(t, drainsWhileServing, "a SIGTERM drains while the server runs")
+	t.Run("a first interrupt stops cleanly instead of cancelling", func(t *testing.T) {
+		// Act
+		close(stop)
+		err := <-srv.done
+
+		// Assert
+		require.NoError(t, err)
+		_, dialErr := net.Dial("tcp", strings.TrimPrefix(srv.base, "http://"))
+		assert.Error(t, dialErr, "the port refuses connections")
+		assert.False(t, termDrains.Load(), "a SIGTERM cancels again once the server stopped")
+	})
+}
+
+func TestNewTermDrainsOnlyWhileServing(t *testing.T) {
+	tests := []struct {
+		name string
+		args func(cfg, dir string) []string
+	}{
+		{name: "run", args: func(cfg, dir string) []string {
+			return []string{"run", "--config", cfg, filepath.Join(dir, "absent.feature"), filepath.Join(dir, "report")}
+		}},
+		{name: "validate", args: func(cfg, dir string) []string {
+			return []string{"validate", "--config", cfg, filepath.Join(dir, "absent.feature")}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			cfg := writeConfig(t, specLocalRepository)
+			var termDrains atomic.Bool
+			root := New(build.Name, build.Version, build.Hash, WithTermDrains(&termDrains))
+
+			// Act
+			_, err := execute(t, root, tt.args(cfg, t.TempDir())...)
+
+			// Assert
+			require.Error(t, err)
+			assert.False(t, termDrains.Load())
+		})
+	}
+}
+
+// TestServeHidesTheRepositoryToken reads every view of the configuration from the real graph and
+// keeps its error output, the request log included.
+func TestServeHidesTheRepositoryToken(t *testing.T) {
+	// Arrange
+	const repositoryToken = "tok-9f3a-unique"
+	t.Setenv("SAURON_LOG_LEVEL", "debug")
+	cfg, err := serverConfig(build, configFlags{file: writeConfig(t, strings.Replace(specLocalRepository, "token: unused", "token: "+repositoryToken, 1))})
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var errOut lockedBuffer
+	srv := startServing(t, func(out io.Writer) error {
+		return serve(ctx, out, build, cfg, nil, nil, fx.Decorate(func() zapcore.WriteSyncer { return zapcore.AddSync(&errOut) }))
+	})
+	client := newClient(t, true)
+	get(t, client, srv.url)
+	bodies := map[string]string{}
+
+	// Act
+	for _, path := range []string{"/api/v1/configuration", "/api/v1/plugin", "/api/v1/info", "/api/v1/vocabulary"} {
+		status, body := get(t, client, srv.base+path)
+		require.Equal(t, http.StatusOK, status, path)
+		bodies[path] = body
+	}
+	cancel()
+	<-srv.done
+
+	// Assert
+	for path, body := range bodies {
+		assert.NotContains(t, body, repositoryToken, path)
+	}
+	var entries []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(bodies["/api/v1/configuration"]), &entries))
+	assert.Contains(t, entries, map[string]any{"key": "repository.token", "sensitive": true})
+	log := errOut.String()
+	assert.Contains(t, log, "/api/v1/info", "the request log is on")
+	assert.NotContains(t, log, srv.token)
+	assert.NotContains(t, log, repositoryToken)
 }
