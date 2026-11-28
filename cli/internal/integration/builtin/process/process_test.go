@@ -17,8 +17,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 // newRunner is a Runner with a grace short enough for a test to wait it out.

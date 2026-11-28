@@ -10,7 +10,7 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
 func TestNewPool(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/stats"
 
-	"github.com/delfimarime/sauron/plugin-sdk/protocol"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol"
 )
 
 // operations leaves out go-plugin's own services (controller, broker, stdio): they are

@@ -1,6 +1,6 @@
 package service
 
-import "github.com/delfimarime/sauron/plugin-sdk/step"
+import "github.com/raitonbl/sauron/plugin-sdk/step"
 
 type RepositoryState interface {
 	WithGitRef(ref step.GitRef) error

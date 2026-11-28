@@ -10,9 +10,9 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
 )
 
 // ErrNoDeployment is returned when a job waits but its run has no deployment the

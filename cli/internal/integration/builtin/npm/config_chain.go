@@ -10,7 +10,7 @@ import (
 
 	"go.uber.org/zap"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
 )
 
 const defaultRegistry = "https://registry.npmjs.org/"

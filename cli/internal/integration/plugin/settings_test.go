@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/delfimarime/sauron/plugin-sdk/extension"
+	"github.com/raitonbl/sauron/plugin-sdk/extension"
 )
 
 // sensitiveAuthSchema is a required object whose one member comes only from its variable.

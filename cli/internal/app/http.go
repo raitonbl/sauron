@@ -12,7 +12,7 @@ import (
 	"go.uber.org/zap"
 	"golang.org/x/net/http/httpproxy"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
 // newHTTPClient has no timeout of its own: each request's ctx bounds it.

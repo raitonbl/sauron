@@ -7,8 +7,8 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 const (

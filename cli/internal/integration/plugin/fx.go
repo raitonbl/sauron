@@ -3,7 +3,7 @@ package plugin
 import (
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/sauron/cli/internal/integration"
+	"github.com/raitonbl/sauron/cli/internal/integration"
 )
 
 // No settings are sent.

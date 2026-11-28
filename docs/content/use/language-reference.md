@@ -63,7 +63,7 @@ Every field a dynamic value may read. How a template is written in a step is in 
 ## The vocabulary document {#the-vocabulary-document}
 
 ```yaml
-apiVersion: sauron.delfimarime.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1alpha1
 kind: Vocabulary
 metadata:
   cli: {version: 1.0.0, hash: 0123abc}

@@ -16,11 +16,11 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-const testConfigHeader = "apiVersion: sauron.delfimarime.github.io/v1alpha1\nkind: Configuration\n"
+const testConfigHeader = "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Configuration\n"
 
 const (
 	specGitLab = `spec:

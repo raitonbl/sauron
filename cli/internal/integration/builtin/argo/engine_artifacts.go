@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
 )
 
 // Artifacts are checked by name: the workflow's are its global outputs, a step's its

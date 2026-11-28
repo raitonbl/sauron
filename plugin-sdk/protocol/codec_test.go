@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/delfimarime/sauron/plugin-sdk/internal/wire"
-	"github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb"
+	"github.com/raitonbl/sauron/plugin-sdk/internal/wire"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol/extensionpb"
 )
 
 func TestEncodeRequest(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/delfimarime/sauron/plugin-sdk/extension"
+	"github.com/raitonbl/sauron/plugin-sdk/extension"
 )
 
 // pluginSettings are one plugin's settings, as the configuration and the environment

@@ -1,6 +1,6 @@
 package wire
 
-import "github.com/delfimarime/sauron/plugin-sdk/step"
+import "github.com/raitonbl/sauron/plugin-sdk/step"
 
 // Input is what an operation sees of its step.
 type Input struct {

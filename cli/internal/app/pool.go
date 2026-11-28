@@ -4,7 +4,7 @@ import (
 	"github.com/alitto/pond/v2"
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
 func newPool(lc fx.Lifecycle, cfg config.Configuration) pond.Pool {

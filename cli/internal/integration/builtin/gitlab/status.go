@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 // The expectation that meets it fails naming it.

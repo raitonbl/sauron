@@ -31,7 +31,7 @@ defaults:
 
 jobs:
   lint:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,11 +55,7 @@ jobs:
           git diff --exit-code go.mod go.sum
 
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-15]
-    runs-on: ${{ matrix.os }}
+    runs-on: [self-hosted, Linux, X64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,7 +67,7 @@ jobs:
             cli/go.sum
             plugin-sdk/go.sum
       - run: make cover
-      - run: echo "Coverage on ${{ matrix.os }} \`$(go tool cover -func=coverage.out | tail -1 | awk '{print $NF}')\`" >> "$GITHUB_STEP_SUMMARY"
+      - run: echo "Coverage \`$(go tool cover -func=coverage.out | tail -1 | awk '{print $NF}')\`" >> "$GITHUB_STEP_SUMMARY"
 
   # Only code that passed lint and test is built. Every binary is static and cross-compiled
   # here.
@@ -81,7 +77,7 @@ jobs:
       fail-fast: false
       matrix:
         target: [darwin_arm64, darwin_amd64, linux_amd64, linux_arm64]
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,7 +112,7 @@ jobs:
       fail-fast: false
       matrix:
         target: [darwin_arm64, darwin_amd64, linux_amd64, linux_arm64]
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     env:
       TARGET: ${{ matrix.target }}
     steps:

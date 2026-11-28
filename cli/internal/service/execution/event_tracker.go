@@ -12,7 +12,7 @@ import (
 	"github.com/cucumber/godog"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 var (

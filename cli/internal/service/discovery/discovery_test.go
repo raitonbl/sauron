@@ -14,7 +14,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 func TestDiscoveryServiceDiscoverOnFs(t *testing.T) {

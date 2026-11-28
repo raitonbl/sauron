@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 var ErrNoEquivalentStatus = errors.New(providerName + ": phase with no equivalent status")

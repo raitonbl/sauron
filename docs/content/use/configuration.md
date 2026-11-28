@@ -31,7 +31,7 @@ The operator writes the configuration file.
 **The file** opens with a header, and every setting goes under `spec`:
 
 ```yaml
-apiVersion: sauron.delfimarime.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1alpha1
 kind: Configuration
 spec:
   repository:
@@ -67,7 +67,7 @@ spec:
         url: https://deploy.example.com
 ```
 
-- A missing or other `apiVersion` or `kind` is an error naming the expected value (`config: invalid: <file>: apiVersion "<got>" is not sauron.delfimarime.github.io/v1alpha1`, `… kind "<got>" is not Configuration`).
+- A missing or other `apiVersion` or `kind` is an error naming the expected value (`config: invalid: <file>: apiVersion "<got>" is not sauron.raitonbl.github.io/v1alpha1`, `… kind "<got>" is not Configuration`).
 - A top-level key other than `apiVersion`, `kind` and `spec` is an error (`… <key> is not apiVersion, kind or spec: every setting goes under spec`); `spec` must be a mapping. A header with no `spec` gives the defaults.
 - The header and the `spec` level exist only in the file. Every key path on this page (`execution.scenario_timeout`, `types.<name>`) is relative to `spec`, and is the path the environment and `--set` use.
 
@@ -121,7 +121,7 @@ Any engine may set `concurrency` (optional, at least 1; unset adds no cap): when
 **`plugins`:** every plugin must be declared, by name:
 
 ```yaml
-apiVersion: sauron.delfimarime.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1alpha1
 kind: Configuration
 spec:
   plugins:
@@ -155,7 +155,7 @@ spec:
 **`types`:** the custom placeholder types, by name, which plugins' sentences use as `{<name>}` ([Custom placeholders](@/use/writing-scenarios.md#custom-placeholders)). Each is a subset of JSON Schema for one simple type:
 
 ```yaml
-apiVersion: sauron.delfimarime.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1alpha1
 kind: Configuration
 spec:
   types:
@@ -188,7 +188,7 @@ spec:
 **`http`:** how Sauron reaches the network. TLS and proxy apply to every request the application makes through its one HTTP client; the rest is for the built-in file steps.
 
 ```yaml
-apiVersion: sauron.delfimarime.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1alpha1
 kind: Configuration
 spec:
   http:
@@ -234,7 +234,7 @@ spec:
 **`registries`:** where the package and image sentences look. It holds no secret, so it is in the configuration's public view.
 
 ```yaml
-apiVersion: sauron.delfimarime.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1alpha1
 kind: Configuration
 spec:
   registries:

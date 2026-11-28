@@ -7,8 +7,8 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol/extensionpb"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 // EncodeRequest is req's wire form; Method is not part of it, it is the path the

@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 const ungrouped = "ungrouped"

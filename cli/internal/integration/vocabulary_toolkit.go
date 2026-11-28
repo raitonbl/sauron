@@ -3,8 +3,8 @@ package integration
 import (
 	"strings"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 var algorithm = "{enum:" + strings.Join(enumOf(service.Algorithms), ",") + "}"

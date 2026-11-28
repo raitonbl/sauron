@@ -1,4 +1,4 @@
-module github.com/delfimarime/sauron/cli
+module github.com/raitonbl/sauron/cli
 
 go 1.27
 
@@ -7,7 +7,6 @@ require (
 	github.com/cucumber/gherkin/go/v42 v42.0.1
 	github.com/cucumber/godog v0.16.0
 	github.com/cucumber/messages/go/v34 v34.2.1
-	github.com/delfimarime/sauron/plugin-sdk v0.0.0
 	github.com/failsafe-go/failsafe-go v0.9.8
 	github.com/go-viper/mapstructure/v2 v2.5.0
 	github.com/google/go-containerregistry v0.22.1
@@ -18,6 +17,7 @@ require (
 	github.com/mholt/archives v0.1.5
 	github.com/mikelolasagasti/xz v1.0.1
 	github.com/oklog/ulid/v2 v2.1.1
+	github.com/raitonbl/sauron/plugin-sdk v0.0.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
@@ -111,4 +111,4 @@ require (
 	gotest.tools/v3 v3.5.2 // indirect
 )
 
-replace github.com/delfimarime/sauron/plugin-sdk => ../plugin-sdk
+replace github.com/raitonbl/sauron/plugin-sdk => ../plugin-sdk

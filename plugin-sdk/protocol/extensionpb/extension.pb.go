@@ -1818,7 +1818,7 @@ const file_sauron_extension_v1_extension_proto_rawDesc = "" +
 	"\x03url\x18\x02 \x01(\tR\x03url2\xd3\x01\n" +
 	"\x10ExtensionService\x12Z\n" +
 	"\tConfigure\x12%.sauron.extension.v1.ConfigureRequest\x1a&.sauron.extension.v1.ConfigureResponse\x12c\n" +
-	"\fCapabilities\x12(.sauron.extension.v1.CapabilitiesRequest\x1a).sauron.extension.v1.CapabilitiesResponseB?Z=github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpbb\x06proto3"
+	"\fCapabilities\x12(.sauron.extension.v1.CapabilitiesRequest\x1a).sauron.extension.v1.CapabilitiesResponseB<Z:github.com/raitonbl/sauron/plugin-sdk/protocol/extensionpbb\x06proto3"
 
 var (
 	file_sauron_extension_v1_extension_proto_rawDescOnce sync.Once

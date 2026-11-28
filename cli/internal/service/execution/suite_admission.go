@@ -7,7 +7,7 @@ import (
 
 	"github.com/alitto/pond/v2"
 
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 // suites builds the run's suites in the order they are admitted: the groups by name, at 1

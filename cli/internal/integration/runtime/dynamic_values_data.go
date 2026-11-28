@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 type Source interface {

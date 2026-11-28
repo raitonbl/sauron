@@ -19,12 +19,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/delfimarime/sauron/cli/internal/usecase"
-	usecasemock "github.com/delfimarime/sauron/cli/internal/usecase/mock"
+	"github.com/raitonbl/sauron/cli/internal/usecase"
+	usecasemock "github.com/raitonbl/sauron/cli/internal/usecase/mock"
 )
 
 var sampleVocabulary = &usecase.VocabularyResult{
-	APIVersion: "sauron.delfimarime.github.io/v1alpha1",
+	APIVersion: "sauron.raitonbl.github.io/v1alpha1",
 	Kind:       "Vocabulary",
 	Metadata:   usecase.VocabularyMetadata{CLI: usecase.VocabularyCLI{Version: "0.0.1-SNAPSHOT", Hash: "abc"}, Repository: "gitlab", Engine: "ci"},
 	Spec: usecase.VocabularySpec{
@@ -180,8 +180,8 @@ func TestVocabularyWithOutput(t *testing.T) {
 		wantErr  error
 		wantMsg  string
 	}{
-		{name: "json goes to the output", output: vocabularyOutput{format: formatJSON}, want: []string{`"apiVersion": "sauron.delfimarime.github.io/v1alpha1"`, `"text": "a <branch>"`}},
-		{name: "yaml goes to the output", output: vocabularyOutput{format: formatYAML}, want: []string{"apiVersion: sauron.delfimarime.github.io/v1alpha1\n", "  engine: ci\n"}},
+		{name: "json goes to the output", output: vocabularyOutput{format: formatJSON}, want: []string{`"apiVersion": "sauron.raitonbl.github.io/v1alpha1"`, `"text": "a <branch>"`}},
+		{name: "yaml goes to the output", output: vocabularyOutput{format: formatYAML}, want: []string{"apiVersion: sauron.raitonbl.github.io/v1alpha1\n", "  engine: ci\n"}},
 		{name: "the output cannot be written", output: vocabularyOutput{format: formatJSON}, writeErr: errWrite, wantErr: errWrite, wantMsg: "print vocabulary"},
 		{name: "an unknown format", output: vocabularyOutput{format: "xml"}, wantMsg: `unknown format "xml"`},
 		{name: "use case error", output: vocabularyOutput{format: formatJSON}, ucErr: errBoom, wantErr: errBoom},

@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
 func TestDeclare(t *testing.T) {

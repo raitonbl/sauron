@@ -6,7 +6,7 @@ import (
 	"github.com/cucumber/godog"
 	"github.com/stretchr/testify/mock"
 
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 // MockBasedScenarioInitializer's Initialize registers one hook of each kind, each a method

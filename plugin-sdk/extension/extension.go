@@ -4,8 +4,8 @@ import (
 	"context"
 	"io"
 
-	"github.com/delfimarime/sauron/plugin-sdk/internal/wire"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/plugin-sdk/internal/wire"
+	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
 // Factory declares an extension's sentences, its metadata and the schema of its

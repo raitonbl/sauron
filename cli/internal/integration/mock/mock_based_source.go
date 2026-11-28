@@ -5,8 +5,8 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
-	"github.com/delfimarime/sauron/cli/internal/integration"
-	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
+	"github.com/raitonbl/sauron/cli/internal/integration"
+	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
 )
 
 type MockBasedSource struct {

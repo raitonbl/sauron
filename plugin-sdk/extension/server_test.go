@@ -17,9 +17,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"github.com/delfimarime/sauron/plugin-sdk/internal/relay"
-	"github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/plugin-sdk/internal/relay"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol/extensionpb"
+	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
 const imagePath = "/acme.registry.v1.RegistryService/ImageShouldExist"

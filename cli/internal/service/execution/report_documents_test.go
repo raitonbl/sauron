@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 // foldOf is the run events tell.
@@ -130,7 +130,7 @@ func TestExecutionReportFailed(t *testing.T) {
 	// Assert
 	lines := strings.Split(got, "\n")
 	assert.Equal(t, []string{
-		"apiVersion: sauron.delfimarime.github.io/v1",
+		"apiVersion: sauron.raitonbl.github.io/v1",
 		"kind: ExecutionReport",
 		"id: " + reportRunID,
 		"name: Release check",

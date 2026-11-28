@@ -13,8 +13,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 const featureExtension = ".feature"

@@ -18,12 +18,12 @@ import (
 	"go.uber.org/fx/fxtest"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration"
-	integrationmock "github.com/delfimarime/sauron/cli/internal/integration/mock"
-	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
-	"github.com/delfimarime/sauron/plugin-sdk/extension"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration"
+	integrationmock "github.com/raitonbl/sauron/cli/internal/integration/mock"
+	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
+	"github.com/raitonbl/sauron/plugin-sdk/extension"
+	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/vocabulary.yaml")
@@ -326,9 +326,9 @@ func TestVocabularySchemaRefusesAnotherDocument(t *testing.T) {
 		document string
 		wantMsg  string
 	}{
-		{name: "another kind", wantMsg: "at '/kind': value must be 'Vocabulary'", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Configuration","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]}}`},
-		{name: "an unknown key", wantMsg: "additional properties 'extra' not allowed", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]},"extra":1}`},
-		{name: "a sentence without a keyword", wantMsg: "at '/spec/sentences/0': missing property 'keyword'", document: `{"apiVersion":"sauron.delfimarime.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[{"text":"a","description":"","example":"a","source":"core","parameters":[]}]}}`},
+		{name: "another kind", wantMsg: "at '/kind': value must be 'Vocabulary'", document: `{"apiVersion":"sauron.raitonbl.github.io/v1alpha1","kind":"Configuration","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]}}`},
+		{name: "an unknown key", wantMsg: "additional properties 'extra' not allowed", document: `{"apiVersion":"sauron.raitonbl.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]},"extra":1}`},
+		{name: "a sentence without a keyword", wantMsg: "at '/spec/sentences/0': missing property 'keyword'", document: `{"apiVersion":"sauron.raitonbl.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[{"text":"a","description":"","example":"a","source":"core","parameters":[]}]}}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

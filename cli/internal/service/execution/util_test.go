@@ -13,8 +13,8 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/sauron/cli/internal/service"
-	discoveryservice "github.com/delfimarime/sauron/cli/internal/service/discovery"
+	"github.com/raitonbl/sauron/cli/internal/service"
+	discoveryservice "github.com/raitonbl/sauron/cli/internal/service/discovery"
 )
 
 var (

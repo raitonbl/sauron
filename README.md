@@ -1,8 +1,8 @@
 # Sauron
 
-Sauron is a CLI that tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary. The product specification is the documentation site, https://delfimarime.github.io/sauron, built from [docs/](docs/README.md). Until GitHub Pages is enabled for the repository that address serves nothing: read the pages with `make docs/serve`, or in their source, `docs/content/<path>.md`.
+Sauron is a CLI that tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary. The product specification is the documentation site, https://raitonbl.github.io/sauron, built from [docs/](docs/README.md). Until GitHub Pages is enabled for the repository that address serves nothing: read the pages with `make docs/serve`, or in their source, `docs/content/<path>.md`.
 
-The terms the documentation uses are in its [Concepts](https://delfimarime.github.io/sauron/introduction/concepts/#glossary).
+The terms the documentation uses are in its [Concepts](https://raitonbl.github.io/sauron/introduction/concepts/#glossary).
 
 The rules the code follows are in [CONSTITUTION.md](CONSTITUTION.md).
 
@@ -12,9 +12,9 @@ A monorepo of three independent Go 1.27 modules and the web app. Each has its ow
 
 | Module | README | CONSTITUTION |
 |---|---|---|
-| `cli/` (`github.com/delfimarime/sauron/cli`) | [cli/README.md](cli/README.md): the `sauron` binary: its layout, `make cli/*`, its architecture, `cli.yaml`, and where on the site its commands and flags, configuration, language, report and telemetry are | [cli/CONSTITUTION.md](cli/CONSTITUTION.md): layering and depguard, configuration, fx wiring, command and use-case shape, binding sentences, provider rules, the CLI's tests and mocks |
-| `plugin-sdk/` (`github.com/delfimarime/sauron/plugin-sdk`) | [plugin-sdk/README.md](plugin-sdk/README.md): the SDK's packages and what each holds, the protobuf contracts and their generation, `make plugin-sdk/*` and `plugin-sdk.yaml`; building a plugin and the plugin contract are on the site | [plugin-sdk/CONSTITUTION.md](plugin-sdk/CONSTITUTION.md): the SDK's layout, its depguard rules, generated code |
-| `integration-test/` (`github.com/delfimarime/sauron/integration-test`) | [integration-test/README.md](integration-test/README.md): what it checks and how, `testdata/`, running it, `integration-test.yaml` | [integration-test/CONSTITUTION.md](integration-test/CONSTITUTION.md): black box only, test data layout |
+| `cli/` (`github.com/raitonbl/sauron/cli`) | [cli/README.md](cli/README.md): the `sauron` binary: its layout, `make cli/*`, its architecture, `cli.yaml`, and where on the site its commands and flags, configuration, language, report and telemetry are | [cli/CONSTITUTION.md](cli/CONSTITUTION.md): layering and depguard, configuration, fx wiring, command and use-case shape, binding sentences, provider rules, the CLI's tests and mocks |
+| `plugin-sdk/` (`github.com/raitonbl/sauron/plugin-sdk`) | [plugin-sdk/README.md](plugin-sdk/README.md): the SDK's packages and what each holds, the protobuf contracts and their generation, `make plugin-sdk/*` and `plugin-sdk.yaml`; building a plugin and the plugin contract are on the site | [plugin-sdk/CONSTITUTION.md](plugin-sdk/CONSTITUTION.md): the SDK's layout, its depguard rules, generated code |
+| `integration-test/` (`github.com/raitonbl/sauron/integration-test`) | [integration-test/README.md](integration-test/README.md): what it checks and how, `testdata/`, running it, `integration-test.yaml` | [integration-test/CONSTITUTION.md](integration-test/CONSTITUTION.md): black box only, test data layout |
 
 The web app is not a Go module:
 
@@ -60,6 +60,6 @@ Run them from the repo root; the root `Makefile` delegates `make <component>/<ta
 
 ## CI
 
-`.github/workflows/ci.yaml` filters the changed paths and calls one workflow per module, each described in its module's README: `plugin-sdk.yaml`, `cli.yaml`, `webapp.yaml`, `integration-test.yaml`; and `docs.yaml`, which checks, builds and (from `main`) deploys the site, described in [docs/README.md](docs/README.md#workflow).
+`.github/workflows/ci.yaml` filters the changed paths and calls one workflow per module, each described in its module's README: `plugin-sdk.yaml`, `cli.yaml`, `webapp.yaml`, `integration-test.yaml`; and `docs.yaml`, which checks, builds and (from `main`) deploys the site, described in [docs/README.md](docs/README.md#workflow). Every job runs on the self-hosted runners labelled `self-hosted`, `Linux`, `X64`.
 
 A change to `plugin-sdk/` or `.github/` runs all four; a change to `webapp/` runs `webapp.yaml`, then `cli.yaml` (which builds the bundle into the binary) and the integration tests; a change to `cli/` or `integration-test/` runs `cli.yaml` and then the integration tests, which run on the `linux_amd64` binary `cli.yaml` built and scanned. Every change runs `docs.yaml`, because the site's checker reads files anywhere in the tree (the links the READMEs, CONSTITUTION files and `AGENTS.md` make into the site, the `.proto` contract and `cli/package.json`), and the build generates the vocabulary documents with the CLI built from the tree; a documentation-only change (`**/*.md`) runs none of the other four.

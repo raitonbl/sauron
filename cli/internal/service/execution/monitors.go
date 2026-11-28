@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 type monitorDecoratorFunc func(next service.Monitor) service.Monitor

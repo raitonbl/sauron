@@ -15,7 +15,7 @@ import check  # noqa: E402
 
 LEAD = 'description = "A lead sentence long enough to satisfy the schema."'
 SITE = "https://example.github.io/sauron"
-REPO = "https://github.com/Delfimarime/sauron/blob/main/"
+REPO = "https://github.com/raitonbl/sauron/blob/main/"
 RECORD_LEAD = "The record says what it decides or requires in one paragraph of plain words."
 
 
@@ -82,7 +82,7 @@ KNOWN_GAPS = f"{SECURITY}/known-gaps.md"
 REPORTING = f"{SECURITY}/reporting.md"
 EXTEND = "content/use/extend"
 PLUGIN_CONTRACT = f"{EXTEND}/plugin-contract.md"
-ADVISORY = "https://github.com/Delfimarime/sauron/security/advisories/new"
+ADVISORY = "https://github.com/raitonbl/sauron/security/advisories/new"
 SYSTEM_DECISIONS = "content/architecture/decisions/_index.md"
 DESIGN_DECISIONS = f"{CLI_WORKFLOWS}/design-decisions.md"
 FEATURE = "content/introduction/features.md"
@@ -170,7 +170,7 @@ def feature_page(*features: str, top: str = "") -> str:
 COLLECTIONS = ("introduction", "use", "architecture")
 NAVIGATION = ", ".join(f'{{ collection = "{c}" }}' for c in COLLECTIONS)
 CONFIG = (
-    f'base_url = "{SITE}"\n[extra]\ngithub = "https://github.com/Delfimarime/sauron"\n'
+    f'base_url = "{SITE}"\n[extra]\ngithub = "https://github.com/raitonbl/sauron"\n'
     '[extra.devlab.footer]\nnote = "Sauron 0.0.1"\n'
     f'[extra.devlab.navigation]\nlinks = [{{ name = "Home", path = "/" }}, {NAVIGATION}]\n'
     + "".join(f'[extra.devlab.collections.{c}]\nsection = "{c}/_index.md"\n' for c in COLLECTIONS)
@@ -832,7 +832,7 @@ class TestRules(unittest.TestCase):
         cases = [
             ("body link to a missing file", lambda t: t.replace(PLUGIN_CONTRACT, contract, link + "gone.proto"), PLUGIN_CONTRACT, "gone.proto does not exist"),
             ("body link to a missing directory", lambda t: t.replace(PLUGIN_CONTRACT, contract, link.replace("blob", "tree") + "plugin-sdk/nope"), PLUGIN_CONTRACT, "plugin-sdk/nope does not exist"),
-            ("repository URL in another case", lambda t: t.replace(PLUGIN_CONTRACT, contract, "https://github.com/delfimarime/sauron/blob/main/nope.proto"), PLUGIN_CONTRACT, "nope.proto does not exist"),
+            ("repository URL in another case", lambda t: t.replace(PLUGIN_CONTRACT, contract, "https://github.com/Raitonbl/sauron/blob/main/nope.proto"), PLUGIN_CONTRACT, "nope.proto does not exist"),
             ("relative link out of the site", lambda t: t.replace(story, "- one point", "- one point [x](../../cli/NOPE.md)"), story, "relative link ../../cli/NOPE.md"),
             ("relative link to a page", lambda t: t.replace(story, "- one point", "- one point [x](../next/)"), story, "relative link ../next/"),
             ("relative link to the generated vocabulary pages", lambda t: t.replace(story, "- one point", "- one point [x](../vocabulary/gitlab-ci/)"), story, "relative link ../vocabulary/gitlab-ci/"),
@@ -949,7 +949,7 @@ class TestRules(unittest.TestCase):
             ("a fenced go block with hl_lines", lambda t: t.replace(story, "- one point", "- one point\n\n```go,hl_lines=2\nfmt.Println()\n```\n"), story, "a fenced go block"),
             ("a fenced golang block", lambda t: t.replace(story, "- one point", "- one point\n\n```golang\nfmt.Println()\n```\n"), story, "a fenced go block"),
             ("a fenced protobuf block", lambda t: t.replace(story, "- one point", "- one point\n\n```protobuf\nmessage A {}\n```\n"), story, "a fenced proto block"),
-            ("a line anchor on a Makefile", lambda t: t.replace(story, "- one point", "- See https://github.com/Delfimarime/sauron/blob/main/cli/Makefile#L12 here."), story, "Makefile#L12'"),
+            ("a line anchor on a Makefile", lambda t: t.replace(story, "- one point", "- See https://github.com/raitonbl/sauron/blob/main/cli/Makefile#L12 here."), story, "Makefile#L12'"),
             ("a line anchor on a Dockerfile", lambda t: t.replace(story, "- one point", "- see cli/Dockerfile#L3 for it"), story, "Dockerfile#L3'"),
             ("a source line in a Makefile", lambda t: t.replace(story, "- one point", "- see the Makefile:12 for it"), story, "Makefile:12'"),
         ]
@@ -1163,7 +1163,7 @@ class TestRules(unittest.TestCase):
             ("a link to a Go file", lambda t: t.replace(VIEW, MARK, f"See [x]({REPO}cli/internal/run.go) and {MARK}"), VIEW, f"cli/internal/run.go {refused}"),
             ("a link to a Go file, with an anchor", lambda t: t.replace(VIEW, MARK, f"See [x]({REPO}cli/run.go#symbol) and {MARK}"), VIEW, f"cli/run.go#symbol {refused}"),
             ("a link to a test file", lambda t: t.replace(VIEW, MARK, f"See [x]({REPO}cli/run_test.go) and {MARK}"), VIEW, f"cli/run_test.go {refused}"),
-            ("a link to a package directory", lambda t: t.replace(VIEW, MARK, f"See [x](https://github.com/Delfimarime/sauron/tree/main/cli/internal) and {MARK}"), VIEW, f"cli/internal {refused}"),
+            ("a link to a package directory", lambda t: t.replace(VIEW, MARK, f"See [x](https://github.com/raitonbl/sauron/tree/main/cli/internal) and {MARK}"), VIEW, f"cli/internal {refused}"),
             ("a link to a fixture", lambda t: t.replace(VIEW, MARK, f"See [x]({REPO}integration-test/testdata/a.feature) and {MARK}"), VIEW, f"a.feature {refused}"),
             ("a link to a Markdown file", lambda t: t.replace(story, "- one point", f"- [x]({REPO}docs/notes.md)"), story, f"docs/notes.md {refused}"),
             ("a link to a Markdown file, with an anchor", lambda t: t.replace(story, "- one point", f"- [x]({REPO}docs/notes.md#a-heading)"), story, f"docs/notes.md#a-heading {refused}"),
@@ -1172,19 +1172,19 @@ class TestRules(unittest.TestCase):
             ("a link to a Markdown file on a page of architecture/", lambda t: t.write("content/architecture/containers/overview.md", narrative(body=PROSE + f"[x]({REPO}cli/notes.md#a)\n")), "content/architecture/containers/overview.md", f"cli/notes.md#a {refused}"),
             ("a link to a Markdown file on Decisions", lambda t: t.write(SYSTEM_DECISIONS, narrative(body=PROSE + f"[x]({REPO}notes.md)\n")), SYSTEM_DECISIONS, f"notes.md {refused}"),
             ("a link to a Markdown file in a container's section", lambda t: t.write(f"{CLI_WORKFLOWS}/_index.md", narrative(body=PROSE + f"[x]({REPO}notes.md)\n")), f"{CLI_WORKFLOWS}/_index.md", f"notes.md {refused}"),
-            ("a repository link that is no file", lambda t: t.replace(story, "- one point", "- [x](https://github.com/Delfimarime/sauron/issues)"), story, f"issues {refused}"),
-            ("a repository link over http", lambda t: t.replace(story, "- one point", "- [x](http://github.com/Delfimarime/sauron/blob/main/cli/notes.md)"), story, f"cli/notes.md {refused}"),
-            ("a repository link on www.github.com", lambda t: t.replace(story, "- one point", "- [x](https://www.github.com/Delfimarime/sauron/blob/main/cli/notes.md)"), story, f"cli/notes.md {refused}"),
-            ("a repository link on raw.githubusercontent.com", lambda t: t.replace(story, "- one point", "- [x](https://raw.githubusercontent.com/Delfimarime/sauron/main/cli/notes.md)"), story, f"cli/notes.md {refused}"),
-            ("the clone address of the repository", lambda t: t.replace(story, "- one point", "- [x](https://github.com/Delfimarime/sauron.git)"), story, refused),
+            ("a repository link that is no file", lambda t: t.replace(story, "- one point", "- [x](https://github.com/raitonbl/sauron/issues)"), story, f"issues {refused}"),
+            ("a repository link over http", lambda t: t.replace(story, "- one point", "- [x](http://github.com/raitonbl/sauron/blob/main/cli/notes.md)"), story, f"cli/notes.md {refused}"),
+            ("a repository link on www.github.com", lambda t: t.replace(story, "- one point", "- [x](https://www.github.com/raitonbl/sauron/blob/main/cli/notes.md)"), story, f"cli/notes.md {refused}"),
+            ("a repository link on raw.githubusercontent.com", lambda t: t.replace(story, "- one point", "- [x](https://raw.githubusercontent.com/raitonbl/sauron/main/cli/notes.md)"), story, f"cli/notes.md {refused}"),
+            ("the clone address of the repository", lambda t: t.replace(story, "- one point", "- [x](https://github.com/raitonbl/sauron.git)"), story, refused),
             ("a repository link in a reference definition", lambda t: t.replace(story, "- one point", f"- [x][n]\n\n[n]: {REPO}cli/notes.md"), story, f"cli/notes.md {refused}"),
             ("a repository link in an HTML anchor", lambda t: t.replace(story, "- one point", f'- <a href="{REPO}cli/notes.md">x</a>'), story, f"cli/notes.md {refused}"),
-            ("a repository link written with an entity", lambda t: t.replace(story, "- one point", "- [x](https&#58;//github.com/Delfimarime/sauron/blob/main/cli/notes.md)"), story, f"cli/notes.md {refused}"),
-            ("the .proto contract on another ref", lambda t: t.replace(PLUGIN_CONTRACT, contract, "https://github.com/Delfimarime/sauron/blob/v9/plugin-sdk/extension.proto"), PLUGIN_CONTRACT, f"blob/v9/plugin-sdk/extension.proto {refused}"),
-            ("a repository link on the plugin contract page that ends in .proto but is no file", lambda t: t.replace(PLUGIN_CONTRACT, contract, "https://github.com/Delfimarime/sauron/issues?q=x.proto"), PLUGIN_CONTRACT, f"issues?q=x.proto {refused}"),
+            ("a repository link written with an entity", lambda t: t.replace(story, "- one point", "- [x](https&#58;//github.com/raitonbl/sauron/blob/main/cli/notes.md)"), story, f"cli/notes.md {refused}"),
+            ("the .proto contract on another ref", lambda t: t.replace(PLUGIN_CONTRACT, contract, "https://github.com/raitonbl/sauron/blob/v9/plugin-sdk/extension.proto"), PLUGIN_CONTRACT, f"blob/v9/plugin-sdk/extension.proto {refused}"),
+            ("a repository link on the plugin contract page that ends in .proto but is no file", lambda t: t.replace(PLUGIN_CONTRACT, contract, "https://github.com/raitonbl/sauron/issues?q=x.proto"), PLUGIN_CONTRACT, f"issues?q=x.proto {refused}"),
             ("a Markdown file whose query ends in .proto", lambda t: t.replace(PLUGIN_CONTRACT, contract, f"{REPO}AGENTS.md?x=.proto"), PLUGIN_CONTRACT, f"AGENTS.md?x=.proto {refused}"),
-            ("the .proto contract on www.github.com", lambda t: t.replace(PLUGIN_CONTRACT, contract, "https://www.github.com/Delfimarime/sauron/blob/main/plugin-sdk/extension.proto"), PLUGIN_CONTRACT, f"plugin-sdk/extension.proto {refused}"),
-            ("the address of the repository alone", lambda t: t.replace(story, "- one point", "- [x](https://github.com/Delfimarime/sauron)"), story, f"https://github.com/Delfimarime/sauron {refused}"),
+            ("the .proto contract on www.github.com", lambda t: t.replace(PLUGIN_CONTRACT, contract, "https://www.github.com/raitonbl/sauron/blob/main/plugin-sdk/extension.proto"), PLUGIN_CONTRACT, f"plugin-sdk/extension.proto {refused}"),
+            ("the address of the repository alone", lambda t: t.replace(story, "- one point", "- [x](https://github.com/raitonbl/sauron)"), story, f"https://github.com/raitonbl/sauron {refused}"),
             ("a repository link in a for-engineers block", lambda t: t.replace(story, "- one point", f'- one\n\n{{% <devlab.details summary="For engineers: x"> %}}\n[x]({REPO}notes.md)\n{{% </devlab.details> %}}\n'), story, f"notes.md {refused}"),
             ("a repository link in a details block", lambda t: t.replace(story, "- one point", f'- one\n\n{{% <devlab.details summary="Source"> %}}\n[x]({REPO}notes.md)\n{{% </devlab.details> %}}\n'), story, f"notes.md {refused}"),
             ("a repository link in a front matter string", lambda t: t.replace(VIEW, 'details = "Go, one binary."', f'details = "Go, one binary, see {REPO}notes.md."'), VIEW, f"notes.md {refused}"),
@@ -1476,12 +1476,12 @@ class TestRules(unittest.TestCase):
             self.assertEqual(self.run_rules(["R18"]), [])
         with self.subTest("a site with no base_url has nothing to check"):
             self.setUp()
-            self.tree.write("config.toml", '[extra]\ngithub = "https://github.com/Delfimarime/sauron"\n')
+            self.tree.write("config.toml", '[extra]\ngithub = "https://github.com/raitonbl/sauron"\n')
             link("/nowhere/")(self.tree)
             self.assertEqual(self.run_rules(["R18"]), [])
         with self.subTest("a base_url with a slash at its end"):
             self.setUp()
-            self.tree.write("config.toml", f'base_url = "{SITE}/"\n[extra]\ngithub = "https://github.com/Delfimarime/sauron"\n')
+            self.tree.write("config.toml", f'base_url = "{SITE}/"\n[extra]\ngithub = "https://github.com/raitonbl/sauron"\n')
             self.assertEqual(self.run_rules(["R18"]), [])
             link("/nowhere/")(self.tree)
             self.assertFires("R18", "README.md", "names no page")

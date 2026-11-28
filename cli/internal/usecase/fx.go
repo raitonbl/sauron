@@ -3,9 +3,9 @@ package usecase
 import (
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
-	"github.com/delfimarime/sauron/cli/internal/integration"
-	"github.com/delfimarime/sauron/cli/internal/integration/plugin"
+	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
+	"github.com/raitonbl/sauron/cli/internal/integration"
+	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
 )
 
 func catalogFxOptions() fx.Option {

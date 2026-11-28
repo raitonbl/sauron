@@ -9,7 +9,7 @@ import (
 
 	messages "github.com/cucumber/messages/go/v34"
 
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 // suiteRunner tells s.Monitor of every scenario of the suite; an error is the suite's, after

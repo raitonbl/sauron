@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 // grace is how long a process group has between SIGTERM and SIGKILL.

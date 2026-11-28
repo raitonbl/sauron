@@ -9,8 +9,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 
-	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
-	"github.com/delfimarime/sauron/plugin-sdk/protocol"
+	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol"
 )
 
 type launcher func(name, path string) (pluginExtension, error)

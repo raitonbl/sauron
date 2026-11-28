@@ -25,10 +25,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/plugin-sdk/extension"
-	"github.com/delfimarime/sauron/plugin-sdk/protocol"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/plugin-sdk/extension"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol"
+	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
 // secretEnv is set in the tests' environment; the plugin process must not see it.

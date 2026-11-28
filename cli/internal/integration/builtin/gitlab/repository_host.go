@@ -9,7 +9,7 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
 )
 
 // also a lifecycle.WorktreeStater: each staged file is created or updated, an update guarded by

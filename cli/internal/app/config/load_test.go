@@ -98,7 +98,7 @@ var refusedForms = []struct {
 	{"a number for a max_output", "refused-max-output-number.yaml", "execution:\n  commands:\n    max_output: 1024\n", "'execution.commands.max_output' expected a size written as text, such as 1GiB, got 1024"},
 }
 
-const header = "apiVersion: sauron.delfimarime.github.io/v1alpha1\nkind: Configuration\n"
+const header = "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Configuration\n"
 
 // configDir writes the configuration files under a new temporary directory and returns it.
 func configDir(t *testing.T) string {
@@ -135,9 +135,9 @@ func configDir(t *testing.T) string {
 		extraKeysFile:  header + "spec:\n  timeout: 5m\n  execution:\n    timeout: 5m\n",
 		headerOnlyFile: header,
 		flatFile:       "execution:\n  concurrency: 2\n",
-		oldVersionFile: "apiVersion: sauron.delfimarime.github.io/v1alpha0\nkind: Configuration\nspec: {}\n",
-		otherKindFile:  "apiVersion: sauron.delfimarime.github.io/v1alpha1\nkind: Vocabulary\nspec: {}\n",
-		noKindFile:     "apiVersion: sauron.delfimarime.github.io/v1alpha1\nspec: {}\n",
+		oldVersionFile: "apiVersion: sauron.raitonbl.github.io/v1alpha0\nkind: Configuration\nspec: {}\n",
+		otherKindFile:  "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Vocabulary\nspec: {}\n",
+		noKindFile:     "apiVersion: sauron.raitonbl.github.io/v1alpha1\nspec: {}\n",
 		strayKeyFile:   header + "execution:\n  concurrency: 2\n",
 		scalarSpecFile: header + "spec: nope\n",
 		typesFile: header + `spec:
@@ -403,8 +403,8 @@ func TestLoad(t *testing.T) {
 			opts: []Option{WithFile(headerOnlyFile)},
 			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, 30*time.Minute, cfg.Execution.ScenarioTimeout) },
 		},
-		{name: "a file without the header", opts: []Option{WithFile(flatFile)}, wantMsg: `config: invalid: flat.yaml: apiVersion "" is not sauron.delfimarime.github.io/v1alpha1`},
-		{name: "another apiVersion", opts: []Option{WithFile(oldVersionFile)}, wantMsg: `config: invalid: old-version.yaml: apiVersion "sauron.delfimarime.github.io/v1alpha0" is not sauron.delfimarime.github.io/v1alpha1`},
+		{name: "a file without the header", opts: []Option{WithFile(flatFile)}, wantMsg: `config: invalid: flat.yaml: apiVersion "" is not sauron.raitonbl.github.io/v1alpha1`},
+		{name: "another apiVersion", opts: []Option{WithFile(oldVersionFile)}, wantMsg: `config: invalid: old-version.yaml: apiVersion "sauron.raitonbl.github.io/v1alpha0" is not sauron.raitonbl.github.io/v1alpha1`},
 		{name: "another kind", opts: []Option{WithFile(otherKindFile)}, wantMsg: `config: invalid: other-kind.yaml: kind "Vocabulary" is not Configuration`},
 		{name: "no kind", opts: []Option{WithFile(noKindFile)}, wantMsg: `config: invalid: no-kind.yaml: kind "" is not Configuration`},
 		{name: "a setting outside spec", opts: []Option{WithFile(strayKeyFile)}, wantMsg: `config: invalid: stray-key.yaml: execution is not apiVersion, kind or spec: every setting goes under spec`},

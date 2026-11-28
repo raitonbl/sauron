@@ -23,4 +23,4 @@ depguard enforces these:
 ## Tooling
 
 - **Generated code is committed:** the protobuf code from `make plugin-sdk/proto`, which CI regenerates and diffs.
-- **From the first release on, a change to a contract under `api/` that breaks a plugin raises `protocol.Handshake.ProtocolVersion`**, and the versions list on [The plugin contract](https://delfimarime.github.io/sauron/use/extend/plugin-contract/#protocol) gets a line. Until that release the protocol stays at 1 and the SDK at `1.0.0`.
+- **From the first release on, a change to a contract under `api/` that breaks a plugin raises `protocol.Handshake.ProtocolVersion`**, and the versions list on [The plugin contract](https://raitonbl.github.io/sauron/use/extend/plugin-contract/#protocol) gets a line. Until that release the protocol stays at 1 and the SDK at `1.0.0`.

@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/delfimarime/sauron/plugin-sdk/extension"
+	"github.com/raitonbl/sauron/plugin-sdk/extension"
 )
 
 func TestVariablePrefix(t *testing.T) {

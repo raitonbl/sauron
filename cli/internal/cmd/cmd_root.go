@@ -7,8 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/delfimarime/sauron/cli/internal/app"
-	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
 type options struct {

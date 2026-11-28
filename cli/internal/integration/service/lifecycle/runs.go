@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 var (

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 // Parameter is a scalar or list placeholder of a declaration.

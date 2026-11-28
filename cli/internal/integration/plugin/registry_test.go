@@ -14,12 +14,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration"
-	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
-	"github.com/delfimarime/sauron/plugin-sdk/extension"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration"
+	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
+	"github.com/raitonbl/sauron/plugin-sdk/extension"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
 func TestNewGrpcRegistry(t *testing.T) {

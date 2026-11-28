@@ -4,7 +4,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol/extensionpb"
 )
 
 // Metadata is what a plugin says about itself: Sauron shows it and records it in the

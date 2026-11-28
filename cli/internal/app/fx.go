@@ -9,8 +9,8 @@ import (
 	"go.uber.org/dig"
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 )
 
 func newFxOptions(build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, opts ...fx.Option) fx.Option {

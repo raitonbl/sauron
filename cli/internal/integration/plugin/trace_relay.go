@@ -7,7 +7,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
+	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 )
 
 type traceRelay struct {

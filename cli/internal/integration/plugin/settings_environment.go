@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/delfimarime/sauron/plugin-sdk/extension"
+	"github.com/raitonbl/sauron/plugin-sdk/extension"
 )
 
 // variablePrefix starts the variable of each of plugin's settings, which ends with its

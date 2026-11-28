@@ -7,8 +7,8 @@ import (
 	"os"
 	"regexp"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
 )
 
 // A textCheck reads content and says what it fails to do, "" when it holds.

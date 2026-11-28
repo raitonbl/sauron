@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 type RunRequest struct {

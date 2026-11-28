@@ -8,9 +8,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/delfimarime/sauron/plugin-sdk/extension"
-	"github.com/delfimarime/sauron/plugin-sdk/protocol"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/plugin-sdk/extension"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol"
+	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
 const deployerService = "acme.deployer.v1.DeployerService"

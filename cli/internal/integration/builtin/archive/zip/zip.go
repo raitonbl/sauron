@@ -8,7 +8,7 @@ import (
 	"errors"
 	"io"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/archive"
 )
 
 // magics are the first bytes of an archive: a first entry's local header, or the end of

@@ -12,8 +12,8 @@ import (
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 const lastCommit = "c0ffee"

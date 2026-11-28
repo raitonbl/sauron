@@ -6,7 +6,7 @@ import (
 	"go.elastic.co/ecszap"
 	"go.uber.org/zap/zapcore"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
 const traceIDKey = "trace.id"

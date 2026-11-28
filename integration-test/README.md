@@ -1,6 +1,6 @@
 # Sauron integration tests
 
-`github.com/delfimarime/sauron/integration-test` runs the built `sauron` binary against its fixtures, as a user would. What Sauron is and the other modules are in the root [README](../README.md); the rules this module follows are in [CONSTITUTION.md](CONSTITUTION.md), on top of the root [CONSTITUTION](../CONSTITUTION.md).
+`github.com/raitonbl/sauron/integration-test` runs the built `sauron` binary against its fixtures, as a user would. What Sauron is and the other modules are in the root [README](../README.md); the rules this module follows are in [CONSTITUTION.md](CONSTITUTION.md), on top of the root [CONSTITUTION](../CONSTITUTION.md).
 
 ## What it checks and how
 

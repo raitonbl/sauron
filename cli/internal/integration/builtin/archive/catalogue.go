@@ -8,8 +8,8 @@ import (
 	"io"
 	"slices"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
 )
 
 // catalogue is the archive's file entries in one walk, with the facts of each the rows ask for.

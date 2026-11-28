@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
-	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
 )
 
 var ErrNotMet = errors.New("expectation not met")

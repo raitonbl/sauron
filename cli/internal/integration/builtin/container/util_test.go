@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 var errBoom = errors.New("boom")

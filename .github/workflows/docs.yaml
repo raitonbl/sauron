@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,7 +41,7 @@ jobs:
 
   # The committed SVGs must be what the pinned PlantUML image renders from the sources.
   diagrams:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,7 +53,7 @@ jobs:
   # The vocabulary documents come from the CLI built from this tree.
   build:
     needs: [check, diagrams]
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,7 +76,7 @@ jobs:
   deploy:
     if: inputs.deploy && github.ref_name == 'main'
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     concurrency:
       group: pages
       cancel-in-progress: false

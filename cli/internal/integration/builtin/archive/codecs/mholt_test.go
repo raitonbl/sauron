@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 	xzwriter "github.com/ulikunitz/xz"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive"
-	archivetar "github.com/delfimarime/sauron/cli/internal/integration/builtin/archive/tar"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/archive"
+	archivetar "github.com/raitonbl/sauron/cli/internal/integration/builtin/archive/tar"
 )
 
 const unsupported = "not a supported archive"

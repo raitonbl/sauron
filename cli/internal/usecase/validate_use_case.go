@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration"
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 const (

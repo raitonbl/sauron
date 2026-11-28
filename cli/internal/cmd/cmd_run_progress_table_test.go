@@ -18,7 +18,7 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/zap/zapcore"
 
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 var footerNumbers = regexp.MustCompile(`^(\d+)/(\d+) scenarios {3}(\d+) running, (\d+) pending {3}`)

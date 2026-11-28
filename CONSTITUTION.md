@@ -28,7 +28,7 @@ A fact or a rule lives in exactly one file. An engineering fact (build, layout, 
   When workflow-provider plugins come, their contracts move into `plugin-sdk` by the same rule.
 - **The client stays with the host.** The SDK ships the shared wire and the plugin's server; Sauron's client and factory live in `cli`.
 - **No `cli/pkg`.** Nothing outside Sauron imports the CLI; a public library goes in `plugin-sdk/pkg` if it has no Sauron concept, or is not public at all.
-- **Dependency direction:** `cli` → `plugin-sdk`, never the reverse. `cli/go.mod` commits `replace github.com/delfimarime/sauron/plugin-sdk => ../plugin-sdk`, because `go.work` is git-ignored. The web app is the one component that is not Go: it builds into `cli/internal/rest/ui/dist`, which `cli` embeds; `cli` never imports `web`'s source and `web` imports nothing from the Go modules.
+- **Dependency direction:** `cli` → `plugin-sdk`, never the reverse. `cli/go.mod` commits `replace github.com/raitonbl/sauron/plugin-sdk => ../plugin-sdk`, because `go.work` is git-ignored. The web app is the one component that is not Go: it builds into `cli/internal/rest/ui/dist`, which `cli` embeds; `cli` never imports `web`'s source and `web` imports nothing from the Go modules.
 - **No test dependency in any binary.** testify appears only in `_test.go` files and in `mock` packages (`**/mock/**`), so neither `sauron` nor a plugin binary links it. godog is never linked into a plugin binary. depguard enforces it in `cli` and `plugin-sdk`.
 
 ## Tests

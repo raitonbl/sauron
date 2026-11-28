@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/archive"
 )
 
 func TestFormatDetect(t *testing.T) {

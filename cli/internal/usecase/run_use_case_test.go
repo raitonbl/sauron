@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/service"
-	servicemock "github.com/delfimarime/sauron/cli/internal/service/mock"
+	"github.com/raitonbl/sauron/cli/internal/service"
+	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 )
 
 func TestRunUseCaseExecute(t *testing.T) {

@@ -20,17 +20,17 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/container"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/image"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/maven"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/npm"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/process"
-	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
-	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/container"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/image"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/maven"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/npm"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
+	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	servicemock "github.com/raitonbl/sauron/cli/internal/integration/service/mock"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
 )
 
 func TestAwaitProbesOnThePollSchedule(t *testing.T) {

@@ -3,7 +3,7 @@ package builtin
 import (
 	"github.com/stretchr/testify/mock"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 type MockBasedHasher struct {

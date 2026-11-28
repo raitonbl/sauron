@@ -6,7 +6,7 @@ import (
 	"io"
 	"testing"
 
-	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
+	servicemock "github.com/raitonbl/sauron/cli/internal/integration/service/mock"
 )
 
 var errBoom = errors.New("boom")

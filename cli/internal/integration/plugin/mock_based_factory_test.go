@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
-	"github.com/delfimarime/sauron/plugin-sdk/extension"
+	"github.com/raitonbl/sauron/plugin-sdk/extension"
 )
 
 type MockBasedFactory struct {

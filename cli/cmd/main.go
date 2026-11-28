@@ -5,7 +5,7 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/delfimarime/sauron/cli/internal/cmd"
+	"github.com/raitonbl/sauron/cli/internal/cmd"
 )
 
 var (

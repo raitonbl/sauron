@@ -44,7 +44,7 @@ The operator runs `sauron run`, `validate`, `vocabulary` or `version` from a she
 
 ## Configuration
 
-The operator writes one file. It opens with `apiVersion: sauron.delfimarime.github.io/v1alpha1` and `kind: Configuration`, and every setting goes under `spec`.
+The operator writes one file. It opens with `apiVersion: sauron.raitonbl.github.io/v1alpha1` and `kind: Configuration`, and every setting goes under `spec`.
 
 - **Sources.** `--config` names the file and the repeatable `--set key=value` overrides one key, written without `spec.`. A `SAURON_` environment variable (`SAURON_EXECUTION_SCENARIO_TIMEOUT`) overrides a key the file or the defaults already have; it cannot declare a custom type or a plugin. The `--repository-*` flags win over `--set`. A run's parameters come only from `--parameter name=value` or `SAURON_PARAMETER_<NAME>`, never from the file.
 - **Once, first.** `run`, `validate` and `vocabulary` load the configuration once, before anything starts. A bad file, override or value is one error line on the error output.

@@ -3,8 +3,8 @@ package builtin
 import (
 	"context"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
-	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
+	servicemock "github.com/raitonbl/sauron/cli/internal/integration/service/mock"
 )
 
 type MockBasedCleanableRepository struct {

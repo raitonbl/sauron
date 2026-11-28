@@ -93,7 +93,7 @@ func defaultServerKeys(v *viper.Viper) {
 }
 
 const (
-	apiVersion        = "sauron.delfimarime.github.io/v1alpha1"
+	apiVersion        = "sauron.raitonbl.github.io/v1alpha1"
 	configurationKind = "Configuration"
 )
 

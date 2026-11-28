@@ -442,7 +442,7 @@ Only `run` calls a Git host or an engine. `validate` checks feature files and `v
 
 ### Decision
 
-- **The file is versioned.** It opens with `apiVersion: sauron.delfimarime.github.io/v1alpha1` and `kind: Configuration`, and every setting goes under `spec`.
+- **The file is versioned.** It opens with `apiVersion: sauron.raitonbl.github.io/v1alpha1` and `kind: Configuration`, and every setting goes under `spec`.
 - **File values are decoded strictly; only text is parsed.** A value in the file must have the YAML type its key declares, and nothing is converted. Environment and `--set` text is parsed to the key's type.
 - **Loading checks the structure only.** What a command needs beyond it is a requirement the command declares when it loads the configuration: `run` declares the credentials, `validate` and `vocabulary` none.
 

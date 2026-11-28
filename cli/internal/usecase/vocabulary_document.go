@@ -3,7 +3,7 @@ package usecase
 // The version and kind of the document; cli/api/vocabulary/<version>/ holds its JSON
 // Schema.
 const (
-	vocabularyAPIVersion = "sauron.delfimarime.github.io/v1alpha1"
+	vocabularyAPIVersion = "sauron.raitonbl.github.io/v1alpha1"
 	vocabularyKind       = "Vocabulary"
 )
 

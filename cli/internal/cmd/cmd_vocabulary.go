@@ -16,10 +16,10 @@ import (
 	"go.uber.org/fx"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/delfimarime/sauron/cli/internal/app"
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/cmd/web"
-	"github.com/delfimarime/sauron/cli/internal/usecase"
+	"github.com/raitonbl/sauron/cli/internal/app"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/cmd/web"
+	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
 
 const (

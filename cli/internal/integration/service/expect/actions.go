@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 var errNoTrigger = errors.New("triggering a job is not supported")

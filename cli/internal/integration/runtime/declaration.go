@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/delfimarime/sauron/plugin-sdk/step"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
 type Declaration struct {

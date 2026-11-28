@@ -14,7 +14,7 @@ Report a vulnerability in Sauron through GitHub's private vulnerability reportin
 
 ## How to report
 
-Open the repository's Security tab and choose "Report a vulnerability", or go straight to the [report form](https://github.com/Delfimarime/sauron/security/advisories/new).
+Open the repository's Security tab and choose "Report a vulnerability", or go straight to the [report form](https://github.com/raitonbl/sauron/security/advisories/new).
 
 ## What to include
 

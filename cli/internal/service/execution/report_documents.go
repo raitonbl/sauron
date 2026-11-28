@@ -9,10 +9,10 @@ import (
 	messages "github.com/cucumber/messages/go/v34"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-const reportAPIVersion = "sauron.delfimarime.github.io/v1"
+const reportAPIVersion = "sauron.raitonbl.github.io/v1"
 
 // maxIndexErrorBytes bounds the copy of a scenario's error on its index line.
 const maxIndexErrorBytes = 300

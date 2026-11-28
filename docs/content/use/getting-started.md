@@ -32,7 +32,7 @@ sauron 0.0.1-SNAPSHOT (<commit>)
 The configuration is a YAML file. It opens with a header, and every setting goes under `spec`. The smallest useful one names the repository and one engine, the repository's own CI:
 
 ```yaml
-apiVersion: sauron.delfimarime.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1alpha1
 kind: Configuration
 spec:
   repository:

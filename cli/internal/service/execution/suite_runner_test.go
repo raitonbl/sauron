@@ -19,8 +19,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
-	"github.com/delfimarime/sauron/cli/internal/service"
-	servicemock "github.com/delfimarime/sauron/cli/internal/service/mock"
+	"github.com/raitonbl/sauron/cli/internal/service"
+	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 )
 
 // suiteOf is a suite of features, without a timeout or a monitor that keeps anything,

@@ -10,7 +10,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
+	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 )
 
 func TestCommandOf(t *testing.T) {

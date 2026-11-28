@@ -14,10 +14,10 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
-	"github.com/delfimarime/sauron/cli/internal/service/discovery"
-	"github.com/delfimarime/sauron/cli/internal/service/execution"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
+	"github.com/raitonbl/sauron/cli/internal/service/discovery"
+	"github.com/raitonbl/sauron/cli/internal/service/execution"
 )
 
 var errBoom = errors.New("boom")

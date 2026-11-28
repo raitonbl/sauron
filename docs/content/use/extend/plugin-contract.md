@@ -54,7 +54,7 @@ func (factory) Schema() extension.Schema {
 In the configuration, the operator declares the plugin under `plugins` and gives its settings:
 
 ```yaml
-apiVersion: sauron.delfimarime.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1alpha1
 kind: Configuration
 spec:
   plugins:
@@ -102,9 +102,9 @@ Sauron serves the OTLP trace service on a broker and sends its ID in `Configure`
 A plugin logs with `extension.Logger`, and Sauron's logger writes the lines, so a line carrying a trace id lands in its scenario's `logs.jsonl`. Why a plugin gets none of Sauron's environment is in {{ <ref id="ADR-0015" /> }}.
 
 {% <devlab.details summary="For engineers: the contract"> %}
-The SDK's `protocol` package holds the handshake, and its `api/` folder the contract, in [extension.proto](https://github.com/Delfimarime/sauron/blob/main/plugin-sdk/api/sauron/extension/v1/extension.proto). The contract's package is `sauron.extension.v1`.
+The SDK's `protocol` package holds the handshake, and its `api/` folder the contract, in [extension.proto](https://github.com/raitonbl/sauron/blob/main/plugin-sdk/api/sauron/extension/v1/extension.proto). The contract's package is `sauron.extension.v1`.
 
-[extension.proto](https://github.com/Delfimarime/sauron/blob/main/plugin-sdk/api/sauron/extension/v1/extension.proto) holds every message and field.
+[extension.proto](https://github.com/raitonbl/sauron/blob/main/plugin-sdk/api/sauron/extension/v1/extension.proto) holds every message and field.
 {% </devlab.details> %}
 
 ## Versioning and releases {#versioning-and-releases}
@@ -112,7 +112,7 @@ The SDK's `protocol` package holds the handshake, and its `api/` folder the cont
 The plugin SDK has a version of its own, and a plugin chooses the version it builds against. Two things carry a version: the SDK, and the protocol between Sauron and a plugin.
 
 - The SDK's version is the `version` in `plugin-sdk/package.json`.
-- A release is the Git tag `plugin-sdk/vX.Y.Z` of that version: Go finds a module in a subdirectory by tags prefixed with its path, so a plugin requires `github.com/delfimarime/sauron/plugin-sdk vX.Y.Z`.
+- A release is the Git tag `plugin-sdk/vX.Y.Z` of that version: Go finds a module in a subdirectory by tags prefixed with its path, so a plugin requires `github.com/raitonbl/sauron/plugin-sdk vX.Y.Z`.
 - A change of the protocol version (`protocol.Handshake`, version 5 today) is a new major version of the SDK; while the SDK is at 0.x, a new minor version. A plugin built with one SDK version speaks one protocol version.
 - No release workflow exists: tags are made by hand.
 

@@ -22,7 +22,7 @@ A plugin lets a scenario check something Sauron does not know about: an external
 
 ## What you need
 
-- The plugin SDK, the Go module `github.com/delfimarime/sauron/plugin-sdk`.
+- The plugin SDK, the Go module `github.com/raitonbl/sauron/plugin-sdk`.
 - A `sauron` binary, to declare the plugin in its configuration and run your scenarios.
 - A configuration that names a repository and an engine, to declare the plugin in.
 
@@ -78,8 +78,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/delfimarime/sauron/plugin-sdk/extension"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/plugin-sdk/extension"
+	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
 const service = "acme.greeter.v1.GreeterService"
@@ -138,7 +138,7 @@ func main() {
 - Built with `go build`, the binary is declared in Sauron's configuration:
 
   ```yaml
-  apiVersion: sauron.delfimarime.github.io/v1alpha1
+  apiVersion: sauron.raitonbl.github.io/v1alpha1
   kind: Configuration
   spec:
     plugins:

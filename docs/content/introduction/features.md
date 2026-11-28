@@ -351,7 +351,7 @@ Where the configuration declares a plugin, Sauron adds the plugin's sentences to
 The operator declares the plugin in the configuration, with the settings it takes:
 
 ```yaml
-apiVersion: sauron.delfimarime.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1alpha1
 kind: Configuration
 spec:
   plugins:

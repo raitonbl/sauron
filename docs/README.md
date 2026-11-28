@@ -1,6 +1,6 @@
 # Sauron documentation site
 
-`docs/` is a [Zola](https://www.getzola.org/) website and release 1 of Sauron's documentation: what Sauron is, what it must do, what it offers, how it is built and why, how it is secured, and how to use and extend it, for seven audiences. Its address is <https://delfimarime.github.io/sauron>, where the `deploy` job publishes it from `main` once GitHub Pages is enabled in the repository settings (source: GitHub Actions); until then that address serves nothing. The rules every page follows are in [CONSTITUTION.md](CONSTITUTION.md); the vocabulary the pages use is the glossary of the site's own page [Concepts](https://delfimarime.github.io/sauron/introduction/concepts/#glossary) (`content/introduction/concepts.md`). The site is also the one home of the user-facing facts: [User-facing facts](#user-facing-facts) names the page that holds each.
+`docs/` is a [Zola](https://www.getzola.org/) website and release 1 of Sauron's documentation: what Sauron is, what it must do, what it offers, how it is built and why, how it is secured, and how to use and extend it, for seven audiences. Its address is <https://raitonbl.github.io/sauron>, where the `deploy` job publishes it from `main` once GitHub Pages is enabled in the repository settings (source: GitHub Actions); until then that address serves nothing. The rules every page follows are in [CONSTITUTION.md](CONSTITUTION.md); the vocabulary the pages use is the glossary of the site's own page [Concepts](https://raitonbl.github.io/sauron/introduction/concepts/#glossary) (`content/introduction/concepts.md`). The site is also the one home of the user-facing facts: [User-facing facts](#user-facing-facts) names the page that holds each.
 
 ## Layout
 
@@ -197,17 +197,17 @@ A user-facing fact lives on one page of the site and in no README (the root [CON
 
 | Fact | Page | File |
 |---|---|---|
-| The glossary | [Concepts](https://delfimarime.github.io/sauron/introduction/concepts/#glossary) | `content/introduction/concepts.md` |
-| Commands and flags, with signals | [Commands reference](https://delfimarime.github.io/sauron/use/commands/#commands-and-flags) | `content/use/commands.md` |
-| The `vocabulary` command | [Commands reference](https://delfimarime.github.io/sauron/use/commands/#the-vocabulary) | `content/use/commands.md` |
-| Units of test | [Writing scenarios](https://delfimarime.github.io/sauron/use/writing-scenarios/#units-of-test) | `content/use/writing-scenarios.md` |
-| The language, with custom placeholders | [Writing scenarios](https://delfimarime.github.io/sauron/use/writing-scenarios/#the-language) | `content/use/writing-scenarios.md` |
-| The sentences, placeholder types and dynamic values; the vocabulary document | [Language reference](https://delfimarime.github.io/sauron/use/language-reference/#the-vocabulary-document) | `content/use/language-reference.md` |
-| Configuration | [Configuration reference](https://delfimarime.github.io/sauron/use/configuration/#configuration) | `content/use/configuration.md` |
-| The report directory | [Report and telemetry](https://delfimarime.github.io/sauron/use/report-and-telemetry/#report-directory) | `content/use/report-and-telemetry.md` |
-| Telemetry | [Report and telemetry](https://delfimarime.github.io/sauron/use/report-and-telemetry/#telemetry) | `content/use/report-and-telemetry.md` |
-| What the SDK's packages offer a plugin author, a minimal plugin, describing a sentence, quoting | [Building a plugin](https://delfimarime.github.io/sauron/use/extend/building-a-plugin/#packages) | `content/use/extend/building-a-plugin.md` |
-| The plugin contract: settings schema, protocol, versioning and releases | [The plugin contract](https://delfimarime.github.io/sauron/use/extend/plugin-contract/#settings-schema) | `content/use/extend/plugin-contract.md` |
+| The glossary | [Concepts](https://raitonbl.github.io/sauron/introduction/concepts/#glossary) | `content/introduction/concepts.md` |
+| Commands and flags, with signals | [Commands reference](https://raitonbl.github.io/sauron/use/commands/#commands-and-flags) | `content/use/commands.md` |
+| The `vocabulary` command | [Commands reference](https://raitonbl.github.io/sauron/use/commands/#the-vocabulary) | `content/use/commands.md` |
+| Units of test | [Writing scenarios](https://raitonbl.github.io/sauron/use/writing-scenarios/#units-of-test) | `content/use/writing-scenarios.md` |
+| The language, with custom placeholders | [Writing scenarios](https://raitonbl.github.io/sauron/use/writing-scenarios/#the-language) | `content/use/writing-scenarios.md` |
+| The sentences, placeholder types and dynamic values; the vocabulary document | [Language reference](https://raitonbl.github.io/sauron/use/language-reference/#the-vocabulary-document) | `content/use/language-reference.md` |
+| Configuration | [Configuration reference](https://raitonbl.github.io/sauron/use/configuration/#configuration) | `content/use/configuration.md` |
+| The report directory | [Report and telemetry](https://raitonbl.github.io/sauron/use/report-and-telemetry/#report-directory) | `content/use/report-and-telemetry.md` |
+| Telemetry | [Report and telemetry](https://raitonbl.github.io/sauron/use/report-and-telemetry/#telemetry) | `content/use/report-and-telemetry.md` |
+| What the SDK's packages offer a plugin author, a minimal plugin, describing a sentence, quoting | [Building a plugin](https://raitonbl.github.io/sauron/use/extend/building-a-plugin/#packages) | `content/use/extend/building-a-plugin.md` |
+| The plugin contract: settings schema, protocol, versioning and releases | [The plugin contract](https://raitonbl.github.io/sauron/use/extend/plugin-contract/#settings-schema) | `content/use/extend/plugin-contract.md` |
 
 A section that moved from a README keeps its README anchor as an explicit heading id on its page (`## Configuration {#configuration}`), which is what the links above name.
 
@@ -339,7 +339,7 @@ A new sub-section needs its `_index.md` in one of the two shapes of [The theme](
 
 ## Vocabulary
 
-`make docs/vocabulary` builds `cli/bin/sauron`, then runs `sauron vocabulary --format yaml` for each configuration in `vocabulary/` (`gitlab`, `github`) and each engine (`ci`, `argo`), into `data/vocabulary/<repository>-<engine>.yaml`: four vocabulary documents. The configurations hold no token and no plugin; what the command does is on the site's [Commands reference](https://delfimarime.github.io/sauron/use/commands/#the-vocabulary), and the document's format on its [Language reference](https://delfimarime.github.io/sauron/use/language-reference/#the-vocabulary-document). Nothing generated is committed, because the documents carry the commit hash.
+`make docs/vocabulary` builds `cli/bin/sauron`, then runs `sauron vocabulary --format yaml` for each configuration in `vocabulary/` (`gitlab`, `github`) and each engine (`ci`, `argo`), into `data/vocabulary/<repository>-<engine>.yaml`: four vocabulary documents. The configurations hold no token and no plugin; what the command does is on the site's [Commands reference](https://raitonbl.github.io/sauron/use/commands/#the-vocabulary), and the document's format on its [Language reference](https://raitonbl.github.io/sauron/use/language-reference/#the-vocabulary-document). Nothing generated is committed, because the documents carry the commit hash.
 
 Zola builds `content/use/language-reference.md` from the four documents: under each of its headings the page calls the `vocabulary` component (`templates/shortcodes/vocabulary.html`), which loads them with `load_data`, so `zola build` and `zola check` fail without them. A sentence is keyed by its keyword and text, and its part is the documents that hold it:
 

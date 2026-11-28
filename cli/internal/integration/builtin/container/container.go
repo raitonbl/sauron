@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 const scenarioLabel = "sauron.scenario"

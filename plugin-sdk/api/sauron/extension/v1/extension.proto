@@ -23,7 +23,7 @@ import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
-option go_package = "github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb";
+option go_package = "github.com/raitonbl/sauron/plugin-sdk/protocol/extensionpb";
 
 service ExtensionService {
   // Configure receives the extension's settings, once, before any operation. Settings

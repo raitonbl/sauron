@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/usecase"
-	usecasemock "github.com/delfimarime/sauron/cli/internal/usecase/mock"
+	"github.com/raitonbl/sauron/cli/internal/usecase"
+	usecasemock "github.com/raitonbl/sauron/cli/internal/usecase/mock"
 )
 
 // TestNewValidateCmd drives the command from its flags to its output, through the real

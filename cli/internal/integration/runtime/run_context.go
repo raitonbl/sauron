@@ -1,7 +1,7 @@
 package runtime
 
 import (
-	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
 type RunContext struct {

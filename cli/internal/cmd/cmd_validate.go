@@ -10,10 +10,10 @@ import (
 	"github.com/spf13/cobra"
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/sauron/cli/internal/app"
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/service/discovery"
-	"github.com/delfimarime/sauron/cli/internal/usecase"
+	"github.com/raitonbl/sauron/cli/internal/app"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/service/discovery"
+	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
 
 var (

@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 func TestContracts(t *testing.T) {
