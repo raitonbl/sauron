@@ -17,7 +17,10 @@ defaults:
 jobs:
   lint:
     runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
     steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make unzip
+        working-directory: /  # the default directory exists only after checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -32,7 +35,10 @@ jobs:
 
   test:
     runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
     steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make unzip
+        working-directory: /  # the default directory exists only after checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -46,7 +52,10 @@ jobs:
   # Builds the bundle into cli/internal/server/webapp/static and checks it against the bundle rules.
   build:
     runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
     steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make unzip
+        working-directory: /  # the default directory exists only after checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

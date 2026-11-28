@@ -32,7 +32,10 @@ defaults:
 jobs:
   lint:
     runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
     steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make
+        working-directory: /  # the default directory exists only after checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -56,7 +59,10 @@ jobs:
 
   test:
     runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
     steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make gcc libc6-dev
+        working-directory: /  # the default directory exists only after checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -78,7 +84,10 @@ jobs:
       matrix:
         target: [darwin_arm64, darwin_amd64, linux_amd64, linux_arm64]
     runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
     steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make unzip
+        working-directory: /  # the default directory exists only after checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -113,9 +122,12 @@ jobs:
       matrix:
         target: [darwin_arm64, darwin_amd64, linux_amd64, linux_arm64]
     runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
     env:
       TARGET: ${{ matrix.target }}
     steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make curl
+        working-directory: /  # the default directory exists only after checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

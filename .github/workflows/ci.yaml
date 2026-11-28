@@ -12,6 +12,7 @@ permissions:
 jobs:
   guard:
     runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
     permissions:
       contents: read
       pull-requests: read
@@ -23,6 +24,7 @@ jobs:
       webapp: ${{ steps.changes.outputs.webapp }}
       docs: ${{ steps.changes.outputs.docs }}
     steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git gh
       # A push to a branch with an open pull request stops here: the pull request's run
       # checks the same commit merged into its target. main always runs.
       - id: covered

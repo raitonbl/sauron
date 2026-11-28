@@ -17,7 +17,10 @@ defaults:
 jobs:
   lint:
     runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
     steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make
+        working-directory: /  # the default directory exists only after checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -39,7 +42,10 @@ jobs:
 
   test:
     runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
     steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make gcc libc6-dev
+        working-directory: /  # the default directory exists only after checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -53,7 +59,10 @@ jobs:
   # The generated gRPC code must be the committed one. buf runs through `go run`.
   proto:
     runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
     steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make
+        working-directory: /  # the default directory exists only after checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

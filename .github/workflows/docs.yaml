@@ -24,7 +24,9 @@ permissions:
 jobs:
   check:
     runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
     steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make curl python3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -40,6 +42,8 @@ jobs:
       - run: make docs/check
 
   # The committed SVGs must be what the pinned PlantUML image renders from the sources.
+  # Runs on the host, not in a container: `make docs/diagrams` bind-mounts the checkout into
+  # `docker run`, and from inside a job container those paths do not exist on the host.
   diagrams:
     runs-on: [self-hosted, Linux, X64]
     steps:
@@ -54,7 +58,9 @@ jobs:
   build:
     needs: [check, diagrams]
     runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
     steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make curl
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -77,6 +83,7 @@ jobs:
     if: inputs.deploy && github.ref_name == 'main'
     needs: build
     runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
     concurrency:
       group: pages
       cancel-in-progress: false
