@@ -161,13 +161,13 @@ describe("TestDecodeEventEnvelope", () => {
     switch (e.eventType) {
       case "ExecutionCreateEvent":
       case "ExecutionStateChangeEvent":
-        expect(e.event.name).toBe("Release check");
+        expect(e.event.execution.name).toBe("Release check");
         break;
       case "ExecutionAttributeValueChangeEvent":
-        expect(e.event.scenarioCount.RUNNING).toBeNumber();
+        expect(e.event.execution.scenarioCount.RUNNING).toBeNumber();
         break;
       case "ExecutionDeleteEvent":
-        expect(e.event.id).toHaveLength(26);
+        expect(e.event.execution.id).toHaveLength(26);
         break;
       case "ScenarioStateChangeEvent":
         expect(e.event.feature.id).toBe(e.event.scenario.featureId);
@@ -181,20 +181,37 @@ describe("TestDecodeEventEnvelope", () => {
     }
   });
 
+  test.each(EVENT_TYPES.filter((t) => t.startsWith("Execution")))(
+    "%s in the flat shape (the execution as the event) throws",
+    async (eventType) => {
+      // Arrange
+      const json = (await fixture(`event/${eventType}.json`)) as {
+        event: { execution: unknown };
+      };
+      const flat = { ...json, event: json.event.execution };
+
+      // Act
+      const act = (): unknown => decodeEventEnvelope(flat);
+
+      // Assert
+      expect(act).toThrow();
+    },
+  );
+
   test("an event that does not fit its type throws", () => {
     // Arrange
     const input = {
       eventId: "x",
       eventTime: "y",
       eventType: "ExecutionDeleteEvent",
-      event: { id: 1 },
+      event: { execution: { id: 1 } },
     };
 
     // Act
     const act = (): unknown => decodeEventEnvelope(input, "event");
 
     // Assert
-    expect(act).toThrow("event.event.id: expected string");
+    expect(act).toThrow("event.event.execution.id: expected string");
   });
 });
 

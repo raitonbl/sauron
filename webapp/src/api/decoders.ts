@@ -24,6 +24,7 @@ import {
   type TraceStep,
   type Validation,
   type Vocabulary,
+  type WithHref,
 } from "./types";
 
 const executionState = oneOf<ExecutionState>(
@@ -121,9 +122,8 @@ export const decodeExecutionCreate: Decoder<ExecutionCreate> = obj<ExecutionCrea
   maximumConcurrency: opt(num),
 });
 
-export const decodeExecution: Decoder<Execution> = obj<Execution>({
+const executionShape: Shape<Execution> = {
   id: str,
-  href: str,
   name: str,
   path: str,
   parameters: opt(rec(str)),
@@ -135,6 +135,13 @@ export const decodeExecution: Decoder<Execution> = obj<Execution>({
   startDate: opt(str),
   completionDate: opt(str),
   scenarioCount,
+};
+
+const decodeEventExecution: Decoder<Execution> = obj<Execution>(executionShape);
+
+export const decodeExecution: Decoder<WithHref<Execution>> = obj<WithHref<Execution>>({
+  ...executionShape,
+  href: str,
 });
 
 export const decodeFeature: Decoder<Feature> = obj<Feature>({
@@ -152,7 +159,6 @@ const currentStep: Decoder<CurrentStep> = obj<CurrentStep>({ index: num, keyword
 
 const scenarioSummaryShape: Shape<ScenarioSummary> = {
   id: str,
-  href: str,
   featureId: str,
   name: str,
   tag: opt(arr(str)),
@@ -169,8 +175,11 @@ const scenarioSummaryShape: Shape<ScenarioSummary> = {
   currentStep: opt(currentStep),
 };
 
-export const decodeScenarioSummary: Decoder<ScenarioSummary> =
-  obj<ScenarioSummary>(scenarioSummaryShape);
+const decodeEventScenario: Decoder<ScenarioSummary> = obj<ScenarioSummary>(scenarioSummaryShape);
+
+export const decodeScenarioSummary: Decoder<WithHref<ScenarioSummary>> = obj<
+  WithHref<ScenarioSummary>
+>({ ...scenarioSummaryShape, href: str });
 
 const step: Decoder<Step> = obj<Step>({
   index: num,
@@ -191,8 +200,9 @@ const engineFacts: Decoder<EngineFacts> = obj<EngineFacts>({
   workflow: opt(arr(obj({ id: str, url: opt(str) }))),
 });
 
-export const decodeScenario: Decoder<Scenario> = obj<Scenario>({
+export const decodeScenario: Decoder<WithHref<Scenario>> = obj<WithHref<Scenario>>({
   ...scenarioSummaryShape,
+  href: str,
   engine: opt(engineFacts),
   step: opt(arr(step)),
 });
@@ -264,11 +274,12 @@ export const decodeApiErrorBody: Decoder<ApiErrorBody> = obj<ApiErrorBody>({
   validation: opt(decodeValidation),
 });
 
-const executionAttributes = obj({ id: str, scenarioCount });
-const executionDelete = obj({ id: str });
+const executionEvent = obj({ execution: decodeEventExecution });
+const executionAttributes = obj({ execution: obj({ id: str, scenarioCount }) });
+const executionDelete = obj({ execution: obj({ id: str }) });
 const scenarioStateChange = obj({
   executionId: str,
-  scenario: decodeScenarioSummary,
+  scenario: decodeEventScenario,
   feature: decodeFeature,
   executionCount: scenarioCount,
 });
@@ -291,7 +302,7 @@ export const decodeEventEnvelope: Decoder<EventEnvelope> = (value, path = "value
   switch (eventType) {
     case "ExecutionCreateEvent":
     case "ExecutionStateChangeEvent":
-      return { eventId, eventTime, eventType, event: decodeExecution(event, at) };
+      return { eventId, eventTime, eventType, event: executionEvent(event, at) };
     case "ExecutionAttributeValueChangeEvent":
       return { eventId, eventTime, eventType, event: executionAttributes(event, at) };
     case "ExecutionDeleteEvent":

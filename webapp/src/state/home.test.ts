@@ -71,7 +71,7 @@ describe("TestApplyHomeEvent", () => {
       state: () => homeState(list.slice(1)),
       event: () => eventOf("ExecutionCreateEvent"),
       check: (got, state) => {
-        expect(got[0]).toEqual(eventOf("ExecutionCreateEvent").event);
+        expect(got[0]).toEqual(eventOf("ExecutionCreateEvent").event.execution);
         expect(ids(got)).toEqual([at(list, 0).id, ...ids(state)]);
       },
     },
@@ -81,7 +81,7 @@ describe("TestApplyHomeEvent", () => {
       event: () => eventOf("ExecutionCreateEvent"),
       check: (got, state) => {
         expect(ids(got)).toEqual(ids(state));
-        expect(got[0]).toEqual(eventOf("ExecutionCreateEvent").event);
+        expect(got[0]).toEqual(eventOf("ExecutionCreateEvent").event.execution);
       },
     },
     {
@@ -90,7 +90,7 @@ describe("TestApplyHomeEvent", () => {
       event: () => eventOf("ExecutionStateChangeEvent"),
       check: (got, state) => {
         expect(ids(got)).toEqual(ids(state));
-        expect(got[0]).toEqual(eventOf("ExecutionStateChangeEvent").event);
+        expect(got[0]).toEqual(eventOf("ExecutionStateChangeEvent").event.execution);
         expect(got.slice(1)).toEqual(state.slice(1));
       },
     },
@@ -106,7 +106,7 @@ describe("TestApplyHomeEvent", () => {
         homeState(list.map((e) => ({ ...e, scenarioCount: { ...e.scenarioCount, PASSED: 0 } }))),
       event: () => eventOf("ExecutionAttributeValueChangeEvent"),
       check: (got, state) => {
-        const { scenarioCount } = eventOf("ExecutionAttributeValueChangeEvent").event;
+        const { scenarioCount } = eventOf("ExecutionAttributeValueChangeEvent").event.execution;
         expect(got[0]).toEqual({ ...at(state, 0), scenarioCount });
         expect(got.slice(1)).toEqual(state.slice(1));
       },

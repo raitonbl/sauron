@@ -105,7 +105,13 @@ describe("TestExecutionLive", () => {
         const change = await envelope("ExecutionStateChangeEvent");
         source().emit("ExecutionStateChangeEvent", {
           ...change,
-          event: { ...change.event, state: "CANCELLED", completionDate: "2026-11-28T09:20:00Z" },
+          event: {
+            execution: {
+              ...(change.event.execution as Record<string, unknown>),
+              state: "CANCELLED",
+              completionDate: "2026-11-28T09:20:00Z",
+            },
+          },
         });
       },
       () => {
@@ -119,7 +125,10 @@ describe("TestExecutionLive", () => {
       "ExecutionDeleteEvent: removed, with a link Home",
       async () => {
         const change = await envelope("ExecutionDeleteEvent");
-        source().emit("ExecutionDeleteEvent", { ...change, event: { id: EXECUTION_ID } });
+        source().emit("ExecutionDeleteEvent", {
+          ...change,
+          event: { execution: { id: EXECUTION_ID } },
+        });
       },
       () => {
         expect(screen.getByText("This execution was removed.")).toBeDefined();

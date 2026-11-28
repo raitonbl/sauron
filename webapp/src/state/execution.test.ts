@@ -218,13 +218,14 @@ describe("TestApplyExecutionEvent", () => {
       name: "execution state change replaces the execution",
       view: () => ({ ...baseView(), execution: { ...execution, state: "STARTING" } }),
       event: () => eventOf("ExecutionStateChangeEvent"),
-      check: (got) => expect(got.execution).toEqual(eventOf("ExecutionStateChangeEvent").event),
+      check: (got) =>
+        expect(got.execution).toEqual(eventOf("ExecutionStateChangeEvent").event.execution),
     },
     {
       name: "delete sets removed",
       view: () => ({
         ...baseView(),
-        execution: { ...execution, id: eventOf("ExecutionDeleteEvent").event.id },
+        execution: { ...execution, id: eventOf("ExecutionDeleteEvent").event.execution.id },
       }),
       event: () => eventOf("ExecutionDeleteEvent"),
       check: (got, view) => expect(got).toEqual({ ...view, removed: true }),

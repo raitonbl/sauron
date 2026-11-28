@@ -3,6 +3,8 @@
   "eventTime": "2026-11-28T09:00:44Z",
   "eventType": "ExecutionDeleteEvent",
   "event": {
-    "id": "01M8BAETC07QT5WZKGV0WAVGKE"
+    "execution": {
+      "id": "01M8BAETC07QT5WZKGV0WAVGKE"
+    }
   }
 }

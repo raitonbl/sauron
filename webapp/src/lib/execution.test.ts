@@ -24,7 +24,6 @@ const NONE: ScenarioCount = {
 function execution(state: ExecutionState, overrides: Partial<Execution> = {}): Execution {
   return {
     id: "01A",
-    href: "/api/v1/execution/01A",
     name: "Release check",
     path: "/features",
     maximumConcurrency: 1,

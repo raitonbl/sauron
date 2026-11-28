@@ -100,13 +100,16 @@ export function applyExecutionEvent(view: ExecutionView, event: EventEnvelope): 
   const id = view.execution.id;
   switch (event.eventType) {
     case "ExecutionStateChangeEvent":
-      return event.event.id === id ? { ...view, execution: event.event } : view;
+      return event.event.execution.id === id ? { ...view, execution: event.event.execution } : view;
     case "ExecutionAttributeValueChangeEvent":
-      return event.event.id === id
-        ? { ...view, execution: { ...view.execution, scenarioCount: event.event.scenarioCount } }
+      return event.event.execution.id === id
+        ? {
+            ...view,
+            execution: { ...view.execution, scenarioCount: event.event.execution.scenarioCount },
+          }
         : view;
     case "ExecutionDeleteEvent":
-      return event.event.id === id ? { ...view, removed: true } : view;
+      return event.event.execution.id === id ? { ...view, removed: true } : view;
     case "ScenarioStateChangeEvent":
       return event.event.executionId === id ? applyScenarioState(view, event.event) : view;
     case "ScenarioAttributeValueChangeEvent":

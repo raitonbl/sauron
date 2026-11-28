@@ -19,7 +19,6 @@ function scenario(
 ): ScenarioSummary {
   return {
     id: name,
-    href: `/api/v1/execution/01A/scenario/${name}`,
     featureId: "01F",
     name,
     line: 1,

@@ -6,7 +6,6 @@
     "executionId": "01M8GP3TQRW088ZJQAN1ZWNZ86",
     "scenario": {
       "id": "01M8GP3WPC7BESTJQ5A2C701EV",
-      "href": "/api/v1/execution/01M8GP3TQRW088ZJQAN1ZWNZ86/scenario/01M8GP3WPC7BESTJQ5A2C701EV",
       "featureId": "01M8GP3VQ0XV756EAVK8JAZM6J",
       "name": "New push cancels the old pipeline",
       "tag": [

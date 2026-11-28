@@ -67,9 +67,10 @@ export interface ExecutionCreate {
   parameters?: Record<string, string>;
   maximumConcurrency?: number;
 }
+// A REST resource carries the link to itself; an event does not (the UI builds links from ids).
+export type WithHref<T> = T & { href: string };
 export interface Execution {
   id: string;
-  href: string;
   name: string;
   path: string;
   parameters?: Record<string, string>;
@@ -99,7 +100,6 @@ export interface CurrentStep {
 }
 export interface ScenarioSummary {
   id: string;
-  href: string;
   featureId: string;
   name: string;
   tag?: string[];
@@ -248,10 +248,13 @@ export interface ScenarioAttributeValueChange {
   engine?: EngineFacts;
 }
 export type EventEnvelope =
-  | Envelope<"ExecutionCreateEvent", Execution>
-  | Envelope<"ExecutionStateChangeEvent", Execution>
-  | Envelope<"ExecutionAttributeValueChangeEvent", { id: string; scenarioCount: ScenarioCount }>
-  | Envelope<"ExecutionDeleteEvent", { id: string }>
+  | Envelope<"ExecutionCreateEvent", { execution: Execution }>
+  | Envelope<"ExecutionStateChangeEvent", { execution: Execution }>
+  | Envelope<
+      "ExecutionAttributeValueChangeEvent",
+      { execution: { id: string; scenarioCount: ScenarioCount } }
+    >
+  | Envelope<"ExecutionDeleteEvent", { execution: { id: string } }>
   | Envelope<"ScenarioStateChangeEvent", ScenarioStateChange>
   | Envelope<"ScenarioAttributeValueChangeEvent", ScenarioAttributeValueChange>
   | Envelope<"StreamResetEvent", Record<string, never>>;

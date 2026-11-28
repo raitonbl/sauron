@@ -23,17 +23,20 @@ function replace(state: HomeState, id: string, next: (e: Execution) => Execution
 export function applyHomeEvent(state: HomeState, event: EventEnvelope): HomeState {
   switch (event.eventType) {
     case "ExecutionCreateEvent":
-      return homeState([...state.filter((e) => e.id !== event.event.id), event.event]);
+      return homeState([
+        ...state.filter((e) => e.id !== event.event.execution.id),
+        event.event.execution,
+      ]);
     case "ExecutionStateChangeEvent":
-      return replace(state, event.event.id, () => event.event);
+      return replace(state, event.event.execution.id, () => event.event.execution);
     case "ExecutionAttributeValueChangeEvent":
-      return replace(state, event.event.id, (e) => ({
+      return replace(state, event.event.execution.id, (e) => ({
         ...e,
-        scenarioCount: event.event.scenarioCount,
+        scenarioCount: event.event.execution.scenarioCount,
       }));
     case "ExecutionDeleteEvent":
-      return state.some((e) => e.id === event.event.id)
-        ? state.filter((e) => e.id !== event.event.id)
+      return state.some((e) => e.id === event.event.execution.id)
+        ? state.filter((e) => e.id !== event.event.execution.id)
         : state;
     default:
       return state;

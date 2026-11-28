@@ -94,7 +94,7 @@ class Harness {
       eventId: id(n),
       eventTime: "2026-11-28T10:00:00Z",
       eventType: "ExecutionDeleteEvent",
-      event: { id: "01JX0000000000000000000000" },
+      event: { execution: { id: "01JX0000000000000000000000" } },
     });
   }
 

@@ -139,12 +139,14 @@ describe("TestHomeLive", () => {
       async () => {
         const envelope = (await golden("event/ExecutionCreateEvent.json")) as {
           eventId: string;
-          event: Record<string, unknown>;
+          event: { execution: Record<string, unknown> };
         };
         const fresh = {
           ...envelope,
           eventId: "01M8GP9999",
-          event: { ...envelope.event, id: "01M8GP9999NEW", name: "Fresh run" },
+          event: {
+            execution: { ...envelope.event.execution, id: "01M8GP9999NEW", name: "Fresh run" },
+          },
         };
         source().emit("ExecutionCreateEvent", fresh);
       },
