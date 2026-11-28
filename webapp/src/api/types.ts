@@ -124,7 +124,7 @@ export interface Step {
   duration?: number;
   error?: string;
 }
-export interface EngineFacts {
+export interface EngineActivity {
   branch?: string;
   commit?: string;
   mergeRequest?: { id: number; url?: string };
@@ -133,7 +133,7 @@ export interface EngineFacts {
   workflow?: { id: string; url?: string }[];
 }
 export interface Scenario extends ScenarioSummary {
-  engine?: EngineFacts;
+  engine?: EngineActivity;
   step?: Step[];
 }
 export interface LogEntry {
@@ -245,7 +245,7 @@ export interface ScenarioAttributeValueChange {
   executionId: string;
   scenario: { id: string; currentStep?: CurrentStep; finishedStepCount: number };
   step?: Step;
-  engine?: EngineFacts;
+  engine?: EngineActivity;
 }
 export type EventEnvelope =
   | Envelope<"ExecutionCreateEvent", { execution: Execution }>

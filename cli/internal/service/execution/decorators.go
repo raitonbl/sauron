@@ -28,22 +28,6 @@ func decorateInitializer(initializer service.ScenarioInitializer, decorators ...
 	return initializer
 }
 
-// withAdmissionCheckDecorator does not call next once admission has ended, so a skipped
-// scenario binds no step.
-func withAdmissionCheckDecorator(admission context.Context) scenarioDecoratorFunc {
-	return func(next service.ScenarioInitializer) service.ScenarioInitializer {
-		return func(dir service.FeatureDir, report service.FactsReporter, sc *godog.ScenarioContext) {
-			if cause := context.Cause(admission); cause != nil {
-				sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
-					return ctx, skipped(cause)
-				})
-				return
-			}
-			next(dir, report, sc)
-		}
-	}
-}
-
 // skipped is the error of a scenario that the run stopped admitting, for the admission's cause.
 func skipped(cause error) error {
 	if errors.Is(cause, errDrained) {
@@ -67,7 +51,7 @@ func timedOut(ctx context.Context) bool {
 // cleans up. The deadline's cause tells its own timeout from a deadline of the run's ctx.
 func withScenarioTimeoutDecorator(timeout time.Duration) scenarioDecoratorFunc {
 	return func(next service.ScenarioInitializer) service.ScenarioInitializer {
-		return func(dir service.FeatureDir, report service.FactsReporter, sc *godog.ScenarioContext) {
+		return func(dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
 			bounded := context.Context(nil)
 			release := context.CancelFunc(func() {})
 			sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {

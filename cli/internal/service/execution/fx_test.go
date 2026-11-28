@@ -3,6 +3,7 @@ package execution
 import (
 	"testing"
 
+	"github.com/alitto/pond/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
@@ -30,6 +31,7 @@ func TestNewFxOptions(t *testing.T) {
 			func() service.FeatureParser { return &servicemock.MockBasedFeatureParser{} },
 			func() service.DiscoveryService { return &servicemock.MockBasedDiscoveryService{} },
 			func() service.ScenarioInitializer { return (&servicemock.MockBasedScenarioInitializer{}).Initialize },
+			fx.Annotate(func() pond.Pool { return pond.NewPool(1) }, fx.ResultTags(`name:"root"`)),
 		),
 		telemetry.WithTracing(),
 		NewFxOptions(),

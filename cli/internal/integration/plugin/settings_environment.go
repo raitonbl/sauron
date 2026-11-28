@@ -10,10 +10,10 @@ import (
 	"github.com/raitonbl/sauron/plugin-sdk/extension"
 )
 
-// variablePrefix starts the variable of each of plugin's settings, which ends with its
+// variablePrefix starts the variable of each of the plugin's settings, which ends with its
 // normalized dotted path.
-func variablePrefix(envPrefix, plugin string) string {
-	return envPrefix + "_PLUGIN_" + normalize(plugin) + "_"
+func variablePrefix(envPrefix, alias string) string {
+	return envPrefix + "_PLUGIN_" + normalize(alias) + "_"
 }
 
 // normalize reads ".", "-", "_" and anything else outside A-Z and 0-9 as "_", so two
@@ -32,8 +32,8 @@ func normalize(s string) string {
 }
 
 type leaf struct {
-	plugin string
-	path   string
+	alias string
+	path  string
 }
 
 // pluginVariables are one plugin's set variables: the text of each by the dotted path it
@@ -48,11 +48,11 @@ type pluginVariables struct {
 // variable that names none; neither is used.
 func indexEnvironment(envPrefix string, schemas map[string]extension.Schema, environ map[string]string) (map[string]pluginVariables, error) {
 	owners := map[string][]leaf{}
-	for _, plugin := range slices.Sorted(maps.Keys(schemas)) {
-		prefix := variablePrefix(envPrefix, plugin)
-		for _, path := range leaves(schemas[plugin], "") {
+	for _, alias := range slices.Sorted(maps.Keys(schemas)) {
+		prefix := variablePrefix(envPrefix, alias)
+		for _, path := range leaves(schemas[alias], "") {
 			variable := prefix + normalize(path)
-			owners[variable] = append(owners[variable], leaf{plugin: plugin, path: path})
+			owners[variable] = append(owners[variable], leaf{alias: alias, path: path})
 		}
 	}
 	var errs []error
@@ -75,7 +75,7 @@ func indexEnvironment(envPrefix string, schemas map[string]extension.Schema, env
 // assign gives text to the one setting owner names, or refuses it to every one.
 func assign(out map[string]pluginVariables, owner []leaf, text string) {
 	for _, l := range owner {
-		v := out[l.plugin]
+		v := out[l.alias]
 		if len(owner) > 1 {
 			v.refused = append(v.refused, l.path)
 		} else {
@@ -84,7 +84,7 @@ func assign(out map[string]pluginVariables, owner []leaf, text string) {
 			}
 			v.text[l.path] = text
 		}
-		out[l.plugin] = v
+		out[l.alias] = v
 	}
 }
 
@@ -104,7 +104,7 @@ func leaves(schema extension.Schema, parent string) []string {
 func collision(variable string, shared []leaf) error {
 	names := make([]string, 0, len(shared))
 	for _, l := range shared {
-		names = append(names, fmt.Sprintf("plugin %q attribute %s", l.plugin, l.path))
+		names = append(names, fmt.Sprintf("plugin %q attribute %s", l.alias, l.path))
 	}
 	last := len(names) - 1
 	return fmt.Errorf("%s names %s and %s", variable, strings.Join(names[:last], ", "), names[last])

@@ -53,9 +53,9 @@ func TestStateWrites(t *testing.T) {
 	}
 }
 
-// TestStateOnFactsChange pins that a change of the engine facts is told at once, outside the
-// lock (the callback reads the State back), and that nothing else, nor a sealed write, is told.
-func TestStateOnFactsChange(t *testing.T) {
+// TestStateOnActivityChange pins that a change of the engine activity is told at once, outside
+// the lock (the callback reads the State back), and that nothing else, nor a sealed write, is told.
+func TestStateOnActivityChange(t *testing.T) {
 	ref := step.GitRef{Branch: "main", SHA: "abc"}
 	workflow := step.Workflow{ID: "42", URL: "https://ci/42"}
 	tests := []struct {
@@ -80,7 +80,7 @@ func TestStateOnFactsChange(t *testing.T) {
 				gotRef step.GitRef
 				gotRun step.Workflow
 			)
-			s.OnFactsChange(func() {
+			s.OnActivityChange(func() {
 				calls++
 				gotRef, _ = s.GitRef()
 				gotRun, _ = s.Workflow()

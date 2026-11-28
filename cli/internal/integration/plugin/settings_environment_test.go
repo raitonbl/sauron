@@ -10,18 +10,18 @@ import (
 
 func TestVariablePrefix(t *testing.T) {
 	tests := []struct {
-		name   string
-		plugin string
-		want   string
+		name  string
+		alias string
+		want  string
 	}{
-		{name: "a plain name", plugin: "vault", want: "SAURON_PLUGIN_VAULT_"},
-		{name: "a dash and an underscore both read _", plugin: "my-vault_2", want: "SAURON_PLUGIN_MY_VAULT_2_"},
-		{name: "a character outside A-Z and 0-9 reads _", plugin: "vaulté", want: "SAURON_PLUGIN_VAULT__"},
+		{name: "a plain name", alias: "vault", want: "SAURON_PLUGIN_VAULT_"},
+		{name: "a dash and an underscore both read _", alias: "my-vault_2", want: "SAURON_PLUGIN_MY_VAULT_2_"},
+		{name: "a character outside A-Z and 0-9 reads _", alias: "vaulté", want: "SAURON_PLUGIN_VAULT__"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got := variablePrefix("SAURON", tt.plugin)
+			got := variablePrefix("SAURON", tt.alias)
 
 			// Assert
 			assert.Equal(t, tt.want, got)

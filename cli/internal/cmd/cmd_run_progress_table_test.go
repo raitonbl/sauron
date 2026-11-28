@@ -23,7 +23,7 @@ import (
 
 var footerNumbers = regexp.MustCompile(`^(\d+)/(\d+) scenarios {3}(\d+) running, (\d+) pending {3}`)
 
-// TestProgressTable folds the events as the run's tracker sends them, the StepStarted of the
+// TestProgressTable folds the events as the run's tracker sends them, the StepStartedEvent of the
 // steps skipped after a failure included, and pins the rows and the footer drawn from them.
 func TestProgressTable(t *testing.T) {
 	health := tableScenario("smoke.feature", 3, "Answers on /health", "", "Given the service is up", "Then the health endpoint answers")
@@ -85,17 +85,6 @@ func TestProgressTable(t *testing.T) {
 			now:        12*time.Minute + 4*sec,
 			want:       []string{healthPending, deployPending, rollbackPending, publishPending},
 			wantFooter: "0/4 scenarios   0 running, 4 pending   12m04s",
-		},
-		{
-			name:      "a waiting scenario still counts as pending",
-			scenarios: all,
-			events:    []service.Event{evWaiting(publish, sec)},
-			now:       5 * sec,
-			want: []string{
-				healthPending, deployPending, rollbackPending,
-				"Publishes a snapshot   publish.feature:44   <none>   Waiting     0/3    4s",
-			},
-			wantFooter: "0/4 scenarios   0 running, 4 pending   5s",
 		},
 		{
 			name:      "a started scenario runs its first step at once",
@@ -197,7 +186,7 @@ func TestProgressTable(t *testing.T) {
 			wantFooter: "8/8 scenarios   0 running, 0 pending   12m04s",
 		},
 		{
-			name:      "a scenario skipped before it started finishes without ScenarioStarted",
+			name:      "a scenario skipped before it started finishes without ScenarioStartedEvent",
 			scenarios: all,
 			events: []service.Event{
 				evFinished(service.ScenarioResult{Scenario: publish.Scenario, Outcome: service.OutcomeSkipped, Reason: service.OutcomeReasonDrained}, sec),
@@ -214,14 +203,13 @@ func TestProgressTable(t *testing.T) {
 			scenarios: all,
 			events: []service.Event{
 				evStarted(health, 0),
-				evWaiting(rollback, sec),
 				evDraining(2 * sec),
 			},
 			now: 3 * sec,
 			want: []string{
 				"Answers on /health     smoke.feature:3      <none>   Running     1/2    3s",
 				deployPending,
-				"Rolls back a bad tag   rollback.feature:8   db       Waiting     0/2    2s",
+				rollbackPending,
 				publishPending,
 			},
 			wantFooter: "draining: 1 running, 3 will be skipped (Ctrl-C again to cancel)",
@@ -381,7 +369,7 @@ func TestNewProgressTableMonitorMode(t *testing.T) {
 				require.NoError(t, err)
 				m.Notify(evRunStarted(health))
 				m.Notify(evStarted(health, 0))
-				m.Notify(service.RunFinished{At: epoch})
+				m.Notify(service.RunFinishedEvent{At: epoch})
 
 				// Assert
 				require.NoError(t, m.Close())

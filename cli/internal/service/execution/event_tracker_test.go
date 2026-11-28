@@ -20,20 +20,20 @@ import (
 // what it says. A step's error shows only as present or not.
 func describe(start time.Time, e service.Event) string {
 	switch e := e.(type) {
-	case service.ScenarioStarted:
+	case service.ScenarioStartedEvent:
 		return fmt.Sprintf("%s started %s", e.At.Sub(start), e.Scenario.Name)
-	case service.StepStarted:
+	case service.StepStartedEvent:
 		return fmt.Sprintf("%s step %d started", e.At.Sub(start), e.Index)
-	case service.StepFinished:
+	case service.StepFinishedEvent:
 		text := fmt.Sprintf("%s step %d %s", e.At.Sub(start), e.Index, e.Status)
 		if e.Err != nil {
 			text += " (error)"
 		}
 		return text
-	case service.ScenarioFinished:
+	case service.ScenarioFinishedEvent:
 		return fmt.Sprintf("%s finished %s %s", e.At.Sub(start), e.Result.Scenario.Name, e.Result.Outcome)
-	case service.ScenarioFactsChanged:
-		return fmt.Sprintf("%s facts %s on %s", e.At.Sub(start), e.Scenario.Name, e.Facts.Branch)
+	case service.ScenarioEngineActivityChangedEvent:
+		return fmt.Sprintf("%s activity %s on %s", e.At.Sub(start), e.Scenario.Name, e.Activity.Branch)
 	default:
 		return fmt.Sprintf("unexpected %T", e)
 	}
@@ -50,7 +50,7 @@ func describeAll(start time.Time, events []service.Event) []string {
 // trackerSteps binds the steps the tracker's features use, and fails the setup with setupErr
 // and the cleanup with cleanupErr.
 func trackerSteps(setupErr, cleanupErr error) service.ScenarioInitializer {
-	return func(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
+	return func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 		sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 			return ctx, setupErr
 		})
@@ -71,7 +71,7 @@ func trackerSteps(setupErr, cleanupErr error) service.ScenarioInitializer {
 }
 
 // TestScenarioEventTrackerEvents runs one scenario in a bubble, on the real suite runner, and
-// pins the events its monitor receives and the result its ScenarioFinished carries. A
+// pins the events its monitor receives and the result its ScenarioFinishedEvent carries. A
 // passing step takes three seconds.
 func TestScenarioEventTrackerEvents(t *testing.T) {
 	type wantResult struct {
@@ -163,6 +163,15 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 			wantMsg:    `executor: scenario has no steps: "s"`,
 		},
 		{
+			name:       "stepless: skipped like the others when the run was cancelled before it",
+			feature:    "Feature: f\n  Scenario: s\n",
+			cancelled:  true,
+			wantEvents: []string{"0s finished s CANCELLED"},
+			wantResult: wantResult{outcome: service.OutcomeCancelled},
+			wantErr:    context.Canceled,
+			wantMsg:    "executor: run cancelled: context canceled",
+		},
+		{
 			name:       "skipped before init: the run was cancelled before the scenario",
 			feature:    "Feature: f\n  Scenario: s\n    Given passes\n",
 			cancelled:  true,
@@ -242,8 +251,8 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 				got := events()
 				assert.Equal(t, tt.wantEvents, describeAll(start, got))
 				require.NotEmpty(t, got)
-				finished, ok := got[len(got)-1].(service.ScenarioFinished)
-				require.True(t, ok, "the last event is the scenario's ScenarioFinished")
+				finished, ok := got[len(got)-1].(service.ScenarioFinishedEvent)
+				require.True(t, ok, "the last event is the scenario's ScenarioFinishedEvent")
 				result := finished.Result
 				assert.Equal(t, feature.Source, result.Scenario.Source)
 				assert.Equal(t, tt.wantResult, wantResult{outcome: result.Outcome, reason: result.Reason, step: result.Step, stepStatus: result.StepStatus, duration: result.Duration})
@@ -258,10 +267,10 @@ func TestScenarioEventTrackerEvents(t *testing.T) {
 	}
 }
 
-// factsSteps binds a step that passes and, when reports is set, reports after each step the
-// facts of a scenario that works on a branch named after it, as the integration root does.
-func factsSteps(reports bool) service.ScenarioInitializer {
-	return func(_ service.FeatureDir, report service.FactsReporter, sc *godog.ScenarioContext) {
+// activitySteps binds a step that passes and, when reports is set, reports after each step the
+// activity of a scenario that works on a branch named after it, as the integration root does.
+func activitySteps(reports bool) service.ScenarioInitializer {
+	return func(_ service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
 		var scenario *godog.Scenario
 		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 			scenario = p
@@ -270,41 +279,41 @@ func factsSteps(reports bool) service.ScenarioInitializer {
 		sc.Step(`^passes$`, func() error { return nil })
 		sc.StepContext().After(func(ctx context.Context, _ *godog.Step, _ godog.StepResultStatus, _ error) (context.Context, error) {
 			if reports {
-				report(scenario, factsOn(scenario.Name))
+				report(scenario, activityOn(scenario.Name))
 			}
 			return ctx, nil
 		})
 	}
 }
 
-func factsOn(branch string) service.ScenarioFacts {
-	return service.ScenarioFacts{
+func activityOn(branch string) service.EngineActivity {
+	return service.EngineActivity{
 		Branch:    branch,
 		Workflows: []service.WorkflowRun{{ID: "run-" + branch, URL: "https://ci.local/runs/run-" + branch}},
 	}
 }
 
-func factsChangedIn(events []service.Event) []service.ScenarioFactsChanged {
-	var changed []service.ScenarioFactsChanged
+func activityChangedIn(events []service.Event) []service.ScenarioEngineActivityChangedEvent {
+	var changed []service.ScenarioEngineActivityChangedEvent
 	for _, e := range events {
-		if c, ok := e.(service.ScenarioFactsChanged); ok {
+		if c, ok := e.(service.ScenarioEngineActivityChangedEvent); ok {
 			changed = append(changed, c)
 		}
 	}
 	return changed
 }
 
-// TestScenarioEventTrackerFacts runs scenarios in a bubble, on the real suite runner, with an
-// initializer whose step hook reports facts, and pins the ScenarioFactsChanged the monitor
-// receives: when, for which planned scenario, with which facts.
-func TestScenarioEventTrackerFacts(t *testing.T) {
+// TestScenarioEventTrackerActivity runs scenarios in a bubble, on the real suite runner, with an
+// initializer whose step hook reports activity, and pins the ScenarioEngineActivityChangedEvent the
+// monitor receives: when, for which planned scenario, with which activity.
+func TestScenarioEventTrackerActivity(t *testing.T) {
 	tests := []struct {
-		name        string
-		feature     string
-		concurrency int
-		reports     bool
-		wantEvents  []string
-		wantFacts   []string
+		name         string
+		feature      string
+		concurrency  int
+		reports      bool
+		wantEvents   []string
+		wantActivity []string
 	}{
 		{
 			name:    "sent between the step's start and its end, for its scenario",
@@ -313,18 +322,18 @@ func TestScenarioEventTrackerFacts(t *testing.T) {
 			wantEvents: []string{
 				"0s started s",
 				"0s step 0 started",
-				"0s facts s on s",
+				"0s activity s on s",
 				"0s step 0 PASSED",
 				"0s finished s PASSED",
 			},
-			wantFacts: []string{"s"},
+			wantActivity: []string{"s"},
 		},
 		{
-			name:        "two scenarios at once: each event names its own",
-			feature:     "Feature: f\n  Scenario: one\n    Given passes\n  Scenario: two\n    Given passes\n",
-			concurrency: 2,
-			reports:     true,
-			wantFacts:   []string{"one", "two"},
+			name:         "two scenarios at once: each event names its own",
+			feature:      "Feature: f\n  Scenario: one\n    Given passes\n  Scenario: two\n    Given passes\n",
+			concurrency:  2,
+			reports:      true,
+			wantActivity: []string{"one", "two"},
 		},
 		{
 			name:    "an initializer that never reports: no such event",
@@ -353,7 +362,7 @@ func TestScenarioEventTrackerFacts(t *testing.T) {
 				}
 
 				// Act
-				err := newSuiteRunner(zap.NewNop(), noopTracer, factsSteps(tt.reports)).Run(t.Context(), s)
+				err := newSuiteRunner(zap.NewNop(), noopTracer, activitySteps(tt.reports)).Run(t.Context(), s)
 
 				// Assert
 				require.NoError(t, err)
@@ -362,13 +371,13 @@ func TestScenarioEventTrackerFacts(t *testing.T) {
 					assert.Equal(t, tt.wantEvents, describeAll(start, got))
 				}
 				var reported []string
-				for _, changed := range factsChangedIn(got) {
+				for _, changed := range activityChangedIn(got) {
 					reported = append(reported, changed.Scenario.Name)
 					assert.Equal(t, planned[changed.Scenario.Name], changed.Scenario.Location(), "found in the plan by its location")
 					assert.Equal(t, feature.Source, changed.Scenario.Source)
-					assert.Equal(t, factsOn(changed.Scenario.Name), changed.Facts)
+					assert.Equal(t, activityOn(changed.Scenario.Name), changed.Activity)
 				}
-				assert.ElementsMatch(t, tt.wantFacts, reported)
+				assert.ElementsMatch(t, tt.wantActivity, reported)
 			})
 		})
 	}
@@ -546,7 +555,7 @@ func TestClassifyOutcome(t *testing.T) {
 	}
 }
 
-func passingAndFailingSteps(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
+func passingAndFailingSteps(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 	sc.Step(`^passes$`, func() error { return nil })
 	sc.Step(`^fails$`, func() error { return errBoom })
 	sc.Step(`^is pending$`, func() error { return godog.ErrPending })
@@ -562,7 +571,7 @@ func TestWithStartAndStepEventsDecoratorStepStatuses(t *testing.T) {
 		wantStep     int
 		wantErr      error
 		wantMsg      string
-		// wantStepErr and wantStepMsg are the error of the first step's StepFinished.
+		// wantStepErr and wantStepMsg are the error of the first step's StepFinishedEvent.
 		wantStepErr error
 		wantStepMsg string
 	}{
@@ -647,10 +656,10 @@ func TestWithStartAndStepEventsDecoratorStepStatuses(t *testing.T) {
 	}
 }
 
-func stepsFinishedIn(events []service.Event, scenario string) []service.StepFinished {
-	var finished []service.StepFinished
+func stepsFinishedIn(events []service.Event, scenario string) []service.StepFinishedEvent {
+	var finished []service.StepFinishedEvent
 	for _, e := range events {
-		if f, ok := e.(service.StepFinished); ok && f.Scenario.Name == scenario {
+		if f, ok := e.(service.StepFinishedEvent); ok && f.Scenario.Name == scenario {
 			finished = append(finished, f)
 		}
 	}
@@ -661,7 +670,7 @@ func stepsFinishedIn(events []service.Event, scenario string) []service.StepFini
 // the cleanup of the scenario "first" when cancelAfterFirst is set, and once a step waits for
 // it otherwise.
 func cancelSteps(cancel context.CancelFunc, cancelAfterFirst bool) service.ScenarioInitializer {
-	return func(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
+	return func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 		sc.Step(`^passes$`, func() error { return nil })
 		sc.Step(`^fails$`, func() error { return errBoom })
 		sc.Step(`^waits for the cancel$`, func(ctx context.Context) error {
@@ -737,7 +746,7 @@ func TestScenarioEventTrackerCancel(t *testing.T) {
 			assert.Equal(t, tt.wantOutcomes, outcomes)
 			var started []string
 			for _, e := range got {
-				if e, ok := e.(service.ScenarioStarted); ok {
+				if e, ok := e.(service.ScenarioStartedEvent); ok {
 					started = append(started, e.Scenario.Name)
 				}
 			}

@@ -13,63 +13,85 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
+type pools struct {
+	fx.In
+	Pool pond.Pool
+	Root pond.Pool `name:"root"`
+}
+
+func newPoolGraph(t *testing.T, cfg config.Configuration, got *pools, opts ...fx.Option) *fxtest.App {
+	t.Helper()
+	return fxtest.New(t, newFxOptions(build, cfg, config.NewSecretMask(cfg), opts...), fx.Populate(got))
+}
+
 func TestNewPool(t *testing.T) {
-	limit := func(n int) *int { return &n }
-	execution := func(concurrency int) config.Execution { return config.Execution{Concurrency: concurrency} }
 	tests := []struct {
 		name string
 		cfg  config.Configuration
-		want int
 	}{
-		{name: "one task per CPU at 0", cfg: config.Configuration{Execution: execution(0)}, want: runtime.GOMAXPROCS(0)},
-		{name: "one task per CPU below 0", cfg: config.Configuration{Execution: execution(-1)}, want: runtime.GOMAXPROCS(0)},
-		{name: "one task at a time", cfg: config.Configuration{Execution: execution(1)}, want: 1},
-		{name: "as many tasks at once as the configuration says", cfg: config.Configuration{Execution: execution(4)}, want: 4},
-		{
-			name: "the selected engine's lower limit wins",
-			cfg:  config.Configuration{Execution: execution(4), EngineName: "argo", Engines: map[string]config.Engine{"argo": {Concurrency: limit(2)}}},
-			want: 2,
-		},
-		{
-			name: "the selected engine's higher limit adds nothing",
-			cfg:  config.Configuration{Execution: execution(2), EngineName: "argo", Engines: map[string]config.Engine{"argo": {Concurrency: limit(8)}}},
-			want: 2,
-		},
-		{
-			name: "the selected engine's limit lowers one task per CPU",
-			cfg:  config.Configuration{Execution: execution(0), EngineName: "argo", Engines: map[string]config.Engine{"argo": {Concurrency: limit(1)}}},
-			want: 1,
-		},
-		{
-			name: "an engine without a limit adds none",
-			cfg:  config.Configuration{Execution: execution(4), EngineName: "argo", Engines: map[string]config.Engine{"argo": {}}},
-			want: 4,
-		},
-		{
-			name: "an engine that is not selected adds no limit",
-			cfg:  config.Configuration{Execution: execution(4), Engines: map[string]config.Engine{"argo": {Concurrency: limit(1)}}},
-			want: 4,
-		},
+		{name: "one per CPU when the run takes one scenario at a time", cfg: config.Configuration{Concurrency: 1}},
+		{name: "one per CPU when the run takes the machine's ceiling", cfg: config.Configuration{Concurrency: config.MaxConcurrency()}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			var p pond.Pool
-			app := fxtest.New(t,
-				fx.Supply(tt.cfg),
-				fx.Provide(newPool),
-				fx.Populate(&p),
-			)
+			var got pools
+			app := newPoolGraph(t, tt.cfg, &got)
 
 			// Act
 			app.RequireStart()
-			size := p.MaxConcurrency()
+			size := got.Pool.MaxConcurrency()
 			app.RequireStop()
 
 			// Assert
-			require.NotNil(t, p)
-			assert.Equal(t, tt.want, size)
-			assert.True(t, p.Stopped(), "the pool stops with the application")
+			require.NotNil(t, got.Pool)
+			assert.Equal(t, runtime.GOMAXPROCS(0), size)
+			assert.True(t, got.Pool.Stopped(), "the pool stops with the graph")
 		})
 	}
+}
+
+func TestRootPool(t *testing.T) {
+	tests := []struct {
+		name string
+		opts []fx.Option
+	}{
+		{name: "the graph builds and stops a root of its own"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			var got pools
+			app := newPoolGraph(t, config.Configuration{Concurrency: 1}, &got, tt.opts...)
+
+			// Act
+			app.RequireStart()
+			size := got.Root.MaxConcurrency()
+			app.RequireStop()
+
+			// Assert
+			require.NotNil(t, got.Root)
+			assert.Equal(t, runtime.GOMAXPROCS(0), size)
+			assert.NotSame(t, got.Pool, got.Root)
+			assert.True(t, got.Root.Stopped(), "the graph's own root stops with the graph")
+		})
+	}
+}
+
+func TestWithRootPool(t *testing.T) {
+	// Arrange
+	root := NewRootPool()
+	t.Cleanup(root.StopAndWait)
+	var got pools
+	app := newPoolGraph(t, config.Configuration{Concurrency: 1}, &got, WithRootPool(root))
+
+	// Act
+	app.RequireStart()
+	app.RequireStop()
+
+	// Assert
+	assert.Same(t, root, got.Root)
+	assert.NotSame(t, got.Pool, got.Root)
+	assert.False(t, root.Stopped(), "a root given to the graph outlives it")
+	assert.NoError(t, root.Go(func() {}))
 }

@@ -37,8 +37,6 @@ const (
     ci:
       $ref: repository
       default: true
-  execution:
-    concurrency: 2
 `
 	specTokenless = specGitLab + `  engines:
     ci:
@@ -186,32 +184,28 @@ func resultOf(planned []service.PlannedScenario, results ...service.ScenarioResu
 	return &service.ExecutionResult{Planned: planned, Results: results}
 }
 
-func evRunStarted(planned ...service.PlannedScenario) service.RunStarted {
-	return service.RunStarted{RunID: "run-1", At: epoch, Scenarios: planned}
+func evRunStarted(planned ...service.PlannedScenario) service.RunStartedEvent {
+	return service.RunStartedEvent{RunID: "run-1", At: epoch, Scenarios: planned}
 }
 
-func evWaiting(p service.PlannedScenario, at time.Duration) service.ScenarioWaiting {
-	return service.ScenarioWaiting{Scenario: p.Scenario, At: epochPlus(at)}
+func evStarted(p service.PlannedScenario, at time.Duration) service.ScenarioStartedEvent {
+	return service.ScenarioStartedEvent{Scenario: p.Scenario, TraceID: "trace-1", At: epochPlus(at)}
 }
 
-func evStarted(p service.PlannedScenario, at time.Duration) service.ScenarioStarted {
-	return service.ScenarioStarted{Scenario: p.Scenario, TraceID: "trace-1", At: epochPlus(at)}
+func evStepStarted(p service.PlannedScenario, index int, at time.Duration) service.StepStartedEvent {
+	return service.StepStartedEvent{Scenario: p.Scenario, Index: index, At: epochPlus(at)}
 }
 
-func evStepStarted(p service.PlannedScenario, index int, at time.Duration) service.StepStarted {
-	return service.StepStarted{Scenario: p.Scenario, Index: index, At: epochPlus(at)}
+func evStepFinished(p service.PlannedScenario, index int, status service.StepStatus, err error, at time.Duration) service.StepFinishedEvent {
+	return service.StepFinishedEvent{Scenario: p.Scenario, Index: index, Status: status, Err: err, At: epochPlus(at)}
 }
 
-func evStepFinished(p service.PlannedScenario, index int, status service.StepStatus, err error, at time.Duration) service.StepFinished {
-	return service.StepFinished{Scenario: p.Scenario, Index: index, Status: status, Err: err, At: epochPlus(at)}
+func evFinished(result service.ScenarioResult, at time.Duration) service.ScenarioFinishedEvent {
+	return service.ScenarioFinishedEvent{Result: result, At: epochPlus(at)}
 }
 
-func evFinished(result service.ScenarioResult, at time.Duration) service.ScenarioFinished {
-	return service.ScenarioFinished{Result: result, At: epochPlus(at)}
-}
-
-func evDraining(at time.Duration) service.RunDraining {
-	return service.RunDraining{At: epochPlus(at)}
+func evDraining(at time.Duration) service.RunDrainingEvent {
+	return service.RunDrainingEvent{At: epochPlus(at)}
 }
 
 // tableOf folds the events into a progress table.

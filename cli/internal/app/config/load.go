@@ -74,6 +74,9 @@ func complete(cfg Configuration, envPrefix string, o options) (Configuration, er
 		return Configuration{}, err
 	}
 	cfg.EngineName = name
+	if cfg.Concurrency, err = concurrency(o.concurrency); err != nil {
+		return Configuration{}, err
+	}
 	if cfg.Host, err = resolveHost(os.Getenv, os.UserHomeDir, runtime.GOOS); err != nil {
 		return Configuration{}, err
 	}
@@ -82,6 +85,20 @@ func complete(cfg Configuration, envPrefix string, o options) (Configuration, er
 	}
 	cfg.PluginEnvironment = pluginEnvironment(envPrefix, os.Environ())
 	return cfg, nil
+}
+
+func concurrency(given *int) (int, error) {
+	if given == nil {
+		return 1, nil
+	}
+	switch n := *given; {
+	case n < 1:
+		return 0, fmt.Errorf("%w: concurrency %d: at least 1", ErrInvalid, n)
+	case n > MaxConcurrency():
+		return 0, fmt.Errorf("%w: concurrency %d: at most %d on this machine", ErrInvalid, n, MaxConcurrency())
+	default:
+		return n, nil
+	}
 }
 
 func defaultServerKeys(v *viper.Viper) {

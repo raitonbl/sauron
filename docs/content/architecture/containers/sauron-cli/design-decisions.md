@@ -181,8 +181,8 @@ The CLI is layered: `internal/cmd`, the commands; `internal/usecase`, one use ca
 
 ### Consequences
 
-- The {{ <ref id="cmp.run.execution" /> }} runs suites without knowing a sentence, a provider or a plugin: the injected {{ <ref id="cmp.int.initializer" /> }} binds each scenario. The engine facts come back through the `FactsReporter` the suite runner passes in, which returns nothing, so a report never fails a scenario.
-- The integration root is the only part of `internal/integration` that imports `internal/service`, and only for the port and its two function types, `FeatureDir` and `FactsReporter`.
+- The {{ <ref id="cmp.run.execution" /> }} runs suites without knowing a sentence, a provider or a plugin: the injected {{ <ref id="cmp.int.initializer" /> }} binds each scenario. The engine facts come back through the `ActivityReporter` the suite runner passes in, which returns nothing, so a report never fails a scenario.
+- The integration root is the only part of `internal/integration` that imports `internal/service`, and only for the port and its two function types, `FeatureDir` and `ActivityReporter`.
 - The port is the service layer's, not the only way in: the validate and vocabulary use cases read the integration's `Catalog` directly, and `internal/usecase` is the only importer of the integration root outside it.
 - A command adds the service scopes its use case needs beside the use case's options, `discovery` and `execution` for `run`, `discovery` for `validate`, so `internal/usecase` sees the service contracts only.
 - Use cases never import the command line's libraries or `internal/cmd`. The application's core never imports the command line's libraries, `internal/cmd`, `internal/usecase`, `internal/service` or `internal/integration`. A lint rule enforces each rule.
@@ -267,7 +267,7 @@ A run tells what happens as events to monitors, such as the progress table, the 
 The execution service tells what happens in a run as events to monitors. The progress table, the report directory and the run's result are each one of them.
 
 {% <devlab.details summary="For engineers"> %}
-The {{ <ref id="cmp.run.execution" /> }} tells what happens as events to a `Monitor`, a contract of the {{ <ref id="cmp.run.service" /> }}: `RunStarted`, `ScenarioWaiting`, `ScenarioStarted`, `StepStarted`, `StepFinished`, `ScenarioFactsChanged`, `ScenarioFinished`, `RunDraining` and `RunFinished`. Each run notifies one monitor, which passes every event to the result collector, to the plan's monitor, which `run` sets to its progress table, and to the report writer, through two decorators: one delivers one event at a time, the other masks the secrets.
+The {{ <ref id="cmp.run.execution" /> }} tells what happens as events to a `Monitor`, a contract of the {{ <ref id="cmp.run.service" /> }}: `RunStartedEvent`, `ScenarioWaiting`, `ScenarioStartedEvent`, `StepStartedEvent`, `StepFinishedEvent`, `ScenarioEngineActivityChangedEvent`, `ScenarioFinishedEvent`, `RunDrainingEvent` and `RunFinishedEvent`. Each run notifies one monitor, which passes every event to the result collector, to the plan's monitor, which `run` sets to its progress table, and to the report writer, through two decorators: one delivers one event at a time, the other masks the secrets.
 {% </devlab.details> %}
 
 The Commands reference states the outcome under [Commands and flags](@/use/commands.md#commands-and-flags).
@@ -282,10 +282,10 @@ The Commands reference states the outcome under [Commands and flags](@/use/comma
 - The errors an event carries are masked with the command's secret mask as it holds them at that event, and still wrap the original error.
 - The progress table is a monitor, and `--progress` picks how it is drawn: redrawn in place, appended, or not at all. Under `--progress auto` with `CI` set, it is appended ({{ <ref id="REQ-F-008.5" /> }}).
 - The report writer is a monitor: it rewrites the files each event changes, so a run that stops leaves what it reached ({{ <ref id="ADR-0011" /> }}).
-- The run's result is built from the `ScenarioFinished` events, and the final table from the result alone, not from the progress table.
-- A step's engine facts reach the monitors as `ScenarioFactsChanged`, which only the report writer handles: a workflow run's URL is in the scenario's `overview.yaml` while the step that found it still waits on it.
+- The run's result is built from the `ScenarioFinishedEvent` events, and the final table from the result alone, not from the progress table.
+- A step's engine facts reach the monitors as `ScenarioEngineActivityChangedEvent`, which only the report writer handles: a workflow run's URL is in the scenario's `overview.yaml` while the step that found it still waits on it.
 - The plan's monitor is optional: a nil monitor is skipped.
-- Every planned scenario ends with one `ScenarioFinished`, a skipped one included, and the suite runner counts them to check that the scenario runner ran every scenario.
+- Every planned scenario ends with one `ScenarioFinishedEvent`, a skipped one included, and the suite runner counts them to check that the scenario runner ran every scenario.
 
 ## A per-scenario report with its own traces and logs {#adr-0013}
 
@@ -313,7 +313,7 @@ Report and telemetry states the outcome under [Telemetry](@/use/report-and-telem
 
 - A scenario's folder holds the spans of its trace, its plugins' and its cleanup's among them, and the log lines that carry its `trace.id` ({{ <ref id="REQ-F-016.3" /> }}).
 - The root's `traces.jsonl` holds the command's span, `discover`, `parse`, and whatever ended before the run started, the plugins' launch among it; its `logs.jsonl` holds the lines of no scenario's trace.
-- A scenario's trace id is in its `overview.yaml`, and the `ScenarioStarted` event carries it.
+- A scenario's trace id is in its `overview.yaml`, and the `ScenarioStartedEvent` event carries it.
 - The scenario's span ends after its cleanup. A scenario that never started has no trace, and no telemetry files in its folder.
 - Spans that end before the root's files open are held and written there first. Log lines written before then, such as a plugin's start-up, reach only the error output.
 - Each span is written as one OTLP JSON line as it ends, not when the run ends.
@@ -430,7 +430,7 @@ A scenario's steps change the repository and follow the engine: they push a bran
 
 ### Decision
 
-A scenario's engine facts are reported as soon as a step changes them. Through the `FactsReporter` of the initializer port, the integration tells the execution service everything known so far while or after a step changed it; the run sends a `ScenarioFactsChanged` event, and the report writer rewrites that scenario's `overview.yaml`. It writes them again when the step ends.
+A scenario's engine facts are reported as soon as a step changes them. Through the `ActivityReporter` of the initializer port, the integration tells the execution service everything known so far while or after a step changed it; the run sends a `ScenarioEngineActivityChangedEvent` event, and the report writer rewrites that scenario's `overview.yaml`. It writes them again when the step ends.
 
 {% <devlab.details summary="For engineers"> %}
 The integration binds a scenario's steps through the service layer's initializer port, which it implements; the execution service runs the scenarios and writes the report.
@@ -446,7 +446,7 @@ Report and telemetry states the outcome under [Report directory](@/use/report-an
 
 - A workflow run's URL is in the scenario's `overview.yaml` while the step that found it still waits on it.
 - Each fact is left out until a step learns it: `branch`, `commit`, `mergeRequest` (`id`, `url`), `gitEvent` (`push` or `merge_request`) and `gitEventAt`, and `workflows`, every workflow run the scenario started or found, in order, each with its `id` and `url`.
-- The `FactsReporter` returns nothing, so a report never fails a scenario.
+- The `ActivityReporter` returns nothing, so a report never fails a scenario.
 - The event rewrites only the scenario's `overview.yaml`: not its `bdd.txt`, nor the run's `overview.yaml`.
 - No other monitor reads the event, so the progress table shows none of these facts.
 

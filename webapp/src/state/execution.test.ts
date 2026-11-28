@@ -191,7 +191,7 @@ describe("TestApplyExecutionEvent", () => {
       },
     },
     {
-      name: "engine replaces the facts",
+      name: "engine replaces the engine activity",
       view: () => ({ ...baseView(), scenario: { ...scenario, engine: { branch: "old" } } }),
       event: () => eventOf("ScenarioAttributeValueChangeEvent"),
       check: (got) =>

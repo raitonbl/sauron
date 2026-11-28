@@ -20,7 +20,7 @@ import (
 // spanSteps binds `step <name>`, whose call opens the span "call <name>", and `fails`; its
 // cleanup opens the span "cleanup <scenario>". Both spans start from the ctx godog gives.
 func spanSteps(tracer trace.Tracer) service.ScenarioInitializer {
-	return func(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
+	return func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 		sc.Step(`^step (\w+)$`, func(ctx context.Context, name string) error {
 			_, span := tracer.Start(ctx, "call "+name)
 			span.End()
@@ -35,7 +35,7 @@ func spanSteps(tracer trace.Tracer) service.ScenarioInitializer {
 	}
 }
 
-// endedAtFinish is a monitor that records every event and, at each ScenarioFinished, the
+// endedAtFinish is a monitor that records every event and, at each ScenarioFinishedEvent, the
 // spans exported by then.
 type endedAtFinish struct {
 	exporter *tracetest.InMemoryExporter
@@ -48,7 +48,7 @@ func (m *endedAtFinish) Notify(e service.Event) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.events = append(m.events, e)
-	if finished, ok := e.(service.ScenarioFinished); ok {
+	if finished, ok := e.(service.ScenarioFinishedEvent); ok {
 		ended := map[trace.SpanID]bool{}
 		for _, s := range m.exporter.GetSpans() {
 			ended[s.SpanContext.SpanID()] = true
@@ -107,21 +107,22 @@ func assertScenarioSpans(t *testing.T, exported exportedSpans, monitor *endedAtF
 		stepSpans[stepSpan.SpanContext.SpanID()] = true
 	}
 
-	assert.True(t, monitor.ended[scenario][scenarioSpan.SpanContext.SpanID()], "scenario %s: its span ended before ScenarioFinished", scenario)
+	assert.True(t, monitor.ended[scenario][scenarioSpan.SpanContext.SpanID()], "scenario %s: its span ended before ScenarioFinishedEvent", scenario)
 	var started []string
 	for _, e := range monitor.events {
-		if s, ok := e.(service.ScenarioStarted); ok && s.Scenario.Name == scenario {
+		if s, ok := e.(service.ScenarioStartedEvent); ok && s.Scenario.Name == scenario {
 			started = append(started, s.TraceID)
 		}
 	}
-	assert.Equal(t, []string{traceID.String()}, started, "scenario %s: ScenarioStarted carries its trace id", scenario)
+	assert.Equal(t, []string{traceID.String()}, started, "scenario %s: ScenarioStartedEvent carries its trace id", scenario)
 }
 
 // runSpannedSuite runs feature on godog, under ctx, through the tracker's decorators around
 // withScenarioSpansDecorator, telling monitor of its events.
 func runSpannedSuite(t *testing.T, ctx context.Context, tracer trace.Tracer, feature string, monitor service.Monitor) {
 	t.Helper()
-	in := newGodogSuiteInput(suiteOf(t, newFeature(t, "f.feature", feature)))
+	in, err := newGodogSuiteInput(suiteOf(t, newFeature(t, "f.feature", feature)))
+	require.NoError(t, err)
 	tracker := &scenarioEventTracker{monitor: monitor, sources: in.sources, run: t.Context()}
 	initializer := decorateInitializer(spanSteps(tracer),
 		tracker.withFinishedEventDecorator,
@@ -131,7 +132,7 @@ func runSpannedSuite(t *testing.T, ctx context.Context, tracer trace.Tracer, fea
 	suite := godog.TestSuite{
 		Name: "sauron",
 		ScenarioInitializer: func(sc *godog.ScenarioContext) {
-			initializer(func(string) (string, error) { return dir, nil }, func(*godog.Scenario, service.ScenarioFacts) {}, sc)
+			initializer(func(string) (string, error) { return dir, nil }, func(*godog.Scenario, service.EngineActivity) {}, sc)
 		},
 		Options: &godog.Options{
 			DefaultContext:  ctx,
@@ -171,7 +172,7 @@ func TestWithScenarioSpansDecorator(t *testing.T) {
 			wantCalls: map[string][]string{"a": {"a1", "a2"}, "b": {"b1", "b2"}},
 		},
 		{
-			name:      "a failing step: the scenario's span still ends before ScenarioFinished",
+			name:      "a failing step: the scenario's span still ends before ScenarioFinishedEvent",
 			feature:   "Feature: f\n  Scenario: a\n    Given step a1\n    When fails\n    Then step a3\n",
 			wantCalls: map[string][]string{"a": {"a1"}},
 			wantErr:   errBoom,
@@ -211,7 +212,7 @@ func TestWithScenarioSpansDecorator(t *testing.T) {
 	}
 }
 
-// TestStepSpanIndexAndID checks each step span's index attribute and that StepStarted carries
+// TestStepSpanIndexAndID checks each step span's index attribute and that StepStartedEvent carries
 // the step span's id, "" with a tracer that records none.
 func TestStepSpanIndexAndID(t *testing.T) {
 	const feature = "Feature: f\n  Scenario: a\n    Given step a1\n    When step a2\n    Then step a3\n"
@@ -251,17 +252,17 @@ func TestStepSpanIndexAndID(t *testing.T) {
 					wantID = span.SpanContext.SpanID().String()
 					assert.Contains(t, span.Attributes, attribute.Int(service.StepIndexAttribute, i), "step %d: its index", i)
 				}
-				assert.Equal(t, wantID, spanIDs[i], "step %d: StepStarted carries its span's id", i)
+				assert.Equal(t, wantID, spanIDs[i], "step %d: StepStartedEvent carries its span's id", i)
 			}
 		})
 	}
 }
 
-// stepSpanIDsOf keeps the span ids of events' StepStarted, in the order sent.
+// stepSpanIDsOf keeps the span ids of events' StepStartedEvent, in the order sent.
 func stepSpanIDsOf(events []service.Event) []string {
 	var ids []string
 	for _, e := range events {
-		if started, ok := e.(service.StepStarted); ok {
+		if started, ok := e.(service.StepStartedEvent); ok {
 			ids = append(ids, started.SpanID)
 		}
 	}

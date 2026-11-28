@@ -14,7 +14,7 @@ func TestData(t *testing.T) {
 	at := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
 	full := RunContext{
 		Parameters:    map[string]string{"version": "1.2.3"},
-		Configuration: map[string]any{"execution": map[string]any{"concurrency": 1}},
+		Configuration: map[string]any{"execution": map[string]any{"scenario_timeout": "30m0s"}},
 		Repository:    Repository{Kind: "gitlab", URL: "https://gitlab.local"},
 		Engine:        Engine{Name: "argo-prod", Kind: "argo-workflows", URL: "https://argo.local", Namespace: "ci"},
 	}

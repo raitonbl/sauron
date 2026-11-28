@@ -155,8 +155,6 @@ spec:
       description: The host's variables a local run is given, beside PATH, HOME, TMPDIR, LANG and LC_ALL.
     - path: .Config.execution.commands.max_output
       description: The bytes each output stream of a run may hold.
-    - path: .Config.execution.concurrency
-      description: How many feature files run at once.
     - path: .Config.execution.post_execution_cleanup.enabled
       description: Whether merge requests a scenario opened are closed after it.
     - path: .Config.execution.scenario_timeout
@@ -195,8 +193,6 @@ spec:
       description: The host's variables a local run is given, beside PATH, HOME, TMPDIR, LANG and LC_ALL.
     - path: .Configuration.execution.commands.max_output
       description: The bytes each output stream of a run may hold.
-    - path: .Configuration.execution.concurrency
-      description: How many feature files run at once.
     - path: .Configuration.execution.post_execution_cleanup.enabled
       description: Whether merge requests a scenario opened are closed after it.
     - path: .Configuration.execution.scenario_timeout

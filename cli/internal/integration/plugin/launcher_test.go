@@ -104,10 +104,10 @@ func TestLauncher(t *testing.T) {
 		hostVersion uint
 		wantMsg     string
 	}{
-		{name: "a plugin, which declares its sentences and its schema and refuses operations before Configure", path: self},
+		{name: "a plugin, which declares its sentences, its schema and its metadata and refuses operations before Configure", path: self},
 		{name: "no such binary", path: filepath.Join(t.TempDir(), "missing"), wantMsg: "plugin: start"},
 		{
-			name:        "a host of protocol 2, which configured before reading the sentences",
+			name:        "a host of another protocol version, refused at handshake",
 			path:        self,
 			hostVersion: 2,
 			wantMsg:     "Plugin version: 1, Client versions: [2]",
@@ -138,6 +138,7 @@ func TestLauncher(t *testing.T) {
 			assert.Equal(t, pluginCapabilities{
 				sentences: []extension.Capability{{Expression: expression.MustParse(`the image "{string}" should exist`), Operation: imagePath}},
 				schema:    servedSchema,
+				metadata:  testMetadata,
 			}, capabilities)
 			_, err = ext.Execute(t.Context(), extension.Request{Method: imagePath})
 			assert.Equal(t, codes.FailedPrecondition, status.Code(errors.Unwrap(err)))

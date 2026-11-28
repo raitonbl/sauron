@@ -10,7 +10,6 @@ var defaults = map[string]any{
 	"repository.token":                         "",
 	"execution.scenario_timeout":               "30m",
 	"execution.post_execution_cleanup.enabled": true,
-	"execution.concurrency":                    1,
 	"log.level":                                "info",
 	"http.tls.ca_file":                         "",
 	"http.tls.insecure_skip_verify":            false,

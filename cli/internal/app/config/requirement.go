@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
 type Requirement func(Configuration) error
@@ -32,4 +33,15 @@ func Credentials(c Configuration) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func EngineSelected(c Configuration) error {
+	if _, ok := c.Engine(); ok {
+		return nil
+	}
+	if len(c.Engines) == 0 {
+		return errors.New("engine: none is configured: declare one under engines")
+	}
+	names := strings.Join(slices.Sorted(maps.Keys(c.Engines)), ", ")
+	return fmt.Errorf("engine: %s are configured and none is default: pass --engine or mark one default: true", names)
 }

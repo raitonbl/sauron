@@ -49,12 +49,12 @@ func newGrpcRegistry(in struct {
 }) (*grpcRegistry, error) {
 	cfg := in.Config
 	plugins := make(map[string]declaredPlugin, len(cfg.Plugins))
-	for name, p := range cfg.Plugins {
+	for alias, p := range cfg.Plugins {
 		path, err := determineFileNameFrom(cfg.PluginHome(), p.File)
 		if err != nil {
-			return nil, fmt.Errorf("plugin %q: %w", name, err)
+			return nil, fmt.Errorf("plugin %q: %w", alias, err)
 		}
-		plugins[name] = declaredPlugin{settings: p.Settings, path: path}
+		plugins[alias] = declaredPlugin{settings: p.Settings, path: path}
 	}
 	r := &grpcRegistry{
 		plugins: plugins, launcher: in.Launch, pool: in.Pool, mask: in.Mask,
@@ -100,14 +100,14 @@ func (r *grpcRegistry) start(ctx context.Context) error {
 	return nil
 }
 
-// Every plugin is launched, on the pool, and every failure is reported, in name order.
+// Every plugin is launched, on the pool, and every failure is reported, in alias order.
 func (r *grpcRegistry) launch(ctx context.Context) error {
-	names := slices.Sorted(maps.Keys(r.plugins))
-	plugins := make([]launchedPlugin, len(names))
-	errs := make([]error, len(names))
+	aliases := slices.Sorted(maps.Keys(r.plugins))
+	plugins := make([]launchedPlugin, len(aliases))
+	errs := make([]error, len(aliases))
 	group := r.pool.NewGroup()
-	for i, name := range names {
-		group.Submit(func() { plugins[i], errs[i] = r.launchPlugin(ctx, name) })
+	for i, alias := range aliases {
+		group.Submit(func() { plugins[i], errs[i] = r.launchPlugin(ctx, alias) })
 	}
 	errs = append(errs, group.Wait())
 	for _, p := range plugins {
@@ -119,17 +119,17 @@ func (r *grpcRegistry) launch(ctx context.Context) error {
 }
 
 // The plugin is returned with its error once it has started, so that it is stopped.
-func (r *grpcRegistry) launchPlugin(ctx context.Context, name string) (launchedPlugin, error) {
-	ext, err := r.launcher(name, r.plugins[name].path)
+func (r *grpcRegistry) launchPlugin(ctx context.Context, alias string) (launchedPlugin, error) {
+	ext, err := r.launcher(alias, r.plugins[alias].path)
 	if err != nil {
-		return launchedPlugin{}, fmt.Errorf("plugin %q: %w", name, err)
+		return launchedPlugin{}, fmt.Errorf("plugin %q: %w", alias, err)
 	}
-	p := launchedPlugin{name: name, ext: ext}
+	p := launchedPlugin{alias: alias, ext: ext}
 	c, err := ext.Capabilities(ctx)
 	if err != nil {
-		return p, fmt.Errorf("plugin %q: %w", name, err)
+		return p, fmt.Errorf("plugin %q: %w", alias, err)
 	}
-	p.capabilities, p.schema = c.sentences, c.schema
+	p.capabilities, p.schema, p.metadata = c.sentences, c.schema, c.metadata
 	return p, nil
 }
 
@@ -139,24 +139,24 @@ func (r *grpcRegistry) launchPlugin(ctx context.Context, name string) (launchedP
 func (r *grpcRegistry) resolveSettings() error {
 	schemas := make(map[string]extension.Schema, len(r.launched))
 	for _, p := range r.launched {
-		schemas[p.name] = p.schema
+		schemas[p.alias] = p.schema
 	}
 	environment, err := indexEnvironment(r.envPrefix, schemas, r.environment)
 	errs := []error{err}
 	var secrets []string
 	for i, p := range r.launched {
 		resolved := pluginSettings{
-			variablePrefix: variablePrefix(r.envPrefix, p.name),
+			variablePrefix: variablePrefix(r.envPrefix, p.alias),
 			schema:         p.schema,
-			configured:     r.plugins[p.name].settings,
-			environment:    environment[p.name].text,
-			refused:        environment[p.name].refused,
+			configured:     r.plugins[p.alias].settings,
+			environment:    environment[p.alias].text,
+			refused:        environment[p.alias].refused,
 			credentials:    r.configure,
 		}.resolve()
 		r.launched[i].settings = resolved.values
 		secrets = append(secrets, resolved.secrets...)
 		for _, d := range resolved.diagnostics {
-			errs = append(errs, fmt.Errorf("plugin %q: settings: %w", p.name, d))
+			errs = append(errs, fmt.Errorf("plugin %q: settings: %w", p.alias, d))
 		}
 	}
 	r.mask.Add(secrets...)
@@ -166,7 +166,7 @@ func (r *grpcRegistry) resolveSettings() error {
 func (r *grpcRegistry) configureAll(ctx context.Context) error {
 	for _, p := range r.launched {
 		if err := p.ext.Configure(ctx, extension.Configuration{Settings: p.settings}); err != nil {
-			return fmt.Errorf("plugin %q: %w", p.name, err)
+			return fmt.Errorf("plugin %q: %w", p.alias, err)
 		}
 	}
 	return nil
@@ -187,12 +187,12 @@ func (r *grpcRegistry) Definitions(_ context.Context, types runtime.Types) ([]in
 		for _, c := range p.capabilities {
 			d, err := runtime.Declare(c.Expression, types)
 			if err != nil {
-				return nil, fmt.Errorf("plugin %q: sentence %q: %w", p.name, c.Expression.Text, err)
+				return nil, fmt.Errorf("plugin %q: sentence %q: %w", p.alias, c.Expression.Text, err)
 			}
-			op := operation{plugin: p.name, ext: p.ext, method: c.Operation}
+			op := operation{alias: p.alias, ext: p.ext, method: c.Operation}
 			out = append(out, integration.Definition{
 				Keyword: "Then", Text: c.Expression.Text, Description: c.Description, Example: c.Example,
-				Source: p.name, Declaration: d,
+				Source: p.alias, Declaration: d,
 				Bind: func(s integration.Scope) runtime.Invoker {
 					return runtime.InvokerFunc(func(ctx context.Context, args []any) error { return op.execute(ctx, s.Shared, args) })
 				},
@@ -203,7 +203,7 @@ func (r *grpcRegistry) Definitions(_ context.Context, types runtime.Types) ([]in
 }
 
 type operation struct {
-	plugin string
+	alias  string
 	ext    pluginExtension
 	method string
 }
@@ -212,7 +212,7 @@ type operation struct {
 func (o operation) execute(ctx context.Context, shared *runtime.State, args []any) error {
 	resp, err := o.ext.Execute(ctx, extension.Request{Input: inputOf(shared), Method: o.method, Arguments: args})
 	if err != nil {
-		return fmt.Errorf("plugin %q: %w", o.plugin, err)
+		return fmt.Errorf("plugin %q: %w", o.alias, err)
 	}
 	for _, c := range resp.Changes {
 		if c.Action == extension.ActionUnset {
@@ -221,7 +221,7 @@ func (o operation) execute(ctx context.Context, shared *runtime.State, args []an
 			err = shared.Set(c.Key, c.Value)
 		}
 		if err != nil {
-			return fmt.Errorf("plugin %q: %w", o.plugin, err)
+			return fmt.Errorf("plugin %q: %w", o.alias, err)
 		}
 	}
 	for _, c := range resp.FileChanges {
@@ -231,7 +231,7 @@ func (o operation) execute(ctx context.Context, shared *runtime.State, args []an
 			err = shared.SetFile(c.Name, c.Path)
 		}
 		if err != nil {
-			return fmt.Errorf("plugin %q: %w", o.plugin, err)
+			return fmt.Errorf("plugin %q: %w", o.alias, err)
 		}
 	}
 	return resp.Error
@@ -257,10 +257,11 @@ type declaredPlugin struct {
 }
 
 type launchedPlugin struct {
-	name         string
+	alias        string
 	ext          pluginExtension
 	capabilities []extension.Capability
 	schema       extension.Schema
+	metadata     extension.Metadata
 	// settings are the resolved ones Configure sends.
 	settings map[string]any
 }

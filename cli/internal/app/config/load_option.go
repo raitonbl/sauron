@@ -7,6 +7,8 @@ type options struct {
 	overrides  []string
 	engine     string
 	parameters []string
+	// concurrency is nil when the run gives none.
+	concurrency *int
 }
 
 func WithFile(path string) Option {
@@ -23,4 +25,9 @@ func WithEngine(name string) Option {
 
 func WithParameters(parameters ...string) Option {
 	return func(o *options) { o.parameters = append(o.parameters, parameters...) }
+}
+
+// WithConcurrency is the most scenarios the run executes at once; Load refuses it below 1 or above MaxConcurrency.
+func WithConcurrency(n int) Option {
+	return func(o *options) { o.concurrency = &n }
 }

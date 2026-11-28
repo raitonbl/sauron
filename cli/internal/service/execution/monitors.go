@@ -51,13 +51,13 @@ func withSecretMaskingDecorator(mask *config.SecretMask) monitorDecoratorFunc {
 
 func maskEvent(mask *config.SecretMask, e service.Event) service.Event {
 	switch e := e.(type) {
-	case service.StepFinished:
+	case service.StepFinishedEvent:
 		e.Err = mask.MaskError(e.Err)
 		return e
-	case service.ScenarioFinished:
+	case service.ScenarioFinishedEvent:
 		e.Result.Err = mask.MaskError(e.Result.Err)
 		return e
-	case service.RunFinished:
+	case service.RunFinishedEvent:
 		e.Err = mask.MaskError(e.Err)
 		return e
 	default:
@@ -65,7 +65,7 @@ func maskEvent(mask *config.SecretMask, e service.Event) service.Event {
 	}
 }
 
-// scenarioResultCollector keeps the results of the ScenarioFinished events, for the run's
+// scenarioResultCollector keeps the results of the ScenarioFinishedEvent events, for the run's
 // ExecutionResult, each with the planned scenario found by its Location: godog parses the
 // files again, so the scenario a result carries has other ids than the plan's.
 type scenarioResultCollector struct {
@@ -84,7 +84,7 @@ func newScenarioResultCollector(planned []service.PlannedScenario) *scenarioResu
 }
 
 func (c *scenarioResultCollector) Notify(e service.Event) {
-	finished, ok := e.(service.ScenarioFinished)
+	finished, ok := e.(service.ScenarioFinishedEvent)
 	if !ok {
 		return
 	}

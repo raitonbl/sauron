@@ -9,7 +9,7 @@ import (
 // Apply is not safe for concurrent use: its owner serialises it.
 type RunState struct {
 	ID, Name, Path string
-	// State is "" until RunStarted.
+	// State is "" until RunStartedEvent.
 	State                                State
 	Err                                  error
 	StartDate, DrainDate, CompletionDate time.Time
@@ -44,7 +44,7 @@ type ScenarioState struct {
 	WaitingDate, StartDate, CompletionDate time.Time
 	Duration                               time.Duration
 	TraceID                                string
-	Facts                                  ScenarioFacts
+	Activity                               EngineActivity
 	Steps                                  []StepState
 }
 
@@ -67,40 +67,38 @@ type RunChange struct {
 	Execution bool
 	// Counts are the execution's and a feature's scenario counts.
 	Counts bool
-	// Scenarios is every scenario on RunStarted, else the one the event is about.
+	// Scenarios is every scenario on RunStartedEvent, else the one the event is about.
 	Scenarios []*ScenarioState
 	// ScenarioState says those scenarios' state changed (waiting, started, finished).
 	ScenarioState bool
 	// Step is the step that started or finished.
-	Step  *StepState
-	Facts bool
+	Step     *StepState
+	Activity bool
 }
 
 func (s *RunState) Apply(e Event) RunChange {
-	if started, ok := e.(RunStarted); ok {
+	if started, ok := e.(RunStartedEvent); ok {
 		return s.start(started)
 	}
 	if s.State == "" {
 		return RunChange{}
 	}
 	switch e := e.(type) {
-	case ScenarioWaiting:
-		return s.scenarioWaiting(e)
-	case ScenarioStarted:
+	case ScenarioStartedEvent:
 		return s.scenarioStarted(e)
-	case StepStarted:
+	case StepStartedEvent:
 		return s.stepStarted(e)
-	case StepFinished:
+	case StepFinishedEvent:
 		return s.stepFinished(e)
-	case ScenarioFactsChanged:
-		return s.factsChanged(e)
-	case ScenarioFinished:
+	case ScenarioEngineActivityChangedEvent:
+		return s.activityChanged(e)
+	case ScenarioFinishedEvent:
 		return s.scenarioFinished(e)
-	case RunDraining:
+	case RunDrainingEvent:
 		return s.draining(e)
-	case RunCancelling:
+	case RunCancellingEvent:
 		return s.cancelling()
-	case RunFinished:
+	case RunFinishedEvent:
 		return s.runFinished(e)
 	}
 	return RunChange{}
@@ -126,7 +124,7 @@ func (s *RunState) Draining() bool {
 	return !s.DrainDate.IsZero()
 }
 
-func (s *RunState) start(e RunStarted) RunChange {
+func (s *RunState) start(e RunStartedEvent) RunChange {
 	if s.State != "" {
 		return RunChange{}
 	}
@@ -169,16 +167,7 @@ func plannedSteps(p PlannedScenario) []StepState {
 	return steps
 }
 
-func (s *RunState) scenarioWaiting(e ScenarioWaiting) RunChange {
-	sc := s.scenarioAt(e.Scenario)
-	if sc == nil {
-		return RunChange{}
-	}
-	sc.WaitingDate = e.At
-	return RunChange{Scenarios: []*ScenarioState{sc}}
-}
-
-func (s *RunState) scenarioStarted(e ScenarioStarted) RunChange {
+func (s *RunState) scenarioStarted(e ScenarioStartedEvent) RunChange {
 	sc := s.scenarioAt(e.Scenario)
 	if sc == nil {
 		return RunChange{}
@@ -192,16 +181,16 @@ func (s *RunState) scenarioStarted(e ScenarioStarted) RunChange {
 	return RunChange{Counts: true, ScenarioState: true, Scenarios: []*ScenarioState{sc}}
 }
 
-func (s *RunState) factsChanged(e ScenarioFactsChanged) RunChange {
+func (s *RunState) activityChanged(e ScenarioEngineActivityChangedEvent) RunChange {
 	sc := s.scenarioAt(e.Scenario)
 	if sc == nil {
 		return RunChange{}
 	}
-	sc.Facts = e.Facts
-	return RunChange{Facts: true, Scenarios: []*ScenarioState{sc}}
+	sc.Activity = e.Activity
+	return RunChange{Activity: true, Scenarios: []*ScenarioState{sc}}
 }
 
-func (s *RunState) draining(e RunDraining) RunChange {
+func (s *RunState) draining(e RunDrainingEvent) RunChange {
 	if s.finished() || !s.DrainDate.IsZero() {
 		return RunChange{}
 	}
@@ -217,7 +206,7 @@ func (s *RunState) cancelling() RunChange {
 	return RunChange{Execution: true}
 }
 
-func (s *RunState) stepStarted(e StepStarted) RunChange {
+func (s *RunState) stepStarted(e StepStartedEvent) RunChange {
 	sc, step := s.stepAt(e.Scenario, e.Index)
 	// godog still starts the steps it then skips.
 	if step == nil || sc.stoppedAtStep() {
@@ -229,7 +218,7 @@ func (s *RunState) stepStarted(e StepStarted) RunChange {
 	return RunChange{Scenarios: []*ScenarioState{sc}, Step: step}
 }
 
-func (s *RunState) stepFinished(e StepFinished) RunChange {
+func (s *RunState) stepFinished(e StepFinishedEvent) RunChange {
 	sc, step := s.stepAt(e.Scenario, e.Index)
 	if step == nil {
 		return RunChange{}
@@ -248,7 +237,7 @@ func (s *RunState) stepFinished(e StepFinished) RunChange {
 	return RunChange{Scenarios: []*ScenarioState{sc}, Step: step}
 }
 
-func (s *RunState) scenarioFinished(e ScenarioFinished) RunChange {
+func (s *RunState) scenarioFinished(e ScenarioFinishedEvent) RunChange {
 	sc := s.scenarioAt(e.Result.Scenario)
 	if sc == nil {
 		return RunChange{}
@@ -266,7 +255,7 @@ func (s *RunState) scenarioFinished(e ScenarioFinished) RunChange {
 	return RunChange{Counts: true, ScenarioState: true, Scenarios: []*ScenarioState{sc}}
 }
 
-func (s *RunState) runFinished(e RunFinished) RunChange {
+func (s *RunState) runFinished(e RunFinishedEvent) RunChange {
 	if s.finished() {
 		return RunChange{}
 	}

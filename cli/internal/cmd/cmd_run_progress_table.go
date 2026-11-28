@@ -20,7 +20,6 @@ import (
 // The STATUS column's labels.
 const (
 	statusPending   = "Pending"
-	statusWaiting   = "Waiting"
 	statusRunning   = "Running"
 	statusPassed    = "Passed"
 	statusFailed    = "Failed"
@@ -125,44 +124,39 @@ func (t *progressTable) add(p service.PlannedScenario) {
 
 func (t *progressTable) apply(e service.Event) {
 	switch e := e.(type) {
-	case service.RunStarted:
+	case service.RunStartedEvent:
 		t.start, t.last = e.At, e.At
 		for _, p := range e.Scenarios {
 			t.add(p)
 		}
-	case service.ScenarioWaiting:
-		t.last = e.At
-		if r := t.byLocation[e.Scenario.Location()]; r != nil {
-			r.status, r.since = statusWaiting, e.At
-		}
-	case service.ScenarioStarted:
+	case service.ScenarioStartedEvent:
 		t.last = e.At
 		if r := t.byLocation[e.Scenario.Location()]; r != nil {
 			r.status, r.since, r.started, r.step = statusRunning, e.At, true, min(1, r.steps)
 		}
-	case service.StepStarted:
+	case service.StepStartedEvent:
 		t.last = e.At
 		if r := t.byLocation[e.Scenario.Location()]; r != nil && !r.stopped {
 			r.step = e.Index + 1
 		}
-	case service.StepFinished:
+	case service.StepFinishedEvent:
 		t.last = e.At
 		if r := t.byLocation[e.Scenario.Location()]; r != nil && e.Status != service.StepStatusPassed {
 			r.stopped = true
 		}
-	case service.ScenarioFinished:
+	case service.ScenarioFinishedEvent:
 		t.last = e.At
 		if r := t.byLocation[e.Result.Scenario.Location()]; r != nil {
 			r.finish(e.Result)
 		}
-	case service.RunDraining:
+	case service.RunDrainingEvent:
 		t.last, t.draining = e.At, true
-	case service.RunFinished:
+	case service.RunFinishedEvent:
 		t.last = e.At
 	}
 }
 
-// counts are the finished, running and still to run rows, a waiting one included.
+// counts are the finished, running and still to run rows.
 func (t *progressTable) counts() (finished, running, pending int) {
 	for _, r := range t.rows {
 		switch {
@@ -271,7 +265,7 @@ func canRedraw(terminal func() (width, height int)) bool {
 func (m *progressTableMonitor) Notify(e service.Event) {
 	m.table.apply(e)
 	m.renderer.draw(m.table)
-	if _, ok := e.(service.RunFinished); ok {
+	if _, ok := e.(service.RunFinishedEvent); ok {
 		_ = m.Close()
 	}
 }

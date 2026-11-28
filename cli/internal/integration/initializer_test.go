@@ -167,7 +167,7 @@ func TestNewInitializer(t *testing.T) {
 			featureDir := t.TempDir()
 
 			// Act
-			status := runFeature(t.Context(), loaded(t, tt.cfg, sources...), tt.cfg, driver, recordToolkits(&toolkits, cleansUp(nil)), in(featureDir), ignoreFacts, tt.feature)
+			status := runFeature(t.Context(), loaded(t, tt.cfg, sources...), tt.cfg, driver, recordToolkits(&toolkits, cleansUp(nil)), in(featureDir), ignoreActivity, tt.feature)
 
 			// Assert
 			assert.Equal(t, tt.wantStatus, status)
@@ -323,7 +323,7 @@ func TestNewInitializerToolkit(t *testing.T) {
 	var toolkits []toolkitCall
 
 	// Act
-	status := runFeature(t.Context(), loaded(t, config.Configuration{}, coreSource{}), config.Configuration{}, driver, recordToolkits(&toolkits, cleansUp(nil)), in(t.TempDir()), ignoreFacts, twoScenarios)
+	status := runFeature(t.Context(), loaded(t, config.Configuration{}, coreSource{}), config.Configuration{}, driver, recordToolkits(&toolkits, cleansUp(nil)), in(t.TempDir()), ignoreActivity, twoScenarios)
 
 	// Assert
 	assert.Equal(t, 0, status)
@@ -402,7 +402,7 @@ func TestNewInitializerToolkitCleanup(t *testing.T) {
 			}
 
 			// Act
-			status := runFeature(ctx, loaded(t, config.Configuration{}, coreSource{}), config.Configuration{}, driver, recordToolkits(&toolkits, tt.setup), in(t.TempDir()), ignoreFacts, tt.feature)
+			status := runFeature(ctx, loaded(t, config.Configuration{}, coreSource{}), config.Configuration{}, driver, recordToolkits(&toolkits, tt.setup), in(t.TempDir()), ignoreActivity, tt.feature)
 
 			// Assert
 			assert.Equal(t, tt.wantStatus, status)
@@ -420,9 +420,9 @@ var (
 
 const mergeRequestURL = "https://gitlab.local/group/x/-/merge_requests/42"
 
-// factsSource declares sentences that write a scenario's State as the repository and the
+// activitySource declares sentences that write a scenario's State as the repository and the
 // engines do; the last records a run and fails.
-func factsSource(t *testing.T, types runtime.Types) Source {
+func activitySource(t *testing.T, types runtime.Types) Source {
 	t.Helper()
 	editRef := func(edit func(ref *step.GitRef, value string)) func(Scope) runtime.Invoker {
 		return func(s Scope) runtime.Invoker {
@@ -447,30 +447,30 @@ func factsSource(t *testing.T, types runtime.Types) Source {
 		return runtime.Method(func(context.Context) error { return nil })
 	}
 	return sourceOf(t, slices.Concat(
-		declared(t, types, "facts", nothing, "nothing changes"),
-		declared(t, types, "facts", editRef(func(ref *step.GitRef, branch string) { ref.Branch = branch }), `the branch "{string}" is made`),
-		declared(t, types, "facts", editRef(func(ref *step.GitRef, sha string) {
+		declared(t, types, "activity", nothing, "nothing changes"),
+		declared(t, types, "activity", editRef(func(ref *step.GitRef, branch string) { ref.Branch = branch }), `the branch "{string}" is made`),
+		declared(t, types, "activity", editRef(func(ref *step.GitRef, sha string) {
 			ref.SHA, ref.Event, ref.At = sha, step.EventPush, pushedAt
 		}), `the commit "{string}" is pushed`),
-		declared(t, types, "facts", editRef(func(ref *step.GitRef, url string) {
+		declared(t, types, "activity", editRef(func(ref *step.GitRef, url string) {
 			ref.MergeRequest, ref.Event, ref.At = step.MergeRequest{ID: 42, URL: url}, step.EventMergeRequest, openedAt
 		}), `the merge request "{string}" is opened`),
-		declared(t, types, "facts", run(nil), `the run "{string}" is found`),
-		declared(t, types, "facts", run(errBoom), `the run "{string}" is started and the step fails`),
+		declared(t, types, "activity", run(nil), `the run "{string}" is found`),
+		declared(t, types, "activity", run(errBoom), `the run "{string}" is started and the step fails`),
 	), nil)
 }
 
-type factsReport struct {
+type activityReport struct {
 	scenario string
-	facts    executionservice.ScenarioFacts
+	activity executionservice.EngineActivity
 }
 
-func recordFacts(reports *[]factsReport) executionservice.FactsReporter {
+func recordActivity(reports *[]activityReport) executionservice.ActivityReporter {
 	var mu sync.Mutex
-	return func(p *godog.Scenario, facts executionservice.ScenarioFacts) {
+	return func(p *godog.Scenario, activity executionservice.EngineActivity) {
 		mu.Lock()
 		defer mu.Unlock()
-		*reports = append(*reports, factsReport{scenario: p.Name, facts: facts})
+		*reports = append(*reports, activityReport{scenario: p.Name, activity: activity})
 	}
 }
 
@@ -482,15 +482,15 @@ func runs(ids ...string) []executionservice.WorkflowRun {
 	return out
 }
 
-// TestNewInitializerReportsFacts runs features through godog on the root's initializer and
-// pins the facts it reports after the steps that change the scenario's State.
-func TestNewInitializerReportsFacts(t *testing.T) {
+// TestNewInitializerReportsActivity runs features through godog on the root's initializer and
+// pins the activity it reports after the steps that change the scenario's State.
+func TestNewInitializerReportsActivity(t *testing.T) {
 	tests := []struct {
 		name        string
 		feature     string
 		dir         func(t *testing.T) executionservice.FeatureDir
 		wantStatus  int
-		wantReports []factsReport
+		wantReports []activityReport
 	}{
 		{
 			name:    "steps that change nothing report nothing",
@@ -500,33 +500,33 @@ func TestNewInitializerReportsFacts(t *testing.T) {
 			name: "a branch, then a commit with a push: one report per changing step, each with everything so far",
 			feature: "Feature: f\n  Scenario: s\n    Given the branch \"sauron/a\" is made\n    And nothing changes\n" +
 				"    When the commit \"9fceb02\" is pushed\n",
-			wantReports: []factsReport{
-				{scenario: "s", facts: executionservice.ScenarioFacts{Branch: "sauron/a"}},
-				{scenario: "s", facts: executionservice.ScenarioFacts{Branch: "sauron/a", Commit: "9fceb02", GitEvent: "push", GitEventAt: pushedAt}},
+			wantReports: []activityReport{
+				{scenario: "s", activity: executionservice.EngineActivity{Branch: "sauron/a"}},
+				{scenario: "s", activity: executionservice.EngineActivity{Branch: "sauron/a", Commit: "9fceb02", GitEvent: "push", GitEventAt: pushedAt}},
 			},
 		},
 		{
 			name:    "a merge request: its id and URL",
 			feature: "Feature: f\n  Scenario: s\n    Given the merge request \"" + mergeRequestURL + "\" is opened\n",
-			wantReports: []factsReport{
-				{scenario: "s", facts: executionservice.ScenarioFacts{MergeRequestID: 42, MergeRequestURL: mergeRequestURL, GitEvent: "merge_request", GitEventAt: openedAt}},
+			wantReports: []activityReport{
+				{scenario: "s", activity: executionservice.EngineActivity{MergeRequestID: 42, MergeRequestURL: mergeRequestURL, GitEvent: "merge_request", GitEventAt: openedAt}},
 			},
 		},
 		{
 			name: "runs A, B, then A found again: A, then A and B, and no third report",
 			feature: "Feature: f\n  Scenario: s\n    Given the run \"A\" is found\n    And the run \"B\" is found\n" +
 				"    And the run \"A\" is found\n",
-			wantReports: []factsReport{
-				{scenario: "s", facts: executionservice.ScenarioFacts{Workflows: runs("A")}},
-				{scenario: "s", facts: executionservice.ScenarioFacts{Workflows: runs("A", "B")}},
+			wantReports: []activityReport{
+				{scenario: "s", activity: executionservice.EngineActivity{Workflows: runs("A")}},
+				{scenario: "s", activity: executionservice.EngineActivity{Workflows: runs("A", "B")}},
 			},
 		},
 		{
 			name:       "a step that records a run and then fails still reports it",
 			feature:    "Feature: f\n  Scenario: s\n    Given the run \"A\" is started and the step fails\n    Then nothing changes\n",
 			wantStatus: 1,
-			wantReports: []factsReport{
-				{scenario: "s", facts: executionservice.ScenarioFacts{Workflows: runs("A")}},
+			wantReports: []activityReport{
+				{scenario: "s", activity: executionservice.EngineActivity{Workflows: runs("A")}},
 			},
 		},
 		{
@@ -534,10 +534,10 @@ func TestNewInitializerReportsFacts(t *testing.T) {
 			feature: "Feature: f\n" +
 				"  Scenario: one\n    Given the branch \"sauron/one\" is made\n    And the run \"A\" is found\n" +
 				"  Scenario: two\n    Given the run \"B\" is found\n",
-			wantReports: []factsReport{
-				{scenario: "one", facts: executionservice.ScenarioFacts{Branch: "sauron/one"}},
-				{scenario: "one", facts: executionservice.ScenarioFacts{Branch: "sauron/one", Workflows: runs("A")}},
-				{scenario: "two", facts: executionservice.ScenarioFacts{Workflows: runs("B")}},
+			wantReports: []activityReport{
+				{scenario: "one", activity: executionservice.EngineActivity{Branch: "sauron/one"}},
+				{scenario: "one", activity: executionservice.EngineActivity{Branch: "sauron/one", Workflows: runs("A")}},
+				{scenario: "two", activity: executionservice.EngineActivity{Workflows: runs("B")}},
 			},
 		},
 		{
@@ -553,17 +553,17 @@ func TestNewInitializerReportsFacts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			cfg := config.Configuration{}
-			catalog := loaded(t, cfg, coreSource{}, factsSource(t, typesOf(t, cfg)))
+			catalog := loaded(t, cfg, coreSource{}, activitySource(t, typesOf(t, cfg)))
 			driver := driverOf(&servicemock.MockBasedRepository{}, &servicemock.MockBasedEngine{}, idleCleaner())
 			var toolkits []toolkitCall
 			dir := in(t.TempDir())
 			if tt.dir != nil {
 				dir = tt.dir(t)
 			}
-			var reports []factsReport
+			var reports []activityReport
 
 			// Act
-			status := runFeature(t.Context(), catalog, cfg, driver, recordToolkits(&toolkits, cleansUp(nil)), dir, recordFacts(&reports), tt.feature)
+			status := runFeature(t.Context(), catalog, cfg, driver, recordToolkits(&toolkits, cleansUp(nil)), dir, recordActivity(&reports), tt.feature)
 
 			// Assert
 			assert.Equal(t, tt.wantStatus, status)
@@ -572,20 +572,20 @@ func TestNewInitializerReportsFacts(t *testing.T) {
 	}
 }
 
-// TestNewInitializerReportsFactsWhileAStepRuns pins that a run found by a step that then waits
+// TestNewInitializerReportsActivityWhileAStepRuns pins that a run found by a step that then waits
 // on it is reported before that step ends: the step passes only once the report came.
-func TestNewInitializerReportsFactsWhileAStepRuns(t *testing.T) {
+func TestNewInitializerReportsActivityWhileAStepRuns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange
 		cfg := config.Configuration{}
 		reported := make(chan struct{})
 		var (
 			once    sync.Once
-			reports []factsReport
+			reports []activityReport
 		)
-		record := recordFacts(&reports)
-		report := func(p *godog.Scenario, facts executionservice.ScenarioFacts) {
-			record(p, facts)
+		record := recordActivity(&reports)
+		report := func(p *godog.Scenario, activity executionservice.EngineActivity) {
+			record(p, activity)
 			once.Do(func() { close(reported) })
 		}
 		awaits := func(s Scope) runtime.Invoker {
@@ -602,7 +602,7 @@ func TestNewInitializerReportsFactsWhileAStepRuns(t *testing.T) {
 			})
 		}
 		types := typesOf(t, cfg)
-		catalog := loaded(t, cfg, coreSource{}, sourceOf(t, declared(t, types, "facts", awaits, `the run "{string}" is found and awaited`), nil))
+		catalog := loaded(t, cfg, coreSource{}, sourceOf(t, declared(t, types, "activity", awaits, `the run "{string}" is found and awaited`), nil))
 		driver := driverOf(&servicemock.MockBasedRepository{}, &servicemock.MockBasedEngine{}, idleCleaner())
 		var toolkits []toolkitCall
 
@@ -612,7 +612,7 @@ func TestNewInitializerReportsFactsWhileAStepRuns(t *testing.T) {
 
 		// Assert
 		assert.Equal(t, 0, status)
-		assert.Equal(t, []factsReport{{scenario: "s", facts: executionservice.ScenarioFacts{Workflows: runs("A")}}}, reports)
+		assert.Equal(t, []activityReport{{scenario: "s", activity: executionservice.EngineActivity{Workflows: runs("A")}}}, reports)
 	})
 }
 
@@ -648,18 +648,18 @@ func runScenario(t *testing.T, dir executionservice.FeatureDir, driver builtin.D
 	t.Helper()
 	var toolkits []toolkitCall
 	cfg := config.Configuration{}
-	return runFeature(t.Context(), loaded(t, cfg, coreSource{}), cfg, driver, recordToolkits(&toolkits, cleansUp(nil)), dir, ignoreFacts, feature)
+	return runFeature(t.Context(), loaded(t, cfg, coreSource{}), cfg, driver, recordToolkits(&toolkits, cleansUp(nil)), dir, ignoreActivity, feature)
 }
 
-// ignoreFacts is the reporter of a test that does not look at the facts.
-func ignoreFacts(*godog.Scenario, executionservice.ScenarioFacts) {}
+// ignoreActivity is the reporter of a test that does not look at the activity.
+func ignoreActivity(*godog.Scenario, executionservice.EngineActivity) {}
 
 // featurePath is the uri runFeature gives its feature file.
 const featurePath = "a.feature"
 
 func runFeature(
 	ctx context.Context, catalog *catalog, cfg config.Configuration, driver builtin.Driver, tools builtin.ToolkitFactory,
-	dir executionservice.FeatureDir, report executionservice.FactsReporter, contents string,
+	dir executionservice.FeatureDir, report executionservice.ActivityReporter, contents string,
 ) int {
 	drivers := func(service.CIState) builtin.Driver { return driver }
 	suite := godog.TestSuite{

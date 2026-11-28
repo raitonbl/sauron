@@ -6,12 +6,15 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/alitto/pond/v2"
 	"go.opentelemetry.io/otel/trace"
+	"go.uber.org/fx"
 	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/service/execution/report"
 )
 
 type executionService struct {
@@ -21,22 +24,27 @@ type executionService struct {
 	build     config.BuildInfo
 	cfg       config.Configuration
 	mask      *config.SecretMask
-	router    telemetryFileRouter
+	router    report.TelemetryFiles
+	// root is the pool every execution's scenarios draw their slots from.
+	root pond.Pool
 }
 
-func newExecutionService(
-	parser service.FeatureParser,
-	discovery service.DiscoveryService,
-	logger *zap.Logger,
-	tracer trace.Tracer,
-	initializer service.ScenarioInitializer,
-	build config.BuildInfo,
-	cfg config.Configuration,
-	mask *config.SecretMask,
-	router *telemetry.TraceFileRouter,
-) service.ExecutionService {
+func newExecutionService(in struct {
+	fx.In
+	Parser      service.FeatureParser
+	Discovery   service.DiscoveryService
+	Logger      *zap.Logger
+	Tracer      trace.Tracer
+	Initializer service.ScenarioInitializer
+	Build       config.BuildInfo
+	Cfg         config.Configuration
+	Mask        *config.SecretMask
+	Router      *telemetry.TraceFileRouter
+	Root        pond.Pool `name:"root"`
+}) service.ExecutionService {
 	return &executionService{
-		parser: parser, discovery: discovery, runner: newSuiteRunner(logger, tracer, initializer), build: build, cfg: cfg, mask: mask, router: router,
+		parser: in.Parser, discovery: in.Discovery, runner: newSuiteRunner(in.Logger, in.Tracer, in.Initializer),
+		build: in.Build, cfg: in.Cfg, mask: in.Mask, router: in.Router, root: in.Root,
 	}
 }
 
@@ -45,7 +53,7 @@ func (s *executionService) Run(ctx context.Context, plan service.ExecutionPlan) 
 	if err != nil {
 		return nil, err
 	}
-	r, err := newRun(suites, plan, s.runner, s.build, s.cfg, s.mask, s.router)
+	r, err := newRun(suites, plan, s.runner, s.build, s.cfg, s.mask, s.router, s.root)
 	if err != nil {
 		return nil, err
 	}

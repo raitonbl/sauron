@@ -23,19 +23,26 @@ import (
 var errBoom = errors.New("boom")
 
 // baseGraph is what the application gives every use case: cfg and its mask, a silent logger, a no-op
-// tracer provider and its tracer, no relay, an HTTP client and a pool. extra adds what one use case needs on top.
+// tracer provider and its tracer, no relay, an HTTP client, a pool and a root pool. extra adds what one use case needs on top.
 func baseGraph(cfg config.Configuration, extra ...fx.Option) fx.Option {
 	return fx.Options(
 		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
 		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider().Tracer(""), fx.As(new(trace.Tracer)))),
 		fx.Supply(cfg, config.NewSecretMask(cfg), zap.NewNop(), &http.Client{}),
-		fx.Provide(func() telemetry.Relay { return nil }, func(lc fx.Lifecycle) pond.Pool {
-			p := pond.NewPool(2)
-			lc.Append(fx.StopHook(p.StopAndWait))
-			return p
-		}),
+		fx.Provide(func() telemetry.Relay { return nil }),
+		pools(),
 		fx.Options(extra...),
 	)
+}
+
+// pools provides the graph's pool and its root pool, each of two workers.
+func pools() fx.Option {
+	newPool := func(lc fx.Lifecycle) pond.Pool {
+		p := pond.NewPool(2)
+		lc.Append(fx.StopHook(p.StopAndWait))
+		return p
+	}
+	return fx.Provide(newPool, fx.Annotate(newPool, fx.ResultTags(`name:"root"`)))
 }
 
 // writeFiles writes files, by slash-separated path, under a new temporary directory and

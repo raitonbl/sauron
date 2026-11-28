@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alitto/pond/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -21,6 +20,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 	"github.com/raitonbl/sauron/cli/internal/integration"
+	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 )
@@ -243,6 +243,39 @@ func TestNewValidateFxOptionsStartsThePlugins(t *testing.T) {
 	}
 }
 
+// TestNewValidateFxOptionsDescribesThePlugins checks the graph describes the started test
+// plugin by its alias and reported metadata, with its settings in effect and no sensitive value.
+func TestNewValidateFxOptionsDescribesThePlugins(t *testing.T) {
+	// Arrange
+	self, err := os.Executable()
+	require.NoError(t, err)
+	cfg := config.Configuration{
+		EnvPrefix:         "SAURON",
+		Plugins:           map[string]config.Plugin{"p": {File: self, Settings: map[string]any{"auth": map[string]any{"url": "https://vault.local"}, "retries": "3"}}},
+		PluginEnvironment: map[string]string{"SAURON_PLUGIN_P_AUTH_TOKEN": "s3cret-token"},
+		Types:             map[string]config.Type{"environment": {Type: config.TypeString}},
+	}
+	var descriptors plugin.Descriptors
+	app := fxtest.New(t, baseGraph(cfg, withDiscovery(&servicemock.MockBasedDiscoveryService{})), NewValidateFxOptions(), validateServices(), fx.Populate(&descriptors))
+	require.NoError(t, app.Start(t.Context()))
+
+	// Act
+	got := descriptors()
+	stopErr := app.Stop(t.Context())
+
+	// Assert
+	require.NoError(t, stopErr)
+	assert.Equal(t, []plugin.Descriptor{{
+		Alias: "p", Name: deployerName, Description: deployerDescription, Version: deployerVersion,
+		Settings: []plugin.Setting{
+			{Key: "auth.token", Sensitive: true},
+			{Key: "auth.url", Value: "https://vault.local"},
+			{Key: "retries", Value: float64(3)},
+		},
+	}}, got)
+	assert.NotContains(t, fmt.Sprintf("%#v", got), "s3cret-token")
+}
+
 // TestNewValidateFxOptionsChecksCustomValues runs validate end to end with the plugin started:
 // a literal value its custom type refuses is reported, a dynamic value is not checked.
 func TestNewValidateFxOptionsChecksCustomValues(t *testing.T) {
@@ -419,11 +452,7 @@ func TestNewVocabularyFxOptionsBuildsNoExporter(t *testing.T) {
 			}
 			app := fx.New(
 				fx.Supply(build, config.Configuration{Log: config.Log{Level: "error"}}, new(config.SecretMask), &http.Client{}),
-				fx.Provide(func(lc fx.Lifecycle) pond.Pool {
-					p := pond.NewPool(2)
-					lc.Append(fx.StopHook(p.StopAndWait))
-					return p
-				}),
+				pools(),
 				telemetry.NewFxOptions(),
 				NewVocabularyFxOptions(),
 				fx.Populate(&graph),
@@ -461,11 +490,7 @@ func TestNewValidateFxOptionsBuildsNoExporter(t *testing.T) {
 			}
 			app := fx.New(
 				fx.Supply(build, config.Configuration{Log: config.Log{Level: "error"}}, new(config.SecretMask), &http.Client{}),
-				fx.Provide(func(lc fx.Lifecycle) pond.Pool {
-					p := pond.NewPool(2)
-					lc.Append(fx.StopHook(p.StopAndWait))
-					return p
-				}),
+				pools(),
 				telemetry.NewFxOptions(),
 				withDiscovery(&servicemock.MockBasedDiscoveryService{}),
 				NewValidateFxOptions(),

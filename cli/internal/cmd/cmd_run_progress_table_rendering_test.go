@@ -299,7 +299,6 @@ func TestAppendingTableRenderer(t *testing.T) {
 		evStepStarted(health, 0, 0),
 		evStarted(deploy, s),
 		evStepStarted(deploy, 0, s),
-		evWaiting(publish, 2*s),
 		evStarted(rollback, 3*s),
 		evStepStarted(rollback, 0, 3*s),
 		evStepFinished(rollback, 0, service.StepStatusSkipped, nil, 3*s),
@@ -318,7 +317,7 @@ func TestAppendingTableRenderer(t *testing.T) {
 		evStepStarted(deploy, 2, 29*s),
 		evStepFinished(deploy, 2, service.StepStatusSkipped, nil, 29*s),
 		evFinished(service.ScenarioResult{Scenario: deploy.Scenario, Outcome: service.OutcomeFailed, Step: 2, StepStatus: service.StepStatusFailed, Duration: 28 * s, Err: errPipeline}, 29*s),
-		service.RunFinished{At: epochPlus(30 * s)},
+		service.RunFinishedEvent{At: epochPlus(30 * s)},
 	}
 	tests := []struct {
 		name     string
@@ -495,7 +494,7 @@ func TestLiveTableRenderer(t *testing.T) {
 	ms := time.Millisecond
 	running := []service.Event{
 		evRunStarted(health, release, publish, notify, cache),
-		evStarted(health, 500*ms), evStarted(release, 500*ms), evStarted(publish, 500*ms), evWaiting(notify, 500*ms),
+		evStarted(health, 500*ms), evStarted(release, 500*ms), evStarted(publish, 500*ms),
 	}
 	runningOnly := []service.Event{
 		evRunStarted(health, release, publish),
@@ -508,7 +507,6 @@ func TestLiveTableRenderer(t *testing.T) {
 		evStepStarted(health, 0, 500*ms),
 		evStarted(deploy, 500*ms),
 		evStepStarted(deploy, 0, 500*ms),
-		evWaiting(publish, 1500*ms),
 		evStarted(rollback, 2500*ms),
 		evStepStarted(rollback, 0, 2500*ms),
 		evStepFinished(rollback, 0, service.StepStatusPassed, nil, 4500*ms),
@@ -526,7 +524,7 @@ func TestLiveTableRenderer(t *testing.T) {
 	}
 	// Each golden is the frame of the last event alone. A frame erases the region drawn before
 	// it, writes the rows that finished since to the scrollback, then draws the region: the
-	// header, the rows still to finish, running and waiting ones before pending ones, and the
+	// header, the rows still to finish, running ones before pending ones, and the
 	// footer. The region keeps one line of the terminal free. When it is short, pending rows give
 	// way, then running rows, then the header, and a line counts the hidden rows; the footer and,
 	// while a row is hidden, that line never give way. When the terminal is narrow, NAME gives up
@@ -721,28 +719,25 @@ func play(r progressTableRenderer, table *progressTable, start time.Time, events
 func inBubble(e service.Event, start time.Time) (service.Event, time.Time) {
 	move := func(at time.Time) time.Time { return start.Add(at.Sub(epoch)) }
 	switch e := e.(type) {
-	case service.RunStarted:
+	case service.RunStartedEvent:
 		e.At = move(e.At)
 		return e, e.At
-	case service.ScenarioWaiting:
+	case service.ScenarioStartedEvent:
 		e.At = move(e.At)
 		return e, e.At
-	case service.ScenarioStarted:
+	case service.StepStartedEvent:
 		e.At = move(e.At)
 		return e, e.At
-	case service.StepStarted:
+	case service.StepFinishedEvent:
 		e.At = move(e.At)
 		return e, e.At
-	case service.StepFinished:
+	case service.ScenarioFinishedEvent:
 		e.At = move(e.At)
 		return e, e.At
-	case service.ScenarioFinished:
+	case service.RunDrainingEvent:
 		e.At = move(e.At)
 		return e, e.At
-	case service.RunDraining:
-		e.At = move(e.At)
-		return e, e.At
-	case service.RunFinished:
+	case service.RunFinishedEvent:
 		e.At = move(e.At)
 		return e, e.At
 	}

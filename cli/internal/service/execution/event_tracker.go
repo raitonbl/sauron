@@ -27,7 +27,7 @@ var (
 type scenarioEventTracker struct {
 	monitor service.Monitor
 	sources scenarioSources
-	// finished counts the ScenarioFinished of the scenarios godog ran.
+	// finished counts the ScenarioFinishedEvent of the scenarios godog ran.
 	finished atomic.Int64
 	// run is the suite's ctx: once it is done, the run is being cancelled.
 	run context.Context
@@ -47,11 +47,11 @@ type scenarioProgress struct {
 
 type scenarioProgressKey struct{}
 
-// withFinishedEventDecorator sends ScenarioFinished after the cleanup, for a skipped scenario
+// withFinishedEventDecorator sends ScenarioFinishedEvent after the cleanup, for a skipped scenario
 // too. godog runs the After hooks with the failing step, before the hooks of the steps it
 // skips after it, so the event waits for the last step's hooks.
 func (t *scenarioEventTracker) withFinishedEventDecorator(next service.ScenarioInitializer) service.ScenarioInitializer {
-	return func(dir service.FeatureDir, report service.FactsReporter, sc *godog.ScenarioContext) {
+	return func(dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
 		progress := &scenarioProgress{}
 		var (
 			pickle        *godog.Scenario
@@ -96,14 +96,14 @@ func (t *scenarioEventTracker) finish(result service.ScenarioResult, progress *s
 		result.Duration = at.Sub(progress.started)
 	}
 	result.Step, result.StepStatus = progress.step, progress.stepStatus
-	t.monitor.Notify(service.ScenarioFinished{Result: result, At: at})
+	t.monitor.Notify(service.ScenarioFinishedEvent{Result: result, At: at})
 	t.finished.Add(1)
 }
 
 // withStartAndStepEventsDecorator runs inside withFinishedEventDecorator, which gives it the
 // scenario's progress.
 func (t *scenarioEventTracker) withStartAndStepEventsDecorator(next service.ScenarioInitializer) service.ScenarioInitializer {
-	return func(dir service.FeatureDir, report service.FactsReporter, sc *godog.ScenarioContext) {
+	return func(dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
 		var (
 			scenario service.Scenario
 			progress *scenarioProgress
@@ -113,11 +113,11 @@ func (t *scenarioEventTracker) withStartAndStepEventsDecorator(next service.Scen
 			scenario = t.sources.scenario(p)
 			progress, _ = ctx.Value(scenarioProgressKey{}).(*scenarioProgress)
 			progress.started = time.Now()
-			t.monitor.Notify(service.ScenarioStarted{Scenario: scenario, TraceID: traceIDOf(ctx), At: progress.started})
+			t.monitor.Notify(service.ScenarioStartedEvent{Scenario: scenario, TraceID: traceIDOf(ctx), At: progress.started})
 			return ctx, nil
 		})
 		sc.StepContext().Before(func(ctx context.Context, st *godog.Step) (context.Context, error) {
-			t.monitor.Notify(service.StepStarted{Scenario: scenario, Index: indexOf(st), SpanID: spanIDOf(ctx), At: time.Now()})
+			t.monitor.Notify(service.StepStartedEvent{Scenario: scenario, Index: indexOf(st), SpanID: spanIDOf(ctx), At: time.Now()})
 			return ctx, nil
 		})
 		next(dir, report, sc)
@@ -129,16 +129,16 @@ func (t *scenarioEventTracker) withStartAndStepEventsDecorator(next service.Scen
 				progress.step, progress.stepStatus = index+1, stepStatus
 				progress.cancelled = cancelling && stepStatus != service.StepStatusPassed
 			}
-			t.monitor.Notify(service.StepFinished{Scenario: scenario, Index: index, Status: stepStatus, Err: err, At: time.Now()})
+			t.monitor.Notify(service.StepFinishedEvent{Scenario: scenario, Index: index, Status: stepStatus, Err: err, At: time.Now()})
 			return ctx, nil
 		})
 	}
 }
 
-// reportFacts is the reporter the initializer is handed. The integration's step hooks run inside
+// reportActivity is the reporter the initializer is handed. The integration's step hooks run inside
 // withStartAndStepEventsDecorator's, so the event comes between the step's start and its end.
-func (t *scenarioEventTracker) reportFacts(p *godog.Scenario, facts service.ScenarioFacts) {
-	t.monitor.Notify(service.ScenarioFactsChanged{Scenario: t.sources.scenario(p), Facts: facts, At: time.Now()})
+func (t *scenarioEventTracker) reportActivity(p *godog.Scenario, activity service.EngineActivity) {
+	t.monitor.Notify(service.ScenarioEngineActivityChangedEvent{Scenario: t.sources.scenario(p), Activity: activity, At: time.Now()})
 }
 
 // godogSetupFailed starts the error godog hands the first step, which then never runs, when a
@@ -182,16 +182,19 @@ func (t *scenarioEventTracker) cancelledAtCleanup(progress *scenarioProgress) bo
 }
 
 // trackStepless finishes a scenario without steps, which godog fails before any hook runs.
-func (t *scenarioEventTracker) trackStepless(s service.Scenario) {
-	t.monitor.Notify(service.ScenarioFinished{
-		Result: service.ScenarioResult{
-			Scenario: s,
-			Outcome:  service.OutcomeErrored,
-			Reason:   service.OutcomeReasonNoSteps,
-			Err:      fmt.Errorf("%w: %q", errNoSteps, s.Name),
-		},
-		At: time.Now(),
-	})
+// Once the run's admission has ended, it is skipped with the cause, like the scenarios that
+// have steps.
+func (t *scenarioEventTracker) trackStepless(s service.Scenario, admission context.Context) {
+	result := service.ScenarioResult{
+		Outcome: service.OutcomeErrored,
+		Reason:  service.OutcomeReasonNoSteps,
+		Err:     fmt.Errorf("%w: %q", errNoSteps, s.Name),
+	}
+	if admission.Err() != nil {
+		result = classifyOutcome(skipped(context.Cause(admission)), "", false, false)
+	}
+	result.Scenario = s
+	t.monitor.Notify(service.ScenarioFinishedEvent{Result: result, At: time.Now()})
 }
 
 // traceIDOf is the id of the trace ctx's span is in, "" when it has none.

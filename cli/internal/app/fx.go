@@ -16,7 +16,7 @@ import (
 func newFxOptions(build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, opts ...fx.Option) fx.Option {
 	return fx.Options(
 		fx.Supply(build, cfg, mask),
-		fx.Provide(newHTTPClient, newPool),
+		fx.Provide(newHTTPClient, newPool, fx.Annotate(newRootPool, fx.ResultTags(`name:"root"`))),
 		telemetry.NewFxOptions(),
 		fx.Options(opts...),
 	)

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alitto/pond/v2"
 	messages "github.com/cucumber/messages/go/v34"
 
 	"github.com/raitonbl/sauron/cli/internal/service"
@@ -24,9 +25,10 @@ type suite struct {
 	// suite's pickles; Tags makes godog keep the same ones.
 	Features []service.Feature
 	Tags     string
-	// Concurrency is godog's, fixed when the suite is built, and the number of the run's
-	// permits the suite holds while it runs.
+	// Concurrency is godog's: how many of the suite's scenarios may wait for a slot at once.
 	Concurrency int
+	// Slots is the run's subpool: a scenario runs only while it holds one of its workers.
+	Slots pond.Pool
 	// Admission ends when the run admits no further scenario: on a drain, or with the run's
 	// ctx. The steps and the cleanup run on the run's ctx, which a drain does not end.
 	Admission context.Context

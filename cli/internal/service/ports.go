@@ -33,12 +33,12 @@ type DiscoveryService interface {
 // each scenario's folder is made inside it.
 type FeatureDir func(uri string) (string, error)
 
-// FactsReporter is told a scenario's engine facts while or after a step changed them, all that
-// is known so far each time, from a goroutine other than the step's while it runs. p is the
+// ActivityReporter is told a scenario's engine activity while or after a step changed it, all
+// that is known so far each time, from a goroutine other than the step's while it runs. p is the
 // scenario godog handed the Before hooks. It returns nothing, so a report never fails the
 // scenario.
-type FactsReporter func(p *godog.Scenario, facts ScenarioFacts)
+type ActivityReporter func(p *godog.Scenario, activity EngineActivity)
 
-// ScenarioInitializer binds a scenario's steps and reports its facts to report; the integration
+// ScenarioInitializer binds a scenario's steps and reports its activity to report; the integration
 // root implements it.
-type ScenarioInitializer func(dir FeatureDir, report FactsReporter, sc *godog.ScenarioContext)
+type ScenarioInitializer func(dir FeatureDir, report ActivityReporter, sc *godog.ScenarioContext)

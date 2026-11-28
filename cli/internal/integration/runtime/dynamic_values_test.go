@@ -13,7 +13,7 @@ import (
 func TestResolver(t *testing.T) {
 	rc := RunContext{
 		Parameters:    map[string]string{"version": "1.2.3"},
-		Configuration: map[string]any{"execution": map[string]any{"concurrency": 2}},
+		Configuration: map[string]any{"execution": map[string]any{"scenario_timeout": "30m0s"}},
 		Repository:    Repository{Kind: "gitlab", URL: "https://gitlab.local"},
 		Engine:        Engine{Name: "gitlab-ci", Kind: "gitlab"},
 	}
@@ -25,7 +25,7 @@ func TestResolver(t *testing.T) {
 	}{
 		{name: "no dynamic value", text: "plain {text}", want: "plain {text}"},
 		{name: "a parameter", text: "v{{ .Parameters.version }}", want: "v1.2.3"},
-		{name: "the configuration and its alias", text: "{{ .Configuration.execution.concurrency }}/{{ .Config.execution.concurrency }}", want: "2/2"},
+		{name: "the configuration and its alias", text: "{{ .Configuration.execution.scenario_timeout }}/{{ .Config.execution.scenario_timeout }}", want: "30m0s/30m0s"},
 		{name: "the repository", text: "{{ .Repository.Kind }} {{ .Repository.URL }}", want: "gitlab https://gitlab.local"},
 		{name: "the engine", text: "{{ .Engine.Name }}", want: "gitlab-ci"},
 		{name: "the commit", text: "{{ .Git.Commit.ShortSHA | upper }}", want: "0123ABCD"},

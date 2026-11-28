@@ -60,7 +60,7 @@ func TestWithSerializedDeliveryDecorator(t *testing.T) {
 				for i := range tt.senders {
 					wg.Go(func() {
 						defer func() { _ = recover() }()
-						monitor.Notify(service.StepStarted{Index: i})
+						monitor.Notify(service.StepStartedEvent{Index: i})
 					})
 				}
 				wg.Wait()
@@ -75,10 +75,10 @@ func TestWithSerializedDeliveryDecorator(t *testing.T) {
 
 func TestBroadcastMonitor(t *testing.T) {
 	events := []service.Event{
-		service.RunStarted{RunID: "r"},
-		service.ScenarioStarted{TraceID: "t"},
-		service.StepStarted{Index: 1},
-		service.RunFinished{Err: errBoom},
+		service.RunStartedEvent{RunID: "r"},
+		service.ScenarioStartedEvent{TraceID: "t"},
+		service.StepStartedEvent{Index: 1},
+		service.RunFinishedEvent{Err: errBoom},
 	}
 	first, gotFirst := recordEvents()
 	second, gotSecond := recordEvents()
@@ -123,15 +123,15 @@ func TestBroadcastMonitor(t *testing.T) {
 // withoutErr splits an event into the event without its error, and that error.
 func withoutErr(e service.Event) (service.Event, error) {
 	switch e := e.(type) {
-	case service.StepFinished:
+	case service.StepFinishedEvent:
 		err := e.Err
 		e.Err = nil
 		return e, err
-	case service.ScenarioFinished:
+	case service.ScenarioFinishedEvent:
 		err := e.Result.Err
 		e.Result.Err = nil
 		return e, err
-	case service.RunFinished:
+	case service.RunFinishedEvent:
 		err := e.Err
 		e.Err = nil
 		return e, err
@@ -152,51 +152,51 @@ func TestWithSecretMaskingDecorator(t *testing.T) {
 	}{
 		{
 			name:    "a step's error",
-			event:   service.StepFinished{Scenario: scenario, Index: 2, Status: service.StepStatusFailed, Err: leaked},
+			event:   service.StepFinishedEvent{Scenario: scenario, Index: 2, Status: service.StepStatusFailed, Err: leaked},
 			wantErr: errBoom,
 			wantMsg: "gitlab: token *** refused, again ***: boom",
 		},
 		{
 			name:    "a scenario's error",
-			event:   service.ScenarioFinished{Result: service.ScenarioResult{Scenario: scenario, Outcome: service.OutcomeFailed, Step: 3, Err: leaked}},
+			event:   service.ScenarioFinishedEvent{Result: service.ScenarioResult{Scenario: scenario, Outcome: service.OutcomeFailed, Step: 3, Err: leaked}},
 			wantErr: errBoom,
 			wantMsg: "gitlab: token *** refused, again ***: boom",
 		},
 		{
 			name:    "the run's error",
-			event:   service.RunFinished{Err: leaked},
+			event:   service.RunFinishedEvent{Err: leaked},
 			wantErr: errBoom,
 			wantMsg: "gitlab: token *** refused, again ***: boom",
 		},
 		{
 			name:    "an error without a secret is kept as it is",
-			event:   service.RunFinished{Err: fmt.Errorf("gitlab: refused: %w", errBoom)},
+			event:   service.RunFinishedEvent{Err: fmt.Errorf("gitlab: refused: %w", errBoom)},
 			wantErr: errBoom,
 			wantMsg: "gitlab: refused: boom",
 		},
 		{
 			name:  "no error stays none",
-			event: service.StepFinished{Scenario: scenario, Index: 1, Status: service.StepStatusPassed},
+			event: service.StepFinishedEvent{Scenario: scenario, Index: 1, Status: service.StepStatusPassed},
 		},
 		{
 			name:  "an event without an error passes unchanged",
-			event: service.ScenarioStarted{Scenario: scenario, TraceID: "t"},
+			event: service.ScenarioStartedEvent{Scenario: scenario, TraceID: "t"},
 		},
 		{
 			name:  "the cancel passes unchanged",
-			event: service.RunCancelling{At: time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)},
+			event: service.RunCancellingEvent{At: time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)},
 		},
 		{
 			name: "the run's start passes unchanged",
-			event: service.RunStarted{
+			event: service.RunStartedEvent{
 				RunID: "01JDZ8K3V7Q2M4N6P8R0S2T4V6", Name: "Release check", Path: "/c/smoke",
 				Features:  []service.PlannedFeature{{ID: "01JDZ8K3V7Q2M4N6P8R0S2T4V7", Name: "Smoke", Source: scenario.Source}},
 				Scenarios: []service.PlannedScenario{{Scenario: scenario, FeatureID: "01JDZ8K3V7Q2M4N6P8R0S2T4V7", Lines: []int64{3}, Directory: "a/s"}},
 			},
 		},
 		{
-			name: "the engine's facts pass unchanged",
-			event: service.ScenarioFactsChanged{Scenario: scenario, Facts: service.ScenarioFacts{
+			name: "the engine's activity passes unchanged",
+			event: service.ScenarioEngineActivityChangedEvent{Scenario: scenario, Activity: service.EngineActivity{
 				Branch: "sauron/a", Commit: "9fceb02", MergeRequestID: 42, MergeRequestURL: "https://gitlab.local/group/x/-/merge_requests/42",
 				GitEvent: "merge_request", GitEventAt: time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC),
 				Workflows: []service.WorkflowRun{{ID: "1001", URL: "https://gitlab.local/group/x/-/pipelines/1001"}},
@@ -237,7 +237,7 @@ func TestScenarioResultCollector(t *testing.T) {
 	a := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n  Scenario: three\n    Given c\n")
 	b := newFeature(t, "b.feature", "Feature: b\n  Scenario: four\n    Given d\n")
 	finished := func(f service.Feature, i int, outcome service.Outcome) service.Event {
-		return service.ScenarioFinished{Result: service.ScenarioResult{Scenario: service.Scenario{Source: f.Source, Pickle: f.Pickles[i]}, Outcome: outcome}}
+		return service.ScenarioFinishedEvent{Result: service.ScenarioResult{Scenario: service.Scenario{Source: f.Source, Pickle: f.Pickles[i]}, Outcome: outcome}}
 	}
 	tests := []struct {
 		name     string
@@ -260,15 +260,14 @@ func TestScenarioResultCollector(t *testing.T) {
 			},
 		},
 		{
-			name:     "only ScenarioFinished counts",
+			name:     "only ScenarioFinishedEvent counts",
 			features: []service.Feature{a},
 			events: []service.Event{
-				service.RunStarted{Scenarios: []service.PlannedScenario{{Scenario: service.Scenario{Source: a.Source, Pickle: a.Pickles[0]}}}},
-				service.ScenarioWaiting{Scenario: service.Scenario{Source: a.Source, Pickle: a.Pickles[0]}},
-				service.ScenarioStarted{Scenario: service.Scenario{Source: a.Source, Pickle: a.Pickles[0]}},
-				service.StepFinished{Scenario: service.Scenario{Source: a.Source, Pickle: a.Pickles[0]}, Status: service.StepStatusPassed},
+				service.RunStartedEvent{Scenarios: []service.PlannedScenario{{Scenario: service.Scenario{Source: a.Source, Pickle: a.Pickles[0]}}}},
+				service.ScenarioStartedEvent{Scenario: service.Scenario{Source: a.Source, Pickle: a.Pickles[0]}},
+				service.StepFinishedEvent{Scenario: service.Scenario{Source: a.Source, Pickle: a.Pickles[0]}, Status: service.StepStatusPassed},
 				finished(a, 0, service.OutcomePassed),
-				service.RunFinished{},
+				service.RunFinishedEvent{},
 			},
 			want: []wantFeature{
 				{source: service.Source{Path: "a.feature"}, scenarios: []string{"one"}, outcomes: []service.Outcome{service.OutcomePassed}},
@@ -326,7 +325,7 @@ func TestScenarioResultCollectorPlannedIDs(t *testing.T) {
 			collector := newScenarioResultCollector([]service.PlannedScenario{{Scenario: planned}})
 
 			// Act
-			collector.Notify(service.ScenarioFinished{Result: service.ScenarioResult{Scenario: tt.finished, Outcome: service.OutcomePassed}})
+			collector.Notify(service.ScenarioFinishedEvent{Result: service.ScenarioResult{Scenario: tt.finished, Outcome: service.OutcomePassed}})
 
 			// Assert
 			got := collector.result()

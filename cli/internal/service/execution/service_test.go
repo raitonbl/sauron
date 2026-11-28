@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/alitto/pond/v2"
 	"github.com/cucumber/godog"
 	messages "github.com/cucumber/messages/go/v34"
 	"github.com/stretchr/testify/assert"
@@ -21,10 +22,14 @@ import (
 	"github.com/stretchr/testify/require"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
+	"go.uber.org/fx"
 	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/service/execution/report"
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 )
 
@@ -33,6 +38,9 @@ const (
 	broken  = "Feature: x\n  Scenario: y\n    Given a\n    this line is not a step\n"
 )
 
+// testRoot is the size of the root pool of the tests' services: above any run's concurrency.
+const testRoot = 16
+
 // newService is the execution service on runner, with a limit of n scenarios at once.
 func newService(runner suiteRunner, n int) service.ExecutionService {
 	discovery, parser := realDiscovery()
@@ -40,8 +48,11 @@ func newService(runner suiteRunner, n int) service.ExecutionService {
 }
 
 func newServiceOf(parser service.FeatureParser, discovery service.DiscoveryService, runner suiteRunner, n int) service.ExecutionService {
-	cfg := config.Configuration{Execution: config.Execution{Concurrency: n, ScenarioTimeout: 30 * time.Minute}}
-	return &executionService{parser: parser, discovery: discovery, runner: runner, cfg: cfg, mask: config.NewSecretMask(cfg), router: acceptingRouter()}
+	cfg := config.Configuration{Concurrency: n, Execution: config.Execution{ScenarioTimeout: 30 * time.Minute}}
+	return &executionService{
+		parser: parser, discovery: discovery, runner: runner, cfg: cfg, mask: config.NewSecretMask(cfg), router: acceptingFiles(),
+		root: pond.NewPool(testRoot),
+	}
 }
 
 // wantSuite is what a suite runs: by feature file, under the test's folder, its
@@ -74,7 +85,7 @@ func finishEach(outcome service.Outcome) func(mock.Arguments) {
 		s := args.Get(1).(suite)
 		for _, f := range s.Features {
 			for _, p := range f.Pickles {
-				s.Monitor.Notify(service.ScenarioFinished{Result: service.ScenarioResult{Scenario: service.Scenario{Source: f.Source, Pickle: p}, Outcome: outcome}})
+				s.Monitor.Notify(service.ScenarioFinishedEvent{Result: service.ScenarioResult{Scenario: service.Scenario{Source: f.Source, Pickle: p}, Outcome: outcome}})
 			}
 		}
 	}
@@ -131,13 +142,13 @@ func TestExecutionServiceRun(t *testing.T) {
 			wantFeatures: []wantFeature{{source: service.Source{Path: "single/deploy.feature"}, scenarios: []string{"y"}, outcomes: []service.Outcome{service.OutcomePassed}}},
 		},
 		{
-			name: "each group is a suite of its own, at concurrency 1, beside the ungrouped suite, which leaves a permit to each; results by file in the order written",
+			name: "each group is a suite of its own, at concurrency 1, beside the ungrouped suite at the run's; results by file in the order written",
 			plan: service.ExecutionPlan{Path: "groups"},
 			setup: func(exec *MockBasedSuiteRunner, dir string) {
 				exec.On("Run", mock.Anything, suiteFor(dir, wantSuite{
 					scenarios:   map[string][]string{"groups/a.feature": {"two"}},
 					tags:        "~@sauron_group_g&&~@sauron_group_h",
-					concurrency: 2,
+					concurrency: 4,
 				})).Run(finishEach(service.OutcomePassed)).Return(nil).Once()
 				exec.On("Run", mock.Anything, suiteFor(dir, wantSuite{
 					scenarios:   map[string][]string{"groups/a.feature": {"one"}, "groups/b.feature": {"three"}},
@@ -245,9 +256,8 @@ func TestExecutionServiceRunDir(t *testing.T) {
 }
 
 // TestExecutionServiceRunTwice runs two Runs on one service at once, at a limit of 1, each a
-// group whose suite runs until both do: with permits shared between the runs, one run's suite
-// would queue behind the other's, and the two would never overlap. Run with -race, it also
-// guards that the runs share no other state.
+// group whose suite runs until both do: a suite takes no slot, only its scenarios do, so the
+// two overlap. Run with -race, it also guards that the runs share no state but the root.
 func TestExecutionServiceRunTwice(t *testing.T) {
 	// Arrange
 	group := "@sauron_group_g\n" + minimal
@@ -305,43 +315,38 @@ func TestExecutionServiceRunTwice(t *testing.T) {
 }
 
 // TestExecutionServiceRunsSuitesAtOnce runs, in a bubble, the ungrouped suite and the group
-// "g", each taking 10s: at once when their permits fit in the limit, else the group first.
+// "g", each taking 10s: whatever the limit, both start with the run, since only a scenario
+// waits for a slot.
 func TestExecutionServiceRunsSuitesAtOnce(t *testing.T) {
-	tests := []struct {
-		name         string
-		limit        int
-		wantCalledAt map[string]time.Duration
-	}{
-		{
-			name:         "both permits fit: the suites run at once",
-			limit:        2,
-			wantCalledAt: map[string]time.Duration{"g": 0, ungrouped: 0},
-		},
-		{
-			name:         "at a limit of 1 the group runs first, then the ungrouped suite",
-			limit:        1,
-			wantCalledAt: map[string]time.Duration{"g": 0, ungrouped: 10 * time.Second},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for _, limit := range []int{1, 2} {
+		t.Run(fmt.Sprintf("at a limit of %d", limit), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Arrange
-				dir := writeFiles(t, admissionFiles(ungrouped, "g"))
-				clock := newSuiteClock(tt.limit)
+				dir := writeFiles(t, map[string]string{
+					"smoke/u.feature": minimal,
+					"smoke/g.feature": "@sauron_group_g\n" + minimal,
+				})
+				start := time.Now()
+				var (
+					mu       sync.Mutex
+					calledAt = map[string]time.Duration{}
+				)
 				exec := &MockBasedSuiteRunner{}
-				for _, name := range []string{ungrouped, "g"} {
-					exec.On("Run", mock.Anything, namedSuite(name)).Run(clock.run(name, 10*time.Second, nil)).Return(nil).Once()
-				}
+				exec.On("Run", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+					mu.Lock()
+					calledAt[args.Get(1).(suite).Tags] = time.Since(start)
+					mu.Unlock()
+					time.Sleep(10 * time.Second)
+				}).Return(nil).Twice()
 
 				// Act
-				got, err := newService(exec, tt.limit).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "smoke")})
+				got, err := newService(exec, limit).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "smoke")})
 
 				// Assert
 				require.NoError(t, err)
 				require.Len(t, got.Planned, 2)
 				exec.AssertExpectations(t)
-				assert.Equal(t, tt.wantCalledAt, clock.calledAt)
+				assert.Equal(t, map[string]time.Duration{"@sauron_group_g": 0, "~@sauron_group_g": 0}, calledAt)
 			})
 		})
 	}
@@ -358,7 +363,7 @@ func TestExecutionServiceRunsGodogInParallel(t *testing.T) {
 		mu   sync.Mutex
 		dirs = map[string]map[string]bool{}
 	)
-	initializer := func(dir service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
+	initializer := func(dir service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 			got, err := dir(p.Uri)
 			if !assert.NoError(t, err) { // not require: a hook runs on godog's goroutines, where FailNow must not
@@ -386,7 +391,7 @@ func TestExecutionServiceRunsGodogInParallel(t *testing.T) {
 	for path, folders := range dirs {
 		require.Len(t, folders, 1, "the scenarios of %s share its folder", path)
 		for dir := range folders {
-			assert.True(t, strings.HasPrefix(filepath.Base(dir), featureName(path)+"-"), "%s is named after %s", dir, path)
+			assert.True(t, strings.HasPrefix(filepath.Base(dir), report.FeatureName(path)+"-"), "%s is named after %s", dir, path)
 			assert.True(t, strings.HasPrefix(filepath.Base(filepath.Dir(dir)), "sauron-"), "%s is in the run's folder", dir)
 			assert.NoDirExists(t, filepath.Dir(dir), "the run's folder is removed after it")
 		}
@@ -401,23 +406,40 @@ func TestExecutionServiceRunsGodogInParallel(t *testing.T) {
 	}
 }
 
+// executionServiceIn is what the graph gives newExecutionService.
+type executionServiceIn = struct {
+	fx.In
+	Parser      service.FeatureParser
+	Discovery   service.DiscoveryService
+	Logger      *zap.Logger
+	Tracer      trace.Tracer
+	Initializer service.ScenarioInitializer
+	Build       config.BuildInfo
+	Cfg         config.Configuration
+	Mask        *config.SecretMask
+	Router      *telemetry.TraceFileRouter
+	Root        pond.Pool `name:"root"`
+}
+
 // TestExecutionServiceRunTraces builds the service as the graph does: a scenario's trace is
-// recorded on the tracer the service was given, and ScenarioStarted carries its id.
+// recorded on the tracer the service was given, and ScenarioStartedEvent carries its id.
 func TestExecutionServiceRunTraces(t *testing.T) {
 	// Arrange
 	collections := writeFiles(t, map[string]string{"smoke/a.feature": minimal})
 	recorder := tracetest.NewSpanRecorder()
 	tracer := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)).Tracer("test")
-	initializer := func(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
+	initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 		sc.Step(`^a$`, func() error { return nil })
 	}
-	cfg := config.Configuration{Execution: config.Execution{Concurrency: 1, ScenarioTimeout: 30 * time.Minute}}
+	cfg := config.Configuration{Concurrency: 1, Execution: config.Execution{ScenarioTimeout: 30 * time.Minute}}
 	monitor, events := recordEvents()
 	discovery, parser := realDiscovery()
 
 	// Act
-	_, err := newExecutionService(parser, discovery, zap.NewNop(), tracer, initializer, config.BuildInfo{}, cfg, config.NewSecretMask(cfg), nil).
-		Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(collections, "smoke"), Monitor: monitor})
+	_, err := newExecutionService(executionServiceIn{
+		Parser: parser, Discovery: discovery, Logger: zap.NewNop(), Tracer: tracer, Initializer: initializer,
+		Cfg: cfg, Mask: config.NewSecretMask(cfg), Root: pond.NewPool(1),
+	}).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(collections, "smoke"), Monitor: monitor})
 
 	// Assert
 	require.NoError(t, err)
@@ -441,9 +463,9 @@ type probe struct {
 	sleep  func(file, scenario string, line int64) time.Duration
 }
 
-func (p *probe) initialize(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
+func (p *probe) initialize(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 	sc.Before(func(ctx context.Context, s *godog.Scenario) (context.Context, error) {
-		file := featureName(s.Uri)
+		file := report.FeatureName(s.Uri)
 		p.mu.Lock()
 		p.during(file, s.Name, true)
 		p.mu.Unlock()
@@ -473,10 +495,10 @@ func namesOf(results []service.ScenarioResult) [][]string {
 	return names
 }
 
-// TestExecutionServiceRunsScenariosInPermits runs in a bubble and counts the scenarios
+// TestExecutionServiceRunsScenariosInSlots runs in a bubble and counts the scenarios
 // running at once. Its per-run pool is not stopped: pond stops a pool through its default
 // pool, which is outside the bubble; its idle workers exit on their own.
-func TestExecutionServiceRunsScenariosInPermits(t *testing.T) {
+func TestExecutionServiceRunsScenariosInSlots(t *testing.T) {
 	three := "Feature: x\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n  Scenario: three\n    Given c\n"
 	tests := []struct {
 		name      string
@@ -524,7 +546,7 @@ func TestExecutionServiceRunsScenariosInPermits(t *testing.T) {
 			wantNames: [][]string{{"one", "two", "three"}, {"one", "two", "three"}, {"one", "two", "three"}, {"one", "two", "three"}},
 		},
 		{
-			name:  "more groups than permits: the ungrouped suite keeps one, and never more than the limit",
+			name:  "more groups than slots: never more than the limit",
 			limit: 2,
 			files: map[string]string{
 				"smoke/a.feature": "@sauron_group_g\n" + three, "smoke/b.feature": "@sauron_group_h\n" + three,
@@ -602,7 +624,7 @@ func TestExecutionServiceRunsAGroupInOrder(t *testing.T) {
 	})
 }
 
-// groupWatch counts, for TestExecutionServiceGroupPermitIsNotLent, the ungrouped scenarios
+// groupWatch counts, for TestExecutionServiceGroupSlotIsGivenBack, the ungrouped scenarios
 // running at once while the group "g" runs and after it ended.
 type groupWatch struct {
 	group, ended                  bool
@@ -626,11 +648,10 @@ func (w *groupWatch) see(file, _ string, start bool) {
 	}
 }
 
-// TestExecutionServiceGroupPermitIsNotLent runs, in a bubble at a limit of 2, a group whose
+// TestExecutionServiceGroupSlotIsGivenBack runs, in a bubble at a limit of 2, a group whose
 // one scenario takes 25s beside six ungrouped scenarios of 10s each: the ungrouped scenarios
-// run one at a time while the group runs, and still after it ended, since the group's permit
-// is not lent to the ungrouped suite.
-func TestExecutionServiceGroupPermitIsNotLent(t *testing.T) {
+// run one at a time while the group holds a slot, and two at a time once it gave it back.
+func TestExecutionServiceGroupSlotIsGivenBack(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange
 		six := "Feature: x\n  Scenario: u1\n    Given a\n  Scenario: u2\n    Given a\n  Scenario: u3\n    Given a\n" +
@@ -650,51 +671,30 @@ func TestExecutionServiceGroupPermitIsNotLent(t *testing.T) {
 		// Assert
 		require.NoError(t, err)
 		assert.Equal(t, 1, w.during, "one ungrouped scenario at a time while the group runs")
-		assert.Equal(t, 1, w.afterGroup, "still one once the group ended")
+		assert.Equal(t, 2, w.afterGroup, "two once the group ended")
 	})
 }
 
-// TestExecutionServiceGroupHoldsItsPermit runs, in a bubble at a limit of 1, a group of two
-// scenarios beside an ungrouped one: the group is admitted first, its scenarios run one after
-// the other, then the ungrouped suite.
-func TestExecutionServiceGroupHoldsItsPermit(t *testing.T) {
+// TestExecutionServiceWaitingScenarioStartsWithItsWholeTimeout runs, in a bubble at a limit
+// of 1, the groups g and h, each a scenario of 20m: the one that waits for the slot waits outside
+// its 30m timeout and outside its duration.
+func TestExecutionServiceWaitingScenarioStartsWithItsWholeTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange
 		collections := writeFiles(t, map[string]string{
-			"smoke/g.feature": "@sauron_group_g\nFeature: x\n  Scenario: g1\n    Given a\n  Scenario: g2\n    Given a\n",
-			"smoke/u.feature": "Feature: x\n  Scenario: u1\n    Given a\n",
+			"smoke/g.feature": "@sauron_group_g\nFeature: x\n  Scenario: g\n    Given takes 20m\n",
+			"smoke/h.feature": "@sauron_group_h\nFeature: x\n  Scenario: h\n    Given takes 20m\n",
 		})
-		var started []string
-		p := &probe{during: func(_, scenario string, start bool) {
-			if start {
-				started = append(started, scenario)
-			}
-		}}
-
-		// Act
-		_, err := newService(newSuiteRunner(zap.NewNop(), noopTracer, p.initialize), 1).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(collections, "smoke")})
-
-		// Assert
-		require.NoError(t, err)
-		assert.Equal(t, []string{"g1", "g2", "u1"}, started)
-	})
-}
-
-// TestExecutionServiceQueuedSuiteStartsWithItsWholeTimeout runs, in a bubble at a limit of 1,
-// the group g, whose scenario takes 20m, then the group h, queued behind it: h's scenario
-// waits outside its 30m timeout and outside its duration.
-func TestExecutionServiceQueuedSuiteStartsWithItsWholeTimeout(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		// Arrange
-		collections := writeFiles(t, map[string]string{
-			"smoke/g.feature": "@sauron_group_g\nFeature: x\n  Scenario: long\n    Given takes 20m\n",
-			"smoke/h.feature": "@sauron_group_h\nFeature: x\n  Scenario: short\n    Given takes 1m\n",
-		})
-		var left time.Duration
-		initializer := func(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
+		var (
+			mu   sync.Mutex
+			left []time.Duration
+		)
+		initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 			sc.Step(`^takes (\d+)m$`, func(ctx context.Context, minutes int) error {
-				if deadline, ok := ctx.Deadline(); ok && minutes == 1 {
-					left = time.Until(deadline)
+				if deadline, ok := ctx.Deadline(); ok {
+					mu.Lock()
+					left = append(left, time.Until(deadline))
+					mu.Unlock()
 				}
 				time.Sleep(time.Duration(minutes) * time.Minute)
 				return nil
@@ -709,22 +709,19 @@ func TestExecutionServiceQueuedSuiteStartsWithItsWholeTimeout(t *testing.T) {
 
 		// Assert
 		require.NoError(t, err)
-		var short []string
+		var startedAt []time.Duration
 		for _, e := range events() {
-			switch e := e.(type) {
-			case service.ScenarioWaiting:
-				short = append(short, fmt.Sprintf("%s waiting %s", e.At.Sub(start), e.Scenario.Name))
-			case service.ScenarioStarted:
-				if e.Scenario.Name == "short" {
-					short = append(short, fmt.Sprintf("%s started %s", e.At.Sub(start), e.Scenario.Name))
-				}
+			if e, ok := e.(service.ScenarioStartedEvent); ok {
+				startedAt = append(startedAt, e.At.Sub(start))
 			}
 		}
-		assert.Equal(t, []string{"0s waiting short", "20m0s started short"}, short)
-		assert.Equal(t, 30*time.Minute, left, "the whole timeout is left once it starts")
+		assert.Equal(t, []time.Duration{0, 20 * time.Minute}, startedAt)
+		assert.Equal(t, []time.Duration{30 * time.Minute, 30 * time.Minute}, left, "the whole timeout is left once it starts")
 		require.Len(t, got.Results, 2)
-		assert.Equal(t, service.OutcomePassed, got.Results[1].Outcome)
-		assert.Equal(t, time.Minute, got.Results[1].Duration, "its own run, not the wait")
+		for _, result := range got.Results {
+			assert.Equal(t, service.OutcomePassed, result.Outcome)
+			assert.Equal(t, 20*time.Minute, result.Duration, "its own run, not the wait")
+		}
 	})
 }
 
@@ -734,7 +731,7 @@ func TestExecutionServiceRunFailsOnlyTheFeatureOfAFailingScenario(t *testing.T) 
 		"smoke/a.feature": "Feature: x\n  Scenario: one\n    Given ok\n  Scenario: two\n    Given fail\n",
 		"smoke/b.feature": "Feature: x\n  Scenario: three\n    Given ok\n",
 	})
-	initializer := func(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
+	initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 		sc.Step(`^ok$`, func() error { return nil })
 		sc.Step(`^fail$`, func() error { return errBoom })
 	}
@@ -776,8 +773,8 @@ func TestExecutionServiceRunCancelled(t *testing.T) {
 }
 
 // TestExecutionServiceRunCancelledWhileWaiting runs two suites with room for one: the scenario
-// of the suite admitted first cancels the run, and the other suite, queued for the permit, is
-// cancelled without running a hook.
+// that takes the slot first cancels the run, and the other, waiting for the slot, is cancelled
+// without running a hook.
 func TestExecutionServiceRunCancelledWhileWaiting(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -953,16 +950,16 @@ func TestExecutionServiceRunReturnsPartialResult(t *testing.T) {
 			assert.Equal(t, tt.wantFeatures, featuresOf(dir, got.Results))
 			seen := events()
 			require.NotEmpty(t, seen)
-			started, ok := seen[0].(service.RunStarted)
-			require.True(t, ok, "the first event is RunStarted")
+			started, ok := seen[0].(service.RunStartedEvent)
+			require.True(t, ok, "the first event is RunStartedEvent")
 			planned := make([]string, 0, len(started.Scenarios))
 			for _, p := range started.Scenarios {
 				planned = append(planned, p.Scenario.Name+" in group "+p.Group)
 			}
 			assert.Equal(t, []string{"one in group ", "two in group g"}, planned, "every scenario, by feature file, in the order written")
-			assert.Equal(t, started.Scenarios, got.Planned, "the result plans what RunStarted did")
-			finished, ok := seen[len(seen)-1].(service.RunFinished)
-			require.True(t, ok, "the last event is RunFinished")
+			assert.Equal(t, started.Scenarios, got.Planned, "the result plans what RunStartedEvent did")
+			finished, ok := seen[len(seen)-1].(service.RunFinishedEvent)
+			require.True(t, ok, "the last event is RunFinishedEvent")
 			if tt.wantErr == nil {
 				require.NoError(t, err)
 				assert.NoError(t, finished.Err)
@@ -975,25 +972,17 @@ func TestExecutionServiceRunReturnsPartialResult(t *testing.T) {
 	}
 }
 
-// drainingSteps binds "drain", which closes drain the first time, then lets the run's other
-// goroutines see it before the step ends, "drain once a scenario waits", which does so once
-// waited is closed, or after a minute when no scenario waits, and "still runs", a step after
-// them.
-func drainingSteps(drain chan struct{}, waited <-chan struct{}) service.ScenarioInitializer {
+// drainingSteps binds "drain", which lets the run's other goroutines reach what they wait for,
+// closes drain the first time, then lets them see it before the step ends, and "still runs", a
+// step after it.
+func drainingSteps(drain chan struct{}) service.ScenarioInitializer {
 	var once sync.Once
-	closeDrain := func() error {
-		once.Do(func() { close(drain) })
-		time.Sleep(time.Second)
-		return nil
-	}
-	return func(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
-		sc.Step(`^drain$`, closeDrain)
-		sc.Step(`^drain once a scenario waits$`, func() error {
-			select {
-			case <-waited:
-			case <-time.After(time.Minute):
-			}
-			return closeDrain()
+	return func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+		sc.Step(`^drain$`, func() error {
+			time.Sleep(time.Second)
+			once.Do(func() { close(drain) })
+			time.Sleep(time.Second)
+			return nil
 		})
 		sc.Step(`^still runs$`, func() error { return nil })
 	}
@@ -1034,15 +1023,11 @@ func scenarioEventsOf(events []service.Event, file string) []string {
 	var got []string
 	for _, e := range events {
 		switch e := e.(type) {
-		case service.ScenarioWaiting:
-			if filepath.Base(e.Scenario.Source.Path) == file {
-				got = append(got, "waiting "+e.Scenario.Name)
-			}
-		case service.ScenarioStarted:
+		case service.ScenarioStartedEvent:
 			if filepath.Base(e.Scenario.Source.Path) == file {
 				got = append(got, "started "+e.Scenario.Name)
 			}
-		case service.ScenarioFinished:
+		case service.ScenarioFinishedEvent:
 			if filepath.Base(e.Result.Scenario.Source.Path) == file {
 				got = append(got, fmt.Sprintf("finished %s %s%s", e.Result.Scenario.Name, e.Result.Outcome, reasonNames[e.Result.Reason]))
 			}
@@ -1051,52 +1036,39 @@ func scenarioEventsOf(events []service.Event, file string) []string {
 	return got
 }
 
-// signalFirstWait passes every event on to monitor; waited is closed once monitor got the
-// first ScenarioWaiting.
-func signalFirstWait(monitor service.Monitor) (_ service.Monitor, waited <-chan struct{}) {
-	first := make(chan struct{})
-	var once sync.Once
-	return service.MonitorFunc(func(e service.Event) {
-		monitor.Notify(e)
-		if _, waiting := e.(service.ScenarioWaiting); waiting {
-			once.Do(func() { close(first) })
-		}
-	}), first
-}
-
 func countDraining(events []service.Event) int {
 	n := 0
 	for _, e := range events {
-		if _, ok := e.(service.RunDraining); ok {
+		if _, ok := e.(service.RunDrainingEvent); ok {
 			n++
 		}
 	}
 	return n
 }
 
-// TestExecutionServiceDrain closes the drain from the first scenario's step, in a bubble. The
-// groups are admitted first, by name, then the ungrouped suite; the suite that runs drains
-// only once the queued one was announced.
+// TestExecutionServiceDrain closes the drain from the first scenario's step, in a bubble, once
+// every other scenario waits for its slot.
 func TestExecutionServiceDrain(t *testing.T) {
 	const (
 		drained = "Feature: x\n  Scenario: y\n    Given drain\n"
-		// drainedOnceWaiting drains once the other suite's scenario was announced as waiting.
-		drainedOnceWaiting = "Feature: x\n  Scenario: y\n    Given drain once a scenario waits\n"
-		three              = "Feature: x\n  Scenario: one\n    Given drain\n    And still runs\n  Scenario: two\n    Given drain\n  Scenario: three\n    Given drain\n"
+		three   = "Feature: x\n  Scenario: one\n    Given drain\n    And still runs\n  Scenario: two\n    Given drain\n  Scenario: three\n    Given drain\n"
 	)
 	var (
 		passed  = func(name string) outcomeOf { return outcomeOf{name: name, outcome: service.OutcomePassed} }
 		skipped = func(name string) outcomeOf {
 			return outcomeOf{name: name, outcome: service.OutcomeSkipped, reason: service.OutcomeReasonDrained}
 		}
+		// ranAndWaited are the scenario events of the two feature files, in either order: the
+		// scenario that took the slot ran, the one that waited for it never started.
+		ranAndWaited = [][]string{{"started y", "finished y PASSED"}, {"finished y SKIPPED DRAINED"}}
 	)
 	tests := []struct {
 		name  string
 		limit int
 		files map[string]string
 		want  []outcomeOf
-		// wantEvents are the scenario events of each feature file named.
-		wantEvents map[string][]string
+		// wantEvents are the scenario events of each feature file, in any order of the files.
+		wantEvents [][]string
 	}{
 		{
 			name:  "the running scenario finishes its steps and passes; the ones not yet initialised are skipped",
@@ -1111,24 +1083,18 @@ func TestExecutionServiceDrain(t *testing.T) {
 			want:  []outcomeOf{passed("one"), skipped("two"), skipped("three")},
 		},
 		{
-			name:  "a group waiting for its permit is skipped",
-			limit: 1,
-			files: map[string]string{"smoke/a.feature": "@sauron_group_g\n" + drainedOnceWaiting, "smoke/b.feature": "@sauron_group_h\n" + drained},
-			want:  []outcomeOf{passed("y"), skipped("y")},
-			wantEvents: map[string][]string{
-				"a.feature": {"started y", "finished y PASSED"},
-				"b.feature": {"waiting y", "finished y SKIPPED DRAINED"},
-			},
+			name:       "a group's scenario waiting for the slot is skipped",
+			limit:      1,
+			files:      map[string]string{"smoke/a.feature": "@sauron_group_g\n" + drained, "smoke/b.feature": "@sauron_group_h\n" + drained},
+			want:       []outcomeOf{passed("y"), skipped("y")},
+			wantEvents: ranAndWaited,
 		},
 		{
-			name:  "the queued ungrouped suite is skipped while a group drains",
-			limit: 1,
-			files: map[string]string{"smoke/a.feature": drained, "smoke/b.feature": "@sauron_group_h\n" + drainedOnceWaiting},
-			want:  []outcomeOf{passed("y"), skipped("y")},
-			wantEvents: map[string][]string{
-				"a.feature": {"waiting y", "finished y SKIPPED DRAINED"},
-				"b.feature": {"started y", "finished y PASSED"},
-			},
+			name:       "an ungrouped scenario waiting for the slot beside a group is skipped",
+			limit:      1,
+			files:      map[string]string{"smoke/a.feature": drained, "smoke/b.feature": "@sauron_group_h\n" + drained},
+			want:       []outcomeOf{passed("y"), skipped("y")},
+			wantEvents: ranAndWaited,
 		},
 	}
 	for _, tt := range tests {
@@ -1137,19 +1103,22 @@ func TestExecutionServiceDrain(t *testing.T) {
 				// Arrange
 				collections := writeFiles(t, tt.files)
 				drain := make(chan struct{})
-				recorder, events := recordEvents()
-				monitor, waited := signalFirstWait(recorder)
+				monitor, events := recordEvents()
 
 				// Act
-				got, err := newService(newSuiteRunner(zap.NewNop(), noopTracer, drainingSteps(drain, waited)), tt.limit).
+				got, err := newService(newSuiteRunner(zap.NewNop(), noopTracer, drainingSteps(drain)), tt.limit).
 					Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(collections, "smoke"), Monitor: monitor, Drain: drain})
 
 				// Assert
 				require.NoError(t, err)
 				assert.ElementsMatch(t, tt.want, outcomesOf(got.Results))
-				assert.Equal(t, 1, countDraining(events()), "RunDraining once")
-				for file, want := range tt.wantEvents {
-					assert.Equal(t, want, scenarioEventsOf(events(), file), file)
+				assert.Equal(t, 1, countDraining(events()), "RunDrainingEvent once")
+				if tt.wantEvents != nil {
+					byFile := make([][]string, 0, len(tt.files))
+					for file := range tt.files {
+						byFile = append(byFile, scenarioEventsOf(events(), filepath.Base(file)))
+					}
+					assert.ElementsMatch(t, tt.wantEvents, byFile)
 				}
 			})
 		})
@@ -1168,7 +1137,7 @@ func TestExecutionServiceDrainThenCancel(t *testing.T) {
 		defer cancel()
 		drain := make(chan struct{})
 		var interruptedAfter time.Duration
-		initializer := func(_ service.FeatureDir, _ service.FactsReporter, sc *godog.ScenarioContext) {
+		initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 			sc.Step(`^drain and wait$`, func(ctx context.Context) error {
 				start := time.Now()
 				close(drain)
@@ -1200,7 +1169,7 @@ func TestExecutionServiceDrainThenCancel(t *testing.T) {
 			{name: "one", outcome: service.OutcomeCancelled},
 			{name: "two", outcome: service.OutcomeSkipped, reason: service.OutcomeReasonDrained},
 		}, outcomesOf(got.Results), "the scenario not started at the drain stays Drained after the cancel")
-		assert.Equal(t, 1, countDraining(events()), "RunDraining once")
+		assert.Equal(t, 1, countDraining(events()), "RunDrainingEvent once")
 	})
 }
 
@@ -1222,7 +1191,7 @@ func TestExecutionServiceNilDrain(t *testing.T) {
 				monitor, events := recordEvents()
 
 				// Act
-				got, err := newService(newSuiteRunner(zap.NewNop(), noopTracer, drainingSteps(make(chan struct{}), nil)), 1).
+				got, err := newService(newSuiteRunner(zap.NewNop(), noopTracer, drainingSteps(make(chan struct{}))), 1).
 					Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(collections, "smoke"), Monitor: monitor, Drain: tt.drain})
 
 				// Assert

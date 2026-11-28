@@ -30,7 +30,7 @@ Rel(cmp_run_app, cmp_run_cmd, "call the function with the run use case from the 
 Rel(cmp_run_cmd, cmp_run_usecase, "call Execute with the request, inside the drain")
 Rel(cmp_run_usecase, cmp_run_execution, "run the plan, with the progress table as its monitor")
 Rel(cmp_run_execution, cmp_run_discovery, "discover the feature files; parse every one")
-Rel(cmp_run_execution, ctr_report, "refuse a folder that is not empty; write the run's overview.yaml on RunStarted")
+Rel(cmp_run_execution, ctr_report, "refuse a folder that is not empty; write the run's overview.yaml on RunStartedEvent")
 loop each suite, groups first, then the scenarios in no group
   Rel(cmp_run_execution, cmp_run_execution, "admit the suite once its permits are free; run it")
   loop each scenario of the suite
@@ -38,7 +38,7 @@ loop each suite, groups first, then the scenarios in no group
     Rel(cmp_run_execution, ctr_report, "rewrite the files each event changes")
   end
 end
-Rel(cmp_run_execution, ctr_report, "RunFinished: the verdict")
+Rel(cmp_run_execution, ctr_report, "RunFinishedEvent: the verdict")
 Rel(cmp_run_execution, cmp_run_usecase, "the result and the run's error")
 Rel(cmp_run_usecase, cmp_run_cmd, "the result")
 Rel(cmp_run_cmd, ctx_operator, "the final table, Failures:, the totals, Report: <report-dir>")

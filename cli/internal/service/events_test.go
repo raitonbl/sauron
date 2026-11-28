@@ -10,7 +10,7 @@ func TestMonitorFunc(t *testing.T) {
 	// Arrange
 	var got []Event
 	monitor := MonitorFunc(func(e Event) { got = append(got, e) })
-	events := []Event{RunStarted{RunID: "r"}, ScenarioStarted{TraceID: "t"}, RunFinished{}}
+	events := []Event{RunStartedEvent{RunID: "r"}, ScenarioStartedEvent{TraceID: "t"}, RunFinishedEvent{}}
 
 	// Act
 	for _, e := range events {

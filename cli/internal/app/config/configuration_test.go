@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"runtime"
 	"testing"
 	"time"
 
@@ -48,7 +47,6 @@ func TestConfigurationPublic(t *testing.T) {
 			cfg:  Configuration{},
 			want: map[string]any{
 				"execution": map[string]any{
-					"concurrency":            0,
 					"scenario_timeout":       "0s",
 					"post_execution_cleanup": map[string]any{"enabled": false},
 					"commands":               map[string]any{"max_output": int64(0)},
@@ -71,7 +69,6 @@ func TestConfigurationPublic(t *testing.T) {
 				"repository": map[string]any{"kind": "gitlab", "url": "https://gitlab.local"},
 				"engines":    map[string]any{"ci": map[string]any{"$ref": "repository"}},
 				"execution": map[string]any{
-					"concurrency":            0,
 					"scenario_timeout":       "0s",
 					"post_execution_cleanup": map[string]any{"enabled": false},
 					"commands":               map[string]any{"max_output": int64(0)},
@@ -92,7 +89,7 @@ func TestConfigurationPublic(t *testing.T) {
 					"argo-prod": {Kind: KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref", Token: secret},
 				},
 				Execution: Execution{
-					ScenarioTimeout: 30 * time.Minute, Concurrency: 1, PostExecutionCleanup: Cleanup{Enabled: true},
+					ScenarioTimeout: 30 * time.Minute, PostExecutionCleanup: Cleanup{Enabled: true},
 					Commands: Commands{Environment: []string{"JAVA_HOME"}, MaxOutput: 1 << 20},
 				},
 				Registries: Registries{Maven: Registry{Server: "nexus", PullWait: time.Minute}, Container: ContainerRegistry{Provider: ProviderDocker}},
@@ -110,7 +107,6 @@ func TestConfigurationPublic(t *testing.T) {
 					"argo-prod": map[string]any{"kind": "argo-workflows", "url": "https://argo.local", "namespace": "ci", "refParameter": "git-ref"},
 				},
 				"execution": map[string]any{
-					"concurrency":            1,
 					"scenario_timeout":       "30m0s",
 					"post_execution_cleanup": map[string]any{"enabled": true},
 					"commands":               map[string]any{"environment": []string{"JAVA_HOME"}, "max_output": int64(1 << 20)},
@@ -151,7 +147,6 @@ func TestConfigurationPublicWithEmpty(t *testing.T) {
 		"repository": map[string]any{"kind": "", "url": ""},
 		"engines":    map[string]any{"ci": map[string]any{"kind": "", "url": "", "namespace": "", "refParameter": "", "$ref": "repository"}},
 		"execution": map[string]any{
-			"concurrency":            0,
 			"scenario_timeout":       "0s",
 			"post_execution_cleanup": map[string]any{"enabled": false},
 			"commands":               map[string]any{"environment": []string{}, "max_output": int64(0)},
@@ -267,36 +262,6 @@ func TestArchiveValidate(t *testing.T) {
 	}
 }
 
-func TestConfigurationConcurrency(t *testing.T) {
-	procs := runtime.GOMAXPROCS(0)
-	tests := []struct {
-		name string
-		cfg  Configuration
-		want int
-	}{
-		{name: "none set means GOMAXPROCS", cfg: Configuration{}, want: procs},
-		{name: "negative means GOMAXPROCS", cfg: Configuration{Execution: Execution{Concurrency: -1}}, want: procs},
-		{name: "the execution limit", cfg: Configuration{Execution: Execution{Concurrency: 3}}, want: 3},
-		{name: "an unset engine adds no cap", cfg: Configuration{Execution: Execution{Concurrency: 3}, EngineName: "ci", Engines: map[string]Engine{"ci": {}}}, want: 3},
-		{name: "a lower engine wins", cfg: Configuration{Execution: Execution{Concurrency: 3}, EngineName: "ci", Engines: map[string]Engine{"ci": {Concurrency: new(2)}}}, want: 2},
-		{name: "a higher engine does not raise", cfg: Configuration{Execution: Execution{Concurrency: 3}, EngineName: "ci", Engines: map[string]Engine{"ci": {Concurrency: new(9)}}}, want: 3},
-		{name: "an engine caps GOMAXPROCS", cfg: Configuration{EngineName: "ci", Engines: map[string]Engine{"ci": {Concurrency: new(1)}}}, want: 1},
-		{name: "another engine is ignored", cfg: Configuration{Execution: Execution{Concurrency: 3}, EngineName: "ci", Engines: map[string]Engine{"other": {Concurrency: new(1)}}}, want: 3},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			cfg := tt.cfg
-
-			// Act
-			got := cfg.Concurrency()
-
-			// Assert
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}
-
 func TestConfigurationValidate(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -305,10 +270,6 @@ func TestConfigurationValidate(t *testing.T) {
 		wantMsg    string
 	}{
 		{name: "nothing configured"},
-		{name: "an engine capped at one scenario", repository: gitlab, engines: map[string]Engine{"ci": {Ref: RefRepository, Concurrency: new(1)}}},
-		{name: "an argo-workflows engine capped at one scenario", engines: map[string]Engine{"argo": {Kind: KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref", Concurrency: new(1)}}},
-		{name: "an engine capped at none", repository: gitlab, engines: map[string]Engine{"ci": {Ref: RefRepository, Concurrency: new(0)}}, wantMsg: `engine "ci": concurrency 0: at least 1`},
-		{name: "an engine capped below none", engines: map[string]Engine{"x": {Kind: KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref", Concurrency: new(-2)}}, wantMsg: `engine "x": concurrency -2: at least 1`},
 		{name: "a repository and its CI", repository: gitlab, engines: map[string]Engine{"ci": {Ref: RefRepository}}},
 		{name: "a github repository without url", repository: Repository{Kind: KindGitHub, Token: "t"}},
 		{name: "an argo-workflows engine", engines: map[string]Engine{"argo": {Kind: KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref"}}},
@@ -381,11 +342,13 @@ func TestConfigurationSelectEngine(t *testing.T) {
 	}{
 		{name: "no engine"},
 		{name: "engines without a default", engines: map[string]Engine{"ci": {Ref: RefRepository}, "argo": argo}},
-		{name: "a single engine is not default unless marked", engines: map[string]Engine{"ci": {Ref: RefRepository}}},
+		{name: "a single engine is selected unmarked", engines: map[string]Engine{"ci": {Ref: RefRepository}}, want: "ci"},
+		{name: "a default among several", engines: map[string]Engine{"argo": {}, "ci": {Default: true}}, want: "ci"},
 		{name: "the default", engines: map[string]Engine{"ci": {Ref: RefRepository, Default: true}, "argo": argo}, want: "ci"},
 		{name: "--engine over the default", engines: map[string]Engine{"ci": {Ref: RefRepository, Default: true}, "argo": argo}, flag: "argo", want: "argo"},
 		{name: "--engine without a default", engines: map[string]Engine{"ci": {Ref: RefRepository}, "argo": argo}, flag: "ci", want: "ci"},
 		{name: "--engine names no engine", engines: map[string]Engine{"ci": {Ref: RefRepository}, "argo": argo}, flag: "jenkins", wantMsg: `config: invalid: engine "jenkins" is not configured; the engines are: argo, ci`},
+		{name: "--engine names no engine beside a single one", engines: map[string]Engine{"ci": {}}, flag: "argo", wantMsg: `config: invalid: engine "argo" is not configured; the engines are: ci`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -87,3 +87,33 @@ func TestConfigurationRequire(t *testing.T) {
 		})
 	}
 }
+
+func TestEngineSelected(t *testing.T) {
+	tests := []struct {
+		name    string
+		cfg     Configuration
+		wantMsg string
+	}{
+		{name: "an engine is selected", cfg: Configuration{EngineName: "ci", Engines: map[string]Engine{"ci": {Ref: RefRepository}}}},
+		{name: "no engine is configured", wantMsg: "engine: none is configured: declare one under engines"},
+		{
+			name:    "several engines and none is default",
+			cfg:     Configuration{Engines: map[string]Engine{"ci": {Ref: RefRepository}, "argo": {Kind: KindArgoWorkflows}}},
+			wantMsg: "engine: argo, ci are configured and none is default: pass --engine or mark one default: true",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			err := tt.cfg.Require(EngineSelected)
+
+			// Assert
+			if tt.wantMsg == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, ErrInvalid)
+			assert.ErrorContains(t, err, tt.wantMsg)
+		})
+	}
+}

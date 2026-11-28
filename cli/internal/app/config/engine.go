@@ -22,7 +22,6 @@ type Engine struct {
 	Namespace    string         `mapstructure:"namespace"`
 	Token        string         `mapstructure:"token"`
 	RefParameter string         `mapstructure:"refParameter"`
-	Concurrency  *int           `mapstructure:"concurrency"`
 	Unknown      map[string]any `mapstructure:",remain"`
 }
 
@@ -31,14 +30,6 @@ func (e Engine) IsRepository() bool {
 }
 
 func (e Engine) validate(repository Repository) error {
-	var err error
-	if e.Concurrency != nil && *e.Concurrency < 1 {
-		err = fmt.Errorf("concurrency %d: at least 1", *e.Concurrency)
-	}
-	return errors.Join(err, e.validateKind(repository))
-}
-
-func (e Engine) validateKind(repository Repository) error {
 	if e.Ref != "" {
 		return e.validateRef(repository)
 	}

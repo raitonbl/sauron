@@ -3,8 +3,8 @@
   Error:    gitlab: pipeline 123: failed
 NAME       FEATURE              GROUP    STATUS      STEP   AGE
 Rolls b…   rollback.feature:8   <none>   Running     2/2    27s
-Publish…   publish.feature:44   <none>   Waiting     0/1    28s
 Tags th…   release.feature:5    <none>   Pending     0/1    -
+Publish…   publish.feature:44   <none>   Pending     0/1    -
 Notifie…   notify.feature:9     <none>   Pending     0/1    -
 Cleans …   cache.feature:2      <none>   Pending     0/1    -
 2/7 scenarios   1 running, 4 pending   29s

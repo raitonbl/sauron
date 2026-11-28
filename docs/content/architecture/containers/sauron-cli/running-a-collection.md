@@ -71,7 +71,7 @@ id = "cmp.run.execution"
 name = "Execution service"
 type = "Component"
 role = "Runs one plan: plans the suites, admits whole suites by permits, runs each on the scenario runner, wraps every scenario in its decorators (admission, spans, events, timeout), notifies the monitors of the events and writes the report directory."
-details = "Go. Package `internal/service/execution`. The `ExecutionService` makes one run per call, never reused: a run owns its folder, permits, pool of suites, monitor and report. Its parts are suite admission, the suite runner, the decorators, the event tracker, the monitors and the report writer (`reportDirectoryWriter`). A run notifies one monitor that broadcasts each event to the result collector, the command's progress table and the report writer, behind serialized delivery and `withSecretMaskingDecorator`."
+details = "Go. Package `internal/service/execution`. The `ExecutionService` makes one run per call, never reused: a run owns its folder, permits, pool of suites, monitor and report. Its parts are suite admission, the suite runner, the decorators, the event tracker, the monitors and the report writer (`report.Writer`, in the sub-package `internal/service/execution/report`). A run notifies one monitor that broadcasts each event to the result collector, the command's progress table and the report writer, behind serialized delivery and `withSecretMaskingDecorator`."
 +++
 
 Running a book is what the [Sauron CLI](@/architecture/containers/sauron-cli/_index.md) does for one `sauron run`: it starts when the operator runs the command on a feature file or a book, and ends when the command has printed the result and exits. A run is one `sauron run`; a workflow run is what an engine starts, and one run may follow many.
@@ -86,7 +86,7 @@ The {{ <ref id="ctx.operator" /> }} runs a command and sends SIGINT and SIGTERM 
 
 A use case calls the {{ <ref id="cmp.run.service" /> }} through their ports, so the `usecase` package imports the contracts only. It also checks steps with the {{ <ref id="cmp.int.catalog" /> }}: `Catalog.Check` for validate, `Catalog.Definitions` for vocabulary. The {{ <ref id="cmp.run.execution" /> }} implements `ExecutionService`, and the {{ <ref id="cmp.run.discovery" /> }} implements `DiscoveryService` and `FeatureParser`, both injected as contracts. The execution service discovers and parses the feature files with them, and binds every scenario's steps with the {{ <ref id="cmp.int.initializer" /> }}, the injected `ScenarioInitializer` wrapped by the run's decorators.
 
-The execution service writes the overviews and `bdd.txt` to the {{ <ref id="ctr.report" /> }} (`reportDirectoryWriter`). It records the scenario and step spans with telemetry's tracer and opens each scenario's files through telemetry's `TraceFileRouter`, by trace id, so that telemetry writes the traces and the logs to that scenario's folder.
+The execution service writes the overviews and `bdd.txt` to the {{ <ref id="ctr.report" /> }} (`report.Writer`). It records the scenario and step spans with telemetry's tracer and opens each scenario's files through telemetry's `TraceFileRouter`, by trace id, so that telemetry writes the traces and the logs to that scenario's folder.
 
 ## The sequence
 
@@ -102,7 +102,7 @@ The execution service writes the overviews and `bdd.txt` to the {{ <ref id="ctr.
 `validate` parses and checks the steps against the catalog and reaches no Git host or engine; `vocabulary` reads the catalog's sentences. Both launch the plugins without configuring them. A report file that cannot be written changes no scenario's outcome, but the run's verdict is then `failed`.
 
 {% <devlab.details summary="For engineers: the types of a run"> %}
-`app.Execute` builds the command's graph, starts it, calls the command's function with the run use case and stops it, even on failure; that function, `runWith`, calls `UseCase.Execute` with the `usecase.RunRequest` the command built. The plan is a `service.ExecutionPlan`; the events are `RunStarted`, `ScenarioWaiting`, `ScenarioStarted`, `StepStarted`, `StepFinished`, `ScenarioFactsChanged`, `ScenarioFinished`, `RunDraining` and `RunFinished`, delivered to every `service.Monitor`. `ExecutionResult.Passed` decides the exit code.
+`app.Execute` builds the command's graph, starts it, calls the command's function with the run use case and stops it, even on failure; that function, `runWith`, calls `UseCase.Execute` with the `usecase.RunRequest` the command built. The plan is a `service.ExecutionPlan`; the events are `RunStartedEvent`, `ScenarioWaiting`, `ScenarioStartedEvent`, `StepStartedEvent`, `StepFinishedEvent`, `ScenarioEngineActivityChangedEvent`, `ScenarioFinishedEvent`, `RunDrainingEvent` and `RunFinishedEvent`, delivered to every `service.Monitor`. `ExecutionResult.Passed` decides the exit code.
 {% </devlab.details> %}
 
 ## Decisions this workflow follows {#decisions}

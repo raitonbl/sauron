@@ -373,7 +373,7 @@ func (r *liveTableRenderer) frame(now time.Time) {
 	r.write(b.String())
 }
 
-// region is the header, the rows still to finish, running and waiting ones first, and the
+// region is the header, the rows still to finish, running ones first, and the
 // footer, in at most height-1 lines. What does not fit gives way in order: pending rows, running
 // rows, then the header; a line counts the hidden rows, and neither it nor the footer gives way.
 func (r *liveTableRenderer) region(f tableFormatter, height int, now time.Time) []string {

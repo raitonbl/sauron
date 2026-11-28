@@ -36,22 +36,22 @@ func TestWithConfigure(t *testing.T) {
 			exts := map[string]*MockBasedExtension{}
 			var mu sync.Mutex
 			launches := map[string]int{}
-			for _, name := range []string{"deployer", "registry"} {
-				write(t, filepath.Join(home, "plugin", name), 0o755)
-				plugins[name] = config.Plugin{File: name, Settings: map[string]any{"name": name}}
-				exts[name] = capable(`the ` + name + ` holds`)
+			for _, alias := range []string{"deployer", "registry"} {
+				write(t, filepath.Join(home, "plugin", alias), 0o755)
+				plugins[alias] = config.Plugin{File: alias, Settings: map[string]any{"name": alias}}
+				exts[alias] = capable(`the ` + alias + ` holds`)
 				if tt.wantConfigure {
-					exts[name].On("Configure", mock.Anything, extension.Configuration{Settings: map[string]any{"name": name}}).Return(nil).Once()
+					exts[alias].On("Configure", mock.Anything, extension.Configuration{Settings: map[string]any{"name": alias}}).Return(nil).Once()
 				}
 			}
 			app := fxtest.New(t,
 				graph(config.Configuration{Home: home, Plugins: plugins}, tt.opts...),
 				fx.Decorate(func(launcher) launcher {
-					return func(name, _ string) (pluginExtension, error) {
+					return func(alias, _ string) (pluginExtension, error) {
 						mu.Lock()
 						defer mu.Unlock()
-						launches[name]++
-						return exts[name], nil
+						launches[alias]++
+						return exts[alias], nil
 					}
 				}),
 			)
@@ -60,8 +60,8 @@ func TestWithConfigure(t *testing.T) {
 			app.RequireStart().RequireStop()
 
 			// Assert
-			for name, ext := range exts {
-				assert.Equal(t, 1, launches[name], name)
+			for alias, ext := range exts {
+				assert.Equal(t, 1, launches[alias], alias)
 				ext.AssertExpectations(t)
 				ext.AssertCalled(t, "Close")
 				if !tt.wantConfigure {

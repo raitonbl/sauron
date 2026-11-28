@@ -47,6 +47,7 @@ type pluginExtension interface {
 type pluginCapabilities struct {
 	sentences []extension.Capability
 	schema    extension.Schema
+	metadata  extension.Metadata
 }
 
 type extensionClient struct {
@@ -104,7 +105,24 @@ func (c *extensionClient) Capabilities(ctx context.Context) (pluginCapabilities,
 			Expression: expr, Operation: e.GetOperation(), Description: e.GetDescription(), Example: e.GetExample(),
 		})
 	}
-	return pluginCapabilities{sentences: sentences, schema: schema}, nil
+	metadata, err := decodeMetadata(resp.GetMetadata())
+	if err != nil {
+		return pluginCapabilities{}, err
+	}
+	return pluginCapabilities{sentences: sentences, schema: schema, metadata: metadata}, nil
+}
+
+// A plugin built with another SDK, or a stale one, may answer no name or version;
+// Serve refuses to serve one, and so does the host.
+func decodeMetadata(m *extensionpb.Metadata) (extension.Metadata, error) {
+	out := extension.Metadata{Name: m.GetName(), Description: m.GetDescription(), Version: m.GetVersion()}
+	if out.Name == "" {
+		return extension.Metadata{}, errors.New("plugin: capabilities: metadata: name is required")
+	}
+	if out.Version == "" {
+		return extension.Metadata{}, errors.New("plugin: capabilities: metadata: version is required")
+	}
+	return out, nil
 }
 
 func (c *extensionClient) Execute(ctx context.Context, req extension.Request) (extension.Response, error) {

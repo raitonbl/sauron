@@ -111,11 +111,11 @@ func recordEvents() (service.Monitor, func() []service.Event) {
 	}
 }
 
-// resultsOf keeps the results of events' ScenarioFinished, in the order written.
+// resultsOf keeps the results of events' ScenarioFinishedEvent, in the order written.
 func resultsOf(events []service.Event) []service.ScenarioResult {
 	var results []service.ScenarioResult
 	for _, e := range events {
-		if finished, ok := e.(service.ScenarioFinished); ok {
+		if finished, ok := e.(service.ScenarioFinishedEvent); ok {
 			results = append(results, finished.Result)
 		}
 	}
@@ -123,11 +123,11 @@ func resultsOf(events []service.Event) []service.ScenarioResult {
 	return results
 }
 
-// traceIDsOf keeps the trace ids of events' ScenarioStarted, in the order sent.
+// traceIDsOf keeps the trace ids of events' ScenarioStartedEvent, in the order sent.
 func traceIDsOf(events []service.Event) []string {
 	var ids []string
 	for _, e := range events {
-		if started, ok := e.(service.ScenarioStarted); ok {
+		if started, ok := e.(service.ScenarioStartedEvent); ok {
 			ids = append(ids, started.TraceID)
 		}
 	}

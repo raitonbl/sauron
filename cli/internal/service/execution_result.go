@@ -5,7 +5,7 @@ import (
 )
 
 type ExecutionResult struct {
-	// Planned is every scenario of the run, as RunStarted lists them.
+	// Planned is every scenario of the run, as RunStartedEvent lists them.
 	Planned []PlannedScenario
 	// Results are the finished scenarios', in the order written.
 	Results []ScenarioResult
@@ -30,7 +30,7 @@ type ScenarioResult struct {
 	// StepStatus is how that step ended, empty when none started. When the last step passed and
 	// the scenario did not, its cleanup failed.
 	StepStatus StepStatus
-	// Duration runs from ScenarioStarted, so it leaves out the wait for a permit.
+	// Duration runs from ScenarioStartedEvent, so it leaves out the wait for a slot.
 	Duration time.Duration
 	Err      error
 }

@@ -1,22 +1,24 @@
 package execution
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 
+	gherkin "github.com/cucumber/gherkin/go/v42"
 	"github.com/cucumber/godog"
+	messages "github.com/cucumber/messages/go/v34"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/service/execution/report"
 )
 
 type godogSuiteRunner struct {
@@ -30,10 +32,13 @@ func newSuiteRunner(logger *zap.Logger, tracer trace.Tracer, initializer service
 }
 
 func (g *godogSuiteRunner) Run(ctx context.Context, s suite) (err error) {
-	in := newGodogSuiteInput(s)
+	in, err := newGodogSuiteInput(s)
+	if err != nil {
+		return fmt.Errorf("executor: %w", err)
+	}
 	tracker := &scenarioEventTracker{monitor: s.Monitor, sources: in.sources, run: ctx}
 	for _, scenario := range in.stepless {
-		tracker.trackStepless(scenario)
+		tracker.trackStepless(scenario, s.Admission)
 	}
 	if in.expected == 0 {
 		return nil
@@ -44,13 +49,13 @@ func (g *godogSuiteRunner) Run(ctx context.Context, s suite) (err error) {
 
 	initializer := decorateInitializer(g.initializer,
 		tracker.withFinishedEventDecorator,
-		withAdmissionCheckDecorator(s.Admission),
+		withSlotDecorator(s.Admission, s.Slots),
 		withScenarioSpansDecorator(g.tracer),
 		tracker.withStartAndStepEventsDecorator,
 		withScenarioTimeoutDecorator(s.Timeout))
 	godogSuite := godog.TestSuite{
 		Name:                "sauron",
-		ScenarioInitializer: func(sc *godog.ScenarioContext) { initializer(dirs.dir, tracker.reportFacts, sc) },
+		ScenarioInitializer: func(sc *godog.ScenarioContext) { initializer(dirs.dir, tracker.reportActivity, sc) },
 		Options: &godog.Options{
 			DefaultContext:  ctx,
 			Strict:          true,
@@ -88,22 +93,95 @@ type godogSuiteInput struct {
 	stepless []service.Scenario
 }
 
-func newGodogSuiteInput(s suite) godogSuiteInput {
+// newGodogSuiteInput hands godog only the scenarios that have steps: godog calls the
+// scenario initializer for a stepless one too, then runs none of its hooks.
+func newGodogSuiteInput(s suite) (godogSuiteInput, error) {
 	in := godogSuiteInput{sources: make(scenarioSources, len(s.Features))}
 	for _, f := range s.Features {
 		in.sources[f.Source.Path] = f.Source
-		if len(f.Pickles) > 0 {
-			in.features = append(in.features, godog.Feature{Name: f.Source.Path, Contents: f.Contents})
-		}
+		withSteps := 0
 		for _, pickle := range f.Pickles {
 			if len(pickle.Steps) == 0 {
 				in.stepless = append(in.stepless, service.Scenario{Source: f.Source, Pickle: pickle})
 				continue
 			}
-			in.expected++
+			withSteps++
+		}
+		in.expected += withSteps
+		if withSteps == 0 {
+			continue
+		}
+		contents, err := withoutStepless(f.Contents)
+		if err != nil {
+			return godogSuiteInput{}, fmt.Errorf("%s: %w", f.Source.Path, err)
+		}
+		in.features = append(in.features, godog.Feature{Name: f.Source.Path, Contents: contents})
+	}
+	return in, nil
+}
+
+// withoutStepless blanks every line of each scenario without a step of its own, from its
+// first tag to the line before the next scenario or rule. Lines keep their numbers, which
+// is how events find their scenario.
+func withoutStepless(contents []byte) ([]byte, error) {
+	doc, err := gherkin.ParseGherkinDocument(bytes.NewReader(contents), func() string { return "" })
+	if err != nil {
+		return nil, fmt.Errorf("parse: %w", err)
+	}
+	starts, stepless := outlineOf(doc)
+	if len(stepless) == 0 {
+		return contents, nil
+	}
+	lines := bytes.Split(contents, []byte("\n"))
+	for _, sc := range stepless {
+		to := int64(len(lines))
+		for _, start := range starts {
+			if start > sc.Location.Line {
+				to = min(to, start-1)
+			}
+		}
+		for line := startLine(sc.Location, sc.Tags); line <= to; line++ {
+			lines[line-1] = nil
 		}
 	}
-	return in
+	return bytes.Join(lines, []byte("\n")), nil
+}
+
+// outlineOf lists the first line of every scenario and rule of doc, and its scenarios
+// without a step.
+func outlineOf(doc *messages.GherkinDocument) (starts []int64, stepless []*messages.Scenario) {
+	if doc.Feature == nil {
+		return nil, nil
+	}
+	add := func(sc *messages.Scenario) {
+		if sc == nil {
+			return
+		}
+		starts = append(starts, startLine(sc.Location, sc.Tags))
+		if len(sc.Steps) == 0 {
+			stepless = append(stepless, sc)
+		}
+	}
+	for _, child := range doc.Feature.Children {
+		add(child.Scenario)
+		if child.Rule == nil {
+			continue
+		}
+		starts = append(starts, startLine(child.Rule.Location, child.Rule.Tags))
+		for _, rc := range child.Rule.Children {
+			add(rc.Scenario)
+		}
+	}
+	return starts, stepless
+}
+
+// startLine is the line of an element's first tag, or of its keyword when it has none.
+func startLine(keyword *messages.Location, tags []*messages.Tag) int64 {
+	line := keyword.Line
+	for _, tag := range tags {
+		line = min(line, tag.Location.Line)
+	}
+	return line
 }
 
 // scenarioSources are a suite's feature files by path, which is each pickle's Uri.
@@ -128,7 +206,7 @@ func (d *featureDirs) dir(uri string) (string, error) {
 	if dir, ok := d.made[uri]; ok {
 		return dir, nil
 	}
-	dir, err := os.MkdirTemp(d.root, featureName(uri)+"-*")
+	dir, err := os.MkdirTemp(d.root, report.FeatureName(uri)+"-*")
 	if err != nil {
 		return "", fmt.Errorf("%w: feature dir: %w", errSetup, err)
 	}
@@ -147,10 +225,6 @@ func (d *featureDirs) remove() error {
 		}
 	}
 	return errors.Join(errs...)
-}
-
-func featureName(path string) string {
-	return strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 }
 
 type emptyFS struct{}

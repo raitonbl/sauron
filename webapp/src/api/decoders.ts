@@ -2,7 +2,7 @@ import { arr, bool, type Decoder, num, obj, oneOf, opt, raw, rec, type Shape, st
 import {
   type ApiErrorBody,
   type CurrentStep,
-  type EngineFacts,
+  type EngineActivity,
   type Entry,
   type EntryValue,
   EVENT_TYPES,
@@ -191,7 +191,7 @@ const step: Decoder<Step> = obj<Step>({
   error: opt(str),
 });
 
-const engineFacts: Decoder<EngineFacts> = obj<EngineFacts>({
+const engineActivity: Decoder<EngineActivity> = obj<EngineActivity>({
   branch: opt(str),
   commit: opt(str),
   mergeRequest: opt(obj({ id: num, url: opt(str) })),
@@ -203,7 +203,7 @@ const engineFacts: Decoder<EngineFacts> = obj<EngineFacts>({
 export const decodeScenario: Decoder<WithHref<Scenario>> = obj<WithHref<Scenario>>({
   ...scenarioSummaryShape,
   href: str,
-  engine: opt(engineFacts),
+  engine: opt(engineActivity),
   step: opt(arr(step)),
 });
 
@@ -287,7 +287,7 @@ const scenarioAttributeValueChange = obj({
   executionId: str,
   scenario: obj({ id: str, currentStep: opt(currentStep), finishedStepCount: num }),
   step: opt(step),
-  engine: opt(engineFacts),
+  engine: opt(engineActivity),
 });
 const streamReset = obj<Record<string, never>>({});
 

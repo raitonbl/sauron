@@ -23,7 +23,7 @@ func newInitializer(
 	logger *zap.Logger, catalog Catalog, driver builtin.DriverFactory,
 	toolkitFactory builtin.ToolkitFactory, rc runtime.RunContext, cfg config.Configuration,
 ) service.ScenarioInitializer {
-	return func(dir service.FeatureDir, report service.FactsReporter, sc *godog.ScenarioContext) {
+	return func(dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
 		shared := runtime.NewState()
 		// Registered first, so the scenario has its folder before any other hook runs.
 		sc.Before(makeDir(dir, shared))
@@ -35,7 +35,7 @@ func newInitializer(
 		ws := workspace.New(shared, downloads(cfg.HTTP.Download))
 		tk := toolkitFactory(ws, shared, shared, d)
 		err := catalog.Bind(sc, b, Scope{Driver: d, Tools: tk, Shared: shared})
-		reportEngineFacts(sc, shared, report)
+		reportEngineActivity(sc, shared, report)
 		opts := lifecycle.UndoOptions{MergeRequests: cfg.Execution.PostExecutionCleanup.Enabled}
 		sc.After(cleanup(func(ctx context.Context) error { return d.Cleanup(ctx, opts) }))
 		sc.After(cleanup(tk.Cleanup))
@@ -68,10 +68,10 @@ func makeDir(featureDir service.FeatureDir, shared *runtime.State) godog.BeforeS
 	}
 }
 
-// reportEngineFacts reports the scenario's engine facts each time the State's change them, so a
-// run's URL shows while the step that found it still waits on it: the Git ref, and every run
+// reportEngineActivity reports the scenario's engine activity each time the State's changes it,
+// so a run's URL shows while the step that found it still waits on it: the Git ref, and every run
 // seen so far, as State keeps only the last. Each report has a Workflows slice of its own.
-func reportEngineFacts(sc *godog.ScenarioContext, shared *runtime.State, report service.FactsReporter) {
+func reportEngineActivity(sc *godog.ScenarioContext, shared *runtime.State, report service.ActivityReporter) {
 	var (
 		mu       sync.Mutex
 		scenario *godog.Scenario
@@ -84,7 +84,7 @@ func reportEngineFacts(sc *godog.ScenarioContext, shared *runtime.State, report 
 		scenario = p
 		return ctx, nil
 	})
-	shared.OnFactsChange(func() {
+	shared.OnActivityChange(func() {
 		mu.Lock()
 		defer mu.Unlock()
 		ref, _ := shared.GitRef()
@@ -96,7 +96,7 @@ func reportEngineFacts(sc *godog.ScenarioContext, shared *runtime.State, report 
 			return
 		}
 		reported = ref
-		report(scenario, service.ScenarioFacts{
+		report(scenario, service.EngineActivity{
 			Branch:          ref.Branch,
 			Commit:          ref.SHA,
 			MergeRequestID:  ref.MergeRequest.ID,

@@ -24,21 +24,22 @@ type Configuration struct {
 	PluginEnvironment map[string]string `mapstructure:"-"`
 	Host              Host              `mapstructure:"-"`
 	// EnvPrefix is the one Load was given, so a message can name a variable it reads.
-	EnvPrefix  string            `mapstructure:"-"`
-	Execution  Execution         `mapstructure:"execution"`
-	Home       string            `mapstructure:"home"`
-	Plugins    map[string]Plugin `mapstructure:"plugins"`
-	Types      map[string]Type   `mapstructure:"types"`
-	Log        Log               `mapstructure:"log"`
-	HTTP       HTTP              `mapstructure:"http"`
-	Archive    Archive           `mapstructure:"archive"`
-	Registries Registries        `mapstructure:"registries"`
+	EnvPrefix string `mapstructure:"-"`
+	// Concurrency is the most scenarios one run executes at once: a run's, never the file's.
+	Concurrency int               `mapstructure:"-"`
+	Execution   Execution         `mapstructure:"execution"`
+	Home        string            `mapstructure:"home"`
+	Plugins     map[string]Plugin `mapstructure:"plugins"`
+	Types       map[string]Type   `mapstructure:"types"`
+	Log         Log               `mapstructure:"log"`
+	HTTP        HTTP              `mapstructure:"http"`
+	Archive     Archive           `mapstructure:"archive"`
+	Registries  Registries        `mapstructure:"registries"`
 }
 
 type Execution struct {
 	ScenarioTimeout      time.Duration `mapstructure:"scenario_timeout"`
 	PostExecutionCleanup Cleanup       `mapstructure:"post_execution_cleanup"`
-	Concurrency          int           `mapstructure:"concurrency"`
 	Commands             Commands      `mapstructure:"commands"`
 	Logs                 Logs          `mapstructure:"logs"`
 	Poll                 Poll          `mapstructure:"poll"`
@@ -108,17 +109,9 @@ func (c Configuration) Engine() (Engine, bool) {
 	return e, ok
 }
 
-// Concurrency is the most scenarios a run executes at once: the execution limit (GOMAXPROCS when not positive),
-// capped by the selected engine's.
-func (c Configuration) Concurrency() int {
-	n := c.Execution.Concurrency
-	if n <= 0 {
-		n = runtime.GOMAXPROCS(0)
-	}
-	if engine, ok := c.Engine(); ok && engine.Concurrency != nil {
-		n = min(n, *engine.Concurrency)
-	}
-	return n
+// MaxConcurrency is the machine's ceiling on the scenarios that run at once, every run counted.
+func MaxConcurrency() int {
+	return runtime.GOMAXPROCS(0)
 }
 
 // Public is PublicWithEmpty without its empty values.
@@ -137,7 +130,6 @@ func (c Configuration) PublicWithEmpty() map[string]any {
 		"repository": map[string]any{"kind": c.Repository.Kind, "url": c.Repository.URL},
 		"engines":    engines,
 		"execution": map[string]any{
-			"concurrency":            c.Execution.Concurrency,
 			"scenario_timeout":       c.Execution.ScenarioTimeout.String(),
 			"post_execution_cleanup": map[string]any{"enabled": c.Execution.PostExecutionCleanup.Enabled},
 			"commands": map[string]any{
@@ -203,6 +195,11 @@ func (c Configuration) selectEngine(name string) (string, error) {
 	}
 	for _, n := range slices.Sorted(maps.Keys(c.Engines)) {
 		if c.Engines[n].Default {
+			return n, nil
+		}
+	}
+	if len(c.Engines) == 1 {
+		for n := range c.Engines {
 			return n, nil
 		}
 	}

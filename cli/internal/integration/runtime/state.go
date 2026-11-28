@@ -15,14 +15,14 @@ var ErrSealed = errors.New("runtime: sealed: no step is running")
 // Sealed when made: a write succeeds only between Open and Seal, which the binder calls
 // around each step, so nothing changes it once a step has ended.
 type State struct {
-	open         bool
-	mu           sync.Mutex
-	values       map[string]any
-	ref          *step.GitRef
-	workflow     *step.Workflow
-	factsChanged func()
-	dir          string
-	files        map[string]string
+	open            bool
+	mu              sync.Mutex
+	values          map[string]any
+	ref             *step.GitRef
+	workflow        *step.Workflow
+	activityChanged func()
+	dir             string
+	files           map[string]string
 }
 
 func NewState() *State {
@@ -114,12 +114,12 @@ func (s *State) WithWorkflow(w step.Workflow) error {
 	return s.writeFact(func() { s.workflow = &w })
 }
 
-// OnFactsChange sets what is called after each write of the Git ref or the workflow. It is
+// OnActivityChange sets what is called after each write of the Git ref or the workflow. It is
 // called outside the lock, so it may read the State back. Set before the first step.
-func (s *State) OnFactsChange(f func()) {
+func (s *State) OnActivityChange(f func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.factsChanged = f
+	s.activityChanged = f
 }
 
 func (s *State) writeFact(set func()) error {
@@ -130,7 +130,7 @@ func (s *State) writeFact(set func()) error {
 		return err
 	}
 	s.mu.Lock()
-	changed := s.factsChanged
+	changed := s.activityChanged
 	s.mu.Unlock()
 	if changed != nil {
 		changed()

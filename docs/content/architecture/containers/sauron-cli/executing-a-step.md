@@ -92,7 +92,7 @@ The providers build on the {{ <ref id="cmp.int.lifecycle" /> }}. They call the A
 The State can be written only while a step runs. A step no sentence matches errors its scenario, naming the step; a Git-only sentence on Argo Workflows fails with the reason. The scenario's timeout bounds every step, and is lifted before the cleanup.
 
 {% <devlab.details summary="For engineers: the types of a step"> %}
-The binder converts with `step.Convert` or a table decoder and calls the bound method through a `runtime.Invoker`. A step no sentence matches fails with `service.ErrNotImplemented`; a Git-only sentence on another engine with `integration.ErrNotGitEngine`. The facts travel as `ScenarioFactsChanged`, between `StepStarted` and `StepFinished`.
+The binder converts with `step.Convert` or a table decoder and calls the bound method through a `runtime.Invoker`. A step no sentence matches fails with `service.ErrNotImplemented`; a Git-only sentence on another engine with `integration.ErrNotGitEngine`. The facts travel as `ScenarioEngineActivityChangedEvent`, between `StepStartedEvent` and `StepFinishedEvent`.
 {% </devlab.details> %}
 
 ## Decisions this workflow follows {#decisions}

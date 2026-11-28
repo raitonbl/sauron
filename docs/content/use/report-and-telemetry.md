@@ -104,6 +104,6 @@ The **What is masked** item of [Telemetry](@/use/report-and-telemetry.md#telemet
 
 The plugins start before that span: each gRPC call of their start (their sentences and settings schema, `Configure`) is a trace of its own, held and written to the run's `traces.jsonl` when the run starts.
 
-`sauron run` also records one trace per scenario, linked to the command's span, so a scenario's spans, its plugins' and its cleanup's among them, share a trace id that `ScenarioStarted` carries. Under the scenario's span (`scenario <name>`) each step has a span (`step <text>`), never nested in the previous step's; the HTTP requests and gRPC calls of a step and of the cleanup nest under them. The scenario's span ends after its cleanup. A scenario that never started has none.
+`sauron run` also records one trace per scenario, linked to the command's span, so a scenario's spans, its plugins' and its cleanup's among them, share a trace id that `ScenarioStartedEvent` carries. Under the scenario's span (`scenario <name>`) each step has a span (`step <text>`), never nested in the previous step's; the HTTP requests and gRPC calls of a step and of the cleanup nest under them. The scenario's span ends after its cleanup. A scenario that never started has none.
 
 Plugins receive none of Sauron's environment, `OTEL_*` included. They continue the trace from each call's `traceparent` and send their spans back to Sauron, which records them with its own (see [Plugins](@/architecture/containers/sauron-cli/hosting-plugins.md)).

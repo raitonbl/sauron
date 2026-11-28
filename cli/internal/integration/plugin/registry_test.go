@@ -26,7 +26,7 @@ func TestNewGrpcRegistry(t *testing.T) {
 	tests := []struct {
 		name    string
 		setup   func(t *testing.T, home, elsewhere string) map[string]config.Plugin
-		want    func(home, elsewhere string) map[string]string // name ⇒ path
+		want    func(home, elsewhere string) map[string]string // alias ⇒ path
 		wantMsg string
 	}{
 		{
@@ -107,9 +107,9 @@ func TestNewGrpcRegistry(t *testing.T) {
 			}
 			require.NoError(t, err)
 			got := make(map[string]string, len(r.plugins))
-			for name, p := range r.plugins {
-				got[name] = p.path
-				assert.Equal(t, cfg.Plugins[name].Settings, p.settings, name)
+			for alias, p := range r.plugins {
+				got[alias] = p.path
+				assert.Equal(t, cfg.Plugins[alias].Settings, p.settings, alias)
 			}
 			assert.Equal(t, tt.want(home, elsewhere), got)
 			assert.False(t, r.configure, "a graph without WithConfigure only launches")
@@ -131,7 +131,7 @@ func TestGrpcRegistryStart(t *testing.T) {
 		wantClosed     []string
 	}{
 		{
-			name: "every plugin's sentences, plugins in name order",
+			name: "every plugin's sentences, plugins in alias order",
 			exts: func() map[string]*MockBasedExtension {
 				return map[string]*MockBasedExtension{"registry": capable(`the image "{string}" should exist`), "nexus": capable(`the package "{string}" should have version "{string}"`)}
 			},
@@ -351,7 +351,7 @@ func vaults(r *grpcRegistry, settings, configured map[string]map[string]any) map
 		exts[name] = ext
 		r.plugins[name] = declaredPlugin{settings: settings[name]}
 	}
-	r.launcher = func(name, _ string) (pluginExtension, error) { return exts[name], nil }
+	r.launcher = func(alias, _ string) (pluginExtension, error) { return exts[alias], nil }
 	return exts
 }
 
@@ -369,14 +369,14 @@ func TestGrpcRegistryLaunchesConcurrently(t *testing.T) {
 		},
 	}
 	r := &grpcRegistry{pool: newPool(t, 2), plugins: map[string]declaredPlugin{"a": {}, "b": {}},
-		launcher: func(name, _ string) (pluginExtension, error) { return launches[name]() }}
+		launcher: func(alias, _ string) (pluginExtension, error) { return launches[alias]() }}
 
 	// Act
 	err := r.start(t.Context())
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, []string{"a", "b"}, launchedNames(r))
+	assert.Equal(t, []string{"a", "b"}, launchedAliases(r))
 }
 
 func TestGrpcRegistryLaunchedInNameOrderWhateverTheFinishOrder(t *testing.T) {
@@ -394,14 +394,14 @@ func TestGrpcRegistryLaunchedInNameOrderWhateverTheFinishOrder(t *testing.T) {
 		},
 	}
 	r := &grpcRegistry{pool: newPool(t, 3), plugins: map[string]declaredPlugin{"a": {}, "b": {}, "c": {}},
-		launcher: func(name, _ string) (pluginExtension, error) { return launches[name]() }}
+		launcher: func(alias, _ string) (pluginExtension, error) { return launches[alias]() }}
 
 	// Act
 	err := r.start(t.Context())
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, []string{"a", "b", "c"}, launchedNames(r))
+	assert.Equal(t, []string{"a", "b", "c"}, launchedAliases(r))
 	assert.Equal(t, []string{"a", "b", "c"}, launchedTexts(r))
 }
 
@@ -416,7 +416,7 @@ func TestGrpcRegistryLaunchOnAPoolOfOne(t *testing.T) {
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, []string{"a", "b"}, launchedNames(r))
+	assert.Equal(t, []string{"a", "b"}, launchedAliases(r))
 }
 
 func TestGrpcRegistryLaunchReportsEveryFailureAndStopsWhatStarted(t *testing.T) {
@@ -435,10 +435,41 @@ func TestGrpcRegistryLaunchReportsEveryFailureAndStopsWhatStarted(t *testing.T) 
 	assert.Empty(t, r.launched)
 }
 
-func launchedNames(r *grpcRegistry) []string {
+func TestGrpcRegistryLaunchKeepsMetadata(t *testing.T) {
+	// Arrange
+	r := started(t, map[string]*MockBasedExtension{"registry": capable(`x`)}, nil)
+
+	// Act
+	err := r.start(t.Context())
+
+	// Assert
+	require.NoError(t, err)
+	require.Len(t, r.launched, 1)
+	assert.Equal(t, testMetadata, r.launched[0].metadata)
+}
+
+func TestGrpcRegistryLaunchRefusesEmptyMetadata(t *testing.T) {
+	// Arrange
+	nameless := &MockBasedExtension{}
+	nameless.On("Capabilities", mock.Anything).Return(nil, errors.New("plugin: capabilities: metadata: name is required"))
+	nameless.On("Close").Return(nil)
+	ok := capable(`b`)
+	r := started(t, map[string]*MockBasedExtension{"a": nameless, "b": ok}, nil)
+
+	// Act
+	err := r.start(t.Context())
+
+	// Assert
+	assert.EqualError(t, err, `plugin "a": plugin: capabilities: metadata: name is required`)
+	nameless.AssertCalled(t, "Close")
+	ok.AssertCalled(t, "Close")
+	assert.Empty(t, r.launched)
+}
+
+func launchedAliases(r *grpcRegistry) []string {
 	var out []string
 	for _, p := range r.launched {
-		out = append(out, p.name)
+		out = append(out, p.alias)
 	}
 	return out
 }
@@ -458,7 +489,7 @@ func TestGrpcRegistryStop(t *testing.T) {
 	a, b := &MockBasedExtension{}, &MockBasedExtension{}
 	a.On("Close").Return(errBoom).Once()
 	b.On("Close").Return(nil).Once()
-	r := &grpcRegistry{launched: []launchedPlugin{{name: "a", ext: a}, {name: "b", ext: b}}}
+	r := &grpcRegistry{launched: []launchedPlugin{{alias: "a", ext: a}, {alias: "b", ext: b}}}
 
 	// Act
 	err := r.stop(t.Context())
@@ -495,8 +526,8 @@ func TestGrpcRegistryDefinitions(t *testing.T) {
 		{
 			name: "every launched plugin's sentence, an expectation from its plugin",
 			launched: []launchedPlugin{
-				{name: "deployer", capabilities: []extension.Capability{deploy}},
-				{name: "registry", capabilities: []extension.Capability{exists}},
+				{alias: "deployer", capabilities: []extension.Capability{deploy}},
+				{alias: "registry", capabilities: []extension.Capability{exists}},
 			},
 			types: environment,
 			want: []integration.Definition{
@@ -506,12 +537,12 @@ func TestGrpcRegistryDefinitions(t *testing.T) {
 		},
 		{
 			name:     "a custom placeholder the configuration does not define",
-			launched: []launchedPlugin{{name: "deployer", capabilities: []extension.Capability{deploy}}},
+			launched: []launchedPlugin{{alias: "deployer", capabilities: []extension.Capability{deploy}}},
 			wantMsg:  `plugin "deployer": sentence "deploy to {environment}": runtime: "deploy to {environment}": {environment} is not a type the configuration defines`,
 		},
 		{
 			name:     "a parameter type Sauron cannot capture",
-			launched: []launchedPlugin{{name: "a", capabilities: []extension.Capability{unknown}}},
+			launched: []launchedPlugin{{alias: "a", capabilities: []extension.Capability{unknown}}},
 			wantMsg:  `plugin "a": sentence "job {name} exists": runtime: "job {name} exists": {name} has no capture`,
 		},
 	}

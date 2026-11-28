@@ -42,8 +42,8 @@ var (
 	planC = plannedScenario(cULID, f2ULID, "/c/f2.feature", 3)
 )
 
-func runStarted() RunStarted {
-	return RunStarted{
+func runStarted() RunStartedEvent {
+	return RunStartedEvent{
 		RunID: runULID, Name: "nightly", Path: "/c", At: at(0),
 		Features: []PlannedFeature{
 			{ID: f1ULID, Name: "F1", Source: Source{Path: "/c/f1.feature"}},
@@ -58,31 +58,31 @@ func foreign(p PlannedScenario) Scenario {
 	return Scenario{Source: p.Scenario.Source, Pickle: &messages.Pickle{Id: "7", Location: &messages.Location{Line: p.Scenario.Line()}}}
 }
 
-func started(p PlannedScenario, s int) ScenarioStarted {
-	return ScenarioStarted{Scenario: foreign(p), TraceID: "trace-" + p.Scenario.Id, At: at(s)}
+func started(p PlannedScenario, s int) ScenarioStartedEvent {
+	return ScenarioStartedEvent{Scenario: foreign(p), TraceID: "trace-" + p.Scenario.Id, At: at(s)}
 }
 
-func stepStarted(p PlannedScenario, i, s int) StepStarted {
-	return StepStarted{Scenario: foreign(p), Index: i, SpanID: "span", At: at(s)}
+func stepStarted(p PlannedScenario, i, s int) StepStartedEvent {
+	return StepStartedEvent{Scenario: foreign(p), Index: i, SpanID: "span", At: at(s)}
 }
 
-func stepFinished(p PlannedScenario, i int, status StepStatus, err error, s int) StepFinished {
-	return StepFinished{Scenario: foreign(p), Index: i, Status: status, Err: err, At: at(s)}
+func stepFinished(p PlannedScenario, i int, status StepStatus, err error, s int) StepFinishedEvent {
+	return StepFinishedEvent{Scenario: foreign(p), Index: i, Status: status, Err: err, At: at(s)}
 }
 
-func finished(p PlannedScenario, o Outcome, err error, s int) ScenarioFinished {
-	return ScenarioFinished{Result: ScenarioResult{Scenario: foreign(p), Outcome: o, Err: err, Duration: time.Second}, At: at(s)}
+func finished(p PlannedScenario, o Outcome, err error, s int) ScenarioFinishedEvent {
+	return ScenarioFinishedEvent{Result: ScenarioResult{Scenario: foreign(p), Outcome: o, Err: err, Duration: time.Second}, At: at(s)}
 }
 
 // changeShape is a RunChange with its pointers named by the scenarios' ids and the step's index.
 type changeShape struct {
-	Execution, Counts, ScenarioState, Facts bool
-	Scenarios                               []string
-	Step                                    int // -1 when none
+	Execution, Counts, ScenarioState, Activity bool
+	Scenarios                                  []string
+	Step                                       int // -1 when none
 }
 
 func shapeOf(c RunChange) changeShape {
-	s := changeShape{Execution: c.Execution, Counts: c.Counts, ScenarioState: c.ScenarioState, Facts: c.Facts, Step: -1}
+	s := changeShape{Execution: c.Execution, Counts: c.Counts, ScenarioState: c.ScenarioState, Activity: c.Activity, Step: -1}
 	for _, sc := range c.Scenarios {
 		s.Scenarios = append(s.Scenarios, sc.Scenario.Id)
 	}
@@ -97,7 +97,7 @@ var zeroShape = changeShape{Step: -1}
 func TestRunStateApply(t *testing.T) {
 	stepErr := errors.New("step: boom")
 	cleanupErr := errors.New("cleanup: boom")
-	facts := ScenarioFacts{Branch: "main", Workflows: []WorkflowRun{{ID: "1"}}}
+	activity := EngineActivity{Branch: "main", Workflows: []WorkflowRun{{ID: "1"}}}
 	tests := []struct {
 		name   string
 		given  []Event
@@ -106,7 +106,7 @@ func TestRunStateApply(t *testing.T) {
 		assert func(t *testing.T, s *RunState)
 	}{
 		{
-			name: "RunStarted: the run, its features and scenarios wait",
+			name: "RunStartedEvent: the run, its features and scenarios wait",
 			when: runStarted(),
 			want: changeShape{Execution: true, Counts: true, ScenarioState: true, Scenarios: []string{aULID, bULID, cULID}, Step: -1},
 			assert: func(t *testing.T, s *RunState) {
@@ -135,17 +135,7 @@ func TestRunStateApply(t *testing.T) {
 			},
 		},
 		{
-			name:  "ScenarioWaiting dates the wait and changes no state",
-			given: []Event{runStarted()},
-			when:  ScenarioWaiting{Scenario: foreign(planB), At: at(2)},
-			want:  changeShape{Scenarios: []string{bULID}, Step: -1},
-			assert: func(t *testing.T, s *RunState) {
-				assert.Equal(t, at(2), s.Features[0].Scenarios[1].WaitingDate)
-				assert.Equal(t, StateWaiting, s.Features[0].Scenarios[1].State)
-			},
-		},
-		{
-			name:  "ScenarioStarted runs the scenario and its feature",
+			name:  "ScenarioStartedEvent runs the scenario and its feature",
 			given: []Event{runStarted()},
 			when:  started(planA, 1),
 			want:  changeShape{Counts: true, ScenarioState: true, Scenarios: []string{aULID}, Step: -1},
@@ -161,7 +151,7 @@ func TestRunStateApply(t *testing.T) {
 			},
 		},
 		{
-			name:  "StepStarted runs the step",
+			name:  "StepStartedEvent runs the step",
 			given: []Event{runStarted(), started(planA, 1)},
 			when:  stepStarted(planA, 0, 2),
 			want:  changeShape{Scenarios: []string{aULID}, Step: 0},
@@ -175,7 +165,7 @@ func TestRunStateApply(t *testing.T) {
 			},
 		},
 		{
-			name:  "StepFinished ends the step",
+			name:  "StepFinishedEvent ends the step",
 			given: []Event{runStarted(), started(planA, 1), stepStarted(planA, 0, 2)},
 			when:  stepFinished(planA, 0, StepStatusPassed, nil, 5),
 			want:  changeShape{Scenarios: []string{aULID}, Step: 0},
@@ -189,7 +179,7 @@ func TestRunStateApply(t *testing.T) {
 			},
 		},
 		{
-			name:  "StepFinished not passed sets the failed step",
+			name:  "StepFinishedEvent not passed sets the failed step",
 			given: []Event{runStarted(), started(planA, 1), stepStarted(planA, 0, 2)},
 			when:  stepFinished(planA, 0, StepStatusErrored, stepErr, 3),
 			want:  changeShape{Scenarios: []string{aULID}, Step: 0},
@@ -201,16 +191,16 @@ func TestRunStateApply(t *testing.T) {
 			},
 		},
 		{
-			name:  "ScenarioFactsChanged replaces the facts",
-			given: []Event{runStarted(), started(planA, 1), ScenarioFactsChanged{Scenario: foreign(planA), Facts: ScenarioFacts{Branch: "old"}}},
-			when:  ScenarioFactsChanged{Scenario: foreign(planA), Facts: facts, At: at(2)},
-			want:  changeShape{Facts: true, Scenarios: []string{aULID}, Step: -1},
+			name:  "ScenarioEngineActivityChangedEvent replaces the activity",
+			given: []Event{runStarted(), started(planA, 1), ScenarioEngineActivityChangedEvent{Scenario: foreign(planA), Activity: EngineActivity{Branch: "old"}}},
+			when:  ScenarioEngineActivityChangedEvent{Scenario: foreign(planA), Activity: activity, At: at(2)},
+			want:  changeShape{Activity: true, Scenarios: []string{aULID}, Step: -1},
 			assert: func(t *testing.T, s *RunState) {
-				assert.Equal(t, facts, s.Features[0].Scenarios[0].Facts)
+				assert.Equal(t, activity, s.Features[0].Scenarios[0].Activity)
 			},
 		},
 		{
-			name:  "ScenarioFinished ends the scenario and moves the counts",
+			name:  "ScenarioFinishedEvent ends the scenario and moves the counts",
 			given: []Event{runStarted(), started(planB, 1), stepStarted(planB, 0, 1), stepFinished(planB, 0, StepStatusPassed, nil, 2)},
 			when:  finished(planB, OutcomePassed, nil, 3),
 			want:  changeShape{Counts: true, ScenarioState: true, Scenarios: []string{bULID}, Step: -1},
@@ -225,9 +215,9 @@ func TestRunStateApply(t *testing.T) {
 			},
 		},
 		{
-			name:  "ScenarioFinished without a start moves it out of waiting with its reason",
-			given: []Event{runStarted(), RunDraining{At: at(1)}},
-			when:  ScenarioFinished{Result: ScenarioResult{Scenario: foreign(planC), Outcome: OutcomeSkipped, Reason: OutcomeReasonDrained}, At: at(2)},
+			name:  "ScenarioFinishedEvent without a start moves it out of waiting with its reason",
+			given: []Event{runStarted(), RunDrainingEvent{At: at(1)}},
+			when:  ScenarioFinishedEvent{Result: ScenarioResult{Scenario: foreign(planC), Outcome: OutcomeSkipped, Reason: OutcomeReasonDrained}, At: at(2)},
 			want:  changeShape{Counts: true, ScenarioState: true, Scenarios: []string{cULID}, Step: -1},
 			assert: func(t *testing.T, s *RunState) {
 				c := s.Features[1].Scenarios[0]
@@ -239,9 +229,9 @@ func TestRunStateApply(t *testing.T) {
 			},
 		},
 		{
-			name:  "RunDraining dates the drain",
+			name:  "RunDrainingEvent dates the drain",
 			given: []Event{runStarted()},
-			when:  RunDraining{At: at(4)},
+			when:  RunDrainingEvent{At: at(4)},
 			want:  changeShape{Execution: true, Step: -1},
 			assert: func(t *testing.T, s *RunState) {
 				assert.Equal(t, at(4), s.DrainDate)
@@ -250,27 +240,27 @@ func TestRunStateApply(t *testing.T) {
 			},
 		},
 		{
-			name:  "RunCancelling moves the run to cancelling",
+			name:  "RunCancellingEvent moves the run to cancelling",
 			given: []Event{runStarted()},
-			when:  RunCancelling{At: at(4)},
+			when:  RunCancellingEvent{At: at(4)},
 			want:  changeShape{Execution: true, Step: -1},
 			assert: func(t *testing.T, s *RunState) {
 				assert.Equal(t, StateCancelling, s.State)
 			},
 		},
 		{
-			name:  "RunCancelling twice changes nothing the second time",
-			given: []Event{runStarted(), RunCancelling{At: at(4)}},
-			when:  RunCancelling{At: at(5)},
+			name:  "RunCancellingEvent twice changes nothing the second time",
+			given: []Event{runStarted(), RunCancellingEvent{At: at(4)}},
+			when:  RunCancellingEvent{At: at(5)},
 			want:  zeroShape,
 			assert: func(t *testing.T, s *RunState) {
 				assert.Equal(t, StateCancelling, s.State)
 			},
 		},
 		{
-			name:  "RunFinished ends the run",
+			name:  "RunFinishedEvent ends the run",
 			given: allPassed(),
-			when:  RunFinished{At: at(9)},
+			when:  RunFinishedEvent{At: at(9)},
 			want:  changeShape{Execution: true, Step: -1},
 			assert: func(t *testing.T, s *RunState) {
 				assert.Equal(t, StatePassed, s.State)
@@ -426,7 +416,7 @@ func TestRunStateApply(t *testing.T) {
 		{
 			name:  "execution: one skipped is FAILED",
 			given: append(allPassed()[:len(allPassed())-1], finished(planC, OutcomeSkipped, nil, 8)),
-			when:  RunFinished{At: at(9)},
+			when:  RunFinishedEvent{At: at(9)},
 			want:  changeShape{Execution: true, Step: -1},
 			assert: func(t *testing.T, s *RunState) {
 				assert.Equal(t, StateFailed, s.State)
@@ -435,7 +425,7 @@ func TestRunStateApply(t *testing.T) {
 		{
 			name:  "execution: an error is ERRORED",
 			given: allPassed(),
-			when:  RunFinished{Err: errors.New("execution: boom"), At: at(9)},
+			when:  RunFinishedEvent{Err: errors.New("execution: boom"), At: at(9)},
 			want:  changeShape{Execution: true, Step: -1},
 			assert: func(t *testing.T, s *RunState) {
 				assert.Equal(t, StateErrored, s.State)
@@ -444,8 +434,8 @@ func TestRunStateApply(t *testing.T) {
 		},
 		{
 			name:  "execution: cancelling then an error is CANCELLED",
-			given: []Event{runStarted(), RunCancelling{At: at(1)}},
-			when:  RunFinished{Err: errors.New("execution: cancelled"), At: at(2)},
+			given: []Event{runStarted(), RunCancellingEvent{At: at(1)}},
+			when:  RunFinishedEvent{Err: errors.New("execution: cancelled"), At: at(2)},
 			want:  changeShape{Execution: true, Step: -1},
 			assert: func(t *testing.T, s *RunState) {
 				assert.Equal(t, StateCancelled, s.State)
@@ -453,8 +443,8 @@ func TestRunStateApply(t *testing.T) {
 		},
 		{
 			name:  "execution: a cancel after the end changes nothing",
-			given: append(allPassed(), RunFinished{At: at(9)}),
-			when:  RunCancelling{At: at(10)},
+			given: append(allPassed(), RunFinishedEvent{At: at(9)}),
+			when:  RunCancellingEvent{At: at(10)},
 			want:  zeroShape,
 			assert: func(t *testing.T, s *RunState) {
 				assert.Equal(t, StatePassed, s.State)
@@ -463,7 +453,7 @@ func TestRunStateApply(t *testing.T) {
 		{
 			name:  "an event carrying a foreign pickle id resolves to the plan's id",
 			given: []Event{runStarted()},
-			when:  ScenarioStarted{Scenario: Scenario{Source: planA.Scenario.Source, Pickle: &messages.Pickle{Id: "7", Location: &messages.Location{Line: 3}}}, At: at(1)},
+			when:  ScenarioStartedEvent{Scenario: Scenario{Source: planA.Scenario.Source, Pickle: &messages.Pickle{Id: "7", Location: &messages.Location{Line: 3}}}, At: at(1)},
 			want:  changeShape{Counts: true, ScenarioState: true, Scenarios: []string{aULID}, Step: -1},
 			assert: func(t *testing.T, s *RunState) {
 				assert.Equal(t, aULID, s.Features[0].Scenarios[0].Scenario.Id)
@@ -485,7 +475,7 @@ func TestRunStateApply(t *testing.T) {
 			want:  zeroShape,
 		},
 		{
-			name: "the zero value before RunStarted ignores events",
+			name: "the zero value before RunStartedEvent ignores events",
 			when: started(planA, 1),
 			want: zeroShape,
 			assert: func(t *testing.T, s *RunState) {
@@ -494,7 +484,7 @@ func TestRunStateApply(t *testing.T) {
 			},
 		},
 		{
-			name:  "a second RunStarted changes nothing",
+			name:  "a second RunStartedEvent changes nothing",
 			given: []Event{runStarted(), started(planA, 1)},
 			when:  runStarted(),
 			want:  zeroShape,
@@ -523,7 +513,7 @@ func TestRunStateApply(t *testing.T) {
 	}
 }
 
-// allPassed is a run whose three scenarios passed, RunFinished excepted.
+// allPassed is a run whose three scenarios passed, RunFinishedEvent excepted.
 func allPassed() []Event {
 	return []Event{
 		runStarted(),
@@ -535,7 +525,7 @@ func allPassed() []Event {
 }
 
 func TestRunStateCounts(t *testing.T) {
-	events := append(allPassed(), RunFinished{At: at(9)})
+	events := append(allPassed(), RunFinishedEvent{At: at(9)})
 	for n := 1; n <= len(events); n++ {
 		// Arrange
 		var s RunState
@@ -582,7 +572,7 @@ func TestRunStateLookups(t *testing.T) {
 
 func TestRunStateIsPure(t *testing.T) {
 	// Arrange
-	events := append(allPassed(), RunFinished{At: at(9)})
+	events := append(allPassed(), RunFinishedEvent{At: at(9)})
 	var first, second RunState
 
 	// Act

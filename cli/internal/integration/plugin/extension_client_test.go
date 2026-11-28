@@ -154,9 +154,9 @@ func TestExtensionClientCapabilities(t *testing.T) {
 			name:         "the plugin's sentences and the schema of its settings, before Configure",
 			capabilities: []extension.Capability{exists},
 			schema:       schema,
-			want:         pluginCapabilities{sentences: []extension.Capability{exists}, schema: schema},
+			want:         pluginCapabilities{sentences: []extension.Capability{exists}, schema: schema, metadata: testMetadata},
 		},
-		{name: "none", want: pluginCapabilities{sentences: []extension.Capability{}}},
+		{name: "none", want: pluginCapabilities{sentences: []extension.Capability{}, metadata: testMetadata}},
 		{
 			name:         "a sentence Sauron cannot read",
 			capabilities: []extension.Capability{{Expression: expression.Expression{Text: `job {Name}`}, Operation: "/acme.v1.Other/Job"}},
@@ -179,6 +179,46 @@ func TestExtensionClientCapabilities(t *testing.T) {
 			factory.AssertNotCalled(t, "New", mock.Anything, mock.Anything)
 			if tt.wantMsg != "" {
 				assert.ErrorContains(t, err, tt.wantMsg)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestDecodeMetadata(t *testing.T) {
+	tests := []struct {
+		name    string
+		in      *extensionpb.Metadata
+		want    extension.Metadata
+		wantMsg string
+	}{
+		{
+			name: "full",
+			in:   &extensionpb.Metadata{Name: "npm", Description: "Sentences for npm", Version: "0.3.1"},
+			want: extension.Metadata{Name: "npm", Description: "Sentences for npm", Version: "0.3.1"},
+		},
+		{
+			name: "no description",
+			in:   &extensionpb.Metadata{Name: "npm", Version: "0.3.1"},
+			want: extension.Metadata{Name: "npm", Version: "0.3.1"},
+		},
+		{name: "none", in: nil, wantMsg: "plugin: capabilities: metadata: name is required"},
+		{name: "an empty name", in: &extensionpb.Metadata{Version: "0.3.1"}, wantMsg: "plugin: capabilities: metadata: name is required"},
+		{name: "an empty version", in: &extensionpb.Metadata{Name: "npm"}, wantMsg: "plugin: capabilities: metadata: version is required"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			in := tt.in
+
+			// Act
+			got, err := decodeMetadata(in)
+
+			// Assert
+			if tt.wantMsg != "" {
+				assert.EqualError(t, err, tt.wantMsg)
 				return
 			}
 			require.NoError(t, err)

@@ -119,7 +119,6 @@ var dynamicValueDescriptions = map[string]string{
 	".Configuration.engines.<name>.namespace":                 "The namespace of an argo-workflows engine's workflow templates.",
 	".Configuration.engines.<name>.refParameter":              "The argo-workflows template parameter that receives the Git ref.",
 	".Configuration.engines.<name>.$ref":                      "repository when the engine is the repository's own CI, else empty.",
-	".Configuration.execution.concurrency":                    "How many feature files run at once.",
 	".Configuration.execution.scenario_timeout":               "How long each scenario may take, as a duration.",
 	".Configuration.execution.post_execution_cleanup.enabled": "Whether merge requests a scenario opened are closed after it.",
 	".Configuration.execution.commands.environment":           "The host's variables a local run is given, beside PATH, HOME, TMPDIR, LANG and LC_ALL.",

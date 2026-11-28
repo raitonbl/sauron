@@ -130,10 +130,10 @@ func (r *relayedSpans) names() []string {
 func started(t *testing.T, exts map[string]*MockBasedExtension, launchErr map[string]error) *grpcRegistry {
 	t.Helper()
 	r := &grpcRegistry{plugins: map[string]declaredPlugin{}, pool: newPool(t, max(1, len(exts))), mask: &config.SecretMask{}, checkSettings: true}
-	for name := range exts {
-		r.plugins[name] = declaredPlugin{settings: settingsOf(name).Settings}
+	for alias := range exts {
+		r.plugins[alias] = declaredPlugin{settings: settingsOf(alias).Settings}
 	}
-	r.launcher = func(name, _ string) (pluginExtension, error) { return exts[name], launchErr[name] }
+	r.launcher = func(alias, _ string) (pluginExtension, error) { return exts[alias], launchErr[alias] }
 	return r
 }
 
@@ -178,13 +178,13 @@ func capableOf(exprs ...expression.Expression) *MockBasedExtension {
 	for _, e := range exprs {
 		capabilities = append(capabilities, extension.Capability{Expression: e, Operation: "/acme.v1.Service/" + e.Text})
 	}
-	ext.On("Capabilities", mock.Anything).Return(pluginCapabilities{sentences: capabilities, schema: nameSchema}, nil)
+	ext.On("Capabilities", mock.Anything).Return(pluginCapabilities{sentences: capabilities, schema: nameSchema, metadata: testMetadata}, nil)
 	ext.On("Close").Return(nil)
 	return ext
 }
 
-func launched(name string, ext pluginExtension, declaration, operation string) *grpcRegistry {
-	return &grpcRegistry{launched: []launchedPlugin{{name: name, ext: ext, capabilities: []extension.Capability{
+func launched(alias string, ext pluginExtension, declaration, operation string) *grpcRegistry {
+	return &grpcRegistry{launched: []launchedPlugin{{alias: alias, ext: ext, metadata: testMetadata, capabilities: []extension.Capability{
 		{Expression: expression.MustParse(declaration), Operation: operation},
 	}}}}
 }

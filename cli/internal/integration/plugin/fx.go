@@ -13,6 +13,7 @@ func NewFxOptions() fx.Option {
 			newHCLogger,
 			newLauncher,
 			newGrpcRegistry,
+			func(r *grpcRegistry) Descriptors { return r.descriptors },
 		),
 		integration.AsSource(func(r *grpcRegistry) *grpcRegistry { return r }),
 	)
