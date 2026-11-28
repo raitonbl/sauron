@@ -79,13 +79,13 @@ func suiteFor(dir string, want wantSuite) any {
 	})
 }
 
-// finishEach tells the suite's monitor that each of its scenarios finished with outcome.
+// finishEach publishes, as the suite, that each of its scenarios finished with outcome.
 func finishEach(outcome service.Outcome) func(mock.Arguments) {
 	return func(args mock.Arguments) {
 		s := args.Get(1).(suite)
 		for _, f := range s.Features {
 			for _, p := range f.Pickles {
-				s.Monitor.Notify(service.ScenarioFinishedEvent{Result: service.ScenarioResult{Scenario: service.Scenario{Source: f.Source, Pickle: p}, Outcome: outcome}})
+				s.Publish(service.ScenarioFinishedEvent{Result: service.ScenarioResult{Scenario: service.Scenario{Source: f.Source, Pickle: p}, Outcome: outcome}})
 			}
 		}
 	}

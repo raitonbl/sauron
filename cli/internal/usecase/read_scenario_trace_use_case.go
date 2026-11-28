@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 // maxParentHops bounds the walk from a request to its step, which also ends a cycle.
@@ -56,18 +56,11 @@ func NewReadScenarioTraceUseCase(registry *executionRegistry) UseCase[ReadScenar
 }
 
 func (u *readScenarioTraceUseCase) Execute(_ context.Context, req ReadScenarioTraceRequest) (*ReadScenarioTraceResult, error) {
-	e, err := u.registry.find(req.ExecutionID)
+	lines, scenario, err := u.registry.scenarioFile(req.ExecutionID, req.ScenarioID, "traces.jsonl")
 	if err != nil {
 		return nil, err
 	}
-	trace, stepOfSpan, dir, err := e.traceSkeleton(req.ScenarioID)
-	if err != nil {
-		return nil, err
-	}
-	lines, err := readCompleteLines(filepath.Join(dir, "traces.jsonl"))
-	if err != nil {
-		return nil, fmt.Errorf("read scenario trace: %w", err)
-	}
+	trace, stepOfSpan := traceSkeletonOf(scenario)
 	parent := map[string]string{}
 	type located struct {
 		parentSpanID string
@@ -99,15 +92,8 @@ func (u *readScenarioTraceUseCase) Execute(_ context.Context, req ReadScenarioTr
 	return trace, nil
 }
 
-// traceSkeleton is the scenario's trace without requests, the position in Step of each step's
-// span, and the scenario's report folder.
-func (e *execution) traceSkeleton(scenarioID string) (*Trace, map[string]int, string, error) {
-	e.mu.RLock()
-	defer e.mu.RUnlock()
-	s := e.scenarioState(scenarioID)
-	if s == nil {
-		return nil, nil, "", notFound("scenario", scenarioID)
-	}
+// traceSkeletonOf is the trace without requests and the position in Step of each step's span.
+func traceSkeletonOf(s service.ScenarioState) (*Trace, map[string]int) {
 	trace := &Trace{TraceID: s.TraceID, StartDate: utc(s.StartDate), Duration: s.Duration.Milliseconds()}
 	stepOfSpan := map[string]int{}
 	for _, step := range s.Steps {
@@ -126,7 +112,7 @@ func (e *execution) traceSkeleton(scenarioID string) (*Trace, map[string]int, st
 			Duration:  step.Duration.Milliseconds(),
 		})
 	}
-	return trace, stepOfSpan, filepath.Join(e.view.ReportDirectory, filepath.FromSlash(s.Directory)), nil
+	return trace, stepOfSpan
 }
 
 // owningStep walks up from spanID to the first step's span; an ancestor not written yet ends the walk.

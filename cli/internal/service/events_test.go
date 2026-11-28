@@ -20,3 +20,11 @@ func TestMonitorFunc(t *testing.T) {
 	// Assert
 	assert.Equal(t, events, got)
 }
+
+func TestNewEventsAreEvents(t *testing.T) {
+	// Arrange, Act
+	events := []Event{GroupStartedEvent{}, GroupFinishedEvent{}, FeatureStartedEvent{}, FeatureFinishedEvent{}}
+
+	// Assert
+	assert.Len(t, events, 4)
+}

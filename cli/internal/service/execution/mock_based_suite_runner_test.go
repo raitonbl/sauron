@@ -6,8 +6,8 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-// MockBasedSuiteRunner returns the error set with On("Run", ...).Return(err); a test tells
-// the suite's monitor of its scenarios with .Run(func(mock.Arguments)).
+// MockBasedSuiteRunner returns the error set with On("Run", ...).Return(err); a test publishes
+// the suite's events with .Run(func(mock.Arguments)).
 type MockBasedSuiteRunner struct {
 	mock.Mock
 }

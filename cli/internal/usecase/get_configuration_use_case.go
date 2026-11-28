@@ -39,8 +39,7 @@ func (e Entry) MarshalJSON() ([]byte, error) {
 }
 
 type GetConfigurationRequest struct {
-	Offset int
-	Limit  int
+	PageRequest
 }
 
 type GetConfigurationResult = Page[Entry]
@@ -56,7 +55,7 @@ func NewGetConfigurationUseCase(cfg config.Configuration, mask *config.SecretMas
 
 func (u *getConfigurationUseCase) Execute(_ context.Context, req GetConfigurationRequest) (*GetConfigurationResult, error) {
 	all := configurationEntries(u.cfg, u.mask)
-	return &GetConfigurationResult{Items: paginate(all, req.Offset, req.Limit), Total: len(all)}, nil
+	return newPage(all, req.PageRequest, ""), nil
 }
 
 // configurationEntries keeps, of the engines, only the selected one, and names a token without reading it.

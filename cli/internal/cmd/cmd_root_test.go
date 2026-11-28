@@ -127,7 +127,7 @@ func feedPipe(path, content string, reads int, opened func()) {
 func TestNewWithDrain(t *testing.T) {
 	tests := []struct {
 		name         string
-		withDrain    bool
+		opts         func(drain <-chan struct{}) []Option
 		wantErrOut   []string
 		wantNoErrOut []string
 		wantOut      string
@@ -136,7 +136,7 @@ func TestNewWithDrain(t *testing.T) {
 	}{
 		{
 			name:          "the option's drain reaches the run, which skips its scenarios as drained",
-			withDrain:     true,
+			opts:          func(d <-chan struct{}) []Option { return []Option{WithDrain(d, nil)} },
 			wantErrOut:    []string{"sauron: DRAINING", "SKIPPED"},
 			wantNoErrOut:  []string{"FAILED"},
 			wantOut:       "1 skipped",
@@ -144,6 +144,7 @@ func TestNewWithDrain(t *testing.T) {
 		},
 		{
 			name:         "without the option the run never drains",
+			opts:         func(<-chan struct{}) []Option { return nil },
 			wantErrOut:   []string{"FAILED"},
 			wantNoErrOut: []string{"DRAINING"},
 			wantOut:      "1 failed",
@@ -155,12 +156,8 @@ func TestNewWithDrain(t *testing.T) {
 			w := newWorkspace(t)
 			feature := filepath.Join(t.TempDir(), "deploy.feature")
 			drain := make(chan struct{})
-			var opts []Option
-			if tt.withDrain {
-				opts = append(opts, WithDrain(drain))
-			}
 			wait := feedOnOpen(t, feature, "Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n", 2, func() { close(drain) })
-			root := New(build.Name, build.Version, build.Hash, opts...)
+			root := New(build.Name, build.Version, build.Hash, tt.opts(drain)...)
 
 			// Act
 			r := executeWithErr(t, root, "run", "--config", w.cfg, feature, filepath.Join(t.TempDir(), "report"))
@@ -184,19 +181,18 @@ func TestNewWithDrain(t *testing.T) {
 // waits for its ctx, an hour at most, in a bubble.
 func TestNewWithDrainOutsideARun(t *testing.T) {
 	tests := []struct {
-		name      string
-		withDrain bool
-		wantErr   error
-		wantMsg   string
+		name    string
+		opts    func(drain <-chan struct{}) []Option
+		wantErr error
 	}{
 		{
-			name:      "a drain closed outside a run cancels the command",
-			withDrain: true,
-			wantErr:   context.Canceled,
-			wantMsg:   "context canceled",
+			name:    "a drain closed outside a run cancels the command",
+			opts:    func(d <-chan struct{}) []Option { return []Option{WithDrain(d, nil)} },
+			wantErr: context.Canceled,
 		},
 		{
 			name: "without the option nothing cancels the command",
+			opts: func(<-chan struct{}) []Option { return nil },
 		},
 	}
 	for _, tt := range tests {
@@ -204,11 +200,7 @@ func TestNewWithDrainOutsideARun(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Arrange
 				drain := make(chan struct{})
-				var opts []Option
-				if tt.withDrain {
-					opts = append(opts, WithDrain(drain))
-				}
-				root := New(build.Name, build.Version, build.Hash, opts...)
+				root := New(build.Name, build.Version, build.Hash, tt.opts(drain)...)
 				root.AddCommand(&cobra.Command{
 					Use: "wait",
 					RunE: func(c *cobra.Command, _ []string) error {
@@ -229,12 +221,7 @@ func TestNewWithDrainOutsideARun(t *testing.T) {
 				err := root.ExecuteContext(t.Context())
 
 				// Assert
-				if tt.wantErr == nil {
-					assert.NoError(t, err)
-					return
-				}
-				assert.ErrorIs(t, err, tt.wantErr)
-				assert.EqualError(t, err, tt.wantMsg)
+				assert.Equal(t, tt.wantErr, err)
 			})
 		})
 	}
@@ -596,7 +583,7 @@ func TestServe(t *testing.T) {
 	cfg := writeConfig(t, specLocalRepository)
 	stop := make(chan struct{})
 	var termDrains atomic.Bool
-	root := New(build.Name, build.Version, build.Hash, WithDrain(stop), WithTermDrains(&termDrains))
+	root := New(build.Name, build.Version, build.Hash, WithDrain(stop, &termDrains))
 	root.SetErr(io.Discard)
 	root.SetArgs([]string{"--config", cfg})
 	srv := startServing(t, func(out io.Writer) error {
@@ -653,7 +640,7 @@ func TestNewTermDrainsOnlyWhileServing(t *testing.T) {
 			// Arrange
 			cfg := writeConfig(t, specLocalRepository)
 			var termDrains atomic.Bool
-			root := New(build.Name, build.Version, build.Hash, WithTermDrains(&termDrains))
+			root := New(build.Name, build.Version, build.Hash, WithDrain(make(chan struct{}), &termDrains))
 
 			// Act
 			_, err := execute(t, root, tt.args(cfg, t.TempDir())...)
@@ -677,7 +664,7 @@ func TestServeHidesTheRepositoryToken(t *testing.T) {
 	defer cancel()
 	var errOut lockedBuffer
 	srv := startServing(t, func(out io.Writer) error {
-		return serve(ctx, out, build, cfg, nil, nil, fx.Decorate(func() zapcore.WriteSyncer { return zapcore.AddSync(&errOut) }))
+		return serve(ctx, out, build, cfg, nil, fx.Decorate(func() zapcore.WriteSyncer { return zapcore.AddSync(&errOut) }))
 	})
 	client := newClient(t, true)
 	get(t, client, srv.url)

@@ -13,7 +13,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// suiteRunner tells s.Monitor of every scenario of the suite; an error is the suite's, after
+// suiteRunner publishes, through s.Publish, the events of every scenario of the suite; an error is the suite's, after
 // the scenarios it reached.
 type suiteRunner interface {
 	Run(ctx context.Context, s suite) error
@@ -21,6 +21,8 @@ type suiteRunner interface {
 
 // suite is one godog suite: the ungrouped scenarios of the run, or one group's.
 type suite struct {
+	// Group is the group's name, "" for the ungrouped suite.
+	Group string
 	// Features are the suite's feature files, in path order, each holding only the
 	// suite's pickles; Tags makes godog keep the same ones.
 	Features []service.Feature
@@ -33,7 +35,11 @@ type suite struct {
 	// ctx. The steps and the cleanup run on the run's ctx, which a drain does not end.
 	Admission context.Context
 	Root      string
-	Monitor   service.Monitor
+	Publish   func(service.Event)
+	// FeatureLifecycle is the run's, shared by its suites: a feature file can be in several.
+	FeatureLifecycle *featureLifecycle
+	// TelemetryFiles is the run's, nil when it writes no report.
+	TelemetryFiles *telemetryFiles
 	// Timeout bounds each scenario: its ctx has that deadline from the start of the
 	// scenario until its AfterScenario hooks, which run without it so that a scenario
 	// that ran out of time still cleans up. Zero means no deadline.
@@ -42,6 +48,8 @@ type suite struct {
 
 // suiteSpec is one godog suite to run: the feature files it reads and its tag filter.
 type suiteSpec struct {
+	// Group is "" for the ungrouped suite.
+	Group    string
 	Tags     string
 	Features []service.Feature
 }
@@ -74,7 +82,7 @@ func planSuites(features []service.Feature) suitePlan {
 	filters := make([]string, 0, len(byGroup))
 	for _, g := range slices.Sorted(maps.Keys(byGroup)) {
 		filters = append(filters, "~"+service.GroupTagPrefix+g)
-		plan.Groups = append(plan.Groups, suiteSpec{Tags: service.GroupTagPrefix + g, Features: byGroup[g]})
+		plan.Groups = append(plan.Groups, suiteSpec{Group: g, Tags: service.GroupTagPrefix + g, Features: byGroup[g]})
 	}
 	if len(ungrouped) > 0 {
 		plan.Ungrouped = &suiteSpec{Tags: strings.Join(filters, "&&"), Features: ungrouped}

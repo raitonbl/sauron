@@ -22,7 +22,6 @@ import (
 // the writing goes on.
 type Writer struct {
 	dirs     Directories
-	files    telemetryFileOpener
 	state    service.RunState
 	settings reportSettings
 	err      error
@@ -30,7 +29,7 @@ type Writer struct {
 
 // NewWriter makes dir, with its parents, or takes it when it is empty: a run
 // never mixes its report with another's.
-func NewWriter(dir string, planned []service.PlannedScenario, reported []service.ReportedPlugin, build config.BuildInfo, cfg config.Configuration, files TelemetryFiles) (*Writer, error) {
+func NewWriter(dir string, planned []service.PlannedScenario, reported []service.ReportedPlugin, build config.BuildInfo, cfg config.Configuration) (*Writer, error) {
 	entries, err := os.ReadDir(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -46,10 +45,8 @@ func NewWriter(dir string, planned []service.PlannedScenario, reported []service
 	for _, p := range reported {
 		plugins = append(plugins, reportPlugin{Alias: p.Alias, Name: p.Name, Version: p.Version, File: p.File})
 	}
-	dirs := NewDirectories(dir, planned)
 	return &Writer{
-		dirs:  dirs,
-		files: telemetryFileOpener{files: files, dirs: dirs, open: map[string]string{}},
+		dirs: NewDirectories(dir, planned),
 		settings: reportSettings{
 			Parameters:         cfg.Parameters,
 			MaximumConcurrency: cfg.Concurrency,
@@ -67,7 +64,6 @@ func (w *Writer) Notify(e service.Event) {
 		finished.Err = errors.Join(finished.Err, w.err)
 		e = finished
 	}
-	w.keep(w.files.notify(e))
 	change := w.state.Apply(e)
 	if change.Execution || change.Counts || change.ScenarioState {
 		w.keep(writeYAML(filepath.Join(w.dirs.root, "overview.yaml"), executionReportOf(&w.state, w.settings)))
@@ -91,47 +87,6 @@ func (w *Writer) keep(err error) {
 // Close gives the first error of a write.
 func (w *Writer) Close() error {
 	return w.err
-}
-
-// TelemetryFiles opens a trace's telemetry files in a folder, the run's own under the trace id
-// "", and closes them.
-type TelemetryFiles interface {
-	Open(traceID, dir string) error
-	Close(traceID string) error
-}
-
-// telemetryFileOpener has files open the run's telemetry files at the report's
-// root once the run starts, which telemetry closes once it stops, and a scenario's in its
-// folder while it runs. A scenario with no trace id has none.
-type telemetryFileOpener struct {
-	files TelemetryFiles
-	dirs  Directories
-	// open is the trace id of each scenario whose files are open, by Location.
-	open map[string]string
-}
-
-func (o telemetryFileOpener) notify(e service.Event) error {
-	switch e := e.(type) {
-	case service.RunStartedEvent:
-		return o.files.Open("", o.dirs.root)
-	case service.ScenarioStartedEvent:
-		if e.TraceID == "" {
-			return nil
-		}
-		if err := o.files.Open(e.TraceID, o.dirs.Of(e.Scenario)); err != nil {
-			return err
-		}
-		o.open[e.Scenario.Location()] = e.TraceID
-	case service.ScenarioFinishedEvent:
-		location := e.Result.Scenario.Location()
-		traceID, ok := o.open[location]
-		if !ok {
-			return nil
-		}
-		delete(o.open, location)
-		return o.files.Close(traceID)
-	}
-	return nil
 }
 
 func writeYAML(path string, v any) error {

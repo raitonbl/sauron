@@ -64,20 +64,17 @@ func Register(group *gin.RouterGroup, uc UseCases, mask Mask) {
 	v := newValidator()
 	group.GET("/info", handle(mask, uc.GetInfo, none[usecase.GetInfoRequest], respondJSON[*usecase.GetInfoResult](http.StatusOK, nil)))
 	group.GET("/configuration", handle(mask, uc.GetConfiguration, bindQuery(v, func(_ *gin.Context, q pageQuery) usecase.GetConfigurationRequest {
-		offset, limit := q.bounds()
-		return usecase.GetConfigurationRequest{Offset: offset, Limit: limit}
+		return usecase.GetConfigurationRequest{PageRequest: q.request()}
 	}), respondList(identity[usecase.Entry])))
 	group.GET("/plugin", handle(mask, uc.ListPlugins, bindQuery(v, func(_ *gin.Context, q pageQuery) usecase.ListPluginsRequest {
-		offset, limit := q.bounds()
-		return usecase.ListPluginsRequest{Offset: offset, Limit: limit}
+		return usecase.ListPluginsRequest{PageRequest: q.request()}
 	}), respondList(identity[usecase.Plugin])))
 	group.GET("/vocabulary", handleVocabulary(mask, uc.Vocabulary))
 	group.POST("/validation", handle(mask, uc.Validate, bindBody(v, func(_ *gin.Context, b validationBody) usecase.ValidateRequest {
 		return usecase.ValidateRequest(b)
 	}), respondJSON[*usecase.ValidateResult](http.StatusOK, nil)))
 	group.GET("/execution", handle(mask, uc.ListExecutions, bindQuery(v, func(_ *gin.Context, q listExecutionsQuery) usecase.ListExecutionsRequest {
-		offset, limit := q.bounds()
-		return usecase.ListExecutionsRequest{State: usecase.ExecutionState(q.State), Offset: offset, Limit: limit}
+		return usecase.ListExecutionsRequest{State: usecase.ExecutionState(q.State), PageRequest: q.request()}
 	}), respondList(viewExecution)))
 	group.POST("/execution", handle(mask, uc.CreateExecution, bindBody(v, func(_ *gin.Context, b createExecutionBody) usecase.CreateExecutionRequest {
 		return usecase.CreateExecutionRequest(b)
@@ -90,19 +87,16 @@ func Register(group *gin.RouterGroup, uc UseCases, mask Mask) {
 		return usecase.DeleteExecutionRequest{ID: c.Param("id")}, nil
 	}, respondNoContent[*usecase.DeleteExecutionResult]()))
 	group.GET("/execution/:id/feature", handle(mask, uc.ListFeatures, bindQuery(v, func(c *gin.Context, q pageQuery) usecase.ListFeaturesRequest {
-		offset, limit := q.bounds()
-		return usecase.ListFeaturesRequest{ExecutionID: c.Param("id"), Offset: offset, Limit: limit}
+		return usecase.ListFeaturesRequest{ExecutionID: c.Param("id"), PageRequest: q.request()}
 	}), respondList(identity[usecase.Feature])))
 	group.GET("/execution/:id/scenario", handle(mask, uc.ListScenarios, bindQuery(v, func(c *gin.Context, q listScenariosQuery) usecase.ListScenariosRequest {
-		offset, limit := q.bounds()
-		return usecase.ListScenariosRequest{ExecutionID: c.Param("id"), FeatureID: q.FeatureID, State: q.State, Offset: offset, Limit: limit}
+		return usecase.ListScenariosRequest{ExecutionID: c.Param("id"), FeatureID: q.FeatureID, State: q.State, PageRequest: q.request()}
 	}), respondList(viewScenario)))
 	group.GET("/execution/:id/scenario/:sid", handle(mask, uc.GetScenario, func(c *gin.Context) (usecase.GetScenarioRequest, error) {
 		return usecase.GetScenarioRequest{ExecutionID: c.Param("id"), ScenarioID: c.Param("sid")}, nil
 	}, respondView(viewScenario, scenarioEventID)))
 	group.GET("/execution/:id/scenario/:sid/log", handle(mask, uc.ReadScenarioLog, bindQuery(v, func(c *gin.Context, q pageQuery) usecase.ReadScenarioLogRequest {
-		offset, limit := q.bounds()
-		return usecase.ReadScenarioLogRequest{ExecutionID: c.Param("id"), ScenarioID: c.Param("sid"), Offset: offset, Limit: limit}
+		return usecase.ReadScenarioLogRequest{ExecutionID: c.Param("id"), ScenarioID: c.Param("sid"), PageRequest: q.request()}
 	}), respondList(identity[usecase.LogEntry])))
 	group.GET("/execution/:id/scenario/:sid/trace", handle(mask, uc.ReadScenarioTrace, func(c *gin.Context) (usecase.ReadScenarioTraceRequest, error) {
 		return usecase.ReadScenarioTraceRequest{ExecutionID: c.Param("id"), ScenarioID: c.Param("sid")}, nil

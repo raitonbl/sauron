@@ -27,12 +27,11 @@ var (
 	errRefresh         = errors.New("--refresh must be greater than zero")
 )
 
-func NewRunCmd(build config.BuildInfo, opts ...Option) *cobra.Command {
+func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
 	var (
 		refresh time.Duration
 		flags   configFlags
 	)
-	o := newOptions(opts)
 	c := &cobra.Command{
 		Use:   "run <path> <report-dir>",
 		Short: "Run the scenarios of a feature file (.feature) or of the feature files of a collection (a folder), and write their report to <report-dir>",
@@ -50,7 +49,7 @@ func NewRunCmd(build config.BuildInfo, opts ...Option) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			req := usecase.RunRequest{Path: args[0], ReportDir: args[1], Drain: o.drain.channel()}
+			req := usecase.RunRequest{Path: args[0], ReportDir: args[1]}
 			return run(c.Context(), c.OutOrStdout(), c.ErrOrStderr(), build, cfg, req, refresh, o.drain)
 		},
 	}
@@ -70,16 +69,16 @@ type runDeps struct {
 
 // run's drain drains the run only while its use case runs: before, while the application
 // starts, validates and configures the plugins, and after, while it stops, it cancels the command.
-func run(ctx context.Context, out, errOut io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.RunRequest, refresh time.Duration, drain *drainSignal, opts ...fx.Option) error {
+func run(ctx context.Context, out, errOut io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.RunRequest, refresh time.Duration, d *drain, opts ...fx.Option) error {
 	opts = append(opts, usecase.NewRunFxOptions(), fx.Provide(usecase.NewValidateUseCase), discovery.NewFxOptions(), execution.NewFxOptions())
 	return app.Execute(ctx, build, cfg, func(ctx context.Context, deps runDeps) error {
-		return runWith(ctx, out, errOut, deps, req, refresh, drain)
+		return runWith(ctx, out, errOut, deps, req, refresh, d)
 	}, opts...)
 }
 
 // runWith refuses an invalid collection before anything starts; the lines go to errOut and the
 // closing output to out, once the run has started.
-func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req usecase.RunRequest, refresh time.Duration, drain *drainSignal) error {
+func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req usecase.RunRequest, refresh time.Duration, d *drain) error {
 	validation, err := deps.Validate.Execute(ctx, usecase.ValidateRequest{Path: req.Path})
 	if err != nil {
 		return err
@@ -91,7 +90,8 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req useca
 	defer printer.Close()
 	req.Monitor = printer
 	var result *usecase.RunResult
-	err = drain.whileRunning(func() error {
+	err = d.whileRunning(false, func(stop <-chan struct{}) error {
+		req.Drain = stop
 		var runErr error
 		result, runErr = deps.Run.Execute(ctx, req)
 		return runErr

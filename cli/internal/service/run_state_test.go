@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -79,6 +80,8 @@ type changeShape struct {
 	Execution, Counts, ScenarioState, Activity bool
 	Scenarios                                  []string
 	Step                                       int // -1 when none
+	// Group is the group's name after "group:", so the ungrouped rest is not the nil's "".
+	Group, Feature string
 }
 
 func shapeOf(c RunChange) changeShape {
@@ -88,6 +91,12 @@ func shapeOf(c RunChange) changeShape {
 	}
 	if c.Step != nil {
 		s.Step = c.Step.Index
+	}
+	if c.Group != nil {
+		s.Group = "group:" + c.Group.Name
+	}
+	if c.Feature != nil {
+		s.Feature = c.Feature.ID
 	}
 	return s
 }
@@ -583,4 +592,182 @@ func TestRunStateIsPure(t *testing.T) {
 
 	// Assert
 	assert.Equal(t, first, second)
+}
+
+// runStartedInGroups is runStarted with one more scenario per group, in the order given.
+func runStartedInGroups(groups ...string) RunStartedEvent {
+	e := runStarted()
+	e.Scenarios = nil
+	for i, group := range groups {
+		p := plannedScenario(fmt.Sprintf("01JD00000000000000000000G%d", i), f1ULID, "/c/f1.feature", int64(3+4*i), "a step")
+		p.Group = group
+		e.Scenarios = append(e.Scenarios, p)
+	}
+	return e
+}
+
+func groupNames(s *RunState) []string {
+	names := make([]string, 0, len(s.Groups))
+	for _, g := range s.Groups {
+		names = append(names, g.Name)
+	}
+	return names
+}
+
+func TestRunStateGroups(t *testing.T) {
+	tests := []struct {
+		name   string
+		groups []string
+		want   []string
+	}{
+		{name: "by name, the ungrouped rest last", groups: []string{"b", "", "a", "a"}, want: []string{"a", "b", ""}},
+		{name: "no ungrouped scenario, no ungrouped group", groups: []string{"b", "a"}, want: []string{"a", "b"}},
+		{name: "only ungrouped scenarios", groups: []string{"", ""}, want: []string{""}},
+		{name: "no scenario, no group", want: []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			var s RunState
+
+			// Act
+			s.Apply(runStartedInGroups(tt.groups...))
+
+			// Assert
+			assert.Equal(t, tt.want, groupNames(&s))
+			for _, g := range s.Groups {
+				assert.Zero(t, g.StartDate)
+				assert.Zero(t, g.CompletionDate)
+			}
+		})
+	}
+}
+
+func TestRunStateApplyGroupAndFeatureEvents(t *testing.T) {
+	// The groups are "a", "b" and the ungrouped rest, in that order.
+	run := runStartedInGroups("b", "", "a", "a")
+	unchanged := func(t *testing.T, before, after *RunState) {
+		assert.Equal(t, before, after)
+	}
+	tests := []struct {
+		name   string
+		given  []Event
+		when   Event
+		want   changeShape
+		assert func(t *testing.T, before, after *RunState)
+	}{
+		{
+			name:  "GroupStartedEvent: the group's start date and nothing else",
+			given: []Event{run},
+			when:  GroupStartedEvent{Group: "a", At: at(1)},
+			want:  changeShape{Group: "group:a", Step: -1},
+			assert: func(t *testing.T, before, after *RunState) {
+				assert.Equal(t, at(1), after.Groups[0].StartDate)
+				before.Groups[0].StartDate = at(1)
+				assert.Equal(t, before, after)
+			},
+		},
+		{
+			name:  "GroupFinishedEvent: the group's completion date and nothing else",
+			given: []Event{run, GroupStartedEvent{Group: "a", At: at(1)}},
+			when:  GroupFinishedEvent{Group: "a", At: at(9)},
+			want:  changeShape{Group: "group:a", Step: -1},
+			assert: func(t *testing.T, before, after *RunState) {
+				assert.Equal(t, at(1), after.Groups[0].StartDate)
+				assert.Equal(t, at(9), after.Groups[0].CompletionDate)
+				before.Groups[0].CompletionDate = at(9)
+				assert.Equal(t, before, after)
+			},
+		},
+		{
+			name:  "GroupStartedEvent of the ungrouped rest: the last group",
+			given: []Event{run},
+			when:  GroupStartedEvent{Group: "", At: at(1)},
+			want:  changeShape{Group: "group:", Step: -1},
+			assert: func(t *testing.T, before, after *RunState) {
+				assert.Equal(t, at(1), after.Groups[2].StartDate)
+				assert.Zero(t, after.Groups[0].StartDate)
+			},
+		},
+		{
+			name:  "GroupFinishedEvent of the ungrouped rest: the last group",
+			given: []Event{run},
+			when:  GroupFinishedEvent{Group: "", At: at(9)},
+			want:  changeShape{Group: "group:", Step: -1},
+			assert: func(t *testing.T, before, after *RunState) {
+				assert.Equal(t, at(9), after.Groups[2].CompletionDate)
+			},
+		},
+		{
+			name:   "GroupStartedEvent of an unknown group changes nothing",
+			given:  []Event{run},
+			when:   GroupStartedEvent{Group: "nope", At: at(1)},
+			want:   zeroShape,
+			assert: unchanged,
+		},
+		{
+			name:   "GroupFinishedEvent of an unknown group changes nothing",
+			given:  []Event{run},
+			when:   GroupFinishedEvent{Group: "nope", At: at(9)},
+			want:   zeroShape,
+			assert: unchanged,
+		},
+		{
+			name:   "FeatureStartedEvent names the feature and folds nothing",
+			given:  []Event{run},
+			when:   FeatureStartedEvent{FeatureID: f1ULID, At: at(1)},
+			want:   changeShape{Feature: f1ULID, Step: -1},
+			assert: unchanged,
+		},
+		{
+			name:   "FeatureFinishedEvent names the feature and folds nothing",
+			given:  []Event{run},
+			when:   FeatureFinishedEvent{FeatureID: f1ULID, At: at(9)},
+			want:   changeShape{Feature: f1ULID, Step: -1},
+			assert: unchanged,
+		},
+		{
+			name:   "FeatureStartedEvent of an unknown feature changes nothing",
+			given:  []Event{run},
+			when:   FeatureStartedEvent{FeatureID: "nope", At: at(1)},
+			want:   zeroShape,
+			assert: unchanged,
+		},
+		{
+			name:   "FeatureFinishedEvent of an unknown feature changes nothing",
+			given:  []Event{run},
+			when:   FeatureFinishedEvent{FeatureID: "nope", At: at(9)},
+			want:   zeroShape,
+			assert: unchanged,
+		},
+		{
+			name:   "a group event before RunStartedEvent changes nothing",
+			when:   GroupStartedEvent{Group: "a", At: at(1)},
+			want:   zeroShape,
+			assert: unchanged,
+		},
+		{
+			name:   "a feature event before RunStartedEvent changes nothing",
+			when:   FeatureStartedEvent{FeatureID: f1ULID, At: at(1)},
+			want:   zeroShape,
+			assert: unchanged,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			var before, after RunState
+			for _, e := range tt.given {
+				before.Apply(e)
+				after.Apply(e)
+			}
+
+			// Act
+			got := after.Apply(tt.when)
+
+			// Assert
+			assert.Equal(t, tt.want, shapeOf(got))
+			tt.assert(t, &before, &after)
+		})
+	}
 }

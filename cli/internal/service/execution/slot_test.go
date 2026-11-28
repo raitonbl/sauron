@@ -185,10 +185,9 @@ func TestWithSlotDecorator(t *testing.T) {
 	t.Run("a free slot is held from before the start until the cleanup ends", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			// Arrange
-			s := suiteOf(t, newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n"))
-			s.Slots = pond.NewPool(1)
 			monitor, events := recordEvents()
-			s.Monitor = monitor
+			s := suiteOn(t, monitor.Notify, newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n"))
+			s.Slots = pond.NewPool(1)
 			var duringStep, duringCleanup int64
 			hooks := &servicemock.MockBasedScenarioInitializer{}
 			hooks.On("BeforeStep", mock.Anything, "a").Run(func(mock.Arguments) { duringStep = s.Slots.RunningWorkers() }).Return(nil).Once()
@@ -217,10 +216,9 @@ func TestWithSlotDecorator(t *testing.T) {
 	t.Run("one slot for two scenarios: the second starts after the first finished", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			// Arrange
-			s := suiteOf(t, newFeature(t, "a.feature", two))
-			s.Concurrency, s.Slots = 2, pond.NewPool(1)
 			monitor, events := recordEvents()
-			s.Monitor = monitor
+			s := suiteOn(t, monitor.Notify, newFeature(t, "a.feature", two))
+			s.Concurrency, s.Slots = 2, pond.NewPool(1)
 			unblock := make(chan struct{})
 			initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 				sc.Step(`^blocks$`, func() error { <-unblock; return nil })
@@ -247,11 +245,10 @@ func TestWithSlotDecorator(t *testing.T) {
 	t.Run("drained while waiting: skipped without a start, a step or a binding", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			// Arrange
-			s := suiteOf(t, newFeature(t, "a.feature", two))
+			monitor, events := recordEvents()
+			s := suiteOn(t, monitor.Notify, newFeature(t, "a.feature", two))
 			admission, drain := context.WithCancelCause(t.Context())
 			s.Concurrency, s.Slots, s.Admission = 2, pond.NewPool(1), admission
-			monitor, events := recordEvents()
-			s.Monitor = monitor
 			var bound atomic.Int32
 			initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 				bound.Add(1)

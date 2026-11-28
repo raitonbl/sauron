@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/alitto/pond/v2"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
@@ -176,4 +177,33 @@ func byFeature(results []service.ScenarioResult) [][]service.ScenarioResult {
 func plannedScenariosOf(features []service.Feature) []service.PlannedScenario {
 	_, planned := plannedOf(features)
 	return planned
+}
+
+// suiteOf is a suite of features that keeps no event, without a timeout, that runs one
+// scenario at a time, admitted for the test.
+func suiteOf(t *testing.T, features ...service.Feature) suite {
+	t.Helper()
+	return suiteOn(t, func(service.Event) {}, features...)
+}
+
+// suiteOn is suiteOf's suite, publishing to publish.
+func suiteOn(t *testing.T, publish func(service.Event), features ...service.Feature) suite {
+	t.Helper()
+	return suite{
+		Features: features, Root: t.TempDir(), Concurrency: 1, Slots: pond.NewPool(4), Admission: t.Context(),
+		Publish: publish, FeatureLifecycle: newFeatureLifecycle(publish, plannedScenariosOf(features)),
+	}
+}
+
+// withoutGroupsAndFeatures is events without the group and feature events, for the tests
+// that compare a whole list of a scenario's events.
+func withoutGroupsAndFeatures(events []service.Event) []service.Event {
+	return slices.DeleteFunc(slices.Clone(events), func(e service.Event) bool {
+		switch e.(type) {
+		case service.GroupStartedEvent, service.GroupFinishedEvent, service.FeatureStartedEvent, service.FeatureFinishedEvent:
+			return true
+		default:
+			return false
+		}
+	})
 }

@@ -14,7 +14,6 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 	"github.com/raitonbl/sauron/cli/internal/service"
-	"github.com/raitonbl/sauron/cli/internal/service/execution/report"
 )
 
 type executionService struct {
@@ -24,7 +23,7 @@ type executionService struct {
 	build     config.BuildInfo
 	cfg       config.Configuration
 	mask      *config.SecretMask
-	router    report.TelemetryFiles
+	router    telemetryFileRouter
 	// root is the pool every execution's scenarios draw their slots from.
 	root pond.Pool
 }

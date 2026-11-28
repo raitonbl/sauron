@@ -17,7 +17,7 @@ import (
 )
 
 // run is one Run of the service, never reused: it owns the run's folder, slots and
-// monitor, the suites' results and the report.
+// publish, the suites' results and the report.
 type run struct {
 	id   string
 	name string
@@ -37,17 +37,21 @@ type run struct {
 	stopSlots context.CancelFunc
 	// dir holds a folder per feature file of each suite, which holds a folder per
 	// scenario: the files the scenarios share with their plugins.
-	dir     string
-	monitor service.Monitor
+	dir string
+	// publish masks an event's error, then delivers it, one event at a time.
+	publish          func(service.Event)
+	featureLifecycle *featureLifecycle
 	// timeout bounds each scenario; zero means no deadline.
 	timeout time.Duration
 	results *scenarioResultCollector
 	// report is nil when the plan asks for none.
 	report *report.Writer
-	drain  <-chan struct{}
+	// files is nil when the plan asks for no report.
+	files     *telemetryFiles
+	lifecycle *runLifecycle
 }
 
-func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, files report.TelemetryFiles, root pond.Pool) (*run, error) {
+func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, router telemetryFileRouter, root pond.Pool) (*run, error) {
 	// A subpool of 0 would be the root's whole size, and one above it panics: the root was
 	// sized when the process started, and GOMAXPROCS may have grown since.
 	size := max(cfg.Concurrency, 1)
@@ -65,22 +69,24 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, bu
 	}
 	results := newScenarioResultCollector(planned)
 	monitors := []service.Monitor{results, plan.Monitor}
-	var writer *report.Writer
+	var (
+		writer *report.Writer
+		files  *telemetryFiles
+	)
 	if plan.ReportDir != "" {
 		var err error
-		if writer, err = report.NewWriter(plan.ReportDir, planned, plan.Plugins, build, cfg, files); err != nil {
+		if writer, err = report.NewWriter(plan.ReportDir, planned, plan.Plugins, build, cfg); err != nil {
 			return nil, err
 		}
 		monitors = append(monitors, writer)
+		files = newTelemetryFiles(router, plan.ReportDir, planned)
 	}
 	dir, err := os.MkdirTemp("", "sauron-*")
 	if err != nil {
 		return nil, fmt.Errorf("execution: run dir: %w", err)
 	}
 	slotsCtx, stopSlots := context.WithCancel(root.Context())
-	monitor := decorateMonitor(broadcastMonitor(monitors...),
-		withSerializedDeliveryDecorator,
-		withSecretMaskingDecorator(mask))
+	publish := newPublish(mask, decorateMonitor(broadcastMonitor(monitors...), withSerializedDeliveryDecorator))
 	return &run{
 		id:        id,
 		name:      plan.Name,
@@ -92,23 +98,26 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, bu
 		slots:     root.NewSubpool(size, pond.WithContext(slotsCtx)),
 		stopSlots: stopSlots,
 		dir:       dir,
-		monitor:   monitor,
+		publish:   publish,
 		timeout:   cfg.Execution.ScenarioTimeout,
 		results:   results,
 		report:    writer,
-		drain:     plan.Drain,
+		files:     files,
+		lifecycle: &runLifecycle{publish: publish, files: files, drain: plan.Drain},
+
+		featureLifecycle: newFeatureLifecycle(publish, planned),
 	}, nil
 }
 
-// start tells the monitor of the run's start and end, around its suites.
+// start publishes the run's start and end, around its suites.
 func (r *run) start(ctx context.Context) error {
-	r.monitor.Notify(service.RunStartedEvent{
+	r.lifecycle.started(service.RunStartedEvent{
 		RunID: r.id, Name: r.name, Path: r.path, At: time.Now(), Features: r.features, Scenarios: r.planned,
 	})
-	admission, stopAdmitting := r.admit(ctx)
+	admission, stopAdmitting := r.lifecycle.admit(ctx)
 	err := r.runSuites(ctx, admission)
 	stopAdmitting()
-	r.monitor.Notify(service.RunFinishedEvent{Err: err, At: time.Now()})
+	r.lifecycle.finished(err)
 	return err
 }
 
@@ -117,8 +126,8 @@ func (r *run) start(ctx context.Context) error {
 func (r *run) suites(admission context.Context) []suite {
 	build := func(spec suiteSpec, concurrency int) suite {
 		return suite{
-			Features: spec.Features, Tags: spec.Tags, Concurrency: concurrency, Slots: r.slots,
-			Admission: admission, Root: r.dir, Monitor: r.monitor, Timeout: r.timeout,
+			Group: spec.Group, Features: spec.Features, Tags: spec.Tags, Concurrency: concurrency, Slots: r.slots,
+			Admission: admission, Root: r.dir, Publish: r.publish, FeatureLifecycle: r.featureLifecycle, TelemetryFiles: r.files, Timeout: r.timeout,
 		}
 	}
 	suites := make([]suite, 0, len(r.plan.Groups)+1)
@@ -154,77 +163,6 @@ func (r *run) runSuites(ctx, admission context.Context) error {
 	return nil
 }
 
-// admit gives the run's admission, which ends with ctx, or with errDrained as its cause once
-// the drain is closed. Its watcher tells the monitor of the drain and of ctx's cancel, each
-// once, the drain first when both are seen at once; stopAdmitting ends the admission and
-// waits for the watcher, so neither follows RunFinishedEvent. A drain closed before the run starts
-// ends the admission before admit returns, so no scenario takes a slot while the watcher has
-// yet to see it.
-func (r *run) admit(ctx context.Context) (admission context.Context, stopAdmitting func()) {
-	admission, stop := context.WithCancelCause(ctx)
-	w := &runWatcher{monitor: r.monitor, drain: r.drain, cancelled: ctx.Done(), stop: stop}
-	select {
-	case <-w.drain:
-		w.announce()
-	default:
-	}
-	stopped, watched := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(watched)
-		w.watch(stopped)
-	}()
-	return admission, func() {
-		stop(nil)
-		close(stopped)
-		<-watched
-	}
-}
-
-// runWatcher tells the monitor of a run's drain and cancel. A channel it has announced is
-// set to nil, which never fires.
-type runWatcher struct {
-	monitor          service.Monitor
-	drain, cancelled <-chan struct{}
-	// stop ends the run's admission.
-	stop context.CancelCauseFunc
-}
-
-// watch announces what fires until stopped, and what has fired by then.
-func (w *runWatcher) watch(stopped <-chan struct{}) {
-	for {
-		select {
-		case <-w.drain:
-		case <-w.cancelled:
-		case <-stopped:
-			for w.announce() {
-			}
-			return
-		}
-		for w.announce() {
-		}
-	}
-}
-
-// announce tells of one closed channel, the drain first, and says whether it did.
-func (w *runWatcher) announce() bool {
-	select {
-	case <-w.drain:
-		w.monitor.Notify(service.RunDrainingEvent{At: time.Now()})
-		w.stop(errDrained)
-		w.drain = nil
-		return true
-	default:
-	}
-	select {
-	case <-w.cancelled:
-		w.monitor.Notify(service.RunCancellingEvent{At: time.Now()})
-		w.cancelled = nil
-		return true
-	default:
-	}
-	return false
-}
-
 // plannedOf is every feature of features and their scenarios, by feature file, in the order
 // written.
 func plannedOf(features []service.Feature) ([]service.PlannedFeature, []service.PlannedScenario) {
@@ -252,12 +190,16 @@ func plannedOf(features []service.Feature) ([]service.PlannedFeature, []service.
 	return plannedFeatures, planned
 }
 
-// close ends the slots' context, gives the report's first error, and removes the run's folder.
+// close ends the slots' context, gives the report's first error, then the telemetry files',
+// and removes the run's folder.
 func (r *run) close() error {
 	r.stopSlots()
 	var errs []error
 	if r.report != nil {
 		errs = append(errs, r.report.Close())
+	}
+	if r.files != nil {
+		errs = append(errs, r.files.err())
 	}
 	if err := os.RemoveAll(r.dir); err != nil {
 		errs = append(errs, fmt.Errorf("execution: remove run dir: %w", err))

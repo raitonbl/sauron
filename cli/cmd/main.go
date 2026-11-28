@@ -18,7 +18,7 @@ var (
 func main() {
 	var termDrains atomic.Bool
 	ctx, drain := escalatingSignals(context.Background(), &termDrains, os.Interrupt, syscall.SIGTERM)
-	if err := cmd.New(AppName, AppVersion, AppHash, cmd.WithDrain(drain), cmd.WithTermDrains(&termDrains)).ExecuteContext(ctx); err != nil {
+	if err := cmd.New(AppName, AppVersion, AppHash, cmd.WithDrain(drain, &termDrains)).ExecuteContext(ctx); err != nil {
 		os.Exit(1)
 	}
 }

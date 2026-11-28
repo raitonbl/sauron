@@ -117,6 +117,13 @@ type Page[T any] struct {
 	EventID string
 }
 
+// PageRequest is every list request's paging: limit 0 is all.
+type PageRequest struct{ Offset, Limit int }
+
+func newPage[T any](all []T, req PageRequest, eventID string) *Page[T] {
+	return &Page[T]{Items: paginate(all, req.Offset, req.Limit), Total: len(all), EventID: eventID}
+}
+
 // paginate copies the page: limit 0 is all; an offset past the end is empty, never nil.
 func paginate[T any](items []T, offset, limit int) []T {
 	start := min(max(offset, 0), len(items))

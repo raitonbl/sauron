@@ -18,8 +18,7 @@ import (
 type ReadScenarioLogRequest struct {
 	ExecutionID string
 	ScenarioID  string
-	Offset      int
-	Limit       int
+	PageRequest
 }
 
 type LogEntry struct {
@@ -41,24 +40,16 @@ func NewReadScenarioLogUseCase(registry *executionRegistry) UseCase[ReadScenario
 }
 
 func (u *readScenarioLogUseCase) Execute(_ context.Context, req ReadScenarioLogRequest) (*ReadScenarioLogResult, error) {
-	e, err := u.registry.find(req.ExecutionID)
+	lines, _, err := u.registry.scenarioFile(req.ExecutionID, req.ScenarioID, "logs.jsonl")
 	if err != nil {
 		return nil, err
 	}
-	dir, _, err := e.scenarioDirectory(req.ScenarioID)
-	if err != nil {
-		return nil, err
-	}
-	lines, err := readCompleteLines(filepath.Join(dir, "logs.jsonl"))
-	if err != nil {
-		return nil, fmt.Errorf("read scenario log: %w", err)
-	}
-	page := paginate(lines, req.Offset, req.Limit)
-	items := make([]LogEntry, 0, len(page))
-	for _, line := range page {
+	p := newPage(lines, req.PageRequest, "")
+	items := make([]LogEntry, 0, len(p.Items))
+	for _, line := range p.Items {
 		items = append(items, logEntryOf(line))
 	}
-	return &ReadScenarioLogResult{Items: items, Total: len(lines)}, nil
+	return &ReadScenarioLogResult{Items: items, Total: p.Total}, nil
 }
 
 // readCompleteLines skips a last line still being written; a missing file has no lines. A Scanner

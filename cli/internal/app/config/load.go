@@ -157,6 +157,11 @@ func readSpec(path string) (map[string]any, error) {
 	}
 }
 
+// ValidParameterName: letters, digits and underscores, not starting with a digit.
+func ValidParameterName(name string) bool {
+	return identifier.MatchString(name)
+}
+
 // parameters are those of environ's <envPrefix>_PARAMETER_<NAME> variables, named in lower case,
 // then of given, which win.
 func parameters(envPrefix string, environ, given []string) (map[string]string, error) {
@@ -170,7 +175,7 @@ func parameters(envPrefix string, environ, given []string) (map[string]string, e
 	}
 	for _, p := range given {
 		name, value, ok := strings.Cut(p, "=")
-		if !ok || !identifier.MatchString(name) {
+		if !ok || !ValidParameterName(name) {
 			return nil, fmt.Errorf("%w: parameter %q is not name=value, with a name of letters, digits and underscores", ErrInvalid, p)
 		}
 		out[name] = value

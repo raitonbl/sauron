@@ -18,14 +18,13 @@ func TestPageQuery(t *testing.T) {
 		pageQuery
 	}
 	tests := []struct {
-		name       string
-		query      string
-		wantOffset int
-		wantLimit  int
-		wantFields []string
+		name        string
+		query       string
+		wantRequest usecase.PageRequest
+		wantFields  []string
 	}{
 		{name: "no query is all", query: ""},
-		{name: "offset and limit", query: "offset=20&limit=10", wantOffset: 20, wantLimit: 10},
+		{name: "offset and limit", query: "offset=20&limit=10", wantRequest: usecase.PageRequest{Offset: 20, Limit: 10}},
 		{name: "offset=0", query: "offset=0"},
 		{name: "limit=0", query: "limit=0", wantFields: []string{"limit"}},
 		{name: "limit=00", query: "limit=00", wantFields: []string{"limit"}},
@@ -58,9 +57,7 @@ func TestPageQuery(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			offset, limit := got.bounds()
-			assert.Equal(t, tt.wantOffset, offset)
-			assert.Equal(t, tt.wantLimit, limit)
+			assert.Equal(t, tt.wantRequest, got.request())
 		})
 	}
 }

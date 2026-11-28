@@ -31,8 +31,7 @@ func registryWithScenarioLog(t *testing.T, file *string) (*executionRegistry, st
 	t.Helper()
 	r, l := startedRegistry(t)
 	e := createRunning(t, r, l, "First")
-	dir, _, err := e.scenarioDirectory(testScenarioA)
-	require.NoError(t, err)
+	dir := scenarioDirOf(t, e, testScenarioA)
 	if file != nil {
 		require.NoError(t, os.MkdirAll(dir, 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "logs.jsonl"), []byte(*file), 0o644))
@@ -113,8 +112,7 @@ func TestReadScenarioLogUseCase(t *testing.T) {
 			req := ReadScenarioLogRequest{
 				ExecutionID: cmp.Or(tt.executionID, executionID),
 				ScenarioID:  cmp.Or(tt.scenarioID, testScenarioA),
-				Offset:      tt.offset,
-				Limit:       tt.limit,
+				PageRequest: PageRequest{Offset: tt.offset, Limit: tt.limit},
 			}
 			uc := NewReadScenarioLogUseCase(r)
 

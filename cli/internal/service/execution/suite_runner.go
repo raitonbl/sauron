@@ -36,26 +36,35 @@ func (g *godogSuiteRunner) Run(ctx context.Context, s suite) (err error) {
 	if err != nil {
 		return fmt.Errorf("executor: %w", err)
 	}
-	tracker := &scenarioEventTracker{monitor: s.Monitor, sources: in.sources, run: ctx}
-	for _, scenario := range in.stepless {
-		tracker.trackStepless(scenario, s.Admission)
-	}
+	scenarios := &scenarioLifecycle{features: s.FeatureLifecycle, sources: in.sources, run: ctx}
+	group := &groupLifecycle{publish: s.Publish, group: s.Group, stepless: func() {
+		for _, scenario := range in.stepless {
+			scenarios.stepless(scenario, s.Admission)
+		}
+	}}
 	if in.expected == 0 {
+		group.complete()
 		return nil
 	}
 
 	dirs := &featureDirs{root: s.Root, made: map[string]string{}}
 	defer func() { err = errors.Join(err, dirs.remove()) }()
 
-	initializer := decorateInitializer(g.initializer,
-		tracker.withFinishedEventDecorator,
-		withSlotDecorator(s.Admission, s.Slots),
-		withScenarioSpansDecorator(g.tracer),
-		tracker.withStartAndStepEventsDecorator,
-		withScenarioTimeoutDecorator(s.Timeout))
+	activity := &engineActivity{publish: s.Publish, sources: in.sources}
+	decorators := []scenarioDecorator{scenarios.finish(), &slotDecorator{admission: s.Admission, slots: s.Slots}}
+	if s.TelemetryFiles != nil {
+		decorators = append(decorators, s.TelemetryFiles.close())
+	}
+	decorators = append(decorators, &spanDecorator{tracer: g.tracer})
+	if s.TelemetryFiles != nil {
+		decorators = append(decorators, s.TelemetryFiles.open())
+	}
+	decorators = append(decorators, scenarios.start(), &stepLifecycle{publish: s.Publish, run: ctx}, &timeoutDecorator{timeout: s.Timeout})
+	initializer := chain(g.initializer, decorators...)
 	godogSuite := godog.TestSuite{
-		Name:                "sauron",
-		ScenarioInitializer: func(sc *godog.ScenarioContext) { initializer(dirs.dir, tracker.reportActivity, sc) },
+		Name:                 "sauron",
+		TestSuiteInitializer: group.register,
+		ScenarioInitializer:  func(sc *godog.ScenarioContext) { initializer(dirs.dir, activity.report, sc) },
 		Options: &godog.Options{
 			DefaultContext:  ctx,
 			Strict:          true,
@@ -70,7 +79,8 @@ func (g *godogSuiteRunner) Run(ctx context.Context, s suite) (err error) {
 	}
 
 	status := godogSuite.Run()
-	ran := int(tracker.finished.Load())
+	group.complete()
+	ran := int(scenarios.finished.Load())
 	telemetry.WithTrace(ctx, g.logger).Debug(
 		"suite finished",
 		zap.Int("scenarios", ran+len(in.stepless)),

@@ -119,8 +119,8 @@ func godogFeature(t *testing.T, path, content string) service.Feature {
 }
 
 // acceptingFiles opens and closes every trace's files it is asked to.
-func acceptingFiles() *MockBasedTelemetryFiles {
-	router := &MockBasedTelemetryFiles{}
+func acceptingFiles() *MockBasedTelemetryFileRouter {
+	router := &MockBasedTelemetryFileRouter{}
 	router.On("Open", mock.Anything, mock.Anything).Return(nil).Maybe()
 	router.On("Close", mock.Anything).Return(nil).Maybe()
 	return router
@@ -160,7 +160,7 @@ func newReportService(runner suiteRunner) service.ExecutionService {
 	return &executionService{parser: parser, discovery: discovery, runner: runner, cfg: reportConfig(), mask: config.NewSecretMask(reportConfig()), router: acceptingFiles(), root: pond.NewPool(testRoot)}
 }
 
-// finishAfter runs before, then tells the suite's monitor that each of its scenarios
+// finishAfter runs before, then publishes, as the suite, that each of its scenarios
 // finished as result says.
 func finishAfter(before func(), result service.ScenarioResult) func(mock.Arguments) {
 	return func(args mock.Arguments) {
@@ -169,7 +169,7 @@ func finishAfter(before func(), result service.ScenarioResult) func(mock.Argumen
 		for _, f := range s.Features {
 			for _, p := range f.Pickles {
 				result.Scenario = service.Scenario{Source: f.Source, Pickle: p}
-				s.Monitor.Notify(service.ScenarioFinishedEvent{Result: result, At: time.Now()})
+				s.Publish(service.ScenarioFinishedEvent{Result: result, At: time.Now()})
 			}
 		}
 	}

@@ -117,17 +117,28 @@ func assertScenarioSpans(t *testing.T, exported exportedSpans, monitor *endedAtF
 	assert.Equal(t, []string{traceID.String()}, started, "scenario %s: ScenarioStartedEvent carries its trace id", scenario)
 }
 
-// runSpannedSuite runs feature on godog, under ctx, through the tracker's decorators around
-// withScenarioSpansDecorator, telling monitor of its events.
+// runSpannedSuite runs feature on godog, under ctx, through the scenario's and step's lifecycles around
+// spanDecorator, telling monitor of its events.
 func runSpannedSuite(t *testing.T, ctx context.Context, tracer trace.Tracer, feature string, monitor service.Monitor) {
 	t.Helper()
-	in, err := newGodogSuiteInput(suiteOf(t, newFeature(t, "f.feature", feature)))
+	features := []service.Feature{newFeature(t, "f.feature", feature)}
+	in, err := newGodogSuiteInput(suiteOf(t, features...))
 	require.NoError(t, err)
-	tracker := &scenarioEventTracker{monitor: monitor, sources: in.sources, run: t.Context()}
-	initializer := decorateInitializer(spanSteps(tracer),
-		tracker.withFinishedEventDecorator,
-		withScenarioSpansDecorator(tracer),
-		tracker.withStartAndStepEventsDecorator)
+	scenarios := &scenarioLifecycle{
+		features: newFeatureLifecycle(monitor.Notify, plannedScenariosOf(features)),
+		sources:  in.sources,
+		run:      t.Context(),
+	}
+	runChained(t, ctx, in, chain(spanSteps(tracer),
+		scenarios.finish(),
+		&spanDecorator{tracer: tracer},
+		scenarios.start(),
+		&stepLifecycle{publish: monitor.Notify, run: t.Context()}))
+}
+
+// runChained runs in's features on godog, under ctx, with initializer.
+func runChained(t *testing.T, ctx context.Context, in godogSuiteInput, initializer service.ScenarioInitializer) {
+	t.Helper()
 	dir := t.TempDir()
 	suite := godog.TestSuite{
 		Name: "sauron",
@@ -147,10 +158,59 @@ func runSpannedSuite(t *testing.T, ctx context.Context, tracer trace.Tracer, fea
 	suite.Run()
 }
 
-// TestWithScenarioSpansDecorator runs features on godog, through the tracker's decorators
-// around withScenarioSpansDecorator, under a run's span, and checks the spans exported and
+// TestSpanDecoratorWritesTheTraceID checks the scenarioRun a decorator inside spanDecorator sees
+// in its Before hook: the scenario span's trace id, "" with a tracer that records none.
+func TestSpanDecoratorWritesTheTraceID(t *testing.T) {
+	const feature = "Feature: f\n  Scenario: a\n    Given step a1\n"
+	exporter := tracetest.NewInMemoryExporter()
+	tests := []struct {
+		name   string
+		tracer trace.Tracer
+		// want is the trace id expected, from the spans exported.
+		want func() string
+	}{
+		{
+			name:   "a recording tracer: the scenario span's trace id",
+			tracer: sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter)).Tracer("test"),
+			want: func() string {
+				return indexSpans(exporter.GetSpans()).byName["scenario a"].SpanContext.TraceID().String()
+			},
+		},
+		{
+			name:   "a no-op tracer: no trace id",
+			tracer: noopTracer,
+			want:   func() string { return "" },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			in, err := newGodogSuiteInput(suiteOf(t, newFeature(t, "f.feature", feature)))
+			require.NoError(t, err)
+			got := []string{}
+			following := scenarioDecoratorFunc(func(next scenarioHooks) scenarioHooks {
+				return func(s *scenarioRun, dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
+					sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
+						got = append(got, s.traceID)
+						return ctx, nil
+					})
+					next(s, dir, report, sc)
+				}
+			})
+
+			// Act
+			runChained(t, t.Context(), in, chain(spanSteps(tt.tracer), &spanDecorator{tracer: tt.tracer}, following))
+
+			// Assert
+			assert.Equal(t, []string{tt.want()}, got)
+		})
+	}
+}
+
+// TestSpanDecorator runs features on godog, through the lifecycles' decorators
+// around spanDecorator, under a run's span, and checks the spans exported and
 // the events sent.
-func TestWithScenarioSpansDecorator(t *testing.T) {
+func TestSpanDecorator(t *testing.T) {
 	tests := []struct {
 		name    string
 		feature string

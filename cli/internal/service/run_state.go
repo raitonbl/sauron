@@ -2,6 +2,8 @@ package service
 
 import (
 	"iter"
+	"maps"
+	"slices"
 	"time"
 )
 
@@ -16,10 +18,19 @@ type RunState struct {
 	Count                                ScenarioCount
 	// Features are in the order written.
 	Features []*FeatureState
+	// Groups are by name, the ungrouped rest ("") last.
+	Groups []*GroupState
 
 	scenarios  []*ScenarioState
 	byLocation map[string]*ScenarioState
 	features   map[string]*FeatureState
+	groups     map[string]*GroupState
+}
+
+type GroupState struct {
+	// Name is "" for the ungrouped rest.
+	Name                      string
+	StartDate, CompletionDate time.Time
 }
 
 type FeatureState struct {
@@ -74,6 +85,10 @@ type RunChange struct {
 	// Step is the step that started or finished.
 	Step     *StepState
 	Activity bool
+	// Group is the group that started or finished.
+	Group *GroupState
+	// Feature is the feature a feature event is about: the event changed nothing in it.
+	Feature *FeatureState
 }
 
 func (s *RunState) Apply(e Event) RunChange {
@@ -100,6 +115,14 @@ func (s *RunState) Apply(e Event) RunChange {
 		return s.cancelling()
 	case RunFinishedEvent:
 		return s.runFinished(e)
+	case GroupStartedEvent:
+		return s.groupStarted(e)
+	case GroupFinishedEvent:
+		return s.groupFinished(e)
+	case FeatureStartedEvent:
+		return RunChange{Feature: s.features[e.FeatureID]}
+	case FeatureFinishedEvent:
+		return RunChange{Feature: s.features[e.FeatureID]}
 	}
 	return RunChange{}
 }
@@ -147,7 +170,25 @@ func (s *RunState) start(e RunStartedEvent) RunChange {
 		s.byLocation[p.Scenario.Location()] = sc
 		s.move(sc, StateWaiting)
 	}
+	s.planGroups(e.Scenarios)
 	return RunChange{Execution: true, Counts: true, ScenarioState: true, Scenarios: s.scenarios}
+}
+
+func (s *RunState) planGroups(planned []PlannedScenario) {
+	s.groups = make(map[string]*GroupState)
+	for _, p := range planned {
+		if s.groups[p.Group] == nil {
+			s.groups[p.Group] = &GroupState{Name: p.Group}
+		}
+	}
+	names := slices.Sorted(maps.Keys(s.groups))
+	// "" sorts first: the ungrouped rest goes last.
+	if len(names) > 0 && names[0] == "" {
+		names = append(names[1:], "")
+	}
+	for _, name := range names {
+		s.Groups = append(s.Groups, s.groups[name])
+	}
 }
 
 func plannedSteps(p PlannedScenario) []StepState {
@@ -272,6 +313,24 @@ func (s *RunState) runFinished(e RunFinishedEvent) RunChange {
 		s.State = StateFailed
 	}
 	return RunChange{Execution: true}
+}
+
+func (s *RunState) groupStarted(e GroupStartedEvent) RunChange {
+	g := s.groups[e.Group]
+	if g == nil {
+		return RunChange{}
+	}
+	g.StartDate = e.At
+	return RunChange{Group: g}
+}
+
+func (s *RunState) groupFinished(e GroupFinishedEvent) RunChange {
+	g := s.groups[e.Group]
+	if g == nil {
+		return RunChange{}
+	}
+	g.CompletionDate = e.At
+	return RunChange{Group: g}
 }
 
 func (s *RunState) finished() bool {

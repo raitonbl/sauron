@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -28,16 +29,6 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service/execution/report"
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 )
-
-// suiteOf is a suite of features, without a timeout or a monitor that keeps anything,
-// that runs one scenario at a time, admitted for the test.
-func suiteOf(t *testing.T, features ...service.Feature) suite {
-	t.Helper()
-	return suite{
-		Features: features, Root: t.TempDir(), Concurrency: 1, Slots: pond.NewPool(4), Admission: t.Context(),
-		Monitor: service.MonitorFunc(func(service.Event) {}),
-	}
-}
 
 // only keeps of f the scenarios named names.
 func only(f service.Feature, names ...string) service.Feature {
@@ -214,10 +205,9 @@ func TestSuiteRunnerRun(t *testing.T) {
 				tt.setup(hooks)
 			}
 			allow(hooks)
-			s := suiteOf(t, tt.feature)
-			s.Timeout = tt.timeout
 			monitor, events := recordEvents()
-			s.Monitor = monitor
+			s := suiteOn(t, monitor.Notify, tt.feature)
+			s.Timeout = tt.timeout
 
 			// Act
 			err := newSuiteRunner(zap.NewNop(), noopTracer, hooks.Initialize).Run(t.Context(), s)
@@ -248,9 +238,8 @@ func TestSuiteRunnerRunCancelledBeforeStart(t *testing.T) {
 	hooks := &servicemock.MockBasedScenarioInitializer{}
 	allow(hooks)
 
-	s := suiteOf(t, a)
 	monitor, events := recordEvents()
-	s.Monitor = monitor
+	s := suiteOn(t, monitor.Notify, a)
 	s.Admission = ctx
 
 	// Act
@@ -282,9 +271,8 @@ func TestSuiteRunnerRunCancelledWhileRunning(t *testing.T) {
 	hooks.On("AfterScenario", mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() == nil }), "one", mock.Anything).Return(nil).Once()
 	allow(hooks)
 
-	s := suiteOf(t, feature)
 	monitor, events := recordEvents()
-	s.Monitor = monitor
+	s := suiteOn(t, monitor.Notify, feature)
 	s.Admission = ctx
 
 	// Act
@@ -336,10 +324,9 @@ func TestSuiteRunnerRunSuite(t *testing.T) {
 			// Arrange
 			hooks := &servicemock.MockBasedScenarioInitializer{}
 			allow(hooks)
-			s := suiteOf(t, tt.features...)
-			s.Tags = tt.tags
 			monitor, events := recordEvents()
-			s.Monitor = monitor
+			s := suiteOn(t, monitor.Notify, tt.features...)
+			s.Tags = tt.tags
 
 			// Act
 			err := newSuiteRunner(zap.NewNop(), noopTracer, hooks.Initialize).Run(t.Context(), s)
@@ -417,7 +404,8 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 
 	t.Run("a folder that cannot be made errors the scenario that asks for it", func(t *testing.T) {
 		// Arrange
-		s := suiteOf(t, b)
+		monitor, events := recordEvents()
+		s := suiteOn(t, monitor.Notify, b)
 		s.Root = filepath.Join(t.TempDir(), "missing")
 		initializer := func(dir service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
@@ -425,8 +413,6 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 				return ctx, err
 			})
 		}
-		monitor, events := recordEvents()
-		s.Monitor = monitor
 
 		// Act
 		err := newSuiteRunner(zap.NewNop(), noopTracer, initializer).Run(t.Context(), s)
@@ -483,9 +469,8 @@ func TestSuiteRunnerRunTraces(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			s := suiteOf(t, newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given a\n"))
 			monitor, events := recordEvents()
-			s.Monitor = monitor
+			s := suiteOn(t, monitor.Notify, newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given a\n"))
 			initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 				sc.Step(`^a$`, func() error { return nil })
 			}
@@ -603,10 +588,9 @@ func TestSuiteRunnerRunSteplessHoldsNoSlot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange
 		feature := newFeature(t, "a.feature", "Feature: a\n  Scenario: empty\n  Scenario: full\n    Given passes\n")
-		s := suiteOf(t, feature)
-		s.Slots = pond.NewPool(1)
 		monitor, events := recordEvents()
-		s.Monitor = monitor
+		s := suiteOn(t, monitor.Notify, feature)
+		s.Slots = pond.NewPool(1)
 		initialized := 0
 		initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 			initialized++
@@ -632,4 +616,306 @@ func TestSuiteRunnerRunSteplessHoldsNoSlot(t *testing.T) {
 		}
 		assert.Equal(t, []string{"finished empty ERRORED NO-STEPS", "started full", "finished full PASSED "}, got)
 	})
+}
+
+// TestSuiteRunnerRunKeepsScenariosApart runs eight two-step scenarios four at a time, one of
+// which fails at its first step, and checks that each scenario's events tell its own trace,
+// name, last step and duration: no decorator keeps one scenario's state for another.
+func TestSuiteRunnerRunKeepsScenariosApart(t *testing.T) {
+	// Arrange
+	const failing = "s3"
+	var (
+		content   strings.Builder
+		wantSteps = map[string]int{}
+		wantStats = map[string]service.StepStatus{}
+	)
+	content.WriteString("Feature: f\n")
+	for i := range 8 {
+		name := fmt.Sprintf("s%d", i)
+		fmt.Fprintf(&content, "  Scenario: %s\n    Given first of %s\n    Then second\n", name, name)
+		wantSteps[name], wantStats[name] = 2, service.StepStatusPassed
+	}
+	wantSteps[failing], wantStats[failing] = 1, service.StepStatusFailed
+	monitor, events := recordEvents()
+	s := suiteOn(t, monitor.Notify, newFeature(t, "f.feature", content.String()))
+	s.Concurrency = 4
+	initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+		sc.Step(`^first of (\w+)$`, func(name string) error {
+			time.Sleep(3 * time.Millisecond)
+			if name == failing {
+				return errBoom
+			}
+			return nil
+		})
+		sc.Step(`^second$`, func() error {
+			time.Sleep(3 * time.Millisecond)
+			return nil
+		})
+	}
+
+	// Act
+	err := newSuiteRunner(zap.NewNop(), sdktrace.NewTracerProvider().Tracer("test"), initializer).Run(t.Context(), s)
+
+	// Assert
+	require.NoError(t, err)
+	got := events()
+	traces := map[string]string{}
+	startedAt := map[string]string{}
+	for _, e := range startedOf(got) {
+		traces[e.TraceID] = e.Scenario.Name
+		startedAt[e.Scenario.Location()] = e.Scenario.Name
+	}
+	assert.Len(t, traces, 8, "a trace id per scenario")
+	assert.NotContains(t, traces, "")
+	results := resultsOf(got)
+	require.Len(t, results, 8)
+	gotSteps, gotStats := map[string]int{}, map[string]service.StepStatus{}
+	for _, r := range results {
+		gotSteps[r.Scenario.Name], gotStats[r.Scenario.Name] = r.Step, r.StepStatus
+		assert.Equal(t, startedAt[r.Scenario.Location()], r.Scenario.Name, "the scenario its start named")
+		assert.Positive(t, r.Duration, "scenario %s", r.Scenario.Name)
+	}
+	assert.Equal(t, wantSteps, gotSteps)
+	assert.Equal(t, wantStats, gotStats)
+}
+
+// groupTrace is the group, feature and scenario events of events, in the order published.
+func groupTrace(events []service.Event) []string {
+	var trace []string
+	for _, e := range events {
+		switch e := e.(type) {
+		case service.GroupStartedEvent:
+			trace = append(trace, "group started "+e.Group)
+		case service.GroupFinishedEvent:
+			trace = append(trace, "group finished "+e.Group)
+		case service.FeatureStartedEvent:
+			trace = append(trace, "feature started "+e.FeatureID)
+		case service.FeatureFinishedEvent:
+			trace = append(trace, "feature finished "+e.FeatureID)
+		case service.ScenarioStartedEvent:
+			trace = append(trace, "started "+e.Scenario.Name)
+		case service.ScenarioFinishedEvent:
+			trace = append(trace, fmt.Sprintf("finished %s %s", e.Result.Scenario.Name, e.Result.Outcome))
+		}
+	}
+	return trace
+}
+
+// TestSuiteRunnerRunGroupEvents runs suites through godog: the group's two events come once
+// each, around everything else of the suite, whatever godog runs of it.
+func TestSuiteRunnerRunGroupEvents(t *testing.T) {
+	passing := newFeature(t, "p.feature", "Feature: p\n  Scenario: full\n    Given passes\n")
+	mixed := newFeature(t, "m.feature", "Feature: m\n  Scenario: empty\n  Scenario: full\n    Given passes\n")
+	stepless := newFeature(t, "s.feature", "Feature: s\n  Scenario: empty\n")
+	// godog reads the contents again: these lost their scenario after the planning.
+	lost := newFeature(t, "l.feature", "Feature: l\n  Scenario: full\n    Given passes\n")
+	lost.Contents = []byte("Feature: l\n")
+	tests := []struct {
+		name    string
+		group   string
+		feature service.Feature
+		want    []string
+		wantErr string
+	}{
+		{
+			name:    "a group of one passing scenario",
+			group:   "a",
+			feature: passing,
+			want: []string{
+				"group started a",
+				"feature started " + passing.ID, "started full", "finished full PASSED", "feature finished " + passing.ID,
+				"group finished a",
+			},
+		},
+		{
+			name:    "a scenario without steps finishes after the group started, before godog's scenarios",
+			feature: mixed,
+			want: []string{
+				"group started ",
+				"finished empty ERRORED",
+				"feature started " + mixed.ID, "started full", "finished full PASSED", "feature finished " + mixed.ID,
+				"group finished ",
+			},
+		},
+		{
+			name:    "only scenarios without steps: godog is not run",
+			group:   "a",
+			feature: stepless,
+			want:    []string{"group started a", "finished empty ERRORED", "feature finished " + stepless.ID, "group finished a"},
+		},
+		{
+			name:    "godog runs none of the suite's scenarios",
+			group:   "a",
+			feature: lost,
+			want:    []string{"group started a", "group finished a"},
+			wantErr: "executor: godog ran 0 of 1 scenarios (status 0)",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			monitor, events := recordEvents()
+			s := suiteOn(t, monitor.Notify, tt.feature)
+			s.Group = tt.group
+			initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+				sc.Step(`^passes$`, func() error { return nil })
+			}
+
+			// Act
+			err := newSuiteRunner(zap.NewNop(), noopTracer, initializer).Run(t.Context(), s)
+
+			// Assert
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.want, groupTrace(events()))
+		})
+	}
+}
+
+// hookTrace is what happened to a suite, in order, from any goroutine.
+type hookTrace struct {
+	mu      sync.Mutex
+	entries []string
+	// scenarioTrace is the trace id of the last scenario span started.
+	scenarioTrace string
+}
+
+func (h *hookTrace) record(entry string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.entries = append(h.entries, entry)
+}
+
+func (h *hookTrace) OnStart(_ context.Context, s sdktrace.ReadWriteSpan) {
+	h.record("span start: " + s.Name())
+	if strings.HasPrefix(s.Name(), "scenario ") {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.scenarioTrace = s.SpanContext().TraceID().String()
+	}
+}
+
+func (h *hookTrace) OnEnd(s sdktrace.ReadOnlySpan) { h.record("span end: " + s.Name()) }
+
+func (h *hookTrace) Shutdown(context.Context) error { return nil }
+
+func (h *hookTrace) ForceFlush(context.Context) error { return nil }
+
+// inScenarioTrace matches the trace id of the scenario's span.
+func (h *hookTrace) inScenarioTrace(traceID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return traceID != "" && traceID == h.scenarioTrace
+}
+
+// TestSuiteRunnerRunHookOrder runs one scenario through godog: its telemetry files open once
+// its span has a trace id and before ScenarioStartedEvent, and close after the span's end.
+func TestSuiteRunnerRunHookOrder(t *testing.T) {
+	ended := func(t *testing.T) context.Context {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		return ctx
+	}
+	// opening is a router whose files of the scenario's trace open, with openErr, in its folder, and close.
+	opening := func(openErr error) func(router *MockBasedTelemetryFileRouter, h *hookTrace, root string) {
+		return func(router *MockBasedTelemetryFileRouter, h *hookTrace, root string) {
+			router.On("Open", mock.MatchedBy(h.inScenarioTrace), filepath.Join(root, "deploy", "Deploys")).
+				Run(func(mock.Arguments) { h.record("open") }).Return(openErr).Once()
+			router.On("Close", mock.MatchedBy(h.inScenarioTrace)).Run(func(mock.Arguments) { h.record("close") }).Return(nil).Once()
+		}
+	}
+	unused := func(*MockBasedTelemetryFileRouter, *hookTrace, string) {}
+	withFiles := func(f *telemetryFiles) *telemetryFiles { return f }
+	withFilesOpen := []string{
+		"GroupStartedEvent",
+		"span start: scenario Deploys", "open", "FeatureStartedEvent", "ScenarioStartedEvent", "setup",
+		"span start: step the pipeline runs", "StepStartedEvent", "step", "StepFinishedEvent", "span end: step the pipeline runs",
+		"cleanup", "span end: scenario Deploys", "close",
+		"ScenarioFinishedEvent", "FeatureFinishedEvent", "GroupFinishedEvent",
+	}
+	tests := []struct {
+		name string
+		// files is the suite's telemetry files, of the run's f.
+		files     func(f *telemetryFiles) *telemetryFiles
+		admission func(t *testing.T) context.Context
+		setup     func(router *MockBasedTelemetryFileRouter, h *hookTrace, root string)
+		want      []string
+		outcome   service.Outcome
+		wantErr   error
+	}{
+		{
+			name:  "the files open inside the span and close outside it",
+			files: withFiles, admission: (*testing.T).Context, setup: opening(nil),
+			want: withFilesOpen, outcome: service.OutcomePassed,
+		},
+		{
+			name:  "no report directory",
+			files: func(*telemetryFiles) *telemetryFiles { return nil }, admission: (*testing.T).Context, setup: unused,
+			want:    slices.DeleteFunc(slices.Clone(withFilesOpen), func(entry string) bool { return entry == "open" || entry == "close" }),
+			outcome: service.OutcomePassed,
+		},
+		{
+			name:  "a scenario refused a slot",
+			files: withFiles, admission: ended, setup: unused,
+			want:    []string{"GroupStartedEvent", "ScenarioFinishedEvent", "FeatureFinishedEvent", "GroupFinishedEvent"},
+			outcome: service.OutcomeCancelled,
+		},
+		{
+			name:  "the files cannot be opened",
+			files: withFiles, admission: (*testing.T).Context, setup: opening(errOpen),
+			want: withFilesOpen, outcome: service.OutcomePassed, wantErr: errOpen,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			h := &hookTrace{}
+			var results []service.ScenarioResult
+			publish := func(e service.Event) {
+				h.record(strings.TrimPrefix(fmt.Sprintf("%T", e), "service."))
+				results = append(results, resultsOf([]service.Event{e})...)
+			}
+			feature := newFeature(t, "deploy.feature", "Feature: Deploy\n  Scenario: Deploys\n    Given the pipeline runs\n")
+			root := t.TempDir()
+			router := &MockBasedTelemetryFileRouter{}
+			router.Test(t)
+			tt.setup(router, h, root)
+			files := newTelemetryFiles(router, root, plannedScenariosOf([]service.Feature{feature}))
+			s := suiteOn(t, publish, feature)
+			s.Admission, s.TelemetryFiles = tt.admission(t), tt.files(files)
+			initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+				sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
+					h.record("setup")
+					return ctx, nil
+				})
+				sc.Step(`^the pipeline runs$`, func() error {
+					h.record("step")
+					return nil
+				})
+				sc.After(func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
+					h.record("cleanup")
+					return ctx, nil
+				})
+			}
+			tracer := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(h)).Tracer("test")
+
+			// Act
+			err := newSuiteRunner(zap.NewNop(), tracer, initializer).Run(t.Context(), s)
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, h.entries)
+			router.AssertExpectations(t)
+			require.Len(t, results, 1)
+			assert.Equal(t, tt.outcome, results[0].Outcome)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, files.err(), tt.wantErr)
+				return
+			}
+			require.NoError(t, files.err())
+		})
+	}
 }

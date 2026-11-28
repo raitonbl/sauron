@@ -88,6 +88,22 @@ linters:
           allow:
             - $gostd
             - github.com/stretchr/testify
+        # The event bus is a leaf: the standard library and ULIDs, nothing of Sauron.
+        event:
+          list-mode: strict
+          files:
+            - "**/internal/event/**"
+          allow:
+            - $gostd
+            - github.com/oklog/ulid/v2
+            - github.com/stretchr/testify
+        fsdir:
+          list-mode: strict
+          files:
+            - "**/pkg/fs/dir/**"
+          allow:
+            - $gostd
+            - github.com/stretchr/testify
         # gin and its validator serve HTTP in internal/server only; the use cases and everything else never see them.
         gin:
           files:

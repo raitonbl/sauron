@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -21,37 +22,31 @@ var (
 )
 
 type ListExecutionsRequest struct {
-	State  ExecutionState
-	Offset int
-	Limit  int
+	State ExecutionState
+	PageRequest
 }
 
 type ListExecutionsResult = Page[Execution]
 
-type listExecutionsUseCase struct {
-	registry *executionRegistry
-}
-
 func NewListExecutionsUseCase(registry *executionRegistry) UseCase[ListExecutionsRequest, *ListExecutionsResult] {
-	return &listExecutionsUseCase{registry: registry}
-}
-
-func (u *listExecutionsUseCase) Execute(_ context.Context, req ListExecutionsRequest) (*ListExecutionsResult, error) {
-	if req.State != "" && !slices.Contains(executionStateWords, req.State) {
-		return nil, notAState("the list cannot be filtered")
-	}
-	// The hub's id is read first, so every snapshot reflects at least that event.
-	eventID := u.registry.hub.lastEventID()
-	u.registry.mu.RLock()
-	all := make([]Execution, 0, len(u.registry.executions))
-	for _, e := range u.registry.executions {
-		if v := e.snapshot(); req.State == "" || v.State == req.State {
-			all = append(all, v)
-		}
-	}
-	u.registry.mu.RUnlock()
-	slices.SortFunc(all, func(a, b Execution) int { return strings.Compare(a.ID, b.ID) })
-	return &ListExecutionsResult{Items: paginate(all, req.Offset, req.Limit), Total: len(all), EventID: eventID}, nil
+	return UseCaseFunc[ListExecutionsRequest, *ListExecutionsResult](
+		func(_ context.Context, req ListExecutionsRequest) (*ListExecutionsResult, error) {
+			if req.State != "" && !slices.Contains(executionStateWords, req.State) {
+				return nil, notAState("the list cannot be filtered")
+			}
+			// The hub's id is read first, so every snapshot reflects at least that event.
+			eventID := registry.hub.lastEventID()
+			registry.mu.RLock()
+			all := make([]Execution, 0, len(registry.executions))
+			for _, e := range registry.executions {
+				if v := e.snapshot(); req.State == "" || v.State == req.State {
+					all = append(all, v)
+				}
+			}
+			registry.mu.RUnlock()
+			slices.SortFunc(all, func(a, b Execution) int { return strings.Compare(a.ID, b.ID) })
+			return newPage(all, req.PageRequest, eventID), nil
+		})
 }
 
 type GetExecutionRequest struct {
@@ -60,77 +55,60 @@ type GetExecutionRequest struct {
 
 type GetExecutionResult = Execution
 
-type getExecutionUseCase struct {
-	registry *executionRegistry
-}
-
 func NewGetExecutionUseCase(registry *executionRegistry) UseCase[GetExecutionRequest, *GetExecutionResult] {
-	return &getExecutionUseCase{registry: registry}
-}
-
-func (u *getExecutionUseCase) Execute(_ context.Context, req GetExecutionRequest) (*GetExecutionResult, error) {
-	e, err := u.registry.find(req.ID)
-	if err != nil {
-		return nil, err
-	}
-	v := e.snapshot()
-	return &v, nil
+	return UseCaseFunc[GetExecutionRequest, *GetExecutionResult](
+		func(_ context.Context, req GetExecutionRequest) (*GetExecutionResult, error) {
+			e, err := registry.find(req.ID)
+			if err != nil {
+				return nil, err
+			}
+			v := e.snapshot()
+			return &v, nil
+		})
 }
 
 type ListFeaturesRequest struct {
 	ExecutionID string
-	Offset      int
-	Limit       int
+	PageRequest
 }
 
 type ListFeaturesResult = Page[Feature]
 
-type listFeaturesUseCase struct {
-	registry *executionRegistry
-}
-
 func NewListFeaturesUseCase(registry *executionRegistry) UseCase[ListFeaturesRequest, *ListFeaturesResult] {
-	return &listFeaturesUseCase{registry: registry}
-}
-
-func (u *listFeaturesUseCase) Execute(_ context.Context, req ListFeaturesRequest) (*ListFeaturesResult, error) {
-	e, err := u.registry.find(req.ExecutionID)
-	if err != nil {
-		return nil, err
-	}
-	all, eventID := e.features()
-	return &ListFeaturesResult{Items: paginate(all, req.Offset, req.Limit), Total: len(all), EventID: eventID}, nil
+	return UseCaseFunc[ListFeaturesRequest, *ListFeaturesResult](
+		func(_ context.Context, req ListFeaturesRequest) (*ListFeaturesResult, error) {
+			e, err := registry.find(req.ExecutionID)
+			if err != nil {
+				return nil, err
+			}
+			all, eventID := e.features()
+			return newPage(all, req.PageRequest, eventID), nil
+		})
 }
 
 type ListScenariosRequest struct {
 	ExecutionID string
 	FeatureID   string
 	State       string
-	Offset      int
-	Limit       int
+	PageRequest
 }
 
 // ListScenariosResult holds the list form: no step and no engine.
 type ListScenariosResult = Page[Scenario]
 
-type listScenariosUseCase struct {
-	registry *executionRegistry
-}
-
 func NewListScenariosUseCase(registry *executionRegistry) UseCase[ListScenariosRequest, *ListScenariosResult] {
-	return &listScenariosUseCase{registry: registry}
-}
-
-func (u *listScenariosUseCase) Execute(_ context.Context, req ListScenariosRequest) (*ListScenariosResult, error) {
-	if req.State != "" && !slices.Contains(scenarioStateWords, service.State(req.State)) {
-		return nil, notAState("the list cannot be filtered")
-	}
-	e, err := u.registry.find(req.ExecutionID)
-	if err != nil {
-		return nil, err
-	}
-	all, eventID := e.scenarios(req.FeatureID, req.State)
-	return &ListScenariosResult{Items: paginate(all, req.Offset, req.Limit), Total: len(all), EventID: eventID}, nil
+	return UseCaseFunc[ListScenariosRequest, *ListScenariosResult](
+		func(_ context.Context, req ListScenariosRequest) (*ListScenariosResult, error) {
+			if req.State != "" && !slices.Contains(scenarioStateWords, service.State(req.State)) {
+				return nil, notAState("the list cannot be filtered")
+			}
+			e, err := registry.find(req.ExecutionID)
+			if err != nil {
+				return nil, err
+			}
+			all, eventID := e.scenarios(req.FeatureID, req.State)
+			return newPage(all, req.PageRequest, eventID), nil
+		})
 }
 
 type GetScenarioRequest struct {
@@ -140,24 +118,19 @@ type GetScenarioRequest struct {
 // GetScenarioResult is the full form, with step and engine.
 type GetScenarioResult = Scenario
 
-type getScenarioUseCase struct {
-	registry *executionRegistry
-}
-
 func NewGetScenarioUseCase(registry *executionRegistry) UseCase[GetScenarioRequest, *GetScenarioResult] {
-	return &getScenarioUseCase{registry: registry}
-}
-
-func (u *getScenarioUseCase) Execute(_ context.Context, req GetScenarioRequest) (*GetScenarioResult, error) {
-	e, err := u.registry.find(req.ExecutionID)
-	if err != nil {
-		return nil, err
-	}
-	s, _, err := e.scenario(req.ScenarioID)
-	if err != nil {
-		return nil, err
-	}
-	return &s, nil
+	return UseCaseFunc[GetScenarioRequest, *GetScenarioResult](
+		func(_ context.Context, req GetScenarioRequest) (*GetScenarioResult, error) {
+			e, err := registry.find(req.ExecutionID)
+			if err != nil {
+				return nil, err
+			}
+			s, _, err := e.scenario(req.ScenarioID)
+			if err != nil {
+				return nil, err
+			}
+			return &s, nil
+		})
 }
 
 func notAState(reason string) *Error {
@@ -201,15 +174,27 @@ func (e *execution) scenario(id string) (Scenario, string, error) {
 	return out, out.EventID, nil
 }
 
-// scenarioDirectory is the scenario's folder in the report; it may not exist yet.
-func (e *execution) scenarioDirectory(id string) (string, Scenario, error) {
-	e.mu.RLock()
-	defer e.mu.RUnlock()
-	s := e.scenarioState(id)
-	if s == nil {
-		return "", Scenario{}, notFound("scenario", id)
+// scenarioFile reads name in the scenario's report folder; the state is a copy, taken under the execution's lock.
+func (r *executionRegistry) scenarioFile(executionID, scenarioID, name string) ([][]byte, service.ScenarioState, error) {
+	e, err := r.find(executionID)
+	if err != nil {
+		return nil, service.ScenarioState{}, err
 	}
-	return filepath.Join(e.view.ReportDirectory, filepath.FromSlash(s.Directory)), scenarioOf(s, false), nil
+	e.mu.RLock()
+	s := e.scenarioState(scenarioID)
+	if s == nil {
+		e.mu.RUnlock()
+		return nil, service.ScenarioState{}, notFound("scenario", scenarioID)
+	}
+	scenario := *s
+	scenario.Steps = slices.Clone(s.Steps)
+	dir := filepath.Join(e.view.ReportDirectory, filepath.FromSlash(s.Directory))
+	e.mu.RUnlock()
+	lines, err := readCompleteLines(filepath.Join(dir, name))
+	if err != nil {
+		return nil, service.ScenarioState{}, fmt.Errorf("read scenario: %w", err)
+	}
+	return lines, scenario, nil
 }
 
 // scenarioState is nil when unknown; the caller holds the lock.

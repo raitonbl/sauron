@@ -1,7 +1,9 @@
 package usecase
 
 import (
+	"cmp"
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -58,7 +60,7 @@ func TestListExecutionsUseCase(t *testing.T) {
 	}{
 		{name: "no filter", wantNames: []string{"First", "Second", idleName}, wantTotal: 3},
 		{name: "running", req: ListExecutionsRequest{State: service.StateRunning}, wantNames: []string{"First", "Second"}, wantTotal: 2},
-		{name: "offset and limit", req: ListExecutionsRequest{Offset: 1, Limit: 1}, wantNames: []string{"Second"}, wantTotal: 3},
+		{name: "offset and limit", req: ListExecutionsRequest{PageRequest: PageRequest{Offset: 1, Limit: 1}}, wantNames: []string{"Second"}, wantTotal: 3},
 		{name: "not a state", req: ListExecutionsRequest{State: "NOPE"}, wantKind: ErrorKindInvalid},
 		{name: "empty registry", empty: true, wantNames: []string{}, wantTotal: 0},
 	}
@@ -200,7 +202,7 @@ func TestListScenariosUseCase(t *testing.T) {
 		{name: "unknown feature", req: ListScenariosRequest{FeatureID: "01ARZ3NDEKTSV4RRFFQ69G5FAV"}, wantIDs: []string{}, wantTotal: 0},
 		{name: "waiting", req: ListScenariosRequest{State: "WAITING"}, wantIDs: []string{testScenarioB}, wantTotal: 1},
 		{name: "not a state", req: ListScenariosRequest{State: "nope"}, wantKind: ErrorKindInvalid},
-		{name: "offset and limit", req: ListScenariosRequest{Offset: 1, Limit: 1}, wantIDs: []string{testScenarioB}, wantTotal: 2},
+		{name: "offset and limit", req: ListScenariosRequest{PageRequest: PageRequest{Offset: 1, Limit: 1}}, wantIDs: []string{testScenarioB}, wantTotal: 2},
 		{name: "unknown execution", unknown: true, wantKind: ErrorKindNotFound},
 	}
 	for _, tt := range tests {
@@ -291,21 +293,71 @@ func TestGetScenarioUseCase(t *testing.T) {
 	}
 }
 
-func TestExecutionScenarioDirectory(t *testing.T) {
-	// Arrange
-	started, _ := runEvents(t)
-	e := newTestExecution(t, newEventHub())
-	e.Notify(started)
+// scenarioDirOf is the scenario's report folder, which the test writes into.
+func scenarioDirOf(t *testing.T, e *execution, id string) string {
+	t.Helper()
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	s := e.scenarioState(id)
+	require.NotNil(t, s)
+	return filepath.Join(e.view.ReportDirectory, filepath.FromSlash(s.Directory))
+}
 
-	// Act
-	dir, s, err := e.scenarioDirectory(testScenarioA)
-	_, _, unknownErr := e.scenarioDirectory("01ARZ3NDEKTSV4RRFFQ69G5FAV")
+func TestScenarioFile(t *testing.T) {
+	tests := []struct {
+		name        string
+		executionID string
+		scenarioID  string
+		write       *string
+		wantLines   []string
+		wantKind    ErrorKind
+		wantReason  string
+	}{
+		{name: "the lines of the file", write: new("one\ntwo\n{\"half"), wantLines: []string{"one", "two"}},
+		{name: "a missing file has no lines", wantLines: []string{}},
+		{name: "unknown execution", executionID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", wantKind: ErrorKindNotFound, wantReason: "no such execution"},
+		{name: "unknown scenario", scenarioID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", wantKind: ErrorKindNotFound, wantReason: "no such scenario"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			r, executionID := registryWithScenarioLog(t, tt.write)
 
-	// Assert
-	require.NoError(t, err)
-	assert.Equal(t, "/home/dev/reports/release-check/gitlab/merge_request/"+testScenarioA, dir)
-	assert.Equal(t, testScenarioA, s.ID)
-	refusal(t, unknownErr, ErrorKindNotFound)
+			// Act
+			lines, state, err := r.scenarioFile(cmp.Or(tt.executionID, executionID), cmp.Or(tt.scenarioID, testScenarioA), "logs.jsonl")
+
+			// Assert
+			if tt.wantKind != 0 {
+				_, reason, _ := refusal(t, err, tt.wantKind)
+				assert.Equal(t, tt.wantReason, reason)
+				return
+			}
+			require.NoError(t, err)
+			got := make([]string, 0, len(lines))
+			for _, line := range lines {
+				got = append(got, string(line))
+			}
+			assert.Equal(t, tt.wantLines, got)
+			assert.Equal(t, testScenarioA, state.Scenario.Id)
+		})
+	}
+	t.Run("the state is a copy", func(t *testing.T) {
+		// Arrange
+		r, l := startedRegistry(t, scenarioWithTwoSteps(t)...)
+		e := createRunning(t, r, l, "First")
+		_, s, err := r.scenarioFile(e.view.ID, testScenarioA, "logs.jsonl")
+		require.NoError(t, err)
+		require.NotEmpty(t, s.Steps)
+		want := s.Steps[0].Text
+
+		// Act
+		s.Steps[0].Text = "changed"
+		_, again, err := r.scenarioFile(e.view.ID, testScenarioA, "logs.jsonl")
+
+		// Assert
+		require.NoError(t, err)
+		assert.Equal(t, want, again.Steps[0].Text)
+	})
 }
 
 // nextEvent waits for one event or fails.

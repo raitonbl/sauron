@@ -31,25 +31,28 @@ func takeSlot(admission context.Context, slots pond.Pool) (release func(), err e
 	}
 }
 
-// withSlotDecorator takes a slot of slots in the initializer, not in a Before hook: godog runs
+// slotDecorator takes a slot of slots in the initializer, not in a Before hook: godog runs
 // every Before hook even after one failed, so only not calling next keeps a scenario that got
 // no slot from starting and binding steps. The slot goes back after next's After hooks, the
 // scenario's cleanup.
-func withSlotDecorator(admission context.Context, slots pond.Pool) scenarioDecoratorFunc {
-	return func(next service.ScenarioInitializer) service.ScenarioInitializer {
-		return func(dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
-			release, err := takeSlot(admission, slots)
-			if err != nil {
-				sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
-					return ctx, err
-				})
-				return
-			}
-			next(dir, report, sc)
-			sc.After(func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
-				release()
-				return ctx, nil
+type slotDecorator struct {
+	admission context.Context
+	slots     pond.Pool
+}
+
+func (d *slotDecorator) decorate(next scenarioHooks) scenarioHooks {
+	return func(s *scenarioRun, dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
+		release, err := takeSlot(d.admission, d.slots)
+		if err != nil {
+			sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
+				return ctx, err
 			})
+			return
 		}
+		next(s, dir, report, sc)
+		sc.After(func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
+			release()
+			return ctx, nil
+		})
 	}
 }

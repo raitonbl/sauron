@@ -16,11 +16,11 @@ type pageQuery struct {
 	Limit  string `form:"limit"  binding:"omitempty,number,max=18,startsnotwith=0"`
 }
 
-// bounds reads a validated query: absent is 0, and a limit of 0 is all.
-func (p pageQuery) bounds() (offset, limit int) {
-	offset, _ = strconv.Atoi(p.Offset)
-	limit, _ = strconv.Atoi(p.Limit)
-	return offset, limit
+// request reads a validated query: absent is 0, and a limit of 0 is all.
+func (p pageQuery) request() usecase.PageRequest {
+	offset, _ := strconv.Atoi(p.Offset)
+	limit, _ := strconv.Atoi(p.Limit)
+	return usecase.PageRequest{Offset: offset, Limit: limit}
 }
 
 func respondList[T, V any](view func(c *gin.Context, item T) V) responder[*usecase.Page[T]] {

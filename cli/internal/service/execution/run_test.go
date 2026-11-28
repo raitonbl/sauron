@@ -3,7 +3,10 @@ package execution
 import (
 	"context"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,7 +27,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service/execution/report"
 )
 
-// startAndFinish tells the suite's monitor that each of its scenarios started in the trace
+// startAndFinish publishes, as the suite, that each of its scenarios started in the trace
 // traceID and passed.
 func startAndFinish(traceID string) func(mock.Arguments) {
 	return func(args mock.Arguments) {
@@ -32,8 +35,8 @@ func startAndFinish(traceID string) func(mock.Arguments) {
 		for _, f := range s.Features {
 			for _, p := range f.Pickles {
 				scenario := service.Scenario{Source: f.Source, Pickle: p}
-				s.Monitor.Notify(service.ScenarioStartedEvent{Scenario: scenario, TraceID: traceID, At: time.Now()})
-				s.Monitor.Notify(service.ScenarioFinishedEvent{Result: service.ScenarioResult{Scenario: scenario, Outcome: service.OutcomePassed}, At: time.Now()})
+				s.Publish(service.ScenarioStartedEvent{Scenario: scenario, TraceID: traceID, At: time.Now()})
+				s.Publish(service.ScenarioFinishedEvent{Result: service.ScenarioResult{Scenario: scenario, Outcome: service.OutcomePassed}, At: time.Now()})
 			}
 		}
 	}
@@ -44,16 +47,20 @@ func TestRunOpensTelemetryFilesOnlyWithAReport(t *testing.T) {
 		name string
 		// reportDir is the report's folder under the test's folder root, "" for no report.
 		reportDir func(root string) string
-		setup     func(router *MockBasedTelemetryFiles, reportDir string)
+		setup     func(router *MockBasedTelemetryFileRouter, reportDir string)
+		// wantFiles checks the telemetry files the suite was handed.
+		wantFiles assert.ValueAssertionFunc
 	}{
-		{name: "no report, no router call", reportDir: func(string) string { return "" }, setup: func(*MockBasedTelemetryFiles, string) {}},
 		{
-			name: "a report opens the run's files and each scenario's", reportDir: func(root string) string { return filepath.Join(root, "out") },
-			setup: func(router *MockBasedTelemetryFiles, reportDir string) {
+			name: "no report, no router call", reportDir: func(string) string { return "" },
+			setup: func(*MockBasedTelemetryFileRouter, string) {}, wantFiles: assert.Nil,
+		},
+		{
+			name: "a report opens the run's files", reportDir: func(root string) string { return filepath.Join(root, "out") },
+			setup: func(router *MockBasedTelemetryFileRouter, reportDir string) {
 				router.On("Open", "", reportDir).Return(nil).Once()
-				router.On("Open", reportTraceID, filepath.Join(reportDir, "deploy", "Deploys-on-tag")).Return(nil).Once()
-				router.On("Close", reportTraceID).Return(nil).Once()
 			},
+			wantFiles: assert.NotNil,
 		},
 	}
 	for _, tt := range tests {
@@ -61,11 +68,15 @@ func TestRunOpensTelemetryFilesOnlyWithAReport(t *testing.T) {
 			// Arrange
 			features := []service.Feature{godogFeature(t, "deploy.feature", reportDeployFeature)}
 			reportDir := tt.reportDir(t.TempDir())
-			router := &MockBasedTelemetryFiles{}
+			router := &MockBasedTelemetryFileRouter{}
 			router.Test(t)
 			tt.setup(router, reportDir)
+			var got suite
 			exec := &MockBasedSuiteRunner{}
-			exec.On("Run", mock.Anything, mock.Anything).Run(startAndFinish(reportTraceID)).Return(nil).Once()
+			exec.On("Run", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+				got = args.Get(1).(suite)
+				startAndFinish(reportTraceID)(args)
+			}).Return(nil).Once()
 			monitor, _ := recordEvents()
 			plan := service.ExecutionPlan{ReportDir: reportDir, Monitor: monitor}
 			r, err := newRun(planSuites(features), plan, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), router, pond.NewPool(4))
@@ -79,6 +90,75 @@ func TestRunOpensTelemetryFilesOnlyWithAReport(t *testing.T) {
 			require.NoError(t, r.close())
 			exec.AssertExpectations(t)
 			router.AssertExpectations(t)
+			tt.wantFiles(t, got.TelemetryFiles)
+		})
+	}
+}
+
+// TestRunJoinsTheTelemetryFilesError: telemetry files that cannot be opened fail the run when it
+// closes, after the report's own error, and neither a scenario nor the run's overview.
+func TestRunJoinsTheTelemetryFilesError(t *testing.T) {
+	requireLockable(t)
+	tests := []struct {
+		name string
+		// beforeScenario runs once the report holds the run's start, before the scenario's events.
+		beforeScenario func(reportDir string)
+		assert         func(t *testing.T, err error, reportDir string)
+	}{
+		{
+			name:           "the run's files cannot be opened",
+			beforeScenario: func(string) {},
+			assert: func(t *testing.T, err error, reportDir string) {
+				assert.EqualError(t, err, "execution: report: permission denied")
+				overview := readFile(t, filepath.Join(reportDir, "overview.yaml"))
+				assert.Regexp(t, `(?m)^state: PASSED$`, overview)
+				assert.NotContains(t, overview, "permission denied")
+			},
+		},
+		{
+			name:           "the report and the files both fail",
+			beforeScenario: func(reportDir string) { _ = os.Chmod(reportDir, 0o000) },
+			assert: func(t *testing.T, err error, _ string) {
+				require.ErrorIs(t, err, fs.ErrPermission)
+				lines := strings.Split(err.Error(), "\n")
+				require.Len(t, lines, 2)
+				assert.Contains(t, lines[0], "execution: report: write: ", "the report's error comes first")
+				assert.Equal(t, "execution: report: permission denied", lines[1])
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			features := []service.Feature{godogFeature(t, "deploy.feature", reportDeployFeature)}
+			reportDir := filepath.Join(t.TempDir(), "out")
+			t.Cleanup(func() { _ = os.Chmod(reportDir, 0o700) })
+			router := &MockBasedTelemetryFileRouter{}
+			router.Test(t)
+			router.On("Open", "", reportDir).Return(errOpen).Once()
+			exec := &MockBasedSuiteRunner{}
+			exec.On("Run", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+				tt.beforeScenario(reportDir)
+				startAndFinish(reportTraceID)(args)
+			}).Return(nil).Once()
+			monitor, _ := recordEvents()
+			plan := service.ExecutionPlan{ReportDir: reportDir, Monitor: monitor}
+			r, err := newRun(planSuites(features), plan, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), router, pond.NewPool(4))
+			require.NoError(t, err)
+
+			// Act
+			startErr := r.start(t.Context())
+			err = r.close()
+
+			// Assert
+			require.NoError(t, startErr)
+			require.ErrorIs(t, err, errOpen)
+			require.NoError(t, os.Chmod(reportDir, 0o700))
+			tt.assert(t, err, reportDir)
+			results := r.results.result().Results
+			require.Len(t, results, 1)
+			assert.Equal(t, service.OutcomePassed, results[0].Outcome)
+			router.AssertExpectations(t)
 		})
 	}
 }
@@ -91,11 +171,42 @@ func runEvents(t *testing.T, ctx context.Context, features []service.Feature, pl
 	exec.On("Run", mock.Anything, mock.Anything).Run(run).Return(nil).Maybe()
 	monitor, events := recordEvents()
 	plan.Monitor = monitor
-	r, err := newRun(planSuites(features), plan, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), &MockBasedTelemetryFiles{}, pond.NewPool(4))
+	r, err := newRun(planSuites(features), plan, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), &MockBasedTelemetryFileRouter{}, pond.NewPool(4))
 	require.NoError(t, err)
 	_ = r.start(ctx)
 	require.NoError(t, r.close())
 	return events()
+}
+
+func TestRunSuitesCarryTheGroup(t *testing.T) {
+	// Arrange
+	grouped := func(g string) string {
+		return "@sauron_group_" + g + "\nFeature: x\n  Scenario: a\n    Given a\n"
+	}
+	features := parseAll(t, [][2]string{
+		{"a.feature", grouped("a")}, {"b.feature", grouped("b")}, {"c.feature", "Feature: x\n  Scenario: a\n    Given a\n"},
+	})
+	var (
+		mu     sync.Mutex
+		suites []suite
+	)
+
+	// Act
+	runEvents(t, t.Context(), features, service.ExecutionPlan{Path: "collections/smoke"}, func(args mock.Arguments) {
+		mu.Lock()
+		defer mu.Unlock()
+		suites = append(suites, args.Get(1).(suite))
+	})
+
+	// Assert
+	groups := make([]string, 0, len(suites))
+	for _, s := range suites {
+		groups = append(groups, s.Group)
+		assert.NotNil(t, s.Publish, "suite %q", s.Group)
+		assert.NotNil(t, s.FeatureLifecycle, "suite %q", s.Group)
+	}
+	slices.Sort(groups)
+	assert.Equal(t, []string{"", "a", "b"}, groups)
 }
 
 func runStartedOf(t *testing.T, events []service.Event) service.RunStartedEvent {
@@ -250,7 +361,7 @@ func TestNewRunSlots(t *testing.T) {
 			defer root.StopAndWait()
 
 			// Act
-			r, err := newRun(planSuites(features), service.ExecutionPlan{}, &MockBasedSuiteRunner{}, config.BuildInfo{}, cfg, config.NewSecretMask(cfg), &MockBasedTelemetryFiles{}, root)
+			r, err := newRun(planSuites(features), service.ExecutionPlan{}, &MockBasedSuiteRunner{}, config.BuildInfo{}, cfg, config.NewSecretMask(cfg), &MockBasedTelemetryFileRouter{}, root)
 
 			// Assert
 			if tt.wantErr != nil {
@@ -282,7 +393,7 @@ func TestRunCloseEndsSlots(t *testing.T) {
 	cfg := config.Configuration{Concurrency: 1}
 	root := pond.NewPool(2)
 	defer root.StopAndWait()
-	r, err := newRun(planSuites([]service.Feature{newFeature(t, "u.feature", minimal)}), service.ExecutionPlan{}, &MockBasedSuiteRunner{}, config.BuildInfo{}, cfg, config.NewSecretMask(cfg), &MockBasedTelemetryFiles{}, root)
+	r, err := newRun(planSuites([]service.Feature{newFeature(t, "u.feature", minimal)}), service.ExecutionPlan{}, &MockBasedSuiteRunner{}, config.BuildInfo{}, cfg, config.NewSecretMask(cfg), &MockBasedTelemetryFileRouter{}, root)
 	require.NoError(t, err)
 	require.NoError(t, r.slots.Context().Err())
 

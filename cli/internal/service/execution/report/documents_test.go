@@ -42,7 +42,7 @@ func scenarioOf(t *testing.T, s *service.RunState, id string) *service.ScenarioS
 // reportSettingsOf is the settings NewWriter gives reportConfig's run.
 func reportSettingsOf(t *testing.T) reportSettings {
 	t.Helper()
-	w, err := NewWriter(t.TempDir(), nil, reportPlugins, reportBuildInfo, reportConfig(), acceptingFiles())
+	w, err := NewWriter(t.TempDir(), nil, reportPlugins, reportBuildInfo, reportConfig())
 	require.NoError(t, err)
 	return w.settings
 }

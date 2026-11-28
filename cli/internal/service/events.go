@@ -95,6 +95,29 @@ type RunFinishedEvent struct {
 	At  time.Time
 }
 
+// GroupStartedEvent and GroupFinishedEvent's Group is "" for the ungrouped rest.
+type GroupStartedEvent struct {
+	Group string
+	At    time.Time
+}
+
+type GroupFinishedEvent struct {
+	Group string
+	At    time.Time
+}
+
+// FeatureStartedEvent's At is its first scenario's ScenarioStartedEvent's.
+type FeatureStartedEvent struct {
+	FeatureID string
+	At        time.Time
+}
+
+// FeatureFinishedEvent's At is its last scenario's ScenarioFinishedEvent's.
+type FeatureFinishedEvent struct {
+	FeatureID string
+	At        time.Time
+}
+
 func (RunStartedEvent) event()                    {}
 func (ScenarioStartedEvent) event()               {}
 func (StepStartedEvent) event()                   {}
@@ -104,6 +127,10 @@ func (ScenarioFinishedEvent) event()              {}
 func (RunDrainingEvent) event()                   {}
 func (RunCancellingEvent) event()                 {}
 func (RunFinishedEvent) event()                   {}
+func (GroupStartedEvent) event()                  {}
+func (GroupFinishedEvent) event()                 {}
+func (FeatureStartedEvent) event()                {}
+func (FeatureFinishedEvent) event()               {}
 
 // Monitor is told of a run's events. The execution service delivers one event at a time,
 // each scenario's in order, and waits for Notify to return.

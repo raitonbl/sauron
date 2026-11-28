@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -29,9 +28,6 @@ type CreateExecutionRequest struct {
 	MaximumConcurrency int               `json:"maximumConcurrency"`
 	ReportDirectory    string            `json:"reportDirectory"`
 }
-
-// parameterName repeats config's rule for a parameter's name.
-var parameterName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // executionRegistry holds every execution in memory until removed. Lock order: registry, execution, hub.
 type executionRegistry struct {
@@ -217,7 +213,7 @@ func (r *executionRegistry) check(ctx context.Context, req CreateExecutionReques
 		details = append(details, FieldError{Field: "maximumConcurrency", Code: CodeConcurrencyAboveLimit, Reason: fmt.Sprintf("more than this machine's limit of %d", limit)})
 	}
 	for _, name := range slices.Sorted(maps.Keys(req.Parameters)) {
-		if !parameterName.MatchString(name) {
+		if !config.ValidParameterName(name) {
 			details = append(details, FieldError{Field: "parameters." + name, Code: CodeInvalidParameterName, Reason: "letters, digits and underscores only"})
 		}
 	}

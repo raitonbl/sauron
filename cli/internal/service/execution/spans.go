@@ -11,29 +11,31 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// withScenarioSpansDecorator gives each scenario a trace of its own, linked to the run's
-// span, and each of its steps a span under the scenario's: what the integration records in a
-// step, and in the cleanup, nests under them. Its After hook is registered after next's, so
-// the span ends once the cleanup has run, and before any event of the scenario's end.
-func withScenarioSpansDecorator(tracer trace.Tracer) scenarioDecoratorFunc {
-	return func(next service.ScenarioInitializer) service.ScenarioInitializer {
-		return func(dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
-			spans := &scenarioSpans{tracer: tracer}
-			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
-				return spans.start(ctx, p), nil
-			})
-			sc.StepContext().Before(func(ctx context.Context, st *godog.Step) (context.Context, error) {
-				return spans.startStep(ctx, st), nil
-			})
-			next(dir, report, sc)
-			sc.StepContext().After(func(ctx context.Context, _ *godog.Step, _ godog.StepResultStatus, err error) (context.Context, error) {
-				return spans.endStep(ctx, err), nil
-			})
-			sc.After(func(ctx context.Context, _ *godog.Scenario, err error) (context.Context, error) {
-				spans.end(err)
-				return ctx, nil
-			})
-		}
+// spanDecorator gives each scenario a trace of its own, linked to the run's span, and each
+// of its steps a span under the scenario's: what the integration records in a step, and in
+// the cleanup, nests under them. Its After hook is registered after next's, so the span ends
+// once the cleanup has run, and before any event of the scenario's end.
+type spanDecorator struct{ tracer trace.Tracer }
+
+func (d *spanDecorator) decorate(next scenarioHooks) scenarioHooks {
+	return func(s *scenarioRun, dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
+		spans := &scenarioSpans{tracer: d.tracer}
+		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
+			ctx = spans.start(ctx, p)
+			s.traceID = traceIDOf(ctx)
+			return ctx, nil
+		})
+		sc.StepContext().Before(func(ctx context.Context, st *godog.Step) (context.Context, error) {
+			return spans.startStep(ctx, st), nil
+		})
+		next(s, dir, report, sc)
+		sc.StepContext().After(func(ctx context.Context, _ *godog.Step, _ godog.StepResultStatus, err error) (context.Context, error) {
+			return spans.endStep(ctx, err), nil
+		})
+		sc.After(func(ctx context.Context, _ *godog.Scenario, err error) (context.Context, error) {
+			spans.end(err)
+			return ctx, nil
+		})
 	}
 }
 
@@ -73,4 +75,20 @@ func (s *scenarioSpans) endStep(ctx context.Context, err error) context.Context 
 func (s *scenarioSpans) end(err error) {
 	telemetry.End(s.scenario, err)
 	s.scenario = nil
+}
+
+// traceIDOf is the id of the trace ctx's span is in, "" when it has none.
+func traceIDOf(ctx context.Context) string {
+	if sc := trace.SpanContextFromContext(ctx); sc.HasTraceID() {
+		return sc.TraceID().String()
+	}
+	return ""
+}
+
+// spanIDOf is the id of ctx's span, "" when it has none.
+func spanIDOf(ctx context.Context) string {
+	if sc := trace.SpanContextFromContext(ctx); sc.HasSpanID() {
+		return sc.SpanID().String()
+	}
+	return ""
 }

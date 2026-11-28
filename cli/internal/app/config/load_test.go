@@ -783,3 +783,32 @@ func TestLoadRefusesWrongTypes(t *testing.T) {
 		})
 	}
 }
+
+func TestValidParameterName(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{name: "version", want: true},
+		{name: "_x1", want: true},
+		{name: "Version_2", want: true},
+		{name: "1version", want: false},
+		{name: "", want: false},
+		{name: "a-b", want: false},
+		{name: "a.b", want: false},
+		{name: "é", want: false},
+		{name: "a b", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			name := tt.name
+
+			// Act
+			got := ValidParameterName(name)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

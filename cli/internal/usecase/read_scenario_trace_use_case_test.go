@@ -82,8 +82,7 @@ func registryWithScenarioTrace(t *testing.T, file *string) (*executionRegistry, 
 	t.Helper()
 	r, l := startedRegistry(t, scenarioWithTwoSteps(t)...)
 	e := createRunning(t, r, l, "First")
-	dir, _, err := e.scenarioDirectory(testScenarioA)
-	require.NoError(t, err)
+	dir := scenarioDirOf(t, e, testScenarioA)
 	if file != nil {
 		require.NoError(t, os.MkdirAll(dir, 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "traces.jsonl"), []byte(*file), 0o644))
@@ -258,4 +257,35 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTraceSkeletonOf(t *testing.T) {
+	// Arrange
+	at := time.Date(2026, 11, 28, 11, 0, 1, 0, time.FixedZone("CET", 3600))
+	s := service.ScenarioState{
+		TraceID:   "t1",
+		StartDate: at,
+		Duration:  3 * time.Second,
+		Steps: []service.StepState{
+			{Index: 0, Keyword: "Given ", Text: "a", State: service.StatePassed, StartDate: at, Duration: time.Second, SpanID: "s1"},
+			{Index: 1, Keyword: "When ", Text: "b", State: service.StateFailed, StartDate: at.Add(time.Second), Duration: 2 * time.Second, SpanID: "s2"},
+			{Index: 2, Keyword: "Then ", Text: "c"},
+		},
+	}
+
+	// Act
+	trace, stepOfSpan := traceSkeletonOf(s)
+
+	// Assert
+	assert.Equal(t, &Trace{
+		TraceID:   "t1",
+		StartDate: at.UTC(),
+		Duration:  3000,
+		Step: []TraceStep{
+			{Index: 0, Keyword: "Given ", Text: "a", State: string(service.StatePassed), StartDate: at.UTC(), Duration: 1000},
+			{Index: 1, Keyword: "When ", Text: "b", State: string(service.StateFailed), StartDate: at.Add(time.Second).UTC(), Duration: 2000},
+		},
+	}, trace)
+	assert.Equal(t, time.UTC, trace.StartDate.Location())
+	assert.Equal(t, map[string]int{"s1": 0, "s2": 1}, stepOfSpan)
 }

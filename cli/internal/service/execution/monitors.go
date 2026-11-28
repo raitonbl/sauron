@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
@@ -40,29 +39,6 @@ func withSerializedDeliveryDecorator(next service.Monitor) service.Monitor {
 		defer func() { <-turn }()
 		next.Notify(e)
 	})
-}
-
-// withSecretMaskingDecorator masks mask's secrets, as it is at each event, in the events' errors.
-func withSecretMaskingDecorator(mask *config.SecretMask) monitorDecoratorFunc {
-	return func(next service.Monitor) service.Monitor {
-		return service.MonitorFunc(func(e service.Event) { next.Notify(maskEvent(mask, e)) })
-	}
-}
-
-func maskEvent(mask *config.SecretMask, e service.Event) service.Event {
-	switch e := e.(type) {
-	case service.StepFinishedEvent:
-		e.Err = mask.MaskError(e.Err)
-		return e
-	case service.ScenarioFinishedEvent:
-		e.Result.Err = mask.MaskError(e.Result.Err)
-		return e
-	case service.RunFinishedEvent:
-		e.Err = mask.MaskError(e.Err)
-		return e
-	default:
-		return e
-	}
 }
 
 // scenarioResultCollector keeps the results of the ScenarioFinishedEvent events, for the run's

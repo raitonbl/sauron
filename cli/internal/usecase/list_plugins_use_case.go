@@ -17,8 +17,7 @@ type Plugin struct {
 }
 
 type ListPluginsRequest struct {
-	Offset int
-	Limit  int
+	PageRequest
 }
 
 type ListPluginsResult = Page[Plugin]
@@ -43,5 +42,5 @@ func (u *listPluginsUseCase) Execute(_ context.Context, req ListPluginsRequest) 
 		all = append(all, p)
 	}
 	slices.SortFunc(all, func(a, b Plugin) int { return cmp.Compare(a.ID, b.ID) })
-	return &ListPluginsResult{Items: paginate(all, req.Offset, req.Limit), Total: len(all)}, nil
+	return newPage(all, req.PageRequest, ""), nil
 }

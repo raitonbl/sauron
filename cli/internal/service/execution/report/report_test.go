@@ -15,7 +15,6 @@ import (
 
 	"github.com/oklog/ulid/v2"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
 
@@ -234,27 +233,6 @@ func (r reportRun) deployEvents() map[string][]service.Event {
 	}
 }
 
-// writeReport notifies a report writer of the run at dir of events, after making the folder
-// mkdir in it, and closes it.
-func writeReport(t *testing.T, dir, mkdir string, features []service.Feature, events []service.Event, files TelemetryFiles) error {
-	t.Helper()
-	w, err := NewWriter(dir, plannedScenariosOf(features), reportPlugins, reportBuildInfo, reportConfig(), files)
-	require.NoError(t, err)
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.FromSlash(mkdir)), 0o755))
-	for _, e := range events {
-		w.Notify(e)
-	}
-	return w.Close()
-}
-
-// acceptingFiles opens and closes every trace's files it is asked to.
-func acceptingFiles() *MockBasedTelemetryFiles {
-	files := &MockBasedTelemetryFiles{}
-	files.On("Open", mock.Anything, mock.Anything).Return(nil).Maybe()
-	files.On("Close", mock.Anything).Return(nil).Maybe()
-	return files
-}
-
 func readFile(t *testing.T, path string) string {
 	t.Helper()
 	content, err := os.ReadFile(path)
@@ -394,6 +372,12 @@ func assertIDsAreThePlans(t *testing.T, dir string, _ map[string]reportFile) {
 	}
 }
 
+// assertNothingRewritten checks that every file of the report at dir is the one it was before.
+func assertNothingRewritten(t *testing.T, dir string, before map[string]reportFile) {
+	t.Helper()
+	assert.Equal(t, before, reportFiles(t, dir))
+}
+
 func TestWriter(t *testing.T) {
 	r := newReportRun(t)
 	deploy := r.deployEvents()
@@ -486,6 +470,15 @@ func TestWriter(t *testing.T) {
 			},
 		},
 		{
+			name:   "group and feature events rewrite nothing",
+			before: []service.Event{r.started()},
+			when: []service.Event{
+				service.GroupStartedEvent{At: reportAt(sec)}, service.FeatureStartedEvent{FeatureID: reportDeployID, At: reportAt(sec)},
+				service.FeatureFinishedEvent{FeatureID: reportDeployID, At: reportAt(2 * sec)}, service.GroupFinishedEvent{At: reportAt(2 * sec)},
+			},
+			assert: assertNothingRewritten,
+		},
+		{
 			name:   "cancel",
 			before: []service.Event{r.started(), service.RunCancellingEvent{At: reportAt(sec)}},
 			when:   []service.Event{service.RunFinishedEvent{At: reportAt(2 * sec)}},
@@ -515,7 +508,7 @@ func TestWriter(t *testing.T) {
 				features = r.features
 			}
 			dir := filepath.Join(t.TempDir(), "out")
-			w, err := NewWriter(dir, plannedScenariosOf(features), reportPlugins, reportBuildInfo, reportConfig(), acceptingFiles())
+			w, err := NewWriter(dir, plannedScenariosOf(features), reportPlugins, reportBuildInfo, reportConfig())
 			require.NoError(t, err)
 			require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.FromSlash(tt.mkdir)), 0o755))
 			for _, e := range tt.before {
@@ -567,7 +560,7 @@ func TestWriterPlugins(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			dir := filepath.Join(t.TempDir(), "out")
-			w, err := NewWriter(dir, plannedScenariosOf(r.features), tt.plugins, reportBuildInfo, reportConfig(), acceptingFiles())
+			w, err := NewWriter(dir, plannedScenariosOf(r.features), tt.plugins, reportBuildInfo, reportConfig())
 			require.NoError(t, err)
 
 			// Act
@@ -586,110 +579,6 @@ func TestWriterPlugins(t *testing.T) {
 			}
 			require.NoError(t, yaml.Unmarshal([]byte(overview), &got))
 			assert.Len(t, got.Plugin, len(tt.plugins))
-		})
-	}
-}
-
-var errFiles = errors.New("telemetry: open traces.jsonl: disk full")
-
-func TestTelemetryFileOpener(t *testing.T) {
-	r := newReportRun(t)
-	sec := time.Second
-	passed := service.ScenarioResult{Outcome: service.OutcomePassed, Step: 6, StepStatus: service.StepStatusPassed, Duration: 12 * sec}
-	startedDeploy := service.ScenarioStartedEvent{Scenario: r.deploy, TraceID: reportTraceID, At: reportAt(sec)}
-	deployDir := func(dir string) string { return filepath.Join(dir, "deploy", "Deploys-on-tag") }
-	tests := []struct {
-		name   string
-		events []service.Event
-		// setup sets the files'  expectations, in the order they must happen, for the report at dir.
-		setup   func(files *MockBasedTelemetryFiles, dir string)
-		wantErr error
-		wantMsg string
-	}{
-		{
-			name:   "the run's start opens the run's files at the report's root",
-			events: []service.Event{r.started()},
-			setup: func(files *MockBasedTelemetryFiles, dir string) {
-				files.On("Open", "", dir).Return(nil).Once()
-			},
-		},
-		{
-			name:   "a scenario's start opens its trace's files in its folder, its end closes them",
-			events: []service.Event{r.started(), startedDeploy, finished(r.deploy, 13*sec, passed)},
-			setup: func(files *MockBasedTelemetryFiles, dir string) {
-				mock.InOrder(
-					files.On("Open", "", dir).Return(nil).Once(),
-					files.On("Open", reportTraceID, deployDir(dir)).Return(nil).Once(),
-					files.On("Close", reportTraceID).Return(nil).Once(),
-				)
-			},
-		},
-		{
-			name: "a scenario started without a trace id opens and closes nothing",
-			events: []service.Event{
-				r.started(), service.ScenarioStartedEvent{Scenario: r.deploy, At: reportAt(sec)}, finished(r.deploy, 13*sec, passed),
-			},
-			setup: func(files *MockBasedTelemetryFiles, dir string) {
-				files.On("Open", "", dir).Return(nil).Once()
-			},
-		},
-		{
-			name: "a scenario that never started closes nothing",
-			events: []service.Event{
-				r.started(), service.RunDrainingEvent{At: reportAt(sec)},
-				finished(r.deploy, sec, service.ScenarioResult{Outcome: service.OutcomeSkipped, Reason: service.OutcomeReasonDrained, Err: errDrained}),
-			},
-			setup: func(files *MockBasedTelemetryFiles, dir string) {
-				files.On("Open", "", dir).Return(nil).Once()
-			},
-		},
-		{
-			name:   "the run's files that cannot be opened fail the report",
-			events: []service.Event{r.started()},
-			setup: func(files *MockBasedTelemetryFiles, dir string) {
-				files.On("Open", "", dir).Return(errFiles).Once()
-			},
-			wantErr: errFiles, wantMsg: "execution: report",
-		},
-		{
-			name:   "a scenario's files that cannot be opened fail the report, and are not closed",
-			events: []service.Event{r.started(), startedDeploy, finished(r.deploy, 13*sec, passed)},
-			setup: func(files *MockBasedTelemetryFiles, dir string) {
-				files.On("Open", "", dir).Return(nil).Once()
-				files.On("Open", reportTraceID, deployDir(dir)).Return(errFiles).Once()
-			},
-			wantErr: errFiles, wantMsg: "execution: report",
-		},
-		{
-			name:   "a scenario's files that cannot be closed fail the report",
-			events: []service.Event{r.started(), startedDeploy, finished(r.deploy, 13*sec, passed)},
-			setup: func(files *MockBasedTelemetryFiles, dir string) {
-				files.On("Open", "", dir).Return(nil).Once()
-				files.On("Open", reportTraceID, deployDir(dir)).Return(nil).Once()
-				files.On("Close", reportTraceID).Return(errFiles).Once()
-			},
-			wantErr: errFiles, wantMsg: "execution: report",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			dir := filepath.Join(t.TempDir(), "out")
-			files := &MockBasedTelemetryFiles{}
-			files.Test(t)
-			tt.setup(files, dir)
-
-			// Act
-			err := writeReport(t, dir, "", r.features, tt.events, files)
-
-			// Assert
-			files.AssertExpectations(t)
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-				assert.ErrorContains(t, err, tt.wantMsg)
-				return
-			}
-			require.NoError(t, err)
 		})
 	}
 }
