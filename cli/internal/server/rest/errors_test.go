@@ -73,7 +73,7 @@ func TestStatusOf(t *testing.T) {
 	}
 }
 
-func TestAbort(t *testing.T) {
+func TestErrors(t *testing.T) {
 	validation := &usecase.ValidateResult{
 		State: usecase.ValidationInvalid,
 		Feature: []usecase.ValidateFeature{
@@ -141,15 +141,16 @@ func TestAbort(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
+			engine := gin.New()
+			engine.Use(Errors(mask))
+			engine.GET("/", func(c *gin.Context) { fail(c, tt.err) })
 			w := httptest.NewRecorder()
-			c, _ := gin.CreateTestContext(w)
-			c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 
 			// Act
-			Abort(c, mask, tt.err)
+			engine.ServeHTTP(w, r)
 
 			// Assert
-			assert.True(t, c.IsAborted())
 			assert.Equal(t, tt.wantStatus, w.Code)
 			assert.Equal(t, "application/json", w.Header().Get("Content-Type"))
 			assert.NotContains(t, w.Body.String(), "s3cr3t")
@@ -158,38 +159,78 @@ func TestAbort(t *testing.T) {
 	}
 }
 
-func TestAbortWhenTheClientIsGone(t *testing.T) {
-	gone, cancel := context.WithCancel(t.Context())
-	cancel()
+func TestErrorsWritesNothing(t *testing.T) {
+	gone := func(t *testing.T) context.Context {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		return ctx
+	}
+	live := func(t *testing.T) context.Context { return t.Context() }
+	failWith := func(err error) gin.HandlerFunc { return func(c *gin.Context) { fail(c, err) } }
 	tests := []struct {
-		name       string
-		ctx        context.Context
-		err        error
-		wantStatus int
-		wantBody   string
+		name            string
+		ctx             func(t *testing.T) context.Context
+		handler         gin.HandlerFunc
+		wantStatus      int
+		wantBody        string
+		wantContentType string
 	}{
-		{name: "cancelled", ctx: gone, err: context.Canceled, wantStatus: http.StatusOK},
-		{name: "cancelled and wrapped", ctx: gone, err: fmt.Errorf("list: %w", context.Canceled), wantStatus: http.StatusOK},
-		{name: "a refusal to a client that is gone", ctx: gone, err: Unauthenticated(), wantStatus: http.StatusOK},
+		{name: "cancelled", ctx: gone, handler: failWith(context.Canceled), wantStatus: http.StatusOK},
+		{name: "cancelled and wrapped", ctx: gone, handler: failWith(fmt.Errorf("list: %w", context.Canceled)), wantStatus: http.StatusOK},
+		{name: "a refusal to a client that is gone", ctx: gone, handler: failWith(Unauthenticated()), wantStatus: http.StatusOK},
 		{
-			name: "a use case cancelled on its own while the client waits", ctx: t.Context(), err: fmt.Errorf("list: %w", context.Canceled),
+			name: "a use case cancelled on its own while the client waits", ctx: live, handler: failWith(fmt.Errorf("list: %w", context.Canceled)),
 			wantStatus: http.StatusInternalServerError, wantBody: `{"code":"INTERNAL","reason":"an internal error occurred","message":"list: context canceled"}`,
+			wantContentType: contentTypeJSON,
+		},
+		{
+			name: "no error writes nothing more", ctx: live, handler: func(c *gin.Context) { c.String(http.StatusOK, "ok") },
+			wantStatus: http.StatusOK, wantBody: "ok", wantContentType: "text/plain; charset=utf-8",
+		},
+		{
+			name: "an error after the first byte writes nothing", ctx: live,
+			handler: func(c *gin.Context) {
+				c.String(http.StatusOK, "partial")
+				fail(c, errors.New("boom"))
+			},
+			wantStatus: http.StatusOK, wantBody: "partial", wantContentType: "text/plain; charset=utf-8",
+		},
+		{
+			name: "an error after an event-stream flush writes nothing", ctx: live,
+			handler: func(c *gin.Context) {
+				c.Header("Content-Type", "text/event-stream")
+				c.Status(http.StatusOK)
+				c.Writer.Flush()
+				fail(c, errors.New("boom"))
+			},
+			wantStatus: http.StatusOK, wantContentType: "text/event-stream",
+		},
+		{
+			name: "the last error wins", ctx: live,
+			handler: func(c *gin.Context) {
+				fail(c, Unauthenticated())
+				fail(c, ForbiddenOrigin())
+			},
+			wantStatus: http.StatusForbidden, wantBody: `{"code":"FORBIDDEN_ORIGIN","reason":"the request came from another origin"}`,
+			wantContentType: contentTypeJSON,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
+			engine := gin.New()
+			engine.Use(Errors(func(s string) string { return s }))
+			engine.GET("/", tt.handler)
 			w := httptest.NewRecorder()
-			c, _ := gin.CreateTestContext(w)
-			c.Request = httptest.NewRequestWithContext(tt.ctx, http.MethodGet, "/", nil)
+			r := httptest.NewRequestWithContext(tt.ctx(t), http.MethodGet, "/", nil)
 
 			// Act
-			Abort(c, func(s string) string { return s }, tt.err)
+			engine.ServeHTTP(w, r)
 
 			// Assert
-			require.True(t, c.IsAborted())
 			assert.Equal(t, tt.wantStatus, w.Code)
 			assert.Equal(t, tt.wantBody, w.Body.String())
+			assert.Equal(t, tt.wantContentType, w.Header().Get("Content-Type"))
 		})
 	}
 }

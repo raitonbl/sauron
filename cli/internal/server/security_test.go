@@ -24,7 +24,7 @@ const (
 // newSecuredEngine answers 200 ok on every path, as server's NoRoute does, so every path runs secure.
 func newSecuredEngine(port int, next *bool) *gin.Engine {
 	engine := gin.New()
-	engine.Use(secure(port, testToken, rest.Mask(func(s string) string { return s })))
+	engine.Use(rest.Errors(func(s string) string { return s }), secure(port, testToken))
 	engine.NoRoute(func(c *gin.Context) {
 		*next = true
 		c.String(http.StatusOK, "ok")

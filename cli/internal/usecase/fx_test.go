@@ -21,6 +21,7 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
+	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/integration"
 	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
 	"github.com/raitonbl/sauron/cli/internal/service"
@@ -514,7 +515,7 @@ func TestNewValidateFxOptionsBuildsNoExporter(t *testing.T) {
 }
 
 // TestNewServerFxOptions checks the server's graph launches the plugins with their settings checked
-// and never configured, and that the registry and the use cases share one hub.
+// and never configured, and that the registry and the use cases share one bus.
 func TestNewServerFxOptions(t *testing.T) {
 	self, err := os.Executable()
 	require.NoError(t, err)
@@ -556,7 +557,7 @@ func TestNewServerFxOptions(t *testing.T) {
 				Vocabulary    UseCase[VocabularyRequest, *VocabularyResult]
 				Stop          StopExecutions
 				Registry      *executionRegistry
-				Hub           *eventHub
+				Events        *event.Bus[service.APIEvent]
 			}
 			app := fxtest.New(t, baseGraph(cfg, fx.Supply(build, launcher)), NewServerFxOptions(), validateServices(), fx.Populate(&graph))
 
@@ -570,7 +571,7 @@ func TestNewServerFxOptions(t *testing.T) {
 			}
 			require.NoError(t, err)
 			t.Cleanup(app.RequireStop)
-			assert.Same(t, graph.Hub, graph.Registry.hub)
+			assert.Same(t, graph.Events, graph.Registry.events)
 			plugins, err := graph.Plugins.Execute(t.Context(), ListPluginsRequest{})
 			require.NoError(t, err)
 			require.Len(t, plugins.Items, 1)

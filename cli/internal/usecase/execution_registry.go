@@ -15,6 +15,7 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
@@ -29,7 +30,13 @@ type CreateExecutionRequest struct {
 	ReportDirectory    string            `json:"reportDirectory"`
 }
 
-// executionRegistry holds every execution in memory until removed. Lock order: registry, execution, hub.
+const eventRingSize = 4096
+
+func newAPIEventBus() *event.Bus[service.APIEvent] {
+	return event.New[service.APIEvent](event.WithReplay(eventRingSize))
+}
+
+// executionRegistry holds every execution in memory until removed. Lock order: registry, execution, the bus's turn.
 type executionRegistry struct {
 	mu         sync.RWMutex
 	executions map[string]*execution
@@ -37,18 +44,18 @@ type executionRegistry struct {
 	cfg        config.Configuration
 	launcher   ExecutionLauncher
 	validate   UseCase[ValidateRequest, *ValidateResult]
-	hub        *eventHub
+	events     *event.Bus[service.APIEvent]
 	mask       *config.SecretMask
 	now        func() time.Time
 }
 
-func newExecutionRegistry(cfg config.Configuration, launcher ExecutionLauncher, validate UseCase[ValidateRequest, *ValidateResult], hub *eventHub, mask *config.SecretMask) *executionRegistry {
+func newExecutionRegistry(cfg config.Configuration, launcher ExecutionLauncher, validate UseCase[ValidateRequest, *ValidateResult], events *event.Bus[service.APIEvent], mask *config.SecretMask) *executionRegistry {
 	return &executionRegistry{
 		executions: map[string]*execution{},
 		cfg:        cfg,
 		launcher:   launcher,
 		validate:   validate,
-		hub:        hub,
+		events:     events,
 		mask:       mask,
 		now:        time.Now,
 	}
@@ -91,12 +98,12 @@ func (r *executionRegistry) create(ctx context.Context, req CreateExecutionReque
 		},
 		cancel: cancel,
 		done:   make(chan struct{}),
-		hub:    r.hub,
+		events: r.events,
 		mask:   r.mask,
 		now:    r.now,
 	}
 	r.executions[id] = e
-	r.hub.publish(id, audienceAll, EventTypeExecutionCreate, executionPayload{Execution: e.snapshot()})
+	r.events.Publish(apiEventOf(id, service.AudienceAll, EventTypeExecutionCreate, executionPayload{Execution: e.snapshot()}))
 	view := e.snapshot()
 	r.mu.Unlock()
 
@@ -155,17 +162,17 @@ func (r *executionRegistry) remove(id string) error {
 		return conflict(CodeNotFinished, "the execution has not finished")
 	}
 	delete(r.executions, id)
-	r.hub.publish(id, audienceAll, EventTypeExecutionDelete, executionRefPayload{Execution: executionRef{ID: id}})
+	r.events.Publish(apiEventOf(id, service.AudienceAll, EventTypeExecutionDelete, executionRefPayload{Execution: executionRef{ID: id}}))
 	return nil
 }
 
-// stop closes the hub's subscribers also when ctx ends first; a second call is harmless.
+// stop closes the bus's subscriptions also when ctx ends first; a second call is harmless.
 func (r *executionRegistry) stop(ctx context.Context) error {
 	r.mu.Lock()
 	r.stopping = true
 	all := slices.Collect(maps.Values(r.executions))
 	r.mu.Unlock()
-	defer r.hub.close()
+	defer r.events.Close()
 	for _, e := range all {
 		e.requestCancel()
 	}
@@ -284,7 +291,7 @@ func reportDirectoryProblem(dir string) (FieldError, bool) {
 	return FieldError{Field: "reportDirectory", Code: CodeInvalidRequest, Reason: err.Error()}, true
 }
 
-// execution is its run's service.Monitor. Lock order: execution, then hub.
+// execution is its run's service.Monitor. Lock order: execution, then the bus's turn.
 type execution struct {
 	mu   sync.RWMutex
 	view Execution
@@ -295,14 +302,14 @@ type execution struct {
 	cancelled bool
 	cancel    context.CancelFunc
 	// done is closed when the launcher has returned.
-	done chan struct{}
-	hub  *eventHub
+	done   chan struct{}
+	events *event.Bus[service.APIEvent]
 	// mask is the server's: every error the execution keeps is masked with it, whatever the launcher masked.
 	mask *config.SecretMask
 	now  func() time.Time
 }
 
-// Notify never blocks on a reader: the hub drops a subscriber that does not keep up.
+// Notify never blocks on a reader: the bus drops a subscription that does not keep up.
 func (e *execution) Notify(ev service.Event) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -316,20 +323,20 @@ func (e *execution) Notify(ev service.Event) {
 		if e.view.State != service.StateCancelling {
 			e.view.State = service.StateRunning
 		}
-		e.hub.publish(id, audienceAll, EventTypeExecutionStateChange, executionPayload{Execution: e.current()})
+		e.events.Publish(apiEventOf(id, service.AudienceAll, EventTypeExecutionStateChange, executionPayload{Execution: e.current()}))
 	}
 	if change.ScenarioState {
 		for _, sc := range change.Scenarios {
-			e.hub.publish(id, audienceExecution, EventTypeScenarioStateChange, scenarioStatePayloadOf(id, &e.state, sc))
+			e.events.Publish(apiEventOf(id, service.AudienceExecution, EventTypeScenarioStateChange, scenarioStatePayloadOf(id, &e.state, sc)))
 		}
 	}
 	if change.Counts && !runStarted {
-		e.hub.publish(id, audienceOverview, EventTypeExecutionAttributeValueChange,
-			executionCountsPayload{Execution: executionCounts{ID: id, ScenarioCount: e.state.Count}})
+		e.events.Publish(apiEventOf(id, service.AudienceOverview, EventTypeExecutionAttributeValueChange,
+			executionCountsPayload{Execution: executionCounts{ID: id, ScenarioCount: e.state.Count}}))
 	}
 	if (change.Step != nil || change.Activity) && len(change.Scenarios) > 0 {
-		e.hub.publish(id, audienceExecution, EventTypeScenarioAttributeValueChange,
-			scenarioAttributePayloadOf(id, change.Scenarios[0], change.Step, change.Activity))
+		e.events.Publish(apiEventOf(id, service.AudienceExecution, EventTypeScenarioAttributeValueChange,
+			scenarioAttributePayloadOf(id, change.Scenarios[0], change.Step, change.Activity)))
 	}
 }
 
@@ -361,11 +368,11 @@ func (e *execution) snapshot() Execution {
 	return e.current()
 }
 
-// current is a copy of the view with its counts and the hub's last event id; the caller holds the lock.
+// current is a copy of the view with its counts and the bus's last event id; the caller holds the lock.
 func (e *execution) current() Execution {
 	v := e.view.clone()
 	v.ScenarioCount = e.state.Count
-	v.EventID = e.hub.lastEventID()
+	v.EventID = e.events.LastID()
 	return v
 }
 
@@ -390,7 +397,7 @@ func (e *execution) finish(result *RunResult, err error) {
 		e.view.State = service.StatePassed
 	}
 	e.view.CompletionDate = e.now().UTC()
-	e.hub.publish(e.view.ID, audienceAll, EventTypeExecutionStateChange, executionPayload{Execution: e.current()})
+	e.events.Publish(apiEventOf(e.view.ID, service.AudienceAll, EventTypeExecutionStateChange, executionPayload{Execution: e.current()}))
 	close(e.done)
 }
 
@@ -406,6 +413,6 @@ func (e *execution) requestCancel() Execution {
 	if e.cancel != nil {
 		e.cancel()
 	}
-	e.hub.publish(e.view.ID, audienceAll, EventTypeExecutionStateChange, executionPayload{Execution: e.current()})
+	e.events.Publish(apiEventOf(e.view.ID, service.AudienceAll, EventTypeExecutionStateChange, executionPayload{Execution: e.current()}))
 	return e.current()
 }

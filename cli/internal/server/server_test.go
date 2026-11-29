@@ -32,6 +32,7 @@ func TestNewEngine(t *testing.T) {
 		wantStatus int
 		wantCode   string
 		wantPage   bool
+		wantBody   string
 	}{
 		{name: "an API route", method: http.MethodGet, target: "/api/v1/info", cookie: cookie, wantStatus: http.StatusOK},
 		{name: "unknown API path", method: http.MethodGet, target: "/api/v1/nope", cookie: cookie, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
@@ -43,7 +44,7 @@ func TestNewEngine(t *testing.T) {
 		{name: "a client-side route", method: http.MethodGet, target: "/execution/01J", cookie: cookie, wantStatus: http.StatusOK, wantPage: true},
 		{name: "the root", method: http.MethodGet, target: "/", cookie: cookie, wantStatus: http.StatusOK, wantPage: true},
 		{name: "no cookie on the page", method: http.MethodGet, target: "/", wantStatus: http.StatusOK, wantPage: true},
-		{name: "a panic is a masked 500", method: http.MethodGet, target: "/api/v1/execution/panic", cookie: cookie, wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL"},
+		{name: "a panic is a masked 500", method: http.MethodGet, target: "/api/v1/execution/panic", cookie: cookie, wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL", wantBody: "***"},
 		{
 			name: "forwarded headers are ignored", method: http.MethodGet, target: "/api/v1/info", cookie: cookie,
 			header: http.Header{"X-Forwarded-For": {"10.0.0.1"}, "X-Forwarded-Host": {"evil.example"}}, wantStatus: http.StatusOK,
@@ -52,7 +53,7 @@ func TestNewEngine(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			engine, err := newEngine(testPort, testToken, newFixture(), testMask, zap.NewNop(), page)
+			engine, err := newEngine(testPort, testToken, newFixture(t), testMask, zap.NewNop(), page)
 			require.NoError(t, err)
 			req := httptest.NewRequest(tt.method, tt.target, strings.NewReader("{}"))
 			req.Host = testHost
@@ -69,6 +70,7 @@ func TestNewEngine(t *testing.T) {
 			assert.Equal(t, tt.wantStatus, rec.Code)
 			assert.Equal(t, tt.wantCode, codeOf(rec.Body.Bytes()))
 			assert.Equal(t, tt.wantPage, rec.Body.String() == "page")
+			assert.Contains(t, rec.Body.String(), tt.wantBody)
 			assert.Equal(t, "default-src 'self'", rec.Header().Get("Content-Security-Policy"))
 			assert.Empty(t, rec.Header().Get("Location"))
 			assert.NotContains(t, rec.Body.String(), testSecret)
@@ -78,7 +80,7 @@ func TestNewEngine(t *testing.T) {
 
 func startServer(t *testing.T) *Server {
 	t.Helper()
-	s := &Server{useCases: newFixture(), mask: testMask, log: zap.NewNop()}
+	s := &Server{api: newFixture(t), mask: testMask, log: zap.NewNop()}
 	require.NoError(t, s.start(t.Context()))
 	t.Cleanup(func() { _ = s.stop(t.Context()) })
 	return s

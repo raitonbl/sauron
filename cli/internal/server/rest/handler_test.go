@@ -85,7 +85,8 @@ func TestHandle(t *testing.T) {
 			uc.On("Execute", mock.MatchedBy(func(ctx any) bool { return ctx == r.Context() }), handleReq{N: 1}).
 				Return(tt.out, tt.err).Maybe()
 			engine := gin.New()
-			engine.GET("/", handle(mask, uc, tt.decode, tt.respond))
+			engine.Use(Errors(mask))
+			engine.GET("/", handle(uc, tt.decode, tt.respond))
 
 			// Act
 			engine.ServeHTTP(w, r)
@@ -113,7 +114,8 @@ func TestHandleEncodeError(t *testing.T) {
 	decode := func(c *gin.Context) (handleReq, error) { return handleReq{N: 1}, nil }
 	mask := func(s string) string { return strings.ReplaceAll(s, "s3cret", "***") }
 	engine := gin.New()
-	engine.GET("/", handle(mask, uc, decode, respondJSON(http.StatusCreated, func(o *handleRes) string { return o.EventID })))
+	engine.Use(Errors(mask))
+	engine.GET("/", handle(uc, decode, respondJSON(http.StatusCreated, func(o *handleRes) string { return o.EventID })))
 
 	// Act
 	engine.ServeHTTP(w, r)

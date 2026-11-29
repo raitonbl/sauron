@@ -70,6 +70,7 @@ linters:
             - github.com/raitonbl/sauron/cli/internal/server/webapp
             - github.com/stretchr/testify
         # The REST adapter turns use cases into gin handlers and validates requests with gin's validator; it knows the use cases and nothing below them, and not the server.
+        # It wires its controllers with fx.
         rest:
           list-mode: strict
           files:
@@ -78,6 +79,7 @@ linters:
             - $gostd
             - github.com/gin-gonic/gin
             - github.com/go-playground/validator/v10
+            - go.uber.org/fx
             - github.com/raitonbl/sauron/cli/internal/usecase
             - github.com/stretchr/testify
         # The web app's handler serves the embedded bundle with the standard library and imports no code of Sauron.

@@ -15,7 +15,6 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/server/rest"
 	"github.com/raitonbl/sauron/cli/internal/server/webapp"
-	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
 
 // shutdownGrace bounds the wait for open requests on
@@ -26,16 +25,16 @@ const (
 	shutdownGrace     = time.Second
 )
 
-// Mask lets cmd supply the mask without importing rest.
-type Mask = rest.Mask
+// Mask hides the configuration's sensitive values in a text sent to the client or the log.
+type Mask func(string) string
 
 type Server struct {
-	useCases rest.UseCases
-	mask     Mask
-	log      *zap.Logger
-	srv      *http.Server
-	cancel   context.CancelFunc
-	url      string
+	api    *rest.API
+	mask   Mask
+	log    *zap.Logger
+	srv    *http.Server
+	cancel context.CancelFunc
+	url    string
 }
 
 func (s *Server) URL() string {
@@ -44,55 +43,19 @@ func (s *Server) URL() string {
 
 func newServer(lc fx.Lifecycle, in struct {
 	fx.In
-	Mask              Mask
-	Log               *zap.Logger
-	GetInfo           usecase.UseCase[usecase.GetInfoRequest, *usecase.GetInfoResult]
-	GetConfiguration  usecase.UseCase[usecase.GetConfigurationRequest, *usecase.GetConfigurationResult]
-	ListPlugins       usecase.UseCase[usecase.ListPluginsRequest, *usecase.ListPluginsResult]
-	Vocabulary        usecase.UseCase[usecase.VocabularyRequest, *usecase.VocabularyResult]
-	Validate          usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult]
-	ListExecutions    usecase.UseCase[usecase.ListExecutionsRequest, *usecase.ListExecutionsResult]
-	CreateExecution   usecase.UseCase[usecase.CreateExecutionRequest, *usecase.CreateExecutionResult]
-	GetExecution      usecase.UseCase[usecase.GetExecutionRequest, *usecase.GetExecutionResult]
-	CancelExecution   usecase.UseCase[usecase.CancelExecutionRequest, *usecase.CancelExecutionResult]
-	DeleteExecution   usecase.UseCase[usecase.DeleteExecutionRequest, *usecase.DeleteExecutionResult]
-	ListFeatures      usecase.UseCase[usecase.ListFeaturesRequest, *usecase.ListFeaturesResult]
-	ListScenarios     usecase.UseCase[usecase.ListScenariosRequest, *usecase.ListScenariosResult]
-	GetScenario       usecase.UseCase[usecase.GetScenarioRequest, *usecase.GetScenarioResult]
-	ReadScenarioLog   usecase.UseCase[usecase.ReadScenarioLogRequest, *usecase.ReadScenarioLogResult]
-	ReadScenarioTrace usecase.UseCase[usecase.ReadScenarioTraceRequest, *usecase.ReadScenarioTraceResult]
-	SubscribeEvents   usecase.UseCase[usecase.SubscribeEventsRequest, *usecase.SubscribeEventsResult]
+	Mask Mask
+	Log  *zap.Logger
+	API  *rest.API
 },
 ) *Server {
-	s := &Server{
-		mask: in.Mask,
-		log:  in.Log,
-		useCases: rest.UseCases{
-			GetInfo:           in.GetInfo,
-			GetConfiguration:  in.GetConfiguration,
-			ListPlugins:       in.ListPlugins,
-			Vocabulary:        in.Vocabulary,
-			Validate:          in.Validate,
-			ListExecutions:    in.ListExecutions,
-			CreateExecution:   in.CreateExecution,
-			GetExecution:      in.GetExecution,
-			CancelExecution:   in.CancelExecution,
-			DeleteExecution:   in.DeleteExecution,
-			ListFeatures:      in.ListFeatures,
-			ListScenarios:     in.ListScenarios,
-			GetScenario:       in.GetScenario,
-			ReadScenarioLog:   in.ReadScenarioLog,
-			ReadScenarioTrace: in.ReadScenarioTrace,
-			SubscribeEvents:   in.SubscribeEvents,
-		},
-	}
+	s := &Server{api: in.API, mask: in.Mask, log: in.Log}
 	lc.Append(fx.Hook{OnStart: s.start, OnStop: s.stop})
 	return s
 }
 
-// newEngine turns gin's redirects and 405 off, so that every unknown /api/ path reaches rest.NoRoute
+// newEngine turns gin's redirects and 405 off, so that every unknown /api/ path reaches the API's NoRoute
 // as a JSON 404 instead of the web app's page. With no trusted proxy, forwarding headers are ignored.
-func newEngine(port int, token string, uc rest.UseCases, mask rest.Mask, log *zap.Logger, web http.Handler) (*gin.Engine, error) {
+func newEngine(port int, token string, api *rest.API, mask Mask, log *zap.Logger, web http.Handler) (*gin.Engine, error) {
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
 	engine.RedirectTrailingSlash = false
@@ -101,9 +64,9 @@ func newEngine(port int, token string, uc rest.UseCases, mask rest.Mask, log *za
 	if err := engine.SetTrustedProxies(nil); err != nil {
 		return nil, fmt.Errorf("trusted proxies: %w", err)
 	}
-	engine.Use(requestLog(log), recoverer(log, mask), secure(port, token, mask))
-	rest.Register(engine.Group(rest.BasePath), uc, mask)
-	engine.NoRoute(rest.NoRoute(mask), page(web))
+	engine.Use(requestLog(log), rest.Errors(mask), recoverer(log, mask), secure(port, token))
+	api.Register(engine.Group(rest.BasePath))
+	engine.NoRoute(api.NoRoute(), page(web))
 	return engine, nil
 }
 
@@ -124,7 +87,7 @@ func (s *Server) start(ctx context.Context) error {
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	token := newToken()
-	engine, err := newEngine(port, token, s.useCases, s.mask, s.log, webapp.Handler())
+	engine, err := newEngine(port, token, s.api, s.mask, s.log, webapp.Handler())
 	if err != nil {
 		return errors.Join(err, ln.Close())
 	}

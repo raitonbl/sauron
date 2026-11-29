@@ -12,6 +12,8 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/raitonbl/sauron/cli/internal/server/rest"
 )
 
 func TestRequestLogNeverHoldsTheToken(t *testing.T) {
@@ -71,7 +73,7 @@ func TestRecoverer(t *testing.T) {
 			// Arrange
 			core, logs := observer.New(zapcore.DebugLevel)
 			engine := gin.New()
-			engine.Use(recoverer(zap.New(core), testMask))
+			engine.Use(rest.Errors(testMask), recoverer(zap.New(core), testMask))
 			engine.GET("/", tt.handler)
 			rec := httptest.NewRecorder()
 

@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"flag"
@@ -13,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/fx"
 
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 	usecasemock "github.com/raitonbl/sauron/cli/internal/usecase/mock"
@@ -129,9 +131,21 @@ func (m *fixtureMocks) assertExpectations(t *testing.T) {
 	m.SubscribeEvents.AssertExpectations(t)
 }
 
-func newFixture(t *testing.T) (UseCases, *fixtureMocks) {
-	t.Helper()
-	m := &fixtureMocks{
+func useCase[R, O any](m *usecasemock.MockBasedUseCase[R, O]) fx.Option {
+	return fx.Provide(func() usecase.UseCase[R, O] { return m })
+}
+
+func (m *fixtureMocks) options() fx.Option {
+	return fx.Options(
+		useCase(m.GetInfo), useCase(m.GetConfiguration), useCase(m.ListPlugins), useCase(m.Vocabulary),
+		useCase(m.Validate), useCase(m.ListExecutions), useCase(m.CreateExecution), useCase(m.GetExecution),
+		useCase(m.CancelExecution), useCase(m.DeleteExecution), useCase(m.ListFeatures), useCase(m.ListScenarios),
+		useCase(m.GetScenario), useCase(m.ReadScenarioLog), useCase(m.ReadScenarioTrace), useCase(m.SubscribeEvents),
+	)
+}
+
+func newFixtureMocks() *fixtureMocks {
+	return &fixtureMocks{
 		GetInfo:           &usecasemock.MockBasedUseCase[usecase.GetInfoRequest, *usecase.GetInfoResult]{},
 		GetConfiguration:  &usecasemock.MockBasedUseCase[usecase.GetConfigurationRequest, *usecase.GetConfigurationResult]{},
 		ListPlugins:       &usecasemock.MockBasedUseCase[usecase.ListPluginsRequest, *usecase.ListPluginsResult]{},
@@ -149,23 +163,140 @@ func newFixture(t *testing.T) (UseCases, *fixtureMocks) {
 		ReadScenarioTrace: &usecasemock.MockBasedUseCase[usecase.ReadScenarioTraceRequest, *usecase.ReadScenarioTraceResult]{},
 		SubscribeEvents:   &usecasemock.MockBasedUseCase[usecase.SubscribeEventsRequest, *usecase.SubscribeEventsResult]{},
 	}
-	uc := UseCases{
-		GetInfo: m.GetInfo, GetConfiguration: m.GetConfiguration, ListPlugins: m.ListPlugins, Vocabulary: m.Vocabulary,
-		Validate: m.Validate, ListExecutions: m.ListExecutions, CreateExecution: m.CreateExecution,
-		GetExecution: m.GetExecution, CancelExecution: m.CancelExecution, DeleteExecution: m.DeleteExecution,
-		ListFeatures: m.ListFeatures, ListScenarios: m.ListScenarios, GetScenario: m.GetScenario,
-		ReadScenarioLog: m.ReadScenarioLog, ReadScenarioTrace: m.ReadScenarioTrace, SubscribeEvents: m.SubscribeEvents,
-	}
-	return uc, m
+}
+
+// newFixture builds the API the way the server's graph does: through NewFxOptions.
+func newFixture(t *testing.T) (*API, *fixtureMocks) {
+	t.Helper()
+	m := newFixtureMocks()
+	var api *API
+	app := fx.New(fx.NopLogger, NewFxOptions(), m.options(), fx.Populate(&api))
+	require.NoError(t, app.Err())
+	return api, m
 }
 
 // serve is rest alone on an engine: no security middleware and no web app (server's tests cover them).
-func serve(t *testing.T, uc UseCases) *gin.Engine {
+func serve(t *testing.T, api *API) *gin.Engine {
 	t.Helper()
 	engine := gin.New()
-	Register(engine.Group(BasePath), uc, testMask)
-	engine.NoRoute(NoRoute(testMask))
+	engine.Use(Errors(testMask))
+	api.Register(engine.Group(BasePath))
+	engine.NoRoute(api.NoRoute())
 	return engine
+}
+
+const (
+	executionID       = "01M8GP3TQRW088ZJQAN1ZWNZ86"
+	scenarioID        = "01M8GP3WPC7BESTJQ5A2C701EV"
+	failedScenarioID  = "01M8GP3WPB4Q2CE1D33DD7Z4HR"
+	featureID         = "01M8GP3VQ0XV756EAVK8JAZM6J"
+	eventID           = "01M8GP4A8E8P0B6KJ1Q9S5V3WX"
+	executionPath     = BasePath + "/execution/" + executionID
+	scenarioPath      = executionPath + "/scenario/" + scenarioID
+	createBodyFixture = "execution-create.json"
+)
+
+type routeCase struct {
+	name       string
+	method     string
+	target     string
+	body       string
+	accept     string
+	arrange    func(m *fixtureMocks)
+	wantStatus int
+	wantHeader map[string]string
+	assertBody func(t *testing.T, body []byte)
+}
+
+func goldenBody(name string) func(t *testing.T, body []byte) {
+	return func(t *testing.T, body []byte) {
+		t.Helper()
+		assertGolden(t, name, body)
+	}
+}
+
+func exactBody(want []byte) func(t *testing.T, body []byte) {
+	return func(t *testing.T, body []byte) {
+		t.Helper()
+		assert.Equal(t, string(want), string(body))
+	}
+}
+
+func jsonBody(want string) func(t *testing.T, body []byte) {
+	return func(t *testing.T, body []byte) {
+		t.Helper()
+		assert.JSONEq(t, want, string(body))
+	}
+}
+
+func jsonBodyField(name, want string) func(t *testing.T, body []byte) {
+	return func(t *testing.T, body []byte) {
+		t.Helper()
+		var got map[string]any
+		require.NoError(t, json.Unmarshal(body, &got))
+		assert.Equal(t, want, got[name])
+	}
+}
+
+func errorBody(code string, detail ...usecase.FieldError) func(t *testing.T, body []byte) {
+	return func(t *testing.T, body []byte) {
+		t.Helper()
+		var got usecase.Error
+		require.NoError(t, json.Unmarshal(body, &got))
+		assert.Equal(t, code, got.Code)
+		assert.Equal(t, detail, got.Detail)
+	}
+}
+
+func invalidRequest(fields ...usecase.FieldError) func(t *testing.T, body []byte) {
+	return errorBody(usecase.CodeInvalidRequest, fields...)
+}
+
+func fieldError(name, code, reason string) usecase.FieldError {
+	return usecase.FieldError{Field: name, Code: code, Reason: reason}
+}
+
+func requiredField(name string) usecase.FieldError {
+	return fieldError(name, usecase.CodeInvalidRequest, "is required")
+}
+
+func encodeVocabulary(t *testing.T, v *usecase.Vocabulary, format string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	require.NoError(t, v.Encode(&buf, format))
+	return buf.Bytes()
+}
+
+func sendRoute(t *testing.T, engine *gin.Engine, tt routeCase) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequestWithContext(t.Context(), tt.method, tt.target, strings.NewReader(tt.body))
+	r.Header.Set("Accept", tt.accept)
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, r)
+	return w
+}
+
+func runRoutes(t *testing.T, cases []routeCase) {
+	t.Helper()
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			api, m := newFixture(t)
+			tt.arrange(m)
+			engine := serve(t, api)
+
+			// Act
+			w := sendRoute(t, engine, tt)
+
+			// Assert
+			m.assertExpectations(t)
+			require.Equal(t, tt.wantStatus, w.Code, w.Body.String())
+			for key, want := range tt.wantHeader {
+				assert.Equal(t, want, w.Header().Get(key), key)
+			}
+			tt.assertBody(t, w.Body.Bytes())
+		})
+	}
 }
 
 // streamRecorder is what gin's Stream needs beyond httptest.ResponseRecorder: CloseNotify (without it

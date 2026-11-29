@@ -52,7 +52,7 @@ func NewServerFxOptions() fx.Option {
 		fx.Provide(
 			NewValidateUseCase,
 			NewVocabularyUseCase,
-			newEventHub,
+			newAPIEventBus,
 			newExecutionRegistry,
 			NewCreateExecutionUseCase,
 			NewCancelExecutionUseCase,

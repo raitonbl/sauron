@@ -18,9 +18,6 @@ const (
 	codeInternal              = "INTERNAL"
 )
 
-// Mask hides the configuration's sensitive values in a text sent to the client.
-type Mask func(string) string
-
 // refusal is an answer of rest's own whose status no usecase.ErrorKind covers.
 type refusal struct {
 	status int
@@ -70,26 +67,36 @@ func statusOf(err error) int {
 	}
 }
 
-// Abort writes err's body and stops the chain. Any error that is not a refusal a client can act on
-// is a masked 500, since its text may hold a sensitive value. A request whose own context is done has
-// no one to answer, so it gets nothing; any other context.Canceled is the masked 500.
-func Abort(c *gin.Context, mask Mask, err error) {
+// Errors writes the body of the last error a handler or middleware recorded with fail, unless something
+// was written or the request's own ctx is done. It is the only writer of error bodies. Any error that is
+// not a refusal a client can act on is a masked 500, since its text may hold a sensitive value; a
+// context.Canceled of a request whose client still waits is that 500 too.
+func Errors(mask func(string) string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Next()
+		last := c.Errors.Last()
+		if last == nil || c.Writer.Written() || c.Request.Context().Err() != nil {
+			return
+		}
+		status := statusOf(last.Err)
+		body, err := encode(bodyOf(status, mask, last.Err))
+		if err != nil {
+			status, body = http.StatusInternalServerError, internalBody
+		}
+		c.Data(status, contentTypeJSON, body)
+	}
+}
+
+// fail records err for Errors and stops the chain.
+func fail(c *gin.Context, err error) {
+	_ = c.Error(err)
 	c.Abort()
-	if c.Request.Context().Err() != nil {
-		return
-	}
-	status := statusOf(err)
-	body, encodeErr := encode(bodyOf(status, mask, err))
-	if encodeErr != nil {
-		status, body = http.StatusInternalServerError, internalBody
-	}
-	c.Data(status, contentTypeJSON, body)
 }
 
 // internalBody is the answer when even an error body cannot be encoded.
 var internalBody = []byte(`{"code":"` + codeInternal + `","reason":"an internal error occurred"}`)
 
-func bodyOf(status int, mask Mask, err error) *usecase.Error {
+func bodyOf(status int, mask func(string) string, err error) *usecase.Error {
 	if status == http.StatusInternalServerError {
 		return &usecase.Error{Code: codeInternal, Reason: "an internal error occurred", Message: mask(err.Error())}
 	}

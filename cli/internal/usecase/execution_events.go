@@ -1,6 +1,21 @@
 package usecase
 
-import "github.com/raitonbl/sauron/cli/internal/service"
+import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/raitonbl/sauron/cli/internal/service"
+)
+
+const (
+	EventTypeExecutionCreate               = "ExecutionCreateEvent"
+	EventTypeExecutionStateChange          = "ExecutionStateChangeEvent"
+	EventTypeExecutionAttributeValueChange = "ExecutionAttributeValueChangeEvent"
+	EventTypeExecutionDelete               = "ExecutionDeleteEvent"
+	EventTypeScenarioStateChange           = "ScenarioStateChangeEvent"
+	EventTypeScenarioAttributeValueChange  = "ScenarioAttributeValueChangeEvent"
+	EventTypeStreamReset                   = "StreamResetEvent"
+)
 
 // The four Execution* payloads are keyed by resource: {"execution": …}.
 type executionPayload struct {
@@ -72,4 +87,13 @@ func scenarioAttributePayloadOf(executionID string, sc *service.ScenarioState, s
 		p.Engine = engineOf(sc.Activity)
 	}
 	return p
+}
+
+// apiEventOf marshals payload once; a payload that cannot be marshalled panics.
+func apiEventOf(executionID string, audience service.Audience, eventType string, payload any) service.APIEvent {
+	data, err := json.Marshal(payload)
+	if err != nil {
+		panic(fmt.Sprintf("api event: marshal %s: %v", eventType, err))
+	}
+	return service.APIEvent{ExecutionID: executionID, Audience: audience, Type: eventType, Data: data}
 }

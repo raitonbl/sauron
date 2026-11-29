@@ -25,7 +25,7 @@ func cookieName(port int) string {
 }
 
 // secure runs on every route (NoRoute included): headers, Host/Origin, the token exchange, the API's cookie and content type.
-func secure(port int, token string, mask rest.Mask) gin.HandlerFunc {
+func secure(port int, token string) gin.HandlerFunc {
 	p := strconv.Itoa(port)
 	hosts := []string{"127.0.0.1:" + p, "localhost:" + p}
 	origins := []string{"http://127.0.0.1:" + p, "http://localhost:" + p}
@@ -37,18 +37,18 @@ func secure(port int, token string, mask rest.Mask) gin.HandlerFunc {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Frame-Options", "DENY")
 		if !fromServer(c.Request, hosts, origins) {
-			rest.Abort(c, mask, rest.ForbiddenOrigin())
+			fail(c, rest.ForbiddenOrigin())
 			return
 		}
 		api := strings.HasPrefix(c.Request.URL.Path, rest.BasePath+"/")
 		if !api && c.Request.Method == http.MethodGet && c.Request.URL.Query().Has("token") {
-			exchange(c, mask, name, token)
+			exchange(c, name, token)
 			return
 		}
 		if api {
 			h.Set("Cache-Control", "no-store")
 			if err := checkAPI(c.Request, name, token); err != nil {
-				rest.Abort(c, mask, err)
+				fail(c, err)
 				return
 			}
 		}
@@ -67,10 +67,10 @@ func fromServer(r *http.Request, hosts, origins []string) bool {
 
 // exchange swaps the printed URL's token for a cookie and redirects to the same page without it,
 // so the token leaves the address bar and history. It stays valid while the process lives.
-func exchange(c *gin.Context, mask rest.Mask, name, token string) {
+func exchange(c *gin.Context, name, token string) {
 	q := c.Request.URL.Query()
 	if !equal(q.Get("token"), token) {
-		rest.Abort(c, mask, rest.Unauthenticated())
+		fail(c, rest.Unauthenticated())
 		return
 	}
 	q.Del("token")

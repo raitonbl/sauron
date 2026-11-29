@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	usecasemock "github.com/raitonbl/sauron/cli/internal/usecase/mock"
 )
@@ -43,14 +44,14 @@ func TestExecutionFinish(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			hub := newEventHub()
-			e := newTestExecution(t, hub)
+			bus := newAPIEventBus()
+			e := newTestExecution(t, bus)
 			if tt.started {
 				started, _ := runEvents(t)
 				e.Notify(started)
 			}
 			e.cancelled = tt.cancelled
-			sub := hub.subscribe("", "")
+			sub := watch(bus, "", "")
 
 			// Act
 			e.finish(tt.result, tt.err)
@@ -61,7 +62,7 @@ func TestExecutionFinish(t *testing.T) {
 			assert.Equal(t, tt.wantErr, got.Error)
 			assert.Equal(t, testNow, got.CompletionDate)
 			assert.True(t, closed(e.done))
-			events, _ := queued(sub.Events)
+			events, _ := queued(sub)
 			require.Len(t, events, 1)
 			typ, p := payloadOf(t, events[0])
 			assert.Equal(t, EventTypeExecutionStateChange, typ)
@@ -72,7 +73,7 @@ func TestExecutionFinish(t *testing.T) {
 
 func TestExecutionFinishCutsALongError(t *testing.T) {
 	// Arrange
-	e := newTestExecution(t, newEventHub())
+	e := newTestExecution(t, newAPIEventBus())
 	long := make([]byte, 3*maxErrorBytes)
 	for i := range long {
 		long[i] = 'x'
@@ -100,11 +101,11 @@ func closed(ch <-chan struct{}) bool {
 
 func TestExecutionRequestCancel(t *testing.T) {
 	// Arrange
-	hub := newEventHub()
-	e := newTestExecution(t, hub)
+	bus := newAPIEventBus()
+	e := newTestExecution(t, bus)
 	calls := 0
 	e.cancel = func() { calls++ }
-	sub := hub.subscribe("", "")
+	sub := watch(bus, "", "")
 
 	// Act
 	first := e.requestCancel()
@@ -114,7 +115,7 @@ func TestExecutionRequestCancel(t *testing.T) {
 	assert.Equal(t, service.StateCancelling, first.State)
 	assert.Equal(t, first, second)
 	assert.Equal(t, 1, calls)
-	events, _ := queued(sub.Events)
+	events, _ := queued(sub)
 	require.Len(t, events, 1)
 	_, p := payloadOf(t, events[0])
 	assert.Equal(t, "CANCELLING", at(p, "execution.state"))
@@ -124,7 +125,7 @@ func TestExecutionRequestCancel(t *testing.T) {
 func TestExecutionRunStartedAfterACancelStaysCancelling(t *testing.T) {
 	// Arrange
 	started, _ := runEvents(t)
-	e := newTestExecution(t, newEventHub())
+	e := newTestExecution(t, newAPIEventBus())
 	e.requestCancel()
 
 	// Act
@@ -139,8 +140,8 @@ func TestExecutionRunStartedAfterACancelStaysCancelling(t *testing.T) {
 func TestExecutionSnapshotCarriesTheLastEventID(t *testing.T) {
 	// Arrange
 	started, _ := runEvents(t)
-	hub := newEventHub()
-	e := newTestExecution(t, hub)
+	bus := newAPIEventBus()
+	e := newTestExecution(t, bus)
 	e.view.Parameters = map[string]string{"version": "1"}
 
 	// Act
@@ -150,7 +151,7 @@ func TestExecutionSnapshotCarriesTheLastEventID(t *testing.T) {
 
 	// Assert
 	assert.NotEmpty(t, got.EventID)
-	assert.Equal(t, hub.lastEventID(), got.EventID)
+	assert.Equal(t, bus.LastID(), got.EventID)
 	assert.Equal(t, 2, got.ScenarioCount.Waiting)
 	assert.Equal(t, "1", e.view.Parameters["version"])
 }
@@ -191,7 +192,7 @@ func newTestRegistry(t *testing.T, launcher ExecutionLauncher) (*executionRegist
 	t.Helper()
 	validate := &usecasemock.MockBasedUseCase[ValidateRequest, *ValidateResult]{}
 	validate.On("Execute", mock.Anything, mock.Anything).Return(validOneFeature, nil).Maybe()
-	r := newExecutionRegistry(config.Configuration{EngineName: "gitlab"}, launcher, validate, newEventHub(), testMask())
+	r := newExecutionRegistry(config.Configuration{EngineName: "gitlab"}, launcher, validate, newAPIEventBus(), testMask())
 	r.now = func() time.Time { return testNow }
 	t.Cleanup(func() {
 		r.mu.RLock()
@@ -220,7 +221,7 @@ func TestExecutionRegistryCreate(t *testing.T) {
 	// Arrange
 	l := &launches{}
 	r, _ := newTestRegistry(t, blockingLauncher(l))
-	sub := r.hub.subscribe("", "")
+	sub := watch(r.events, "", "")
 	t.Chdir(t.TempDir())
 	req := CreateExecutionRequest{
 		Name:               "  Release check ",
@@ -255,7 +256,7 @@ func TestExecutionRegistryCreate(t *testing.T) {
 	assert.Equal(t, "gitlab", l.cfgs[0].EngineName)
 	assert.Nil(t, r.cfg.Parameters)
 	assert.Zero(t, r.cfg.Concurrency)
-	events, _ := queued(sub.Events)
+	events, _ := queued(sub)
 	require.Len(t, events, 1)
 	typ, p := payloadOf(t, events[0])
 	assert.Equal(t, EventTypeExecutionCreate, typ)
@@ -426,7 +427,7 @@ func TestExecutionRegistryCreateReportsEveryProblem(t *testing.T) {
 				tt.arrange(t, &req, validate)
 			}
 			launched := l.count()
-			sub := r.hub.subscribe("", "")
+			sub := watch(r.events, "", "")
 
 			// Act
 			got, err := r.create(t.Context(), req)
@@ -440,7 +441,7 @@ func TestExecutionRegistryCreateReportsEveryProblem(t *testing.T) {
 			assert.Equal(t, tt.wantDetail, e.Detail)
 			assert.Equal(t, tt.wantValidation, e.Validation)
 			assert.Equal(t, launched, l.count())
-			events, _ := queued(sub.Events)
+			events, _ := queued(sub)
 			assert.Empty(t, events)
 		})
 	}
@@ -583,7 +584,7 @@ func TestExecutionRegistryLifecycle(t *testing.T) {
 			r, _ := newTestRegistry(t, func(_ context.Context, _ config.Configuration, req RunRequest) (*RunResult, error) {
 				return tt.launcher(req.Monitor)
 			})
-			sub := r.hub.subscribe("", "")
+			sub := watch(r.events, "", "")
 			req := validCreate(t, "Release check")
 
 			// Act
@@ -597,7 +598,7 @@ func TestExecutionRegistryLifecycle(t *testing.T) {
 			got := e.snapshot()
 			assert.Equal(t, tt.want, got.State)
 			assert.Equal(t, tt.wantError, got.Error)
-			events, _ := queued(sub.Events)
+			events, _ := queued(sub)
 			assert.Equal(t, tt.wantStates, executionStates(t, events))
 			req.ReportDirectory += "-other"
 			_, err = r.create(t.Context(), req)
@@ -699,7 +700,7 @@ func TestExecutionRegistryCancel(t *testing.T) {
 			l := &launches{}
 			r, _ := newTestRegistry(t, blockingLauncher(l))
 			id := tt.arrange(t, r, l)
-			sub := r.hub.subscribe(r.hub.lastEventID(), "")
+			sub := watch(r.events, r.events.LastID(), "")
 
 			// Act
 			got, err := r.cancel(id, tt.state)
@@ -714,7 +715,7 @@ func TestExecutionRegistryCancel(t *testing.T) {
 				if tt.wantKind == ErrorKindInvalid {
 					assert.Equal(t, []FieldError{{Field: "state", Code: CodeInvalidStateTransition, Reason: "only CANCELLING can be set"}}, e.Detail)
 				}
-				events, _ := queued(sub.Events)
+				events, _ := queued(sub)
 				assert.Empty(t, events)
 				return
 			}
@@ -735,7 +736,7 @@ func TestExecutionRegistryCancel(t *testing.T) {
 			final := e.snapshot()
 			assert.Equal(t, tt.wantFinal, final.State)
 			assert.Equal(t, tt.wantError, final.Error)
-			events, _ := queued(sub.Events)
+			events, _ := queued(sub)
 			assert.Equal(t, tt.wantEvents, executionStates(t, events))
 		})
 	}
@@ -784,8 +785,8 @@ func TestExecutionRegistryRemove(t *testing.T) {
 			l := &launches{}
 			r, _ := newTestRegistry(t, blockingLauncher(l))
 			id, req := tt.arrange(t, r, l)
-			overview := r.hub.subscribe(r.hub.lastEventID(), "")
-			scoped := r.hub.subscribe(r.hub.lastEventID(), id)
+			overview := watch(r.events, r.events.LastID(), "")
+			scoped := watch(r.events, r.events.LastID(), id)
 
 			// Act
 			err := r.remove(id)
@@ -796,7 +797,7 @@ func TestExecutionRegistryRemove(t *testing.T) {
 				require.ErrorAs(t, err, &e)
 				assert.Equal(t, tt.wantKind, e.Kind)
 				assert.Equal(t, tt.wantCode, e.Code)
-				events, _ := queued(overview.Events)
+				events, _ := queued(overview)
 				assert.Empty(t, events)
 				return
 			}
@@ -805,8 +806,8 @@ func TestExecutionRegistryRemove(t *testing.T) {
 			var missing *Error
 			require.ErrorAs(t, err, &missing)
 			assert.Equal(t, ErrorKindNotFound, missing.Kind)
-			for _, sub := range []*EventSubscription{overview, scoped} {
-				events, _ := queued(sub.Events)
+			for _, sub := range []*event.Subscription[service.APIEvent]{overview, scoped} {
+				events, _ := queued(sub)
 				require.Len(t, events, 1)
 				typ, p := payloadOf(t, events[0])
 				assert.Equal(t, EventTypeExecutionDelete, typ)
@@ -828,7 +829,7 @@ func TestExecutionRegistryStop(t *testing.T) {
 		finishedOne := createRunning(t, r, l, "Done")
 		finishedOne.requestCancel()
 		<-finishedOne.done
-		subs := []*EventSubscription{r.hub.subscribe("", ""), r.hub.subscribe("", running[0].view.ID)}
+		subs := []*event.Subscription[service.APIEvent]{watch(r.events, "", ""), watch(r.events, "", running[0].view.ID)}
 
 		// Act
 		err := r.stop(t.Context())
@@ -845,7 +846,7 @@ func TestExecutionRegistryStop(t *testing.T) {
 		assert.Equal(t, ErrorKindUnavailable, refused.Kind)
 		assert.Equal(t, CodeShuttingDown, refused.Code)
 		for _, sub := range subs {
-			_, open := queued(sub.Events)
+			_, open := queued(sub)
 			assert.False(t, open)
 		}
 		assert.NoError(t, r.stop(t.Context()))
@@ -860,7 +861,7 @@ func TestExecutionRegistryStop(t *testing.T) {
 		t.Cleanup(func() { close(release) })
 		_, err := r.create(t.Context(), validCreate(t, "Stubborn"))
 		require.NoError(t, err)
-		sub := r.hub.subscribe("", "")
+		sub := watch(r.events, "", "")
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 
@@ -869,7 +870,7 @@ func TestExecutionRegistryStop(t *testing.T) {
 
 		// Assert
 		require.ErrorIs(t, err, context.Canceled)
-		_, open := queued(sub.Events)
+		_, open := queued(sub)
 		assert.False(t, open)
 	})
 }

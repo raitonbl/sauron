@@ -34,8 +34,8 @@ func NewListExecutionsUseCase(registry *executionRegistry) UseCase[ListExecution
 			if req.State != "" && !slices.Contains(executionStateWords, req.State) {
 				return nil, notAState("the list cannot be filtered")
 			}
-			// The hub's id is read first, so every snapshot reflects at least that event.
-			eventID := registry.hub.lastEventID()
+			// The bus's last id is read first, so every snapshot reflects at least that event.
+			eventID := registry.events.LastID()
 			registry.mu.RLock()
 			all := make([]Execution, 0, len(registry.executions))
 			for _, e := range registry.executions {
@@ -145,7 +145,7 @@ func (e *execution) features() ([]Feature, string) {
 	for _, f := range e.state.Features {
 		out = append(out, featureOf(f))
 	}
-	return out, e.hub.lastEventID()
+	return out, e.events.LastID()
 }
 
 // scenarios are list-form copies in the order written; an empty featureID or state does not filter.
@@ -158,7 +158,7 @@ func (e *execution) scenarios(featureID, state string) ([]Scenario, string) {
 			out = append(out, scenarioOf(s, false))
 		}
 	}
-	return out, e.hub.lastEventID()
+	return out, e.events.LastID()
 }
 
 // scenario is the full form.
@@ -170,7 +170,7 @@ func (e *execution) scenario(id string) (Scenario, string, error) {
 		return Scenario{}, "", notFound("scenario", id)
 	}
 	out := scenarioOf(s, true)
-	out.EventID = e.hub.lastEventID()
+	out.EventID = e.events.LastID()
 	return out, out.EventID, nil
 }
 

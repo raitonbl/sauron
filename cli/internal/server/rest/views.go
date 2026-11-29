@@ -6,8 +6,6 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
 
-const BasePath = "/api/v1"
-
 // The views embed the use case's type: a MarshalJSON on it would be promoted and drop href.
 type executionView struct {
 	usecase.Execution

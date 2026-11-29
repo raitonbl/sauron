@@ -32,7 +32,7 @@ func unmarshalOptions() json.Options {
 
 const contentTypeJSON = "application/json"
 
-// encode runs before a responder sets a header or the status, so that a marshal error is Abort's 500.
+// encode runs before a responder sets a header or the status, so that a marshal error is fail's 500.
 func encode(data any) ([]byte, error) {
 	body, err := json.Marshal(data, marshalOptions())
 	if err != nil {

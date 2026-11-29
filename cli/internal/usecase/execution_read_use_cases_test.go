@@ -94,7 +94,7 @@ func TestListExecutionsUseCase(t *testing.T) {
 			assert.Equal(t, tt.wantNames, names)
 			assert.IsIncreasing(t, ids)
 			assert.Equal(t, tt.wantTotal, got.Total)
-			assert.Equal(t, r.hub.lastEventID(), got.EventID)
+			assert.Equal(t, r.events.LastID(), got.EventID)
 		})
 	}
 }
@@ -173,7 +173,7 @@ func TestListFeaturesUseCase(t *testing.T) {
 			require.NotNil(t, got.Items)
 			require.Len(t, got.Items, tt.wantLen)
 			assert.Equal(t, tt.wantLen, got.Total)
-			assert.Equal(t, r.hub.lastEventID(), got.EventID)
+			assert.Equal(t, r.events.LastID(), got.EventID)
 			if tt.wantLen == 0 {
 				return
 			}
@@ -240,7 +240,7 @@ func TestListScenariosUseCase(t *testing.T) {
 			}
 			assert.Equal(t, tt.wantIDs, ids)
 			assert.Equal(t, tt.wantTotal, got.Total)
-			assert.Equal(t, r.hub.lastEventID(), got.EventID)
+			assert.Equal(t, r.events.LastID(), got.EventID)
 		})
 	}
 }
@@ -278,7 +278,7 @@ func TestGetScenarioUseCase(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, testScenarioA, got.ID)
-			assert.Equal(t, r.hub.lastEventID(), got.EventID)
+			assert.Equal(t, r.events.LastID(), got.EventID)
 			require.Len(t, got.Step, 2)
 			assert.Equal(t, service.StatePassed, got.Step[0].State)
 			require.NotNil(t, got.Step[0].Duration)

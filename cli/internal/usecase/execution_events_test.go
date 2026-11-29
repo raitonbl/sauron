@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
@@ -177,20 +178,20 @@ func TestExecutionNotifyPublishes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			hub := newEventHub()
-			e := newTestExecution(t, hub)
+			bus := newAPIEventBus()
+			e := newTestExecution(t, bus)
 			for _, ev := range tt.before {
 				e.Notify(ev)
 			}
-			overview := hub.subscribe("", "")
-			scoped := hub.subscribe("", testExecutionID)
+			overview := watch(bus, "", "")
+			scoped := watch(bus, "", testExecutionID)
 
 			// Act
 			e.Notify(tt.given)
 
 			// Assert
-			gotOverview, _ := queued(overview.Events)
-			gotScoped, _ := queued(scoped.Events)
+			gotOverview, _ := queued(overview)
+			gotScoped, _ := queued(scoped)
 			assert.Equal(t, tt.overview, nilIfEmpty(typesOf(t, gotOverview)))
 			assert.Equal(t, tt.scoped, nilIfEmpty(typesOf(t, gotScoped)))
 			payloads := make([]map[string]any, 0, len(gotScoped))
@@ -215,8 +216,8 @@ func nilIfEmpty(s []string) []string {
 func TestExecutionNotifyCutsALongStepError(t *testing.T) {
 	// Arrange
 	started, sc := runEvents(t)
-	hub := newEventHub()
-	e := newTestExecution(t, hub)
+	bus := newAPIEventBus()
+	e := newTestExecution(t, bus)
 	long := string(bytes.Repeat([]byte("a"), maxErrorBytes-1)) + string(bytes.Repeat([]byte("é"), 6000))
 	for _, ev := range []service.Event{started, service.ScenarioStartedEvent{Scenario: sc[0], At: atSecond(1)},
 		service.StepStartedEvent{Scenario: sc[0], Index: 0, At: atSecond(2)}} {
@@ -270,9 +271,9 @@ func TestExecutionMasksEveryErrorItKeeps(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			started, sc := runEvents(t)
-			hub := newEventHub()
-			sub := hub.subscribe("", "")
-			e := newTestExecution(t, hub)
+			bus := newAPIEventBus()
+			sub := watch(bus, "", "")
+			e := newTestExecution(t, bus)
 			for _, ev := range []service.Event{started, service.ScenarioStartedEvent{Scenario: sc[0], At: atSecond(1)},
 				service.StepStartedEvent{Scenario: sc[0], Index: 0, At: atSecond(2)}} {
 				e.Notify(ev)
@@ -288,7 +289,7 @@ func TestExecutionMasksEveryErrorItKeeps(t *testing.T) {
 			}
 			data, err := json.Marshal(kept)
 			require.NoError(t, err)
-			events, _ := queued(sub.Events)
+			events, _ := queued(sub)
 			for _, ev := range events {
 				data = append(data, ev.Data...)
 			}
@@ -301,11 +302,11 @@ func TestExecutionMasksEveryErrorItKeeps(t *testing.T) {
 func TestExecutionNotifyNeverBlocks(t *testing.T) {
 	// Arrange
 	started, sc := runEvents(t)
-	hub := newEventHub()
-	e := newTestExecution(t, hub)
+	bus := newAPIEventBus()
+	e := newTestExecution(t, bus)
 	e.Notify(started)
 	e.Notify(service.ScenarioStartedEvent{Scenario: sc[0], At: atSecond(1)})
-	stalled := hub.subscribe("", testExecutionID)
+	stalled := watch(bus, "", testExecutionID)
 
 	// Act
 	for i := range 500 {
@@ -314,7 +315,7 @@ func TestExecutionNotifyNeverBlocks(t *testing.T) {
 	}
 
 	// Assert
-	_, open := queued(stalled.Events)
+	_, open := queued(stalled)
 	assert.False(t, open)
 }
 
@@ -351,13 +352,14 @@ func keyPathsOf(t *testing.T, data []byte) []string {
 	return out
 }
 
-// TestEventPayloadsMatchTheGoldenFixtures is the drift alarm between the hub's payloads and the
+// TestEventPayloadsMatchTheGoldenFixtures is the drift alarm between the published payloads and the
 // UI's hand-written fixtures: each fixture decodes into the payload this package publishes, with
 // no key unknown to it, and marshals back with the same key paths.
 func TestEventPayloadsMatchTheGoldenFixtures(t *testing.T) {
 	tests := []struct {
 		eventType string
 		payload   func() any
+		reset     bool
 	}{
 		{eventType: EventTypeExecutionCreate, payload: func() any { return &executionPayload{} }},
 		{eventType: EventTypeExecutionStateChange, payload: func() any { return &executionPayload{} }},
@@ -365,25 +367,98 @@ func TestEventPayloadsMatchTheGoldenFixtures(t *testing.T) {
 		{eventType: EventTypeExecutionDelete, payload: func() any { return &executionRefPayload{} }},
 		{eventType: EventTypeScenarioStateChange, payload: func() any { return &scenarioStatePayload{} }},
 		{eventType: EventTypeScenarioAttributeValueChange, payload: func() any { return &scenarioAttributePayload{} }},
-		{eventType: EventTypeStreamReset, payload: func() any { return &struct{}{} }},
+		{eventType: EventTypeStreamReset, payload: func() any { return &struct{}{} }, reset: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.eventType, func(t *testing.T) {
 			// Arrange
 			golden, err := os.ReadFile(filepath.Join("..", "server", "rest", "testdata", "golden", "event", tt.eventType+".json"))
 			require.NoError(t, err)
-			env := eventEnvelope{Event: tt.payload()}
-			dec := json.NewDecoder(bytes.NewReader(golden))
+			var env streamEnvelope
+			require.NoError(t, json.Unmarshal(golden, &env))
+			payload := tt.payload()
+			dec := json.NewDecoder(bytes.NewReader(env.Event))
 			dec.DisallowUnknownFields()
 
 			// Act
-			require.NoError(t, dec.Decode(&env))
-			hub := newEventHub()
-			published := hub.marshal(env.EventID, env.EventTime, env.EventType, env.Event)
+			require.NoError(t, dec.Decode(payload))
+			published, _ := streamEventOf(event.Envelope[service.APIEvent]{
+				ID:    env.EventID,
+				At:    env.EventTime,
+				Event: apiEventOf("", service.AudienceAll, env.EventType, payload),
+				Reset: tt.reset,
+			})
 
 			// Assert
 			assert.Equal(t, tt.eventType, env.EventType)
 			assert.Equal(t, keyPathsOf(t, golden), keyPathsOf(t, published.Data))
 		})
+	}
+}
+
+func TestAPIEventOf(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload any
+		want    string
+	}{
+		{
+			name:    "a reference",
+			payload: executionRefPayload{Execution: executionRef{ID: "01KB5Q2Z8G0000000000000000"}},
+			want:    `{"execution":{"id":"01KB5Q2Z8G0000000000000000"}}`,
+		},
+		{
+			name:    "an empty struct",
+			payload: struct{}{},
+			want:    `{}`,
+		},
+		{
+			name:    "HTML characters are escaped as v1 does",
+			payload: executionRefPayload{Execution: executionRef{ID: "<a&b>"}},
+			want:    `{"execution":{"id":"\u003ca\u0026b\u003e"}}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got := apiEventOf("X", service.AudienceExecution, EventTypeExecutionDelete, tt.payload)
+
+			// Assert
+			assert.Equal(t, service.APIEvent{
+				ExecutionID: "X",
+				Audience:    service.AudienceExecution,
+				Type:        EventTypeExecutionDelete,
+				Data:        []byte(tt.want),
+			}, got)
+		})
+	}
+}
+
+func TestAPIEventOfPanicsOnAnUnmarshallablePayload(t *testing.T) {
+	// Act, Assert
+	assert.PanicsWithValue(t, "api event: marshal ExecutionDeleteEvent: json: unsupported type: chan int", func() {
+		apiEventOf("X", service.AudienceAll, EventTypeExecutionDelete, make(chan int))
+	})
+}
+
+// watch subscribes on the bus itself, without the stage, so what is queued is read without waiting.
+func watch(bus *event.Bus[service.APIEvent], lastEventID, executionID string) *event.Subscription[service.APIEvent] {
+	return bus.Subscribe(lastEventID, event.WithFilter(acceptFor(executionID)))
+}
+
+// queued drains what sub holds now, each envelope through streamEventOf, and says whether it is still open.
+func queued(sub *event.Subscription[service.APIEvent]) ([]StreamEvent, bool) {
+	var got []StreamEvent
+	for {
+		select {
+		case env, ok := <-sub.C():
+			if !ok {
+				return got, false
+			}
+			e, _ := streamEventOf(env)
+			got = append(got, e)
+		default:
+			return got, true
+		}
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
@@ -31,7 +32,7 @@ func atSecond(s int) time.Time {
 	return testNow.Add(time.Duration(s) * time.Second)
 }
 
-func newTestExecution(t *testing.T, hub *eventHub) *execution {
+func newTestExecution(t *testing.T, bus *event.Bus[service.APIEvent]) *execution {
 	t.Helper()
 	return &execution{
 		view: Execution{
@@ -45,7 +46,7 @@ func newTestExecution(t *testing.T, hub *eventHub) *execution {
 		},
 		cancel: func() {},
 		done:   make(chan struct{}),
-		hub:    hub,
+		events: bus,
 		mask:   testMask(),
 		now:    func() time.Time { return testNow },
 	}

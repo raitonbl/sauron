@@ -6,6 +6,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/fx"
 
 	"github.com/raitonbl/sauron/cli/internal/server/rest"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
@@ -23,9 +25,13 @@ func testMask(s string) string {
 	return strings.ReplaceAll(s, testSecret, "***")
 }
 
-// newFixture answers GET /info, panics with the secret on GET /execution/panic and opens an event
-// stream that never yields; any other call fails the mock.
-func newFixture() rest.UseCases {
+func useCase[R, O any](m *usecasemock.MockBasedUseCase[R, O]) fx.Option {
+	return fx.Provide(func() usecase.UseCase[R, O] { return m })
+}
+
+// useCaseOptions answers GET /info, panics with the secret on GET /execution/panic and opens an
+// event stream that never yields; any other call fails the mock.
+func useCaseOptions() fx.Option {
 	info := &usecasemock.MockBasedUseCase[usecase.GetInfoRequest, *usecase.GetInfoResult]{}
 	info.On("Execute", mock.Anything, mock.Anything).Return(&usecase.Info{Version: "1.0.0"}, nil)
 	execution := &usecasemock.MockBasedUseCase[usecase.GetExecutionRequest, *usecase.GetExecutionResult]{}
@@ -34,22 +40,30 @@ func newFixture() rest.UseCases {
 	})
 	events := &usecasemock.MockBasedUseCase[usecase.SubscribeEventsRequest, *usecase.SubscribeEventsResult]{}
 	events.On("Execute", mock.Anything, mock.Anything).Return(&usecase.EventSubscription{Events: make(chan usecase.StreamEvent), Close: func() {}}, nil)
-	return rest.UseCases{
-		GetInfo:           info,
-		GetConfiguration:  &usecasemock.MockBasedUseCase[usecase.GetConfigurationRequest, *usecase.GetConfigurationResult]{},
-		ListPlugins:       &usecasemock.MockBasedUseCase[usecase.ListPluginsRequest, *usecase.ListPluginsResult]{},
-		Vocabulary:        &usecasemock.MockBasedUseCase[usecase.VocabularyRequest, *usecase.VocabularyResult]{},
-		Validate:          &usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]{},
-		ListExecutions:    &usecasemock.MockBasedUseCase[usecase.ListExecutionsRequest, *usecase.ListExecutionsResult]{},
-		CreateExecution:   &usecasemock.MockBasedUseCase[usecase.CreateExecutionRequest, *usecase.CreateExecutionResult]{},
-		GetExecution:      execution,
-		CancelExecution:   &usecasemock.MockBasedUseCase[usecase.CancelExecutionRequest, *usecase.CancelExecutionResult]{},
-		DeleteExecution:   &usecasemock.MockBasedUseCase[usecase.DeleteExecutionRequest, *usecase.DeleteExecutionResult]{},
-		ListFeatures:      &usecasemock.MockBasedUseCase[usecase.ListFeaturesRequest, *usecase.ListFeaturesResult]{},
-		ListScenarios:     &usecasemock.MockBasedUseCase[usecase.ListScenariosRequest, *usecase.ListScenariosResult]{},
-		GetScenario:       &usecasemock.MockBasedUseCase[usecase.GetScenarioRequest, *usecase.GetScenarioResult]{},
-		ReadScenarioLog:   &usecasemock.MockBasedUseCase[usecase.ReadScenarioLogRequest, *usecase.ReadScenarioLogResult]{},
-		ReadScenarioTrace: &usecasemock.MockBasedUseCase[usecase.ReadScenarioTraceRequest, *usecase.ReadScenarioTraceResult]{},
-		SubscribeEvents:   events,
-	}
+	return fx.Options(
+		useCase(info),
+		useCase(&usecasemock.MockBasedUseCase[usecase.GetConfigurationRequest, *usecase.GetConfigurationResult]{}),
+		useCase(&usecasemock.MockBasedUseCase[usecase.ListPluginsRequest, *usecase.ListPluginsResult]{}),
+		useCase(&usecasemock.MockBasedUseCase[usecase.VocabularyRequest, *usecase.VocabularyResult]{}),
+		useCase(&usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]{}),
+		useCase(&usecasemock.MockBasedUseCase[usecase.ListExecutionsRequest, *usecase.ListExecutionsResult]{}),
+		useCase(&usecasemock.MockBasedUseCase[usecase.CreateExecutionRequest, *usecase.CreateExecutionResult]{}),
+		useCase(execution),
+		useCase(&usecasemock.MockBasedUseCase[usecase.CancelExecutionRequest, *usecase.CancelExecutionResult]{}),
+		useCase(&usecasemock.MockBasedUseCase[usecase.DeleteExecutionRequest, *usecase.DeleteExecutionResult]{}),
+		useCase(&usecasemock.MockBasedUseCase[usecase.ListFeaturesRequest, *usecase.ListFeaturesResult]{}),
+		useCase(&usecasemock.MockBasedUseCase[usecase.ListScenariosRequest, *usecase.ListScenariosResult]{}),
+		useCase(&usecasemock.MockBasedUseCase[usecase.GetScenarioRequest, *usecase.GetScenarioResult]{}),
+		useCase(&usecasemock.MockBasedUseCase[usecase.ReadScenarioLogRequest, *usecase.ReadScenarioLogResult]{}),
+		useCase(&usecasemock.MockBasedUseCase[usecase.ReadScenarioTraceRequest, *usecase.ReadScenarioTraceResult]{}),
+		useCase(events),
+	)
+}
+
+func newFixture(t *testing.T) *rest.API {
+	t.Helper()
+	var api *rest.API
+	app := fx.New(fx.NopLogger, rest.NewFxOptions(), useCaseOptions(), fx.Populate(&api))
+	require.NoError(t, app.Err())
+	return api
 }

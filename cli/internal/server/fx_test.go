@@ -9,19 +9,11 @@ import (
 	"go.uber.org/zap"
 )
 
-func provide[T any](v T) fx.Option {
-	return fx.Provide(func() T { return v })
-}
-
 func fixtureOptions() fx.Option {
-	uc := newFixture()
 	return fx.Options(
 		fx.NopLogger,
 		fx.Supply(Mask(testMask), zap.NewNop()),
-		provide(uc.GetInfo), provide(uc.GetConfiguration), provide(uc.ListPlugins), provide(uc.Vocabulary),
-		provide(uc.Validate), provide(uc.ListExecutions), provide(uc.CreateExecution), provide(uc.GetExecution),
-		provide(uc.CancelExecution), provide(uc.DeleteExecution), provide(uc.ListFeatures), provide(uc.ListScenarios),
-		provide(uc.GetScenario), provide(uc.ReadScenarioLog), provide(uc.ReadScenarioTrace), provide(uc.SubscribeEvents),
+		useCaseOptions(),
 	)
 }
 
