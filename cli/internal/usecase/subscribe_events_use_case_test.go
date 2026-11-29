@@ -44,8 +44,10 @@ func streamed(t *testing.T, events <-chan StreamEvent) []StreamEvent {
 	}
 }
 
+// streamedEvent is a streamed event's type and payload, without the rest of its envelope.
+type streamedEvent struct{ Type, Event string }
+
 func TestSubscribeEventsUseCase(t *testing.T) {
-	type streamedEvent struct{ Type, Event string }
 	published := []service.APIEvent{
 		{ExecutionID: "X", Audience: service.AudienceAll, Type: eventTypeExecutionStateChange, Data: []byte(`{"n":1}`)},
 		{ExecutionID: "X", Audience: service.AudienceOverview, Type: eventTypeExecutionAttributeValueChange, Data: []byte(`{"n":2}`)},
@@ -126,47 +128,39 @@ func TestSubscribeEventsUseCase(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Arrange: the clock is not UTC, the envelope's time is
-			bus := event.New[service.APIEvent](event.WithReplay(8),
-				event.WithClock(func() time.Time { return testNow.In(time.FixedZone("CET", 3600)) }))
-			t.Cleanup(bus.Close)
-			executions := &servicemock.MockBasedExecutionService{}
-			tt.setup(executions, bus)
-			uc := newSubscribeEventsUseCase(executions)
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange: the bubble's clock stands still, so every envelope has its time
+				bus := event.New[service.APIEvent](event.WithReplay(8))
+				t.Cleanup(bus.Close)
+				executions := &servicemock.MockBasedExecutionService{}
+				tt.setup(executions, bus)
+				uc := newSubscribeEventsUseCase(executions)
 
-			// Act
-			got, err := uc.Execute(t.Context(), tt.req)
+				// Act
+				got, err := uc.Execute(t.Context(), tt.req)
 
-			// Assert
-			if tt.wantKind != 0 {
-				assert.Nil(t, got)
-				code, _, detail := refusal(t, err, tt.wantKind)
-				assert.Equal(t, CodeInvalidRequest, code)
-				assert.Equal(t, []FieldError{{Field: "executionId", Code: CodeNotFound, Reason: "no such execution"}}, detail)
-				executions.AssertNotCalled(t, "Subscribe", mock.Anything, mock.Anything)
-				executions.AssertExpectations(t)
-				return
-			}
-			require.NoError(t, err)
-			t.Cleanup(got.Close)
-			for _, e := range tt.publish {
-				bus.Publish(e)
-			}
-			bus.Close()
-			events := streamed(t, got.Events)
-			received, data, want := make([]streamedEvent, 0, len(events)), make([]string, 0, len(events)), make([]string, 0, len(events))
-			for i, ev := range events {
-				var env streamEnvelope
-				require.NoError(t, json.Unmarshal(ev.Data, &env))
-				received = append(received, streamedEvent{Type: ev.Type, Event: string(env.Event)})
-				data = append(data, string(ev.Data))
-				if i < len(tt.want) {
-					want = append(want, `{"eventId":"`+ev.ID+`","eventTime":"2026-11-28T10:00:00Z","eventType":"`+tt.want[i].Type+`","event":`+tt.want[i].Event+`}`)
+				// Assert
+				if tt.wantKind != 0 {
+					assert.Nil(t, got)
+					code, _, detail := refusal(t, err, tt.wantKind)
+					assert.Equal(t, CodeInvalidRequest, code)
+					assert.Equal(t, []FieldError{{Field: "executionId", Code: CodeNotFound, Reason: "no such execution"}}, detail)
+					executions.AssertNotCalled(t, "Subscribe", mock.Anything, mock.Anything)
+					executions.AssertExpectations(t)
+					return
 				}
-			}
-			assert.Equal(t, tt.want, received)
-			assert.Equal(t, want, data)
-			executions.AssertExpectations(t)
+				require.NoError(t, err)
+				t.Cleanup(got.Close)
+				for _, e := range tt.publish {
+					bus.Publish(e)
+				}
+				bus.Close()
+				events := streamed(t, got.Events)
+				received, data, want := streamedEnvelopes(t, events, tt.want)
+				assert.Equal(t, tt.want, received)
+				assert.Equal(t, want, data)
+				executions.AssertExpectations(t)
+			})
 		})
 	}
 }
@@ -426,4 +420,20 @@ func TestSubscribeResumes(t *testing.T) {
 
 	// Assert
 	assert.Equal(t, ids[1:], got)
+}
+
+// streamedEnvelopes decodes each event's envelope, and builds the bytes each event of want should have: its id, the
+// current time in UTC (constant in a synctest bubble) and its type and payload.
+func streamedEnvelopes(t *testing.T, events []StreamEvent, want []streamedEvent) (received []streamedEvent, data, wantData []string) {
+	t.Helper()
+	for i, ev := range events {
+		var env streamEnvelope
+		require.NoError(t, json.Unmarshal(ev.Data, &env))
+		received = append(received, streamedEvent{Type: ev.Type, Event: string(env.Event)})
+		data = append(data, string(ev.Data))
+		if i < len(want) {
+			wantData = append(wantData, `{"eventId":"`+ev.ID+`","eventTime":"`+time.Now().UTC().Format(time.RFC3339Nano)+`","eventType":"`+want[i].Type+`","event":`+want[i].Event+`}`)
+		}
+	}
+	return received, data, wantData
 }

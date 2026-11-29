@@ -3,23 +3,9 @@ package event
 import (
 	"testing"
 
-	"github.com/oklog/ulid/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func TestWithClock(t *testing.T) {
-	// Arrange
-	b := New[int](WithClock(testClock(t0)))
-
-	// Act
-	id := b.Publish(1)
-
-	// Assert
-	parsed, err := ulid.ParseStrict(id)
-	require.NoError(t, err)
-	assert.Equal(t, ulid.Timestamp(t0), parsed.Time())
-}
 
 func TestWithBuffer(t *testing.T) {
 	// Arrange

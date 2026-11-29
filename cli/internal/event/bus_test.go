@@ -48,34 +48,24 @@ func publishN(b *Bus[int], n int) []string {
 	return ids
 }
 
-// testClock hands out times in turn and repeats the last one.
-func testClock(times ...time.Time) func() time.Time {
-	i := 0
-	return func() time.Time {
-		at := times[min(i, len(times)-1)]
-		i++
-		return at
-	}
-}
-
+// TestBusIDsAreMonotonic stamps the ids with the given times, as Publish does with the current time.
 func TestBusIDsAreMonotonic(t *testing.T) {
 	tests := []struct {
 		name  string
-		clock []time.Time
-		n     int
+		times []time.Time
 	}{
-		{name: "the clock goes back", clock: []time.Time{t0, t0.Add(-time.Hour), t0, t0, t0}, n: 5},
-		{name: "one instant", clock: []time.Time{t0}, n: 1000},
+		{name: "the clock goes back", times: []time.Time{t0, t0.Add(-time.Hour), t0, t0, t0}},
+		{name: "one instant", times: slices.Repeat([]time.Time{t0}, 1000)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			b := New[int](WithClock(testClock(tt.clock...)))
+			b := New[int]()
 
 			// Act
-			ids := make([]string, tt.n)
-			for i := range ids {
-				ids[i] = b.Publish(i)
+			ids := make([]string, len(tt.times))
+			for i, at := range tt.times {
+				ids[i] = b.newID(at)
 			}
 
 			// Assert
@@ -118,24 +108,26 @@ func TestBusPublishAfterClose(t *testing.T) {
 }
 
 func TestBusPublishDelivers(t *testing.T) {
-	// Arrange
-	b := New[int](WithClock(testClock(t0)))
-	subs := []*Subscription[int]{b.Subscribe(""), b.Subscribe("")}
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange: the bubble's clock stands still
+		b := New[int]()
+		subs := []*Subscription[int]{b.Subscribe(""), b.Subscribe("")}
 
-	// Act
-	ids := publishN(b, 3)
+		// Act
+		ids := publishN(b, 3)
 
-	// Assert
-	for _, sub := range subs {
-		got, open := queued(sub.C())
-		assert.True(t, open)
-		assert.Equal(t, ids, idsOf(got))
-		for i, env := range got {
-			assert.Equal(t, i, env.Event)
-			assert.Equal(t, t0, env.At)
-			assert.False(t, env.Reset)
+		// Assert
+		for _, sub := range subs {
+			got, open := queued(sub.C())
+			assert.True(t, open)
+			assert.Equal(t, ids, idsOf(got))
+			for i, env := range got {
+				assert.Equal(t, i, env.Event)
+				assert.Equal(t, time.Now(), env.At)
+				assert.False(t, env.Reset)
+			}
 		}
-	}
+	})
 }
 
 func TestBusDropsASlowSubscriber(t *testing.T) {
@@ -458,7 +450,7 @@ func TestBusBlockingSubscriberIsLossless(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange
 		b := New[int]()
-		sub := b.Subscribe("", WithBlocking[int](), WithBuffer[int](0))
+		sub := b.Subscribe("", withBlocking[int](), WithBuffer[int](0))
 		var read []int
 		readerDone := make(chan struct{})
 		go func() {
@@ -517,7 +509,7 @@ func TestBusCloseThenWait(t *testing.T) {
 		// Assert
 		assert.EqualValues(t, 2, returned.Load())
 		assert.Equal(t, []int{3, 3}, seen)
-		b.Subscribe("", WithBlocking[int]())
+		b.Subscribe("", withBlocking[int]())
 		b.Wait()
 	})
 }
@@ -526,7 +518,7 @@ func TestBusCloseWaitsForABlockedPublish(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange
 		b := New[int]()
-		sub := b.Subscribe("", WithBlocking[int](), WithBuffer[int](0))
+		sub := b.Subscribe("", withBlocking[int](), WithBuffer[int](0))
 		go b.Publish(1)
 		synctest.Wait()
 		closed := make(chan struct{})

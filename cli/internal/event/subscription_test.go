@@ -56,7 +56,7 @@ func TestSubscriptionCloseOrders(t *testing.T) {
 		},
 		{
 			name: "blocking: Close while a publisher waits",
-			opts: []SubscribeOption[int]{WithBlocking[int]()},
+			opts: []SubscribeOption[int]{withBlocking[int]()},
 			run: func(b *Bus[int], sub *Subscription[int]) {
 				go publishN(b, 3)
 				synctest.Wait()
@@ -88,7 +88,7 @@ func TestSubscriptionCloseFreesABlockedPublisher(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange
 		b := New[int]()
-		sub := b.Subscribe("", WithBlocking[int](), WithBuffer[int](0))
+		sub := b.Subscribe("", withBlocking[int](), WithBuffer[int](0))
 		returned := make(chan struct{})
 		go func() {
 			b.Publish(1)

@@ -13,7 +13,7 @@ import (
 // Envelope is one published event as a subscriber receives it.
 type Envelope[E any] struct {
 	ID    string    // ULID, strictly increasing per bus
-	At    time.Time // the bus's clock at Publish
+	At    time.Time // when it was published
 	Event E         // zero when Reset
 	Reset bool      // first envelope when the requested id is not in the ring
 }
@@ -23,7 +23,6 @@ type Bus[E any] struct {
 	// turn is a 1-slot channel rather than a mutex so a publisher waiting for it inside a
 	// synctest bubble is durably blocked. Every field below is read and written only while holding it.
 	turn    chan struct{}
-	now     func() time.Time
 	entropy *ulid.MonotonicEntropy
 	lastMs  uint64
 	lastID  string
@@ -39,13 +38,12 @@ type Bus[E any] struct {
 
 // New returns an open bus.
 func New[E any](opts ...Option) *Bus[E] {
-	s := settings{now: time.Now}
+	var s settings
 	for _, opt := range opts {
 		opt(&s)
 	}
 	return &Bus[E]{
 		turn:    make(chan struct{}, 1),
-		now:     s.now,
 		entropy: ulid.Monotonic(rand.Reader, 0),
 		ring:    make([]Envelope[E], max(s.replay, 0)),
 		subs:    make(map[*Subscription[E]]struct{}),
@@ -55,7 +53,7 @@ func New[E any](opts ...Option) *Bus[E] {
 func (b *Bus[E]) lock()   { b.turn <- struct{}{} }
 func (b *Bus[E]) unlock() { <-b.turn }
 
-// Publish stamps e with a new id and the bus's clock and returns the id, or "" once the bus is closed.
+// Publish stamps e with a new id and the current time and returns the id, or "" once the bus is closed.
 //
 // A subscriber must not publish on the bus it reads, and a WithFilter accept must not block, lock
 // or publish: both run while the publisher holds the bus.
@@ -65,7 +63,7 @@ func (b *Bus[E]) Publish(e E) string {
 	if b.closed {
 		return ""
 	}
-	at := b.now()
+	at := time.Now()
 	env := Envelope[E]{ID: b.newID(at), At: at, Event: e}
 	b.lastID = env.ID
 	b.keep(env)
@@ -150,7 +148,7 @@ func (b *Bus[E]) replay(from string, accept func(E) bool) []Envelope[E] {
 		}
 		return slices.DeleteFunc(later, func(env Envelope[E]) bool { return !accept(env.Event) })
 	}
-	at := b.now()
+	at := time.Now()
 	id := b.lastID
 	if id == "" {
 		id = b.newID(at)
@@ -198,7 +196,7 @@ func (b *Bus[E]) Subscribe(from string, opts ...SubscribeOption[E]) *Subscriptio
 // the subscription when consume returns. Attach before Close: Wait does not count a consumer
 // attached to a closed bus.
 func (b *Bus[E]) Attach(consume func(<-chan Envelope[E]), opts ...SubscribeOption[E]) {
-	sub := b.Subscribe("", append([]SubscribeOption[E]{WithBlocking[E]()}, opts...)...)
+	sub := b.Subscribe("", append([]SubscribeOption[E]{withBlocking[E]()}, opts...)...)
 	go func() {
 		defer sub.Close()
 		consume(sub.C())

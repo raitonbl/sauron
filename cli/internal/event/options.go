@@ -1,10 +1,7 @@
 package event
 
-import "time"
-
 type settings struct {
 	replay int
-	now    func() time.Time
 }
 
 // Option configures a Bus.
@@ -13,11 +10,6 @@ type Option func(*settings)
 // WithReplay keeps the last n envelopes so a subscriber can resume after an id. The default, 0, keeps none.
 func WithReplay(n int) Option {
 	return func(s *settings) { s.replay = n }
-}
-
-// WithClock replaces time.Now as the source of ids and Envelope.At.
-func WithClock(now func() time.Time) Option {
-	return func(s *settings) { s.now = now }
 }
 
 const defaultBuffer = 256
@@ -36,9 +28,9 @@ func WithBuffer[E any](n int) SubscribeOption[E] {
 	return func(s *subscribeSettings[E]) { s.buffer = n }
 }
 
-// WithBlocking makes the publisher wait while the subscription's buffer is full instead of
+// withBlocking makes the publisher wait while the subscription's buffer is full instead of
 // dropping it, so it loses nothing. Its owner must Close it, or Bus.Wait never returns.
-func WithBlocking[E any]() SubscribeOption[E] {
+func withBlocking[E any]() SubscribeOption[E] {
 	return func(s *subscribeSettings[E]) { s.blocking = true }
 }
 
