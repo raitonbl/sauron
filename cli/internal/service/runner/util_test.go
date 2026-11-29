@@ -1,0 +1,238 @@
+package runner
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"testing"
+
+	"github.com/alitto/pond/v2"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
+	"go.uber.org/fx"
+
+	"github.com/raitonbl/sauron/cli/internal/event"
+	"github.com/raitonbl/sauron/cli/internal/service"
+	discoveryservice "github.com/raitonbl/sauron/cli/internal/service/discovery"
+)
+
+var (
+	errBoom = errors.New("boom")
+	errHook = errors.New("hook failed")
+	errOpen = errors.New("permission denied")
+)
+
+var noopTracer = noop.NewTracerProvider().Tracer("")
+
+// realDiscovery is service/discovery's service and parser, built from its fx options.
+func realDiscovery() (service.DiscoveryService, service.FeatureParser) {
+	var (
+		discovery service.DiscoveryService
+		parser    service.FeatureParser
+	)
+	app := fx.New(
+		fx.NopLogger,
+		fx.Supply(fx.Annotate(noopTracer, fx.As(new(trace.Tracer)))),
+		discoveryservice.NewFxOptions(),
+		fx.Populate(&discovery, &parser),
+	)
+	if err := app.Err(); err != nil {
+		panic(err)
+	}
+	return discovery, parser
+}
+
+// writeFiles writes files, by slash-separated path, under a new temporary directory and
+// returns it.
+func writeFiles(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	}
+	return dir
+}
+
+// newFeature parses content as the feature file at path.
+func newFeature(t *testing.T, path, content string) service.Feature {
+	t.Helper()
+	dir := writeFiles(t, map[string]string{path: content})
+	_, parser := realDiscovery()
+	feature, err := parser.Parse(t.Context(), service.Source{Path: filepath.Join(dir, path)})
+	require.NoError(t, err)
+	return feature
+}
+
+// lock leaves dir/locked holding a file it cannot lose, so removing dir fails, and returns
+// the folder to unlock.
+func lock(dir string) (string, error) {
+	locked := filepath.Join(dir, "locked")
+	if err := os.Mkdir(locked, 0o700); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(locked, "f"), nil, 0o600); err != nil {
+		return "", err
+	}
+	return locked, os.Chmod(locked, 0o500)
+}
+
+// requireLockable skips the test where lock does not stop a removal (as root, or on a
+// filesystem that ignores modes).
+func requireLockable(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	locked, err := lock(dir)
+	require.NoError(t, err)
+	if os.RemoveAll(dir) == nil {
+		t.Skip("a folder's mode does not stop a removal here")
+	}
+	require.NoError(t, os.Chmod(locked, 0o700))
+}
+
+// recordEvents is a publish that keeps every event it is given, from any goroutine, and a
+// function giving the events kept so far.
+func recordEvents() (publish func(service.Event), events func() []service.Event) {
+	var (
+		mu   sync.Mutex
+		kept []service.Event
+	)
+	publish = func(e service.Event) {
+		mu.Lock()
+		defer mu.Unlock()
+		kept = append(kept, e)
+	}
+	return publish, func() []service.Event {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(kept)
+	}
+}
+
+// recordingBus is a bus with a subscriber that keeps every event, and a function giving the
+// events kept so far: every one of them once the bus has been closed and waited for.
+func recordingBus() (*event.Bus[service.Event], func() []service.Event) {
+	record, events := recordEvents()
+	bus := event.New[service.Event]()
+	attachTo(bus, record)
+	return bus, events
+}
+
+// attachTo attaches to bus a subscriber that gives each event to consume.
+func attachTo(bus *event.Bus[service.Event], consume func(service.Event)) {
+	bus.Attach(func(events <-chan event.Envelope[service.Event]) {
+		for env := range events {
+			consume(env.Event)
+		}
+	})
+}
+
+// envelopesOf is a closed stream of events.
+func envelopesOf(events ...service.Event) <-chan event.Envelope[service.Event] {
+	stream := make(chan event.Envelope[service.Event], len(events))
+	for _, e := range events {
+		stream <- event.Envelope[service.Event]{Event: e}
+	}
+	close(stream)
+	return stream
+}
+
+// resultsOf keeps the results of events' ScenarioFinishedEvent, in the order written.
+func resultsOf(events []service.Event) []service.ScenarioResult {
+	var results []service.ScenarioResult
+	for _, e := range events {
+		if finished, ok := e.(service.ScenarioFinishedEvent); ok {
+			results = append(results, finished.Result)
+		}
+	}
+	slices.SortStableFunc(results, writtenOrder)
+	return results
+}
+
+// traceIDsOf keeps the trace ids of events' ScenarioStartedEvent, in the order sent.
+func traceIDsOf(events []service.Event) []string {
+	var ids []string
+	for _, e := range events {
+		if started, ok := e.(service.ScenarioStartedEvent); ok {
+			ids = append(ids, started.TraceID)
+		}
+	}
+	return ids
+}
+
+// wantFeature is a feature file's result: its source, under the test's folder, and its
+// scenarios' names and outcomes, in order.
+type wantFeature struct {
+	source    service.Source
+	scenarios []string
+	outcomes  []service.Outcome
+}
+
+func featuresOf(dir string, results []service.ScenarioResult) []wantFeature {
+	features := byFeature(results)
+	got := make([]wantFeature, 0, len(features))
+	for _, feature := range features {
+		source := feature[0].Scenario.Source
+		source.Path, _ = filepath.Rel(dir, source.Path)
+		source.Path = filepath.ToSlash(source.Path)
+		f := wantFeature{source: source}
+		for _, s := range feature {
+			f.scenarios = append(f.scenarios, s.Scenario.Name)
+			f.outcomes = append(f.outcomes, s.Outcome)
+		}
+		got = append(got, f)
+	}
+	return got
+}
+
+// byFeature splits results into runs of one feature file each: a file whose results are not
+// together comes twice.
+func byFeature(results []service.ScenarioResult) [][]service.ScenarioResult {
+	var features [][]service.ScenarioResult
+	for i, s := range results {
+		if i == 0 || s.Scenario.Source != results[i-1].Scenario.Source {
+			features = append(features, nil)
+		}
+		features[len(features)-1] = append(features[len(features)-1], s)
+	}
+	return features
+}
+
+// plannedScenariosOf is plannedOf's scenarios.
+func plannedScenariosOf(features []service.Feature) []service.PlannedScenario {
+	_, planned := plannedOf(features)
+	return planned
+}
+
+// suiteOf is a suite of features that keeps no event, without a timeout, that runs one
+// scenario at a time, admitted for the test.
+func suiteOf(t *testing.T, features ...service.Feature) suite {
+	t.Helper()
+	return suiteOn(t, func(service.Event) {}, features...)
+}
+
+// suiteOn is suiteOf's suite, publishing to publish.
+func suiteOn(t *testing.T, publish func(service.Event), features ...service.Feature) suite {
+	t.Helper()
+	return suite{
+		Features: features, Root: t.TempDir(), Concurrency: 1, Slots: pond.NewPool(4), Admission: t.Context(),
+		Publish: publish, FeaturePublisher: newFeatureEventPublisher(publish, plannedScenariosOf(features)),
+	}
+}
+
+// withoutGroupsAndFeatures is events without the group and feature events, for the tests
+// that compare a whole list of a scenario's events.
+func withoutGroupsAndFeatures(events []service.Event) []service.Event {
+	return slices.DeleteFunc(slices.Clone(events), func(e service.Event) bool {
+		switch e.(type) {
+		case service.GroupStartedEvent, service.GroupFinishedEvent, service.FeatureStartedEvent, service.FeatureFinishedEvent:
+			return true
+		default:
+			return false
+		}
+	})
+}
