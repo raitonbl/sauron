@@ -17,6 +17,6 @@ func newInfoController(get usecase.UseCase[usecase.GetInfoRequest, *usecase.GetI
 	return &infoController{get: get}
 }
 
-func (ctl *infoController) register(g *gin.RouterGroup, _ *validator.Validate) {
+func (ctl *infoController) Bind(g *gin.RouterGroup, _ *validator.Validate) {
 	g.GET("/info", handle(ctl.get, none[usecase.GetInfoRequest], respondJSON[*usecase.GetInfoResult](http.StatusOK, nil)))
 }

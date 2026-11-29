@@ -14,8 +14,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/fx"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
@@ -23,31 +26,15 @@ import (
 
 func TestNewHTTPClient(t *testing.T) {
 	absent := filepath.Join(t.TempDir(), "absent.pem")
-	transport := &http.Transport{}
-	var seen http.RoundTripper
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(server.Close)
 	tests := []struct {
-		name          string
-		cfg           config.Configuration
-		options       []func(*http.Client)
-		wantTransport func(t *testing.T, got http.RoundTripper)
-		wantErr       error
-		wantMsg       string
+		name    string
+		cfg     config.Configuration
+		wantErr error
+		wantMsg string
 	}{
-		{
-			name: "a base transport without options",
-			wantTransport: func(t *testing.T, got http.RoundTripper) {
-				assert.IsType(t, &http.Transport{}, got)
-				assert.NotSame(t, http.DefaultTransport, got, "a clone, never the shared default")
-			},
-		},
-		{
-			name:    "the members wrap the base transport",
-			options: []func(*http.Client){func(c *http.Client) { seen = c.Transport; c.Transport = transport }},
-			wantTransport: func(t *testing.T, got http.RoundTripper) {
-				assert.IsType(t, &http.Transport{}, seen)
-				assert.Same(t, transport, got)
-			},
-		},
+		{name: "every request is traced and logged"},
 		{
 			name:    "a CA file that is not there",
 			cfg:     config.Configuration{HTTP: config.HTTP{TLS: config.TLS{CAFile: absent}}},
@@ -58,15 +45,12 @@ func TestNewHTTPClient(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			in := struct {
-				fx.In
-				Config  config.Configuration
-				Logger  *zap.Logger
-				Options []func(*http.Client) `group:"http.client"`
-			}{Config: tt.cfg, Logger: zap.NewNop(), Options: tt.options}
+			recorder := tracetest.NewSpanRecorder()
+			tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+			core, logs := observer.New(zapcore.DebugLevel)
 
 			// Act
-			c, err := newHTTPClient(in)
+			c, err := newHTTPClient(tt.cfg, zap.New(core), tp)
 
 			// Assert
 			if tt.wantErr != nil {
@@ -75,8 +59,13 @@ func TestNewHTTPClient(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			tt.wantTransport(t, c.Transport)
+			assert.IsType(t, &otelhttp.Transport{}, c.Transport)
 			assert.Zero(t, c.Timeout, "the request's ctx bounds it")
+			require.NoError(t, get(t, c.Transport, server.URL))
+			require.Len(t, recorder.Ended(), 1)
+			entries := logs.FilterMessage("http request").All()
+			require.Len(t, entries, 1)
+			assert.Equal(t, recorder.Ended()[0].SpanContext().TraceID().String(), entries[0].ContextMap()["trace.id"])
 		})
 	}
 }
@@ -187,6 +176,7 @@ func TestNewTransportProxy(t *testing.T) {
 			// Act
 			transport, err := newTransport(config.HTTP{Proxy: tt.proxy}, zap.NewNop())
 			require.NoError(t, err)
+			assert.NotSame(t, http.DefaultTransport, transport, "a clone, never the shared default")
 			via, err := transport.Proxy(req)
 
 			// Assert

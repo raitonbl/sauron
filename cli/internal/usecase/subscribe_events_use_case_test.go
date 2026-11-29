@@ -234,10 +234,10 @@ func TestSubscribeEventsFilterBeforeQueue(t *testing.T) {
 	others := make([]string, 0, 300)
 	for range 300 {
 		others = append(others, bus.Publish(apiEventOf("Y", service.AudienceExecution,
-			eventTypeScenarioStateChange, scenarioStatePayload{ExecutionID: "Y"})))
+			eventTypeScenarioStateChange, scenarioStateChangeEvent{ExecutionID: "Y"})))
 	}
 	want := bus.Publish(apiEventOf("X", service.AudienceExecution,
-		eventTypeScenarioStateChange, scenarioStatePayload{ExecutionID: "X"}))
+		eventTypeScenarioStateChange, scenarioStateChangeEvent{ExecutionID: "X"}))
 
 	// Assert: the subscription was not dropped, and the replay is filtered too
 	assert.Equal(t, want, nextEvent(t, got.Events).ID)
@@ -329,11 +329,11 @@ func TestEnvelopeBytesMatchOnePassEncoding(t *testing.T) {
 		name    string
 		payload any
 	}{
-		{name: "HTML characters, a line separator and a nil map", payload: executionPayload{Execution: Execution{Name: "<b>& </b>  "}}},
-		{name: "execution counts", payload: executionCountsPayload{}},
-		{name: "an execution reference", payload: executionRefPayload{}},
-		{name: "a scenario state", payload: scenarioStatePayload{}},
-		{name: "a scenario attribute with a nil step", payload: scenarioAttributePayload{}},
+		{name: "HTML characters, a line separator and a nil map", payload: executionCreateEvent{Execution: Execution{Name: "<b>& </b>  "}}},
+		{name: "execution counts", payload: executionAttributeValueChangeEvent{}},
+		{name: "an execution reference", payload: executionDeleteEvent{}},
+		{name: "a scenario state", payload: scenarioStateChangeEvent{}},
+		{name: "a scenario attribute with a nil step", payload: scenarioAttributeValueChangeEvent{}},
 		{name: "an empty struct", payload: struct{}{}},
 	}
 	for _, tt := range tests {

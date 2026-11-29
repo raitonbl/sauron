@@ -16,7 +16,7 @@ import (
 	usecasemock "github.com/raitonbl/sauron/cli/internal/usecase/mock"
 )
 
-var sampleVocabulary = &usecase.VocabularyResult{
+var sampleVocabulary = &usecase.GetVocabularyResult{
 	APIVersion: "sauron.raitonbl.github.io/v1alpha1",
 	Kind:       "Vocabulary",
 	Metadata:   usecase.VocabularyMetadata{CLI: usecase.VocabularyCLI{Version: "0.0.1-SNAPSHOT", Hash: "abc"}, Repository: "gitlab", Engine: "ci"},
@@ -36,13 +36,13 @@ func encodedSample(t *testing.T, format string) string {
 }
 
 // newVocabularyUseCase answers the sample, or err.
-func newVocabularyUseCase(err error) *usecasemock.MockBasedUseCase[usecase.VocabularyRequest, *usecase.VocabularyResult] {
-	uc := &usecasemock.MockBasedUseCase[usecase.VocabularyRequest, *usecase.VocabularyResult]{}
+func newVocabularyUseCase(err error) *usecasemock.MockBasedUseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult] {
+	uc := &usecasemock.MockBasedUseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult]{}
 	doc := sampleVocabulary
 	if err != nil {
 		doc = nil
 	}
-	uc.On("Execute", mock.Anything, usecase.VocabularyRequest{}).Return(doc, err).Maybe()
+	uc.On("Execute", mock.Anything, usecase.GetVocabularyRequest{}).Return(doc, err).Maybe()
 	return uc
 }
 

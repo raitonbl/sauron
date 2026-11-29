@@ -66,7 +66,7 @@ func newEngine(port int, token string, api *rest.API, mask Mask, log *zap.Logger
 	}
 	engine.Use(requestLog(log), rest.Errors(mask), recoverer(log, mask))
 	engine.Use(securityChain(port, token)...)
-	api.Register(engine.Group(rest.BasePath))
+	api.Bind(engine.Group(rest.BasePath))
 	engine.NoRoute(api.NoRoute(), page(web))
 	return engine, nil
 }

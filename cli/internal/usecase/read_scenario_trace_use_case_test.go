@@ -158,7 +158,7 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 			file:     new(httpSpan(testHTTPSpan, testStepSpan, testHTTPURL, 0, 404)),
 			wantStep: []int{0, 1},
 			assert: func(t *testing.T, got *Trace) {
-				want := TraceRequest{Method: "GET", URL: testHTTPURL, Status: 404, StartDate: atSecond(2), Duration: 445}
+				want := TraceHTTPRequest{Method: "GET", URL: testHTTPURL, Status: 404, StartDate: atSecond(2), Duration: 445}
 				assert.Equal(t, want, got.Step[1].Request[0])
 				assert.Equal(t, time.UTC, got.Step[1].Request[0].StartDate.Location())
 			},

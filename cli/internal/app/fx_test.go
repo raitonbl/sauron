@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/alitto/pond/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/fx"
@@ -163,6 +165,21 @@ func TestExecuteSuppliesTheConfiguration(t *testing.T) {
 	// Assert
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
+}
+
+func TestExecuteProvidesTheTracedClient(t *testing.T) {
+	// Arrange
+	var client *http.Client
+
+	// Act
+	err := Execute(t.Context(), build, config.Configuration{Log: config.Log{Level: "error"}}, func(_ context.Context, c *http.Client) error {
+		client = c
+		return nil
+	})
+
+	// Assert
+	require.NoError(t, err)
+	assert.IsType(t, &otelhttp.Transport{}, client.Transport)
 }
 
 func TestWithGlobalPool(t *testing.T) {

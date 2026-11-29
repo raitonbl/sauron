@@ -16,7 +16,7 @@ func vocabularyRouteCases(t *testing.T) []routeCase {
 		{
 			name: "vocabulary, JSON", method: http.MethodGet, target: BasePath + "/vocabulary", accept: "application/json",
 			arrange: func(m *fixtureMocks) {
-				m.Vocabulary.On("Execute", mock.Anything, usecase.VocabularyRequest{}).Return(&vocabulary, nil).Once()
+				m.GetVocabulary.On("Execute", mock.Anything, usecase.GetVocabularyRequest{}).Return(&vocabulary, nil).Once()
 			},
 			wantStatus: http.StatusOK, wantHeader: map[string]string{"Content-Type": "application/json"},
 			assertBody: func(t *testing.T, body []byte) {
@@ -28,7 +28,7 @@ func vocabularyRouteCases(t *testing.T) []routeCase {
 		{
 			name: "vocabulary, YAML", method: http.MethodGet, target: BasePath + "/vocabulary", accept: "application/yaml, */*",
 			arrange: func(m *fixtureMocks) {
-				m.Vocabulary.On("Execute", mock.Anything, usecase.VocabularyRequest{}).Return(&vocabulary, nil).Once()
+				m.GetVocabulary.On("Execute", mock.Anything, usecase.GetVocabularyRequest{}).Return(&vocabulary, nil).Once()
 			},
 			wantStatus: http.StatusOK, wantHeader: map[string]string{"Content-Type": "application/yaml"},
 			assertBody: exactBody(encodeVocabulary(t, &vocabulary, usecase.VocabularyFormatYAML)),

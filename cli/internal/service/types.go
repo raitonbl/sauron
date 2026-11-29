@@ -1,5 +1,5 @@
 // Package service holds the contracts of the service layer the use cases call; service/discovery
-// and service/execution implement them.
+// and service/runner implement them.
 package service
 
 import (

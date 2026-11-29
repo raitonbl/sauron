@@ -91,7 +91,7 @@ Component(cmp_run_discovery, "Discovery and parser", "internal/service/discovery
 !endprocedure
 
 !procedure $cmp_run_execution()
-Component(cmp_run_execution, "Execution service", "internal/service/execution", "Admits suites, runs them, sends the events, writes the report")
+Component(cmp_run_execution, "Plan runner", "internal/service/runner", "Admits suites, runs them, sends the events, writes the report")
 !endprocedure
 
 ' C3: the CLI integration

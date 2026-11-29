@@ -24,20 +24,20 @@ type Trace struct {
 	Duration  int64       `json:"duration,omitzero"`
 	Step      []TraceStep `json:"step,omitempty"`
 	// Request holds the requests under no step.
-	Request []TraceRequest `json:"request,omitempty"`
+	Request []TraceHTTPRequest `json:"request,omitempty"`
 }
 
 type TraceStep struct {
-	Index     int            `json:"index"`
-	Keyword   string         `json:"keyword,omitempty"`
-	Text      string         `json:"text,omitempty"`
-	State     string         `json:"state,omitempty"`
-	StartDate time.Time      `json:"startDate,omitzero"`
-	Duration  int64          `json:"duration,omitzero"`
-	Request   []TraceRequest `json:"request,omitempty"`
+	Index     int                `json:"index"`
+	Keyword   string             `json:"keyword,omitempty"`
+	Text      string             `json:"text,omitempty"`
+	State     string             `json:"state,omitempty"`
+	StartDate time.Time          `json:"startDate,omitzero"`
+	Duration  int64              `json:"duration,omitzero"`
+	Request   []TraceHTTPRequest `json:"request,omitempty"`
 }
 
-type TraceRequest struct {
+type TraceHTTPRequest struct {
 	Method    string    `json:"method,omitempty"`
 	URL       string    `json:"url,omitempty"`
 	Status    int       `json:"status,omitzero"`
@@ -64,7 +64,7 @@ func (u *readScenarioTraceUseCase) Execute(_ context.Context, req ReadScenarioTr
 	parent := map[string]string{}
 	type located struct {
 		parentSpanID string
-		request      TraceRequest
+		request      TraceHTTPRequest
 	}
 	var requests []located
 	for _, line := range lines {
@@ -84,7 +84,7 @@ func (u *readScenarioTraceUseCase) Execute(_ context.Context, req ReadScenarioTr
 		}
 		trace.Request = append(trace.Request, r.request)
 	}
-	byStart := func(a, b TraceRequest) int { return a.StartDate.Compare(b.StartDate) }
+	byStart := func(a, b TraceHTTPRequest) int { return a.StartDate.Compare(b.StartDate) }
 	for i := range trace.Step {
 		slices.SortStableFunc(trace.Step[i].Request, byStart)
 	}
@@ -169,8 +169,8 @@ func decodeSpan(line []byte) (otlpSpan, bool) {
 }
 
 // request is the span as an HTTP request; only a span with http.request.method is one.
-func (s otlpSpan) request() (TraceRequest, bool) {
-	var r TraceRequest
+func (s otlpSpan) request() (TraceHTTPRequest, bool) {
+	var r TraceHTTPRequest
 	isRequest := false
 	for _, a := range s.Attributes {
 		switch a.Key {
@@ -187,7 +187,7 @@ func (s otlpSpan) request() (TraceRequest, bool) {
 		}
 	}
 	if !isRequest {
-		return TraceRequest{}, false
+		return TraceHTTPRequest{}, false
 	}
 	start, end := unixNano(s.StartTimeUnixNano), unixNano(s.EndTimeUnixNano)
 	if !start.IsZero() {

@@ -118,7 +118,7 @@ linters:
             - pkg: github.com/go-playground/validator
               desc: request validation is internal/server/rest's (binding tags)
         # The service layer (internal/service) serves the use cases: the contracts in the
-        # parent, implemented by service/discovery and service/execution.
+        # parent, implemented by service/discovery and service/runner.
         servicelayer:
           files:
             - "**/internal/service/**"
@@ -138,7 +138,7 @@ linters:
           deny:
             - pkg: github.com/raitonbl/sauron/cli/internal/service/discovery
               desc: the contracts never import their implementations
-            - pkg: github.com/raitonbl/sauron/cli/internal/service/execution
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/runner
               desc: the contracts never import their implementations
             - pkg: github.com/raitonbl/sauron/cli/internal/service/scheduler
               desc: the contracts never import their implementations
@@ -146,21 +146,21 @@ linters:
           files:
             - "**/internal/service/discovery/**"
           deny:
-            - pkg: github.com/raitonbl/sauron/cli/internal/service/execution
-              desc: discovery and execution never import each other; they meet through the contracts
-        # Execution's tests parse with the real discovery; its production code never does.
-        serviceexecution:
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/runner
+              desc: discovery and the runner never import each other; they meet through the contracts
+        # The runner's tests parse with the real discovery; its production code never does.
+        servicerunner:
           files:
-            - "**/internal/service/execution/**"
-            - "!**/internal/service/execution/*_test.go"
+            - "**/internal/service/runner/**"
+            - "!**/internal/service/runner/*_test.go"
           deny:
             - pkg: github.com/raitonbl/sauron/cli/internal/service/discovery
-              desc: discovery and execution never import each other; they meet through the contracts
+              desc: discovery and the runner never import each other; they meet through the contracts
         servicescheduler:
           files:
             - "**/internal/service/scheduler/**"
           deny:
-            - pkg: github.com/raitonbl/sauron/cli/internal/service/execution
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/runner
               desc: the scheduler runs an execution through the RunnerFactory it is given
             - pkg: github.com/raitonbl/sauron/cli/internal/service/discovery
               desc: the scheduler runs an execution through the RunnerFactory it is given
@@ -170,11 +170,11 @@ linters:
               desc: an execution's goroutine is the scheduler's own, never a pool task
         # The report writes files from the run's events alone: it never sees godog, the pool
         # or tracing, and its tests build the events by hand.
-        executionreport:
+        runnerreport:
           list-mode: strict
           files:
-            - "**/internal/service/execution/report/**"
-            - "!**/internal/service/execution/report/*_test.go"
+            - "**/internal/service/runner/report/**"
+            - "!**/internal/service/runner/report/*_test.go"
           allow:
             - $gostd
             - go.yaml.in/yaml/v3
@@ -182,9 +182,9 @@ linters:
             - github.com/raitonbl/sauron/cli/internal/app/config$
             - github.com/raitonbl/sauron/cli/internal/event$
             - github.com/raitonbl/sauron/cli/pkg/fs/dir$
-        executionreporttests:
+        runnerreporttests:
           files:
-            - "**/internal/service/execution/report/*_test.go"
+            - "**/internal/service/runner/report/*_test.go"
           deny:
             - pkg: github.com/cucumber/godog
               desc: the report's tests build the events by hand
@@ -197,7 +197,7 @@ linters:
           files:
             - "$all"
             - "!**/internal/service/discovery/**"
-            - "!**/internal/service/execution/**"
+            - "!**/internal/service/runner/**"
             - "!**/internal/service/scheduler/**"
             - "!**/internal/cmd/cmd_root.go"
             - "!**/internal/cmd/cmd_run.go"
@@ -207,7 +207,7 @@ linters:
           deny:
             - pkg: github.com/raitonbl/sauron/cli/internal/service/discovery
               desc: only the commands wire an implementation of the service layer; the use cases see the contracts
-            - pkg: github.com/raitonbl/sauron/cli/internal/service/execution
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/runner
               desc: only the commands wire an implementation of the service layer; the use cases see the contracts
             - pkg: github.com/raitonbl/sauron/cli/internal/service/scheduler
               desc: only the commands wire an implementation of the service layer; the use cases see the contracts
@@ -360,20 +360,20 @@ linters:
             - pkg: github.com/raitonbl/sauron/cli/internal/integration/plugin
               desc: the runtime is generic; the initializer injects what is plugin-specific
         # godog is the scenario runner's seam: only the service contracts (the initializer
-        # port and its mock), service/execution, the integration root, the runtime and the
+        # port and its mock), service/runner, the integration root, the runtime and the
         # plugin host touch it.
         godog:
           files:
             - "$all"
             - "!**/internal/service/*.go"
             - "!**/internal/service/mock/**"
-            - "!**/internal/service/execution/**"
+            - "!**/internal/service/runner/**"
             - "!**/internal/integration/*.go"
             - "!**/internal/integration/runtime/**"
             - "!**/internal/integration/plugin/**"
           deny:
             - pkg: github.com/cucumber/godog
-              desc: godog is used only by the service contracts, service/execution, the integration root, the runtime and the plugin host
+              desc: godog is used only by the service contracts, service/runner, the integration root, the runtime and the plugin host
         # The application's core (lifecycle, configuration, telemetry, HTTP client) is the
         # bottom of the stack: it knows nothing of what runs on it.
         app:
@@ -410,7 +410,7 @@ linters:
               desc: only internal/app/config uses viper; take a decoded config.Configuration
         # Retries are a failsafe-go policy behind one seam: integration/service/workspace
         # (workspace.Retry). A run's permits are a golang.org/x/sync semaphore in
-        # internal/service/execution, which admits whole suites.
+        # internal/service/runner, which admits whole suites.
         failsaferetry:
           files:
             - "$all"
@@ -421,10 +421,10 @@ linters:
         semaphore:
           files:
             - "$all"
-            - "!**/internal/service/execution/**"
+            - "!**/internal/service/runner/**"
           deny:
             - pkg: golang.org/x/sync/semaphore
-              desc: only internal/service/execution holds the run's permits
+              desc: only internal/service/runner holds the run's permits
         failsaferoot:
           files:
             - "$all"

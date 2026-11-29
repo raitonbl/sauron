@@ -95,7 +95,7 @@ type fixtureMocks struct {
 	GetInfo           *usecasemock.MockBasedUseCase[usecase.GetInfoRequest, *usecase.GetInfoResult]
 	GetConfiguration  *usecasemock.MockBasedUseCase[usecase.GetConfigurationRequest, *usecase.GetConfigurationResult]
 	ListPlugins       *usecasemock.MockBasedUseCase[usecase.ListPluginsRequest, *usecase.ListPluginsResult]
-	Vocabulary        *usecasemock.MockBasedUseCase[usecase.VocabularyRequest, *usecase.VocabularyResult]
+	GetVocabulary     *usecasemock.MockBasedUseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult]
 	Validate          *usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]
 	ListExecutions    *usecasemock.MockBasedUseCase[usecase.ListExecutionsRequest, *usecase.ListExecutionsResult]
 	CreateExecution   *usecasemock.MockBasedUseCase[usecase.CreateExecutionRequest, *usecase.CreateExecutionResult]
@@ -116,7 +116,7 @@ func (m *fixtureMocks) assertExpectations(t *testing.T) {
 	m.GetInfo.AssertExpectations(t)
 	m.GetConfiguration.AssertExpectations(t)
 	m.ListPlugins.AssertExpectations(t)
-	m.Vocabulary.AssertExpectations(t)
+	m.GetVocabulary.AssertExpectations(t)
 	m.Validate.AssertExpectations(t)
 	m.ListExecutions.AssertExpectations(t)
 	m.CreateExecution.AssertExpectations(t)
@@ -137,7 +137,7 @@ func useCase[R, O any](m *usecasemock.MockBasedUseCase[R, O]) fx.Option {
 
 func (m *fixtureMocks) options() fx.Option {
 	return fx.Options(
-		useCase(m.GetInfo), useCase(m.GetConfiguration), useCase(m.ListPlugins), useCase(m.Vocabulary),
+		useCase(m.GetInfo), useCase(m.GetConfiguration), useCase(m.ListPlugins), useCase(m.GetVocabulary),
 		useCase(m.Validate), useCase(m.ListExecutions), useCase(m.CreateExecution), useCase(m.GetExecution),
 		useCase(m.CancelExecution), useCase(m.DeleteExecution), useCase(m.ListFeatures), useCase(m.ListScenarios),
 		useCase(m.GetScenario), useCase(m.ReadScenarioLog), useCase(m.ReadScenarioTrace), useCase(m.SubscribeEvents),
@@ -149,7 +149,7 @@ func newFixtureMocks() *fixtureMocks {
 		GetInfo:           &usecasemock.MockBasedUseCase[usecase.GetInfoRequest, *usecase.GetInfoResult]{},
 		GetConfiguration:  &usecasemock.MockBasedUseCase[usecase.GetConfigurationRequest, *usecase.GetConfigurationResult]{},
 		ListPlugins:       &usecasemock.MockBasedUseCase[usecase.ListPluginsRequest, *usecase.ListPluginsResult]{},
-		Vocabulary:        &usecasemock.MockBasedUseCase[usecase.VocabularyRequest, *usecase.VocabularyResult]{},
+		GetVocabulary:     &usecasemock.MockBasedUseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult]{},
 		Validate:          &usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]{},
 		ListExecutions:    &usecasemock.MockBasedUseCase[usecase.ListExecutionsRequest, *usecase.ListExecutionsResult]{},
 		CreateExecution:   &usecasemock.MockBasedUseCase[usecase.CreateExecutionRequest, *usecase.CreateExecutionResult]{},
@@ -180,7 +180,7 @@ func serve(t *testing.T, api *API) *gin.Engine {
 	t.Helper()
 	engine := gin.New()
 	engine.Use(Errors(testMask))
-	api.Register(engine.Group(BasePath))
+	api.Bind(engine.Group(BasePath))
 	engine.NoRoute(api.NoRoute())
 	return engine
 }

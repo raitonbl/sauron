@@ -8,29 +8,21 @@ import (
 	"net/url"
 	"strings"
 
-	"go.uber.org/fx"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 	"golang.org/x/net/http/httpproxy"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 )
 
 // newHTTPClient has no timeout of its own: each request's ctx bounds it.
-func newHTTPClient(in struct {
-	fx.In
-	Config  config.Configuration
-	Logger  *zap.Logger
-	Options []func(*http.Client) `group:"http.client"`
-}) (*http.Client, error) {
-	transport, err := newTransport(in.Config.HTTP, in.Logger)
+func newHTTPClient(cfg config.Configuration, logger *zap.Logger, tp trace.TracerProvider) (*http.Client, error) {
+	transport, err := newTransport(cfg.HTTP, logger)
 	if err != nil {
 		return nil, err
 	}
-	c := &http.Client{Transport: transport}
-	for _, configure := range in.Options {
-		configure(c)
-	}
-	return c, nil
+	return &http.Client{Transport: telemetry.HTTPTransport(transport, logger, tp)}, nil
 }
 
 // newTransport clones http.DefaultTransport, so the shared default is never changed.

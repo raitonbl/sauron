@@ -60,12 +60,12 @@ func TestEventPayloadsMatchTheGoldenFixtures(t *testing.T) {
 		payload   func() any
 		reset     bool
 	}{
-		{eventType: eventTypeExecutionCreate, payload: func() any { return &executionPayload{} }},
-		{eventType: eventTypeExecutionStateChange, payload: func() any { return &executionPayload{} }},
-		{eventType: eventTypeExecutionAttributeValueChange, payload: func() any { return &executionCountsPayload{} }},
-		{eventType: eventTypeExecutionDelete, payload: func() any { return &executionRefPayload{} }},
-		{eventType: eventTypeScenarioStateChange, payload: func() any { return &scenarioStatePayload{} }},
-		{eventType: eventTypeScenarioAttributeValueChange, payload: func() any { return &scenarioAttributePayload{} }},
+		{eventType: eventTypeExecutionCreate, payload: func() any { return &executionCreateEvent{} }},
+		{eventType: eventTypeExecutionStateChange, payload: func() any { return &executionStateChangeEvent{} }},
+		{eventType: eventTypeExecutionAttributeValueChange, payload: func() any { return &executionAttributeValueChangeEvent{} }},
+		{eventType: eventTypeExecutionDelete, payload: func() any { return &executionDeleteEvent{} }},
+		{eventType: eventTypeScenarioStateChange, payload: func() any { return &scenarioStateChangeEvent{} }},
+		{eventType: eventTypeScenarioAttributeValueChange, payload: func() any { return &scenarioAttributeValueChangeEvent{} }},
 		{eventType: eventTypeStreamReset, payload: func() any { return &struct{}{} }, reset: true},
 	}
 	for _, tt := range tests {
@@ -103,7 +103,7 @@ func TestAPIEventOf(t *testing.T) {
 	}{
 		{
 			name:    "a reference",
-			payload: executionRefPayload{Execution: executionRef{ID: "01KB5Q2Z8G0000000000000000"}},
+			payload: executionDeleteEvent{Execution: executionRef{ID: "01KB5Q2Z8G0000000000000000"}},
 			want:    `{"execution":{"id":"01KB5Q2Z8G0000000000000000"}}`,
 		},
 		{
@@ -113,7 +113,7 @@ func TestAPIEventOf(t *testing.T) {
 		},
 		{
 			name:    "HTML characters are escaped as v1 does",
-			payload: executionRefPayload{Execution: executionRef{ID: "<a&b>"}},
+			payload: executionDeleteEvent{Execution: executionRef{ID: "<a&b>"}},
 			want:    `{"execution":{"id":"\u003ca\u0026b\u003e"}}`,
 		},
 	}
@@ -198,7 +198,7 @@ func TestEncodeExecutionChange(t *testing.T) {
 				Kind: service.ScenarioStateChanged, Execution: counted, Run: &state, Scenario: state.Scenario(testScenarioA),
 			},
 			wantType: "ScenarioStateChangeEvent", wantAudience: service.AudienceExecution,
-			wantData: mustJSON(t, scenarioStatePayloadOf(testExecutionID, &state, state.Scenario(testScenarioA))),
+			wantData: mustJSON(t, scenarioStateChangeEventOf(testExecutionID, &state, state.Scenario(testScenarioA))),
 		},
 		{
 			name: "scenario attribute",
@@ -206,7 +206,7 @@ func TestEncodeExecutionChange(t *testing.T) {
 				Kind: service.ScenarioAttributeChanged, Execution: counted, Scenario: state.Scenario(testScenarioA), Activity: true,
 			},
 			wantType: "ScenarioAttributeValueChangeEvent", wantAudience: service.AudienceExecution,
-			wantData: mustJSON(t, scenarioAttributePayloadOf(testExecutionID, state.Scenario(testScenarioA), nil, true)),
+			wantData: mustJSON(t, scenarioAttributeValueChangeEventOf(testExecutionID, state.Scenario(testScenarioA), nil, true)),
 		},
 	}
 	for _, tt := range tests {

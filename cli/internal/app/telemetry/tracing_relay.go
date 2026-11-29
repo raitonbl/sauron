@@ -27,7 +27,7 @@ var errSpanID = errors.New("tracing: relayed span: malformed trace or span id")
 const isRemoteFlag = 0x200
 
 // relayInto ends each relayed span on p, as if it had ended here.
-func relayInto(p interface{ OnEnd(sdktrace.ReadOnlySpan) }) Relay {
+func relayInto(p broadcastingSpanProcessor) Relay {
 	return func(_ context.Context, spans []*tracepb.ResourceSpans) error {
 		var errs []error
 		for _, rs := range spans {

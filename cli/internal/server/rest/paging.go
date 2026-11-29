@@ -9,20 +9,6 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
 
-// pageQuery is embedded by every list's query struct. Its fields are strings so that every bad
-// value is a validator detail, reported together; max=18 keeps a valid value inside an int.
-type pageQuery struct {
-	Offset string `form:"offset" binding:"omitempty,number,max=18"`
-	Limit  string `form:"limit"  binding:"omitempty,number,max=18,startsnotwith=0"`
-}
-
-// request reads a validated query: absent is 0, and a limit of 0 is all.
-func (p pageQuery) request() usecase.PageRequest {
-	offset, _ := strconv.Atoi(p.Offset)
-	limit, _ := strconv.Atoi(p.Limit)
-	return usecase.PageRequest{Offset: offset, Limit: limit}
-}
-
 func respondList[T, V any](view func(c *gin.Context, item T) V) responder[*usecase.Page[T]] {
 	return func(c *gin.Context, page *usecase.Page[T]) error {
 		items := make([]V, 0, len(page.Items))

@@ -13,7 +13,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/service/discovery"
-	"github.com/raitonbl/sauron/cli/internal/service/execution"
+	"github.com/raitonbl/sauron/cli/internal/service/runner"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
 
@@ -40,7 +40,7 @@ func newRunnerFactory(in struct {
 		},
 			usecase.NewRunnerFxOptions(),
 			discovery.NewFxOptions(),
-			execution.NewFxOptions(),
+			runner.NewFxOptions(),
 			app.WithGlobalPool(in.Global, in.Scenarios, in.Plugins, in.Suites),
 			fx.Decorate(func() zapcore.WriteSyncer { return in.Stderr }),
 			fx.Decorate(func(l *zap.Logger) *zap.Logger { return l.With(zap.String("execution.id", plan.ID)) }),

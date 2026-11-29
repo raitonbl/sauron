@@ -170,7 +170,7 @@ A run discovers and parses feature files, plans suites and runs them on the scen
 The CLI is commands, use cases, a service layer and the integration, in that order. The service layer runs scenarios through one port that the integration implements.
 
 {% <devlab.details summary="For engineers"> %}
-The CLI is layered: `internal/cmd`, the commands; `internal/usecase`, one use case per command behind the one contract `usecase.UseCase[R, O]`; `internal/service`, the service layer's contracts, implemented by `service/discovery` and `service/execution`; and `internal/integration`, the language and its binding. `internal/app` is the base graph, and only `internal/cmd` imports it. The service layer never imports the integration: the integration root implements the service layer's one port, `service.ScenarioInitializer`, with which the execution service binds every scenario's steps. The service layer imports neither the commands nor the use cases, and nothing under the integration imports them. A lint rule enforces the order.
+The CLI is layered: `internal/cmd`, the commands; `internal/usecase`, one use case per command behind the one contract `usecase.UseCase[R, O]`; `internal/service`, the service layer's contracts, implemented by `service/discovery` and `service/runner`; and `internal/integration`, the language and its binding. `internal/app` is the base graph, and only `internal/cmd` imports it. The service layer never imports the integration: the integration root implements the service layer's one port, `service.ScenarioInitializer`, with which the execution service binds every scenario's steps. The service layer imports neither the commands nor the use cases, and nothing under the integration imports them. A lint rule enforces the order.
 {% </devlab.details> %}
 
 ### Alternatives considered
@@ -184,9 +184,9 @@ The CLI is layered: `internal/cmd`, the commands; `internal/usecase`, one use ca
 - The {{ <ref id="cmp.run.execution" /> }} runs suites without knowing a sentence, a provider or a plugin: the injected {{ <ref id="cmp.int.initializer" /> }} binds each scenario. The engine facts come back through the `ActivityReporter` the suite runner passes in, which returns nothing, so a report never fails a scenario.
 - The integration root is the only part of `internal/integration` that imports `internal/service`, and only for the port and its two function types, `FeatureDir` and `ActivityReporter`.
 - The port is the service layer's, not the only way in: the validate and vocabulary use cases read the integration's `Catalog` directly, and `internal/usecase` is the only importer of the integration root outside it.
-- A command adds the service scopes its use case needs beside the use case's options, `discovery` and `execution` for `run`, `discovery` for `validate`, so `internal/usecase` sees the service contracts only.
+- A command adds the service scopes its use case needs beside the use case's options, `discovery` and `runner` for `run`, `discovery` for `validate`, so `internal/usecase` sees the service contracts only.
 - Use cases never import the command line's libraries or `internal/cmd`. The application's core never imports the command line's libraries, `internal/cmd`, `internal/usecase`, `internal/service` or `internal/integration`. A lint rule enforces each rule.
-- The scenario runner is confined: only the port and its mock, `service/execution`, the integration root, `integration/runtime` and `integration/plugin` import it.
+- The scenario runner is confined: only the port and its mock, `service/runner`, the integration root, `integration/runtime` and `integration/plugin` import it.
 - A command is tested through its sub-function with a mocked use case.
 
 ## Parallel execution with ordered groups {#adr-0009}

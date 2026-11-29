@@ -113,7 +113,7 @@ The rules are on these pages:
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where a run happens"> %}
-The run is the `ExecutionService` of `cli/internal/service/execution`. It discovers the feature file, parses it before anything runs, plans its suites and runs them on the scenario runner. The integration's initializer binds each scenario's steps to the sentences. The closed vocabulary behind the sentences is {{ <ref id="ADR-0001" /> }}, the configuration's ownership of where and how a run happens is {{ <ref id="ADR-0003" /> }}, and the report directory as the machine contract is {{ <ref id="ADR-0011" /> }}.
+The run is the `Runner` of `cli/internal/service/runner`. It discovers the feature file, parses it before anything runs, plans its suites and runs them on the scenario runner. The integration's initializer binds each scenario's steps to the sentences. The closed vocabulary behind the sentences is {{ <ref id="ADR-0001" /> }}, the configuration's ownership of where and how a run happens is {{ <ref id="ADR-0003" /> }}, and the report directory as the machine contract is {{ <ref id="ADR-0011" /> }}.
 {% </devlab.details> %}
 
 ### Acceptance {#feat-01-acceptance}

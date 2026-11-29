@@ -44,14 +44,14 @@ to path, or to the standard output when no path is given. A missing folder is no
 }
 
 func exportVocabulary(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, format, path string, opts ...fx.Option) error {
-	return executeVocabulary(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.VocabularyRequest, *usecase.VocabularyResult]) error {
+	return executeVocabulary(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult]) error {
 		return exportVocabularyWith(ctx, out, uc, format, path)
 	}, opts...)
 }
 
 // exportVocabularyWith writes to out when path is empty; the file is written only once the
 // document is encoded, so a failure leaves no file behind.
-func exportVocabularyWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase.VocabularyRequest, *usecase.VocabularyResult], format, path string) error {
+func exportVocabularyWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult], format, path string) error {
 	if path == "" {
 		return vocabularyWith(ctx, out, uc, format)
 	}

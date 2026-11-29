@@ -13,7 +13,6 @@ func NewFxOptions() fx.Option {
 			newStderr,
 			fx.Annotate(newLogger, fx.ParamTags(``, ``, ``, ``, `optional:"true"`)),
 			newRelay,
-			newHTTPClientOption,
 			newTracer,
 			newTracerProvider,
 			newSpanTracer,

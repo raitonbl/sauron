@@ -13,10 +13,10 @@ import (
 const BasePath = "/api/v1"
 
 type controller interface {
-	register(g *gin.RouterGroup, v *validator.Validate)
+	Bind(g *gin.RouterGroup, v *validator.Validate)
 }
 
-// API is every controller of the adapter; server registers it at BasePath.
+// API is every controller of the adapter; server binds it at BasePath.
 type API struct {
 	controllers []controller
 	validate    *validator.Validate
@@ -29,9 +29,9 @@ func newAPI(in struct {
 	return &API{controllers: in.Controllers, validate: newValidator()}
 }
 
-func (a *API) Register(g *gin.RouterGroup) {
+func (a *API) Bind(g *gin.RouterGroup) {
 	for _, c := range a.controllers {
-		c.register(g, a.validate)
+		c.Bind(g, a.validate)
 	}
 }
 

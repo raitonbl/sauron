@@ -1,7 +1,6 @@
 package telemetry
 
 import (
-	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,23 +20,17 @@ func TestNewFxOptions(t *testing.T) {
 		level   string
 		wantMsg string
 	}{
-		{name: "provides the logger, the tracer and an http.client option", level: "error"},
+		{name: "provides the logger and the tracer", level: "error"},
 		{name: "fails the graph on a bad level", level: "loud", wantMsg: "telemetry: log level"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			var (
-				logger  *zap.Logger
-				tracer  trace.Tracer
-				options []func(*http.Client)
+				logger *zap.Logger
+				tracer trace.Tracer
 			)
-			app := fx.New(fx.Supply(build, newConfiguration(tt.level), new(config.SecretMask)), NewFxOptions(), fx.Populate(&logger, &tracer), fx.Invoke(func(in struct {
-				fx.In
-				Options []func(*http.Client) `group:"http.client"`
-			}) {
-				options = in.Options
-			}))
+			app := fx.New(fx.Supply(build, newConfiguration(tt.level), new(config.SecretMask)), NewFxOptions(), fx.Populate(&logger, &tracer))
 
 			// Act
 			err := app.Err()
@@ -50,7 +43,6 @@ func TestNewFxOptions(t *testing.T) {
 			require.NoError(t, err)
 			assert.NotNil(t, logger)
 			assert.NotNil(t, tracer)
-			assert.Len(t, options, 1)
 		})
 	}
 }

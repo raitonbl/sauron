@@ -20,7 +20,7 @@ func TestNewFxOptions(t *testing.T) {
 	engine := gin.New()
 
 	// Act
-	api.Register(engine.Group(BasePath))
+	api.Bind(engine.Group(BasePath))
 
 	// Assert
 	var got []string

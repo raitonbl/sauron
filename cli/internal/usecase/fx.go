@@ -42,13 +42,13 @@ func NewValidateFxOptions() fx.Option {
 	)
 }
 
-// NewVocabularyFxOptions launches the plugins with the application, so the catalog holds their sentences;
+// NewGetVocabularyFxOptions launches the plugins with the application, so the catalog holds their sentences;
 // it reads their sentences before any settings and never checks the settings.
-func NewVocabularyFxOptions() fx.Option {
+func NewGetVocabularyFxOptions() fx.Option {
 	return fx.Options(
 		catalogFxOptions(),
 		plugin.WithoutSettings(),
-		fx.Provide(newVocabularyUseCase),
+		fx.Provide(newGetVocabularyUseCase),
 	)
 }
 
@@ -60,7 +60,7 @@ func NewServerFxOptions() fx.Option {
 		catalogFxOptions(),
 		fx.Provide(
 			NewValidateUseCase,
-			newVocabularyUseCase,
+			newGetVocabularyUseCase,
 			newCreateExecutionUseCase,
 			newCancelExecutionUseCase,
 			newDeleteExecutionUseCase,

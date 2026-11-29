@@ -59,7 +59,7 @@ func TestSpanFileClient(t *testing.T) {
 				sc := scenario.SpanContext()
 				require.NoError(t, router.Open(sc.TraceID().String(), filepath.Join(root, "s1")))
 				traceID, parentID := sc.TraceID(), sc.SpanID()
-				require.NoError(t, relayInto(processor)(ctx, relayed(&tracepb.Span{
+				require.NoError(t, relayInto(broadcastingSpanProcessor{processor})(ctx, relayed(&tracepb.Span{
 					TraceId: traceID[:], SpanId: pluginSpanID, ParentSpanId: parentID[:],
 					Name: "/acme.registry.v1.RegistryService/ImageShouldExist", Kind: tracepb.Span_SPAN_KIND_SERVER,
 				})))

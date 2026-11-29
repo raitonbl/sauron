@@ -17,20 +17,6 @@ import (
 // cancelling is the only state a client may set.
 const cancelling usecase.ExecutionState = "CANCELLING"
 
-// createExecutionBody converts to usecase.CreateExecutionRequest: same fields, its own tags.
-type createExecutionBody struct {
-	Name               string            `json:"name"               binding:"required"`
-	Path               string            `json:"path"               binding:"required"`
-	Parameters         map[string]string `json:"parameters"`
-	MaximumConcurrency int               `json:"maximumConcurrency" binding:"min=0"`
-	ReportDirectory    string            `json:"reportDirectory"    binding:"required"`
-}
-
-type listExecutionsQuery struct {
-	State string `form:"state"`
-	pageQuery
-}
-
 type executionController struct {
 	list   usecase.UseCase[usecase.ListExecutionsRequest, *usecase.ListExecutionsResult]
 	create usecase.UseCase[usecase.CreateExecutionRequest, *usecase.CreateExecutionResult]
@@ -50,20 +36,35 @@ func newExecutionController(in struct {
 	return &executionController{list: in.List, create: in.Create, get: in.Get, cancel: in.Cancel, delete: in.Delete}
 }
 
-func (ctl *executionController) register(g *gin.RouterGroup, v *validator.Validate) {
-	g.GET("/execution", handle(ctl.list, bindQuery(v, func(_ *gin.Context, q listExecutionsQuery) usecase.ListExecutionsRequest {
+func (ctl *executionController) Bind(g *gin.RouterGroup, v *validator.Validate) {
+	g.GET("/execution", handle(ctl.list, bindQuery(v, func(_ *gin.Context, q listExecutionsRequest) usecase.ListExecutionsRequest {
 		return usecase.ListExecutionsRequest{State: usecase.ExecutionState(q.State), PageRequest: q.request()}
-	}), respondList(viewExecution)))
-	g.POST("/execution", handle(ctl.create, bindBody(v, func(_ *gin.Context, b createExecutionBody) usecase.CreateExecutionRequest {
+	}), respondList(ctl.response)))
+	g.POST("/execution", handle(ctl.create, bindBody(v, func(_ *gin.Context, b createExecutionRequest) usecase.CreateExecutionRequest {
 		return usecase.CreateExecutionRequest(b)
-	}), respondCreated))
+	}), ctl.respondCreated))
 	g.GET("/execution/:id", handle(ctl.get, func(c *gin.Context) (usecase.GetExecutionRequest, error) {
 		return usecase.GetExecutionRequest{ID: c.Param("id")}, nil
-	}, respondView(viewExecution, executionEventID)))
-	g.PATCH("/execution/:id", handle(ctl.cancel, decodePatch, respondView(viewExecution, nil)))
+	}, respondView(ctl.response, executionEventID)))
+	g.PATCH("/execution/:id", handle(ctl.cancel, decodePatch, respondView(ctl.response, nil)))
 	g.DELETE("/execution/:id", handle(ctl.delete, func(c *gin.Context) (usecase.DeleteExecutionRequest, error) {
 		return usecase.DeleteExecutionRequest{ID: c.Param("id")}, nil
 	}, respondNoContent[*usecase.DeleteExecutionResult]()))
+}
+
+func (ctl *executionController) response(_ *gin.Context, e usecase.Execution) executionResponse {
+	return executionResponse{Execution: e, Href: BasePath + "/execution/" + e.ID}
+}
+
+func (ctl *executionController) respondCreated(c *gin.Context, e *usecase.Execution) error {
+	view := ctl.response(c, *e)
+	body, err := encode(view)
+	if err != nil {
+		return err
+	}
+	c.Header("Location", view.Href)
+	c.Data(http.StatusCreated, contentTypeJSON, body)
+	return nil
 }
 
 // decodePatch reports every member but state, and a state other than CANCELLING, together.
@@ -87,17 +88,6 @@ func decodePatch(c *gin.Context) (usecase.CancelExecutionRequest, error) {
 		return usecase.CancelExecutionRequest{}, &usecase.Error{Kind: usecase.ErrorKindInvalid, Code: usecase.CodeInvalidRequest, Reason: reason, Detail: detail}
 	}
 	return usecase.CancelExecutionRequest{ID: c.Param("id"), State: cancelling}, nil
-}
-
-func respondCreated(c *gin.Context, e *usecase.Execution) error {
-	view := viewExecution(c, *e)
-	body, err := encode(view)
-	if err != nil {
-		return err
-	}
-	c.Header("Location", view.Href)
-	c.Data(http.StatusCreated, contentTypeJSON, body)
-	return nil
 }
 
 func executionEventID(e usecase.Execution) string { return e.EventID }

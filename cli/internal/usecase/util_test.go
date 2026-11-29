@@ -20,8 +20,8 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/service/discovery"
-	executionservice "github.com/raitonbl/sauron/cli/internal/service/execution"
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
+	servicerunner "github.com/raitonbl/sauron/cli/internal/service/runner"
 	"github.com/raitonbl/sauron/cli/internal/service/scheduler"
 )
 
@@ -69,7 +69,7 @@ func writeFiles(t *testing.T, files map[string]string) string {
 
 // runServices and validateServices are the service layer the commands wire beside each use case.
 func runServices() fx.Option {
-	return fx.Options(discovery.NewFxOptions(), executionservice.NewFxOptions())
+	return fx.Options(discovery.NewFxOptions(), servicerunner.NewFxOptions())
 }
 
 // runGraph is what run's command wires beside its use case: the services, and the scheduler over the graph's own runner.

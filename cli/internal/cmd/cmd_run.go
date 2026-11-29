@@ -15,7 +15,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/cmd/components"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/service/discovery"
-	"github.com/raitonbl/sauron/cli/internal/service/execution"
+	"github.com/raitonbl/sauron/cli/internal/service/runner"
 	"github.com/raitonbl/sauron/cli/internal/service/scheduler"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
@@ -78,7 +78,7 @@ func run(ctx context.Context, out, errOut io.Writer, build config.BuildInfo, cfg
 		scheduler.NewFxOptions(),
 		fx.Provide(graphRunner),
 		discovery.NewFxOptions(),
-		execution.NewFxOptions(),
+		runner.NewFxOptions(),
 	)
 	return app.Execute(ctx, build, cfg, func(ctx context.Context, deps runDeps) error {
 		return runWith(ctx, out, errOut, deps, req, refresh, d)

@@ -17,12 +17,14 @@ const (
 	eventTypeStreamReset                   = "StreamResetEvent"
 )
 
-// The four Execution* payloads are keyed by resource: {"execution": …}.
-type executionPayload struct {
+// The four Execution* events are keyed by resource: {"execution": …}.
+type executionCreateEvent struct {
 	Execution Execution `json:"execution"`
 }
 
-type executionCountsPayload struct {
+type executionStateChangeEvent = executionCreateEvent
+
+type executionAttributeValueChangeEvent struct {
 	Execution executionCounts `json:"execution"`
 }
 
@@ -31,7 +33,7 @@ type executionCounts struct {
 	ScenarioCount service.ScenarioCount `json:"scenarioCount"`
 }
 
-type executionRefPayload struct {
+type executionDeleteEvent struct {
 	Execution executionRef `json:"execution"`
 }
 
@@ -39,7 +41,7 @@ type executionRef struct {
 	ID string `json:"id"`
 }
 
-type scenarioStatePayload struct {
+type scenarioStateChangeEvent struct {
 	ExecutionID string `json:"executionId"`
 	// Scenario is the list form.
 	Scenario Scenario `json:"scenario"`
@@ -48,7 +50,7 @@ type scenarioStatePayload struct {
 	ExecutionCount service.ScenarioCount `json:"executionCount"`
 }
 
-type scenarioAttributePayload struct {
+type scenarioAttributeValueChangeEvent struct {
 	ExecutionID string           `json:"executionId"`
 	Scenario    scenarioProgress `json:"scenario"`
 	Step        *Step            `json:"step,omitempty"`
@@ -61,8 +63,8 @@ type scenarioProgress struct {
 	FinishedStepCount int          `json:"finishedStepCount"`
 }
 
-func scenarioStatePayloadOf(executionID string, state *service.RunState, sc *service.ScenarioState) scenarioStatePayload {
-	return scenarioStatePayload{
+func scenarioStateChangeEventOf(executionID string, state *service.RunState, sc *service.ScenarioState) scenarioStateChangeEvent {
+	return scenarioStateChangeEvent{
 		ExecutionID:    executionID,
 		Scenario:       scenarioOf(sc, false),
 		Feature:        featureOf(state.Feature(sc.FeatureID)),
@@ -70,9 +72,9 @@ func scenarioStatePayloadOf(executionID string, state *service.RunState, sc *ser
 	}
 }
 
-// scenarioAttributePayloadOf carries step when not nil, and the engine when activity is true.
-func scenarioAttributePayloadOf(executionID string, sc *service.ScenarioState, step *service.StepState, activity bool) scenarioAttributePayload {
-	p := scenarioAttributePayload{
+// scenarioAttributeValueChangeEventOf carries step when not nil, and the engine when activity is true.
+func scenarioAttributeValueChangeEventOf(executionID string, sc *service.ScenarioState, step *service.StepState, activity bool) scenarioAttributeValueChangeEvent {
+	p := scenarioAttributeValueChangeEvent{
 		ExecutionID: executionID,
 		Scenario:    scenarioProgress{CurrentStep: currentStepOf(sc), FinishedStepCount: sc.FinishedStepCount()},
 	}
@@ -94,19 +96,19 @@ func encodeExecutionChange(c service.ExecutionChange) service.APIEvent {
 	id := c.Execution.ID
 	switch c.Kind {
 	case service.ExecutionCreated:
-		return apiEventOf(id, service.AudienceAll, eventTypeExecutionCreate, executionPayload{Execution: executionOf(c.Execution)})
+		return apiEventOf(id, service.AudienceAll, eventTypeExecutionCreate, executionCreateEvent{Execution: executionOf(c.Execution)})
 	case service.ExecutionStateChanged:
-		return apiEventOf(id, service.AudienceAll, eventTypeExecutionStateChange, executionPayload{Execution: executionOf(c.Execution)})
+		return apiEventOf(id, service.AudienceAll, eventTypeExecutionStateChange, executionStateChangeEvent{Execution: executionOf(c.Execution)})
 	case service.ExecutionCountsChanged:
 		return apiEventOf(id, service.AudienceOverview, eventTypeExecutionAttributeValueChange,
-			executionCountsPayload{Execution: executionCounts{ID: id, ScenarioCount: c.Execution.Count}})
+			executionAttributeValueChangeEvent{Execution: executionCounts{ID: id, ScenarioCount: c.Execution.Count}})
 	case service.ExecutionDeleted:
-		return apiEventOf(id, service.AudienceAll, eventTypeExecutionDelete, executionRefPayload{Execution: executionRef{ID: id}})
+		return apiEventOf(id, service.AudienceAll, eventTypeExecutionDelete, executionDeleteEvent{Execution: executionRef{ID: id}})
 	case service.ScenarioStateChanged:
-		return apiEventOf(id, service.AudienceExecution, eventTypeScenarioStateChange, scenarioStatePayloadOf(id, c.Run, c.Scenario))
+		return apiEventOf(id, service.AudienceExecution, eventTypeScenarioStateChange, scenarioStateChangeEventOf(id, c.Run, c.Scenario))
 	case service.ScenarioAttributeChanged:
 		return apiEventOf(id, service.AudienceExecution, eventTypeScenarioAttributeValueChange,
-			scenarioAttributePayloadOf(id, c.Scenario, c.Step, c.Activity))
+			scenarioAttributeValueChangeEventOf(id, c.Scenario, c.Step, c.Activity))
 	default:
 		panic(fmt.Sprintf("usecase: encode: unknown change kind %d", c.Kind))
 	}

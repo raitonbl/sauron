@@ -390,26 +390,26 @@ func TestNewValidateFxOptionsChecksCoreSentences(t *testing.T) {
 	}
 }
 
-func TestNewVocabularyFxOptions(t *testing.T) {
+func TestNewGetVocabularyFxOptions(t *testing.T) {
 	// Arrange
-	var uc UseCase[VocabularyRequest, *VocabularyResult]
-	app := fxtest.New(t, baseGraph(argo, fx.Supply(build)), NewVocabularyFxOptions(), fx.Populate(&uc))
+	var uc UseCase[GetVocabularyRequest, *GetVocabularyResult]
+	app := fxtest.New(t, baseGraph(argo, fx.Supply(build)), NewGetVocabularyFxOptions(), fx.Populate(&uc))
 	app.RequireStart()
 	t.Cleanup(app.RequireStop)
 
 	// Act
-	got, err := uc.Execute(t.Context(), VocabularyRequest{})
+	got, err := uc.Execute(t.Context(), GetVocabularyRequest{})
 
 	// Assert
 	require.NoError(t, err)
 	assert.Equal(t, VocabularyMetadata{CLI: VocabularyCLI{Version: "1.0.0", Hash: "0123abc"}, Repository: "github", Engine: "argo"}, got.Metadata)
 }
 
-// TestNewVocabularyFxOptionsStartsThePlugins checks vocabulary reads the plugins'
+// TestNewGetVocabularyFxOptionsStartsThePlugins checks vocabulary reads the plugins'
 // sentences before any settings: it neither checks nor sends them, so a setting the
 // plugin refuses, one its schema does not declare and a variable that names no setting
 // all leave the plugin's sentence in the vocabulary.
-func TestNewVocabularyFxOptionsStartsThePlugins(t *testing.T) {
+func TestNewGetVocabularyFxOptionsStartsThePlugins(t *testing.T) {
 	self, err := os.Executable()
 	require.NoError(t, err)
 	tests := []struct {
@@ -432,13 +432,13 @@ func TestNewVocabularyFxOptionsStartsThePlugins(t *testing.T) {
 			cfg.Plugins = map[string]config.Plugin{"deployer": {File: self, Settings: tt.settings}}
 			cfg.PluginEnvironment = tt.environment
 			cfg.Types = map[string]config.Type{"environment": {Type: config.TypeString}}
-			var uc UseCase[VocabularyRequest, *VocabularyResult]
-			app := fxtest.New(t, baseGraph(cfg, fx.Supply(build)), NewVocabularyFxOptions(), fx.Populate(&uc))
+			var uc UseCase[GetVocabularyRequest, *GetVocabularyResult]
+			app := fxtest.New(t, baseGraph(cfg, fx.Supply(build)), NewGetVocabularyFxOptions(), fx.Populate(&uc))
 			app.RequireStart()
 			t.Cleanup(app.RequireStop)
 
 			// Act
-			got, err := uc.Execute(t.Context(), VocabularyRequest{})
+			got, err := uc.Execute(t.Context(), GetVocabularyRequest{})
 
 			// Assert
 			require.NoError(t, err)
@@ -453,7 +453,7 @@ func TestNewVocabularyFxOptionsStartsThePlugins(t *testing.T) {
 	}
 }
 
-func TestNewVocabularyFxOptionsBuildsNoExporter(t *testing.T) {
+func TestNewGetVocabularyFxOptionsBuildsNoExporter(t *testing.T) {
 	tests := []struct {
 		name     string
 		exporter string
@@ -467,14 +467,14 @@ func TestNewVocabularyFxOptionsBuildsNoExporter(t *testing.T) {
 			t.Setenv("OTEL_TRACES_EXPORTER", tt.exporter)
 			var graph struct {
 				fx.In
-				UseCase  UseCase[VocabularyRequest, *VocabularyResult]
+				UseCase  UseCase[GetVocabularyRequest, *GetVocabularyResult]
 				Provider trace.TracerProvider
 			}
 			app := fx.New(
 				fx.Supply(build, config.Configuration{Log: config.Log{Level: "error"}}, new(config.SecretMask), &http.Client{}),
 				pools(),
 				telemetry.NewFxOptions(),
-				NewVocabularyFxOptions(),
+				NewGetVocabularyFxOptions(),
 				fx.Populate(&graph),
 			)
 
@@ -570,7 +570,7 @@ func TestNewServerFxOptions(t *testing.T) {
 				Trace         UseCase[ReadScenarioTraceRequest, *ReadScenarioTraceResult]
 				Subscribe     UseCase[SubscribeEventsRequest, *SubscribeEventsResult]
 				Validate      UseCase[ValidateRequest, *ValidateResult]
-				Vocabulary    UseCase[VocabularyRequest, *VocabularyResult]
+				Vocabulary    UseCase[GetVocabularyRequest, *GetVocabularyResult]
 				Executions    service.ExecutionService
 				Encode        service.EventEncoder
 			}
@@ -675,7 +675,7 @@ func TestNewServerFxOptionsNoSecretReachesTheAPI(t *testing.T) {
 			stream.Write(ev.Data)
 			if ev.Type == eventTypeExecutionStateChange {
 				var env struct {
-					Event executionPayload `json:"event"`
+					Event executionStateChangeEvent `json:"event"`
 				}
 				require.NoError(t, json.Unmarshal(ev.Data, &env))
 				final = env.Event.Execution

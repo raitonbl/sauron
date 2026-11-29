@@ -14,10 +14,6 @@ import (
 
 const keepAliveInterval = 15 * time.Second
 
-type subscribeQuery struct {
-	ExecutionID string `form:"executionId"`
-}
-
 type eventController struct {
 	subscribe usecase.UseCase[usecase.SubscribeEventsRequest, *usecase.SubscribeEventsResult]
 }
@@ -26,9 +22,9 @@ func newEventController(subscribe usecase.UseCase[usecase.SubscribeEventsRequest
 	return &eventController{subscribe: subscribe}
 }
 
-// register subscribes before it writes anything, so that a refusal is still a JSON error.
-func (ctl *eventController) register(g *gin.RouterGroup, v *validator.Validate) {
-	g.GET("/event", handle(ctl.subscribe, bindQuery(v, func(c *gin.Context, q subscribeQuery) usecase.SubscribeEventsRequest {
+// Bind subscribes before it writes anything, so that a refusal is still a JSON error.
+func (ctl *eventController) Bind(g *gin.RouterGroup, v *validator.Validate) {
+	g.GET("/event", handle(ctl.subscribe, bindQuery(v, func(c *gin.Context, q subscribeEventsRequest) usecase.SubscribeEventsRequest {
 		return usecase.SubscribeEventsRequest{LastEventID: c.GetHeader("Last-Event-ID"), ExecutionID: q.ExecutionID}
 	}), streamEvents))
 }

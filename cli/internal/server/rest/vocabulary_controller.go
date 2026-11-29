@@ -12,17 +12,17 @@ import (
 )
 
 type vocabularyController struct {
-	get usecase.UseCase[usecase.VocabularyRequest, *usecase.VocabularyResult]
+	get usecase.UseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult]
 }
 
-func newVocabularyController(get usecase.UseCase[usecase.VocabularyRequest, *usecase.VocabularyResult]) *vocabularyController {
+func newVocabularyController(get usecase.UseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult]) *vocabularyController {
 	return &vocabularyController{get: get}
 }
 
-// register relays Encode's bytes, identical to export vocabulary's, so the JSON is not json/v2's.
+// Bind relays Encode's bytes, identical to export vocabulary's, so the JSON is not json/v2's.
 // They are buffered so that an encoding error is still a JSON 500.
-func (ctl *vocabularyController) register(g *gin.RouterGroup, _ *validator.Validate) {
-	g.GET("/vocabulary", handle(ctl.get, none[usecase.VocabularyRequest], func(c *gin.Context, v *usecase.Vocabulary) error {
+func (ctl *vocabularyController) Bind(g *gin.RouterGroup, _ *validator.Validate) {
+	g.GET("/vocabulary", handle(ctl.get, none[usecase.GetVocabularyRequest], func(c *gin.Context, v *usecase.Vocabulary) error {
 		format, contentType := usecase.VocabularyFormatJSON, "application/json"
 		if strings.Contains(c.GetHeader("Accept"), "application/yaml") {
 			format, contentType = usecase.VocabularyFormatYAML, "application/yaml"

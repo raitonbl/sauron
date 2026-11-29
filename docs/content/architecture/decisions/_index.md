@@ -518,7 +518,7 @@ A scenario is a Gherkin feature file. Given/When/Then reads as plain language, i
 
 {% <devlab.details summary="For engineers: the parser and the runner"> %}
 - The CLI parses a `.feature` file, recording each scenario's group and each step's keyword as written, `And` and `But` included, and runs a suite on the scenario runner.
-- The scenario runner may be imported only by the service contracts (the initializer port and its mock), `service/execution`, the integration root (step registration), `integration/runtime` and `integration/plugin`. A lint rule enforces it in `cli`.
+- The scenario runner may be imported only by the service contracts (the initializer port and its mock), `service/runner`, the integration root (step registration), `integration/runtime` and `integration/plugin`. A lint rule enforces it in `cli`.
 - The scenario runner receives only what it converts itself (strings and the block); typed values come from the binder.
 {% </devlab.details> %}
 

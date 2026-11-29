@@ -13,55 +13,6 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
 
-func TestPageQuery(t *testing.T) {
-	type listQuery struct {
-		pageQuery
-	}
-	tests := []struct {
-		name        string
-		query       string
-		wantRequest usecase.PageRequest
-		wantFields  []string
-	}{
-		{name: "no query is all", query: ""},
-		{name: "offset and limit", query: "offset=20&limit=10", wantRequest: usecase.PageRequest{Offset: 20, Limit: 10}},
-		{name: "offset=0", query: "offset=0"},
-		{name: "limit=0", query: "limit=0", wantFields: []string{"limit"}},
-		{name: "limit=00", query: "limit=00", wantFields: []string{"limit"}},
-		{name: "limit=-1", query: "limit=-1", wantFields: []string{"limit"}},
-		{name: "offset=-1", query: "offset=-1", wantFields: []string{"offset"}},
-		{name: "limit=x", query: "limit=x", wantFields: []string{"limit"}},
-		{name: "offset=1.5", query: "offset=1.5", wantFields: []string{"offset"}},
-		{name: "a 19-digit value", query: "limit=" + strings.Repeat("9", 19), wantFields: []string{"limit"}},
-		{name: "both fields bad", query: "offset=-1&limit=0", wantFields: []string{"offset", "limit"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/?"+tt.query, nil)
-			var got listQuery
-
-			// Act
-			err := queryBinding{newValidator()}.Bind(req, &got)
-
-			// Assert
-			if tt.wantFields != nil {
-				e := requireUsecaseError(t, err)
-				assert.Equal(t, usecase.CodeInvalidRequest, e.Code)
-				fields := make([]string, 0, len(e.Detail))
-				for _, d := range e.Detail {
-					assert.Equal(t, usecase.CodeInvalidRequest, d.Code)
-					fields = append(fields, d.Field)
-				}
-				assert.Equal(t, tt.wantFields, fields)
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, tt.wantRequest, got.request())
-		})
-	}
-}
-
 func TestRespondList(t *testing.T) {
 	upper := func(_ *gin.Context, s string) any { return strings.ToUpper(s) }
 	same := func(_ *gin.Context, s string) any { return s }
