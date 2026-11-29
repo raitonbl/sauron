@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"bytes"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,9 +18,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
+	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 	usecasemock "github.com/raitonbl/sauron/cli/internal/usecase/mock"
+	"github.com/raitonbl/sauron/cli/pkg/fs/dir"
 )
 
 // TestNewRunCmd drives the command from its flags to its output, through the real
@@ -95,6 +97,7 @@ func TestNewRunCmdArguments(t *testing.T) {
 		wantFiles  []string
 		wantErr    error
 		wantMsg    string
+		wantAs     func(t *testing.T, err error)
 	}{
 		{
 			name:       "writes the report to the second argument, created, and names it last",
@@ -107,8 +110,12 @@ func TestNewRunCmdArguments(t *testing.T) {
 		{
 			name:    "a report directory that is not empty is refused before anything runs",
 			args:    []string{"--config", w.cfg, w.collection, full},
-			wantErr: fs.ErrExist,
+			wantErr: dir.ErrNotEmpty,
 			wantMsg: "not empty",
+			wantAs: func(t *testing.T, err error) {
+				var conflict *service.ConflictError
+				assert.ErrorAs(t, err, &conflict)
+			},
 		},
 		{name: "an empty report directory is refused before anything runs", args: []string{"--config", w.cfg, w.collection, ""}, wantErr: errNoReportDir, wantMsg: "<report-dir> is empty"},
 		{name: "needs a path and a report directory", wantMsg: "accepts 2 arg(s), received 0"},
@@ -130,6 +137,9 @@ func TestNewRunCmdArguments(t *testing.T) {
 				assert.ErrorIs(t, err, tt.wantErr)
 			}
 			assert.ErrorContains(t, err, tt.wantMsg)
+			if tt.wantAs != nil {
+				tt.wantAs(t, err)
+			}
 			for _, want := range tt.want {
 				assert.Contains(t, out, want)
 			}
@@ -448,18 +458,28 @@ func TestRunWith(t *testing.T) {
 	}
 }
 
-// expectRun expects a run of a request that carries the bus and the drain channel, and feeds
-// it the events.
+// expectRun expects a run of a request that carries one observer and the drain channel, and feeds
+// the observer the events.
 func expectRun(run *usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult], req usecase.RunRequest, drain <-chan struct{}, events func(publish func(service.Event))) *mock.Call {
-	carriesTheBus := mock.MatchedBy(func(r usecase.RunRequest) bool {
-		return r.Events != nil && r.Path == req.Path && r.ReportDir == req.ReportDir && r.Drain == drain
+	carriesTheObserver := mock.MatchedBy(func(r usecase.RunRequest) bool {
+		return len(r.Observers) == 1 && r.Path == req.Path && r.ReportDir == req.ReportDir && r.Drain == drain
 	})
-	return run.On("Execute", mock.Anything, carriesTheBus).Run(func(args mock.Arguments) {
+	return run.On("Execute", mock.Anything, carriesTheObserver).Run(func(args mock.Arguments) {
 		if events != nil {
-			bus := args.Get(1).(usecase.RunRequest).Events
-			events(func(e service.Event) { bus.Publish(e) })
+			feed(args.Get(1).(usecase.RunRequest).Observers, events)
 		}
 	})
+}
+
+// feed hands events to the request's observers as the scheduler does: a bus, closed and waited for.
+func feed(observers []service.Observer, events func(publish func(service.Event))) {
+	bus := event.New[service.Event]()
+	for _, o := range observers {
+		bus.Attach(o)
+	}
+	events(func(e service.Event) { bus.Publish(e) })
+	bus.Close()
+	bus.Wait()
 }
 
 func assertErr(t *testing.T, err, wantErr error, wantMsg string) {
@@ -484,12 +504,13 @@ func TestRunWithHeartbeatEndsWithTheRun(t *testing.T) {
 		validate.On("Execute", mock.Anything, mock.Anything).Return(&usecase.ValidateResult{State: usecase.ValidationOK}, nil)
 		run := &usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult]{}
 		run.On("Execute", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
-			bus := args.Get(1).(usecase.RunRequest).Events
-			bus.Publish(printerRunStarted(a))
-			bus.Publish(evStarted(a, 0))
-			time.Sleep(90 * time.Second)
-			bus.Publish(printerFinished(a, service.OutcomePassed, 90*time.Second))
-			bus.Publish(service.RunFinishedEvent{})
+			feed(args.Get(1).(usecase.RunRequest).Observers, func(publish func(service.Event)) {
+				publish(printerRunStarted(a))
+				publish(evStarted(a, 0))
+				time.Sleep(90 * time.Second)
+				publish(printerFinished(a, service.OutcomePassed, 90*time.Second))
+				publish(service.RunFinishedEvent{})
+			})
 		}).Return(resultOf([]service.PlannedScenario{a}, service.ScenarioResult{Scenario: a.Scenario, Outcome: service.OutcomePassed}), nil)
 		deps := runDeps{Validate: validate, Run: run, Mask: config.NewSecretMask(config.Configuration{})}
 		var out, errOut lockedBuffer
@@ -502,4 +523,32 @@ func TestRunWithHeartbeatEndsWithTheRun(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, heartbeat.FindAllString(errOut.String(), -1), 1, errOut.String())
 	})
+}
+
+func TestGraphRunner(t *testing.T) {
+	plan := service.ExecutionPlan{Path: "books/smoke", ReportDir: "out"}
+	result := &service.ExecutionResult{}
+	tests := []struct {
+		name   string
+		result *service.ExecutionResult
+		err    error
+	}{
+		{name: "hands the plan to the graph's runner", result: result},
+		{name: "returns the runner's error unwrapped", err: errBoom},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			r := &servicemock.MockBasedRunner{}
+			r.On("Run", mock.Anything, plan).Return(tt.result, tt.err).Once()
+
+			// Act
+			got, err := graphRunner(r)(t.Context(), config.Configuration{Concurrency: 7}, plan)
+
+			// Assert
+			r.AssertExpectations(t)
+			assert.Same(t, tt.result, got)
+			assert.Equal(t, tt.err, err)
+		})
+	}
 }

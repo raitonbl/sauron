@@ -36,7 +36,7 @@ func TestNewRunFxOptions(t *testing.T) {
 	var uc UseCase[RunRequest, *RunResult]
 
 	// Act
-	fxtest.New(t, baseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), NewRunFxOptions(), runServices(), fx.Populate(&uc))
+	fxtest.New(t, baseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), NewRunFxOptions(), runGraph(), fx.Populate(&uc))
 
 	// Assert
 	assert.NotNil(t, uc)
@@ -112,7 +112,7 @@ func TestNewRunFxOptionsConfiguresThePlugins(t *testing.T) {
 				uc   UseCase[RunRequest, *RunResult]
 				mask *config.SecretMask
 			)
-			app := fxtest.New(t, baseGraph(cfg, fx.Supply(build)), NewRunFxOptions(), runServices(), fx.Populate(&uc, &mask))
+			app := fxtest.New(t, baseGraph(cfg, fx.Supply(build)), NewRunFxOptions(), runGraph(), fx.Populate(&uc, &mask))
 
 			// Act
 			err := app.Start(t.Context())
@@ -173,10 +173,10 @@ func TestNewRunFxOptionsGroupErrorMessage(t *testing.T) {
 			}
 			collection := filepath.Join(writeFiles(t, files), "smoke")
 			var uc UseCase[RunRequest, *RunResult]
-			fxtest.New(t, baseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), NewRunFxOptions(), runServices(), fx.Populate(&uc))
+			fxtest.New(t, baseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), NewRunFxOptions(), runGraph(), fx.Populate(&uc))
 
 			// Act
-			got, err := uc.Execute(t.Context(), RunRequest{Path: collection})
+			got, err := uc.Execute(t.Context(), RunRequest{Path: collection, ReportDir: filepath.Join(t.TempDir(), "report")})
 
 			// Assert
 			assert.Nil(t, got)

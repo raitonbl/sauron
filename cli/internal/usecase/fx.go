@@ -23,6 +23,8 @@ func NewRunnerFxOptions() fx.Option {
 	)
 }
 
+// NewRunFxOptions is what run's use case runs on. The graph must also hold a service.ExecutionService, which
+// the command adds as the scheduler and a service.RunnerFactory.
 func NewRunFxOptions() fx.Option {
 	return fx.Options(
 		NewRunnerFxOptions(),

@@ -4,35 +4,70 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/raitonbl/sauron/cli/internal/event"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 type RunRequest struct {
 	Path      string
 	ReportDir string
-	// Events is the bus the run publishes on; nil: the runner makes one.
-	Events *event.Bus[service.Event]
-	// Drain may be nil.
-	Drain <-chan struct{}
+	// Drain may be nil: the run never drains.
+	Drain     <-chan struct{}
+	Observers []service.Observer
 }
 
 type RunResult = service.ExecutionResult
 
 type runUseCase struct {
-	executions service.Runner
+	executions service.ExecutionService
+	cfg        config.Configuration
 }
 
-func NewRunUseCase(executions service.Runner) UseCase[RunRequest, *RunResult] {
-	return &runUseCase{executions: executions}
+func NewRunUseCase(executions service.ExecutionService, cfg config.Configuration) UseCase[RunRequest, *RunResult] {
+	return &runUseCase{executions: executions, cfg: cfg}
 }
 
-// Execute returns what ran together with the run's error.
+// Execute returns what ran together with the run's error. It returns only once the execution has ended, even
+// when ctx ends first: ctx cancels the execution, it does not abandon it.
 func (u *runUseCase) Execute(ctx context.Context, req RunRequest) (*RunResult, error) {
-	plan := service.ExecutionPlan{Path: req.Path, ReportDir: req.ReportDir, Events: req.Events, Drain: req.Drain}
-	result, err := u.executions.Run(ctx, plan)
+	snapshot, err := u.executions.Schedule(ctx, service.ExecutionSpec{
+		Path:               req.Path,
+		ReportDirectory:    req.ReportDir,
+		Parameters:         u.cfg.Parameters,
+		MaximumConcurrency: u.cfg.Concurrency,
+		Observers:          req.Observers,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("run: %w", err)
+	}
+	done, watched := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(watched)
+		u.forward(ctx, snapshot.ID, req.Drain, done)
+	}()
+	result, err := u.executions.Wait(context.WithoutCancel(ctx), snapshot.ID)
+	close(done)
+	// No Drain or Cancel may follow Execute.
+	<-watched
 	if err != nil {
 		return result, fmt.Errorf("run: %w", err)
 	}
 	return result, nil
+}
+
+// forward hands the drain and the command's cancel to execution id until done closes.
+func (u *runUseCase) forward(ctx context.Context, id string, drain, done <-chan struct{}) {
+	for {
+		// Drain and Cancel fail only for a finished or forgotten execution, and Wait reports the run.
+		select {
+		case <-drain:
+			_ = u.executions.Drain(id)
+			drain = nil
+		case <-ctx.Done():
+			_, _ = u.executions.Cancel(id)
+			return
+		case <-done:
+			return
+		}
+	}
 }

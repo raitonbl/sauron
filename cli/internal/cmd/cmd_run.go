@@ -13,10 +13,10 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/cmd/components"
-	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/service/discovery"
 	"github.com/raitonbl/sauron/cli/internal/service/execution"
+	"github.com/raitonbl/sauron/cli/internal/service/scheduler"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
 
@@ -72,10 +72,25 @@ type runDeps struct {
 // run's drain drains the run only while its use case runs: before, while the application
 // starts, validates and configures the plugins, and after, while it stops, it cancels the command.
 func run(ctx context.Context, out, errOut io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.RunRequest, refresh time.Duration, d *drain, opts ...fx.Option) error {
-	opts = append(opts, usecase.NewRunFxOptions(), fx.Provide(usecase.NewValidateUseCase), discovery.NewFxOptions(), execution.NewFxOptions())
+	opts = append(opts,
+		usecase.NewRunFxOptions(),
+		fx.Provide(usecase.NewValidateUseCase),
+		scheduler.NewFxOptions(),
+		fx.Provide(graphRunner),
+		discovery.NewFxOptions(),
+		execution.NewFxOptions(),
+	)
 	return app.Execute(ctx, build, cfg, func(ctx context.Context, deps runDeps) error {
 		return runWith(ctx, out, errOut, deps, req, refresh, d)
 	}, opts...)
+}
+
+// graphRunner is run's RunnerFactory: the graph's own runner, so the plugins launch once; the
+// scheduler's configuration is the graph's, so cfg is ignored.
+func graphRunner(r service.Runner) service.RunnerFactory {
+	return func(ctx context.Context, _ config.Configuration, plan service.ExecutionPlan) (*service.ExecutionResult, error) {
+		return r.Run(ctx, plan)
+	}
 }
 
 // runWith refuses an invalid collection before anything starts; the lines go to errOut and the
@@ -90,9 +105,7 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req useca
 	}
 	printer := newRunPrinter(errOut, refresh, deps.Mask)
 	defer printer.Close()
-	bus := event.New[service.Event]()
-	bus.Attach(printer.Consume)
-	req.Events = bus
+	req.Observers = []service.Observer{printer.Consume}
 	var result *usecase.RunResult
 	err = d.whileRunning(false, func(stop <-chan struct{}) error {
 		req.Drain = stop
@@ -100,9 +113,6 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req useca
 		result, runErr = deps.Run.Execute(ctx, req)
 		return runErr
 	})
-	// The runner closes the bus it published on; a run refused before that leaves it to its maker.
-	bus.Close()
-	bus.Wait()
 	closing := printer.Closing()
 	if closing == "" {
 		return err

@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"os"
@@ -65,6 +66,15 @@ func writeFiles(t *testing.T, files map[string]string) string {
 // runServices and validateServices are the service layer the commands wire beside each use case.
 func runServices() fx.Option {
 	return fx.Options(discovery.NewFxOptions(), executionservice.NewFxOptions())
+}
+
+// runGraph is what run's command wires beside its use case: the services, and the scheduler over the graph's own runner.
+func runGraph() fx.Option {
+	return fx.Options(runServices(), scheduler.NewFxOptions(), fx.Provide(func(r service.Runner) service.RunnerFactory {
+		return func(ctx context.Context, _ config.Configuration, p service.ExecutionPlan) (*service.ExecutionResult, error) {
+			return r.Run(ctx, p)
+		}
+	}))
 }
 
 func validateServices() fx.Option {
