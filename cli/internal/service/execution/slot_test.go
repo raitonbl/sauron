@@ -185,8 +185,8 @@ func TestWithSlotDecorator(t *testing.T) {
 	t.Run("a free slot is held from before the start until the cleanup ends", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			// Arrange
-			monitor, events := recordEvents()
-			s := suiteOn(t, monitor.Notify, newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n"))
+			publish, events := recordEvents()
+			s := suiteOn(t, publish, newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n"))
 			s.Slots = pond.NewPool(1)
 			var duringStep, duringCleanup int64
 			hooks := &servicemock.MockBasedScenarioInitializer{}
@@ -216,8 +216,8 @@ func TestWithSlotDecorator(t *testing.T) {
 	t.Run("one slot for two scenarios: the second starts after the first finished", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			// Arrange
-			monitor, events := recordEvents()
-			s := suiteOn(t, monitor.Notify, newFeature(t, "a.feature", two))
+			publish, events := recordEvents()
+			s := suiteOn(t, publish, newFeature(t, "a.feature", two))
 			s.Concurrency, s.Slots = 2, pond.NewPool(1)
 			unblock := make(chan struct{})
 			initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
@@ -245,8 +245,8 @@ func TestWithSlotDecorator(t *testing.T) {
 	t.Run("drained while waiting: skipped without a start, a step or a binding", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			// Arrange
-			monitor, events := recordEvents()
-			s := suiteOn(t, monitor.Notify, newFeature(t, "a.feature", two))
+			publish, events := recordEvents()
+			s := suiteOn(t, publish, newFeature(t, "a.feature", two))
 			admission, drain := context.WithCancelCause(t.Context())
 			s.Concurrency, s.Slots, s.Admission = 2, pond.NewPool(1), admission
 			var bound atomic.Int32

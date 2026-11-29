@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/fx"
 
+	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	discoveryservice "github.com/raitonbl/sauron/cli/internal/service/discovery"
 )
@@ -93,23 +94,51 @@ func requireLockable(t *testing.T) {
 	require.NoError(t, os.Chmod(locked, 0o700))
 }
 
-// recordEvents is a monitor that keeps every event it is notified of, from any goroutine,
-// and a function giving the events kept so far.
-func recordEvents() (service.Monitor, func() []service.Event) {
+// recordEvents is a publish that keeps every event it is given, from any goroutine, and a
+// function giving the events kept so far.
+func recordEvents() (publish func(service.Event), events func() []service.Event) {
 	var (
-		mu     sync.Mutex
-		events []service.Event
+		mu   sync.Mutex
+		kept []service.Event
 	)
-	monitor := service.MonitorFunc(func(e service.Event) {
+	publish = func(e service.Event) {
 		mu.Lock()
 		defer mu.Unlock()
-		events = append(events, e)
-	})
-	return monitor, func() []service.Event {
-		mu.Lock()
-		defer mu.Unlock()
-		return slices.Clone(events)
+		kept = append(kept, e)
 	}
+	return publish, func() []service.Event {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(kept)
+	}
+}
+
+// recordingBus is a bus with a subscriber that keeps every event, and a function giving the
+// events kept so far: every one of them once the bus has been closed and waited for.
+func recordingBus() (*event.Bus[service.Event], func() []service.Event) {
+	record, events := recordEvents()
+	bus := event.New[service.Event]()
+	attachTo(bus, record)
+	return bus, events
+}
+
+// attachTo attaches to bus a subscriber that gives each event to consume.
+func attachTo(bus *event.Bus[service.Event], consume func(service.Event)) {
+	bus.Attach(func(events <-chan event.Envelope[service.Event]) {
+		for env := range events {
+			consume(env.Event)
+		}
+	})
+}
+
+// envelopesOf is a closed stream of events.
+func envelopesOf(events ...service.Event) <-chan event.Envelope[service.Event] {
+	stream := make(chan event.Envelope[service.Event], len(events))
+	for _, e := range events {
+		stream <- event.Envelope[service.Event]{Event: e}
+	}
+	close(stream)
+	return stream
 }
 
 // resultsOf keeps the results of events' ScenarioFinishedEvent, in the order written.

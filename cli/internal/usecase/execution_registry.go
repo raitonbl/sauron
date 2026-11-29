@@ -110,11 +110,17 @@ func (r *executionRegistry) create(ctx context.Context, req CreateExecutionReque
 	cfg := r.cfg
 	cfg.Parameters = maps.Clone(req.Parameters)
 	cfg.Concurrency = req.MaximumConcurrency
-	run := RunRequest{ID: id, Name: req.Name, Path: req.Path, ReportDir: req.ReportDirectory, Monitor: e}
+	bus := event.New[service.Event]()
+	bus.Attach(e.consume)
+	run := RunRequest{ID: id, Name: req.Name, Path: req.Path, ReportDir: req.ReportDirectory, Events: bus}
 	// The registry's own goroutine, not a pool task: it lasts as long as the execution and never waits for a worker.
 	go func() {
 		defer cancel()
-		e.finish(r.launcher(runCtx, cfg, run))
+		result, err := r.launcher(runCtx, cfg, run)
+		// A run refused before it published leaves its bus open; the state is final only once every event is folded.
+		bus.Close()
+		bus.Wait()
+		e.finish(result, err)
 	}()
 	return &view, nil
 }
@@ -291,7 +297,7 @@ func reportDirectoryProblem(dir string) (FieldError, bool) {
 	return FieldError{Field: "reportDirectory", Code: CodeInvalidRequest, Reason: err.Error()}, true
 }
 
-// execution is its run's service.Monitor. Lock order: execution, then the bus's turn.
+// execution is a subscriber of its run's bus: it folds the run's events. Lock order: execution, then the server bus's turn (e.events); the run's bus holds its own turn while consume takes mu.
 type execution struct {
 	mu   sync.RWMutex
 	view Execution
@@ -309,8 +315,14 @@ type execution struct {
 	now  func() time.Time
 }
 
-// Notify never blocks on a reader: the bus drops a subscription that does not keep up.
-func (e *execution) Notify(ev service.Event) {
+func (e *execution) consume(events <-chan event.Envelope[service.Event]) {
+	for env := range events {
+		e.notify(env.Event)
+	}
+}
+
+// notify never blocks on a reader: the bus drops a subscription that does not keep up.
+func (e *execution) notify(ev service.Event) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	ev = cleanErrors(e.mask, ev)

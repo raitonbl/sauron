@@ -25,7 +25,7 @@ func executionRouteCases(t *testing.T) []routeCase {
 		{
 			name: "execution list", method: http.MethodGet, target: BasePath + "/execution?state=RUNNING&offset=1&limit=1",
 			arrange: func(m *fixtureMocks) {
-				m.ListExecutions.On("Execute", mock.Anything, usecase.ListExecutionsRequest{State: "RUNNING", PageRequest: usecase.PageRequest{Offset: 1, Limit: 1}}).
+				m.ListExecutions.On("Execute", mock.Anything, usecase.ListExecutionsRequest{State: "RUNNING", Offset: 1, Limit: 1}).
 					Return(&usecase.Page[usecase.Execution]{Items: executions, Total: len(executions), EventID: eventID}, nil).Once()
 			},
 			wantStatus: http.StatusOK, wantHeader: map[string]string{"X-Event-Id": eventID}, assertBody: goldenBody("execution-list.json"),

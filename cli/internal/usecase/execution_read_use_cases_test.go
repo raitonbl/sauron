@@ -17,14 +17,16 @@ import (
 // idleName is the execution replayingLauncher starts without replaying anything.
 const idleName = "Idle"
 
-// replayingLauncher folds events into the execution, then records the launch and runs until cancelled.
+// replayingLauncher publishes events and waits for them to be folded, as the runner does, then records the launch and runs until cancelled.
 func replayingLauncher(l *launches, events ...service.Event) ExecutionLauncher {
 	return func(ctx context.Context, cfg config.Configuration, req RunRequest) (*RunResult, error) {
 		if req.Name != idleName {
 			for _, ev := range events {
-				req.Monitor.Notify(ev)
+				req.Events.Publish(ev)
 			}
 		}
+		req.Events.Close()
+		req.Events.Wait()
 		l.record(cfg, req)
 		<-ctx.Done()
 		return nil, ctx.Err()

@@ -12,13 +12,14 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// Writer is the monitor that writes the run's report as its events arrive: it
+// Writer is the subscriber that writes the run's report as its events arrive: it
 // applies each event to its service.RunState and rewrites whole the files the RunChange names,
 // the run's overview.yaml, and each changed scenario's scenario.yaml and bdd.txt. A file that
-// cannot be written fails the run, never a scenario: the first error is kept for Close, and
+// cannot be written fails the run, never a scenario: the first error is kept for Err, and
 // the writing goes on.
 type Writer struct {
 	dirs     Directories
@@ -29,7 +30,7 @@ type Writer struct {
 
 // NewWriter makes dir, with its parents, or takes it when it is empty: a run
 // never mixes its report with another's.
-func NewWriter(dir string, planned []service.PlannedScenario, reported []service.ReportedPlugin, build config.BuildInfo, cfg config.Configuration) (*Writer, error) {
+func NewWriter(dir string, planned []service.PlannedScenario, plugins []service.Plugin, build config.BuildInfo, cfg config.Configuration) (*Writer, error) {
 	entries, err := os.ReadDir(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -41,9 +42,9 @@ func NewWriter(dir string, planned []service.PlannedScenario, reported []service
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("execution: report: %w", err)
 	}
-	plugins := make([]reportPlugin, 0, len(reported))
-	for _, p := range reported {
-		plugins = append(plugins, reportPlugin{Alias: p.Alias, Name: p.Name, Version: p.Version, File: p.File})
+	reported := make([]reportPlugin, 0, len(plugins))
+	for _, p := range plugins {
+		reported = append(reported, reportPlugin{Alias: p.Alias, Name: p.Name, Version: p.Version, File: p.File})
 	}
 	return &Writer{
 		dirs: NewDirectories(dir, planned),
@@ -51,15 +52,27 @@ func NewWriter(dir string, planned []service.PlannedScenario, reported []service
 			Parameters:         cfg.Parameters,
 			MaximumConcurrency: cfg.Concurrency,
 			Sauron:             reportBuild{Version: build.Version, Hash: build.Hash},
-			Plugins:            plugins,
+			Plugins:            reported,
 			Configuration:      cfg.Public(),
 		},
 	}, nil
 }
 
-// Notify gives RunFinishedEvent the first error of a write, so overview.yaml fails the run as Close
+// Consume applies every event until events closes. Run it on a goroutine of its own (Bus.Attach).
+func (w *Writer) Consume(events <-chan event.Envelope[service.Event]) {
+	for env := range events {
+		w.apply(env.Event)
+	}
+}
+
+// Err is the first error of a write. Read it once Consume returned.
+func (w *Writer) Err() error {
+	return w.err
+}
+
+// apply gives RunFinishedEvent the first error of a write, so overview.yaml fails the run as Err
 // does. Every scenario's files are written from the run's start on.
-func (w *Writer) Notify(e service.Event) {
+func (w *Writer) apply(e service.Event) {
 	if finished, ok := e.(service.RunFinishedEvent); ok && w.err != nil {
 		finished.Err = errors.Join(finished.Err, w.err)
 		e = finished
@@ -82,11 +95,6 @@ func (w *Writer) keep(err error) {
 	if err != nil && w.err == nil {
 		w.err = fmt.Errorf("execution: report: %w", err)
 	}
-}
-
-// Close gives the first error of a write.
-func (w *Writer) Close() error {
-	return w.err
 }
 
 func writeYAML(path string, v any) error {

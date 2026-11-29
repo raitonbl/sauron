@@ -336,13 +336,13 @@ func TestRunWith(t *testing.T) {
 		{Path: "books/smoke/a.feature", Problem: []usecase.ValidateProblem{{Type: "UNDEFINED-STEP", Line: 4, Reason: "no sentence matches"}}},
 	}}
 	// finish runs one scenario of 48s to outcome o.
-	finish := func(o service.Outcome) func(service.Monitor) {
-		return func(m service.Monitor) {
-			m.Notify(printerRunStarted(a))
-			m.Notify(evStarted(a, 0))
+	finish := func(o service.Outcome) func(func(service.Event)) {
+		return func(publish func(service.Event)) {
+			publish(printerRunStarted(a))
+			publish(evStarted(a, 0))
 			time.Sleep(48 * time.Second)
-			m.Notify(printerFinished(a, o, 48*time.Second))
-			m.Notify(service.RunFinishedEvent{At: epochPlus(48 * time.Second)})
+			publish(printerFinished(a, o, 48*time.Second))
+			publish(service.RunFinishedEvent{At: epochPlus(48 * time.Second)})
 		}
 	}
 	const startLine = "sauron: RUNNING  1 scenario in 1 feature\n"
@@ -353,7 +353,7 @@ func TestRunWith(t *testing.T) {
 		wantDrain   <-chan struct{}
 		validation  *usecase.ValidateResult
 		validateErr error
-		events      func(service.Monitor)
+		events      func(publish func(service.Event))
 		result      *usecase.RunResult
 		runErr      error
 		noRun       bool
@@ -448,15 +448,16 @@ func TestRunWith(t *testing.T) {
 	}
 }
 
-// expectRun expects a run of a request that carries the printer and the drain channel, and feeds
+// expectRun expects a run of a request that carries the bus and the drain channel, and feeds
 // it the events.
-func expectRun(run *usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult], req usecase.RunRequest, drain <-chan struct{}, events func(service.Monitor)) *mock.Call {
-	carriesThePrinter := mock.MatchedBy(func(r usecase.RunRequest) bool {
-		return r.Monitor != nil && r.Path == req.Path && r.ReportDir == req.ReportDir && r.Drain == drain
+func expectRun(run *usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult], req usecase.RunRequest, drain <-chan struct{}, events func(publish func(service.Event))) *mock.Call {
+	carriesTheBus := mock.MatchedBy(func(r usecase.RunRequest) bool {
+		return r.Events != nil && r.Path == req.Path && r.ReportDir == req.ReportDir && r.Drain == drain
 	})
-	return run.On("Execute", mock.Anything, carriesThePrinter).Run(func(args mock.Arguments) {
+	return run.On("Execute", mock.Anything, carriesTheBus).Run(func(args mock.Arguments) {
 		if events != nil {
-			events(args.Get(1).(usecase.RunRequest).Monitor)
+			bus := args.Get(1).(usecase.RunRequest).Events
+			events(func(e service.Event) { bus.Publish(e) })
 		}
 	})
 }
@@ -483,12 +484,12 @@ func TestRunWithHeartbeatEndsWithTheRun(t *testing.T) {
 		validate.On("Execute", mock.Anything, mock.Anything).Return(&usecase.ValidateResult{State: usecase.ValidationOK}, nil)
 		run := &usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult]{}
 		run.On("Execute", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
-			m := args.Get(1).(usecase.RunRequest).Monitor
-			m.Notify(printerRunStarted(a))
-			m.Notify(evStarted(a, 0))
+			bus := args.Get(1).(usecase.RunRequest).Events
+			bus.Publish(printerRunStarted(a))
+			bus.Publish(evStarted(a, 0))
 			time.Sleep(90 * time.Second)
-			m.Notify(printerFinished(a, service.OutcomePassed, 90*time.Second))
-			m.Notify(service.RunFinishedEvent{})
+			bus.Publish(printerFinished(a, service.OutcomePassed, 90*time.Second))
+			bus.Publish(service.RunFinishedEvent{})
 		}).Return(resultOf([]service.PlannedScenario{a}, service.ScenarioResult{Scenario: a.Scenario, Outcome: service.OutcomePassed}), nil)
 		deps := runDeps{Validate: validate, Run: run, Mask: config.NewSecretMask(config.Configuration{})}
 		var out, errOut lockedBuffer

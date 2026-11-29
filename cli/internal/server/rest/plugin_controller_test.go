@@ -19,7 +19,7 @@ func pluginRouteCases(t *testing.T) []routeCase {
 		{
 			name: "plugin", method: http.MethodGet, target: BasePath + "/plugin?offset=1&limit=1",
 			arrange: func(m *fixtureMocks) {
-				m.ListPlugins.On("Execute", mock.Anything, usecase.ListPluginsRequest{PageRequest: usecase.PageRequest{Offset: 1, Limit: 1}}).
+				m.ListPlugins.On("Execute", mock.Anything, usecase.ListPluginsRequest{Offset: 1, Limit: 1}).
 					Return(&usecase.Page[usecase.Plugin]{Items: plugins, Total: len(plugins)}, nil).Once()
 			},
 			wantStatus: http.StatusOK, assertBody: goldenBody("plugin.json"),

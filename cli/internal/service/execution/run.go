@@ -12,6 +12,7 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/service/execution/report"
 )
@@ -38,7 +39,9 @@ type run struct {
 	// dir holds a folder per feature file of each suite, which holds a folder per
 	// scenario: the files the scenarios share with their plugins.
 	dir string
-	// publish masks an event's error, then delivers it, one event at a time.
+	// bus is the plan's, or the run's own: the run closes it once it has published its end.
+	bus *event.Bus[service.Event]
+	// publish masks an event's error, then publishes it on bus.
 	publish          func(service.Event)
 	featureLifecycle *featureLifecycle
 	// timeout bounds each scenario; zero means no deadline.
@@ -68,7 +71,6 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, bu
 		id = ulid.Make().String()
 	}
 	results := newScenarioResultCollector(planned)
-	monitors := []service.Monitor{results, plan.Monitor}
 	var (
 		writer *report.Writer
 		files  *telemetryFiles
@@ -78,7 +80,6 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, bu
 		if writer, err = report.NewWriter(plan.ReportDir, planned, plan.Plugins, build, cfg); err != nil {
 			return nil, err
 		}
-		monitors = append(monitors, writer)
 		files = newTelemetryFiles(router, plan.ReportDir, planned)
 	}
 	dir, err := os.MkdirTemp("", "sauron-*")
@@ -86,7 +87,16 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, bu
 		return nil, fmt.Errorf("execution: run dir: %w", err)
 	}
 	slotsCtx, stopSlots := context.WithCancel(root.Context())
-	publish := newPublish(mask, decorateMonitor(broadcastMonitor(monitors...), withSerializedDeliveryDecorator))
+	// Nothing above may attach a subscriber: a run refused there leaves the bus as it found it.
+	bus := plan.Events
+	if bus == nil {
+		bus = event.New[service.Event]()
+	}
+	bus.Attach(results.consume)
+	if writer != nil {
+		bus.Attach(writer.Consume)
+	}
+	publish := newPublish(mask, bus)
 	return &run{
 		id:        id,
 		name:      plan.Name,
@@ -98,6 +108,7 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, bu
 		slots:     root.NewSubpool(size, pond.WithContext(slotsCtx)),
 		stopSlots: stopSlots,
 		dir:       dir,
+		bus:       bus,
 		publish:   publish,
 		timeout:   cfg.Execution.ScenarioTimeout,
 		results:   results,
@@ -109,7 +120,8 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, bu
 	}, nil
 }
 
-// start publishes the run's start and end, around its suites.
+// start publishes the run's start and end, around its suites, then closes the bus and waits
+// for its subscribers: the results and the report are whole once it returns.
 func (r *run) start(ctx context.Context) error {
 	r.lifecycle.started(service.RunStartedEvent{
 		RunID: r.id, Name: r.name, Path: r.path, At: time.Now(), Features: r.features, Scenarios: r.planned,
@@ -118,6 +130,8 @@ func (r *run) start(ctx context.Context) error {
 	err := r.runSuites(ctx, admission)
 	stopAdmitting()
 	r.lifecycle.finished(err)
+	r.bus.Close()
+	r.bus.Wait()
 	return err
 }
 
@@ -196,7 +210,7 @@ func (r *run) close() error {
 	r.stopSlots()
 	var errs []error
 	if r.report != nil {
-		errs = append(errs, r.report.Close())
+		errs = append(errs, r.report.Err())
 	}
 	if r.files != nil {
 		errs = append(errs, r.files.err())

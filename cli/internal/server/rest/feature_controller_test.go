@@ -16,7 +16,7 @@ func featureRouteCases(t *testing.T) []routeCase {
 		{
 			name: "feature list", method: http.MethodGet, target: executionPath + "/feature?offset=1&limit=1",
 			arrange: func(m *fixtureMocks) {
-				m.ListFeatures.On("Execute", mock.Anything, usecase.ListFeaturesRequest{ExecutionID: executionID, PageRequest: usecase.PageRequest{Offset: 1, Limit: 1}}).
+				m.ListFeatures.On("Execute", mock.Anything, usecase.ListFeaturesRequest{ExecutionID: executionID, Offset: 1, Limit: 1}).
 					Return(&usecase.Page[usecase.Feature]{Items: features, Total: len(features), EventID: eventID}, nil).Once()
 			},
 			wantStatus: http.StatusOK, wantHeader: map[string]string{"X-Event-Id": eventID}, assertBody: goldenBody("feature-list.json"),

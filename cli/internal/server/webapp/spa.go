@@ -31,7 +31,7 @@ func Handler() http.Handler {
 	if err != nil {
 		panic(err) // the embed directive guarantees the folder
 	}
-	return newSPA(static)
+	return newStaticHandler(static)
 }
 
 func cacheOf(name string) string {
@@ -41,7 +41,7 @@ func cacheOf(name string) string {
 	return cacheIndex
 }
 
-func newSPA(static fs.FS) http.Handler {
+func newStaticHandler(static fs.FS) http.Handler {
 	index, err := fs.ReadFile(static, indexName)
 	if err != nil {
 		index = placeholder

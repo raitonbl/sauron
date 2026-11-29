@@ -13,6 +13,8 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/cmd/components"
+	"github.com/raitonbl/sauron/cli/internal/event"
+	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/service/discovery"
 	"github.com/raitonbl/sauron/cli/internal/service/execution"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
@@ -88,7 +90,9 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req useca
 	}
 	printer := newRunPrinter(errOut, refresh, deps.Mask)
 	defer printer.Close()
-	req.Monitor = printer
+	bus := event.New[service.Event]()
+	bus.Attach(printer.Consume)
+	req.Events = bus
 	var result *usecase.RunResult
 	err = d.whileRunning(false, func(stop <-chan struct{}) error {
 		req.Drain = stop
@@ -96,6 +100,9 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req useca
 		result, runErr = deps.Run.Execute(ctx, req)
 		return runErr
 	})
+	// The runner closes the bus it published on; a run refused before that leaves it to its maker.
+	bus.Close()
+	bus.Wait()
 	closing := printer.Closing()
 	if closing == "" {
 		return err

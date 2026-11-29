@@ -22,7 +22,7 @@ func scenarioRouteCases(t *testing.T) []routeCase {
 		{
 			name: "scenario list", method: http.MethodGet, target: executionPath + "/scenario?featureId=" + featureID + "&state=FAILED&offset=1&limit=1",
 			arrange: func(m *fixtureMocks) {
-				m.ListScenarios.On("Execute", mock.Anything, usecase.ListScenariosRequest{ExecutionID: executionID, FeatureID: featureID, State: "FAILED", PageRequest: usecase.PageRequest{Offset: 1, Limit: 1}}).
+				m.ListScenarios.On("Execute", mock.Anything, usecase.ListScenariosRequest{ExecutionID: executionID, FeatureID: featureID, State: "FAILED", Offset: 1, Limit: 1}).
 					Return(&usecase.Page[usecase.Scenario]{Items: scenarios, Total: len(scenarios), EventID: eventID}, nil).Once()
 			},
 			wantStatus: http.StatusOK, wantHeader: map[string]string{"X-Event-Id": eventID}, assertBody: goldenBody("scenario-list.json"),
@@ -44,7 +44,7 @@ func scenarioRouteCases(t *testing.T) []routeCase {
 		{
 			name: "log", method: http.MethodGet, target: scenarioPath + "/log?offset=100&limit=50",
 			arrange: func(m *fixtureMocks) {
-				m.ReadScenarioLog.On("Execute", mock.Anything, usecase.ReadScenarioLogRequest{ExecutionID: executionID, ScenarioID: scenarioID, PageRequest: usecase.PageRequest{Offset: 100, Limit: 50}}).
+				m.ReadScenarioLog.On("Execute", mock.Anything, usecase.ReadScenarioLogRequest{ExecutionID: executionID, ScenarioID: scenarioID, Offset: 100, Limit: 50}).
 					Return(&usecase.Page[usecase.LogEntry]{Items: logEntries, Total: 112}, nil).Once()
 			},
 			wantStatus: http.StatusOK, wantHeader: map[string]string{"X-Event-Id": "", "X-Total-Count": "112"}, assertBody: goldenBody("log.json"),

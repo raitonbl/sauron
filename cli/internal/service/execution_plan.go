@@ -1,5 +1,7 @@
 package service
 
+import "github.com/raitonbl/sauron/cli/internal/event"
+
 type ExecutionPlan struct {
 	// ID is the run's id; empty, the run makes a ULID.
 	ID   string
@@ -8,19 +10,14 @@ type ExecutionPlan struct {
 	// ReportDir is where the run's report is written: absent, it is made; not empty, the run
 	// is refused. Empty writes no report.
 	ReportDir string
-	// Monitor may be nil.
-	Monitor Monitor
+	// Events is the bus the run publishes on; nil, the runner makes one. The runner closes the
+	// bus it published on.
+	Events *event.Bus[Event]
 	// Drain, once closed, admits no further scenario and lets the running ones finish. Nil
 	// never drains.
 	Drain <-chan struct{}
 	// Plugins are the launched plugins the report names, in alias order.
-	Plugins []ReportedPlugin
-}
-
-// ReportedPlugin is a launched plugin as the report names it; File is the configuration's
-// value as written.
-type ReportedPlugin struct {
-	Alias, Name, Version, File string
+	Plugins []Plugin
 }
 
 type PlannedFeature struct {

@@ -155,7 +155,7 @@ func assertNoSecret(t *testing.T, content string) {
 }
 
 // newReportService is the execution service on runner, with reportConfig's secrets.
-func newReportService(runner suiteRunner) service.ExecutionService {
+func newReportService(runner suiteRunner) service.Runner {
 	discovery, parser := realDiscovery()
 	return &executionService{parser: parser, discovery: discovery, runner: runner, cfg: reportConfig(), mask: config.NewSecretMask(reportConfig()), router: acceptingFiles(), root: pond.NewPool(testRoot)}
 }
@@ -213,9 +213,9 @@ func TestReportDirectoryWriterRefusesNonEmptyDir(t *testing.T) {
 			require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.FromSlash(tt.mkdir)), 0o755))
 			exec := &MockBasedSuiteRunner{}
 			tt.setup(exec)
-			monitor, events := recordEvents()
+			bus, events := recordingBus()
 			reportDir := filepath.Join(dir, filepath.FromSlash(tt.reportDir))
-			plan := service.ExecutionPlan{Path: filepath.Join(dir, "deploy.feature"), ReportDir: reportDir, Monitor: monitor}
+			plan := service.ExecutionPlan{Path: filepath.Join(dir, "deploy.feature"), ReportDir: reportDir, Events: bus}
 
 			// Act
 			res, err := newReportService(exec).Run(t.Context(), plan)
@@ -271,12 +271,19 @@ func TestReportDirectoryWriterFailureFailsTheRun(t *testing.T) {
 			reportDir := filepath.Join(dir, "out")
 			locked := filepath.Join(reportDir, tt.locked)
 			t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
-			// The suite runs once the report holds the run's start; from then on, nothing under locked can be written.
-			lockReport := func() { _ = os.Chmod(locked, 0o000) }
+			// The suite waits until the report's subscriber has written the run's start; from then on,
+			// nothing under locked can be written.
+			lockReport := func() {
+				assert.Eventually(t, func() bool {
+					started, _ := filepath.Glob(filepath.Join(reportDir, "*", "*", "bdd.txt"))
+					return len(started) > 0
+				}, 5*time.Second, time.Millisecond)
+				_ = os.Chmod(locked, 0o000)
+			}
 			exec := &MockBasedSuiteRunner{}
 			exec.On("Run", mock.Anything, mock.Anything).Run(finishAfter(lockReport, tt.result)).Return(nil).Once()
-			monitor, events := recordEvents()
-			plan := service.ExecutionPlan{Path: filepath.Join(dir, "deploy.feature"), ReportDir: reportDir, Monitor: monitor}
+			bus, events := recordingBus()
+			plan := service.ExecutionPlan{Path: filepath.Join(dir, "deploy.feature"), ReportDir: reportDir, Events: bus}
 
 			// Act
 			res, err := newReportService(exec).Run(t.Context(), plan)

@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -58,9 +59,7 @@ func TestNewEngine(t *testing.T) {
 			req := httptest.NewRequest(tt.method, tt.target, strings.NewReader("{}"))
 			req.Host = testHost
 			req.Header.Set("Cookie", tt.cookie)
-			for k, v := range tt.header {
-				req.Header[k] = v
-			}
+			maps.Copy(req.Header, tt.header)
 			rec := httptest.NewRecorder()
 
 			// Act

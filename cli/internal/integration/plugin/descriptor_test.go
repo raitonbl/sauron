@@ -11,6 +11,7 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/plugin-sdk/extension"
 )
 
@@ -24,25 +25,24 @@ func vaultExtension(metadata extension.Metadata) *MockBasedExtension {
 	return ext
 }
 
-// describedApp is a graph of plugins of vaultSchema, by alias, with the given settings and
-// environment; descriptors is populated from it.
-func describedApp(t *testing.T, settings map[string]map[string]any, environment map[string]string, descriptors *Descriptors, opts ...fx.Option) *fx.App {
+// describedApp is a graph of plugins of vaultSchema under home, by alias, with the given
+// settings and environment; plugins is populated from it.
+func describedApp(t *testing.T, home string, settings map[string]map[string]any, environment map[string]string, plugins *service.PluginService, opts ...fx.Option) *fx.App {
 	t.Helper()
-	home := t.TempDir()
-	plugins := map[string]config.Plugin{}
+	declared := map[string]config.Plugin{}
 	exts := map[string]*MockBasedExtension{}
 	for alias, s := range settings {
 		write(t, filepath.Join(home, "plugin", alias), 0o755)
-		plugins[alias] = config.Plugin{File: alias, Settings: s}
+		declared[alias] = config.Plugin{File: alias, Settings: s}
 		exts[alias] = vaultExtension(vaultMetadata)
 	}
-	cfg := config.Configuration{Home: home, EnvPrefix: "SAURON", Plugins: plugins, PluginEnvironment: environment}
+	cfg := config.Configuration{Home: home, EnvPrefix: "SAURON", Plugins: declared, PluginEnvironment: environment}
 	app := fx.New(
 		graph(cfg, opts...),
 		fx.Decorate(func(launcher) launcher {
 			return func(alias, _ string) (pluginExtension, error) { return exts[alias], nil }
 		}),
-		fx.Populate(descriptors),
+		fx.Populate(plugins),
 	)
 	require.NoError(t, app.Err())
 	return app
@@ -56,21 +56,21 @@ var (
 	vaultSecrets = map[string]string{"SAURON_PLUGIN_VAULT_AUTH_TOKEN": "s3cret-token", "SAURON_PLUGIN_VAULT_AUTH_PIN": "4242"}
 )
 
-func TestDescriptors(t *testing.T) {
+func TestRegistryList(t *testing.T) {
 	tests := []struct {
 		name        string
 		settings    map[string]map[string]any
 		environment map[string]string
 		opts        []fx.Option
-		want        []Descriptor
+		want        []service.Plugin
 	}{
 		{
 			name:        "metadata and settings by dotted path, sorted",
 			settings:    map[string]map[string]any{"vault": vaultSettings},
 			environment: vaultSecrets,
-			want: []Descriptor{{
-				Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1",
-				Settings: []Setting{
+			want: []service.Plugin{{
+				Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1", File: "vault",
+				Settings: []service.PluginSetting{
 					{Key: "auth.pin", Sensitive: true},
 					{Key: "auth.token", Sensitive: true},
 					{Key: "auth.url", Value: "https://vault.local"},
@@ -83,7 +83,7 @@ func TestDescriptors(t *testing.T) {
 		{
 			name:     "unset settings are not listed",
 			settings: map[string]map[string]any{"vault": nil},
-			want:     []Descriptor{{Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1"}},
+			want:     []service.Plugin{{Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1", File: "vault"}},
 		},
 		{
 			name: "a registered secret inside a non-sensitive value is masked",
@@ -92,9 +92,9 @@ func TestDescriptors(t *testing.T) {
 				"auth": map[string]any{"url": "https://vault.local"},
 			}},
 			environment: map[string]string{"SAURON_PLUGIN_VAULT_AUTH_TOKEN": "s3cret-token"},
-			want: []Descriptor{{
-				Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1",
-				Settings: []Setting{
+			want: []service.Plugin{{
+				Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1", File: "vault",
+				Settings: []service.PluginSetting{
 					{Key: "auth.token", Sensitive: true},
 					{Key: "auth.url", Value: "https://vault.local"},
 					{Key: "hosts", Value: []any{"***.local"}},
@@ -103,11 +103,16 @@ func TestDescriptors(t *testing.T) {
 			}},
 		},
 		{
+			name:     "file is the configuration's value as written",
+			settings: map[string]map[string]any{"vault": nil},
+			want:     []service.Plugin{{Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1", File: "vault"}},
+		},
+		{
 			name:     "two aliases, one binary",
 			settings: map[string]map[string]any{"b": {"retries": 2}, "a": {"retries": 1}},
-			want: []Descriptor{
-				{Alias: "a", Name: "vault", Description: "Reads secrets", Version: "0.3.1", Settings: []Setting{{Key: "retries", Value: float64(1)}}},
-				{Alias: "b", Name: "vault", Description: "Reads secrets", Version: "0.3.1", Settings: []Setting{{Key: "retries", Value: float64(2)}}},
+			want: []service.Plugin{
+				{Alias: "a", Name: "vault", Description: "Reads secrets", Version: "0.3.1", File: "a", Settings: []service.PluginSetting{{Key: "retries", Value: float64(1)}}},
+				{Alias: "b", Name: "vault", Description: "Reads secrets", Version: "0.3.1", File: "b", Settings: []service.PluginSetting{{Key: "retries", Value: float64(2)}}},
 			},
 		},
 		{
@@ -115,38 +120,42 @@ func TestDescriptors(t *testing.T) {
 			settings:    map[string]map[string]any{"vault": vaultSettings},
 			environment: vaultSecrets,
 			opts:        []fx.Option{WithoutSettings()},
-			want:        []Descriptor{{Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1"}},
+			want:        []service.Plugin{{Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1", File: "vault"}},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			var descriptors Descriptors
-			app := describedApp(t, tt.settings, tt.environment, &descriptors, tt.opts...)
+			home := t.TempDir()
+			var plugins service.PluginService
+			app := describedApp(t, home, tt.settings, tt.environment, &plugins, tt.opts...)
 			require.NoError(t, app.Start(t.Context()))
 
 			// Act
-			got := descriptors()
+			got := plugins.List()
 			stopErr := app.Stop(t.Context())
 
 			// Assert
 			require.NoError(t, stopErr)
 			assert.Equal(t, tt.want, got)
+			for _, p := range got {
+				assert.NotContains(t, p.File, home, p.Alias)
+			}
 		})
 	}
 }
 
-func TestDescriptorsBeforeStartAndAfterStop(t *testing.T) {
+func TestRegistryListBeforeStartAndAfterStop(t *testing.T) {
 	// Arrange
-	var descriptors Descriptors
-	app := describedApp(t, map[string]map[string]any{"vault": vaultSettings}, vaultSecrets, &descriptors)
+	var plugins service.PluginService
+	app := describedApp(t, t.TempDir(), map[string]map[string]any{"vault": vaultSettings}, vaultSecrets, &plugins)
 
 	// Act
-	beforeStart := descriptors()
+	beforeStart := plugins.List()
 	require.NoError(t, app.Start(t.Context()))
-	started := descriptors()
+	started := plugins.List()
 	require.NoError(t, app.Stop(t.Context()))
-	afterStop := descriptors()
+	afterStop := plugins.List()
 
 	// Assert
 	assert.Nil(t, beforeStart)
@@ -154,14 +163,14 @@ func TestDescriptorsBeforeStartAndAfterStop(t *testing.T) {
 	assert.Nil(t, afterStop)
 }
 
-func TestDescriptorsHoldNoSensitiveValue(t *testing.T) {
+func TestRegistryListHoldsNoSensitiveValue(t *testing.T) {
 	// Arrange
-	var descriptors Descriptors
-	app := describedApp(t, map[string]map[string]any{"vault": vaultSettings}, vaultSecrets, &descriptors)
+	var plugins service.PluginService
+	app := describedApp(t, t.TempDir(), map[string]map[string]any{"vault": vaultSettings}, vaultSecrets, &plugins)
 	require.NoError(t, app.Start(t.Context()))
 
 	// Act
-	got := descriptors()
+	got := plugins.List()
 	text := fmt.Sprintf("%#v", got)
 	stopErr := app.Stop(t.Context())
 
@@ -181,13 +190,13 @@ func TestDescriptorsHoldNoSensitiveValue(t *testing.T) {
 	assert.Equal(t, 2, sensitive)
 }
 
-func TestDescriptorsAreCopies(t *testing.T) {
+func TestRegistryListGivesCopies(t *testing.T) {
 	// Arrange
-	var descriptors Descriptors
-	app := describedApp(t, map[string]map[string]any{"vault": vaultSettings}, nil, &descriptors)
+	var plugins service.PluginService
+	app := describedApp(t, t.TempDir(), map[string]map[string]any{"vault": vaultSettings}, nil, &plugins)
 	require.NoError(t, app.Start(t.Context()))
-	hosts := func(ds []Descriptor) []any {
-		for _, s := range ds[0].Settings {
+	hosts := func(ps []service.Plugin) []any {
+		for _, s := range ps[0].Settings {
 			if s.Key == "hosts" {
 				list, _ := s.Value.([]any)
 				return list
@@ -197,8 +206,8 @@ func TestDescriptorsAreCopies(t *testing.T) {
 	}
 
 	// Act
-	hosts(descriptors())[0] = "x"
-	got := hosts(descriptors())
+	hosts(plugins.List())[0] = "x"
+	got := hosts(plugins.List())
 	stopErr := app.Stop(t.Context())
 
 	// Assert

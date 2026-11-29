@@ -23,7 +23,6 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/integration"
-	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 )
@@ -258,19 +257,19 @@ func TestNewValidateFxOptionsDescribesThePlugins(t *testing.T) {
 		PluginEnvironment: map[string]string{"SAURON_PLUGIN_P_AUTH_TOKEN": "s3cret-token"},
 		Types:             map[string]config.Type{"environment": {Type: config.TypeString}},
 	}
-	var descriptors plugin.Descriptors
-	app := fxtest.New(t, baseGraph(cfg, withDiscovery(&servicemock.MockBasedDiscoveryService{})), NewValidateFxOptions(), validateServices(), fx.Populate(&descriptors))
+	var plugins service.PluginService
+	app := fxtest.New(t, baseGraph(cfg, withDiscovery(&servicemock.MockBasedDiscoveryService{})), NewValidateFxOptions(), validateServices(), fx.Populate(&plugins))
 	require.NoError(t, app.Start(t.Context()))
 
 	// Act
-	got := descriptors()
+	got := plugins.List()
 	stopErr := app.Stop(t.Context())
 
 	// Assert
 	require.NoError(t, stopErr)
-	assert.Equal(t, []plugin.Descriptor{{
-		Alias: "p", Name: deployerName, Description: deployerDescription, Version: deployerVersion,
-		Settings: []plugin.Setting{
+	assert.Equal(t, []service.Plugin{{
+		Alias: "p", Name: deployerName, Description: deployerDescription, Version: deployerVersion, File: self,
+		Settings: []service.PluginSetting{
 			{Key: "auth.token", Sensitive: true},
 			{Key: "auth.url", Value: "https://vault.local"},
 			{Key: "retries", Value: float64(3)},

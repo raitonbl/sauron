@@ -35,7 +35,7 @@ func TestSubscribeEventsUseCase(t *testing.T) {
 			req:  func(id string) SubscribeEventsRequest { return SubscribeEventsRequest{ExecutionID: id} },
 			act: func(t *testing.T, _ *executionRegistry, _ *launches, e *execution) {
 				_, sc := runEvents(t)
-				e.Notify(service.ScenarioStartedEvent{Scenario: sc[0], At: atSecond(1)})
+				e.notify(service.ScenarioStartedEvent{Scenario: sc[0], At: atSecond(1)})
 			},
 			wantType: EventTypeScenarioStateChange,
 		},
@@ -114,7 +114,7 @@ func TestSubscribeEventsResetCarriesTheLastID(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(resumed.Close)
 	_, sc := runEvents(t)
-	e.Notify(service.ScenarioStartedEvent{Scenario: sc[0], At: atSecond(1)})
+	e.notify(service.ScenarioStartedEvent{Scenario: sc[0], At: atSecond(1)})
 	assert.Equal(t, EventTypeExecutionAttributeValueChange, nextEvent(t, resumed.Events).Type)
 }
 

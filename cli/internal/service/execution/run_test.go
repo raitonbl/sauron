@@ -23,6 +23,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/service/execution/report"
 )
@@ -77,8 +78,8 @@ func TestRunOpensTelemetryFilesOnlyWithAReport(t *testing.T) {
 				got = args.Get(1).(suite)
 				startAndFinish(reportTraceID)(args)
 			}).Return(nil).Once()
-			monitor, _ := recordEvents()
-			plan := service.ExecutionPlan{ReportDir: reportDir, Monitor: monitor}
+			bus, _ := recordingBus()
+			plan := service.ExecutionPlan{ReportDir: reportDir, Events: bus}
 			r, err := newRun(planSuites(features), plan, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), router, pond.NewPool(4))
 			require.NoError(t, err)
 
@@ -141,8 +142,8 @@ func TestRunJoinsTheTelemetryFilesError(t *testing.T) {
 				tt.beforeScenario(reportDir)
 				startAndFinish(reportTraceID)(args)
 			}).Return(nil).Once()
-			monitor, _ := recordEvents()
-			plan := service.ExecutionPlan{ReportDir: reportDir, Monitor: monitor}
+			bus, _ := recordingBus()
+			plan := service.ExecutionPlan{ReportDir: reportDir, Events: bus}
 			r, err := newRun(planSuites(features), plan, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), router, pond.NewPool(4))
 			require.NoError(t, err)
 
@@ -164,13 +165,13 @@ func TestRunJoinsTheTelemetryFilesError(t *testing.T) {
 }
 
 // runEvents starts a run of features with plan, whose suites run is called for, and gives
-// the events its monitor was told of.
+// the events published on its bus.
 func runEvents(t *testing.T, ctx context.Context, features []service.Feature, plan service.ExecutionPlan, run func(mock.Arguments)) []service.Event {
 	t.Helper()
 	exec := &MockBasedSuiteRunner{}
 	exec.On("Run", mock.Anything, mock.Anything).Run(run).Return(nil).Maybe()
-	monitor, events := recordEvents()
-	plan.Monitor = monitor
+	bus, events := recordingBus()
+	plan.Events = bus
 	r, err := newRun(planSuites(features), plan, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), &MockBasedTelemetryFileRouter{}, pond.NewPool(4))
 	require.NoError(t, err)
 	_ = r.start(ctx)
@@ -437,7 +438,7 @@ func TestRunsShareTheRoot(t *testing.T) {
 		dir := writeFiles(t, map[string]string{"first/a.feature": two, "second/b.feature": two})
 		root := pond.NewPool(1)
 		release := make(chan struct{})
-		monitor, events := recordEvents()
+		record, events := recordEvents()
 		cfg := config.Configuration{Concurrency: 1}
 		discovery, parser := realDiscovery()
 		svc := &executionService{
@@ -450,8 +451,11 @@ func TestRunsShareTheRoot(t *testing.T) {
 
 		// Act
 		for i, collection := range []string{"first", "second"} {
+			// a bus is one run's: each run closes its own.
+			bus := event.New[service.Event]()
+			attachTo(bus, record)
 			runs.Go(func() {
-				results[i], errs[i] = svc.Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, collection), Monitor: monitor})
+				results[i], errs[i] = svc.Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, collection), Events: bus})
 			})
 		}
 		synctest.Wait()
@@ -576,11 +580,11 @@ func TestRunEndsBeforeItStarts(t *testing.T) {
 				tt.end(cancel, drain)
 				var bound atomic.Int32
 				initializer := func(service.FeatureDir, service.ActivityReporter, *godog.ScenarioContext) { bound.Add(1) }
-				monitor, events := recordEvents()
+				bus, events := recordingBus()
 
 				// Act
 				got, err := newService(newSuiteRunner(zap.NewNop(), noopTracer, initializer), 2).
-					Run(ctx, service.ExecutionPlan{Path: filepath.Join(dir, "smoke"), Monitor: monitor, Drain: drain})
+					Run(ctx, service.ExecutionPlan{Path: filepath.Join(dir, "smoke"), Events: bus, Drain: drain})
 
 				// Assert
 				require.NoError(t, err)
@@ -592,6 +596,107 @@ func TestRunEndsBeforeItStarts(t *testing.T) {
 				}
 				assert.Empty(t, startedOf(events()))
 				assert.Zero(t, bound.Load())
+			})
+		})
+	}
+}
+
+// passingSteps binds the step "a", which passes.
+func passingSteps(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+	sc.Step(`^a$`, func() {})
+}
+
+// TestRunReturnsAfterItsSubscribers: Run returns only once a subscriber that takes a second over
+// each event has read the run's end, on a bus that is closed by then.
+func TestRunReturnsAfterItsSubscribers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		dir := writeFiles(t, map[string]string{"smoke/a.feature": "Feature: x\n  Scenario: one\n    Given a\n  Scenario: two\n    Given a\n"})
+		bus, events := recordingBus()
+		var slow []service.Event
+		attachTo(bus, func(e service.Event) {
+			time.Sleep(time.Second)
+			slow = append(slow, e)
+		})
+
+		// Act
+		got, err := newService(newSuiteRunner(zap.NewNop(), noopTracer, passingSteps), 2).
+			Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "smoke"), Events: bus})
+
+		// Assert
+		require.NoError(t, err)
+		require.Len(t, got.Results, 2)
+		require.NotEmpty(t, slow)
+		assert.IsType(t, service.RunFinishedEvent{}, slow[len(slow)-1])
+		assert.Len(t, slow, len(events()), "the slow subscriber read every event")
+		assert.Empty(t, bus.Publish(service.RunDrainingEvent{}), "the run closed the bus it published on")
+	})
+}
+
+func TestRunMakesItsOwnBus(t *testing.T) {
+	// Arrange
+	dir := writeFiles(t, map[string]string{"deploy.feature": reportDeployFeature})
+	reportDir := filepath.Join(dir, "out")
+	exec := &MockBasedSuiteRunner{}
+	exec.On("Run", mock.Anything, mock.Anything).Run(startAndFinish(reportTraceID)).Return(nil).Once()
+
+	// Act
+	got, err := newReportService(exec).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "deploy.feature"), ReportDir: reportDir})
+
+	// Assert
+	require.NoError(t, err)
+	require.Len(t, got.Results, 1)
+	assert.Regexp(t, `(?m)^state: PASSED$`, readFile(t, filepath.Join(reportDir, "overview.yaml")))
+}
+
+// TestRunRefusedLeavesNoSubscriber refuses a run in a bubble, which fails when a goroutine is
+// still blocked at its end: a refused run attached nothing to a bus, its own or the plan's.
+func TestRunRefusedLeavesNoSubscriber(t *testing.T) {
+	notEmpty := map[string]string{"smoke/a.feature": minimal, "out/old.txt": "another run's"}
+	noBus := func() (*event.Bus[service.Event], func(*testing.T)) { return nil, func(*testing.T) {} }
+	tests := []struct {
+		name        string
+		files       map[string]string
+		concurrency int
+		// bus makes the plan's bus and what is asserted of it once the run was refused.
+		bus     func() (*event.Bus[service.Event], func(*testing.T))
+		wantErr error
+	}{
+		{name: "report directory not empty", files: notEmpty, concurrency: 2, bus: noBus, wantErr: fs.ErrExist},
+		{name: "concurrency above the root", files: notEmpty, concurrency: testRoot + 1, bus: noBus, wantErr: config.ErrInvalid},
+		{name: "a path that does not exist", files: map[string]string{"other/a.feature": minimal}, concurrency: 2, bus: noBus, wantErr: fs.ErrNotExist},
+		{
+			name: "the plan's bus is left open for its owner", files: notEmpty, concurrency: 2, wantErr: fs.ErrExist,
+			bus: func() (*event.Bus[service.Event], func(*testing.T)) {
+				bus, events := recordingBus()
+				return bus, func(t *testing.T) {
+					probe := service.RunDrainingEvent{}
+					id := bus.Publish(probe)
+					bus.Close()
+					bus.Wait()
+					assert.NotEmpty(t, id, "the bus is still open")
+					assert.Equal(t, []service.Event{probe}, events(), "the run published nothing")
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				dir := writeFiles(t, tt.files)
+				exec := &MockBasedSuiteRunner{}
+				bus, assertBus := tt.bus()
+				plan := service.ExecutionPlan{Path: filepath.Join(dir, "smoke"), ReportDir: filepath.Join(dir, "out"), Events: bus}
+
+				// Act
+				got, err := newService(exec, tt.concurrency).Run(t.Context(), plan)
+
+				// Assert
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Nil(t, got)
+				exec.AssertNotCalled(t, "Run", mock.Anything, mock.Anything)
+				assertBus(t)
 			})
 		})
 	}

@@ -54,7 +54,7 @@ func newGrpcRegistry(in struct {
 		if err != nil {
 			return nil, fmt.Errorf("plugin %q: %w", alias, err)
 		}
-		plugins[alias] = declaredPlugin{settings: p.Settings, path: path}
+		plugins[alias] = declaredPlugin{settings: p.Settings, file: p.File, path: path}
 	}
 	r := &grpcRegistry{
 		plugins: plugins, launcher: in.Launch, pool: in.Pool, mask: in.Mask,
@@ -252,6 +252,8 @@ func inputOf(shared *runtime.State) extension.Input {
 }
 
 type declaredPlugin struct {
+	// file is the configuration's value as written, path the file it resolves to.
+	file     string
 	path     string
 	settings map[string]any
 }

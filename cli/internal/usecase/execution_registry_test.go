@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -48,7 +49,7 @@ func TestExecutionFinish(t *testing.T) {
 			e := newTestExecution(t, bus)
 			if tt.started {
 				started, _ := runEvents(t)
-				e.Notify(started)
+				e.notify(started)
 			}
 			e.cancelled = tt.cancelled
 			sub := watch(bus, "", "")
@@ -129,7 +130,7 @@ func TestExecutionRunStartedAfterACancelStaysCancelling(t *testing.T) {
 	e.requestCancel()
 
 	// Act
-	e.Notify(started)
+	e.notify(started)
 
 	// Assert
 	got := e.snapshot()
@@ -145,7 +146,7 @@ func TestExecutionSnapshotCarriesTheLastEventID(t *testing.T) {
 	e.view.Parameters = map[string]string{"version": "1"}
 
 	// Act
-	e.Notify(started)
+	e.notify(started)
 	got := e.snapshot()
 	got.Parameters["version"] = "changed"
 
@@ -248,8 +249,8 @@ func TestExecutionRegistryCreate(t *testing.T) {
 	assert.NotEmpty(t, got.EventID)
 	assert.Eventually(t, func() bool { return l.count() == 1 }, time.Second, time.Millisecond)
 	run := l.reqs[0]
-	assert.NotNil(t, run.Monitor)
-	run.Monitor = nil
+	assert.NotNil(t, run.Events)
+	run.Events = nil
 	assert.Equal(t, RunRequest{ID: got.ID, Name: "Release check", Path: got.Path, ReportDir: got.ReportDirectory}, run)
 	assert.Equal(t, map[string]string{"version": "0.1.0"}, l.cfgs[0].Parameters)
 	assert.Equal(t, 4, l.cfgs[0].Concurrency)
@@ -470,8 +471,7 @@ func TestExecutionRegistryCreateReturnsAValidationFailure(t *testing.T) {
 			// Assert
 			assert.Nil(t, got)
 			require.ErrorIs(t, err, tt.err)
-			var e *Error
-			if errors.As(err, &e) {
+			if e, ok := errors.AsType[*Error](err); ok {
 				assert.Empty(t, e.Detail)
 				assert.NotEqual(t, CodePathNotFound, e.Code)
 			}
@@ -526,32 +526,32 @@ func TestExecutionRegistryLifecycle(t *testing.T) {
 		}
 		return out
 	}
-	run := func(m service.Monitor, outcomes ...service.Outcome) {
-		m.Notify(started)
+	run := func(publish func(service.Event), outcomes ...service.Outcome) {
+		publish(started)
 		for i, o := range outcomes {
-			m.Notify(service.ScenarioStartedEvent{Scenario: sc[i], At: atSecond(i + 1)})
-			m.Notify(scenarioFinished(sc[i], o, nil, i+2))
+			publish(service.ScenarioStartedEvent{Scenario: sc[i], At: atSecond(i + 1)})
+			publish(scenarioFinished(sc[i], o, nil, i+2))
 		}
 	}
 	tests := []struct {
 		name       string
-		launcher   func(m service.Monitor) (*RunResult, error)
+		launcher   func(publish func(service.Event)) (*RunResult, error)
 		want       service.State
 		wantError  string
 		wantStates []string
 	}{
 		{
 			name:       "launcher fails before RunStartedEvent",
-			launcher:   func(service.Monitor) (*RunResult, error) { return nil, errors.New("plugin npm: did not start") },
+			launcher:   func(func(service.Event)) (*RunResult, error) { return nil, errors.New("plugin npm: did not start") },
 			want:       service.StateErrored,
 			wantError:  "plugin npm: did not start",
 			wantStates: []string{"ERRORED"},
 		},
 		{
 			name: "runs and passes",
-			launcher: func(m service.Monitor) (*RunResult, error) {
-				run(m, service.OutcomePassed, service.OutcomePassed)
-				m.Notify(service.RunFinishedEvent{At: atSecond(5)})
+			launcher: func(publish func(service.Event)) (*RunResult, error) {
+				run(publish, service.OutcomePassed, service.OutcomePassed)
+				publish(service.RunFinishedEvent{At: atSecond(5)})
 				return results(service.OutcomePassed, service.OutcomePassed), nil
 			},
 			want:       service.StatePassed,
@@ -559,9 +559,9 @@ func TestExecutionRegistryLifecycle(t *testing.T) {
 		},
 		{
 			name: "runs and fails",
-			launcher: func(m service.Monitor) (*RunResult, error) {
-				run(m, service.OutcomePassed, service.OutcomeFailed)
-				m.Notify(service.RunFinishedEvent{At: atSecond(5)})
+			launcher: func(publish func(service.Event)) (*RunResult, error) {
+				run(publish, service.OutcomePassed, service.OutcomeFailed)
+				publish(service.RunFinishedEvent{At: atSecond(5)})
 				return results(service.OutcomePassed, service.OutcomeFailed), nil
 			},
 			want:       service.StateFailed,
@@ -569,8 +569,8 @@ func TestExecutionRegistryLifecycle(t *testing.T) {
 		},
 		{
 			name: "run error",
-			launcher: func(m service.Monitor) (*RunResult, error) {
-				m.Notify(started)
+			launcher: func(publish func(service.Event)) (*RunResult, error) {
+				publish(started)
 				return results(), errBoom
 			},
 			want:       service.StateErrored,
@@ -582,7 +582,7 @@ func TestExecutionRegistryLifecycle(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			r, _ := newTestRegistry(t, func(_ context.Context, _ config.Configuration, req RunRequest) (*RunResult, error) {
-				return tt.launcher(req.Monitor)
+				return tt.launcher(func(e service.Event) { req.Events.Publish(e) })
 			})
 			sub := watch(r.events, "", "")
 			req := validCreate(t, "Release check")
@@ -607,6 +607,69 @@ func TestExecutionRegistryLifecycle(t *testing.T) {
 			assert.Equal(t, CodeExecutionNameTaken, refused.Code)
 		})
 	}
+}
+
+func TestExecutionFinishesAfterItsEventsAreFolded(t *testing.T) {
+	// Arrange
+	started, sc := runEvents(t)
+	started.Scenarios = started.Scenarios[:1]
+	const changes = 300 // more than a subscription's buffer
+	r, _ := newTestRegistry(t, func(_ context.Context, _ config.Configuration, req RunRequest) (*RunResult, error) {
+		req.Events.Publish(started)
+		req.Events.Publish(service.ScenarioStartedEvent{Scenario: sc[0], At: atSecond(1)})
+		for i := range changes {
+			req.Events.Publish(service.ScenarioEngineActivityChangedEvent{Scenario: sc[0], Activity: service.EngineActivity{Branch: "b-" + strconv.Itoa(i)}, At: atSecond(2)})
+		}
+		req.Events.Publish(scenarioFinished(sc[0], service.OutcomePassed, nil, 3))
+		req.Events.Publish(service.RunFinishedEvent{At: atSecond(4)})
+		return &RunResult{Results: []service.ScenarioResult{{Scenario: sc[0], Outcome: service.OutcomePassed}}}, nil
+	})
+
+	// Act
+	created, err := r.create(t.Context(), validCreate(t, "Release check"))
+	require.NoError(t, err)
+	e, err := r.find(created.ID)
+	require.NoError(t, err)
+	<-e.done
+
+	// Assert
+	got := e.snapshot()
+	assert.Equal(t, service.StatePassed, got.State)
+	assert.Equal(t, 1, got.ScenarioCount.Passed)
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	folded := slices.Collect(e.state.Scenarios())
+	require.Len(t, folded, 1)
+	assert.Equal(t, "b-"+strconv.Itoa(changes-1), folded[0].Activity.Branch)
+}
+
+func TestCancelWhileTheRunPublishes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		started, sc := runEvents(t)
+		publishing := make(chan struct{})
+		r, _ := newTestRegistry(t, func(ctx context.Context, _ config.Configuration, req RunRequest) (*RunResult, error) {
+			req.Events.Publish(started)
+			close(publishing)
+			for ctx.Err() == nil {
+				req.Events.Publish(service.StepStartedEvent{Scenario: sc[0], Index: 0, At: atSecond(1)})
+			}
+			return nil, ctx.Err()
+		})
+		created, err := r.create(t.Context(), validCreate(t, "Release check"))
+		require.NoError(t, err)
+		e, err := r.find(created.ID)
+		require.NoError(t, err)
+		<-publishing
+
+		// Act
+		_, err = r.cancel(created.ID, service.StateCancelling)
+		<-e.done
+
+		// Assert
+		require.NoError(t, err)
+		assert.Equal(t, service.StateCancelled, e.snapshot().State)
+	})
 }
 
 // executionStates are the states the ExecutionStateChangeEvents carry, in order.
@@ -664,7 +727,7 @@ func TestExecutionRegistryCancel(t *testing.T) {
 			arrange: func(t *testing.T, r *executionRegistry, l *launches) string {
 				e := createRunning(t, r, l, "Release check")
 				started, _ := runEvents(t)
-				e.Notify(started)
+				e.notify(started)
 				return e.view.ID
 			},
 			state:      service.StateCancelling,

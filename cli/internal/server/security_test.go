@@ -21,10 +21,11 @@ const (
 	cookie    = "sauron_session_4242=tok"
 )
 
-// newSecuredEngine answers 200 ok on every path, as server's NoRoute does, so every path runs secure.
+// newSecuredEngine answers 200 ok on every path, as server's NoRoute does, so every path runs the security chain.
 func newSecuredEngine(port int, next *bool) *gin.Engine {
 	engine := gin.New()
-	engine.Use(rest.Errors(func(s string) string { return s }), secure(port, testToken))
+	engine.Use(rest.Errors(func(s string) string { return s }))
+	engine.Use(securityChain(port, testToken)...)
 	engine.NoRoute(func(c *gin.Context) {
 		*next = true
 		c.String(http.StatusOK, "ok")
@@ -43,6 +44,12 @@ func codeOf(body []byte) string {
 func TestSecurity(t *testing.T) {
 	const jsonType = "application/json"
 	sessionCookie := "sauron_session_4242=tok; Path=/; HttpOnly; SameSite=Strict"
+	headers4 := map[string]string{
+		"Content-Security-Policy": "default-src 'self'",
+		"X-Content-Type-Options":  "nosniff",
+		"Referrer-Policy":         "no-referrer",
+		"X-Frame-Options":         "DENY",
+	}
 	tests := []struct {
 		name       string
 		method     string
@@ -123,7 +130,12 @@ func TestSecurity(t *testing.T) {
 			name: "rebound Host", method: http.MethodGet, target: "/api/v1/info", host: "evil.example:4242",
 			header:     http.Header{"Cookie": {cookie}},
 			wantStatus: http.StatusForbidden, wantCode: "FORBIDDEN_ORIGIN",
-			wantHeader: map[string]string{"Content-Security-Policy": "default-src 'self'"},
+			wantHeader: headers4,
+		},
+		{
+			name: "a host in another case", method: http.MethodGet, target: "/api/v1/info", host: "LOCALHOST:4242",
+			header:     http.Header{"Cookie": {cookie}},
+			wantStatus: http.StatusForbidden, wantCode: "FORBIDDEN_ORIGIN", wantHeader: headers4,
 		},
 		{
 			name: "another port", method: http.MethodGet, target: "/api/v1/info", host: "127.0.0.1:1",
@@ -186,6 +198,61 @@ func TestSecurity(t *testing.T) {
 		},
 		{
 			name: "Host is checked before the cookie", method: http.MethodGet, target: "/api/v1/info", host: "evil.example:4242",
+			wantStatus: http.StatusForbidden, wantCode: "FORBIDDEN_ORIGIN",
+		},
+		{
+			name: "a cross-site POST by Sec-Fetch-Site", method: http.MethodPost, target: "/api/v1/execution", host: testHost, body: "{}",
+			header:     http.Header{"Cookie": {cookie}, "Content-Type": {jsonType}, "Sec-Fetch-Site": {"cross-site"}},
+			wantStatus: http.StatusForbidden, wantCode: "FORBIDDEN_ORIGIN",
+		},
+		{
+			name: "a same-site POST by Sec-Fetch-Site", method: http.MethodPost, target: "/api/v1/execution", host: testHost, body: "{}",
+			header:     http.Header{"Cookie": {cookie}, "Content-Type": {jsonType}, "Sec-Fetch-Site": {"same-site"}},
+			wantStatus: http.StatusForbidden, wantCode: "FORBIDDEN_ORIGIN",
+		},
+		{
+			name: "a same-origin POST by Sec-Fetch-Site passes", method: http.MethodPost, target: "/api/v1/execution", host: testHost, body: "{}",
+			header:     http.Header{"Cookie": {cookie}, "Content-Type": {jsonType}, "Sec-Fetch-Site": {"same-origin"}},
+			wantStatus: http.StatusOK, wantNext: true,
+		},
+		{
+			name: "a POST from localhost to 127.0.0.1", method: http.MethodPost, target: "/api/v1/execution", host: testHost, body: "{}",
+			header:     http.Header{"Cookie": {cookie}, "Content-Type": {jsonType}, "Origin": {"http://localhost:4242"}},
+			wantStatus: http.StatusForbidden, wantCode: "FORBIDDEN_ORIGIN", wantHeader: headers4,
+		},
+		{
+			name: "a POST from 127.0.0.1 to localhost", method: http.MethodPost, target: "/api/v1/execution", host: "localhost:4242", body: "{}",
+			header:     http.Header{"Cookie": {cookie}, "Content-Type": {jsonType}, "Origin": {"http://127.0.0.1:4242"}},
+			wantStatus: http.StatusForbidden, wantCode: "FORBIDDEN_ORIGIN",
+		},
+		{
+			name: "a DELETE from localhost to 127.0.0.1", method: http.MethodDelete, target: "/api/v1/execution/01J", host: testHost,
+			header:     http.Header{"Cookie": {cookie}, "Origin": {"http://localhost:4242"}},
+			wantStatus: http.StatusForbidden, wantCode: "FORBIDDEN_ORIGIN",
+		},
+		{
+			name: "a PATCH from localhost to 127.0.0.1", method: http.MethodPatch, target: "/api/v1/execution/01J", host: testHost, body: "{}",
+			header:     http.Header{"Cookie": {cookie}, "Content-Type": {"application/merge-patch+json"}, "Origin": {"http://localhost:4242"}},
+			wantStatus: http.StatusForbidden, wantCode: "FORBIDDEN_ORIGIN",
+		},
+		{
+			name: "a GET between the two hosts passes", method: http.MethodGet, target: "/api/v1/info", host: testHost,
+			header:     http.Header{"Cookie": {cookie}, "Origin": {"http://localhost:4242"}},
+			wantStatus: http.StatusOK, wantNext: true, wantHeader: map[string]string{"Cache-Control": "no-store"},
+		},
+		{
+			name: "the event stream from the other host passes", method: http.MethodGet, target: "/api/v1/event", host: "localhost:4242",
+			header:     http.Header{"Cookie": {cookie}, "Origin": {"http://127.0.0.1:4242"}},
+			wantStatus: http.StatusOK, wantNext: true,
+		},
+		{
+			name: "a POST with neither header passes", method: http.MethodPost, target: "/api/v1/execution", host: testHost, body: "{}",
+			header:     http.Header{"Cookie": {cookie}, "Content-Type": {jsonType}},
+			wantStatus: http.StatusOK, wantNext: true,
+		},
+		{
+			name: "a cross-site POST without a cookie is refused as cross-origin", method: http.MethodPost, target: "/api/v1/execution", host: testHost, body: "{}",
+			header:     http.Header{"Content-Type": {jsonType}, "Sec-Fetch-Site": {"cross-site"}},
 			wantStatus: http.StatusForbidden, wantCode: "FORBIDDEN_ORIGIN",
 		},
 	}

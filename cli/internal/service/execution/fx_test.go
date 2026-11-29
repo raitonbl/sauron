@@ -20,8 +20,8 @@ func TestNewFxOptions(t *testing.T) {
 	// Arrange
 	var graph struct {
 		fx.In
-		Executions service.ExecutionService
-		Runner     suiteRunner `optional:"true"`
+		Runner      service.Runner
+		SuiteRunner suiteRunner `optional:"true"`
 	}
 	app := fx.New(
 		fx.NopLogger,
@@ -43,6 +43,6 @@ func TestNewFxOptions(t *testing.T) {
 
 	// Assert
 	require.NoError(t, err)
-	assert.NotNil(t, graph.Executions)
-	assert.Nil(t, graph.Runner)
+	assert.NotNil(t, graph.Runner)
+	assert.Nil(t, graph.SuiteRunner)
 }

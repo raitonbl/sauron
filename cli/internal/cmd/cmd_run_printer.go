@@ -8,13 +8,14 @@ import (
 	"time"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 // draining is the heartbeat's word while the run drains: the run has no state of that name.
 const draining = "DRAINING"
 
-// runPrinter is the run's service.Monitor for the terminal: one plain line per event that
+// runPrinter is the run's subscriber for the terminal: one plain line per event that
 // matters, and a heartbeat after refresh of silence. Writes are best effort.
 type runPrinter struct {
 	mu      sync.Mutex
@@ -33,7 +34,14 @@ func newRunPrinter(w io.Writer, refresh time.Duration, mask *config.SecretMask) 
 	return &runPrinter{w: w, refresh: refresh, mask: mask}
 }
 
-func (p *runPrinter) Notify(e service.Event) {
+// Consume prints every event until events closes. Run it on a goroutine of its own (Bus.Attach).
+func (p *runPrinter) Consume(events <-chan event.Envelope[service.Event]) {
+	for env := range events {
+		p.notify(env.Event)
+	}
+}
+
+func (p *runPrinter) notify(e service.Event) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {

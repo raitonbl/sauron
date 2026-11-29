@@ -12,8 +12,21 @@ import (
 	"go.uber.org/fx/fxtest"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/plugin-sdk/extension"
 )
+
+func TestNewFxOptions(t *testing.T) {
+	// Arrange
+	var plugins service.PluginService
+
+	// Act
+	app := fx.New(graph(config.Configuration{Home: t.TempDir()}), fx.Populate(&plugins))
+
+	// Assert
+	require.NoError(t, app.Err())
+	assert.NotNil(t, plugins)
+}
 
 // TestWithConfigure checks that only a graph built with WithConfigure sends the
 // plugins their settings, once each, and that every launched plugin stops with the

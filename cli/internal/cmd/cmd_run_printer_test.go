@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
@@ -59,8 +60,34 @@ func printerFinished(p service.PlannedScenario, o service.Outcome, d time.Durati
 
 func notifyAll(p *runPrinter, events ...service.Event) {
 	for _, e := range events {
-		p.Notify(e)
+		p.notify(e)
 	}
+}
+
+func TestRunPrinterConsume(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		a := printerScenario(3, "deploys")
+		stream := []service.Event{
+			printerRunStarted(a), evStarted(a, 0), printerFinished(a, service.OutcomePassed, 48*time.Second),
+			service.RunFinishedEvent{At: epochPlus(48 * time.Second)},
+		}
+		events := make(chan event.Envelope[service.Event], len(stream))
+		for _, e := range stream {
+			events <- event.Envelope[service.Event]{Event: e}
+		}
+		close(events)
+		var w bytes.Buffer
+		p := newRunPrinter(&w, time.Minute, config.NewSecretMask(config.Configuration{}))
+		defer p.Close()
+
+		// Act
+		p.Consume(events)
+
+		// Assert
+		assert.Equal(t, "sauron: RUNNING  1 scenario in 1 feature\nPASSED     deploys  books/smoke/a.feature:3  1/1  48s\n", w.String())
+		assert.True(t, strings.HasPrefix(p.Closing(), "sauron: PASSED  1 passed, 0 failed"), p.Closing())
+	})
 }
 
 func TestRunPrinterLines(t *testing.T) {
@@ -195,7 +222,7 @@ func TestRunPrinterHeartbeat(t *testing.T) {
 		// Act and Assert: no heartbeat before the run starts.
 		assert.Empty(t, after(10*time.Minute))
 
-		p.Notify(printerRunStarted(a, b, c))
+		p.notify(printerRunStarted(a, b, c))
 		assert.Equal(t, "sauron: RUNNING  3 scenarios in 1 feature\n", out.take())
 		assert.Empty(t, after(59*time.Second))
 		assert.Equal(t, "sauron: WAITING  0 running, 0/3 finished, 1m0s\n", after(time.Second))
@@ -207,15 +234,15 @@ func TestRunPrinterHeartbeat(t *testing.T) {
 		assert.Empty(t, after(59*time.Second))
 		assert.Equal(t, "sauron: WAITING  0 running, 1/3 finished, 2m10s\n", after(time.Second))
 
-		p.Notify(evStarted(b, 0))
+		p.notify(evStarted(b, 0))
 		assert.Equal(t, "sauron: RUNNING  1 running, 1/3 finished, 3m10s\n", after(time.Minute))
 
-		p.Notify(evDraining(0))
+		p.notify(evDraining(0))
 		assert.Equal(t, "sauron: DRAINING  1 running, 1/3 finished, 3m10s\n", out.take())
 		assert.Equal(t, "sauron: DRAINING  1 running, 1/3 finished, 4m10s\n", after(time.Minute))
 
 		// None after the run's end.
-		p.Notify(service.RunFinishedEvent{At: epoch})
+		p.notify(service.RunFinishedEvent{At: epoch})
 		assert.Empty(t, after(10*time.Minute))
 	})
 }
@@ -225,7 +252,7 @@ func TestRunPrinterHeartbeatStopsOnClose(t *testing.T) {
 		// Arrange
 		var out lockedBuffer
 		p := newRunPrinter(&out, time.Minute, &config.SecretMask{})
-		p.Notify(printerRunStarted(printerScenario(3, "deploys")))
+		p.notify(printerRunStarted(printerScenario(3, "deploys")))
 		out.take()
 
 		// Act
@@ -269,7 +296,7 @@ func TestRunPrinterCancelling(t *testing.T) {
 
 				// Act
 				notifyAll(p, tt.events...)
-				p.Notify(service.RunCancellingEvent{At: epoch})
+				p.notify(service.RunCancellingEvent{At: epoch})
 				lines := out.take()
 				time.Sleep(time.Minute)
 				synctest.Wait()
@@ -287,12 +314,12 @@ func TestRunPrinterCancellingAfterClose(t *testing.T) {
 		// Arrange
 		var out lockedBuffer
 		p := newRunPrinter(&out, time.Minute, &config.SecretMask{})
-		p.Notify(printerRunStarted(printerScenario(3, "deploys")))
+		p.notify(printerRunStarted(printerScenario(3, "deploys")))
 		out.take()
 		p.Close()
 
 		// Act
-		p.Notify(service.RunCancellingEvent{At: epoch})
+		p.notify(service.RunCancellingEvent{At: epoch})
 
 		// Assert
 		assert.Empty(t, out.String())
@@ -350,7 +377,7 @@ func TestRunPrinterClosing(t *testing.T) {
 				p := newRunPrinter(&lockedBuffer{}, time.Hour, &config.SecretMask{})
 				defer p.Close()
 				if len(tt.events) > 0 {
-					p.Notify(tt.events[0])
+					p.notify(tt.events[0])
 				}
 				time.Sleep(tt.elapsed)
 
@@ -402,8 +429,8 @@ func TestRunPrinterPlainText(t *testing.T) {
 		defer p.Close()
 
 		// Act
-		p.Notify(printerRunStarted(a, b))
-		p.Notify(evStarted(a, 0))
+		p.notify(printerRunStarted(a, b))
+		p.notify(evStarted(a, 0))
 		time.Sleep(3 * time.Second)
 		notifyAll(p, printerFinished(a, service.OutcomeFailed, time.Second), evDraining(0),
 			service.RunCancellingEvent{At: epoch}, printerFinished(b, service.OutcomeCancelled, 0),
@@ -425,20 +452,20 @@ func TestRunPrinterConcurrent(t *testing.T) {
 	}
 	var out lockedBuffer
 	p := newRunPrinter(&out, time.Millisecond, &config.SecretMask{})
-	p.Notify(printerRunStarted(planned...))
+	p.notify(printerRunStarted(planned...))
 
 	// Act
 	var wg sync.WaitGroup
 	for _, sc := range planned {
 		wg.Go(func() {
-			p.Notify(evStarted(sc, 0))
+			p.notify(evStarted(sc, 0))
 			time.Sleep(2 * time.Millisecond)
-			p.Notify(printerFinished(sc, service.OutcomePassed, time.Millisecond))
+			p.notify(printerFinished(sc, service.OutcomePassed, time.Millisecond))
 			_ = p.Closing()
 		})
 	}
 	wg.Wait()
-	p.Notify(service.RunFinishedEvent{At: epoch})
+	p.notify(service.RunFinishedEvent{At: epoch})
 	p.Close()
 
 	// Assert

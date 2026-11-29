@@ -131,15 +131,3 @@ func (GroupStartedEvent) event()                  {}
 func (GroupFinishedEvent) event()                 {}
 func (FeatureStartedEvent) event()                {}
 func (FeatureFinishedEvent) event()               {}
-
-// Monitor is told of a run's events. The execution service delivers one event at a time,
-// each scenario's in order, and waits for Notify to return.
-type Monitor interface {
-	Notify(e Event)
-}
-
-type MonitorFunc func(e Event)
-
-func (f MonitorFunc) Notify(e Event) {
-	f(e)
-}

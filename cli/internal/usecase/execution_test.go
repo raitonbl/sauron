@@ -129,7 +129,7 @@ func jsonObject(t *testing.T, v any) map[string]any {
 // at is the value at a dot-separated path, nil when absent.
 func at(m map[string]any, path string) any {
 	var cur any = m
-	for _, key := range strings.Split(path, ".") {
+	for key := range strings.SplitSeq(path, ".") {
 		obj, ok := cur.(map[string]any)
 		if !ok {
 			return nil
@@ -293,9 +293,9 @@ func TestScenarioOfCopiesItsSlices(t *testing.T) {
 func TestFeatureOf(t *testing.T) {
 	// Arrange
 	f := &service.FeatureState{
-		PlannedFeature: service.PlannedFeature{ID: testFeatureID, Name: "F", Source: service.Source{Path: "/c/gitlab/a.feature", Collection: "gitlab"}},
-		State:          service.StateRunning,
-		StartDate:      atSecond(1).In(time.FixedZone("x", 3600)),
+		ID: testFeatureID, Name: "F", Source: service.Source{Path: "/c/gitlab/a.feature", Collection: "gitlab"},
+		State:     service.StateRunning,
+		StartDate: atSecond(1).In(time.FixedZone("x", 3600)),
 	}
 
 	// Act

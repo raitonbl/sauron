@@ -4,6 +4,7 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/raitonbl/sauron/cli/internal/integration"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 // No settings are sent.
@@ -12,8 +13,7 @@ func NewFxOptions() fx.Option {
 		fx.Provide(
 			newHCLogger,
 			newLauncher,
-			newGrpcRegistry,
-			func(r *grpcRegistry) Descriptors { return r.descriptors },
+			fx.Annotate(newGrpcRegistry, fx.As(fx.Self()), fx.As(new(service.PluginService))),
 		),
 		integration.AsSource(func(r *grpcRegistry) *grpcRegistry { return r }),
 	)

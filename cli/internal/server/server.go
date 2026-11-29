@@ -64,7 +64,8 @@ func newEngine(port int, token string, api *rest.API, mask Mask, log *zap.Logger
 	if err := engine.SetTrustedProxies(nil); err != nil {
 		return nil, fmt.Errorf("trusted proxies: %w", err)
 	}
-	engine.Use(requestLog(log), rest.Errors(mask), recoverer(log, mask), secure(port, token))
+	engine.Use(requestLog(log), rest.Errors(mask), recoverer(log, mask))
+	engine.Use(securityChain(port, token)...)
 	api.Register(engine.Group(rest.BasePath))
 	engine.NoRoute(api.NoRoute(), page(web))
 	return engine, nil

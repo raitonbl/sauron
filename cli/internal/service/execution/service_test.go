@@ -42,12 +42,12 @@ const (
 const testRoot = 16
 
 // newService is the execution service on runner, with a limit of n scenarios at once.
-func newService(runner suiteRunner, n int) service.ExecutionService {
+func newService(runner suiteRunner, n int) service.Runner {
 	discovery, parser := realDiscovery()
 	return newServiceOf(parser, discovery, runner, n)
 }
 
-func newServiceOf(parser service.FeatureParser, discovery service.DiscoveryService, runner suiteRunner, n int) service.ExecutionService {
+func newServiceOf(parser service.FeatureParser, discovery service.DiscoveryService, runner suiteRunner, n int) service.Runner {
 	cfg := config.Configuration{Concurrency: n, Execution: config.Execution{ScenarioTimeout: 30 * time.Minute}}
 	return &executionService{
 		parser: parser, discovery: discovery, runner: runner, cfg: cfg, mask: config.NewSecretMask(cfg), router: acceptingFiles(),
@@ -432,14 +432,14 @@ func TestExecutionServiceRunTraces(t *testing.T) {
 		sc.Step(`^a$`, func() error { return nil })
 	}
 	cfg := config.Configuration{Concurrency: 1, Execution: config.Execution{ScenarioTimeout: 30 * time.Minute}}
-	monitor, events := recordEvents()
+	bus, events := recordingBus()
 	discovery, parser := realDiscovery()
 
 	// Act
 	_, err := newExecutionService(executionServiceIn{
 		Parser: parser, Discovery: discovery, Logger: zap.NewNop(), Tracer: tracer, Initializer: initializer,
 		Cfg: cfg, Mask: config.NewSecretMask(cfg), Root: pond.NewPool(1),
-	}).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(collections, "smoke"), Monitor: monitor})
+	}).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(collections, "smoke"), Events: bus})
 
 	// Assert
 	require.NoError(t, err)
@@ -700,12 +700,12 @@ func TestExecutionServiceWaitingScenarioStartsWithItsWholeTimeout(t *testing.T) 
 				return nil
 			})
 		}
-		monitor, events := recordEvents()
+		bus, events := recordingBus()
 		start := time.Now()
 
 		// Act
 		got, err := newService(newSuiteRunner(zap.NewNop(), noopTracer, initializer), 1).
-			Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(collections, "smoke"), Monitor: monitor})
+			Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(collections, "smoke"), Events: bus})
 
 		// Assert
 		require.NoError(t, err)
@@ -883,7 +883,7 @@ func TestExecutionServiceRunGroupConflictMessage(t *testing.T) {
 
 // TestExecutionServiceRunReturnsPartialResult runs an ungrouped suite and a group: a suite
 // that fails still leaves what ran in the result, which comes with the run's error, and
-// the plan's monitor is told of the run's start and of its end with that error.
+// the plan's bus carries the run's start and of its end with that error.
 func TestExecutionServiceRunReturnsPartialResult(t *testing.T) {
 	files := map[string]string{
 		"smoke/a.feature": "Feature: x\n  Scenario: one\n    Given a\n",
@@ -939,10 +939,10 @@ func TestExecutionServiceRunReturnsPartialResult(t *testing.T) {
 			dir := writeFiles(t, files)
 			exec := &MockBasedSuiteRunner{}
 			tt.setup(exec)
-			monitor, events := recordEvents()
+			bus, events := recordingBus()
 
 			// Act
-			got, err := newService(exec, 2).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "smoke"), Monitor: monitor})
+			got, err := newService(exec, 2).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "smoke"), Events: bus})
 
 			// Assert
 			exec.AssertExpectations(t)
@@ -1103,11 +1103,11 @@ func TestExecutionServiceDrain(t *testing.T) {
 				// Arrange
 				collections := writeFiles(t, tt.files)
 				drain := make(chan struct{})
-				monitor, events := recordEvents()
+				bus, events := recordingBus()
 
 				// Act
 				got, err := newService(newSuiteRunner(zap.NewNop(), noopTracer, drainingSteps(drain)), tt.limit).
-					Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(collections, "smoke"), Monitor: monitor, Drain: drain})
+					Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(collections, "smoke"), Events: bus, Drain: drain})
 
 				// Assert
 				require.NoError(t, err)
@@ -1151,11 +1151,11 @@ func TestExecutionServiceDrainThenCancel(t *testing.T) {
 				}
 			})
 		}
-		monitor, events := recordEvents()
+		bus, events := recordingBus()
 
 		// Act
 		got, err := newService(newSuiteRunner(zap.NewNop(), noopTracer, initializer), 1).
-			Run(ctx, service.ExecutionPlan{Path: filepath.Join(collections, "smoke"), Monitor: monitor, Drain: drain})
+			Run(ctx, service.ExecutionPlan{Path: filepath.Join(collections, "smoke"), Events: bus, Drain: drain})
 
 		// Assert
 		require.NoError(t, err)
@@ -1188,11 +1188,11 @@ func TestExecutionServiceNilDrain(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Arrange
 				collections := writeFiles(t, map[string]string{"smoke/a.feature": "Feature: x\n  Scenario: one\n    Given still runs\n  Scenario: two\n    Given still runs\n"})
-				monitor, events := recordEvents()
+				bus, events := recordingBus()
 
 				// Act
 				got, err := newService(newSuiteRunner(zap.NewNop(), noopTracer, drainingSteps(make(chan struct{}))), 1).
-					Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(collections, "smoke"), Monitor: monitor, Drain: tt.drain})
+					Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(collections, "smoke"), Events: bus, Drain: tt.drain})
 
 				// Assert
 				require.NoError(t, err)
@@ -1204,4 +1204,37 @@ func TestExecutionServiceNilDrain(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestRunSubscribersSeeOneOrder runs, in a bubble, 16 scenarios 8 at a time, each taking the
+// same second, so that they finish at once: two subscribers of the run read the same events in
+// the same order.
+func TestRunSubscribersSeeOneOrder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		var content strings.Builder
+		content.WriteString("Feature: x\n")
+		for i := range 16 {
+			fmt.Fprintf(&content, "  Scenario: s%d\n    Given a\n", i)
+		}
+		dir := writeFiles(t, map[string]string{"smoke/a.feature": content.String()})
+		initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+			sc.Step(`^a$`, func() { time.Sleep(time.Second) })
+		}
+		bus, first := recordingBus()
+		record, second := recordEvents()
+		attachTo(bus, record)
+
+		// Act
+		got, err := newService(newSuiteRunner(zap.NewNop(), noopTracer, initializer), 8).
+			Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "smoke"), Events: bus})
+
+		// Assert
+		require.NoError(t, err)
+		require.Len(t, got.Results, 16)
+		events := first()
+		require.NotEmpty(t, events)
+		assert.Equal(t, events, second())
+		assert.IsType(t, service.RunFinishedEvent{}, events[len(events)-1])
+	})
 }

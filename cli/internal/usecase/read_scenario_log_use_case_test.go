@@ -112,7 +112,7 @@ func TestReadScenarioLogUseCase(t *testing.T) {
 			req := ReadScenarioLogRequest{
 				ExecutionID: cmp.Or(tt.executionID, executionID),
 				ScenarioID:  cmp.Or(tt.scenarioID, testScenarioA),
-				PageRequest: PageRequest{Offset: tt.offset, Limit: tt.limit},
+				Offset:      tt.offset, Limit: tt.limit,
 			}
 			uc := NewReadScenarioLogUseCase(r)
 

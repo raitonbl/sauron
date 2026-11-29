@@ -17,7 +17,7 @@ func configurationRouteCases(t *testing.T) []routeCase {
 		{
 			name: "configuration", method: http.MethodGet, target: BasePath + "/configuration?offset=1&limit=1",
 			arrange: func(m *fixtureMocks) {
-				m.GetConfiguration.On("Execute", mock.Anything, usecase.GetConfigurationRequest{PageRequest: usecase.PageRequest{Offset: 1, Limit: 1}}).
+				m.GetConfiguration.On("Execute", mock.Anything, usecase.GetConfigurationRequest{Offset: 1, Limit: 1}).
 					Return(&usecase.Page[usecase.Entry]{Items: entries, Total: 12}, nil).Once()
 			},
 			wantStatus: http.StatusOK, wantHeader: map[string]string{"X-Total-Count": "12", "X-Result-Count": fmt.Sprint(len(entries))},

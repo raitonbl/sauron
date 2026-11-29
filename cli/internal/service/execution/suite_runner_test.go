@@ -205,8 +205,8 @@ func TestSuiteRunnerRun(t *testing.T) {
 				tt.setup(hooks)
 			}
 			allow(hooks)
-			monitor, events := recordEvents()
-			s := suiteOn(t, monitor.Notify, tt.feature)
+			publish, events := recordEvents()
+			s := suiteOn(t, publish, tt.feature)
 			s.Timeout = tt.timeout
 
 			// Act
@@ -238,8 +238,8 @@ func TestSuiteRunnerRunCancelledBeforeStart(t *testing.T) {
 	hooks := &servicemock.MockBasedScenarioInitializer{}
 	allow(hooks)
 
-	monitor, events := recordEvents()
-	s := suiteOn(t, monitor.Notify, a)
+	publish, events := recordEvents()
+	s := suiteOn(t, publish, a)
 	s.Admission = ctx
 
 	// Act
@@ -271,8 +271,8 @@ func TestSuiteRunnerRunCancelledWhileRunning(t *testing.T) {
 	hooks.On("AfterScenario", mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() == nil }), "one", mock.Anything).Return(nil).Once()
 	allow(hooks)
 
-	monitor, events := recordEvents()
-	s := suiteOn(t, monitor.Notify, feature)
+	publish, events := recordEvents()
+	s := suiteOn(t, publish, feature)
 	s.Admission = ctx
 
 	// Act
@@ -324,8 +324,8 @@ func TestSuiteRunnerRunSuite(t *testing.T) {
 			// Arrange
 			hooks := &servicemock.MockBasedScenarioInitializer{}
 			allow(hooks)
-			monitor, events := recordEvents()
-			s := suiteOn(t, monitor.Notify, tt.features...)
+			publish, events := recordEvents()
+			s := suiteOn(t, publish, tt.features...)
 			s.Tags = tt.tags
 
 			// Act
@@ -404,8 +404,8 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 
 	t.Run("a folder that cannot be made errors the scenario that asks for it", func(t *testing.T) {
 		// Arrange
-		monitor, events := recordEvents()
-		s := suiteOn(t, monitor.Notify, b)
+		publish, events := recordEvents()
+		s := suiteOn(t, publish, b)
 		s.Root = filepath.Join(t.TempDir(), "missing")
 		initializer := func(dir service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
@@ -469,8 +469,8 @@ func TestSuiteRunnerRunTraces(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			monitor, events := recordEvents()
-			s := suiteOn(t, monitor.Notify, newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given a\n"))
+			publish, events := recordEvents()
+			s := suiteOn(t, publish, newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given a\n"))
 			initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 				sc.Step(`^a$`, func() error { return nil })
 			}
@@ -588,8 +588,8 @@ func TestSuiteRunnerRunSteplessHoldsNoSlot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange
 		feature := newFeature(t, "a.feature", "Feature: a\n  Scenario: empty\n  Scenario: full\n    Given passes\n")
-		monitor, events := recordEvents()
-		s := suiteOn(t, monitor.Notify, feature)
+		publish, events := recordEvents()
+		s := suiteOn(t, publish, feature)
 		s.Slots = pond.NewPool(1)
 		initialized := 0
 		initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
@@ -636,8 +636,8 @@ func TestSuiteRunnerRunKeepsScenariosApart(t *testing.T) {
 		wantSteps[name], wantStats[name] = 2, service.StepStatusPassed
 	}
 	wantSteps[failing], wantStats[failing] = 1, service.StepStatusFailed
-	monitor, events := recordEvents()
-	s := suiteOn(t, monitor.Notify, newFeature(t, "f.feature", content.String()))
+	publish, events := recordEvents()
+	s := suiteOn(t, publish, newFeature(t, "f.feature", content.String()))
 	s.Concurrency = 4
 	initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 		sc.Step(`^first of (\w+)$`, func(name string) error {
@@ -754,8 +754,8 @@ func TestSuiteRunnerRunGroupEvents(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			monitor, events := recordEvents()
-			s := suiteOn(t, monitor.Notify, tt.feature)
+			publish, events := recordEvents()
+			s := suiteOn(t, publish, tt.feature)
 			s.Group = tt.group
 			initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 				sc.Step(`^passes$`, func() error { return nil })

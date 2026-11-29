@@ -35,7 +35,7 @@ func spanSteps(tracer trace.Tracer) service.ScenarioInitializer {
 	}
 }
 
-// endedAtFinish is a monitor that records every event and, at each ScenarioFinishedEvent, the
+// endedAtFinish records every event and, at each ScenarioFinishedEvent, the
 // spans exported by then.
 type endedAtFinish struct {
 	exporter *tracetest.InMemoryExporter
@@ -118,14 +118,14 @@ func assertScenarioSpans(t *testing.T, exported exportedSpans, monitor *endedAtF
 }
 
 // runSpannedSuite runs feature on godog, under ctx, through the scenario's and step's lifecycles around
-// spanDecorator, telling monitor of its events.
-func runSpannedSuite(t *testing.T, ctx context.Context, tracer trace.Tracer, feature string, monitor service.Monitor) {
+// spanDecorator, publishing its events to publish.
+func runSpannedSuite(t *testing.T, ctx context.Context, tracer trace.Tracer, feature string, publish func(service.Event)) {
 	t.Helper()
 	features := []service.Feature{newFeature(t, "f.feature", feature)}
 	in, err := newGodogSuiteInput(suiteOf(t, features...))
 	require.NoError(t, err)
 	scenarios := &scenarioLifecycle{
-		features: newFeatureLifecycle(monitor.Notify, plannedScenariosOf(features)),
+		features: newFeatureLifecycle(publish, plannedScenariosOf(features)),
 		sources:  in.sources,
 		run:      t.Context(),
 	}
@@ -133,7 +133,7 @@ func runSpannedSuite(t *testing.T, ctx context.Context, tracer trace.Tracer, fea
 		scenarios.finish(),
 		&spanDecorator{tracer: tracer},
 		scenarios.start(),
-		&stepLifecycle{publish: monitor.Notify, run: t.Context()}))
+		&stepLifecycle{publish: publish, run: t.Context()}))
 }
 
 // runChained runs in's features on godog, under ctx, with initializer.
@@ -249,7 +249,7 @@ func TestSpanDecorator(t *testing.T) {
 			ctx, runSpan := tracer.Start(t.Context(), "run")
 
 			// Act
-			runSpannedSuite(t, ctx, tracer, tt.feature, monitor)
+			runSpannedSuite(t, ctx, tracer, tt.feature, monitor.Notify)
 			runSpan.End()
 
 			// Assert
@@ -292,10 +292,10 @@ func TestStepSpanIndexAndID(t *testing.T) {
 			if tt.recorded {
 				tracer = sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter)).Tracer("test")
 			}
-			monitor, events := recordEvents()
+			publish, events := recordEvents()
 
 			// Act
-			runSpannedSuite(t, t.Context(), tracer, feature, monitor)
+			runSpannedSuite(t, t.Context(), tracer, feature, publish)
 
 			// Assert
 			stepSpans := map[string]tracetest.SpanStub{}

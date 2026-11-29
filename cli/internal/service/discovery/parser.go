@@ -74,7 +74,7 @@ func (p *featureParser) parse(ctx context.Context, src service.Source) (feature 
 // it names.
 func syntaxError(path string, err error) error {
 	var errs []error
-	for _, line := range strings.Split(err.Error(), "\n") {
+	for line := range strings.SplitSeq(err.Error(), "\n") {
 		m := syntaxErrorLine.FindStringSubmatch(line)
 		if m == nil {
 			continue

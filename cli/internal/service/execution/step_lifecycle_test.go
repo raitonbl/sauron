@@ -80,8 +80,8 @@ func TestStepLifecycleStepStatuses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			feature := newFeature(t, "f.feature", tt.feature)
-			monitor, events := recordEvents()
-			s := suiteOn(t, monitor.Notify, feature)
+			publish, events := recordEvents()
+			s := suiteOn(t, publish, feature)
 
 			// Act
 			err := newSuiteRunner(zap.NewNop(), noopTracer, passingAndFailingSteps).Run(t.Context(), s)

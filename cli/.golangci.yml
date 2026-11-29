@@ -53,7 +53,7 @@ linters:
               desc: use cases know nothing of the command line
             - pkg: github.com/raitonbl/sauron/cli/internal/cmd
               desc: commands call use cases, never the reverse
-        # The HTTP server: the gin engine, its middleware, the two adapters below it and the use cases; nothing else of Sauron.
+        # The HTTP server: its middleware (with gin-contrib/secure for headers) and the two adapters below it, and the use cases; nothing else of Sauron.
         server:
           list-mode: strict
           files:
@@ -63,6 +63,7 @@ linters:
           allow:
             - $gostd
             - github.com/gin-gonic/gin
+            - github.com/gin-contrib/secure
             - go.uber.org/fx
             - go.uber.org/zap
             - github.com/raitonbl/sauron/cli/internal/usecase
@@ -165,6 +166,7 @@ linters:
             - go.yaml.in/yaml/v3
             - github.com/raitonbl/sauron/cli/internal/service$
             - github.com/raitonbl/sauron/cli/internal/app/config$
+            - github.com/raitonbl/sauron/cli/internal/event$
         executionreporttests:
           files:
             - "**/internal/service/execution/report/*_test.go"
@@ -203,15 +205,19 @@ linters:
               desc: integrations serve the service layer, never the commands
             - pkg: github.com/raitonbl/sauron/cli/internal/usecase
               desc: integrations serve the service layer, never the use cases
-        # The integration root provides service.ScenarioInitializer; nothing below it sees
-        # the service layer.
-        integrationport:
+        # The integration root provides service.ScenarioInitializer and the plugin registry
+        # service.PluginService; nothing else below the root sees the service layer.
+        integrationcontracts:
           files:
             - "**/internal/integration/**"
             - "!**/internal/integration/*.go"
+            - "!**/internal/integration/plugin/descriptor.go"
+            - "!**/internal/integration/plugin/descriptor_test.go"
+            - "!**/internal/integration/plugin/fx.go"
+            - "!**/internal/integration/plugin/fx_test.go"
           deny:
             - pkg: github.com/raitonbl/sauron/cli/internal/service
-              desc: only the integration root implements the initializer port
+              desc: only the integration root (the scenario initializer) and the plugin registry (service.PluginService) see the service contracts
         # The service contract and its building blocks (lifecycle, expect) are godog-free
         # and know nothing of what runs a step, wires them or sits beside them. They see
         # the scenario's shared values only through the State roles declared in service.

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gin-contrib/secure"
 	"github.com/gin-gonic/gin"
 
 	"github.com/raitonbl/sauron/cli/internal/server/rest"
@@ -24,45 +25,104 @@ func cookieName(port int) string {
 	return "sauron_session_" + strconv.Itoa(port)
 }
 
-// secure runs on every route (NoRoute included): headers, Host/Origin, the token exchange, the API's cookie and content type.
-func secure(port int, token string) gin.HandlerFunc {
+// securityChain is rows 4-8 of the stack, in order. The Host check follows the headers so that a
+// refusal still carries them; crossOrigin precedes session so that another site learns nothing of the
+// session from a 401.
+func securityChain(port int, token string) []gin.HandlerFunc {
 	p := strconv.Itoa(port)
-	hosts := []string{"127.0.0.1:" + p, "localhost:" + p}
-	origins := []string{"http://127.0.0.1:" + p, "http://localhost:" + p}
-	name := cookieName(port)
+	return []gin.HandlerFunc{
+		secure.New(secureConfig(port)),
+		allowedHosts([]string{"127.0.0.1:" + p, "localhost:" + p}),
+		crossOrigin(http.NewCrossOriginProtection()),
+		sameOrigin([]string{"http://127.0.0.1:" + p, "http://localhost:" + p}),
+		session(cookieName(port), token),
+		mediaType(),
+	}
+}
+
+// secureConfig sets the headers alone: the library's Host list ignores case, so allowedHosts holds it.
+func secureConfig(_ int) secure.Config {
+	return secure.Config{
+		FrameDeny:             true,
+		ContentTypeNosniff:    true,
+		ContentSecurityPolicy: "default-src 'self'",
+		ReferrerPolicy:        "no-referrer",
+	}
+}
+
+// allowedHosts refuses a rebinding DNS name; the match is exact, case and port included.
+func allowedHosts(hosts []string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		h := c.Writer.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'")
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("X-Frame-Options", "DENY")
-		if !fromServer(c.Request, hosts, origins) {
+		if !slices.Contains(hosts, c.Request.Host) {
 			fail(c, rest.ForbiddenOrigin())
 			return
-		}
-		api := strings.HasPrefix(c.Request.URL.Path, rest.BasePath+"/")
-		if !api && c.Request.Method == http.MethodGet && c.Request.URL.Query().Has("token") {
-			exchange(c, name, token)
-			return
-		}
-		if api {
-			h.Set("Cache-Control", "no-store")
-			if err := checkAPI(c.Request, name, token); err != nil {
-				fail(c, err)
-				return
-			}
 		}
 		c.Next()
 	}
 }
 
-// fromServer refuses a rebinding DNS name (Host) and another site's page (Origin, when sent).
-func fromServer(r *http.Request, hosts, origins []string) bool {
-	if !slices.Contains(hosts, r.Host) {
-		return false
+func crossOrigin(p *http.CrossOriginProtection) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if p.Check(c.Request) != nil {
+			fail(c, rest.ForbiddenOrigin())
+			return
+		}
+		c.Next()
 	}
-	origin, sent := r.Header["Origin"]
-	return !sent || (len(origin) == 1 && slices.Contains(origins, origin[0]))
+}
+
+// sameOrigin refuses another site's page on every method, reads and the event stream included.
+func sameOrigin(origins []string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		origin, sent := c.Request.Header["Origin"]
+		if sent && (len(origin) != 1 || !slices.Contains(origins, origin[0])) {
+			fail(c, rest.ForbiddenOrigin())
+			return
+		}
+		c.Next()
+	}
+}
+
+func session(name, token string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !strings.HasPrefix(c.Request.URL.Path, rest.BasePath+"/") {
+			if c.Request.Method == http.MethodGet && c.Request.URL.Query().Has("token") {
+				exchange(c, name, token)
+				return
+			}
+			c.Next()
+			return
+		}
+		c.Writer.Header().Set("Cache-Control", "no-store")
+		ck, err := c.Request.Cookie(name)
+		if err != nil || !equal(ck.Value, token) {
+			fail(c, rest.Unauthenticated())
+			return
+		}
+		c.Next()
+	}
+}
+
+// mediaType makes a cross-site form or text/plain post, which needs no preflight, a refusal.
+func mediaType() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !strings.HasPrefix(c.Request.URL.Path, rest.BasePath+"/") {
+			c.Next()
+			return
+		}
+		var err error
+		switch c.Request.Method {
+		case http.MethodPost:
+			err = checkMediaType(c.Request, "application/json")
+		case http.MethodPatch:
+			err = checkMediaType(c.Request, "application/json", "application/merge-patch+json")
+		}
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		c.Next()
+	}
 }
 
 // exchange swaps the printed URL's token for a cookie and redirects to the same page without it,
@@ -84,23 +144,7 @@ func exchange(c *gin.Context, name, token string) {
 	c.Abort()
 }
 
-func checkAPI(r *http.Request, name, token string) error {
-	ck, err := r.Cookie(name)
-	if err != nil || !equal(ck.Value, token) {
-		return rest.Unauthenticated()
-	}
-	switch r.Method {
-	case http.MethodPost:
-		return mediaType(r, "application/json")
-	case http.MethodPatch:
-		return mediaType(r, "application/json", "application/merge-patch+json")
-	default:
-		return nil
-	}
-}
-
-// mediaType makes a cross-site form or text/plain post, which needs no preflight, a refusal.
-func mediaType(r *http.Request, allowed ...string) error {
+func checkMediaType(r *http.Request, allowed ...string) error {
 	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || !slices.Contains(allowed, mt) {
 		return rest.InvalidBody("the body must be " + strings.Join(allowed, " or "))

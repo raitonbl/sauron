@@ -40,7 +40,7 @@ func newExecutionService(in struct {
 	Mask        *config.SecretMask
 	Router      *telemetry.TraceFileRouter
 	Root        pond.Pool `name:"root"`
-}) service.ExecutionService {
+}) service.Runner {
 	return &executionService{
 		parser: in.Parser, discovery: in.Discovery, runner: newSuiteRunner(in.Logger, in.Tracer, in.Initializer),
 		build: in.Build, cfg: in.Cfg, mask: in.Mask, router: in.Router, root: in.Root,

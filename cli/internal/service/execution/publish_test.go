@@ -99,13 +99,15 @@ func TestNewPublishMasks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			mask := config.NewSecretMask(config.Configuration{})
-			next, received := recordEvents()
-			publish := newPublish(mask, next)
+			bus, received := recordingBus()
+			publish := newPublish(mask, bus)
 			// added after newPublish: the mask is read at each event.
 			mask.Add(secret)
 
 			// Act
 			publish(tt.event)
+			bus.Close()
+			bus.Wait()
 
 			// Assert
 			got := received()
@@ -122,4 +124,28 @@ func TestNewPublishMasks(t *testing.T) {
 			assert.EqualError(t, gotErr, tt.wantMsg)
 		})
 	}
+}
+
+// TestNewPublishMasksAtEachEvent: a secret the mask learns between two events is masked in the
+// second only.
+func TestNewPublishMasksAtEachEvent(t *testing.T) {
+	// Arrange
+	const secret = "s3cr3t-token"
+	leaked := fmt.Errorf("gitlab: token %s refused: %w", secret, errBoom)
+	mask := config.NewSecretMask(config.Configuration{})
+	bus, received := recordingBus()
+	publish := newPublish(mask, bus)
+
+	// Act
+	publish(service.StepFinishedEvent{Index: 1, Err: leaked})
+	mask.Add(secret)
+	publish(service.StepFinishedEvent{Index: 2, Err: leaked})
+	bus.Close()
+	bus.Wait()
+
+	// Assert
+	got := received()
+	require.Len(t, got, 2)
+	assert.EqualError(t, got[0].(service.StepFinishedEvent).Err, "gitlab: token s3cr3t-token refused: boom")
+	assert.EqualError(t, got[1].(service.StepFinishedEvent).Err, "gitlab: token *** refused: boom")
 }

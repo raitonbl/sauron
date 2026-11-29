@@ -6,33 +6,17 @@ import (
 	"strings"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
-
-// Descriptors gives one Descriptor per launched plugin, in alias order: nothing before the
-// registry starts or after it stops.
-type Descriptors func() []Descriptor
-
-type Descriptor struct {
-	Alias, Name, Description, Version string
-	// Settings are nil when the graph does not resolve them (WithoutSettings).
-	Settings []Setting
-}
-
-// Setting is one schema leaf that has a value, by its dotted Key. Value is a string, a
-// float64, a bool or a []any of strings, and always nil when Sensitive.
-type Setting struct {
-	Key       string
-	Value     any
-	Sensitive bool
-}
 
 // No lock: launched is written only by start and stop, which the lifecycle orders before
 // and after every read.
-func (r *grpcRegistry) descriptors() []Descriptor {
-	var out []Descriptor
+func (r *grpcRegistry) List() []service.Plugin {
+	var out []service.Plugin
 	for _, p := range r.launched {
-		out = append(out, Descriptor{
+		out = append(out, service.Plugin{
 			Alias: p.alias, Name: p.metadata.Name, Description: p.metadata.Description, Version: p.metadata.Version,
+			File:     r.plugins[p.alias].file,
 			Settings: describeSettings(p, r.mask),
 		})
 	}
@@ -41,20 +25,20 @@ func (r *grpcRegistry) descriptors() []Descriptor {
 
 // describeSettings copies each value, so a caller cannot change the registry's, and passes
 // every non-sensitive string through the mask, so a secret inside one never leaves.
-func describeSettings(p launchedPlugin, mask *config.SecretMask) []Setting {
-	var out []Setting
+func describeSettings(p launchedPlugin, mask *config.SecretMask) []service.PluginSetting {
+	var out []service.PluginSetting
 	for _, key := range leaves(p.schema, "") {
 		value, ok := valueAt(p.settings, key)
 		if !ok {
 			continue
 		}
-		s := Setting{Key: key, Sensitive: attributeAt(p.schema, key).Sensitive}
+		s := service.PluginSetting{Key: key, Sensitive: attributeAt(p.schema, key).Sensitive}
 		if !s.Sensitive {
 			s.Value = maskedCopy(value, mask)
 		}
 		out = append(out, s)
 	}
-	slices.SortFunc(out, func(a, b Setting) int { return cmp.Compare(a.Key, b.Key) })
+	slices.SortFunc(out, func(a, b service.PluginSetting) int { return cmp.Compare(a.Key, b.Key) })
 	return out
 }
 

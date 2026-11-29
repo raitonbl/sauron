@@ -10,6 +10,7 @@ import (
 	messages "github.com/cucumber/messages/go/v34"
 	"github.com/stretchr/testify/require"
 
+	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
@@ -110,4 +111,14 @@ func plannedOf(features []service.Feature) ([]service.PlannedFeature, []service.
 func plannedScenariosOf(features []service.Feature) []service.PlannedScenario {
 	_, planned := plannedOf(features)
 	return planned
+}
+
+// envelopesOf is a closed stream of events, as a bus hands them to a subscriber.
+func envelopesOf(events ...service.Event) <-chan event.Envelope[service.Event] {
+	ch := make(chan event.Envelope[service.Event], len(events))
+	for _, e := range events {
+		ch <- event.Envelope[service.Event]{Event: e}
+	}
+	close(ch)
+	return ch
 }

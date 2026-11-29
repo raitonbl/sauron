@@ -99,8 +99,8 @@ func TestEngineActivity(t *testing.T) {
 				// Arrange
 				start := time.Now()
 				feature := newFeature(t, "f.feature", tt.feature)
-				monitor, events := recordEvents()
-				s := suiteOn(t, monitor.Notify, feature)
+				publish, events := recordEvents()
+				s := suiteOn(t, publish, feature)
 				s.Concurrency = max(tt.concurrency, 1)
 				planned := map[string]string{}
 				for _, p := range feature.Pickles {

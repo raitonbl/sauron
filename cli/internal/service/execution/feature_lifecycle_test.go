@@ -128,8 +128,8 @@ func TestFeatureLifecycle(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			monitor, events := recordEvents()
-			l := newFeatureLifecycle(monitor.Notify, slices.Concat(plannedIn("a", 2), plannedIn("b", 1)))
+			publish, events := recordEvents()
+			l := newFeatureLifecycle(publish, slices.Concat(plannedIn("a", 2), plannedIn("b", 1)))
 
 			// Act
 			tt.act(l)
@@ -144,8 +144,8 @@ func TestFeatureLifecycleDates(t *testing.T) {
 	// Arrange
 	at := featureLifecycleStart
 	planned := slices.Concat(plannedIn("a", 2), plannedIn("b", 1))
-	monitor, events := recordEvents()
-	l := newFeatureLifecycle(monitor.Notify, planned)
+	publish, events := recordEvents()
+	l := newFeatureLifecycle(publish, planned)
 	state := &service.RunState{}
 	state.Apply(service.RunStartedEvent{
 		RunID: "r", At: at,

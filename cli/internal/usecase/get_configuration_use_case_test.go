@@ -69,7 +69,7 @@ func TestGetConfigurationUseCase(t *testing.T) {
 
 			// Act
 			all, err := uc.Execute(t.Context(), GetConfigurationRequest{})
-			page, pageErr := uc.Execute(t.Context(), GetConfigurationRequest{PageRequest: PageRequest{Offset: 1, Limit: 2}})
+			page, pageErr := uc.Execute(t.Context(), GetConfigurationRequest{Offset: 1, Limit: 2})
 
 			// Assert
 			require.NoError(t, err)

@@ -181,13 +181,13 @@ func TestExecutionNotifyPublishes(t *testing.T) {
 			bus := newAPIEventBus()
 			e := newTestExecution(t, bus)
 			for _, ev := range tt.before {
-				e.Notify(ev)
+				e.notify(ev)
 			}
 			overview := watch(bus, "", "")
 			scoped := watch(bus, "", testExecutionID)
 
 			// Act
-			e.Notify(tt.given)
+			e.notify(tt.given)
 
 			// Assert
 			gotOverview, _ := queued(overview)
@@ -221,12 +221,12 @@ func TestExecutionNotifyCutsALongStepError(t *testing.T) {
 	long := string(bytes.Repeat([]byte("a"), maxErrorBytes-1)) + string(bytes.Repeat([]byte("é"), 6000))
 	for _, ev := range []service.Event{started, service.ScenarioStartedEvent{Scenario: sc[0], At: atSecond(1)},
 		service.StepStartedEvent{Scenario: sc[0], Index: 0, At: atSecond(2)}} {
-		e.Notify(ev)
+		e.notify(ev)
 	}
 
 	// Act
-	e.Notify(service.StepFinishedEvent{Scenario: sc[0], Index: 0, Status: service.StepStatusFailed, Err: errors.New(long), At: atSecond(3)})
-	e.Notify(scenarioFinished(sc[0], service.OutcomeFailed, errors.New(long), 4))
+	e.notify(service.StepFinishedEvent{Scenario: sc[0], Index: 0, Status: service.StepStatusFailed, Err: errors.New(long), At: atSecond(3)})
+	e.notify(scenarioFinished(sc[0], service.OutcomeFailed, errors.New(long), 4))
 
 	// Assert
 	var got Scenario
@@ -251,15 +251,15 @@ func TestExecutionMasksEveryErrorItKeeps(t *testing.T) {
 		{
 			name: "a step's error",
 			act: func(e *execution, sc []service.Scenario) {
-				e.Notify(service.StepFinishedEvent{Scenario: sc[0], Index: 0, Status: service.StepStatusFailed, Err: leak, At: atSecond(3)})
-				e.Notify(scenarioFinished(sc[0], service.OutcomeFailed, leak, 4))
+				e.notify(service.StepFinishedEvent{Scenario: sc[0], Index: 0, Status: service.StepStatusFailed, Err: leak, At: atSecond(3)})
+				e.notify(scenarioFinished(sc[0], service.OutcomeFailed, leak, 4))
 			},
 		},
 		{
 			name: "a scenario's error no step holds",
 			act: func(e *execution, sc []service.Scenario) {
-				e.Notify(service.StepFinishedEvent{Scenario: sc[0], Index: 0, Status: service.StepStatusPassed, At: atSecond(3)})
-				e.Notify(scenarioFinished(sc[0], service.OutcomeErrored, leak, 4))
+				e.notify(service.StepFinishedEvent{Scenario: sc[0], Index: 0, Status: service.StepStatusPassed, At: atSecond(3)})
+				e.notify(scenarioFinished(sc[0], service.OutcomeErrored, leak, 4))
 			},
 		},
 		{
@@ -276,7 +276,7 @@ func TestExecutionMasksEveryErrorItKeeps(t *testing.T) {
 			e := newTestExecution(t, bus)
 			for _, ev := range []service.Event{started, service.ScenarioStartedEvent{Scenario: sc[0], At: atSecond(1)},
 				service.StepStartedEvent{Scenario: sc[0], Index: 0, At: atSecond(2)}} {
-				e.Notify(ev)
+				e.notify(ev)
 			}
 
 			// Act
@@ -304,14 +304,14 @@ func TestExecutionNotifyNeverBlocks(t *testing.T) {
 	started, sc := runEvents(t)
 	bus := newAPIEventBus()
 	e := newTestExecution(t, bus)
-	e.Notify(started)
-	e.Notify(service.ScenarioStartedEvent{Scenario: sc[0], At: atSecond(1)})
+	e.notify(started)
+	e.notify(service.ScenarioStartedEvent{Scenario: sc[0], At: atSecond(1)})
 	stalled := watch(bus, "", testExecutionID)
 
 	// Act
 	for i := range 500 {
-		e.Notify(service.StepStartedEvent{Scenario: sc[0], Index: 0, At: atSecond(2 + i)})
-		e.Notify(service.StepFinishedEvent{Scenario: sc[0], Index: 0, Status: service.StepStatusPassed, At: atSecond(2 + i)})
+		e.notify(service.StepStartedEvent{Scenario: sc[0], Index: 0, At: atSecond(2 + i)})
+		e.notify(service.StepFinishedEvent{Scenario: sc[0], Index: 0, Status: service.StepStatusPassed, At: atSecond(2 + i)})
 	}
 
 	// Assert

@@ -51,7 +51,7 @@ func TestNewSPA(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			handler := newSPA(tt.static)
+			handler := newStaticHandler(tt.static)
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, nil)
 

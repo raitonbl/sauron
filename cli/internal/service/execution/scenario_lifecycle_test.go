@@ -239,8 +239,8 @@ func TestScenarioLifecycleEvents(t *testing.T) {
 				if tt.cancelled {
 					cancel()
 				}
-				monitor, events := recordEvents()
-				s := suiteOn(t, monitor.Notify, feature)
+				publish, events := recordEvents()
+				s := suiteOn(t, publish, feature)
 				s.Timeout = tt.timeout
 				s.Admission = ctx
 
@@ -498,8 +498,8 @@ func TestScenarioLifecycleCancel(t *testing.T) {
 				"  Scenario: third\n    Given passes\n")
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			monitor, events := recordEvents()
-			s := suiteOn(t, monitor.Notify, feature)
+			publish, events := recordEvents()
+			s := suiteOn(t, publish, feature)
 			s.Admission, s.Concurrency = ctx, 1
 
 			// Act
@@ -571,8 +571,8 @@ func TestScenarioLifecycleStepless(t *testing.T) {
 			feature := newFeature(t, "f.feature", "Feature: f\n  Scenario: Empty\n")
 			features := []service.Feature{feature}
 			_, planned := plannedOf(features)
-			monitor, events := recordEvents()
-			l := &scenarioLifecycle{features: newFeatureLifecycle(monitor.Notify, planned), run: t.Context()}
+			publish, events := recordEvents()
+			l := &scenarioLifecycle{features: newFeatureLifecycle(publish, planned), run: t.Context()}
 			admission, cancel := context.WithCancelCause(t.Context())
 			defer cancel(nil)
 			tt.end(cancel)

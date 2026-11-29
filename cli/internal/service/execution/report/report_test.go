@@ -71,7 +71,7 @@ var (
 
 // reportPlugins are the plugins the plan names: the report writes these, never the
 // configuration's.
-var reportPlugins = []service.ReportedPlugin{{Alias: "acme", Name: "acme", Version: "0.3.1", File: "/opt/sauron/acme"}}
+var reportPlugins = []service.Plugin{{Alias: "acme", Name: "acme", Version: "0.3.1", File: "/opt/sauron/acme"}}
 
 func reportConfig() config.Configuration {
 	return config.Configuration{
@@ -391,7 +391,7 @@ func TestWriter(t *testing.T) {
 		name string
 		// features are the run's, r.features when nil.
 		features []service.Feature
-		// before are notified first, then the report's files are read, then when is notified.
+		// before are consumed first, then the report's files are read, then when is consumed.
 		before, when []service.Event
 		mkdir        string
 		assert       func(t *testing.T, dir string, before map[string]reportFile)
@@ -511,16 +511,12 @@ func TestWriter(t *testing.T) {
 			w, err := NewWriter(dir, plannedScenariosOf(features), reportPlugins, reportBuildInfo, reportConfig())
 			require.NoError(t, err)
 			require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.FromSlash(tt.mkdir)), 0o755))
-			for _, e := range tt.before {
-				w.Notify(e)
-			}
+			w.Consume(envelopesOf(tt.before...))
 			before := reportFiles(t, dir)
 
 			// Act
-			for _, e := range tt.when {
-				w.Notify(e)
-			}
-			err = w.Close()
+			w.Consume(envelopesOf(tt.when...))
+			err = w.Err()
 
 			// Assert
 			if tt.wantErr != nil {
@@ -535,16 +531,65 @@ func TestWriter(t *testing.T) {
 	}
 }
 
+func TestWriterConsume(t *testing.T) {
+	r := newReportRun(t)
+	tests := []struct {
+		name   string
+		mkdir  string
+		events []service.Event
+		assert func(t *testing.T, dir string, err error)
+	}{
+		{
+			name: "an empty stream writes nothing and has no error",
+			assert: func(t *testing.T, dir string, err error) {
+				require.NoError(t, err)
+				assert.NoFileExists(t, filepath.Join(dir, "overview.yaml"))
+			},
+		},
+		{
+			name:   "a write error is kept and the writing goes on",
+			mkdir:  "deploy/Deploys-on-tag/bdd.txt",
+			events: append(slices.Clone(r.deployEvents()["passed"]), service.RunFinishedEvent{At: reportAt(14 * time.Second)}),
+			assert: func(t *testing.T, dir string, err error) {
+				require.ErrorContains(t, err, "execution: report:")
+				var got struct {
+					State string `yaml:"state"`
+					Error string `yaml:"error"`
+				}
+				require.NoError(t, yaml.Unmarshal([]byte(readFile(t, filepath.Join(dir, "overview.yaml"))), &got))
+				assert.Contains(t, got.Error, "execution: report:")
+				assert.Contains(t, got.Error, "bdd.txt")
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := filepath.Join(t.TempDir(), "out")
+			w, err := NewWriter(dir, plannedScenariosOf(r.features), reportPlugins, reportBuildInfo, reportConfig())
+			require.NoError(t, err)
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.FromSlash(tt.mkdir)), 0o755))
+
+			// Act
+			w.Consume(envelopesOf(tt.events...))
+
+			// Assert
+			tt.assert(t, dir, w.Err())
+		})
+	}
+}
+
 func TestWriterPlugins(t *testing.T) {
 	r := newReportRun(t)
 	tests := []struct {
 		name    string
-		plugins []service.ReportedPlugin
+		plugins []service.Plugin
 		want    []string
+		absent  []string
 	}{
 		{
 			name: "the plan's plugins, in its order, one line each",
-			plugins: []service.ReportedPlugin{
+			plugins: []service.Plugin{
 				{Alias: "npm", Name: "npm", Version: "0.3.1", File: "/opt/sauron/npm"},
 				{Alias: "npm-private", Name: "npm", Version: "0.3.1", File: "npm.plugin"},
 			},
@@ -553,6 +598,15 @@ func TestWriterPlugins(t *testing.T) {
 				"  - {alias: npm, name: npm, version: 0.3.1, file: /opt/sauron/npm}",
 				"  - {alias: npm-private, name: npm, version: 0.3.1, file: npm.plugin}",
 			},
+		},
+		{
+			name: "only alias, name, version and file are written",
+			plugins: []service.Plugin{{
+				Alias: "npm", Name: "npm", Description: "npm registry", Version: "0.3.1", File: "npm.plugin",
+				Settings: []service.PluginSetting{{Key: "url", Value: "https://npm.local"}},
+			}},
+			want:   []string{"plugin:", "  - {alias: npm, name: npm, version: 0.3.1, file: npm.plugin}"},
+			absent: []string{"npm registry", "npm.local"},
 		},
 		{name: "no plugin: no plugin key"},
 	}
@@ -564,11 +618,14 @@ func TestWriterPlugins(t *testing.T) {
 			require.NoError(t, err)
 
 			// Act
-			w.Notify(r.started())
-			require.NoError(t, w.Close())
+			w.Consume(envelopesOf(r.started()))
+			require.NoError(t, w.Err())
 
 			// Assert
 			overview := readFile(t, filepath.Join(dir, "overview.yaml"))
+			for _, absent := range tt.absent {
+				assert.NotContains(t, overview, absent)
+			}
 			if tt.want == nil {
 				assert.NotRegexp(t, `(?m)^plugin:`, overview)
 				return
