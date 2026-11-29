@@ -17,17 +17,18 @@ defaults:
 jobs:
   lint:
     runs-on: [self-hosted, Linux, X64]
-    container: debian:trixie-slim
+    container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
     steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make
-        working-directory: /  # the default directory exists only after checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          go-version-file: plugin-sdk/go.mod
-          cache-dependency-path: plugin-sdk/go.sum
+          path: |
+            /go/pkg/mod
+            /root/.cache/go-build
+          key: go-plugin-sdk-lint-${{ hashFiles('plugin-sdk/go.sum') }}
+          restore-keys: go-plugin-sdk-lint-
       - id: tools
         run: echo "golangci-lint=v$(make -s print-GOLANGCI_LINT_VERSION)" >> "$GITHUB_OUTPUT"
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
@@ -42,33 +43,35 @@ jobs:
 
   test:
     runs-on: [self-hosted, Linux, X64]
-    container: debian:trixie-slim
+    container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
     steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make gcc libc6-dev
-        working-directory: /  # the default directory exists only after checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          go-version-file: plugin-sdk/go.mod
-          cache-dependency-path: plugin-sdk/go.sum
+          path: |
+            /go/pkg/mod
+            /root/.cache/go-build
+          key: go-plugin-sdk-test-${{ hashFiles('plugin-sdk/go.sum') }}
+          restore-keys: go-plugin-sdk-test-
       - run: make cover
       - run: echo "Coverage \`$(go tool cover -func=coverage.out | tail -1 | awk '{print $NF}')\`" >> "$GITHUB_STEP_SUMMARY"
 
   # The generated gRPC code must be the committed one. buf runs through `go run`.
   proto:
     runs-on: [self-hosted, Linux, X64]
-    container: debian:trixie-slim
+    container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
     steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make
-        working-directory: /  # the default directory exists only after checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          go-version-file: plugin-sdk/go.mod
-          cache-dependency-path: plugin-sdk/go.sum
+          path: |
+            /go/pkg/mod
+            /root/.cache/go-build
+          key: go-plugin-sdk-proto-${{ hashFiles('plugin-sdk/go.sum') }}
+          restore-keys: go-plugin-sdk-proto-
       - run: make proto
       - run: git diff --exit-code .

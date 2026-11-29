@@ -2,8 +2,11 @@
 ZOLA         ?= zola
 ZOLA_VERSION := 0.23.6
 
-# Every diagram is rendered by this image, so the SVGs are the same bytes on every machine.
+# Every diagram is rendered by this image, so the SVGs are the same bytes on every machine. CI runs the diagrams job
+# in it and sets PLANTUML to its own command; .github/workflows/docs.yaml names the same image, so bump both.
 PLANTUML_IMAGE := plantuml/plantuml:1.2026.10@sha256:2cf2f097652701319e29b9e6a809e68d4ddb06fbeeb696705c097da8fa6d0507
+# The folder is mounted at its own path, so the command takes the same arguments in and out of the container.
+PLANTUML     ?= docker run --rm -v "$(CURDIR):$(CURDIR)" -w "$(CURDIR)/diagrams" $(PLANTUML_IMAGE)
 # model.puml and style.puml are included by the views, not rendered.
 VIEWS := $(notdir $(filter-out diagrams/model.puml diagrams/style.puml,$(wildcard diagrams/*.puml)))
 
@@ -34,8 +37,7 @@ check: vocabulary
 
 diagrams:
 	@mkdir -p static/diagrams
-	docker run --rm -v "$(CURDIR)/diagrams:/diagrams:ro" -v "$(CURDIR)/static/diagrams:/out" -w /diagrams \
-		$(PLANTUML_IMAGE) -tsvg -nometadata -o /out $(VIEWS)
+	cd diagrams && $(PLANTUML) -tsvg -nometadata -o "$(CURDIR)/static/diagrams" $(VIEWS)
 
 # The vocabulary document of each configuration and engine under data/, generated (git-ignored) with the CLI
 # built from this tree.
