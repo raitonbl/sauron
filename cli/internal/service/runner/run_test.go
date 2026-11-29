@@ -23,9 +23,9 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/service/runner/report"
+	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
 // startAndFinish publishes, as the suite, that each of its scenarios started in the trace

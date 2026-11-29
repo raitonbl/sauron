@@ -2,8 +2,8 @@ package runner
 
 import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
 // newMaskedPublish is the run's one way out for an event: it masks mask's secrets, as the mask is

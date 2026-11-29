@@ -1,6 +1,6 @@
 # Sauron web app
 
-The browser UI that `sauron` serves. It is a React app built by Bun into `cli/internal/server/webapp/static`, which the CLI embeds. Its rules are in [CONSTITUTION.md](CONSTITUTION.md).
+The browser UI that `sauron` serves. It is a React app built by Bun into `cli/internal/web/app/static`, which the CLI embeds. Its rules are in [CONSTITUTION.md](CONSTITUTION.md).
 
 ## Layout
 
@@ -85,7 +85,7 @@ Run them from the repo root (the root `Makefile` delegates to `webapp/Makefile`)
 
 ```sh
 make webapp/install    # bun install --frozen-lockfile
-make webapp/build      # the bundle into cli/internal/server/webapp/static, the licences, then tests/bundle.test.ts
+make webapp/build      # the bundle into cli/internal/web/app/static, the licences, then tests/bundle.test.ts
 make webapp/lint       # tsc --noEmit, then biome ci
 make webapp/test       # bun test src dev scripts
 make webapp/dev        # the dev server, proxying /api to a running sauron
@@ -116,7 +116,7 @@ Answers stream back as they arrive, so the event stream flows. Any `Set-Cookie` 
 make webapp/fixtures
 ```
 
-`dev/fixtures.ts` answers every `/api/v1` request from `cli/internal/server/rest/testdata/golden/`:
+`dev/fixtures.ts` answers every `/api/v1` request from `cli/internal/web/rest/testdata/golden/`:
 
 - Every GET answers its fixture with `X-Event-Id: 01JE0000000000000000000000`, which is below every event fixture's id. Lists honour `offset`, `limit`, `state` (executions and scenarios) and `featureId` (scenarios), and answer `X-Total-Count` (the items that match) and `X-Result-Count` (the items in the page).
 - `GET …/scenario/{sid}` answers `scenario-failed.json` when `sid` is that fixture's id, and `scenario.json` for any other id.
@@ -133,14 +133,14 @@ make webapp/fixtures
 make webapp/preview
 ```
 
-This builds the bundle, then serves `cli/internal/server/webapp/static` with the fixtures. A path that is no file answers `index.html`, as sauron does for client routes. Every answer carries `Content-Security-Policy: default-src 'self'`, so a font, script or style the policy would block fails here too.
+This builds the bundle, then serves `cli/internal/web/app/static` with the fixtures. A path that is no file answers `index.html`, as sauron does for client routes. Every answer carries `Content-Security-Policy: default-src 'self'`, so a font, script or style the policy would block fails here too.
 
 ## The bundle
 
 `make webapp/build` runs:
 
 ```sh
-bun build ./src/index.html --production --public-path / --sourcemap=none --outdir ../cli/internal/server/webapp/static
+bun build ./src/index.html --production --public-path / --sourcemap=none --outdir ../cli/internal/web/app/static
 ```
 
 - `--production` minifies and sets `NODE_ENV=production`; without it the bundle is React's development build.
@@ -157,7 +157,7 @@ The licences of the runtime packages (the three font families, `react`, `react-d
 
 The types of `src/api/types.ts` are written by hand from the design's §4 (the REST API, its errors and the event stream). Every response passes a decoder of `src/api/decoders.ts` before the app reads it: a decoder narrows `unknown` into its type, drops keys the type does not name, and throws a `DecodeError` naming the path of a bad value (`execution.scenarioCount.PASSED: expected number`).
 
-The golden fixtures, one JSON body per shape, per event type and per error code, live in `cli/internal/server/rest/testdata/golden/`. They are hand-written until the REST handler tests write them. `TestFixturesDecode` decodes every one and expects it back unchanged, so a key the types do not know fails it: it is the drift alarm between the server and the UI. `TestEveryFixtureIsCovered` fails when a fixture file has no row in its table.
+The golden fixtures, one JSON body per shape, per event type and per error code, live in `cli/internal/web/rest/testdata/golden/`. They are hand-written until the REST handler tests write them. `TestFixturesDecode` decodes every one and expects it back unchanged, so a key the types do not know fails it: it is the drift alarm between the server and the UI. `TestEveryFixtureIsCovered` fails when a fixture file has no row in its table.
 
 ## CI
 

@@ -16,18 +16,18 @@ import (
 	"go.uber.org/fx/fxtest"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 	"github.com/raitonbl/sauron/cli/internal/service/scheduler"
-	"github.com/raitonbl/sauron/cli/pkg/fs/dir"
+	"github.com/raitonbl/sauron/cli/pkg/event"
+	"github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
 func TestRunUseCaseExecute(t *testing.T) {
 	const id = "01JDZ8AAAAAAAAAAAAAAAAAAAA"
 	cfg := config.Configuration{Parameters: map[string]string{"ENV": "staging"}, Concurrency: 2}
 	result := &service.ExecutionResult{Results: []service.ScenarioResult{{Scenario: service.Scenario{Source: service.Source{Path: "collections/smoke/a.feature", Collection: "smoke"}}, Outcome: service.OutcomePassed}}}
-	conflict := &service.ConflictError{Conflicts: []error{dir.ErrNotEmpty}}
+	conflict := &service.ConflictError{Conflicts: []error{fs.ErrDirNotEmpty}}
 	// The execution's own ctx never ends, and the wait outlasts the act.
 	waits := func(m *servicemock.MockBasedExecutionService, result *service.ExecutionResult, err error) {
 		m.On("Wait", mock.MatchedBy(func(ctx context.Context) bool { return ctx.Done() == nil }), id).
@@ -55,7 +55,7 @@ func TestRunUseCaseExecute(t *testing.T) {
 			scheduleErr: conflict,
 			act:         nothing,
 			setup:       func(*servicemock.MockBasedExecutionService) {},
-			wantErrs:    []error{conflict, dir.ErrNotEmpty}, wantMsg: "run: not empty"},
+			wantErrs:    []error{conflict, fs.ErrDirNotEmpty}, wantMsg: "run: not empty"},
 		{name: "a drain drains the execution once and the run goes on",
 			act: func(_ context.CancelFunc, drain chan struct{}) { close(drain) },
 			setup: func(m *servicemock.MockBasedExecutionService) {

@@ -49,7 +49,7 @@ jobs:
           bun-version: ${{ steps.tools.outputs.bun }}
       - run: make test
 
-  # Builds the bundle into cli/internal/server/webapp/static and checks it against the bundle rules.
+  # Builds the bundle into cli/internal/web/app/static and checks it against the bundle rules.
   build:
     runs-on: [self-hosted, Linux, X64]
     container: debian:trixie-slim

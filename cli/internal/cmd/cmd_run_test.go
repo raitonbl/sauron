@@ -18,12 +18,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 	usecasemock "github.com/raitonbl/sauron/cli/internal/usecase/mock"
-	"github.com/raitonbl/sauron/cli/pkg/fs/dir"
+	"github.com/raitonbl/sauron/cli/pkg/event"
+	"github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
 // TestNewRunCmd drives the command from its flags to its output, through the real
@@ -110,7 +110,7 @@ func TestNewRunCmdArguments(t *testing.T) {
 		{
 			name:    "a report directory that is not empty is refused before anything runs",
 			args:    []string{"--config", w.cfg, w.collection, full},
-			wantErr: dir.ErrNotEmpty,
+			wantErr: fs.ErrDirNotEmpty,
 			wantMsg: "run: report directory " + full + ": not empty",
 			wantAs: func(t *testing.T, err error) {
 				var conflict *service.ConflictError

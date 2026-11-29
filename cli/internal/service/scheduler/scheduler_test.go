@@ -15,9 +15,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
-	"github.com/raitonbl/sauron/cli/pkg/fs/dir"
+	"github.com/raitonbl/sauron/cli/pkg/event"
+	"github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
 type factoryCall struct {
@@ -149,9 +149,9 @@ func TestSchedulerConflicts(t *testing.T) {
 			want: []error{service.ErrReportDirectoryInUse}},
 		{name: "report directory of a finished execution", existing: finished("Other", sameDir), specName: name},
 		{name: "report directory holding a file", existing: writeFileIn(sameDir), specName: name,
-			want: []error{dir.ErrNotEmpty}},
+			want: []error{fs.ErrDirNotEmpty}},
 		{name: "report directory is a file", existing: fileAt(sameDir), specName: name,
-			want: []error{dir.ErrNotDirectory}},
+			want: []error{fs.ErrNotDir}},
 		{name: "name and directory", existing: running(name, sameDir), specName: name,
 			want: []error{service.ErrNameTaken, service.ErrReportDirectoryInUse}},
 		{name: "an empty name never clashes", existing: running("", otherDir), specName: ""},

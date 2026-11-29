@@ -6,14 +6,14 @@ import (
 	"time"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/event"
+	"github.com/raitonbl/sauron/cli/pkg/event"
 )
-
-// RunnerFactory runs one execution's plan to its end under cfg, the execution's own configuration.
-type RunnerFactory func(ctx context.Context, cfg config.Configuration, plan ExecutionPlan) (*ExecutionResult, error)
 
 // Observer reads an execution's events until the channel closes.
 type Observer func(events <-chan event.Envelope[Event])
+
+// RunnerFactory runs one execution's plan to its end under cfg, the execution's own configuration.
+type RunnerFactory func(ctx context.Context, cfg config.Configuration, plan ExecutionPlan) (*ExecutionResult, error)
 
 type ExecutionSpec struct {
 	Name, Path, ReportDirectory string

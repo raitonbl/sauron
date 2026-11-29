@@ -12,9 +12,9 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
-	"github.com/raitonbl/sauron/cli/pkg/fs/dir"
+	"github.com/raitonbl/sauron/cli/pkg/event"
+	pkgfs "github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
 // Writer is the subscriber that writes the run's report as its events arrive: it
@@ -32,8 +32,8 @@ type Writer struct {
 // NewWriter makes path, with its parents, or takes it when it is empty: a run
 // never mixes its report with another's.
 func NewWriter(path string, planned []service.PlannedScenario, plugins []service.Plugin, build config.BuildInfo, cfg config.Configuration) (*Writer, error) {
-	if err := dir.CheckEmpty(path); err != nil {
-		if errors.Is(err, dir.ErrNotEmpty) {
+	if err := pkgfs.CheckEmptyDir(path); err != nil {
+		if errors.Is(err, pkgfs.ErrDirNotEmpty) {
 			return nil, fmt.Errorf("execution: report: %s is not empty: %w", path, fs.ErrExist)
 		}
 		return nil, fmt.Errorf("execution: report: %w", err)

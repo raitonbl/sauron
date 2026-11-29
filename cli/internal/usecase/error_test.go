@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/service"
-	"github.com/raitonbl/sauron/cli/pkg/fs/dir"
+	pkgfs "github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
 var (
@@ -176,7 +176,7 @@ func TestSchedulerError(t *testing.T) {
 func TestConflictDetails(t *testing.T) {
 	// Arrange
 	other := errors.New("open /r: permission denied")
-	conflicts := []error{service.ErrNameTaken, service.ErrReportDirectoryInUse, dir.ErrNotEmpty, dir.ErrNotDirectory, other}
+	conflicts := []error{service.ErrNameTaken, service.ErrReportDirectoryInUse, pkgfs.ErrDirNotEmpty, pkgfs.ErrNotDir, other}
 
 	// Act
 	got := conflictDetails(conflicts)

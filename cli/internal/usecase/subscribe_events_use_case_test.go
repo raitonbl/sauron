@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
+	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
 const staleEventID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"

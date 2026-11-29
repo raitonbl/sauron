@@ -20,7 +20,7 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
-	"github.com/raitonbl/sauron/cli/pkg/fs/dir"
+	pkgfs "github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
 const (
@@ -560,7 +560,7 @@ func TestNewWriter(t *testing.T) {
 		},
 		{
 			name: "a file", path: aFile,
-			wantErr: dir.ErrNotDirectory,
+			wantErr: pkgfs.ErrNotDir,
 			wantMsg: func(string) string { return "execution: report: not a directory" },
 		},
 	}

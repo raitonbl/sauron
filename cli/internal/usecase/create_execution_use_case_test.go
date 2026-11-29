@@ -16,7 +16,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 	usecasemock "github.com/raitonbl/sauron/cli/internal/usecase/mock"
-	"github.com/raitonbl/sauron/cli/pkg/fs/dir"
+	"github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
 var validOneFeature = &ValidateResult{State: validationOK, Feature: []ValidateFeature{{Path: "deploy.feature", Name: "Deploy", NumberOfScenarios: 1}}}
@@ -190,7 +190,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 		{
 			name:        "a taken name and a directory that is not empty",
 			req:         valid,
-			setup:       schedules(service.ExecutionSnapshot{}, &service.ConflictError{Conflicts: []error{service.ErrNameTaken, dir.ErrNotEmpty}}),
+			setup:       schedules(service.ExecutionSnapshot{}, &service.ConflictError{Conflicts: []error{service.ErrNameTaken, fs.ErrDirNotEmpty}}),
 			neverCalled: []string{"Conflicts"},
 			wantKind:    ErrorKindConflict, wantCode: CodeExecutionNameTaken, wantReason: createRefused,
 			wantMessage: "the execution cannot be created: name: used by a live execution; reportDirectory: not empty",

@@ -7,7 +7,7 @@ import type { ExecutionCreate, Info } from "../api/types";
 import type { Route } from "../lib/route";
 import { NewExecutionDialog } from "./new-execution-dialog";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/server/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/golden");
 
 const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).json();
 

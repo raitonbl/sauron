@@ -1,5 +1,0 @@
-{
-  "code": "INTERNAL",
-  "reason": "an internal error occurred",
-  "message": "dial tcp: token=***"
-}

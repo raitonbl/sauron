@@ -5,7 +5,7 @@ import { decodeEventEnvelope, decodeExecution } from "../api/decoders";
 import { EVENT_TYPES, type EventEnvelope, type EventType, type Execution } from "../api/types";
 import { applyHomeEvent, type HomeState, homeState } from "./home";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/server/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/golden");
 
 let list: Execution[] = [];
 const events = new Map<EventType, EventEnvelope>();

@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/raitonbl/sauron/cli/internal/service"
-	"github.com/raitonbl/sauron/cli/pkg/fs/dir"
+	"github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
 type ErrorKind int
@@ -139,9 +139,9 @@ func conflictDetail(err error) FieldError {
 		return FieldError{Field: "name", Code: CodeExecutionNameTaken, Reason: used}
 	case errors.Is(err, service.ErrReportDirectoryInUse):
 		return FieldError{Field: "reportDirectory", Code: CodeReportDirectoryInUse, Reason: used}
-	case errors.Is(err, dir.ErrNotEmpty):
+	case errors.Is(err, fs.ErrDirNotEmpty):
 		return FieldError{Field: "reportDirectory", Code: CodeReportDirectoryNotEmpty, Reason: "not empty"}
-	case errors.Is(err, dir.ErrNotDirectory):
+	case errors.Is(err, fs.ErrNotDir):
 		return FieldError{Field: "reportDirectory", Code: CodeReportDirectoryNotEmpty, Reason: "not a directory"}
 	}
 	return FieldError{Field: "reportDirectory", Code: CodeInvalidRequest, Reason: err.Error()}

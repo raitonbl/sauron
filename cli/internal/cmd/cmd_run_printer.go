@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
 // draining is the heartbeat's word while the run drains: the run has no state of that name.

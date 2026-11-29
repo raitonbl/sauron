@@ -14,9 +14,9 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
-	"github.com/raitonbl/sauron/cli/pkg/fs/dir"
+	"github.com/raitonbl/sauron/cli/pkg/event"
+	"github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
 const (
@@ -147,7 +147,7 @@ func (s *scheduler) conflicts(name, reportDirectory string) []error {
 	case directoryInUse:
 		out = append(out, service.ErrReportDirectoryInUse)
 	case reportDirectory != "":
-		if err := dir.CheckEmpty(reportDirectory); err != nil {
+		if err := fs.CheckEmptyDir(reportDirectory); err != nil {
 			out = append(out, fmt.Errorf("report directory %s: %w", reportDirectory, err))
 		}
 	}

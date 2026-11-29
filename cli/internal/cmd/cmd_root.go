@@ -11,11 +11,11 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/server"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/service/discovery"
 	"github.com/raitonbl/sauron/cli/internal/service/scheduler"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
+	"github.com/raitonbl/sauron/cli/internal/web"
 )
 
 func New(appName, appVersion, appHash string, opts ...Option) *cobra.Command {
@@ -65,12 +65,12 @@ func serve(ctx context.Context, out io.Writer, build config.BuildInfo, cfg confi
 		discovery.NewFxOptions(),
 		scheduler.NewFxOptions(),
 		fx.Provide(newRunnerFactory),
-		fx.Provide(func(m *config.SecretMask) server.Mask { return m.Mask }),
-		server.NewFxOptions(),
+		fx.Provide(func(m *config.SecretMask) web.Mask { return m.Mask }),
+		web.NewFxOptions(),
 	}, opts...)
 	return app.Execute(ctx, build, cfg, func(ctx context.Context, in struct {
 		fx.In
-		Server     *server.Server
+		Server     *web.Server
 		Executions service.ExecutionService
 	},
 	) error {

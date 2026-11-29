@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
 // keyPaths is every key path of a JSON value: objects joined by '.', array elements as "[]".
@@ -71,7 +71,7 @@ func TestEventPayloadsMatchTheGoldenFixtures(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.eventType, func(t *testing.T) {
 			// Arrange
-			golden, err := os.ReadFile(filepath.Join("..", "server", "rest", "testdata", "golden", "event", tt.eventType+".json"))
+			golden, err := os.ReadFile(filepath.Join("..", "web", "rest", "testdata", "golden", "event", tt.eventType+".json"))
 			require.NoError(t, err)
 			var env streamEnvelope
 			require.NoError(t, json.Unmarshal(golden, &env))
@@ -396,7 +396,7 @@ func TestEncodeExecutionChangeMatchesTheGoldenFixtures(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.eventType, func(t *testing.T) {
 			// Arrange
-			golden, err := os.ReadFile(filepath.Join("..", "server", "rest", "testdata", "golden", "event", tt.eventType+".json"))
+			golden, err := os.ReadFile(filepath.Join("..", "web", "rest", "testdata", "golden", "event", tt.eventType+".json"))
 			require.NoError(t, err)
 			var env streamEnvelope
 			require.NoError(t, json.Unmarshal(golden, &env))

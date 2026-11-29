@@ -1,6 +1,6 @@
 package service
 
-import "github.com/raitonbl/sauron/cli/internal/event"
+import "github.com/raitonbl/sauron/cli/pkg/event"
 
 type ExecutionPlan struct {
 	// ID is the run's id; empty, the run makes a ULID.

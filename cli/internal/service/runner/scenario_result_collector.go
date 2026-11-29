@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
 // scenarioResultCollector is the subscriber that keeps the results of the ScenarioFinishedEvent

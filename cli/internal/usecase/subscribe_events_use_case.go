@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
 // StreamEvent's Data is the marshalled envelope {eventId, eventTime, eventType, event}, built per client.

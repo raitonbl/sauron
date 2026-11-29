@@ -14,9 +14,9 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/fx"
 
-	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	discoveryservice "github.com/raitonbl/sauron/cli/internal/service/discovery"
+	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
 var (

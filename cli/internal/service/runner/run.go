@@ -12,9 +12,9 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/service/runner/report"
+	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
 // run is one Run of the service, never reused: it owns the run's folder, slots and

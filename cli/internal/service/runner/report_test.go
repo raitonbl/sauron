@@ -22,7 +22,7 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
-	"github.com/raitonbl/sauron/cli/pkg/fs/dir"
+	pkgfs "github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
 const (
@@ -199,7 +199,7 @@ func TestReportDirectoryWriterRefusesNonEmptyDir(t *testing.T) {
 		},
 		{
 			name: "a file in place of the folder is refused", existing: map[string]string{"out": "a file"}, reportDir: "out",
-			setup: func(*MockBasedSuiteRunner) {}, wantErr: dir.ErrNotDirectory, wantMsg: "execution: report: not a directory",
+			setup: func(*MockBasedSuiteRunner) {}, wantErr: pkgfs.ErrNotDir, wantMsg: "execution: report: not a directory",
 		},
 		{name: "an absent folder is created, and its parents", reportDir: "out/runs/1", setup: finishLeaking},
 		{name: "an empty folder is taken", mkdir: "out", reportDir: "out", setup: finishLeaking},
