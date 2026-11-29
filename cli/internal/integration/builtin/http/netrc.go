@@ -21,14 +21,6 @@ type netrcFile struct {
 	netrc
 }
 
-func parseNetrcFile(path string, data []byte) (*netrcFile, error) {
-	n, err := parseNetrc(string(data))
-	if err != nil {
-		return nil, err
-	}
-	return &netrcFile{path: path, netrc: n}, nil
-}
-
 func (f *netrcFile) credential(host string) (credential, error) {
 	c, ok := f.lookup(host)
 	if !ok {
@@ -38,29 +30,6 @@ func (f *netrcFile) credential(host string) (credential, error) {
 		return credential{}, fmt.Errorf("netrc file %q: machine %q has no login", f.path, host)
 	}
 	return c, nil
-}
-
-func parseNetrc(data string) (netrc, error) {
-	p := &netrcParser{n: netrc{machines: map[string]credential{}}}
-	s := &netrcScanner{data: strings.ReplaceAll(data, "\r\n", "\n")}
-	for tok := s.next(); tok != ""; tok = s.next() {
-		switch tok {
-		case "default":
-			p.start("")
-		case "machine", "login", "password", "account", "macdef":
-			value := s.next()
-			if value == "" {
-				return netrc{}, fmt.Errorf("netrc: %q needs a value", tok)
-			}
-			if tok == "macdef" {
-				s.skipMacro()
-				continue
-			}
-			p.set(tok, value)
-		}
-	}
-	p.commit()
-	return p.n, nil
 }
 
 func (n netrc) lookup(host string) (credential, bool) {
@@ -145,4 +114,35 @@ func (s *netrcScanner) skipMacro() {
 		return
 	}
 	s.pos += end + 2
+}
+
+func parseNetrcFile(path string, data []byte) (*netrcFile, error) {
+	n, err := parseNetrc(string(data))
+	if err != nil {
+		return nil, err
+	}
+	return &netrcFile{path: path, netrc: n}, nil
+}
+
+func parseNetrc(data string) (netrc, error) {
+	p := &netrcParser{n: netrc{machines: map[string]credential{}}}
+	s := &netrcScanner{data: strings.ReplaceAll(data, "\r\n", "\n")}
+	for tok := s.next(); tok != ""; tok = s.next() {
+		switch tok {
+		case "default":
+			p.start("")
+		case "machine", "login", "password", "account", "macdef":
+			value := s.next()
+			if value == "" {
+				return netrc{}, fmt.Errorf("netrc: %q needs a value", tok)
+			}
+			if tok == "macdef" {
+				s.skipMacro()
+				continue
+			}
+			p.set(tok, value)
+		}
+	}
+	p.commit()
+	return p.n, nil
 }

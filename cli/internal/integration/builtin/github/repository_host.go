@@ -37,7 +37,7 @@ func (h host) MergeRequest(ctx context.Context, id int64) (lifecycle.MergeReques
 	if err != nil {
 		return lifecycle.MergeRequest{}, fmt.Errorf(providerName+": pull request #%d: %w", id, err)
 	}
-	return toMergeRequest(pr), nil
+	return h.toMergeRequest(pr), nil
 }
 
 func (h host) OpenMergeRequest(ctx context.Context, source, target string) (lifecycle.MergeRequest, error) {
@@ -47,7 +47,7 @@ func (h host) OpenMergeRequest(ctx context.Context, source, target string) (life
 		return lifecycle.MergeRequest{}, fmt.Errorf(providerName+": pull request from %q into %q: %w", source, target, err)
 	}
 	h.r.state.undo.PushMergeRequest(h.closePullRequest(h.r.state.owner, h.r.state.name, pr.GetNumber()))
-	return toMergeRequest(pr), nil
+	return h.toMergeRequest(pr), nil
 }
 
 func (h host) closePullRequest(owner, name string, number int) func(context.Context) error {
@@ -149,7 +149,7 @@ func (h host) deleteBranch(owner, name, branch string) func(context.Context) err
 	}
 }
 
-func toMergeRequest(pr *gh.PullRequest) lifecycle.MergeRequest {
+func (h host) toMergeRequest(pr *gh.PullRequest) lifecycle.MergeRequest {
 	return lifecycle.MergeRequest{
 		ID:           int64(pr.GetNumber()),
 		URL:          pr.GetHTMLURL(),

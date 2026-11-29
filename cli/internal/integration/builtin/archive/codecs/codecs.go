@@ -61,14 +61,14 @@ func (f Format) Detect(ctx context.Context, head []byte) bool { return f.codec.D
 // asks only once no format accepted the head.
 func (f Format) DetectFile(ctx context.Context, r io.ReaderAt, size int64) bool {
 	d, ok := f.codec.(fileDetector)
-	if !ok || !strings.HasSuffix(strings.ToLower(fileName(r)), f.codec.Extension()) {
+	if !ok || !strings.HasSuffix(strings.ToLower(f.fileName(r)), f.codec.Extension()) {
 		return false
 	}
 	return d.DetectFile(ctx, io.NewSectionReader(r, 0, size))
 }
 
 func (f Format) Open(ctx context.Context, r io.ReaderAt, size int64, budget *archive.Budget) (archive.Reader, error) {
-	return f.open(ctx, io.NewSectionReader(r, 0, size), fileName(r), budget)
+	return f.open(ctx, io.NewSectionReader(r, 0, size), f.fileName(r), budget)
 }
 
 func (f Format) OpenStream(ctx context.Context, r io.Reader, budget *archive.Budget) (archive.Reader, error) {
@@ -79,7 +79,7 @@ func (f Format) OpenStream(ctx context.Context, r io.Reader, budget *archive.Bud
 // to the first inner format accepting its head, else holds it as one entry.
 func (f Format) open(ctx context.Context, r io.Reader, file string, budget *archive.Budget) (archive.Reader, error) {
 	compressed := bufio.NewReaderSize(r, archive.HeadSize)
-	head, err := peek(compressed)
+	head, err := f.peek(compressed)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +90,7 @@ func (f Format) open(ctx context.Context, r io.Reader, file string, budget *arch
 	// Limited here, not per entry: the inner format inflates bodies it skips, headers and
 	// padding too, and ctx stops those skips as well.
 	inflated := bufio.NewReaderSize(&sticky{r: archive.Limit(ctx, rc, budget)}, archive.HeadSize)
-	inner, err := peek(inflated)
+	inner, err := f.peek(inflated)
 	if err != nil {
 		_ = rc.Close()
 		return nil, err
@@ -109,7 +109,7 @@ func (f Format) open(ctx context.Context, r io.Reader, file string, budget *arch
 	return singleFile{entry: archive.Entry{Name: f.entryName(head, file)}, content: inflated, decompressor: rc}, nil
 }
 
-func peek(r *bufio.Reader) ([]byte, error) {
+func (f Format) peek(r *bufio.Reader) ([]byte, error) {
 	head, err := r.Peek(archive.HeadSize)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err //nolint:wrapcheck // open names the archive
@@ -118,7 +118,7 @@ func peek(r *bufio.Reader) ([]byte, error) {
 }
 
 // fileName is the name of the file r reads, an *os.File from the engine, else "".
-func fileName(r io.ReaderAt) string {
+func (f Format) fileName(r io.ReaderAt) string {
 	if named, ok := r.(interface{ Name() string }); ok {
 		return named.Name()
 	}

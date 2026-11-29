@@ -65,24 +65,6 @@ func newGrpcRegistry(in struct {
 	return r, nil
 }
 
-func determineFileNameFrom(home, file string) (string, error) {
-	path := file
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(home, file)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", fmt.Errorf("file: %w", err)
-	}
-	switch {
-	case info.IsDir():
-		return "", fmt.Errorf("%s is a directory, not a file", path)
-	case info.Mode().Perm()&0o111 == 0:
-		return "", fmt.Errorf("%s is not executable", path)
-	}
-	return path, nil
-}
-
 // Three stages: launch, settings, configure; a graph that skips the settings never
 // configures. On error it stops every plugin it launched, since fx does not stop a hook
 // whose start failed.
@@ -141,12 +123,12 @@ func (r *grpcRegistry) resolveSettings() error {
 	for _, p := range r.launched {
 		schemas[p.alias] = p.schema
 	}
-	environment, err := indexEnvironment(r.envPrefix, schemas, r.environment)
+	environment, err := r.indexEnvironment(r.envPrefix, schemas, r.environment)
 	errs := []error{err}
 	var secrets []string
 	for i, p := range r.launched {
 		resolved := pluginSettings{
-			variablePrefix: variablePrefix(r.envPrefix, p.alias),
+			variablePrefix: r.variablePrefix(r.envPrefix, p.alias),
 			schema:         p.schema,
 			configured:     r.plugins[p.alias].settings,
 			environment:    environment[p.alias].text,
@@ -210,7 +192,7 @@ type operation struct {
 
 // Applies the changes the plugin made to the shared values, then those to the files, each in order.
 func (o operation) execute(ctx context.Context, shared *runtime.State, args []any) error {
-	resp, err := o.ext.Execute(ctx, extension.Request{Input: inputOf(shared), Method: o.method, Arguments: args})
+	resp, err := o.ext.Execute(ctx, extension.Request{Input: o.inputOf(shared), Method: o.method, Arguments: args})
 	if err != nil {
 		return fmt.Errorf("plugin %q: %w", o.alias, err)
 	}
@@ -237,7 +219,7 @@ func (o operation) execute(ctx context.Context, shared *runtime.State, args []an
 	return resp.Error
 }
 
-func inputOf(shared *runtime.State) extension.Input {
+func (o operation) inputOf(shared *runtime.State) extension.Input {
 	in := extension.Input{
 		Values: extension.NewValues(shared.Snapshot()),
 		Files:  extension.NewFiles(shared.Dir(), shared.Files()),
@@ -249,6 +231,24 @@ func inputOf(shared *runtime.State) extension.Input {
 		in.Workflow = &w
 	}
 	return in
+}
+
+func determineFileNameFrom(home, file string) (string, error) {
+	path := file
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(home, file)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("file: %w", err)
+	}
+	switch {
+	case info.IsDir():
+		return "", fmt.Errorf("%s is a directory, not a file", path)
+	case info.Mode().Perm()&0o111 == 0:
+		return "", fmt.Errorf("%s is not executable", path)
+	}
+	return path, nil
 }
 
 type declaredPlugin struct {

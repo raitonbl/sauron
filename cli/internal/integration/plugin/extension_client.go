@@ -67,7 +67,7 @@ func (c *extensionClient) Configure(ctx context.Context, cfg extension.Configura
 	if err != nil {
 		return fmt.Errorf("plugin: configure: %w", err)
 	}
-	return fromDiagnostics(resp.GetDiagnostics())
+	return c.fromDiagnostics(resp.GetDiagnostics())
 }
 
 // serveTraceRelay serves the OTLP TraceService on a new broker ID, for the plugin to
@@ -105,7 +105,7 @@ func (c *extensionClient) Capabilities(ctx context.Context) (pluginCapabilities,
 			Expression: expr, Operation: e.GetOperation(), Description: e.GetDescription(), Example: e.GetExample(),
 		})
 	}
-	metadata, err := decodeMetadata(resp.GetMetadata())
+	metadata, err := c.decodeMetadata(resp.GetMetadata())
 	if err != nil {
 		return pluginCapabilities{}, err
 	}
@@ -114,7 +114,7 @@ func (c *extensionClient) Capabilities(ctx context.Context) (pluginCapabilities,
 
 // A plugin built with another SDK, or a stale one, may answer no name or version;
 // Serve refuses to serve one, and so does the host.
-func decodeMetadata(m *extensionpb.Metadata) (extension.Metadata, error) {
+func (c *extensionClient) decodeMetadata(m *extensionpb.Metadata) (extension.Metadata, error) {
 	out := extension.Metadata{Name: m.GetName(), Description: m.GetDescription(), Version: m.GetVersion()}
 	if out.Name == "" {
 		return extension.Metadata{}, errors.New("plugin: capabilities: metadata: name is required")
@@ -148,7 +148,7 @@ func (c *extensionClient) Close() error {
 	return nil
 }
 
-func fromDiagnostics(diagnostics []*extensionpb.Diagnostic) error {
+func (c *extensionClient) fromDiagnostics(diagnostics []*extensionpb.Diagnostic) error {
 	errs := make([]error, 0, len(diagnostics))
 	for _, d := range diagnostics {
 		if d.GetKey() == "" {

@@ -26,12 +26,12 @@ func newEventController(subscribe usecase.UseCase[usecase.SubscribeEventsRequest
 func (ctl *eventController) Bind(g *gin.RouterGroup, v *validator.Validate) {
 	g.GET("/event", handle(ctl.subscribe, bindQuery(v, func(c *gin.Context, q subscribeEventsRequest) usecase.SubscribeEventsRequest {
 		return usecase.SubscribeEventsRequest{LastEventID: c.GetHeader("Last-Event-ID"), ExecutionID: q.ExecutionID}
-	}), streamEvents))
+	}), ctl.streamEvents))
 }
 
 // streamEvents writes each frame by hand: Data is already the envelope JSON the subscription built, which c.SSEvent would re-encode.
 // The subscription does not watch the request's context, so the stream ends on it and calls Close.
-func streamEvents(c *gin.Context, sub *usecase.SubscribeEventsResult) error {
+func (ctl *eventController) streamEvents(c *gin.Context, sub *usecase.SubscribeEventsResult) error {
 	defer sub.Close()
 	c.Header("Content-Type", "text/event-stream")
 	c.Header("Cache-Control", "no-store")

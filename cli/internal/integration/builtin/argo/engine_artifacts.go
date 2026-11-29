@@ -25,7 +25,7 @@ func (e *Engine) JobShouldHaveTheArtifacts(ctx context.Context, job string, name
 		}
 		var missing []error
 		for _, j := range jobs {
-			have := artifactNames(wf.Status.Nodes[j.Key].Outputs)
+			have := wf.Status.Nodes[j.Key].Outputs.artifactNames()
 			for _, n := range names {
 				if !slices.Contains(have, n) {
 					missing = append(missing, fmt.Errorf("%w: job %s has no artifact %q", expect.ErrNotMet, j.Name, n))
@@ -41,18 +41,7 @@ func (e *Engine) workflowArtifacts(ctx context.Context, name string) ([]string, 
 	if err != nil {
 		return nil, err
 	}
-	return artifactNames(wf.Status.Outputs), nil
-}
-
-func artifactNames(o *Outputs) []string {
-	if o == nil {
-		return nil
-	}
-	names := make([]string, 0, len(o.Artifacts))
-	for _, a := range o.Artifacts {
-		names = append(names, a.Name)
-	}
-	return names
+	return wf.Status.Outputs.artifactNames(), nil
 }
 
 var errDownloadArtifacts = fmt.Errorf("%w: downloading artifacts", errUnsupported)

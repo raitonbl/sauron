@@ -69,7 +69,7 @@ func New(cfg config.NpmRegistry, servers map[string]config.Server, dl downloader
 // Resolve is the tarball of name@version. A package or version the registry does not
 // have wraps service.ErrNotFound.
 func (r *Registry) Resolve(ctx context.Context, coordinate string) (service.Resolved, error) {
-	c, err := parseCoordinate(coordinate)
+	c, err := r.parseCoordinate(coordinate)
 	if err != nil {
 		return service.Resolved{}, err
 	}
@@ -139,7 +139,7 @@ func (r *Registry) packument(ctx context.Context, scope, u string) ([]byte, erro
 type coordinate struct{ name, version string }
 
 // parseCoordinate splits name@version on the last @, and requires a semver version.
-func parseCoordinate(raw string) (coordinate, error) {
+func (r *Registry) parseCoordinate(raw string) (coordinate, error) {
 	i := strings.LastIndex(raw, "@")
 	if i <= 0 {
 		return coordinate{}, fmt.Errorf("%w %q: expected name@version or @scope/name@version", errCoordinate, raw)

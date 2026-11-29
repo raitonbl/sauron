@@ -55,7 +55,7 @@ func (p *runPrinter) notify(e service.Event) {
 		}
 		p.began = time.Now()
 		p.writeLine(fmt.Sprintf("sauron: %s  %s in %s", service.StateRunning,
-			plural(p.state.Count.Total(), "scenario"), plural(len(e.Features), "feature")))
+			p.plural(p.state.Count.Total(), "scenario"), p.plural(len(e.Features), "feature")))
 		p.timer = time.AfterFunc(p.refresh, p.beat)
 	case service.ScenarioFinishedEvent:
 		if !change.ScenarioState {
@@ -67,7 +67,7 @@ func (p *runPrinter) notify(e service.Event) {
 			name = r.Scenario.Name
 		}
 		p.writeLine(fmt.Sprintf("%-9s  %s  %s  %d/%d  %s", r.Outcome, name, r.Scenario.Location(),
-			p.finishedCount(), p.state.Count.Total(), formatElapsed(r.Duration)))
+			p.finishedCount(), p.state.Count.Total(), p.formatElapsed(r.Duration)))
 	case service.RunDrainingEvent:
 		if change.Execution {
 			p.writeLine(p.progress(draining))
@@ -106,7 +106,7 @@ func (p *runPrinter) Closing() string {
 	if end.IsZero() {
 		end = time.Now()
 	}
-	fmt.Fprintf(&b, "  %s", formatElapsed(end.Sub(p.began)))
+	fmt.Fprintf(&b, "  %s", p.formatElapsed(end.Sub(p.began)))
 	return b.String()
 }
 
@@ -138,7 +138,7 @@ func (p *runPrinter) beat() {
 
 func (p *runPrinter) progress(word string) string {
 	return fmt.Sprintf("sauron: %s  %d running, %d/%d finished, %s", word, p.state.Count.Running,
-		p.finishedCount(), p.state.Count.Total(), formatElapsed(time.Since(p.began)))
+		p.finishedCount(), p.state.Count.Total(), p.formatElapsed(time.Since(p.began)))
 }
 
 func (p *runPrinter) finishedCount() int {
@@ -166,14 +166,14 @@ func (p *runPrinter) stop() {
 }
 
 // formatElapsed rounds to 100 ms under a minute, to the second above.
-func formatElapsed(d time.Duration) string {
+func (p *runPrinter) formatElapsed(d time.Duration) string {
 	if d < time.Minute {
 		return d.Round(100 * time.Millisecond).String()
 	}
 	return d.Round(time.Second).String()
 }
 
-func plural(n int, word string) string {
+func (p *runPrinter) plural(n int, word string) string {
 	if n == 1 {
 		return fmt.Sprintf("%d %s", n, word)
 	}

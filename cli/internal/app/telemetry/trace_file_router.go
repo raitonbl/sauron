@@ -73,7 +73,7 @@ func (r *TraceFileRouter) closeFolder(traceID string) error {
 	delete(r.dirs, traceID)
 	delete(r.files, traceID)
 	delete(r.logs, traceID)
-	return errors.Join(closeFile(traces), closeFile(logs))
+	return errors.Join(r.closeFile(traces), r.closeFile(logs))
 }
 
 func (r *TraceFileRouter) write(traceID string, line []byte) {
@@ -109,13 +109,13 @@ func (r *TraceFileRouter) writeTo(files map[string]*os.File, name, id string, li
 	f, ok := files[id]
 	if !ok {
 		var err error
-		if f, err = openAppend(r.dirs[id], name); err != nil {
+		if f, err = r.openAppend(r.dirs[id], name); err != nil {
 			r.keepWriteErr(err)
 			return
 		}
 		files[id] = f
 	}
-	r.keepWriteErr(writeLine(f, line))
+	r.keepWriteErr(r.writeLine(f, line))
 }
 
 // close closes every file, the run's included, and drops the spans held for it.
@@ -127,7 +127,7 @@ func (r *TraceFileRouter) close() error {
 	errs = append(errs, r.takeWriteErr())
 	for _, files := range []map[string]*os.File{r.files, r.logs} {
 		for _, f := range files {
-			errs = append(errs, closeFile(f))
+			errs = append(errs, r.closeFile(f))
 		}
 		clear(files)
 	}
@@ -136,7 +136,7 @@ func (r *TraceFileRouter) close() error {
 }
 
 // openAppend opens dir's file name for appending, making both.
-func openAppend(dir, name string) (*os.File, error) {
+func (r *TraceFileRouter) openAppend(dir, name string) (*os.File, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("telemetry: %w", err)
 	}
@@ -147,14 +147,14 @@ func openAppend(dir, name string) (*os.File, error) {
 	return f, nil
 }
 
-func writeLine(f *os.File, line []byte) error {
+func (r *TraceFileRouter) writeLine(f *os.File, line []byte) error {
 	if _, err := f.Write(line); err != nil {
 		return fmt.Errorf("telemetry: %w", err)
 	}
 	return nil
 }
 
-func closeFile(f *os.File) error {
+func (r *TraceFileRouter) closeFile(f *os.File) error {
 	if f == nil {
 		return nil
 	}

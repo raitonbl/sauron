@@ -38,6 +38,29 @@ type Entry struct {
 	Meta bool
 }
 
+// check is the entry's normalised name, once it is known to stay inside the folder it
+// would be extracted to.
+func (e Entry) check() (string, error) {
+	switch {
+	case e.Mode&fs.ModeSymlink != 0:
+		return "", fmt.Errorf("%w: %q is a symbolic link", errUnsafeEntry, e.Name)
+	case e.Mode&fs.ModeDevice != 0:
+		return "", fmt.Errorf("%w: %q is a device", errUnsafeEntry, e.Name)
+	case e.Mode&fs.ModeNamedPipe != 0:
+		return "", fmt.Errorf("%w: %q is a named pipe", errUnsafeEntry, e.Name)
+	case !e.Mode.IsRegular() && !e.Mode.IsDir():
+		return "", fmt.Errorf("%w: %q is neither a file nor a folder", errUnsafeEntry, e.Name)
+	}
+	name := strings.ReplaceAll(e.Name, `\`, "/")
+	if strings.HasPrefix(name, "/") || (len(name) >= 2 && name[1] == ':') {
+		return "", fmt.Errorf("%w: %q is an absolute path", errUnsafeEntry, e.Name)
+	}
+	if slices.Contains(strings.Split(name, "/"), "..") {
+		return "", fmt.Errorf("%w: %q leaves its folder", errUnsafeEntry, e.Name)
+	}
+	return path.Clean(e.Name), nil
+}
+
 type Reader interface {
 	// Walk calls fn once per entry, in the archive's order. content can be read only
 	// during fn's own call.
@@ -307,7 +330,7 @@ func (s *source) walk(ctx context.Context, visit func(i int, e Entry, content io
 		if e.Meta {
 			return nil
 		}
-		name, err := check(e)
+		name, err := e.check()
 		if err != nil || e.Mode.IsDir() {
 			return err
 		}
@@ -318,29 +341,6 @@ func (s *source) walk(ctx context.Context, visit func(i int, e Entry, content io
 		return nil
 	}
 	return err
-}
-
-// check is the entry's normalised name, once it is known to stay inside the folder it
-// would be extracted to.
-func check(e Entry) (string, error) {
-	switch {
-	case e.Mode&fs.ModeSymlink != 0:
-		return "", fmt.Errorf("%w: %q is a symbolic link", errUnsafeEntry, e.Name)
-	case e.Mode&fs.ModeDevice != 0:
-		return "", fmt.Errorf("%w: %q is a device", errUnsafeEntry, e.Name)
-	case e.Mode&fs.ModeNamedPipe != 0:
-		return "", fmt.Errorf("%w: %q is a named pipe", errUnsafeEntry, e.Name)
-	case !e.Mode.IsRegular() && !e.Mode.IsDir():
-		return "", fmt.Errorf("%w: %q is neither a file nor a folder", errUnsafeEntry, e.Name)
-	}
-	name := strings.ReplaceAll(e.Name, `\`, "/")
-	if strings.HasPrefix(name, "/") || (len(name) >= 2 && name[1] == ':') {
-		return "", fmt.Errorf("%w: %q is an absolute path", errUnsafeEntry, e.Name)
-	}
-	if slices.Contains(strings.Split(name, "/"), "..") {
-		return "", fmt.Errorf("%w: %q leaves its folder", errUnsafeEntry, e.Name)
-	}
-	return path.Clean(e.Name), nil
 }
 
 func (s *source) copy(w io.Writer, e Entry, content io.Reader) (int64, error) {

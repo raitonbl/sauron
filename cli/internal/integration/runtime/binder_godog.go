@@ -18,22 +18,7 @@ var (
 	typeOfGodogDocString = reflect.TypeFor[*godog.DocString]()
 )
 
-// godog converts nothing for it: the context, one string per placeholder, then the block.
-func stepType(d Declaration) reflect.Type {
-	in := []reflect.Type{typeOfContext}
-	for range d.Parameters {
-		in = append(in, typeOfString)
-	}
-	switch d.Block {
-	case expression.TableBlock:
-		in = append(in, typeOfGodogTable)
-	case expression.DocStringBlock:
-		in = append(in, typeOfGodogDocString)
-	}
-	return reflect.FuncOf(in, []reflect.Type{typeOfContext, typeOfError}, false)
-}
-
-func values(ctx context.Context, d Declaration, args []reflect.Value, resolve Resolver) ([]any, error) {
+func (b *Binder) values(ctx context.Context, d Declaration, args []reflect.Value, resolve Resolver) ([]any, error) {
 	captures := make([]string, len(d.Parameters))
 	for i := range d.Parameters {
 		captures[i] = args[i].String()
@@ -41,15 +26,15 @@ func values(ctx context.Context, d Declaration, args []reflect.Value, resolve Re
 	var block any
 	switch d.Block {
 	case expression.TableBlock:
-		block = tableOf(args[len(d.Parameters)].Interface().(*godog.Table))
+		block = b.tableOf(args[len(d.Parameters)].Interface().(*godog.Table))
 	case expression.DocStringBlock:
-		block = docStringOf(args[len(d.Parameters)].Interface().(*godog.DocString))
+		block = b.docStringOf(args[len(d.Parameters)].Interface().(*godog.DocString))
 	}
 	return d.values(ctx, captures, block, resolve)
 }
 
 // The first row is the header.
-func tableOf(t *godog.Table) step.Table {
+func (b *Binder) tableOf(t *godog.Table) step.Table {
 	var out step.Table
 	if t == nil {
 		return out
@@ -68,7 +53,7 @@ func tableOf(t *godog.Table) step.Table {
 	return out
 }
 
-func docStringOf(d *godog.DocString) step.DocString {
+func (b *Binder) docStringOf(d *godog.DocString) step.DocString {
 	if d == nil {
 		return step.DocString{}
 	}

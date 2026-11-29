@@ -54,7 +54,7 @@ func (e *CI) JobArtifact(ctx context.Context, job, file string) ([]service.Artif
 			Key:  fmt.Sprintf(providerName+":job/%d/%s", j.ID, file),
 			Name: path.Base(file),
 			Fetch: func(ctx context.Context, w io.Writer) error {
-				return e.stream(ctx, fmt.Sprintf("projects/%d/jobs/%d/artifacts/%s", e.state.project.ID, j.ID, escapePath(file)), w)
+				return e.stream(ctx, fmt.Sprintf("projects/%d/jobs/%d/artifacts/%s", e.state.project.ID, j.ID, e.escapePath(file)), w)
 			},
 		}
 	})
@@ -88,10 +88,10 @@ func (e *CI) jobArtifacts(ctx context.Context, job string, of func(expect.Job) s
 
 // noRetry leaves the retries to the workspace, so http.download.max_attempts is the only
 // bound.
-func noRetry(context.Context, *http.Response, error) (bool, error) { return false, nil }
+func (e *CI) noRetry(context.Context, *http.Response, error) (bool, error) { return false, nil }
 
 func (e *CI) stream(ctx context.Context, p string, w io.Writer) error {
-	req, err := e.client.NewRequest(http.MethodGet, p, nil, []gl.RequestOptionFunc{gl.WithContext(ctx), gl.WithRequestRetry(noRetry)})
+	req, err := e.client.NewRequest(http.MethodGet, p, nil, []gl.RequestOptionFunc{gl.WithContext(ctx), gl.WithRequestRetry(e.noRetry)})
 	if err != nil {
 		return fmt.Errorf(providerName+": %s: %w", p, err)
 	}
@@ -118,7 +118,7 @@ func (b bodyReads) ReadFrom(r io.Reader) (int64, error) {
 	return io.Copy(b.w, workspace.RetryableReads(r)) //nolint:wrapcheck // the workspace's own error, or a marked read
 }
 
-func escapePath(p string) string {
+func (e *CI) escapePath(p string) string {
 	segments := strings.Split(p, "/")
 	for i, s := range segments {
 		segments[i] = url.PathEscape(s)

@@ -56,7 +56,7 @@ func TestIsStep(t *testing.T) {
 			nodeType := tt.nodeType
 
 			// Act
-			got := isStep(nodeType)
+			got := (&Workflow{}).isStep(nodeType)
 
 			// Assert
 			assert.Equal(t, tt.want, got)

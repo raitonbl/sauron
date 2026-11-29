@@ -21,7 +21,7 @@ func TestVariablePrefix(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got := variablePrefix("SAURON", tt.alias)
+			got := (&grpcRegistry{}).variablePrefix("SAURON", tt.alias)
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -111,7 +111,7 @@ func TestIndexEnvironment(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got, err := indexEnvironment("SAURON", tt.schemas, tt.environ)
+			got, err := (&grpcRegistry{}).indexEnvironment("SAURON", tt.schemas, tt.environ)
 
 			// Assert
 			if tt.wantMsg != "" {

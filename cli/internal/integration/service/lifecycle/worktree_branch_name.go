@@ -16,26 +16,26 @@ const suffixLength = 8
 const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
 
 // The name is random so that two runs do not collide.
-func branchName(g step.Glob) (string, error) {
+func (w *Worktree) branchName(g step.Glob) (string, error) {
 	var b strings.Builder
 	for _, r := range g.String() {
 		switch r {
 		case '*':
-			b.WriteString(random(suffixLength))
+			b.WriteString(w.random(suffixLength))
 		case '?':
-			b.WriteString(random(1))
+			b.WriteString(w.random(1))
 		default:
 			b.WriteRune(r)
 		}
 	}
 	name := b.String()
-	if reason := invalidBranch(name); reason != "" {
+	if reason := w.invalidBranch(name); reason != "" {
 		return "", fmt.Errorf("%w: %q from glob %q %s", errInvalidBranch, name, g, reason)
 	}
 	return name, nil
 }
 
-func random(n int) string {
+func (w *Worktree) random(n int) string {
 	b := make([]byte, n)
 	for i := range b {
 		b[i] = alphabet[rand.IntN(len(alphabet))] //nolint:gosec // a branch name, not a secret
@@ -43,7 +43,7 @@ func random(n int) string {
 	return string(b)
 }
 
-func invalidBranch(name string) string {
+func (w *Worktree) invalidBranch(name string) string {
 	switch {
 	case name == "" || name == "@":
 		return "is empty"

@@ -98,7 +98,7 @@ func (d *Downloader) useMirror(files *hostFiles) error {
 	if err != nil {
 		return fmt.Errorf("maven settings file %q: %w", f.path, err)
 	}
-	if _, err := parseURL(m.url); err != nil {
+	if _, err := d.parseURL(m.url); err != nil {
 		return fmt.Errorf("maven settings file %q: <mirror> %q: %w", f.path, m.id, err)
 	}
 	s, err := serverAt("mirror "+m.id, m.url)
@@ -126,7 +126,7 @@ func (d *Downloader) Download(ctx context.Context, rawURL string, headers []serv
 // DownloadAuthorized is Download with the Authorization a tool read from the host's own
 // files, such as ~/.npmrc: never a step's. A server of http.servers that matches wins.
 func (d *Downloader) DownloadAuthorized(ctx context.Context, rawURL, authorization string, headers []service.Header, w io.Writer) error {
-	u, err := parseURL(rawURL)
+	u, err := d.parseURL(rawURL)
 	if err != nil {
 		return err
 	}
@@ -134,7 +134,7 @@ func (d *Downloader) DownloadAuthorized(ctx context.Context, rawURL, authorizati
 		return errors.New("http: the registry's credential is not a valid header value")
 	}
 	srv := d.match(u)
-	if err := checkHeaders(headers, srv); err != nil {
+	if err := d.checkHeaders(headers, srv); err != nil {
 		return err
 	}
 	what := "http: GET " + workspace.RedactURL(u.String())
@@ -167,7 +167,7 @@ func (d *Downloader) DownloadAuthorized(ctx context.Context, rawURL, authorizati
 
 	res, err := d.clientFor(srv).Do(req)
 	if err != nil {
-		return failed(ctx, attempt, what, err)
+		return d.failed(ctx, attempt, what, err)
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode < 200 || res.StatusCode > 299 {
@@ -177,14 +177,14 @@ func (d *Downloader) DownloadAuthorized(ctx context.Context, rawURL, authorizati
 	body.read()
 	if _, err := io.Copy(w, body); err != nil {
 		if body.err != nil {
-			return failed(ctx, attempt, what, err)
+			return d.failed(ctx, attempt, what, err)
 		}
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	return nil
 }
 
-func parseURL(raw string) (*url.URL, error) {
+func (d *Downloader) parseURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err == nil && u.User != nil {
 		return nil, errCredentialsInURL
@@ -204,7 +204,7 @@ func (d *Downloader) match(u *url.URL) *server {
 	return nil
 }
 
-func checkHeaders(headers []service.Header, srv *server) error {
+func (d *Downloader) checkHeaders(headers []service.Header, srv *server) error {
 	for _, h := range headers {
 		name := textproto.CanonicalMIMEHeaderKey(h.Name)
 		switch {
@@ -250,7 +250,7 @@ func (d *Downloader) clientFor(srv *server) *http.Client {
 
 // failed classifies a failed request or body read: the scenario's ctx ends the step, a
 // stall or a transport error may pass on another attempt, a refused redirect will not.
-func failed(ctx, attempt context.Context, what string, err error) error {
+func (d *Downloader) failed(ctx, attempt context.Context, what string, err error) error {
 	err = workspace.Redact(err)
 	if ctx.Err() != nil {
 		return fmt.Errorf("%s: %w", what, ctx.Err())
@@ -312,24 +312,12 @@ func newServer(name string, cfg config.Server, repoToken string, files *hostFile
 	return s, nil
 }
 
-func serverAt(name, rawURL string) (server, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return server{}, errors.New("url: not an absolute URL")
-	}
-	return server{name: name, scheme: u.Scheme, host: u.Host, hostname: u.Hostname(), prefix: strings.TrimSuffix(u.Path, "/"), header: "Authorization"}, nil
-}
-
 // matches compares the scheme and the host, and the path on a / boundary.
 func (s *server) matches(u *url.URL) bool {
 	if u.Scheme != s.scheme || !strings.EqualFold(u.Host, s.host) {
 		return false
 	}
 	return u.Path == s.prefix || strings.HasPrefix(u.Path, s.prefix+"/")
-}
-
-func basic(username, password string) string {
-	return "Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+password))
 }
 
 // watchdog cancels an attempt, with the stall as the cause, when its armed timer fires.
@@ -368,4 +356,16 @@ func (r *idleReader) Read(p []byte) (int, error) {
 		r.err = err
 	}
 	return n, err //nolint:wrapcheck // io.Copy compares io.EOF as is
+}
+
+func serverAt(name, rawURL string) (server, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return server{}, errors.New("url: not an absolute URL")
+	}
+	return server{name: name, scheme: u.Scheme, host: u.Host, hostname: u.Hostname(), prefix: strings.TrimSuffix(u.Path, "/"), header: "Authorization"}, nil
+}
+
+func basic(username, password string) string {
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+password))
 }

@@ -425,7 +425,7 @@ func TestClassifyOutcome(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got := classifyOutcome(tt.err, tt.undefined, tt.timedOut, tt.cancelled)
+			got := (&scenarioEventPublisher{}).classifyOutcome(tt.err, tt.undefined, tt.timedOut, tt.cancelled)
 
 			// Assert
 			assert.Equal(t, tt.wantOutcome, got.Outcome)

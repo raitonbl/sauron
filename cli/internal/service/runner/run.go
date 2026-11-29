@@ -177,6 +177,23 @@ func (r *run) runSuites(ctx, admission context.Context) error {
 	return nil
 }
 
+// close ends the slots' context, gives the report's first error, then the telemetry files',
+// and removes the run's folder.
+func (r *run) close() error {
+	r.stopSlots()
+	var errs []error
+	if r.report != nil {
+		errs = append(errs, r.report.Err())
+	}
+	if r.files != nil {
+		errs = append(errs, r.files.err())
+	}
+	if err := os.RemoveAll(r.dir); err != nil {
+		errs = append(errs, fmt.Errorf("execution: remove run dir: %w", err))
+	}
+	return errors.Join(errs...)
+}
+
 // plannedOf is every feature of features and their scenarios, by feature file, in the order
 // written.
 func plannedOf(features []service.Feature) ([]service.PlannedFeature, []service.PlannedScenario) {
@@ -202,21 +219,4 @@ func plannedOf(features []service.Feature) ([]service.PlannedFeature, []service.
 		planned[i].Directory = dirs.RelativeOf(planned[i].Scenario)
 	}
 	return plannedFeatures, planned
-}
-
-// close ends the slots' context, gives the report's first error, then the telemetry files',
-// and removes the run's folder.
-func (r *run) close() error {
-	r.stopSlots()
-	var errs []error
-	if r.report != nil {
-		errs = append(errs, r.report.Err())
-	}
-	if r.files != nil {
-		errs = append(errs, r.files.err())
-	}
-	if err := os.RemoveAll(r.dir); err != nil {
-		errs = append(errs, fmt.Errorf("execution: remove run dir: %w", err))
-	}
-	return errors.Join(errs...)
 }

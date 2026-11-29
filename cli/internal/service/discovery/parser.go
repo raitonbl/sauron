@@ -44,7 +44,7 @@ func (p *featureParser) Parse(ctx context.Context, src service.Source) (service.
 	if err != nil {
 		return service.Feature{}, err
 	}
-	feature.Groups, err = groupsOf(feature.Pickles)
+	feature.Groups, err = p.groupsOf(feature.Pickles)
 	return feature, err
 }
 
@@ -58,21 +58,21 @@ func (p *featureParser) parse(ctx context.Context, src service.Source) (feature 
 	newID := func() string { return ulid.Make().String() }
 	doc, err := gherkin.ParseGherkinDocument(bytes.NewReader(content), newID)
 	if err != nil {
-		return service.Feature{}, syntaxError(src.Path, err)
+		return service.Feature{}, p.syntaxError(src.Path, err)
 	}
 	pickles := gherkin.Pickles(*doc, src.Path, newID)
 	feature = service.Feature{ID: newID(), Source: src, Contents: content, Pickles: pickles}
 	if doc.Feature != nil {
 		feature.Name = doc.Feature.Name
-		feature.Description = descriptionOf(doc.Feature.Description)
+		feature.Description = p.descriptionOf(doc.Feature.Description)
 	}
-	feature.Keywords, feature.Lines = stepsOf(doc, pickles)
+	feature.Keywords, feature.Lines = p.stepsOf(doc, pickles)
 	return feature, nil
 }
 
 // syntaxError splits gherkin's message, whose types are unexported, into one error per line
 // it names.
-func syntaxError(path string, err error) error {
+func (p *featureParser) syntaxError(path string, err error) error {
 	var errs []error
 	for line := range strings.SplitSeq(err.Error(), "\n") {
 		m := syntaxErrorLine.FindStringSubmatch(line)
@@ -88,7 +88,7 @@ func syntaxError(path string, err error) error {
 	return errors.Join(errs...)
 }
 
-func descriptionOf(description string) string {
+func (p *featureParser) descriptionOf(description string) string {
 	lines := strings.Split(strings.TrimSpace(description), "\n")
 	for i, l := range lines {
 		lines[i] = strings.TrimSpace(l)
@@ -98,8 +98,8 @@ func descriptionOf(description string) string {
 
 // stepsOf gives each pickle step the keyword and the line of the step it was made from: the
 // first of its AST node ids, the others being an outline's row.
-func stepsOf(doc *messages.GherkinDocument, pickles []*messages.Pickle) (keywords map[string]string, lines map[string]int64) {
-	written := writtenSteps(doc)
+func (p *featureParser) stepsOf(doc *messages.GherkinDocument, pickles []*messages.Pickle) (keywords map[string]string, lines map[string]int64) {
+	written := p.writtenSteps(doc)
 	keywords, lines = map[string]string{}, map[string]int64{}
 	for _, p := range pickles {
 		for _, s := range p.Steps {
@@ -118,7 +118,7 @@ func stepsOf(doc *messages.GherkinDocument, pickles []*messages.Pickle) (keyword
 
 // writtenSteps is each step of doc by AST node id: the backgrounds' and the scenarios', a
 // rule's included.
-func writtenSteps(doc *messages.GherkinDocument) map[string]*messages.Step {
+func (p *featureParser) writtenSteps(doc *messages.GherkinDocument) map[string]*messages.Step {
 	written := map[string]*messages.Step{}
 	keep := func(background *messages.Background, scenario *messages.Scenario) {
 		var steps []*messages.Step
@@ -148,11 +148,11 @@ func writtenSteps(doc *messages.GherkinDocument) map[string]*messages.Step {
 }
 
 // groupsOf leaves out the pickles in no group, and those whose group is an error.
-func groupsOf(pickles []*messages.Pickle) (map[string]string, error) {
+func (fp *featureParser) groupsOf(pickles []*messages.Pickle) (map[string]string, error) {
 	groups := map[string]string{}
 	var errs []error
 	for _, p := range pickles {
-		g, err := groupOf(p)
+		g, err := fp.groupOf(p)
 		if err != nil {
 			errs = append(errs, &service.LineError{Line: service.Scenario{Pickle: p}.Line(), Err: err})
 			continue
@@ -166,7 +166,7 @@ func groupsOf(pickles []*messages.Pickle) (map[string]string, error) {
 
 // groupOf reads the group from the pickle's tags, which already hold the ones cascaded
 // from the feature, rule and examples.
-func groupOf(p *messages.Pickle) (string, error) {
+func (*featureParser) groupOf(p *messages.Pickle) (string, error) {
 	var groups []string
 	for _, t := range p.Tags {
 		name, ok := strings.CutPrefix(t.Name, service.GroupTagPrefix)

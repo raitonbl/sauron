@@ -32,7 +32,7 @@ func (c traceFileLogCore) With(fields []zapcore.Field) zapcore.Core {
 	for _, f := range fields {
 		f.AddTo(c.enc)
 	}
-	c.traceID = traceIDOf(c.traceID, fields)
+	c.traceID = c.traceIDOf(c.traceID, fields)
 	return c
 }
 
@@ -49,13 +49,13 @@ func (c traceFileLogCore) Write(ent zapcore.Entry, fields []zapcore.Field) error
 		return fmt.Errorf("telemetry: log: %w", err)
 	}
 	defer buf.Free()
-	c.router.writeLog(traceIDOf(c.traceID, fields), []byte(maskJSONStrings(buf.String(), c.mask)))
+	c.router.writeLog(c.traceIDOf(c.traceID, fields), []byte(maskJSONStrings(buf.String(), c.mask)))
 	return nil
 }
 
 func (traceFileLogCore) Sync() error { return nil }
 
-func traceIDOf(current string, fields []zapcore.Field) string {
+func (c traceFileLogCore) traceIDOf(current string, fields []zapcore.Field) string {
 	for _, f := range fields {
 		if f.Key == traceIDKey && f.Type == zapcore.StringType {
 			current = f.String

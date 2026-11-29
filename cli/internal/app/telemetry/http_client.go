@@ -22,7 +22,7 @@ func (t *loggingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	resp, err := t.next.RoundTrip(req)
 	log := WithTrace(req.Context(), t.logger).With(
 		zap.String("http.request.method", req.Method),
-		zap.String("url.full", redact(req.URL)),
+		zap.String("url.full", t.redact(req.URL)),
 		zap.Duration("event.duration", time.Since(start)),
 	)
 	if err != nil {
@@ -34,7 +34,7 @@ func (t *loggingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 }
 
 // redact is u without its credentials and query, which may carry secrets.
-func redact(u *url.URL) string {
+func (t *loggingTransport) redact(u *url.URL) string {
 	c := *u
 	c.User, c.RawQuery, c.ForceQuery = nil, "", false
 	return c.String()

@@ -19,14 +19,14 @@ type manifestEditor struct {
 	Companions []manifestEditor
 }
 
+func (w *Worktree) beside(p, name string) string {
+	return path.Join(path.Dir(p), name)
+}
+
 // splice leaves content unchanged.
 func splice(content []byte, start, end int64, with []byte) []byte {
 	out := make([]byte, 0, int64(len(content))-(end-start)+int64(len(with)))
 	out = append(out, content[:start]...)
 	out = append(out, with...)
 	return append(out, content[end:]...)
-}
-
-func beside(p, name string) string {
-	return path.Join(path.Dir(p), name)
 }

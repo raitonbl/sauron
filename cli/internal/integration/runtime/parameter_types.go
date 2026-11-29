@@ -91,6 +91,118 @@ var bases = map[string]string{
 	config.TypeString: "string", config.TypeInteger: "int", config.TypeNumber: "float", config.TypeBoolean: "bool",
 }
 
+// A value matches its type's literal or is any run of text holding a dynamic value
+// (mixed): an action, between chunks that hold no whitespace, comma, quote or brace.
+const (
+	action  = `\{\{(?:[^}]|\}[^}])*\}\}`
+	chunk   = `[^\s,"{}]*`
+	mixed   = `(?:` + chunk + action + `)+` + chunk
+	escaped = `(?:[^"\\]|\\.)*`
+)
+
+// A quoted item tries mixed first, so an action holding quotes is not cut at its first one.
+const quotedItem = `"(` + mixed + `|` + escaped + `)"`
+
+// One capture group: a quoted value without its quotes, a list whole.
+func (t ParameterType) pattern(p expression.Parameter) string {
+	item := `(?:` + t.literal(p) + `|` + mixed + `)`
+	if p.Quoted {
+		item = `"(?:` + mixed + `|` + escaped + `)"`
+	}
+	if t.list {
+		return `(` + item + `(?:\s*,\s*` + item + `)*)`
+	}
+	if p.Quoted {
+		return quotedItem
+	}
+	return `(` + item + `)`
+}
+
+func (t ParameterType) refill(p expression.Parameter) *regexp.Regexp {
+	if p.Quoted {
+		return nil
+	}
+	item := `(?:` + t.literal(p) + `)`
+	if t.list {
+		item += `(?:\s*,\s*` + item + `)*`
+	}
+	return regexp.MustCompile(`^(?:` + item + `)$`)
+}
+
+var (
+	bareText = fixed(`[^\s"]+`)
+	bareItem = fixed(`[^\s",]+`)
+)
+
+// With a fill, the dynamic values are filled first; a bare value that held one must
+// still match refill before it converts. A nil fill leaves them as written.
+func (t ParameterType) value(p expression.Parameter, raw string, fill filler, refill *regexp.Regexp) (any, error) {
+	texts := t.fillable(p, raw)
+	if fill != nil {
+		for i, s := range texts {
+			var err error
+			if texts[i], err = fill(s); err != nil {
+				return nil, fmt.Errorf("{%s} %q: %w", p.Name, raw, err)
+			}
+		}
+	}
+	if t.list && p.Quoted {
+		return texts, nil
+	}
+	text := texts[0]
+	if fill != nil && refill != nil && strings.Contains(raw, "{{") && !refill.MatchString(text) {
+		return nil, fmt.Errorf("{%s} %q: filled as %q: not %s", p.Name, raw, text, t.kind(p))
+	}
+	v, err := t.convert(text)
+	if err == nil && t.check != nil {
+		err = t.check(v)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("{%s} %q: %w", p.Name, raw, err)
+	}
+	return v, nil
+}
+
+func (t ParameterType) fillable(p expression.Parameter, raw string) []string {
+	switch {
+	case t.list && p.Quoted:
+		var out []string
+		for _, m := range quotedItems.FindAllStringSubmatch(raw, -1) {
+			out = append(out, t.unescape(m[1]))
+		}
+		return out
+	case p.Quoted:
+		return []string{t.unescape(raw)}
+	default:
+		return []string{raw}
+	}
+}
+
+// Refuses the dynamic values that would fail to fill whatever the State holds.
+func (t ParameterType) templates(p expression.Parameter, raw string) error {
+	for _, s := range t.fillable(p, raw) {
+		if !strings.Contains(s, "{{") {
+			continue
+		}
+		if _, err := templateOf(s); err != nil {
+			return fmt.Errorf("{%s} %q: %w", p.Name, raw, err)
+		}
+	}
+	return nil
+}
+
+func (t ParameterType) kind(p expression.Parameter) string {
+	if len(p.Choices) > 0 {
+		return "one of " + strings.Join(p.Choices, ", ")
+	}
+	if strings.ContainsRune("aeiou", rune(t.Name[0])) {
+		return "an " + t.Name
+	}
+	return "a " + t.Name
+}
+
+func (t ParameterType) unescape(s string) string { return strings.ReplaceAll(s, `\"`, `"`) }
+
 // customType decorates t's base built-in type: a string with an enum is written as an
 // {enum:…} of its values, any other type as its built-in placeholder.
 func customType(name string, t config.Type, builtins map[string]ParameterType) (ParameterType, error) {
@@ -148,52 +260,9 @@ func deref[T any](p *T) any {
 	return *p
 }
 
-// A value matches its type's literal or is any run of text holding a dynamic value
-// (mixed): an action, between chunks that hold no whitespace, comma, quote or brace.
-const (
-	action  = `\{\{(?:[^}]|\}[^}])*\}\}`
-	chunk   = `[^\s,"{}]*`
-	mixed   = `(?:` + chunk + action + `)+` + chunk
-	escaped = `(?:[^"\\]|\\.)*`
-)
-
-// A quoted item tries mixed first, so an action holding quotes is not cut at its first one.
-const quotedItem = `"(` + mixed + `|` + escaped + `)"`
-
-// One capture group: a quoted value without its quotes, a list whole.
-func (t ParameterType) pattern(p expression.Parameter) string {
-	item := `(?:` + t.literal(p) + `|` + mixed + `)`
-	if p.Quoted {
-		item = `"(?:` + mixed + `|` + escaped + `)"`
-	}
-	if t.list {
-		return `(` + item + `(?:\s*,\s*` + item + `)*)`
-	}
-	if p.Quoted {
-		return quotedItem
-	}
-	return `(` + item + `)`
-}
-
-func (t ParameterType) refill(p expression.Parameter) *regexp.Regexp {
-	if p.Quoted {
-		return nil
-	}
-	item := `(?:` + t.literal(p) + `)`
-	if t.list {
-		item += `(?:\s*,\s*` + item + `)*`
-	}
-	return regexp.MustCompile(`^(?:` + item + `)$`)
-}
-
 func fixed(pattern string) func(expression.Parameter) string {
 	return func(expression.Parameter) string { return pattern }
 }
-
-var (
-	bareText = fixed(`[^\s"]+`)
-	bareItem = fixed(`[^\s",]+`)
-)
 
 func text(extra map[string]any) map[string]any {
 	s := map[string]any{"type": "string"}
@@ -297,76 +366,7 @@ func choices(p expression.Parameter) string {
 	return strings.Join(words, "|")
 }
 
-// With a fill, the dynamic values are filled first; a bare value that held one must
-// still match refill before it converts. A nil fill leaves them as written.
-func (t ParameterType) value(p expression.Parameter, raw string, fill filler, refill *regexp.Regexp) (any, error) {
-	texts := t.fillable(p, raw)
-	if fill != nil {
-		for i, s := range texts {
-			var err error
-			if texts[i], err = fill(s); err != nil {
-				return nil, fmt.Errorf("{%s} %q: %w", p.Name, raw, err)
-			}
-		}
-	}
-	if t.list && p.Quoted {
-		return texts, nil
-	}
-	text := texts[0]
-	if fill != nil && refill != nil && strings.Contains(raw, "{{") && !refill.MatchString(text) {
-		return nil, fmt.Errorf("{%s} %q: filled as %q: not %s", p.Name, raw, text, t.kind(p))
-	}
-	v, err := t.convert(text)
-	if err == nil && t.check != nil {
-		err = t.check(v)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("{%s} %q: %w", p.Name, raw, err)
-	}
-	return v, nil
-}
-
-func (t ParameterType) fillable(p expression.Parameter, raw string) []string {
-	switch {
-	case t.list && p.Quoted:
-		var out []string
-		for _, m := range quotedItems.FindAllStringSubmatch(raw, -1) {
-			out = append(out, unescape(m[1]))
-		}
-		return out
-	case p.Quoted:
-		return []string{unescape(raw)}
-	default:
-		return []string{raw}
-	}
-}
-
-// Refuses the dynamic values that would fail to fill whatever the State holds.
-func (t ParameterType) templates(p expression.Parameter, raw string) error {
-	for _, s := range t.fillable(p, raw) {
-		if !strings.Contains(s, "{{") {
-			continue
-		}
-		if _, err := templateOf(s); err != nil {
-			return fmt.Errorf("{%s} %q: %w", p.Name, raw, err)
-		}
-	}
-	return nil
-}
-
-func (t ParameterType) kind(p expression.Parameter) string {
-	if len(p.Choices) > 0 {
-		return "one of " + strings.Join(p.Choices, ", ")
-	}
-	if strings.ContainsRune("aeiou", rune(t.Name[0])) {
-		return "an " + t.Name
-	}
-	return "a " + t.Name
-}
-
 func textOf(s string) (any, error) { return s, nil }
-
-func unescape(s string) string { return strings.ReplaceAll(s, `\"`, `"`) }
 
 var (
 	regexpOf    = boxed(regexp.Compile)

@@ -83,12 +83,12 @@ func (s *State) Snapshot() map[string]any {
 	defer s.mu.Unlock()
 	out := make(map[string]any, len(s.values))
 	for k, v := range s.values {
-		out[k] = clone(reflect.ValueOf(v)).Interface()
+		out[k] = s.clone(reflect.ValueOf(v)).Interface()
 	}
 	return out
 }
 
-func clone(v reflect.Value) reflect.Value {
+func (s *State) clone(v reflect.Value) reflect.Value {
 	if v.Kind() != reflect.Slice || v.IsNil() {
 		return v
 	}

@@ -149,7 +149,7 @@ func resultsOf(events []service.Event) []service.ScenarioResult {
 			results = append(results, finished.Result)
 		}
 	}
-	slices.SortStableFunc(results, writtenOrder)
+	slices.SortStableFunc(results, (&scenarioResultCollector{}).writtenOrder)
 	return results
 }
 

@@ -44,7 +44,7 @@ func New(binary, scenario string, r runner, push func(undo func(context.Context)
 }
 
 // engineEnv is the engine variables the host has set.
-func engineEnv() []string {
+func (c *Containers) engineEnv() []string {
 	var env []string
 	for _, name := range clientEnv {
 		if v, ok := os.LookupEnv(name); ok {
@@ -99,7 +99,7 @@ func (c *Containers) remove(ctx context.Context, name string) error {
 }
 
 func (c *Containers) exec(ctx context.Context, args []string) (service.RunResult, error) {
-	res, err := c.runner.Run(ctx, service.Command{Path: c.binary, Args: args, Env: engineEnv()})
+	res, err := c.runner.Run(ctx, service.Command{Path: c.binary, Args: args, Env: c.engineEnv()})
 	if err != nil {
 		return res, fmt.Errorf("container: %s %s: %w", c.binary, args[0], err)
 	}

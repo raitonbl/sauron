@@ -33,7 +33,7 @@ func (ctl *scenarioController) Bind(g *gin.RouterGroup, v *validator.Validate) {
 	}), respondList(ctl.response)))
 	g.GET("/execution/:id/scenario/:sid", handle(ctl.get, func(c *gin.Context) (usecase.GetScenarioRequest, error) {
 		return usecase.GetScenarioRequest{ExecutionID: c.Param("id"), ScenarioID: c.Param("sid")}, nil
-	}, respondView(ctl.response, scenarioEventID)))
+	}, respondView(ctl.response, ctl.scenarioEventID)))
 	g.GET("/execution/:id/scenario/:sid/log", handle(ctl.log, bindQuery(v, func(c *gin.Context, q pageRequest) usecase.ReadScenarioLogRequest {
 		return usecase.ReadScenarioLogRequest{ExecutionID: c.Param("id"), ScenarioID: c.Param("sid"), PageRequest: q.request()}
 	}), respondList(identity[usecase.LogEntry])))
@@ -46,4 +46,4 @@ func (ctl *scenarioController) response(c *gin.Context, s usecase.Scenario) scen
 	return scenarioResponse{Scenario: s, Href: BasePath + "/execution/" + c.Param("id") + "/scenario/" + s.ID}
 }
 
-func scenarioEventID(s usecase.Scenario) string { return s.EventID }
+func (ctl *scenarioController) scenarioEventID(s usecase.Scenario) string { return s.EventID }

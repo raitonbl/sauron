@@ -49,7 +49,7 @@ func reportSettingsOf(t *testing.T) reportSettings {
 
 func mustEncodeYAML(t *testing.T, v any) string {
 	t.Helper()
-	content, err := encodeYAML(v)
+	content, err := (&Writer{}).encodeYAML(v)
 	require.NoError(t, err)
 	return string(content)
 }
@@ -110,7 +110,7 @@ func TestExecutionReport(t *testing.T) {
 			state := foldOf(tt.events)
 
 			// Act
-			got := mustEncodeYAML(t, executionReportOf(state, settings))
+			got := mustEncodeYAML(t, (&Writer{}).executionReportOf(state, settings))
 
 			// Assert
 			assert.Equal(t, readGolden(t, tt.golden), got)
@@ -125,7 +125,7 @@ func TestExecutionReportFailed(t *testing.T) {
 	state := foldOf(r.reportRunEvents()["failed"])
 
 	// Act
-	got := mustEncodeYAML(t, executionReportOf(state, reportSettingsOf(t)))
+	got := mustEncodeYAML(t, (&Writer{}).executionReportOf(state, reportSettingsOf(t)))
 
 	// Assert
 	lines := strings.Split(got, "\n")
@@ -176,7 +176,7 @@ func TestExecutionReportStarted(t *testing.T) {
 	state := foldOf(r.reportRunEvents()["started"])
 
 	// Act
-	got := mustEncodeYAML(t, executionReportOf(state, reportSettingsOf(t)))
+	got := mustEncodeYAML(t, (&Writer{}).executionReportOf(state, reportSettingsOf(t)))
 
 	// Assert
 	for _, key := range []string{"completionDate:", "drainDate:", "error:"} {
@@ -219,7 +219,7 @@ func TestIndexErrorOf(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got := indexErrorOf(tt.sc)
+			got := (&Writer{}).indexErrorOf(tt.sc)
 
 			// Assert
 			if tt.assert != nil {
@@ -239,7 +239,7 @@ func TestIndexScenarioIsOneLine(t *testing.T) {
 		State: service.StateFailed, FailedStep: -1,
 		Err: errors.New(first + "\n" + strings.Repeat("é", 400)),
 	}
-	want := indexErrorOf(sc)
+	want := (&Writer{}).indexErrorOf(sc)
 	require.Less(t, len(want), len(first))
 	line := reportIndexScenario{ID: reportDeployScenario, State: sc.State, Name: "x", Error: want}
 
@@ -301,7 +301,7 @@ func TestScenarioReport(t *testing.T) {
 			state := foldOf(tt.events)
 
 			// Act
-			got := mustEncodeYAML(t, scenarioReportOf(state, scenarioOf(t, state, tt.id)))
+			got := mustEncodeYAML(t, (&Writer{}).scenarioReportOf(state, scenarioOf(t, state, tt.id)))
 
 			// Assert
 			assert.Equal(t, readGolden(t, tt.golden), got)
@@ -315,7 +315,7 @@ func TestScenarioReportFailed(t *testing.T) {
 	state := foldOf(r.deployEvents()["failed"])
 
 	// Act
-	got := mustEncodeYAML(t, scenarioReportOf(state, scenarioOf(t, state, reportDeployScenario)))
+	got := mustEncodeYAML(t, (&Writer{}).scenarioReportOf(state, scenarioOf(t, state, reportDeployScenario)))
 
 	// Assert
 	var keys []string
@@ -387,7 +387,7 @@ func TestScenarioBDD(t *testing.T) {
 			state := foldOf(tt.events)
 
 			// Act
-			got := bddOf(scenarioOf(t, state, tt.id))
+			got := (&Writer{}).bddOf(scenarioOf(t, state, tt.id))
 
 			// Assert
 			assert.Equal(t, readGolden(t, tt.golden), got)

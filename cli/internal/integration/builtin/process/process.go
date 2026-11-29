@@ -53,7 +53,7 @@ func (r *Runner) Run(ctx context.Context, cmd service.Command) (service.RunResul
 	c := exec.CommandContext(ctx, cmd.Path, cmd.Args...)
 	c.Dir, c.Env, c.Stdout, c.Stderr = cmd.Dir, r.environ(cmd.Env), stdout, stderr
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	c.Cancel = func() error { return signalGroup(c.Process, syscall.SIGTERM) }
+	c.Cancel = func() error { return r.signalGroup(c.Process, syscall.SIGTERM) }
 	// Once the process exits or is cancelled, the pipes a leftover child holds are closed
 	// after the grace, and exec kills the process itself.
 	c.WaitDelay = r.grace
@@ -62,7 +62,7 @@ func (r *Runner) Run(ctx context.Context, cmd service.Command) (service.RunResul
 	}
 	err := c.Wait()
 	// What is left of the group, children that outlived the process or ignored SIGTERM.
-	_ = signalGroup(c.Process, syscall.SIGKILL)
+	_ = r.signalGroup(c.Process, syscall.SIGKILL)
 	if cause := context.Cause(ctx); cause != nil {
 		return service.RunResult{}, fmt.Errorf("process: %s: %w", cmd.Path, cause)
 	}
@@ -93,7 +93,7 @@ func (r *Runner) environ(extra []string) []string {
 	return env
 }
 
-func signalGroup(p *os.Process, sig syscall.Signal) error {
+func (r *Runner) signalGroup(p *os.Process, sig syscall.Signal) error {
 	if err := syscall.Kill(-p.Pid, sig); err != nil && !errors.Is(err, syscall.ESRCH) {
 		return fmt.Errorf("process: signal the group of %d: %w", p.Pid, err)
 	}

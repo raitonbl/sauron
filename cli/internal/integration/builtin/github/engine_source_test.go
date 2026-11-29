@@ -44,7 +44,7 @@ func TestMatchesRef(t *testing.T) {
 			ref, name := tt.ref, tt.name
 
 			// Act
-			got := matchesRef(ref, name)
+			got := source{}.matchesRef(ref, name)
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -81,7 +81,7 @@ func TestToJob(t *testing.T) {
 			job := tt.job
 
 			// Act
-			got := toJob(job)
+			got := source{}.toJob(job)
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -110,7 +110,7 @@ func TestToRun(t *testing.T) {
 			r := tt.run
 
 			// Act
-			got := toRun(r)
+			got := source{}.toRun(r)
 
 			// Assert
 			require.ErrorIs(t, got.StatusErr, tt.wantErr)

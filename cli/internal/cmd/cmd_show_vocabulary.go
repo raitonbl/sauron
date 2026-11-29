@@ -27,7 +27,7 @@ func newShowVocabularyCmd(build config.BuildInfo) *cobra.Command {
 			if err := usecase.CheckVocabularyFormat(format); err != nil {
 				return err
 			}
-			cfg, err := loadConfig(build, flags)
+			cfg, err := flags.load(build)
 			if err != nil {
 				return err
 			}

@@ -28,7 +28,7 @@ func (s source) Run(ctx context.Context, run int64) (expect.Run, error) {
 	if err != nil {
 		return expect.Run{}, fmt.Errorf(providerName+": run %d: %w", run, err)
 	}
-	return toRun(r), nil
+	return s.toRun(r), nil
 }
 
 // GitHub says a job is manual only while it waits on an approval, so withStart changes nothing.
@@ -40,7 +40,7 @@ func (s source) Jobs(ctx context.Context, run int64, _ bool) ([]expect.Job, erro
 	}
 	jobs := make([]expect.Job, len(native))
 	for i, j := range native {
-		jobs[i] = toJob(j)
+		jobs[i] = s.toJob(j)
 	}
 	return jobs, nil
 }
@@ -72,13 +72,13 @@ func (s source) Log(ctx context.Context, _ int64, j expect.Job, w io.Writer) err
 	return nil
 }
 
-func (source) Match(ref, name string) bool {
-	return matchesRef(ref, name)
+func (s source) Match(ref, name string) bool {
+	return s.matchesRef(ref, name)
 }
 
 // "unit-test" names the job, or every member of a matrix job: GitHub names them
 // "unit-test (linux, 18)". "unit-test[linux, 18]" names one member.
-func matchesRef(ref, name string) bool {
+func (s source) matchesRef(ref, name string) bool {
 	if r := expect.ParseJobRef(ref); r.Member {
 		return name == r.Name+" ("+r.Values+")"
 	}
@@ -86,8 +86,8 @@ func matchesRef(ref, name string) bool {
 }
 
 // Its duration, once completed, runs from the start of its latest attempt to its last update.
-func toRun(r *gh.WorkflowRun) expect.Run {
-	st, err := toStatus(r.GetStatus(), r.GetConclusion())
+func (s source) toRun(r *gh.WorkflowRun) expect.Run {
+	st, err := s.toStatus(r.GetStatus(), r.GetConclusion())
 	run := expect.Run{Status: st, StatusErr: err}
 	if r.GetStatus() == statusCompleted && r.RunStartedAt != nil && r.UpdatedAt != nil {
 		run.Duration = r.GetUpdatedAt().Sub(r.GetRunStartedAt().Time)
@@ -97,8 +97,8 @@ func toRun(r *gh.WorkflowRun) expect.Run {
 
 // GitHub stamps a job that has not run yet with a start time; it is dropped, so `runs after`
 // reads only real starts. A waiting job starts MANUAL; how any other job starts is not known.
-func toJob(j *gh.WorkflowJob) expect.Job {
-	st, err := toStatus(j.GetStatus(), j.GetConclusion())
+func (s source) toJob(j *gh.WorkflowJob) expect.Job {
+	st, err := s.toStatus(j.GetStatus(), j.GetConclusion())
 	job := expect.Job{ID: j.GetID(), Name: j.GetName(), Status: st, StatusErr: err}
 	if st == service.StatusWaiting {
 		job.Start = service.StartManual

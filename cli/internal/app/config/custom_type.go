@@ -82,12 +82,12 @@ func (t Type) validateKeywords() error {
 		errs = append(errs, fmt.Errorf("unknown keywords %s", strings.Join(unknown, ", ")))
 	}
 	if t.Type != TypeString {
-		errs = append(errs, inapplicable("a string", map[string]bool{
+		errs = append(errs, t.inapplicable("a string", map[string]bool{
 			"maxLength": t.MaxLength != nil, "minLength": t.MinLength != nil, "pattern": t.Pattern != "",
 		}))
 	}
 	if t.Type != TypeInteger && t.Type != TypeNumber {
-		errs = append(errs, inapplicable("an integer or a number", map[string]bool{
+		errs = append(errs, t.inapplicable("an integer or a number", map[string]bool{
 			"exclusiveMaximum": t.ExclusiveMaximum != nil, "exclusiveMinimum": t.ExclusiveMinimum != nil,
 			"maximum": t.Maximum != nil, "minimum": t.Minimum != nil,
 		}))
@@ -95,7 +95,7 @@ func (t Type) validateKeywords() error {
 	return errors.Join(errs...)
 }
 
-func inapplicable(what string, set map[string]bool) error {
+func (t Type) inapplicable(what string, set map[string]bool) error {
 	var keywords []string
 	for _, k := range slices.Sorted(maps.Keys(set)) {
 		if set[k] {
@@ -144,6 +144,22 @@ type bound struct {
 	exclusive bool
 }
 
+func (b bound) lowestInteger() float64 {
+	n := math.Ceil(b.value)
+	if b.exclusive && n == b.value {
+		n++
+	}
+	return n
+}
+
+func (b bound) highestInteger() float64 {
+	n := math.Floor(b.value)
+	if b.exclusive && n == b.value {
+		n--
+	}
+	return n
+}
+
 func (t Type) bounds() []bound {
 	var out []bound
 	for _, b := range []struct {
@@ -162,14 +178,14 @@ func (t Type) bounds() []bound {
 }
 
 func (t Type) validateRange() error {
-	lower := tighter(t.Minimum, t.ExclusiveMinimum, "minimum", "exclusiveMinimum", func(a, b float64) bool { return a > b })
-	upper := tighter(t.Maximum, t.ExclusiveMaximum, "maximum", "exclusiveMaximum", func(a, b float64) bool { return a < b })
+	lower := t.tighter(t.Minimum, t.ExclusiveMinimum, "minimum", "exclusiveMinimum", func(a, b float64) bool { return a > b })
+	upper := t.tighter(t.Maximum, t.ExclusiveMaximum, "maximum", "exclusiveMaximum", func(a, b float64) bool { return a < b })
 	if lower == nil || upper == nil {
 		return nil
 	}
 	empty := lower.value > upper.value || (lower.value == upper.value && (lower.exclusive || upper.exclusive))
 	if t.Type == TypeInteger {
-		empty = lowestInteger(*lower) > highestInteger(*upper)
+		empty = lower.lowestInteger() > upper.highestInteger()
 	}
 	if empty {
 		return fmt.Errorf("%s %v and %s %v leave no value", lower.name, lower.value, upper.name, upper.value)
@@ -179,7 +195,7 @@ func (t Type) validateRange() error {
 
 // tighter is the bound of inclusive and exclusive, either nil, that restricts more: the
 // one beyond the other, or the exclusive one when they are equal.
-func tighter(inclusive, exclusive *float64, inclusiveName, exclusiveName string, beyond func(a, b float64) bool) *bound {
+func (t Type) tighter(inclusive, exclusive *float64, inclusiveName, exclusiveName string, beyond func(a, b float64) bool) *bound {
 	switch {
 	case inclusive == nil && exclusive == nil:
 		return nil
@@ -188,22 +204,6 @@ func tighter(inclusive, exclusive *float64, inclusiveName, exclusiveName string,
 	default:
 		return &bound{name: exclusiveName, value: *exclusive, exclusive: true}
 	}
-}
-
-func lowestInteger(b bound) float64 {
-	n := math.Ceil(b.value)
-	if b.exclusive && n == b.value {
-		n++
-	}
-	return n
-}
-
-func highestInteger(b bound) float64 {
-	n := math.Floor(b.value)
-	if b.exclusive && n == b.value {
-		n--
-	}
-	return n
 }
 
 func (t Type) validateEnum(re *regexp.Regexp) error {
@@ -250,7 +250,7 @@ func (t Type) check(v any, re *regexp.Regexp) error {
 	}
 	if t.Enum != nil && !slices.ContainsFunc(t.Enum, func(e any) bool {
 		en, err := t.normalize(e)
-		return err == nil && equalNormalized(en, n)
+		return err == nil && t.equalNormalized(en, n)
 	}) {
 		return fmt.Errorf("not one of %s", t.enumText())
 	}
@@ -268,7 +268,7 @@ func (t Type) checkConstraints(n any, re *regexp.Regexp) error {
 	}
 }
 
-func equalNormalized(a, b any) bool {
+func (t Type) equalNormalized(a, b any) bool {
 	if x, ok := a.(*big.Float); ok {
 		y, ok := b.(*big.Float)
 		return ok && x.Cmp(y) == 0

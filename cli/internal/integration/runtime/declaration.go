@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"strings"
 
@@ -105,18 +106,73 @@ func (d Declaration) values(ctx context.Context, captures []string, block any, r
 	switch d.Block {
 	case expression.TableBlock:
 		table, _ := block.(step.Table)
-		t, err := fillTable(table, fill)
+		t, err := d.fillTable(table, fill)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, t)
 	case expression.DocStringBlock:
 		doc, _ := block.(step.DocString)
-		doc, err := fillDocString(doc, fill)
+		doc, err := d.fillDocString(doc, fill)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, doc)
 	}
 	return out, nil
+}
+
+func (d Declaration) argsOf(fn reflect.Type, vs []any, decoders []decodeFunc) ([]reflect.Value, error) {
+	out := make([]reflect.Value, len(vs))
+	for i, v := range vs {
+		var err error
+		if decoders[i] != nil {
+			out[i], err = decoders[i](v)
+		} else {
+			out[i], err = step.Convert(v, fn.In(i+1))
+		}
+		if err != nil {
+			return nil, fmt.Errorf("{%s}: %w", d.valueName(i), err)
+		}
+	}
+	return out, nil
+}
+
+func (d Declaration) valueTypes() []reflect.Type {
+	types := make([]reflect.Type, 0, len(d.Parameters)+1)
+	for _, p := range d.Parameters {
+		types = append(types, p.GoType())
+	}
+	switch d.Block {
+	case expression.TableBlock:
+		types = append(types, typeOfTable)
+	case expression.DocStringBlock:
+		types = append(types, typeOfDocString)
+	}
+	return types
+}
+
+func (d Declaration) valueName(i int) string {
+	if i < len(d.Parameters) {
+		return d.Parameters[i].Name
+	}
+	if d.Block == expression.TableBlock {
+		return "table"
+	}
+	return "docstring"
+}
+
+// godog converts nothing for it: the context, one string per placeholder, then the block.
+func (d Declaration) stepType() reflect.Type {
+	in := []reflect.Type{typeOfContext}
+	for range d.Parameters {
+		in = append(in, typeOfString)
+	}
+	switch d.Block {
+	case expression.TableBlock:
+		in = append(in, typeOfGodogTable)
+	case expression.DocStringBlock:
+		in = append(in, typeOfGodogDocString)
+	}
+	return reflect.FuncOf(in, []reflect.Type{typeOfContext, typeOfError}, false)
 }

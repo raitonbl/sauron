@@ -31,7 +31,7 @@ func newValidateCmd(build config.BuildInfo) *cobra.Command {
 		Short: "Check a feature file (.feature) or the feature files of a collection (a folder) without running them",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			cfg, err := loadConfig(build, flags, config.EngineSelected)
+			cfg, err := flags.load(build, config.EngineSelected)
 			if err != nil {
 				return err
 			}

@@ -32,7 +32,7 @@ var conclusions = map[string]service.Status{
 }
 
 // Runs and jobs share it.
-func toStatus(status, conclusion string) (service.Status, error) {
+func (s source) toStatus(status, conclusion string) (service.Status, error) {
 	if status == statusCompleted {
 		if s, ok := conclusions[conclusion]; ok {
 			return s, nil

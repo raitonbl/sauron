@@ -77,7 +77,7 @@ func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*Va
 	for _, src := range sources {
 		// A group error comes with its feature, whose steps are still checked.
 		feature, err := u.parser.Parse(ctx, src)
-		problems := append(parseProblems(err), u.stepProblems(feature)...)
+		problems := append(u.parseProblems(err), u.stepProblems(feature)...)
 		f := ValidateFeature{
 			Path:              u.mask.Mask(src.RelativePath()),
 			Name:              feature.Name,
@@ -93,7 +93,7 @@ func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*Va
 }
 
 // parseProblems is one problem per error the parser joined.
-func parseProblems(err error) []ValidateProblem {
+func (u *validateUseCase) parseProblems(err error) []ValidateProblem {
 	if err == nil {
 		return nil
 	}

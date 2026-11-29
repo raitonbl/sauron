@@ -58,7 +58,7 @@ type reader struct {
 
 func (z reader) Walk(fn func(e archive.Entry, content io.Reader) error) error {
 	for _, f := range z.r.File {
-		if err := visit(f, fn); err != nil {
+		if err := z.visit(f, fn); err != nil {
 			return err
 		}
 	}
@@ -67,7 +67,7 @@ func (z reader) Walk(fn func(e archive.Entry, content io.Reader) error) error {
 
 func (reader) Close() error { return nil }
 
-func visit(f *zip.File, fn func(e archive.Entry, content io.Reader) error) error {
+func (z reader) visit(f *zip.File, fn func(e archive.Entry, content io.Reader) error) error {
 	content := &lazy{f: f}
 	defer content.close()
 	return fn(archive.Entry{Name: f.Name, Mode: f.Mode()}, content)

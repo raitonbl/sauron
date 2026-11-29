@@ -56,7 +56,7 @@ func (e *CI) dispatch(ctx context.Context, branch, sha string, variables []servi
 		return 0, err
 	}
 	sent := time.Now()
-	body := gh.CreateWorkflowDispatchEventRequest{Ref: branch, Inputs: inputsOf(variables), ReturnRunDetails: new(true)}
+	body := gh.CreateWorkflowDispatchEventRequest{Ref: branch, Inputs: e.inputsOf(variables), ReturnRunDetails: new(true)}
 	details, _, err := e.client.Actions.CreateWorkflowDispatchEventByID(ctx, e.state.owner, e.state.name, wf.GetID(), body)
 	if err != nil {
 		return 0, fmt.Errorf(providerName+": dispatch %q on %q: %w", wf.GetName(), branch, err)
@@ -88,7 +88,7 @@ func (e *CI) dispatched(ctx context.Context) (*gh.Workflow, error) {
 	return active[i], nil
 }
 
-func inputsOf(variables []service.Variable) map[string]any {
+func (e *CI) inputsOf(variables []service.Variable) map[string]any {
 	if variables == nil {
 		return nil
 	}

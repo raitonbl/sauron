@@ -45,8 +45,8 @@ func (ctl *executionController) Bind(g *gin.RouterGroup, v *validator.Validate) 
 	}), ctl.respondCreated))
 	g.GET("/execution/:id", handle(ctl.get, func(c *gin.Context) (usecase.GetExecutionRequest, error) {
 		return usecase.GetExecutionRequest{ID: c.Param("id")}, nil
-	}, respondView(ctl.response, executionEventID)))
-	g.PATCH("/execution/:id", handle(ctl.cancel, decodePatch, respondView(ctl.response, nil)))
+	}, respondView(ctl.response, ctl.executionEventID)))
+	g.PATCH("/execution/:id", handle(ctl.cancel, ctl.decodePatch, respondView(ctl.response, nil)))
 	g.DELETE("/execution/:id", handle(ctl.delete, func(c *gin.Context) (usecase.DeleteExecutionRequest, error) {
 		return usecase.DeleteExecutionRequest{ID: c.Param("id")}, nil
 	}, respondNoContent[*usecase.DeleteExecutionResult]()))
@@ -68,7 +68,7 @@ func (ctl *executionController) respondCreated(c *gin.Context, e *usecase.Execut
 }
 
 // decodePatch reports every member but state, and a state other than CANCELLING, together.
-func decodePatch(c *gin.Context) (usecase.CancelExecutionRequest, error) {
+func (ctl *executionController) decodePatch(c *gin.Context) (usecase.CancelExecutionRequest, error) {
 	var members map[string]jsontext.Value
 	if err := decodeJSON(c.Request, &members); err != nil {
 		return usecase.CancelExecutionRequest{}, err
@@ -90,4 +90,4 @@ func decodePatch(c *gin.Context) (usecase.CancelExecutionRequest, error) {
 	return usecase.CancelExecutionRequest{ID: c.Param("id"), State: cancelling}, nil
 }
 
-func executionEventID(e usecase.Execution) string { return e.EventID }
+func (ctl *executionController) executionEventID(e usecase.Execution) string { return e.EventID }

@@ -232,7 +232,7 @@ func TestValueAt(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got, ok := valueAt(values, tt.path)
+			got, ok := launchedPlugin{}.valueAt(values, tt.path)
 
 			// Assert
 			assert.Equal(t, tt.wantOK, ok)

@@ -139,16 +139,6 @@ func newToolkitFactory(cfg config.Configuration, build config.BuildInfo, hc *net
 	}, nil
 }
 
-// archiveFormats are zip, tar, then each compression of a tar or of one file, in the
-// order they are detected.
-func archiveFormats() []archive.Format {
-	formats := []archive.Format{zip.Format{}, tar.Format{}, codecs.New(codecs.Gzip{}, tar.Format{})}
-	for _, c := range codecs.Library() {
-		formats = append(formats, codecs.New(c, tar.Format{}))
-	}
-	return formats
-}
-
 // unusableResolver fails every coordinate with why the registry cannot be reached, so the steps that need it
 // fail and the others run.
 type unusableResolver struct{ err error }
@@ -186,6 +176,16 @@ type toolkit struct {
 
 func (t *toolkit) Cleanup(ctx context.Context) error {
 	return t.undo.Run(ctx, lifecycle.UndoOptions{})
+}
+
+// archiveFormats are zip, tar, then each compression of a tar or of one file, in the
+// order they are detected.
+func archiveFormats() []archive.Format {
+	formats := []archive.Format{zip.Format{}, tar.Format{}, codecs.New(codecs.Gzip{}, tar.Format{})}
+	for _, c := range codecs.Library() {
+		formats = append(formats, codecs.New(c, tar.Format{}))
+	}
+	return formats
 }
 
 // await calls probe until it finds what it reads, for at most wait, or once when wait is

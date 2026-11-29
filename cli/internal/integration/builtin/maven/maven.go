@@ -57,7 +57,7 @@ func New(repository string, get downloader) *Resolver {
 // Resolve proves the file is in the repository, so a registry that does not have it yet
 // answers service.ErrNotFound.
 func (r *Resolver) Resolve(ctx context.Context, raw string) (service.Resolved, error) {
-	c, err := parse(raw)
+	c, err := r.parse(raw)
 	if err != nil {
 		return service.Resolved{}, err
 	}
@@ -91,7 +91,7 @@ func (r *Resolver) verifier(ctx context.Context, url string) (func() (hash.Hash,
 		if err != nil {
 			return nil, fmt.Errorf("maven: %w", err)
 		}
-		want, err := digest(buf.String(), alg.New().Size())
+		want, err := r.digest(buf.String(), alg.New().Size())
 		if err != nil {
 			return nil, fmt.Errorf("%w %s: %w", errSidecar, url+"."+string(alg), err)
 		}
@@ -102,7 +102,7 @@ func (r *Resolver) verifier(ctx context.Context, url string) (func() (hash.Hash,
 
 // digest reads the digest of size bytes a checksum file starts with; what follows it, the
 // file's name in the form of sha256sum, is ignored.
-func digest(content string, size int) ([]byte, error) {
+func (r *Resolver) digest(content string, size int) ([]byte, error) {
 	fields := strings.Fields(content)
 	if len(fields) == 0 {
 		return nil, errors.New("empty")
@@ -166,9 +166,9 @@ type coordinate struct {
 
 const expected = "expected groupId:artifactId[:extension[:classifier]]:version"
 
-func parse(raw string) (coordinate, error) {
+func (r *Resolver) parse(raw string) (coordinate, error) {
 	parts := strings.Split(raw, ":")
-	if len(parts) < 3 || len(parts) > 5 || slices.ContainsFunc(parts, invalidPart) {
+	if len(parts) < 3 || len(parts) > 5 || slices.ContainsFunc(parts, r.invalidPart) {
 		return coordinate{}, fmt.Errorf("%w %q: %s", errCoordinate, raw, expected)
 	}
 	c := coordinate{group: parts[0], artifact: parts[1], extension: "jar", version: parts[len(parts)-1]}
@@ -185,7 +185,7 @@ func parse(raw string) (coordinate, error) {
 }
 
 // invalidPart is a part that is empty or could leave its folder of the repository.
-func invalidPart(part string) bool {
+func (r *Resolver) invalidPart(part string) bool {
 	return part == "" || strings.ContainsAny(part, "/\\ \t") || strings.Contains(part, "..")
 }
 

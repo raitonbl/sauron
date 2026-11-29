@@ -699,7 +699,7 @@ func TestWriteFileAtomically(t *testing.T) {
 		// Arrange
 		p := filepath.Join(t.TempDir(), "overview.yaml")
 		contents := []string{strings.Repeat("a", 64<<10), strings.Repeat("b", 64<<10)}
-		require.NoError(t, writeFile(p, []byte(contents[0])))
+		require.NoError(t, (&Writer{}).writeFile(p, []byte(contents[0])))
 
 		// Act
 		reads := readWhileWriting(t, p, contents, 200)
@@ -717,7 +717,7 @@ func TestWriteFileAtomically(t *testing.T) {
 
 		// Act
 		for i := range 5 {
-			require.NoError(t, writeFile(p, []byte(strconv.Itoa(i))))
+			require.NoError(t, (&Writer{}).writeFile(p, []byte(strconv.Itoa(i))))
 		}
 
 		// Assert
@@ -741,7 +741,7 @@ func TestWriteFileAtomically(t *testing.T) {
 		}
 
 		// Act
-		err := writeFile(p, []byte("new"))
+		err := (&Writer{}).writeFile(p, []byte("new"))
 
 		// Assert
 		require.ErrorContains(t, err, "write:")
@@ -760,7 +760,7 @@ func TestWriteFileAtomically(t *testing.T) {
 		p := filepath.Join(t.TempDir(), "feature", "scenario", "bdd.txt")
 
 		// Act
-		err := writeFile(p, []byte("content"))
+		err := (&Writer{}).writeFile(p, []byte("content"))
 
 		// Assert
 		require.NoError(t, err)
@@ -777,7 +777,7 @@ func readWhileWriting(t *testing.T, p string, contents []string, n int) []string
 	done := make(chan error, 1)
 	go func() {
 		for i := range n {
-			if err := writeFile(p, []byte(contents[i%len(contents)])); err != nil {
+			if err := (&Writer{}).writeFile(p, []byte(contents[i%len(contents)])); err != nil {
 				done <- err
 				return
 			}

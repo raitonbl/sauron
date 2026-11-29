@@ -39,7 +39,7 @@ func (r registryCredential) prefix() (string, error) {
 	if strings.HasPrefix(registry, "//") {
 		return registry, nil
 	}
-	return prefixOf(registry)
+	return r.prefixOf(registry)
 }
 
 // source is what one configuration file, with its environment variables, says: the
@@ -145,7 +145,7 @@ func (c chain) credentialOf(scope, target string) (best match, found bool) {
 }
 
 // prefixOf is the host prefix, "//host/path/", of a registry's URL.
-func prefixOf(rawURL string) (string, error) {
+func (r registryCredential) prefixOf(rawURL string) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return "", fmt.Errorf("registry %q: %w", rawURL, err)

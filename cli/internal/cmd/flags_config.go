@@ -76,7 +76,7 @@ func (f configFlags) repositoryOverrides() []string {
 }
 
 // The configuration is loaded before the graph, so its failure is the command's own error, with no event log of the graph's.
-func loadConfig(build config.BuildInfo, f configFlags, needs ...config.Requirement) (config.Configuration, error) {
+func (f *configFlags) load(build config.BuildInfo, needs ...config.Requirement) (config.Configuration, error) {
 	cfg, err := config.Load(build.EnvPrefix(), f.options()...)
 	if err != nil {
 		return config.Configuration{}, err

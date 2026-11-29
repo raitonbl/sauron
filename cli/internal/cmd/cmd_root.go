@@ -50,7 +50,7 @@ func New(appName, appVersion, appHash string, opts ...Option) *cobra.Command {
 // serverConfig clears the parameters config.Load reads from the environment: an execution takes
 // its parameters from its create request only.
 func serverConfig(build config.BuildInfo, f configFlags) (config.Configuration, error) {
-	cfg, err := loadConfig(build, f, config.Credentials, config.EngineSelected)
+	cfg, err := f.load(build, config.Credentials, config.EngineSelected)
 	if err != nil {
 		return config.Configuration{}, err
 	}

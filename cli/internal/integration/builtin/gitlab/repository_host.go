@@ -41,7 +41,7 @@ func (h host) MergeRequest(ctx context.Context, id int64) (lifecycle.MergeReques
 	if err != nil {
 		return lifecycle.MergeRequest{}, fmt.Errorf(providerName+": merge request !%d: %w", id, err)
 	}
-	return toMergeRequest(mr), nil
+	return h.toMergeRequest(mr), nil
 }
 
 func (h host) OpenMergeRequest(ctx context.Context, source, target string) (lifecycle.MergeRequest, error) {
@@ -55,7 +55,7 @@ func (h host) OpenMergeRequest(ctx context.Context, source, target string) (life
 		return lifecycle.MergeRequest{}, fmt.Errorf(providerName+": merge request from %q into %q: %w", source, target, err)
 	}
 	h.r.state.undo.PushMergeRequest(h.closeMergeRequest(h.r.state.project.ID, mr.IID))
-	return toMergeRequest(mr), nil
+	return h.toMergeRequest(mr), nil
 }
 
 func (h host) closeMergeRequest(project, iid int64) func(context.Context) error {
@@ -99,7 +99,7 @@ func (h host) Stat(ctx context.Context, path, ref string) (lifecycle.File, error
 
 func (h host) Commit(ctx context.Context, branch, start string, changes []lifecycle.Change) (lifecycle.Commit, error) {
 	project := h.r.state.project.ID
-	opts := &gl.CreateCommitOptions{Branch: new(branch), CommitMessage: new(lifecycle.CommitMessage), Actions: toActions(changes)}
+	opts := &gl.CreateCommitOptions{Branch: new(branch), CommitMessage: new(lifecycle.CommitMessage), Actions: h.toActions(changes)}
 	if start != "" {
 		opts.StartBranch = new(start)
 	}
@@ -111,7 +111,7 @@ func (h host) Commit(ctx context.Context, branch, start string, changes []lifecy
 	if start != "" {
 		h.r.state.undo.Push(h.deleteBranch(project, branch))
 	}
-	return lifecycle.Commit{SHA: c.ID, At: timeOf(c.CreatedAt)}, nil
+	return lifecycle.Commit{SHA: c.ID, At: h.timeOf(c.CreatedAt)}, nil
 }
 
 func (h host) deleteBranch(project int64, branch string) func(context.Context) error {
@@ -125,7 +125,7 @@ func (h host) deleteBranch(project int64, branch string) func(context.Context) e
 
 // toActions returns the commit actions of changes: an update of a file that existed
 // when staged, guarded by its last commit, or the creation of one that did not.
-func toActions(changes []lifecycle.Change) []*gl.CommitActionOptions {
+func (h host) toActions(changes []lifecycle.Change) []*gl.CommitActionOptions {
 	actions := make([]*gl.CommitActionOptions, 0, len(changes))
 	for _, c := range changes {
 		a := &gl.CommitActionOptions{Action: gl.Ptr(gl.FileCreate), FilePath: new(c.Path), Content: new(c.Content)}
@@ -140,7 +140,7 @@ func toActions(changes []lifecycle.Change) []*gl.CommitActionOptions {
 	return actions
 }
 
-func toMergeRequest(mr *gl.MergeRequest) lifecycle.MergeRequest {
+func (h host) toMergeRequest(mr *gl.MergeRequest) lifecycle.MergeRequest {
 	return lifecycle.MergeRequest{
 		ID:           mr.IID,
 		URL:          mr.WebURL,
@@ -148,12 +148,12 @@ func toMergeRequest(mr *gl.MergeRequest) lifecycle.MergeRequest {
 		Open:         mr.State == "opened",
 		State:        mr.State,
 		SHA:          mr.SHA,
-		At:           timeOf(mr.CreatedAt),
+		At:           h.timeOf(mr.CreatedAt),
 	}
 }
 
 // timeOf returns t, or the zero time when GitLab did not report it.
-func timeOf(t *time.Time) time.Time {
+func (h host) timeOf(t *time.Time) time.Time {
 	if t == nil {
 		return time.Time{}
 	}

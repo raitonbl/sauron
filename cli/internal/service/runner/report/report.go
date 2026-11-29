@@ -78,15 +78,15 @@ func (w *Writer) apply(e service.Event) {
 	}
 	change := w.state.Apply(e)
 	if change.Execution || change.Counts || change.ScenarioState {
-		w.keep(writeYAML(filepath.Join(w.dirs.root, "overview.yaml"), executionReportOf(&w.state, w.settings)))
+		w.keep(w.writeYAML(filepath.Join(w.dirs.root, "overview.yaml"), w.executionReportOf(&w.state, w.settings)))
 	}
 	for _, sc := range change.Scenarios {
 		folder := w.dirs.Of(sc.Scenario)
-		w.keep(writeYAML(filepath.Join(folder, "scenario.yaml"), scenarioReportOf(&w.state, sc)))
+		w.keep(w.writeYAML(filepath.Join(folder, "scenario.yaml"), w.scenarioReportOf(&w.state, sc)))
 		if change.Activity {
 			continue
 		}
-		w.keep(writeFile(filepath.Join(folder, "bdd.txt"), []byte(bddOf(sc))))
+		w.keep(w.writeFile(filepath.Join(folder, "bdd.txt"), []byte(w.bddOf(sc))))
 	}
 }
 
@@ -96,15 +96,15 @@ func (w *Writer) keep(err error) {
 	}
 }
 
-func writeYAML(path string, v any) error {
-	content, err := encodeYAML(v)
+func (w *Writer) writeYAML(path string, v any) error {
+	content, err := w.encodeYAML(v)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	return writeFile(path, content)
+	return w.writeFile(path, content)
 }
 
-func encodeYAML(v any) ([]byte, error) {
+func (w *Writer) encodeYAML(v any) ([]byte, error) {
 	var b bytes.Buffer
 	enc := yaml.NewEncoder(&b)
 	enc.SetIndent(2)
@@ -117,7 +117,7 @@ func encodeYAML(v any) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-func writeFile(path string, content []byte) error {
+func (w *Writer) writeFile(path string, content []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("write: %w", err)
 	}
@@ -126,14 +126,14 @@ func writeFile(path string, content []byte) error {
 	if err != nil {
 		return fmt.Errorf("write: %w", err)
 	}
-	if err := writeAndRename(f, path, content); err != nil {
+	if err := w.writeAndRename(f, path, content); err != nil {
 		_ = os.Remove(f.Name())
 		return fmt.Errorf("write: %w", err)
 	}
 	return nil
 }
 
-func writeAndRename(f *os.File, path string, content []byte) error {
+func (w *Writer) writeAndRename(f *os.File, path string, content []byte) error {
 	_, err := f.Write(content)
 	if closeErr := f.Close(); err == nil {
 		err = closeErr

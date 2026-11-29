@@ -15,7 +15,7 @@ func TestSelect(t *testing.T) {
 	jobs := []Job{{Name: "test: [a]"}, {Name: "test: [b]"}, {Name: "lint"}}
 
 	// Act
-	got := selectJobs(jobs, "test", member)
+	got := Expectations[int64]{}.selectJobs(jobs, "test", member)
 
 	// Assert
 	assert.Equal(t, []Job{{Name: "test: [a]"}, {Name: "test: [b]"}}, got)
@@ -39,7 +39,7 @@ func TestAllFinished(t *testing.T) {
 			jobs := tt.jobs
 
 			// Act
-			err := allFinished(jobs)
+			err := Expectations[int64]{}.allFinished(jobs)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -68,7 +68,7 @@ func TestAllJobsReached(t *testing.T) {
 			jobs := tt.jobs
 
 			// Act
-			err := allJobs(jobs, reached(service.StatusWaiting))
+			err := Expectations[int64]{}.allJobs(jobs, Expectations[int64]{}.reached(service.StatusWaiting))
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)

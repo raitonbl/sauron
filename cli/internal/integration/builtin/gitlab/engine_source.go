@@ -43,7 +43,7 @@ func (s source) Jobs(ctx context.Context, pipeline int64, withStart bool) ([]exp
 	}
 	jobs := make([]expect.Job, 0, len(native))
 	for _, j := range native {
-		jobs = append(jobs, toJob(j, manual))
+		jobs = append(jobs, s.toJob(j, manual))
 	}
 	return jobs, nil
 }
@@ -72,12 +72,12 @@ func (s source) Log(ctx context.Context, _ int64, j expect.Job, w io.Writer) err
 	return nil
 }
 
-func (source) Match(ref, name string) bool {
-	return matchesRef(ref, name)
+func (s source) Match(ref, name string) bool {
+	return s.matchesRef(ref, name)
 }
 
 // toJob reads a GitLab job in the model. manual is nil when the start is not read.
-func toJob(j *gl.Job, manual map[string]bool) expect.Job {
+func (s source) toJob(j *gl.Job, manual map[string]bool) expect.Job {
 	st, err := toStatus(j.Status)
 	job := expect.Job{
 		ID:         j.ID,
@@ -130,7 +130,7 @@ func (e *CI) listJobs(ctx context.Context, project *gl.Project, pipeline int64) 
 
 // "unit-test" names the job, or every member of a matrix job: GitLab names them
 // "unit-test: [linux, 18]". "unit-test[linux, 18]" names one member.
-func matchesRef(ref, name string) bool {
+func (s source) matchesRef(ref, name string) bool {
 	if r := expect.ParseJobRef(ref); r.Member {
 		return name == r.Name+": ["+r.Values+"]"
 	}

@@ -51,12 +51,12 @@ func (s zapSink) Accept(name string, level hclog.Level, msg string, args ...any)
 	}
 	fields := make([]zap.Field, 0, len(args)/2)
 	for i := 0; i+1 < len(args); i += 2 {
-		fields = append(fields, zap.Any(fieldKey(args[i]), s.maskNumbers(args[i+1])))
+		fields = append(fields, zap.Any(s.fieldKey(args[i]), s.maskNumbers(args[i+1])))
 	}
 	entry.Write(fields...)
 }
 
-func fieldKey(key any) string {
+func (s zapSink) fieldKey(key any) string {
 	if s, ok := key.(string); ok {
 		return s
 	}

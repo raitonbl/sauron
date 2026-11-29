@@ -75,7 +75,7 @@ func (h *Hasher) Verify(path string, alg service.Algorithm, digest string) error
 // gives for the path's base name, the algorithm inferred from its length.
 func (h *Hasher) VerifyFile(path, sums string) error {
 	name := filepath.Base(path)
-	digest, err := digestIn(sums, name)
+	digest, err := h.digestIn(sums, name)
 	if err != nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func (h *Hasher) VerifyFile(path, sums string) error {
 
 // digestIn is the digest the checksum file at sums gives for name: a bare digest, or the
 // one line, sha256sum or BSD, naming it or a path ending in it.
-func digestIn(sums, name string) (string, error) {
+func (h *Hasher) digestIn(sums, name string) (string, error) {
 	f, err := os.Open(sums)
 	if err != nil {
 		return "", fmt.Errorf("checksum: %w", err)
@@ -110,7 +110,7 @@ func digestIn(sums, name string) (string, error) {
 	}
 	var found []string
 	for _, l := range lines {
-		if e, ok := parseLine(l); ok && path.Base(e.file) == name && !slices.Contains(found, e.digest) {
+		if e, ok := h.parseLine(l); ok && path.Base(e.file) == name && !slices.Contains(found, e.digest) {
 			found = append(found, e.digest)
 		}
 	}
@@ -128,7 +128,7 @@ func digestIn(sums, name string) (string, error) {
 type entry struct{ digest, file string }
 
 // parseLine reads a sha256sum or BSD line.
-func parseLine(l string) (entry, bool) {
+func (h *Hasher) parseLine(l string) (entry, bool) {
 	if m := gnuLine.FindStringSubmatch(l); m != nil {
 		return entry{strings.ToLower(m[1]), strings.TrimPrefix(m[2], "./")}, true
 	}

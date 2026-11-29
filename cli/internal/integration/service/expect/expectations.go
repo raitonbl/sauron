@@ -106,26 +106,6 @@ func (x Expectations[ID]) wrap(err error) error {
 	return fmt.Errorf("%s: %w", x.prefix, err)
 }
 
-// await watches what read reads of the run the locator locates until c, given the run
-// and what was read, is done or fails. It keeps waiting while the run has not
-// appeared.
-func await[ID comparable, T any](ctx context.Context, x Expectations[ID], read func(context.Context, ID) (T, error), c func(ID, T) error) error {
-	if err := x.locator.Require(); err != nil {
-		return err
-	}
-	var run ID
-	probe := func(ctx context.Context) (T, error) {
-		id, err := x.locator.Current(ctx)
-		if err != nil {
-			var zero T
-			return zero, err
-		}
-		run = id
-		return read(ctx, id)
-	}
-	return x.wrap(watch.Await(ctx, probe, func(v T) error { return c(run, v) }, x.opts.poll...))
-}
-
 func (x Expectations[ID]) WorkflowStatusShouldBe(ctx context.Context, want service.Status) error {
 	if err := x.supports(want); err != nil {
 		return err
@@ -216,7 +196,7 @@ func (x Expectations[ID]) JobsShouldBeExactly(ctx context.Context, jobs []servic
 }
 
 func (x Expectations[ID]) jobsShouldBe(ctx context.Context, rows []service.JobRow, exactly bool) error {
-	if x.opts.noStage != nil && readsStage(rows) {
+	if x.opts.noStage != nil && x.readsStage(rows) {
 		return x.opts.noStage
 	}
 	for _, r := range rows {
@@ -224,8 +204,8 @@ func (x Expectations[ID]) jobsShouldBe(ctx context.Context, rows []service.JobRo
 			return err
 		}
 	}
-	return x.awaitJobs(ctx, readsStart(rows), func(_ ID, jobs []Job) error {
-		return checkJobRows(rows, jobs, x.src.Match, exactly)
+	return x.awaitJobs(ctx, x.readsStart(rows), func(_ ID, jobs []Job) error {
+		return x.checkJobRows(rows, jobs, x.src.Match, exactly)
 	})
 }
 
@@ -239,7 +219,7 @@ func (x Expectations[ID]) awaitJobs(ctx context.Context, withStart bool, c func(
 // or c's error is ErrNotYet. Providers use it for their own job sentences.
 func (x Expectations[ID]) AwaitJobs(ctx context.Context, ref string, c func(ID, []Job) error) error {
 	return x.awaitJobs(ctx, false, func(run ID, jobs []Job) error {
-		named := selectJobs(jobs, ref, x.src.Match)
+		named := x.selectJobs(jobs, ref, x.src.Match)
 		if len(named) == 0 {
 			return watch.NotYet(fmt.Sprintf("no job %q yet", ref))
 		}
@@ -252,7 +232,7 @@ func (x Expectations[ID]) AwaitJobs(ctx context.Context, ref string, c func(ID, 
 // uploads it at its end.
 func (x Expectations[ID]) AwaitFinishedJobs(ctx context.Context, ref string, c func(ID, []Job) error) error {
 	return x.AwaitJobs(ctx, ref, func(run ID, jobs []Job) error {
-		if err := allFinished(jobs); err != nil {
+		if err := x.allFinished(jobs); err != nil {
 			return err
 		}
 		return c(run, jobs)
@@ -267,7 +247,7 @@ func (x Expectations[ID]) JobShouldExist(ctx context.Context, job string) error 
 // instead of waiting for the timeout.
 func (x Expectations[ID]) NoJobShouldExist(ctx context.Context, job string) error {
 	return x.awaitJobs(ctx, false, func(_ ID, jobs []Job) error {
-		if named := selectJobs(jobs, job, x.src.Match); len(named) > 0 {
+		if named := x.selectJobs(jobs, job, x.src.Match); len(named) > 0 {
 			return fmt.Errorf("%w: job %q exists", ErrNotMet, named[0].Name)
 		}
 		return nil
@@ -280,7 +260,7 @@ func (x Expectations[ID]) JobStatusShouldBe(ctx context.Context, job string, wan
 		return err
 	}
 	return x.AwaitJobs(ctx, job, func(_ ID, jobs []Job) error {
-		return allJobs(jobs, reached(want))
+		return x.allJobs(jobs, x.reached(want))
 	})
 }
 
@@ -389,4 +369,24 @@ func (x Expectations[ID]) supports(st service.Status) error {
 		return fmt.Errorf("%w: %s", err, st)
 	}
 	return nil
+}
+
+// await watches what read reads of the run the locator locates until c, given the run
+// and what was read, is done or fails. It keeps waiting while the run has not
+// appeared.
+func await[ID comparable, T any](ctx context.Context, x Expectations[ID], read func(context.Context, ID) (T, error), c func(ID, T) error) error {
+	if err := x.locator.Require(); err != nil {
+		return err
+	}
+	var run ID
+	probe := func(ctx context.Context) (T, error) {
+		id, err := x.locator.Current(ctx)
+		if err != nil {
+			var zero T
+			return zero, err
+		}
+		run = id
+		return read(ctx, id)
+	}
+	return x.wrap(watch.Await(ctx, probe, func(v T) error { return c(run, v) }, x.opts.poll...))
 }

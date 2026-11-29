@@ -46,14 +46,14 @@ func (c *scenarioResultCollector) consume(events <-chan event.Envelope[service.E
 // result is the run's planned scenarios and the finished ones' results, in the plan's order.
 func (c *scenarioResultCollector) result() *service.ExecutionResult {
 	results := slices.SortedStableFunc(slices.Values(c.results), func(a, b service.ScenarioResult) int {
-		return cmp.Or(cmp.Compare(c.order[a.Scenario.Location()], c.order[b.Scenario.Location()]), writtenOrder(a, b))
+		return cmp.Or(cmp.Compare(c.order[a.Scenario.Location()], c.order[b.Scenario.Location()]), c.writtenOrder(a, b))
 	})
 	return &service.ExecutionResult{Planned: c.planned, Results: results}
 }
 
 // writtenOrder sorts results by feature file, then in the order written: by line, then
 // by AST ids.
-func writtenOrder(a, b service.ScenarioResult) int {
+func (c *scenarioResultCollector) writtenOrder(a, b service.ScenarioResult) int {
 	return cmp.Or(
 		strings.Compare(a.Scenario.Source.Path, b.Scenario.Source.Path),
 		cmp.Compare(a.Scenario.Line(), b.Scenario.Line()),

@@ -22,7 +22,7 @@ id = "cmp.run.cmd"
 name = "Commands"
 type = "Component"
 role = "The commands. run, validate and vocabulary each bind their flags, load the configuration, call the application core with a sub-function and the use case, and print the result: run's progress and final tables, the vocabulary document or page. version prints the build."
-details = "Go. Package `internal/cmd`. `loadConfig` is the one way a command loads the configuration: `config.Load`, then `Configuration.Require`. It runs before any graph exists, so a failure is the command's own error, one line. `run` requires the credentials, `validate` and `vocabulary` require none, and `version` loads nothing."
+details = "Go. Package `internal/cmd`. `configFlags.load` is the one way a command loads the configuration: `config.Load`, then `Configuration.Require`. It runs before any graph exists, so a failure is the command's own error, one line. `run` requires the credentials, `validate` and `vocabulary` require none, and `version` loads nothing."
 
 [[extra.elements]]
 id = "cmp.run.config"

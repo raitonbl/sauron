@@ -30,14 +30,14 @@ func (t *toolkit) download(ctx context.Context, get fetchFile, rawURL, alias str
 	if u, err := url.Parse(rawURL); err == nil {
 		name = u.Path
 	}
-	return get(ctx, workspace.Source{Key: downloadKey(rawURL, headers), Name: name}, alias, func(ctx context.Context, w io.Writer) error {
+	return get(ctx, workspace.Source{Key: t.downloadKey(rawURL, headers), Name: name}, alias, func(ctx context.Context, w io.Writer) error {
 		return t.downloader.Download(ctx, rawURL, headers, w)
 	})
 }
 
 // downloadKey is the URL and the headers, sorted, so their order in the table does not
 // make another download.
-func downloadKey(rawURL string, headers []service.Header) string {
+func (t *toolkit) downloadKey(rawURL string, headers []service.Header) string {
 	lines := make([]string, 0, len(headers))
 	for _, h := range headers {
 		lines = append(lines, textproto.CanonicalMIMEHeaderKey(h.Name)+": "+h.Value)

@@ -68,7 +68,7 @@ func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runt
 		all = append(all, ds...)
 	}
 	slices.SortStableFunc(all, func(a, b Definition) int {
-		return cmp.Or(cmp.Compare(rank(a.Source), rank(b.Source)), strings.Compare(a.Source, b.Source))
+		return cmp.Or(cmp.Compare(c.rank(a.Source), c.rank(b.Source)), strings.Compare(a.Source, b.Source))
 	})
 	claimed := map[string]string{}
 	for i := range all {
@@ -77,7 +77,7 @@ func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runt
 			return fmt.Errorf("integration: sentence %q is declared by both %q and %q", d.Text, other, d.Source)
 		}
 		claimed[d.Text] = d.Source
-		if err := d.unsupported(repositoryIsEngine(cfg), startsOnMergeRequest(cfg)); err != nil {
+		if err := d.unsupported(c.repositoryIsEngine(cfg), c.startsOnMergeRequest(cfg)); err != nil {
 			d.Unsupported = err
 		}
 	}
@@ -85,7 +85,7 @@ func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runt
 	return nil
 }
 
-func rank(name string) int {
+func (c *catalog) rank(name string) int {
 	if name == sourceCore {
 		return 0
 	}
@@ -117,7 +117,7 @@ func (c *catalog) Bind(sc StepRegistry, b *runtime.Binder, s Scope) error {
 	for _, d := range c.definitions {
 		inv := d.Bind
 		if err := d.unsupported(git, mergeRequest); err != nil {
-			inv = fails(err)
+			inv = c.fails(err)
 		}
 		stepFunc, err := b.StepFunc(d.Declaration, inv(s))
 		if err != nil {
@@ -129,7 +129,7 @@ func (c *catalog) Bind(sc StepRegistry, b *runtime.Binder, s Scope) error {
 	return errors.Join(errs...)
 }
 
-func fails(err error) func(Scope) runtime.Invoker {
+func (c *catalog) fails(err error) func(Scope) runtime.Invoker {
 	return func(Scope) runtime.Invoker {
 		return runtime.InvokerFunc(func(context.Context, []any) error { return err })
 	}
@@ -191,15 +191,15 @@ func (d Definition) unsupported(git, mergeRequest bool) error {
 }
 
 // With no engine selected, the repository's own CI is the engine.
-func repositoryIsEngine(cfg config.Configuration) bool {
+func (c *catalog) repositoryIsEngine(cfg config.Configuration) bool {
 	e, ok := cfg.Engine()
 	return !ok || e.IsRepository()
 }
 
 // Only GitHub's own CI is refused: validate takes a configuration that names no
 // repository, and reports nothing for it.
-func startsOnMergeRequest(cfg config.Configuration) bool {
-	return repositoryIsEngine(cfg) && cfg.Repository.Kind != config.KindGitHub
+func (c *catalog) startsOnMergeRequest(cfg config.Configuration) bool {
+	return c.repositoryIsEngine(cfg) && cfg.Repository.Kind != config.KindGitHub
 }
 
 type StepRegistry interface {

@@ -46,22 +46,6 @@ type settingsFile struct {
 	settings
 }
 
-func parseSettingsFile(path string, data []byte) (*settingsFile, error) {
-	s, err := parseSettings(data)
-	if err != nil {
-		return nil, err
-	}
-	return &settingsFile{path: path, settings: s}, nil
-}
-
-func parseSettings(data []byte) (settings, error) {
-	var s settings
-	if err := xml.Unmarshal(data, &s); err != nil {
-		return settings{}, err //nolint:wrapcheck // readHostFile names the file
-	}
-	return s, nil
-}
-
 // credential is the login of the <server> with id. It never quotes the password.
 func (f *settingsFile) credential(id string) (credential, error) {
 	c, err := f.settings.credential(id)
@@ -76,11 +60,11 @@ func (s settings) credential(id string) (credential, error) {
 	if i < 0 {
 		return credential{}, fmt.Errorf("%w %q", errNoServer, id)
 	}
-	login, err := expand(s.Servers[i].Username)
+	login, err := s.expand(s.Servers[i].Username)
 	if err != nil {
 		return credential{}, fmt.Errorf("<server> %q: %w", id, err)
 	}
-	password, err := expand(s.Servers[i].Password)
+	password, err := s.expand(s.Servers[i].Password)
 	if err != nil {
 		return credential{}, fmt.Errorf("<server> %q: %w", id, err)
 	}
@@ -104,7 +88,7 @@ func (s settings) mirror() (mirror, error) {
 		if slices.Contains(of, "!central") || (!slices.Contains(of, "*") && !slices.Contains(of, "central")) {
 			continue
 		}
-		u, err := expand(m.URL)
+		u, err := s.expand(m.URL)
 		if err != nil {
 			return mirror{}, fmt.Errorf("<mirror> %q: %w", m.ID, err)
 		}
@@ -114,7 +98,7 @@ func (s settings) mirror() (mirror, error) {
 }
 
 // expand replaces each ${env.NAME}; one that is not set is an error, never an empty value.
-func expand(value string) (string, error) {
+func (s settings) expand(value string) (string, error) {
 	var err error
 	out := envReference.ReplaceAllStringFunc(value, func(ref string) string {
 		name := envReference.FindStringSubmatch(ref)[1]
@@ -125,4 +109,20 @@ func expand(value string) (string, error) {
 		return v
 	})
 	return out, err
+}
+
+func parseSettingsFile(path string, data []byte) (*settingsFile, error) {
+	s, err := parseSettings(data)
+	if err != nil {
+		return nil, err
+	}
+	return &settingsFile{path: path, settings: s}, nil
+}
+
+func parseSettings(data []byte) (settings, error) {
+	var s settings
+	if err := xml.Unmarshal(data, &s); err != nil {
+		return settings{}, err //nolint:wrapcheck // readHostFile names the file
+	}
+	return s, nil
 }

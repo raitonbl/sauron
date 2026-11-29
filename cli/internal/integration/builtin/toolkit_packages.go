@@ -54,6 +54,6 @@ func (t *toolkit) PackageIsDownloaded(ctx context.Context, eco service.PackageEc
 	fetch := func(ctx context.Context, w io.Writer) error {
 		return t.downloader.DownloadAuthorized(ctx, r.URL, r.Authorization, nil, w)
 	}
-	_, err = t.ws.Fetch(ctx, workspace.Source{Key: r.URL, Name: r.Name}, alias, verified(fetch, workspace.RedactURL(r.URL), r.Verify))
+	_, err = t.ws.Fetch(ctx, workspace.Source{Key: r.URL, Name: r.Name}, alias, t.verified(fetch, workspace.RedactURL(r.URL), r.Verify))
 	return ctx, err
 }

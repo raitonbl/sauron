@@ -360,7 +360,7 @@ func TestVocabularyTypesOf(t *testing.T) {
 	require.NoError(t, err)
 
 	// Act
-	got := vocabularyTypesOf(ts)
+	got := (&getVocabularyUseCase{}).vocabularyTypesOf(ts)
 
 	// Assert
 	require.Len(t, got, len(ts.All()))

@@ -82,7 +82,7 @@ func (c *catalogue) add(f file) {
 
 func (c *catalogue) matching(e service.Entry) *file {
 	for i := range c.files {
-		if matches(e, c.files[i]) {
+		if c.matches(e, c.files[i]) {
 			return &c.files[i]
 		}
 	}
@@ -93,7 +93,7 @@ func (c *catalogue) shouldContain(entries []service.Entry) error {
 	var errs []error
 	for _, e := range entries {
 		if c.matching(e) == nil {
-			errs = append(errs, fmt.Errorf("%w: no file entry matches %s", expect.ErrNotMet, describe(e)))
+			errs = append(errs, fmt.Errorf("%w: no file entry matches %s", expect.ErrNotMet, c.describe(e)))
 		}
 	}
 	return errors.Join(errs...)
@@ -103,7 +103,7 @@ func (c *catalogue) shouldNotContain(entries []service.Entry) error {
 	var errs []error
 	for _, e := range entries {
 		if f := c.matching(e); f != nil {
-			errs = append(errs, fmt.Errorf("%w: the file entry %q matches %s", expect.ErrNotMet, f.name, describe(e)))
+			errs = append(errs, fmt.Errorf("%w: the file entry %q matches %s", expect.ErrNotMet, f.name, c.describe(e)))
 		}
 	}
 	return errors.Join(errs...)
@@ -112,7 +112,7 @@ func (c *catalogue) shouldNotContain(entries []service.Entry) error {
 func (c *catalogue) everyFileMatched(entries []service.Entry) error {
 	var errs []error
 	for _, f := range c.files {
-		if !slices.ContainsFunc(entries, func(e service.Entry) bool { return matches(e, f) }) {
+		if !slices.ContainsFunc(entries, func(e service.Entry) bool { return c.matches(e, f) }) {
 			errs = append(errs, fmt.Errorf("%w: the file entry %q matches no row", expect.ErrNotMet, f.name))
 		}
 	}
@@ -121,13 +121,13 @@ func (c *catalogue) everyFileMatched(entries []service.Entry) error {
 
 // matches relies on record having read f whenever e's glob matches it and e checks its
 // content.
-func matches(e service.Entry, f file) bool {
+func (c *catalogue) matches(e service.Entry, f file) bool {
 	return e.Glob.Match(f.name) &&
 		(e.Size == nil || int64(*e.Size) == f.size) &&
 		(e.SHA256 == "" || e.SHA256 == f.sha256)
 }
 
-func describe(e service.Entry) string {
+func (c *catalogue) describe(e service.Entry) string {
 	s := fmt.Sprintf("%q", e.Glob.String())
 	if e.Size != nil {
 		s += fmt.Sprintf(" of %d bytes", int64(*e.Size))

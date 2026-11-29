@@ -43,14 +43,14 @@ func (u *getVocabularyUseCase) Execute(context.Context, GetVocabularyRequest) (*
 			Engine:     u.cfg.EngineName,
 		},
 		Spec: VocabularySpec{
-			Types:         vocabularyTypesOf(u.types),
-			DynamicValues: vocabularyDynamicValues(),
+			Types:         u.vocabularyTypesOf(u.types),
+			DynamicValues: u.vocabularyDynamicValues(),
 			Sentences:     u.sentences(),
 		},
 	}, nil
 }
 
-func vocabularyDynamicValues() []VocabularyDynamicValue {
+func (u *getVocabularyUseCase) vocabularyDynamicValues() []VocabularyDynamicValue {
 	values := runtime.DynamicValues()
 	out := make([]VocabularyDynamicValue, len(values))
 	for i, v := range values {
@@ -69,7 +69,7 @@ func (u *getVocabularyUseCase) sentences() []VocabularySentence {
 		e := d.Declaration.Expression
 		out = append(out, VocabularySentence{
 			Keyword: d.Keyword, Text: d.Text, Description: d.Description, Example: d.Example,
-			Source: d.Source, Parameters: vocabularyParameters(e), Block: vocabularyBlockOf(e.Block, d.Columns),
+			Source: d.Source, Parameters: u.vocabularyParameters(e), Block: u.vocabularyBlockOf(e.Block, d.Columns),
 		})
 	}
 	slices.SortFunc(out, func(a, b VocabularySentence) int {
@@ -80,7 +80,7 @@ func (u *getVocabularyUseCase) sentences() []VocabularySentence {
 
 var vocabularyKeywordOrder = map[string]int{"Given": 0, "When": 1, "Then": 2}
 
-func vocabularyParameters(e expression.Expression) []VocabularyParameter {
+func (u *getVocabularyUseCase) vocabularyParameters(e expression.Expression) []VocabularyParameter {
 	out := make([]VocabularyParameter, len(e.Parameters))
 	for i, p := range e.Parameters {
 		out[i] = VocabularyParameter{Name: p.Name, Type: p.Name}
@@ -88,7 +88,7 @@ func vocabularyParameters(e expression.Expression) []VocabularyParameter {
 	return out
 }
 
-func vocabularyBlockOf(b expression.Block, columns []integration.Column) *VocabularyBlock {
+func (u *getVocabularyUseCase) vocabularyBlockOf(b expression.Block, columns []integration.Column) *VocabularyBlock {
 	switch b {
 	case expression.TableBlock:
 		out := &VocabularyBlock{Kind: vocabularyBlockTable}
@@ -103,7 +103,7 @@ func vocabularyBlockOf(b expression.Block, columns []integration.Column) *Vocabu
 	}
 }
 
-func vocabularyTypesOf(ts runtime.Types) []VocabularyType {
+func (u *getVocabularyUseCase) vocabularyTypesOf(ts runtime.Types) []VocabularyType {
 	all := ts.All()
 	out := make([]VocabularyType, len(all))
 	for i, t := range all {

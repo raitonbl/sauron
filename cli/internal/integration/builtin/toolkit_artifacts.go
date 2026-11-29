@@ -25,15 +25,15 @@ func (t *toolkit) fetch(ctx context.Context, get fetchFile, a service.Artifact, 
 	if limit := t.ws.MaxSize(); limit > 0 && a.Size > limit {
 		return "", fmt.Errorf("%w: artifact %s is %d bytes, more than %d", workspace.ErrTooLarge, a.Name, a.Size, limit)
 	}
-	verify, err := sha256Verify(a)
+	verify, err := t.sha256Verify(a)
 	if err != nil {
 		return "", err
 	}
-	return get(ctx, workspace.Source{Key: a.Key, Name: a.Name}, alias, verified(a.Fetch, a.Name, verify))
+	return get(ctx, workspace.Source{Key: a.Key, Name: a.Name}, alias, t.verified(a.Fetch, a.Name, verify))
 }
 
 // sha256Verify is the check of the digest the service publishes for a, nil when it does not.
-func sha256Verify(a service.Artifact) (func() (hash.Hash, []byte), error) {
+func (t *toolkit) sha256Verify(a service.Artifact) (func() (hash.Hash, []byte), error) {
 	if a.Digest == "" {
 		return nil, nil
 	}
@@ -47,7 +47,7 @@ func sha256Verify(a service.Artifact) (func() (hash.Hash, []byte), error) {
 
 // verified checks what fetch writes against verify, which starts the check of one attempt:
 // the bytes go to its hash, whose sum must be want. A nil verify checks nothing.
-func verified(fetch workspace.FetchFunc, name string, verify func() (hash.Hash, []byte)) workspace.FetchFunc {
+func (t *toolkit) verified(fetch workspace.FetchFunc, name string, verify func() (hash.Hash, []byte)) workspace.FetchFunc {
 	if verify == nil {
 		return fetch
 	}
@@ -63,7 +63,7 @@ func verified(fetch workspace.FetchFunc, name string, verify func() (hash.Hash, 
 	}
 }
 
-func single(job string, artifacts []service.Artifact) (service.Artifact, error) {
+func (t *toolkit) single(job string, artifacts []service.Artifact) (service.Artifact, error) {
 	if len(artifacts) != 1 {
 		return service.Artifact{}, fmt.Errorf("%w: job %q names %d", errSeveralJobs, job, len(artifacts))
 	}
@@ -152,7 +152,7 @@ func (t *toolkit) one(ctx context.Context, get fetchFile, job string, find findA
 	if err != nil {
 		return "", err
 	}
-	a, err := single(job, artifacts)
+	a, err := t.single(job, artifacts)
 	if err != nil {
 		return "", err
 	}

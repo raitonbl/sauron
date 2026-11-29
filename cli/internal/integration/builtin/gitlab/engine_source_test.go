@@ -75,7 +75,7 @@ func TestToJob(t *testing.T) {
 			job := tt.job
 
 			// Act
-			got := toJob(job, tt.manual)
+			got := source{}.toJob(job, tt.manual)
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -88,7 +88,7 @@ func TestToJobKeepsAStatusWithNoEquivalent(t *testing.T) {
 	job := &gl.Job{Name: "hook", Status: "waiting_for_callback"}
 
 	// Act
-	got := toJob(job, nil)
+	got := source{}.toJob(job, nil)
 
 	// Assert
 	require.ErrorIs(t, got.StatusErr, errNoEquivalentStatus)
@@ -340,7 +340,7 @@ func TestMatchesRef(t *testing.T) {
 			ref, name := tt.ref, tt.name
 
 			// Act
-			got := matchesRef(ref, name)
+			got := source{}.matchesRef(ref, name)
 
 			// Assert
 			assert.Equal(t, tt.want, got)

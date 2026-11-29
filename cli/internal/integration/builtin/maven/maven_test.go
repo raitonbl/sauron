@@ -68,7 +68,7 @@ func TestParse(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got, err := parse(tt.in)
+			got, err := (&Resolver{}).parse(tt.in)
 
 			// Assert
 			require.NoError(t, err)
@@ -96,7 +96,7 @@ func TestParseRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			_, err := parse(tt.in)
+			_, err := (&Resolver{}).parse(tt.in)
 
 			// Assert
 			require.ErrorIs(t, err, errCoordinate)

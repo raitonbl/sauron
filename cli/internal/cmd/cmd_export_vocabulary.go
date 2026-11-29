@@ -28,7 +28,7 @@ to path, or to the standard output when no path is given. A missing folder is no
 			if err := usecase.CheckVocabularyFormat(format); err != nil {
 				return err
 			}
-			cfg, err := loadConfig(build, flags)
+			cfg, err := flags.load(build)
 			if err != nil {
 				return err
 			}

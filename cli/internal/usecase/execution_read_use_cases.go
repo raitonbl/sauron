@@ -2,8 +2,6 @@ package usecase
 
 import (
 	"context"
-	"fmt"
-	"path/filepath"
 	"slices"
 
 	"github.com/raitonbl/sauron/cli/internal/service"
@@ -144,33 +142,4 @@ func newGetScenarioUseCase(executions service.ExecutionService) UseCase[GetScena
 
 func notAState(reason string) *Error {
 	return invalidRequest(reason, []FieldError{{Field: "state", Code: CodeInvalidRequest, Reason: "not a state"}}, nil)
-}
-
-// scenarioFile reads name in the scenario's report folder, after the View returned. The state is a copy.
-func scenarioFile(executions service.ExecutionService, executionID, scenarioID, name string) ([][]byte, service.ScenarioState, error) {
-	var (
-		scenario service.ScenarioState
-		dir      string
-		found    bool
-	)
-	err := executions.View(executionID, func(snapshot service.ExecutionSnapshot, run *service.RunState) {
-		s := run.Scenario(scenarioID)
-		if s == nil {
-			return
-		}
-		scenario, found = *s, true
-		scenario.Steps = slices.Clone(s.Steps)
-		dir = filepath.Join(snapshot.ReportDirectory, filepath.FromSlash(s.Directory))
-	})
-	if err != nil {
-		return nil, service.ScenarioState{}, schedulerError(executionID, err)
-	}
-	if !found {
-		return nil, service.ScenarioState{}, notFound("scenario", scenarioID)
-	}
-	lines, err := readCompleteLines(filepath.Join(dir, name))
-	if err != nil {
-		return nil, service.ScenarioState{}, fmt.Errorf("read scenario: %w", err)
-	}
-	return lines, scenario, nil
 }

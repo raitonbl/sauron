@@ -117,7 +117,7 @@ func TestStripQuery(t *testing.T) {
 			raw := tt.raw
 
 			// Act
-			got := stripQuery(raw)
+			got := otlpSpan{}.stripQuery(raw)
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -278,7 +278,7 @@ func TestTraceSkeletonOf(t *testing.T) {
 	}
 
 	// Act
-	trace, stepOfSpan := traceSkeletonOf(s)
+	trace, stepOfSpan := (&readScenarioTraceUseCase{}).traceSkeletonOf(s)
 
 	// Assert
 	assert.Equal(t, &Trace{

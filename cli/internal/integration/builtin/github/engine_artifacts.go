@@ -21,10 +21,10 @@ func (e *CI) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts []str
 
 func (e *CI) artifacts(ctx context.Context, run int64) ([]string, error) {
 	list, err := e.listArtifacts(ctx, run)
-	return namesOf(list), err
+	return e.namesOf(list), err
 }
 
-func namesOf(list []*gh.Artifact) []string {
+func (e *CI) namesOf(list []*gh.Artifact) []string {
 	names := make([]string, len(list))
 	for i, a := range list {
 		names[i] = a.GetName()
@@ -53,7 +53,7 @@ func (e *CI) WorkflowArtifact(ctx context.Context, name string) (service.Artifac
 		var err error
 		run = id
 		list, err = e.listArtifacts(ctx, id)
-		return namesOf(list), err
+		return e.namesOf(list), err
 	})
 	if err != nil {
 		return service.Artifact{}, err

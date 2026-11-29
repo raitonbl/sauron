@@ -24,7 +24,7 @@ func TestBranchName(t *testing.T) {
 			g := mustGlob(t, tt.glob)
 
 			// Act
-			got, err := branchName(g)
+			got, err := (&Worktree{}).branchName(g)
 
 			// Assert
 			require.NoError(t, err)
@@ -39,8 +39,8 @@ func TestBranchNameIsRandom(t *testing.T) {
 	g := mustGlob(t, "release/*")
 
 	// Act
-	a, errA := branchName(g)
-	b, errB := branchName(g)
+	a, errA := (&Worktree{}).branchName(g)
+	b, errB := (&Worktree{}).branchName(g)
 
 	// Assert
 	require.NoError(t, errA)
@@ -70,7 +70,7 @@ func TestBranchNameRejectsAGlob(t *testing.T) {
 			g := mustGlob(t, tt.glob)
 
 			// Act
-			_, err := branchName(g)
+			_, err := (&Worktree{}).branchName(g)
 
 			// Assert
 			require.ErrorIs(t, err, errInvalidBranch)

@@ -91,7 +91,7 @@ func (w *Worktree) edits(ctx context.Context, e manifestEditor, c Change, ref, v
 	c.Content = string(edited)
 	changes := []Change{c}
 	for _, o := range e.Companions {
-		companion, err := w.read(ctx, o, beside(c.Path, o.Path), ref)
+		companion, err := w.read(ctx, o, w.beside(c.Path, o.Path), ref)
 		if errors.Is(err, ErrFileNotFound) {
 			continue
 		}

@@ -54,13 +54,13 @@ func newGetConfigurationUseCase(cfg config.Configuration, mask *config.SecretMas
 }
 
 func (u *getConfigurationUseCase) Execute(_ context.Context, req GetConfigurationRequest) (*GetConfigurationResult, error) {
-	all := configurationEntries(u.cfg, u.mask)
+	all := u.configurationEntries(u.cfg, u.mask)
 	return newPage(all, req.PageRequest, ""), nil
 }
 
 // configurationEntries keeps, of the engines, only the selected one, and names a token without reading it.
 // Every value goes through the mask, since a public one may hold a secret (a token in a URL).
-func configurationEntries(cfg config.Configuration, mask *config.SecretMask) []Entry {
+func (u *getConfigurationUseCase) configurationEntries(cfg config.Configuration, mask *config.SecretMask) []Entry {
 	public := cfg.Public()
 	engines, _ := public["engines"].(map[string]any)
 	delete(public, "engines")
@@ -68,7 +68,7 @@ func configurationEntries(cfg config.Configuration, mask *config.SecretMask) []E
 		public["engines"] = map[string]any{cfg.EngineName: selected}
 	}
 	var out []Entry
-	flatten("", public, mask, &out)
+	u.flatten("", public, mask, &out)
 	if cfg.Repository.Token != "" {
 		out = append(out, newEntry("repository.token", nil, true))
 	}
@@ -79,21 +79,21 @@ func configurationEntries(cfg config.Configuration, mask *config.SecretMask) []E
 	return out
 }
 
-func flatten(prefix string, m map[string]any, mask *config.SecretMask, out *[]Entry) {
+func (u *getConfigurationUseCase) flatten(prefix string, m map[string]any, mask *config.SecretMask, out *[]Entry) {
 	for k, v := range m {
 		key := prefix + k
 		if child, ok := v.(map[string]any); ok {
-			flatten(key+".", child, mask, out)
+			u.flatten(key+".", child, mask, out)
 			continue
 		}
-		if isEmpty(v) {
+		if u.isEmpty(v) {
 			continue
 		}
-		*out = append(*out, newEntry(key, maskValue(v, mask), false))
+		*out = append(*out, newEntry(key, u.maskValue(v, mask), false))
 	}
 }
 
-func maskValue(v any, mask *config.SecretMask) any {
+func (u *getConfigurationUseCase) maskValue(v any, mask *config.SecretMask) any {
 	switch t := v.(type) {
 	case string:
 		return mask.Mask(t)
@@ -106,13 +106,13 @@ func maskValue(v any, mask *config.SecretMask) any {
 	case []any:
 		out := make([]any, len(t))
 		for i, e := range t {
-			out[i] = maskValue(e, mask)
+			out[i] = u.maskValue(e, mask)
 		}
 		return out
 	case map[string]any:
 		out := make(map[string]any, len(t))
 		for k, e := range t {
-			out[k] = maskValue(e, mask)
+			out[k] = u.maskValue(e, mask)
 		}
 		return out
 	default:
@@ -120,7 +120,7 @@ func maskValue(v any, mask *config.SecretMask) any {
 	}
 }
 
-func isEmpty(v any) bool {
+func (u *getConfigurationUseCase) isEmpty(v any) bool {
 	if v == nil || v == "" {
 		return true
 	}

@@ -82,18 +82,18 @@ func (s *planRunner) parse(ctx context.Context, path string) (suitePlan, error) 
 		case len(feature.Pickles) == 0:
 			return suitePlan{}, fmt.Errorf("execution: %w", err)
 		case groupErr == nil:
-			groupErr = firstOf(err)
+			groupErr = s.firstOf(err)
 		}
 		features = append(features, feature)
 	}
 	if groupErr != nil {
 		return suitePlan{}, fmt.Errorf("execution: %w", groupErr)
 	}
-	return planSuites(features), nil
+	return s.planSuites(features), nil
 }
 
 // firstOf gives the first error err joins: a run reports one group error, validate them all.
-func firstOf(err error) error {
+func (s *planRunner) firstOf(err error) error {
 	var joined interface{ Unwrap() []error }
 	if errors.As(err, &joined) {
 		return joined.Unwrap()[0]

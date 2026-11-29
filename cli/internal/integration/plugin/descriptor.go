@@ -17,7 +17,7 @@ func (r *grpcRegistry) List() []service.Plugin {
 		out = append(out, service.Plugin{
 			Alias: p.alias, Name: p.metadata.Name, Description: p.metadata.Description, Version: p.metadata.Version,
 			File:     r.plugins[p.alias].file,
-			Settings: describeSettings(p, r.mask),
+			Settings: p.describeSettings(r.mask),
 		})
 	}
 	return out
@@ -25,16 +25,16 @@ func (r *grpcRegistry) List() []service.Plugin {
 
 // describeSettings copies each value, so a caller cannot change the registry's, and passes
 // every non-sensitive string through the mask, so a secret inside one never leaves.
-func describeSettings(p launchedPlugin, mask *config.SecretMask) []service.PluginSetting {
+func (p launchedPlugin) describeSettings(mask *config.SecretMask) []service.PluginSetting {
 	var out []service.PluginSetting
 	for _, key := range leaves(p.schema, "") {
-		value, ok := valueAt(p.settings, key)
+		value, ok := p.valueAt(p.settings, key)
 		if !ok {
 			continue
 		}
 		s := service.PluginSetting{Key: key, Sensitive: attributeAt(p.schema, key).Sensitive}
 		if !s.Sensitive {
-			s.Value = maskedCopy(value, mask)
+			s.Value = p.maskedCopy(value, mask)
 		}
 		out = append(out, s)
 	}
@@ -42,7 +42,7 @@ func describeSettings(p launchedPlugin, mask *config.SecretMask) []service.Plugi
 	return out
 }
 
-func maskedCopy(value any, mask *config.SecretMask) any {
+func (p launchedPlugin) maskedCopy(value any, mask *config.SecretMask) any {
 	switch v := value.(type) {
 	case string:
 		return mask.Mask(v)
@@ -60,7 +60,7 @@ func maskedCopy(value any, mask *config.SecretMask) any {
 }
 
 // valueAt is the read twin of setAt.
-func valueAt(values map[string]any, path string) (any, bool) {
+func (p launchedPlugin) valueAt(values map[string]any, path string) (any, bool) {
 	names := strings.Split(path, ".")
 	for _, name := range names[:len(names)-1] {
 		child, ok := values[name].(map[string]any)

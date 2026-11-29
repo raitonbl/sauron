@@ -96,7 +96,7 @@ func (w *Workspace) once(ctx context.Context, src Source, limit int64, fetch Fet
 // download writes to a .part file, renamed once an attempt succeeds; a failed download
 // leaves no folder.
 func (w *Workspace) download(ctx context.Context, src Source, limit int64, fetch FetchFunc) (string, error) {
-	name := baseName(src.Name)
+	name := w.baseName(src.Name)
 	dir := w.files.Dir()
 	if dir == "" {
 		return "", ErrNoDir
@@ -167,7 +167,7 @@ func (l *limitWriter) Write(p []byte) (int, error) {
 }
 
 // baseName keeps the last element of name, so a file never lands outside its folder.
-func baseName(name string) string {
+func (w *Workspace) baseName(name string) string {
 	base := path.Base(filepath.ToSlash(name))
 	if base == "." || base == ".." || base == "/" {
 		return "file"

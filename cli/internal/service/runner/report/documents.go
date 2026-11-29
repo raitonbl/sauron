@@ -89,15 +89,6 @@ func (s reportIndexScenario) MarshalYAML() (any, error) {
 	return flowNode(plain(s))
 }
 
-func flowNode(v any) (*yaml.Node, error) {
-	var n yaml.Node
-	if err := n.Encode(v); err != nil {
-		return nil, fmt.Errorf("yaml: %w", err)
-	}
-	n.Style = yaml.FlowStyle
-	return &n, nil
-}
-
 type scenarioReport struct {
 	APIVersion     string                `yaml:"apiVersion"`
 	Kind           string                `yaml:"kind"`
@@ -154,18 +145,18 @@ type reportStep struct {
 	Error    string `yaml:"error,omitempty"`
 }
 
-func executionReportOf(s *service.RunState, settings reportSettings) executionReport {
+func (w *Writer) executionReportOf(s *service.RunState, settings reportSettings) executionReport {
 	report := executionReport{
 		APIVersion:         reportAPIVersion,
 		Kind:               "ExecutionReport",
 		ID:                 s.ID,
 		Name:               s.Name,
 		State:              s.State,
-		Error:              errorText(s.Err),
+		Error:              w.errorText(s.Err),
 		ScenarioCount:      s.Count,
-		StartDate:          reportTime(s.StartDate),
-		DrainDate:          reportTime(s.DrainDate),
-		CompletionDate:     reportTime(s.CompletionDate),
+		StartDate:          w.reportTime(s.StartDate),
+		DrainDate:          w.reportTime(s.DrainDate),
+		CompletionDate:     w.reportTime(s.CompletionDate),
 		Path:               s.Path,
 		Parameters:         settings.Parameters,
 		MaximumConcurrency: settings.MaximumConcurrency,
@@ -180,8 +171,8 @@ func executionReportOf(s *service.RunState, settings reportSettings) executionRe
 				ID: sc.Scenario.Id, Line: sc.Scenario.Line(), State: sc.State, Reason: sc.Reason,
 				Name: sc.Scenario.Name, Directory: sc.Directory, ExecutionGroup: sc.Group,
 			}
-			if finishedNotPassed(sc) {
-				line.FailedStep, line.Error = failedStepOf(sc), indexErrorOf(sc)
+			if w.finishedNotPassed(sc) {
+				line.FailedStep, line.Error = w.failedStepOf(sc), w.indexErrorOf(sc)
 			}
 			feature.Scenario = append(feature.Scenario, line)
 		}
@@ -190,7 +181,7 @@ func executionReportOf(s *service.RunState, settings reportSettings) executionRe
 	return report
 }
 
-func scenarioReportOf(s *service.RunState, sc *service.ScenarioState) scenarioReport {
+func (w *Writer) scenarioReportOf(s *service.RunState, sc *service.ScenarioState) scenarioReport {
 	report := scenarioReport{
 		APIVersion:     reportAPIVersion,
 		Kind:           "ScenarioReport",
@@ -204,37 +195,37 @@ func scenarioReportOf(s *service.RunState, sc *service.ScenarioState) scenarioRe
 		ExecutionGroup: sc.Group,
 		State:          sc.State,
 		Reason:         sc.Reason,
-		Error:          errorText(sc.Err),
-		WaitingDate:    reportTime(sc.WaitingDate),
-		StartDate:      reportTime(sc.StartDate),
-		CompletionDate: reportTime(sc.CompletionDate),
+		Error:          w.errorText(sc.Err),
+		WaitingDate:    w.reportTime(sc.WaitingDate),
+		StartDate:      w.reportTime(sc.StartDate),
+		CompletionDate: w.reportTime(sc.CompletionDate),
 		TraceID:        sc.TraceID,
-		Engine:         engineOf(sc.Activity),
+		Engine:         w.engineOf(sc.Activity),
 	}
-	if finishedNotPassed(sc) {
-		report.FailedStep = failedStepOf(sc)
+	if w.finishedNotPassed(sc) {
+		report.FailedStep = w.failedStepOf(sc)
 	}
 	if !sc.StartDate.IsZero() && !sc.CompletionDate.IsZero() {
-		report.Duration = milliseconds(sc.Duration)
+		report.Duration = w.milliseconds(sc.Duration)
 	}
 	for _, step := range sc.Steps {
 		got := reportStep{
 			Index: step.Index, Line: step.Line, Keyword: step.Keyword, Text: step.Text, State: step.State,
-			StartDate: reportTime(step.StartDate), SpanID: step.SpanID, Error: errorText(step.Err),
+			StartDate: w.reportTime(step.StartDate), SpanID: step.SpanID, Error: w.errorText(step.Err),
 		}
 		if step.State != "" && step.State != service.StateRunning && step.State != service.StateSkipped {
-			got.Duration = milliseconds(step.Duration)
+			got.Duration = w.milliseconds(step.Duration)
 		}
 		report.Step = append(report.Step, got)
 	}
 	return report
 }
 
-func engineOf(f service.EngineActivity) *reportEngine {
+func (w *Writer) engineOf(f service.EngineActivity) *reportEngine {
 	if f.Branch == "" && f.Commit == "" && f.MergeRequestID == 0 && f.GitEvent == "" && f.GitEventAt.IsZero() && len(f.Workflows) == 0 {
 		return nil
 	}
-	engine := &reportEngine{Branch: f.Branch, Commit: f.Commit, GitEvent: f.GitEvent, GitEventDate: reportTime(f.GitEventAt)}
+	engine := &reportEngine{Branch: f.Branch, Commit: f.Commit, GitEvent: f.GitEvent, GitEventDate: w.reportTime(f.GitEventAt)}
 	if f.MergeRequestID != 0 {
 		engine.MergeRequest = &reportMergeRequest{ID: f.MergeRequestID, URL: f.MergeRequestURL}
 	}
@@ -246,11 +237,11 @@ func engineOf(f service.EngineActivity) *reportEngine {
 
 // finishedNotPassed says whether the scenario finished other than PASSED: only then are its
 // failed step and error written.
-func finishedNotPassed(sc *service.ScenarioState) bool {
+func (w *Writer) finishedNotPassed(sc *service.ScenarioState) bool {
 	return sc.State != service.StatePassed && sc.State != service.StateWaiting && sc.State != service.StateRunning
 }
 
-func failedStepOf(sc *service.ScenarioState) *int {
+func (w *Writer) failedStepOf(sc *service.ScenarioState) *int {
 	if sc.FailedStep < 0 {
 		return nil
 	}
@@ -260,12 +251,12 @@ func failedStepOf(sc *service.ScenarioState) *int {
 
 // indexErrorOf is the first line of the failed step's error, else of the scenario's, cut on a
 // rune at maxIndexErrorBytes.
-func indexErrorOf(sc *service.ScenarioState) string {
+func (w *Writer) indexErrorOf(sc *service.ScenarioState) string {
 	err := sc.Err
 	if sc.FailedStep >= 0 && sc.FailedStep < len(sc.Steps) && sc.Steps[sc.FailedStep].Err != nil {
 		err = sc.Steps[sc.FailedStep].Err
 	}
-	text, _, _ := strings.Cut(errorText(err), "\n")
+	text, _, _ := strings.Cut(w.errorText(err), "\n")
 	if len(text) <= maxIndexErrorBytes {
 		return text
 	}
@@ -276,7 +267,7 @@ func indexErrorOf(sc *service.ScenarioState) string {
 	return text[:cut]
 }
 
-func errorText(err error) string {
+func (w *Writer) errorText(err error) string {
 	if err == nil {
 		return ""
 	}
@@ -284,21 +275,21 @@ func errorText(err error) string {
 }
 
 // reportTime is t in UTC to the millisecond, the zero time left zero.
-func reportTime(t time.Time) time.Time {
+func (w *Writer) reportTime(t time.Time) time.Time {
 	if t.IsZero() {
 		return t
 	}
 	return t.UTC().Truncate(time.Millisecond)
 }
 
-func milliseconds(d time.Duration) *int64 {
+func (w *Writer) milliseconds(d time.Duration) *int64 {
 	ms := d.Milliseconds()
 	return &ms
 }
 
 // bddOf is the scenario as written, each step that finished with its state and time, the error
 // under the step it failed at, and the outcome.
-func bddOf(sc *service.ScenarioState) string {
+func (w *Writer) bddOf(sc *service.ScenarioState) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n", sc.Scenario.Location())
 	if tags := sc.Tags(); len(tags) > 0 {
@@ -307,7 +298,7 @@ func bddOf(sc *service.ScenarioState) string {
 	_, _ = b.WriteString("Scenario: " + sc.Scenario.Name + "\n")
 	if sc.SetupFailed() {
 		b.WriteString("  Setup  # " + string(service.StateFailed) + "\n")
-		writeBDDError(&b, sc.Err)
+		w.writeBDDError(&b, sc.Err)
 	}
 	for i, step := range sc.Steps {
 		if step.State == "" || step.State == service.StateRunning {
@@ -318,12 +309,12 @@ func bddOf(sc *service.ScenarioState) string {
 			_, _ = b.WriteString(" " + step.Duration.Round(time.Millisecond).String())
 		}
 		b.WriteString("\n")
-		writeBDDArgument(&b, sc, i)
-		writeBDDError(&b, step.Err)
+		w.writeBDDArgument(&b, sc, i)
+		w.writeBDDError(&b, step.Err)
 	}
 	if sc.CleanupFailed() {
 		b.WriteString("  Cleanup  # " + string(service.StateFailed) + "\n")
-		writeBDDError(&b, sc.Err)
+		w.writeBDDError(&b, sc.Err)
 	}
 	if sc.State != service.StateWaiting && sc.State != service.StateRunning {
 		_, _ = b.WriteString("Outcome: " + string(sc.State))
@@ -341,7 +332,7 @@ func bddOf(sc *service.ScenarioState) string {
 // bddErrorIndent lines an error's later lines up under its first.
 const bddErrorIndent = "           "
 
-func writeBDDError(b *strings.Builder, err error) {
+func (w *Writer) writeBDDError(b *strings.Builder, err error) {
 	if err == nil {
 		return
 	}
@@ -349,7 +340,7 @@ func writeBDDError(b *strings.Builder, err error) {
 }
 
 // writeBDDArgument writes step i's doc string or data table.
-func writeBDDArgument(b *strings.Builder, sc *service.ScenarioState, i int) {
+func (w *Writer) writeBDDArgument(b *strings.Builder, sc *service.ScenarioState, i int) {
 	arg := sc.Scenario.Steps[i].Argument
 	switch {
 	case arg == nil:
@@ -368,11 +359,11 @@ func writeBDDArgument(b *strings.Builder, sc *service.ScenarioState, i int) {
 			}
 			rows = append(rows, cells)
 		}
-		writeBDDTable(b, rows)
+		w.writeBDDTable(b, rows)
 	}
 }
 
-func writeBDDTable(b *strings.Builder, rows [][]string) {
+func (w *Writer) writeBDDTable(b *strings.Builder, rows [][]string) {
 	escape := strings.NewReplacer(`\`, `\\`, "|", `\|`, "\n", `\n`)
 	var widths []int
 	for _, row := range rows {
@@ -391,4 +382,13 @@ func writeBDDTable(b *strings.Builder, rows [][]string) {
 		}
 		b.WriteString("\n")
 	}
+}
+
+func flowNode(v any) (*yaml.Node, error) {
+	var n yaml.Node
+	if err := n.Encode(v); err != nil {
+		return nil, fmt.Errorf("yaml: %w", err)
+	}
+	n.Style = yaml.FlowStyle
+	return &n, nil
 }

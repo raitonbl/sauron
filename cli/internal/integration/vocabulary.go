@@ -35,19 +35,6 @@ type sentence struct {
 	bind func(Scope) runtime.Invoker
 }
 
-// A table that is not valid fails the step before the method runs. A {status} needs no
-// decoder: service.Status unmarshals from text.
-func decoders() []runtime.Option {
-	return []runtime.Option{
-		runtime.WithDecoder(service.ReadVariables),
-		runtime.WithDecoder(service.ReadArtifacts),
-		runtime.WithDecoder(service.ReadJobRows),
-		runtime.WithDecoder(service.ReadEntries),
-		runtime.WithDecoder(service.ReadHeaders),
-		runtime.WithDecoder(service.ReadLabels),
-	}
-}
-
 var core = []sentence{
 	sentenceProject,
 	sentenceMergeRequestIsOpen,
@@ -166,8 +153,8 @@ var core = []sentence{
 
 type coreSource struct{}
 
-func (coreSource) Definitions(_ context.Context, types runtime.Types) ([]Definition, error) {
-	columns := columnTypes()
+func (cs coreSource) Definitions(_ context.Context, types runtime.Types) ([]Definition, error) {
+	columns := cs.columnTypes()
 	out := make([]Definition, 0, len(core))
 	for _, s := range core {
 		e, err := expression.Parse(s.text)
@@ -195,8 +182,21 @@ func (coreSource) Definitions(_ context.Context, types runtime.Types) ([]Definit
 	return out, nil
 }
 
-func columnTypes() map[string]string {
+func (coreSource) columnTypes() map[string]string {
 	return map[string]string{"start": "enum:" + strings.Join(enumOf(service.StartModes), ","), "status": "status", "entry": "glob", "size": "size"}
+}
+
+// A table that is not valid fails the step before the method runs. A {status} needs no
+// decoder: service.Status unmarshals from text.
+func decoders() []runtime.Option {
+	return []runtime.Option{
+		runtime.WithDecoder(service.ReadVariables),
+		runtime.WithDecoder(service.ReadArtifacts),
+		runtime.WithDecoder(service.ReadJobRows),
+		runtime.WithDecoder(service.ReadEntries),
+		runtime.WithDecoder(service.ReadHeaders),
+		runtime.WithDecoder(service.ReadLabels),
+	}
 }
 
 // gitEngine is s's engine as a GitEngine; Catalog.Bind binds a Git-only sentence only

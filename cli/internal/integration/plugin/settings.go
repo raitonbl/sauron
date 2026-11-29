@@ -90,7 +90,7 @@ func (r *resolution) check(schema extension.Schema, values map[string]any, paren
 				out[name] = list
 			}
 		default:
-			if v, ok := scalar(a.Type, value); ok {
+			if v, ok := r.scalar(a.Type, value); ok {
 				out[name] = v
 			} else {
 				r.mismatch(path, a.Type, value)
@@ -130,12 +130,12 @@ func (r *resolution) overlay(values map[string]any) {
 			r.report(path, variable, path+" is a list: set it in the configuration file")
 			continue
 		}
-		v, ok := parse(a.Type, text)
+		v, ok := r.parse(a.Type, text)
 		if !ok {
 			r.report(path, variable, "not "+a.Type.String())
 			continue
 		}
-		setAt(values, path, v)
+		r.setAt(values, path, v)
 	}
 }
 
@@ -168,7 +168,7 @@ func (r *resolution) report(path, key, reason string) {
 }
 
 func (r *resolution) mismatch(path string, want extension.AttributeType, value any) {
-	r.report(path, path, "expected "+want.String()+", got "+describe(value))
+	r.report(path, path, "expected "+want.String()+", got "+r.describe(value))
 }
 
 func (r *resolution) secret(value any) {
@@ -181,9 +181,9 @@ func (r *resolution) secret(value any) {
 
 // scalar is value as the declared scalar type: any Go number is a number, and text is
 // parsed, whatever its source, since --set and the environment give only text.
-func scalar(t extension.AttributeType, value any) (any, bool) {
+func (r *resolution) scalar(t extension.AttributeType, value any) (any, bool) {
 	if text, ok := value.(string); ok {
-		return parse(t, text)
+		return r.parse(t, text)
 	}
 	switch t {
 	case extension.TypeNumber:
@@ -198,7 +198,7 @@ func scalar(t extension.AttributeType, value any) (any, bool) {
 
 // parse reads text as the declared scalar type, for the configuration and the
 // environment alike.
-func parse(t extension.AttributeType, text string) (any, bool) {
+func (r *resolution) parse(t extension.AttributeType, text string) (any, bool) {
 	switch t {
 	case extension.TypeNumber:
 		f, err := strconv.ParseFloat(text, 64)
@@ -211,21 +211,7 @@ func parse(t extension.AttributeType, text string) (any, bool) {
 	}
 }
 
-func number(value any) (float64, bool) {
-	v := reflect.ValueOf(value)
-	switch v.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return float64(v.Int()), true
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return float64(v.Uint()), true
-	case reflect.Float32, reflect.Float64:
-		return v.Float(), true
-	default:
-		return 0, false
-	}
-}
-
-func describe(value any) string {
+func (r *resolution) describe(value any) string {
 	switch value.(type) {
 	case nil:
 		return "no value"
@@ -244,16 +230,7 @@ func describe(value any) string {
 	return fmt.Sprintf("a %T", value)
 }
 
-// attributeAt is the attribute at a dotted path the schema declares; a name holds no dot.
-func attributeAt(schema extension.Schema, path string) extension.Attribute {
-	names := strings.Split(path, ".")
-	for _, name := range names[:len(names)-1] {
-		schema = schema[name].Attributes
-	}
-	return schema[names[len(names)-1]]
-}
-
-func setAt(values map[string]any, path string, v any) {
+func (r *resolution) setAt(values map[string]any, path string, v any) {
 	names := strings.Split(path, ".")
 	for _, name := range names[:len(names)-1] {
 		child, ok := values[name].(map[string]any)
@@ -264,4 +241,27 @@ func setAt(values map[string]any, path string, v any) {
 		values = child
 	}
 	values[names[len(names)-1]] = v
+}
+
+func number(value any) (float64, bool) {
+	v := reflect.ValueOf(value)
+	switch v.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return float64(v.Int()), true
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return float64(v.Uint()), true
+	case reflect.Float32, reflect.Float64:
+		return v.Float(), true
+	default:
+		return 0, false
+	}
+}
+
+// attributeAt is the attribute at a dotted path the schema declares; a name holds no dot.
+func attributeAt(schema extension.Schema, path string) extension.Attribute {
+	names := strings.Split(path, ".")
+	for _, name := range names[:len(names)-1] {
+		schema = schema[name].Attributes
+	}
+	return schema[names[len(names)-1]]
 }

@@ -81,6 +81,10 @@ func (s State) Finished() bool {
 	}
 }
 
+func (s State) failedState() bool {
+	return s == StateFailed || s == StateErrored || s == StateCancelled
+}
+
 type Outcome string
 
 const (
@@ -157,5 +161,26 @@ func (c *ScenarioCount) of(s State) *int {
 		return &c.Cancelled
 	default:
 		return nil
+	}
+}
+
+func (c ScenarioCount) featureState() State {
+	switch {
+	case c.Running > 0:
+		return StateRunning
+	case c.Waiting == c.Total():
+		return StateWaiting
+	case c.Waiting > 0:
+		return StateRunning
+	case c.Failed > 0:
+		return StateFailed
+	case c.Errored > 0:
+		return StateErrored
+	case c.Cancelled > 0:
+		return StateCancelled
+	case c.Skipped > 0:
+		return StateSkipped
+	default:
+		return StatePassed
 	}
 }

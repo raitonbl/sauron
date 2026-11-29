@@ -229,13 +229,6 @@ func engineOf(a service.EngineActivity) *Engine {
 	return out
 }
 
-func utc(t time.Time) time.Time {
-	if t.IsZero() {
-		return t
-	}
-	return t.UTC()
-}
-
 func errorText(err error) string {
 	if err == nil {
 		return ""

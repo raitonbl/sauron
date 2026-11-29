@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"reflect"
-
-	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 type Binder struct {
@@ -65,7 +63,7 @@ func (m method) compile(d Declaration, b *Binder) (invocation, error) {
 		return nil, err
 	}
 	return func(ctx context.Context, values []any) (context.Context, error) {
-		args, err := argsOf(d, fn, values, decoders)
+		args, err := d.argsOf(fn, values, decoders)
 		if err != nil {
 			return ctx, err
 		}
@@ -83,7 +81,7 @@ func (b *Binder) StepFunc(d Declaration, inv Invoker) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return reflect.MakeFunc(stepType(d), func(in []reflect.Value) []reflect.Value {
+	return reflect.MakeFunc(d.stepType(), func(in []reflect.Value) []reflect.Value {
 		ctx := in[0].Interface().(context.Context) //nolint:forcetypeassert // godog passes a context first
 		if b.begin != nil {
 			b.begin()
@@ -91,12 +89,12 @@ func (b *Binder) StepFunc(d Declaration, inv Invoker) (any, error) {
 		if b.end != nil {
 			defer b.end()
 		}
-		vs, err := values(ctx, d, in[1:], b.resolve)
+		vs, err := b.values(ctx, d, in[1:], b.resolve)
 		if err != nil {
-			return []reflect.Value{in[0], errorValue(err)}
+			return []reflect.Value{in[0], b.errorValue(err)}
 		}
 		out, err := call(ctx, vs)
-		return []reflect.Value{reflect.ValueOf(&out).Elem(), errorValue(err)}
+		return []reflect.Value{reflect.ValueOf(&out).Elem(), b.errorValue(err)}
 	}).Interface(), nil
 }
 
@@ -113,22 +111,6 @@ func (b *Binder) check(d Declaration, fn reflect.Type) ([]decodeFunc, error) {
 	return decoders, d.Accepts(params)
 }
 
-func argsOf(d Declaration, fn reflect.Type, vs []any, decoders []decodeFunc) ([]reflect.Value, error) {
-	out := make([]reflect.Value, len(vs))
-	for i, v := range vs {
-		var err error
-		if decoders[i] != nil {
-			out[i], err = decoders[i](v)
-		} else {
-			out[i], err = step.Convert(v, fn.In(i+1))
-		}
-		if err != nil {
-			return nil, fmt.Errorf("{%s}: %w", valueName(d, i), err)
-		}
-	}
-	return out, nil
-}
-
-func errorValue(err error) reflect.Value {
+func (b *Binder) errorValue(err error) reflect.Value {
 	return reflect.ValueOf(&err).Elem()
 }

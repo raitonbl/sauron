@@ -21,25 +21,7 @@ const (
 	reasonBody   = "the body is not valid JSON for this request"
 )
 
-// marshalOptions writes invalid UTF-8, such as engine output in Latin-1, as U+FFFD, as v1 did.
-func marshalOptions() json.Options {
-	return json.JoinOptions(json.Deterministic(true), jsontext.AllowInvalidUTF8(true))
-}
-
-func unmarshalOptions() json.Options {
-	return json.RejectUnknownMembers(true)
-}
-
 const contentTypeJSON = "application/json"
-
-// encode runs before a responder sets a header or the status, so that a marshal error is fail's 500.
-func encode(data any) ([]byte, error) {
-	body, err := json.Marshal(data, marshalOptions())
-	if err != nil {
-		return nil, fmt.Errorf("rest: encode: %w", err)
-	}
-	return body, nil
-}
 
 // newValidator names a field by its json tag, else its form tag, so that a detail names
 // what the client sent.
@@ -67,6 +49,33 @@ func (b jsonBinding) Bind(req *http.Request, obj any) error {
 	return bindError(b.validate.Struct(obj))
 }
 
+type queryBinding struct{ validate *validator.Validate }
+
+func (b queryBinding) Bind(req *http.Request, obj any) error {
+	if err := binding.MapFormWithTag(obj, req.URL.Query(), "form"); err != nil {
+		return &usecase.Error{Kind: usecase.ErrorKindInvalid, Code: usecase.CodeInvalidRequest, Reason: "the query is invalid", Message: err.Error()}
+	}
+	return bindError(b.validate.Struct(obj))
+}
+
+// marshalOptions writes invalid UTF-8, such as engine output in Latin-1, as U+FFFD, as v1 did.
+func marshalOptions() json.Options {
+	return json.JoinOptions(json.Deterministic(true), jsontext.AllowInvalidUTF8(true))
+}
+
+func unmarshalOptions() json.Options {
+	return json.RejectUnknownMembers(true)
+}
+
+// encode runs before a responder sets a header or the status, so that a marshal error is fail's 500.
+func encode(data any) ([]byte, error) {
+	body, err := json.Marshal(data, marshalOptions())
+	if err != nil {
+		return nil, fmt.Errorf("rest: encode: %w", err)
+	}
+	return body, nil
+}
+
 // decodeJSON is Bind without the validator, for a body no struct describes.
 func decodeJSON(req *http.Request, obj any) error {
 	if req == nil || req.Body == nil {
@@ -76,15 +85,6 @@ func decodeJSON(req *http.Request, obj any) error {
 		return decodeError(err)
 	}
 	return nil
-}
-
-type queryBinding struct{ validate *validator.Validate }
-
-func (b queryBinding) Bind(req *http.Request, obj any) error {
-	if err := binding.MapFormWithTag(obj, req.URL.Query(), "form"); err != nil {
-		return &usecase.Error{Kind: usecase.ErrorKindInvalid, Code: usecase.CodeInvalidRequest, Reason: "the query is invalid", Message: err.Error()}
-	}
-	return bindError(b.validate.Struct(obj))
 }
 
 // decodeError names the JSON member and the problem, never the decoder's text, which holds Go type names.

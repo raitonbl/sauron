@@ -47,7 +47,7 @@ func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
 			if refresh <= 0 {
 				return errRefresh
 			}
-			cfg, err := loadConfig(build, flags, config.Credentials, config.EngineSelected)
+			cfg, err := flags.load(build, config.Credentials, config.EngineSelected)
 			if err != nil {
 				return err
 			}

@@ -1,16 +1,8 @@
 package usecase
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -49,38 +41,13 @@ func (u *readScenarioLogUseCase) Execute(_ context.Context, req ReadScenarioLogR
 	p := newPage(lines, req.PageRequest, "")
 	items := make([]LogEntry, 0, len(p.Items))
 	for _, line := range p.Items {
-		items = append(items, logEntryOf(line))
+		items = append(items, u.logEntryOf(line))
 	}
 	return &ReadScenarioLogResult{Items: items, Total: p.Total}, nil
 }
 
-// readCompleteLines skips a last line still being written; a missing file has no lines. A Scanner
-// is not used because it limits a line's length.
-func readCompleteLines(path string) ([][]byte, error) {
-	f, err := os.Open(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", filepath.Base(path), err)
-	}
-	defer func() { _ = f.Close() }()
-	var lines [][]byte
-	r := bufio.NewReader(f)
-	for {
-		line, err := r.ReadBytes('\n')
-		if errors.Is(err, io.EOF) {
-			return lines, nil
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", filepath.Base(path), err)
-		}
-		lines = append(lines, bytes.TrimRight(line, "\r\n"))
-	}
-}
-
 // logEntryOf keeps a line that is not a JSON object as its message, so offsets never shift.
-func logEntryOf(line []byte) LogEntry {
+func (u *readScenarioLogUseCase) logEntryOf(line []byte) LogEntry {
 	var fields map[string]any
 	if err := json.Unmarshal(line, &fields); err != nil || fields == nil {
 		return LogEntry{Message: string(line)}

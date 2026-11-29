@@ -144,6 +144,55 @@ func newGodogSuiteInput(s suite) (godogSuiteInput, error) {
 	return in, nil
 }
 
+// featureSources are a suite's feature files by path, which is each pickle's Uri.
+type featureSources map[string]service.Source
+
+func (s featureSources) scenario(p *godog.Scenario) service.Scenario {
+	return service.Scenario{Source: s[p.Uri], Pickle: p}
+}
+
+// featureWorkDirs makes each feature file's folder in root the first time one of its
+// scenarios asks, from any of the suite's goroutines. The random suffix keeps every suite,
+// and every attempt at one, in folders of its own.
+type featureWorkDirs struct {
+	root string
+	mu   sync.Mutex
+	made map[string]string
+}
+
+func (d *featureWorkDirs) dir(uri string) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if dir, ok := d.made[uri]; ok {
+		return dir, nil
+	}
+	dir, err := os.MkdirTemp(d.root, report.FeatureName(uri)+"-*")
+	if err != nil {
+		return "", fmt.Errorf("%w: feature dir: %w", errSetup, err)
+	}
+	d.made[uri] = dir
+	return dir, nil
+}
+
+// remove deletes every folder made, with what is left in it.
+func (d *featureWorkDirs) remove() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var errs []error
+	for _, dir := range d.made {
+		if err := os.RemoveAll(dir); err != nil {
+			errs = append(errs, fmt.Errorf("executor: remove feature dir: %w", err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+type emptyFS struct{}
+
+func (emptyFS) Open(name string) (fs.File, error) {
+	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+}
+
 // withoutStepless blanks every line of each scenario without a step of its own, from its
 // first tag to the line before the next scenario or rule. Lines keep their numbers, which
 // is how events find their scenario.
@@ -206,53 +255,4 @@ func startLine(keyword *messages.Location, tags []*messages.Tag) int64 {
 		line = min(line, tag.Location.Line)
 	}
 	return line
-}
-
-// featureSources are a suite's feature files by path, which is each pickle's Uri.
-type featureSources map[string]service.Source
-
-func (s featureSources) scenario(p *godog.Scenario) service.Scenario {
-	return service.Scenario{Source: s[p.Uri], Pickle: p}
-}
-
-// featureWorkDirs makes each feature file's folder in root the first time one of its
-// scenarios asks, from any of the suite's goroutines. The random suffix keeps every suite,
-// and every attempt at one, in folders of its own.
-type featureWorkDirs struct {
-	root string
-	mu   sync.Mutex
-	made map[string]string
-}
-
-func (d *featureWorkDirs) dir(uri string) (string, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if dir, ok := d.made[uri]; ok {
-		return dir, nil
-	}
-	dir, err := os.MkdirTemp(d.root, report.FeatureName(uri)+"-*")
-	if err != nil {
-		return "", fmt.Errorf("%w: feature dir: %w", errSetup, err)
-	}
-	d.made[uri] = dir
-	return dir, nil
-}
-
-// remove deletes every folder made, with what is left in it.
-func (d *featureWorkDirs) remove() error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	var errs []error
-	for _, dir := range d.made {
-		if err := os.RemoveAll(dir); err != nil {
-			errs = append(errs, fmt.Errorf("executor: remove feature dir: %w", err))
-		}
-	}
-	return errors.Join(errs...)
-}
-
-type emptyFS struct{}
-
-func (emptyFS) Open(name string) (fs.File, error) {
-	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 }

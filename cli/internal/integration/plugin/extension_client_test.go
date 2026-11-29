@@ -214,7 +214,7 @@ func TestDecodeMetadata(t *testing.T) {
 			in := tt.in
 
 			// Act
-			got, err := decodeMetadata(in)
+			got, err := (&extensionClient{}).decodeMetadata(in)
 
 			// Assert
 			if tt.wantMsg != "" {

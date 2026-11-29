@@ -3,7 +3,6 @@ package runner
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -24,14 +23,14 @@ type stepEventPublisher struct {
 func (l *stepEventPublisher) decorate(next scenarioHooks) scenarioHooks {
 	return func(s *scenarioHookState, dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
 		sc.StepContext().Before(func(ctx context.Context, st *godog.Step) (context.Context, error) {
-			l.publish(service.StepStartedEvent{Scenario: s.scenario, Index: stepIndexOf(s.pickle, st), SpanID: spanIDOf(ctx), At: time.Now()})
+			l.publish(service.StepStartedEvent{Scenario: s.scenario, Index: stepIndexOf(s.pickle, st), SpanID: l.spanIDOf(ctx), At: time.Now()})
 			return ctx, nil
 		})
 		next(s, dir, report, sc)
 		sc.StepContext().After(func(ctx context.Context, st *godog.Step, status godog.StepResultStatus, err error) (context.Context, error) {
 			index := stepIndexOf(s.pickle, st)
 			cancelling := l.runCtx.Err() != nil
-			stepStatus, err := stepOutcomeOf(index, st, status, err, cancelling)
+			stepStatus, err := l.stepOutcomeOf(index, st, status, err, cancelling)
 			if stepStatus != service.StepStatusSkipped {
 				s.step, s.stepStatus = index+1, stepStatus
 				s.cancelled = cancelling && stepStatus != service.StepStatusPassed
@@ -49,7 +48,7 @@ const godogSetupFailedPrefix = "before scenario hook failed: "
 // stepOutcomeOf is how the step at index ended, and its error: a first step that godog handed a
 // failed setup's error never ran, so it is skipped; one that failed once the run was cancelled
 // was interrupted by the cancel.
-func stepOutcomeOf(index int, st *godog.Step, status godog.StepResultStatus, err error, cancelled bool) (service.StepStatus, error) {
+func (l *stepEventPublisher) stepOutcomeOf(index int, st *godog.Step, status godog.StepResultStatus, err error, cancelled bool) (service.StepStatus, error) {
 	if index == 0 && err != nil && strings.HasPrefix(err.Error(), godogSetupFailedPrefix) {
 		return service.StepStatusSkipped, nil
 	}
@@ -67,9 +66,4 @@ func stepOutcomeOf(index int, st *godog.Step, status godog.StepResultStatus, err
 		return service.StepStatusCancelled, err
 	}
 	return service.StepStatusFailed, err
-}
-
-// stepIndexOf is st's 0-based index in p, by its id.
-func stepIndexOf(p *godog.Scenario, st *godog.Step) int {
-	return slices.IndexFunc(p.Steps, func(s *godog.Step) bool { return s.Id == st.Id })
 }

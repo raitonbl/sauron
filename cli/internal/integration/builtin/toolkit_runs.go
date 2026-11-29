@@ -18,14 +18,6 @@ import (
 
 var errNoRun = errors.New("builtin: nothing has run yet")
 
-// javaOf is $JAVA_HOME/bin/java when the runs are passed JAVA_HOME, else java on PATH.
-func javaOf(cfg config.Commands) string {
-	if home := os.Getenv("JAVA_HOME"); home != "" && slices.Contains(cfg.Environment, "JAVA_HOME") {
-		return filepath.Join(home, "bin", "java")
-	}
-	return "java"
-}
-
 // record makes res the last result; a run that failed leaves none.
 func (t *toolkit) record(ctx context.Context, res service.RunResult, err error) (context.Context, error) {
 	t.last = nil
@@ -109,7 +101,7 @@ func (t *toolkit) onOutput(check textCheck) error {
 	if err != nil {
 		return err
 	}
-	return checkText("the output", bytes.NewReader(res.Stdout), check)
+	return t.checkText("the output", bytes.NewReader(res.Stdout), check)
 }
 
 func (t *toolkit) onErrorOutput(check textCheck) error {
@@ -117,39 +109,39 @@ func (t *toolkit) onErrorOutput(check textCheck) error {
 	if err != nil {
 		return err
 	}
-	return checkText("the error output", bytes.NewReader(res.Stderr), check)
+	return t.checkText("the error output", bytes.NewReader(res.Stderr), check)
 }
 
 func (t *toolkit) OutputShouldContain(_ context.Context, text string) error {
-	return t.onOutput(contains(text))
+	return t.onOutput(t.contains(text))
 }
 
 func (t *toolkit) OutputShouldNotContain(_ context.Context, text string) error {
-	return t.onOutput(notContains(text))
+	return t.onOutput(t.notContains(text))
 }
 
 func (t *toolkit) OutputShouldMatch(_ context.Context, re *regexp.Regexp) error {
-	return t.onOutput(matches(re))
+	return t.onOutput(t.matches(re))
 }
 
 func (t *toolkit) OutputShouldNotMatch(_ context.Context, re *regexp.Regexp) error {
-	return t.onOutput(notMatches(re))
+	return t.onOutput(t.notMatches(re))
 }
 
 func (t *toolkit) ErrorOutputShouldContain(_ context.Context, text string) error {
-	return t.onErrorOutput(contains(text))
+	return t.onErrorOutput(t.contains(text))
 }
 
 func (t *toolkit) ErrorOutputShouldNotContain(_ context.Context, text string) error {
-	return t.onErrorOutput(notContains(text))
+	return t.onErrorOutput(t.notContains(text))
 }
 
 func (t *toolkit) ErrorOutputShouldMatch(_ context.Context, re *regexp.Regexp) error {
-	return t.onErrorOutput(matches(re))
+	return t.onErrorOutput(t.matches(re))
 }
 
 func (t *toolkit) ErrorOutputShouldNotMatch(_ context.Context, re *regexp.Regexp) error {
-	return t.onErrorOutput(notMatches(re))
+	return t.onErrorOutput(t.notMatches(re))
 }
 
 func (t *toolkit) ContainerIsRun(ctx context.Context, _, image string, args []string) (context.Context, error) {
@@ -164,4 +156,12 @@ func (t *toolkit) ContainerIsStarted(ctx context.Context, alias, image string) (
 func (t *toolkit) ContainerRuns(ctx context.Context, alias string, args []string) (context.Context, error) {
 	res, err := t.containers.Exec(ctx, alias, args)
 	return t.record(ctx, res, err)
+}
+
+// javaOf is $JAVA_HOME/bin/java when the runs are passed JAVA_HOME, else java on PATH.
+func javaOf(cfg config.Commands) string {
+	if home := os.Getenv("JAVA_HOME"); home != "" && slices.Contains(cfg.Environment, "JAVA_HOME") {
+		return filepath.Join(home, "bin", "java")
+	}
+	return "java"
 }

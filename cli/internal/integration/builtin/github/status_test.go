@@ -36,7 +36,7 @@ func TestToStatus(t *testing.T) {
 			status, conclusion := tt.status, tt.conclusion
 
 			// Act
-			got, err := toStatus(status, conclusion)
+			got, err := source{}.toStatus(status, conclusion)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)

@@ -185,7 +185,7 @@ func TestMode(t *testing.T) {
 			h := &tar.Header{Typeflag: tc.typeflag, Mode: 0o100640}
 
 			// Act
-			got := mode(h)
+			got := reader{}.mode(h)
 
 			// Assert
 			assert.Equal(t, tc.want, got)

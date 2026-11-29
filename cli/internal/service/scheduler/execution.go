@@ -47,7 +47,7 @@ func (e *execution) consume(events <-chan event.Envelope[service.Event]) {
 func (e *execution) apply(ev service.Event) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	change := e.state.Apply(cutErrors(ev))
+	change := e.state.Apply(e.cutErrors(ev))
 	_, runStarted := ev.(service.RunStartedEvent)
 	if runStarted && !e.started && e.state.State != "" {
 		e.started = true
@@ -78,21 +78,21 @@ func (e *execution) apply(ev service.Event) {
 
 // cutErrors cuts a step's error and a scenario's; the scenario's error that repeats its step's
 // stays the same text, so the fold still sees them as one.
-func cutErrors(ev service.Event) service.Event {
+func (ex *execution) cutErrors(ev service.Event) service.Event {
 	switch e := ev.(type) {
 	case service.StepFinishedEvent:
-		e.Err = cutError(e.Err)
+		e.Err = ex.cutError(e.Err)
 		return e
 	case service.ScenarioFinishedEvent:
-		e.Result.Err = cutError(e.Result.Err)
+		e.Result.Err = ex.cutError(e.Result.Err)
 		return e
 	}
 	return ev
 }
 
-func cutError(err error) error {
+func (e *execution) cutError(err error) error {
 	if err != nil && len(err.Error()) > maxErrorBytes {
-		return errors.New(cut(err.Error(), maxErrorBytes))
+		return errors.New(e.cut(err.Error(), maxErrorBytes))
 	}
 	return err
 }
@@ -157,7 +157,7 @@ func (e *execution) finish(result *service.ExecutionResult, err error) {
 	case !e.started || err != nil:
 		e.snapshot.State = service.StateErrored
 		if err != nil {
-			e.snapshot.Error = cut(err.Error(), maxErrorBytes)
+			e.snapshot.Error = e.cut(err.Error(), maxErrorBytes)
 		}
 	case result != nil && !result.Passed():
 		e.snapshot.State = service.StateFailed
@@ -171,7 +171,7 @@ func (e *execution) finish(result *service.ExecutionResult, err error) {
 }
 
 // cut shortens s to at most n bytes, on a character boundary.
-func cut(s string, n int) string {
+func (e *execution) cut(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}

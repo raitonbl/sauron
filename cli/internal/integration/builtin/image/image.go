@@ -48,13 +48,13 @@ func New(base http.RoundTripper, platform string) (*Reader, error) {
 // Digest is the digest of the reference as published: the index's, for a multi-arch tag.
 // An image the registry does not have wraps service.ErrNotFound.
 func (r *Reader) Digest(ctx context.Context, image string) (string, error) {
-	ref, err := parse(image)
+	ref, err := r.parse(image)
 	if err != nil {
 		return "", err
 	}
 	d, err := remote.Head(ref, r.options(ctx)...)
 	if err != nil {
-		return "", wrap(image, err)
+		return "", r.wrap(image, err)
 	}
 	return d.Digest.String(), nil
 }
@@ -62,21 +62,21 @@ func (r *Reader) Digest(ctx context.Context, image string) (string, error) {
 // Labels are those of the configured platform's image. An image the registry does not
 // have wraps service.ErrNotFound.
 func (r *Reader) Labels(ctx context.Context, image string) (map[string]string, error) {
-	ref, err := parse(image)
+	ref, err := r.parse(image)
 	if err != nil {
 		return nil, err
 	}
 	desc, err := remote.Get(ref, r.options(ctx)...)
 	if err != nil {
-		return nil, wrap(image, err)
+		return nil, r.wrap(image, err)
 	}
 	img, err := r.platformImage(desc)
 	if err != nil {
-		return nil, wrap(image, err)
+		return nil, r.wrap(image, err)
 	}
 	cfg, err := img.ConfigFile()
 	if err != nil {
-		return nil, wrap(image, err)
+		return nil, r.wrap(image, err)
 	}
 	return cfg.Config.Labels, nil
 }
@@ -124,7 +124,7 @@ func (r *Reader) platformImage(desc *remote.Descriptor) (v1.Image, error) {
 }
 
 // parse refuses a reference with neither a tag nor a digest: there is no implicit latest.
-func parse(image string) (name.Reference, error) {
+func (r *Reader) parse(image string) (name.Reference, error) {
 	ref, err := name.ParseReference(image, name.WithDefaultTag(""))
 	if err != nil {
 		return nil, fmt.Errorf("%w %q: %w", errReference, image, err)
@@ -137,19 +137,19 @@ func parse(image string) (name.Reference, error) {
 
 // wrap names the image and classifies the registry's answer; a registry that cannot be
 // reached wraps workspace.ErrRetryable too, so a wait for the image outlasts it.
-func wrap(image string, err error) error {
+func (r *Reader) wrap(image string, err error) error {
 	named := fmt.Errorf("image: %q: %w", image, err)
 	if te, ok := errors.AsType[*transport.Error](err); ok {
 		return workspace.StatusError(te.StatusCode, named)
 	}
-	if isNetwork(err) {
+	if r.isNetwork(err) {
 		return workspace.Retryable(named)
 	}
 	return named
 }
 
 // isNetwork is a failure to reach the registry; a ctx that ended is not one.
-func isNetwork(err error) bool {
+func (r *Reader) isNetwork(err error) bool {
 	_, ok := errors.AsType[net.Error](err)
 	return ok && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
 }

@@ -198,7 +198,7 @@ func TestLoadConfig(t *testing.T) {
 			t.Setenv("SAURON_REPOSITORY_TOKEN", "")
 
 			// Act
-			cfg, err := loadConfig(build, tt.flags, tt.needs...)
+			cfg, err := tt.flags.load(build, tt.needs...)
 
 			// Assert
 			if tt.wantMsg != "" {

@@ -74,7 +74,7 @@ func ParseJobRef(ref string) JobRef {
 // names matrix members its own way.
 type matcher func(ref, name string) bool
 
-func selectJobs(jobs []Job, ref string, match matcher) []Job {
+func (x Expectations[ID]) selectJobs(jobs []Job, ref string, match matcher) []Job {
 	var out []Job
 	for _, j := range jobs {
 		if match(ref, j.Name) {
@@ -84,13 +84,13 @@ func selectJobs(jobs []Job, ref string, match matcher) []Job {
 	return out
 }
 
-func allFinished(jobs []Job) error {
-	return allJobs(jobs, service.Finished)
+func (x Expectations[ID]) allFinished(jobs []Job) error {
+	return x.allJobs(jobs, service.Finished)
 }
 
 // allJobs is nil once done holds for the status of every job, and an ErrNotYet error
 // naming the first job it does not hold for until then.
-func allJobs(jobs []Job, done func(service.Status) (bool, error)) error {
+func (x Expectations[ID]) allJobs(jobs []Job, done func(service.Status) (bool, error)) error {
 	for _, j := range jobs {
 		st, err := j.state()
 		if err != nil {
@@ -107,6 +107,6 @@ func allJobs(jobs []Job, done func(service.Status) (bool, error)) error {
 	return nil
 }
 
-func reached(want service.Status) func(service.Status) (bool, error) {
+func (x Expectations[ID]) reached(want service.Status) func(service.Status) (bool, error) {
 	return func(got service.Status) (bool, error) { return service.Reached(got, want) }
 }

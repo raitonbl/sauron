@@ -116,7 +116,7 @@ func MaxConcurrency() int {
 
 // Public is PublicWithEmpty without its empty values.
 func (c Configuration) Public() map[string]any {
-	return prune(c.PublicWithEmpty())
+	return c.prune(c.PublicWithEmpty())
 }
 
 // PublicWithEmpty holds no token and no plugin settings, which may hold some. It keeps every key, so a dynamic value
@@ -142,11 +142,11 @@ func (c Configuration) PublicWithEmpty() map[string]any {
 }
 
 // prune drops, recursively, the keys whose value is an empty string, list or map, a map it empties included.
-func prune(m map[string]any) map[string]any {
+func (c Configuration) prune(m map[string]any) map[string]any {
 	for k, v := range m {
 		switch v := v.(type) {
 		case map[string]any:
-			if len(prune(v)) == 0 {
+			if len(c.prune(v)) == 0 {
 				delete(m, k)
 			}
 		case string:

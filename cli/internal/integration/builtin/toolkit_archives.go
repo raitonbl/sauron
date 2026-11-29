@@ -40,31 +40,31 @@ func (t *toolkit) onEntry(ctx context.Context, archive, entry string, check text
 		}); err != nil {
 			return err
 		}
-		return notMet("archive "+archive+" entry "+entry, failure)
+		return t.notMet("archive "+archive+" entry "+entry, failure)
 	})
 }
 
 func (t *toolkit) ArchiveEntryShouldContain(ctx context.Context, archive, entry, text string) error {
-	return t.onEntry(ctx, archive, entry, contains(text))
+	return t.onEntry(ctx, archive, entry, t.contains(text))
 }
 
 func (t *toolkit) ArchiveEntryShouldNotContain(ctx context.Context, archive, entry, text string) error {
-	return t.onEntry(ctx, archive, entry, notContains(text))
+	return t.onEntry(ctx, archive, entry, t.notContains(text))
 }
 
 func (t *toolkit) ArchiveEntryShouldMatch(ctx context.Context, archive, entry string, re *regexp.Regexp) error {
-	return t.onEntry(ctx, archive, entry, matches(re))
+	return t.onEntry(ctx, archive, entry, t.matches(re))
 }
 
 func (t *toolkit) ArchiveEntryShouldNotMatch(ctx context.Context, archive, entry string, re *regexp.Regexp) error {
-	return t.onEntry(ctx, archive, entry, notMatches(re))
+	return t.onEntry(ctx, archive, entry, t.notMatches(re))
 }
 
 func (t *toolkit) ArchiveEntryIsSaved(ctx context.Context, archive, entry, key string) (context.Context, error) {
 	return ctx, t.onFile(archive, func(p string) error {
 		var content []byte
 		if err := t.archiver.Read(ctx, p, entry, func(r io.Reader) (err error) {
-			content, err = readAtMost(r, t.maxSaved)
+			content, err = t.readAtMost(r, t.maxSaved)
 			return err
 		}); err != nil {
 			return err
@@ -81,7 +81,7 @@ func (t *toolkit) ArchiveEntryIsSaved(ctx context.Context, archive, entry, key s
 
 // readAtMost reads r whole, or limit+1 bytes when limit is positive, so going over the limit
 // shows without reading past it.
-func readAtMost(r io.Reader, limit int64) ([]byte, error) {
+func (t *toolkit) readAtMost(r io.Reader, limit int64) ([]byte, error) {
 	if limit > 0 {
 		r = io.LimitReader(r, limit+1)
 	}

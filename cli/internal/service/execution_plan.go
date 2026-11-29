@@ -49,3 +49,20 @@ func (p PlannedScenario) StepText(index int) string {
 	}
 	return text
 }
+
+func (p PlannedScenario) plannedSteps() []StepState {
+	if p.Scenario.Pickle == nil || len(p.Scenario.Steps) == 0 {
+		return nil
+	}
+	steps := make([]StepState, len(p.Scenario.Steps))
+	for i, step := range p.Scenario.Steps {
+		steps[i] = StepState{Index: i, Text: step.Text}
+		if i < len(p.Lines) {
+			steps[i].Line = p.Lines[i]
+		}
+		if i < len(p.Keywords) {
+			steps[i].Keyword = p.Keywords[i]
+		}
+	}
+	return steps
+}

@@ -155,7 +155,7 @@ func TestPlanSuites(t *testing.T) {
 			features := parseAll(t, tt.files)
 
 			// Act
-			got := planSuites(features)
+			got := (&planRunner{}).planSuites(features)
 
 			// Assert
 			if tt.wantUngrouped == nil {

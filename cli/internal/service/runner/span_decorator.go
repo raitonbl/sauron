@@ -22,7 +22,7 @@ func (d *spanDecorator) decorate(next scenarioHooks) scenarioHooks {
 		spans := &scenarioSpans{tracer: d.tracer}
 		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 			ctx = spans.start(ctx, p)
-			s.traceID = traceIDOf(ctx)
+			s.traceID = d.traceIDOf(ctx)
 			return ctx, nil
 		})
 		sc.StepContext().Before(func(ctx context.Context, st *godog.Step) (context.Context, error) {
@@ -78,7 +78,7 @@ func (s *scenarioSpans) end(err error) {
 }
 
 // traceIDOf is the id of the trace ctx's span is in, "" when it has none.
-func traceIDOf(ctx context.Context) string {
+func (d *spanDecorator) traceIDOf(ctx context.Context) string {
 	if sc := trace.SpanContextFromContext(ctx); sc.HasTraceID() {
 		return sc.TraceID().String()
 	}
@@ -86,7 +86,7 @@ func traceIDOf(ctx context.Context) string {
 }
 
 // spanIDOf is the id of ctx's span, "" when it has none.
-func spanIDOf(ctx context.Context) string {
+func (l *stepEventPublisher) spanIDOf(ctx context.Context) string {
 	if sc := trace.SpanContextFromContext(ctx); sc.HasSpanID() {
 		return sc.SpanID().String()
 	}

@@ -60,7 +60,7 @@ func (u *readScenarioTraceUseCase) Execute(_ context.Context, req ReadScenarioTr
 	if err != nil {
 		return nil, err
 	}
-	trace, stepOfSpan := traceSkeletonOf(scenario)
+	trace, stepOfSpan := u.traceSkeletonOf(scenario)
 	parent := map[string]string{}
 	type located struct {
 		parentSpanID string
@@ -68,7 +68,7 @@ func (u *readScenarioTraceUseCase) Execute(_ context.Context, req ReadScenarioTr
 	}
 	var requests []located
 	for _, line := range lines {
-		span, ok := decodeSpan(line)
+		span, ok := u.decodeSpan(line)
 		if !ok {
 			continue
 		}
@@ -78,7 +78,7 @@ func (u *readScenarioTraceUseCase) Execute(_ context.Context, req ReadScenarioTr
 		}
 	}
 	for _, r := range requests {
-		if i, ok := owningStep(r.parentSpanID, parent, stepOfSpan); ok {
+		if i, ok := u.owningStep(r.parentSpanID, parent, stepOfSpan); ok {
 			trace.Step[i].Request = append(trace.Step[i].Request, r.request)
 			continue
 		}
@@ -93,7 +93,7 @@ func (u *readScenarioTraceUseCase) Execute(_ context.Context, req ReadScenarioTr
 }
 
 // traceSkeletonOf is the trace without requests and the position in Step of each step's span.
-func traceSkeletonOf(s service.ScenarioState) (*Trace, map[string]int) {
+func (u *readScenarioTraceUseCase) traceSkeletonOf(s service.ScenarioState) (*Trace, map[string]int) {
 	trace := &Trace{TraceID: s.TraceID, StartDate: utc(s.StartDate), Duration: s.Duration.Milliseconds()}
 	stepOfSpan := map[string]int{}
 	for _, step := range s.Steps {
@@ -116,7 +116,7 @@ func traceSkeletonOf(s service.ScenarioState) (*Trace, map[string]int) {
 }
 
 // owningStep walks up from spanID to the first step's span; an ancestor not written yet ends the walk.
-func owningStep(spanID string, parent map[string]string, stepOfSpan map[string]int) (int, bool) {
+func (u *readScenarioTraceUseCase) owningStep(spanID string, parent map[string]string, stepOfSpan map[string]int) (int, bool) {
 	for range maxParentHops {
 		if spanID == "" {
 			return 0, false
@@ -151,7 +151,7 @@ type otlpAttribute struct {
 }
 
 // decodeSpan reads the one span at resourceSpans[0].scopeSpans[0].spans[0].
-func decodeSpan(line []byte) (otlpSpan, bool) {
+func (u *readScenarioTraceUseCase) decodeSpan(line []byte) (otlpSpan, bool) {
 	var doc struct {
 		ResourceSpans []struct {
 			ScopeSpans []struct {
@@ -180,7 +180,7 @@ func (s otlpSpan) request() (TraceHTTPRequest, bool) {
 			}
 		case "url.full":
 			if a.Value.StringValue != nil {
-				r.URL = stripQuery(*a.Value.StringValue)
+				r.URL = s.stripQuery(*a.Value.StringValue)
 			}
 		case "http.response.status_code":
 			r.Status = int(a.int())
@@ -189,7 +189,7 @@ func (s otlpSpan) request() (TraceHTTPRequest, bool) {
 	if !isRequest {
 		return TraceHTTPRequest{}, false
 	}
-	start, end := unixNano(s.StartTimeUnixNano), unixNano(s.EndTimeUnixNano)
+	start, end := s.unixNano(s.StartTimeUnixNano), s.unixNano(s.EndTimeUnixNano)
 	if !start.IsZero() {
 		r.StartDate = start.UTC()
 		if !end.IsZero() {
@@ -209,7 +209,7 @@ func (a otlpAttribute) int() int64 {
 }
 
 // unixNano is zero for an empty or invalid value.
-func unixNano(s string) time.Time {
+func (otlpSpan) unixNano(s string) time.Time {
 	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || n == 0 {
 		return time.Time{}
@@ -219,10 +219,10 @@ func unixNano(s string) time.Time {
 
 // stripQuery drops the query, fragment and user info, where a token may sit. An opaque URL
 // ("user:token@host") is cut as one url.Parse refused, since its user info is not parsed.
-func stripQuery(raw string) string {
+func (s otlpSpan) stripQuery(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Opaque != "" {
-		return stripUnparsed(raw)
+		return s.stripUnparsed(raw)
 	}
 	u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment, u.User = "", false, "", "", nil
 	return u.String()
@@ -230,7 +230,7 @@ func stripQuery(raw string) string {
 
 // stripUnparsed cuts a URL url.Parse refused at its query or fragment, and drops everything up to the
 // last '@' of its authority (the text after "//", or from the start without it, up to the first '/').
-func stripUnparsed(raw string) string {
+func (s otlpSpan) stripUnparsed(raw string) string {
 	if i := strings.IndexAny(raw, "?#"); i >= 0 {
 		raw = raw[:i]
 	}

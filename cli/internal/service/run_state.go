@@ -169,7 +169,7 @@ func (s *RunState) start(e RunStartedEvent) RunChange {
 		s.features[f.ID] = fs
 	}
 	for _, p := range e.Scenarios {
-		sc := &ScenarioState{PlannedScenario: p, FailedStep: -1, WaitingDate: e.At, Steps: plannedSteps(p)}
+		sc := &ScenarioState{PlannedScenario: p, FailedStep: -1, WaitingDate: e.At, Steps: p.plannedSteps()}
 		if f := s.features[p.FeatureID]; f != nil {
 			f.Scenarios = append(f.Scenarios, sc)
 		}
@@ -199,23 +199,6 @@ func (s *RunState) planGroups(planned []PlannedScenario) {
 	for _, name := range names {
 		s.Groups = append(s.Groups, s.groups[name])
 	}
-}
-
-func plannedSteps(p PlannedScenario) []StepState {
-	if p.Scenario.Pickle == nil || len(p.Scenario.Steps) == 0 {
-		return nil
-	}
-	steps := make([]StepState, len(p.Scenario.Steps))
-	for i, step := range p.Scenario.Steps {
-		steps[i] = StepState{Index: i, Text: step.Text}
-		if i < len(p.Lines) {
-			steps[i].Line = p.Lines[i]
-		}
-		if i < len(p.Keywords) {
-			steps[i].Keyword = p.Keywords[i]
-		}
-	}
-	return steps
 }
 
 func (s *RunState) scenarioStarted(e ScenarioStartedEvent) RunChange {
@@ -282,7 +265,7 @@ func (s *RunState) stepFinished(e StepFinishedEvent) RunChange {
 	case !step.StartDate.IsZero():
 		step.Duration = e.At.Sub(step.StartDate)
 	}
-	if sc.FailedStep < 0 && failedState(step.State) {
+	if sc.FailedStep < 0 && step.State.failedState() {
 		sc.FailedStep = step.Index
 	}
 	return RunChange{Scenarios: []*ScenarioState{sc}, Step: step}
@@ -298,8 +281,8 @@ func (s *RunState) scenarioFinished(e ScenarioFinishedEvent) RunChange {
 	sc.Duration = e.Result.Duration
 	to := State(e.Result.Outcome)
 	sc.Err = nil
-	if failedState(to) && e.Result.Err != nil &&
-		(sc.FailedStep < 0 || !sameText(sc.Steps[sc.FailedStep].Err, e.Result.Err)) {
+	if to.failedState() && e.Result.Err != nil &&
+		(sc.FailedStep < 0 || !s.sameText(sc.Steps[sc.FailedStep].Err, e.Result.Err)) {
 		sc.Err = e.Result.Err
 	}
 	s.move(sc, to)
@@ -371,39 +354,14 @@ func (s *RunState) move(sc *ScenarioState, to State) {
 		return
 	}
 	f.Count.move(from, to)
-	f.State = featureState(f.Count)
+	f.State = f.Count.featureState()
 	f.CompletionDate = time.Time{}
 	if f.Count.Waiting == 0 && f.Count.Running == 0 {
 		f.CompletionDate = sc.CompletionDate
 	}
 }
 
-func featureState(c ScenarioCount) State {
-	switch {
-	case c.Running > 0:
-		return StateRunning
-	case c.Waiting == c.Total():
-		return StateWaiting
-	case c.Waiting > 0:
-		return StateRunning
-	case c.Failed > 0:
-		return StateFailed
-	case c.Errored > 0:
-		return StateErrored
-	case c.Cancelled > 0:
-		return StateCancelled
-	case c.Skipped > 0:
-		return StateSkipped
-	default:
-		return StatePassed
-	}
-}
-
-func failedState(s State) bool {
-	return s == StateFailed || s == StateErrored || s == StateCancelled
-}
-
-func sameText(a, b error) bool {
+func (s *RunState) sameText(a, b error) bool {
 	return a != nil && b != nil && a.Error() == b.Error()
 }
 

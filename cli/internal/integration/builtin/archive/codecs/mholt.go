@@ -42,16 +42,6 @@ func Library() []Codec {
 	}
 }
 
-// zstdOptions decode on the caller's goroutine, with buffers grown as needed rather
-// than sized up front.
-func zstdOptions() []zstd.DOption {
-	return []zstd.DOption{
-		zstd.WithDecoderConcurrency(1),
-		zstd.WithDecoderLowmem(true),
-		zstd.WithDecoderMaxWindow(zstdWindowMax),
-	}
-}
-
 type library struct {
 	c mholt.Compression
 	// tooLarge is the decoder's error for a window over windowMax bytes, nil for a
@@ -118,4 +108,14 @@ func (b brotli) DetectFile(_ context.Context, file io.Reader) bool {
 	defer func() { _ = rc.Close() }()
 	_, err = io.CopyN(io.Discard, rc, probeSize)
 	return err == nil || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+}
+
+// zstdOptions decode on the caller's goroutine, with buffers grown as needed rather
+// than sized up front.
+func zstdOptions() []zstd.DOption {
+	return []zstd.DOption{
+		zstd.WithDecoderConcurrency(1),
+		zstd.WithDecoderLowmem(true),
+		zstd.WithDecoderMaxWindow(zstdWindowMax),
+	}
 }

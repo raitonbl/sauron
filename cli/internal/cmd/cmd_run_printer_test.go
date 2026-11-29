@@ -411,7 +411,7 @@ func TestFormatElapsed(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.want, func(t *testing.T) {
 			// Arrange, Act
-			got := formatElapsed(tt.d)
+			got := (&runPrinter{}).formatElapsed(tt.d)
 
 			// Assert
 			assert.Equal(t, tt.want, got)

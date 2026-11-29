@@ -99,6 +99,19 @@ func Retry[T any](ctx context.Context, r config.Retry, op func(context.Context) 
 	return v, attemptFailure(n, attempts, err)
 }
 
+func (w *Workspace) attempts(ctx context.Context, f *os.File, limit int64, fetch FetchFunc) error {
+	attempts, n := max(w.opts.MaxAttempts, 1), 0
+	_, err := Retry(ctx, w.opts.Retry, func(ctx context.Context) (struct{}, error) {
+		n++
+		err := w.attempt(ctx, f, limit, fetch)
+		if err != nil && !errors.Is(err, ErrRetryable) {
+			err = attemptFailure(n, attempts, err) // Retry returns it as it is, and the fetch's failure names the attempt
+		}
+		return struct{}{}, err
+	})
+	return err
+}
+
 func attemptFailure(n, attempts int, err error) error {
 	return fmt.Errorf("attempt %d of %d: %w", n, attempts, err)
 }
@@ -112,17 +125,4 @@ func longestDelay(backoff time.Duration, attempts int) time.Duration {
 		backoff *= 2
 	}
 	return backoff
-}
-
-func (w *Workspace) attempts(ctx context.Context, f *os.File, limit int64, fetch FetchFunc) error {
-	attempts, n := max(w.opts.MaxAttempts, 1), 0
-	_, err := Retry(ctx, w.opts.Retry, func(ctx context.Context) (struct{}, error) {
-		n++
-		err := w.attempt(ctx, f, limit, fetch)
-		if err != nil && !errors.Is(err, ErrRetryable) {
-			err = attemptFailure(n, attempts, err) // Retry returns it as it is, and the fetch's failure names the attempt
-		}
-		return struct{}{}, err
-	})
-	return err
 }

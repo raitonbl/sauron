@@ -40,7 +40,7 @@ func (l *scenarioEventPublisher) finishedDecorator() scenarioDecorator {
 				return ctx, nil
 			})
 			sc.After(func(ctx context.Context, _ *godog.Scenario, err error) (context.Context, error) {
-				result := classifyOutcome(err, s.undefined, l.timedOut(ctx), l.cancelledAtCleanup(s))
+				result := l.classifyOutcome(err, s.undefined, l.timedOut(ctx), l.cancelledAtCleanup(s))
 				result.Scenario = s.scenario
 				if s.lastStep {
 					l.publishFinished(s, result)
@@ -111,7 +111,7 @@ func (l *scenarioEventPublisher) stepless(s service.Scenario, admission context.
 		Err:     fmt.Errorf("%w: %q", errNoSteps, s.Name),
 	}
 	if admission.Err() != nil {
-		result = classifyOutcome(skipped(context.Cause(admission)), "", false, false)
+		result = l.classifyOutcome(skipped(context.Cause(admission)), "", false, false)
 	}
 	result.Scenario = s
 	l.features.scenarioFinished(service.ScenarioFinishedEvent{Result: result, At: time.Now()})
@@ -124,7 +124,7 @@ func (l *scenarioEventPublisher) timedOut(ctx context.Context) bool {
 // classifyOutcome reads the error godog accumulated for a scenario, its steps' and every
 // hook's; undefined is the text of its first undefined step, timedOut says whether its own
 // timeout ran out, and cancelled whether the run's cancel ended it.
-func classifyOutcome(err error, undefined string, timedOut, cancelled bool) service.ScenarioResult {
+func (l *scenarioEventPublisher) classifyOutcome(err error, undefined string, timedOut, cancelled bool) service.ScenarioResult {
 	switch {
 	case err == nil:
 		return service.ScenarioResult{Outcome: service.OutcomePassed}

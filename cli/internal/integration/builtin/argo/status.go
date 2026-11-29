@@ -17,7 +17,7 @@ const (
 	nodeRetry   = "Retry"
 )
 
-func isStep(t string) bool {
+func (wf *Workflow) isStep(t string) bool {
 	switch t {
 	case nodePod, "Container", nodeSuspend, nodeRetry, "HTTP", "Plugin", "Skipped":
 		return true

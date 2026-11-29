@@ -198,7 +198,7 @@ func (w *Worktree) NewBranch(ctx context.Context, name, base string) (context.Co
 }
 
 func (w *Worktree) NewBranchMatching(ctx context.Context, glob step.Glob, base string) (context.Context, error) {
-	name, err := branchName(glob)
+	name, err := w.branchName(glob)
 	if err != nil {
 		return ctx, fmt.Errorf("%s: %w", w.prefix, err)
 	}

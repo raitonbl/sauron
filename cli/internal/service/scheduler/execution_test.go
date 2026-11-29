@@ -310,7 +310,7 @@ func TestCut(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got := cut(tt.given, tt.n)
+			got := (&execution{}).cut(tt.given, tt.n)
 
 			// Assert
 			assert.Equal(t, tt.want, got)

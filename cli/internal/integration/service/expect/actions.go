@@ -37,7 +37,7 @@ func (x Expectations[ID]) UserTriggersJob(ctx context.Context, job string, varia
 	)
 	err := x.AwaitJobs(ctx, job, func(id ID, jobs []Job) error {
 		run, waiting = id, jobs
-		return allJobs(jobs, reached(service.StatusWaiting))
+		return x.allJobs(jobs, x.reached(service.StatusWaiting))
 	})
 	if err != nil {
 		return ctx, err

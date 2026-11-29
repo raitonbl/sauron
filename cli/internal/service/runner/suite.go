@@ -66,14 +66,14 @@ type suitePlan struct {
 // planSuites splits features into the ungrouped suite and one suite per group; a file
 // is in every suite that holds one of its scenarios, in path order, with only that
 // suite's scenarios.
-func planSuites(features []service.Feature) suitePlan {
+func (s *planRunner) planSuites(features []service.Feature) suitePlan {
 	sorted := slices.SortedFunc(slices.Values(features), func(a, b service.Feature) int {
 		return strings.Compare(a.Source.Path, b.Source.Path)
 	})
 	byGroup := map[string][]service.Feature{}
 	for _, f := range sorted {
-		for _, g := range groupsIn(f) {
-			byGroup[g] = append(byGroup[g], inGroup(f, g))
+		for _, g := range s.groupsIn(f) {
+			byGroup[g] = append(byGroup[g], s.inGroup(f, g))
 		}
 	}
 	ungrouped := byGroup[""]
@@ -91,7 +91,7 @@ func planSuites(features []service.Feature) suitePlan {
 }
 
 // groupsIn lists the distinct groups of f's scenarios, "" standing for the ungrouped.
-func groupsIn(f service.Feature) []string {
+func (s *planRunner) groupsIn(f service.Feature) []string {
 	var groups []string
 	for _, p := range f.Pickles {
 		if g := f.GroupOf(p); !slices.Contains(groups, g) {
@@ -101,7 +101,7 @@ func groupsIn(f service.Feature) []string {
 	return groups
 }
 
-func inGroup(f service.Feature, group string) service.Feature {
+func (s *planRunner) inGroup(f service.Feature, group string) service.Feature {
 	f.Pickles = slices.DeleteFunc(slices.Clone(f.Pickles), func(p *messages.Pickle) bool { return f.GroupOf(p) != group })
 	return f
 }

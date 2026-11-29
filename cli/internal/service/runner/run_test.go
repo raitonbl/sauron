@@ -80,7 +80,7 @@ func TestRunOpensTelemetryFilesOnlyWithAReport(t *testing.T) {
 			}).Return(nil).Once()
 			bus, _ := recordingBus()
 			plan := service.ExecutionPlan{ReportDir: reportDir, Events: bus}
-			r, err := newRun(planSuites(features), plan, nil, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), router, pond.NewPool(4), pond.NewPool(0))
+			r, err := newRun((&planRunner{}).planSuites(features), plan, nil, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), router, pond.NewPool(4), pond.NewPool(0))
 			require.NoError(t, err)
 
 			// Act
@@ -144,7 +144,7 @@ func TestRunJoinsTheTelemetryFilesError(t *testing.T) {
 			}).Return(nil).Once()
 			bus, _ := recordingBus()
 			plan := service.ExecutionPlan{ReportDir: reportDir, Events: bus}
-			r, err := newRun(planSuites(features), plan, nil, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), router, pond.NewPool(4), pond.NewPool(0))
+			r, err := newRun((&planRunner{}).planSuites(features), plan, nil, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), router, pond.NewPool(4), pond.NewPool(0))
 			require.NoError(t, err)
 
 			// Act
@@ -172,7 +172,7 @@ func runEvents(t *testing.T, ctx context.Context, features []service.Feature, pl
 	exec.On("Run", mock.Anything, mock.Anything).Run(run).Return(nil).Maybe()
 	bus, events := recordingBus()
 	plan.Events = bus
-	r, err := newRun(planSuites(features), plan, nil, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), &MockBasedTraceFileRouter{}, pond.NewPool(4), pond.NewPool(0))
+	r, err := newRun((&planRunner{}).planSuites(features), plan, nil, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), &MockBasedTraceFileRouter{}, pond.NewPool(4), pond.NewPool(0))
 	require.NoError(t, err)
 	_ = r.start(ctx)
 	require.NoError(t, r.close())
@@ -362,7 +362,7 @@ func TestNewRunSlots(t *testing.T) {
 			defer root.StopAndWait()
 
 			// Act
-			r, err := newRun(planSuites(features), service.ExecutionPlan{}, nil, &MockBasedSuiteRunner{}, config.BuildInfo{}, cfg, config.NewSecretMask(cfg), &MockBasedTraceFileRouter{}, root, pond.NewPool(0))
+			r, err := newRun((&planRunner{}).planSuites(features), service.ExecutionPlan{}, nil, &MockBasedSuiteRunner{}, config.BuildInfo{}, cfg, config.NewSecretMask(cfg), &MockBasedTraceFileRouter{}, root, pond.NewPool(0))
 
 			// Assert
 			if tt.wantErr != nil {
@@ -394,7 +394,7 @@ func TestRunCloseEndsSlots(t *testing.T) {
 	cfg := config.Configuration{Concurrency: 1}
 	root := pond.NewPool(2)
 	defer root.StopAndWait()
-	r, err := newRun(planSuites([]service.Feature{newFeature(t, "u.feature", minimal)}), service.ExecutionPlan{}, nil, &MockBasedSuiteRunner{}, config.BuildInfo{}, cfg, config.NewSecretMask(cfg), &MockBasedTraceFileRouter{}, root, pond.NewPool(0))
+	r, err := newRun((&planRunner{}).planSuites([]service.Feature{newFeature(t, "u.feature", minimal)}), service.ExecutionPlan{}, nil, &MockBasedSuiteRunner{}, config.BuildInfo{}, cfg, config.NewSecretMask(cfg), &MockBasedTraceFileRouter{}, root, pond.NewPool(0))
 	require.NoError(t, err)
 	require.NoError(t, r.slots.Context().Err())
 
