@@ -34,8 +34,23 @@ func failingConfiguration(level string) config.Configuration {
 	}
 }
 
-// launcherOf runs the executions on root as global and scenarios, with plugins and suites its subpools.
-func launcherOf(root pond.Pool, stderr zapcore.WriteSyncer) service.RunnerFactory {
+// serverPools is the pool tree of the server, which every execution's graph shares.
+type serverPools struct {
+	global, scenarios, plugins, suites pond.Pool
+}
+
+func newServerPools(t *testing.T) serverPools {
+	t.Helper()
+	global := pond.NewPool(0, pond.WithoutPanicRecovery())
+	t.Cleanup(global.StopAndWait)
+	return serverPools{global: global, scenarios: global.NewSubpool(2), plugins: global.NewSubpool(2), suites: global.NewSubpool(0)}
+}
+
+func (p serverPools) all() []pond.Pool {
+	return []pond.Pool{p.global, p.scenarios, p.plugins, p.suites}
+}
+
+func launcherOf(pools serverPools, stderr zapcore.WriteSyncer) service.RunnerFactory {
 	return newRunnerFactory(struct {
 		fx.In
 		Build     config.BuildInfo
@@ -44,7 +59,7 @@ func launcherOf(root pond.Pool, stderr zapcore.WriteSyncer) service.RunnerFactor
 		Plugins   pond.Pool `name:"plugins"`
 		Suites    pond.Pool `name:"suites"`
 		Stderr    zapcore.WriteSyncer
-	}{Build: build, Global: root, Scenarios: root, Plugins: root.NewSubpool(0), Suites: root.NewSubpool(0), Stderr: stderr})
+	}{Build: build, Global: pools.global, Scenarios: pools.scenarios, Plugins: pools.plugins, Suites: pools.suites, Stderr: stderr})
 }
 
 func plan(t *testing.T) service.ExecutionPlan {
@@ -54,9 +69,8 @@ func plan(t *testing.T) service.ExecutionPlan {
 
 func TestRunnerFactoryReturnsTheGraphError(t *testing.T) {
 	// Arrange
-	root := pond.NewPool(2)
-	t.Cleanup(root.StopAndWait)
-	launch := launcherOf(root, zapcore.Lock(zapcore.AddSync(&bytes.Buffer{})))
+	pools := newServerPools(t)
+	launch := launcherOf(pools, zapcore.Lock(zapcore.AddSync(&bytes.Buffer{})))
 
 	// Act
 	result, err := launch(t.Context(), failingConfiguration("error"), plan(t))
@@ -67,7 +81,7 @@ func TestRunnerFactoryReturnsTheGraphError(t *testing.T) {
 	assert.NotContains(t, err.Error(), "s3cr3t")
 }
 
-func TestRunnerFactoryLeavesTheRootPoolRunning(t *testing.T) {
+func TestRunnerFactoryLeavesTheServerPoolsRunning(t *testing.T) {
 	tests := []struct {
 		name    string
 		context func(t *testing.T) context.Context
@@ -80,9 +94,8 @@ func TestRunnerFactoryLeavesTheRootPoolRunning(t *testing.T) {
 		}},
 	}
 	// Arrange
-	root := pond.NewPool(2)
-	t.Cleanup(root.StopAndWait)
-	launch := launcherOf(root, zapcore.Lock(zapcore.AddSync(&bytes.Buffer{})))
+	pools := newServerPools(t)
+	launch := launcherOf(pools, zapcore.Lock(zapcore.AddSync(&bytes.Buffer{})))
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
@@ -90,21 +103,22 @@ func TestRunnerFactoryLeavesTheRootPoolRunning(t *testing.T) {
 
 			// Assert
 			require.Error(t, err)
-			assert.False(t, root.Stopped())
-			ran := false
-			require.NoError(t, root.Submit(func() { ran = true }).Wait())
-			assert.True(t, ran)
+			for _, p := range pools.all() {
+				assert.False(t, p.Stopped())
+				ran := false
+				require.NoError(t, p.Submit(func() { ran = true }).Wait())
+				assert.True(t, ran)
+			}
 		})
 	}
 }
 
 func TestRunnerFactoryLogsWithTheExecutionID(t *testing.T) {
 	// Arrange
-	root := pond.NewPool(2)
-	t.Cleanup(root.StopAndWait)
+	pools := newServerPools(t)
 	var written bytes.Buffer
 	p := plan(t)
-	launch := launcherOf(root, zapcore.Lock(zapcore.AddSync(&written)))
+	launch := launcherOf(pools, zapcore.Lock(zapcore.AddSync(&written)))
 
 	// Act
 	_, err := launch(t.Context(), failingConfiguration("debug"), p)
@@ -121,9 +135,8 @@ func TestRunnerFactoryLogsWithTheExecutionID(t *testing.T) {
 
 func TestRunnerFactoryWrapsTheRunError(t *testing.T) {
 	// Arrange
-	root := pond.NewPool(2)
-	t.Cleanup(root.StopAndWait)
-	launch := launcherOf(root, zapcore.Lock(zapcore.AddSync(&bytes.Buffer{})))
+	pools := newServerPools(t)
+	launch := launcherOf(pools, zapcore.Lock(zapcore.AddSync(&bytes.Buffer{})))
 	cfg := config.Configuration{Repository: config.Repository{Kind: config.KindGitHub, Token: "s3cr3t"}, Log: config.Log{Level: "error"}}
 
 	// Act

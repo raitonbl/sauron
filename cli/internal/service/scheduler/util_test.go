@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alitto/pond/v2"
 	messages "github.com/cucumber/messages/go/v34"
 	"github.com/stretchr/testify/require"
 
@@ -157,7 +158,8 @@ func cancelledContext(t *testing.T) context.Context {
 	return ctx
 }
 
-// newTestScheduler's scheduler is stopped, without waiting for its executions, when the test ends.
+// newTestScheduler's scheduler is stopped, without waiting for its executions, when the test ends; its
+// pool is built where it is called, so inside a bubble for a bubble test, and never stopped.
 func newTestScheduler(t *testing.T, factory service.RunnerFactory) (*scheduler, *recorder) {
 	t.Helper()
 	rec := &recorder{}
@@ -166,12 +168,28 @@ func newTestScheduler(t *testing.T, factory service.RunnerFactory) (*scheduler, 
 
 func newTestSchedulerEncoding(t *testing.T, factory service.RunnerFactory, encode service.EventEncoder) *scheduler {
 	t.Helper()
-	s, ok := newScheduler(params{Cfg: config.Configuration{}, Factory: factory, Encode: encode}).(*scheduler)
+	s, ok := newScheduler(params{
+		Cfg:     config.Configuration{},
+		Factory: factory,
+		Encode:  encode,
+		Global:  pond.NewPool(0, pond.WithoutPanicRecovery()),
+	}).(*scheduler)
 	if !ok {
 		t.Fatal("newScheduler did not return a *scheduler")
 	}
 	t.Cleanup(func() { _ = s.Stop(cancelledContext(t)) })
 	return s
+}
+
+// refusingAfter hands the first n tasks to submit, then refuses every later one as a stopped pool does.
+func refusingAfter(n int, submit func(func()) error) func(func()) error {
+	var accepted atomic.Int32
+	return func(task func()) error {
+		if accepted.Add(1) > int32(n) {
+			return pond.ErrPoolStopped
+		}
+		return submit(task)
+	}
 }
 
 // blocking runs until its context ends.

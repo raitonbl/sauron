@@ -28,7 +28,7 @@ import (
 var errBoom = errors.New("boom")
 
 // baseGraph is what the application gives every use case: cfg and its mask, a silent logger, a no-op
-// tracer provider and its tracer, no relay, an HTTP client, a pool and a root pool. extra adds what one use case needs on top.
+// tracer provider and its tracer, no relay, an HTTP client and the pool tree. extra adds what one use case needs on top.
 func baseGraph(cfg config.Configuration, extra ...fx.Option) fx.Option {
 	return fx.Options(
 		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
@@ -40,18 +40,29 @@ func baseGraph(cfg config.Configuration, extra ...fx.Option) fx.Option {
 	)
 }
 
-// pools provides the graph's scenarios, plugins and suites pools, each of two workers.
+// pools provides the graph's pool tree, as the application builds it: an unbounded global, the only one with a
+// stop hook, and its scenarios, plugins and suites subpools, the first two of two workers.
 func pools() fx.Option {
-	newPool := func(lc fx.Lifecycle) pond.Pool {
-		p := pond.NewPool(2)
+	newStoppedGlobal := func(lc fx.Lifecycle) pond.Pool {
+		p := newGlobal()
 		lc.Append(fx.StopHook(p.StopAndWait))
 		return p
 	}
+	newSubpool := func(size int) func(pond.Pool) pond.Pool {
+		return func(global pond.Pool) pond.Pool { return global.NewSubpool(size) }
+	}
 	return fx.Provide(
-		fx.Annotate(newPool, fx.ResultTags(`name:"scenarios"`)),
-		fx.Annotate(newPool, fx.ResultTags(`name:"plugins"`)),
-		fx.Annotate(newPool, fx.ResultTags(`name:"suites"`)),
+		fx.Annotate(newStoppedGlobal, fx.ResultTags(`name:"global"`)),
+		fx.Annotate(newSubpool(2), fx.ParamTags(`name:"global"`), fx.ResultTags(`name:"scenarios"`)),
+		fx.Annotate(newSubpool(2), fx.ParamTags(`name:"global"`), fx.ResultTags(`name:"plugins"`)),
+		fx.Annotate(newSubpool(0), fx.ParamTags(`name:"global"`), fx.ResultTags(`name:"suites"`)),
 	)
+}
+
+// newGlobal is the global pool as the graph builds it: unbounded, with no panic recovery. A bubble
+// test builds it in the bubble and never stops it.
+func newGlobal() pond.Pool {
+	return pond.NewPool(0, pond.WithoutPanicRecovery())
 }
 
 // writeFiles writes files, by slash-separated path, under a new temporary directory and

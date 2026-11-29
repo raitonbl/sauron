@@ -9,8 +9,10 @@ import (
 
 // newGlobalPool is the process's one pool, unbounded: every other pool is a subpool of it, and its stop waits for
 // every task of the tree. It is built before its subpools, so it stops after everything that submits to them.
+// It never queues, so a task may wait on another, and it leaves a panic to crash the process as a plain
+// goroutine's would: a recovered panic in a waiter would hang whoever waits for it. Its subpools inherit that.
 func newGlobalPool(lc fx.Lifecycle) pond.Pool {
-	p := pond.NewPool(0)
+	p := pond.NewPool(0, pond.WithoutPanicRecovery())
 	lc.Append(fx.StopHook(p.StopAndWait))
 	return p
 }

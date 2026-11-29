@@ -4,13 +4,16 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/alitto/pond/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -27,53 +30,126 @@ type factoryCall struct {
 }
 
 func TestSchedulerSchedule(t *testing.T) {
-	// Arrange
-	var calls atomic.Int32
-	received := make(chan factoryCall, 1)
-	block := blocking(&calls)
-	s, _ := newTestScheduler(t, func(ctx context.Context, cfg config.Configuration, plan service.ExecutionPlan) (*service.ExecutionResult, error) {
-		received <- factoryCall{ctx: ctx, cfg: cfg, plan: plan}
-		return block(ctx, cfg, plan)
+	t.Run("a run outlives the request", func(t *testing.T) {
+		// Arrange
+		var calls atomic.Int32
+		received := make(chan factoryCall, 1)
+		block := blocking(&calls)
+		s, _ := newTestScheduler(t, func(ctx context.Context, cfg config.Configuration, plan service.ExecutionPlan) (*service.ExecutionResult, error) {
+			received <- factoryCall{ctx: ctx, cfg: cfg, plan: plan}
+			return block(ctx, cfg, plan)
+		})
+		given := spec(t, "Release check")
+		given.Parameters = map[string]string{"version": "1"}
+		given.MaximumConcurrency = 3
+		requestCtx, endRequest := context.WithCancel(t.Context())
+
+		// Act
+		got, err := s.Schedule(requestCtx, given)
+		endRequest()
+
+		// Assert
+		require.NoError(t, err)
+		assert.Len(t, got.ID, 26)
+		assert.Equal(t, service.StateStarting, got.State)
+		assert.False(t, got.CreationDate.IsZero())
+		assert.Equal(t, time.UTC, got.CreationDate.Location())
+		assert.Equal(t, given.Name, got.Name)
+		assert.Equal(t, given.Path, got.Path)
+		assert.Equal(t, given.ReportDirectory, got.ReportDirectory)
+		assert.Equal(t, map[string]string{"version": "1"}, got.Parameters)
+		assert.Equal(t, 3, got.MaximumConcurrency)
+		assert.NotEmpty(t, got.EventID)
+		assert.Equal(t, s.level2.LastID(), got.EventID)
+
+		got.Parameters["version"] = "2"
+		kept, err := s.Get(got.ID)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"version": "1"}, kept.Parameters)
+
+		call := <-received
+		assert.Equal(t, map[string]string{"version": "1"}, call.cfg.Parameters)
+		assert.Equal(t, 3, call.cfg.Concurrency)
+		assert.Equal(t, got.ID, call.plan.ID)
+		assert.Equal(t, given.Name, call.plan.Name)
+		assert.Equal(t, given.Path, call.plan.Path)
+		assert.Equal(t, given.ReportDirectory, call.plan.ReportDir)
+		assert.NotNil(t, call.plan.Events)
+		assert.NotNil(t, call.plan.Drain)
+		require.Error(t, requestCtx.Err())
+		assert.NoError(t, call.ctx.Err())
 	})
-	given := spec(t, "Release check")
-	given.Parameters = map[string]string{"version": "1"}
-	given.MaximumConcurrency = 3
-	requestCtx, endRequest := context.WithCancel(t.Context())
 
-	// Act
-	got, err := s.Schedule(requestCtx, given)
-	endRequest()
+	t.Run("a refused submit ends the execution errored", func(t *testing.T) {
+		// Arrange
+		var calls atomic.Int32
+		s, rec := newTestScheduler(t, blocking(&calls))
+		s.submit = func(func()) error { return pond.ErrPoolStopped }
 
-	// Assert
-	require.NoError(t, err)
-	assert.Len(t, got.ID, 26)
-	assert.Equal(t, service.StateStarting, got.State)
-	assert.False(t, got.CreationDate.IsZero())
-	assert.Equal(t, time.UTC, got.CreationDate.Location())
-	assert.Equal(t, given.Name, got.Name)
-	assert.Equal(t, given.Path, got.Path)
-	assert.Equal(t, given.ReportDirectory, got.ReportDirectory)
-	assert.Equal(t, map[string]string{"version": "1"}, got.Parameters)
-	assert.Equal(t, 3, got.MaximumConcurrency)
-	assert.NotEmpty(t, got.EventID)
-	assert.Equal(t, s.level2.LastID(), got.EventID)
+		// Act
+		got, err := s.Schedule(t.Context(), spec(t, "Release check"))
 
-	got.Parameters["version"] = "2"
-	kept, err := s.Get(got.ID)
-	require.NoError(t, err)
-	assert.Equal(t, map[string]string{"version": "1"}, kept.Parameters)
+		// Assert
+		require.NoError(t, err)
+		assert.Equal(t, service.StateStarting, got.State)
+		result, waitErr := s.Wait(t.Context(), got.ID)
+		assert.Nil(t, result)
+		require.ErrorIs(t, waitErr, pond.ErrPoolStopped)
+		require.EqualError(t, waitErr, "scheduler: start: pool stopped")
+		snapshot, getErr := s.Get(got.ID)
+		require.NoError(t, getErr)
+		assert.Equal(t, service.StateErrored, snapshot.State)
+		assert.Equal(t, "scheduler: start: pool stopped", snapshot.Error)
+		assert.Equal(t, []service.State{service.StateStarting, service.StateErrored}, rec.states(got.ID))
+		assert.Zero(t, calls.Load())
+	})
 
-	call := <-received
-	assert.Equal(t, map[string]string{"version": "1"}, call.cfg.Parameters)
-	assert.Equal(t, 3, call.cfg.Concurrency)
-	assert.Equal(t, got.ID, call.plan.ID)
-	assert.Equal(t, given.Name, call.plan.Name)
-	assert.Equal(t, given.Path, call.plan.Path)
-	assert.Equal(t, given.ReportDirectory, call.plan.ReportDir)
-	assert.NotNil(t, call.plan.Events)
-	assert.NotNil(t, call.plan.Drain)
-	require.Error(t, requestCtx.Err())
-	assert.NoError(t, call.ctx.Err())
+	t.Run("a refused subscriber ends the execution errored", func(t *testing.T) {
+		// Arrange
+		var calls atomic.Int32
+		s, rec := newTestScheduler(t, blocking(&calls))
+		s.submit = refusingAfter(1, s.submit)
+
+		// Act
+		got, err := s.Schedule(t.Context(), spec(t, "Release check"))
+
+		// Assert
+		require.NoError(t, err)
+		result, waitErr := s.Wait(t.Context(), got.ID)
+		assert.Nil(t, result)
+		require.ErrorIs(t, waitErr, pond.ErrPoolStopped)
+		require.EqualError(t, waitErr, "scheduler: start: pool stopped")
+		assert.Equal(t, service.StateErrored, stateOf(t, s, got.ID))
+		assert.Equal(t, []service.State{service.StateStarting, service.StateErrored}, rec.states(got.ID))
+		assert.Zero(t, calls.Load())
+	})
+}
+
+// TestSchedulerRunsEveryExecutionAtOnce: on a pool of one worker per CPU the last two runs would still be
+// queued; the scheduler has no bound.
+func TestSchedulerRunsEveryExecutionAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		var calls atomic.Int32
+		s, _ := newTestScheduler(t, blocking(&calls))
+		n := runtime.GOMAXPROCS(0) + 2
+		ids := make([]string, 0, n)
+		for i := range n {
+			ids = append(ids, schedule(t, s, "run "+strconv.Itoa(i)).ID)
+		}
+
+		// Act
+		synctest.Wait()
+		started := int(calls.Load())
+		err := s.Stop(t.Context())
+
+		// Assert
+		assert.Equal(t, n, started)
+		require.NoError(t, err)
+		for _, id := range ids {
+			assert.Equal(t, service.StateCancelled, stateOf(t, s, id))
+		}
+	})
 }
 
 const (

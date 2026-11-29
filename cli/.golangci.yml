@@ -167,8 +167,6 @@ linters:
               desc: the scheduler runs an execution through the RunnerFactory it is given
             - pkg: github.com/cucumber/godog
               desc: the scheduler never sees godog
-            - pkg: github.com/alitto/pond
-              desc: an execution's goroutine is the scheduler's own, never a pool task
         # The report writes files from the run's events alone: it never sees godog, the pool
         # or tracing, and its tests build the events by hand.
         runnerreport:

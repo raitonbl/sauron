@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/alitto/pond/v2"
+
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
@@ -29,7 +31,8 @@ type SubscribeEventsRequest struct {
 type SubscribeEventsResult = EventSubscription
 
 // newSubscribeEventsUseCase refuses an unknown executionId as a bad request: the id is a query value, not the path.
-func newSubscribeEventsUseCase(executions service.ExecutionService) UseCase[SubscribeEventsRequest, *SubscribeEventsResult] {
+// Each stream's stage is a task of global.
+func newSubscribeEventsUseCase(executions service.ExecutionService, global pond.Pool) UseCase[SubscribeEventsRequest, *SubscribeEventsResult] {
 	return useCaseFunc[SubscribeEventsRequest, *SubscribeEventsResult](
 		func(ctx context.Context, req SubscribeEventsRequest) (*SubscribeEventsResult, error) {
 			if req.ExecutionID != "" {
@@ -38,7 +41,11 @@ func newSubscribeEventsUseCase(executions service.ExecutionService) UseCase[Subs
 						[]FieldError{{Field: "executionId", Code: CodeNotFound, Reason: "no such execution"}}, nil)
 				}
 			}
-			return streamOf(ctx, executions.Subscribe(req.LastEventID, acceptFor(req.ExecutionID))), nil
+			sub, err := streamOf(ctx, global.Go, executions.Subscribe(req.LastEventID, acceptFor(req.ExecutionID)))
+			if err != nil {
+				return nil, schedulerError("", err)
+			}
+			return sub, nil
 		})
 }
 
@@ -73,11 +80,15 @@ func streamEventOf(env event.Envelope[service.APIEvent]) (StreamEvent, bool) {
 	return StreamEvent{ID: env.ID, Type: eventType, Data: data}, true
 }
 
-// streamOf runs the stage on sub until it closes, Close is called or ctx ends.
-func streamOf(ctx context.Context, sub *event.Subscription[service.APIEvent]) *EventSubscription {
+// streamOf runs the stage on sub until it closes, Close is called or ctx ends. A refused stage is
+// refused only while the graph stops: sub is closed and the server is shutting down.
+func streamOf(ctx context.Context, submit func(task func()) error, sub *event.Subscription[service.APIEvent]) (*EventSubscription, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	return &EventSubscription{
-		Events: event.Pipe(ctx, sub.C(), streamEventOf),
-		Close:  func() { sub.Close(); cancel() },
+	closeAll := func() { sub.Close(); cancel() }
+	events, err := event.Pipe(ctx, submit, sub.C(), streamEventOf)
+	if err != nil {
+		closeAll()
+		return nil, service.ErrShuttingDown
 	}
+	return &EventSubscription{Events: events, Close: closeAll}, nil
 }

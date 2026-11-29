@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"net"
@@ -416,9 +417,13 @@ func TestServerConfig(t *testing.T) {
 func TestServeWith(t *testing.T) {
 	const url = "http://127.0.0.1:4242/?token=tok"
 	live := mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() == nil })
+	ended := mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() != nil })
 	neverStopped := func(*servicemock.MockBasedExecutionService) {}
 	stopsWith := func(err error) func(*servicemock.MockBasedExecutionService) {
 		return func(m *servicemock.MockBasedExecutionService) { m.On("Stop", live).Return(err).Once() }
+	}
+	stopsEnded := func(m *servicemock.MockBasedExecutionService) {
+		m.On("Stop", ended).Return(errors.New("wait for execution X: context canceled")).Once()
 	}
 	waitsForCtx := func(m *servicemock.MockBasedExecutionService) {
 		m.On("Stop", live).Run(func(args mock.Arguments) { <-args.Get(0).(context.Context).Done() }).Return(context.Canceled).Once()
@@ -460,17 +465,17 @@ func TestServeWith(t *testing.T) {
 			signal:  func(stop chan struct{}, _ context.CancelFunc) { close(stop) },
 		},
 		{
-			name:    "a ctx cancelled with no drain does not stop the executions",
+			name:    "a ctx that ends with no stop stops the executions with the ended ctx",
 			newStop: newStop,
-			setup:   neverStopped,
+			setup:   stopsEnded,
 			signal:  func(_ chan struct{}, cancel context.CancelFunc) { cancel() },
 			wantErr: context.Canceled,
 			wantMsg: "serve: context canceled",
 		},
 		{
-			name:    "no drain given never stops the executions",
+			name:    "no drain given stops the executions once the ctx ends",
 			newStop: noStop,
-			setup:   neverStopped,
+			setup:   stopsEnded,
 			signal:  func(_ chan struct{}, cancel context.CancelFunc) { cancel() },
 			wantErr: context.Canceled,
 			wantMsg: "serve: context canceled",

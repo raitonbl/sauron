@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/alitto/pond/v2"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -474,8 +475,11 @@ func expectRun(run *usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.Ru
 // feed hands events to the request's observers as the scheduler does: a bus, closed and waited for.
 func feed(observers []service.Observer, events func(publish func(service.Event))) {
 	bus := event.New[service.Event]()
+	global := pond.NewPool(0, pond.WithoutPanicRecovery())
 	for _, o := range observers {
-		bus.Attach(o)
+		if _, err := bus.Attach(global.Go, o); err != nil {
+			panic(err)
+		}
 	}
 	events(func(e service.Event) { bus.Publish(e) })
 	bus.Close()

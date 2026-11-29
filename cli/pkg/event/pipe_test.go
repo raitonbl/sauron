@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func evenToString(n int) (string, bool) { return strconv.Itoa(n), n%2 == 0 }
@@ -32,8 +33,10 @@ func TestPipe(t *testing.T) {
 				close(in)
 
 				// Act
+				out, err := Pipe(t.Context(), spawn, in, evenToString)
+				require.NoError(t, err)
 				var got []string
-				for s := range Pipe(t.Context(), in, evenToString) {
+				for s := range out {
 					got = append(got, s)
 				}
 
@@ -50,7 +53,8 @@ func TestPipeEndsWithItsContext(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		in := make(chan int, 1)
 		in <- 2
-		out := Pipe(ctx, in, evenToString)
+		out, err := Pipe(ctx, spawn, in, evenToString)
+		require.NoError(t, err)
 		synctest.Wait()
 
 		// Act
@@ -71,7 +75,8 @@ func TestPipeEndsWhenTheReaderStops(t *testing.T) {
 		in <- 0
 		in <- 2
 		in <- 4
-		out := Pipe(ctx, in, evenToString)
+		out, err := Pipe(ctx, spawn, in, evenToString)
+		require.NoError(t, err)
 
 		// Act
 		first := <-out
@@ -83,4 +88,18 @@ func TestPipeEndsWhenTheReaderStops(t *testing.T) {
 		_, open := <-out
 		assert.False(t, open)
 	})
+}
+
+func TestPipeRefused(t *testing.T) {
+	// Arrange
+	in := make(chan int, 1)
+	in <- 2
+
+	// Act
+	out, err := Pipe(t.Context(), refuse, in, evenToString)
+
+	// Assert: nothing started, so in still holds its value
+	assert.Nil(t, out)
+	require.ErrorIs(t, err, errRefused)
+	assert.Equal(t, 2, <-in)
 }

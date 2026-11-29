@@ -28,6 +28,8 @@ type planRunner struct {
 	// scenarios is the pool every execution's scenarios draw their slots from; suites runs their suites.
 	scenarios pond.Pool
 	suites    pond.Pool
+	// submit runs a run's long-lived tasks on the global pool.
+	submit func(task func()) error
 }
 
 func newPlanRunner(in struct {
@@ -44,10 +46,11 @@ func newPlanRunner(in struct {
 	Router      *telemetry.TraceFileRouter
 	Scenarios   pond.Pool `name:"scenarios"`
 	Suites      pond.Pool `name:"suites"`
+	Global      pond.Pool `name:"global"`
 }) service.Runner {
 	return &planRunner{
 		parser: in.Parser, discovery: in.Discovery, runner: newGodogSuiteRunner(in.Logger, in.Tracer, in.Initializer),
-		plugins: in.Plugins, build: in.Build, cfg: in.Cfg, mask: in.Mask, traceFiles: in.Router, scenarios: in.Scenarios, suites: in.Suites,
+		plugins: in.Plugins, build: in.Build, cfg: in.Cfg, mask: in.Mask, traceFiles: in.Router, scenarios: in.Scenarios, suites: in.Suites, submit: in.Global.Go,
 	}
 }
 
@@ -57,7 +60,7 @@ func (s *planRunner) Run(ctx context.Context, plan service.ExecutionPlan) (_ *se
 		return nil, err
 	}
 	// The plugins are read on each run: they are listed only once they have started.
-	r, err := newRun(suites, plan, s.plugins.List(), s.runner, s.build, s.cfg, s.mask, s.traceFiles, s.scenarios, s.suites)
+	r, err := newRun(suites, plan, s.plugins.List(), s.runner, s.build, s.cfg, s.mask, s.traceFiles, s.scenarios, s.suites, s.submit)
 	if err != nil {
 		return nil, err
 	}

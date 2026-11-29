@@ -56,9 +56,10 @@ func noPlugins() *servicemock.MockBasedPluginService {
 
 func newRunnerOf(parser service.FeatureParser, discovery service.DiscoveryService, runner suiteRunner, plugins service.PluginService, n int) service.Runner {
 	cfg := config.Configuration{Concurrency: n, Execution: config.Execution{ScenarioTimeout: 30 * time.Minute}}
+	global := newGlobal()
 	return &planRunner{
 		parser: parser, discovery: discovery, runner: runner, plugins: plugins, cfg: cfg, mask: config.NewSecretMask(cfg), traceFiles: acceptingFiles(),
-		scenarios: pond.NewPool(testRoot), suites: pond.NewPool(0),
+		scenarios: global.NewSubpool(testRoot), suites: global.NewSubpool(0), submit: global.Go,
 	}
 }
 
@@ -391,6 +392,41 @@ func TestPlanRunnerRunsSuitesAtOnce(t *testing.T) {
 	}
 }
 
+// TestPlanRunnerOnAScenariosPoolOfOne runs, in a bubble, two groups and an ungrouped scenario with a report
+// over a scenarios pool of one worker: the suites, the admission watcher and the bus's subscribers never take
+// that worker, so every scenario runs and nothing is left blocked.
+func TestPlanRunnerOnAScenariosPoolOfOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		two := "Feature: x\n  Scenario: one\n    Given a\n  Scenario: two\n    Given a\n"
+		dir := writeFiles(t, map[string]string{
+			"smoke/g.feature": "@sauron_group_g\n" + two, "smoke/h.feature": "@sauron_group_h\n" + two, "smoke/u.feature": minimal,
+		})
+		initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+			sc.Step(`^a$`, func() error { return nil })
+		}
+		cfg := config.Configuration{Concurrency: 1, Execution: config.Execution{ScenarioTimeout: 30 * time.Minute}}
+		discovery, parser := realDiscovery()
+		global := newGlobal()
+		svc := &planRunner{
+			parser: parser, discovery: discovery, runner: newGodogSuiteRunner(zap.NewNop(), noopTracer, initializer),
+			plugins: noPlugins(), cfg: cfg, mask: config.NewSecretMask(cfg), traceFiles: acceptingFiles(),
+			scenarios: global.NewSubpool(1), suites: global.NewSubpool(0), submit: global.Go,
+		}
+
+		// Act
+		got, err := svc.Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "smoke"), ReportDir: filepath.Join(dir, "out")})
+		synctest.Wait()
+
+		// Assert
+		require.NoError(t, err)
+		require.Len(t, got.Results, 5)
+		for _, result := range got.Results {
+			assert.Equal(t, service.OutcomePassed, result.Outcome, result.Scenario.Name)
+		}
+	})
+}
+
 // TestPlanRunnerRunsGodogInParallel runs the ungrouped suite and a group at once, on
 // the real executor: run with -race, it guards that godog shares no state between them.
 // Each scenario's folder is in its own feature file's folder, in the run's folder.
@@ -460,6 +496,7 @@ type planRunnerIn = struct {
 	Router      *telemetry.TraceFileRouter
 	Scenarios   pond.Pool `name:"scenarios"`
 	Suites      pond.Pool `name:"suites"`
+	Global      pond.Pool `name:"global"`
 }
 
 // TestPlanRunnerRunTraces builds the service as the graph does: a scenario's trace is
@@ -475,11 +512,12 @@ func TestPlanRunnerRunTraces(t *testing.T) {
 	cfg := config.Configuration{Concurrency: 1, Execution: config.Execution{ScenarioTimeout: 30 * time.Minute}}
 	bus, events := recordingBus()
 	discovery, parser := realDiscovery()
+	global := newGlobal()
 
 	// Act
 	_, err := newPlanRunner(planRunnerIn{
 		Parser: parser, Discovery: discovery, Plugins: noPlugins(), Logger: zap.NewNop(), Tracer: tracer, Initializer: initializer,
-		Cfg: cfg, Mask: config.NewSecretMask(cfg), Scenarios: pond.NewPool(1), Suites: pond.NewPool(0),
+		Cfg: cfg, Mask: config.NewSecretMask(cfg), Scenarios: global.NewSubpool(1), Suites: global.NewSubpool(0), Global: global,
 	}).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(collections, "smoke"), Events: bus})
 
 	// Assert

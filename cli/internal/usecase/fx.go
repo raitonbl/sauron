@@ -28,7 +28,7 @@ func NewRunnerFxOptions() fx.Option {
 func NewRunFxOptions() fx.Option {
 	return fx.Options(
 		NewRunnerFxOptions(),
-		fx.Provide(newRunUseCase),
+		fx.Provide(fx.Annotate(newRunUseCase, fx.ParamTags(``, ``, `name:"global"`))),
 	)
 }
 
@@ -69,7 +69,7 @@ func NewServerFxOptions() fx.Option {
 			newListFeaturesUseCase,
 			newListScenariosUseCase,
 			newGetScenarioUseCase,
-			newSubscribeEventsUseCase,
+			fx.Annotate(newSubscribeEventsUseCase, fx.ParamTags(``, `name:"global"`)),
 			newReadScenarioLogUseCase,
 			newReadScenarioTraceUseCase,
 			newGetInfoUseCase,

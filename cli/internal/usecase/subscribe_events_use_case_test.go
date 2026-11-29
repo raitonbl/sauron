@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/alitto/pond/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -134,7 +135,7 @@ func TestSubscribeEventsUseCase(t *testing.T) {
 				t.Cleanup(bus.Close)
 				executions := &servicemock.MockBasedExecutionService{}
 				tt.setup(executions, bus)
-				uc := newSubscribeEventsUseCase(executions)
+				uc := newSubscribeEventsUseCase(executions, newGlobal())
 
 				// Act
 				got, err := uc.Execute(t.Context(), tt.req)
@@ -171,7 +172,7 @@ func TestSubscribeEventsUseCaseClose(t *testing.T) {
 	t.Cleanup(bus.Close)
 	executions := &servicemock.MockBasedExecutionService{}
 	expectSubscribe(executions, bus, "")
-	got, err := newSubscribeEventsUseCase(executions).Execute(t.Context(), SubscribeEventsRequest{})
+	got, err := newSubscribeEventsUseCase(executions, newGlobal()).Execute(t.Context(), SubscribeEventsRequest{})
 	require.NoError(t, err)
 
 	// Act
@@ -189,7 +190,7 @@ func TestSubscribeEventsResetCarriesTheLastID(t *testing.T) {
 	t.Cleanup(bus.Close)
 	executions := &servicemock.MockBasedExecutionService{}
 	expectSubscribe(executions, bus, mock.Anything)
-	uc := newSubscribeEventsUseCase(executions)
+	uc := newSubscribeEventsUseCase(executions, newGlobal())
 	want := bus.Publish(apiEventOf("X", service.AudienceAll, eventTypeExecutionCreate, struct{}{}))
 
 	// Act
@@ -225,7 +226,7 @@ func TestSubscribeEventsFilterBeforeQueue(t *testing.T) {
 	executions := &servicemock.MockBasedExecutionService{}
 	executions.On("Get", "X").Return(service.ExecutionSnapshot{ID: "X"}, nil)
 	expectSubscribe(executions, bus, mock.Anything)
-	uc := newSubscribeEventsUseCase(executions)
+	uc := newSubscribeEventsUseCase(executions, newGlobal())
 	got, err := uc.Execute(t.Context(), SubscribeEventsRequest{ExecutionID: "X"})
 	require.NoError(t, err)
 	t.Cleanup(got.Close)
@@ -386,7 +387,8 @@ func TestSubscribeStageEnds(t *testing.T) {
 				bus := newTestBus()
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
-				sub := streamOf(ctx, bus.Subscribe("", event.WithFilter(acceptFor(""))))
+				sub, err := streamOf(ctx, newGlobal().Go, bus.Subscribe("", event.WithFilter(acceptFor(""))))
+				require.NoError(t, err)
 				bus.Publish(apiEventOf("A", service.AudienceAll, eventTypeExecutionDelete, struct{}{}))
 				synctest.Wait()
 
@@ -414,12 +416,33 @@ func TestSubscribeResumes(t *testing.T) {
 	}
 
 	// Act
-	sub := streamOf(t.Context(), bus.Subscribe(ids[0], event.WithFilter(acceptFor(""))))
+	sub, err := streamOf(t.Context(), newGlobal().Go, bus.Subscribe(ids[0], event.WithFilter(acceptFor(""))))
+	require.NoError(t, err)
 	t.Cleanup(sub.Close)
 	got := []string{nextEvent(t, sub.Events).ID, nextEvent(t, sub.Events).ID}
 
 	// Assert
 	assert.Equal(t, ids[1:], got)
+}
+
+func TestSubscribeRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		bus := newTestBus()
+		subscription := bus.Subscribe("", event.WithFilter(acceptFor("")))
+		refuse := func(func()) error { return pond.ErrPoolStopped }
+
+		// Act
+		got, err := streamOf(t.Context(), refuse, subscription)
+
+		// Assert: the subscription is closed, so a later publish reaches no one and nothing is left blocked
+		assert.Nil(t, got)
+		require.ErrorIs(t, err, service.ErrShuttingDown)
+		assert.NotEmpty(t, bus.Publish(apiEventOf("A", service.AudienceAll, eventTypeExecutionDelete, struct{}{})))
+		_, open := <-subscription.C()
+		assert.False(t, open)
+		bus.Close()
+	})
 }
 
 // streamedEnvelopes decodes each event's envelope, and builds the bytes each event of want should have: its id, the

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/alitto/pond/v2"
@@ -113,6 +114,39 @@ func recordEvents() (publish func(service.Event), events func() []service.Event)
 	}
 }
 
+// newGlobal is the global pool as the graph builds it: unbounded, with no panic recovery. It is
+// built inside a bubble for a bubble test and never stopped.
+func newGlobal() pond.Pool {
+	return pond.NewPool(0, pond.WithoutPanicRecovery())
+}
+
+// refusingAfter hands the first n tasks to submit, then refuses every later one as a stopped pool does.
+func refusingAfter(n int, submit func(func()) error) func(func()) error {
+	var accepted atomic.Int32
+	return func(task func()) error {
+		if accepted.Add(1) > int32(n) {
+			return pond.ErrPoolStopped
+		}
+		return submit(task)
+	}
+}
+
+// tracking hands every task to submit and counts the tasks it accepted that have not returned.
+func tracking(submit func(func()) error) (func(func()) error, func() int32) {
+	var running atomic.Int32
+	return func(task func()) error {
+		running.Add(1)
+		err := submit(func() {
+			defer running.Add(-1)
+			task()
+		})
+		if err != nil {
+			running.Add(-1)
+		}
+		return err
+	}, running.Load
+}
+
 // recordingBus is a bus with a subscriber that keeps every event, and a function giving the
 // events kept so far: every one of them once the bus has been closed and waited for.
 func recordingBus() (*event.Bus[service.Event], func() []service.Event) {
@@ -124,11 +158,14 @@ func recordingBus() (*event.Bus[service.Event], func() []service.Event) {
 
 // attachTo attaches to bus a subscriber that gives each event to consume.
 func attachTo(bus *event.Bus[service.Event], consume func(service.Event)) {
-	bus.Attach(func(events <-chan event.Envelope[service.Event]) {
+	_, err := bus.Attach(newGlobal().Go, func(events <-chan event.Envelope[service.Event]) {
 		for env := range events {
 			consume(env.Event)
 		}
 	})
+	if err != nil {
+		panic(err)
+	}
 }
 
 // envelopesOf is a closed stream of events.

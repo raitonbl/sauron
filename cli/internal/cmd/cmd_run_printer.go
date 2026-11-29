@@ -34,7 +34,7 @@ func newRunPrinter(w io.Writer, refresh time.Duration, mask *config.SecretMask) 
 	return &runPrinter{w: w, refresh: refresh, mask: mask}
 }
 
-// Consume prints every event until events closes. Run it on a goroutine of its own (Bus.Attach).
+// Consume prints every event until events closes. Run it as a task of its own (Bus.Attach).
 func (p *runPrinter) Consume(events <-chan event.Envelope[service.Event]) {
 	for env := range events {
 		p.notify(env.Event)

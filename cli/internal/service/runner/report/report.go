@@ -57,7 +57,7 @@ func NewWriter(path string, planned []service.PlannedScenario, plugins []service
 	}, nil
 }
 
-// Consume applies every event until events closes. Run it on a goroutine of its own (Bus.Attach).
+// Consume applies every event until events closes. Run it as a task of its own (Bus.Attach).
 func (w *Writer) Consume(events <-chan event.Envelope[service.Event]) {
 	for env := range events {
 		w.apply(env.Event)

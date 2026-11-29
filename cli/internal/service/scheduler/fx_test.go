@@ -3,6 +3,7 @@ package scheduler
 import (
 	"testing"
 
+	"github.com/alitto/pond/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
@@ -18,6 +19,8 @@ func TestNewFxOptions(t *testing.T) {
 	app := fxtest.New(t,
 		fx.Supply(config.Configuration{}),
 		fx.Provide(func() service.RunnerFactory { return refusing(nil) }),
+		fx.Provide(fx.Annotate(func() pond.Pool { return pond.NewPool(0, pond.WithoutPanicRecovery()) },
+			fx.ResultTags(`name:"global"`))),
 		NewFxOptions(),
 		fx.Populate(&got),
 	)

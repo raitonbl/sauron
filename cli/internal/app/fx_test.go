@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/alitto/pond/v2"
 	"github.com/stretchr/testify/assert"
@@ -85,6 +87,43 @@ func TestInvoke(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+		})
+	}
+}
+
+func TestInvokeBoundsTheStop(t *testing.T) {
+	tests := []struct {
+		name string
+		call func(cancel context.CancelFunc)
+	}{
+		{name: "a stop hook that never returns ends with the deadline", call: func(context.CancelFunc) {}},
+		{name: "the deadline runs from the stop, not from the command's cancelled ctx", call: func(cancel context.CancelFunc) { cancel() }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				release := make(chan struct{})
+				defer close(release)
+				graph := fx.Options(fx.NopLogger, noopTracer, fx.Provide(func(lc fx.Lifecycle) *greeter {
+					lc.Append(fx.StopHook(func() { <-release }))
+					return &greeter{}
+				}))
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				start := time.Now()
+
+				// Act
+				err := invoke(ctx, graph, func(context.Context, *greeter) error {
+					tt.call(cancel)
+					return nil
+				})
+
+				// Assert
+				assert.Equal(t, stopTimeout, time.Since(start))
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+				assert.ErrorContains(t, err, "stop: ")
+			})
 		})
 	}
 }

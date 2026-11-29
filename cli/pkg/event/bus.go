@@ -192,15 +192,20 @@ func (b *Bus[E]) Subscribe(from string, opts ...SubscribeOption[E]) *Subscriptio
 	return sub
 }
 
-// Attach consumes the live events on a blocking subscription in a goroutine of its own and closes
-// the subscription when consume returns. Attach before Close: Wait does not count a consumer
+// Attach consumes the live events on a blocking subscription in a task of the submitter and closes
+// the subscription when consume returns. It returns the subscription, for its caller to close
+// early; a refused task leaves no subscription. Attach before Close: Wait does not count a consumer
 // attached to a closed bus.
-func (b *Bus[E]) Attach(consume func(<-chan Envelope[E]), opts ...SubscribeOption[E]) {
+func (b *Bus[E]) Attach(submit func(task func()) error, consume func(<-chan Envelope[E]), opts ...SubscribeOption[E]) (*Subscription[E], error) {
 	sub := b.Subscribe("", append([]SubscribeOption[E]{withBlocking[E]()}, opts...)...)
-	go func() {
+	if err := submit(func() {
 		defer sub.Close()
 		consume(sub.C())
-	}()
+	}); err != nil {
+		sub.Close()
+		return nil, err
+	}
+	return sub, nil
 }
 
 // newID keeps ids strictly increasing when the clock goes back or many ids share a millisecond.

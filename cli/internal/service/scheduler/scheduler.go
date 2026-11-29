@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alitto/pond/v2"
 	"github.com/oklog/ulid/v2"
 	"go.uber.org/fx"
 
@@ -34,6 +35,7 @@ type scheduler struct {
 	encode     service.EventEncoder
 	level2     *event.Bus[service.APIEvent]
 	now        func() time.Time
+	submit     func(task func()) error
 }
 
 type params struct {
@@ -42,6 +44,8 @@ type params struct {
 	Factory service.RunnerFactory
 	// Encode nil: nothing is published at level 2.
 	Encode service.EventEncoder `optional:"true"`
+	// Global runs each execution's run; it never queues, so the scheduler has no bound of its own.
+	Global pond.Pool `name:"global"`
 }
 
 func newScheduler(in params) service.ExecutionService {
@@ -52,6 +56,7 @@ func newScheduler(in params) service.ExecutionService {
 		encode:     in.Encode,
 		level2:     event.New[service.APIEvent](event.WithReplay(replaySize)),
 		now:        time.Now,
+		submit:     in.Global.Go,
 	}
 }
 
@@ -92,28 +97,40 @@ func (s *scheduler) Schedule(ctx context.Context, spec service.ExecutionSpec) (s
 	}
 	s.executions[e.snapshot.ID] = e
 	created := e.announce()
-	go s.run(runCtx, e, spec)
+	// Refused only while the graph stops: the execution is announced, so it ends errored.
+	if err := s.submit(func() { s.run(runCtx, e, spec) }); err != nil {
+		cancel()
+		e.finish(nil, fmt.Errorf("scheduler: start: %w", err))
+	}
 	return created, nil
 }
 
 func (s *scheduler) run(ctx context.Context, e *execution, spec service.ExecutionSpec) {
 	bus := event.New[service.Event]()
-	bus.Attach(e.consume)
-	for _, observe := range spec.Observers {
-		bus.Attach(observe)
+	var (
+		result *service.ExecutionResult
+		err    error
+	)
+	for _, consume := range append([]service.Observer{e.consume}, spec.Observers...) {
+		if _, err = bus.Attach(s.submit, consume); err != nil {
+			err = fmt.Errorf("scheduler: start: %w", err)
+			break
+		}
 	}
-	cfg := s.cfg
-	cfg.Parameters = maps.Clone(spec.Parameters)
-	cfg.Concurrency = spec.MaximumConcurrency
-	result, err := s.factory(ctx, cfg, service.ExecutionPlan{
-		ID:        e.snapshot.ID,
-		Name:      spec.Name,
-		Path:      spec.Path,
-		ReportDir: spec.ReportDirectory,
-		Events:    bus,
-		Drain:     e.drain,
-	})
-	// A run refused before it published anything never closed the bus.
+	if err == nil {
+		cfg := s.cfg
+		cfg.Parameters = maps.Clone(spec.Parameters)
+		cfg.Concurrency = spec.MaximumConcurrency
+		result, err = s.factory(ctx, cfg, service.ExecutionPlan{
+			ID:        e.snapshot.ID,
+			Name:      spec.Name,
+			Path:      spec.Path,
+			ReportDir: spec.ReportDirectory,
+			Events:    bus,
+			Drain:     e.drain,
+		})
+	}
+	// A run refused before it published anything, or never started, never closed the bus.
 	bus.Close()
 	bus.Wait()
 	e.cancel()

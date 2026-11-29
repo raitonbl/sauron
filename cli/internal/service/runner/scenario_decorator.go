@@ -24,6 +24,9 @@ type scenarioHookState struct {
 	// how it ended.
 	step       int
 	stepStatus service.StepStatus
+	// timedOut says the scenario's own timeout ran out; timeoutDecorator writes it in its After hook,
+	// which runs before the scenario publisher's.
+	timedOut bool
 	// cancelled says whether the run was cancelled when the first step that did not pass
 	// finished; scenarioEventPublisher decides it at the cleanup when no step failed.
 	cancelled bool

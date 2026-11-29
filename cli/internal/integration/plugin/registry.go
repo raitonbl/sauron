@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 
 	"github.com/alitto/pond/v2"
@@ -89,7 +90,13 @@ func (r *grpcRegistry) launch(ctx context.Context) error {
 	errs := make([]error, len(aliases))
 	group := r.pool.NewGroup()
 	for i, alias := range aliases {
-		group.Submit(func() { plugins[i], errs[i] = r.launchPlugin(ctx, alias) })
+		// A panic stays in its alias's error: returned to the group, it would end Wait before the other starts.
+		group.Submit(func() {
+			errs[i] = recovered(func() (err error) {
+				plugins[i], err = r.launchPlugin(ctx, alias)
+				return err
+			})()
+		})
 	}
 	errs = append(errs, group.Wait())
 	for _, p := range plugins {
@@ -249,6 +256,22 @@ func determineFileNameFrom(home, file string) (string, error) {
 		return "", fmt.Errorf("%s is not executable", path)
 	}
 	return path, nil
+}
+
+// recovered makes a panic of task its error, in the text pond's own recovery gives it: the tree's pools have none.
+func recovered(task func() error) func() error {
+	return func() (err error) {
+		defer func() {
+			if p := recover(); p != nil {
+				if e, ok := p.(error); ok {
+					err = fmt.Errorf("%w: %w, %s", pond.ErrPanic, e, debug.Stack())
+				} else {
+					err = fmt.Errorf("%w: %v, %s", pond.ErrPanic, p, debug.Stack())
+				}
+			}
+		}()
+		return task()
+	}
 }
 
 type declaredPlugin struct {

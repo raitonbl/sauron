@@ -25,7 +25,7 @@ The view below shows the states of one `sauron run` and the signal behind each t
 
 **Cancelled.** The run's context ends. Scenarios that had not started are skipped as cancelled, or as drained when a drain reached them first, and the step running in each scenario fails. The cleanup of {{ <ref id="cmp.int.initializer" /> }} runs on a context cut from that cancellation, so it still undoes what the scenario created. A local program a cancelled step started with the {{ <ref id="cmp.int.toolkit" /> }} gets SIGTERM, then SIGKILL after 5s.
 
-**Stopping.** Once the use case returns, whether the run finished, drained or was cancelled, {{ <ref id="cmp.run.app" /> }} stops the application on a context the cancel does not end, which still closes every plugin.
+**Stopping.** Once the use case returns, whether the run finished, drained or was cancelled, {{ <ref id="cmp.run.app" /> }} stops the application on a context the cancel does not end, which still closes every plugin. The stop is given 15 seconds; past that the command ends with an error that says the stop ran out of time, and a non-zero exit code.
 
 A skipped scenario has the outcome `skipped` with the reason `drained` or `cancelled`. One that ran out of its own time fails as `timed-out`, which no signal causes. The report is rewritten as the run goes, so a run that is drained, cancelled or killed leaves what it reached.
 
@@ -33,7 +33,7 @@ A skipped scenario has the outcome `skipped` with the reason `drained` or `cance
 |---|---|---|---|
 | {{ <ref id="cmp.run.main" /> }} | Component | Turns SIGINT and SIGTERM into a drain and a cancel | Go. `escalatingSignals`: the first SIGINT closes the drain; the second SIGINT or any SIGTERM cancels the root context, and the default handling is then restored |
 | {{ <ref id="cmp.run.cmd" /> }} | Component | Drains a run only while its use case runs, and cancels the command at any other time | Go. `cmd.WithDrain` hands the drain to every command; `run` passes it in the run's request, and a drain while `run` starts or stops, or in `validate` or `vocabulary`, cancels the command |
-| {{ <ref id="cmp.run.app" /> }} | Component | Stops the application once the use case returns, even after a cancel | Go. `app.Execute` stops the graph on a context the cancel does not end |
+| {{ <ref id="cmp.run.app" /> }} | Component | Stops the application once the use case returns, even after a cancel, within 15 seconds | Go. `app.Execute` stops the graph on a context the cancel does not end, with a 15-second deadline |
 | {{ <ref id="cmp.run.execution" /> }} | Component | Stops admitting suites on a drain, skips the scenarios that had not started and records the drain in the run's `overview.yaml` | Go. A drain ends the run's admission and announces `RunDrainingEvent`; the steps and the cleanup keep the run's context. Its timeout decorator cuts the cleanup's context from the run's cancellation |
 | {{ <ref id="cmp.int.initializer" /> }} | Component | Runs each scenario's cleanup, whatever its outcome | Go. Its cleanup undoes what the scenario created on a context cut from the scenario's cancellation |
 | {{ <ref id="cmp.int.toolkit" /> }} | Component | Stops the local programs a cancelled step started | Go. A local program runs in a process group, which gets SIGTERM when the step's context ends, then SIGKILL after 5s |

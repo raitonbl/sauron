@@ -35,7 +35,7 @@ details = "Go. Package `internal/app/config`. `Load` reads the sources, `Configu
 id = "cmp.run.app"
 name = "Application core"
 type = "Component"
-role = "The graph run, validate and vocabulary share (version builds none): the build, the loaded configuration, the one secret mask, telemetry, the HTTP client and the worker pool. Starts the graph with the command's options, opens the command's root span, calls the command's sub-function with the use case, stops the graph even on failure and masks the error it returns."
+role = "The graph run, validate and vocabulary share (version builds none): the build, the loaded configuration, the one secret mask, telemetry, the HTTP client and the application's one pool, with its parts for scenarios, plugin starts and suites. Starts the graph with the command's options, opens the command's root span, calls the command's sub-function with the use case, stops the graph even on failure and masks the error it returns."
 details = "Go. Package `internal/app`. `app.Execute` builds the one `SecretMask` of the command and supplies it with the build and the configuration. The logger, the tracer, the plan runner, the validate use case and the plugin registry take that instance, so a sensitive plugin setting the registry adds at start is masked in every output from then on; no other code builds a mask."
 
 [[extra.elements]]
@@ -71,7 +71,7 @@ id = "cmp.run.execution"
 name = "Plan runner"
 type = "Component"
 role = "Runs one plan: plans the suites, admits whole suites by permits, runs each on the scenario runner, wraps every scenario in its decorators (admission, spans, events, timeout), notifies the monitors of the events and writes the report directory."
-details = "Go. Package `internal/service/runner`. The `Runner` makes one run per call, never reused: a run owns its folder, permits, pool of suites, monitor and report. Its parts are suite admission, the suite runner, the decorators, the event tracker, the monitors and the report writer (`report.Writer`, in the sub-package `internal/service/runner/report`). A run notifies one monitor that broadcasts each event to the result collector, the command's progress table and the report writer, behind serialized delivery and `withSecretMaskingDecorator`."
+details = "Go. Package `internal/service/runner`. The `Runner` makes one run per call, never reused: a run owns its folder, permits, monitor and report, and runs its suites on the application pool's part for suites. Its parts are suite admission, the suite runner, the decorators, the event tracker, the monitors and the report writer (`report.Writer`, in the sub-package `internal/service/runner/report`). A run notifies one monitor that broadcasts each event to the result collector, the command's progress table and the report writer, behind serialized delivery and `withSecretMaskingDecorator`."
 +++
 
 Running a book is what the [Sauron CLI](@/architecture/containers/sauron-cli/_index.md) does for one `sauron run`: it starts when the operator runs the command on a feature file or a book, and ends when the command has printed the result and exits. A run is one `sauron run`; a workflow run is what an engine starts, and one run may follow many.

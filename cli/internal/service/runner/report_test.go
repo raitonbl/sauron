@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alitto/pond/v2"
 	gherkin "github.com/cucumber/gherkin/go/v42"
 	messages "github.com/cucumber/messages/go/v34"
 	"github.com/stretchr/testify/assert"
@@ -157,7 +156,8 @@ func assertNoSecret(t *testing.T, content string) {
 // newReportRunner is the plan runner on runner, with reportConfig's secrets.
 func newReportRunner(runner suiteRunner) service.Runner {
 	discovery, parser := realDiscovery()
-	return &planRunner{parser: parser, discovery: discovery, runner: runner, plugins: noPlugins(), cfg: reportConfig(), mask: config.NewSecretMask(reportConfig()), traceFiles: acceptingFiles(), scenarios: pond.NewPool(testRoot), suites: pond.NewPool(0)}
+	global := newGlobal()
+	return &planRunner{parser: parser, discovery: discovery, runner: runner, plugins: noPlugins(), cfg: reportConfig(), mask: config.NewSecretMask(reportConfig()), traceFiles: acceptingFiles(), scenarios: global.NewSubpool(testRoot), suites: global.NewSubpool(0), submit: global.Go}
 }
 
 // finishAfter runs before, then publishes, as the suite, that each of its scenarios

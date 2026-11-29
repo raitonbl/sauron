@@ -161,7 +161,7 @@ The CLI is layered as commands, use cases, a service layer and the integration, 
 
 ### Context
 
-The CLI has three commands that load a configuration and do work, `run`, `validate` and `vocabulary`, and `version`, which loads none. Each of the three loads its configuration before anything starts and runs on the base graph that every invocation shares (the build, the configuration, its secret mask, telemetry, the HTTP client and the worker pool), plus the options of its use case.
+The CLI has three commands that load a configuration and do work, `run`, `validate` and `vocabulary`, and `version`, which loads none. Each of the three loads its configuration before anything starts and runs on the base graph that every invocation shares (the build, the configuration, its secret mask, telemetry, the HTTP client and the application's one pool), plus the options of its use case.
 
 A run discovers and parses feature files, plans suites and runs them on the scenario runner. Each scenario's steps need what knows the language: the sentences, the binder, the State, the providers, the tools and the plugins.
 
@@ -218,7 +218,7 @@ Writing scenarios states the outcome under [Units of test](@/use/writing-scenari
 - A scenario in two different groups, or a group name with a `,`, a `~` or a `&&`, is a `group:` error found while parsing: `run` fails before any scenario runs ({{ <ref id="REQ-F-009.4" /> }}), and `validate` reports it for its file.
 - The suite of the scenarios in no group exists only when one such scenario does.
 - A group spans feature files: its suite holds each feature file that has one of its scenarios, the files in path order.
-- Every suite is a task of the run's pool, and the suite of the scenarios in no group runs them on the scenario runner's own goroutines. The scenario runner must share no state between suites, and a test run with the race detector guards it.
+- Every suite is a task of the application pool's part for suites, and the suite of the scenarios in no group runs them on the scenario runner's own goroutines. The scenario runner must share no state between suites, and a test run with the race detector guards it.
 - The suite runner knows nothing of books. It returns only the suite's error and tells the run's monitor of every scenario it reached; a suite's error does not stop the suites behind it, and the run's error is that of the first admitted suite that failed.
 - The plan, a suite, the report and the progress table find a scenario by its location, `path:line`.
 - A scenario with no steps is finished by the suite runner itself, and the count of finished scenarios is its check that the scenario runner ran every one.
@@ -234,9 +234,9 @@ A run has N permits: `execution.concurrency`, lowered to the selected engine's `
 
 ### Decision
 
-The permits admit whole suites, never a scenario. They are a weighted semaphore of N, made per run, and a suite holds as many permits as its concurrency. The run asks for each suite's permits in turn, all at once: the groups first, in the order of their names, then the suite of the scenarios in no group. It gives them back when the suite ends, whatever ends it. Each admitted suite runs as a task of a pool made for the run with one worker per suite, so a suite waits only for its permits, never for a worker.
+The permits admit whole suites, never a scenario. They are a weighted semaphore of N, made per run, and a suite holds as many permits as its concurrency. The run asks for each suite's permits in turn, all at once: the groups first, in the order of their names, then the suite of the scenarios in no group. It gives them back when the suite ends, whatever ends it. Each admitted suite runs as a task of the application pool's part for suites, which has no limit, so a suite waits only for its permits, never for a worker.
 
-Apart from the suites, whatever runs in parallel runs on the application's one pool, sized by `execution.concurrency`. Writing scenarios states the outcome under [Units of test](@/use/writing-scenarios.md#units-of-test).
+The application has one pool with no limit, and three parts of it: one that limits the scenarios running at once in the whole process, one that limits plugin starts, and one, without a limit, for the suites of every run. What only waits (an execution's run, the readers of its events, an open event stream, a run's drain and cancel watcher) runs on the one pool directly, so it never waits for a worker; the application's stop waits for all of it. The web server starts every execution at once; only their scenarios wait for each other. Writing scenarios states the outcome under [Units of test](@/use/writing-scenarios.md#units-of-test).
 
 ### Alternatives considered
 
@@ -251,7 +251,7 @@ Groups go first, sorted by name, so a run's order is deterministic.
 - While a suite waits for its permits, its scenarios and those of the suites behind it show `Waiting`; the run sends `ScenarioWaiting` once for each.
 - When the run is drained or cancelled before a suite has its permits, the scenarios of that suite and of the suites behind it are skipped, as drained or cancelled, without calling the scenario runner: no hook runs and no folder is made.
 - A suite's wait is outside its scenarios' timeouts and durations.
-- The suites run on a pool of their own, not on the application's, because a suite keeps its worker for as long as its scenarios run and must never wait for a worker or take one from the application's pool. The permits, not a pool, bound the scenarios' concurrency.
+- The suites run on a part of the application's pool of their own, without a limit, not on the part that limits the scenarios, because a suite keeps its worker for as long as its scenarios run and must never wait for a worker or take one from the scenarios. The permits, not a pool, bound the scenarios' concurrency.
 - A suite's error does not stop the suites behind it: their permits are still asked for, in the same order.
 
 ## Event-driven run reporting {#adr-0012}

@@ -40,7 +40,7 @@ func (l *scenarioEventPublisher) finishedDecorator() scenarioDecorator {
 				return ctx, nil
 			})
 			sc.After(func(ctx context.Context, _ *godog.Scenario, err error) (context.Context, error) {
-				result := l.classifyOutcome(err, s.undefined, l.timedOut(ctx), l.cancelledAtCleanup(s))
+				result := l.classifyOutcome(err, s.undefined, s.timedOut, l.cancelledAtCleanup(s))
 				result.Scenario = s.scenario
 				if s.lastStep {
 					l.publishFinished(s, result)
@@ -115,10 +115,6 @@ func (l *scenarioEventPublisher) stepless(s service.Scenario, admission context.
 	}
 	result.Scenario = s
 	l.features.scenarioFinished(service.ScenarioFinishedEvent{Result: result, At: time.Now()})
-}
-
-func (l *scenarioEventPublisher) timedOut(ctx context.Context) bool {
-	return ctx.Value(timedOutKey{}) != nil
 }
 
 // classifyOutcome reads the error godog accumulated for a scenario, its steps' and every

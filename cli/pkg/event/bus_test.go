@@ -1,6 +1,7 @@
 package event
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -14,7 +15,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var t0 = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+var (
+	t0         = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	errRefused = errors.New("refused")
+)
+
+// spawn and refuse stand for a pool's submit: the package has no pool.
+func spawn(task func()) error {
+	go task()
+	return nil
+}
+
+func refuse(func()) error { return errRefused }
 
 // queued drains what ch holds now, without waiting, and says whether ch is still open.
 func queued[E any](ch <-chan Envelope[E]) (got []Envelope[E], open bool) {
@@ -399,12 +411,13 @@ func TestBusTotalOrder(t *testing.T) {
 		const senders, each = 16, 64
 		b := New[int]()
 		var consumed []Envelope[int]
-		b.Attach(func(c <-chan Envelope[int]) {
+		_, err := b.Attach(spawn, func(c <-chan Envelope[int]) {
 			for env := range c {
 				time.Sleep(time.Millisecond)
 				consumed = append(consumed, env)
 			}
 		})
+		require.NoError(t, err)
 		dropping := b.Subscribe("", WithBuffer[int](1024))
 
 		// Act
@@ -491,13 +504,14 @@ func TestBusCloseThenWait(t *testing.T) {
 		var returned atomic.Int64
 		seen := make([]int, 2)
 		for i := range seen {
-			b.Attach(func(c <-chan Envelope[int]) {
+			_, err := b.Attach(spawn, func(c <-chan Envelope[int]) {
 				for range c {
 					time.Sleep(time.Second)
 					seen[i]++
 				}
 				returned.Add(1)
 			})
+			require.NoError(t, err)
 		}
 		b.Subscribe("")
 		publishN(b, 3)
@@ -551,4 +565,47 @@ func isClosed(ch <-chan struct{}) bool {
 	default:
 		return false
 	}
+}
+
+func TestBusAttachRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		b := New[int]()
+		var consumed atomic.Bool
+
+		// Act
+		sub, err := b.Attach(refuse, func(<-chan Envelope[int]) { consumed.Store(true) })
+
+		// Assert: no blocking subscriber is left, so publishes beyond a buffer return and Wait ends
+		assert.Nil(t, sub)
+		require.ErrorIs(t, err, errRefused)
+		for range 300 {
+			assert.NotEmpty(t, b.Publish(1))
+		}
+		b.Close()
+		b.Wait()
+		assert.False(t, consumed.Load())
+	})
+}
+
+func TestBusAttachReturnsItsSubscription(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		b := New[int]()
+		returned := make(chan struct{})
+		sub, err := b.Attach(spawn, func(c <-chan Envelope[int]) {
+			for range c { //nolint:revive // drained until the subscription closes
+			}
+			close(returned)
+		})
+		require.NoError(t, err)
+
+		// Act
+		sub.Close()
+
+		// Assert
+		<-returned
+		b.Close()
+		b.Wait()
+	})
 }

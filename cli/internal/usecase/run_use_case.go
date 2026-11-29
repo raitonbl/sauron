@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/alitto/pond/v2"
+
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
@@ -21,10 +23,12 @@ type RunResult = service.ExecutionResult
 type runUseCase struct {
 	executions service.ExecutionService
 	cfg        config.Configuration
+	submit     func(task func()) error
 }
 
-func newRunUseCase(executions service.ExecutionService, cfg config.Configuration) UseCase[RunRequest, *RunResult] {
-	return &runUseCase{executions: executions, cfg: cfg}
+// newRunUseCase runs each execution's drain and cancel watcher as a task of global.
+func newRunUseCase(executions service.ExecutionService, cfg config.Configuration, global pond.Pool) UseCase[RunRequest, *RunResult] {
+	return &runUseCase{executions: executions, cfg: cfg, submit: global.Go}
 }
 
 // Execute returns what ran together with the run's error. It returns only once the execution has ended, even
@@ -41,10 +45,15 @@ func (u *runUseCase) Execute(ctx context.Context, req RunRequest) (*RunResult, e
 		return nil, fmt.Errorf("run: %w", err)
 	}
 	done, watched := make(chan struct{}), make(chan struct{})
-	go func() {
+	if err := u.submit(func() {
 		defer close(watched)
 		u.forward(ctx, snapshot.ID, req.Drain, done)
-	}()
+	}); err != nil {
+		// Nothing would forward the cancel: the execution is cancelled now, and Wait still reports what ran.
+		_, _ = u.executions.Cancel(snapshot.ID)
+		result, _ := u.executions.Wait(context.WithoutCancel(ctx), snapshot.ID)
+		return result, fmt.Errorf("run: %w", err)
+	}
 	result, err := u.executions.Wait(context.WithoutCancel(ctx), snapshot.ID)
 	close(done)
 	// No Drain or Cancel may follow Execute.

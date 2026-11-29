@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
+	"github.com/raitonbl/sauron/cli/internal/service/scheduler"
 )
 
 // repository is what run needs to build its providers.
@@ -699,4 +701,38 @@ func TestNewServerFxOptionsNoSecretReachesTheAPI(t *testing.T) {
 		assert.NotContains(t, stepErr, secret)
 		assert.NotContains(t, stream.String(), secret)
 	}
+}
+
+// TestServerGraphStopWaitsForCancelledExecutions is the server's second signal: Stop on an ended ctx
+// cancels the executions and returns at once, and the graph's stop waits for their runs to return.
+// Outside a bubble: it stops the pools.
+func TestServerGraphStopWaitsForCancelledExecutions(t *testing.T) {
+	// Arrange
+	started := make(chan struct{})
+	var returned atomic.Bool
+	factory := func(ctx context.Context, _ config.Configuration, _ service.ExecutionPlan) (*service.ExecutionResult, error) {
+		close(started)
+		<-ctx.Done()
+		time.Sleep(50 * time.Millisecond)
+		returned.Store(true)
+		return nil, ctx.Err()
+	}
+	var executions service.ExecutionService
+	app := fxtest.New(t, baseGraph(config.Configuration{}), scheduler.NewFxOptions(), fx.Supply(service.RunnerFactory(factory)), fx.Populate(&executions))
+	app.RequireStart()
+	created, err := executions.Schedule(t.Context(), service.ExecutionSpec{Name: "Release check", Path: "collections/smoke", ReportDirectory: t.TempDir()})
+	require.NoError(t, err)
+	<-started
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	// Act
+	_ = executions.Stop(ended)
+	app.RequireStop()
+
+	// Assert
+	assert.True(t, returned.Load(), "the graph's stop returned before the cancelled run")
+	got, err := executions.Get(created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, service.StateCancelled, got.State)
 }

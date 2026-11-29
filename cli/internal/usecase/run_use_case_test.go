@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/alitto/pond/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -110,7 +111,7 @@ func TestRunUseCaseExecute(t *testing.T) {
 				}()
 
 				// Act
-				got, err := newRunUseCase(executions, cfg).Execute(ctx, req)
+				got, err := newRunUseCase(executions, cfg, newGlobal()).Execute(ctx, req)
 				<-acted
 
 				// Assert
@@ -132,6 +133,30 @@ func TestRunUseCaseExecute(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A refused forward cancels the execution, still waits for it and returns what ran with the submit's error.
+func TestRunUseCaseForwardRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		const id = "01JDZ8AAAAAAAAAAAAAAAAAAAA"
+		result := &service.ExecutionResult{}
+		executions := &servicemock.MockBasedExecutionService{}
+		executions.On("Schedule", mock.Anything, mock.Anything).Return(service.ExecutionSnapshot{ID: id}, nil).Once()
+		executions.On("Cancel", id).Return(service.ExecutionSnapshot{ID: id, State: service.StateCancelling}, nil).Once()
+		executions.On("Wait", mock.MatchedBy(func(ctx context.Context) bool { return ctx.Done() == nil }), id).
+			Return(result, context.Canceled).Once()
+		uc := &runUseCase{executions: executions, submit: func(func()) error { return pond.ErrPoolStopped }}
+
+		// Act
+		got, err := uc.Execute(t.Context(), RunRequest{Path: "collections/smoke"})
+
+		// Assert
+		executions.AssertExpectations(t)
+		assert.Same(t, result, got)
+		assert.ErrorIs(t, err, pond.ErrPoolStopped)
+		assert.ErrorContains(t, err, "run: ")
+	})
 }
 
 // The composition the mocks cannot see: the drain and the cancel reach the runner, and Execute
@@ -178,7 +203,8 @@ func TestRunUseCaseThroughTheScheduler(t *testing.T) {
 			}
 			var uc UseCase[RunRequest, *RunResult]
 			app := fxtest.New(t, baseGraph(config.Configuration{Concurrency: 1}), scheduler.NewFxOptions(),
-				fx.Supply(service.RunnerFactory(factory)), fx.Provide(newRunUseCase), fx.Populate(&uc))
+				fx.Supply(service.RunnerFactory(factory)),
+				fx.Provide(fx.Annotate(newRunUseCase, fx.ParamTags(``, ``, `name:"global"`))), fx.Populate(&uc))
 			app.RequireStart()
 			defer app.RequireStop()
 			req := RunRequest{Path: "collections/smoke", ReportDir: filepath.Join(t.TempDir(), "report"), Drain: drain, Observers: []service.Observer{observer}}

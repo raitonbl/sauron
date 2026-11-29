@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/alitto/pond/v2"
 	"github.com/cucumber/godog"
 	messages "github.com/cucumber/messages/go/v34"
 	"github.com/stretchr/testify/assert"
@@ -417,6 +418,43 @@ func TestGrpcRegistryLaunchOnAPoolOfOne(t *testing.T) {
 	// Assert
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a", "b"}, launchedAliases(r))
+}
+
+func TestGrpcRegistryLaunchRecoversAPanic(t *testing.T) {
+	tests := []struct {
+		name    string
+		panic   any
+		wantErr []error
+	}{
+		{name: "a panic in a plugin start fails with an error", panic: "boom", wantErr: []error{pond.ErrPanic}},
+		{name: "a panic with an error keeps that error", panic: errBoom, wantErr: []error{pond.ErrPanic, errBoom}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			global := pond.NewPool(0, pond.WithoutPanicRecovery())
+			t.Cleanup(global.StopAndWait)
+			ok := capable(`b`)
+			r := started(t, map[string]*MockBasedExtension{"a": nil, "b": ok}, nil)
+			r.pool = global.NewSubpool(2)
+			r.launcher = func(alias, _ string) (pluginExtension, error) {
+				if alias == "a" {
+					panic(tt.panic)
+				}
+				return ok, nil
+			}
+
+			// Act
+			err := r.start(t.Context())
+
+			// Assert
+			for _, want := range tt.wantErr {
+				require.ErrorIs(t, err, want)
+			}
+			assert.ErrorContains(t, err, "task panicked: boom, ")
+			ok.AssertCalled(t, "Close")
+		})
+	}
 }
 
 func TestGrpcRegistryLaunchReportsEveryFailureAndStopsWhatStarted(t *testing.T) {

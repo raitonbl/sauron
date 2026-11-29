@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/alitto/pond/v2"
 	"go.opentelemetry.io/otel/trace"
@@ -13,6 +14,9 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 )
+
+// stopTimeout bounds a graph's stop: a task that never ends fails the command instead of hanging it.
+const stopTimeout = 15 * time.Second
 
 func newFxOptions(build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, opts ...fx.Option) fx.Option {
 	return fx.Options(
@@ -64,7 +68,9 @@ func invoke[T any](ctx context.Context, graph fx.Option, fn func(context.Context
 	spanCtx, span := startCommand(ctx, tracer)
 	err := fn(spanCtx, t)
 	telemetry.End(span, err)
-	if stopErr := app.Stop(context.WithoutCancel(ctx)); stopErr != nil {
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
+	defer cancel()
+	if stopErr := app.Stop(stopCtx); stopErr != nil {
 		err = errors.Join(err, fmt.Errorf("stop: %w", stopErr))
 	}
 	return err

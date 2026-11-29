@@ -81,7 +81,7 @@ func serve(ctx context.Context, out io.Writer, build config.BuildInfo, cfg confi
 }
 
 // serveWith prints url and waits. On stop it stops the executions and returns nil once they have
-// finished; a ctx that ends first (a second signal) returns its error.
+// finished; a ctx that ends first (a second signal) cancels them and returns its error.
 func serveWith(ctx context.Context, out io.Writer, url string, stop <-chan struct{}, executions service.ExecutionService) error {
 	if _, err := io.WriteString(out, url+"\n"); err != nil {
 		return fmt.Errorf("print address: %w", err)
@@ -93,6 +93,9 @@ func serveWith(ctx context.Context, out io.Writer, url string, stop <-chan struc
 		}
 		return nil
 	case <-ctx.Done():
+		// The ended ctx makes Stop cancel every execution and return at once; the graph's stop waits
+		// for them, within its deadline.
+		_ = executions.Stop(ctx)
 		return fmt.Errorf("serve: %w", ctx.Err())
 	}
 }

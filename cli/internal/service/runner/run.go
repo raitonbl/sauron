@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"time"
 
 	"github.com/alitto/pond/v2"
@@ -53,9 +54,10 @@ type run struct {
 	// files is nil when the plan asks for no report.
 	files        *telemetryFiles
 	runPublisher *runEventPublisher
+	admission    *runAdmission
 }
 
-func newRun(suites suitePlan, plan service.ExecutionPlan, plugins []service.Plugin, runner suiteRunner, build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, traceFiles traceFileRouter, scenarios, suitePool pond.Pool) (*run, error) {
+func newRun(suites suitePlan, plan service.ExecutionPlan, plugins []service.Plugin, runner suiteRunner, build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, traceFiles traceFileRouter, scenarios, suitePool pond.Pool, submit func(task func()) error) (*run, error) {
 	// A subpool of 0 would be the scenarios pool's whole size, and one above it panics: it was
 	// sized when the process started, and GOMAXPROCS may have grown since.
 	size := max(cfg.Concurrency, 1)
@@ -93,9 +95,19 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, plugins []service.Plug
 	if bus == nil {
 		bus = event.New[service.Event]()
 	}
-	bus.Attach(results.consume)
-	if writer != nil {
-		bus.Attach(writer.Consume)
+	first, err := bus.Attach(submit, results.consume)
+	if err == nil && writer != nil {
+		if _, err = bus.Attach(submit, writer.Consume); err != nil {
+			first.Close()
+		}
+	}
+	if err != nil {
+		stopSlots()
+		err = fmt.Errorf("execution: subscribe: %w", err)
+		if rmErr := os.RemoveAll(dir); rmErr != nil {
+			err = errors.Join(err, fmt.Errorf("execution: remove run dir: %w", rmErr))
+		}
+		return nil, err
 	}
 	publish := newMaskedPublish(mask, bus)
 	return &run{
@@ -116,7 +128,8 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, plugins []service.Plug
 		results:      results,
 		report:       writer,
 		files:        files,
-		runPublisher: &runEventPublisher{publish: publish, files: files, drain: plan.Drain},
+		runPublisher: &runEventPublisher{publish: publish, files: files},
+		admission:    &runAdmission{submit: submit, publish: publish, drain: plan.Drain},
 
 		featurePublisher: newFeatureEventPublisher(publish, planned),
 	}, nil
@@ -128,9 +141,13 @@ func (r *run) start(ctx context.Context) error {
 	r.runPublisher.started(service.RunStartedEvent{
 		RunID: r.id, Name: r.name, Path: r.path, At: time.Now(), Features: r.features, Scenarios: r.planned,
 	})
-	admission, stopAdmitting := r.runPublisher.admit(ctx)
-	err := r.runSuites(ctx, admission)
-	stopAdmitting()
+	admission, stopAdmitting, err := r.admission.admit(ctx)
+	if err != nil {
+		err = fmt.Errorf("execution: admission: %w", err)
+	} else {
+		err = r.runSuites(ctx, admission)
+		stopAdmitting()
+	}
 	r.runPublisher.finished(err)
 	r.bus.Close()
 	r.bus.Wait()
@@ -158,12 +175,13 @@ func (r *run) suites(admission context.Context) []suite {
 
 // runSuites starts every suite at once, each a task of the unbounded suites pool, since a suite
 // keeps its task for as long as its scenarios run. Each suite is a task of its own, not of
-// a pond group, which would start no task once one failed.
+// a pond group, which would start no task once one failed. A suite's panic is its task's
+// error, since the pool recovers none.
 func (r *run) runSuites(ctx, admission context.Context) error {
 	suites := r.suites(admission)
 	tasks := make([]pond.Task, 0, len(suites))
 	for _, s := range suites {
-		tasks = append(tasks, r.suitePool.SubmitErr(func() error { return r.runner.Run(ctx, s) }))
+		tasks = append(tasks, r.suitePool.SubmitErr(recovered(func() error { return r.runner.Run(ctx, s) })))
 	}
 	var first error
 	for _, task := range tasks {
@@ -219,4 +237,20 @@ func plannedOf(features []service.Feature) ([]service.PlannedFeature, []service.
 		planned[i].Directory = dirs.RelativeOf(planned[i].Scenario)
 	}
 	return plannedFeatures, planned
+}
+
+// recovered makes a panic of task its error, in the text pond's own recovery gives it: the tree's pools have none.
+func recovered(task func() error) func() error {
+	return func() (err error) {
+		defer func() {
+			if p := recover(); p != nil {
+				if e, ok := p.(error); ok {
+					err = fmt.Errorf("%w: %w, %s", pond.ErrPanic, e, debug.Stack())
+				} else {
+					err = fmt.Errorf("%w: %v, %s", pond.ErrPanic, p, debug.Stack())
+				}
+			}
+		}()
+		return task()
+	}
 }
