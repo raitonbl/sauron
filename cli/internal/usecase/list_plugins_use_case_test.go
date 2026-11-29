@@ -35,7 +35,7 @@ func TestListPluginsUseCase(t *testing.T) {
 			// Arrange
 			plugins := &servicemock.MockBasedPluginService{}
 			plugins.On("List").Return(tt.plugins).Once()
-			uc := NewListPluginsUseCase(plugins)
+			uc := newListPluginsUseCase(plugins)
 
 			// Act
 			got, err := uc.Execute(t.Context(), ListPluginsRequest{})

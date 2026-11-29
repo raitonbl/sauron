@@ -28,9 +28,9 @@ type SubscribeEventsRequest struct {
 
 type SubscribeEventsResult = EventSubscription
 
-// NewSubscribeEventsUseCase refuses an unknown executionId as a bad request: the id is a query value, not the path.
-func NewSubscribeEventsUseCase(executions service.ExecutionService) UseCase[SubscribeEventsRequest, *SubscribeEventsResult] {
-	return UseCaseFunc[SubscribeEventsRequest, *SubscribeEventsResult](
+// newSubscribeEventsUseCase refuses an unknown executionId as a bad request: the id is a query value, not the path.
+func newSubscribeEventsUseCase(executions service.ExecutionService) UseCase[SubscribeEventsRequest, *SubscribeEventsResult] {
+	return useCaseFunc[SubscribeEventsRequest, *SubscribeEventsResult](
 		func(ctx context.Context, req SubscribeEventsRequest) (*SubscribeEventsResult, error) {
 			if req.ExecutionID != "" {
 				if _, err := executions.Get(req.ExecutionID); err != nil {
@@ -64,7 +64,7 @@ func acceptFor(executionID string) func(service.APIEvent) bool {
 func streamEventOf(env event.Envelope[service.APIEvent]) (StreamEvent, bool) {
 	eventType, payload := env.Event.Type, json.RawMessage(env.Event.Data)
 	if env.Reset {
-		eventType, payload = EventTypeStreamReset, json.RawMessage(`{}`)
+		eventType, payload = eventTypeStreamReset, json.RawMessage(`{}`)
 	}
 	data, err := json.Marshal(streamEnvelope{EventID: env.ID, EventTime: env.At.UTC(), EventType: eventType, Event: payload})
 	if err != nil {

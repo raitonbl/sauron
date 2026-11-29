@@ -36,7 +36,7 @@ func TestNewValidateCmd(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c := NewValidateCmd(build)
+			c := newValidateCmd(build)
 
 			// Act
 			out, err := execute(t, c, tt.args...)
@@ -79,7 +79,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 	noToken := newTokenlessConfig(t)
 	t.Run("no repository token", func(t *testing.T) {
 		// Arrange
-		c := NewValidateCmd(build)
+		c := newValidateCmd(build)
 
 		// Act
 		out, err := execute(t, c, "--config", noToken, w.collection)
@@ -90,7 +90,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 	})
 	t.Run("a bad override", func(t *testing.T) {
 		// Arrange
-		c := NewValidateCmd(build)
+		c := newValidateCmd(build)
 		c.SilenceUsage = true
 
 		// Act
@@ -101,7 +101,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 	})
 	t.Run("no engine is configured", func(t *testing.T) {
 		// Arrange
-		c := NewValidateCmd(build)
+		c := newValidateCmd(build)
 		c.SilenceUsage = true
 
 		// Act
@@ -114,7 +114,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 
 func TestValidateFlags(t *testing.T) {
 	// Arrange
-	c := NewValidateCmd(build)
+	c := newValidateCmd(build)
 	var got []string
 
 	// Act
@@ -145,7 +145,7 @@ func TestNewValidateCmdEngine(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c := NewValidateCmd(build)
+			c := newValidateCmd(build)
 
 			// Act
 			out, err := execute(t, c, append(tt.args, feature)...)
@@ -165,7 +165,7 @@ func TestNewValidateCmdEngine(t *testing.T) {
 }
 
 func TestValidateWith(t *testing.T) {
-	valid := &usecase.ValidateResult{State: usecase.ValidationOK, Feature: []usecase.ValidateFeature{{Path: "smoke/a.feature", NumberOfScenarios: 2}}}
+	valid := &usecase.ValidateResult{State: "OK", Feature: []usecase.ValidateFeature{{Path: "smoke/a.feature", NumberOfScenarios: 2}}}
 	tests := []struct {
 		name     string
 		result   *usecase.ValidateResult
@@ -182,18 +182,18 @@ func TestValidateWith(t *testing.T) {
 		},
 		{
 			name: "an invalid feature file makes the command invalid",
-			result: &usecase.ValidateResult{State: usecase.ValidationInvalid, Feature: []usecase.ValidateFeature{
-				{Path: "smoke/a.feature", Problem: []usecase.ValidateProblem{{Type: usecase.ProblemSyntax, Line: 3, Reason: "parser errors"}}},
+			result: &usecase.ValidateResult{State: "INVALID", Feature: []usecase.ValidateFeature{
+				{Path: "smoke/a.feature", Problem: []usecase.ValidateProblem{{Type: "SYNTAX", Line: 3, Reason: "parser errors"}}},
 			}},
 			want:    "INVALID\nsmoke/a.feature:3 SYNTAX parser errors\n",
 			wantErr: errInvalidFeatures,
 		},
 		{
 			name: "each problem is one line",
-			result: &usecase.ValidateResult{State: usecase.ValidationInvalid, Feature: []usecase.ValidateFeature{
+			result: &usecase.ValidateResult{State: "INVALID", Feature: []usecase.ValidateFeature{
 				{Path: "smoke/a.feature", NumberOfScenarios: 1, Problem: []usecase.ValidateProblem{
-					{Type: usecase.ProblemGroup, Line: 4, Reason: "first"},
-					{Type: usecase.ProblemUndefinedStep, Line: 5, Reason: `no sentence matches "x"`},
+					{Type: "GROUP", Line: 4, Reason: "first"},
+					{Type: "UNDEFINED-STEP", Line: 5, Reason: `no sentence matches "x"`},
 				}},
 			}},
 			want:    "INVALID\nsmoke/a.feature:4 GROUP first\nsmoke/a.feature:5 UNDEFINED-STEP no sentence matches \"x\"\n",

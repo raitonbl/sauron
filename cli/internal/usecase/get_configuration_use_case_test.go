@@ -65,7 +65,7 @@ func TestGetConfigurationUseCase(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			uc := NewGetConfigurationUseCase(tt.cfg, config.NewSecretMask(tt.cfg))
+			uc := newGetConfigurationUseCase(tt.cfg, config.NewSecretMask(tt.cfg))
 
 			// Act
 			all, err := uc.Execute(t.Context(), GetConfigurationRequest{})
@@ -137,7 +137,7 @@ func TestGetConfigurationUseCaseMasksASecretInAPublicValue(t *testing.T) {
 			// Arrange
 			mask := config.NewSecretMask(tt.cfg)
 			mask.Add(tt.added...)
-			uc := NewGetConfigurationUseCase(tt.cfg, mask)
+			uc := newGetConfigurationUseCase(tt.cfg, mask)
 
 			// Act
 			got, err := uc.Execute(t.Context(), GetConfigurationRequest{})

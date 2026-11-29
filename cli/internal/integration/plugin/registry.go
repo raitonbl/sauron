@@ -40,7 +40,7 @@ type (
 func newGrpcRegistry(in struct {
 	fx.In
 	Lifecycle    fx.Lifecycle
-	Pool         pond.Pool
+	Pool         pond.Pool `name:"plugins"`
 	Config       config.Configuration
 	Mask         *config.SecretMask
 	Launch       launcher

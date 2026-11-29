@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/alitto/pond/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
@@ -162,4 +163,25 @@ func TestExecuteSuppliesTheConfiguration(t *testing.T) {
 	// Assert
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
+}
+
+func TestWithGlobalPool(t *testing.T) {
+	// Arrange
+	global := pond.NewPool(0)
+	t.Cleanup(global.StopAndWait)
+	scenarios, plugins, suites := global.NewSubpool(1), global.NewSubpool(1), global.NewSubpool(0)
+	var got pools
+	app := newPoolGraph(t, config.Configuration{Concurrency: 1}, &got, WithGlobalPool(global, scenarios, plugins, suites))
+
+	// Act
+	app.RequireStart()
+	app.RequireStop()
+
+	// Assert
+	assert.Same(t, global, got.Global)
+	assert.Same(t, scenarios, got.Scenarios)
+	assert.Same(t, plugins, got.Plugins)
+	assert.Same(t, suites, got.Suites)
+	assert.False(t, global.Stopped(), "a tree given to the graph outlives it")
+	assert.NoError(t, scenarios.Go(func() {}))
 }

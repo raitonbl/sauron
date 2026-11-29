@@ -16,8 +16,8 @@ type ListExecutionsRequest struct {
 
 type ListExecutionsResult = Page[Execution]
 
-func NewListExecutionsUseCase(executions service.ExecutionService) UseCase[ListExecutionsRequest, *ListExecutionsResult] {
-	return UseCaseFunc[ListExecutionsRequest, *ListExecutionsResult](
+func newListExecutionsUseCase(executions service.ExecutionService) UseCase[ListExecutionsRequest, *ListExecutionsResult] {
+	return useCaseFunc[ListExecutionsRequest, *ListExecutionsResult](
 		func(_ context.Context, req ListExecutionsRequest) (*ListExecutionsResult, error) {
 			if req.State != "" && !slices.Contains(service.ExecutionStates, req.State) {
 				return nil, notAState("the list cannot be filtered")
@@ -39,8 +39,8 @@ type GetExecutionRequest struct {
 
 type GetExecutionResult = Execution
 
-func NewGetExecutionUseCase(executions service.ExecutionService) UseCase[GetExecutionRequest, *GetExecutionResult] {
-	return UseCaseFunc[GetExecutionRequest, *GetExecutionResult](
+func newGetExecutionUseCase(executions service.ExecutionService) UseCase[GetExecutionRequest, *GetExecutionResult] {
+	return useCaseFunc[GetExecutionRequest, *GetExecutionResult](
 		func(_ context.Context, req GetExecutionRequest) (*GetExecutionResult, error) {
 			snapshot, err := executions.Get(req.ID)
 			if err != nil {
@@ -58,8 +58,8 @@ type ListFeaturesRequest struct {
 
 type ListFeaturesResult = Page[Feature]
 
-func NewListFeaturesUseCase(executions service.ExecutionService) UseCase[ListFeaturesRequest, *ListFeaturesResult] {
-	return UseCaseFunc[ListFeaturesRequest, *ListFeaturesResult](
+func newListFeaturesUseCase(executions service.ExecutionService) UseCase[ListFeaturesRequest, *ListFeaturesResult] {
+	return useCaseFunc[ListFeaturesRequest, *ListFeaturesResult](
 		func(_ context.Context, req ListFeaturesRequest) (*ListFeaturesResult, error) {
 			var (
 				all     []Feature
@@ -88,9 +88,9 @@ type ListScenariosRequest struct {
 // ListScenariosResult holds the list form: no step and no engine.
 type ListScenariosResult = Page[Scenario]
 
-// NewListScenariosUseCase filters by FeatureID and State; an empty one does not filter.
-func NewListScenariosUseCase(executions service.ExecutionService) UseCase[ListScenariosRequest, *ListScenariosResult] {
-	return UseCaseFunc[ListScenariosRequest, *ListScenariosResult](
+// newListScenariosUseCase filters by FeatureID and State; an empty one does not filter.
+func newListScenariosUseCase(executions service.ExecutionService) UseCase[ListScenariosRequest, *ListScenariosResult] {
+	return useCaseFunc[ListScenariosRequest, *ListScenariosResult](
 		func(_ context.Context, req ListScenariosRequest) (*ListScenariosResult, error) {
 			if req.State != "" && !slices.Contains(service.ScenarioStates, service.State(req.State)) {
 				return nil, notAState("the list cannot be filtered")
@@ -121,8 +121,8 @@ type GetScenarioRequest struct {
 // GetScenarioResult is the full form, with step and engine.
 type GetScenarioResult = Scenario
 
-func NewGetScenarioUseCase(executions service.ExecutionService) UseCase[GetScenarioRequest, *GetScenarioResult] {
-	return UseCaseFunc[GetScenarioRequest, *GetScenarioResult](
+func newGetScenarioUseCase(executions service.ExecutionService) UseCase[GetScenarioRequest, *GetScenarioResult] {
+	return useCaseFunc[GetScenarioRequest, *GetScenarioResult](
 		func(_ context.Context, req GetScenarioRequest) (*GetScenarioResult, error) {
 			var scenario *Scenario
 			err := executions.View(req.ExecutionID, func(snapshot service.ExecutionSnapshot, run *service.RunState) {

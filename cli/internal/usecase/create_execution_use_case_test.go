@@ -19,7 +19,7 @@ import (
 	"github.com/raitonbl/sauron/cli/pkg/fs/dir"
 )
 
-var validOneFeature = &ValidateResult{State: ValidationOK, Feature: []ValidateFeature{{Path: "deploy.feature", Name: "Deploy", NumberOfScenarios: 1}}}
+var validOneFeature = &ValidateResult{State: validationOK, Feature: []ValidateFeature{{Path: "deploy.feature", Name: "Deploy", NumberOfScenarios: 1}}}
 
 func validCreate(t *testing.T, name string) CreateExecutionRequest {
 	t.Helper()
@@ -36,14 +36,14 @@ func validates(validate *validateMock, result *ValidateResult, err error) {
 func TestCreateExecutionUseCase(t *testing.T) {
 	limit := config.MaxConcurrency()
 	aboveLimit := FieldError{Field: "maximumConcurrency", Code: CodeConcurrencyAboveLimit, Reason: "more than this machine's limit of " + strconv.Itoa(limit)}
-	invalidCollection := &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{
-		{Path: "a.feature", Problem: []ValidateProblem{{Type: ProblemUndefinedStep, Reason: "x"}}},
+	invalidCollection := &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{
+		{Path: "a.feature", Problem: []ValidateProblem{{Type: problemUndefinedStep, Reason: "x"}}},
 		{Path: "b.feature"},
 	}}
-	twoBadFiles := &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{
-		{Path: "a.feature", Problem: []ValidateProblem{{Type: ProblemUndefinedStep, Reason: "x"}}},
+	twoBadFiles := &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{
+		{Path: "a.feature", Problem: []ValidateProblem{{Type: problemUndefinedStep, Reason: "x"}}},
 		{Path: "b.feature"},
-		{Path: "c.feature", Problem: []ValidateProblem{{Type: ProblemUndefinedStep, Reason: "y"}}},
+		{Path: "c.feature", Problem: []ValidateProblem{{Type: problemUndefinedStep, Reason: "y"}}},
 	}}
 	nameTaken := FieldError{Field: "name", Code: CodeExecutionNameTaken, Reason: "used by a live execution"}
 	dirNotEmpty := FieldError{Field: "reportDirectory", Code: CodeReportDirectoryNotEmpty, Reason: "not empty"}
@@ -253,7 +253,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 			validate := &validateMock{}
 			req := tt.req(t)
 			tt.setup(t, req, executions, validate)
-			uc := NewCreateExecutionUseCase(executions, validate)
+			uc := newCreateExecutionUseCase(executions, validate)
 
 			// Act
 			got, err := uc.Execute(t.Context(), req)
@@ -324,7 +324,7 @@ func TestCreateExecutionUseCaseReturnsAnyOtherErrorAsItIs(t *testing.T) {
 			executions := &servicemock.MockBasedExecutionService{}
 			validate := &validateMock{}
 			tt.setup(executions, validate)
-			uc := NewCreateExecutionUseCase(executions, validate)
+			uc := newCreateExecutionUseCase(executions, validate)
 
 			// Act
 			got, err := uc.Execute(t.Context(), validCreate(t, "Release check"))

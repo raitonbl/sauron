@@ -109,7 +109,7 @@ func TestNewShowVocabularyCmd(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c := NewShowVocabularyCmd(build)
+			c := newShowVocabularyCmd(build)
 			c.SilenceUsage = true
 
 			// Act
@@ -136,7 +136,7 @@ func TestNewShowVocabularyCmdConfiguration(t *testing.T) {
 	noToken := newTokenlessConfig(t)
 	t.Run("no repository token", func(t *testing.T) {
 		// Arrange
-		c := NewShowVocabularyCmd(build)
+		c := newShowVocabularyCmd(build)
 
 		// Act
 		out, err := execute(t, c, "--config", noToken, "--format", "json")
@@ -147,7 +147,7 @@ func TestNewShowVocabularyCmdConfiguration(t *testing.T) {
 	})
 	t.Run("a bad override", func(t *testing.T) {
 		// Arrange
-		c := NewShowVocabularyCmd(build)
+		c := newShowVocabularyCmd(build)
 		c.SilenceUsage = true
 
 		// Act
@@ -160,7 +160,7 @@ func TestNewShowVocabularyCmdConfiguration(t *testing.T) {
 
 func TestShowVocabularyFlags(t *testing.T) {
 	// Arrange
-	c := NewShowVocabularyCmd(build)
+	c := newShowVocabularyCmd(build)
 	var got []string
 
 	// Act

@@ -25,10 +25,10 @@ type CreateExecutionResult = Execution
 
 const createRefused = "the execution cannot be created"
 
-// NewCreateExecutionUseCase reports every problem at once. A request with a problem of its own is never
+// newCreateExecutionUseCase reports every problem at once. A request with a problem of its own is never
 // scheduled, so it reserves no name: its conflicts are only listed.
-func NewCreateExecutionUseCase(executions service.ExecutionService, validate UseCase[ValidateRequest, *ValidateResult]) UseCase[CreateExecutionRequest, *CreateExecutionResult] {
-	return UseCaseFunc[CreateExecutionRequest, *CreateExecutionResult](func(ctx context.Context, req CreateExecutionRequest) (*CreateExecutionResult, error) {
+func newCreateExecutionUseCase(executions service.ExecutionService, validate UseCase[ValidateRequest, *ValidateResult]) UseCase[CreateExecutionRequest, *CreateExecutionResult] {
+	return useCaseFunc[CreateExecutionRequest, *CreateExecutionResult](func(ctx context.Context, req CreateExecutionRequest) (*CreateExecutionResult, error) {
 		req, err := normalise(req)
 		if err != nil {
 			return nil, err

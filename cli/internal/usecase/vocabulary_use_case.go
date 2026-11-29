@@ -26,7 +26,7 @@ type vocabularyUseCase struct {
 	types   runtime.Types
 }
 
-func NewVocabularyUseCase(build config.BuildInfo, cfg config.Configuration, catalog integration.Catalog, types runtime.Types) UseCase[VocabularyRequest, *VocabularyResult] {
+func newVocabularyUseCase(build config.BuildInfo, cfg config.Configuration, catalog integration.Catalog, types runtime.Types) UseCase[VocabularyRequest, *VocabularyResult] {
 	return &vocabularyUseCase{build: build, cfg: cfg, catalog: catalog, types: types}
 }
 

@@ -12,7 +12,7 @@ type ctxKey struct{}
 func TestUseCaseFunc(t *testing.T) {
 	tests := []struct {
 		name    string
-		f       UseCaseFunc[string, string]
+		f       useCaseFunc[string, string]
 		req     string
 		ctx     func(t *testing.T) context.Context
 		want    string

@@ -75,9 +75,9 @@ var pluginSentences = []pluginSentence{
 		Example:     "the release \"api:1.4.0\" should have the tags:\n  | name | value |\n  | team | core  |"},
 }
 
-// newVocabularyUseCase is the use case of cfg, on the graph's catalog and types with plugins'
+// vocabularyUseCaseOf is the use case of cfg, on the graph's catalog and types with plugins'
 // sentences, read once the application has started.
-func newVocabularyUseCase(t *testing.T, cfg config.Configuration, plugins []pluginSentence) UseCase[VocabularyRequest, *VocabularyResult] {
+func vocabularyUseCaseOf(t *testing.T, cfg config.Configuration, plugins []pluginSentence) UseCase[VocabularyRequest, *VocabularyResult] {
 	t.Helper()
 	types, err := runtime.NewTypes(cfg.Types)
 	require.NoError(t, err)
@@ -104,7 +104,7 @@ func newVocabularyUseCase(t *testing.T, cfg config.Configuration, plugins []plug
 	app.RequireStart()
 	t.Cleanup(app.RequireStop)
 	source.AssertExpectations(t)
-	return NewVocabularyUseCase(build, cfg, c, ts)
+	return newVocabularyUseCase(build, cfg, c, ts)
 }
 
 func texts(sentences []VocabularySentence) []string {
@@ -151,7 +151,7 @@ func TestVocabularyUseCaseExecute(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			uc := newVocabularyUseCase(t, tt.cfg, nil)
+			uc := vocabularyUseCaseOf(t, tt.cfg, nil)
 
 			// Act
 			got, err := uc.Execute(t.Context(), VocabularyRequest{})
@@ -217,7 +217,7 @@ func TestVocabularyUseCaseExecuteDescribesEachSentence(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			uc := newVocabularyUseCase(t, gitlab, pluginSentences)
+			uc := vocabularyUseCaseOf(t, gitlab, pluginSentences)
 
 			// Act
 			got, err := uc.Execute(t.Context(), VocabularyRequest{})
@@ -239,7 +239,7 @@ func TestVocabularyUseCaseExecuteDescribesEachSentence(t *testing.T) {
 
 func TestVocabularyUseCaseExecuteOrder(t *testing.T) {
 	// Arrange
-	uc := newVocabularyUseCase(t, gitlab, pluginSentences)
+	uc := vocabularyUseCaseOf(t, gitlab, pluginSentences)
 
 	// Act
 	got, err := uc.Execute(t.Context(), VocabularyRequest{})
@@ -268,7 +268,7 @@ func TestVocabularyUseCaseExecuteOrder(t *testing.T) {
 // page's tests render. Run with -update to rewrite it.
 func TestVocabularyUseCaseExecuteMatchesTheSample(t *testing.T) {
 	// Arrange
-	uc := newVocabularyUseCase(t, gitlab, pluginSentences)
+	uc := vocabularyUseCaseOf(t, gitlab, pluginSentences)
 
 	// Act
 	got, err := uc.Execute(t.Context(), VocabularyRequest{})
@@ -301,7 +301,7 @@ func TestVocabularyUseCaseExecuteFollowsTheSchema(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			uc := newVocabularyUseCase(t, tt.cfg, tt.plugins)
+			uc := vocabularyUseCaseOf(t, tt.cfg, tt.plugins)
 			got, err := uc.Execute(t.Context(), VocabularyRequest{})
 			require.NoError(t, err)
 			out, err := json.Marshal(got)

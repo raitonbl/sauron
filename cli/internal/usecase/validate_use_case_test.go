@@ -100,7 +100,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 				approvals.Path: fourScenarios(testStep{text: "the moon is full", line: 14}),
 				deploy.Path:    parsedFeature(deploy, "Deploy", testScenario{line: 2, steps: []testStep{{text: "a pipeline", line: 3}}}),
 			},
-			want: &ValidateResult{State: ValidationOK, Feature: []ValidateFeature{
+			want: &ValidateResult{State: validationOK, Feature: []ValidateFeature{
 				{Path: "approvals.feature", Name: "Manual approvals", NumberOfScenarios: 4},
 				{Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 1},
 			}},
@@ -110,9 +110,9 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			sources:  []service.Source{approvals},
 			features: map[string]service.Feature{approvals.Path: fourScenarios(testStep{text: "the moon is full", line: 14})},
 			checks:   map[string]error{"the moon is full": integration.ErrUndefinedStep},
-			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+			want: &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{{
 				Path: "approvals.feature", Name: "Manual approvals", NumberOfScenarios: 4,
-				Problem: []ValidateProblem{{Type: ProblemUndefinedStep, Line: 14, Reason: `no sentence matches "the moon is full"`}},
+				Problem: []ValidateProblem{{Type: problemUndefinedStep, Line: 14, Reason: `no sentence matches "the moon is full"`}},
 			}}},
 			wantJSON: `{"state":"INVALID","feature":[{"path":"approvals.feature","name":"Manual approvals","numberOfScenarios":4,"problem":[{"type":"UNDEFINED-STEP","line":14,"reason":"no sentence matches \"the moon is full\""}]}]}`,
 		},
@@ -121,9 +121,9 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			sources:  []service.Source{deploy},
 			features: map[string]service.Feature{deploy.Path: parsedFeature(deploy, "Deploy", testScenario{line: 2, steps: []testStep{{text: "a workflow should be triggered", line: 3}}})},
 			checks:   map[string]error{"a workflow should be triggered": integration.ErrNotGitEngine},
-			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+			want: &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{{
 				Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 1,
-				Problem: []ValidateProblem{{Type: ProblemUnsupportedStep, Line: 3, Reason: integration.ErrNotGitEngine.Error()}},
+				Problem: []ValidateProblem{{Type: problemUnsupportedStep, Line: 3, Reason: integration.ErrNotGitEngine.Error()}},
 			}}},
 		},
 		{
@@ -131,9 +131,9 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			sources:  []service.Source{deploy},
 			features: map[string]service.Feature{deploy.Path: parsedFeature(deploy, "Deploy", testScenario{line: 2, steps: []testStep{{text: "the workflow is started on the merge request", line: 3}}})},
 			checks:   map[string]error{"the workflow is started on the merge request": integration.ErrNoMergeRequestStart},
-			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+			want: &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{{
 				Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 1,
-				Problem: []ValidateProblem{{Type: ProblemUnsupportedStep, Line: 3, Reason: integration.ErrNoMergeRequestStart.Error()}},
+				Problem: []ValidateProblem{{Type: problemUnsupportedStep, Line: 3, Reason: integration.ErrNoMergeRequestStart.Error()}},
 			}}},
 		},
 		{
@@ -141,27 +141,27 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			sources:  []service.Source{deploy},
 			features: map[string]service.Feature{deploy.Path: parsedFeature(deploy, "Deploy", testScenario{line: 2, steps: []testStep{{text: `deploy to "Prod"`, line: 3}}})},
 			checks:   map[string]error{`deploy to "Prod"`: errRefused},
-			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+			want: &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{{
 				Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 1,
-				Problem: []ValidateProblem{{Type: ProblemInvalidValue, Line: 3, Reason: `{environment} "Prod": does not match ^[a-z]+$`}},
+				Problem: []ValidateProblem{{Type: problemInvalidValue, Line: 3, Reason: `{environment} "Prod": does not match ^[a-z]+$`}},
 			}}},
 		},
 		{
 			name:     "a syntax error",
 			sources:  []service.Source{deploy},
 			parseErr: map[string]error{deploy.Path: errors.Join(&service.LineError{Line: 3, Err: errors.New("parser: (3:5): expected a step")})},
-			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+			want: &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{{
 				Path: "smoke/deploy.feature", NumberOfScenarios: 0,
-				Problem: []ValidateProblem{{Type: ProblemSyntax, Line: 3, Reason: "parser: (3:5): expected a step"}},
+				Problem: []ValidateProblem{{Type: problemSyntax, Line: 3, Reason: "parser: (3:5): expected a step"}},
 			}}},
 		},
 		{
 			name:     "a parse error that names no line",
 			sources:  []service.Source{deploy},
 			parseErr: map[string]error{deploy.Path: errors.New("parser: no such file")},
-			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+			want: &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{{
 				Path:    "smoke/deploy.feature",
-				Problem: []ValidateProblem{{Type: ProblemSyntax, Reason: "parser: no such file"}},
+				Problem: []ValidateProblem{{Type: problemSyntax, Reason: "parser: no such file"}},
 			}}},
 		},
 		{
@@ -173,11 +173,11 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			)},
 			parseErr: map[string]error{deploy.Path: errors.Join(&service.LineError{Line: 6, Err: errGroup})},
 			checks:   map[string]error{"an unknown step": integration.ErrUndefinedStep},
-			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+			want: &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{{
 				Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 2,
 				Problem: []ValidateProblem{
-					{Type: ProblemUndefinedStep, Line: 4, Reason: `no sentence matches "an unknown step"`},
-					{Type: ProblemGroup, Line: 6, Reason: errGroup.Error()},
+					{Type: problemUndefinedStep, Line: 4, Reason: `no sentence matches "an unknown step"`},
+					{Type: problemGroup, Line: 6, Reason: errGroup.Error()},
 				},
 			}}},
 		},
@@ -189,9 +189,9 @@ func TestValidateUseCaseExecute(t *testing.T) {
 				testScenario{line: 8, steps: []testStep{{text: "the moon is full", line: 3}}},
 			)},
 			checks: map[string]error{"the moon is full": integration.ErrUndefinedStep},
-			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+			want: &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{{
 				Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 2,
-				Problem: []ValidateProblem{{Type: ProblemUndefinedStep, Line: 3, Reason: `no sentence matches "the moon is full"`}},
+				Problem: []ValidateProblem{{Type: problemUndefinedStep, Line: 3, Reason: `no sentence matches "the moon is full"`}},
 			}}},
 		},
 		{
@@ -200,12 +200,12 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			features: map[string]service.Feature{secret.Path: parsedFeature(secret, "Login", testScenario{line: 2, steps: []testStep{{text: `the token "glpat-x"`, line: 3}}})},
 			checks:   map[string]error{`the token "glpat-x"`: errSecret},
 			mask:     config.NewSecretMask(config.Configuration{Repository: config.Repository{Token: "glpat-x"}}),
-			want: &ValidateResult{State: ValidationInvalid, Feature: []ValidateFeature{{
+			want: &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{{
 				Path: "***/login.feature", Name: "Login", NumberOfScenarios: 1,
-				Problem: []ValidateProblem{{Type: ProblemInvalidValue, Line: 3, Reason: `{token} "***": refused`}},
+				Problem: []ValidateProblem{{Type: problemInvalidValue, Line: 3, Reason: `{token} "***": refused`}},
 			}}},
 		},
-		{name: "an unknown path is an error", discover: errBoom, wantErr: errBoom, wantMsg: "validate: boom"},		{
+		{name: "an unknown path is an error", discover: errBoom, wantErr: errBoom, wantMsg: "validate: boom"}, {
 			name:     "an unknown path's error is masked",
 			discover: errDiscoverSecret,
 			mask:     config.NewSecretMask(config.Configuration{Repository: config.Repository{Token: "glpat-x"}}),
@@ -260,8 +260,8 @@ func TestValidateResultValid(t *testing.T) {
 		result *ValidateResult
 		want   bool
 	}{
-		{name: "OK", result: &ValidateResult{State: ValidationOK}, want: true},
-		{name: "INVALID", result: &ValidateResult{State: ValidationInvalid}, want: false},
+		{name: "OK", result: &ValidateResult{State: validationOK}, want: true},
+		{name: "INVALID", result: &ValidateResult{State: validationInvalid}, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

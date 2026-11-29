@@ -9,7 +9,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
-func NewVersionCmd(build config.BuildInfo) *cobra.Command {
+func newVersionCmd(build config.BuildInfo) *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
 		Short: "Print the version and the commit the binary was built from",

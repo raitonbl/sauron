@@ -42,7 +42,7 @@ func New(appName, appVersion, appHash string, opts ...Option) *cobra.Command {
 	flags.bindRepository(c.Flags(), build)
 	flags.bindEngine(c.Flags())
 	c.AddCommand(
-		newRunCmd(build, o), NewValidateCmd(build), NewShowCmd(build), NewExportCmd(build), NewVersionCmd(build),
+		newRunCmd(build, o), newValidateCmd(build), newShowCmd(build), newExportCmd(build), newVersionCmd(build),
 	)
 	return c
 }

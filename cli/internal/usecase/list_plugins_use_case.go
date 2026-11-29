@@ -26,7 +26,7 @@ type listPluginsUseCase struct {
 	plugins service.PluginService
 }
 
-func NewListPluginsUseCase(plugins service.PluginService) UseCase[ListPluginsRequest, *ListPluginsResult] {
+func newListPluginsUseCase(plugins service.PluginService) UseCase[ListPluginsRequest, *ListPluginsResult] {
 	return &listPluginsUseCase{plugins: plugins}
 }
 

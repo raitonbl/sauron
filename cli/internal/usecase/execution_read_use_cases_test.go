@@ -63,7 +63,7 @@ func TestListExecutionsUseCase(t *testing.T) {
 			// Arrange
 			executions := &servicemock.MockBasedExecutionService{}
 			tt.setup(executions)
-			uc := NewListExecutionsUseCase(executions)
+			uc := newListExecutionsUseCase(executions)
 
 			// Act
 			got, err := uc.Execute(t.Context(), tt.req)
@@ -111,7 +111,7 @@ func TestGetExecutionUseCase(t *testing.T) {
 			// Arrange
 			executions := &servicemock.MockBasedExecutionService{}
 			tt.setup(executions)
-			uc := NewGetExecutionUseCase(executions)
+			uc := newGetExecutionUseCase(executions)
 
 			// Act
 			got, err := uc.Execute(t.Context(), GetExecutionRequest{ID: testExecutionID})
@@ -167,7 +167,7 @@ func TestListFeaturesUseCase(t *testing.T) {
 			// Arrange
 			executions := &servicemock.MockBasedExecutionService{}
 			tt.view(executions, testExecutionID, viewedSnapshot("/home/dev/reports/release-check"), tt.events...)
-			uc := NewListFeaturesUseCase(executions)
+			uc := newListFeaturesUseCase(executions)
 
 			// Act
 			got, err := uc.Execute(t.Context(), ListFeaturesRequest{ExecutionID: testExecutionID})
@@ -230,7 +230,7 @@ func TestListScenariosUseCase(t *testing.T) {
 			tt.view(executions, testExecutionID, viewedSnapshot("/home/dev/reports/release-check"), events...)
 			req := tt.req
 			req.ExecutionID = testExecutionID
-			uc := NewListScenariosUseCase(executions)
+			uc := newListScenariosUseCase(executions)
 
 			// Act
 			got, err := uc.Execute(t.Context(), req)
@@ -285,7 +285,7 @@ func TestGetScenarioUseCase(t *testing.T) {
 			executions := &servicemock.MockBasedExecutionService{}
 			tt.view(executions, testExecutionID, viewedSnapshot("/home/dev/reports/release-check"), events...)
 			req := GetScenarioRequest{ExecutionID: testExecutionID, ScenarioID: tt.scenarioID}
-			uc := NewGetScenarioUseCase(executions)
+			uc := newGetScenarioUseCase(executions)
 
 			// Act
 			got, err := uc.Execute(t.Context(), req)

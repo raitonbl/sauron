@@ -148,7 +148,7 @@ func (s *scheduler) conflicts(name, reportDirectory string) []error {
 		out = append(out, service.ErrReportDirectoryInUse)
 	case reportDirectory != "":
 		if err := dir.CheckEmpty(reportDirectory); err != nil {
-			out = append(out, err)
+			out = append(out, fmt.Errorf("report directory %s: %w", reportDirectory, err))
 		}
 	}
 	return out

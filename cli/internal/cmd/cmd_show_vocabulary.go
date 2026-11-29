@@ -14,7 +14,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
 
-func NewShowVocabularyCmd(build config.BuildInfo) *cobra.Command {
+func newShowVocabularyCmd(build config.BuildInfo) *cobra.Command {
 	var (
 		format string
 		flags  configFlags

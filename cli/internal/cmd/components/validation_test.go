@@ -18,7 +18,7 @@ type failingWriter struct{}
 func (failingWriter) Write([]byte) (int, error) { return 0, errWrite }
 
 func TestWriteValidation(t *testing.T) {
-	ok := &usecase.ValidateResult{State: usecase.ValidationOK, Feature: []usecase.ValidateFeature{{Path: "a.feature", NumberOfScenarios: 2}}}
+	ok := &usecase.ValidateResult{State: "OK", Feature: []usecase.ValidateFeature{{Path: "a.feature", NumberOfScenarios: 2}}}
 	tests := []struct {
 		name    string
 		result  *usecase.ValidateResult
@@ -30,31 +30,31 @@ func TestWriteValidation(t *testing.T) {
 		{name: "ok", result: ok, want: "OK\n"},
 		{
 			name: "invalid with two problems in two features",
-			result: &usecase.ValidateResult{State: usecase.ValidationInvalid, Feature: []usecase.ValidateFeature{
-				{Path: "a.feature", Problem: []usecase.ValidateProblem{{Type: usecase.ProblemSyntax, Line: 3, Reason: "expected a step"}}},
-				{Path: "b/c.feature", Problem: []usecase.ValidateProblem{{Type: usecase.ProblemUndefinedStep, Line: 14, Reason: `no sentence matches "x"`}}},
+			result: &usecase.ValidateResult{State: "INVALID", Feature: []usecase.ValidateFeature{
+				{Path: "a.feature", Problem: []usecase.ValidateProblem{{Type: "SYNTAX", Line: 3, Reason: "expected a step"}}},
+				{Path: "b/c.feature", Problem: []usecase.ValidateProblem{{Type: "UNDEFINED-STEP", Line: 14, Reason: `no sentence matches "x"`}}},
 			}},
 			want: "INVALID\na.feature:3 SYNTAX expected a step\nb/c.feature:14 UNDEFINED-STEP no sentence matches \"x\"\n",
 		},
 		{
 			name: "a multi-line reason is one line",
-			result: &usecase.ValidateResult{State: usecase.ValidationInvalid, Feature: []usecase.ValidateFeature{
-				{Path: "a.feature", Problem: []usecase.ValidateProblem{{Type: usecase.ProblemGroup, Line: 4, Reason: "first\nsecond\r\nthird"}}},
+			result: &usecase.ValidateResult{State: "INVALID", Feature: []usecase.ValidateFeature{
+				{Path: "a.feature", Problem: []usecase.ValidateProblem{{Type: "GROUP", Line: 4, Reason: "first\nsecond\r\nthird"}}},
 			}},
 			want: "INVALID\na.feature:4 GROUP first second third\n",
 		},
 		{
 			name: "line zero names the file alone",
-			result: &usecase.ValidateResult{State: usecase.ValidationInvalid, Feature: []usecase.ValidateFeature{
-				{Path: "a.feature", Problem: []usecase.ValidateProblem{{Type: usecase.ProblemSyntax, Reason: "parser: no such file"}}},
+			result: &usecase.ValidateResult{State: "INVALID", Feature: []usecase.ValidateFeature{
+				{Path: "a.feature", Problem: []usecase.ValidateProblem{{Type: "SYNTAX", Reason: "parser: no such file"}}},
 			}},
 			want: "INVALID\na.feature SYNTAX parser: no such file\n",
 		},
 		{
 			name: "a feature with no problem prints nothing",
-			result: &usecase.ValidateResult{State: usecase.ValidationInvalid, Feature: []usecase.ValidateFeature{
+			result: &usecase.ValidateResult{State: "INVALID", Feature: []usecase.ValidateFeature{
 				{Path: "a.feature", NumberOfScenarios: 1},
-				{Path: "b.feature", Problem: []usecase.ValidateProblem{{Type: usecase.ProblemInvalidValue, Line: 5, Reason: "refused"}}},
+				{Path: "b.feature", Problem: []usecase.ValidateProblem{{Type: "INVALID-VALUE", Line: 5, Reason: "refused"}}},
 			}},
 			want: "INVALID\nb.feature:5 INVALID-VALUE refused\n",
 		},

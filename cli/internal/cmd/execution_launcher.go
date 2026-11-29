@@ -18,12 +18,15 @@ import (
 )
 
 // newRunnerFactory runs each execution in an application graph of its own, which shares only the
-// server's root pool and its locked error output. The error returned is masked by the execution's own mask.
+// server's pool tree (app.WithGlobalPool) and its locked error output. The error returned is masked by the execution's own mask.
 func newRunnerFactory(in struct {
 	fx.In
-	Build  config.BuildInfo
-	Root   pond.Pool `name:"root"`
-	Stderr zapcore.WriteSyncer
+	Build     config.BuildInfo
+	Global    pond.Pool `name:"global"`
+	Scenarios pond.Pool `name:"scenarios"`
+	Plugins   pond.Pool `name:"plugins"`
+	Suites    pond.Pool `name:"suites"`
+	Stderr    zapcore.WriteSyncer
 }) service.RunnerFactory {
 	return func(ctx context.Context, cfg config.Configuration, plan service.ExecutionPlan) (*service.ExecutionResult, error) {
 		var result *service.ExecutionResult
@@ -38,7 +41,7 @@ func newRunnerFactory(in struct {
 			usecase.NewRunnerFxOptions(),
 			discovery.NewFxOptions(),
 			execution.NewFxOptions(),
-			app.WithRootPool(in.Root),
+			app.WithGlobalPool(in.Global, in.Scenarios, in.Plugins, in.Suites),
 			fx.Decorate(func() zapcore.WriteSyncer { return in.Stderr }),
 			fx.Decorate(func(l *zap.Logger) *zap.Logger { return l.With(zap.String("execution.id", plan.ID)) }),
 		)

@@ -51,7 +51,7 @@ type readScenarioTraceUseCase struct {
 	executions service.ExecutionService
 }
 
-func NewReadScenarioTraceUseCase(executions service.ExecutionService) UseCase[ReadScenarioTraceRequest, *ReadScenarioTraceResult] {
+func newReadScenarioTraceUseCase(executions service.ExecutionService) UseCase[ReadScenarioTraceRequest, *ReadScenarioTraceResult] {
 	return &readScenarioTraceUseCase{executions: executions}
 }
 

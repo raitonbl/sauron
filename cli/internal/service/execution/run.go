@@ -29,12 +29,13 @@ type run struct {
 	features []service.PlannedFeature
 	planned  []service.PlannedScenario
 	runner   suiteRunner
-	// slots is the run's subpool of the root: a scenario runs only while it holds one of its
+	// slots is the run's subpool of the scenarios pool: a scenario runs only while it holds one of its
 	// workers. It is not stopped, since pond stops a pool on a goroutine of its process-wide
-	// pool; close ends its context instead, which drops it from the root context's children.
+	// pool; close ends its context instead, which drops it from the scenarios pool context's children.
 	// Every slot is back by then, and an abandoned queued task returns as soon as a worker
 	// reaches it.
 	slots     pond.Pool
+	suitePool pond.Pool
 	stopSlots context.CancelFunc
 	// dir holds a folder per feature file of each suite, which holds a folder per
 	// scenario: the files the scenarios share with their plugins.
@@ -54,12 +55,12 @@ type run struct {
 	lifecycle *runLifecycle
 }
 
-func newRun(suites suitePlan, plan service.ExecutionPlan, plugins []service.Plugin, runner suiteRunner, build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, router telemetryFileRouter, root pond.Pool) (*run, error) {
-	// A subpool of 0 would be the root's whole size, and one above it panics: the root was
+func newRun(suites suitePlan, plan service.ExecutionPlan, plugins []service.Plugin, runner suiteRunner, build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, router telemetryFileRouter, scenarios, suitePool pond.Pool) (*run, error) {
+	// A subpool of 0 would be the scenarios pool's whole size, and one above it panics: it was
 	// sized when the process started, and GOMAXPROCS may have grown since.
 	size := max(cfg.Concurrency, 1)
-	if size > root.MaxConcurrency() {
-		return nil, fmt.Errorf("%w: concurrency %d: at most %d", config.ErrInvalid, size, root.MaxConcurrency())
+	if size > scenarios.MaxConcurrency() {
+		return nil, fmt.Errorf("%w: concurrency %d: at most %d", config.ErrInvalid, size, scenarios.MaxConcurrency())
 	}
 	features, planned := plannedOf(suites.Features)
 	path, err := filepath.Abs(plan.Path)
@@ -86,7 +87,7 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, plugins []service.Plug
 	if err != nil {
 		return nil, fmt.Errorf("execution: run dir: %w", err)
 	}
-	slotsCtx, stopSlots := context.WithCancel(root.Context())
+	slotsCtx, stopSlots := context.WithCancel(scenarios.Context())
 	// Nothing above may attach a subscriber: a run refused there leaves the bus as it found it.
 	bus := plan.Events
 	if bus == nil {
@@ -105,7 +106,8 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, plugins []service.Plug
 		features:  features,
 		planned:   planned,
 		runner:    runner,
-		slots:     root.NewSubpool(size, pond.WithContext(slotsCtx)),
+		slots:     scenarios.NewSubpool(size, pond.WithContext(slotsCtx)),
+		suitePool: suitePool,
 		stopSlots: stopSlots,
 		dir:       dir,
 		bus:       bus,
@@ -154,16 +156,14 @@ func (r *run) suites(admission context.Context) []suite {
 	return suites
 }
 
-// runSuites starts every suite at once, each a task of a pool of their number, since a suite
-// keeps its goroutine for as long as its scenarios run. Each suite is a task of its own, not of
-// a pond group, which would start no task once one failed. The pool is not stopped: once every
-// task is done its queue is empty, and its workers exit.
+// runSuites starts every suite at once, each a task of the unbounded suites pool, since a suite
+// keeps its task for as long as its scenarios run. Each suite is a task of its own, not of
+// a pond group, which would start no task once one failed.
 func (r *run) runSuites(ctx, admission context.Context) error {
 	suites := r.suites(admission)
-	pool := pond.NewPool(len(suites))
 	tasks := make([]pond.Task, 0, len(suites))
 	for _, s := range suites {
-		tasks = append(tasks, pool.SubmitErr(func() error { return r.runner.Run(ctx, s) }))
+		tasks = append(tasks, r.suitePool.SubmitErr(func() error { return r.runner.Run(ctx, s) }))
 	}
 	var first error
 	for _, task := range tasks {

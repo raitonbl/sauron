@@ -43,9 +43,9 @@ func subscribed(sub *usecase.SubscribeEventsResult) (*usecase.SubscribeEventsRes
 }
 
 func TestEventController(t *testing.T) {
-	created := fixtureEvent(t, usecase.EventTypeExecutionCreate)
-	scenario := fixtureEvent(t, usecase.EventTypeScenarioStateChange)
-	reset := fixtureEvent(t, usecase.EventTypeStreamReset)
+	created := fixtureEvent(t, "ExecutionCreateEvent")
+	scenario := fixtureEvent(t, "ScenarioStateChangeEvent")
+	reset := fixtureEvent(t, "StreamResetEvent")
 	streamHeader := map[string]string{"Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": ""}
 	refused := &usecase.Error{
 		Kind: usecase.ErrorKindInvalid, Code: usecase.CodeInvalidRequest, Reason: "the stream cannot be opened",

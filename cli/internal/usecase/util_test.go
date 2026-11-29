@@ -40,14 +40,18 @@ func baseGraph(cfg config.Configuration, extra ...fx.Option) fx.Option {
 	)
 }
 
-// pools provides the graph's pool and its root pool, each of two workers.
+// pools provides the graph's scenarios, plugins and suites pools, each of two workers.
 func pools() fx.Option {
 	newPool := func(lc fx.Lifecycle) pond.Pool {
 		p := pond.NewPool(2)
 		lc.Append(fx.StopHook(p.StopAndWait))
 		return p
 	}
-	return fx.Provide(newPool, fx.Annotate(newPool, fx.ResultTags(`name:"root"`)))
+	return fx.Provide(
+		fx.Annotate(newPool, fx.ResultTags(`name:"scenarios"`)),
+		fx.Annotate(newPool, fx.ResultTags(`name:"plugins"`)),
+		fx.Annotate(newPool, fx.ResultTags(`name:"suites"`)),
+	)
 }
 
 // writeFiles writes files, by slash-separated path, under a new temporary directory and

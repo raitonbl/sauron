@@ -23,7 +23,7 @@ type runUseCase struct {
 	cfg        config.Configuration
 }
 
-func NewRunUseCase(executions service.ExecutionService, cfg config.Configuration) UseCase[RunRequest, *RunResult] {
+func newRunUseCase(executions service.ExecutionService, cfg config.Configuration) UseCase[RunRequest, *RunResult] {
 	return &runUseCase{executions: executions, cfg: cfg}
 }
 

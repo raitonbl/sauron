@@ -13,10 +13,10 @@ type CancelExecutionRequest struct {
 
 type CancelExecutionResult = Execution
 
-// NewCancelExecutionUseCase looks the execution up before it reads the body, so an unknown id is answered
+// newCancelExecutionUseCase looks the execution up before it reads the body, so an unknown id is answered
 // before a state that cannot be set.
-func NewCancelExecutionUseCase(executions service.ExecutionService) UseCase[CancelExecutionRequest, *CancelExecutionResult] {
-	return UseCaseFunc[CancelExecutionRequest, *CancelExecutionResult](
+func newCancelExecutionUseCase(executions service.ExecutionService) UseCase[CancelExecutionRequest, *CancelExecutionResult] {
+	return useCaseFunc[CancelExecutionRequest, *CancelExecutionResult](
 		func(_ context.Context, req CancelExecutionRequest) (*CancelExecutionResult, error) {
 			if _, err := executions.Get(req.ID); err != nil {
 				return nil, schedulerError(req.ID, err)

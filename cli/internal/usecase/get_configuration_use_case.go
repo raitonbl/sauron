@@ -49,7 +49,7 @@ type getConfigurationUseCase struct {
 	mask *config.SecretMask
 }
 
-func NewGetConfigurationUseCase(cfg config.Configuration, mask *config.SecretMask) UseCase[GetConfigurationRequest, *GetConfigurationResult] {
+func newGetConfigurationUseCase(cfg config.Configuration, mask *config.SecretMask) UseCase[GetConfigurationRequest, *GetConfigurationResult] {
 	return &getConfigurationUseCase{cfg: cfg, mask: mask}
 }
 

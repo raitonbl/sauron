@@ -110,7 +110,7 @@ func TestRunUseCaseExecute(t *testing.T) {
 				}()
 
 				// Act
-				got, err := NewRunUseCase(executions, cfg).Execute(ctx, req)
+				got, err := newRunUseCase(executions, cfg).Execute(ctx, req)
 				<-acted
 
 				// Assert
@@ -178,7 +178,7 @@ func TestRunUseCaseThroughTheScheduler(t *testing.T) {
 			}
 			var uc UseCase[RunRequest, *RunResult]
 			app := fxtest.New(t, baseGraph(config.Configuration{Concurrency: 1}), scheduler.NewFxOptions(),
-				fx.Supply(service.RunnerFactory(factory)), fx.Provide(NewRunUseCase), fx.Populate(&uc))
+				fx.Supply(service.RunnerFactory(factory)), fx.Provide(newRunUseCase), fx.Populate(&uc))
 			app.RequireStart()
 			defer app.RequireStop()
 			req := RunRequest{Path: "collections/smoke", ReportDir: filepath.Join(t.TempDir(), "report"), Drain: drain, Observers: []service.Observer{observer}}

@@ -20,9 +20,9 @@ var (
 	errInvalidFeatures = errors.New("one or more feature files are invalid")
 )
 
-// NewValidateCmd reads the CLI configuration too: the vocabulary will include the sentences of the
+// newValidateCmd reads the CLI configuration too: the vocabulary will include the sentences of the
 // extensions it enables, and --engine selects the engine whose sentences the feature files are checked against.
-func NewValidateCmd(build config.BuildInfo) *cobra.Command {
+func newValidateCmd(build config.BuildInfo) *cobra.Command {
 	var (
 		flags configFlags
 	)

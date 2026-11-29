@@ -38,7 +38,7 @@ const (
 	broken  = "Feature: x\n  Scenario: y\n    Given a\n    this line is not a step\n"
 )
 
-// testRoot is the size of the root pool of the tests' services: above any run's concurrency.
+// testRoot is the size of the scenarios pool of the tests' services: above any run's concurrency.
 const testRoot = 16
 
 // newService is the execution service on runner, with a limit of n scenarios at once.
@@ -58,7 +58,7 @@ func newServiceOf(parser service.FeatureParser, discovery service.DiscoveryServi
 	cfg := config.Configuration{Concurrency: n, Execution: config.Execution{ScenarioTimeout: 30 * time.Minute}}
 	return &executionService{
 		parser: parser, discovery: discovery, runner: runner, plugins: plugins, cfg: cfg, mask: config.NewSecretMask(cfg), router: acceptingFiles(),
-		root: pond.NewPool(testRoot),
+		scenarios: pond.NewPool(testRoot), suites: pond.NewPool(0),
 	}
 }
 
@@ -458,7 +458,8 @@ type executionServiceIn = struct {
 	Cfg         config.Configuration
 	Mask        *config.SecretMask
 	Router      *telemetry.TraceFileRouter
-	Root        pond.Pool `name:"root"`
+	Scenarios   pond.Pool `name:"scenarios"`
+	Suites      pond.Pool `name:"suites"`
 }
 
 // TestExecutionServiceRunTraces builds the service as the graph does: a scenario's trace is
@@ -478,7 +479,7 @@ func TestExecutionServiceRunTraces(t *testing.T) {
 	// Act
 	_, err := newExecutionService(executionServiceIn{
 		Parser: parser, Discovery: discovery, Plugins: noPlugins(), Logger: zap.NewNop(), Tracer: tracer, Initializer: initializer,
-		Cfg: cfg, Mask: config.NewSecretMask(cfg), Root: pond.NewPool(1),
+		Cfg: cfg, Mask: config.NewSecretMask(cfg), Scenarios: pond.NewPool(1), Suites: pond.NewPool(0),
 	}).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(collections, "smoke"), Events: bus})
 
 	// Assert

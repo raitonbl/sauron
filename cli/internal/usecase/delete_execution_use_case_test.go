@@ -28,7 +28,7 @@ func TestDeleteExecutionUseCase(t *testing.T) {
 			// Arrange
 			executions := &servicemock.MockBasedExecutionService{}
 			executions.On("Remove", testExecutionID).Return(tt.removeErr).Once()
-			uc := NewDeleteExecutionUseCase(executions)
+			uc := newDeleteExecutionUseCase(executions)
 
 			// Act
 			got, err := uc.Execute(t.Context(), DeleteExecutionRequest{ID: testExecutionID})

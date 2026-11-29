@@ -75,11 +75,11 @@ func TestStatusOf(t *testing.T) {
 
 func TestErrors(t *testing.T) {
 	validation := &usecase.ValidateResult{
-		State: usecase.ValidationInvalid,
+		State: "INVALID",
 		Feature: []usecase.ValidateFeature{
 			{Path: "gitlab/merge_request.feature", Name: "Merge request pipelines", NumberOfScenarios: 7},
 			{Path: "approvals.feature", Name: "Manual approvals", NumberOfScenarios: 4, Problem: []usecase.ValidateProblem{
-				{Type: usecase.ProblemUndefinedStep, Line: 14, Reason: `no sentence matches "the approver \"lead\" approves the job"`},
+				{Type: "UNDEFINED-STEP", Line: 14, Reason: `no sentence matches "the approver \"lead\" approves the job"`},
 			}},
 			{Path: "release/tags.feature", Name: "Tag releases", NumberOfScenarios: 6},
 			{Path: "gitlab/schedules.feature", Name: "Scheduled pipelines", NumberOfScenarios: 5},

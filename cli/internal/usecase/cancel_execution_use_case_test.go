@@ -91,7 +91,7 @@ func TestCancelExecutionUseCase(t *testing.T) {
 			// Arrange
 			executions := &servicemock.MockBasedExecutionService{}
 			tt.setup(executions)
-			uc := NewCancelExecutionUseCase(executions)
+			uc := newCancelExecutionUseCase(executions)
 
 			// Act
 			got, err := uc.Execute(t.Context(), CancelExecutionRequest{ID: testExecutionID, State: tt.state})

@@ -37,7 +37,7 @@ type readScenarioLogUseCase struct {
 	executions service.ExecutionService
 }
 
-func NewReadScenarioLogUseCase(executions service.ExecutionService) UseCase[ReadScenarioLogRequest, *ReadScenarioLogResult] {
+func newReadScenarioLogUseCase(executions service.ExecutionService) UseCase[ReadScenarioLogRequest, *ReadScenarioLogResult] {
 	return &readScenarioLogUseCase{executions: executions}
 }
 

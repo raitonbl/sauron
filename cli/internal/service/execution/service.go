@@ -25,8 +25,9 @@ type executionService struct {
 	cfg       config.Configuration
 	mask      *config.SecretMask
 	router    telemetryFileRouter
-	// root is the pool every execution's scenarios draw their slots from.
-	root pond.Pool
+	// scenarios is the pool every execution's scenarios draw their slots from; suites runs their suites.
+	scenarios pond.Pool
+	suites    pond.Pool
 }
 
 func newExecutionService(in struct {
@@ -41,11 +42,12 @@ func newExecutionService(in struct {
 	Cfg         config.Configuration
 	Mask        *config.SecretMask
 	Router      *telemetry.TraceFileRouter
-	Root        pond.Pool `name:"root"`
+	Scenarios   pond.Pool `name:"scenarios"`
+	Suites      pond.Pool `name:"suites"`
 }) service.Runner {
 	return &executionService{
 		parser: in.Parser, discovery: in.Discovery, runner: newSuiteRunner(in.Logger, in.Tracer, in.Initializer),
-		plugins: in.Plugins, build: in.Build, cfg: in.Cfg, mask: in.Mask, router: in.Router, root: in.Root,
+		plugins: in.Plugins, build: in.Build, cfg: in.Cfg, mask: in.Mask, router: in.Router, scenarios: in.Scenarios, suites: in.Suites,
 	}
 }
 
@@ -55,7 +57,7 @@ func (s *executionService) Run(ctx context.Context, plan service.ExecutionPlan) 
 		return nil, err
 	}
 	// The plugins are read on each run: they are listed only once they have started.
-	r, err := newRun(suites, plan, s.plugins.List(), s.runner, s.build, s.cfg, s.mask, s.router, s.root)
+	r, err := newRun(suites, plan, s.plugins.List(), s.runner, s.build, s.cfg, s.mask, s.router, s.scenarios, s.suites)
 	if err != nil {
 		return nil, err
 	}

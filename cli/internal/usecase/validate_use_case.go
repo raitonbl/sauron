@@ -13,14 +13,14 @@ import (
 )
 
 const (
-	ValidationOK      = "OK"
-	ValidationInvalid = "INVALID"
+	validationOK      = "OK"
+	validationInvalid = "INVALID"
 
-	ProblemSyntax          = "SYNTAX"
-	ProblemGroup           = "GROUP"
-	ProblemUndefinedStep   = "UNDEFINED-STEP"
-	ProblemUnsupportedStep = "UNSUPPORTED-STEP"
-	ProblemInvalidValue    = "INVALID-VALUE"
+	problemSyntax          = "SYNTAX"
+	problemGroup           = "GROUP"
+	problemUndefinedStep   = "UNDEFINED-STEP"
+	problemUnsupportedStep = "UNSUPPORTED-STEP"
+	problemInvalidValue    = "INVALID-VALUE"
 )
 
 type ValidateRequest struct {
@@ -33,7 +33,7 @@ type ValidateResult struct {
 }
 
 func (r *ValidateResult) Valid() bool {
-	return r.State == ValidationOK
+	return r.State == validationOK
 }
 
 type ValidateFeature struct {
@@ -73,7 +73,7 @@ func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*Va
 		e.Message = u.mask.Mask(e.Message)
 		return nil, e
 	}
-	result := &ValidateResult{State: ValidationOK, Feature: make([]ValidateFeature, 0, len(sources))}
+	result := &ValidateResult{State: validationOK, Feature: make([]ValidateFeature, 0, len(sources))}
 	for _, src := range sources {
 		// A group error comes with its feature, whose steps are still checked.
 		feature, err := u.parser.Parse(ctx, src)
@@ -85,7 +85,7 @@ func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*Va
 			Problem:           u.distinct(problems),
 		}
 		if len(f.Problem) > 0 {
-			result.State = ValidationInvalid
+			result.State = validationInvalid
 		}
 		result.Feature = append(result.Feature, f)
 	}
@@ -103,9 +103,9 @@ func parseProblems(err error) []ValidateProblem {
 	}
 	problems := make([]ValidateProblem, 0, len(errs))
 	for _, e := range errs {
-		p := ValidateProblem{Type: ProblemSyntax, Reason: e.Error()}
+		p := ValidateProblem{Type: problemSyntax, Reason: e.Error()}
 		if errors.Is(e, service.ErrGroup) {
-			p.Type = ProblemGroup
+			p.Type = problemGroup
 		}
 		if le, ok := errors.AsType[*service.LineError](e); ok {
 			p.Line = le.Line
@@ -123,12 +123,12 @@ func (u *validateUseCase) stepProblems(feature service.Feature) []ValidateProble
 			if err == nil {
 				continue
 			}
-			problem := ValidateProblem{Type: ProblemInvalidValue, Line: feature.LineOf(s), Reason: err.Error()}
+			problem := ValidateProblem{Type: problemInvalidValue, Line: feature.LineOf(s), Reason: err.Error()}
 			switch {
 			case errors.Is(err, integration.ErrUndefinedStep):
-				problem.Type, problem.Reason = ProblemUndefinedStep, fmt.Sprintf("no sentence matches %q", s.Text)
+				problem.Type, problem.Reason = problemUndefinedStep, fmt.Sprintf("no sentence matches %q", s.Text)
 			case errors.Is(err, integration.ErrNotGitEngine), errors.Is(err, integration.ErrNoMergeRequestStart):
-				problem.Type = ProblemUnsupportedStep
+				problem.Type = problemUnsupportedStep
 			}
 			problems = append(problems, problem)
 		}

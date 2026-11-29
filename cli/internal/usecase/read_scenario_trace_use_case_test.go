@@ -243,7 +243,7 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 				ExecutionID: testExecutionID,
 				ScenarioID:  cmp.Or(tt.scenarioID, testScenarioA),
 			}
-			uc := NewReadScenarioTraceUseCase(executions)
+			uc := newReadScenarioTraceUseCase(executions)
 
 			// Act
 			got, err := uc.Execute(t.Context(), req)

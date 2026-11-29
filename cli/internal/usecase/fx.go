@@ -28,7 +28,7 @@ func NewRunnerFxOptions() fx.Option {
 func NewRunFxOptions() fx.Option {
 	return fx.Options(
 		NewRunnerFxOptions(),
-		fx.Provide(NewRunUseCase),
+		fx.Provide(newRunUseCase),
 	)
 }
 
@@ -48,7 +48,7 @@ func NewVocabularyFxOptions() fx.Option {
 	return fx.Options(
 		catalogFxOptions(),
 		plugin.WithoutSettings(),
-		fx.Provide(NewVocabularyUseCase),
+		fx.Provide(newVocabularyUseCase),
 	)
 }
 
@@ -60,21 +60,21 @@ func NewServerFxOptions() fx.Option {
 		catalogFxOptions(),
 		fx.Provide(
 			NewValidateUseCase,
-			NewVocabularyUseCase,
-			NewCreateExecutionUseCase,
-			NewCancelExecutionUseCase,
-			NewDeleteExecutionUseCase,
-			NewListExecutionsUseCase,
-			NewGetExecutionUseCase,
-			NewListFeaturesUseCase,
-			NewListScenariosUseCase,
-			NewGetScenarioUseCase,
-			NewSubscribeEventsUseCase,
-			NewReadScenarioLogUseCase,
-			NewReadScenarioTraceUseCase,
-			NewGetInfoUseCase,
-			NewGetConfigurationUseCase,
-			NewListPluginsUseCase,
+			newVocabularyUseCase,
+			newCreateExecutionUseCase,
+			newCancelExecutionUseCase,
+			newDeleteExecutionUseCase,
+			newListExecutionsUseCase,
+			newGetExecutionUseCase,
+			newListFeaturesUseCase,
+			newListScenariosUseCase,
+			newGetScenarioUseCase,
+			newSubscribeEventsUseCase,
+			newReadScenarioLogUseCase,
+			newReadScenarioTraceUseCase,
+			newGetInfoUseCase,
+			newGetConfigurationUseCase,
+			newListPluginsUseCase,
 			func() service.EventEncoder { return encodeExecutionChange },
 		),
 	)

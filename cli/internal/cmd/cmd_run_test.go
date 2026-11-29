@@ -111,7 +111,7 @@ func TestNewRunCmdArguments(t *testing.T) {
 			name:    "a report directory that is not empty is refused before anything runs",
 			args:    []string{"--config", w.cfg, w.collection, full},
 			wantErr: dir.ErrNotEmpty,
-			wantMsg: "not empty",
+			wantMsg: "run: report directory " + full + ": not empty",
 			wantAs: func(t *testing.T, err error) {
 				var conflict *service.ConflictError
 				assert.ErrorAs(t, err, &conflict)
@@ -341,8 +341,8 @@ func TestRunWith(t *testing.T) {
 	planned := []service.PlannedScenario{a}
 	passed := resultOf(planned, service.ScenarioResult{Scenario: a.Scenario, Outcome: service.OutcomePassed, Duration: 48 * time.Second})
 	failed := resultOf(planned, service.ScenarioResult{Scenario: a.Scenario, Outcome: service.OutcomeFailed, Duration: 48 * time.Second})
-	ok := &usecase.ValidateResult{State: usecase.ValidationOK}
-	invalid := &usecase.ValidateResult{State: usecase.ValidationInvalid, Feature: []usecase.ValidateFeature{
+	ok := &usecase.ValidateResult{State: "OK"}
+	invalid := &usecase.ValidateResult{State: "INVALID", Feature: []usecase.ValidateFeature{
 		{Path: "books/smoke/a.feature", Problem: []usecase.ValidateProblem{{Type: "UNDEFINED-STEP", Line: 4, Reason: "no sentence matches"}}},
 	}}
 	// finish runs one scenario of 48s to outcome o.
@@ -501,7 +501,7 @@ func TestRunWithHeartbeatEndsWithTheRun(t *testing.T) {
 		// Arrange
 		a := printerScenario(3, "deploys")
 		validate := &usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]{}
-		validate.On("Execute", mock.Anything, mock.Anything).Return(&usecase.ValidateResult{State: usecase.ValidationOK}, nil)
+		validate.On("Execute", mock.Anything, mock.Anything).Return(&usecase.ValidateResult{State: "OK"}, nil)
 		run := &usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult]{}
 		run.On("Execute", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 			feed(args.Get(1).(usecase.RunRequest).Observers, func(publish func(service.Event)) {

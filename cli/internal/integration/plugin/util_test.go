@@ -213,11 +213,11 @@ func graph(cfg config.Configuration, opts ...fx.Option) fx.Option {
 		fx.NopLogger,
 		fx.Supply(cfg, config.NewSecretMask(cfg), zap.NewNop()),
 		fx.Supply(fx.Annotate(noop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
-		fx.Provide(func() telemetry.Relay { return nil }, func(lc fx.Lifecycle) pond.Pool {
+		fx.Provide(func() telemetry.Relay { return nil }, fx.Annotate(func(lc fx.Lifecycle) pond.Pool {
 			p := pond.NewPool(2)
 			lc.Append(fx.StopHook(p.StopAndWait))
 			return p
-		}),
+		}, fx.ResultTags(`name:"plugins"`))),
 		NewFxOptions(),
 		fx.Options(opts...),
 	)

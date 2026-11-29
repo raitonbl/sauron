@@ -6,11 +6,11 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
-func NewShowCmd(build config.BuildInfo) *cobra.Command {
+func newShowCmd(build config.BuildInfo) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "show",
 		Short: "Print a document to the standard output",
 	}
-	c.AddCommand(NewShowVocabularyCmd(build))
+	c.AddCommand(newShowVocabularyCmd(build))
 	return c
 }

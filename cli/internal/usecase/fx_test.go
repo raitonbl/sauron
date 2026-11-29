@@ -336,7 +336,7 @@ func TestNewValidateFxOptionsChecksCustomValues(t *testing.T) {
 				assert.Empty(t, got.Feature[0].Problem)
 				return
 			}
-			assert.Equal(t, []ValidateProblem{{Type: ProblemInvalidValue, Line: 3, Reason: tt.wantMsg}}, got.Feature[0].Problem)
+			assert.Equal(t, []ValidateProblem{{Type: problemInvalidValue, Line: 3, Reason: tt.wantMsg}}, got.Feature[0].Problem)
 		})
 	}
 }
@@ -356,12 +356,12 @@ func TestNewValidateFxOptionsChecksCoreSentences(t *testing.T) {
 		want ValidateProblem
 	}{
 		{name: "a status it takes", step: "the workflow status should be SUCCEEDED"},
-		{name: "a status it refuses", step: "the workflow status should be DONE", want: ValidateProblem{Type: ProblemInvalidValue, Line: 3, Reason: `{status} "DONE": service: unknown status: "DONE"`}},
+		{name: "a status it refuses", step: "the workflow status should be DONE", want: ValidateProblem{Type: problemInvalidValue, Line: 3, Reason: `{status} "DONE": service: unknown status: "DONE"`}},
 		{name: "a Git-only step on the repository's own CI", step: "a workflow should be triggered"},
-		{name: "a Git-only step on another engine", cfg: argo, step: "a workflow should be triggered", want: ValidateProblem{Type: ProblemUnsupportedStep, Line: 3, Reason: integration.ErrNotGitEngine.Error()}},
+		{name: "a Git-only step on another engine", cfg: argo, step: "a workflow should be triggered", want: ValidateProblem{Type: problemUnsupportedStep, Line: 3, Reason: integration.ErrNotGitEngine.Error()}},
 		{name: "a start on the merge request with no repository named", step: "the workflow is started on the merge request"},
-		{name: "a start on the merge request on GitHub's own CI", cfg: github, step: "the workflow is started on the merge request", want: ValidateProblem{Type: ProblemUnsupportedStep, Line: 3, Reason: integration.ErrNoMergeRequestStart.Error()}},
-		{name: "a step no sentence matches", step: "anything at all", want: ValidateProblem{Type: ProblemUndefinedStep, Line: 3, Reason: `no sentence matches "anything at all"`}},
+		{name: "a start on the merge request on GitHub's own CI", cfg: github, step: "the workflow is started on the merge request", want: ValidateProblem{Type: problemUnsupportedStep, Line: 3, Reason: integration.ErrNoMergeRequestStart.Error()}},
+		{name: "a step no sentence matches", step: "anything at all", want: ValidateProblem{Type: problemUndefinedStep, Line: 3, Reason: `no sentence matches "anything at all"`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -591,7 +591,7 @@ func TestNewServerFxOptions(t *testing.T) {
 			t.Cleanup(app.RequireStop)
 			assert.NotNil(t, graph.Executions)
 			deleted := service.ExecutionChange{Kind: service.ExecutionDeleted, Execution: service.ExecutionSnapshot{ID: "X"}}
-			assert.Equal(t, EventTypeExecutionDelete, graph.Encode(deleted).Type)
+			assert.Equal(t, eventTypeExecutionDelete, graph.Encode(deleted).Type)
 			plugins, err := graph.Plugins.Execute(t.Context(), ListPluginsRequest{})
 			require.NoError(t, err)
 			require.Len(t, plugins.Items, 1)
@@ -604,7 +604,7 @@ func TestNewServerFxOptions(t *testing.T) {
 			require.NoError(t, err)
 			select {
 			case ev := <-sub.C():
-				assert.Equal(t, EventTypeExecutionCreate, ev.Event.Type)
+				assert.Equal(t, eventTypeExecutionCreate, ev.Event.Type)
 				assert.Contains(t, string(ev.Event.Data), created.ID)
 			case <-time.After(5 * time.Second):
 				t.Fatal("the subscriber got no event")
@@ -673,7 +673,7 @@ func TestNewServerFxOptionsNoSecretReachesTheAPI(t *testing.T) {
 		case ev, open := <-sub.Events:
 			require.True(t, open, "the stream closed before the execution finished")
 			stream.Write(ev.Data)
-			if ev.Type == EventTypeExecutionStateChange {
+			if ev.Type == eventTypeExecutionStateChange {
 				var env struct {
 					Event executionPayload `json:"event"`
 				}

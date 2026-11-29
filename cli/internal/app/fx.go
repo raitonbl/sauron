@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/alitto/pond/v2"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/dig"
 	"go.uber.org/fx"
@@ -16,9 +17,26 @@ import (
 func newFxOptions(build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, opts ...fx.Option) fx.Option {
 	return fx.Options(
 		fx.Supply(build, cfg, mask),
-		fx.Provide(newHTTPClient, newPool, fx.Annotate(newRootPool, fx.ResultTags(`name:"root"`))),
+		fx.Provide(
+			newHTTPClient,
+			fx.Annotate(newGlobalPool, fx.ResultTags(`name:"global"`)),
+			fx.Annotate(newScenariosPool, fx.ParamTags(`name:"global"`), fx.ResultTags(`name:"scenarios"`)),
+			fx.Annotate(newPluginsPool, fx.ParamTags(`name:"global"`), fx.ResultTags(`name:"plugins"`)),
+			fx.Annotate(newSuitesPool, fx.ParamTags(`name:"global"`), fx.ResultTags(`name:"suites"`)),
+		),
 		telemetry.NewFxOptions(),
 		fx.Options(opts...),
+	)
+}
+
+// WithGlobalPool makes the graph run on the pool tree another graph built, which this graph then never stops.
+// Decorators without parameters replace the values: the graph's own pools are never built.
+func WithGlobalPool(global, scenarios, plugins, suites pond.Pool) fx.Option {
+	return fx.Options(
+		fx.Decorate(fx.Annotate(func() pond.Pool { return global }, fx.ResultTags(`name:"global"`))),
+		fx.Decorate(fx.Annotate(func() pond.Pool { return scenarios }, fx.ResultTags(`name:"scenarios"`))),
+		fx.Decorate(fx.Annotate(func() pond.Pool { return plugins }, fx.ResultTags(`name:"plugins"`))),
+		fx.Decorate(fx.Annotate(func() pond.Pool { return suites }, fx.ResultTags(`name:"suites"`))),
 	)
 }
 

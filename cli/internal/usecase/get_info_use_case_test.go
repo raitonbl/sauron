@@ -48,7 +48,7 @@ func TestGetInfoUseCase(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			build := config.BuildInfo{Name: "sauron", Version: "0.0.1-SNAPSHOT", Hash: "ecc06fc"}
-			uc := NewGetInfoUseCase(build, tt.cfg)
+			uc := newGetInfoUseCase(build, tt.cfg)
 
 			// Act
 			got, err := uc.Execute(t.Context(), GetInfoRequest{})

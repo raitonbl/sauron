@@ -8,13 +8,13 @@ import (
 )
 
 const (
-	EventTypeExecutionCreate               = "ExecutionCreateEvent"
-	EventTypeExecutionStateChange          = "ExecutionStateChangeEvent"
-	EventTypeExecutionAttributeValueChange = "ExecutionAttributeValueChangeEvent"
-	EventTypeExecutionDelete               = "ExecutionDeleteEvent"
-	EventTypeScenarioStateChange           = "ScenarioStateChangeEvent"
-	EventTypeScenarioAttributeValueChange  = "ScenarioAttributeValueChangeEvent"
-	EventTypeStreamReset                   = "StreamResetEvent"
+	eventTypeExecutionCreate               = "ExecutionCreateEvent"
+	eventTypeExecutionStateChange          = "ExecutionStateChangeEvent"
+	eventTypeExecutionAttributeValueChange = "ExecutionAttributeValueChangeEvent"
+	eventTypeExecutionDelete               = "ExecutionDeleteEvent"
+	eventTypeScenarioStateChange           = "ScenarioStateChangeEvent"
+	eventTypeScenarioAttributeValueChange  = "ScenarioAttributeValueChangeEvent"
+	eventTypeStreamReset                   = "StreamResetEvent"
 )
 
 // The four Execution* payloads are keyed by resource: {"execution": …}.
@@ -94,18 +94,18 @@ func encodeExecutionChange(c service.ExecutionChange) service.APIEvent {
 	id := c.Execution.ID
 	switch c.Kind {
 	case service.ExecutionCreated:
-		return apiEventOf(id, service.AudienceAll, EventTypeExecutionCreate, executionPayload{Execution: executionOf(c.Execution)})
+		return apiEventOf(id, service.AudienceAll, eventTypeExecutionCreate, executionPayload{Execution: executionOf(c.Execution)})
 	case service.ExecutionStateChanged:
-		return apiEventOf(id, service.AudienceAll, EventTypeExecutionStateChange, executionPayload{Execution: executionOf(c.Execution)})
+		return apiEventOf(id, service.AudienceAll, eventTypeExecutionStateChange, executionPayload{Execution: executionOf(c.Execution)})
 	case service.ExecutionCountsChanged:
-		return apiEventOf(id, service.AudienceOverview, EventTypeExecutionAttributeValueChange,
+		return apiEventOf(id, service.AudienceOverview, eventTypeExecutionAttributeValueChange,
 			executionCountsPayload{Execution: executionCounts{ID: id, ScenarioCount: c.Execution.Count}})
 	case service.ExecutionDeleted:
-		return apiEventOf(id, service.AudienceAll, EventTypeExecutionDelete, executionRefPayload{Execution: executionRef{ID: id}})
+		return apiEventOf(id, service.AudienceAll, eventTypeExecutionDelete, executionRefPayload{Execution: executionRef{ID: id}})
 	case service.ScenarioStateChanged:
-		return apiEventOf(id, service.AudienceExecution, EventTypeScenarioStateChange, scenarioStatePayloadOf(id, c.Run, c.Scenario))
+		return apiEventOf(id, service.AudienceExecution, eventTypeScenarioStateChange, scenarioStatePayloadOf(id, c.Run, c.Scenario))
 	case service.ScenarioAttributeChanged:
-		return apiEventOf(id, service.AudienceExecution, EventTypeScenarioAttributeValueChange,
+		return apiEventOf(id, service.AudienceExecution, eventTypeScenarioAttributeValueChange,
 			scenarioAttributePayloadOf(id, c.Scenario, c.Step, c.Activity))
 	default:
 		panic(fmt.Sprintf("usecase: encode: unknown change kind %d", c.Kind))

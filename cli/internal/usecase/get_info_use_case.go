@@ -32,7 +32,7 @@ type getInfoUseCase struct {
 	cfg   config.Configuration
 }
 
-func NewGetInfoUseCase(build config.BuildInfo, cfg config.Configuration) UseCase[GetInfoRequest, *GetInfoResult] {
+func newGetInfoUseCase(build config.BuildInfo, cfg config.Configuration) UseCase[GetInfoRequest, *GetInfoResult] {
 	return &getInfoUseCase{build: build, cfg: cfg}
 }
 
