@@ -8,7 +8,7 @@ import (
 )
 
 // The expectation that meets it fails naming it.
-var ErrNoEquivalentStatus = errors.New(providerName + ": status has no Sauron equivalent")
+var errNoEquivalentStatus = errors.New(providerName + ": status has no Sauron equivalent")
 
 // GitHub's status of a run or job that has stopped; its conclusion then says how.
 const statusCompleted = "completed"
@@ -37,10 +37,10 @@ func toStatus(status, conclusion string) (service.Status, error) {
 		if s, ok := conclusions[conclusion]; ok {
 			return s, nil
 		}
-		return "", fmt.Errorf("%w: conclusion %q", ErrNoEquivalentStatus, conclusion)
+		return "", fmt.Errorf("%w: conclusion %q", errNoEquivalentStatus, conclusion)
 	}
 	if s, ok := statuses[status]; ok {
 		return s, nil
 	}
-	return "", fmt.Errorf("%w: status %q", ErrNoEquivalentStatus, status)
+	return "", fmt.Errorf("%w: status %q", errNoEquivalentStatus, status)
 }

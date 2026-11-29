@@ -39,7 +39,7 @@ func TestCatalogDefinitions(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			types := typesOf(t, tt.cfg)
-			sources := []Source{
+			sources := []source{
 				sourceOf(t, declared(t, types, "releases", nil, `the release "{string}" should exist`), nil),
 				coreSource{},
 				sourceOf(t, declared(t, types, "deployer", nil, "the service is deployed", "the service is up"), nil),
@@ -71,20 +71,20 @@ func TestCatalogDefinitions(t *testing.T) {
 func TestCatalogLoadRefuses(t *testing.T) {
 	tests := []struct {
 		name    string
-		setup   func(t *testing.T, types runtime.Types) []Source
+		setup   func(t *testing.T, types runtime.Types) []source
 		wantMsg string
 	}{
 		{
 			name: "a plugin claiming a core sentence",
-			setup: func(t *testing.T, types runtime.Types) []Source {
-				return []Source{coreSource{}, sourceOf(t, declared(t, types, "deployer", nil, "a commit is pushed"), nil)}
+			setup: func(t *testing.T, types runtime.Types) []source {
+				return []source{coreSource{}, sourceOf(t, declared(t, types, "deployer", nil, "a commit is pushed"), nil)}
 			},
 			wantMsg: `integration: sentence "a commit is pushed" is declared by both "core" and "deployer"`,
 		},
 		{
 			name: "two plugins claiming one sentence",
-			setup: func(t *testing.T, types runtime.Types) []Source {
-				return []Source{
+			setup: func(t *testing.T, types runtime.Types) []source {
+				return []source{
 					sourceOf(t, declared(t, types, "registry", nil, "the image is pushed"), nil),
 					sourceOf(t, declared(t, types, "deployer", nil, "the image is pushed"), nil),
 				}
@@ -93,8 +93,8 @@ func TestCatalogLoadRefuses(t *testing.T) {
 		},
 		{
 			name: "a source that fails",
-			setup: func(t *testing.T, _ runtime.Types) []Source {
-				return []Source{coreSource{}, sourceOf(t, nil, errBoom)}
+			setup: func(t *testing.T, _ runtime.Types) []source {
+				return []source{coreSource{}, sourceOf(t, nil, errBoom)}
 			},
 			wantMsg: "boom",
 		},
@@ -173,7 +173,7 @@ func TestCatalogBind(t *testing.T) {
 	}
 	tests := []struct {
 		name        string
-		setup       func(t *testing.T, types runtime.Types) []Source
+		setup       func(t *testing.T, types runtime.Types) []source
 		engine      reflect.Type
 		text        string
 		args        []any
@@ -183,8 +183,8 @@ func TestCatalogBind(t *testing.T) {
 	}{
 		{
 			name: "a plugin's sentence, through the same binder",
-			setup: func(t *testing.T, types runtime.Types) []Source {
-				return []Source{sourceOf(t, declared(t, types, "deployer", records, "scale to {replicas}"), nil)}
+			setup: func(t *testing.T, types runtime.Types) []source {
+				return []source{sourceOf(t, declared(t, types, "deployer", records, "scale to {replicas}"), nil)}
 			},
 			engine: typeOfEngine, text: "scale to {replicas}", args: []any{"3"}, want: []any{int64(3)},
 		},
@@ -195,8 +195,8 @@ func TestCatalogBind(t *testing.T) {
 		{name: "a start on the merge request on another engine fails", engine: typeOfEngine, text: "the workflow is started on the merge request", wantErr: ErrNotGitEngine},
 		{
 			name: "a method that does not fit its sentence is reported, the others bound",
-			setup: func(t *testing.T, types runtime.Types) []Source {
-				return []Source{sourceOf(t, declared(t, types, "misfit", takesNothing, `the misfit holds "{string}"`), nil)}
+			setup: func(t *testing.T, types runtime.Types) []source {
+				return []source{sourceOf(t, declared(t, types, "misfit", takesNothing, `the misfit holds "{string}"`), nil)}
 			},
 			engine: typeOfEngine, text: "a commit is pushed", wantBindMsg: `expression: "the misfit holds \"{string}\"" has 1 values, the function takes 0`,
 		},
@@ -207,7 +207,7 @@ func TestCatalogBind(t *testing.T) {
 			got = nil
 			cfg := gitCI
 			cfg.Types = replicas
-			sources := []Source{coreSource{}}
+			sources := []source{coreSource{}}
 			if tt.setup != nil {
 				sources = append(sources, tt.setup(t, typesOf(t, cfg))...)
 			}

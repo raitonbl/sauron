@@ -253,9 +253,9 @@ func TestEngineUserTriggersJob(t *testing.T) {
 			pending:  []map[string]any{{"environment": map[string]any{"id": 11}, "current_user_can_approve": true}, {"environment": map[string]any{"id": 12}, "current_user_can_approve": false}},
 			wantEnvs: []int64{11},
 		},
-		{name: "nothing the token can approve", jobs: []map[string]any{waiting}, pending: []map[string]any{}, wantErr: ErrNoDeployment},
+		{name: "nothing the token can approve", jobs: []map[string]any{waiting}, pending: []map[string]any{}, wantErr: errNoDeployment},
 		{name: "the job never waits", jobs: []map[string]any{{"id": 5, "name": "deploy", "status": "in_progress"}}, wantErr: watch.ErrExpired},
-		{name: "variables", variables: []service.Variable{}, wantErr: ErrUnsupported},
+		{name: "variables", variables: []service.Variable{}, wantErr: errUnsupported},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

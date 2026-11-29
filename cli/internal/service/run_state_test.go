@@ -771,3 +771,57 @@ func TestRunStateApplyGroupAndFeatureEvents(t *testing.T) {
 		})
 	}
 }
+
+func idOf(sc *ScenarioState) string {
+	if sc == nil {
+		return ""
+	}
+	return sc.Scenario.Id
+}
+
+func TestRunStateScenario(t *testing.T) {
+	tests := []struct {
+		name  string
+		apply []Event
+		id    string
+		want  string
+	}{
+		{name: "before the run started", id: aULID, want: ""},
+		{name: "a planned scenario", apply: []Event{runStarted()}, id: bULID, want: bULID},
+		{name: "an unknown id", apply: []Event{runStarted()}, id: "01ARZ3NDEKTSV4RRFFQ69G5FAV", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			var s RunState
+			for _, e := range tt.apply {
+				s.Apply(e)
+			}
+
+			// Act
+			got := s.Scenario(tt.id)
+
+			// Assert
+			assert.Equal(t, tt.want, idOf(got))
+		})
+	}
+}
+
+func TestRunStateScenarioIsTheFoldsOwn(t *testing.T) {
+	// Arrange
+	var s RunState
+	s.Apply(runStarted())
+	var want *ScenarioState
+	for sc := range s.Scenarios() {
+		if sc.Scenario.Id == bULID {
+			want = sc
+		}
+	}
+
+	// Act
+	got := s.Scenario(bULID)
+
+	// Assert
+	require.NotNil(t, want)
+	assert.Same(t, want, got)
+}

@@ -140,6 +140,8 @@ linters:
               desc: the contracts never import their implementations
             - pkg: github.com/raitonbl/sauron/cli/internal/service/execution
               desc: the contracts never import their implementations
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/scheduler
+              desc: the contracts never import their implementations
         servicediscovery:
           files:
             - "**/internal/service/discovery/**"
@@ -154,6 +156,18 @@ linters:
           deny:
             - pkg: github.com/raitonbl/sauron/cli/internal/service/discovery
               desc: discovery and execution never import each other; they meet through the contracts
+        servicescheduler:
+          files:
+            - "**/internal/service/scheduler/**"
+          deny:
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/execution
+              desc: the scheduler runs an execution through the RunnerFactory it is given
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/discovery
+              desc: the scheduler runs an execution through the RunnerFactory it is given
+            - pkg: github.com/cucumber/godog
+              desc: the scheduler never sees godog
+            - pkg: github.com/alitto/pond
+              desc: an execution's goroutine is the scheduler's own, never a pool task
         # The report writes files from the run's events alone: it never sees godog, the pool
         # or tracing, and its tests build the events by hand.
         executionreport:
@@ -167,6 +181,7 @@ linters:
             - github.com/raitonbl/sauron/cli/internal/service$
             - github.com/raitonbl/sauron/cli/internal/app/config$
             - github.com/raitonbl/sauron/cli/internal/event$
+            - github.com/raitonbl/sauron/cli/pkg/fs/dir$
         executionreporttests:
           files:
             - "**/internal/service/execution/report/*_test.go"
@@ -183,6 +198,7 @@ linters:
             - "$all"
             - "!**/internal/service/discovery/**"
             - "!**/internal/service/execution/**"
+            - "!**/internal/service/scheduler/**"
             - "!**/internal/cmd/cmd_root.go"
             - "!**/internal/cmd/cmd_run.go"
             - "!**/internal/cmd/cmd_validate.go"
@@ -192,6 +208,8 @@ linters:
             - pkg: github.com/raitonbl/sauron/cli/internal/service/discovery
               desc: only the commands wire an implementation of the service layer; the use cases see the contracts
             - pkg: github.com/raitonbl/sauron/cli/internal/service/execution
+              desc: only the commands wire an implementation of the service layer; the use cases see the contracts
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/scheduler
               desc: only the commands wire an implementation of the service layer; the use cases see the contracts
         # Integrations reach the outside systems, built in (builtin/) or out of process
         # (plugin/); the service layer and the commands sit above them.

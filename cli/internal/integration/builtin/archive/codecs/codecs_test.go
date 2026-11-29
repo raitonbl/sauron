@@ -196,7 +196,7 @@ func TestFormatDetectFile(t *testing.T) {
 		{name: "a file named with the extension, refused", codec: detecting{}, path: "/tmp/notes.cd", wantAsked: true},
 		{name: "a file named otherwise is not asked", codec: detecting{accept: true}, path: "/tmp/notes.bin"},
 		{name: "a reader without a name is not asked", codec: detecting{accept: true}},
-		{name: "a codec that is not a FileDetector", codec: codec{}, path: "/tmp/notes.cd"},
+		{name: "a codec that is not a fileDetector", codec: codec{}, path: "/tmp/notes.cd"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

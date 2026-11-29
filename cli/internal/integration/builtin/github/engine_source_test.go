@@ -102,7 +102,7 @@ func TestToRun(t *testing.T) {
 			run:  &gh.WorkflowRun{Status: new("completed"), Conclusion: new("failure"), RunStartedAt: stamp(1), UpdatedAt: stamp(6)},
 			want: expect.Run{Status: service.StatusFailed, Duration: 5 * time.Minute},
 		},
-		{name: "a neutral run", run: &gh.WorkflowRun{Status: new("completed"), Conclusion: new("neutral")}, wantErr: ErrNoEquivalentStatus},
+		{name: "a neutral run", run: &gh.WorkflowRun{Status: new("completed"), Conclusion: new("neutral")}, wantErr: errNoEquivalentStatus},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -263,7 +263,7 @@ func TestEngineJobsShouldBeRejectsAStage(t *testing.T) {
 	err := e.JobsShouldBe(t.Context(), []service.JobRow{{Name: "build", Stage: "test"}})
 
 	// Assert
-	require.ErrorIs(t, err, ErrUnsupported)
+	require.ErrorIs(t, err, errUnsupported)
 	assert.ErrorContains(t, err, "no stage")
 }
 

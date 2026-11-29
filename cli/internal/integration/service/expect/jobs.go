@@ -84,7 +84,7 @@ func selectJobs(jobs []Job, ref string, match matcher) []Job {
 	return out
 }
 
-func AllFinished(jobs []Job) error {
+func allFinished(jobs []Job) error {
 	return allJobs(jobs, service.Finished)
 }
 

@@ -12,7 +12,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
 )
 
-// also a lifecycle.WorktreeStater: each staged file is created or updated, an update guarded by
+// also a lifecycle worktree host that answers Stat: each staged file is created or updated, an update guarded by
 // the commit the file was last changed in, so GitLab rejects the commit if someone
 // changes the file in between.
 type host struct {

@@ -17,7 +17,7 @@ var (
 	errSecondCommit        = errors.New("the scenario has already made its commit")
 	errMergeRequestExists  = errors.New("the context already names a merge request")
 	errMergeRequestNotOpen = errors.New("the merge request is not open")
-	ErrNoBranch            = errors.New("no branch: the context names neither a branch nor a merge request")
+	errNoBranch            = errors.New("no branch: the context names neither a branch nor a merge request")
 	errBranchNamed         = errors.New("the context already names the branch")
 	errBranchMissing       = errors.New("the branch does not exist")
 	errBranchExists        = errors.New("the new branch already exists")
@@ -46,10 +46,10 @@ type WorktreeHost interface {
 	Commit(ctx context.Context, branch, start string, changes []Change) (Commit, error)
 }
 
-// WorktreeStater is a WorktreeHost whose commit needs to know, for each staged file, whether it
+// worktreeStater is a WorktreeHost whose commit needs to know, for each staged file, whether it
 // exists and in which version, such as GitLab's create and update actions guarded by
 // the file's last commit. Worktree asks it when a file is staged whole.
-type WorktreeStater interface {
+type worktreeStater interface {
 	// Stat reads whether the file at path exists on ref, and its version, without its
 	// content.
 	Stat(ctx context.Context, path, ref string) (File, error)
@@ -257,7 +257,7 @@ func (w *Worktree) workingBranch() (branch, error) {
 	case w.mergeRequest != nil:
 		return branch{name: w.mergeRequest.SourceBranch, mergeRequest: true}, nil
 	default:
-		return branch{}, w.fail(ErrNoBranch)
+		return branch{}, w.fail(errNoBranch)
 	}
 }
 

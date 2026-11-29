@@ -10,7 +10,7 @@ import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 )
 
-var ErrGraphQL = errors.New(providerName + ": GraphQL query failed")
+var errGraphQL = errors.New(providerName + ": GraphQL query failed")
 
 // REST cannot tell once a manual job has been triggered: its status moves on and nothing
 // else marks it. GraphQL's manualJob keeps saying so.
@@ -54,7 +54,7 @@ func (e *CI) manualJobs(ctx context.Context, project *gl.Project, pipelineIID in
 		for _, e := range resp.Errors {
 			msgs = append(msgs, e.Message)
 		}
-		return nil, fmt.Errorf("%w: manual jobs of pipeline #%d: %s", ErrGraphQL, pipelineIID, strings.Join(msgs, "; "))
+		return nil, fmt.Errorf("%w: manual jobs of pipeline #%d: %s", errGraphQL, pipelineIID, strings.Join(msgs, "; "))
 	}
 	if resp.Data.Project == nil || resp.Data.Project.Pipeline == nil {
 		return nil, fmt.Errorf(providerName+": manual jobs of pipeline #%d: %w", pipelineIID, gl.ErrNotFound)

@@ -18,8 +18,8 @@ import (
 const providerName = "gitlab"
 
 var (
-	ErrNoProject   = errors.New(providerName + ": no project: the scenario needs `Given the project …` first")
-	ErrUnsupported = errors.New(providerName + ": not supported")
+	errNoProject   = errors.New(providerName + ": no project: the scenario needs `Given the project …` first")
+	errUnsupported = errors.New(providerName + ": not supported")
 )
 
 // maxRedirects is the limit of Go's default redirect policy.

@@ -11,7 +11,7 @@ import (
 )
 
 var (
-	ErrNoMergeRequest = errors.New(providerName + ": no merge request: the context names none and the scenario opened none")
+	errNoMergeRequest = errors.New(providerName + ": no merge request: the context names none and the scenario opened none")
 )
 
 func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, variables []service.Variable) (context.Context, error) {
@@ -58,7 +58,7 @@ func (e *CI) WorkflowIsStartedOnMergeRequest(ctx context.Context) (context.Conte
 	}
 	ref := e.GitRef()
 	if ref.MergeRequest.ID == 0 {
-		return ctx, ErrNoMergeRequest
+		return ctx, errNoMergeRequest
 	}
 	p, _, err := e.client.MergeRequests.CreateMergeRequestPipeline(project.ID, ref.MergeRequest.ID, gl.WithContext(ctx))
 	if err != nil {

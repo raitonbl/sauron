@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-var ErrAPI = errors.New(providerName + ": the Argo Server failed the call")
+var errAPI = errors.New(providerName + ": the Argo Server failed the call")
 
 type HTTPClient struct {
 	base      *url.URL
@@ -171,7 +171,7 @@ func (c *HTTPClient) stream(ctx context.Context, path string, q url.Values, each
 	return lines.Err() //nolint:wrapcheck // wrapped by the caller
 }
 
-// Any other answer is an ErrAPI with the server's message.
+// Any other answer is an errAPI with the server's message.
 func (c *HTTPClient) send(ctx context.Context, method, path string, q url.Values, body any) (*http.Response, error) {
 	var payload io.Reader
 	if body != nil {
@@ -207,5 +207,5 @@ func (c *HTTPClient) send(ctx context.Context, method, path string, q url.Values
 		Message string `json:"message"`
 	}
 	_ = json.NewDecoder(res.Body).Decode(&answer)
-	return nil, fmt.Errorf("%w: %s: %s", ErrAPI, res.Status, answer.Message)
+	return nil, fmt.Errorf("%w: %s: %s", errAPI, res.Status, answer.Message)
 }

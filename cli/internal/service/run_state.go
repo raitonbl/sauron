@@ -23,6 +23,7 @@ type RunState struct {
 
 	scenarios  []*ScenarioState
 	byLocation map[string]*ScenarioState
+	byID       map[string]*ScenarioState
 	features   map[string]*FeatureState
 	groups     map[string]*GroupState
 }
@@ -132,6 +133,11 @@ func (s *RunState) Feature(id string) *FeatureState {
 	return s.features[id]
 }
 
+// Scenario is nil when unknown.
+func (s *RunState) Scenario(id string) *ScenarioState {
+	return s.byID[id]
+}
+
 // Scenarios are in the order written.
 func (s *RunState) Scenarios() iter.Seq[*ScenarioState] {
 	return func(yield func(*ScenarioState) bool) {
@@ -156,6 +162,7 @@ func (s *RunState) start(e RunStartedEvent) RunChange {
 	s.StartDate = e.At
 	s.features = make(map[string]*FeatureState, len(e.Features))
 	s.byLocation = make(map[string]*ScenarioState, len(e.Scenarios))
+	s.byID = make(map[string]*ScenarioState, len(e.Scenarios))
 	for _, f := range e.Features {
 		fs := &FeatureState{PlannedFeature: f, State: StateWaiting}
 		s.Features = append(s.Features, fs)
@@ -168,6 +175,9 @@ func (s *RunState) start(e RunStartedEvent) RunChange {
 		}
 		s.scenarios = append(s.scenarios, sc)
 		s.byLocation[p.Scenario.Location()] = sc
+		if p.Scenario.Pickle != nil {
+			s.byID[p.Scenario.Id] = sc
+		}
 		s.move(sc, StateWaiting)
 	}
 	s.planGroups(e.Scenarios)

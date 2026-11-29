@@ -23,13 +23,13 @@ func TestWorktreeFileIsStagedWith(t *testing.T) {
 	}{
 		{name: "a file on the branch", branch: func(w *Worktree) { onBranch(w, "develop") }, content: step.DocString{Content: "1.0.0"}, want: staged},
 		{name: "a file on the merge request's branch", branch: func(w *Worktree) { onMergeRequest(w, 4, "feature") }, content: step.DocString{Content: "1.0.0"}, want: staged},
-		{name: "no branch", branch: func(*Worktree) {}, content: step.DocString{Content: "1.0.0"}, wantErr: ErrNoBranch},
+		{name: "no branch", branch: func(*Worktree) {}, content: step.DocString{Content: "1.0.0"}, wantErr: errNoBranch},
 		{name: "an empty doc string empties the file", branch: func(w *Worktree) { onBranch(w, "develop") }, want: []Change{{Path: "VERSION"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			// No host call is expected: a host that is no WorktreeStater is not asked about the file.
+			// No host call is expected: a host that is no worktreeStater is not asked about the file.
 			fx := newWorktree(t)
 			tt.branch(fx.worktree)
 			ctx := t.Context()
@@ -289,7 +289,7 @@ func TestWorktreeVersionIsStagedRejections(t *testing.T) {
 		wantErr error
 		wantMsg string
 	}{
-		{name: "no branch", eco: service.EcosystemNPM, setup: func(*Worktree, *MockBasedWorktreeHost) {}, wantErr: ErrNoBranch, wantMsg: "acme: no branch: the context names neither a branch nor a merge request"},
+		{name: "no branch", eco: service.EcosystemNPM, setup: func(*Worktree, *MockBasedWorktreeHost) {}, wantErr: errNoBranch, wantMsg: "acme: no branch: the context names neither a branch nor a merge request"},
 		{name: "an unknown ecosystem", eco: "gradle", setup: func(w *Worktree, _ *MockBasedWorktreeHost) { onBranch(w, "develop") }, wantErr: service.ErrUnknownEcosystem, wantMsg: `acme: unknown ecosystem: "gradle"`},
 		{
 			name: "the host fails to read",

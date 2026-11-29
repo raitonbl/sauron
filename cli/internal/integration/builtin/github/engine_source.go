@@ -15,9 +15,9 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
 )
 
-// ErrNoDeployment is returned when a job waits but its run has no deployment the
+// errNoDeployment is returned when a job waits but its run has no deployment the
 // token can approve.
-var ErrNoDeployment = errors.New(providerName + ": the job waits, but its run has no pending deployment to approve")
+var errNoDeployment = errors.New(providerName + ": the job waits, but its run has no pending deployment to approve")
 
 type source struct {
 	e *CI
@@ -131,7 +131,7 @@ func (s source) Trigger(ctx context.Context, run int64, _ []expect.Job, _ []serv
 		}
 	}
 	if len(envs) == 0 {
-		return fmt.Errorf("%w: run %d", ErrNoDeployment, run)
+		return fmt.Errorf("%w: run %d", errNoDeployment, run)
 	}
 	body := gh.PendingDeploymentsRequest{EnvironmentIDs: envs, State: "approved", Comment: "Approved by a Sauron scenario"}
 	if _, _, err := s.e.client.Actions.PendingDeployments(ctx, owner, name, run, body); err != nil {

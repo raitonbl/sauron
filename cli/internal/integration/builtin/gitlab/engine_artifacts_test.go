@@ -44,7 +44,7 @@ func TestEngineWorkflowArtifactIsUnsupported(t *testing.T) {
 	_, err := api.WorkflowArtifact(t.Context(), "dist")
 
 	// Assert
-	require.ErrorIs(t, err, ErrUnsupported)
+	require.ErrorIs(t, err, errUnsupported)
 }
 
 func TestEngineJobArtifacts(t *testing.T) {
@@ -313,7 +313,7 @@ func TestEngineWorkflowArtifactsAreUnsupported(t *testing.T) {
 			err := tt.sentence(api)
 
 			// Assert
-			require.ErrorIs(t, err, ErrUnsupported)
+			require.ErrorIs(t, err, errUnsupported)
 			assert.ErrorContains(t, err, "artifacts belong to jobs")
 		})
 	}

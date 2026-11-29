@@ -67,7 +67,7 @@ func TestNewInitializer(t *testing.T) {
 		name       string
 		cfg        config.Configuration
 		feature    string
-		plugins    func(t *testing.T, types runtime.Types) []Source
+		plugins    func(t *testing.T, types runtime.Types) []source
 		setup      func() builtin.Driver
 		wantStatus int
 	}{
@@ -141,11 +141,11 @@ func TestNewInitializer(t *testing.T) {
 		{
 			name:    "a sentence that cannot bind fails the scenario before its first step",
 			feature: boundFeature,
-			plugins: func(t *testing.T, types runtime.Types) []Source {
+			plugins: func(t *testing.T, types runtime.Types) []source {
 				takesNothing := func(Scope) runtime.Invoker {
 					return runtime.Method(func(context.Context) error { return nil })
 				}
-				return []Source{sourceOf(t, declared(t, types, "misfit", takesNothing, `the misfit holds "{string}"`), nil)}
+				return []source{sourceOf(t, declared(t, types, "misfit", takesNothing, `the misfit holds "{string}"`), nil)}
 			},
 			setup: func() builtin.Driver {
 				c := &MockBasedCleaner{}
@@ -160,7 +160,7 @@ func TestNewInitializer(t *testing.T) {
 			// Arrange
 			driver := tt.setup()
 			var toolkits []toolkitCall
-			sources := []Source{coreSource{}}
+			sources := []source{coreSource{}}
 			if tt.plugins != nil {
 				sources = append(sources, tt.plugins(t, typesOf(t, tt.cfg))...)
 			}
@@ -422,7 +422,7 @@ const mergeRequestURL = "https://gitlab.local/group/x/-/merge_requests/42"
 
 // activitySource declares sentences that write a scenario's State as the repository and the
 // engines do; the last records a run and fails.
-func activitySource(t *testing.T, types runtime.Types) Source {
+func activitySource(t *testing.T, types runtime.Types) source {
 	t.Helper()
 	editRef := func(edit func(ref *step.GitRef, value string)) func(Scope) runtime.Invoker {
 		return func(s Scope) runtime.Invoker {

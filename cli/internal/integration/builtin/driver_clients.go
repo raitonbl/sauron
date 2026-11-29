@@ -14,7 +14,7 @@ import (
 )
 
 var (
-	ErrNoRepository = errors.New("builtin: the configuration names no repository")
+	errNoRepository = errors.New("builtin: the configuration names no repository")
 )
 
 func newGitlabClient(cfg config.Configuration, hc *http.Client) (*gl.Client, error) {

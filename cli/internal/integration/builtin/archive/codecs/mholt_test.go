@@ -266,7 +266,7 @@ func TestBrotliDetectFile(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange
-			b, ok := codecNamed(t, "br").(FileDetector)
+			b, ok := codecNamed(t, "br").(fileDetector)
 			require.True(t, ok)
 
 			// Act

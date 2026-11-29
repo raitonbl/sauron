@@ -18,14 +18,14 @@ import (
 const providerName = "github"
 
 var (
-	ErrNoProject   = errors.New(providerName + ": no project: the scenario needs `Given the project …` first")
-	ErrUnsupported = errors.New(providerName + ": not supported")
+	errNoProject   = errors.New(providerName + ": no project: the scenario needs `Given the project …` first")
+	errUnsupported = errors.New(providerName + ": not supported")
 )
 
-var errStages = fmt.Errorf("%w: GitHub jobs have no stage", ErrUnsupported)
+var errStages = fmt.Errorf("%w: GitHub jobs have no stage", errUnsupported)
 
 // A manual job on GitHub waits on an approval, which takes none.
-var errApprovalVariables = fmt.Errorf("%w: approving a deployment takes no variables", ErrUnsupported)
+var errApprovalVariables = fmt.Errorf("%w: approving a deployment takes no variables", errUnsupported)
 
 type Repository struct {
 	*lifecycle.Worktree

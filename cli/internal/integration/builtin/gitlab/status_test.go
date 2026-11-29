@@ -61,7 +61,7 @@ func TestToStatusRejectsAStatusWithNoEquivalent(t *testing.T) {
 			_, err := toStatus(native)
 
 			// Assert
-			require.ErrorIs(t, err, ErrNoEquivalentStatus)
+			require.ErrorIs(t, err, errNoEquivalentStatus)
 			assert.ErrorContains(t, err, `"`+native+`"`)
 		})
 	}

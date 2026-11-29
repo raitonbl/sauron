@@ -44,7 +44,7 @@ func TestEngineManualJobs(t *testing.T) {
 			want: map[string]bool{"build": false, "deploy": true},
 		},
 		{name: "GitLab cannot be reached", err: errBoom, wantErr: errBoom},
-		{name: "the query fails", body: `{"errors":[{"message":"bad field"},{"message":"bad arg"}]}`, wantErr: ErrGraphQL, wantMsg: "bad field; bad arg"},
+		{name: "the query fails", body: `{"errors":[{"message":"bad field"},{"message":"bad arg"}]}`, wantErr: errGraphQL, wantMsg: "bad field; bad arg"},
 		{name: "no such pipeline", body: `{"data":{"project":{"pipeline":null}}}`, wantErr: gl.ErrNotFound},
 		{name: "no such project", body: `{"data":{"project":null}}`, wantErr: gl.ErrNotFound},
 	}

@@ -14,7 +14,7 @@ import (
 
 var errApprovals = errors.New("acme: approvals take no variables")
 
-// newTriggerSource returns a JobTrigger source with jobs matched by member, read as
+// newTriggerSource returns a jobTrigger source with jobs matched by member, read as
 // the next poll each time, then the last one again.
 func newTriggerSource(t *testing.T, polls ...[]Job) *MockBasedTriggerSource {
 	src := &MockBasedTriggerSource{}

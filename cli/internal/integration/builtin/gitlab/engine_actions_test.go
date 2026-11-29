@@ -161,7 +161,7 @@ func TestEngineWorkflowIsStartedOnMergeRequestRejectsNone(t *testing.T) {
 	_, err := api.WorkflowIsStartedOnMergeRequest(t.Context())
 
 	// Assert
-	require.ErrorIs(t, err, ErrNoMergeRequest)
+	require.ErrorIs(t, err, errNoMergeRequest)
 }
 
 func TestEngineUserTriggersJob(t *testing.T) {

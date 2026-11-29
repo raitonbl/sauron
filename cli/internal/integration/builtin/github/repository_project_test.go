@@ -63,7 +63,7 @@ func TestRepositoryProjectRejectsAnInvalidName(t *testing.T) {
 			got, err := r.Project(ctx, tt.project)
 
 			// Assert
-			require.ErrorIs(t, err, ErrInvalidProject)
+			require.ErrorIs(t, err, errInvalidProject)
 			assert.Equal(t, ctx, got)
 			assert.Nil(t, r.state.project)
 		})

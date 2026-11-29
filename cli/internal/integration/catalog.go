@@ -18,7 +18,7 @@ import (
 
 const sourceCore = "core"
 
-// Catalog is every sentence a scenario may use, from every Source, read once the
+// Catalog is every sentence a scenario may use, from every source, read once the
 // application has started.
 type Catalog interface {
 	// Definitions are the sentences in declaration order, Sauron's first, then each
@@ -45,7 +45,7 @@ func newCatalog(in struct {
 	Lifecycle fx.Lifecycle
 	Config    config.Configuration
 	Types     runtime.Types
-	Sources   []Source `group:"sources"`
+	Sources   []source `group:"sources"`
 }) Catalog {
 	c := &catalog{}
 	in.Lifecycle.Append(fx.Hook{OnStart: func(ctx context.Context) error {
@@ -55,10 +55,10 @@ func newCatalog(in struct {
 }
 
 func AsSource(constructor any) fx.Option {
-	return fx.Provide(fx.Annotate(constructor, fx.As(new(Source)), fx.ResultTags(`group:"sources"`)))
+	return fx.Provide(fx.Annotate(constructor, fx.As(new(source)), fx.ResultTags(`group:"sources"`)))
 }
 
-func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runtime.Types, sources []Source) error {
+func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runtime.Types, sources []source) error {
 	var all []Definition
 	for _, s := range sources {
 		ds, err := s.Definitions(ctx, types)
@@ -85,8 +85,8 @@ func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runt
 	return nil
 }
 
-func rank(source string) int {
-	if source == sourceCore {
+func rank(name string) int {
+	if name == sourceCore {
 		return 0
 	}
 	return 1
@@ -162,7 +162,7 @@ type Column struct {
 	Type     string
 }
 
-type Source interface {
+type source interface {
 	Definitions(ctx context.Context, types runtime.Types) ([]Definition, error)
 }
 

@@ -55,7 +55,7 @@ func artifactNames(o *Outputs) []string {
 	return names
 }
 
-var errDownloadArtifacts = fmt.Errorf("%w: downloading artifacts", ErrUnsupported)
+var errDownloadArtifacts = fmt.Errorf("%w: downloading artifacts", errUnsupported)
 
 func (*Engine) WorkflowArtifact(context.Context, string) (service.Artifact, error) {
 	return service.Artifact{}, errDownloadArtifacts

@@ -20,6 +20,7 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/pkg/fs/dir"
 )
 
 const (
@@ -527,6 +528,59 @@ func TestWriter(t *testing.T) {
 			require.NoError(t, err)
 			tt.assert(t, dir, before)
 			assertNoSecret(t, readTree(t, dir))
+		})
+	}
+}
+
+func TestNewWriter(t *testing.T) {
+	holdingAFile := func(t *testing.T) string {
+		t.Helper()
+		path := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(path, "kept.txt"), []byte("kept"), 0o600))
+		return path
+	}
+	aFile := func(t *testing.T) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "out")
+		require.NoError(t, os.WriteFile(path, []byte("kept"), 0o600))
+		return path
+	}
+	tests := []struct {
+		name    string
+		path    func(t *testing.T) string
+		wantErr error
+		wantMsg func(path string) string
+	}{
+		{name: "a missing directory", path: func(t *testing.T) string { return filepath.Join(t.TempDir(), "a", "b") }},
+		{name: "an empty directory", path: func(t *testing.T) string { return t.TempDir() }},
+		{
+			name: "a directory that is not empty", path: holdingAFile,
+			wantErr: fs.ErrExist,
+			wantMsg: func(path string) string { return "execution: report: " + path + " is not empty: file already exists" },
+		},
+		{
+			name: "a file", path: aFile,
+			wantErr: dir.ErrNotDirectory,
+			wantMsg: func(string) string { return "execution: report: not a directory" },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			path := tt.path(t)
+
+			// Act
+			w, err := NewWriter(path, nil, reportPlugins, reportBuildInfo, reportConfig())
+
+			// Assert
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.EqualError(t, err, tt.wantMsg(path))
+				return
+			}
+			require.NoError(t, err)
+			assert.NotNil(t, w)
+			assert.DirExists(t, path)
 		})
 	}
 }

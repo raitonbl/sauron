@@ -296,7 +296,7 @@ func TestHTTPClientReportsTheServerError(t *testing.T) {
 			err := tt.call(t, c)
 
 			// Assert
-			require.ErrorIs(t, err, ErrAPI)
+			require.ErrorIs(t, err, errAPI)
 			assert.ErrorContains(t, err, tt.wantMsg)
 			assert.ErrorContains(t, err, "403 Forbidden: not allowed")
 		})

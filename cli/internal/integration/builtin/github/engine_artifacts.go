@@ -13,7 +13,7 @@ import (
 )
 
 // GitHub ties artifacts to runs, not to jobs.
-var errJobArtifacts = fmt.Errorf("%w: artifacts belong to the workflow on GitHub: check them with `the workflow should have an artifact …`", ErrUnsupported)
+var errJobArtifacts = fmt.Errorf("%w: artifacts belong to the workflow on GitHub: check them with `the workflow should have an artifact …`", errUnsupported)
 
 func (e *CI) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts []string) error {
 	return e.AwaitArtifacts(ctx, artifacts, e.artifacts)

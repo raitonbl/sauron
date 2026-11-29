@@ -10,7 +10,7 @@ import (
 	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
-// A WorktreeStater host is asked whether the file exists, and in which version. A second change
+// A worktreeStater host is asked whether the file exists, and in which version. A second change
 // to a file builds on the first and keeps the version first staged against.
 func (w *Worktree) FileIsStagedWith(ctx context.Context, path string, content step.DocString) (context.Context, error) {
 	ref, err := w.stagingRef()
@@ -29,7 +29,7 @@ func (w *Worktree) FileIsStagedWith(ctx context.Context, path string, content st
 }
 
 func (w *Worktree) stat(ctx context.Context, path, ref string) (Change, error) {
-	s, ok := w.host.(WorktreeStater)
+	s, ok := w.host.(worktreeStater)
 	if !ok {
 		return Change{Path: path}, nil
 	}

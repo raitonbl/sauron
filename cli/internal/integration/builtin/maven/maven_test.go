@@ -366,7 +366,7 @@ func TestNew(t *testing.T) {
 		repository string
 		want       string
 	}{
-		{name: "defaults to Maven Central", want: Central},
+		{name: "defaults to Maven Central", want: central},
 		{name: "drops a trailing slash", repository: "https://nexus.local/repository/maven-public/", want: "https://nexus.local/repository/maven-public"},
 	}
 	for _, tt := range tests {

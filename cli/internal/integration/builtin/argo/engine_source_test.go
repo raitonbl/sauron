@@ -54,7 +54,7 @@ func TestToRun(t *testing.T) {
 	}{
 		{name: "running", wf: wf("Running", pod("p", "build", "Running")), want: expect.Run{Status: service.StatusRunning}},
 		{name: "waiting on a suspend step", wf: wf("Running", waiting), want: expect.Run{Status: service.StatusWaiting}},
-		{name: "an unknown phase", wf: wf("Unknown"), wantErr: ErrNoEquivalentStatus},
+		{name: "an unknown phase", wf: wf("Unknown"), wantErr: errNoEquivalentStatus},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

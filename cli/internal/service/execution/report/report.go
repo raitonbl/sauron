@@ -14,6 +14,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/pkg/fs/dir"
 )
 
 // Writer is the subscriber that writes the run's report as its events arrive: it
@@ -28,18 +29,16 @@ type Writer struct {
 	err      error
 }
 
-// NewWriter makes dir, with its parents, or takes it when it is empty: a run
+// NewWriter makes path, with its parents, or takes it when it is empty: a run
 // never mixes its report with another's.
-func NewWriter(dir string, planned []service.PlannedScenario, plugins []service.Plugin, build config.BuildInfo, cfg config.Configuration) (*Writer, error) {
-	entries, err := os.ReadDir(dir)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
+func NewWriter(path string, planned []service.PlannedScenario, plugins []service.Plugin, build config.BuildInfo, cfg config.Configuration) (*Writer, error) {
+	if err := dir.CheckEmpty(path); err != nil {
+		if errors.Is(err, dir.ErrNotEmpty) {
+			return nil, fmt.Errorf("execution: report: %s is not empty: %w", path, fs.ErrExist)
+		}
 		return nil, fmt.Errorf("execution: report: %w", err)
-	case len(entries) > 0:
-		return nil, fmt.Errorf("execution: report: %s is not empty: %w", dir, fs.ErrExist)
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(path, 0o755); err != nil {
 		return nil, fmt.Errorf("execution: report: %w", err)
 	}
 	reported := make([]reportPlugin, 0, len(plugins))
@@ -47,7 +46,7 @@ func NewWriter(dir string, planned []service.PlannedScenario, plugins []service.
 		reported = append(reported, reportPlugin{Alias: p.Alias, Name: p.Name, Version: p.Version, File: p.File})
 	}
 	return &Writer{
-		dirs: NewDirectories(dir, planned),
+		dirs: NewDirectories(path, planned),
 		settings: reportSettings{
 			Parameters:         cfg.Parameters,
 			MaximumConcurrency: cfg.Concurrency,
@@ -82,12 +81,12 @@ func (w *Writer) apply(e service.Event) {
 		w.keep(writeYAML(filepath.Join(w.dirs.root, "overview.yaml"), executionReportOf(&w.state, w.settings)))
 	}
 	for _, sc := range change.Scenarios {
-		dir := w.dirs.Of(sc.Scenario)
-		w.keep(writeYAML(filepath.Join(dir, "scenario.yaml"), scenarioReportOf(&w.state, sc)))
+		folder := w.dirs.Of(sc.Scenario)
+		w.keep(writeYAML(filepath.Join(folder, "scenario.yaml"), scenarioReportOf(&w.state, sc)))
 		if change.Activity {
 			continue
 		}
-		w.keep(writeFile(filepath.Join(dir, "bdd.txt"), []byte(bddOf(sc))))
+		w.keep(writeFile(filepath.Join(folder, "bdd.txt"), []byte(bddOf(sc))))
 	}
 }
 

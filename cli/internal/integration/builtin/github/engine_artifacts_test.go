@@ -72,7 +72,7 @@ func TestEngineJobArtifactsAreUnsupported(t *testing.T) {
 			err := tt.check(e)
 
 			// Assert
-			require.ErrorIs(t, err, ErrUnsupported)
+			require.ErrorIs(t, err, errUnsupported)
 		})
 	}
 }

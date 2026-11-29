@@ -9,7 +9,7 @@ import (
 )
 
 var (
-	ErrRefParameter = errors.New(providerName + ": the parameters set the refParameter, which receives the Git ref")
+	errRefParameter = errors.New(providerName + ": the parameters set the refParameter, which receives the Git ref")
 )
 
 func (e *Engine) WorkflowIsStartedOnBranch(ctx context.Context, variables []service.Variable) (context.Context, error) {
@@ -33,7 +33,7 @@ func (e *Engine) submit(ctx context.Context, ref string, variables []service.Var
 	parameters := []string{e.refParameter + "=" + ref}
 	for _, p := range variables {
 		if p.Name == e.refParameter {
-			return fmt.Errorf("%w: %q", ErrRefParameter, e.refParameter)
+			return fmt.Errorf("%w: %q", errRefParameter, e.refParameter)
 		}
 		parameters = append(parameters, p.Name+"="+p.Value)
 	}

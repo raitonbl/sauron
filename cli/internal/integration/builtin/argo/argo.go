@@ -13,12 +13,12 @@ import (
 
 const providerName = "argo"
 
-var ErrUnsupported = errors.New(providerName + ": not supported")
+var errUnsupported = errors.New(providerName + ": not supported")
 
-var errNoStages = fmt.Errorf("%w: Argo steps have no stage", ErrUnsupported)
+var errNoStages = fmt.Errorf("%w: Argo steps have no stage", errUnsupported)
 
 // Argo reports a stopped workflow as failed.
-var errCanceled = fmt.Errorf("%w: Argo reports a stopped workflow as FAILED, so it has no status", ErrUnsupported)
+var errCanceled = fmt.Errorf("%w: Argo reports a stopped workflow as FAILED, so it has no status", errUnsupported)
 
 // A sentence that returns a context returns the one it was given, since the step runner refuses
 // a nil one.

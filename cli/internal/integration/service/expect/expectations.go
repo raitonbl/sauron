@@ -252,7 +252,7 @@ func (x Expectations[ID]) AwaitJobs(ctx context.Context, ref string, c func(ID, 
 // uploads it at its end.
 func (x Expectations[ID]) AwaitFinishedJobs(ctx context.Context, ref string, c func(ID, []Job) error) error {
 	return x.AwaitJobs(ctx, ref, func(run ID, jobs []Job) error {
-		if err := AllFinished(jobs); err != nil {
+		if err := allFinished(jobs); err != nil {
 			return err
 		}
 		return c(run, jobs)

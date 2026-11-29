@@ -32,7 +32,7 @@ func TestEngineRejectsCanceled(t *testing.T) {
 	err := e.WorkflowStatusShouldBe(t.Context(), "CANCELED")
 
 	// Assert
-	require.ErrorIs(t, err, ErrUnsupported)
+	require.ErrorIs(t, err, errUnsupported)
 }
 
 func TestEngineRejectsAStage(t *testing.T) {
@@ -43,7 +43,7 @@ func TestEngineRejectsAStage(t *testing.T) {
 	err := e.JobsShouldBe(t.Context(), []service.JobRow{{Name: "build", Stage: "test"}})
 
 	// Assert
-	require.ErrorIs(t, err, ErrUnsupported)
+	require.ErrorIs(t, err, errUnsupported)
 }
 
 func TestRecorderRequire(t *testing.T) {

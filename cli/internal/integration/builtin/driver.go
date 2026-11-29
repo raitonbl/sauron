@@ -72,7 +72,7 @@ func newDriverFactory(cfg config.Configuration, hc *http.Client) (DriverFactory,
 		repository = func(s service.CIState) cleanableRepository { return github.NewRepository(client, s) }
 		ci = func(s service.CIState) Driver { return github.NewCI(client, hc, s, logs, poll) }
 	case "":
-		return nil, ErrNoRepository
+		return nil, errNoRepository
 	default:
 		return nil, fmt.Errorf("builtin: repository: unknown kind %q", cfg.Repository.Kind)
 	}

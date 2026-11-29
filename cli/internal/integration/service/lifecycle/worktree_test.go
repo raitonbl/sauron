@@ -266,7 +266,7 @@ func TestWorktreeCommitIsPushedRejections(t *testing.T) {
 		setup   func(*Worktree, *MockBasedWorktreeHost)
 		wantErr error
 	}{
-		{name: "no branch", setup: func(w *Worktree, _ *MockBasedWorktreeHost) { w.changes = staged }, wantErr: ErrNoBranch},
+		{name: "no branch", setup: func(w *Worktree, _ *MockBasedWorktreeHost) { w.changes = staged }, wantErr: errNoBranch},
 		{name: "nothing staged", setup: func(w *Worktree, _ *MockBasedWorktreeHost) { onBranch(w, "develop") }, wantErr: errNoChanges},
 		{
 			name: "a second commit",
@@ -367,7 +367,7 @@ func TestWorktreeMergeRequestIsOpenedIntoRejections(t *testing.T) {
 		wantErr error
 	}{
 		{name: "the context names a merge request", setup: func(w *Worktree, _ *MockBasedWorktreeHost) { onMergeRequest(w, 42, "feature") }, wantErr: errMergeRequestExists},
-		{name: "no branch", setup: func(*Worktree, *MockBasedWorktreeHost) {}, wantErr: ErrNoBranch},
+		{name: "no branch", setup: func(*Worktree, *MockBasedWorktreeHost) {}, wantErr: errNoBranch},
 		{name: "a new branch with nothing staged", setup: func(w *Worktree, _ *MockBasedWorktreeHost) { onNewBranch(w, "x", "main") }, wantErr: errNoChanges},
 		{
 			name: "the host fails to open it",

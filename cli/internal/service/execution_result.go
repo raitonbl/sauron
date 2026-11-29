@@ -65,6 +65,22 @@ const (
 	StateCancelled  State = "CANCELLED"
 )
 
+var (
+	// ExecutionStates are the states an execution can hold; ScenarioStates a scenario's.
+	ExecutionStates = []State{StateStarting, StateRunning, StateCancelling, StatePassed, StateFailed, StateErrored, StateCancelled}
+	ScenarioStates  = []State{StateWaiting, StateRunning, StatePassed, StateFailed, StateErrored, StateSkipped, StateCancelled}
+)
+
+// Finished says the state is final for an execution: PASSED, FAILED, ERRORED or CANCELLED.
+func (s State) Finished() bool {
+	switch s {
+	case StatePassed, StateFailed, StateErrored, StateCancelled:
+		return true
+	default:
+		return false
+	}
+}
+
 type Outcome string
 
 const (

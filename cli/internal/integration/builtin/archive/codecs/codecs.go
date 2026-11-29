@@ -26,16 +26,16 @@ type Codec interface {
 	NewReader(r io.Reader) (io.ReadCloser, error)
 }
 
-// FileDetector is a Codec whose head alone may not show its stream, as brotli's, which
+// fileDetector is a Codec whose head alone may not show its stream, as brotli's, which
 // has no magic number.
-type FileDetector interface {
+type fileDetector interface {
 	// DetectFile is whether file, a whole file named with the codec's extension whose head
 	// Detect refused, is compressed with it.
 	DetectFile(ctx context.Context, file io.Reader) bool
 }
 
-// Namer is a Codec whose stream can record the name of the one file it compresses.
-type Namer interface {
+// namer is a Codec whose stream can record the name of the one file it compresses.
+type namer interface {
 	// EntryName is the name recorded in head, the compressed stream's first bytes, ""
 	// for none.
 	EntryName(head []byte) string
@@ -57,10 +57,10 @@ func (f Format) Name() string { return f.codec.Name() }
 
 func (f Format) Detect(ctx context.Context, head []byte) bool { return f.codec.Detect(ctx, head) }
 
-// DetectFile asks a FileDetector codec about a file named with its extension; the engine
+// DetectFile asks a fileDetector codec about a file named with its extension; the engine
 // asks only once no format accepted the head.
 func (f Format) DetectFile(ctx context.Context, r io.ReaderAt, size int64) bool {
-	d, ok := f.codec.(FileDetector)
+	d, ok := f.codec.(fileDetector)
 	if !ok || !strings.HasSuffix(strings.ToLower(fileName(r)), f.codec.Extension()) {
 		return false
 	}
@@ -128,7 +128,7 @@ func fileName(r io.ReaderAt) string {
 // entryName is the name the stream records, else the file's base name without the
 // codec's extension, else fallbackName.
 func (f Format) entryName(head []byte, file string) string {
-	if n, ok := f.codec.(Namer); ok {
+	if n, ok := f.codec.(namer); ok {
 		if name := n.EntryName(head); name != "" {
 			return name
 		}

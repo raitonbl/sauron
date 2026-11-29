@@ -51,7 +51,7 @@ func (m *MockBasedSource) Match(ref, name string) bool {
 	return args.Bool(0)
 }
 
-// MockBasedTriggerSource is a MockBasedSource that is also a JobTrigger.
+// MockBasedTriggerSource is a MockBasedSource that is also a jobTrigger.
 type MockBasedTriggerSource struct {
 	MockBasedSource
 }

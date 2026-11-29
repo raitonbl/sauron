@@ -80,7 +80,7 @@ func newWorktree(t *testing.T) worktreeFixture {
 	return worktreeFixture{worktree: NewWorktree("acme", h, s), host: h, state: s}
 }
 
-// newStaterWorktree is newWorktree on a host that is a WorktreeStater.
+// newStaterWorktree is newWorktree on a host that is a worktreeStater.
 func newStaterWorktree(t *testing.T) (*Worktree, *MockBasedWorktreeStater) {
 	h := &MockBasedWorktreeStater{}
 	h.Test(t)

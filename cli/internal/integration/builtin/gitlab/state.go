@@ -15,7 +15,7 @@ type state struct {
 
 func (s *state) requireProject() (*gl.Project, error) {
 	if s.project == nil {
-		return nil, ErrNoProject
+		return nil, errNoProject
 	}
 	return s.project, nil
 }

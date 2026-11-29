@@ -19,3 +19,27 @@ type APIEvent struct {
 	// Data is the payload's JSON, encoded once.
 	Data []byte
 }
+
+type ExecutionChangeKind int
+
+const (
+	ExecutionCreated ExecutionChangeKind = iota + 1
+	ExecutionStateChanged
+	ExecutionCountsChanged
+	ExecutionDeleted
+	ScenarioStateChanged
+	ScenarioAttributeChanged
+)
+
+// ExecutionChange's pointers are into the fold and valid during the call.
+type ExecutionChange struct {
+	Kind      ExecutionChangeKind
+	Execution ExecutionSnapshot
+	Run       *RunState
+	Scenario  *ScenarioState
+	Step      *StepState
+	Activity  bool
+}
+
+// EventEncoder turns a change into the API event that tells it.
+type EventEncoder func(ExecutionChange) APIEvent

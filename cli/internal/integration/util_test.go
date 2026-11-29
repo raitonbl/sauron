@@ -73,7 +73,7 @@ func sourceOf(t *testing.T, definitions []Definition, err error) *MockBasedSourc
 	return s
 }
 
-func loaded(t *testing.T, cfg config.Configuration, sources ...Source) *catalog {
+func loaded(t *testing.T, cfg config.Configuration, sources ...source) *catalog {
 	t.Helper()
 	c := &catalog{}
 	require.NoError(t, c.load(t.Context(), cfg, typesOf(t, cfg), sources))

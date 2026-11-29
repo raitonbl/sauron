@@ -44,7 +44,7 @@ func (m *MockBasedWorktreeHost) Commit(ctx context.Context, branch, start string
 	return c, args.Error(1)
 }
 
-// MockBasedWorktreeStater is a testify mock of a WorktreeHost that is a WorktreeStater.
+// MockBasedWorktreeStater is a testify mock of a WorktreeHost that is a worktreeStater.
 type MockBasedWorktreeStater struct {
 	MockBasedWorktreeHost
 }

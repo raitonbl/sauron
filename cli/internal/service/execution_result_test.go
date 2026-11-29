@@ -148,3 +148,36 @@ func TestScenarioCountMove(t *testing.T) {
 		})
 	}
 }
+
+func TestStateFinished(t *testing.T) {
+	tests := []struct {
+		state State
+		want  bool
+	}{
+		{state: ""},
+		{state: StateStarting},
+		{state: StateRunning},
+		{state: StateCancelling},
+		{state: StateWaiting},
+		{state: StatePassed, want: true},
+		{state: StateFailed, want: true},
+		{state: StateErrored, want: true},
+		{state: StateSkipped},
+		{state: StateCancelled, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.state), func(t *testing.T) {
+			// Act
+			got := tt.state.Finished()
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestStateLists(t *testing.T) {
+	// Assert
+	assert.Equal(t, []State{StateStarting, StateRunning, StateCancelling, StatePassed, StateFailed, StateErrored, StateCancelled}, ExecutionStates)
+	assert.Equal(t, []State{StateWaiting, StateRunning, StatePassed, StateFailed, StateErrored, StateSkipped, StateCancelled}, ScenarioStates)
+}

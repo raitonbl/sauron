@@ -25,10 +25,10 @@ func TestToStatus(t *testing.T) {
 		{status: "completed", conclusion: "timed_out", want: service.StatusFailed},
 		{status: "completed", conclusion: "cancelled", want: service.StatusCanceled},
 		{status: "completed", conclusion: "skipped", want: service.StatusSkipped},
-		{status: "completed", conclusion: "neutral", wantErr: ErrNoEquivalentStatus},
-		{status: "completed", conclusion: "action_required", wantErr: ErrNoEquivalentStatus},
-		{status: "completed", conclusion: "stale", wantErr: ErrNoEquivalentStatus},
-		{status: "unknown", wantErr: ErrNoEquivalentStatus},
+		{status: "completed", conclusion: "neutral", wantErr: errNoEquivalentStatus},
+		{status: "completed", conclusion: "action_required", wantErr: errNoEquivalentStatus},
+		{status: "completed", conclusion: "stale", wantErr: errNoEquivalentStatus},
+		{status: "unknown", wantErr: errNoEquivalentStatus},
 	}
 	for _, tt := range tests {
 		t.Run(tt.status+"/"+tt.conclusion, func(t *testing.T) {

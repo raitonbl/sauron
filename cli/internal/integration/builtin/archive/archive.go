@@ -55,9 +55,9 @@ type Format interface {
 	Open(ctx context.Context, r io.ReaderAt, size int64, budget *Budget) (Reader, error)
 }
 
-// TailDetector is a Format that can also recognise an archive its head does not show,
+// tailDetector is a Format that can also recognise an archive its head does not show,
 // such as a zip behind a prefix. It is asked only once no format accepts the head.
-type TailDetector interface {
+type tailDetector interface {
 	DetectFile(ctx context.Context, r io.ReaderAt, size int64) bool
 }
 
@@ -260,7 +260,7 @@ func (a *Archiver) detect(ctx context.Context, f *os.File, size int64) (Format, 
 	return format, nil
 }
 
-// format is the first format accepting the head, else the first TailDetector accepting
+// format is the first format accepting the head, else the first tailDetector accepting
 // the whole file.
 func (a *Archiver) format(ctx context.Context, head []byte, r io.ReaderAt, size int64) (Format, bool) {
 	for _, format := range a.formats {
@@ -269,7 +269,7 @@ func (a *Archiver) format(ctx context.Context, head []byte, r io.ReaderAt, size 
 		}
 	}
 	for _, format := range a.formats {
-		if t, ok := format.(TailDetector); ok && t.DetectFile(ctx, r, size) {
+		if t, ok := format.(tailDetector); ok && t.DetectFile(ctx, r, size) {
 			return format, true
 		}
 	}

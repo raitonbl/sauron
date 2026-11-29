@@ -76,7 +76,7 @@ func TestEngineWorkflowIsStartedRejections(t *testing.T) {
 			sentence:  (*Engine).WorkflowIsStartedOnBranch,
 			ref:       step.GitRef{Branch: "develop"},
 			variables: []service.Variable{{Name: testRef, Value: "main"}},
-			wantErr:   ErrRefParameter,
+			wantErr:   errRefParameter,
 		},
 		{
 			name:     "more than one template",

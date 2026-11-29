@@ -34,7 +34,7 @@ func TestSourceRun(t *testing.T) {
 	}{
 		{name: "a running pipeline", pipeline: &gl.Pipeline{Status: "running"}, want: expect.Run{Status: service.StatusRunning}},
 		{name: "a finished pipeline", pipeline: &gl.Pipeline{Status: "success", Duration: 300}, want: expect.Run{Status: service.StatusSucceeded, Duration: 5 * time.Minute}},
-		{name: "a status with no equivalent", pipeline: &gl.Pipeline{Status: "waiting_for_callback"}, wantErr: ErrNoEquivalentStatus},
+		{name: "a status with no equivalent", pipeline: &gl.Pipeline{Status: "waiting_for_callback"}, wantErr: errNoEquivalentStatus},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -91,7 +91,7 @@ func TestToJobKeepsAStatusWithNoEquivalent(t *testing.T) {
 	got := toJob(job, nil)
 
 	// Assert
-	require.ErrorIs(t, got.StatusErr, ErrNoEquivalentStatus)
+	require.ErrorIs(t, got.StatusErr, errNoEquivalentStatus)
 	assert.Empty(t, got.Start, "the start is not read")
 }
 

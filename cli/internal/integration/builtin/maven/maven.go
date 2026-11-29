@@ -17,7 +17,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
 )
 
-const Central = "https://repo.maven.apache.org/maven2"
+const central = "https://repo.maven.apache.org/maven2"
 
 const snapshotSuffix = "-SNAPSHOT"
 
@@ -49,7 +49,7 @@ type Resolver struct {
 // New reads the repository at repository, Maven Central when it is empty.
 func New(repository string, get downloader) *Resolver {
 	if repository == "" {
-		repository = Central
+		repository = central
 	}
 	return &Resolver{base: strings.TrimSuffix(repository, "/"), get: get}
 }

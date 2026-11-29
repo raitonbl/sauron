@@ -8,7 +8,7 @@ import (
 )
 
 // The expectation that meets it fails naming it.
-var ErrNoEquivalentStatus = errors.New(providerName + ": status has no Sauron equivalent")
+var errNoEquivalentStatus = errors.New(providerName + ": status has no Sauron equivalent")
 
 // As the specification's Service support tab defines it. Jobs and pipelines share it.
 var statuses = map[string]service.Status{
@@ -31,7 +31,7 @@ var statuses = map[string]service.Status{
 func toStatus(native string) (service.Status, error) {
 	s, ok := statuses[native]
 	if !ok {
-		return "", fmt.Errorf("%w: %q", ErrNoEquivalentStatus, native)
+		return "", fmt.Errorf("%w: %q", errNoEquivalentStatus, native)
 	}
 	return s, nil
 }

@@ -14,7 +14,7 @@ func TestStateRequireProject(t *testing.T) {
 		project *gl.Project
 		wantErr error
 	}{
-		{name: "no project yet", wantErr: ErrNoProject},
+		{name: "no project yet", wantErr: errNoProject},
 		{name: "the project is named", project: project},
 	}
 	for _, tt := range tests {
@@ -50,9 +50,9 @@ func TestAdaptersRequireTheProject(t *testing.T) {
 		wantErr error
 	}{
 		{name: "the host, the project is named", require: requireOfHost, project: testProject},
-		{name: "the host, no project yet", require: requireOfHost, wantErr: ErrNoProject},
+		{name: "the host, no project yet", require: requireOfHost, wantErr: errNoProject},
 		{name: "the finder, the project is named", require: requireOfFinder, project: testProject},
-		{name: "the finder, no project yet", require: requireOfFinder, wantErr: ErrNoProject},
+		{name: "the finder, no project yet", require: requireOfFinder, wantErr: errNoProject},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

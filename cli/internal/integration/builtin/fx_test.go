@@ -47,5 +47,5 @@ func TestNewFxOptionsFailsWhenTheDriverCannotBeBuilt(t *testing.T) {
 	app := newApp(cfg, fx.Populate(&drivers))
 
 	// Assert
-	assert.ErrorIs(t, app.Err(), ErrNoRepository)
+	assert.ErrorIs(t, app.Err(), errNoRepository)
 }

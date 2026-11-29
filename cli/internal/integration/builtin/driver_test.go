@@ -194,7 +194,7 @@ func TestNewDriverFactoryRejections(t *testing.T) {
 		wantErr error
 		wantMsg string
 	}{
-		{name: "no repository", wantErr: ErrNoRepository, wantMsg: ErrNoRepository.Error()},
+		{name: "no repository", wantErr: errNoRepository, wantMsg: "builtin: the configuration names no repository"},
 		{
 			name:    "an unknown repository kind",
 			cfg:     config.Configuration{Repository: config.Repository{Kind: "bitbucket", Token: "t"}},

@@ -9,7 +9,7 @@ import (
 
 var errNoTrigger = errors.New("triggering a job is not supported")
 
-type JobTrigger[ID comparable] interface {
+type jobTrigger[ID comparable] interface {
 	// Errors carry the provider's prefix.
 	Trigger(ctx context.Context, run ID, jobs []Job, variables []service.Variable) error
 }
@@ -24,7 +24,7 @@ func WithoutTriggerVariables(err error) Option {
 // if one reaches a final status first; it then has the Source trigger them. The workflow the
 // expectations refer to does not change.
 func (x Expectations[ID]) UserTriggersJob(ctx context.Context, job string, variables []service.Variable) (context.Context, error) {
-	t, ok := x.src.(JobTrigger[ID])
+	t, ok := x.src.(jobTrigger[ID])
 	if !ok {
 		return ctx, x.wrap(errNoTrigger)
 	}

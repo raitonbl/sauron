@@ -8,7 +8,7 @@ import (
 // ArtifactSource finds the engine's artifacts for the built-in tools; no sentence calls
 // it. Each method waits, as the artifact expectations do, until the run (GitHub) or the
 // job (GitLab) has finished, bounded by ctx, then returns what it found or an error
-// naming what is missing. One that the engine cannot serve returns its ErrUnsupported.
+// naming what is missing. One that the engine cannot serve returns its unsupported error.
 type ArtifactSource interface {
 	// WorkflowArtifact is the artifact name of the workflow the scenario follows: the
 	// newest one that has not expired.

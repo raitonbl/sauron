@@ -138,7 +138,7 @@ func TestEngineArtifactSourceIsUnsupported(t *testing.T) {
 			err := tt.fetch(e)
 
 			// Assert
-			require.ErrorIs(t, err, ErrUnsupported)
+			require.ErrorIs(t, err, errUnsupported)
 		})
 	}
 }

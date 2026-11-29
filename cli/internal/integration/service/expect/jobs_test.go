@@ -39,7 +39,7 @@ func TestAllFinished(t *testing.T) {
 			jobs := tt.jobs
 
 			// Act
-			err := AllFinished(jobs)
+			err := allFinished(jobs)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)

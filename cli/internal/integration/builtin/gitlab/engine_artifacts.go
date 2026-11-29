@@ -17,7 +17,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
 )
 
-var errWorkflowArtifacts = fmt.Errorf("%w: artifacts belong to jobs on GitLab: check them with `job … should have an artifact …`", ErrUnsupported)
+var errWorkflowArtifacts = fmt.Errorf("%w: artifacts belong to jobs on GitLab: check them with `job … should have an artifact …`", errUnsupported)
 
 func (*CI) WorkflowShouldHaveTheArtifacts(context.Context, []string) error {
 	return errWorkflowArtifacts

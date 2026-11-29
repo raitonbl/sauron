@@ -7,7 +7,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
-var ErrNoEquivalentStatus = errors.New(providerName + ": phase with no equivalent status")
+var errNoEquivalentStatus = errors.New(providerName + ": phase with no equivalent status")
 
 // The node types that are steps; the others (Steps, StepGroup, DAG, TaskGroup) only
 // structure the workflow. A Retry node stands for the attempts it holds.
@@ -41,7 +41,7 @@ var phases = map[string]service.Status{
 func toStatus(phase string, waiting bool) (service.Status, error) {
 	st, ok := phases[phase]
 	if !ok {
-		return "", fmt.Errorf("%w: %s", ErrNoEquivalentStatus, phase)
+		return "", fmt.Errorf("%w: %s", errNoEquivalentStatus, phase)
 	}
 	if st == service.StatusRunning && waiting {
 		return service.StatusWaiting, nil
