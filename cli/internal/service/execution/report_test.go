@@ -157,7 +157,7 @@ func assertNoSecret(t *testing.T, content string) {
 // newReportService is the execution service on runner, with reportConfig's secrets.
 func newReportService(runner suiteRunner) service.Runner {
 	discovery, parser := realDiscovery()
-	return &executionService{parser: parser, discovery: discovery, runner: runner, cfg: reportConfig(), mask: config.NewSecretMask(reportConfig()), router: acceptingFiles(), root: pond.NewPool(testRoot)}
+	return &executionService{parser: parser, discovery: discovery, runner: runner, plugins: noPlugins(), cfg: reportConfig(), mask: config.NewSecretMask(reportConfig()), router: acceptingFiles(), root: pond.NewPool(testRoot)}
 }
 
 // finishAfter runs before, then publishes, as the suite, that each of its scenarios

@@ -44,13 +44,20 @@ const testRoot = 16
 // newService is the execution service on runner, with a limit of n scenarios at once.
 func newService(runner suiteRunner, n int) service.Runner {
 	discovery, parser := realDiscovery()
-	return newServiceOf(parser, discovery, runner, n)
+	return newServiceOf(parser, discovery, runner, noPlugins(), n)
 }
 
-func newServiceOf(parser service.FeatureParser, discovery service.DiscoveryService, runner suiteRunner, n int) service.Runner {
+// noPlugins is a plugin service with no plugin started.
+func noPlugins() *servicemock.MockBasedPluginService {
+	plugins := &servicemock.MockBasedPluginService{}
+	plugins.On("List").Return([]service.Plugin(nil))
+	return plugins
+}
+
+func newServiceOf(parser service.FeatureParser, discovery service.DiscoveryService, runner suiteRunner, plugins service.PluginService, n int) service.Runner {
 	cfg := config.Configuration{Concurrency: n, Execution: config.Execution{ScenarioTimeout: 30 * time.Minute}}
 	return &executionService{
-		parser: parser, discovery: discovery, runner: runner, cfg: cfg, mask: config.NewSecretMask(cfg), router: acceptingFiles(),
+		parser: parser, discovery: discovery, runner: runner, plugins: plugins, cfg: cfg, mask: config.NewSecretMask(cfg), router: acceptingFiles(),
 		root: pond.NewPool(testRoot),
 	}
 }
@@ -95,6 +102,14 @@ func taggedSuite(tags string) any {
 	return mock.MatchedBy(func(s suite) bool { return s.Tags == tags })
 }
 
+// assertOverviewHolds checks the overview.yaml of the report in reportDir holds each of want.
+func assertOverviewHolds(t *testing.T, reportDir string, want []string) {
+	t.Helper()
+	for _, w := range want {
+		assert.Contains(t, readFile(t, filepath.Join(reportDir, "overview.yaml")), w)
+	}
+}
+
 func TestExecutionServiceRun(t *testing.T) {
 	files := map[string]string{
 		"collections/smoke/b.feature":        minimal,
@@ -111,15 +126,18 @@ func TestExecutionServiceRun(t *testing.T) {
 	tests := []struct {
 		name         string
 		plan         service.ExecutionPlan
-		setup        func(exec *MockBasedSuiteRunner, dir string)
+		setup        func(exec *MockBasedSuiteRunner, plugins *servicemock.MockBasedPluginService, dir string)
 		wantFeatures []wantFeature
+		// wantOverview are lines of the report's overview.yaml.
+		wantOverview []string
 		wantErr      error
 		wantMsg      string
 	}{
 		{
 			name: "runs the feature files of a collection as one suite, with a report",
 			plan: service.ExecutionPlan{Path: "collections/smoke", ReportDir: "out"},
-			setup: func(exec *MockBasedSuiteRunner, dir string) {
+			setup: func(exec *MockBasedSuiteRunner, plugins *servicemock.MockBasedPluginService, dir string) {
+				plugins.On("List").Return([]service.Plugin(nil)).Once()
 				exec.On("Run", mock.Anything, suiteFor(dir, wantSuite{
 					scenarios:   map[string][]string{"collections/smoke/a.feature": {"y"}, "collections/smoke/b.feature": {"y"}},
 					concurrency: 4,
@@ -131,9 +149,23 @@ func TestExecutionServiceRun(t *testing.T) {
 			},
 		},
 		{
+			name: "the report names the plugins started when the run starts",
+			plan: service.ExecutionPlan{Path: "single/deploy.feature", ReportDir: "out"},
+			setup: func(exec *MockBasedSuiteRunner, plugins *servicemock.MockBasedPluginService, dir string) {
+				plugins.On("List").Return([]service.Plugin{{Alias: "npm", Name: "npm-plugin", Version: "1.0.0", File: "./plugins/npm"}}).Once()
+				exec.On("Run", mock.Anything, suiteFor(dir, wantSuite{
+					scenarios:   map[string][]string{"single/deploy.feature": {"y"}},
+					concurrency: 4,
+				})).Run(finishEach(service.OutcomePassed)).Return(nil).Once()
+			},
+			wantFeatures: []wantFeature{{source: service.Source{Path: "single/deploy.feature"}, scenarios: []string{"y"}, outcomes: []service.Outcome{service.OutcomePassed}}},
+			wantOverview: []string{"plugin:\n  - {alias: npm, name: npm-plugin, version: 1.0.0, file: ./plugins/npm}\n"},
+		},
+		{
 			name: "a feature file given directly, without a report",
 			plan: service.ExecutionPlan{Path: "single/deploy.feature"},
-			setup: func(exec *MockBasedSuiteRunner, dir string) {
+			setup: func(exec *MockBasedSuiteRunner, plugins *servicemock.MockBasedPluginService, dir string) {
+				plugins.On("List").Return([]service.Plugin(nil)).Once()
 				exec.On("Run", mock.Anything, suiteFor(dir, wantSuite{
 					scenarios:   map[string][]string{"single/deploy.feature": {"y"}},
 					concurrency: 4,
@@ -144,7 +176,8 @@ func TestExecutionServiceRun(t *testing.T) {
 		{
 			name: "each group is a suite of its own, at concurrency 1, beside the ungrouped suite at the run's; results by file in the order written",
 			plan: service.ExecutionPlan{Path: "groups"},
-			setup: func(exec *MockBasedSuiteRunner, dir string) {
+			setup: func(exec *MockBasedSuiteRunner, plugins *servicemock.MockBasedPluginService, dir string) {
+				plugins.On("List").Return([]service.Plugin(nil)).Once()
 				exec.On("Run", mock.Anything, suiteFor(dir, wantSuite{
 					scenarios:   map[string][]string{"groups/a.feature": {"two"}},
 					tags:        "~@sauron_group_g&&~@sauron_group_h",
@@ -180,7 +213,8 @@ func TestExecutionServiceRun(t *testing.T) {
 		{
 			name: "a suite runner error fails the run",
 			plan: service.ExecutionPlan{Path: "single/deploy.feature"},
-			setup: func(exec *MockBasedSuiteRunner, _ string) {
+			setup: func(exec *MockBasedSuiteRunner, plugins *servicemock.MockBasedPluginService, _ string) {
+				plugins.On("List").Return([]service.Plugin(nil)).Once()
 				exec.On("Run", mock.Anything, mock.Anything).Return(errBoom).Once()
 			},
 			wantErr: errBoom,
@@ -191,8 +225,11 @@ func TestExecutionServiceRun(t *testing.T) {
 			// Arrange
 			dir := writeFiles(t, files)
 			exec := &MockBasedSuiteRunner{}
+			plugins := &servicemock.MockBasedPluginService{}
+			discovery, parser := realDiscovery()
+			svc := newServiceOf(parser, discovery, exec, plugins, 4)
 			if tt.setup != nil {
-				tt.setup(exec, dir)
+				tt.setup(exec, plugins, dir)
 			}
 			plan := tt.plan
 			plan.Path = filepath.Join(dir, plan.Path)
@@ -201,10 +238,11 @@ func TestExecutionServiceRun(t *testing.T) {
 			}
 
 			// Act
-			got, err := newService(exec, 4).Run(t.Context(), plan)
+			got, err := svc.Run(t.Context(), plan)
 
 			// Assert
 			exec.AssertExpectations(t)
+			plugins.AssertExpectations(t)
 			if tt.wantErr != nil || tt.wantMsg != "" {
 				require.Error(t, err)
 				if tt.wantErr != nil {
@@ -215,6 +253,7 @@ func TestExecutionServiceRun(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantFeatures, featuresOf(dir, got.Results))
+			assertOverviewHolds(t, plan.ReportDir, tt.wantOverview)
 		})
 	}
 }
@@ -411,6 +450,7 @@ type executionServiceIn = struct {
 	fx.In
 	Parser      service.FeatureParser
 	Discovery   service.DiscoveryService
+	Plugins     service.PluginService
 	Logger      *zap.Logger
 	Tracer      trace.Tracer
 	Initializer service.ScenarioInitializer
@@ -437,7 +477,7 @@ func TestExecutionServiceRunTraces(t *testing.T) {
 
 	// Act
 	_, err := newExecutionService(executionServiceIn{
-		Parser: parser, Discovery: discovery, Logger: zap.NewNop(), Tracer: tracer, Initializer: initializer,
+		Parser: parser, Discovery: discovery, Plugins: noPlugins(), Logger: zap.NewNop(), Tracer: tracer, Initializer: initializer,
 		Cfg: cfg, Mask: config.NewSecretMask(cfg), Root: pond.NewPool(1),
 	}).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(collections, "smoke"), Events: bus})
 
@@ -868,7 +908,7 @@ func TestExecutionServiceRunGroupConflictMessage(t *testing.T) {
 			tt.setup(parser)
 
 			// Act
-			got, err := newServiceOf(parser, discovery, exec, 4).Run(t.Context(), service.ExecutionPlan{Path: "smoke"})
+			got, err := newServiceOf(parser, discovery, exec, noPlugins(), 4).Run(t.Context(), service.ExecutionPlan{Path: "smoke"})
 
 			// Assert
 			discovery.AssertExpectations(t)

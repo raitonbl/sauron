@@ -29,16 +29,16 @@ type SubscribeEventsRequest struct {
 type SubscribeEventsResult = EventSubscription
 
 // NewSubscribeEventsUseCase refuses an unknown executionId as a bad request: the id is a query value, not the path.
-func NewSubscribeEventsUseCase(registry *executionRegistry, bus *event.Bus[service.APIEvent]) UseCase[SubscribeEventsRequest, *SubscribeEventsResult] {
+func NewSubscribeEventsUseCase(executions service.ExecutionService) UseCase[SubscribeEventsRequest, *SubscribeEventsResult] {
 	return UseCaseFunc[SubscribeEventsRequest, *SubscribeEventsResult](
 		func(ctx context.Context, req SubscribeEventsRequest) (*SubscribeEventsResult, error) {
 			if req.ExecutionID != "" {
-				if _, err := registry.find(req.ExecutionID); err != nil {
+				if _, err := executions.Get(req.ExecutionID); err != nil {
 					return nil, invalidRequest("the stream cannot be opened",
 						[]FieldError{{Field: "executionId", Code: CodeNotFound, Reason: "no such execution"}}, nil)
 				}
 			}
-			return subscribe(ctx, bus, req.LastEventID, req.ExecutionID), nil
+			return streamOf(ctx, executions.Subscribe(req.LastEventID, acceptFor(req.ExecutionID))), nil
 		})
 }
 
@@ -73,8 +73,8 @@ func streamEventOf(env event.Envelope[service.APIEvent]) (StreamEvent, bool) {
 	return StreamEvent{ID: env.ID, Type: eventType, Data: data}, true
 }
 
-func subscribe(ctx context.Context, bus *event.Bus[service.APIEvent], lastEventID, executionID string) *EventSubscription {
-	sub := bus.Subscribe(lastEventID, event.WithFilter(acceptFor(executionID)))
+// streamOf runs the stage on sub until it closes, Close is called or ctx ends.
+func streamOf(ctx context.Context, sub *event.Subscription[service.APIEvent]) *EventSubscription {
 	ctx, cancel := context.WithCancel(ctx)
 	return &EventSubscription{
 		Events: event.Pipe(ctx, sub.C(), streamEventOf),

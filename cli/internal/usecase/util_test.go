@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/alitto/pond/v2"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
@@ -16,8 +17,11 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
+	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/service/discovery"
 	executionservice "github.com/raitonbl/sauron/cli/internal/service/execution"
+	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
+	"github.com/raitonbl/sauron/cli/internal/service/scheduler"
 )
 
 var errBoom = errors.New("boom")
@@ -65,4 +69,46 @@ func runServices() fx.Option {
 
 func validateServices() fx.Option {
 	return discovery.NewFxOptions()
+}
+
+// serverServices is what the server's command wires beside the use cases: discovery and the scheduler over factory.
+func serverServices(factory service.RunnerFactory) fx.Option {
+	return fx.Options(validateServices(), scheduler.NewFxOptions(), fx.Supply(factory))
+}
+
+// testViewEventID is the event id of every snapshot a mocked View hands to read.
+const testViewEventID = "01JDZ8VVVVVVVVVVVVVVVVVVVV"
+
+func viewedSnapshot(reportDirectory string) service.ExecutionSnapshot {
+	return service.ExecutionSnapshot{
+		ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", ReportDirectory: reportDirectory,
+		MaximumConcurrency: 1, State: service.StateRunning, CreationDate: testNow, StartDate: testNow, EventID: testViewEventID,
+	}
+}
+
+// expectView makes View of id call read with snapshot and the fold of events.
+func expectView(executions *servicemock.MockBasedExecutionService, id string, snapshot service.ExecutionSnapshot, events ...service.Event) {
+	state := &service.RunState{}
+	for _, e := range events {
+		state.Apply(e)
+	}
+	executions.On("View", id, mock.Anything).Run(func(args mock.Arguments) {
+		args.Get(1).(func(service.ExecutionSnapshot, *service.RunState))(snapshot, state)
+	}).Return(nil)
+}
+
+// expectNoExecution has expectView's parameters, so a table names either.
+func expectNoExecution(executions *servicemock.MockBasedExecutionService, id string, _ service.ExecutionSnapshot, _ ...service.Event) {
+	executions.On("View", id, mock.Anything).Return(service.ErrNotFound)
+}
+
+// writeScenarioFile writes content, when given, as name in the scenario's report folder.
+func writeScenarioFile(t *testing.T, reportDirectory, directory, name string, content *string) {
+	t.Helper()
+	if content == nil {
+		return
+	}
+	dir := filepath.Join(reportDirectory, filepath.FromSlash(directory))
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(*content), 0o600))
 }

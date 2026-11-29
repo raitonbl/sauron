@@ -54,7 +54,7 @@ type run struct {
 	lifecycle *runLifecycle
 }
 
-func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, router telemetryFileRouter, root pond.Pool) (*run, error) {
+func newRun(suites suitePlan, plan service.ExecutionPlan, plugins []service.Plugin, runner suiteRunner, build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, router telemetryFileRouter, root pond.Pool) (*run, error) {
 	// A subpool of 0 would be the root's whole size, and one above it panics: the root was
 	// sized when the process started, and GOMAXPROCS may have grown since.
 	size := max(cfg.Concurrency, 1)
@@ -77,7 +77,7 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, runner suiteRunner, bu
 	)
 	if plan.ReportDir != "" {
 		var err error
-		if writer, err = report.NewWriter(plan.ReportDir, planned, plan.Plugins, build, cfg); err != nil {
+		if writer, err = report.NewWriter(plan.ReportDir, planned, plugins, build, cfg); err != nil {
 			return nil, err
 		}
 		files = newTelemetryFiles(router, plan.ReportDir, planned)

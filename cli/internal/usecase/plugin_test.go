@@ -23,13 +23,21 @@ const refuse = "refuse"
 // errConfigured is what validate's test plugin answers if it is ever configured.
 var errConfigured = errors.New("validate must not configure the plugins")
 
+// leak is the environment the test plugin fails to deploy to, with its auth settings in the error.
+const leak = "leak"
+
 // deployer is the test plugin's extension: its one sentence takes the custom
 // placeholder {environment}.
-type deployer struct{}
+type deployer struct {
+	auth map[string]any
+}
 
 func (*deployer) Close() error { return nil }
 
-func (*deployer) Deploy(context.Context, extension.Request, string) (extension.Response, error) {
+func (d *deployer) Deploy(_ context.Context, _ extension.Request, environment string) (extension.Response, error) {
+	if environment == leak {
+		return extension.Response{}, fmt.Errorf("deploy with %v at %v: refused", d.auth["token"], d.auth["url"])
+	}
 	return extension.Response{}, nil
 }
 
@@ -68,7 +76,8 @@ func (deployerFactory) New(_ context.Context, c extension.Configuration) (extens
 	if reason, ok := c.Settings[refuse]; ok {
 		return nil, fmt.Errorf("%v", reason)
 	}
-	return &deployer{}, nil
+	auth, _ := c.Settings["auth"].(map[string]any)
+	return &deployer{auth: auth}, nil
 }
 
 // TestMain makes the test binary its own plugin: started by Sauron, it finds go-plugin's

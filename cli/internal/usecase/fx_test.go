@@ -2,6 +2,8 @@ package usecase
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -21,7 +23,6 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
-	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/integration"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
@@ -39,6 +40,23 @@ func TestNewRunFxOptions(t *testing.T) {
 
 	// Assert
 	assert.NotNil(t, uc)
+}
+
+func TestNewRunnerFxOptions(t *testing.T) {
+	// Arrange
+	var (
+		runner  service.Runner
+		plugins service.PluginService
+	)
+
+	// Act
+	app := fxtest.New(t, baseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), NewRunnerFxOptions(), runServices(), fx.Populate(&runner, &plugins))
+	app.RequireStart()
+	t.Cleanup(app.RequireStop)
+
+	// Assert
+	assert.NotNil(t, runner)
+	assert.NotNil(t, plugins)
 }
 
 // TestNewRunFxOptionsConfiguresThePlugins checks run checks each plugin's settings against
@@ -514,7 +532,7 @@ func TestNewValidateFxOptionsBuildsNoExporter(t *testing.T) {
 }
 
 // TestNewServerFxOptions checks the server's graph launches the plugins with their settings checked
-// and never configured, and that the registry and the use cases share one bus.
+// and never configured, and that the use cases run on the scheduler the command adds.
 func TestNewServerFxOptions(t *testing.T) {
 	self, err := os.Executable()
 	require.NoError(t, err)
@@ -535,7 +553,6 @@ func TestNewServerFxOptions(t *testing.T) {
 				Types:     map[string]config.Type{"environment": {Type: config.TypeString, Pattern: "^[a-z]+$"}},
 			}
 			dir := writeFiles(t, map[string]string{"smoke/a.feature": "Feature: x\n  Scenario: y\n    Then deploy to \"prod\"\n"})
-			launcher := ExecutionLauncher(func(context.Context, config.Configuration, RunRequest) (*RunResult, error) { return nil, errBoom })
 			var graph struct {
 				fx.In
 				Info          UseCase[GetInfoRequest, *GetInfoResult]
@@ -554,11 +571,13 @@ func TestNewServerFxOptions(t *testing.T) {
 				Subscribe     UseCase[SubscribeEventsRequest, *SubscribeEventsResult]
 				Validate      UseCase[ValidateRequest, *ValidateResult]
 				Vocabulary    UseCase[VocabularyRequest, *VocabularyResult]
-				Stop          StopExecutions
-				Registry      *executionRegistry
-				Events        *event.Bus[service.APIEvent]
+				Executions    service.ExecutionService
+				Encode        service.EventEncoder
 			}
-			app := fxtest.New(t, baseGraph(cfg, fx.Supply(build, launcher)), NewServerFxOptions(), validateServices(), fx.Populate(&graph))
+			factory := service.RunnerFactory(func(context.Context, config.Configuration, service.ExecutionPlan) (*service.ExecutionResult, error) {
+				return nil, errBoom
+			})
+			app := fxtest.New(t, baseGraph(cfg, fx.Supply(build)), NewServerFxOptions(), serverServices(factory), fx.Populate(&graph))
 
 			// Act
 			err := app.Start(t.Context())
@@ -570,31 +589,114 @@ func TestNewServerFxOptions(t *testing.T) {
 			}
 			require.NoError(t, err)
 			t.Cleanup(app.RequireStop)
-			assert.Same(t, graph.Events, graph.Registry.events)
+			assert.NotNil(t, graph.Executions)
+			deleted := service.ExecutionChange{Kind: service.ExecutionDeleted, Execution: service.ExecutionSnapshot{ID: "X"}}
+			assert.Equal(t, EventTypeExecutionDelete, graph.Encode(deleted).Type)
 			plugins, err := graph.Plugins.Execute(t.Context(), ListPluginsRequest{})
 			require.NoError(t, err)
 			require.Len(t, plugins.Items, 1)
 			assert.Equal(t, "p", plugins.Items[0].ID)
 
-			sub, err := graph.Subscribe.Execute(t.Context(), SubscribeEventsRequest{})
-			require.NoError(t, err)
+			sub := graph.Executions.Subscribe("", nil)
+			t.Cleanup(sub.Close)
 			req := CreateExecutionRequest{Name: "Release check", Path: filepath.Join(dir, "smoke"), ReportDirectory: filepath.Join(dir, "out")}
 			created, err := graph.Create.Execute(t.Context(), req)
 			require.NoError(t, err)
 			select {
-			case ev := <-sub.Events:
-				assert.Equal(t, EventTypeExecutionCreate, ev.Type)
-				assert.Contains(t, string(ev.Data), created.ID)
+			case ev := <-sub.C():
+				assert.Equal(t, EventTypeExecutionCreate, ev.Event.Type)
+				assert.Contains(t, string(ev.Event.Data), created.ID)
 			case <-time.After(5 * time.Second):
 				t.Fatal("the subscriber got no event")
 			}
 
-			require.NoError(t, graph.Stop(t.Context()))
+			require.NoError(t, graph.Executions.Stop(t.Context()))
 			req.Name = "Another"
 			_, err = graph.Create.Execute(t.Context(), req)
 			var e *Error
 			require.ErrorAs(t, err, &e)
 			assert.Equal(t, CodeShuttingDown, e.Code)
 		})
+	}
+}
+
+// TestNewServerFxOptionsNoSecretReachesTheAPI runs one execution whose step fails with an error that
+// holds the repository token and a plugin's sensitive setting: the runner's graph masks it once, and
+// neither the stream nor the scenario shows a secret.
+func TestNewServerFxOptionsNoSecretReachesTheAPI(t *testing.T) {
+	// Arrange
+	self, err := os.Executable()
+	require.NoError(t, err)
+	secrets := []string{"s3cr3t-repository", "s3cret-token"}
+	cfg := config.Configuration{
+		Repository:        config.Repository{Kind: config.KindGitHub, Token: "s3cr3t-repository"},
+		EnvPrefix:         "SAURON",
+		Plugins:           map[string]config.Plugin{"p": {File: self, Settings: map[string]any{"auth": map[string]any{"url": "https://vault.local/s3cr3t-repository"}}}},
+		PluginEnvironment: map[string]string{"SAURON_PLUGIN_P_AUTH_TOKEN": "s3cret-token"},
+		Types:             map[string]config.Type{"environment": {Type: config.TypeString}},
+	}
+	dir := writeFiles(t, map[string]string{"smoke/a.feature": "Feature: x\n  Scenario: y\n    Then deploy to \"leak\"\n"})
+	factory := service.RunnerFactory(func(ctx context.Context, cfg config.Configuration, plan service.ExecutionPlan) (*service.ExecutionResult, error) {
+		var runner service.Runner
+		app := fx.New(fx.NopLogger, baseGraph(cfg, fx.Supply(build)), NewRunnerFxOptions(), runServices(), fx.Populate(&runner))
+		if err := app.Start(ctx); err != nil {
+			return nil, err
+		}
+		result, err := runner.Run(ctx, plan)
+		return result, errors.Join(err, app.Stop(context.WithoutCancel(ctx)))
+	})
+	var graph struct {
+		fx.In
+		Create    UseCase[CreateExecutionRequest, *CreateExecutionResult]
+		Subscribe UseCase[SubscribeEventsRequest, *SubscribeEventsResult]
+		Scenarios UseCase[ListScenariosRequest, *ListScenariosResult]
+		Scenario  UseCase[GetScenarioRequest, *GetScenarioResult]
+	}
+	app := fxtest.New(t, baseGraph(cfg, fx.Supply(build)), NewServerFxOptions(), serverServices(factory), fx.Populate(&graph))
+	app.RequireStart()
+	t.Cleanup(app.RequireStop)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+
+	// Act
+	created, err := graph.Create.Execute(ctx, CreateExecutionRequest{Name: "Release check", Path: filepath.Join(dir, "smoke"), ReportDirectory: filepath.Join(dir, "out")})
+	require.NoError(t, err)
+	sub, err := graph.Subscribe.Execute(ctx, SubscribeEventsRequest{LastEventID: created.EventID, ExecutionID: created.ID})
+	require.NoError(t, err)
+	t.Cleanup(sub.Close)
+	var (
+		stream strings.Builder
+		final  Execution
+	)
+	for !final.State.Finished() {
+		select {
+		case ev, open := <-sub.Events:
+			require.True(t, open, "the stream closed before the execution finished")
+			stream.Write(ev.Data)
+			if ev.Type == EventTypeExecutionStateChange {
+				var env struct {
+					Event executionPayload `json:"event"`
+				}
+				require.NoError(t, json.Unmarshal(ev.Data, &env))
+				final = env.Event.Execution
+			}
+		case <-ctx.Done():
+			require.FailNow(t, "the execution did not finish")
+		}
+	}
+	scenarios, err := graph.Scenarios.Execute(ctx, ListScenariosRequest{ExecutionID: created.ID})
+	require.NoError(t, err)
+	require.Len(t, scenarios.Items, 1)
+	scenario, err := graph.Scenario.Execute(ctx, GetScenarioRequest{ExecutionID: created.ID, ScenarioID: scenarios.Items[0].ID})
+	require.NoError(t, err)
+
+	// Assert
+	assert.Equal(t, service.StateFailed, final.State)
+	require.NotEmpty(t, scenario.Step)
+	stepErr := scenario.Step[0].Error
+	assert.Contains(t, stepErr, "***")
+	for _, secret := range secrets {
+		assert.NotContains(t, stepErr, secret)
+		assert.NotContains(t, stream.String(), secret)
 	}
 }

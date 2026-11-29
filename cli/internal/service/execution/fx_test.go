@@ -30,6 +30,7 @@ func TestNewFxOptions(t *testing.T) {
 			func() trace.Tracer { return noopTracer },
 			func() service.FeatureParser { return &servicemock.MockBasedFeatureParser{} },
 			func() service.DiscoveryService { return &servicemock.MockBasedDiscoveryService{} },
+			func() service.PluginService { return &servicemock.MockBasedPluginService{} },
 			func() service.ScenarioInitializer { return (&servicemock.MockBasedScenarioInitializer{}).Initialize },
 			fx.Annotate(func() pond.Pool { return pond.NewPool(1) }, fx.ResultTags(`name:"root"`)),
 		),

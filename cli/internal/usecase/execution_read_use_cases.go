@@ -5,20 +5,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/raitonbl/sauron/cli/internal/service"
-)
-
-var (
-	executionStateWords = []service.State{
-		service.StateStarting, service.StateRunning, service.StateCancelling,
-		service.StatePassed, service.StateFailed, service.StateErrored, service.StateCancelled,
-	}
-	scenarioStateWords = []service.State{
-		service.StateWaiting, service.StateRunning, service.StatePassed, service.StateFailed,
-		service.StateErrored, service.StateSkipped, service.StateCancelled,
-	}
 )
 
 type ListExecutionsRequest struct {
@@ -28,23 +16,19 @@ type ListExecutionsRequest struct {
 
 type ListExecutionsResult = Page[Execution]
 
-func NewListExecutionsUseCase(registry *executionRegistry) UseCase[ListExecutionsRequest, *ListExecutionsResult] {
+func NewListExecutionsUseCase(executions service.ExecutionService) UseCase[ListExecutionsRequest, *ListExecutionsResult] {
 	return UseCaseFunc[ListExecutionsRequest, *ListExecutionsResult](
 		func(_ context.Context, req ListExecutionsRequest) (*ListExecutionsResult, error) {
-			if req.State != "" && !slices.Contains(executionStateWords, req.State) {
+			if req.State != "" && !slices.Contains(service.ExecutionStates, req.State) {
 				return nil, notAState("the list cannot be filtered")
 			}
-			// The bus's last id is read first, so every snapshot reflects at least that event.
-			eventID := registry.events.LastID()
-			registry.mu.RLock()
-			all := make([]Execution, 0, len(registry.executions))
-			for _, e := range registry.executions {
-				if v := e.snapshot(); req.State == "" || v.State == req.State {
-					all = append(all, v)
+			snapshots, eventID := executions.List()
+			all := make([]Execution, 0, len(snapshots))
+			for _, s := range snapshots {
+				if req.State == "" || s.State == req.State {
+					all = append(all, executionOf(s))
 				}
 			}
-			registry.mu.RUnlock()
-			slices.SortFunc(all, func(a, b Execution) int { return strings.Compare(a.ID, b.ID) })
 			return newPage(all, req.PageRequest, eventID), nil
 		})
 }
@@ -55,15 +39,15 @@ type GetExecutionRequest struct {
 
 type GetExecutionResult = Execution
 
-func NewGetExecutionUseCase(registry *executionRegistry) UseCase[GetExecutionRequest, *GetExecutionResult] {
+func NewGetExecutionUseCase(executions service.ExecutionService) UseCase[GetExecutionRequest, *GetExecutionResult] {
 	return UseCaseFunc[GetExecutionRequest, *GetExecutionResult](
 		func(_ context.Context, req GetExecutionRequest) (*GetExecutionResult, error) {
-			e, err := registry.find(req.ID)
+			snapshot, err := executions.Get(req.ID)
 			if err != nil {
-				return nil, err
+				return nil, schedulerError(req.ID, err)
 			}
-			v := e.snapshot()
-			return &v, nil
+			execution := executionOf(snapshot)
+			return &execution, nil
 		})
 }
 
@@ -74,14 +58,22 @@ type ListFeaturesRequest struct {
 
 type ListFeaturesResult = Page[Feature]
 
-func NewListFeaturesUseCase(registry *executionRegistry) UseCase[ListFeaturesRequest, *ListFeaturesResult] {
+func NewListFeaturesUseCase(executions service.ExecutionService) UseCase[ListFeaturesRequest, *ListFeaturesResult] {
 	return UseCaseFunc[ListFeaturesRequest, *ListFeaturesResult](
 		func(_ context.Context, req ListFeaturesRequest) (*ListFeaturesResult, error) {
-			e, err := registry.find(req.ExecutionID)
+			var (
+				all     []Feature
+				eventID string
+			)
+			err := executions.View(req.ExecutionID, func(snapshot service.ExecutionSnapshot, run *service.RunState) {
+				all, eventID = make([]Feature, 0, len(run.Features)), snapshot.EventID
+				for _, f := range run.Features {
+					all = append(all, featureOf(f))
+				}
+			})
 			if err != nil {
-				return nil, err
+				return nil, schedulerError(req.ExecutionID, err)
 			}
-			all, eventID := e.features()
 			return newPage(all, req.PageRequest, eventID), nil
 		})
 }
@@ -96,17 +88,28 @@ type ListScenariosRequest struct {
 // ListScenariosResult holds the list form: no step and no engine.
 type ListScenariosResult = Page[Scenario]
 
-func NewListScenariosUseCase(registry *executionRegistry) UseCase[ListScenariosRequest, *ListScenariosResult] {
+// NewListScenariosUseCase filters by FeatureID and State; an empty one does not filter.
+func NewListScenariosUseCase(executions service.ExecutionService) UseCase[ListScenariosRequest, *ListScenariosResult] {
 	return UseCaseFunc[ListScenariosRequest, *ListScenariosResult](
 		func(_ context.Context, req ListScenariosRequest) (*ListScenariosResult, error) {
-			if req.State != "" && !slices.Contains(scenarioStateWords, service.State(req.State)) {
+			if req.State != "" && !slices.Contains(service.ScenarioStates, service.State(req.State)) {
 				return nil, notAState("the list cannot be filtered")
 			}
-			e, err := registry.find(req.ExecutionID)
+			var (
+				all     []Scenario
+				eventID string
+			)
+			err := executions.View(req.ExecutionID, func(snapshot service.ExecutionSnapshot, run *service.RunState) {
+				eventID = snapshot.EventID
+				for s := range run.Scenarios() {
+					if (req.FeatureID == "" || s.FeatureID == req.FeatureID) && (req.State == "" || string(s.State) == req.State) {
+						all = append(all, scenarioOf(s, false))
+					}
+				}
+			})
 			if err != nil {
-				return nil, err
+				return nil, schedulerError(req.ExecutionID, err)
 			}
-			all, eventID := e.scenarios(req.FeatureID, req.State)
 			return newPage(all, req.PageRequest, eventID), nil
 		})
 }
@@ -118,18 +121,24 @@ type GetScenarioRequest struct {
 // GetScenarioResult is the full form, with step and engine.
 type GetScenarioResult = Scenario
 
-func NewGetScenarioUseCase(registry *executionRegistry) UseCase[GetScenarioRequest, *GetScenarioResult] {
+func NewGetScenarioUseCase(executions service.ExecutionService) UseCase[GetScenarioRequest, *GetScenarioResult] {
 	return UseCaseFunc[GetScenarioRequest, *GetScenarioResult](
 		func(_ context.Context, req GetScenarioRequest) (*GetScenarioResult, error) {
-			e, err := registry.find(req.ExecutionID)
+			var scenario *Scenario
+			err := executions.View(req.ExecutionID, func(snapshot service.ExecutionSnapshot, run *service.RunState) {
+				if s := run.Scenario(req.ScenarioID); s != nil {
+					out := scenarioOf(s, true)
+					out.EventID = snapshot.EventID
+					scenario = &out
+				}
+			})
 			if err != nil {
-				return nil, err
+				return nil, schedulerError(req.ExecutionID, err)
 			}
-			s, _, err := e.scenario(req.ScenarioID)
-			if err != nil {
-				return nil, err
+			if scenario == nil {
+				return nil, notFound("scenario", req.ScenarioID)
 			}
-			return &s, nil
+			return scenario, nil
 		})
 }
 
@@ -137,72 +146,31 @@ func notAState(reason string) *Error {
 	return invalidRequest(reason, []FieldError{{Field: "state", Code: CodeInvalidRequest, Reason: "not a state"}}, nil)
 }
 
-// features are copies, in the order written, with the last event they reflect.
-func (e *execution) features() ([]Feature, string) {
-	e.mu.RLock()
-	defer e.mu.RUnlock()
-	out := make([]Feature, 0, len(e.state.Features))
-	for _, f := range e.state.Features {
-		out = append(out, featureOf(f))
-	}
-	return out, e.events.LastID()
-}
-
-// scenarios are list-form copies in the order written; an empty featureID or state does not filter.
-func (e *execution) scenarios(featureID, state string) ([]Scenario, string) {
-	e.mu.RLock()
-	defer e.mu.RUnlock()
-	out := []Scenario{}
-	for s := range e.state.Scenarios() {
-		if (featureID == "" || s.FeatureID == featureID) && (state == "" || string(s.State) == state) {
-			out = append(out, scenarioOf(s, false))
+// scenarioFile reads name in the scenario's report folder, after the View returned. The state is a copy.
+func scenarioFile(executions service.ExecutionService, executionID, scenarioID, name string) ([][]byte, service.ScenarioState, error) {
+	var (
+		scenario service.ScenarioState
+		dir      string
+		found    bool
+	)
+	err := executions.View(executionID, func(snapshot service.ExecutionSnapshot, run *service.RunState) {
+		s := run.Scenario(scenarioID)
+		if s == nil {
+			return
 		}
-	}
-	return out, e.events.LastID()
-}
-
-// scenario is the full form.
-func (e *execution) scenario(id string) (Scenario, string, error) {
-	e.mu.RLock()
-	defer e.mu.RUnlock()
-	s := e.scenarioState(id)
-	if s == nil {
-		return Scenario{}, "", notFound("scenario", id)
-	}
-	out := scenarioOf(s, true)
-	out.EventID = e.events.LastID()
-	return out, out.EventID, nil
-}
-
-// scenarioFile reads name in the scenario's report folder; the state is a copy, taken under the execution's lock.
-func (r *executionRegistry) scenarioFile(executionID, scenarioID, name string) ([][]byte, service.ScenarioState, error) {
-	e, err := r.find(executionID)
+		scenario, found = *s, true
+		scenario.Steps = slices.Clone(s.Steps)
+		dir = filepath.Join(snapshot.ReportDirectory, filepath.FromSlash(s.Directory))
+	})
 	if err != nil {
-		return nil, service.ScenarioState{}, err
+		return nil, service.ScenarioState{}, schedulerError(executionID, err)
 	}
-	e.mu.RLock()
-	s := e.scenarioState(scenarioID)
-	if s == nil {
-		e.mu.RUnlock()
+	if !found {
 		return nil, service.ScenarioState{}, notFound("scenario", scenarioID)
 	}
-	scenario := *s
-	scenario.Steps = slices.Clone(s.Steps)
-	dir := filepath.Join(e.view.ReportDirectory, filepath.FromSlash(s.Directory))
-	e.mu.RUnlock()
 	lines, err := readCompleteLines(filepath.Join(dir, name))
 	if err != nil {
 		return nil, service.ScenarioState{}, fmt.Errorf("read scenario: %w", err)
 	}
 	return lines, scenario, nil
-}
-
-// scenarioState is nil when unknown; the caller holds the lock.
-func (e *execution) scenarioState(id string) *service.ScenarioState {
-	for s := range e.state.Scenarios() {
-		if s.Scenario.Pickle != nil && s.Scenario.Id == id {
-			return s
-		}
-	}
-	return nil
 }

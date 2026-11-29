@@ -1,6 +1,12 @@
 package usecase
 
-import "strings"
+import (
+	"errors"
+	"strings"
+
+	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/pkg/fs/dir"
+)
 
 type ErrorKind int
 
@@ -100,4 +106,43 @@ func isConflictCode(code string) bool {
 		return true
 	}
 	return false
+}
+
+// schedulerError maps an ExecutionService error about execution id; any other error is returned as it is.
+func schedulerError(id string, err error) error {
+	switch {
+	case errors.Is(err, service.ErrNotFound):
+		return notFound("execution", id)
+	case errors.Is(err, service.ErrAlreadyFinished):
+		return conflict(CodeAlreadyFinished, "the execution has finished")
+	case errors.Is(err, service.ErrNotFinished):
+		return conflict(CodeNotFinished, "the execution has not finished")
+	case errors.Is(err, service.ErrShuttingDown):
+		return &Error{Kind: ErrorKindUnavailable, Code: CodeShuttingDown, Reason: "the server is shutting down"}
+	}
+	return err
+}
+
+// conflictDetails keeps the conflicts' order.
+func conflictDetails(conflicts []error) []FieldError {
+	details := make([]FieldError, 0, len(conflicts))
+	for _, err := range conflicts {
+		details = append(details, conflictDetail(err))
+	}
+	return details
+}
+
+func conflictDetail(err error) FieldError {
+	const used = "used by a live execution"
+	switch {
+	case errors.Is(err, service.ErrNameTaken):
+		return FieldError{Field: "name", Code: CodeExecutionNameTaken, Reason: used}
+	case errors.Is(err, service.ErrReportDirectoryInUse):
+		return FieldError{Field: "reportDirectory", Code: CodeReportDirectoryInUse, Reason: used}
+	case errors.Is(err, dir.ErrNotEmpty):
+		return FieldError{Field: "reportDirectory", Code: CodeReportDirectoryNotEmpty, Reason: "not empty"}
+	case errors.Is(err, dir.ErrNotDirectory):
+		return FieldError{Field: "reportDirectory", Code: CodeReportDirectoryNotEmpty, Reason: "not a directory"}
+	}
+	return FieldError{Field: "reportDirectory", Code: CodeInvalidRequest, Reason: err.Error()}
 }

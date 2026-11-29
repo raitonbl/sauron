@@ -12,7 +12,9 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/server"
+	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/service/discovery"
+	"github.com/raitonbl/sauron/cli/internal/service/scheduler"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
 
@@ -61,31 +63,32 @@ func serve(ctx context.Context, out io.Writer, build config.BuildInfo, cfg confi
 	opts = append([]fx.Option{
 		usecase.NewServerFxOptions(),
 		discovery.NewFxOptions(),
-		fx.Provide(newExecutionLauncher),
+		scheduler.NewFxOptions(),
+		fx.Provide(newRunnerFactory),
 		fx.Provide(func(m *config.SecretMask) server.Mask { return m.Mask }),
 		server.NewFxOptions(),
 	}, opts...)
 	return app.Execute(ctx, build, cfg, func(ctx context.Context, in struct {
 		fx.In
-		Server *server.Server
-		Stop   usecase.StopExecutions
+		Server     *server.Server
+		Executions service.ExecutionService
 	},
 	) error {
 		return d.whileRunning(true, func(stop <-chan struct{}) error {
-			return serveWith(ctx, out, in.Server.URL(), stop, in.Stop)
+			return serveWith(ctx, out, in.Server.URL(), stop, in.Executions)
 		})
 	}, opts...)
 }
 
 // serveWith prints url and waits. On stop it stops the executions and returns nil once they have
 // finished; a ctx that ends first (a second signal) returns its error.
-func serveWith(ctx context.Context, out io.Writer, url string, stop <-chan struct{}, stopExecutions usecase.StopExecutions) error {
+func serveWith(ctx context.Context, out io.Writer, url string, stop <-chan struct{}, executions service.ExecutionService) error {
 	if _, err := io.WriteString(out, url+"\n"); err != nil {
 		return fmt.Errorf("print address: %w", err)
 	}
 	select {
 	case <-stop:
-		if err := stopExecutions(ctx); err != nil {
+		if err := executions.Stop(ctx); err != nil {
 			return fmt.Errorf("shut down: %w", err)
 		}
 		return nil

@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 type ReadScenarioLogRequest struct {
@@ -32,15 +34,15 @@ type LogEntry struct {
 type ReadScenarioLogResult = Page[LogEntry]
 
 type readScenarioLogUseCase struct {
-	registry *executionRegistry
+	executions service.ExecutionService
 }
 
-func NewReadScenarioLogUseCase(registry *executionRegistry) UseCase[ReadScenarioLogRequest, *ReadScenarioLogResult] {
-	return &readScenarioLogUseCase{registry: registry}
+func NewReadScenarioLogUseCase(executions service.ExecutionService) UseCase[ReadScenarioLogRequest, *ReadScenarioLogResult] {
+	return &readScenarioLogUseCase{executions: executions}
 }
 
 func (u *readScenarioLogUseCase) Execute(_ context.Context, req ReadScenarioLogRequest) (*ReadScenarioLogResult, error) {
-	lines, _, err := u.registry.scenarioFile(req.ExecutionID, req.ScenarioID, "logs.jsonl")
+	lines, _, err := scenarioFile(u.executions, req.ExecutionID, req.ScenarioID, "logs.jsonl")
 	if err != nil {
 		return nil, err
 	}

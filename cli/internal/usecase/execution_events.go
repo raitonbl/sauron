@@ -89,11 +89,34 @@ func scenarioAttributePayloadOf(executionID string, sc *service.ScenarioState, s
 	return p
 }
 
+// encodeExecutionChange is the server's service.EventEncoder: the payload's JSON, encoded once.
+func encodeExecutionChange(c service.ExecutionChange) service.APIEvent {
+	id := c.Execution.ID
+	switch c.Kind {
+	case service.ExecutionCreated:
+		return apiEventOf(id, service.AudienceAll, EventTypeExecutionCreate, executionPayload{Execution: executionOf(c.Execution)})
+	case service.ExecutionStateChanged:
+		return apiEventOf(id, service.AudienceAll, EventTypeExecutionStateChange, executionPayload{Execution: executionOf(c.Execution)})
+	case service.ExecutionCountsChanged:
+		return apiEventOf(id, service.AudienceOverview, EventTypeExecutionAttributeValueChange,
+			executionCountsPayload{Execution: executionCounts{ID: id, ScenarioCount: c.Execution.Count}})
+	case service.ExecutionDeleted:
+		return apiEventOf(id, service.AudienceAll, EventTypeExecutionDelete, executionRefPayload{Execution: executionRef{ID: id}})
+	case service.ScenarioStateChanged:
+		return apiEventOf(id, service.AudienceExecution, EventTypeScenarioStateChange, scenarioStatePayloadOf(id, c.Run, c.Scenario))
+	case service.ScenarioAttributeChanged:
+		return apiEventOf(id, service.AudienceExecution, EventTypeScenarioAttributeValueChange,
+			scenarioAttributePayloadOf(id, c.Scenario, c.Step, c.Activity))
+	default:
+		panic(fmt.Sprintf("usecase: encode: unknown change kind %d", c.Kind))
+	}
+}
+
 // apiEventOf marshals payload once; a payload that cannot be marshalled panics.
 func apiEventOf(executionID string, audience service.Audience, eventType string, payload any) service.APIEvent {
 	data, err := json.Marshal(payload)
 	if err != nil {
-		panic(fmt.Sprintf("api event: marshal %s: %v", eventType, err))
+		panic(fmt.Sprintf("usecase: encode %s: %v", eventType, err))
 	}
 	return service.APIEvent{ExecutionID: executionID, Audience: audience, Type: eventType, Data: data}
 }

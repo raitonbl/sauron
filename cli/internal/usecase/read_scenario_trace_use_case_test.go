@@ -4,15 +4,15 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
 
-	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/raitonbl/sauron/cli/internal/service"
+	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 )
 
 const (
@@ -78,18 +78,6 @@ func scenarioWithTwoSteps(t *testing.T) []service.Event {
 	}
 }
 
-func registryWithScenarioTrace(t *testing.T, file *string) (*executionRegistry, string) {
-	t.Helper()
-	r, l := startedRegistry(t, scenarioWithTwoSteps(t)...)
-	e := createRunning(t, r, l, "First")
-	dir := scenarioDirOf(t, e, testScenarioA)
-	if file != nil {
-		require.NoError(t, os.MkdirAll(dir, 0o755))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "traces.jsonl"), []byte(*file), 0o644))
-	}
-	return r, e.view.ID
-}
-
 // assertTraceRequests checks the number of requests under each step and the top-level URLs in order.
 func assertTraceRequests(t *testing.T, got *Trace, wantStep []int, wantTop []string) {
 	t.Helper()
@@ -139,17 +127,18 @@ func TestStripQuery(t *testing.T) {
 
 func TestReadScenarioTraceUseCase(t *testing.T) {
 	tests := []struct {
-		name        string
-		file        *string
-		executionID string
-		scenarioID  string
-		wantStep    []int // the number of requests under each step
-		wantTop     []string
-		wantKind    ErrorKind
-		assert      func(t *testing.T, got *Trace)
+		name       string
+		view       viewArrangement
+		file       *string
+		scenarioID string
+		wantStep   []int // the number of requests under each step
+		wantTop    []string
+		wantKind   ErrorKind
+		assert     func(t *testing.T, got *Trace)
 	}{
 		{
 			name:     "no file",
+			view:     expectView,
 			wantStep: []int{0, 0},
 			assert: func(t *testing.T, got *Trace) {
 				assert.Equal(t, testTraceID, got.TraceID)
@@ -165,6 +154,7 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 		},
 		{
 			name:     "request under its step",
+			view:     expectView,
 			file:     new(httpSpan(testHTTPSpan, testStepSpan, testHTTPURL, 0, 404)),
 			wantStep: []int{0, 1},
 			assert: func(t *testing.T, got *Trace) {
@@ -175,23 +165,27 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 		},
 		{
 			name:     "request under a nested span",
+			view:     expectView,
 			file:     new(httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200) + plainSpan(testMidSpan, testStepSpan)),
 			wantStep: []int{0, 1},
 		},
 		{
 			name:     "ancestor not written yet",
+			view:     expectView,
 			file:     new(httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200)),
 			wantStep: []int{0, 0},
 			wantTop:  []string{testHTTPURL},
 		},
 		{
 			name:     "request outside any step",
+			view:     expectView,
 			file:     new(plainSpan(testRootSpan, "") + httpSpan(testHTTPSpan, testRootSpan, testHTTPURL, 0, 200)),
 			wantStep: []int{0, 0},
 			wantTop:  []string{testHTTPURL},
 		},
 		{
 			name:     "query string stripped",
+			view:     expectView,
 			file:     new(httpSpan(testHTTPSpan, testStepSpan, "https://x.example/a?token=s3cr3t", 0, 200)),
 			wantStep: []int{0, 1},
 			assert: func(t *testing.T, got *Trace) {
@@ -203,6 +197,7 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 		},
 		{
 			name:     "no status yet",
+			view:     expectView,
 			file:     new(httpSpan(testHTTPSpan, testStepSpan, testHTTPURL, 0, 0)),
 			wantStep: []int{0, 1},
 			assert: func(t *testing.T, got *Trace) {
@@ -213,39 +208,48 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 		},
 		{
 			name:     "ordered",
+			view:     expectView,
 			file:     new(httpSpan("1111111111111111", "", "https://x.example/late", 300, 200) + httpSpan("2222222222222222", "", "https://x.example/early", 100, 200)),
 			wantStep: []int{0, 0},
 			wantTop:  []string{"https://x.example/early", "https://x.example/late"},
 		},
 		{
 			name:     "garbage and half lines",
+			view:     expectView,
 			file:     new("not json\n" + httpSpan(testHTTPSpan, "", testHTTPURL, 0, 200) + `{"resourceSpans":[`),
 			wantStep: []int{0, 0},
 			wantTop:  []string{testHTTPURL},
 		},
 		{
 			name:     "parent cycle",
+			view:     expectView,
 			file:     new(plainSpan(testMidSpan, testRootSpan) + plainSpan(testRootSpan, testMidSpan) + httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200)),
 			wantStep: []int{0, 0},
 			wantTop:  []string{testHTTPURL},
 		},
-		{name: "unknown execution", executionID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", wantKind: ErrorKindNotFound},
-		{name: "unknown scenario", scenarioID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", wantKind: ErrorKindNotFound},
+		{name: "unknown execution", view: expectNoExecution, wantKind: ErrorKindNotFound},
+		{name: "unknown scenario", view: expectView, scenarioID: unknownID, wantKind: ErrorKindNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r, executionID := registryWithScenarioTrace(t, tt.file)
+			started, _ := runEvents(t)
+			reportDirectory := t.TempDir()
+			writeScenarioFile(t, reportDirectory, testScenarioADir, "traces.jsonl", tt.file)
+			executions := &servicemock.MockBasedExecutionService{}
+			events := append([]service.Event{started}, scenarioWithTwoSteps(t)...)
+			tt.view(executions, testExecutionID, viewedSnapshot(reportDirectory), events...)
 			req := ReadScenarioTraceRequest{
-				ExecutionID: cmp.Or(tt.executionID, executionID),
+				ExecutionID: testExecutionID,
 				ScenarioID:  cmp.Or(tt.scenarioID, testScenarioA),
 			}
-			uc := NewReadScenarioTraceUseCase(r)
+			uc := NewReadScenarioTraceUseCase(executions)
 
 			// Act
 			got, err := uc.Execute(t.Context(), req)
 
 			// Assert
+			assertOnlyViewed(t, executions, 1)
 			if tt.wantKind != 0 {
 				refusal(t, err, tt.wantKind)
 				return

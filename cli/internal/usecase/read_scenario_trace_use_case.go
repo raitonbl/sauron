@@ -48,15 +48,15 @@ type TraceRequest struct {
 type ReadScenarioTraceResult = Trace
 
 type readScenarioTraceUseCase struct {
-	registry *executionRegistry
+	executions service.ExecutionService
 }
 
-func NewReadScenarioTraceUseCase(registry *executionRegistry) UseCase[ReadScenarioTraceRequest, *ReadScenarioTraceResult] {
-	return &readScenarioTraceUseCase{registry: registry}
+func NewReadScenarioTraceUseCase(executions service.ExecutionService) UseCase[ReadScenarioTraceRequest, *ReadScenarioTraceResult] {
+	return &readScenarioTraceUseCase{executions: executions}
 }
 
 func (u *readScenarioTraceUseCase) Execute(_ context.Context, req ReadScenarioTraceRequest) (*ReadScenarioTraceResult, error) {
-	lines, scenario, err := u.registry.scenarioFile(req.ExecutionID, req.ScenarioID, "traces.jsonl")
+	lines, scenario, err := scenarioFile(u.executions, req.ExecutionID, req.ScenarioID, "traces.jsonl")
 	if err != nil {
 		return nil, err
 	}

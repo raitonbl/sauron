@@ -4,14 +4,14 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 )
 
 func ecsLine(s int, message string) string {
@@ -26,19 +26,6 @@ func ecsLines(n int) string {
 	return b.String()
 }
 
-// registryWithScenarioLog has one running execution; file, when given, is scenario A's logs.jsonl.
-func registryWithScenarioLog(t *testing.T, file *string) (*executionRegistry, string) {
-	t.Helper()
-	r, l := startedRegistry(t)
-	e := createRunning(t, r, l, "First")
-	dir := scenarioDirOf(t, e, testScenarioA)
-	if file != nil {
-		require.NoError(t, os.MkdirAll(dir, 0o755))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "logs.jsonl"), []byte(*file), 0o644))
-	}
-	return r, e.view.ID
-}
-
 func logMessages(items []LogEntry) []string {
 	out := make([]string, 0, len(items))
 	for _, item := range items {
@@ -51,8 +38,9 @@ func TestReadScenarioLogUseCase(t *testing.T) {
 	long := strings.Repeat("x", 100000)
 	tests := []struct {
 		name         string
+		view         viewArrangement
 		file         *string
-		executionID  string
+		directory    string
 		scenarioID   string
 		offset       int
 		limit        int
@@ -62,9 +50,10 @@ func TestReadScenarioLogUseCase(t *testing.T) {
 		wantReason   string
 		assert       func(t *testing.T, items []LogEntry)
 	}{
-		{name: "no file", wantMessages: []string{}},
+		{name: "no file", view: expectView, wantMessages: []string{}},
 		{
 			name:         "three lines",
+			view:         expectView,
 			file:         new(ecsLine(1, "http request") + ecsLine(2, "line 2") + ecsLine(3, "line 3")),
 			wantMessages: []string{"http request", "line 2", "line 3"},
 			wantTotal:    3,
@@ -82,17 +71,19 @@ func TestReadScenarioLogUseCase(t *testing.T) {
 				assert.JSONEq(t, `{"time":"2026-11-28T10:00:01Z","level":"INFO","message":"http request","field":{"http.request.method":"GET","n":1}}`, string(data))
 			},
 		},
-		{name: "offset and limit", file: new(ecsLines(5)), offset: 1, limit: 2, wantMessages: []string{"line 2", "line 3"}, wantTotal: 5},
-		{name: "offset past the end", file: new(ecsLines(3)), offset: 9, wantMessages: []string{}, wantTotal: 3},
-		{name: "half-written last line", file: new(ecsLines(2) + `{"@timestamp":"20`), wantMessages: []string{"line 1", "line 2"}, wantTotal: 2},
+		{name: "offset and limit", view: expectView, file: new(ecsLines(5)), offset: 1, limit: 2, wantMessages: []string{"line 2", "line 3"}, wantTotal: 5},
+		{name: "offset past the end", view: expectView, file: new(ecsLines(3)), offset: 9, wantMessages: []string{}, wantTotal: 3},
+		{name: "half-written last line", view: expectView, file: new(ecsLines(2) + `{"@timestamp":"20`), wantMessages: []string{"line 1", "line 2"}, wantTotal: 2},
 		{
 			name:         "a line over 64 KiB",
+			view:         expectView,
 			file:         new(fmt.Sprintf(`{"message":%q}`+"\n", long)),
 			wantMessages: []string{long},
 			wantTotal:    1,
 		},
 		{
 			name:         "not JSON",
+			view:         expectView,
 			file:         new("plain text\n"),
 			wantMessages: []string{"plain text"},
 			wantTotal:    1,
@@ -102,24 +93,38 @@ func TestReadScenarioLogUseCase(t *testing.T) {
 				assert.Nil(t, items[0].Field)
 			},
 		},
-		{name: "unknown execution", executionID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", wantKind: ErrorKindNotFound, wantReason: "no such execution"},
-		{name: "unknown scenario", scenarioID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", wantKind: ErrorKindNotFound, wantReason: "no such scenario"},
+		{
+			name:         "the scenario's own directory",
+			view:         expectView,
+			file:         new(ecsLines(1)),
+			directory:    "deploy/merge-request-pipelines",
+			wantMessages: []string{"line 1"},
+			wantTotal:    1,
+		},
+		{name: "unknown execution", view: expectNoExecution, wantKind: ErrorKindNotFound, wantReason: "no such execution"},
+		{name: "unknown scenario", view: expectView, scenarioID: unknownID, wantKind: ErrorKindNotFound, wantReason: "no such scenario"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r, executionID := registryWithScenarioLog(t, tt.file)
+			started, _ := runEvents(t)
+			started.Scenarios[0].Directory = cmp.Or(tt.directory, testScenarioADir)
+			reportDirectory := t.TempDir()
+			writeScenarioFile(t, reportDirectory, started.Scenarios[0].Directory, "logs.jsonl", tt.file)
+			executions := &servicemock.MockBasedExecutionService{}
+			tt.view(executions, testExecutionID, viewedSnapshot(reportDirectory), started)
 			req := ReadScenarioLogRequest{
-				ExecutionID: cmp.Or(tt.executionID, executionID),
+				ExecutionID: testExecutionID,
 				ScenarioID:  cmp.Or(tt.scenarioID, testScenarioA),
-				Offset:      tt.offset, Limit: tt.limit,
+				PageRequest: PageRequest{Offset: tt.offset, Limit: tt.limit},
 			}
-			uc := NewReadScenarioLogUseCase(r)
+			uc := NewReadScenarioLogUseCase(executions)
 
 			// Act
 			got, err := uc.Execute(t.Context(), req)
 
 			// Assert
+			assertOnlyViewed(t, executions, 1)
 			if tt.wantKind != 0 {
 				_, reason, _ := refusal(t, err, tt.wantKind)
 				assert.Equal(t, tt.wantReason, reason)

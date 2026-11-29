@@ -9,6 +9,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/pkg/fs/dir"
 )
 
 var (
@@ -128,4 +131,62 @@ func TestErrorUnwrap(t *testing.T) {
 	require.True(t, isError)
 	assert.Equal(t, ErrorKindInvalid, target.Kind)
 	assert.Equal(t, CodePathNotFound, target.Code)
+}
+
+func TestSchedulerError(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want error
+	}{
+		{name: "nil", err: nil, want: nil},
+		{
+			name: "not found", err: service.ErrNotFound,
+			want: &Error{Kind: ErrorKindNotFound, Code: CodeNotFound, Reason: "no such execution", Message: "execution X does not exist"},
+		},
+		{
+			name: "already finished", err: service.ErrAlreadyFinished,
+			want: &Error{Kind: ErrorKindConflict, Code: CodeAlreadyFinished, Reason: "the execution has finished"},
+		},
+		{
+			name: "not finished", err: service.ErrNotFinished,
+			want: &Error{Kind: ErrorKindConflict, Code: CodeNotFinished, Reason: "the execution has not finished"},
+		},
+		{
+			name: "shutting down", err: service.ErrShuttingDown,
+			want: &Error{Kind: ErrorKindUnavailable, Code: CodeShuttingDown, Reason: "the server is shutting down"},
+		},
+		{
+			name: "wrapped", err: fmt.Errorf("x: %w", service.ErrNotFinished),
+			want: &Error{Kind: ErrorKindConflict, Code: CodeNotFinished, Reason: "the execution has not finished"},
+		},
+		{name: "any other", err: errBoom, want: errBoom},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got := schedulerError("X", tt.err)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestConflictDetails(t *testing.T) {
+	// Arrange
+	other := errors.New("open /r: permission denied")
+	conflicts := []error{service.ErrNameTaken, service.ErrReportDirectoryInUse, dir.ErrNotEmpty, dir.ErrNotDirectory, other}
+
+	// Act
+	got := conflictDetails(conflicts)
+
+	// Assert
+	assert.Equal(t, []FieldError{
+		{Field: "name", Code: CodeExecutionNameTaken, Reason: "used by a live execution"},
+		{Field: "reportDirectory", Code: CodeReportDirectoryInUse, Reason: "used by a live execution"},
+		{Field: "reportDirectory", Code: CodeReportDirectoryNotEmpty, Reason: "not empty"},
+		{Field: "reportDirectory", Code: CodeReportDirectoryNotEmpty, Reason: "not a directory"},
+		{Field: "reportDirectory", Code: CodeInvalidRequest, Reason: "open /r: permission denied"},
+	}, got)
 }

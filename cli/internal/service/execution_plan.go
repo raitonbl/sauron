@@ -16,8 +16,6 @@ type ExecutionPlan struct {
 	// Drain, once closed, admits no further scenario and lets the running ones finish. Nil
 	// never drains.
 	Drain <-chan struct{}
-	// Plugins are the launched plugins the report names, in alias order.
-	Plugins []Plugin
 }
 
 type PlannedFeature struct {

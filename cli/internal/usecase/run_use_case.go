@@ -9,9 +9,6 @@ import (
 )
 
 type RunRequest struct {
-	// ID and Name may be empty: the run then makes its own id.
-	ID        string
-	Name      string
 	Path      string
 	ReportDir string
 	// Events is the bus the run publishes on; nil: the runner makes one.
@@ -24,17 +21,15 @@ type RunResult = service.ExecutionResult
 
 type runUseCase struct {
 	executions service.Runner
-	plugins    service.PluginService
 }
 
-func NewRunUseCase(executions service.Runner, plugins service.PluginService) UseCase[RunRequest, *RunResult] {
-	return &runUseCase{executions: executions, plugins: plugins}
+func NewRunUseCase(executions service.Runner) UseCase[RunRequest, *RunResult] {
+	return &runUseCase{executions: executions}
 }
 
-// Execute returns what ran together with the run's error. The plugins are read on each run, once
-// they have started.
+// Execute returns what ran together with the run's error.
 func (u *runUseCase) Execute(ctx context.Context, req RunRequest) (*RunResult, error) {
-	plan := service.ExecutionPlan{ID: req.ID, Name: req.Name, Path: req.Path, ReportDir: req.ReportDir, Events: req.Events, Drain: req.Drain, Plugins: u.plugins.List()}
+	plan := service.ExecutionPlan{Path: req.Path, ReportDir: req.ReportDir, Events: req.Events, Drain: req.Drain}
 	result, err := u.executions.Run(ctx, plan)
 	if err != nil {
 		return result, fmt.Errorf("run: %w", err)

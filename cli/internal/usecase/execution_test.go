@@ -11,8 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
@@ -23,39 +21,10 @@ const (
 	testScenarioB   = "01JDZ8SBBBBBBBBBBBBBBBBBBB"
 )
 
-// testSecret is in every test execution's mask.
-const testSecret = "glpat-s3cr3t"
-
 var testNow = time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 
 func atSecond(s int) time.Time {
 	return testNow.Add(time.Duration(s) * time.Second)
-}
-
-func newTestExecution(t *testing.T, bus *event.Bus[service.APIEvent]) *execution {
-	t.Helper()
-	return &execution{
-		view: Execution{
-			ID:                 testExecutionID,
-			Name:               "Release check",
-			Path:               "/home/dev/features",
-			MaximumConcurrency: 1,
-			ReportDirectory:    "/home/dev/reports/release-check",
-			State:              service.StateStarting,
-			CreationDate:       testNow,
-		},
-		cancel: func() {},
-		done:   make(chan struct{}),
-		events: bus,
-		mask:   testMask(),
-		now:    func() time.Time { return testNow },
-	}
-}
-
-func testMask() *config.SecretMask {
-	mask := &config.SecretMask{}
-	mask.Add(testSecret)
-	return mask
 }
 
 func testPlannedScenario(id string, line int64) service.PlannedScenario {
@@ -95,13 +64,6 @@ func runEvents(t *testing.T) (service.RunStartedEvent, []service.Scenario) {
 		Scenarios: []service.PlannedScenario{a, b},
 	}
 	return started, []service.Scenario{a.Scenario, b.Scenario}
-}
-
-func scenarioFinished(sc service.Scenario, outcome service.Outcome, err error, s int) service.ScenarioFinishedEvent {
-	return service.ScenarioFinishedEvent{
-		Result: service.ScenarioResult{Scenario: sc, Outcome: outcome, Err: err, Duration: time.Second},
-		At:     atSecond(s),
-	}
 }
 
 func testActivity() service.EngineActivity {
@@ -371,4 +333,43 @@ func TestNewPageCopiesItsItems(t *testing.T) {
 
 	// Assert
 	assert.Equal(t, "a", all[0])
+}
+
+func TestExecutionOf(t *testing.T) {
+	tests := []struct {
+		name string
+		in   service.ExecutionSnapshot
+		want Execution
+	}{
+		{
+			name: "every field is copied",
+			in: service.ExecutionSnapshot{
+				ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", ReportDirectory: "/home/dev/report",
+				Parameters: map[string]string{"version": "1"}, MaximumConcurrency: 2,
+				State: service.StateFailed, Error: "run: boom",
+				CreationDate: testNow, StartDate: testNow.Add(time.Second), CompletionDate: testNow.Add(time.Minute),
+				Count: service.ScenarioCount{Passed: 1, Failed: 1}, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",
+			},
+			want: Execution{
+				ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", ReportDirectory: "/home/dev/report",
+				Parameters: map[string]string{"version": "1"}, MaximumConcurrency: 2,
+				State: service.StateFailed, Error: "run: boom",
+				CreationDate: testNow, StartDate: testNow.Add(time.Second), CompletionDate: testNow.Add(time.Minute),
+				ScenarioCount: service.ScenarioCount{Passed: 1, Failed: 1}, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",
+			},
+		},
+		{name: "the zero snapshot is the zero execution"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			in := tt.in
+
+			// Act
+			got := executionOf(in)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }

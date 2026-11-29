@@ -8,68 +8,134 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/event"
 	"github.com/raitonbl/sauron/cli/internal/service"
+	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 )
 
+const staleEventID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+
+// expectSubscribe makes Subscribe open a subscription of bus with the filter the use case hands it.
+func expectSubscribe(executions *servicemock.MockBasedExecutionService, bus *event.Bus[service.APIEvent], from any) {
+	call := executions.On("Subscribe", from, mock.Anything)
+	call.Run(func(args mock.Arguments) {
+		accept, _ := args.Get(1).(func(service.APIEvent) bool)
+		call.Return(bus.Subscribe(args.String(0), event.WithFilter(accept)))
+	})
+}
+
+// streamed reads events until it closes or fails.
+func streamed(t *testing.T, events <-chan StreamEvent) []StreamEvent {
+	t.Helper()
+	var got []StreamEvent
+	for {
+		select {
+		case ev, ok := <-events:
+			if !ok {
+				return got
+			}
+			got = append(got, ev)
+		case <-time.After(time.Second):
+			require.FailNow(t, "the stream did not close")
+		}
+	}
+}
+
 func TestSubscribeEventsUseCase(t *testing.T) {
+	type streamedEvent struct{ Type, Event string }
+	published := []service.APIEvent{
+		{ExecutionID: "X", Audience: service.AudienceAll, Type: EventTypeExecutionStateChange, Data: []byte(`{"n":1}`)},
+		{ExecutionID: "X", Audience: service.AudienceOverview, Type: EventTypeExecutionAttributeValueChange, Data: []byte(`{"n":2}`)},
+		{ExecutionID: "X", Audience: service.AudienceExecution, Type: EventTypeScenarioStateChange, Data: []byte(`{"n":3}`)},
+		{ExecutionID: "Y", Audience: service.AudienceAll, Type: EventTypeExecutionCreate, Data: []byte(`{"n":4}`)},
+	}
 	tests := []struct {
 		name     string
-		req      func(executionID string) SubscribeEventsRequest
-		act      func(t *testing.T, r *executionRegistry, l *launches, e *execution)
-		wantType string
+		req      SubscribeEventsRequest
+		setup    func(executions *servicemock.MockBasedExecutionService, bus *event.Bus[service.APIEvent])
+		publish  []service.APIEvent
+		want     []streamedEvent
 		wantKind ErrorKind
 	}{
 		{
 			name: "every execution",
-			req:  func(string) SubscribeEventsRequest { return SubscribeEventsRequest{} },
-			act: func(t *testing.T, r *executionRegistry, l *launches, _ *execution) {
-				createRunning(t, r, l, "Second")
+			req:  SubscribeEventsRequest{},
+			setup: func(executions *servicemock.MockBasedExecutionService, bus *event.Bus[service.APIEvent]) {
+				expectSubscribe(executions, bus, "")
 			},
-			wantType: EventTypeExecutionCreate,
+			publish: published,
+			want: []streamedEvent{
+				{Type: EventTypeExecutionStateChange, Event: `{"n":1}`},
+				{Type: EventTypeExecutionAttributeValueChange, Event: `{"n":2}`},
+				{Type: EventTypeExecutionCreate, Event: `{"n":4}`},
+			},
 		},
 		{
 			name: "one execution",
-			req:  func(id string) SubscribeEventsRequest { return SubscribeEventsRequest{ExecutionID: id} },
-			act: func(t *testing.T, _ *executionRegistry, _ *launches, e *execution) {
-				_, sc := runEvents(t)
-				e.notify(service.ScenarioStartedEvent{Scenario: sc[0], At: atSecond(1)})
+			req:  SubscribeEventsRequest{ExecutionID: "X"},
+			setup: func(executions *servicemock.MockBasedExecutionService, bus *event.Bus[service.APIEvent]) {
+				executions.On("Get", "X").Return(service.ExecutionSnapshot{ID: "X"}, nil).Once()
+				expectSubscribe(executions, bus, "")
 			},
-			wantType: EventTypeScenarioStateChange,
+			publish: published,
+			want: []streamedEvent{
+				{Type: EventTypeExecutionStateChange, Event: `{"n":1}`},
+				{Type: EventTypeScenarioStateChange, Event: `{"n":3}`},
+			},
 		},
 		{
 			name: "unknown execution",
-			req: func(string) SubscribeEventsRequest {
-				return SubscribeEventsRequest{ExecutionID: "01ARZ3NDEKTSV4RRFFQ69G5FAV"}
+			req:  SubscribeEventsRequest{ExecutionID: "X"},
+			setup: func(executions *servicemock.MockBasedExecutionService, _ *event.Bus[service.APIEvent]) {
+				executions.On("Get", "X").Return(service.ExecutionSnapshot{}, service.ErrNotFound).Once()
 			},
 			wantKind: ErrorKindInvalid,
 		},
 		{
 			name: "stale last event id",
-			req: func(string) SubscribeEventsRequest {
-				return SubscribeEventsRequest{LastEventID: "01ARZ3NDEKTSV4RRFFQ69G5FAV"}
+			req:  SubscribeEventsRequest{LastEventID: staleEventID},
+			setup: func(executions *servicemock.MockBasedExecutionService, bus *event.Bus[service.APIEvent]) {
+				expectSubscribe(executions, bus, staleEventID)
 			},
-			wantType: EventTypeStreamReset,
+			want: []streamedEvent{{Type: EventTypeStreamReset, Event: `{}`}},
 		},
 		{
 			name: "stale last event id, one execution",
-			req: func(id string) SubscribeEventsRequest {
-				return SubscribeEventsRequest{LastEventID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", ExecutionID: id}
+			req:  SubscribeEventsRequest{LastEventID: staleEventID, ExecutionID: "X"},
+			setup: func(executions *servicemock.MockBasedExecutionService, bus *event.Bus[service.APIEvent]) {
+				executions.On("Get", "X").Return(service.ExecutionSnapshot{ID: "X"}, nil).Once()
+				expectSubscribe(executions, bus, staleEventID)
 			},
-			wantType: EventTypeStreamReset,
+			want: []streamedEvent{{Type: EventTypeStreamReset, Event: `{}`}},
+		},
+		{
+			name: "the envelope",
+			req:  SubscribeEventsRequest{},
+			setup: func(executions *servicemock.MockBasedExecutionService, bus *event.Bus[service.APIEvent]) {
+				expectSubscribe(executions, bus, "")
+			},
+			publish: []service.APIEvent{{
+				ExecutionID: "X", Audience: service.AudienceAll,
+				Type: "ExecutionDeleteEvent", Data: []byte(`{"execution":{"id":"X"}}`),
+			}},
+			want: []streamedEvent{{Type: "ExecutionDeleteEvent", Event: `{"execution":{"id":"X"}}`}},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			r, l := startedRegistry(t)
-			e := createRunning(t, r, l, "First")
-			uc := NewSubscribeEventsUseCase(r, r.events)
+			// Arrange: the clock is not UTC, the envelope's time is
+			bus := event.New[service.APIEvent](event.WithReplay(8),
+				event.WithClock(func() time.Time { return testNow.In(time.FixedZone("CET", 3600)) }))
+			t.Cleanup(bus.Close)
+			executions := &servicemock.MockBasedExecutionService{}
+			tt.setup(executions, bus)
+			uc := NewSubscribeEventsUseCase(executions)
 
 			// Act
-			got, err := uc.Execute(t.Context(), tt.req(e.view.ID))
+			got, err := uc.Execute(t.Context(), tt.req)
 
 			// Assert
 			if tt.wantKind != 0 {
@@ -77,27 +143,63 @@ func TestSubscribeEventsUseCase(t *testing.T) {
 				code, _, detail := refusal(t, err, tt.wantKind)
 				assert.Equal(t, CodeInvalidRequest, code)
 				assert.Equal(t, []FieldError{{Field: "executionId", Code: CodeNotFound, Reason: "no such execution"}}, detail)
+				executions.AssertNotCalled(t, "Subscribe", mock.Anything, mock.Anything)
+				executions.AssertExpectations(t)
 				return
 			}
 			require.NoError(t, err)
 			t.Cleanup(got.Close)
-			if tt.act != nil {
-				tt.act(t, r, l, e)
+			for _, e := range tt.publish {
+				bus.Publish(e)
 			}
-			assert.Equal(t, tt.wantType, nextEvent(t, got.Events).Type)
+			bus.Close()
+			events := streamed(t, got.Events)
+			received, data, want := make([]streamedEvent, 0, len(events)), make([]string, 0, len(events)), make([]string, 0, len(events))
+			for i, ev := range events {
+				var env streamEnvelope
+				require.NoError(t, json.Unmarshal(ev.Data, &env))
+				received = append(received, streamedEvent{Type: ev.Type, Event: string(env.Event)})
+				data = append(data, string(ev.Data))
+				if i < len(tt.want) {
+					want = append(want, `{"eventId":"`+ev.ID+`","eventTime":"2026-11-28T10:00:00Z","eventType":"`+tt.want[i].Type+`","event":`+tt.want[i].Event+`}`)
+				}
+			}
+			assert.Equal(t, tt.want, received)
+			assert.Equal(t, want, data)
+			executions.AssertExpectations(t)
 		})
 	}
 }
 
-func TestSubscribeEventsResetCarriesTheLastID(t *testing.T) {
+func TestSubscribeEventsUseCaseClose(t *testing.T) {
 	// Arrange
-	r, l := startedRegistry(t)
-	e := createRunning(t, r, l, "First")
-	uc := NewSubscribeEventsUseCase(r, r.events)
-	want := r.events.LastID()
+	bus := newTestBus()
+	t.Cleanup(bus.Close)
+	executions := &servicemock.MockBasedExecutionService{}
+	expectSubscribe(executions, bus, "")
+	got, err := NewSubscribeEventsUseCase(executions).Execute(t.Context(), SubscribeEventsRequest{})
+	require.NoError(t, err)
 
 	// Act
-	got, err := uc.Execute(t.Context(), SubscribeEventsRequest{LastEventID: "01ARZ3NDEKTSV4RRFFQ69G5FAV"})
+	got.Close()
+	got.Close()
+
+	// Assert
+	assert.Empty(t, streamed(t, got.Events))
+	executions.AssertExpectations(t)
+}
+
+func TestSubscribeEventsResetCarriesTheLastID(t *testing.T) {
+	// Arrange
+	bus := newTestBus()
+	t.Cleanup(bus.Close)
+	executions := &servicemock.MockBasedExecutionService{}
+	expectSubscribe(executions, bus, mock.Anything)
+	uc := NewSubscribeEventsUseCase(executions)
+	want := bus.Publish(apiEventOf("X", service.AudienceAll, EventTypeExecutionCreate, struct{}{}))
+
+	// Act
+	got, err := uc.Execute(t.Context(), SubscribeEventsRequest{LastEventID: staleEventID})
 	require.NoError(t, err)
 	t.Cleanup(got.Close)
 	ev := nextEvent(t, got.Events)
@@ -113,34 +215,40 @@ func TestSubscribeEventsResetCarriesTheLastID(t *testing.T) {
 	resumed, err := uc.Execute(t.Context(), SubscribeEventsRequest{LastEventID: ev.ID})
 	require.NoError(t, err)
 	t.Cleanup(resumed.Close)
-	_, sc := runEvents(t)
-	e.notify(service.ScenarioStartedEvent{Scenario: sc[0], At: atSecond(1)})
-	assert.Equal(t, EventTypeExecutionAttributeValueChange, nextEvent(t, resumed.Events).Type)
+	next := bus.Publish(apiEventOf("X", service.AudienceOverview, EventTypeExecutionAttributeValueChange, struct{}{}))
+	assert.Equal(t, StreamEvent{ID: next, Type: EventTypeExecutionAttributeValueChange}, withoutData(nextEvent(t, resumed.Events)))
+}
+
+func withoutData(ev StreamEvent) StreamEvent {
+	ev.Data = nil
+	return ev
 }
 
 func TestSubscribeEventsFilterBeforeQueue(t *testing.T) {
 	// Arrange
-	r, l := startedRegistry(t)
-	first := createRunning(t, r, l, "First").view.ID
-	second := createRunning(t, r, l, "Second").view.ID
-	uc := NewSubscribeEventsUseCase(r, r.events)
-	got, err := uc.Execute(t.Context(), SubscribeEventsRequest{ExecutionID: first})
+	bus := newTestBus()
+	t.Cleanup(bus.Close)
+	executions := &servicemock.MockBasedExecutionService{}
+	executions.On("Get", "X").Return(service.ExecutionSnapshot{ID: "X"}, nil)
+	expectSubscribe(executions, bus, mock.Anything)
+	uc := NewSubscribeEventsUseCase(executions)
+	got, err := uc.Execute(t.Context(), SubscribeEventsRequest{ExecutionID: "X"})
 	require.NoError(t, err)
 	t.Cleanup(got.Close)
 
 	// Act: more events of another execution than a subscription holds, then one of its own
 	others := make([]string, 0, 300)
 	for range 300 {
-		others = append(others, r.events.Publish(apiEventOf(second, service.AudienceExecution,
-			EventTypeScenarioStateChange, scenarioStatePayload{ExecutionID: second})))
+		others = append(others, bus.Publish(apiEventOf("Y", service.AudienceExecution,
+			EventTypeScenarioStateChange, scenarioStatePayload{ExecutionID: "Y"})))
 	}
-	want := r.events.Publish(apiEventOf(first, service.AudienceExecution,
-		EventTypeScenarioStateChange, scenarioStatePayload{ExecutionID: first}))
+	want := bus.Publish(apiEventOf("X", service.AudienceExecution,
+		EventTypeScenarioStateChange, scenarioStatePayload{ExecutionID: "X"}))
 
 	// Assert: the subscription was not dropped, and the replay is filtered too
 	assert.Equal(t, want, nextEvent(t, got.Events).ID)
 	got.Close()
-	replayed, err := uc.Execute(t.Context(), SubscribeEventsRequest{ExecutionID: first, LastEventID: others[0]})
+	replayed, err := uc.Execute(t.Context(), SubscribeEventsRequest{ExecutionID: "X", LastEventID: others[0]})
 	require.NoError(t, err)
 	t.Cleanup(replayed.Close)
 	assert.Equal(t, want, nextEvent(t, replayed.Events).ID)
@@ -284,7 +392,7 @@ func TestSubscribeStageEnds(t *testing.T) {
 				bus := newTestBus()
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
-				sub := subscribe(ctx, bus, "", "")
+				sub := streamOf(ctx, bus.Subscribe("", event.WithFilter(acceptFor(""))))
 				bus.Publish(apiEventOf("A", service.AudienceAll, EventTypeExecutionDelete, struct{}{}))
 				synctest.Wait()
 
@@ -312,7 +420,7 @@ func TestSubscribeResumes(t *testing.T) {
 	}
 
 	// Act
-	sub := subscribe(t.Context(), bus, ids[0], "")
+	sub := streamOf(t.Context(), bus.Subscribe(ids[0], event.WithFilter(acceptFor(""))))
 	t.Cleanup(sub.Close)
 	got := []string{nextEvent(t, sub.Events).ID, nextEvent(t, sub.Events).ID}
 

@@ -6,19 +6,26 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 	"github.com/raitonbl/sauron/cli/internal/integration"
 	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 func catalogFxOptions() fx.Option {
 	return fx.Options(integration.NewFxOptions(), plugin.NewFxOptions())
 }
 
-// NewRunFxOptions launches and configures the declared plugins with the application, so a plugin that
-// does not start or refuses its settings fails the run before any scenario. Only run traces.
-func NewRunFxOptions() fx.Option {
+// NewRunnerFxOptions is what one execution's graph runs on: tracing, the catalog, the plugins launched and
+// configured, so a plugin that does not start or refuses its settings fails the run before any scenario.
+func NewRunnerFxOptions() fx.Option {
 	return fx.Options(
 		telemetry.WithTracing(),
 		catalogFxOptions(),
 		plugin.WithConfigure(),
+	)
+}
+
+func NewRunFxOptions() fx.Option {
+	return fx.Options(
+		NewRunnerFxOptions(),
 		fx.Provide(NewRunUseCase),
 	)
 }
@@ -44,16 +51,14 @@ func NewVocabularyFxOptions() fx.Option {
 }
 
 // NewServerFxOptions is what the web server runs on: the plugins launched with their settings checked,
-// never configured, and every use case the API calls. The graph must also hold an ExecutionLauncher
-// and the discovery service, which the command adds.
+// never configured, and every use case the API calls. The graph must also hold a service.ExecutionService,
+// a service.RunnerFactory and the discovery service, which the command adds.
 func NewServerFxOptions() fx.Option {
 	return fx.Options(
 		catalogFxOptions(),
 		fx.Provide(
 			NewValidateUseCase,
 			NewVocabularyUseCase,
-			newAPIEventBus,
-			newExecutionRegistry,
 			NewCreateExecutionUseCase,
 			NewCancelExecutionUseCase,
 			NewDeleteExecutionUseCase,
@@ -68,7 +73,7 @@ func NewServerFxOptions() fx.Option {
 			NewGetInfoUseCase,
 			NewGetConfigurationUseCase,
 			NewListPluginsUseCase,
-			func(r *executionRegistry) StopExecutions { return r.stop },
+			func() service.EventEncoder { return encodeExecutionChange },
 		),
 	)
 }

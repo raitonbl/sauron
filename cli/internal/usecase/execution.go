@@ -1,26 +1,13 @@
 package usecase
 
 import (
-	"maps"
 	"time"
-	"unicode/utf8"
 
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// maxErrorBytes bounds an error kept in memory: a step's, a scenario's, an execution's.
-const maxErrorBytes = 8 << 10
-
 // ExecutionState is an alias so that rest names it without importing service.
 type ExecutionState = service.State
-
-func finished(s service.State) bool {
-	switch s {
-	case service.StatePassed, service.StateFailed, service.StateErrored, service.StateCancelled:
-		return true
-	}
-	return false
-}
 
 type Execution struct {
 	ID                 string                `json:"id"`
@@ -136,6 +123,24 @@ func paginate[T any](items []T, offset, limit int) []T {
 	return out
 }
 
+func executionOf(s service.ExecutionSnapshot) Execution {
+	return Execution{
+		ID:                 s.ID,
+		Name:               s.Name,
+		Path:               s.Path,
+		Parameters:         s.Parameters,
+		MaximumConcurrency: s.MaximumConcurrency,
+		ReportDirectory:    s.ReportDirectory,
+		State:              s.State,
+		Error:              s.Error,
+		CreationDate:       s.CreationDate,
+		StartDate:          s.StartDate,
+		CompletionDate:     s.CompletionDate,
+		ScenarioCount:      s.Count,
+		EventID:            s.EventID,
+	}
+}
+
 func featureOf(f *service.FeatureState) Feature {
 	if f == nil {
 		return Feature{}
@@ -224,11 +229,6 @@ func engineOf(a service.EngineActivity) *Engine {
 	return out
 }
 
-func (e Execution) clone() Execution {
-	e.Parameters = maps.Clone(e.Parameters)
-	return e
-}
-
 func utc(t time.Time) time.Time {
 	if t.IsZero() {
 		return t
@@ -241,16 +241,4 @@ func errorText(err error) string {
 		return ""
 	}
 	return err.Error()
-}
-
-// cut shortens s to at most n bytes, on a character boundary.
-func cut(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	i := n
-	for i > 0 && !utf8.RuneStart(s[i]) {
-		i--
-	}
-	return s[:i]
 }

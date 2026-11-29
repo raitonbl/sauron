@@ -22,9 +22,12 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 	"go.uber.org/zap/zapcore"
+
+	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 )
 
 func TestNew(t *testing.T) {
@@ -412,84 +415,82 @@ func TestServerConfig(t *testing.T) {
 
 func TestServeWith(t *testing.T) {
 	const url = "http://127.0.0.1:4242/?token=tok"
-	returnsNil := func(context.Context) error { return nil }
-	waitsForCtx := func(ctx context.Context) error {
-		<-ctx.Done()
-		return ctx.Err()
+	live := mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() == nil })
+	neverStopped := func(*servicemock.MockBasedExecutionService) {}
+	stopsWith := func(err error) func(*servicemock.MockBasedExecutionService) {
+		return func(m *servicemock.MockBasedExecutionService) { m.On("Stop", live).Return(err).Once() }
+	}
+	waitsForCtx := func(m *servicemock.MockBasedExecutionService) {
+		m.On("Stop", live).Run(func(args mock.Arguments) { <-args.Get(0).(context.Context).Done() }).Return(context.Canceled).Once()
 	}
 	newStop := func() chan struct{} { return make(chan struct{}) }
 	noStop := func() chan struct{} { return nil }
 	tests := []struct {
-		name           string
-		writeErr       error
-		newStop        func() chan struct{}
-		stopExecutions func(context.Context) error
-		signal         func(stop chan struct{}, cancel context.CancelFunc)
-		wantCalls      []error
-		wantErr        error
-		wantMsg        string
+		name     string
+		writeErr error
+		newStop  func() chan struct{}
+		setup    func(*servicemock.MockBasedExecutionService)
+		signal   func(stop chan struct{}, cancel context.CancelFunc)
+		wantErr  error
+		wantMsg  string
 	}{
 		{
-			name:           "a first Ctrl+C stops the executions with the live ctx",
-			newStop:        newStop,
-			stopExecutions: returnsNil,
-			signal:         func(stop chan struct{}, _ context.CancelFunc) { close(stop) },
-			wantCalls:      []error{nil},
+			name:    "a first Ctrl+C stops the executions with the live ctx",
+			newStop: newStop,
+			setup:   stopsWith(nil),
+			signal:  func(stop chan struct{}, _ context.CancelFunc) { close(stop) },
 		},
 		{
-			name:           "a second Ctrl+C ends the wait for the executions",
-			newStop:        newStop,
-			stopExecutions: waitsForCtx,
+			name:    "a second Ctrl+C ends the wait for the executions",
+			newStop: newStop,
+			setup:   waitsForCtx,
 			signal: func(stop chan struct{}, cancel context.CancelFunc) {
 				close(stop)
 				synctest.Wait()
 				cancel()
 			},
-			wantCalls: []error{nil},
-			wantErr:   context.Canceled,
-			wantMsg:   "shut down: context canceled",
+			wantErr: context.Canceled,
+			wantMsg: "shut down: context canceled",
 		},
 		{
 			// The signal handler closes the same channel for a SIGTERM while the server runs.
-			name:           "a SIGTERM turned into a drain stops like a first Ctrl+C",
-			newStop:        newStop,
-			stopExecutions: returnsNil,
-			signal:         func(stop chan struct{}, _ context.CancelFunc) { close(stop) },
-			wantCalls:      []error{nil},
+			name:    "a SIGTERM turned into a drain stops like a first Ctrl+C",
+			newStop: newStop,
+			setup:   stopsWith(nil),
+			signal:  func(stop chan struct{}, _ context.CancelFunc) { close(stop) },
 		},
 		{
-			name:           "a ctx cancelled with no drain does not stop the executions",
-			newStop:        newStop,
-			stopExecutions: returnsNil,
-			signal:         func(_ chan struct{}, cancel context.CancelFunc) { cancel() },
-			wantErr:        context.Canceled,
-			wantMsg:        "serve: context canceled",
+			name:    "a ctx cancelled with no drain does not stop the executions",
+			newStop: newStop,
+			setup:   neverStopped,
+			signal:  func(_ chan struct{}, cancel context.CancelFunc) { cancel() },
+			wantErr: context.Canceled,
+			wantMsg: "serve: context canceled",
 		},
 		{
-			name:           "no drain given never stops the executions",
-			newStop:        noStop,
-			stopExecutions: returnsNil,
-			signal:         func(_ chan struct{}, cancel context.CancelFunc) { cancel() },
-			wantErr:        context.Canceled,
-			wantMsg:        "serve: context canceled",
+			name:    "no drain given never stops the executions",
+			newStop: noStop,
+			setup:   neverStopped,
+			signal:  func(_ chan struct{}, cancel context.CancelFunc) { cancel() },
+			wantErr: context.Canceled,
+			wantMsg: "serve: context canceled",
 		},
 		{
-			name:           "a failed shutdown is returned",
-			newStop:        newStop,
-			stopExecutions: func(context.Context) error { return errBoom },
-			signal:         func(stop chan struct{}, _ context.CancelFunc) { close(stop) },
-			wantCalls:      []error{nil},
-			wantErr:        errBoom,
-			wantMsg:        "shut down: boom",
+			name:    "a failed shutdown is returned",
+			newStop: newStop,
+			setup:   stopsWith(errBoom),
+			signal:  func(stop chan struct{}, _ context.CancelFunc) { close(stop) },
+			wantErr: errBoom,
+			wantMsg: "shut down: boom",
 		},
 		{
-			name:           "the URL cannot be printed",
-			writeErr:       errWrite,
-			newStop:        newStop,
-			stopExecutions: returnsNil,
-			signal:         func(chan struct{}, context.CancelFunc) {},
-			wantErr:        errWrite,
-			wantMsg:        "print address: broken pipe",
+			name:     "the URL cannot be printed",
+			writeErr: errWrite,
+			newStop:  newStop,
+			setup:    neverStopped,
+			signal:   func(chan struct{}, context.CancelFunc) {},
+			wantErr:  errWrite,
+			wantMsg:  "print address: broken pipe",
 		},
 	}
 	for _, tt := range tests {
@@ -500,13 +501,10 @@ func TestServeWith(t *testing.T) {
 				defer cancel()
 				out, written := newWriter(t, tt.writeErr)
 				stop := tt.newStop()
-				var calls []error
-				stopExecutions := func(ctx context.Context) error {
-					calls = append(calls, ctx.Err())
-					return tt.stopExecutions(ctx)
-				}
+				executions := &servicemock.MockBasedExecutionService{}
+				tt.setup(executions)
 				done := make(chan error, 1)
-				go func() { done <- serveWith(ctx, out, url, stop, stopExecutions) }()
+				go func() { done <- serveWith(ctx, out, url, stop, executions) }()
 				synctest.Wait()
 				printed := written.String()
 
@@ -516,7 +514,7 @@ func TestServeWith(t *testing.T) {
 
 				// Assert
 				assert.Equal(t, url+"\n", printed)
-				assert.Equal(t, tt.wantCalls, calls)
+				executions.AssertExpectations(t)
 				if tt.wantMsg != "" {
 					assert.ErrorIs(t, err, tt.wantErr)
 					assert.EqualError(t, err, tt.wantMsg)

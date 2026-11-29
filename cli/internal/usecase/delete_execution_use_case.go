@@ -1,6 +1,10 @@
 package usecase
 
-import "context"
+import (
+	"context"
+
+	"github.com/raitonbl/sauron/cli/internal/service"
+)
 
 type DeleteExecutionRequest struct {
 	ID string
@@ -8,11 +12,11 @@ type DeleteExecutionRequest struct {
 
 type DeleteExecutionResult struct{}
 
-func NewDeleteExecutionUseCase(registry *executionRegistry) UseCase[DeleteExecutionRequest, *DeleteExecutionResult] {
+func NewDeleteExecutionUseCase(executions service.ExecutionService) UseCase[DeleteExecutionRequest, *DeleteExecutionResult] {
 	return UseCaseFunc[DeleteExecutionRequest, *DeleteExecutionResult](
 		func(_ context.Context, req DeleteExecutionRequest) (*DeleteExecutionResult, error) {
-			if err := registry.remove(req.ID); err != nil {
-				return nil, err
+			if err := executions.Remove(req.ID); err != nil {
+				return nil, schedulerError(req.ID, err)
 			}
 			return &DeleteExecutionResult{}, nil
 		})

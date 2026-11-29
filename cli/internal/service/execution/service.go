@@ -20,6 +20,7 @@ type executionService struct {
 	parser    service.FeatureParser
 	discovery service.DiscoveryService
 	runner    suiteRunner
+	plugins   service.PluginService
 	build     config.BuildInfo
 	cfg       config.Configuration
 	mask      *config.SecretMask
@@ -32,6 +33,7 @@ func newExecutionService(in struct {
 	fx.In
 	Parser      service.FeatureParser
 	Discovery   service.DiscoveryService
+	Plugins     service.PluginService
 	Logger      *zap.Logger
 	Tracer      trace.Tracer
 	Initializer service.ScenarioInitializer
@@ -43,7 +45,7 @@ func newExecutionService(in struct {
 }) service.Runner {
 	return &executionService{
 		parser: in.Parser, discovery: in.Discovery, runner: newSuiteRunner(in.Logger, in.Tracer, in.Initializer),
-		build: in.Build, cfg: in.Cfg, mask: in.Mask, router: in.Router, root: in.Root,
+		plugins: in.Plugins, build: in.Build, cfg: in.Cfg, mask: in.Mask, router: in.Router, root: in.Root,
 	}
 }
 
@@ -52,7 +54,8 @@ func (s *executionService) Run(ctx context.Context, plan service.ExecutionPlan) 
 	if err != nil {
 		return nil, err
 	}
-	r, err := newRun(suites, plan, s.runner, s.build, s.cfg, s.mask, s.router, s.root)
+	// The plugins are read on each run: they are listed only once they have started.
+	r, err := newRun(suites, plan, s.plugins.List(), s.runner, s.build, s.cfg, s.mask, s.router, s.root)
 	if err != nil {
 		return nil, err
 	}
