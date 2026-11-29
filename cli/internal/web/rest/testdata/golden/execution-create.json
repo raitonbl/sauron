@@ -1,0 +1,9 @@
+{
+  "name": "Release check",
+  "path": "/home/dev/cli/features",
+  "parameters": {
+    "version": "0.1.0"
+  },
+  "maximumConcurrency": 4,
+  "reportDirectory": "/home/dev/cli/reports/release-check"
+}
