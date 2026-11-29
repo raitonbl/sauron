@@ -1,0 +1,923 @@
+package scheduler
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/event"
+	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/pkg/fs/dir"
+)
+
+type factoryCall struct {
+	ctx  context.Context
+	cfg  config.Configuration
+	plan service.ExecutionPlan
+}
+
+func TestSchedulerSchedule(t *testing.T) {
+	// Arrange
+	var calls atomic.Int32
+	received := make(chan factoryCall, 1)
+	block := blocking(&calls)
+	s, _ := newTestScheduler(t, func(ctx context.Context, cfg config.Configuration, plan service.ExecutionPlan) (*service.ExecutionResult, error) {
+		received <- factoryCall{ctx: ctx, cfg: cfg, plan: plan}
+		return block(ctx, cfg, plan)
+	})
+	given := spec(t, "Release check")
+	given.Parameters = map[string]string{"version": "1"}
+	given.MaximumConcurrency = 3
+	requestCtx, endRequest := context.WithCancel(t.Context())
+
+	// Act
+	got, err := s.Schedule(requestCtx, given)
+	endRequest()
+
+	// Assert
+	require.NoError(t, err)
+	assert.Len(t, got.ID, 26)
+	assert.Equal(t, service.StateStarting, got.State)
+	assert.False(t, got.CreationDate.IsZero())
+	assert.Equal(t, time.UTC, got.CreationDate.Location())
+	assert.Equal(t, given.Name, got.Name)
+	assert.Equal(t, given.Path, got.Path)
+	assert.Equal(t, given.ReportDirectory, got.ReportDirectory)
+	assert.Equal(t, map[string]string{"version": "1"}, got.Parameters)
+	assert.Equal(t, 3, got.MaximumConcurrency)
+	assert.NotEmpty(t, got.EventID)
+	assert.Equal(t, s.level2.LastID(), got.EventID)
+
+	got.Parameters["version"] = "2"
+	kept, err := s.Get(got.ID)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"version": "1"}, kept.Parameters)
+
+	call := <-received
+	assert.Equal(t, map[string]string{"version": "1"}, call.cfg.Parameters)
+	assert.Equal(t, 3, call.cfg.Concurrency)
+	assert.Equal(t, got.ID, call.plan.ID)
+	assert.Equal(t, given.Name, call.plan.Name)
+	assert.Equal(t, given.Path, call.plan.Path)
+	assert.Equal(t, given.ReportDirectory, call.plan.ReportDir)
+	assert.NotNil(t, call.plan.Events)
+	assert.NotNil(t, call.plan.Drain)
+	require.Error(t, requestCtx.Err())
+	assert.NoError(t, call.ctx.Err())
+}
+
+const (
+	sameDir  = "same"
+	otherDir = "other"
+)
+
+func scheduleIn(t *testing.T, s *scheduler, name, reportDirectory string) service.ExecutionSnapshot {
+	t.Helper()
+	given := spec(t, name)
+	given.ReportDirectory = reportDirectory
+	got, err := s.Schedule(t.Context(), given)
+	require.NoError(t, err)
+	return got
+}
+
+func running(name, directory string) func(*testing.T, *scheduler, string) {
+	return func(t *testing.T, s *scheduler, root string) {
+		t.Helper()
+		scheduleIn(t, s, name, filepath.Join(root, directory))
+	}
+}
+
+func finished(name, directory string) func(*testing.T, *scheduler, string) {
+	return func(t *testing.T, s *scheduler, root string) {
+		t.Helper()
+		got := scheduleIn(t, s, name, filepath.Join(root, directory))
+		_, err := s.Cancel(got.ID)
+		require.NoError(t, err)
+		_, _ = s.Wait(t.Context(), got.ID)
+	}
+}
+
+func writeFileIn(directory string) func(*testing.T, *scheduler, string) {
+	return func(t *testing.T, _ *scheduler, root string) {
+		t.Helper()
+		require.NoError(t, os.MkdirAll(filepath.Join(root, directory), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(root, directory, "report.html"), []byte("old"), 0o600))
+	}
+}
+
+func fileAt(directory string) func(*testing.T, *scheduler, string) {
+	return func(t *testing.T, _ *scheduler, root string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(root, directory), []byte("old"), 0o600))
+	}
+}
+
+func nothing(*testing.T, *scheduler, string) {}
+
+func requireErrorsAre(t *testing.T, want, got []error) {
+	t.Helper()
+	require.Len(t, got, len(want))
+	for i := range want {
+		require.ErrorIs(t, got[i], want[i])
+	}
+}
+
+func TestSchedulerConflicts(t *testing.T) {
+	const name = "Release check"
+	tests := []struct {
+		name     string
+		existing func(t *testing.T, s *scheduler, root string)
+		specName string
+		want     []error
+	}{
+		{name: "none", existing: nothing, specName: name},
+		{name: "name of a running execution", existing: running(name, otherDir), specName: name,
+			want: []error{service.ErrNameTaken}},
+		{name: "name of a finished execution", existing: finished(name, otherDir), specName: name,
+			want: []error{service.ErrNameTaken}},
+		{name: "report directory of a running execution", existing: running("Other", sameDir), specName: name,
+			want: []error{service.ErrReportDirectoryInUse}},
+		{name: "report directory of a finished execution", existing: finished("Other", sameDir), specName: name},
+		{name: "report directory holding a file", existing: writeFileIn(sameDir), specName: name,
+			want: []error{dir.ErrNotEmpty}},
+		{name: "report directory is a file", existing: fileAt(sameDir), specName: name,
+			want: []error{dir.ErrNotDirectory}},
+		{name: "name and directory", existing: running(name, sameDir), specName: name,
+			want: []error{service.ErrNameTaken, service.ErrReportDirectoryInUse}},
+		{name: "an empty name never clashes", existing: running("", otherDir), specName: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			var calls atomic.Int32
+			s, _ := newTestScheduler(t, blocking(&calls))
+			root := t.TempDir()
+			tt.existing(t, s, root)
+			given := spec(t, tt.specName)
+			given.ReportDirectory = filepath.Join(root, sameDir)
+
+			// Act
+			got, err := s.Conflicts(given.Name, given.ReportDirectory)
+			_, scheduleErr := s.Schedule(t.Context(), given)
+
+			// Assert
+			require.NoError(t, err)
+			requireErrorsAre(t, tt.want, got)
+			if len(tt.want) == 0 {
+				require.NoError(t, scheduleErr)
+				return
+			}
+			var conflict *service.ConflictError
+			require.ErrorAs(t, scheduleErr, &conflict)
+			requireErrorsAre(t, tt.want, conflict.Conflicts)
+		})
+	}
+
+	t.Run("reserves nothing", func(t *testing.T) {
+		// Arrange
+		var calls atomic.Int32
+		s, _ := newTestScheduler(t, blocking(&calls))
+		given := spec(t, name)
+
+		// Act
+		first, firstErr := s.Conflicts(given.Name, given.ReportDirectory)
+		second, secondErr := s.Conflicts(given.Name, given.ReportDirectory)
+		_, err := s.Schedule(t.Context(), given)
+
+		// Assert
+		require.NoError(t, firstErr)
+		require.NoError(t, secondErr)
+		assert.Empty(t, first)
+		assert.Empty(t, second)
+		require.NoError(t, err)
+		all, _ := s.List()
+		assert.Len(t, all, 1)
+	})
+
+	t.Run("shutting down", func(t *testing.T) {
+		// Arrange
+		var calls atomic.Int32
+		s, _ := newTestScheduler(t, blocking(&calls))
+		given := spec(t, name)
+		require.NoError(t, s.Stop(t.Context()))
+
+		// Act
+		_, conflictsErr := s.Conflicts(given.Name, given.ReportDirectory)
+		_, scheduleErr := s.Schedule(t.Context(), given)
+
+		// Assert
+		require.ErrorIs(t, conflictsErr, service.ErrShuttingDown)
+		require.ErrorIs(t, scheduleErr, service.ErrShuttingDown)
+		assert.Zero(t, calls.Load())
+	})
+}
+
+func TestSchedulerScheduleIsAtomic(t *testing.T) {
+	// Arrange
+	const callers = 32
+	var calls atomic.Int32
+	s, _ := newTestScheduler(t, blocking(&calls))
+	given := spec(t, "Release check")
+	errs := make([]error, callers)
+	release := make(chan struct{})
+	var wg sync.WaitGroup
+
+	// Act
+	for i := range callers {
+		wg.Go(func() {
+			<-release
+			_, errs[i] = s.Schedule(t.Context(), given)
+		})
+	}
+	close(release)
+	wg.Wait()
+
+	// Assert
+	var won, lost int
+	for _, err := range errs {
+		if err == nil {
+			won++
+			continue
+		}
+		var conflict *service.ConflictError
+		require.ErrorAs(t, err, &conflict)
+		require.ErrorIs(t, err, service.ErrNameTaken)
+		lost++
+	}
+	assert.Equal(t, 1, won)
+	assert.Equal(t, callers-1, lost)
+	assert.Eventually(t, func() bool { return calls.Load() == 1 }, time.Second, time.Millisecond)
+	assert.Never(t, func() bool { return calls.Load() > 1 }, 20*time.Millisecond, time.Millisecond)
+}
+
+func TestSchedulerLifecycle(t *testing.T) {
+	started, sc := runEvents()
+	a, b := sc[0], sc[1]
+	finishedA := scenarioFinished(a, service.OutcomePassed, nil, 2)
+	failedA := scenarioFinished(a, service.OutcomeFailed, errBoom, 2)
+	finishedB := scenarioFinished(b, service.OutcomePassed, nil, 3)
+	runFinished := service.RunFinishedEvent{At: atSecond(4)}
+	passing := &service.ExecutionResult{Results: []service.ScenarioResult{finishedA.Result, finishedB.Result}}
+	failing := &service.ExecutionResult{Results: []service.ScenarioResult{failedA.Result, finishedB.Result}}
+	tests := []struct {
+		name    string
+		factory service.RunnerFactory
+		want    []service.State
+		wantErr string
+	}{
+		{name: "refused before it started", factory: refusing(errBoom),
+			want: []service.State{service.StateStarting, service.StateErrored}, wantErr: "boom"},
+		{name: "runs and passes", factory: replaying(passing, nil, started, finishedA, finishedB, runFinished),
+			want: []service.State{service.StateStarting, service.StateRunning, service.StatePassed}},
+		{name: "runs and fails", factory: replaying(failing, nil, started, failedA, finishedB, runFinished),
+			want: []service.State{service.StateStarting, service.StateRunning, service.StateFailed}},
+		{name: "run error", factory: replaying(passing, errBoom, started, runFinished),
+			want: []service.State{service.StateStarting, service.StateRunning, service.StateErrored}, wantErr: "boom"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			s, rec := newTestScheduler(t, tt.factory)
+
+			// Act
+			scheduled, err := s.Schedule(t.Context(), spec(t, "Release check"))
+			require.NoError(t, err)
+			_, _ = s.Wait(t.Context(), scheduled.ID)
+
+			// Assert
+			assert.Equal(t, tt.want, rec.states(scheduled.ID))
+			got, err := s.Get(scheduled.ID)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantErr, got.Error)
+			assert.Equal(t, tt.want[len(tt.want)-1], got.State)
+		})
+	}
+
+	t.Run("an observer sees every event before the final state", func(t *testing.T) {
+		// Arrange
+		events := []service.Event{started, finishedA, finishedB, runFinished}
+		s, _ := newTestScheduler(t, replaying(passing, nil, events...))
+		var seen []service.Event
+		given := spec(t, "Release check")
+		given.Observers = []service.Observer{func(envelopes <-chan event.Envelope[service.Event]) {
+			for env := range envelopes {
+				seen = append(seen, env.Event)
+			}
+		}}
+
+		// Act
+		scheduled, err := s.Schedule(t.Context(), given)
+		require.NoError(t, err)
+		_, waitErr := s.Wait(t.Context(), scheduled.ID)
+
+		// Assert
+		require.NoError(t, waitErr)
+		assert.Equal(t, events, seen)
+	})
+}
+
+const unknownExecutionID = "01JDZ8ZZZZZZZZZZZZZZZZZZZZ"
+
+func TestSchedulerCancel(t *testing.T) {
+	started, _ := runEvents()
+	tests := []struct {
+		name    string
+		events  []service.Event
+		arrange func(t *testing.T, s *scheduler, run *heldRun) string
+		wantErr error
+	}{
+		{name: "unknown id",
+			arrange: func(*testing.T, *scheduler, *heldRun) string { return unknownExecutionID },
+			wantErr: service.ErrNotFound},
+		{name: "running", events: []service.Event{started},
+			arrange: func(t *testing.T, s *scheduler, _ *heldRun) string {
+				t.Helper()
+				id := schedule(t, s, "Release check").ID
+				requireState(t, s, id, service.StateRunning)
+				return id
+			}},
+		{name: "starting",
+			arrange: func(t *testing.T, s *scheduler, _ *heldRun) string {
+				t.Helper()
+				return schedule(t, s, "Release check").ID
+			}},
+		{name: "finished",
+			arrange: func(t *testing.T, s *scheduler, run *heldRun) string {
+				t.Helper()
+				id := schedule(t, s, "Release check").ID
+				_, err := s.Cancel(id)
+				require.NoError(t, err)
+				run.release()
+				_, _ = s.Wait(t.Context(), id)
+				return id
+			},
+			wantErr: service.ErrAlreadyFinished},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			run := newHeldRun(t, tt.events...)
+			s, rec := newTestScheduler(t, run.factory)
+			id := tt.arrange(t, s, run)
+
+			// Act
+			got, err := s.Cancel(id)
+			again, againErr := s.Cancel(id)
+
+			// Assert
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				require.ErrorIs(t, againErr, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.NoError(t, againErr)
+			assert.Equal(t, service.StateCancelling, got.State)
+			assert.Equal(t, got, again)
+			<-run.cancelled
+			run.release()
+			_, waitErr := s.Wait(t.Context(), id)
+			require.ErrorIs(t, waitErr, context.Canceled)
+			final, err := s.Get(id)
+			require.NoError(t, err)
+			assert.Equal(t, service.StateCancelled, final.State)
+			states := rec.states(id)
+			assert.Equal(t, []service.State{service.StateCancelling, service.StateCancelled}, states[len(states)-2:])
+			assert.Equal(t, 1, countOf(states, service.StateCancelling))
+		})
+	}
+}
+
+func countOf(states []service.State, want service.State) int {
+	var n int
+	for _, state := range states {
+		if state == want {
+			n++
+		}
+	}
+	return n
+}
+
+func TestSchedulerDrain(t *testing.T) {
+	tests := []struct {
+		name    string
+		arrange func(t *testing.T, s *scheduler) string
+		wantErr error
+	}{
+		{name: "unknown id",
+			arrange: func(*testing.T, *scheduler) string { return unknownExecutionID },
+			wantErr: service.ErrNotFound},
+		{name: "known",
+			arrange: func(t *testing.T, s *scheduler) string {
+				t.Helper()
+				return schedule(t, s, "Release check").ID
+			}},
+		{name: "twice",
+			arrange: func(t *testing.T, s *scheduler) string {
+				t.Helper()
+				id := schedule(t, s, "Release check").ID
+				require.NoError(t, s.Drain(id))
+				return id
+			}},
+		{name: "finished",
+			arrange: func(t *testing.T, s *scheduler) string {
+				t.Helper()
+				id := schedule(t, s, "Release check").ID
+				require.NoError(t, s.Drain(id))
+				_, _ = s.Wait(t.Context(), id)
+				return id
+			}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			drains := make(chan (<-chan struct{}), 1)
+			s, rec := newTestScheduler(t, draining(drains))
+			id := tt.arrange(t, s)
+
+			// Act
+			err := s.Drain(id)
+
+			// Assert
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.True(t, closed(<-drains))
+			_, waitErr := s.Wait(t.Context(), id)
+			require.NoError(t, waitErr)
+			assert.Zero(t, countOf(rec.states(id), service.StateCancelling))
+		})
+	}
+}
+
+func TestSchedulerRemove(t *testing.T) {
+	const name = "Release check"
+	tests := []struct {
+		name       string
+		arrange    func(t *testing.T, s *scheduler, run *heldRun) service.ExecutionSnapshot
+		wantErr    error
+		wantListed int
+	}{
+		{name: "unknown id",
+			arrange: func(*testing.T, *scheduler, *heldRun) service.ExecutionSnapshot {
+				return service.ExecutionSnapshot{ID: unknownExecutionID}
+			},
+			wantErr: service.ErrNotFound},
+		{name: "running",
+			arrange: func(t *testing.T, s *scheduler, _ *heldRun) service.ExecutionSnapshot {
+				t.Helper()
+				return schedule(t, s, name)
+			},
+			wantErr: service.ErrNotFinished, wantListed: 1},
+		{name: "finished",
+			arrange: func(t *testing.T, s *scheduler, run *heldRun) service.ExecutionSnapshot {
+				t.Helper()
+				scheduled := schedule(t, s, name)
+				require.NoError(t, os.MkdirAll(scheduled.ReportDirectory, 0o755))
+				_, err := s.Cancel(scheduled.ID)
+				require.NoError(t, err)
+				run.release()
+				_, _ = s.Wait(t.Context(), scheduled.ID)
+				return scheduled
+			}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			run := newHeldRun(t)
+			s, rec := newTestScheduler(t, run.factory)
+			given := tt.arrange(t, s, run)
+
+			// Act
+			err := s.Remove(given.ID)
+
+			// Assert
+			all, _ := s.List()
+			assert.Len(t, all, tt.wantListed)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			_, getErr := s.Get(given.ID)
+			require.ErrorIs(t, getErr, service.ErrNotFound)
+			assert.Equal(t,
+				recordedChange{Kind: service.ExecutionDeleted, ID: given.ID, State: service.StateCancelled},
+				rec.last())
+			assert.DirExists(t, given.ReportDirectory)
+			conflicts, conflictsErr := s.Conflicts(name, filepath.Join(t.TempDir(), otherDir))
+			require.NoError(t, conflictsErr)
+			assert.Empty(t, conflicts)
+		})
+	}
+}
+
+func TestSchedulerList(t *testing.T) {
+	tests := []struct {
+		name  string
+		names []string
+	}{
+		{name: "none"},
+		{name: "three", names: []string{"c", "a", "b"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			var calls atomic.Int32
+			s, _ := newTestScheduler(t, blocking(&calls))
+			want := make([]string, 0, len(tt.names))
+			for _, name := range tt.names {
+				want = append(want, schedule(t, s, name).ID)
+			}
+			slices.Sort(want)
+
+			// Act
+			all, eventID := s.List()
+
+			// Assert
+			require.NotNil(t, all)
+			got := make([]string, 0, len(all))
+			for _, snapshot := range all {
+				got = append(got, snapshot.ID)
+			}
+			assert.Equal(t, want, got)
+			assert.Equal(t, s.level2.LastID(), eventID)
+			assert.Equal(t, len(tt.names) == 0, eventID == "")
+		})
+	}
+}
+
+func TestSchedulerView(t *testing.T) {
+	started, sc := runEvents()
+	tests := []struct {
+		name      string
+		arrange   func(t *testing.T, s *scheduler) string
+		wantErr   error
+		wantCalls int
+	}{
+		{name: "unknown id",
+			arrange: func(*testing.T, *scheduler) string { return unknownExecutionID },
+			wantErr: service.ErrNotFound},
+		{name: "known after it started",
+			arrange: func(t *testing.T, s *scheduler) string {
+				t.Helper()
+				id := schedule(t, s, "Release check").ID
+				requireState(t, s, id, service.StateRunning)
+				return id
+			},
+			wantCalls: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			s, _ := newTestScheduler(t, newHeldRun(t, started).factory)
+			id := tt.arrange(t, s)
+			var (
+				calls    int
+				snapshot service.ExecutionSnapshot
+				scenario *service.ScenarioState
+			)
+
+			// Act
+			err := s.View(id, func(got service.ExecutionSnapshot, run *service.RunState) {
+				calls++
+				snapshot = got
+				scenario = run.Scenario(sc[0].Id)
+			})
+
+			// Assert
+			assert.Equal(t, tt.wantCalls, calls)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, id, snapshot.ID)
+			assert.Equal(t, 2, snapshot.Count.Waiting)
+			assert.NotNil(t, scenario)
+			assert.Equal(t, s.level2.LastID(), snapshot.EventID)
+		})
+	}
+}
+
+func TestSchedulerWait(t *testing.T) {
+	started, sc := runEvents()
+	failedA := scenarioFinished(sc[0], service.OutcomeFailed, errBoom, 2)
+	runFinished := service.RunFinishedEvent{At: atSecond(4)}
+	failing := &service.ExecutionResult{Results: []service.ScenarioResult{failedA.Result}}
+	var calls atomic.Int32
+	scheduled := func(t *testing.T, s *scheduler) string {
+		t.Helper()
+		return schedule(t, s, "Release check").ID
+	}
+	tests := []struct {
+		name       string
+		factory    service.RunnerFactory
+		arrange    func(t *testing.T, s *scheduler) string
+		ctx        func(t *testing.T) context.Context
+		wantResult *service.ExecutionResult
+		wantErr    error
+	}{
+		{name: "unknown id", factory: blocking(&calls),
+			arrange: func(*testing.T, *scheduler) string { return unknownExecutionID },
+			ctx:     (*testing.T).Context, wantErr: service.ErrNotFound},
+		{name: "the factory's result and error", factory: replaying(failing, errBoom, started, runFinished),
+			arrange: scheduled, ctx: (*testing.T).Context, wantResult: failing, wantErr: errBoom},
+		{name: "a context that ends first", factory: blocking(&calls),
+			arrange: scheduled, ctx: cancelledContext, wantErr: context.Canceled},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			s, _ := newTestScheduler(t, tt.factory)
+			id := tt.arrange(t, s)
+
+			// Act
+			got, err := s.Wait(tt.ctx(t), id)
+
+			// Assert
+			assert.Same(t, tt.wantResult, got)
+			require.ErrorIs(t, err, tt.wantErr)
+		})
+	}
+
+	t.Run("never a snapshot before the final one", func(t *testing.T) {
+		// Arrange
+		s, rec := newTestScheduler(t, replaying(failing, nil, started, failedA, runFinished))
+		id := schedule(t, s, "Release check").ID
+
+		// Act
+		_, err := s.Wait(t.Context(), id)
+		got, getErr := s.Get(id)
+
+		// Assert
+		require.NoError(t, err)
+		require.NoError(t, getErr)
+		assert.True(t, got.State.Finished())
+		assert.Equal(t,
+			recordedChange{Kind: service.ExecutionStateChanged, ID: id, State: service.StateFailed},
+			rec.last())
+	})
+}
+
+func TestSchedulerStop(t *testing.T) {
+	started, _ := runEvents()
+
+	t.Run("cancels and waits for every unfinished execution", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// Arrange
+			var calls atomic.Int32
+			block := blocking(&calls)
+			pass := replaying(nil, nil, started, service.RunFinishedEvent{At: atSecond(4)})
+			s, _ := newTestScheduler(t, func(ctx context.Context, cfg config.Configuration, plan service.ExecutionPlan) (*service.ExecutionResult, error) {
+				if plan.Name == "finished" {
+					return pass(ctx, cfg, plan)
+				}
+				return block(ctx, cfg, plan)
+			})
+			sub := s.Subscribe("", nil)
+			finished := schedule(t, s, "finished").ID
+			first := schedule(t, s, "first").ID
+			second := schedule(t, s, "second").ID
+			synctest.Wait()
+
+			// Act
+			err := s.Stop(t.Context())
+			_, scheduleErr := s.Schedule(t.Context(), spec(t, "late"))
+			againErr := s.Stop(t.Context())
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, service.StatePassed, stateOf(t, s, finished))
+			assert.Equal(t, service.StateCancelled, stateOf(t, s, first))
+			assert.Equal(t, service.StateCancelled, stateOf(t, s, second))
+			_, open := received(sub)
+			assert.False(t, open)
+			require.ErrorIs(t, scheduleErr, service.ErrShuttingDown)
+			require.NoError(t, againErr)
+		})
+	})
+
+	t.Run("a context that ends first", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// Arrange
+			run := newHeldRun(t)
+			s, _ := newTestScheduler(t, run.factory)
+			sub := s.Subscribe("", nil)
+			id := schedule(t, s, "Release check").ID
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			stopped := make(chan error, 1)
+
+			// Act
+			go func() { stopped <- s.Stop(ctx) }()
+			synctest.Wait()
+			cancel()
+			err := <-stopped
+
+			// Assert
+			require.ErrorIs(t, err, context.Canceled)
+			require.EqualError(t, err, "wait for execution "+id+": context canceled")
+			_, open := received(sub)
+			assert.False(t, open)
+			assert.Equal(t, service.StateCancelling, stateOf(t, s, id))
+			run.release()
+			synctest.Wait()
+			assert.Equal(t, service.StateCancelled, stateOf(t, s, id))
+		})
+	})
+
+	t.Run("while a run's publisher waits on the execution", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// Arrange
+			publishing := make(chan struct{})
+			s, _ := newTestScheduler(t, flooding(publishing))
+			id := schedule(t, s, "Release check").ID
+			<-publishing
+
+			// Act
+			err := s.Stop(t.Context())
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, service.StateCancelled, stateOf(t, s, id))
+		})
+	})
+}
+
+func TestSchedulerCancelDuringAPublish(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		gate, publishing := make(chan struct{}), make(chan struct{})
+		s, _ := newTestScheduler(t, flooding(publishing))
+		given := spec(t, "Release check")
+		given.Observers = []service.Observer{func(envelopes <-chan event.Envelope[service.Event]) {
+			<-envelopes
+			<-gate
+			for range envelopes { //nolint:revive // drains what the run still publishes
+			}
+		}}
+		scheduled, err := s.Schedule(t.Context(), given)
+		require.NoError(t, err)
+		synctest.Wait()
+
+		// Act
+		got, cancelErr := s.Cancel(scheduled.ID)
+		synctest.Wait()
+		held := stateOf(t, s, scheduled.ID)
+		close(gate)
+		synctest.Wait()
+
+		// Assert
+		require.NoError(t, cancelErr)
+		assert.Equal(t, service.StateCancelling, got.State)
+		assert.Equal(t, service.StateCancelling, held)
+		assert.Equal(t, service.StateCancelled, stateOf(t, s, scheduled.ID))
+	})
+}
+
+func TestSchedulerSnapshotEventID(t *testing.T) {
+	started, sc := runEvents()
+	tests := []struct {
+		name      string
+		encode    service.EventEncoder
+		wantFirst []string
+		wantNext  []string
+	}{
+		{name: "the last event the snapshot reflects", encode: (&recorder{}).encode,
+			wantFirst: kindNames(service.ExecutionCreated, service.ExecutionStateChanged,
+				service.ScenarioStateChanged, service.ScenarioStateChanged),
+			wantNext: kindNames(service.ScenarioStateChanged, service.ExecutionCountsChanged)},
+		{name: "no encoder"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				step := make(chan struct{})
+				s := newTestSchedulerEncoding(t, func(_ context.Context, _ config.Configuration, plan service.ExecutionPlan) (*service.ExecutionResult, error) {
+					plan.Events.Publish(started)
+					<-step
+					plan.Events.Publish(scenarioStarted(sc[0], 1))
+					<-step
+					plan.Events.Close()
+					return nil, nil
+				}, tt.encode)
+				sub := s.Subscribe("", nil)
+				var viewed service.ExecutionSnapshot
+
+				// Act
+				id := schedule(t, s, "Release check").ID
+				synctest.Wait()
+				first, _ := received(sub)
+				afterStarted, err := s.Get(id)
+				viewErr := s.View(id, func(got service.ExecutionSnapshot, _ *service.RunState) { viewed = got })
+				step <- struct{}{}
+				synctest.Wait()
+				next, _ := received(sub)
+				afterScenario, nextErr := s.Get(id)
+				step <- struct{}{}
+
+				// Assert
+				require.NoError(t, err)
+				require.NoError(t, viewErr)
+				require.NoError(t, nextErr)
+				assert.Equal(t, tt.wantFirst, eventKinds(first))
+				assert.Equal(t, lastIDOf(first), afterStarted.EventID)
+				assert.Equal(t, lastIDOf(first), viewed.EventID)
+				assert.Equal(t, 2, viewed.Count.Waiting)
+				assert.Equal(t, tt.wantNext, eventKinds(next))
+				assert.Equal(t, lastIDOf(next), afterScenario.EventID)
+				assert.Equal(t, 1, afterScenario.Count.Running)
+			})
+		})
+	}
+}
+
+func TestSchedulerSubscribe(t *testing.T) {
+	type envelopes = []event.Envelope[service.APIEvent]
+	fromNow := func(envelopes) string { return "" }
+	everything := func(string) func(service.APIEvent) bool { return nil }
+	tests := []struct {
+		name   string
+		from   func(before envelopes) string
+		accept func(x string) func(service.APIEvent) bool
+		want   func(all []seenEnvelope) []seenEnvelope
+	}{
+		{name: "nil accept: every event of two executions", from: fromNow, accept: everything,
+			want: func(all []seenEnvelope) []seenEnvelope { return all[2:] }},
+		{name: "accept by execution id: only that execution's", from: fromNow,
+			accept: func(x string) func(service.APIEvent) bool {
+				return func(e service.APIEvent) bool { return e.ExecutionID == x }
+			},
+			want: func(all []seenEnvelope) []seenEnvelope { return all[4:] }},
+		{name: "from an id in the ring: what followed it", accept: everything,
+			from: func(before envelopes) string { return before[0].ID },
+			want: func(all []seenEnvelope) []seenEnvelope { return all[1:] }},
+		{name: "from an unknown id: one envelope with Reset true", accept: everything,
+			from: func(envelopes) string { return unknownExecutionID },
+			want: func(all []seenEnvelope) []seenEnvelope {
+				return append([]seenEnvelope{{ID: all[1].ID, Reset: true}}, all[2:]...)
+			}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange: x is created and ends before the subscription; y's two events and
+				// x's removal follow it.
+				s, _ := newTestScheduler(t, refusing(errBoom))
+				probe := s.Subscribe("", nil)
+				x := schedule(t, s, "x").ID
+				synctest.Wait()
+				before, _ := received(probe)
+				require.Len(t, before, 2)
+
+				// Act
+				sub := s.Subscribe(tt.from(before), tt.accept(x))
+				schedule(t, s, "y")
+				synctest.Wait()
+				require.NoError(t, s.Remove(x))
+				got, open := received(sub)
+
+				// Assert
+				after, _ := received(probe)
+				all := seen(append(before, after...))
+				require.Len(t, all, 5)
+				assert.True(t, open)
+				assert.Equal(t, tt.want(all), seen(got))
+			})
+		})
+	}
+
+	t.Run("a subscriber is not dropped by events it refuses", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// Arrange
+			s, _ := newTestScheduler(t, refusing(errBoom))
+			sub := s.Subscribe("", func(e service.APIEvent) bool { return e.ExecutionID != "x" })
+
+			// Act
+			for range subscriberBuffer + 1 {
+				s.publish(service.ExecutionChange{Kind: service.ExecutionCountsChanged, Execution: service.ExecutionSnapshot{ID: "x"}})
+			}
+			s.publish(service.ExecutionChange{Kind: service.ExecutionCountsChanged, Execution: service.ExecutionSnapshot{ID: "y"}})
+			got, open := received(sub)
+
+			// Assert
+			assert.True(t, open)
+			require.Len(t, got, 1)
+			assert.Equal(t, "y", got[0].Event.ExecutionID)
+		})
+	})
+}
