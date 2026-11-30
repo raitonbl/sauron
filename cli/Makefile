@@ -25,7 +25,7 @@ BUNDLE    := internal/web/app/static/index.html
 GO_BUILD  := CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)"
 BUNDLE_OK := @test -f $(BUNDLE) || { echo 'the web app bundle is missing: run make webapp/build'; exit 1; }
 
-.PHONY: webapp compile build dist sbom scan lint test cover
+.PHONY: webapp compile build serve dist sbom scan lint test cover
 
 webapp:
 	$(MAKE) -C ../webapp build
@@ -37,6 +37,11 @@ compile:
 build: $(WEBAPP)
 	$(BUNDLE_OK)
 	$(GO_BUILD) -o bin/$(APP_NAME) ./cmd
+
+# Builds bin/sauron and runs it with no command, so it serves the web app. CONFIGURATION_FILE,
+# when set, is passed as --config; a relative path is read from the repo root, where make runs.
+serve: build
+	./bin/$(APP_NAME) $(if $(CONFIGURATION_FILE),--config '$(abspath $(if $(filter /%,$(CONFIGURATION_FILE)),,../)$(CONFIGURATION_FILE))')
 
 # The binary for one platform, bin/<GOOS>_<GOARCH>/sauron. It is static (no cgo), so a
 # Linux binary runs on any distribution of its architecture.

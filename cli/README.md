@@ -14,6 +14,7 @@ Run them from the repo root (the root `Makefile` delegates to `cli/Makefile`):
 
 ```sh
 make cli/build              # bin/sauron with ldflags (package.json version + VERSION_SUFFIX, git hash); always builds the web bundle first (make webapp/build; needs Bun) and fails when the bundle is missing
+make cli/serve              # make cli/build, then runs bin/sauron with no command, so it serves the web app; CONFIGURATION_FILE=<path> (relative to the repo root) is passed as --config
 make cli/compile            # bin/sauron without the web app (the placeholder page); no Bun needed
 make cli/test               # go test -race ./...
 make cli/cover              # coverage profile + total (mock packages are left out)
