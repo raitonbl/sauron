@@ -42,7 +42,7 @@ cmd ──► usecase ──► service (contracts) ◄── service/discovery,
    web/rest  └──► integration ─┘ (implements service.ScenarioInitializer; reaches engines, built-ins, plugins)
 ```
 
-- `internal/cmd` is the only composition root: `cmd/fx.go` builds each command's graph from every package's `NewFxOption()` and the few `With…` options a graph needs ([ADR-0032](DECISIONS.md)). A package never adds another package's option.
+- `internal/cmd` is the only composition root: `cmd/fx.go` builds each command's graph from every package's one `NewFxOption`, which takes options only where its graph has variants, passing the options a variant needs; a package never adds another package's option. Outside its `fx.go` a package only declares what it takes, and each lifecycle hook is appended by a provider in `fx.go` ([ADR-0032](DECISIONS.md)).
 - `internal/usecase` is the one contract the adapters call, `UseCase[R, O]`; `cmd` and `internal/web/rest` are its two adapters.
 - `internal/service` holds the contracts, the events and their fold. Three children implement them and meet only through those contracts: `discovery` (feature files), `runner` (one plan) and `scheduler` (many executions). The scheduler runs each execution through `service.Runner`, so the two stay apart ([ADR-0027](DECISIONS.md)).
 - `internal/integration` binds each scenario's steps to the engines, the built-ins and the plugins; the runner reaches it only through `service.ScenarioInitializer`.
@@ -66,16 +66,16 @@ The site's sequences: [Running a collection](https://raitonbl.github.io/sauron/a
 - **The pool tree,** one per process, built by the command's graph and shared by every execution's:
 
   ```
-  global       unbounded, no panic recovery, the only pool with a stop hook; what only waits runs here
-  ├── scenarios  one worker per CPU: the ceiling of every run's scenarios
-  │   └── slots    one subpool per run, sized by its concurrency
-  ├── plugins    one worker per CPU: plugin starts
-  └── suites     unbounded: each run's suites
+  appPondPool       unbounded, no panic recovery, the only pool with a stop hook; what only waits runs here
+  ├── scenarioPondPool  one worker per CPU: the ceiling of every run's scenarios
+  │   └── slots           one subpool per run, sized by its concurrency
+  ├── pluginPondPool    one worker per CPU: plugin starts
+  └── suitePondPool     unbounded: each run's suites
   ```
 
   Where a task may wait is a rule: [cli/CONSTITUTION.md, pillar III](cli/CONSTITUTION.md#iii-resource-utilization).
 - **Drain, cancel, kill.** Signals drain or cancel what runs, and the last one ends the process; a forced exit first kills the steps' process groups. Which signal does what: [Signals](https://raitonbl.github.io/sauron/use/commands/#signals) and [Drain and cancel](https://raitonbl.github.io/sauron/architecture/containers/sauron-cli/drain-and-cancel/).
-- **Stopping a graph.** The scheduler's stop hook stops the executions a shorter stop left running; in the server's graph the scheduler is built first, so the plugin processes are closed before that wait, which may outlast the deadline. The HTTP client's idle connections are closed, and the global pool, built first, stops last and waits for every task. Every graph's stop is bounded by 15 seconds ([ADR-0030](DECISIONS.md)).
+- **Stopping a graph.** The scheduler's stop hook stops the executions a shorter stop left running; in the server's graph the scheduler is built first, so the plugin processes are closed before that wait, which may outlast the deadline. The HTTP client's idle connections are closed, and the app pool (`appPondPool`), built first, stops last and waits for every task. Every graph's stop is bounded by 15 seconds ([ADR-0030](DECISIONS.md)).
 - **Exit statuses** 0, 1, 2 and 130, decided by one function ([ADR-0033](DECISIONS.md)): [Exit status](https://raitonbl.github.io/sauron/use/commands/#exit-status).
 
 ## Component map

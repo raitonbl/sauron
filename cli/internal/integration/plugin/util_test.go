@@ -208,7 +208,7 @@ func (r *registry) ImageShouldExist(ctx context.Context, req extension.Request) 
 	return resp, args.Error(1)
 }
 
-func graph(cfg config.Configuration, opts ...fx.Option) fx.Option {
+func graph(cfg config.Configuration, opts ...Option) fx.Option {
 	return fx.Options(
 		fx.NopLogger,
 		fx.Supply(cfg, config.NewSecretMask(cfg), zap.NewNop()),
@@ -217,9 +217,8 @@ func graph(cfg config.Configuration, opts ...fx.Option) fx.Option {
 			p := pond.NewPool(2)
 			lc.Append(fx.StopHook(p.StopAndWait))
 			return p
-		}, fx.ResultTags(`name:"plugins"`))),
-		NewFxOption(),
-		fx.Options(opts...),
+		}, fx.ResultTags(`name:"pluginPondPool"`))),
+		NewFxOption(opts...),
 	)
 }
 

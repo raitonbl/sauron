@@ -156,8 +156,8 @@ func assertNoSecret(t *testing.T, content string) {
 // newReportRunner is the plan runner on runner, with reportConfig's secrets.
 func newReportRunner(runner suiteRunner) service.Runner {
 	discovery, parser := realDiscovery()
-	global := newGlobal()
-	return &planRunner{parser: parser, discovery: discovery, runner: runner, plugins: noPlugins(), cfg: reportConfig(), mask: config.NewSecretMask(reportConfig()), traceFiles: acceptingFiles(), scenarios: global.NewSubpool(testRoot), suites: global.NewSubpool(0), submit: global.Go}
+	appPondPool := newAppPondPool()
+	return &planRunner{parser: parser, discovery: discovery, runner: runner, plugins: noPlugins(), cfg: reportConfig(), mask: config.NewSecretMask(reportConfig()), traceFiles: acceptingFiles(), scenarioPondPool: appPondPool.NewSubpool(testRoot), suitePondPool: appPondPool.NewSubpool(0), submit: appPondPool.Go}
 }
 
 // finishAfter runs before, then publishes, as the suite, that each of its scenarios

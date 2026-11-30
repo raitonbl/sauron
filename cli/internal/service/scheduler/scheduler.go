@@ -38,26 +38,21 @@ type scheduler struct {
 
 type schedulerParams struct {
 	fx.In
-	Lifecycle fx.Lifecycle
-	Runner    service.Runner
-	Encode    service.EventEncoder
-	// Global runs each execution's run; it never queues, so the scheduler has no bound of its own.
-	Global pond.Pool `name:"global"`
+	Runner service.Runner
+	Encode service.EventEncoder
+	// AppPondPool runs each execution's run; it never queues, so the scheduler has no bound of its own.
+	AppPondPool pond.Pool `name:"appPondPool"`
 }
 
-func newScheduler(in schedulerParams) service.ExecutionService {
+func newScheduler(in schedulerParams) *scheduler {
 	s := &scheduler{
 		executions: map[string]*execution{},
 		runner:     in.Runner,
 		encode:     in.Encode,
 		level2:     event.New[service.APIEvent](event.WithReplay(replaySize)),
 		now:        time.Now,
-		submit:     in.Global.Go,
+		submit:     in.AppPondPool.Go,
 	}
-	// A backstop for every path whose Stop did not see the runs end. It is appended after global's hook (the
-	// scheduler takes global), so it runs before the pool waits for the runs, while a cancelled run can still
-	// submit to its subpools.
-	in.Lifecycle.Append(fx.StopHook(s.Stop))
 	return s
 }
 

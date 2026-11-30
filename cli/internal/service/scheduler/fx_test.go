@@ -22,7 +22,7 @@ func TestNewFxOption(t *testing.T) {
 		fx.Provide(func() service.Runner { return refusing(nil) }),
 		fx.Supply(service.EventEncoder((&recorder{}).encode)),
 		fx.Provide(fx.Annotate(func() pond.Pool { return pond.NewPool(0, pond.WithoutPanicRecovery()) },
-			fx.ResultTags(`name:"global"`))),
+			fx.ResultTags(`name:"appPondPool"`))),
 		NewFxOption(),
 		fx.Populate(&got),
 	)
@@ -56,7 +56,7 @@ func TestServerGraphStopWaitsForCancelledExecutions(t *testing.T) {
 		returned.Store(true)
 		return ctx.Err()
 	})
-	newStoppedGlobal := func(lc fx.Lifecycle) pond.Pool {
+	newStoppedAppPondPool := func(lc fx.Lifecycle) pond.Pool {
 		p := pond.NewPool(0, pond.WithoutPanicRecovery())
 		lc.Append(fx.StopHook(p.StopAndWait))
 		return p
@@ -64,7 +64,7 @@ func TestServerGraphStopWaitsForCancelledExecutions(t *testing.T) {
 	var executions service.ExecutionService
 	app := fxtest.New(t,
 		fx.Supply(fx.Annotate(runner, fx.As(new(service.Runner))), service.EventEncoder((&recorder{}).encode)),
-		fx.Provide(fx.Annotate(newStoppedGlobal, fx.ResultTags(`name:"global"`))),
+		fx.Provide(fx.Annotate(newStoppedAppPondPool, fx.ResultTags(`name:"appPondPool"`))),
 		NewFxOption(),
 		fx.Populate(&executions),
 	)
@@ -87,20 +87,20 @@ func TestServerGraphStopWaitsForCancelledExecutions(t *testing.T) {
 }
 
 // TestNewFxOptionStopsTheExecutions stops the graph without calling Stop: the scheduler's hook cancels the run
-// before the global pool waits for it. Outside a bubble: it stops the pool.
+// before the app pool waits for it. Outside a bubble: it stops the pool.
 func TestNewFxOptionStopsTheExecutions(t *testing.T) {
 	// Arrange
-	var global pond.Pool
-	newStoppedGlobal := func(lc fx.Lifecycle) pond.Pool {
-		global = pond.NewPool(0, pond.WithoutPanicRecovery())
-		lc.Append(fx.StopHook(global.StopAndWait))
-		return global
+	var appPondPool pond.Pool
+	newStoppedAppPondPool := func(lc fx.Lifecycle) pond.Pool {
+		appPondPool = pond.NewPool(0, pond.WithoutPanicRecovery())
+		lc.Append(fx.StopHook(appPondPool.StopAndWait))
+		return appPondPool
 	}
 	var calls atomic.Int32
 	var executions service.ExecutionService
 	app := fxtest.New(t,
 		fx.Supply(fx.Annotate(blocking(&calls), fx.As(new(service.Runner))), service.EventEncoder((&recorder{}).encode)),
-		fx.Provide(fx.Annotate(newStoppedGlobal, fx.ResultTags(`name:"global"`))),
+		fx.Provide(fx.Annotate(newStoppedAppPondPool, fx.ResultTags(`name:"appPondPool"`))),
 		NewFxOption(),
 		fx.Populate(&executions),
 	)
@@ -125,5 +125,5 @@ func TestNewFxOptionStopsTheExecutions(t *testing.T) {
 	got, err := executions.Get(created.ID)
 	require.NoError(t, err)
 	assert.Equal(t, service.StateCancelled, got.State)
-	assert.True(t, global.Stopped())
+	assert.True(t, appPondPool.Stopped())
 }

@@ -57,10 +57,10 @@ func noPlugins() *servicemock.MockBasedPluginService {
 
 func newRunnerOf(parser service.FeatureParser, discovery service.DiscoveryService, runner suiteRunner, plugins service.PluginService, n int) service.Runner {
 	cfg := config.Configuration{Concurrency: n, Execution: config.Execution{ScenarioTimeout: 30 * time.Minute}}
-	global := newGlobal()
+	appPondPool := newAppPondPool()
 	return &planRunner{
 		parser: parser, discovery: discovery, runner: runner, plugins: plugins, cfg: cfg, mask: config.NewSecretMask(cfg), traceFiles: acceptingFiles(),
-		scenarios: global.NewSubpool(testRoot), suites: global.NewSubpool(0), submit: global.Go,
+		scenarioPondPool: appPondPool.NewSubpool(testRoot), suitePondPool: appPondPool.NewSubpool(0), submit: appPondPool.Go,
 	}
 }
 
@@ -415,11 +415,11 @@ func TestPlanRunnerOnAScenariosPoolOfOne(t *testing.T) {
 		}
 		cfg := config.Configuration{Concurrency: 1, Execution: config.Execution{ScenarioTimeout: 30 * time.Minute}}
 		discovery, parser := realDiscovery()
-		global := newGlobal()
+		appPondPool := newAppPondPool()
 		svc := &planRunner{
 			parser: parser, discovery: discovery, runner: newGodogSuiteRunner(zap.NewNop(), noopTracer, initializer),
 			plugins: noPlugins(), cfg: cfg, mask: config.NewSecretMask(cfg), traceFiles: acceptingFiles(),
-			scenarios: global.NewSubpool(1), suites: global.NewSubpool(0), submit: global.Go,
+			scenarioPondPool: appPondPool.NewSubpool(1), suitePondPool: appPondPool.NewSubpool(0), submit: appPondPool.Go,
 		}
 
 		plan, recorded := newRecordingPlan(filepath.Join(dir, "smoke"), filepath.Join(dir, "out"))
@@ -498,19 +498,19 @@ func TestPlanRunnerRunsGodogInParallel(t *testing.T) {
 // planRunnerIn is what the graph gives newPlanRunner.
 type planRunnerIn = struct {
 	fx.In
-	Parser      service.FeatureParser
-	Discovery   service.DiscoveryService
-	Plugins     service.PluginService
-	Logger      *zap.Logger
-	Tracer      trace.Tracer
-	Initializer service.ScenarioInitializer
-	Build       config.BuildInfo
-	Cfg         config.Configuration
-	Mask        *config.SecretMask
-	Router      *telemetry.TraceFileRouter
-	Scenarios   pond.Pool `name:"scenarios"`
-	Suites      pond.Pool `name:"suites"`
-	Global      pond.Pool `name:"global"`
+	Parser           service.FeatureParser
+	Discovery        service.DiscoveryService
+	Plugins          service.PluginService
+	Logger           *zap.Logger
+	Tracer           trace.Tracer
+	Initializer      service.ScenarioInitializer
+	Build            config.BuildInfo
+	Cfg              config.Configuration
+	Mask             *config.SecretMask
+	Router           *telemetry.TraceFileRouter
+	ScenarioPondPool pond.Pool `name:"scenarioPondPool"`
+	SuitePondPool    pond.Pool `name:"suitePondPool"`
+	AppPondPool      pond.Pool `name:"appPondPool"`
 }
 
 // TestPlanRunnerRunTraces builds the service as the graph does: a scenario's trace is
@@ -526,12 +526,12 @@ func TestPlanRunnerRunTraces(t *testing.T) {
 	cfg := config.Configuration{Concurrency: 1, Execution: config.Execution{ScenarioTimeout: 30 * time.Minute}}
 	bus, events := recordingBus()
 	discovery, parser := realDiscovery()
-	global := newGlobal()
+	appPondPool := newAppPondPool()
 
 	// Act
 	err := newPlanRunner(planRunnerIn{
 		Parser: parser, Discovery: discovery, Plugins: noPlugins(), Logger: zap.NewNop(), Tracer: tracer, Initializer: initializer,
-		Cfg: cfg, Mask: config.NewSecretMask(cfg), Scenarios: global.NewSubpool(1), Suites: global.NewSubpool(0), Global: global,
+		Cfg: cfg, Mask: config.NewSecretMask(cfg), ScenarioPondPool: appPondPool.NewSubpool(1), SuitePondPool: appPondPool.NewSubpool(0), AppPondPool: appPondPool,
 	}).Run(t.Context(), service.RunPlan{Path: filepath.Join(collections, "smoke"), Events: bus})
 
 	// Assert

@@ -30,16 +30,17 @@ func TestNewFxOption(t *testing.T) {
 
 // TestWithConfigure checks that only a graph built with WithConfigure sends the
 // plugins their settings, once each, and that every launched plugin stops with the
-// application either way. The configureOnStart graph has nothing else that needs the
+// application either way. The configuring graph has nothing else that needs the
 // grpcRegistry, as run's, so WithConfigure alone must build it.
 func TestWithConfigure(t *testing.T) {
 	tests := []struct {
 		name          string
-		opts          []fx.Option
+		opts          []Option
+		extra         []fx.Option
 		wantConfigure bool
 	}{
-		{name: "a graph that only reads the sentences", opts: []fx.Option{fx.Invoke(func(*grpcRegistry) {})}},
-		{name: "a graph that configures", opts: []fx.Option{WithConfigure()}, wantConfigure: true},
+		{name: "a graph that only reads the sentences", extra: []fx.Option{fx.Invoke(func(*grpcRegistry) {})}},
+		{name: "a graph that configures", opts: []Option{WithConfigure()}, wantConfigure: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -59,6 +60,7 @@ func TestWithConfigure(t *testing.T) {
 			}
 			app := fxtest.New(t,
 				graph(config.Configuration{Home: home, Plugins: plugins}, tt.opts...),
+				fx.Options(tt.extra...),
 				fx.Decorate(func(launcher) launcher {
 					return func(alias, _ string) (pluginExtension, error) {
 						mu.Lock()
@@ -91,14 +93,14 @@ func TestWithConfigure(t *testing.T) {
 func TestWithoutSettings(t *testing.T) {
 	tests := []struct {
 		name    string
-		opts    []fx.Option
+		opts    []Option
 		wantMsg string
 	}{
 		{
 			name:    "a graph that checks the settings",
 			wantMsg: "SAURON_PLUGIN_GONE_TOKEN: names no setting of a configured plugin\nplugin \"registry\": settings: tokn: unknown attribute",
 		},
-		{name: "a graph without the settings stage", opts: []fx.Option{WithoutSettings()}},
+		{name: "a graph without the settings stage", opts: []Option{WithoutSettings()}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -112,7 +114,8 @@ func TestWithoutSettings(t *testing.T) {
 				PluginEnvironment: map[string]string{"SAURON_PLUGIN_GONE_TOKEN": "s3cret-stale"},
 			}
 			app := fx.New(
-				graph(cfg, append(tt.opts, fx.Invoke(func(*grpcRegistry) {}))...),
+				graph(cfg, tt.opts...),
+				fx.Invoke(func(*grpcRegistry) {}),
 				fx.Decorate(func(launcher) launcher {
 					return func(string, string) (pluginExtension, error) { return ext, nil }
 				}),

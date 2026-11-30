@@ -33,16 +33,20 @@ type grpcRegistry struct {
 	launched      []launchedPlugin
 }
 
-func newGrpcRegistry(in struct {
+type grpcRegistryParams struct {
 	fx.In
-	Lifecycle    fx.Lifecycle
-	Pool         pond.Pool `name:"plugins"`
-	Config       config.Configuration
-	Mask         *config.SecretMask
-	Launch       launcher
-	Configure    configureOnStart    `optional:"true"`
-	SkipSettings skipSettingsOnStart `optional:"true"`
-}) (*grpcRegistry, error) {
+	PluginPondPool pond.Pool `name:"pluginPondPool"`
+	Config         config.Configuration
+	Mask           *config.SecretMask
+	Launch         launcher
+}
+
+type registrySettings struct {
+	configure    bool
+	skipSettings bool
+}
+
+func newGrpcRegistry(in grpcRegistryParams, settings registrySettings) (*grpcRegistry, error) {
 	cfg := in.Config
 	plugins := make(map[string]declaredPlugin, len(cfg.Plugins))
 	for alias, p := range cfg.Plugins {
@@ -52,13 +56,11 @@ func newGrpcRegistry(in struct {
 		}
 		plugins[alias] = declaredPlugin{settings: p.Settings, file: p.File, path: path}
 	}
-	r := &grpcRegistry{
-		plugins: plugins, launcher: in.Launch, pool: in.Pool, mask: in.Mask,
+	return &grpcRegistry{
+		plugins: plugins, launcher: in.Launch, pool: in.PluginPondPool, mask: in.Mask,
 		envPrefix: cfg.EnvPrefix, environment: cfg.PluginEnvironment,
-		checkSettings: !bool(in.SkipSettings), configure: bool(in.Configure),
-	}
-	in.Lifecycle.Append(fx.Hook{OnStart: r.start, OnStop: r.stop})
-	return r, nil
+		checkSettings: !settings.skipSettings, configure: settings.configure,
+	}, nil
 }
 
 // Three stages: launch, settings, configure; a graph that skips the settings never

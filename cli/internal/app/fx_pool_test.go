@@ -20,18 +20,18 @@ import (
 
 type pools struct {
 	fx.In
-	Global    pond.Pool `name:"global"`
-	Scenarios pond.Pool `name:"scenarios"`
-	Plugins   pond.Pool `name:"plugins"`
-	Suites    pond.Pool `name:"suites"`
+	AppPondPool      pond.Pool `name:"appPondPool"`
+	ScenarioPondPool pond.Pool `name:"scenarioPondPool"`
+	PluginPondPool   pond.Pool `name:"pluginPondPool"`
+	SuitePondPool    pond.Pool `name:"suitePondPool"`
 }
 
-func newPoolGraph(t *testing.T, cfg config.Configuration, got *pools, opts ...fx.Option) *fxtest.App {
+func newPoolGraph(t *testing.T, cfg config.Configuration, got *pools, graph fx.Option, opts ...Option) *fxtest.App {
 	t.Helper()
-	return fxtest.New(t, newFxOption(build, cfg, config.NewSecretMask(cfg), opts...), fx.Populate(got))
+	return fxtest.New(t, newFxOption(build, cfg, config.NewSecretMask(cfg), graph, opts...), fx.Populate(got))
 }
 
-func TestGlobalPool(t *testing.T) {
+func TestAppPondPool(t *testing.T) {
 	submitterRelease := make(chan struct{})
 	tests := []struct {
 		name string
@@ -75,7 +75,7 @@ func TestGlobalPool(t *testing.T) {
 			opts: []fx.Option{fx.Invoke(fx.Annotate(func(lc fx.Lifecycle, p pond.Pool) error {
 				lc.Append(fx.StopHook(func() { close(submitterRelease) }))
 				return p.Go(func() { <-submitterRelease })
-			}, fx.ParamTags(``, `name:"global"`)))},
+			}, fx.ParamTags(``, `name:"appPondPool"`)))},
 			act: func(_ *testing.T, app *fxtest.App, _ pond.Pool) { app.RequireStop() },
 		},
 	}
@@ -83,23 +83,23 @@ func TestGlobalPool(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			var got pools
-			app := newPoolGraph(t, config.Configuration{Concurrency: 1}, &got, tt.opts...)
+			app := newPoolGraph(t, config.Configuration{Concurrency: 1}, &got, fx.Options(tt.opts...))
 			app.RequireStart()
 
 			// Act and assert
-			tt.act(t, app, got.Global)
+			tt.act(t, app, got.AppPondPool)
 		})
 	}
 }
 
-// TestGlobalPoolLeavesAPanicToCrash runs itself again, since the crash cannot be observed in its own process.
-func TestGlobalPoolLeavesAPanicToCrash(t *testing.T) {
-	const env = "GLOBAL_POOL_PANIC"
+// TestAppPondPoolLeavesAPanicToCrash runs itself again, since the crash cannot be observed in its own process.
+func TestAppPondPoolLeavesAPanicToCrash(t *testing.T) {
+	const env = "APP_POND_POOL_PANIC"
 	if os.Getenv(env) == "1" {
 		var got pools
-		app := newPoolGraph(t, config.Configuration{Concurrency: 1}, &got)
+		app := newPoolGraph(t, config.Configuration{Concurrency: 1}, &got, fx.Options())
 		app.RequireStart()
-		require.NoError(t, got.Global.Go(func() { panic("boom") }))
+		require.NoError(t, got.AppPondPool.Go(func() { panic("boom") }))
 		time.Sleep(time.Second)
 		return
 	}
@@ -107,7 +107,7 @@ func TestGlobalPoolLeavesAPanicToCrash(t *testing.T) {
 	r, w, err := os.Pipe()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = r.Close() })
-	child, err := os.StartProcess(os.Args[0], []string{os.Args[0], "-test.run=^TestGlobalPoolLeavesAPanicToCrash$"}, &os.ProcAttr{
+	child, err := os.StartProcess(os.Args[0], []string{os.Args[0], "-test.run=^TestAppPondPoolLeavesAPanicToCrash$"}, &os.ProcAttr{
 		Env: append(os.Environ(), env+"=1"), Files: []*os.File{nil, w, w},
 	})
 	require.NoError(t, w.Close())
@@ -128,7 +128,7 @@ func TestGlobalPoolLeavesAPanicToCrash(t *testing.T) {
 func TestPoolTree(t *testing.T) {
 	tests := []struct {
 		name string
-		tree func(t *testing.T) fx.Option
+		tree func(t *testing.T) []Option
 		act  func(t *testing.T, app *fxtest.App, got pools)
 	}{
 		{
@@ -136,11 +136,11 @@ func TestPoolTree(t *testing.T) {
 			tree: graphTree,
 			act: func(t *testing.T, app *fxtest.App, got pools) {
 				defer app.RequireStop()
-				assert.Equal(t, pond.Unbounded, got.Global.MaxConcurrency())
-				assert.Equal(t, pond.Unbounded, got.Suites.MaxConcurrency())
-				assert.Equal(t, config.MaxConcurrency(), got.Scenarios.MaxConcurrency())
-				assert.Equal(t, config.MaxConcurrency(), got.Plugins.MaxConcurrency())
-				all := []pond.Pool{got.Global, got.Scenarios, got.Plugins, got.Suites}
+				assert.Equal(t, pond.Unbounded, got.AppPondPool.MaxConcurrency())
+				assert.Equal(t, pond.Unbounded, got.SuitePondPool.MaxConcurrency())
+				assert.Equal(t, config.MaxConcurrency(), got.ScenarioPondPool.MaxConcurrency())
+				assert.Equal(t, config.MaxConcurrency(), got.PluginPondPool.MaxConcurrency())
+				all := []pond.Pool{got.AppPondPool, got.ScenarioPondPool, got.PluginPondPool, got.SuitePondPool}
 				for i := range all {
 					for j := i + 1; j < len(all); j++ {
 						assert.NotSame(t, all[i], all[j])
@@ -149,16 +149,16 @@ func TestPoolTree(t *testing.T) {
 			},
 		},
 		{
-			name: "a waiter on global never blocks on saturated scenarios",
+			name: "a waiter on the app pool never blocks on saturated scenarios",
 			tree: treeOfOneScenario,
 			act: func(t *testing.T, app *fxtest.App, got pools) {
 				defer app.RequireStop()
-				release := saturate(t, got.Scenarios)
+				release := saturate(t, got.ScenarioPondPool)
 				started, done := make(chan struct{}), make(chan struct{})
 				var ran atomic.Bool
-				require.NoError(t, got.Global.Go(func() {
+				require.NoError(t, got.AppPondPool.Go(func() {
 					close(started)
-					slots := got.Scenarios.NewSubpool(1)
+					slots := got.ScenarioPondPool.NewSubpool(1)
 					_ = slots.Submit(func() { ran.Store(true) }).Wait()
 					close(done)
 				}))
@@ -174,9 +174,9 @@ func TestPoolTree(t *testing.T) {
 			tree: treeOfOneScenario,
 			act: func(t *testing.T, app *fxtest.App, got pools) {
 				defer app.RequireStop()
-				release := saturate(t, got.Scenarios)
+				release := saturate(t, got.ScenarioPondPool)
 				defer close(release)
-				requireWithin(t, waited(t, got.Plugins.NewGroup().Submit(func() {}).Wait))
+				requireWithin(t, waited(t, got.PluginPondPool.NewGroup().Submit(func() {}).Wait))
 			},
 		},
 		{
@@ -184,12 +184,12 @@ func TestPoolTree(t *testing.T) {
 			tree: treeOfOneScenario,
 			act: func(t *testing.T, app *fxtest.App, got pools) {
 				defer app.RequireStop()
-				release := saturate(t, got.Scenarios)
+				release := saturate(t, got.ScenarioPondPool)
 				defer close(release)
 				n := runtime.GOMAXPROCS(0) + 2
 				var together sync.WaitGroup
 				together.Add(n)
-				group := got.Suites.NewGroup()
+				group := got.SuitePondPool.NewGroup()
 				for range n {
 					group.SubmitErr(func() error { together.Done(); together.Wait(); return nil })
 				}
@@ -201,15 +201,15 @@ func TestPoolTree(t *testing.T) {
 			tree: graphTree,
 			act: func(t *testing.T, app *fxtest.App, got pools) {
 				release := make(chan struct{})
-				require.NoError(t, got.Scenarios.Go(func() { <-release }))
+				require.NoError(t, got.ScenarioPondPool.Go(func() { <-release }))
 				stopped := stopInBackground(app)
 				assert.Never(t, isClosed(stopped), 50*time.Millisecond, 5*time.Millisecond)
 				close(release)
 				requireWithin(t, stopped)
-				for _, p := range []pond.Pool{got.Global, got.Scenarios, got.Plugins, got.Suites} {
+				for _, p := range []pond.Pool{got.AppPondPool, got.ScenarioPondPool, got.PluginPondPool, got.SuitePondPool} {
 					assert.True(t, p.Stopped())
 				}
-				assert.ErrorIs(t, got.Scenarios.Go(func() {}), pond.ErrPoolStopped)
+				assert.ErrorIs(t, got.ScenarioPondPool.Go(func() {}), pond.ErrPoolStopped)
 			},
 		},
 	}
@@ -217,7 +217,7 @@ func TestPoolTree(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			var got pools
-			app := newPoolGraph(t, config.Configuration{Concurrency: 1}, &got, tt.tree(t))
+			app := newPoolGraph(t, config.Configuration{Concurrency: 1}, &got, fx.Options(), tt.tree(t)...)
 			app.RequireStart()
 
 			// Act and assert
@@ -226,13 +226,13 @@ func TestPoolTree(t *testing.T) {
 	}
 }
 
-func graphTree(*testing.T) fx.Option { return fx.Options() }
+func graphTree(*testing.T) []Option { return nil }
 
 // treeOfOneScenario is the graph's tree with one scenario and one plugin at a time, stopped by the test.
-func treeOfOneScenario(t *testing.T) fx.Option {
-	global := pond.NewPool(0, pond.WithoutPanicRecovery())
-	t.Cleanup(global.StopAndWait)
-	return WithGlobalPool(global, global.NewSubpool(1), global.NewSubpool(1), global.NewSubpool(0))
+func treeOfOneScenario(t *testing.T) []Option {
+	appPondPool := pond.NewPool(0, pond.WithoutPanicRecovery())
+	t.Cleanup(appPondPool.StopAndWait)
+	return []Option{WithPondPools(appPondPool, appPondPool.NewSubpool(1), appPondPool.NewSubpool(1), appPondPool.NewSubpool(0))}
 }
 
 // saturate holds every worker of p until the channel it returns is closed.

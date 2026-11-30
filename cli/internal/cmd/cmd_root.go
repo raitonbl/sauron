@@ -67,7 +67,7 @@ func serve(ctx context.Context, out io.Writer, build config.BuildInfo, cfg confi
 		return d.whileRunning(Serving, func(stop <-chan struct{}) error {
 			return serveWith(ctx, out, in.Server.URL(), stop, in.Executions)
 		})
-	}, serverGraph(d.groups()), fx.Options(opts...)))
+	}, fx.Options(serverGraph(d.groups()), fx.Options(opts...))))
 }
 
 // serveWith prints url, waits for stop or the end of ctx, then stops the executions once. It returns

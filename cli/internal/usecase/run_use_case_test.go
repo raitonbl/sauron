@@ -112,7 +112,7 @@ func TestRunUseCaseExecute(t *testing.T) {
 				}()
 
 				// Act
-				got, err := newRunUseCase(runUseCaseParams{Executions: executions, Cfg: cfg, Global: newGlobal()}).Execute(ctx, req)
+				got, err := newRunUseCase(runUseCaseParams{Executions: executions, Cfg: cfg, AppPondPool: newAppPondPool()}).Execute(ctx, req)
 				<-acted
 
 				// Assert

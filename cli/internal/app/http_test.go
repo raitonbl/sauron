@@ -19,6 +19,7 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -53,7 +54,7 @@ func TestNewHTTPClient(t *testing.T) {
 			core, logs := observer.New(zapcore.DebugLevel)
 
 			// Act
-			c, err := newHTTPClient(fxtest.NewLifecycle(t), tt.cfg, zap.New(core), tp)
+			c, _, err := newHTTPClient(tt.cfg, zap.New(core), tp)
 
 			// Assert
 			if tt.wantErr != nil {
@@ -229,17 +230,16 @@ func TestNewHTTPClientClosesIdleConnectionsOnStop(t *testing.T) {
 	}
 	server.Start()
 	t.Cleanup(server.Close)
-	lc := fxtest.NewLifecycle(t)
-	c, err := newHTTPClient(lc, config.Configuration{}, zap.NewNop(), sdktrace.NewTracerProvider())
-	require.NoError(t, err)
+	var c *http.Client
+	app := fxtest.New(t, newFxOption(build, config.Configuration{}, new(config.SecretMask), fx.Options()), fx.Populate(&c))
+	app.RequireStart()
 	resp, err := c.Get(server.URL)
 	require.NoError(t, err)
 	_, _ = io.Copy(io.Discard, resp.Body)
 	require.NoError(t, resp.Body.Close())
 
 	// Act
-	lc.RequireStart()
-	lc.RequireStop()
+	app.RequireStop()
 
 	// Assert
 	select {

@@ -71,7 +71,7 @@ type runDeps struct {
 func run(ctx context.Context, out, errOut io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.RunRequest, refresh time.Duration, d *drain, opts ...fx.Option) error {
 	return ran(app.Execute(ctx, build, cfg, func(ctx context.Context, deps runDeps) error {
 		return runWith(ctx, out, errOut, deps, req, refresh, d)
-	}, runGraph(d.groups()), fx.Options(opts...)))
+	}, fx.Options(runGraph(d.groups()), fx.Options(opts...)), app.WithTracing()))
 }
 
 // runWith refuses an invalid collection before anything starts; the lines go to errOut and the

@@ -4,7 +4,6 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 	"github.com/raitonbl/sauron/cli/internal/integration"
 	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
 	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
@@ -16,16 +15,17 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/web"
 )
 
-// catalogGraph is in every graph: the catalog, the plugins launched with their settings checked, every use case and the encoder.
-func catalogGraph() fx.Option {
-	return fx.Options(integration.NewFxOption(), plugin.NewFxOption(), usecase.NewFxOption())
+// catalogGraph is in every graph: the catalog, the plugins launched (with their settings checked unless pluginOpts
+// say otherwise), every use case and the encoder.
+func catalogGraph(pluginOpts ...plugin.Option) fx.Option {
+	return fx.Options(integration.NewFxOption(), plugin.NewFxOption(pluginOpts...), usecase.NewFxOption())
 }
 
-// scenarioGraph runs scenarios: run's graph and each execution's. It traces, and it configures the plugins before any scenario.
-// Its steps' process groups go in groups, the process's one value.
+// scenarioGraph runs scenarios: run's graph and each execution's, both executed with app.WithTracing. It configures
+// the plugins before any scenario. Its steps' process groups go in groups, the process's one value.
 func scenarioGraph(groups *process.Groups) fx.Option {
 	return fx.Options(
-		catalogGraph(), fx.Supply(groups), telemetry.WithTracing(), plugin.WithConfigure(), discovery.NewFxOption(), runner.NewFxOption(),
+		catalogGraph(plugin.WithConfigure()), fx.Supply(groups), discovery.NewFxOption(), runner.NewFxOption(),
 	)
 }
 
@@ -39,7 +39,7 @@ func validateGraph() fx.Option {
 }
 
 func vocabularyGraph() fx.Option {
-	return fx.Options(catalogGraph(), plugin.WithoutSettings())
+	return catalogGraph(plugin.WithoutSettings())
 }
 
 // serverGraph hands groups to the execution runner, which runs each execution's steps in it.

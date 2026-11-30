@@ -25,32 +25,32 @@ type planRunner struct {
 	cfg        config.Configuration
 	mask       *config.SecretMask
 	traceFiles traceFileRouter
-	// scenarios is the pool every execution's scenarios draw their slots from; suites runs their suites.
-	scenarios pond.Pool
-	suites    pond.Pool
-	// submit runs a run's long-lived tasks on the global pool.
+	// scenarioPondPool is the pool every execution's scenarios draw their slots from; suitePondPool runs their suites.
+	scenarioPondPool pond.Pool
+	suitePondPool    pond.Pool
+	// submit runs a run's long-lived tasks on the app pool.
 	submit func(task func()) error
 }
 
 func newPlanRunner(in struct {
 	fx.In
-	Parser      service.FeatureParser
-	Discovery   service.DiscoveryService
-	Plugins     service.PluginService
-	Logger      *zap.Logger
-	Tracer      trace.Tracer
-	Initializer service.ScenarioInitializer
-	Build       config.BuildInfo
-	Cfg         config.Configuration
-	Mask        *config.SecretMask
-	Router      *telemetry.TraceFileRouter
-	Scenarios   pond.Pool `name:"scenarios"`
-	Suites      pond.Pool `name:"suites"`
-	Global      pond.Pool `name:"global"`
+	Parser           service.FeatureParser
+	Discovery        service.DiscoveryService
+	Plugins          service.PluginService
+	Logger           *zap.Logger
+	Tracer           trace.Tracer
+	Initializer      service.ScenarioInitializer
+	Build            config.BuildInfo
+	Cfg              config.Configuration
+	Mask             *config.SecretMask
+	Router           *telemetry.TraceFileRouter
+	ScenarioPondPool pond.Pool `name:"scenarioPondPool"`
+	SuitePondPool    pond.Pool `name:"suitePondPool"`
+	AppPondPool      pond.Pool `name:"appPondPool"`
 }) service.Runner {
 	return &planRunner{
 		parser: in.Parser, discovery: in.Discovery, runner: newGodogSuiteRunner(in.Logger, in.Tracer, in.Initializer),
-		plugins: in.Plugins, build: in.Build, cfg: in.Cfg, mask: in.Mask, traceFiles: in.Router, scenarios: in.Scenarios, suites: in.Suites, submit: in.Global.Go,
+		plugins: in.Plugins, build: in.Build, cfg: in.Cfg, mask: in.Mask, traceFiles: in.Router, scenarioPondPool: in.ScenarioPondPool, suitePondPool: in.SuitePondPool, submit: in.AppPondPool.Go,
 	}
 }
 
@@ -60,7 +60,7 @@ func (s *planRunner) Run(ctx context.Context, plan service.RunPlan) (err error) 
 		return err
 	}
 	// The plugins are read on each run: they are listed only once they have started.
-	r, err := newRun(suites, plan, s.plugins.List(), s.runner, s.build, s.cfg, s.mask, s.traceFiles, s.scenarios, s.suites, s.submit)
+	r, err := newRun(suites, plan, s.plugins.List(), s.runner, s.build, s.cfg, s.mask, s.traceFiles, s.scenarioPondPool, s.suitePondPool, s.submit)
 	if err != nil {
 		return err
 	}

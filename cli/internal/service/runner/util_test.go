@@ -171,9 +171,9 @@ func recordEvents() (publish func(service.Event), events func() []service.Event)
 	}
 }
 
-// newGlobal is the global pool as the graph builds it: unbounded, with no panic recovery. It is
+// newAppPondPool is the app pool as the graph builds it: unbounded, with no panic recovery. It is
 // built inside a bubble for a bubble test and never stopped.
-func newGlobal() pond.Pool {
+func newAppPondPool() pond.Pool {
 	return pond.NewPool(0, pond.WithoutPanicRecovery())
 }
 
@@ -220,7 +220,7 @@ func recordOn(bus *event.Bus[service.Event]) func() []service.Event {
 
 // attachTo attaches to bus a subscriber that gives each event to consume.
 func attachTo(bus *event.Bus[service.Event], consume func(service.Event)) {
-	_, err := bus.Attach(newGlobal().Go, func(events <-chan event.Envelope[service.Event]) {
+	_, err := bus.Attach(newAppPondPool().Go, func(events <-chan event.Envelope[service.Event]) {
 		for env := range events {
 			consume(env.Event)
 		}

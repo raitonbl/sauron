@@ -16,7 +16,7 @@ type CancelExecutionResult = Execution
 // newCancelExecutionUseCase looks the execution up before it reads the body, so an unknown id is answered
 // before a state that cannot be set.
 func newCancelExecutionUseCase(executions service.ExecutionService) UseCase[CancelExecutionRequest, *CancelExecutionResult] {
-	return useCaseFunc[CancelExecutionRequest, *CancelExecutionResult](
+	return newUseCase(
 		func(_ context.Context, req CancelExecutionRequest) (*CancelExecutionResult, error) {
 			if _, err := executions.Get(req.ID); err != nil {
 				return nil, schedulerError(req.ID, err)

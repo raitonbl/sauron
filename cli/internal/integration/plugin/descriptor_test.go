@@ -27,7 +27,7 @@ func vaultExtension(metadata extension.Metadata) *MockBasedExtension {
 
 // describedApp is a graph of plugins of vaultSchema under home, by alias, with the given
 // settings and environment; plugins is populated from it.
-func describedApp(t *testing.T, home string, settings map[string]map[string]any, environment map[string]string, plugins *service.PluginService, opts ...fx.Option) *fx.App {
+func describedApp(t *testing.T, home string, settings map[string]map[string]any, environment map[string]string, plugins *service.PluginService, opts ...Option) *fx.App {
 	t.Helper()
 	declared := map[string]config.Plugin{}
 	exts := map[string]*MockBasedExtension{}
@@ -61,7 +61,7 @@ func TestRegistryList(t *testing.T) {
 		name        string
 		settings    map[string]map[string]any
 		environment map[string]string
-		opts        []fx.Option
+		opts        []Option
 		want        []service.Plugin
 	}{
 		{
@@ -119,7 +119,7 @@ func TestRegistryList(t *testing.T) {
 			name:        "settings not checked",
 			settings:    map[string]map[string]any{"vault": vaultSettings},
 			environment: vaultSecrets,
-			opts:        []fx.Option{WithoutSettings()},
+			opts:        []Option{WithoutSettings()},
 			want:        []service.Plugin{{Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1", File: "vault"}},
 		},
 	}

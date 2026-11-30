@@ -33,14 +33,14 @@ type runUseCase struct {
 
 type runUseCaseParams struct {
 	fx.In
-	Executions service.ExecutionService
-	Cfg        config.Configuration
-	Global     pond.Pool `name:"global"`
+	Executions  service.ExecutionService
+	Cfg         config.Configuration
+	AppPondPool pond.Pool `name:"appPondPool"`
 }
 
-// newRunUseCase runs each execution's drain and cancel watcher as a task of global.
+// newRunUseCase runs each execution's drain and cancel watcher as a task of appPondPool.
 func newRunUseCase(in runUseCaseParams) UseCase[RunRequest, RunResult] {
-	return &runUseCase{executions: in.Executions, cfg: in.Cfg, submit: in.Global.Go}
+	return &runUseCase{executions: in.Executions, cfg: in.Cfg, submit: in.AppPondPool.Go}
 }
 
 // Execute returns how the execution ended together with the run's error. It returns only once the execution has ended, even

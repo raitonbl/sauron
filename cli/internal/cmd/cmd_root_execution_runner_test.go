@@ -38,24 +38,24 @@ func failingConfiguration(level string) config.Configuration {
 
 // serverPools is the pool tree of the server, which every execution's graph shares.
 type serverPools struct {
-	global, scenarios, plugins, suites pond.Pool
+	appPondPool, scenarioPondPool, pluginPondPool, suitePondPool pond.Pool
 }
 
 func newServerPools(t *testing.T) serverPools {
 	t.Helper()
-	global := pond.NewPool(0, pond.WithoutPanicRecovery())
-	t.Cleanup(global.StopAndWait)
-	return serverPools{global: global, scenarios: global.NewSubpool(2), plugins: global.NewSubpool(2), suites: global.NewSubpool(0)}
+	appPondPool := pond.NewPool(0, pond.WithoutPanicRecovery())
+	t.Cleanup(appPondPool.StopAndWait)
+	return serverPools{appPondPool: appPondPool, scenarioPondPool: appPondPool.NewSubpool(2), pluginPondPool: appPondPool.NewSubpool(2), suitePondPool: appPondPool.NewSubpool(0)}
 }
 
 func (p serverPools) all() []pond.Pool {
-	return []pond.Pool{p.global, p.scenarios, p.plugins, p.suites}
+	return []pond.Pool{p.appPondPool, p.scenarioPondPool, p.pluginPondPool, p.suitePondPool}
 }
 
 func runnerOf(pools serverPools, stderr zapcore.WriteSyncer, cfg config.Configuration) *executionRunner {
 	return &executionRunner{
 		build: build, cfg: cfg, stderr: stderr, groups: new(process.Groups),
-		global: pools.global, scenarios: pools.scenarios, plugins: pools.plugins, suites: pools.suites,
+		appPondPool: pools.appPondPool, scenarioPondPool: pools.scenarioPondPool, pluginPondPool: pools.pluginPondPool, suitePondPool: pools.suitePondPool,
 	}
 }
 
@@ -355,4 +355,20 @@ func TestServerNoSecretReachesTheAPI(t *testing.T) {
 			assert.Contains(t, all, tt.wantMasked)
 		})
 	}
+}
+
+// TestExecutionRunnerTraces pins that each execution is executed with tracing: its spans reach the run's traces.jsonl.
+func TestExecutionRunnerTraces(t *testing.T) {
+	// Arrange
+	cfg := config.Configuration{Repository: config.Repository{Kind: config.KindGitHub, Token: "s3cr3t"}, Log: config.Log{Level: "error"}}
+	dir := writeFiles(t, map[string]string{"smoke/a.feature": "Feature: x\n  Scenario: y\n    Given no sentence matches this step\n"})
+	reportDir := filepath.Join(dir, "report")
+	runner := runnerOf(newServerPools(t), zapcore.Lock(zapcore.AddSync(&bytes.Buffer{})), cfg)
+
+	// Act
+	err := runner.Run(t.Context(), service.RunPlan{Path: filepath.Join(dir, "smoke"), ReportDirectory: reportDir, MaximumConcurrency: 1, Events: event.New[service.Event]()})
+
+	// Assert
+	require.NoError(t, err)
+	assert.FileExists(t, filepath.Join(reportDir, "traces.jsonl"))
 }

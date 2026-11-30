@@ -24,7 +24,7 @@ linters:
         - pattern: ^context\.TODO$
           msg: take the context from the command (cmd.Context()) or the caller
         - pattern: ^os\.Exit$
-          msg: only cmd/main.go exits
+          msg: only cmd/exit.go exits
         - pattern: ^gin\.Context\.(JSON|IndentedJSON|PureJSON|SecureJSON|AsciiJSON|JSONP|AbortWithStatusJSON|AbortWithStatusPureJSON|Negotiate|NegotiateFormat|SSEvent|Bind|BindJSON|BindXML|BindQuery|BindYAML|BindTOML|BindPlain|BindUri|BindHeader|MustBindWith|ShouldBind|ShouldBindJSON|ShouldBindXML|ShouldBindQuery|ShouldBindYAML|ShouldBindTOML|ShouldBindPlain|ShouldBindUri|ShouldBindHeader|ShouldBindBodyWith|ShouldBindBodyWithJSON|ShouldBindBodyWithXML|ShouldBindBodyWithYAML|ShouldBindBodyWithTOML|ShouldBindBodyWithPlain)$
           msg: rest renders and binds JSON with encoding/json/v2 and its own validator (encode, jsonBinding, queryBinding); gin's are encoding/json v1 and its global validator
         - pattern: ^binding\.(JSON|XML|Form|Query|FormPost|FormMultipart|ProtoBuf|MsgPack|YAML|Uri|Header|Plain|TOML|BSON|Default|Validator)$
@@ -42,7 +42,14 @@ linters:
           msg: take the graph's trace.Tracer or TracerProvider; no global tracer
         - pattern: ^pond\.NewPool$
           pkg: ^github\.com/alitto/pond/v2$
-          msg: the process has one pool (newGlobalPool); add a subpool
+          msg: the process has one pool (newAppPondPool); add a subpool
+        # everything of fx but In and Out
+        - pattern: ^fx\.([^IO].*|I[^n].*|In.+|O[^u].*|Ou[^t].*|Out.+)$
+          pkg: ^go\.uber\.org/fx$
+          msg: fx outside fx.go and internal/cmd; declare only fx.In
+        - pattern: ^fxevent\.
+          pkg: ^go\.uber\.org/fx/fxevent$
+          msg: fx outside fx.go and internal/cmd; declare only fx.In
       analyze-types: true
     wrapcheck:
       ignore-package-globs:
@@ -479,12 +486,22 @@ linters:
         linters:
           - forbidigo
         text: pond\.NewPool
+      # fx.go and the composition root wire the graph; elsewhere only fx.In is declared.
+      - path: (^|/)fx\.go$|internal/cmd/|_test\.go$
+        linters:
+          - forbidigo
+        text: fx outside fx.go
       - path: _test\.go
         linters:
           - wrapcheck
       - path: cmd/main\.go
         linters:
           - forbidigo
+      # exit kills the steps' process groups before the process ends; it is the one os.Exit.
+      - path: ^cmd/exit\.go$
+        linters:
+          - forbidigo
+        text: only cmd/exit.go exits
       # Mocks hand back whatever error the test set, unwrapped.
       - path: /mock/
         linters:

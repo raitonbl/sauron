@@ -21,26 +21,29 @@ import (
 
 var errNotStarted = errors.New("telemetry: tracing has not started")
 
-// tracer: with traces off the provider is a no-op and there is no relay.
+// tracer: with traces off the provider is a no-op and there is no relay. A recording tracer
+// also holds what its start and stop need.
 type tracer struct {
 	provider trace.TracerProvider
 	off      bool
 	relay    Relay
+	sdk      *sdktrace.TracerProvider
+	mask     *config.SecretMask
+	stderr   zapcore.WriteSyncer
+	router   *TraceFileRouter
 }
 
-// newTracer is the tracer of a command that records no span: WithTracing replaces it.
+// newTracer is the tracer of a command that records no span.
 func newTracer() *tracer {
 	return &tracer{provider: noop.NewTracerProvider(), off: true}
 }
 
 type recordingTracerParams struct {
 	fx.In
-	Tracer    *tracer
-	Lifecycle fx.Lifecycle
-	Build     config.BuildInfo
-	Mask      *config.SecretMask
-	Stderr    zapcore.WriteSyncer `name:"stderr"`
-	Router    *TraceFileRouter
+	Build  config.BuildInfo
+	Mask   *config.SecretMask
+	Stderr zapcore.WriteSyncer `name:"stderr"`
+	Router *TraceFileRouter
 }
 
 // newRecordingTracer sends a span, as it ends, to its trace's file through router, and in
@@ -50,32 +53,30 @@ type recordingTracerParams struct {
 // are dropped. It stops by flushing them, then closing router's files. It is never installed as
 // OpenTelemetry's global.
 func newRecordingTracer(in recordingTracerParams) *tracer {
-	build, lc, mask, stderr, router := in.Build, in.Lifecycle, in.Mask, in.Stderr, in.Router
-	provider := newProvider(build.Name, build.Version)
-	t := &tracer{provider: provider}
-	lc.Append(fx.Hook{
-		OnStart: func(ctx context.Context) error {
-			// The file client has nothing to start.
-			files := otlptrace.NewUnstarted(newSecretMaskingTraceClient(newSpanFileClient(router), mask))
-			processors := broadcastingSpanProcessor{sdktrace.NewSimpleSpanProcessor(files)}
-			if enabled() {
-				console, err := newProcessor(ctx, mask, stderr)
-				if err != nil {
-					return fmt.Errorf("telemetry: %w", err)
-				}
-				processors = append(processors, console)
-			}
-			for _, p := range processors {
-				provider.RegisterSpanProcessor(p)
-			}
-			t.relay = relayInto(processors)
-			return nil
-		},
-		OnStop: func(ctx context.Context) error {
-			return errors.Join(provider.Shutdown(ctx), router.close())
-		},
-	})
-	return t
+	provider := newProvider(in.Build.Name, in.Build.Version)
+	return &tracer{provider: provider, sdk: provider, mask: in.Mask, stderr: in.Stderr, router: in.Router}
+}
+
+func (t *tracer) start(ctx context.Context) error {
+	// The file client has nothing to start.
+	files := otlptrace.NewUnstarted(newSecretMaskingTraceClient(newSpanFileClient(t.router), t.mask))
+	processors := broadcastingSpanProcessor{sdktrace.NewSimpleSpanProcessor(files)}
+	if enabled() {
+		console, err := newProcessor(ctx, t.mask, t.stderr)
+		if err != nil {
+			return fmt.Errorf("telemetry: %w", err)
+		}
+		processors = append(processors, console)
+	}
+	for _, p := range processors {
+		t.sdk.RegisterSpanProcessor(p)
+	}
+	t.relay = relayInto(processors)
+	return nil
+}
+
+func (t *tracer) stop(ctx context.Context) error {
+	return errors.Join(t.sdk.Shutdown(ctx), t.router.close())
 }
 
 func newTracerProvider(t *tracer) trace.TracerProvider {

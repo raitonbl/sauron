@@ -43,14 +43,14 @@ id = "cmp.run.telemetry"
 name = "Telemetry"
 type = "Component"
 role = "The ECS logger and the tracer. For run, records spans, masks secrets in them and in log lines with the graph's mask, routes both to the report's traces.jsonl and logs.jsonl by trace id, and prints spans on the error output when OTEL_TRACES_EXPORTER is console. It exports nothing else: any other value is ignored."
-details = "Go, OpenTelemetry. Package `internal/app/telemetry`. Only `run` traces: its use case adds `telemetry.WithTracing()`. `TraceFileRouter` maps a trace id to the files of a folder."
+details = "Go, OpenTelemetry. Package `internal/app/telemetry`. Only runs trace: tracing is switched on where the run is executed (`app.WithTracing()`, which passes `telemetry.WithTracing()` to the telemetry package). `TraceFileRouter` maps a trace id to the files of a folder."
 
 [[extra.elements]]
 id = "cmp.run.usecase"
 name = "Use cases"
 type = "Component"
 role = "The use cases: one for each thing a command or a page of the web app asks for. Run hands its request to the plan runner; validate parses with the same parser and discovery and checks every step against the catalog; the vocabulary use case builds the vocabulary document; the others serve the web app (the executions, the configuration, the plugins, a scenario's logs and traces)."
-details = "Go. Package `internal/usecase`, flat, one `UseCase[R, O]` contract. The run use case adds tracing, the integration and the plugins with their Configure stage. The validate use case launches the plugins and checks their settings without configuring them; the vocabulary use case launches them and reads their sentences only (`plugin.WithoutSettings()`). `validate` returns each file's error through the mask before the command prints it."
+details = "Go. Package `internal/usecase`, flat, one `UseCase[R, O]` contract. The run's graph adds the integration and the plugins with their Configure stage (`plugin.WithConfigure()`); tracing is switched on where the run is executed, not in the graph. The validate use case launches the plugins and checks their settings without configuring them; the vocabulary use case launches them and reads their sentences only (`plugin.WithoutSettings()`). `validate` returns each file's error through the mask before the command prints it."
 
 [[extra.elements]]
 id = "cmp.run.service"

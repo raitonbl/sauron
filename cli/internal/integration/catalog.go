@@ -34,24 +34,27 @@ type Catalog interface {
 	Bind(sc StepRegistry, b *runtime.Binder, s Scope) error
 }
 
+// catalog keeps what its start reads the sources with.
 type catalog struct {
 	definitions []Definition
+	cfg         config.Configuration
+	types       runtime.Types
+	sources     []source
 }
 
-// newCatalog reads every source once the application starts: the plugins' sentences
-// are known only after their launch, which their source's own start hook does first.
-func newCatalog(in struct {
+type catalogParams struct {
 	fx.In
-	Lifecycle fx.Lifecycle
-	Config    config.Configuration
-	Types     runtime.Types
-	Sources   []source `group:"sources"`
-}) Catalog {
-	c := &catalog{}
-	in.Lifecycle.Append(fx.Hook{OnStart: func(ctx context.Context) error {
-		return c.load(ctx, in.Config, in.Types, in.Sources)
-	}})
-	return c
+	Config  config.Configuration
+	Types   runtime.Types
+	Sources []source `group:"sources"`
+}
+
+func newCatalog(in catalogParams) *catalog {
+	return &catalog{cfg: in.Config, types: in.Types, sources: in.Sources}
+}
+
+func (c *catalog) start(ctx context.Context) error {
+	return c.load(ctx, c.cfg, c.types, c.sources)
 }
 
 func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runtime.Types, sources []source) error {

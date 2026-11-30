@@ -27,29 +27,22 @@ type InfoEngine struct {
 
 type GetInfoResult = Info
 
-type getInfoUseCase struct {
-	build config.BuildInfo
-	cfg   config.Configuration
-}
-
 func newGetInfoUseCase(build config.BuildInfo, cfg config.Configuration) UseCase[GetInfoRequest, *GetInfoResult] {
-	return &getInfoUseCase{build: build, cfg: cfg}
-}
-
-func (u *getInfoUseCase) Execute(context.Context, GetInfoRequest) (*GetInfoResult, error) {
-	info := &Info{
-		Version:            u.build.Version,
-		Hash:               u.build.Hash,
-		Repository:         InfoRepository{Kind: u.cfg.Repository.Kind},
-		Engine:             InfoEngine{Name: u.cfg.EngineName},
-		MaximumConcurrency: config.MaxConcurrency(),
-	}
-	if e, ok := u.cfg.Engine(); ok {
-		info.Engine.Kind = e.Kind
-		// An engine that is the repository's own CI has the repository's kind.
-		if e.IsRepository() {
-			info.Engine.Kind = u.cfg.Repository.Kind
+	return newUseCase(func(context.Context, GetInfoRequest) (*GetInfoResult, error) {
+		info := &Info{
+			Version:            build.Version,
+			Hash:               build.Hash,
+			Repository:         InfoRepository{Kind: cfg.Repository.Kind},
+			Engine:             InfoEngine{Name: cfg.EngineName},
+			MaximumConcurrency: config.MaxConcurrency(),
 		}
-	}
-	return info, nil
+		if e, ok := cfg.Engine(); ok {
+			info.Engine.Kind = e.Kind
+			// An engine that is the repository's own CI has the repository's kind.
+			if e.IsRepository() {
+				info.Engine.Kind = cfg.Repository.Kind
+			}
+		}
+		return info, nil
+	})
 }

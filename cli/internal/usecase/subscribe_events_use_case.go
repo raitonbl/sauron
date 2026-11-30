@@ -33,14 +33,14 @@ type SubscribeEventsResult = EventSubscription
 
 type subscribeEventsUseCaseParams struct {
 	fx.In
-	Executions service.ExecutionService
-	Global     pond.Pool `name:"global"`
+	Executions  service.ExecutionService
+	AppPondPool pond.Pool `name:"appPondPool"`
 }
 
 // newSubscribeEventsUseCase refuses an unknown executionId as a bad request: the id is a query value, not the path.
-// Each stream's stage is a task of global.
+// Each stream's stage is a task of appPondPool.
 func newSubscribeEventsUseCase(in subscribeEventsUseCaseParams) UseCase[SubscribeEventsRequest, *SubscribeEventsResult] {
-	return useCaseFunc[SubscribeEventsRequest, *SubscribeEventsResult](
+	return newUseCase(
 		func(ctx context.Context, req SubscribeEventsRequest) (*SubscribeEventsResult, error) {
 			if req.ExecutionID != "" {
 				if _, err := in.Executions.Get(req.ExecutionID); err != nil {
@@ -48,7 +48,7 @@ func newSubscribeEventsUseCase(in subscribeEventsUseCaseParams) UseCase[Subscrib
 						[]FieldError{{Field: "executionId", Code: CodeNotFound, Reason: "no such execution"}}, nil)
 				}
 			}
-			sub, err := streamOf(ctx, in.Global.Go, in.Executions.Subscribe(req.LastEventID, acceptFor(req.ExecutionID)))
+			sub, err := streamOf(ctx, in.AppPondPool.Go, in.Executions.Subscribe(req.LastEventID, acceptFor(req.ExecutionID)))
 			if err != nil {
 				return nil, schedulerError("", err)
 			}

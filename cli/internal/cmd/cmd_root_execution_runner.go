@@ -19,36 +19,36 @@ import (
 // executionRunner runs each execution in an application graph of its own, which shares only the server's pool
 // tree, its locked error output and the process's step groups. The error returned is masked by the execution's own mask.
 type executionRunner struct {
-	global    pond.Pool
-	scenarios pond.Pool
-	plugins   pond.Pool
-	suites    pond.Pool
-	groups    *process.Groups
-	build     config.BuildInfo
-	cfg       config.Configuration
-	stderr    zapcore.WriteSyncer
+	appPondPool      pond.Pool
+	scenarioPondPool pond.Pool
+	pluginPondPool   pond.Pool
+	suitePondPool    pond.Pool
+	groups           *process.Groups
+	build            config.BuildInfo
+	cfg              config.Configuration
+	stderr           zapcore.WriteSyncer
 }
 
 func newExecutionRunner(in struct {
 	fx.In
-	Build     config.BuildInfo
-	Cfg       config.Configuration
-	Global    pond.Pool           `name:"global"`
-	Scenarios pond.Pool           `name:"scenarios"`
-	Plugins   pond.Pool           `name:"plugins"`
-	Suites    pond.Pool           `name:"suites"`
-	Stderr    zapcore.WriteSyncer `name:"stderr"`
-	Groups    *process.Groups
+	Build            config.BuildInfo
+	Cfg              config.Configuration
+	AppPondPool      pond.Pool           `name:"appPondPool"`
+	ScenarioPondPool pond.Pool           `name:"scenarioPondPool"`
+	PluginPondPool   pond.Pool           `name:"pluginPondPool"`
+	SuitePondPool    pond.Pool           `name:"suitePondPool"`
+	Stderr           zapcore.WriteSyncer `name:"stderr"`
+	Groups           *process.Groups
 }) service.Runner {
 	return &executionRunner{
-		build:     in.Build,
-		cfg:       in.Cfg,
-		global:    in.Global,
-		scenarios: in.Scenarios,
-		plugins:   in.Plugins,
-		suites:    in.Suites,
-		stderr:    in.Stderr,
-		groups:    in.Groups,
+		build:            in.Build,
+		cfg:              in.Cfg,
+		appPondPool:      in.AppPondPool,
+		scenarioPondPool: in.ScenarioPondPool,
+		pluginPondPool:   in.PluginPondPool,
+		suitePondPool:    in.SuitePondPool,
+		stderr:           in.Stderr,
+		groups:           in.Groups,
 	}
 }
 
@@ -62,14 +62,13 @@ func (r *executionRunner) Run(ctx context.Context, plan service.RunPlan) error {
 			return fmt.Errorf("run: %w", err)
 		}
 		return nil
-	}, r.graph(plan.ID))
+	}, r.graph(plan.ID), app.WithTracing(), app.WithPondPools(r.appPondPool, r.scenarioPondPool, r.pluginPondPool, r.suitePondPool))
 }
 
 // graph is what one execution runs on: the scenario graph on the server's pool tree, logging with id.
 func (r *executionRunner) graph(id string) fx.Option {
 	return fx.Options(
 		scenarioGraph(r.groups),
-		app.WithGlobalPool(r.global, r.scenarios, r.plugins, r.suites),
 		fx.Decorate(fx.Annotate(func() zapcore.WriteSyncer { return r.stderr }, fx.ResultTags(`name:"stderr"`))),
 		fx.Decorate(func(l *zap.Logger) *zap.Logger { return l.With(zap.String("execution.id", id)) }),
 	)

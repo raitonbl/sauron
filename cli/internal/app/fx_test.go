@@ -18,6 +18,7 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 )
 
 type greeter struct{ name string }
@@ -182,7 +183,7 @@ func TestExecuteSuppliesTheMask(t *testing.T) {
 		masked = mask.Mask("glpat-repository")
 		mask.Add("added-at-run-time")
 		return fmt.Errorf("plugin: added-at-run-time: %w", errCall)
-	})
+	}, fx.Options())
 
 	// Assert
 	assert.Equal(t, "***", masked)
@@ -199,7 +200,7 @@ func TestExecuteSuppliesTheConfiguration(t *testing.T) {
 	err := Execute(t.Context(), build, want, func(_ context.Context, cfg config.Configuration) error {
 		got = cfg
 		return nil
-	})
+	}, fx.Options())
 
 	// Assert
 	require.NoError(t, err)
@@ -214,30 +215,60 @@ func TestExecuteProvidesTheTracedClient(t *testing.T) {
 	err := Execute(t.Context(), build, config.Configuration{Log: config.Log{Level: "error"}}, func(_ context.Context, c *http.Client) error {
 		client = c
 		return nil
-	})
+	}, fx.Options())
 
 	// Assert
 	require.NoError(t, err)
 	assert.IsType(t, &otelhttp.Transport{}, client.Transport)
 }
 
-func TestWithGlobalPool(t *testing.T) {
+func TestWithPondPools(t *testing.T) {
 	// Arrange
-	global := pond.NewPool(0)
-	t.Cleanup(global.StopAndWait)
-	scenarios, plugins, suites := global.NewSubpool(1), global.NewSubpool(1), global.NewSubpool(0)
+	appPondPool := pond.NewPool(0)
+	t.Cleanup(appPondPool.StopAndWait)
+	scenarioPondPool, pluginPondPool, suitePondPool := appPondPool.NewSubpool(1), appPondPool.NewSubpool(1), appPondPool.NewSubpool(0)
 	var got pools
-	app := newPoolGraph(t, config.Configuration{Concurrency: 1}, &got, WithGlobalPool(global, scenarios, plugins, suites))
+	app := newPoolGraph(t, config.Configuration{Concurrency: 1}, &got, fx.Options(), WithPondPools(appPondPool, scenarioPondPool, pluginPondPool, suitePondPool))
 
 	// Act
 	app.RequireStart()
 	app.RequireStop()
 
 	// Assert
-	assert.Same(t, global, got.Global)
-	assert.Same(t, scenarios, got.Scenarios)
-	assert.Same(t, plugins, got.Plugins)
-	assert.Same(t, suites, got.Suites)
-	assert.False(t, global.Stopped(), "a tree given to the graph outlives it")
-	assert.NoError(t, scenarios.Go(func() {}))
+	assert.Same(t, appPondPool, got.AppPondPool)
+	assert.Same(t, scenarioPondPool, got.ScenarioPondPool)
+	assert.Same(t, pluginPondPool, got.PluginPondPool)
+	assert.Same(t, suitePondPool, got.SuitePondPool)
+	assert.False(t, appPondPool.Stopped(), "a tree given to the graph outlives it")
+	assert.NoError(t, scenarioPondPool.Go(func() {}))
+}
+
+func TestWithTracing(t *testing.T) {
+	tests := []struct {
+		name       string
+		opts       []Option
+		wantRouter bool
+	}{
+		{name: "without it, the graph has no trace file router"},
+		{name: "with it, the graph has the trace file router", opts: []Option{WithTracing()}, wantRouter: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			var router *telemetry.TraceFileRouter
+			probe := fx.Invoke(func(in struct {
+				fx.In
+				Router *telemetry.TraceFileRouter `optional:"true"`
+			}) {
+				router = in.Router
+			})
+
+			// Act
+			err := Execute(t.Context(), build, config.Configuration{Log: config.Log{Level: "error"}}, func(context.Context, *config.SecretMask) error { return nil }, probe, tt.opts...)
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantRouter, router != nil)
+		})
+	}
 }

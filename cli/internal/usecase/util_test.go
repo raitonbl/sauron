@@ -44,28 +44,28 @@ func baseGraph(cfg config.Configuration, extra ...fx.Option) fx.Option {
 	)
 }
 
-// pools provides the graph's pool tree, as the application builds it: an unbounded global, the only one with a
+// pools provides the graph's pool tree, as the application builds it: an unbounded app pool, the only one with a
 // stop hook, and its scenarios, plugins and suites subpools, the first two of two workers.
 func pools() fx.Option {
-	newStoppedGlobal := func(lc fx.Lifecycle) pond.Pool {
-		p := newGlobal()
+	newStoppedAppPondPool := func(lc fx.Lifecycle) pond.Pool {
+		p := newAppPondPool()
 		lc.Append(fx.StopHook(p.StopAndWait))
 		return p
 	}
 	newSubpool := func(size int) func(pond.Pool) pond.Pool {
-		return func(global pond.Pool) pond.Pool { return global.NewSubpool(size) }
+		return func(appPondPool pond.Pool) pond.Pool { return appPondPool.NewSubpool(size) }
 	}
 	return fx.Provide(
-		fx.Annotate(newStoppedGlobal, fx.ResultTags(`name:"global"`)),
-		fx.Annotate(newSubpool(2), fx.ParamTags(`name:"global"`), fx.ResultTags(`name:"scenarios"`)),
-		fx.Annotate(newSubpool(2), fx.ParamTags(`name:"global"`), fx.ResultTags(`name:"plugins"`)),
-		fx.Annotate(newSubpool(0), fx.ParamTags(`name:"global"`), fx.ResultTags(`name:"suites"`)),
+		fx.Annotate(newStoppedAppPondPool, fx.ResultTags(`name:"appPondPool"`)),
+		fx.Annotate(newSubpool(2), fx.ParamTags(`name:"appPondPool"`), fx.ResultTags(`name:"scenarioPondPool"`)),
+		fx.Annotate(newSubpool(2), fx.ParamTags(`name:"appPondPool"`), fx.ResultTags(`name:"pluginPondPool"`)),
+		fx.Annotate(newSubpool(0), fx.ParamTags(`name:"appPondPool"`), fx.ResultTags(`name:"suitePondPool"`)),
 	)
 }
 
-// newGlobal is the global pool as the graph builds it: unbounded, with no panic recovery. A bubble
+// newAppPondPool is the app pool as the graph builds it: unbounded, with no panic recovery. A bubble
 // test builds it in the bubble and never stops it.
-func newGlobal() pond.Pool {
+func newAppPondPool() pond.Pool {
 	return pond.NewPool(0, pond.WithoutPanicRecovery())
 }
 

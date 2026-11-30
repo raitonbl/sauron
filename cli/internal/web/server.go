@@ -41,16 +41,15 @@ func (s *Server) URL() string {
 	return s.url
 }
 
-func newServer(lc fx.Lifecycle, in struct {
+type serverParams struct {
 	fx.In
 	Mask Mask
 	Log  *zap.Logger
 	API  *rest.API
-},
-) *Server {
-	s := &Server{api: in.API, mask: in.Mask, log: in.Log}
-	lc.Append(fx.Hook{OnStart: s.start, OnStop: s.stop})
-	return s
+}
+
+func newServer(in serverParams) *Server {
+	return &Server{api: in.API, mask: in.Mask, log: in.Log}
 }
 
 // newEngine turns gin's redirects and 405 off, so that every unknown /api/ path reaches the API's NoRoute

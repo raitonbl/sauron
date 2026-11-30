@@ -10,7 +10,7 @@ import (
 // runAdmission ends the run's admission and tells of the drain and the cancel. A channel it has
 // announced is set to nil, which never fires.
 type runAdmission struct {
-	// submit runs the watcher as a task of the global pool.
+	// submit runs the watcher as a task of the app pool.
 	submit           func(task func()) error
 	publish          func(service.Event)
 	drain, cancelled <-chan struct{}

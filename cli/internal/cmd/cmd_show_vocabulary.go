@@ -53,7 +53,7 @@ func vocabulary(ctx context.Context, out io.Writer, build config.BuildInfo, cfg 
 }
 
 func executeVocabulary(ctx context.Context, build config.BuildInfo, cfg config.Configuration, fn func(context.Context, usecase.UseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult]) error, opts ...fx.Option) error {
-	return ran(app.Execute(ctx, build, cfg, fn, vocabularyGraph(), fx.Options(opts...)))
+	return ran(app.Execute(ctx, build, cfg, fn, fx.Options(vocabularyGraph(), fx.Options(opts...))))
 }
 
 // vocabularyWith encodes the whole document before writing it, so a failed encode writes nothing.

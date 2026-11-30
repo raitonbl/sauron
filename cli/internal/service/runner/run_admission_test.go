@@ -76,7 +76,7 @@ func TestRunAdmissionAdmit(t *testing.T) {
 				drain := make(chan struct{})
 				closeDrain := sync.OnceFunc(func() { close(drain) })
 				a := &runAdmission{
-					submit: newGlobal().Go,
+					submit: newAppPondPool().Go,
 					publish: func(e service.Event) {
 						mu.Lock()
 						defer mu.Unlock()

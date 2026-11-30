@@ -89,7 +89,7 @@ func TestWithTracing(t *testing.T) {
 				Relay  Relay
 				Router *TraceFileRouter
 			}
-			app := fx.New(fx.Supply(build, newConfiguration("error"), new(config.SecretMask)), NewFxOption(), WithTracing(), fx.Populate(&graph))
+			app := fx.New(fx.Supply(build, newConfiguration("error"), new(config.SecretMask)), NewFxOption(WithTracing()), fx.Populate(&graph))
 			require.NoError(t, app.Err())
 
 			// Act

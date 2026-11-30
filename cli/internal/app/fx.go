@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/alitto/pond/v2"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/dig"
 	"go.uber.org/fx"
+	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
@@ -18,39 +20,90 @@ import (
 // stopTimeout bounds a graph's stop: a task that never ends fails the command instead of hanging it.
 const stopTimeout = 15 * time.Second
 
-func newFxOption(build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, opts ...fx.Option) fx.Option {
+type Option func(*fxOptions)
+
+type fxOptions struct {
+	tracing                                                      bool
+	appPondPool, scenarioPondPool, pluginPondPool, suitePondPool pond.Pool
+}
+
+// WithTracing records the graph's spans: see telemetry.WithTracing.
+func WithTracing() Option {
+	return func(o *fxOptions) { o.tracing = true }
+}
+
+// WithPondPools makes the graph run on the pool tree another graph built, which this graph then never stops: the
+// graph's own pools are never built.
+func WithPondPools(appPondPool, scenarioPondPool, pluginPondPool, suitePondPool pond.Pool) Option {
+	return func(o *fxOptions) {
+		o.appPondPool, o.scenarioPondPool, o.pluginPondPool, o.suitePondPool = appPondPool, scenarioPondPool, pluginPondPool, suitePondPool
+	}
+}
+
+func newFxOption(build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, graph fx.Option, opts ...Option) fx.Option {
+	var o fxOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	var telemetryOpts []telemetry.Option
+	if o.tracing {
+		telemetryOpts = append(telemetryOpts, telemetry.WithTracing())
+	}
 	return fx.Options(
 		fx.Supply(build, cfg, mask),
-		fx.Provide(
-			newHTTPClient,
-			fx.Annotate(newGlobalPool, fx.ResultTags(`name:"global"`)),
-			fx.Annotate(newScenariosPool, fx.ResultTags(`name:"scenarios"`)),
-			fx.Annotate(newPluginsPool, fx.ResultTags(`name:"plugins"`)),
-			fx.Annotate(newSuitesPool, fx.ResultTags(`name:"suites"`)),
-		),
-		telemetry.NewFxOption(),
-		fx.Options(opts...),
+		fx.Provide(newHookedHTTPClient),
+		pondPools(o),
+		telemetry.NewFxOption(telemetryOpts...),
+		graph,
 	)
 }
 
-// WithGlobalPool makes the graph run on the pool tree another graph built, which this graph then never stops.
-// Decorators without parameters replace the values: the graph's own pools are never built.
-func WithGlobalPool(global, scenarios, plugins, suites pond.Pool) fx.Option {
-	return fx.Options(
-		fx.Decorate(fx.Annotate(func() pond.Pool { return global }, fx.ResultTags(`name:"global"`))),
-		fx.Decorate(fx.Annotate(func() pond.Pool { return scenarios }, fx.ResultTags(`name:"scenarios"`))),
-		fx.Decorate(fx.Annotate(func() pond.Pool { return plugins }, fx.ResultTags(`name:"plugins"`))),
-		fx.Decorate(fx.Annotate(func() pond.Pool { return suites }, fx.ResultTags(`name:"suites"`))),
+func pondPools(o fxOptions) fx.Option {
+	if o.appPondPool != nil {
+		return fx.Provide(
+			pondPool(o.appPondPool, "appPondPool"),
+			pondPool(o.scenarioPondPool, "scenarioPondPool"),
+			pondPool(o.pluginPondPool, "pluginPondPool"),
+			pondPool(o.suitePondPool, "suitePondPool"),
+		)
+	}
+	return fx.Provide(
+		// The app pool is built before its subpools, so it stops after everything that submits to them.
+		fx.Annotate(newHookedAppPondPool, fx.ResultTags(`name:"appPondPool"`)),
+		fx.Annotate(newScenarioPondPool, fx.ResultTags(`name:"scenarioPondPool"`)),
+		fx.Annotate(newPluginPondPool, fx.ResultTags(`name:"pluginPondPool"`)),
+		fx.Annotate(newSuitePondPool, fx.ResultTags(`name:"suitePondPool"`)),
 	)
+}
+
+func pondPool(p pond.Pool, name string) any {
+	return fx.Annotate(func() pond.Pool { return p }, fx.ResultTags(`name:"`+name+`"`))
+}
+
+// newHookedAppPondPool's stop waits for every task of the tree.
+func newHookedAppPondPool(lc fx.Lifecycle) pond.Pool {
+	p := newAppPondPool()
+	lc.Append(fx.StopHook(p.StopAndWait))
+	return p
+}
+
+// newHookedHTTPClient closes the transport's idle connections on stop.
+func newHookedHTTPClient(lc fx.Lifecycle, cfg config.Configuration, logger *zap.Logger, tp trace.TracerProvider) (*http.Client, error) {
+	client, transport, err := newHTTPClient(cfg, logger, tp)
+	if err != nil {
+		return nil, err
+	}
+	lc.Append(fx.StopHook(transport.CloseIdleConnections))
+	return client, nil
 }
 
 // A constructor that fails is reported by its own error, without fx's trace of the graph around it.
 // The application is stopped even when fn fails, so the OnStop hooks (closing plugin processes,
 // flushing the logger) always run. The graph's one mask, which every output masks with and which
 // takes the secrets the graph learns, also masks the error returned.
-func Execute[T any](ctx context.Context, build config.BuildInfo, cfg config.Configuration, fn func(context.Context, T) error, opts ...fx.Option) error {
+func Execute[T any](ctx context.Context, build config.BuildInfo, cfg config.Configuration, fn func(context.Context, T) error, graph fx.Option, opts ...Option) error {
 	mask := config.NewSecretMask(cfg)
-	return mask.MaskError(invoke(ctx, newFxOption(build, cfg, mask, opts...), fn))
+	return mask.MaskError(invoke(ctx, newFxOption(build, cfg, mask, graph, opts...), fn))
 }
 
 func invoke[T any](ctx context.Context, graph fx.Option, fn func(context.Context, T) error) error {

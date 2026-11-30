@@ -13,7 +13,7 @@ type DeleteExecutionRequest struct {
 type DeleteExecutionResult struct{}
 
 func newDeleteExecutionUseCase(executions service.ExecutionService) UseCase[DeleteExecutionRequest, *DeleteExecutionResult] {
-	return useCaseFunc[DeleteExecutionRequest, *DeleteExecutionResult](
+	return newUseCase(
 		func(_ context.Context, req DeleteExecutionRequest) (*DeleteExecutionResult, error) {
 			if err := executions.Remove(req.ID); err != nil {
 				return nil, schedulerError(req.ID, err)

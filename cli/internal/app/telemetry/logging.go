@@ -7,7 +7,6 @@ import (
 
 	"go.elastic.co/ecszap"
 	"go.uber.org/fx"
-	"go.uber.org/fx/fxevent"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
@@ -20,31 +19,35 @@ type loggerParams struct {
 	Cfg    config.Configuration
 	Mask   *config.SecretMask
 	Stderr zapcore.WriteSyncer `name:"stderr"`
-	Router *TraceFileRouter    `optional:"true"`
 }
 
-// newLogger writes to Stderr, and tees to the logs.jsonl files of Router when the graph has one,
-// with mask's secrets, those added later included, masked in both.
+// newLogger writes to Stderr, with mask's secrets, those added later included, masked.
 func newLogger(in loggerParams) (*zap.Logger, error) {
 	level, err := zapcore.ParseLevel(in.Cfg.Log.Level)
 	if err != nil {
 		return nil, fmt.Errorf("telemetry: log level: %w", err)
 	}
-	core := ecszap.NewCore(ecszap.NewDefaultEncoderConfig(), secretMaskingWriteSyncer{WriteSyncer: in.Stderr, mask: in.Mask}, level)
-	if in.Router != nil {
-		core = zapcore.NewTee(core, newTraceFileLogCore(in.Router, level, in.Mask))
+	return in.build(in.stderrCore(level)), nil
+}
+
+// newTracingLogger is newLogger teeing to the logs.jsonl files of router, masked the same way.
+func newTracingLogger(in loggerParams, router *TraceFileRouter) (*zap.Logger, error) {
+	level, err := zapcore.ParseLevel(in.Cfg.Log.Level)
+	if err != nil {
+		return nil, fmt.Errorf("telemetry: log level: %w", err)
 	}
+	return in.build(zapcore.NewTee(in.stderrCore(level), newTraceFileLogCore(router, level, in.Mask))), nil
+}
+
+func (in loggerParams) stderrCore(level zapcore.Level) zapcore.Core {
+	return ecszap.NewCore(ecszap.NewDefaultEncoderConfig(), secretMaskingWriteSyncer{WriteSyncer: in.Stderr, mask: in.Mask}, level)
+}
+
+func (in loggerParams) build(core zapcore.Core) *zap.Logger {
 	return zap.New(core, zap.AddCaller(), zap.WithClock(utcClock{})).With(
 		zap.String("service.name", in.Build.Name),
 		zap.String("service.version", in.Build.Version),
-	), nil
-}
-
-// newFxEventLogger logs fx's events at debug, so they show only with log.level=debug; its errors stay at error.
-func newFxEventLogger(logger *zap.Logger) fxevent.Logger {
-	l := &fxevent.ZapLogger{Logger: logger.Named("fx")}
-	l.UseLogLevel(zapcore.DebugLevel)
-	return l
+	)
 }
 
 // utcClock dates log lines in UTC, whatever the machine's zone.

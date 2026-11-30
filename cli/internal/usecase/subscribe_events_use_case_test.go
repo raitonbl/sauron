@@ -135,7 +135,7 @@ func TestSubscribeEventsUseCase(t *testing.T) {
 				t.Cleanup(bus.Close)
 				executions := &servicemock.MockBasedExecutionService{}
 				tt.setup(executions, bus)
-				uc := newSubscribeEventsUseCase(subscribeEventsUseCaseParams{Executions: executions, Global: newGlobal()})
+				uc := newSubscribeEventsUseCase(subscribeEventsUseCaseParams{Executions: executions, AppPondPool: newAppPondPool()})
 
 				// Act
 				got, err := uc.Execute(t.Context(), tt.req)
@@ -172,7 +172,7 @@ func TestSubscribeEventsUseCaseClose(t *testing.T) {
 	t.Cleanup(bus.Close)
 	executions := &servicemock.MockBasedExecutionService{}
 	expectSubscribe(executions, bus, "")
-	got, err := newSubscribeEventsUseCase(subscribeEventsUseCaseParams{Executions: executions, Global: newGlobal()}).Execute(t.Context(), SubscribeEventsRequest{})
+	got, err := newSubscribeEventsUseCase(subscribeEventsUseCaseParams{Executions: executions, AppPondPool: newAppPondPool()}).Execute(t.Context(), SubscribeEventsRequest{})
 	require.NoError(t, err)
 
 	// Act
@@ -190,7 +190,7 @@ func TestSubscribeEventsResetCarriesTheLastID(t *testing.T) {
 	t.Cleanup(bus.Close)
 	executions := &servicemock.MockBasedExecutionService{}
 	expectSubscribe(executions, bus, mock.Anything)
-	uc := newSubscribeEventsUseCase(subscribeEventsUseCaseParams{Executions: executions, Global: newGlobal()})
+	uc := newSubscribeEventsUseCase(subscribeEventsUseCaseParams{Executions: executions, AppPondPool: newAppPondPool()})
 	want := bus.Publish(apiEventOf("X", service.AudienceAll, eventTypeExecutionCreate, struct{}{}))
 
 	// Act
@@ -226,7 +226,7 @@ func TestSubscribeEventsFilterBeforeQueue(t *testing.T) {
 	executions := &servicemock.MockBasedExecutionService{}
 	executions.On("Get", "X").Return(service.ExecutionSnapshot{ID: "X"}, nil)
 	expectSubscribe(executions, bus, mock.Anything)
-	uc := newSubscribeEventsUseCase(subscribeEventsUseCaseParams{Executions: executions, Global: newGlobal()})
+	uc := newSubscribeEventsUseCase(subscribeEventsUseCaseParams{Executions: executions, AppPondPool: newAppPondPool()})
 	got, err := uc.Execute(t.Context(), SubscribeEventsRequest{ExecutionID: "X"})
 	require.NoError(t, err)
 	t.Cleanup(got.Close)
@@ -387,7 +387,7 @@ func TestSubscribeStageEnds(t *testing.T) {
 				bus := newTestBus()
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
-				sub, err := streamOf(ctx, newGlobal().Go, bus.Subscribe("", event.WithFilter(acceptFor(""))))
+				sub, err := streamOf(ctx, newAppPondPool().Go, bus.Subscribe("", event.WithFilter(acceptFor(""))))
 				require.NoError(t, err)
 				bus.Publish(apiEventOf("A", service.AudienceAll, eventTypeExecutionDelete, struct{}{}))
 				synctest.Wait()
@@ -416,7 +416,7 @@ func TestSubscribeResumes(t *testing.T) {
 	}
 
 	// Act
-	sub, err := streamOf(t.Context(), newGlobal().Go, bus.Subscribe(ids[0], event.WithFilter(acceptFor(""))))
+	sub, err := streamOf(t.Context(), newAppPondPool().Go, bus.Subscribe(ids[0], event.WithFilter(acceptFor(""))))
 	require.NoError(t, err)
 	t.Cleanup(sub.Close)
 	got := []string{nextEvent(t, sub.Events).ID, nextEvent(t, sub.Events).ID}

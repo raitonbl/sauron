@@ -432,11 +432,11 @@ func TestGrpcRegistryLaunchRecoversAPanic(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			global := pond.NewPool(0, pond.WithoutPanicRecovery())
-			t.Cleanup(global.StopAndWait)
+			appPondPool := pond.NewPool(0, pond.WithoutPanicRecovery())
+			t.Cleanup(appPondPool.StopAndWait)
 			ok := capable(`b`)
 			r := started(t, map[string]*MockBasedExtension{"a": nil, "b": ok}, nil)
-			r.pool = global.NewSubpool(2)
+			r.pool = appPondPool.NewSubpool(2)
 			r.launcher = func(alias, _ string) (pluginExtension, error) {
 				if alias == "a" {
 					panic(tt.panic)

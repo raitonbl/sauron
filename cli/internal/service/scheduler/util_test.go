@@ -13,7 +13,6 @@ import (
 	"github.com/alitto/pond/v2"
 	messages "github.com/cucumber/messages/go/v34"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/fx/fxtest"
 
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/pkg/event"
@@ -163,15 +162,11 @@ func cancelledContext(t *testing.T) context.Context {
 func newTestScheduler(t *testing.T, runner service.Runner) (*scheduler, *recorder) {
 	t.Helper()
 	rec := &recorder{}
-	s, ok := newScheduler(schedulerParams{
-		Lifecycle: fxtest.NewLifecycle(t),
-		Runner:    runner,
-		Encode:    rec.encode,
-		Global:    pond.NewPool(0, pond.WithoutPanicRecovery()),
-	}).(*scheduler)
-	if !ok {
-		t.Fatal("newScheduler did not return a *scheduler")
-	}
+	s := newScheduler(schedulerParams{
+		Runner:      runner,
+		Encode:      rec.encode,
+		AppPondPool: pond.NewPool(0, pond.WithoutPanicRecovery()),
+	})
 	t.Cleanup(func() { _ = s.Stop(cancelledContext(t)) })
 	return s, rec
 }

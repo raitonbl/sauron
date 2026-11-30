@@ -146,7 +146,7 @@ func TestNewLoggerTeesToFiles(t *testing.T) {
 			require.NoError(t, router.Open("", root))
 			require.NoError(t, router.Open(scenarioTraceID, filepath.Join(root, "s1")))
 			var stderr bytes.Buffer
-			logger, err := newLogger(loggerParams{Build: build, Cfg: newConfiguration(tt.level), Mask: new(config.SecretMask), Stderr: zapcore.AddSync(&stderr), Router: router})
+			logger, err := newTracingLogger(loggerParams{Build: build, Cfg: newConfiguration(tt.level), Mask: new(config.SecretMask), Stderr: zapcore.AddSync(&stderr)}, router)
 			require.NoError(t, err)
 
 			// Act
@@ -221,7 +221,7 @@ func TestNewLoggerMasksStderr(t *testing.T) {
 			require.NoError(t, router.Open(scenarioTraceID, filepath.Join(root, "s1")))
 			var stderr bytes.Buffer
 			mask := new(config.SecretMask)
-			logger, err := newLogger(loggerParams{Build: build, Cfg: newConfiguration("info"), Mask: mask, Stderr: zapcore.AddSync(&stderr), Router: router})
+			logger, err := newTracingLogger(loggerParams{Build: build, Cfg: newConfiguration("info"), Mask: mask, Stderr: zapcore.AddSync(&stderr)}, router)
 			require.NoError(t, err)
 			mask.Add(tt.secret)
 
@@ -261,7 +261,7 @@ func TestNewLoggerClock(t *testing.T) {
 			t.Cleanup(func() { assert.NoError(t, router.close()) })
 			require.NoError(t, router.Open("", root))
 			var stderr bytes.Buffer
-			logger, err := newLogger(loggerParams{Build: build, Cfg: newConfiguration("info"), Mask: new(config.SecretMask), Stderr: zapcore.AddSync(&stderr), Router: router})
+			logger, err := newTracingLogger(loggerParams{Build: build, Cfg: newConfiguration("info"), Mask: new(config.SecretMask), Stderr: zapcore.AddSync(&stderr)}, router)
 			require.NoError(t, err)
 
 			// Act

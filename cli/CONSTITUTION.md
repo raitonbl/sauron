@@ -21,21 +21,21 @@ The rules of the `cli` module, by the pillars of the root [CONSTITUTION](../CONS
 
 ### Mandatory
 
-- **One pool.** The process has one pond pool, `global` (`newGlobalPool`, `internal/app`), unbounded and with no panic recovery, built once in the base graph; nothing but `newGlobalPool` calls `pond.NewPool` (forbidigo `pond.NewPool`).
-- **Every other pool is a subpool of `global`,** added only when a kind of work needs a bound or a name of its own (review).
-- **`scenarios` holds slots and nothing else,** so `config.MaxConcurrency()` bounds every running scenario of the process. A scenario runs only while it holds a slot of its execution's subpool; nothing else submits to `scenarios` or to a subpool of it, and pond is the only place slots are counted (review).
+- **One pool.** The process has one pond pool, the app pool (`appPondPool`, built by `newAppPondPool` in `internal/app`), unbounded and with no panic recovery, built once in the base graph; nothing but `newAppPondPool` calls `pond.NewPool` (forbidigo `pond.NewPool`).
+- **Every other pool is a subpool of `appPondPool`,** added only when a kind of work needs a bound or a name of its own (review).
+- **`scenarioPondPool` holds slots and nothing else,** so `config.MaxConcurrency()` bounds every running scenario of the process. A scenario runs only while it holds a slot of its execution's subpool; nothing else submits to `scenarioPondPool` or to a subpool of it, and pond is the only place slots are counted (review).
 - **Work that must wait for its tasks always submits them through a group** (`pool.NewGroup()`) (review).
 - **Each suite of a run is a task of its own, not of a group,** since a group starts no task once one failed (review).
-- **`suites` is unbounded,** because a suite keeps its worker for as long as its scenarios run and must never wait for a worker or take a slot (review).
-- **`global` itself runs every long-lived task of a graph** (review).
-- **The deadlock rule:** a task never waits on a task of the same bounded pool or of a bounded pool above it (`scenarios`, a run's slots, `plugins`); waiters live on the unbounded `global` (review).
-- **Only `global` has a stop hook,** and it is built first, so it stops last, within the graph's 15 s (`stopTimeout`); its stop waits for every task of the tree (`TestServerGraphStopsTheRunsBeforeThePools`; review).
+- **`suitePondPool` is unbounded,** because a suite keeps its worker for as long as its scenarios run and must never wait for a worker or take a slot (review).
+- **`appPondPool` itself runs every long-lived task of a graph** (review).
+- **The deadlock rule:** a task never waits on a task of the same bounded pool or of a bounded pool above it (`scenarioPondPool`, a run's slots, `pluginPondPool`); waiters live on the unbounded `appPondPool` (review).
+- **Only `appPondPool` has a stop hook,** and it is built first, so it stops last, within the graph's 15 s (`stopTimeout`); its stop waits for every task of the tree (`TestServerGraphStopsTheRunsBeforeThePools`; review).
 - **A subpool has no stop hook,** and nothing submits to a subpool once the graph is stopping (review).
-- **An execution's graph receives the server's tree** (`app.WithGlobalPool`), so every limit is the process's, and builds and stops no pool (review).
-- **No bare `go` in a graph:** any goroutine of a graph is a task of `global`. Three `go` statements remain, each for its reason: `escalate` (`cmd/signals.go`) runs before any graph exists and for the life of the process; `extensionClient.serveTraceRelay` (`internal/integration/plugin/extension_client.go`) runs the plugin library's accept loop, which ends with the plugin's broker; `Server.start` (`internal/web/server.go`) runs the standard library's accept loop, which the server's stop waits for (review).
+- **An execution's graph receives the server's tree** (`app.WithPondPools`), so every limit is the process's, and builds and stops no pool (review).
+- **No bare `go` in a graph:** any goroutine of a graph is a task of `appPondPool`. Three `go` statements remain, each for its reason: `escalate` (`cmd/signals.go`) runs before any graph exists and for the life of the process; `extensionClient.serveTraceRelay` (`internal/integration/plugin/extension_client.go`) runs the plugin library's accept loop, which ends with the plugin's broker; `Server.start` (`internal/web/server.go`) runs the standard library's accept loop, which the server's stop waits for (review).
 - **One stateful component, in `service/scheduler`; events through `pkg/event`:** the scheduler holds every execution behind `service.ExecutionService`, and the use cases reach it only through that contract (review).
 - **Locks are taken scheduler, then execution, then level 2's turn** (review; `go test -race`).
-- **The scheduler runs each execution as one task of `global`,** which lives as long as the execution, with no bound on their number (review).
+- **The scheduler runs each execution as one task of `appPondPool`,** which lives as long as the execution, with no bound on their number (review).
 - **Each folder has one owner, which makes and removes it.** A scenario's files never outlive it (review).
 
 ### Verification
@@ -69,7 +69,7 @@ The rules of the `cli` module, by the pillars of the root [CONSTITUTION](../CONS
 
 ### Exceptions
 
-- Against **A function one type calls is its method** (this file): a function stays free when a constructor, a closure (a `useCaseFunc`) or a package variable calls it, when it has type parameters, or when it builds a value (`new<Name>`, the `*Error` constructors).
+- Against **A function one type calls is its method** (this file): a function stays free when a constructor, a closure (a `newUseCase` function) or a package variable calls it, when it has type parameters, or when it builds a value (`new<Name>`, the `*Error` constructors).
 - Against **A file's name says what it is about** (this file): `rest`'s `types.go` is the one file of the package named for a role.
 - Against the root's **Names say what the thing is**: a body `rest` builds is named for its resource, `<resource>Response` (`executionResponse`, `scenarioResponse`), not for an operation.
 
@@ -107,9 +107,11 @@ Review.
 
 #### Wiring
 
-- **`cmd` is the only composition root.** Every package that provides to a graph exposes one `NewFxOption() fx.Option`; `usecase`'s provides its own products only, the use cases and the API event encoder, and `cmd` adds every other package's option. The `With…` options are the closed list of exceptions: `telemetry.WithTracing()`, `plugin.WithConfigure()`, `plugin.WithoutSettings()` and `app.WithGlobalPool(…)`. A package's `NewFxOption` supplies no optional key; each optional key has one exported `With…`, added only by `cmd`; the error output's `zapcore.WriteSyncer` carries a name tag. The event encoder is always provided (`TestGraphs` proves a graph builds only what its command uses) (depguard `serviceimplementations`; `TestGraphs`; review).
-- **`plugin.WithConfigure()` requires `plugin.NewFxOption()` in the same graph** (fx refuses the graph otherwise; `TestGraphs`).
-- **`plugin.WithConfigure()` is added only to the graphs that run scenarios, and `plugin.WithoutSettings()` only to the vocabulary commands' graph** (`TestRunGraphConfiguresThePlugins`, `TestValidateGraphStartsThePlugins`, `TestVocabularyGraphStartsThePlugins`; review).
+- **`cmd` is the only composition root.** Every package that provides to a graph exposes one `NewFxOption`, which takes options only where its graph has variants; `usecase`'s provides its own products only, the use cases and the API event encoder, and `cmd` adds every other package's option. The event encoder is always provided (`TestGraphs` proves a graph builds only what its command uses) (depguard `serviceimplementations`; `TestGraphs`; review).
+- **Outside a package's `fx.go` and `internal/cmd`, production code uses fx only to declare `fx.In` params structs;** every lifecycle hook is appended in `fx.go` by an unexported provider (`newHooked<X>`) that builds the value with its plain constructor, appends a named hook and returns it (forbidigo).
+- **A package whose graph has variants takes them as options of its one entry point, `NewFxOption(opts ...Option) fx.Option`** (the options pattern: `plugin.WithConfigure()`, `plugin.WithoutSettings()`, `telemetry.WithTracing()`); no type exists to switch behaviour through the graph: no typed flag is supplied to the graph and read as an optional field. `app.Execute` takes `app.WithTracing()` and `app.WithPondPools(…)` the same way, and the error output's `zapcore.WriteSyncer` carries a name tag (review).
+- **Tracing is switched on where a scenario run is executed** (`run`'s `app.Execute` and `executionRunner.Run`, with `app.WithTracing()`), never in a graph (review).
+- **`plugin.WithConfigure()` is passed only to the graphs that run scenarios, and `plugin.WithoutSettings()` only to the vocabulary commands' graph** (`TestRunGraphConfiguresThePlugins`, `TestValidateGraphStartsThePlugins`, `TestVocabularyGraphStartsThePlugins`; review).
 - **The server's graph launches the plugins once, with their settings checked, and never configures them** (`TestServerGraph`; review).
 - **`plugin.NewFxOption()` enters a graph once** (fx refuses a second provide; `TestGraphs`).
 - **Only per-invocation input enters the graph from outside:** `config.BuildInfo`, the loaded `config.Configuration` and its `*config.SecretMask`, which `app.Execute` supplies. No graph loads the configuration (review).
@@ -135,7 +137,7 @@ Review.
 
 - **Every command loads its configuration through `configFlags.load`,** before any graph, and passes it to its handler; the requirements it declares are its `needs` (review).
 - **A handler and a sub-function per command:** the handler receives the build and the loaded configuration and calls `app.Execute` with the sub-function, which receives what the graph built and prints its result (review).
-- **One use-case contract:** `usecase.UseCase[R, O any]` with `Execute(ctx, R) (O, error)` (review).
+- **One use-case contract:** `usecase.UseCase[R, O any]` with `Execute(ctx, R) (O, error)`; a use case that is one function is built with `newUseCase`, one with helper methods is a struct (review).
 - **`internal/usecase` is one flat package,** with files by subject, not by role (review).
 
 #### Language and binding
@@ -190,7 +192,7 @@ Review.
 - **No global tracer in Sauron.** Spans come from the graph's `trace.TracerProvider`. A component that only records spans takes the graph's one `trace.Tracer`, which `internal/app/telemetry` provides; no other package names or builds a tracer; only what instruments a transport (HTTP, gRPC) takes the provider itself; nothing calls `otel.Tracer` or sets OpenTelemetry's globals (forbidigo `otel.Tracer`, `otel.SetTracerProvider`, `otel.GetTracerProvider`, `otel.SetTextMapPropagator`).
 - **A span ends with `telemetry.End(span, err)`** (review).
 - **Only the graphs that run scenarios trace;** the other graphs keep the no-op tracer (`TestGraphs`).
-- **Only `cmd/main.go` exits, and only it builds the root context** (forbidigo `os.Exit`, `context.Background`, `context.TODO`, tests included). A test takes `t.Context()` (forbidigo `context.Background`, `context.TODO`).
+- **Only `cmd/exit.go` exits, and only `cmd/main.go` builds the root context** (forbidigo `os.Exit`, `context.Background`, `context.TODO`, tests included). `exit` kills the steps' process groups before `os.Exit`, so no path out of the process leaves a step running. A test takes `t.Context()` (forbidigo `context.Background`, `context.TODO`).
 - **A load failure is the command's own error,** so it prints one line and no event log of the graph's (review).
 - **Handlers never write an error:** they call `fail`; one middleware, `rest.Errors`, writes every error body, masked (forbidigo, gin's JSON renders; review).
 - **A refused submit is an error the submitter handles** (review).

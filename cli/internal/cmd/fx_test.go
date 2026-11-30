@@ -45,41 +45,117 @@ func TestGraphs(t *testing.T) {
 	groups := new(process.Groups)
 	execution := runnerOf(newServerPools(t), zapcore.AddSync(io.Discard), config.Configuration{Repository: repository})
 	execution.groups = groups
+	cfg := config.Configuration{Repository: repository}
+	untraced := baseGraph(cfg, fx.Supply(build))
+	traced := tracedBaseGraph(cfg, fx.Supply(build))
+	needsTracing := func(t assert.TestingT, err error, msgAndArgs ...any) bool {
+		return assert.ErrorContains(t, err, "missing type: *telemetry.TraceFileRouter", msgAndArgs...)
+	}
 	tests := []struct {
-		name        string
-		graph       func(*process.Groups) fx.Option
-		target      func() any
-		wantTracing bool
-		wantGroups  bool
+		name   string
+		base   fx.Option
+		graph  func(*process.Groups) fx.Option
+		target func() any
+		// assertUntraced checks the graph on the base without tracing: only a graph that runs scenarios needs the
+		// tracing it is executed with.
+		assertUntraced assert.ErrorAssertionFunc
+		wantGroups     bool
 	}{
-		{name: "run", graph: runGraph, target: func() any { return new(runDeps) }, wantTracing: true, wantGroups: true},
-		{name: "scenario", graph: scenarioGraph, target: func() any { return new(service.Runner) }, wantTracing: true, wantGroups: true},
-		{name: "validate", graph: func(*process.Groups) fx.Option { return validateGraph() }, target: func() any { return new(validateUseCase) }},
-		{name: "vocabulary", graph: func(*process.Groups) fx.Option { return vocabularyGraph() }, target: func() any { return new(vocabularyUseCase) }},
-		{name: "server", graph: serverGraph, target: func() any { return new(serveDeps) }, wantGroups: true},
-		{name: "execution", graph: func(*process.Groups) fx.Option { return execution.graph("X") }, target: func() any { return new(service.Runner) }, wantTracing: true, wantGroups: true},
+		{name: "run", base: traced, graph: runGraph, target: func() any { return new(runDeps) }, assertUntraced: needsTracing, wantGroups: true},
+		{name: "scenario", base: traced, graph: scenarioGraph, target: func() any { return new(service.Runner) }, assertUntraced: needsTracing, wantGroups: true},
+		{name: "validate", base: untraced, graph: func(*process.Groups) fx.Option { return validateGraph() }, target: func() any { return new(validateUseCase) }, assertUntraced: assert.NoError},
+		{name: "vocabulary", base: untraced, graph: func(*process.Groups) fx.Option { return vocabularyGraph() }, target: func() any { return new(vocabularyUseCase) }, assertUntraced: assert.NoError},
+		{name: "server", base: untraced, graph: serverGraph, target: func() any { return new(serveDeps) }, assertUntraced: assert.NoError, wantGroups: true},
+		{name: "execution", base: traced, graph: func(*process.Groups) fx.Option { return execution.graph("X") }, target: func() any { return new(service.Runner) }, assertUntraced: needsTracing, wantGroups: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			base := baseGraph(config.Configuration{Repository: repository}, fx.Supply(build))
 			var got struct {
 				fx.In
-				Router *telemetry.TraceFileRouter `optional:"true"`
 				Encode service.EventEncoder
 				Groups *process.Groups `optional:"true"`
 			}
 
 			// Act
-			validateErr := fx.ValidateApp(base, tt.graph(groups), fx.Populate(tt.target()))
-			buildErr := fx.New(fx.NopLogger, base, tt.graph(groups), fx.Populate(&got)).Err()
+			validateErr := fx.ValidateApp(tt.base, tt.graph(groups), fx.Populate(tt.target()))
+			buildErr := fx.New(fx.NopLogger, tt.base, tt.graph(groups), fx.Populate(&got)).Err()
+			untracedErr := fx.ValidateApp(untraced, tt.graph(groups), fx.Populate(tt.target()))
 
 			// Assert
 			require.NoError(t, validateErr)
 			require.NoError(t, buildErr)
-			assert.Equal(t, tt.wantTracing, got.Router != nil)
+			tt.assertUntraced(t, untracedErr)
 			assert.NotNil(t, got.Encode)
 			assert.Equal(t, tt.wantGroups, got.Groups == groups, "the process's groups")
+		})
+	}
+}
+
+// TestCommandsTracing pins which commands are executed with tracing: run only, of those that take graph options; each
+// execution is pinned by TestExecutionRunnerTraces. The probe runs as the graph is built, so the command's own outcome,
+// on a cancelled ctx, does not matter.
+func TestCommandsTracing(t *testing.T) {
+	cfg := config.Configuration{Repository: repository, Log: config.Log{Level: "error"}}
+	tests := []struct {
+		name       string
+		execute    func(ctx context.Context, probe fx.Option) error
+		wantRouter bool
+	}{
+		{
+			name: "run",
+			execute: func(ctx context.Context, probe fx.Option) error {
+				return run(ctx, io.Discard, io.Discard, build, cfg, usecase.RunRequest{}, time.Second, nil, probe)
+			},
+			wantRouter: true,
+		},
+		{
+			name: "serve",
+			execute: func(ctx context.Context, probe fx.Option) error {
+				return serve(ctx, io.Discard, build, cfg, nil, probe)
+			},
+		},
+		{
+			name: "validate",
+			execute: func(ctx context.Context, probe fx.Option) error {
+				return validate(ctx, io.Discard, build, cfg, usecase.ValidateRequest{}, probe)
+			},
+		},
+		{
+			name: "show vocabulary",
+			execute: func(ctx context.Context, probe fx.Option) error {
+				return vocabulary(ctx, io.Discard, build, cfg, "json", probe)
+			},
+		},
+		{
+			name: "export vocabulary",
+			execute: func(ctx context.Context, probe fx.Option) error {
+				return exportVocabulary(ctx, io.Discard, build, cfg, "json", "", probe)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			var (
+				probed bool
+				router *telemetry.TraceFileRouter
+			)
+			probe := fx.Invoke(func(in struct {
+				fx.In
+				Router *telemetry.TraceFileRouter `optional:"true"`
+			}) {
+				probed, router = true, in.Router
+			})
+
+			// Act
+			_ = tt.execute(ctx, probe)
+
+			// Assert
+			require.True(t, probed, "the command's graph is built")
+			assert.Equal(t, tt.wantRouter, router != nil)
 		})
 	}
 }
@@ -92,7 +168,7 @@ func TestScenarioGraph(t *testing.T) {
 	)
 
 	// Act
-	app := fxtest.New(t, baseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), scenarioGraph(new(process.Groups)), fx.Populate(&runner, &plugins))
+	app := fxtest.New(t, tracedBaseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), scenarioGraph(new(process.Groups)), fx.Populate(&runner, &plugins))
 	app.RequireStart()
 	t.Cleanup(app.RequireStop)
 
@@ -154,7 +230,7 @@ func TestRunGraphConfiguresThePlugins(t *testing.T) {
 				uc   runUseCase
 				mask *config.SecretMask
 			)
-			app := fxtest.New(t, baseGraph(cfg, fx.Supply(build)), runGraph(new(process.Groups)), fx.Populate(&uc, &mask))
+			app := fxtest.New(t, tracedBaseGraph(cfg, fx.Supply(build)), runGraph(new(process.Groups)), fx.Populate(&uc, &mask))
 
 			// Act
 			err := app.Start(t.Context())
@@ -215,7 +291,7 @@ func TestRunGraphGroupErrorMessage(t *testing.T) {
 			}
 			collection := filepath.Join(writeFiles(t, files), "smoke")
 			var uc runUseCase
-			fxtest.New(t, baseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), runGraph(new(process.Groups)), fx.Populate(&uc))
+			fxtest.New(t, tracedBaseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), runGraph(new(process.Groups)), fx.Populate(&uc))
 
 			// Act
 			got, err := uc.Execute(t.Context(), usecase.RunRequest{Path: collection, ReportDirectory: filepath.Join(t.TempDir(), "report")})
@@ -703,18 +779,18 @@ func TestServerGraphNoSecretReachesTheAPI(t *testing.T) {
 
 // TestServerGraphStopsTheRunsBeforeThePools is the server's second signal: Stop is cut short once it has
 // cancelled the run, and the run then submits to the suites pool before it returns. The graph's stop must
-// wait for the run before the global pool stops, or the pool refuses the run's task and the stop hangs.
+// wait for the run before the app pool stops, or the pool refuses the run's task and the stop hangs.
 func TestServerGraphStopsTheRunsBeforeThePools(t *testing.T) {
 	// Arrange
 	cancelled := make(chan struct{})
 	var returned atomic.Bool
-	newRunner := func(suites pond.Pool) service.Runner {
+	newRunner := func(suitePondPool pond.Pool) service.Runner {
 		m := &servicemock.MockBasedRunner{}
 		m.On("Run", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 			<-args.Get(0).(context.Context).Done()
 			close(cancelled)
 			time.Sleep(100 * time.Millisecond)
-			_ = suites.SubmitErr(func() error { return nil }).Wait()
+			_ = suitePondPool.SubmitErr(func() error { return nil }).Wait()
 			args.Get(1).(service.RunPlan).Events.Close()
 			returned.Store(true)
 		}).Return(context.Canceled).Once()
@@ -724,10 +800,10 @@ func TestServerGraphStopsTheRunsBeforeThePools(t *testing.T) {
 	app := fxtest.New(t, baseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), serverGraph(new(process.Groups)),
 		fx.Decorate(func(in struct {
 			fx.In
-			Runner service.Runner
-			Suites pond.Pool `name:"suites"`
+			Runner        service.Runner
+			SuitePondPool pond.Pool `name:"suitePondPool"`
 		}) service.Runner {
-			return newRunner(in.Suites)
+			return newRunner(in.SuitePondPool)
 		}),
 		fx.Populate(&executions),
 	)

@@ -58,7 +58,9 @@ func TestNewTracer(t *testing.T) {
 }
 
 func newRecordingTracerOf(lc fx.Lifecycle) *tracer {
-	return newRecordingTracer(recordingTracerParams{Lifecycle: lc, Build: build, Mask: new(config.SecretMask), Stderr: zapcore.AddSync(io.Discard), Router: newTraceFileRouter()})
+	t := newRecordingTracer(recordingTracerParams{Build: build, Mask: new(config.SecretMask), Stderr: zapcore.AddSync(io.Discard), Router: newTraceFileRouter()})
+	lc.Append(fx.Hook{OnStart: t.start, OnStop: t.stop})
+	return t
 }
 
 // TestNewRecordingTracerMasksFiles adds the secret to the mask once the tracer has started, as
@@ -68,9 +70,8 @@ func TestNewRecordingTracerMasksFiles(t *testing.T) {
 	root := t.TempDir()
 	router := newTraceFileRouter()
 	mask := new(config.SecretMask)
-	lc := fxtest.NewLifecycle(t)
-	tracer := newRecordingTracer(recordingTracerParams{Lifecycle: lc, Build: build, Mask: mask, Stderr: zapcore.AddSync(io.Discard), Router: router})
-	require.NoError(t, lc.Start(t.Context()))
+	tracer := newRecordingTracer(recordingTracerParams{Build: build, Mask: mask, Stderr: zapcore.AddSync(io.Discard), Router: router})
+	require.NoError(t, tracer.start(t.Context()))
 	require.NoError(t, router.Open("", root))
 	mask.Add(knownSecret)
 
@@ -79,7 +80,7 @@ func TestNewRecordingTracerMasksFiles(t *testing.T) {
 	span.End()
 
 	// Assert
-	require.NoError(t, lc.Stop(t.Context()))
+	require.NoError(t, tracer.stop(t.Context()))
 	spans := spansIn(t, filepath.Join(root, "traces.jsonl"))
 	require.Len(t, spans, 1)
 	assert.Equal(t, map[string]any{"detail": "token=***"}, attributesOf(spans[0].GetAttributes()))

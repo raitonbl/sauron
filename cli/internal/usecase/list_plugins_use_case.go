@@ -22,25 +22,19 @@ type ListPluginsRequest struct {
 
 type ListPluginsResult = Page[Plugin]
 
-type listPluginsUseCase struct {
-	plugins service.PluginService
-}
-
 func newListPluginsUseCase(plugins service.PluginService) UseCase[ListPluginsRequest, *ListPluginsResult] {
-	return &listPluginsUseCase{plugins: plugins}
-}
-
-func (u *listPluginsUseCase) Execute(_ context.Context, req ListPluginsRequest) (*ListPluginsResult, error) {
-	plugins := u.plugins.List()
-	all := make([]Plugin, 0, len(plugins))
-	for _, d := range plugins {
-		p := Plugin{ID: d.Alias, Name: d.Name, Description: d.Description, Version: d.Version}
-		for _, s := range d.Settings {
-			p.Setting = append(p.Setting, newEntry(s.Key, s.Value, s.Sensitive))
+	return newUseCase(func(_ context.Context, req ListPluginsRequest) (*ListPluginsResult, error) {
+		descriptors := plugins.List()
+		all := make([]Plugin, 0, len(descriptors))
+		for _, d := range descriptors {
+			p := Plugin{ID: d.Alias, Name: d.Name, Description: d.Description, Version: d.Version}
+			for _, s := range d.Settings {
+				p.Setting = append(p.Setting, newEntry(s.Key, s.Value, s.Sensitive))
+			}
+			slices.SortFunc(p.Setting, func(a, b Entry) int { return cmp.Compare(a.Key, b.Key) })
+			all = append(all, p)
 		}
-		slices.SortFunc(p.Setting, func(a, b Entry) int { return cmp.Compare(a.Key, b.Key) })
-		all = append(all, p)
-	}
-	slices.SortFunc(all, func(a, b Plugin) int { return cmp.Compare(a.ID, b.ID) })
-	return newPage(all, req.PageRequest, ""), nil
+		slices.SortFunc(all, func(a, b Plugin) int { return cmp.Compare(a.ID, b.ID) })
+		return newPage(all, req.PageRequest, ""), nil
+	})
 }

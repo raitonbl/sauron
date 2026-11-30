@@ -15,11 +15,19 @@ func NewFxOption() fx.Option {
 		AsSource(func() coreSource { return coreSource{} }),
 		fx.Provide(
 			newTypes,
-			newCatalog,
+			newHookedCatalog,
 			newInitializer,
 			runtime.NewRunContext,
 		),
 	)
+}
+
+// newHookedCatalog reads every source once the application starts: the plugins' sentences are known only after
+// their launch, which their source's own start hook does first.
+func newHookedCatalog(lc fx.Lifecycle, in catalogParams) Catalog {
+	c := newCatalog(in)
+	lc.Append(fx.StartHook(c.start))
+	return c
 }
 
 func AsSource(constructor any) fx.Option {

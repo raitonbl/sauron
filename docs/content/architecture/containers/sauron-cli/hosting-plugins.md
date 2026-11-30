@@ -67,7 +67,7 @@ The {{ <ref id="cmp.int.catalog" /> }} reads the plugins' definitions from the {
 7. **Close.** When the application stops, every launched plugin is closed, configured or not.
 
 {% <devlab.details summary="For engineers: the types of the start"> %}
-The vocabulary commands' graph has `plugin.WithoutSettings()`, which skips the settings stage and so the Configure stage; `run`'s and each web-app execution's has `plugin.WithConfigure()`, which adds the Configure stage. The handshake is `protocol.Handshake`; the client decodes the schema with `protocol.DecodeSchema` and each sentence with `expression.Parse`. The trace receiver is the OTLP `TraceService`, served on a broker ID sent in `ConfigureRequest.trace_broker_id` (0 when traces are off).
+The vocabulary commands' graph launches the plugins with `plugin.WithoutSettings()`, which skips the settings stage and so the Configure stage; the graph of `run` and of each web-app execution launches them with `plugin.WithConfigure()`, which adds the Configure stage. The handshake is `protocol.Handshake`; the client decodes the schema with `protocol.DecodeSchema` and each sentence with `expression.Parse`. The trace receiver is the OTLP `TraceService`, served on a broker ID sent in `ConfigureRequest.trace_broker_id` (0 when traces are off).
 {% </devlab.details> %}
 
 ## Settings and their variables

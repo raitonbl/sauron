@@ -6,9 +6,7 @@ import (
 	"github.com/alitto/pond/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/fx"
-	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
@@ -25,18 +23,17 @@ func TestNewFxOption(t *testing.T) {
 	}
 	app := fx.New(
 		fx.NopLogger,
-		fx.Supply(zap.NewNop(), config.BuildInfo{}, config.Configuration{}, config.NewSecretMask(config.Configuration{})),
+		fx.Supply(config.BuildInfo{}, config.Configuration{}, config.NewSecretMask(config.Configuration{})),
 		fx.Provide(
-			func() trace.Tracer { return noopTracer },
 			func() service.FeatureParser { return &servicemock.MockBasedFeatureParser{} },
 			func() service.DiscoveryService { return &servicemock.MockBasedDiscoveryService{} },
 			func() service.PluginService { return &servicemock.MockBasedPluginService{} },
 			func() service.ScenarioInitializer { return (&servicemock.MockBasedScenarioInitializer{}).Initialize },
-			fx.Annotate(func(global pond.Pool) pond.Pool { return global.NewSubpool(1) }, fx.ParamTags(`name:"global"`), fx.ResultTags(`name:"scenarios"`)),
-			fx.Annotate(func(global pond.Pool) pond.Pool { return global.NewSubpool(0) }, fx.ParamTags(`name:"global"`), fx.ResultTags(`name:"suites"`)),
-			fx.Annotate(newGlobal, fx.ResultTags(`name:"global"`)),
+			fx.Annotate(func(appPondPool pond.Pool) pond.Pool { return appPondPool.NewSubpool(1) }, fx.ParamTags(`name:"appPondPool"`), fx.ResultTags(`name:"scenarioPondPool"`)),
+			fx.Annotate(func(appPondPool pond.Pool) pond.Pool { return appPondPool.NewSubpool(0) }, fx.ParamTags(`name:"appPondPool"`), fx.ResultTags(`name:"suitePondPool"`)),
+			fx.Annotate(newAppPondPool, fx.ResultTags(`name:"appPondPool"`)),
 		),
-		telemetry.WithTracing(),
+		telemetry.NewFxOption(telemetry.WithTracing()),
 		NewFxOption(),
 		fx.Populate(&graph),
 	)
