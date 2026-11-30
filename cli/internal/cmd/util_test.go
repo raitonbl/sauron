@@ -7,26 +7,23 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/alitto/pond/v2"
 	messages "github.com/cucumber/messages/go/v34"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/trace"
-	tracenoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/fx"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
+	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
@@ -108,10 +105,12 @@ type workspace struct {
 	cfg        string
 }
 
-// Its repository is a local port nothing listens on: a scenario that calls it fails at once.
+// Its repository answers every request with 404, which the client does not retry: a scenario that calls it fails at once.
 func newWorkspace(t *testing.T) workspace {
 	t.Helper()
-	cfg := writeConfig(t, specLocalRepository)
+	repository := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(repository.Close)
+	cfg := writeConfig(t, strings.Replace(specLocalRepository, "http://127.0.0.1:1", repository.URL, 1))
 	dir := filepath.Dir(cfg)
 	w := workspace{collection: filepath.Join(dir, "smoke"), cfg: cfg}
 	require.NoError(t, os.MkdirAll(w.collection, 0o755))
@@ -133,7 +132,7 @@ func assertOneLineError(t *testing.T, errOut string, err error, want string) {
 	assert.NotContains(t, errOut, "[Fx]")
 }
 
-func execute(t *testing.T, c *cobra.Command, args ...string) (string, error) {
+func executeCommand(t *testing.T, c *cobra.Command, args ...string) (string, error) {
 	t.Helper()
 	r := executeWithErrOut(t, c, args...)
 	return r.out, r.err
@@ -207,52 +206,13 @@ func runDrainingEvent(at time.Duration) service.RunDrainingEvent {
 
 var repository = config.Repository{Kind: config.KindGitHub, Token: "t"}
 
-// Stands in for what the application gives every graph, with a silent logger, a no-op tracer and no relay.
-func baseGraph(cfg config.Configuration, extra ...fx.Option) fx.Option {
+// A command's graph on the base graph, as execute builds it, with the error output silenced.
+func appGraph(cfg config.Configuration, graph fx.Option, opts ...app.Option) fx.Option {
 	return fx.Options(
-		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
-		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider().Tracer(""), fx.As(new(trace.Tracer)))),
-		fx.Supply(cfg, config.NewSecretMask(cfg), zap.NewNop(), &http.Client{}),
-		fx.Provide(fx.Annotate(func() zapcore.WriteSyncer { return zapcore.AddSync(io.Discard) }, fx.ResultTags(`name:"stderr"`))),
-		fx.Provide(func() telemetry.Relay { return nil }),
-		pools(),
-		fx.Options(extra...),
+		app.NewFxOption(build, cfg, opts...),
+		graph,
+		fx.Decorate(fx.Annotate(func() zapcore.WriteSyncer { return zapcore.AddSync(io.Discard) }, fx.ResultTags(`name:"stderr"`))),
 	)
-}
-
-// baseGraph with the telemetry of telemetry.WithTracing in place of the silent logger and the no-op tracer.
-func tracedBaseGraph(cfg config.Configuration, extra ...fx.Option) fx.Option {
-	return fx.Options(
-		fx.Supply(cfg, config.NewSecretMask(cfg), &http.Client{}),
-		fx.Module("telemetry",
-			telemetry.NewFxOption(telemetry.WithTracing()),
-			fx.Decorate(fx.Annotate(func() zapcore.WriteSyncer { return zapcore.AddSync(io.Discard) }, fx.ResultTags(`name:"stderr"`))),
-		),
-		pools(),
-		fx.Options(extra...),
-	)
-}
-
-// The pool tree as the application builds it, with scenario and plugin subpools of two workers.
-func pools() fx.Option {
-	newHookedAppPondPool := func(lc fx.Lifecycle) pond.Pool {
-		p := newAppPondPool()
-		lc.Append(fx.StopHook(p.StopAndWait))
-		return p
-	}
-	newSubpool := func(size int) func(pond.Pool) pond.Pool {
-		return func(appPondPool pond.Pool) pond.Pool { return appPondPool.NewSubpool(size) }
-	}
-	return fx.Provide(
-		fx.Annotate(newHookedAppPondPool, fx.ResultTags(`name:"appPondPool"`)),
-		fx.Annotate(newSubpool(2), fx.ParamTags(`name:"appPondPool"`), fx.ResultTags(`name:"scenarioPondPool"`)),
-		fx.Annotate(newSubpool(2), fx.ParamTags(`name:"appPondPool"`), fx.ResultTags(`name:"pluginPondPool"`)),
-		fx.Annotate(newSubpool(0), fx.ParamTags(`name:"appPondPool"`), fx.ResultTags(`name:"suitePondPool"`)),
-	)
-}
-
-func newAppPondPool() pond.Pool {
-	return pond.NewPool(0, pond.WithoutPanicRecovery())
 }
 
 func writeFiles(t *testing.T, files map[string]string) string {

@@ -69,7 +69,7 @@ date = "2026-11-24"
 dated_by = "commit"
 supersedes = []
 requirements = ["NFR-SEC-001", "NFR-SEC-002"]
-elements = ["cmp.run.app", "cmp.run.config", "cmp.run.telemetry", "cmp.run.execution", "cmp.host.registry"]
+elements = ["cmp.run.cmd", "cmp.run.app", "cmp.run.config", "cmp.run.telemetry", "cmp.run.execution", "cmp.host.registry"]
 
 [[extra.records]]
 id = "ADR-0016"
@@ -332,7 +332,7 @@ A command writes to several outputs: log lines on the error output and in the re
 
 ### Decision
 
-Each command has one mask. `app.Execute` builds the command's `SecretMask` from the configuration's credentials. The log lines, the spans, the errors the events carry and, in `validate`, each file's path and error mask with it, writing `***` in a secret's place, and it masks the error `Execute` returns. The rest of an event is not masked: a step's text and a scenario's facts reach the report as they are; each line on the error output is masked as a whole. Secrets are added to it while the command runs: the plugin registry adds each sensitive setting's value when the plugins start, before any plugin is configured and before any diagnostic is printed. No other code outside the tests builds a mask: a second instance would miss the secrets added to the first.
+Each command has one mask. The application's base graph builds the command's `SecretMask` from the configuration's credentials. The log lines, the spans, the errors the events carry and, in `validate`, each file's path and error mask with it, writing `***` in a secret's place, and it masks the error the command returns. The rest of an event is not masked: a step's text and a scenario's facts reach the report as they are; each line on the error output is masked as a whole. Secrets are added to it while the command runs: the plugin registry adds each sensitive setting's value when the plugins start, before any plugin is configured and before any diagnostic is printed. No other code outside the tests builds a mask: a second instance would miss the secrets added to the first.
 
 What may be secret is not written to the report at all: no parameter, and the configuration without its tokens, passwords or plugin settings. A sensitive setting comes only from its variable.
 

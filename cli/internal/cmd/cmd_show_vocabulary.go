@@ -9,8 +9,8 @@ import (
 	"github.com/spf13/cobra"
 	"go.uber.org/fx"
 
-	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
 
@@ -52,7 +52,7 @@ func showVocabulary(ctx context.Context, out io.Writer, build config.BuildInfo, 
 }
 
 func executeVocabulary(ctx context.Context, build config.BuildInfo, cfg config.Configuration, fn func(context.Context, usecase.UseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult]) error, opts ...fx.Option) error {
-	return asFailure(app.Execute(ctx, build, cfg, fn, fx.Options(vocabularyGraph(), fx.Options(opts...))))
+	return asFailure(execute(ctx, build, cfg, fn, fx.Options(newFxOption(withPlugins(plugin.WithoutSettings())), fx.Options(opts...))))
 }
 
 // Encodes the whole document before writing it, so a failed encode writes nothing.

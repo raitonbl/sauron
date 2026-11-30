@@ -68,7 +68,7 @@ func TestNewExecutionRunnerSharesTheGroups(t *testing.T) {
 	var runner service.Runner
 
 	// Act
-	err := fx.New(fx.NopLogger, baseGraph(config.Configuration{}, fx.Supply(build, groups)), fx.Provide(newExecutionRunner), fx.Populate(&runner)).Err()
+	err := fx.New(appGraph(config.Configuration{}, fx.Options(fx.Supply(groups), fx.Provide(newExecutionRunner))), fx.NopLogger, fx.Populate(&runner)).Err()
 
 	// Assert
 	require.NoError(t, err)

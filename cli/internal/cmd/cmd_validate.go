@@ -8,7 +8,6 @@ import (
 	"github.com/spf13/cobra"
 	"go.uber.org/fx"
 
-	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/cmd/components"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
@@ -40,9 +39,9 @@ func newValidateCmd(build config.BuildInfo) *cobra.Command {
 }
 
 func validate(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.ValidateRequest, opts ...fx.Option) error {
-	return asFailure(app.Execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult]) error {
+	return asFailure(execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult]) error {
 		return validateWith(ctx, out, uc, req)
-	}, fx.Options(validateGraph(), fx.Options(opts...))))
+	}, fx.Options(newFxOption(), fx.Options(opts...))))
 }
 
 func validateWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult], req usecase.ValidateRequest) error {

@@ -9,7 +9,6 @@ import (
 	"github.com/spf13/cobra"
 	"go.uber.org/fx"
 
-	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/web"
@@ -25,7 +24,7 @@ func New(appName, appVersion, appHash string, opts ...Option) *cobra.Command {
 		Long:         "Test CI/CD workflows with scenarios written in a closed Gherkin vocabulary.\n\nWith no command, starts the web app on a local address and prints its URL.",
 		SilenceUsage: true,
 		PersistentPreRun: func(c *cobra.Command, _ []string) {
-			c.SetContext(app.WithCommand(c.Context(), c.CommandPath()))
+			c.SetContext(withCommand(c.Context(), c.CommandPath()))
 		},
 		RunE: func(c *cobra.Command, _ []string) error {
 			cfg, err := serverConfig(build, flags)
@@ -62,11 +61,11 @@ type serveDeps struct {
 }
 
 func serve(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, d *drain, opts ...fx.Option) error {
-	return asFailure(app.Execute(ctx, build, cfg, func(ctx context.Context, in serveDeps) error {
+	return asFailure(execute(ctx, build, cfg, func(ctx context.Context, in serveDeps) error {
 		return d.withActivity(Serving, func(stop <-chan struct{}) error {
 			return serveWith(ctx, out, in.Server.URL(), stop, in.Executions)
 		})
-	}, fx.Options(serverGraph(d.stepGroups()), fx.Options(opts...))))
+	}, fx.Options(newFxOption(asServer(), withStepGroups(d.stepGroups())), fx.Options(opts...))))
 }
 
 // Stops the executions once, on stop or on the end of ctx. Returns ctx's error when ctx has ended,

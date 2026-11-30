@@ -3,7 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
-	"net/http"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,13 +13,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/trace"
-	tracenoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/fx"
-	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 
+	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 )
@@ -31,33 +29,12 @@ const (
 	testScenarioADir = "gitlab/merge_request/" + testScenarioA
 )
 
-// What the application gives every use case; extra adds what one of them needs on top.
+// The application's base graph, with its stderr discarded; extra adds what one use case needs on top.
 func baseGraph(cfg config.Configuration, extra ...fx.Option) fx.Option {
 	return fx.Options(
-		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
-		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider().Tracer(""), fx.As(new(trace.Tracer)))),
-		fx.Supply(cfg, config.NewSecretMask(cfg), zap.NewNop(), &http.Client{}),
-		fx.Provide(func() telemetry.Relay { return nil }),
-		pools(),
+		app.NewFxOption(testBuild, cfg),
+		fx.Decorate(fx.Annotate(func() zapcore.WriteSyncer { return zapcore.AddSync(io.Discard) }, fx.ResultTags(`name:"stderr"`))),
 		fx.Options(extra...),
-	)
-}
-
-// The application's pool tree: an unbounded app pool, the only one with a stop hook, and its three subpools.
-func pools() fx.Option {
-	newStoppedAppPondPool := func(lc fx.Lifecycle) pond.Pool {
-		p := newAppPondPool()
-		lc.Append(fx.StopHook(p.StopAndWait))
-		return p
-	}
-	newSubpool := func(size int) func(pond.Pool) pond.Pool {
-		return func(appPondPool pond.Pool) pond.Pool { return appPondPool.NewSubpool(size) }
-	}
-	return fx.Provide(
-		fx.Annotate(newStoppedAppPondPool, fx.ResultTags(`name:"appPondPool"`)),
-		fx.Annotate(newSubpool(2), fx.ParamTags(`name:"appPondPool"`), fx.ResultTags(`name:"scenarioPondPool"`)),
-		fx.Annotate(newSubpool(2), fx.ParamTags(`name:"appPondPool"`), fx.ResultTags(`name:"pluginPondPool"`)),
-		fx.Annotate(newSubpool(0), fx.ParamTags(`name:"appPondPool"`), fx.ResultTags(`name:"suitePondPool"`)),
 	)
 }
 

@@ -6,7 +6,7 @@ The rules of the `cli` module, by the pillars of the root [CONSTITUTION](../CONS
 
 ### Mandatory
 
-- **One mask per command:** `app.Execute` builds it, every output masks with it and it masks the error `Execute` returns; no other code outside the tests calls `config.NewSecretMask`, since a second instance would miss the secrets added to the first (forbidigo `config.NewSecretMask`).
+- **One mask per command:** the base graph provides it, every output masks with it and `cmd`'s `execute` masks the error it returns with the same instance; no other code outside the tests calls `config.NewSecretMask` (`execute` builds one only when an option failed and the graph built nothing), since a second instance would miss the secrets added to the first (forbidigo `config.NewSecretMask`).
 - **`newMaskedPublish` is the run's one masking stage,** and nothing else masks an event (`TestNewMaskedPublishMasks`).
 - **What a plugin says about itself and its settings leave `integration/plugin` only as `service.PluginService`:** a sensitive setting is listed by key with no value, whatever the consumer (`TestServerGraphNoSecretReachesTheAPI`; review).
 - **A sensitive value never leaves through a result:** `newSettingEntry` is the only way a configuration entry or a plugin setting is built, and it drops the value of a sensitive one (`TestServerGraphNoSecretReachesTheAPI`; review).
@@ -29,7 +29,7 @@ The rules of the `cli` module, by the pillars of the root [CONSTITUTION](../CONS
 - **`suitePondPool` is unbounded,** because a suite keeps its worker for as long as its scenarios run and must never wait for a worker or take a slot (review).
 - **`appPondPool` itself runs every long-lived task of a graph** (review).
 - **The deadlock rule:** a task never waits on a task of the same bounded pool or of a bounded pool above it (`scenarioPondPool`, a run's slots, `pluginPondPool`); waiters live on the unbounded `appPondPool` (review).
-- **Only `appPondPool` has a stop hook,** and it is built first, so it stops last, within the graph's 15 s (`stopTimeout`); its stop waits for every task of the tree (`TestServerGraphStopsTheRunsBeforeThePools`, `TestInvokeBoundsTheStop`; review).
+- **Only `appPondPool` has a stop hook,** and it is built first, so it stops last, within the graph's 15 s (`stopTimeout`); its stop waits for every task of the tree (`TestServerGraphStopsTheRunsBeforeThePools`, `TestInvokeBoundsTheStop` in `cmd`; review).
 - **A subpool has no stop hook,** and nothing submits to a subpool once the graph is stopping (review).
 - **An execution's graph receives the server's tree** (`app.WithPondPools`), so every limit is the process's, and builds and stops no pool (review).
 - **No bare `go` in a graph:** any goroutine of a graph is a task of `appPondPool`. Three `go` statements remain, each for its reason: `escalate` (`cmd/signals.go`) runs before any graph exists and for the life of the process; `extensionClient.serveTraceRelay` (`internal/integration/plugin/extension_client.go`) runs the plugin library's accept loop, which ends with the plugin's broker; `Server.start` (`internal/web/server.go`) runs the standard library's accept loop, which the server's stop waits for (review).
@@ -85,7 +85,7 @@ Review.
 
 - **viper** lives only in `internal/app/config`; no other package imports it (depguard `viper`).
 - **afero** is imported by no package: it stays in the module only as viper's own dependency (depguard `afero`).
-- **The application's core** (`internal/app/...`) never imports cobra, `internal/cmd`, `internal/usecase`, `internal/service` or `internal/integration` (depguard `app`). Only `internal/cmd` imports `internal/app` itself; everything else takes what it provides by injection (depguard `apprun`).
+- **The application's core** (`internal/app/...`) never imports cobra, `internal/cmd`, `internal/usecase`, `internal/service` or `internal/integration` (depguard `app`). Only `internal/cmd` imports `internal/app` itself, and tests that build its base graph; everything else takes what it provides by injection (depguard `apprun`).
 - **Use cases** (`internal/usecase/...`) never import cobra, pflag or `internal/cmd` (depguard `usecase`).
 - **The HTTP server** (`internal/web/...`): `web` owns the gin engine and its middleware and imports gin, `github.com/gin-contrib/secure` (the headers and CSP), zap, fx, `internal/usecase` and its two sub-packages (depguard `web`); `web/rest` imports gin (with gin's validator), fx and `internal/usecase` only, and renders and binds JSON with `encoding/json/v2` and its own validator (depguard `webrest`; forbidigo bans gin's own JSON and binding methods, its stock bindings, its global validator and its JSON renders); `web/app` imports gin and the standard library only (depguard `webapp`). Neither sub-package imports `web` or the other, and no other package imports gin or the validator (depguard `gin`, `webrest`, `webapp`).
 - **The service layer** (`internal/service/...`) never imports cobra, `internal/cmd`, `internal/usecase` or `internal/integration` (depguard `servicelayer`). `service/discovery`, `service/runner` and `service/scheduler` export only their `NewFxOption`, and never import each other (depguard `servicediscovery`, `servicerunner`, `servicescheduler`); `service/scheduler` never imports godog (depguard `servicescheduler`); the contracts never import them (depguard `servicecontracts`). Only the composition root, `internal/cmd/fx.go`, imports them (depguard `serviceimplementations`).
@@ -109,13 +109,13 @@ Review.
 
 - **`cmd` is the only composition root.** Every package that provides to a graph exposes one `NewFxOption`, which takes options only where its graph has variants; `usecase`'s provides its own products only, the use cases and the API event encoder, and `cmd` adds every other package's option. The event encoder is always provided (`TestGraphs` proves a graph builds only what its command uses) (depguard `serviceimplementations`; `TestGraphs`; `TestNewFxOptionResolvesLazily`; review).
 - **Outside a package's `fx.go` and `internal/cmd`, production code uses fx only to declare `fx.In` params structs;** every lifecycle hook is appended in `fx.go` by an unexported provider (`newHooked<X>`) that builds the value with its plain constructor, appends a named hook and returns it (forbidigo).
-- **A package whose graph has variants takes them as options of its one entry point, `NewFxOption(opts ...Option) fx.Option`** (the options pattern: `plugin.WithConfigure()`, `plugin.WithoutSettings()`, `telemetry.WithTracing()`); no type exists to switch behaviour through the graph: no typed flag is supplied to the graph and read as an optional field. `app.Execute` takes `app.WithTracing()` and `app.WithPondPools(…)` the same way, and the error output's `zapcore.WriteSyncer` carries a name tag (review).
-- **Tracing is switched on where a scenario run is executed** (`run`'s `app.Execute` and `executionRunner.Run`, with `app.WithTracing()`), never in a graph (review).
+- **A package whose graph has variants takes them as options of its one entry point, `NewFxOption(opts ...Option) fx.Option`** (the options pattern: `plugin.WithConfigure()`, `plugin.WithoutSettings()`, `telemetry.WithTracing()`); no type exists to switch behaviour through the graph: no typed flag is supplied to the graph and read as an optional field. `app.NewFxOption`, the base graph, takes `app.WithTracing()` and `app.WithPondPools(…)` the same way and never a command's graph (`cmd`, which creates the application, adds it), and the error output's `zapcore.WriteSyncer` carries a name tag. `cmd` composes every command's graph with one `newFxOption(opts ...graphOption)`: fx resolves lazily, so the graph holds what any command may need, and only what cannot coexist or must be built is an option (`withPlugins`, `withStepGroups`, `asServer`); no command has a graph function of its own (`TestGraphs`; review).
+- **Tracing is switched on where a scenario run is executed** (`run`'s `execute` and `executionRunner.Run`, with `app.WithTracing()`), never in a graph (review).
 - **`plugin.WithConfigure()` is passed only to the graphs that run scenarios, and `plugin.WithoutSettings()` only to the vocabulary commands' graph** (`TestRunGraphConfiguresThePlugins`, `TestValidateGraphStartsThePlugins`, `TestVocabularyGraphStartsThePlugins`; review).
 - **The server's graph launches the plugins once, with their settings checked, and never configures them** (`TestServerGraph`; review).
 - **`plugin.NewFxOption()` enters a graph once** (fx refuses a second provide; `TestGraphs`).
-- **Only per-invocation input enters the graph from outside:** `config.BuildInfo`, the loaded `config.Configuration` and its `*config.SecretMask`, which `app.Execute` supplies. No graph loads the configuration (review).
-- **The other extra options of `app.Execute` are graph options or test decorations, never values;** fx builds everything else (review).
+- **Only per-invocation input enters the graph from outside:** `config.BuildInfo`, the loaded `config.Configuration` and its `*config.SecretMask`, which `app.NewFxOption` supplies. No graph loads the configuration (review).
+- **The other options a command's graph adds to the base graph are graph options or test decorations, never values;** fx builds everything else (review).
 - **One graph per execution.** The server's graph runs no scenario. Each execution runs in an application graph of its own, with its own mask, plugins, tracer and report: a plugin process belongs to one execution's graph and is never shared across executions (`TestGraphs`; review).
 - **A component takes the pool from the graph and keeps its `Go`;** `pkg/event` takes it as an argument (`submit func(task func()) error`) and imports no pool (review).
 
@@ -136,7 +136,7 @@ Review.
 #### Commands and use cases
 
 - **Every command loads its configuration through `configFlags.load`,** before any graph, and passes it to its handler; the requirements it declares are its `needs` (review).
-- **A handler and a sub-function per command:** the handler receives the build and the loaded configuration and calls `app.Execute` with the sub-function, which receives what the graph built and prints its result (review).
+- **A handler and a sub-function per command:** the handler receives the build and the loaded configuration and calls `execute` with the sub-function, which receives what the graph built and prints its result (review).
 - **One use-case contract:** `usecase.UseCase[R, O any]` with `Execute(ctx, R) (O, error)`; a use case that is one function is built with `newUseCase`, one with helper methods is a struct (review).
 - **`internal/usecase` is one flat package,** with files by subject, not by role (review).
 

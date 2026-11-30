@@ -134,7 +134,7 @@ func TestNewShowVocabularyCmdConfiguration(t *testing.T) {
 		c := newShowVocabularyCmd(build)
 
 		// Act
-		out, err := execute(t, c, "--config", noToken, "--format", "json")
+		out, err := executeCommand(t, c, "--config", noToken, "--format", "json")
 
 		// Assert
 		require.NoError(t, err)

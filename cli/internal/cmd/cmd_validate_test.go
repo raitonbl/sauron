@@ -37,7 +37,7 @@ func TestNewValidateCmd(t *testing.T) {
 			c := newValidateCmd(build)
 
 			// Act
-			out, err := execute(t, c, tt.args...)
+			out, err := executeCommand(t, c, tt.args...)
 
 			// Assert
 			switch {
@@ -76,7 +76,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 		c := newValidateCmd(build)
 
 		// Act
-		out, err := execute(t, c, "--config", noToken, w.collection)
+		out, err := executeCommand(t, c, "--config", noToken, w.collection)
 
 		// Assert
 		require.NoError(t, err)
@@ -140,7 +140,7 @@ func TestNewValidateCmdEngine(t *testing.T) {
 			c := newValidateCmd(build)
 
 			// Act
-			out, err := execute(t, c, append(tt.args, feature)...)
+			out, err := executeCommand(t, c, append(tt.args, feature)...)
 
 			// Assert
 			switch {

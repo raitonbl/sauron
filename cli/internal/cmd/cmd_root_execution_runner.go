@@ -13,6 +13,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
+	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
@@ -56,7 +57,7 @@ func (r *executionRunner) Run(ctx context.Context, plan service.RunPlan) error {
 	cfg := r.cfg
 	cfg.Parameters = maps.Clone(plan.Parameters)
 	cfg.Concurrency = plan.MaximumConcurrency
-	return app.Execute(ctx, r.build, cfg, func(ctx context.Context, runner service.Runner) error {
+	return execute(ctx, r.build, cfg, func(ctx context.Context, runner service.Runner) error {
 		if err := runner.Run(ctx, plan); err != nil {
 			return fmt.Errorf("run: %w", err)
 		}
@@ -66,7 +67,7 @@ func (r *executionRunner) Run(ctx context.Context, plan service.RunPlan) error {
 
 func (r *executionRunner) executionGraph(id string) fx.Option {
 	return fx.Options(
-		scenarioGraph(r.groups),
+		newFxOption(withPlugins(plugin.WithConfigure()), withStepGroups(r.groups)),
 		fx.Decorate(fx.Annotate(func() zapcore.WriteSyncer { return r.stderr }, fx.ResultTags(`name:"stderr"`))),
 		fx.Decorate(func(l *zap.Logger) *zap.Logger { return l.With(zap.String("execution.id", id)) }),
 	)

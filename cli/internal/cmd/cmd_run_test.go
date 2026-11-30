@@ -126,7 +126,7 @@ func TestNewRunCmdArguments(t *testing.T) {
 			c.SilenceUsage = true
 
 			// Act
-			out, err := execute(t, c, tt.args...)
+			out, err := executeCommand(t, c, tt.args...)
 
 			// Assert
 			if tt.wantErr != nil {
@@ -178,7 +178,7 @@ func TestNewRunCmdIgnoresUnusableMavenSettingsWithoutAMavenStep(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	// Act
-	_, err := execute(t, newRunCmd(build, options{}), "--config", w.cfg, w.collection, filepath.Join(t.TempDir(), "report"))
+	_, err := executeCommand(t, newRunCmd(build, options{}), "--config", w.cfg, w.collection, filepath.Join(t.TempDir(), "report"))
 
 	// Assert
 	assert.ErrorIs(t, err, errScenariosFailed)

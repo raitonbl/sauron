@@ -28,7 +28,7 @@ type pools struct {
 
 func newPoolGraph(t *testing.T, cfg config.Configuration, got *pools, graph fx.Option, opts ...Option) *fxtest.App {
 	t.Helper()
-	return fxtest.New(t, newFxOption(build, cfg, config.NewSecretMask(cfg), graph, opts...), fx.Populate(got))
+	return fxtest.New(t, NewFxOption(build, cfg, opts...), graph, fx.Populate(got))
 }
 
 func TestAppPondPool(t *testing.T) {

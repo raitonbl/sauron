@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,10 +25,12 @@ import (
 	"go.uber.org/fx/fxtest"
 	"go.uber.org/zap/zapcore"
 
+	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 	"github.com/raitonbl/sauron/cli/internal/integration"
 	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
+	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
@@ -46,26 +47,25 @@ func TestGraphs(t *testing.T) {
 	execution := runnerOf(newServerPools(t), zapcore.AddSync(io.Discard), config.Configuration{Repository: repository})
 	execution.groups = groups
 	cfg := config.Configuration{Repository: repository}
-	untraced := baseGraph(cfg, fx.Supply(build))
-	traced := tracedBaseGraph(cfg, fx.Supply(build))
+	traced := []app.Option{app.WithTracing()}
 	needsTracing := func(t assert.TestingT, err error, msgAndArgs ...any) bool {
 		return assert.ErrorContains(t, err, "missing type: *telemetry.TraceFileRouter", msgAndArgs...)
 	}
 	tests := []struct {
-		name   string
-		base   fx.Option
-		graph  func(*process.Groups) fx.Option
+		name  string
+		graph fx.Option
+		// The application options the command executes its graph with.
+		opts   []app.Option
 		target func() any
-		// The graph's outcome on the base without tracing: only a graph that runs scenarios needs it.
+		// The graph's outcome without tracing: only a graph that runs scenarios needs it.
 		assertUntraced assert.ErrorAssertionFunc
 		wantGroups     bool
 	}{
-		{name: "run", base: traced, graph: runGraph, target: func() any { return new(runDeps) }, assertUntraced: needsTracing, wantGroups: true},
-		{name: "scenario", base: traced, graph: scenarioGraph, target: func() any { return new(service.Runner) }, assertUntraced: needsTracing, wantGroups: true},
-		{name: "validate", base: untraced, graph: func(*process.Groups) fx.Option { return validateGraph() }, target: func() any { return new(validateUseCase) }, assertUntraced: assert.NoError},
-		{name: "vocabulary", base: untraced, graph: func(*process.Groups) fx.Option { return vocabularyGraph() }, target: func() any { return new(vocabularyUseCase) }, assertUntraced: assert.NoError},
-		{name: "server", base: untraced, graph: serverGraph, target: func() any { return new(serveDeps) }, assertUntraced: assert.NoError, wantGroups: true},
-		{name: "execution", base: traced, graph: func(*process.Groups) fx.Option { return execution.executionGraph("X") }, target: func() any { return new(service.Runner) }, assertUntraced: needsTracing, wantGroups: true},
+		{name: "run", graph: newFxOption(withPlugins(plugin.WithConfigure()), withStepGroups(groups)), opts: traced, target: func() any { return new(runDeps) }, assertUntraced: needsTracing, wantGroups: true},
+		{name: "validate", graph: newFxOption(), target: func() any { return new(validateUseCase) }, assertUntraced: assert.NoError},
+		{name: "vocabulary", graph: newFxOption(withPlugins(plugin.WithoutSettings())), target: func() any { return new(vocabularyUseCase) }, assertUntraced: assert.NoError},
+		{name: "server", graph: newFxOption(asServer(), withStepGroups(groups)), target: func() any { return new(serveDeps) }, assertUntraced: assert.NoError, wantGroups: true},
+		{name: "execution", graph: execution.executionGraph("X"), opts: traced, target: func() any { return new(service.Runner) }, assertUntraced: needsTracing, wantGroups: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -75,11 +75,14 @@ func TestGraphs(t *testing.T) {
 				Encode service.APIEventEncoder
 				Groups *process.Groups `optional:"true"`
 			}
+			base := func(opts ...app.Option) fx.Option {
+				return fx.Options(app.NewFxOption(build, cfg, opts...), tt.graph)
+			}
 
 			// Act
-			validateErr := fx.ValidateApp(tt.base, tt.graph(groups), fx.Populate(tt.target()))
-			buildErr := fx.New(fx.NopLogger, tt.base, tt.graph(groups), fx.Populate(&got)).Err()
-			untracedErr := fx.ValidateApp(untraced, tt.graph(groups), fx.Populate(tt.target()))
+			validateErr := fx.ValidateApp(base(tt.opts...), fx.Populate(tt.target()))
+			buildErr := fx.New(base(tt.opts...), fx.NopLogger, fx.Populate(&got)).Err()
+			untracedErr := fx.ValidateApp(base(), fx.Populate(tt.target()))
 
 			// Assert
 			require.NoError(t, validateErr)
@@ -157,6 +160,88 @@ func TestCommandsTracing(t *testing.T) {
 	}
 }
 
+// Each command passes the plugins' mode itself: run configures them, so the test plugin refuses its
+// setting; validate and serve leave them unconfigured; the vocabulary commands check no setting.
+func TestCommandsPluginMode(t *testing.T) {
+	self, err := os.Executable()
+	require.NoError(t, err)
+	refused := map[string]any{refuseSetting: "refused"}
+	unchecked := map[string]any{"retries": "many"}
+	tests := []struct {
+		name      string
+		settings  map[string]any
+		execute   func(ctx context.Context, cfg config.Configuration, dir string) error
+		assertErr assert.ErrorAssertionFunc
+	}{
+		{
+			name:     "run configures the plugins",
+			settings: refused,
+			execute: func(ctx context.Context, cfg config.Configuration, dir string) error {
+				req := usecase.RunRequest{Path: filepath.Join(dir, "a.feature"), ReportDirectory: filepath.Join(dir, "report")}
+				return run(ctx, io.Discard, io.Discard, build, cfg, req, time.Second, nil)
+			},
+			assertErr: func(t assert.TestingT, err error, msgAndArgs ...any) bool {
+				return assert.ErrorContains(t, err, `plugin "p": refused`, msgAndArgs...)
+			},
+		},
+		{
+			name:     "validate does not configure them",
+			settings: refused,
+			execute: func(ctx context.Context, cfg config.Configuration, dir string) error {
+				return validate(ctx, io.Discard, build, cfg, usecase.ValidateRequest{Path: filepath.Join(dir, "a.feature")})
+			},
+			assertErr: assert.NoError,
+		},
+		{
+			name:     "serve does not configure them",
+			settings: refused,
+			execute: func(ctx context.Context, cfg config.Configuration, _ string) error {
+				stop := make(chan struct{})
+				close(stop)
+				return serve(ctx, io.Discard, build, cfg, &drain{drainRequested: stop})
+			},
+			assertErr: assert.NoError,
+		},
+		{
+			name:     "show vocabulary checks no setting",
+			settings: unchecked,
+			execute: func(ctx context.Context, cfg config.Configuration, _ string) error {
+				return showVocabulary(ctx, io.Discard, build, cfg, "json")
+			},
+			assertErr: assert.NoError,
+		},
+		{
+			name:     "export vocabulary checks no setting",
+			settings: unchecked,
+			execute: func(ctx context.Context, cfg config.Configuration, dir string) error {
+				return exportVocabulary(ctx, io.Discard, build, cfg, "json", filepath.Join(dir, "vocabulary.json"))
+			},
+			assertErr: assert.NoError,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := writeFiles(t, map[string]string{"a.feature": "Feature: x\n  Scenario: y\n    Then deploy to \"prod\"\n"})
+			cfg := config.Configuration{
+				Repository: config.Repository{Kind: config.KindGitHub, URL: "https://github.com", Token: "repository-token"},
+				Engines:    map[string]config.Engine{"argo": {Kind: config.KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci"}},
+				EngineName: "argo",
+				Log:        config.Log{Level: "error"},
+				EnvPrefix:  "SAURON",
+				Plugins:    map[string]config.Plugin{"p": {File: self, Settings: tt.settings}},
+				Types:      map[string]config.Type{"environment": {Type: config.TypeString}},
+			}
+
+			// Act
+			err := tt.execute(t.Context(), cfg, dir)
+
+			// Assert
+			tt.assertErr(t, err)
+		})
+	}
+}
+
 func TestScenarioGraph(t *testing.T) {
 	// Arrange
 	var (
@@ -165,9 +250,10 @@ func TestScenarioGraph(t *testing.T) {
 	)
 
 	// Act
-	app := fxtest.New(t, tracedBaseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), scenarioGraph(new(process.Groups)), fx.Populate(&runner, &plugins))
-	app.RequireStart()
-	t.Cleanup(app.RequireStop)
+	fxApp := fxtest.New(t, appGraph(config.Configuration{Repository: repository}, newFxOption(withPlugins(plugin.WithConfigure()), withStepGroups(new(process.Groups))), app.WithTracing()),
+		fx.Populate(&runner, &plugins))
+	fxApp.RequireStart()
+	t.Cleanup(fxApp.RequireStop)
 
 	// Assert
 	assert.NotNil(t, runner)
@@ -224,10 +310,10 @@ func TestRunGraphConfiguresThePlugins(t *testing.T) {
 				uc   runUseCase
 				mask *config.SecretMask
 			)
-			app := fxtest.New(t, tracedBaseGraph(cfg, fx.Supply(build)), runGraph(new(process.Groups)), fx.Populate(&uc, &mask))
+			fxApp := fxtest.New(t, appGraph(cfg, newFxOption(withPlugins(plugin.WithConfigure()), withStepGroups(new(process.Groups))), app.WithTracing()), fx.Populate(&uc, &mask))
 
 			// Act
-			err := app.Start(t.Context())
+			err := fxApp.Start(t.Context())
 
 			// Assert
 			for _, secret := range tt.wantMasked {
@@ -238,7 +324,7 @@ func TestRunGraphConfiguresThePlugins(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.NoError(t, app.Stop(t.Context()))
+			assert.NoError(t, fxApp.Stop(t.Context()))
 		})
 	}
 }
@@ -283,7 +369,8 @@ func TestRunGraphGroupErrorMessage(t *testing.T) {
 			}
 			collection := filepath.Join(writeFiles(t, files), "smoke")
 			var uc runUseCase
-			fxtest.New(t, tracedBaseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), runGraph(new(process.Groups)), fx.Populate(&uc))
+			fxtest.New(t, appGraph(config.Configuration{Repository: repository}, newFxOption(withPlugins(plugin.WithConfigure()), withStepGroups(new(process.Groups))), app.WithTracing()),
+				fx.Populate(&uc))
 
 			// Act
 			got, err := uc.Execute(t.Context(), usecase.RunRequest{Path: collection, ReportDirectory: filepath.Join(t.TempDir(), "report")})
@@ -342,10 +429,10 @@ func TestValidateGraphStartsThePlugins(t *testing.T) {
 				Types:             tt.types,
 			}
 			var uc validateUseCase
-			app := fxtest.New(t, baseGraph(cfg, withDiscovery(&servicemock.MockBasedDiscoveryService{})), validateGraph(), fx.Populate(&uc))
+			fxApp := fxtest.New(t, appGraph(cfg, fx.Options(newFxOption(), withDiscovery(&servicemock.MockBasedDiscoveryService{}))), fx.Populate(&uc))
 
 			// Act
-			err := app.Start(t.Context())
+			err := fxApp.Start(t.Context())
 
 			// Assert
 			if tt.wantMsg != "" {
@@ -353,7 +440,7 @@ func TestValidateGraphStartsThePlugins(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.NoError(t, app.Stop(t.Context()))
+			assert.NoError(t, fxApp.Stop(t.Context()))
 		})
 	}
 }
@@ -369,12 +456,12 @@ func TestValidateGraphDescribesThePlugins(t *testing.T) {
 		Types:             map[string]config.Type{"environment": {Type: config.TypeString}},
 	}
 	var plugins service.PluginService
-	app := fxtest.New(t, baseGraph(cfg, withDiscovery(&servicemock.MockBasedDiscoveryService{})), validateGraph(), fx.Populate(&plugins))
-	require.NoError(t, app.Start(t.Context()))
+	fxApp := fxtest.New(t, appGraph(cfg, fx.Options(newFxOption(), withDiscovery(&servicemock.MockBasedDiscoveryService{}))), fx.Populate(&plugins))
+	require.NoError(t, fxApp.Start(t.Context()))
 
 	// Act
 	got := plugins.List()
-	stopErr := app.Stop(t.Context())
+	stopErr := fxApp.Stop(t.Context())
 
 	// Assert
 	require.NoError(t, stopErr)
@@ -413,9 +500,9 @@ func TestValidateGraphChecksCustomValues(t *testing.T) {
 				Types:   map[string]config.Type{"environment": {Type: config.TypeString, Pattern: "^[a-z]+$"}},
 			}
 			var uc validateUseCase
-			app := fxtest.New(t, baseGraph(cfg, withDiscovery(discovery)), validateGraph(), fx.Populate(&uc))
-			app.RequireStart()
-			t.Cleanup(app.RequireStop)
+			fxApp := fxtest.New(t, appGraph(cfg, fx.Options(newFxOption(), withDiscovery(discovery))), fx.Populate(&uc))
+			fxApp.RequireStart()
+			t.Cleanup(fxApp.RequireStop)
 
 			// Act
 			got, err := uc.Execute(t.Context(), usecase.ValidateRequest{Path: "a.feature"})
@@ -464,9 +551,9 @@ func TestValidateGraphChecksCoreSentences(t *testing.T) {
 			discovery := &servicemock.MockBasedDiscoveryService{}
 			discovery.On("Discover", mock.Anything, "a.feature").Return([]service.FeatureSource{src}, nil).Once()
 			var uc validateUseCase
-			app := fxtest.New(t, baseGraph(tt.cfg, withDiscovery(discovery)), validateGraph(), fx.Populate(&uc))
-			app.RequireStart()
-			t.Cleanup(app.RequireStop)
+			fxApp := fxtest.New(t, appGraph(tt.cfg, fx.Options(newFxOption(), withDiscovery(discovery))), fx.Populate(&uc))
+			fxApp.RequireStart()
+			t.Cleanup(fxApp.RequireStop)
 
 			// Act
 			got, err := uc.Execute(t.Context(), usecase.ValidateRequest{Path: "a.feature"})
@@ -511,9 +598,9 @@ func TestVocabularyGraphStartsThePlugins(t *testing.T) {
 				Types:             map[string]config.Type{"environment": {Type: config.TypeString}},
 			}
 			var uc vocabularyUseCase
-			app := fxtest.New(t, baseGraph(cfg, fx.Supply(build)), vocabularyGraph(), fx.Populate(&uc))
-			app.RequireStart()
-			t.Cleanup(app.RequireStop)
+			fxApp := fxtest.New(t, appGraph(cfg, newFxOption(withPlugins(plugin.WithoutSettings()))), fx.Populate(&uc))
+			fxApp.RequireStart()
+			t.Cleanup(fxApp.RequireStop)
 
 			// Act
 			got, err := uc.Execute(t.Context(), usecase.GetVocabularyRequest{})
@@ -548,23 +635,17 @@ func TestVocabularyGraphBuildsNoExporter(t *testing.T) {
 				UseCase  vocabularyUseCase
 				Provider trace.TracerProvider
 			}
-			app := fx.New(
-				fx.Supply(build, config.Configuration{Log: config.Log{Level: "error"}}, new(config.SecretMask), &http.Client{}),
-				pools(),
-				telemetry.NewFxOption(),
-				vocabularyGraph(),
-				fx.Populate(&graph),
-			)
+			fxApp := fx.New(appGraph(config.Configuration{Log: config.Log{Level: "error"}}, newFxOption(withPlugins(plugin.WithoutSettings()))), fx.Populate(&graph))
 
 			// Act
-			err := app.Start(t.Context())
+			err := fxApp.Start(t.Context())
 
 			// Assert
 			require.NoError(t, err)
 			assert.NotNil(t, graph.UseCase)
 			_, isSDK := graph.Provider.(*sdktrace.TracerProvider)
 			assert.False(t, isSDK, "vocabulary traces nothing")
-			require.NoError(t, app.Stop(t.Context()))
+			require.NoError(t, fxApp.Stop(t.Context()))
 		})
 	}
 }
@@ -586,24 +667,18 @@ func TestValidateGraphBuildsNoExporter(t *testing.T) {
 				UseCase  validateUseCase
 				Provider trace.TracerProvider
 			}
-			app := fx.New(
-				fx.Supply(build, config.Configuration{Log: config.Log{Level: "error"}}, new(config.SecretMask), &http.Client{}),
-				pools(),
-				telemetry.NewFxOption(),
-				withDiscovery(&servicemock.MockBasedDiscoveryService{}),
-				validateGraph(),
-				fx.Populate(&graph),
-			)
+			fxApp := fx.New(appGraph(config.Configuration{Log: config.Log{Level: "error"}}, fx.Options(newFxOption(), withDiscovery(&servicemock.MockBasedDiscoveryService{}))),
+				fx.Populate(&graph))
 
 			// Act
-			err := app.Start(t.Context())
+			err := fxApp.Start(t.Context())
 
 			// Assert
 			require.NoError(t, err)
 			assert.NotNil(t, graph.UseCase)
 			_, isSDK := graph.Provider.(*sdktrace.TracerProvider)
 			assert.False(t, isSDK, "validate traces nothing")
-			require.NoError(t, app.Stop(t.Context()))
+			require.NoError(t, fxApp.Stop(t.Context()))
 		})
 	}
 }
@@ -636,11 +711,11 @@ func TestServerGraph(t *testing.T) {
 			}
 			stub := &servicemock.MockBasedRunner{}
 			stub.On("Run", mock.Anything, mock.Anything).Return(errBoom).Maybe()
-			app := fxtest.New(t, baseGraph(cfg, fx.Supply(build)), serverGraph(new(process.Groups)),
-				fx.Decorate(func(service.Runner) service.Runner { return stub }), fx.Populate(&graph))
+			fxApp := fxtest.New(t, appGraph(cfg, fx.Options(newFxOption(asServer(), withStepGroups(new(process.Groups))),
+				fx.Decorate(func(service.Runner) service.Runner { return stub }))), fx.Populate(&graph))
 
 			// Act
-			err := app.Start(t.Context())
+			err := fxApp.Start(t.Context())
 
 			// Assert
 			if tt.wantMsg != "" {
@@ -648,7 +723,7 @@ func TestServerGraph(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			t.Cleanup(app.RequireStop)
+			t.Cleanup(fxApp.RequireStop)
 			assert.NotNil(t, graph.Executions)
 			plugins, err := graph.Plugins.Execute(t.Context(), usecase.ListPluginsRequest{})
 			require.NoError(t, err)
@@ -698,9 +773,9 @@ func TestServerGraphNoSecretReachesTheAPI(t *testing.T) {
 		Scenarios usecase.UseCase[usecase.ListScenariosRequest, *usecase.ListScenariosResult]
 		Scenario  usecase.UseCase[usecase.GetScenarioRequest, *usecase.GetScenarioResult]
 	}
-	app := fxtest.New(t, baseGraph(cfg, fx.Supply(build)), serverGraph(new(process.Groups)), fx.Populate(&graph))
-	app.RequireStart()
-	t.Cleanup(app.RequireStop)
+	fxApp := fxtest.New(t, appGraph(cfg, newFxOption(asServer(), withStepGroups(new(process.Groups)))), fx.Populate(&graph))
+	fxApp.RequireStart()
+	t.Cleanup(fxApp.RequireStop)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
@@ -768,7 +843,8 @@ func TestServerGraphStopsTheRunsBeforeThePools(t *testing.T) {
 		return m
 	}
 	var executions service.ExecutionService
-	app := fxtest.New(t, baseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), serverGraph(new(process.Groups)),
+	fxApp := fxtest.New(t, appGraph(config.Configuration{Repository: repository}, fx.Options(
+		newFxOption(asServer(), withStepGroups(new(process.Groups))),
 		fx.Decorate(func(in struct {
 			fx.In
 			Runner        service.Runner
@@ -776,9 +852,8 @@ func TestServerGraphStopsTheRunsBeforeThePools(t *testing.T) {
 		}) service.Runner {
 			return newRunner(in.SuitePondPool)
 		}),
-		fx.Populate(&executions),
-	)
-	app.RequireStart()
+	)), fx.Populate(&executions))
+	fxApp.RequireStart()
 	root := t.TempDir()
 	created, err := executions.Schedule(t.Context(), service.ExecutionSpec{
 		Name: "Release check", Path: filepath.Join(root, "features"), ReportDirectory: filepath.Join(root, "report"), MaximumConcurrency: 1,
@@ -794,7 +869,7 @@ func TestServerGraphStopsTheRunsBeforeThePools(t *testing.T) {
 	defer cancel()
 
 	// Act
-	err = app.Stop(ctx)
+	err = fxApp.Stop(ctx)
 
 	// Assert
 	require.EqualError(t, stopErr, "wait for execution "+created.ID+": context canceled")
@@ -822,13 +897,12 @@ func TestServerGraphStopsThePluginsBeforeWaitingForTheRuns(t *testing.T) {
 	// Arrange
 	logger := &MockBasedLogger{}
 	logger.On("LogEvent", mock.Anything)
-	app := fxtest.New(t, fx.WithLogger(func() fxevent.Logger { return logger }),
-		baseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), serverGraph(new(process.Groups)),
-		fx.Invoke(func(serveDeps) {}))
-	app.RequireStart()
+	fxApp := fxtest.New(t, appGraph(config.Configuration{Repository: repository}, newFxOption(asServer(), withStepGroups(new(process.Groups)))),
+		fx.WithLogger(func() fxevent.Logger { return logger }), fx.Invoke(func(serveDeps) {}))
+	fxApp.RequireStart()
 
 	// Act
-	app.RequireStop()
+	fxApp.RequireStop()
 
 	// Assert
 	assert.Less(t, stopHookIndex(t, logger, "grpcRegistry).stop"), stopHookIndex(t, logger, "scheduler).Stop"))

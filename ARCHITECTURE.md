@@ -42,7 +42,7 @@ cmd ──► usecase ──► service (contracts) ◄── service/discovery,
    web/rest  └──► integration ─┘ (implements service.ScenarioInitializer; reaches engines, built-ins, plugins)
 ```
 
-- `internal/cmd` is the only composition root: `cmd/fx.go` builds each command's graph from every package's one `NewFxOption`, which takes options only where its graph has variants, passing the options a variant needs; a package never adds another package's option. Outside its `fx.go` a package only declares what it takes, and each lifecycle hook is appended by a provider in `fx.go` ([ADR-0032](DECISIONS.md)).
+- `internal/cmd` is the only composition root: `cmd/fx.go` builds every command's graph with one function, `newFxOption`, from every package's one `NewFxOption`, which takes options only where its graph has variants, passing the options a variant needs; a package never adds another package's option. fx builds only what a command asks for, so that graph holds what any command may need, and its own options carry only what cannot coexist or must be built: the plugins' mode, the process's step groups and the server's pieces. Outside its `fx.go` a package only declares what it takes, and each lifecycle hook is appended by a provider in `fx.go` ([ADR-0032](DECISIONS.md)).
 - `internal/usecase` is the one contract the adapters call, `UseCase[R, O]`; `cmd` and `internal/web/rest` are its two adapters.
 - `internal/service` holds the contracts, the events and their fold. Three children implement them and meet only through those contracts: `discovery` (feature files), `runner` (one plan) and `scheduler` (many executions). The scheduler runs each execution through `service.Runner`, so the two stay apart ([ADR-0027](DECISIONS.md)).
 - `internal/integration` binds each scenario's steps to the engines, the built-ins and the plugins; the runner reaches it only through `service.ScenarioInitializer`.
@@ -62,7 +62,7 @@ The site's sequences: [Running a collection](https://raitonbl.github.io/sauron/a
 
 ## Lifecycle
 
-- **One graph per command, and one per execution.** `app.Execute` builds a command's graph, starts it, calls the use case and stops it, even on failure. In the server, each execution runs in a graph of its own, which launches its own plugins and shares only the server's pool tree, its error output and the process's step groups ([ADR-0028](DECISIONS.md)).
+- **One graph per command, and one per execution.** `cmd`, which creates the application, builds a command's graph on `app`'s base graph, the one `cmd`'s tests build too, starts it, calls the use case and stops it, even on failure. In the server, each execution runs in a graph of its own, which launches its own plugins and shares only the server's pool tree, its error output and the process's step groups ([ADR-0028](DECISIONS.md)).
 - **The pool tree,** one per process, built by the command's graph and shared by every execution's:
 
   ```

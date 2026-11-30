@@ -1,24 +1,16 @@
 package app
 
 import (
-	"context"
-	"errors"
-	"fmt"
 	"net/http"
-	"time"
 
 	"github.com/alitto/pond/v2"
 	"go.opentelemetry.io/otel/trace"
-	"go.uber.org/dig"
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 )
-
-// Bounds a graph's stop: a task that never ends fails the command instead of hanging it.
-const stopTimeout = 15 * time.Second
 
 type Option func(*fxOptions)
 
@@ -38,7 +30,8 @@ func WithPondPools(appPondPool, scenarioPondPool, pluginPondPool, suitePondPool 
 	}
 }
 
-func newFxOption(build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, graph fx.Option, opts ...Option) fx.Option {
+// The base graph every command's graph is built on. Its one mask is the command's: every output masks with it.
+func NewFxOption(build config.BuildInfo, cfg config.Configuration, opts ...Option) fx.Option {
 	var o fxOptions
 	for _, opt := range opts {
 		opt(&o)
@@ -48,11 +41,10 @@ func newFxOption(build config.BuildInfo, cfg config.Configuration, mask *config.
 		telemetryOpts = append(telemetryOpts, telemetry.WithTracing())
 	}
 	return fx.Options(
-		fx.Supply(build, cfg, mask),
-		fx.Provide(newHookedHTTPClient),
+		fx.Supply(build, cfg),
+		fx.Provide(config.NewSecretMask, newHookedHTTPClient),
 		pondPools(o),
 		telemetry.NewFxOption(telemetryOpts...),
-		graph,
 	)
 }
 
@@ -92,35 +84,4 @@ func newHookedHTTPClient(lc fx.Lifecycle, cfg config.Configuration, logger *zap.
 	c := newHTTPClient(transport, logger, tp)
 	lc.Append(fx.StopHook(transport.CloseIdleConnections))
 	return c, nil
-}
-
-// Starts the graph, calls fn, then stops the graph even when fn fails, so every stop hook runs. A
-// constructor that fails is reported by its own error, without the graph's trace; the error
-// returned is masked with the graph's mask.
-func Execute[T any](ctx context.Context, build config.BuildInfo, cfg config.Configuration, fn func(context.Context, T) error, graph fx.Option, opts ...Option) error {
-	mask := config.NewSecretMask(cfg)
-	return mask.MaskError(invoke(ctx, newFxOption(build, cfg, mask, graph, opts...), fn))
-}
-
-func invoke[T any](ctx context.Context, graph fx.Option, fn func(context.Context, T) error) error {
-	var (
-		t      T
-		tracer trace.Tracer
-	)
-	app := fx.New(graph, fx.Populate(&t, &tracer))
-	if err := app.Err(); err != nil {
-		return fmt.Errorf("%w", dig.RootCause(err))
-	}
-	if err := app.Start(ctx); err != nil {
-		return fmt.Errorf("start: %w", err)
-	}
-	spanCtx, span := startCommandSpan(ctx, tracer)
-	err := fn(spanCtx, t)
-	telemetry.End(span, err)
-	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
-	defer cancel()
-	if stopErr := app.Stop(stopCtx); stopErr != nil {
-		err = errors.Join(err, fmt.Errorf("stop: %w", stopErr))
-	}
-	return err
 }

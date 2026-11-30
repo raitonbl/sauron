@@ -14,7 +14,7 @@ id = "CTL-001"
 status = "implemented"
 threats = ["THR-001"]
 requirements = ["NFR-SEC-001"]
-elements = ["cmp.run.config", "cmp.run.app", "cmp.run.usecase", "cmp.run.execution", "cmp.run.telemetry", "cmp.host.registry", "cmp.host.logger"]
+elements = ["cmp.run.cmd", "cmp.run.config", "cmp.run.app", "cmp.run.usecase", "cmp.run.execution", "cmp.run.telemetry", "cmp.host.registry", "cmp.host.logger"]
 
 [[extra.records]]
 id = "CTL-002"
@@ -80,7 +80,7 @@ A number whose digits, written in full, hold a secret is written as its masked t
 
 {% <devlab.details summary="For engineers: where the mask sits"> %}
 - `config.SecretMask`, of {{ <ref id="cmp.run.config" /> }}, is the one rule. `Add` takes more secrets while the command runs; it is safe for concurrent use, and `Mask` takes no lock.
-- `app.Execute`, of {{ <ref id="cmp.run.app" /> }}, builds the command's one mask with `config.NewSecretMask`, supplies it to the graph, and masks the error it returns with `MaskError`; no other code builds one. The masked error still wraps the original.
+- The base graph of {{ <ref id="cmp.run.app" /> }} builds the command's one mask with `config.NewSecretMask`, and `execute`, of {{ <ref id="cmp.run.cmd" /> }}, masks the error it returns with that mask's `MaskError`; no other code builds one, except `execute` for a command whose graph built nothing. The masked error still wraps the original.
 - {{ <ref id="cmp.host.registry" /> }} adds the sensitive values when it checks the settings, before the Configure stage.
 - `newMaskedPublish`, of {{ <ref id="cmp.run.execution" /> }}, masks the events before any of the run's monitors sees them; the validate use case, one of {{ <ref id="cmp.run.usecase" /> }}, masks each file's path and error.
 - `secretMaskingWriteSyncer` masks the lines of the error output, and `traceFileLogCore` those of `logs.jsonl`; both are part of {{ <ref id="cmp.run.telemetry" /> }}. Both mask each JSON string as it reads unescaped, so a secret the encoder escaped is still found. The log sink of {{ <ref id="cmp.host.logger" /> }} masks the numbers of a plugin's log lines.

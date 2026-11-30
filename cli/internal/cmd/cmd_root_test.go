@@ -97,20 +97,22 @@ func feedOnOpen(t *testing.T, path, content string, reads int, opened func()) fu
 		feedPipe(path, content, reads, opened)
 	}()
 	return func() {
-		for range reads {
+		for {
 			select {
 			case <-done:
 				return
-			default:
+			case <-time.After(10 * time.Millisecond):
 			}
 			if r, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0); err == nil {
 				_ = r.Close()
 			}
 		}
-		<-done
 	}
 }
 
+// A reader that read to the end still holds the pipe open until it closes it, and a writer's open
+// would pair with it again. So a fresh pipe replaces path before the writer closes, and the next
+// reader, which opens only after the previous one ended, opens the fresh one.
 func feedPipe(path, content string, reads int, opened func()) {
 	for i := range reads {
 		f, err := os.OpenFile(path, os.O_WRONLY, 0)
@@ -121,8 +123,22 @@ func feedPipe(path, content string, reads int, opened func()) {
 			opened()
 		}
 		_, _ = f.WriteString(content)
+		if i < reads-1 {
+			err = replacePipe(path)
+		}
 		_ = f.Close()
+		if err != nil {
+			return
+		}
 	}
+}
+
+func replacePipe(path string) error {
+	next := path + ".next"
+	if err := syscall.Mkfifo(next, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(next, path)
 }
 
 // The feature file is a named pipe, read by the validation and then by the run: the drain closes
@@ -270,7 +286,7 @@ func TestNewRootRefuses(t *testing.T) {
 			root := New(build.Name, build.Version, build.Hash)
 
 			// Act
-			_, err := execute(t, root, tt.args...)
+			_, err := executeCommand(t, root, tt.args...)
 
 			// Assert
 			assert.ErrorContains(t, err, tt.wantMsg)
@@ -283,7 +299,7 @@ func TestNewRootFlagsStayOnTheRoot(t *testing.T) {
 	root := New(build.Name, build.Version, build.Hash)
 
 	// Act
-	out, err := execute(t, root, "run", "--help")
+	out, err := executeCommand(t, root, "run", "--help")
 
 	// Assert
 	require.NoError(t, err)
@@ -685,7 +701,7 @@ func TestNewServesWhileServing(t *testing.T) {
 			root := New(build.Name, build.Version, build.Hash, WithDrain(make(chan struct{}), &state))
 
 			// Act
-			_, err := execute(t, root, tt.args(cfg, t.TempDir())...)
+			_, err := executeCommand(t, root, tt.args(cfg, t.TempDir())...)
 
 			// Assert
 			require.Error(t, err)

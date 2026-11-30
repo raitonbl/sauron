@@ -43,7 +43,7 @@ func TestNewFxOption(t *testing.T) {
 		Run           UseCase[RunRequest, RunResult]
 		Encode        service.APIEventEncoder
 	}
-	app := fxtest.New(t, baseGraph(config.Configuration{Repository: githubRepository}, fx.Supply(testBuild)),
+	app := fxtest.New(t, baseGraph(config.Configuration{Repository: githubRepository}),
 		integration.NewFxOption(), plugin.NewFxOption(), discovery.NewFxOption(), scheduler.NewFxOption(), fx.Provide(func() service.Runner { return &servicemock.MockBasedRunner{} }),
 		NewFxOption(), fx.Populate(&graph))
 	app.RequireStart()
@@ -81,7 +81,7 @@ func TestNewFxOptionResolvesLazily(t *testing.T) {
 			// Arrange
 			var built atomic.Bool
 			opts := []fx.Option{
-				baseGraph(config.Configuration{Repository: githubRepository}, fx.Supply(testBuild)),
+				baseGraph(config.Configuration{Repository: githubRepository}),
 				integration.NewFxOption(), plugin.NewFxOption(), discovery.NewFxOption(), NewFxOption(),
 				fx.Options(tt.extra(&built)...),
 				fx.Populate(tt.target()),

@@ -229,7 +229,7 @@ func TestNewHTTPClientClosesIdleConnectionsOnStop(t *testing.T) {
 	server.Start()
 	t.Cleanup(server.Close)
 	var c *http.Client
-	app := fxtest.New(t, newFxOption(build, config.Configuration{}, new(config.SecretMask), fx.Options()), fx.Populate(&c))
+	app := fxtest.New(t, NewFxOption(build, config.Configuration{}), fx.Populate(&c))
 	app.RequireStart()
 	resp, err := c.Get(server.URL)
 	require.NoError(t, err)

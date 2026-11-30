@@ -13,6 +13,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/cmd/components"
+	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
@@ -68,9 +69,9 @@ type runDeps struct {
 // Running is published only while the run use case executes: before and after it, a first signal
 // cancels the command.
 func run(ctx context.Context, out, errOut io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.RunRequest, refresh time.Duration, d *drain, opts ...fx.Option) error {
-	return asFailure(app.Execute(ctx, build, cfg, func(ctx context.Context, deps runDeps) error {
+	return asFailure(execute(ctx, build, cfg, func(ctx context.Context, deps runDeps) error {
 		return runWith(ctx, out, errOut, deps, req, refresh, d)
-	}, fx.Options(runGraph(d.stepGroups()), fx.Options(opts...)), app.WithTracing()))
+	}, fx.Options(newFxOption(withPlugins(plugin.WithConfigure()), withStepGroups(d.stepGroups())), fx.Options(opts...)), app.WithTracing()))
 }
 
 // Progress lines go to errOut; the closing line goes to out, once the run has started.

@@ -22,7 +22,7 @@ func TestNewVersionCmd(t *testing.T) {
 			c := newVersionCmd(build)
 
 			// Act
-			out, err := execute(t, c, tt.args...)
+			out, err := executeCommand(t, c, tt.args...)
 
 			// Assert
 			if tt.wantMsg != "" {

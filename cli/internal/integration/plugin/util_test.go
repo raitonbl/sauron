@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,13 +15,12 @@ import (
 	goplugin "github.com/hashicorp/go-plugin"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/trace"
-	"go.opentelemetry.io/otel/trace/noop"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"go.uber.org/fx"
-	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"google.golang.org/grpc"
 
+	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 	"github.com/raitonbl/sauron/plugin-sdk/extension"
@@ -185,16 +185,11 @@ func writeScript(t *testing.T, path string, perm os.FileMode) {
 	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"), perm))
 }
 
+// The application's base graph, with its stderr discarded, and the plugin graph on it.
 func pluginGraph(cfg config.Configuration, opts ...Option) fx.Option {
 	return fx.Options(
-		fx.NopLogger,
-		fx.Supply(cfg, config.NewSecretMask(cfg), zap.NewNop()),
-		fx.Supply(fx.Annotate(noop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
-		fx.Provide(func() telemetry.Relay { return nil }, fx.Annotate(func(lc fx.Lifecycle) pond.Pool {
-			p := pond.NewPool(2)
-			lc.Append(fx.StopHook(p.StopAndWait))
-			return p
-		}, fx.ResultTags(`name:"pluginPondPool"`))),
+		app.NewFxOption(config.BuildInfo{}, cfg),
+		fx.Decorate(fx.Annotate(func() zapcore.WriteSyncer { return zapcore.AddSync(io.Discard) }, fx.ResultTags(`name:"stderr"`))),
 		NewFxOption(opts...),
 	)
 }

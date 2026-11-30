@@ -19,7 +19,7 @@ func TestNewExportVocabularyCmd(t *testing.T) {
 	// Its secret is one letter, which the mask would hide in the path of the error.
 	noToken := newTokenlessConfig(t)
 	dir := t.TempDir()
-	shown, err := execute(t, newShowVocabularyCmd(build), "--config", cfg, "--format", "json")
+	shown, err := executeCommand(t, newShowVocabularyCmd(build), "--config", cfg, "--format", "json")
 	require.NoError(t, err)
 	tests := []struct {
 		name       string
@@ -101,8 +101,8 @@ func TestExportVocabularyWritesTheShownBytes(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "v.yaml")
 
 		// Act
-		shown, showErr := execute(t, newShowVocabularyCmd(build), "--config", cfg, "--format", "yaml")
-		_, exportErr := execute(t, newExportVocabularyCmd(build), "--config", cfg, "--format", "yaml", path)
+		shown, showErr := executeCommand(t, newShowVocabularyCmd(build), "--config", cfg, "--format", "yaml")
+		_, exportErr := executeCommand(t, newExportVocabularyCmd(build), "--config", cfg, "--format", "yaml", path)
 
 		// Assert
 		require.NoError(t, showErr)

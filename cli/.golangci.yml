@@ -33,7 +33,7 @@ linters:
           msg: render JSON with rest's encode (encoding/json/v2) and c.Data; gin's renders are encoding/json v1
         - pattern: ^config\.NewSecretMask$
           pkg: ^github\.com/raitonbl/sauron/cli/internal/app/config$
-          msg: "one mask per command: app.Execute builds it"
+          msg: "one mask per command: the base graph provides it"
         - pattern: ^http\.(DefaultClient|DefaultTransport|Get|Post|Head|PostForm)$
           pkg: ^net/http$
           msg: use the graph's one *http.Client (internal/app)
@@ -411,9 +411,10 @@ linters:
             - "$all"
             - "!**/internal/cmd/**"
             - "!**/internal/app/**"
+            - "!**/*_test.go"
           deny:
             - pkg: github.com/raitonbl/sauron/cli/internal/app$
-              desc: only commands run the application (app.Execute/Invoke)
+              desc: only commands run the application (cmd's execute)
         # Viper is an implementation detail of internal/app/config; everyone else takes a
         # decoded config.Configuration.
         viper:
@@ -474,7 +475,8 @@ linters:
         linters:
           - forbidigo
         text: NewSecretMask|http\.|otel\.|pond\.NewPool
-      - path: internal/app/fx\.go
+      # The base graph provides the command's mask; execute builds one only for a graph that never built.
+      - path: internal/(app/fx|cmd/execute)\.go
         linters:
           - forbidigo
         text: NewSecretMask

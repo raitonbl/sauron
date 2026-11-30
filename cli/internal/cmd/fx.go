@@ -15,43 +15,56 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/web"
 )
 
-// In every graph. Launches the plugins, checking their settings unless pluginOpts say otherwise.
-func catalogGraph(pluginOpts ...plugin.Option) fx.Option {
-	return fx.Options(integration.NewFxOption(), plugin.NewFxOption(pluginOpts...), usecase.NewFxOption())
+type graphOption func(*graphOptions)
+
+type graphOptions struct {
+	plugins []plugin.Option
+	groups  *process.Groups
+	server  bool
 }
 
-// Shared by run and by each server execution; configures the plugins on start.
-func scenarioGraph(groups *process.Groups) fx.Option {
-	return fx.Options(
-		catalogGraph(plugin.WithConfigure()), fx.Supply(groups), discovery.NewFxOption(), runner.NewFxOption(),
-	)
+// The plugins' mode; by default they launch with their settings checked and are never configured.
+func withPlugins(opts ...plugin.Option) graphOption {
+	return func(o *graphOptions) { o.plugins = opts }
 }
 
-func runGraph(groups *process.Groups) fx.Option {
-	return fx.Options(scenarioGraph(groups), scheduler.NewFxOption())
+func withStepGroups(groups *process.Groups) graphOption {
+	return func(o *graphOptions) { o.groups = groups }
 }
 
-// Never configures the plugins: a required sensitive setting may be absent.
-func validateGraph() fx.Option {
-	return fx.Options(catalogGraph(), discovery.NewFxOption())
+// The web server, whose service.Runner runs each execution in a graph of its own.
+func asServer() graphOption {
+	return func(o *graphOptions) { o.server = true }
 }
 
-func vocabularyGraph() fx.Option {
-	return catalogGraph(plugin.WithoutSettings())
-}
-
-func serverGraph(groups *process.Groups) fx.Option {
-	return fx.Options(
-		// The scheduler is built first so that its stop, which waits for the cancelled runs, comes last: the plugins
-		// are closed before that wait, which may outlast the stop deadline.
-		fx.Invoke(func(service.ExecutionService) {}),
-		catalogGraph(),
-		fx.Supply(groups),
+// Every command's graph: fx builds only what the command asks for, so the options carry only what cannot coexist or
+// must be built.
+func newFxOption(opts ...graphOption) fx.Option {
+	var o graphOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	graph := fx.Options(
+		integration.NewFxOption(),
+		plugin.NewFxOption(o.plugins...),
+		usecase.NewFxOption(),
 		discovery.NewFxOption(),
 		scheduler.NewFxOption(),
-		fx.Provide(newExecutionRunner, newWebMask),
-		web.NewFxOption(),
 	)
+	if o.groups != nil {
+		graph = fx.Options(graph, fx.Supply(o.groups))
+	}
+	if o.server {
+		return fx.Options(
+			// The scheduler is built first so that its stop, which waits for the cancelled runs, comes last: the
+			// plugins are closed before that wait, which may outlast the stop deadline.
+			fx.Invoke(func(service.ExecutionService) {}),
+			graph,
+			fx.Provide(newExecutionRunner, newWebMask),
+			web.NewFxOption(),
+		)
+	}
+	return fx.Options(graph, runner.NewFxOption())
 }
 
 func newWebMask(m *config.SecretMask) web.MaskSecrets {
