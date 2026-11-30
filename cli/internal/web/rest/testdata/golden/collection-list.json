@@ -1,0 +1,11 @@
+[
+  {
+    "name": "billing"
+  },
+  {
+    "name": "deploy"
+  },
+  {
+    "name": "smoke"
+  }
+]
