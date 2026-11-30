@@ -1,4 +1,5 @@
-# The web app's checks: lint, unit tests, the bundle the CLI embeds and the SBOM of the packages it ships, scanned for vulnerabilities.
+# The web app's checks, in order, each after the previous passes: lint, unit tests, the bundle the CLI embeds and the SBOM of
+# the packages it ships, scanned for vulnerabilities.
 # `cli.yaml` calls it and builds the binaries from the bundle uploaded here; it also runs on its own from the Actions tab.
 # Each job reproduces with `make webapp/<target>`.
 name: webapp
@@ -34,6 +35,7 @@ jobs:
       - run: git diff --exit-code bun.lock
 
   test:
+    needs: lint
     runs-on: [self-hosted, Linux, X64]
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:
@@ -51,6 +53,7 @@ jobs:
 
   # Builds the bundle into cli/internal/web/app/static, checks it against the bundle rules and uploads it for cli.yaml.
   build:
+    needs: test
     runs-on: [self-hosted, Linux, X64]
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:
@@ -79,6 +82,7 @@ jobs:
   # The bill of materials of the packages the bundle ships, read from bun.lock without installing them and scanned like the CLI's:
   # a HIGH or CRITICAL vulnerability fails the job. The SBOM is kept either way.
   scan:
+    needs: build
     runs-on: [self-hosted, Linux, X64]
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:

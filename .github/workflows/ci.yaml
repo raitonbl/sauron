@@ -104,9 +104,12 @@ jobs:
       cancel-in-progress: ${{ github.ref_name != 'main' }}
     uses: ./.github/workflows/plugin-sdk.yaml
 
+  # After plugin-sdk.yaml, which the CLI builds against: a red plugin-sdk stops it, a skipped one
+  # (no change to it) does not. !failure() rather than the default success(), which a skipped
+  # ancestor turns false.
   cli:
-    needs: guard
-    if: needs.guard.outputs.run == 'true' && needs.guard.outputs.cli == 'true'
+    needs: [guard, plugin-sdk]
+    if: ${{ !cancelled() && !failure() && needs.guard.outputs.run == 'true' && needs.guard.outputs.cli == 'true' }}
     concurrency:
       group: ci-cli-${{ github.ref_name == 'main' && github.run_id || github.head_ref || github.ref_name }}
       cancel-in-progress: ${{ github.ref_name != 'main' }}
@@ -114,10 +117,11 @@ jobs:
     with:
       version-suffix: ${{ needs.guard.outputs.version-suffix }}
 
-  # After cli.yaml (lint, tests, build, scan), on the linux_amd64 binary it built.
+  # After cli.yaml (lint, tests, build, scan), on the linux_amd64 binary it built. !failure() for
+  # the same reason as cli: plugin-sdk, its ancestor, may be skipped.
   integration-test:
     needs: [guard, cli]
-    if: needs.guard.outputs.run == 'true' && needs.guard.outputs.cli == 'true'
+    if: ${{ !cancelled() && !failure() && needs.guard.outputs.run == 'true' && needs.guard.outputs.cli == 'true' }}
     concurrency:
       group: ci-integration-test-${{ github.ref_name == 'main' && github.run_id || github.head_ref || github.ref_name }}
       cancel-in-progress: ${{ github.ref_name != 'main' }}
