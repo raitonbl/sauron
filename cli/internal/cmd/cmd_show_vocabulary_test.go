@@ -97,7 +97,7 @@ func TestNewShowVocabularyCmd(t *testing.T) {
 			},
 		},
 		// The configuration does not exist: the format is refused before it is read.
-		{name: "an unknown format is refused before anything starts", args: []string{"--config", missing, "--format", "html"}, wantErr: usecase.ErrUnknownVocabularyFormat, wantMsg: `unknown format "html": use json or yaml`},
+		{name: "an unknown format is refused before anything starts", args: []string{"--config", missing, "--format", "html"}, wantErr: usecase.ErrUnknownDocumentFormat, wantMsg: `unknown format "html": use json or yaml`},
 		{name: "--addr is no flag", args: []string{"--config", cfg, "--addr", "127.0.0.1:0"}, wantMsg: "unknown flag: --addr"},
 		{name: "a path argument is refused", args: []string{"--config", cfg, "x"}, wantMsg: `unknown command "x" for "vocabulary"`},
 		{name: "no engine", args: []string{"--format", "json"}, wantErr: usecase.ErrVocabularyNoEngine, wantMsg: "the vocabulary depends on the engine; set --engine"},
@@ -176,11 +176,11 @@ func TestShowVocabularyWith(t *testing.T) {
 		wantErr  error
 		wantMsg  string
 	}{
-		{name: "json is the encoded document", format: usecase.VocabularyFormatJSON, wantOut: true},
-		{name: "yaml is the encoded document", format: usecase.VocabularyFormatYAML, wantOut: true},
-		{name: "a use case error is returned unchanged", format: usecase.VocabularyFormatJSON, ucErr: errBoom, wantErr: errBoom, wantMsg: errBoom.Error()},
-		{name: "the output cannot be written", format: usecase.VocabularyFormatJSON, writeErr: errWrite, wantErr: errWrite, wantMsg: "print vocabulary: broken pipe"},
-		{name: "an unknown format", format: "html", wantErr: usecase.ErrUnknownVocabularyFormat, wantMsg: `unknown format "html": use json or yaml`},
+		{name: "json is the encoded document", format: usecase.DocumentFormatJSON, wantOut: true},
+		{name: "yaml is the encoded document", format: usecase.DocumentFormatYAML, wantOut: true},
+		{name: "a use case error is returned unchanged", format: usecase.DocumentFormatJSON, ucErr: errBoom, wantErr: errBoom, wantMsg: errBoom.Error()},
+		{name: "the output cannot be written", format: usecase.DocumentFormatJSON, writeErr: errWrite, wantErr: errWrite, wantMsg: "print vocabulary: broken pipe"},
+		{name: "an unknown format", format: "html", wantErr: usecase.ErrUnknownDocumentFormat, wantMsg: `unknown format "html": use json or yaml`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

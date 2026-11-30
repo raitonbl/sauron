@@ -3,24 +3,24 @@
    ADR is on the one of the two ADR pages whose source holds its id line; an ID on neither fails the build. Works
    in templates and in content. #}
 {% component home(id) -%}
-{%- if id is starting_with(pat="ctx.") -%}architecture/context.md
-{%- elif id is starting_with(pat="ctr.") -%}architecture/containers/overview.md
-{%- elif id is starting_with(pat="cmp.run.") -%}architecture/containers/sauron-cli/running-a-collection.md
-{%- elif id is starting_with(pat="cmp.int.") -%}architecture/containers/sauron-cli/executing-a-step.md
-{%- elif id is starting_with(pat="cmp.host.") -%}architecture/containers/sauron-cli/hosting-plugins.md
-{%- elif id is starting_with(pat="cmp.sdk.") -%}architecture/containers/sauron-plugin/serving-a-plugin-call.md
+{%- if id is starting_with(pat="ctx.") -%}concepts/architecture/system-context.md
+{%- elif id is starting_with(pat="ctr.") -%}concepts/architecture/containers.md
+{%- elif id is starting_with(pat="cmp.run.") -%}concepts/architecture/sauron-cli/running-a-collection.md
+{%- elif id is starting_with(pat="cmp.int.") -%}concepts/architecture/sauron-cli/executing-a-step.md
+{%- elif id is starting_with(pat="cmp.host.") -%}concepts/architecture/sauron-cli/hosting-plugins.md
+{%- elif id is starting_with(pat="cmp.sdk.") -%}concepts/architecture/sauron-plugin/serving-a-plugin-call.md
 {%- else -%}
 {%- set rid = id | split(pat=".") | first -%}
-{%- if rid is starting_with(pat="REQ-F-") -%}introduction/requirements/functional.md
-{%- elif rid is starting_with(pat="NFR-PRT-") or rid is starting_with(pat="NFR-SUP-") -%}introduction/requirements/constraints.md
-{%- elif rid is starting_with(pat="NFR-") -%}introduction/requirements/quality-attributes.md
-{%- elif rid is starting_with(pat="THR-") -%}architecture/security/threats.md
-{%- elif rid is starting_with(pat="CTL-") -%}architecture/security/controls.md
-{%- elif rid is starting_with(pat="FEAT-") -%}introduction/features.md
+{%- if rid is starting_with(pat="REQ-F-") -%}specification/requirements/functional.md
+{%- elif rid is starting_with(pat="NFR-PRT-") or rid is starting_with(pat="NFR-SUP-") -%}specification/requirements/constraints.md
+{%- elif rid is starting_with(pat="NFR-") -%}specification/requirements/quality-attributes.md
+{%- elif rid is starting_with(pat="THR-") -%}specification/security/threats.md
+{%- elif rid is starting_with(pat="CTL-") -%}specification/security/controls.md
+{%- elif rid is starting_with(pat="FEAT-") -%}specification/features.md
 {%- elif rid is starting_with(pat="ADR-") -%}
 {%- set line = 'id = "' ~ rid ~ '"' -%}
 {%- set_global adr_home = "" -%}
-{%- for f in ["architecture/decisions/_index.md", "architecture/containers/sauron-cli/design-decisions.md"] -%}
+{%- for f in ["specification/decisions/_index.md", "specification/decisions/sauron-cli.md"] -%}
 {%- if not adr_home and line in load_data(path="content/" ~ f, format="plain") %}{% set_global adr_home = f %}{% endif -%}
 {%- endfor -%}
 {%- if not adr_home %}{{ throw(message="ADR " ~ rid ~ " is on neither ADR page") }}{% endif -%}
@@ -88,11 +88,11 @@
 {%- else %}{% set key = "requirements" %}{% endif -%}
 {#- one line per link: its sort key (the ID, or the title for "any"), its title and its URL, tab-separated -#}
 {%- set_global lines = "" -%}
-{%- if kind == "feature" %}{% set paths = ["introduction/features.md"] -%}
-{%- elif kind == "adr" %}{% set paths = ["architecture/decisions/_index.md", "architecture/containers/sauron-cli/design-decisions.md"] -%}
-{%- elif kind == "threat" %}{% set paths = ["architecture/security/threats.md"] -%}
-{%- elif kind == "control" %}{% set paths = ["architecture/security/controls.md"] -%}
-{%- elif kind == "any" %}{% set paths = ["introduction/features.md", "architecture/decisions/_index.md", "architecture/containers/sauron-cli/design-decisions.md", "architecture/security/threats.md", "architecture/security/controls.md"] -%}
+{%- if kind == "feature" %}{% set paths = ["specification/features.md"] -%}
+{%- elif kind == "adr" %}{% set paths = ["specification/decisions/_index.md", "specification/decisions/sauron-cli.md"] -%}
+{%- elif kind == "threat" %}{% set paths = ["specification/security/threats.md"] -%}
+{%- elif kind == "control" %}{% set paths = ["specification/security/controls.md"] -%}
+{%- elif kind == "any" %}{% set paths = ["specification/features.md", "specification/decisions/_index.md", "specification/decisions/sauron-cli.md", "specification/security/threats.md", "specification/security/controls.md"] -%}
 {%- else %}{% set paths = [] %}{% endif -%}
 {%- for path in paths -%}
 {%- if path is ending_with(pat="_index.md") %}{% set pg = get_section(path=path) %}{% else %}{% set pg = get_page(path=path) %}{% endif -%}
@@ -126,11 +126,10 @@
 {{ <devlab.badge text={status | replace(from="-", to=" ")} tone={tone} /> }}
 {%- endcomponent badge %}
 
-{# A page's chips: its status (but for a requirement), its level and its audiences. #}
+{# A page's chips: its status (but for a requirement) and its audiences. #}
 {% component chips(extra) -%}
 <p class="chips">
 {%- if extra.status and extra.kind | default(value="") != "requirement" %}{{ <badge status={extra.status} /> }}{% endif -%}
-{%- if extra.level %}{{ <devlab.badge text={extra.level | capitalize} /> }}{% endif -%}
 {%- for a in extra.audience | default(value=[]) %}{{ <devlab.badge text={a | replace(from="-", to=" ")} /> }}{% endfor -%}
 </p>
 {%- endcomponent chips %}
@@ -152,7 +151,7 @@
 {%- endcomponent boundary %}
 
 {% component boundary_link(id) -%}
-<a href="{{ get_url(path="@/architecture/security/threat-model.md") | safe }}#{{ id | lower }}">{{ id }}</a>
+<a href="{{ get_url(path="@/concepts/threat-model.md") | safe }}#{{ id | lower }}">{{ id }}</a>
 {%- endcomponent boundary_link %}
 
 {# The written links of a record, one list per key. #}
@@ -328,9 +327,9 @@ Given {{ c.given | markdown(inline=true) | safe }}, when {{ c.when | markdown(in
 {% component records(listing) -%}
 {%- if listing == "requirements" -%}
 {%- set groups = [
-    ["Functional", "introduction/requirements/functional.md"],
-    ["Non-functional: quality attributes", "introduction/requirements/quality-attributes.md"],
-    ["Non-functional: constraints", "introduction/requirements/constraints.md"],
+    ["Functional", "specification/requirements/functional.md"],
+    ["Non-functional: quality attributes", "specification/requirements/quality-attributes.md"],
+    ["Non-functional: constraints", "specification/requirements/constraints.md"],
 ] -%}
 {% <devlab.scroll_region label="Requirements"> %}
 <table class="records">
@@ -350,7 +349,7 @@ Given {{ c.given | markdown(inline=true) | safe }}, when {{ c.when | markdown(in
 </table>
 {% </devlab.scroll_region> %}
 {%- elif listing == "threats" -%}
-{%- set pg = get_page(path="architecture/security/threats.md") -%}
+{%- set pg = get_page(path="specification/security/threats.md") -%}
 {%- set rows = pg.extra.records | default(value=[]) -%}
 {%- set rated = [r for r in rows if r.likelihood | default(value="") or r.impact | default(value="")] -%}
 {%- if rows -%}

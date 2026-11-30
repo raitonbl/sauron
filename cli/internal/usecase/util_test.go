@@ -22,7 +22,10 @@ import (
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 )
 
-var errBoom = errors.New("boom")
+var (
+	errBoom  = errors.New("boom")
+	errWrite = errors.New("broken pipe")
+)
 
 const (
 	unknownID        = "01ARZ3NDEKTSV4RRFFQ69G5FAV"

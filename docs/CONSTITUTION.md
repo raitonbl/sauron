@@ -35,7 +35,7 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 ## Sections and drafts
 
 - **A collection is a top-level section of `content/`,** registered in `config.toml` and linked once in the navigation after Home. Its sidebar lists its pages and sub-sections.
-- **A section is one of two shapes:** a cards page, which holds only the keys the [README](README.md#the-theme) lists, has no body and has no `[extra]`, and the theme draws it as one card per child; the cards pages are the three roots, Containers, Extend and Security, and a cards page may list `aliases`; or a page of the site, with `[extra]` and a body as any page of its kind (Requirements, Decisions, Sauron CLI and Sauron plugin).
+- **A section is one of two shapes:** a cards page, which holds only the keys the [README](README.md#the-theme) lists, has no body and has no `[extra]`, and the theme draws it as one card per child; the cards pages are the four roots, Architecture, Extend and Security; or a page of the site, with `[extra]` and a body as any page of its kind (Requirements, Decisions, Sauron CLI and Sauron plugin).
 - **No page is published empty.** A page exists once its content is written, and a page that is not a draft has a body of 20 words or more.
 - **A page that waits for the user is `draft = true`** (the threat model until its assumptions are written). `make docs/build` leaves drafts out and `make docs/serve` shows them. A record is never a draft: an ADR joins its page once its alternatives are written.
 - **Nothing published links a draft;** the build fails when it does.
@@ -76,27 +76,33 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 
 - **Tone.** Plain, direct, present tense, second person in guides. Short sentences, one idea per paragraph. Say what something is before what it is made of; package and type names only in `devlab.details` blocks, C3 views, ADRs, reference pages and the glossary, and in the guides under `content/use/extend/`, whose readers code against the SDK's packages and types. No marketing adjectives: a claim is followed by its example or evidence. English only.
 - **A page names no framework or library Sauron is built with,** in its body, a `devlab.details` block, an ADR or its front matter: it states the behaviour as Sauron's, and a sentence that exists only to describe one goes. Sauron's own packages and the standards and tools a user meets are not such libraries.
-- **Audience, level and lead live in the front matter,** never typed in the body. There are seven audiences, listed in the [README](README.md#front-matter); the operator audience includes whoever writes scenarios.
+- **Content type, audience and lead live in the front matter,** never typed in the body. There are seven audiences, listed in the [README](README.md#front-matter); the operator audience includes whoever writes scenarios.
 - **Skeleton and length:**
 
   | Page | Skeleton | Words |
   |---|---|---|
-  | Overview | lead, picture, Takeaways callout, 2 to 3 short sections, the audiences and where each starts | 700 to 1,100 |
+  | Concept | lead, opening paragraph, sections (`##`, `###`) that explain, no instruction to the reader, then What's next when it helps | 300 to 1,100 |
+  | Task | lead, why (the opening paragraph), Before you begin, one `##` per step with a numbered list, then What's next | 150 to 800 |
+  | Tutorial | lead, opening paragraph, Objectives, Before you begin, one `##` per lesson, Clean up only when something is left, then What's next | 300 to 1,500 |
   | Feature | per record: lead, user story, example, behaviour, depth, then the Acceptance heading, whose list is generated | 500 to 900 per record; FEAT-01 and FEAT-02 up to 1,500 |
-  | C4 view | see [Views](#views) | diagram plus 300 to 600; the Containers overview up to 2,000; a container page under Containers up to 1,600; a workflow page two diagrams plus 300 to 1,200 |
+  | C4 view | see [Views](#views) | diagram plus 300 to 600; Containers up to 2,000; a container page under Architecture up to 1,600; a workflow page two diagrams plus 300 to 1,200 |
   | ADR | the ADR template below | 300 to 700 per record |
-  | Guide | lead, Takeaways callout unless the page is `reference`, what you need, the steps or the sections, what you get | 300 to 800, plus the sections moved into it from a README, as long as they need |
   | Requirement | statement (the lead), why it is a requirement, the source box; the criteria are data | 30 to 120 per record |
-  | Reference | tables first, prose only where needed | as needed |
+  | Reference | lead, opening paragraph, tables first, one `##` per item; a generated part is a component | as needed |
 
-- **A narrative page that is not `reference` has one Takeaways callout (`devlab.callout` with `type="tip"` and `title="Takeaways"`),** and each record of Features has one, each of at most three bullets. A view has none.
+- **A feature record has one Takeaways callout (`devlab.callout` with `type="tip"` and `title="Takeaways"`),** of at most three bullets; no other page has one, since the description is the page's overview. `check.py` (R8) checks it.
+- **One content type per page:** concept, task, tutorial or reference, in `[extra] kind`. The file name of such a page is its title's words joined by hyphens.
+- **The fixed headings** are Before you begin (a task and a tutorial), Objectives (a tutorial), Clean up (a tutorial, only when something is left) and What's next (at most five links, always last). A review checks them and the word ranges above; `check.py` does not.
+- **Weights are multiples of 10,** so a page slots between two without renumbering.
+- **Voice.** Active voice; "you", never "we" or "our", outside the requirement records; no Latin abbreviations; no "just", "simply", "easy", "currently" or "new"; italics introduce a term and bold names a UI element; a paragraph has fewer than six sentences.
+- **Callouts** Note, Caution and Warning are `devlab.callout` of type `info`, `warning` and `error`.
 
 ### Views
 
 - **A view page has this shape, in order:** the lead (`description`); an intro of one or two paragraphs saying what the view shows and where to go deeper; the diagram, its legend drawn inside it; the relationships as prose right after the diagram, including what the CI does and Sauron only observes; then the Elements table, with the columns Element, Type, Role, Details.
 - **No Takeaways, no Legend or Relationships section, no relationships table, no Notes, no Zoom.** A fact a note held goes into an element's Details or into the prose; what a view leaves out is not listed.
-- **The Elements table.** On a view that defines elements, the generated table closes the page: the element's name links its own page when it has one; Details starts with the technology and ends with "Linked from:" and the pages that link the element, by name. A view that defines none (a container page) writes the table in Markdown right after the prose, each element by `ref`; its in-depth sections follow. A view that shows elements another view defines does the same: it writes their rows in Markdown right after the prose, each by `ref`. On Containers > Overview (the C2 view), and only there, a foreign system's row names the roles it provides; the Sauron CLI page's rows for the same systems stay as they are.
-- **A container page under Containers is its section's `_index.md`;** it describes one container Sauron owns in depth and links down to its workflow pages under `## Workflows`. It shows no sequence, state or component view.
+- **The Elements table.** On a view that defines elements, the generated table closes the page: the element's name links its own page when it has one; Details starts with the technology and ends with "Linked from:" and the pages that link the element, by name. A view that defines none (a container page) writes the table in Markdown right after the prose, each element by `ref`; its in-depth sections follow. A view that shows elements another view defines does the same: it writes their rows in Markdown right after the prose, each by `ref`. On Architecture > Containers (the C2 view), and only there, a foreign system's row names the roles it provides; the Sauron CLI page's rows for the same systems stay as they are.
+- **A container page under Architecture is its section's `_index.md`;** it describes one container Sauron owns in depth and links down to its workflow pages under `## Workflows`. It shows no sequence, state or component view.
 - **A workflow page** is one thing a container does, in its container's section: the lead; an intro saying where the workflow starts and ends, its container page and the neighbouring workflows; its C3 component view and the relationships as prose; `## The sequence`, with its sequence view and the numbered steps; only the in-depth sections the workflow needs; then the generated Elements table. A workflow that has no component view of its own (Drain and cancel) opens on its state view and writes its Elements table in Markdown, each component by `ref`.
 - **Components are defined on workflow pages only:** each `cmp.*` element in `[[extra.elements]]` of the one workflow page whose C3 view shows it, and nowhere else.
 
@@ -113,7 +119,7 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
   | Optional feature | Where …, the CLI shall … |
 
 - **A requirement traces to the problem or to operating Sauron safely.** The problem: define in one simplified natural language what CI should do, and assert it, whatever the engine. Operating safely: Sauron holds tokens and changes real repositories and pipelines. A behaviour the code merely has is not a requirement: it is a criterion of one, a fact of an ADR, or nothing.
-- **A requirement is functional (`REQ-F`) or non-functional (`NFR`).** A non-functional requirement is a quality attribute (security, observability, reliability, performance, maintainability) or a constraint (platforms, supply chain); its scheme says which, and so does the page that holds its record (`introduction/requirements/quality-attributes.md` or `introduction/requirements/constraints.md`).
+- **A requirement is functional (`REQ-F`) or non-functional (`NFR`).** A non-functional requirement is a quality attribute (security, observability, reliability, performance, maintainability) or a constraint (platforms, supply chain); its scheme says which, and so does the page that holds its record (`specification/requirements/quality-attributes.md` or `specification/requirements/constraints.md`).
 - **A requirement states behaviour and links the exact value** (a default, a flag, a file layout) in its source instead of repeating it, so it survives a rename.
 - **A requirement has one or more acceptance criteria,** each one Given, When, Then with one observable Then, about what a user relies on. Limits, defaults and per-engine detail stay on the page the requirement links. The criteria are front matter of the record; the templates render them, anchored at their IDs. No Acceptance section and no link list is written by hand.
 - **Release 1 states what Sauron does, so a requirement has no status.**
@@ -126,7 +132,7 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 
 **`adr/` holds unpublished engineering records,** `NNNN-<slug>.md`: a convention inside packages, a framework choice, or a record still Proposed. The page rules of this file do not apply to them, but they state behaviour. They may name the frameworks and libraries Sauron is built with, never its code: no package, type, function, field, file, test, Make target or CI job, and no link into the repository. A record links only the site and names another record by its ID. A record under `adr/` of a decision already taken before it was written has `## Decision`, `## Reason` and `## Consequences` and no alternatives. Any other `adr/` record gets the four headings of the ADR template, at level 2, its alternatives supplied by the user. `## Consequences` lists what now holds and what enforces it, by kind, then `Published:` (site links) and `Related:` (record IDs), each only when it has content. `DECISIONS.md` indexes both homes.
 
-**Where a record lives.** A decision that shapes the system (a product contract, a container boundary, a system-wide rule) is a record of Decisions; one that shapes how one container works inside is a record of that container's Design decisions page, and a container gets that page with its first such decision.
+**Where a record lives.** A decision that shapes the system (a product contract, a container boundary, a system-wide rule) is a record of Decisions; one that shapes how one container works inside is a record of that container's page under Decisions, and a container gets that page with its first such decision.
 
 ### ADR template
 

@@ -26,4 +26,4 @@ Status: Accepted · Date: 2026-11-29 · Importance: CRITICAL
 ## Consequences
 
 - Only the command layer names the service packages' implementations (golangci-lint's import rules). Fx used outside a package's Fx file and the command layer is refused by forbidigo. A graph test proves each command's graph builds only what it uses.
-- Published: the layering record [ADR-0008](https://raitonbl.github.io/sauron/architecture/containers/sauron-cli/design-decisions/#adr-0008).
+- Published: the layering record [ADR-0008](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0008).

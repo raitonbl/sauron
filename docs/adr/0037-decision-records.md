@@ -22,4 +22,4 @@ Status: Accepted · Date: 2026-11-29 · Importance: normal
 ## Consequences
 
 - The index is the one way into the records. A record links only the site, names another record by its ID, and names no code.
-- Published: [ADR-0010](https://raitonbl.github.io/sauron/architecture/containers/sauron-cli/design-decisions/#adr-0010) and the [system decisions](https://raitonbl.github.io/sauron/architecture/decisions/) page.
+- Published: [ADR-0010](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0010) and the [system decisions](https://raitonbl.github.io/sauron/specification/decisions/) page.

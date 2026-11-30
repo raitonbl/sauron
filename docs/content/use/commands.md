@@ -1,22 +1,21 @@
 +++
 title = "Commands reference"
 description = "The commands of the sauron binary, the web app it serves with no command, what each command does and needs, the flags each takes, its exit status and how it stops on a signal."
-weight = 5
+weight = 50
 
 [extra]
-kind = "narrative"
+kind = "reference"
 audience = ["operator"]
-level = "reference"
 +++
 
-`sauron` with no command starts the web app. It has five commands of its own: `run`, `validate`, `show vocabulary`, `export vocabulary` and `version`. Two more come with it: `completion` prints the autocompletion script for bash, fish, powershell or zsh, and `help` shows the help of any command. You give `run` and `validate` one path, a feature file or a book, and you pass `--config`, `--set` and `--engine` the same way to every command that loads the configuration.
+`sauron` with no command starts the web app. It has five commands of its own: `run`, `validate`, `show vocabulary`, `export vocabulary` and `version`. Two more come with it: `completion` prints the autocompletion script for bash, fish, powershell or zsh, and `help` shows the help of any command. You give `run` and `validate` one path, a feature file or a collection, and you pass `--config`, `--set` and `--engine` the same way to every command that loads the configuration.
 
 ## The commands
 
 | Command | What it does | What it needs |
 |---|---|---|
 | `sauron` | Starts the web app on this machine and prints its address. See [The web app](#the-web-app). | The repository's token, and an engine. |
-| `sauron run <path> <report-dir>` | Runs the scenarios of a feature file or a book, writes their report to `<report-dir>` and says how the run goes on the error output. | The repository's token, an engine, and a `<report-dir>` that does not exist or is empty. |
+| `sauron run <path> <report-dir>` | Runs the scenarios of a feature file or a collection, writes their report to `<report-dir>` and says how the run goes on the error output. | The repository's token, an engine, and a `<report-dir>` that does not exist or is empty. |
 | `sauron validate <path>` | Checks the feature files before anything runs: `OK`, or `INVALID` and one line per problem. | An engine: `--engine`, else the configuration's `default: true`, else the only engine configured. No credentials, no call to a Git host or engine. It launches every declared plugin, so their binaries must be there. |
 | `sauron show vocabulary` | Prints the sentences, placeholder types and dynamic values scenarios may use, as JSON or YAML, on the standard output. | An engine: `--engine`, else the configuration's `default: true`, else the only engine configured. No credentials. |
 | `sauron export vocabulary [path]` | Writes the same document to `path`, or to the standard output when you give none. | The same as `show vocabulary`. |
@@ -43,7 +42,7 @@ The settings each command reads are in [Configuration reference](@/use/configura
 
 {% raw %}
 - `sauron` serves the web app: see [The web app](@/use/commands.md#the-web-app). It takes no `--parameter`, no `--concurrency` and no argument: an execution made in the web app gives both.
-- `sauron run <path> <report-dir>` runs the scenarios of one feature file or book (see [Units of test](@/use/writing-scenarios.md#units-of-test)) and writes their report to `<report-dir>` (see [Report directory](@/use/report-and-telemetry.md#report-directory)). It checks the collection first, as `validate` does, and refuses an invalid one before anything starts: it prints the verdict on the error output and exits with status 1.
+- `sauron run <path> <report-dir>` runs the scenarios of one feature file or collection (see [Units of test](@/use/writing-scenarios.md#units-of-test)) and writes their report to `<report-dir>` (see [Report directory](@/use/report-and-telemetry.md#report-directory)). It checks the collection first, as `validate` does, and refuses an invalid one before anything starts: it prints the verdict on the error output and exits with status 1.
   - **The error output** carries one plain line per event that matters, with no colour and no table. The first line says the run started: `sauron: RUNNING  3 scenarios in 1 feature`. A line follows each finished scenario: its outcome in capitals, its name, its location (`<file>:<line>`), how many scenarios have finished out of how many there are, and how long it took (`PASSED     Open a merge request  merge_request.feature:3  1/3  12.4s`). A line follows when the run starts draining and when it is cancelled: `sauron: DRAINING  1 running, 2/3 finished, 31.2s`, and `sauron: CANCELLING` in the same form. After `--refresh` of silence, a heartbeat of the same form says how the run is doing, so a long wait never leaves the log silent; its first word is the run's state: `DRAINING`, `CANCELLING`, `RUNNING` while a scenario runs, and `WAITING` while none does.
   - **The output** carries, once the run has ended, the totals and how long it took: `sauron: FAILED  2 passed, 1 failed  1m5s`, where the first word is the run's state (`PASSED`, `FAILED`, `ERRORED` or `CANCELLED`) and the counts of errored, skipped and cancelled scenarios follow when they are not zero. Then `Report: <report-dir>`. A run that fails as a whole prints what ran, then fails; it prints nothing on the output when the run never started.
   - A script reads the report's `overview.yaml`, never these lines. It exits with status 1 when a feature file did not pass.
@@ -51,7 +50,7 @@ The settings each command reads are in [Configuration reference](@/use/configura
   - `--concurrency <n>` (default 1) is the most scenarios that run at once, at least 1 and at most the machine's logical CPUs. A value outside that range fails the command before anything starts: `config: invalid: concurrency 0: at least 1`, `config: invalid: concurrency 9999: at most 12 on this machine` (the number is the machine's). It is a flag of the run: no configuration key sets it.
   - `--parameter name=value` (repeatable) sets a test parameter, read in a scenario as a dynamic value; it wins over the `SAURON_PARAMETER_<NAME>` variable of the same name.
   - `<report-dir>` is required and may not be empty: `<report-dir> is empty: every run writes a report`.
-- `sauron validate <path>` checks the feature files of one feature file or book before anything runs. It prints, on the output, the state word, `OK` or `INVALID`, then one line per problem: `<path>:<line> <TYPE> <reason>`, or `<path> <TYPE> <reason>` when the problem has no line. It calls no Git host or engine and needs no credentials, but it launches every declared plugin to read its sentences and the schema of its settings, and checks the settings against that schema as `run` does, without credentials: a required sensitive setting may be absent (see [`plugins`](@/use/configuration.md#configuration)). It never calls `Configure`, and the plugin binaries must be there. The problem types are:
+- `sauron validate <path>` checks the feature files of one feature file or collection before anything runs. It prints, on the output, the state word, `OK` or `INVALID`, then one line per problem: `<path>:<line> <TYPE> <reason>`, or `<path> <TYPE> <reason>` when the problem has no line. It calls no Git host or engine and needs no credentials, but it launches every declared plugin to read its sentences and the schema of its settings, and checks the settings against that schema as `run` does, without credentials: a required sensitive setting may be absent (see [`plugins`](@/use/configuration.md#configuration)). It never calls `Configure`, and the plugin binaries must be there. The problem types are:
   - `SYNTAX`: a file that does not parse;
   - `GROUP`: a scenario's group tags that are wrong: a scenario in two groups, or a group name that is not valid;
   - `UNDEFINED-STEP`: a step no sentence matches (`a.feature:6 UNDEFINED-STEP no sentence matches "something nobody defined"`);
@@ -138,4 +137,4 @@ The pages:
 - **The configuration** shows the configuration the app runs on, with a sensitive value drawn `****`.
 - **The plugins** shows each declared plugin.
 
-The app's container is described under [Web app](@/architecture/containers/overview.md).
+The app's container is described under [Web app](@/concepts/architecture/containers.md).

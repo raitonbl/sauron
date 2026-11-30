@@ -23,12 +23,12 @@ func Load(envPrefix string, opts ...Option) (Configuration, error) {
 	}
 	v := viper.New()
 	v.SetEnvPrefix(envPrefix)
-	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_", "-", "_"))
+	v.SetEnvKeyReplacer(envKeyReplacer)
 	v.AutomaticEnv()
 	for key, value := range defaults {
 		v.SetDefault(key, value)
 	}
-	v.SetDefault("home", "~/."+strings.ToLower(envPrefix))
+	v.SetDefault("home", homeDefault(envPrefix))
 	if o.file != "" {
 		if err := mergeFile(v, o.file); err != nil {
 			return Configuration{}, err
@@ -57,6 +57,8 @@ func Load(envPrefix string, opts ...Option) (Configuration, error) {
 	}
 	return complete(cfg, envPrefix, o)
 }
+
+var envKeyReplacer = strings.NewReplacer(".", "_", "-", "_")
 
 func complete(cfg Configuration, envPrefix string, o options) (Configuration, error) {
 	home, err := expandHome(cfg.Home)

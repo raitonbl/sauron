@@ -19,7 +19,7 @@ type Engine struct {
 	Default         bool           `mapstructure:"default"`
 	URL             string         `mapstructure:"url"`
 	Namespace       string         `mapstructure:"namespace"`
-	Token           string         `mapstructure:"token"`
+	Token           string         `mapstructure:"token" secret:"true"`
 	GitRefParameter string         `mapstructure:"refParameter"`
 	Unknown         map[string]any `mapstructure:",remain"`
 }

@@ -1,22 +1,14 @@
 +++
 title = "Writing scenarios"
-description = "Which sentences a scenario may use, how a value is written, quoted and checked, what a dynamic value is, how a book runs its feature files, and how a group orders its scenarios."
-weight = 2
-aliases = ["use/language/", "use/books-and-groups/"]
+description = "Which sentences a scenario may use, how a value is written, quoted and checked, what a dynamic value is, how a collection runs its feature files, and how a group orders its scenarios."
+weight = 20
 
 [extra]
-kind = "narrative"
+kind = "concept"
 audience = ["operator"]
-level = "detail"
 +++
 
 A scenario is written in Gherkin, and every step is one sentence of a closed vocabulary: the sentences Sauron declares and those of the plugins you declare, with no step code of yours ({{ <ref id="ADR-0001" /> }}). A scenario never names its engine or its repository: the configuration owns where and how it runs ({{ <ref id="ADR-0003" /> }}). There is no `within`: a scenario asserts how long a workflow or a job may take with `should take at most`.
-
-{% <devlab.callout type="tip" title="Takeaways"> %}
-- Every step is a sentence that `sauron show vocabulary` lists for your configuration; the sentence decides whether a value is quoted, and its placeholder's type decides which values it takes.
-- A value may hold a dynamic value, filled when the step runs. Three sentences need the repository's own CI as the engine, and one of them GitLab's.
-- A book is a directory of feature files, each with its own verdict. Scenarios in no group overlap up to the concurrency you give `run`; a scenario tagged `@sauron_group_<name>` runs one at a time with its group, in the order written.
-{% </devlab.callout> %}
 
 ## What you need
 
@@ -75,9 +67,9 @@ What a template may read and call is under [The language](@/use/writing-scenario
 
 Run every feature file of a directory with one command, let scenarios overlap up to the concurrency you give `run`, and put the ones that must not overlap in a group.
 
-### Run a book
+### Run a collection
 
-A book is the `.feature` files directly inside a directory. Its subdirectories and other files are ignored, and a directory with no feature file is an error. `run` and `validate` take the book as their path:
+A collection is the `.feature` files directly inside a directory. Its subdirectories and other files are ignored, and a directory with no feature file is an error. `run` and `validate` take the collection as their path:
 
 ```sh
 sauron validate --config sauron.yaml smoke
@@ -87,7 +79,7 @@ sauron validate --config sauron.yaml smoke
 OK
 ```
 
-Each feature file is a unit of its own with its own verdict: it passes when every one of its scenarios passes, and the run passes when every feature file does. The report has a folder per scenario, `<report-dir>/<book>/<feature>/<scenario>/`, and the results keep the order written. {{ <ref id="FEAT-02" /> }} runs this book.
+Each feature file is a unit of its own with its own verdict: it passes when every one of its scenarios passes, and the run passes when every feature file does. The report has a folder per scenario, `<report-dir>/<collection>/<feature>/<scenario>/`, and the results keep the order written. {{ <ref id="FEAT-02" /> }} runs this collection.
 
 ### Choose how many scenarios overlap
 
@@ -131,14 +123,14 @@ sauron run --config sauron.yaml --parameter project=group/x --parameter version=
 
 Steps from your configuration's vocabulary, their values checked before they act. A verdict for each feature file, the progress of the whole run on the error output, and one report directory with a folder per scenario. When you press Ctrl-C once, the run drains: the scenarios still waiting are skipped, and the ones running finish and clean up.
 
-The commands, their flags and the signals are in [Commands reference](@/use/commands.md). The run's concurrency is a flag of `run`, in the same page; the settings are in [Configuration reference](@/use/configuration.md). What each folder and file of a book's report holds is in [Report and telemetry](@/use/report-and-telemetry.md).
+The commands, their flags and the signals are in [Commands reference](@/use/commands.md). The run's concurrency is a flag of `run`, in the same page; the settings are in [Configuration reference](@/use/configuration.md). What each folder and file of a collection's report holds is in [Report and telemetry](@/use/report-and-telemetry.md).
 
 ## Units of test {#units-of-test}
 
-`run` and `validate` take one path: a **feature file** (`<feature>.feature`) or a **book** (`<book>/<feature>.feature`).
+`run` and `validate` take one path: a **feature file** (`<feature>.feature`) or a **collection** (`<collection>/<feature>.feature`).
 
 - **A feature file** must end in `.feature`; any other file is an error. Its scenarios' reports go to `<report-dir>/<feature>/<scenario>/`.
-- **A book** is a directory of tests: the `.feature` files directly inside it. Its subdirectories and other files are ignored, and a book with no feature file is an error. Its scenarios' reports go to `<report-dir>/<book>/<feature>/<scenario>/`.
+- **A collection** is a directory of tests: the `.feature` files directly inside it. Its subdirectories and other files are ignored, and a collection with no feature file is an error. Its scenarios' reports go to `<report-dir>/<collection>/<feature>/<scenario>/`.
 - **Each feature file is a unit of its own** with its own verdict: it passes when every one of its scenarios passes, and the run passes when every feature file does.
 - **Scenarios in no group run in parallel**, at most N at once, N being the run's `--concurrency` (or the maximum concurrency of an execution made in the web app). Each takes one of the run's N slots when it starts and gives it back when it ends, and the groups draw on the same N slots: while a scenario waits for a slot it shows `WAITING`, and when the run is drained or cancelled before it has one, it is skipped without running. Each row of a Scenario Outline is a scenario of its own. No order is guaranteed, and scenarios of one feature file may overlap, so they may not assume an order or share what one leaves behind.
 - **A group runs one scenario at a time.** A scenario tagged `@sauron_group_<name>`, on its Feature, a Rule, the Scenario or Outline, or an Examples table, belongs to the group `<name>`. A group's scenarios run one after another in the order written, across the feature files of the run (the files in path order), and it takes one of the run's N slots for each scenario while it runs. The groups and the scenarios in no group all draw on the same N slots: while a group's scenario waits for a slot it shows `WAITING`, and when the run is drained or cancelled before it has one, it is skipped without running. A scenario in two different groups is an error, and so is a group name with a `,`, a `~` or a `&&` (the tag filter would read it as an expression): `run` fails before any scenario runs, and `validate` reports it for its file.

@@ -19,4 +19,4 @@ Status: Accepted · Date: 2026-11-29 · Importance: normal
 ## Consequences
 
 - A performance claim is checked against these benchmarks with benchstat, and a suspected cost stays until a measurement shows it.
-- Published: [Run a book](https://raitonbl.github.io/sauron/introduction/features/#feat-02) and [Report and telemetry](https://raitonbl.github.io/sauron/use/report-and-telemetry/#report-directory) (the report is rewritten as the run goes).
+- Published: [Run a book](https://raitonbl.github.io/sauron/specification/features/#feat-02) and [Report and telemetry](https://raitonbl.github.io/sauron/use/report-and-telemetry/#report-directory) (the report is rewritten as the run goes).

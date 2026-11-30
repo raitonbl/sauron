@@ -18,4 +18,4 @@ Status: Accepted · Date: 2026-11-29 · Importance: normal
 ## Consequences
 
 - In the service layer, "execution" names only what the scheduler holds and "run" what the runner does, and no type is called a port; review checks the names.
-- Published: [ADR-0008](https://raitonbl.github.io/sauron/architecture/containers/sauron-cli/design-decisions/#adr-0008) and [Running a collection](https://raitonbl.github.io/sauron/architecture/containers/sauron-cli/running-a-collection/).
+- Published: [ADR-0008](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0008) and [Running a collection](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/running-a-collection/).

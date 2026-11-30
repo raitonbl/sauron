@@ -26,4 +26,4 @@ Status: Accepted · Date: 2026-11-29 · Importance: CRITICAL
 
 - Nothing merges into `main` unless the one aggregating check passes. It fails on a vulnerable or empty SBOM of the binary or the bundle, and on any failed or cancelled job.
 - Making the aggregating job the only required check of `main` is a repository setting, outside the tree.
-- Published: [NFR-SUP-001](https://raitonbl.github.io/sauron/introduction/requirements/constraints/#nfr-sup-001) and [ADR-0022](https://raitonbl.github.io/sauron/architecture/decisions/#adr-0022).
+- Published: [NFR-SUP-001](https://raitonbl.github.io/sauron/specification/requirements/constraints/#nfr-sup-001) and [ADR-0022](https://raitonbl.github.io/sauron/specification/decisions/#adr-0022).

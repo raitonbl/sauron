@@ -1,22 +1,14 @@
 +++
 title = "The plugin contract"
 description = "What Sauron and a plugin agree on: the schema of its settings, the protocol with its handshake and the order of its calls, and how the SDK is versioned and released."
-weight = 2
-aliases = ["extend/settings/", "extend/protocol/", "extend/versioning/", "extend/plugin-contract/"]
+weight = 20
 
 [extra]
-kind = "narrative"
+kind = "concept"
 audience = ["plugin-author", "developer"]
-level = "detail"
 +++
 
-Sauron starts a plugin as a separate process and talks to it over gRPC. With the SDK you never write this part: `Serve` does. This page tells you what happens, in what order, for a plugin written in Go or in any other language.
-
-{% <devlab.callout type="tip" title="Takeaways"> %}
-- A plugin's `Factory` returns its settings schema, and an empty schema takes no settings.
-- A host and a plugin of different protocol versions are refused at the handshake.
-- Sauron reads a plugin's sentences and settings schema first, with no settings; only a run configures it.
-{% </devlab.callout> %}
+Sauron starts a plugin as a separate process and talks to it over gRPC. With the SDK you never write this part: `Serve` does. This page tells you what happens, in what order, for a plugin written in Go or in any other language. A plugin's `Factory` returns its settings schema, and an empty schema takes no settings.
 
 ## What you need
 
@@ -85,15 +77,15 @@ Sauron reports every failure at once, before it reads any feature file: the vari
   - Arguments travel as the typed `Argument` message (a `oneof` per parameter type, `google.protobuf.Duration`/`Timestamp`, `Table` as header plus rows, `DocString` with its media type, any `encoding.TextMarshaler` as text); `Request.Arguments` holds them decoded, a list as `[]any`.
 - **The order of the calls**, as Terraform reads a provider's schema before it configures it:
   1. after the handshake, Sauron calls `Capabilities`, which `Serve` answers from the `Factory` (the sentences and the schema), with no settings; every command that needs the sentences (`run`, `validate`, `show vocabulary`, `export vocabulary`) does this;
-  2. Sauron checks the plugin's settings against the schema, with no call to the plugin (the CLI's [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md) says which commands do);
+  2. Sauron checks the plugin's settings against the schema, with no call to the plugin (the CLI's [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md) says which commands do);
   3. only to run scenarios, Sauron calls `Configure` once with the checked settings and the trace broker ID, which calls the `Factory`'s `New`; settings it rejects come back as diagnostics;
   4. the operations answer `FailedPrecondition` until `Configure` has succeeded.
-- **Plugin traces are relayed through Sauron** (Sauron's half is in the CLI's [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md)):
+- **Plugin traces are relayed through Sauron** (Sauron's half is in the CLI's [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md)):
   - On the plugin side, `Configure` dials the broker ID Sauron sent (`ConfigureRequest.trace_broker_id`) and installs the relay (`internal/relay`). Its exporter sends each span as it ends, with no retries.
 
 ### An operation
 
-An operation is any RPC with the signature `rpc Name(sauron.extension.v1.OperationRequest) returns (sauron.extension.v1.OperationResponse)`, in a service of its own. A sentence names its operation by its full path, such as `/acme.registry.v1.RegistryService/ImageShouldExist`, and Sauron invokes that path. The request carries the scenario's values, its Git ref, its workflow run and its files; the response carries an error, empty when the check held, and the changes the operation made to values and files, applied in order before the step ends. How the SDK serves a call is on [Serving a plugin call](@/architecture/containers/sauron-plugin/serving-a-plugin-call.md).
+An operation is any RPC with the signature `rpc Name(sauron.extension.v1.OperationRequest) returns (sauron.extension.v1.OperationResponse)`, in a service of its own. A sentence names its operation by its full path, such as `/acme.registry.v1.RegistryService/ImageShouldExist`, and Sauron invokes that path. The request carries the scenario's values, its Git ref, its workflow run and its files; the response carries an error, empty when the check held, and the changes the operation made to values and files, applied in order before the step ends. How the SDK serves a call is on [Serving a plugin call](@/concepts/architecture/sauron-plugin/serving-a-plugin-call.md).
 
 ### Spans and log lines
 

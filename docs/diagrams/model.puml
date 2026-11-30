@@ -1,5 +1,5 @@
 ' Every C4 element once, as one procedure per element. The alias is the element's ID with dots as
-' underscores; the ID, name and role are written on the page that defines it, under content/architecture.
+' underscores; the ID, name and role are written on the page that defines it, under content/concepts/architecture.
 ' A view includes the C4 library and style.puml first, then this file, and calls the elements it shows.
 ' Products are technology labels, never elements.
 

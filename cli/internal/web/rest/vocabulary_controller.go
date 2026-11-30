@@ -23,9 +23,9 @@ func newVocabularyController(get usecase.UseCase[usecase.GetVocabularyRequest, *
 // They are buffered so that an encoding error is still a JSON 500.
 func (ctl *vocabularyController) Bind(g *gin.RouterGroup, _ *validator.Validate) {
 	g.GET("/vocabulary", handle(ctl.get, emptyRequest[usecase.GetVocabularyRequest], func(c *gin.Context, v *usecase.Vocabulary) error {
-		format, contentType := usecase.VocabularyFormatJSON, "application/json"
+		format, contentType := usecase.DocumentFormatJSON, "application/json"
 		if strings.Contains(c.GetHeader("Accept"), "application/yaml") {
-			format, contentType = usecase.VocabularyFormatYAML, "application/yaml"
+			format, contentType = usecase.DocumentFormatYAML, "application/yaml"
 		}
 		var buf bytes.Buffer
 		if err := v.Encode(&buf, format); err != nil {

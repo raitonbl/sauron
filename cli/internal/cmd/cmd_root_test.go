@@ -44,6 +44,8 @@ func TestNew(t *testing.T) {
 		{name: "export is attached", args: []string{"export"}, want: "export", wantParent: "sauron"},
 		{name: "show vocabulary is attached", args: []string{"show", "vocabulary"}, want: "vocabulary", wantParent: "show"},
 		{name: "export vocabulary is attached", args: []string{"export", "vocabulary"}, want: "vocabulary", wantParent: "export"},
+		{name: "export commands is attached", args: []string{"export", "commands"}, want: "commands", wantParent: "export"},
+		{name: "export configuration is attached", args: []string{"export", "configuration"}, want: "configuration", wantParent: "export"},
 		{name: "version is attached", args: []string{"version"}, want: "version", wantParent: "sauron"},
 	}
 	for _, tt := range tests {

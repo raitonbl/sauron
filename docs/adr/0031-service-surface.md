@@ -24,5 +24,5 @@ Status: Accepted · Date: 2026-11-28 · Importance: normal
 ## Consequences
 
 - The contracts hold only what more than the runner uses; golangci-lint's import rules keep the contracts from importing the runner, and the runner from importing the other service packages.
-- Published: [Running a collection](https://raitonbl.github.io/sauron/architecture/containers/sauron-cli/running-a-collection/) (the runner returns only an error; the final state decides the exit code) and [Executing a step](https://raitonbl.github.io/sauron/architecture/containers/sauron-cli/executing-a-step/).
+- Published: [Running a collection](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/running-a-collection/) (the runner returns only an error; the final state decides the exit code) and [Executing a step](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/executing-a-step/).
 - Related: ADR-0027 (the seam's signature).

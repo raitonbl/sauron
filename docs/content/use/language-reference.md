@@ -1,13 +1,11 @@
 +++
 title = "Language reference"
 description = "Every sentence a scenario can use with GitLab or GitHub and their engines, every placeholder type and every dynamic value, and the vocabulary document that lists them."
-weight = 3
-aliases = ["use/vocabulary/", "vocabulary/gitlab-ci/", "vocabulary/gitlab-argo/", "vocabulary/github-ci/", "vocabulary/github-argo/"]
+weight = 30
 
 [extra]
-kind = "narrative"
+kind = "reference"
 audience = ["operator", "developer"]
-level = "reference"
 +++
 
 A deployment's language is the sentences below for its Git host and engine, plus the sentences of every plugin its configuration declares, and the placeholder types below plus the custom types its configuration defines. `sauron show vocabulary --config <file>`, with `--engine <name>` when the configuration has no default engine, shows exactly that language (`sauron export vocabulary` writes it to a file, and the web app shows it on its vocabulary pages): its sentences, every placeholder type, and the dynamic values a sentence may read. Plugins and custom types are declared in the [Configuration reference](@/use/configuration.md#configuration) (`plugins`, `types`), and a plugin's sentences are written as [Building a plugin](@/use/extend/building-a-plugin.md) shows.

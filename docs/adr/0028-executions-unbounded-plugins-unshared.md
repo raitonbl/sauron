@@ -4,7 +4,7 @@ Status: Accepted · Date: 2026-11-29 · Importance: normal
 
 ## Decision
 
-- The scheduler sets no bound on executions: each execution's task runs on the process's unbounded app pool, and only its scenarios and its plugin starts wait, for the process-wide limits of the pool tree ([ADR-0010](https://raitonbl.github.io/sauron/architecture/containers/sauron-cli/design-decisions/#adr-0010)). There is no queued state and no configuration key for it. Decided with the pool tree on 2026-11-29; confirmed the same day.
+- The scheduler sets no bound on executions: each execution's task runs on the process's unbounded app pool, and only its scenarios and its plugin starts wait, for the process-wide limits of the pool tree ([ADR-0010](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0010)). There is no queued state and no configuration key for it. Decided with the pool tree on 2026-11-29; confirmed the same day.
 - A bound, on executions running their graph at once, is added only when a measurement shows a cost.
 - A plugin process belongs to one execution's graph and is never shared across executions.
 
@@ -16,5 +16,5 @@ Status: Accepted · Date: 2026-11-29 · Importance: normal
 ## Consequences
 
 - An execution waits only for the pool tree's limits, and a plugin process lives and ends with one execution's graph; the graph tests and review check both.
-- Published: [ADR-0010](https://raitonbl.github.io/sauron/architecture/containers/sauron-cli/design-decisions/#adr-0010), the pool tree and its process-wide limits.
+- Published: [ADR-0010](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0010), the pool tree and its process-wide limits.
 - Related: ADR-0035 (a bound needs a measurement).

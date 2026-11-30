@@ -1,24 +1,16 @@
 +++
 title = "Building a plugin"
 description = "Build a plugin with the plugin SDK: what a plugin is, the packages it uses, a minimal plugin, and how its sentences are described, quoted and given custom placeholders."
-weight = 1
-aliases = ["extend/concepts/", "extend/minimal-plugin/", "extend/sentences/", "extend/building-a-plugin/"]
+weight = 10
 
 [extra]
-kind = "narrative"
+kind = "concept"
 audience = ["plugin-author", "developer"]
-level = "detail"
 +++
 
 A plugin is a binary you build with the plugin SDK. It adds sentences that check an external system; Sauron starts it, reads its sentences and calls it when a step matches one.
 
 A plugin lets a scenario check something Sauron does not know about: an external system that a CI workflow acted on. You write the plugin in Go with the plugin SDK, the operator declares the binary in the configuration, and the sentences it adds join Sauron's language. {{ <ref id="FEAT-05" /> }} shows what the operator sees.
-
-{% <devlab.callout type="tip" title="Takeaways"> %}
-- A plugin is a separate binary that adds sentences; it checks and does not act.
-- Sauron reads its sentences and the schema of its settings first, and configures it only to run scenarios.
-- Everything a plugin knows about a scenario arrives in the call, and it changes the scenario only through its response.
-{% </devlab.callout> %}
 
 ## What you need
 
@@ -251,6 +243,6 @@ A scenario then writes `Then the service is deployed to staging`. {{ <ref id="AD
 
 ## What you get
 
-A binary that you build once, and that an operator declares under `plugins`. Its sentences are in `sauron show vocabulary`, and a scenario uses them like any other. [Sauron plugin](@/architecture/containers/sauron-plugin/_index.md) shows the plugin in the architecture, and [Serving a plugin call](@/architecture/containers/sauron-plugin/serving-a-plugin-call.md) follows one operation from the matching step to the applied response.
+A binary that you build once, and that an operator declares under `plugins`. Its sentences are in `sauron show vocabulary`, and a scenario uses them like any other. [Sauron plugin](@/concepts/architecture/sauron-plugin/_index.md) shows the plugin in the architecture, and [Serving a plugin call](@/concepts/architecture/sauron-plugin/serving-a-plugin-call.md) follows one operation from the matching step to the applied response.
 
 The schema of a plugin's settings, the protocol call by call and how the SDK is versioned are on [The plugin contract](@/use/extend/plugin-contract.md).

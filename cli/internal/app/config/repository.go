@@ -10,7 +10,7 @@ const (
 type Repository struct {
 	Kind  string `mapstructure:"kind"`
 	URL   string `mapstructure:"url"`
-	Token string `mapstructure:"token"`
+	Token string `mapstructure:"token" secret:"true"`
 }
 
 func (r Repository) IsSet() bool {

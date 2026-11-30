@@ -1,20 +1,14 @@
 +++
 title = "Getting started"
 description = "From the built binary to a report: write the smallest configuration and one feature file, check the file with validate, run it and read the verdict."
-weight = 1
-aliases = ["use/first-run/"]
+weight = 10
 
 [extra]
-kind = "narrative"
+kind = "concept"
 audience = ["operator"]
-level = "detail"
 +++
 
-{% <devlab.callout type="tip" title="Takeaways"> %}
-- Four things make a run: the binary, a configuration file, a feature file and the repository's token.
-- `sauron validate` checks the feature file first, with no token and no call to the Git host.
-- `sauron run` gives the feature file one verdict and leaves its evidence in the report directory.
-{% </devlab.callout> %}
+A run needs four things: the binary, a configuration file, a feature file and the repository's token. `sauron validate` checks the feature file first, with no token and no call to the Git host.
 
 ## What you need
 
@@ -101,6 +95,6 @@ report/
     └── logs.jsonl
 ```
 
-The output is for people; a script reads the run's `overview.yaml`, whose `verdict` is `passed` or `failed` once the run has finished. The same steps, with a feature file of your own, are {{ <ref id="FEAT-01" /> }}, and the check before it is {{ <ref id="FEAT-03" /> }}. To run several feature files in one command, see [Books and groups](@/use/writing-scenarios.md#collections-and-groups).
+The output is for people; a script reads the run's `overview.yaml`, whose `verdict` is `passed` or `failed` once the run has finished. The same steps, with a feature file of your own, are {{ <ref id="FEAT-01" /> }}, and the check before it is {{ <ref id="FEAT-03" /> }}. To run several feature files in one command, see [Collections and groups](@/use/writing-scenarios.md#collections-and-groups).
 
 To change more than the repository and the engine, see [Configuration reference](@/use/configuration.md). The files of the report, and how a script reads them, are in [Report and telemetry](@/use/report-and-telemetry.md). Write more than one step with [Writing scenarios](@/use/writing-scenarios.md), which lists the sentence groups, placeholders and dynamic values.

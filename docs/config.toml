@@ -44,7 +44,12 @@ links = [
   { name = "Home", path = "/" },
   { collection = "introduction" },
   { collection = "use" },
-  { collection = "architecture" },
+  { collection = "concepts" },
+  { collection = "specification" },
+  { collection = "getting-started" },
+  { collection = "tasks" },
+  { collection = "tutorials" },
+  { collection = "reference" },
 ]
 
 [extra.devlab.collections.introduction]
@@ -53,5 +58,20 @@ section = "introduction/_index.md"
 [extra.devlab.collections.use]
 section = "use/_index.md"
 
-[extra.devlab.collections.architecture]
-section = "architecture/_index.md"
+[extra.devlab.collections.concepts]
+section = "concepts/_index.md"
+
+[extra.devlab.collections.specification]
+section = "specification/_index.md"
+
+[extra.devlab.collections.getting-started]
+section = "getting-started/_index.md"
+
+[extra.devlab.collections.tasks]
+section = "tasks/_index.md"
+
+[extra.devlab.collections.tutorials]
+section = "tutorials/_index.md"
+
+[extra.devlab.collections.reference]
+section = "reference/_index.md"

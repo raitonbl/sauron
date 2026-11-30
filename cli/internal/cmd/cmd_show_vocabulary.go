@@ -24,7 +24,7 @@ func newShowVocabularyCmd(build config.BuildInfo) *cobra.Command {
 		Short: "Print the sentences, placeholder types and dynamic values scenarios may use, as JSON or YAML",
 		Args:  cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
-			if err := usecase.CheckVocabularyFormat(format); err != nil {
+			if err := usecase.CheckDocumentFormat(format); err != nil {
 				return err
 			}
 			cfg, err := flags.load(build)
@@ -42,7 +42,7 @@ func bindVocabularyFlags(c *cobra.Command, flags *configFlags, format *string, b
 	flags.bindSource(c.Flags(), build)
 	flags.bindRepositoryKind(c.Flags())
 	flags.bindEngine(c.Flags())
-	bindVocabularyFormat(c.Flags(), format)
+	bindFormat(c.Flags(), format)
 }
 
 func showVocabulary(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, format string, opts ...fx.Option) error {

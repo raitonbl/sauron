@@ -1,24 +1,16 @@
 +++
 title = "Report and telemetry"
 description = "Where a run leaves the outcome of each scenario, the files of its report directory, and what it logs, traces and masks."
-weight = 6
-aliases = ["use/report-directory/", "use/telemetry/"]
+weight = 60
 
 [extra]
-kind = "narrative"
+kind = "reference"
 audience = ["operator", "developer"]
-level = "reference"
 +++
 
 Where a run leaves the outcome of each scenario, and what it logs, traces and masks: a folder per scenario, the files in it, and the one file a script reads.
 
-`sauron run` writes everything it knows about a run into a folder. What it prints is for people; the folder is for a script, and for you when a scenario did not pass and you want to know where it stopped. A run also tells you what it did in two ways, log lines and traces, and both go to the report folder and can be read as the run goes. The [Containers overview](@/architecture/containers/overview.md#report-directory) shows who writes the folder and who reads it.
-
-{% <devlab.callout type="tip" title="Takeaways"> %}
-- A script reads the run's `overview.yaml`: its verdict and every scenario's outcome; each scenario has a folder of its own.
-- Logs are ECS JSON on the error output and in the report's `logs.jsonl` files, and a run records one trace per scenario in its `traces.jsonl` files.
-- Nothing that may be secret is written: the configuration's credentials read `***` in every output, within the limits below.
-{% </devlab.callout> %}
+`sauron run` writes everything it knows about a run into a folder. What it prints is for people; the folder is for a script, and for you when a scenario did not pass and you want to know where it stopped. A run also tells you what it did in two ways, log lines and traces, and both go to the report folder and can be read as the run goes. The [Containers overview](@/concepts/architecture/containers.md#report-directory) shows who writes the folder and who reads it.
 
 ## What you need
 
@@ -46,7 +38,7 @@ Each run needs a report folder of its own, since a folder that is not empty is r
 ├── overview.yaml                     RunReport
 ├── traces.jsonl                      the spans of no scenario's trace
 ├── logs.jsonl                        the log lines of no scenario's trace
-└── [<book>/]<feature>/<scenario>/
+└── [<collection>/]<feature>/<scenario>/
     ├── overview.yaml                 ScenarioReport
     ├── bdd.txt
     ├── traces.jsonl                  the spans of the scenario's trace
@@ -106,4 +98,4 @@ The plugins start before that span: each gRPC call of their start (their sentenc
 
 `sauron run` also records one trace per scenario, linked to the command's span, so a scenario's spans, its plugins' and its cleanup's among them, share a trace id that `ScenarioStartedEvent` carries. Under the scenario's span (`scenario <name>`) each step has a span (`step <text>`), never nested in the previous step's; the HTTP requests and gRPC calls of a step and of the cleanup nest under them. The scenario's span ends after its cleanup. A scenario that never started has none.
 
-Plugins receive none of Sauron's environment, `OTEL_*` included. They continue the trace from each call's `traceparent` and send their spans back to Sauron, which records them with its own (see [Plugins](@/architecture/containers/sauron-cli/hosting-plugins.md)).
+Plugins receive none of Sauron's environment, `OTEL_*` included. They continue the trace from each call's `traceparent` and send their spans back to Sauron, which records them with its own (see [Plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md)).

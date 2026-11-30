@@ -2,9 +2,7 @@ package cmd
 
 import (
 	"context"
-	"fmt"
 	"io"
-	"os"
 
 	"github.com/spf13/cobra"
 	"go.uber.org/fx"
@@ -25,18 +23,14 @@ func newExportVocabularyCmd(build config.BuildInfo) *cobra.Command {
 to path, or to the standard output when no path is given. A missing folder is not created.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			if err := usecase.CheckVocabularyFormat(format); err != nil {
+			if err := usecase.CheckDocumentFormat(format); err != nil {
 				return err
 			}
 			cfg, err := flags.load(build)
 			if err != nil {
 				return err
 			}
-			var path string
-			if len(args) == 1 {
-				path = args[0]
-			}
-			return exportVocabulary(c.Context(), c.OutOrStdout(), build, cfg, format, path)
+			return exportVocabulary(c.Context(), c.OutOrStdout(), build, cfg, format, exportPath(args))
 		},
 	}
 	bindVocabularyFlags(c, &flags, &format, build)
@@ -51,15 +45,9 @@ func exportVocabulary(ctx context.Context, out io.Writer, build config.BuildInfo
 
 // The file is written only once the document is encoded, so a failed encode leaves no file behind.
 func exportVocabularyWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult], format, path string) error {
-	if path == "" {
-		return showVocabularyWith(ctx, out, uc, format)
-	}
 	b, err := encodeVocabulary(ctx, uc, format)
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, b, 0o644); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
-	}
-	return nil
+	return writeExport(out, "vocabulary", b, path)
 }

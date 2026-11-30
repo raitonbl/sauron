@@ -23,4 +23,4 @@ Status: Accepted · Date: 2026-11-29 · Importance: normal
 ## Consequences
 
 - Each behaviour above has a test. The scheduler stops its executions at its graph's stop and waits for the cancelled ones. The server's graph closes the plugin processes before that wait. The server prints one message on its second signal. Signals escalate as stated. A forced exit kills the steps' process groups. The HTTP client closes its idle connections at the stop. A graph's stop is bounded.
-- Published: [Signals](https://raitonbl.github.io/sauron/use/commands/#signals), [Drain and cancel](https://raitonbl.github.io/sauron/architecture/containers/sauron-cli/drain-and-cancel/) and [ADR-0016](https://raitonbl.github.io/sauron/architecture/containers/sauron-cli/design-decisions/#adr-0016).
+- Published: [Signals](https://raitonbl.github.io/sauron/use/commands/#signals), [Drain and cancel](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/drain-and-cancel/) and [ADR-0016](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0016).

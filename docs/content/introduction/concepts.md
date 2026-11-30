@@ -1,26 +1,18 @@
 +++
 title = "Concepts"
-description = "The eight concepts the other pages use, in one diagram: book, feature, scenario, sentence, repository, engine, run and report; then the glossary of the terms Sauron uses."
-weight = 2
-aliases = ["mental-model/", "concepts/"]
+description = "The eight concepts the other pages use, in one diagram: collection, feature, scenario, sentence, repository, engine, run and report; then the glossary of the terms Sauron uses."
+weight = 20
 
 [extra]
-kind = "narrative"
+kind = "concept"
 audience = ["non-technical", "product-manager", "product-owner", "operator", "developer", "plugin-author", "security"]
-level = "overview"
 +++
 
-{{ <diagram src="concepts" alt="A run runs one book or one feature and writes a report. A book holds features, a feature holds scenarios, and a scenario's steps are sentences. A scenario changes a repository and asserts on an engine." /> }}
-
-{% <devlab.callout type="tip" title="Takeaways"> %}
-- A run takes one path, a feature file or a book of them, and writes a report.
-- A scenario is one test in a feature file, and each of its steps is a sentence of the closed language.
-- A scenario changes a repository and asserts on an engine.
-{% </devlab.callout> %}
+{{ <diagram src="concepts" alt="A run runs one collection or one feature and writes a report. A collection holds features, a feature holds scenarios, and a scenario's steps are sentences. A scenario changes a repository and asserts on an engine." /> }}
 
 ## How they relate
 
-A run takes one path: a feature file, or a book. A book holds feature files, and a feature file holds scenarios. Each step of a scenario is one sentence.
+A run takes one path: a feature file, or a collection. A collection holds feature files, and a feature file holds scenarios. Each step of a scenario is one sentence.
 
 A scenario changes its repository and asserts on its engine. The configuration, never the scenario, names the Git host and the engine.
 
@@ -29,7 +21,7 @@ Every run writes a report to the report directory it is given.
 ## Go deeper
 
 - [Overview](@/introduction/overview.md): one scenario followed through a run.
-- [System context](@/architecture/context.md): the Git hosts and engines Sauron works with.
+- [System context](@/concepts/architecture/system-context.md): the Git hosts and engines Sauron works with.
 - [Language reference](@/use/language-reference.md): the sentences, for each repository and engine.
 
 ## Glossary {#glossary}
@@ -38,8 +30,8 @@ Every run writes a report to the report directory it is given.
 | Term | Meaning |
 |---|---|
 | Feature / Scenario | A Gherkin file (`*.feature`), and one test in it. A feature file is a unit of its own, with its own verdict; scenarios in no group run in parallel, a group's one after another (see [Units of test](@/use/writing-scenarios.md#units-of-test)). |
-| Book | A directory of tests: the feature files directly inside it. `run` and `validate` take one path, a feature file or a book. |
-| Run | `sauron run <path> <report-dir>` runs the scenarios of one feature file or book (see [Units of test](@/use/writing-scenarios.md#units-of-test)) and writes their report to `<report-dir>` (see [Report directory](@/use/report-and-telemetry.md#report-directory)). Not a *Workflow (run)*, which is the engine's. |
+| Collection | A directory of tests: the feature files directly inside it. `run` and `validate` take one path, a feature file or a collection. |
+| Run | `sauron run <path> <report-dir>` runs the scenarios of one feature file or collection (see [Units of test](@/use/writing-scenarios.md#units-of-test)) and writes their report to `<report-dir>` (see [Report directory](@/use/report-and-telemetry.md#report-directory)). Not a *Workflow (run)*, which is the engine's. |
 | Report | What `run` writes to `<report-dir>`: an overview of the run and, for each scenario, a folder with its overview, its steps as written, its logs and its traces (see [Report directory](@/use/report-and-telemetry.md#report-directory)). |
 | Step | One sentence of a scenario, with its block (a table or a doc string). The SDK's `step` package holds what a step works with: the value types and the run so far. |
 | Sentence | A step of the closed language, declared as an expression. |

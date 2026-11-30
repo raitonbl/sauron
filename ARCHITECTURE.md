@@ -2,7 +2,7 @@
 
 _Last reviewed: 2026-11-29 · Owner: the maintainer_
 
-How the parts of the repository fit together. How one module works inside is in its README's Architecture section, the rules are in [CONSTITUTION.md](CONSTITUTION.md), and why each choice was made is in [DECISIONS.md](DECISIONS.md). The product's own architecture, for users and plugin authors, is on the documentation site: [Context](https://raitonbl.github.io/sauron/architecture/context/) and [Containers](https://raitonbl.github.io/sauron/architecture/containers/overview/).
+How the parts of the repository fit together. How one module works inside is in its README's Architecture section, the rules are in [CONSTITUTION.md](CONSTITUTION.md), and why each choice was made is in [DECISIONS.md](DECISIONS.md). The product's own architecture, for users and plugin authors, is on the documentation site: [Context](https://raitonbl.github.io/sauron/concepts/architecture/system-context/) and [Containers](https://raitonbl.github.io/sauron/concepts/architecture/containers/).
 
 ## Shape at a glance
 
@@ -58,7 +58,7 @@ The packages, files and types: [cli/README.md, Architecture](cli/README.md#archi
 - **`sauron run`:** the run use case schedules one execution on the command's scheduler and waits for it; the scheduler runs the plan on the graph's runner, and the run's final state decides the exit status.
 - **The web server:** a create request goes through `rest` to the create use case, which checks it and schedules it; the scheduler runs it on a task of its own, through a runner that builds the execution its own graph; its events reach level 2, and the subscribe use case streams them to the browser as server-sent events.
 
-The site's sequences: [Running a collection](https://raitonbl.github.io/sauron/architecture/containers/sauron-cli/running-a-collection/).
+The site's sequences: [Running a collection](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/running-a-collection/).
 
 ## Lifecycle
 
@@ -74,7 +74,7 @@ The site's sequences: [Running a collection](https://raitonbl.github.io/sauron/a
   ```
 
   Where a task may wait is a rule: [cli/CONSTITUTION.md, pillar III](cli/CONSTITUTION.md#iii-resource-utilization).
-- **Drain, cancel, kill.** Signals drain or cancel what runs, and the last one ends the process; a forced exit first kills the steps' process groups. Which signal does what: [Signals](https://raitonbl.github.io/sauron/use/commands/#signals) and [Drain and cancel](https://raitonbl.github.io/sauron/architecture/containers/sauron-cli/drain-and-cancel/).
+- **Drain, cancel, kill.** Signals drain or cancel what runs, and the last one ends the process; a forced exit first kills the steps' process groups. Which signal does what: [Signals](https://raitonbl.github.io/sauron/use/commands/#signals) and [Drain and cancel](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/drain-and-cancel/).
 - **Stopping a graph.** The scheduler's stop hook stops the executions a shorter stop left running; in the server's graph the scheduler is built first, so the plugin processes are closed before that wait, which may outlast the deadline. The HTTP client's idle connections are closed, and the app pool (`appPondPool`), built first, stops last and waits for every task. Every graph's stop is bounded by 15 seconds ([ADR-0030](DECISIONS.md)).
 - **Exit statuses** 0, 1, 2 and 130, decided by one function ([ADR-0033](DECISIONS.md)): [Exit status](https://raitonbl.github.io/sauron/use/commands/#exit-status).
 

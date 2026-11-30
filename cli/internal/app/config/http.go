@@ -27,7 +27,7 @@ type TLS struct {
 type Proxy struct {
 	URL      string   `mapstructure:"url"`
 	Username string   `mapstructure:"username"`
-	Password string   `mapstructure:"password"`
+	Password string   `mapstructure:"password" secret:"true"`
 	NoProxy  []string `mapstructure:"no_proxy"`
 }
 
@@ -46,10 +46,10 @@ type Server struct {
 type Security struct {
 	Type     string `mapstructure:"type"`
 	Username string `mapstructure:"username"`
-	Password string `mapstructure:"password"`
-	Token    string `mapstructure:"token"`
+	Password string `mapstructure:"password" secret:"true"`
+	Token    string `mapstructure:"token" secret:"true"`
 	Header   string `mapstructure:"header"`
-	Value    string `mapstructure:"value"`
+	Value    string `mapstructure:"value" secret:"true"`
 	Server   string `mapstructure:"server"`
 }
 

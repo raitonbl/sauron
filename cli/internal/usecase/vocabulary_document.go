@@ -1,5 +1,10 @@
 package usecase
 
+import (
+	"fmt"
+	"io"
+)
+
 // cli/api/vocabulary/<version>/ holds the document's JSON Schema.
 const (
 	vocabularyAPIVersion = "sauron.raitonbl.github.io/v1alpha1"
@@ -76,4 +81,15 @@ type VocabularyColumn struct {
 	Name     string `json:"name"     yaml:"name"`
 	Required bool   `json:"required" yaml:"required"`
 	Type     string `json:"type" yaml:"type"`
+}
+
+// Writes the document indented by two; JSON leaves <, > and & as they are.
+func (v *Vocabulary) Encode(w io.Writer, format string) error {
+	if err := CheckDocumentFormat(format); err != nil {
+		return err
+	}
+	if err := EncodeDocument(w, v, format); err != nil {
+		return fmt.Errorf("encode vocabulary: %w", err)
+	}
+	return nil
 }

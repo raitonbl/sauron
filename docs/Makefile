@@ -18,19 +18,19 @@ ENGINES      := ci argo
 require = @out="$$($(3) 2>&1)"; echo "$$out" | grep -Eq '(^|[^0-9.])$(subst .,\.,$(2))([^0-9.]|$$)' || \
 	{ echo "$(1) $(2) is required; found: $$(echo "$$out" | head -1)"; exit 1; }
 
-.PHONY: build serve check diagrams vocabulary api
+.PHONY: build serve check diagrams binary vocabulary reference api
 
-# The Language reference loads the vocabulary documents and links the schemas, so every target that runs Zola
-# regenerates both first.
-build: vocabulary api
+# The Language reference loads the vocabulary documents and links the schemas, and the Commands and Configuration
+# references load the reference documents, so every target that runs Zola regenerates all three first.
+build: vocabulary reference api
 	$(call require,zola,$(ZOLA_VERSION),$(ZOLA) --version)
 	$(ZOLA) build
 
-serve: vocabulary api
+serve: vocabulary reference api
 	$(call require,zola,$(ZOLA_VERSION),$(ZOLA) --version)
 	$(ZOLA) serve --drafts
 
-check: vocabulary api
+check: vocabulary reference api
 	$(call require,zola,$(ZOLA_VERSION),$(ZOLA) --version)
 	python3 -m unittest scripts/check_test.py
 	python3 scripts/check.py --complete
@@ -40,14 +40,24 @@ diagrams:
 	@mkdir -p static/diagrams
 	cd diagrams && $(PLANTUML) -tsvg -nometadata -o "$(CURDIR)/static/diagrams" $(VIEWS)
 
+# The CLI built from this tree, which writes every generated document the site loads.
+binary:
+	$(MAKE) -C ../cli compile
+
 # The vocabulary document of each configuration and engine under data/, generated (git-ignored) with the CLI
 # built from this tree.
-vocabulary:
-	$(MAKE) -C ../cli compile
+vocabulary: binary
 	@set -e; mkdir -p data/vocabulary; for repository in $(REPOSITORIES); do for engine in $(ENGINES); do \
 		echo "vocabulary $$repository-$$engine"; \
 		$(SAURON) export vocabulary --config vocabulary/$$repository.yaml --engine $$engine --format yaml data/vocabulary/$$repository-$$engine.yaml; \
 	done; done
+
+# The commands and the configuration keys under data/reference/, generated (git-ignored) with the CLI built from this
+# tree. Neither export reads a configuration.
+reference: binary
+	@mkdir -p data/reference
+	$(SAURON) export commands --format yaml data/reference/commands.yaml
+	$(SAURON) export configuration --format yaml data/reference/configuration.yaml
 
 # The CLI's schemas under static/api/, generated (git-ignored) from ../cli/api/ as it is, so Zola serves each one at
 # its $id.

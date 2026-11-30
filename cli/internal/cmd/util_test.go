@@ -15,6 +15,7 @@ import (
 	"time"
 
 	messages "github.com/cucumber/messages/go/v34"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -91,7 +92,31 @@ var (
 	build    = config.BuildInfo{Name: "sauron", Version: "0.0.1-SNAPSHOT", Hash: "abc"}
 	errBoom  = errors.New("boom")
 	errWrite = errors.New("broken pipe")
+	update   = flag.Bool("update", false, "rewrite the exported documents' samples under testdata")
 )
+
+// The document out validated against the JSON Schema at path.
+func validateAgainstSchema(t *testing.T, path, out string) error {
+	t.Helper()
+	abs, err := filepath.Abs(path)
+	require.NoError(t, err)
+	schema, err := jsonschema.NewCompiler().Compile(abs)
+	require.NoError(t, err)
+	instance, err := jsonschema.UnmarshalJSON(strings.NewReader(out))
+	require.NoError(t, err)
+	return schema.Validate(instance)
+}
+
+// The sample at path equals got; with -update, got is written there first.
+func assertMatchesSample(t *testing.T, path, got string) {
+	t.Helper()
+	if *update {
+		require.NoError(t, os.WriteFile(path, []byte(got), 0o600))
+	}
+	want, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, string(want), got)
+}
 
 func writeConfig(t *testing.T, spec string) string {
 	t.Helper()

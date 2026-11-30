@@ -287,6 +287,32 @@ func TestVocabularyCommandIsGone(t *testing.T) {
 	assert.Contains(t, out, "unknown command")
 }
 
+func TestExportCommandsPrintsEveryCommand(t *testing.T) {
+	out, err := sauron(t, "export", "commands", "--format", "yaml")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "kind: Commands\n")
+	assert.Contains(t, out, "path: sauron run\n")
+}
+
+func TestExportConfigurationPrintsNoSecret(t *testing.T) {
+	// Arrange
+	t.Setenv("SAURON_REPOSITORY_TOKEN", "canary-7f3")
+
+	// Act
+	out, err := sauron(t, "export", "configuration", "--format", "yaml")
+
+	// Assert
+	require.NoError(t, err, out)
+	assert.NotContains(t, out, "canary-7f3")
+	assert.Contains(t, out, "secret: true\n")
+}
+
+func TestExportConfigurationRefusesAConfigFlag(t *testing.T) {
+	out, err := sauron(t, "export", "configuration", "--config", "x")
+	require.Equal(t, 2, exitCode(err), out)
+	assert.Contains(t, out, "unknown flag: --config")
+}
+
 // The exit status of the process that returned err: 0 for nil, -1 when it did not exit.
 func exitCode(err error) int {
 	var exitErr *exec.ExitError

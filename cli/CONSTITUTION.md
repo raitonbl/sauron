@@ -164,7 +164,7 @@ Review.
 ### Exceptions
 
 - Against the last sentence of **The service layer** (this file): `usecase`'s tests may import the implementations, and `runner`'s tests may import `discovery` to parse real files.
-- Against **Every command loads its configuration through `configFlags.load`** (this file): `version` loads none.
+- Against **Every command loads its configuration through `configFlags.load`** and **A handler and a sub-function per command** (this file): `version`, `export commands` and `export configuration` load no configuration and build no graph; the two exports read the command tree and the configuration's declared keys, never a value.
 
 ### Verification
 
@@ -231,7 +231,7 @@ Review.
 - **`service/runner/report`'s tests build the events by hand,** so they import neither godog, pond nor tracing (depguard `runnerreporttests`).
 - **Every core sentence's example matches no other sentence,** a plugin's included (`TestSentenceExampleMatchesOneSentence`).
 - **Files in tests are real.** A test writes the files it needs under `t.TempDir()` and passes their paths; a tool's test never sets the environment to name a path. A failure is produced as the OS produces it (a missing file, a file where a folder should be); a permission failure is made with `chmod 0o000`, and the test skips where that fails nothing (as root, or on a filesystem that ignores modes) (review).
-- **The vocabulary document is guarded** by its JSON Schema (`api/vocabulary/<version>/`), which the use case's output is validated against, and by the golden `internal/usecase/testdata/vocabulary.yaml`; a change to the format changes both (`TestGetVocabularyUseCaseExecuteFollowsTheSchema`, `TestVocabularySchemaRefusesAnotherDocument`, `TestGetVocabularyUseCaseExecuteMatchesTheSample`).
+- **Every exported document is guarded** by its JSON Schema (`api/<kind>/<version>/`), which the output is validated against, and by a golden; a change to a format changes both. Vocabulary: `internal/usecase/testdata/vocabulary.yaml` (`TestGetVocabularyUseCaseExecuteFollowsTheSchema`, `TestVocabularySchemaRefusesAnotherDocument`, `TestGetVocabularyUseCaseExecuteMatchesTheSample`). Commands: `internal/cmd/testdata/commands.yaml` (`TestCommandsDocumentFollowsTheSchema`, `TestCommandsSchemaRefusesAnotherDocument`, `TestExportCommandsMatchesTheSample`). ConfigurationKeys: `internal/cmd/testdata/configuration-keys.yaml` (`TestConfigurationKeysDocumentFollowsTheSchema`, `TestConfigurationKeysSchemaRefusesADefaultOnASecret`, `TestExportConfigurationMatchesTheSample`); its secret keys carry no default and no value (`TestExportConfigurationWritesNoSecretValue`, `TestKeysSecretsAreWhatTheMaskHides`).
 - **The vocabulary is tested whole:** each sentence case names the method and the exact typed arguments it must receive, every method of the contracts has a sentence, and an invalid table or status never reaches the method (`internal/integration/vocabulary_test.go`: `TestCoreSentencesBind`, `TestSentenceCoversEveryMethod`, `TestCoreSentencesRejectBeforeTheMethod`).
 
 ### Recommended
