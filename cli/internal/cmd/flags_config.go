@@ -7,16 +7,15 @@ import (
 )
 
 type configFlags struct {
-	file            string
-	set             []string
-	engine          string
-	repositoryKind  string
-	repositoryURL   string
-	repositoryToken string
-	parameters      []string
-	concurrency     int
-	// concurrencyBound keeps --concurrency out of the options of the commands that do not take it.
-	concurrencyBound bool
+	file               string
+	set                []string
+	engine             string
+	repositoryKind     string
+	repositoryURL      string
+	repositoryToken    string
+	parameters         []string
+	concurrency        int
+	hasConcurrencyFlag bool
 }
 
 func (f *configFlags) bindSource(flags *pflag.FlagSet, build config.BuildInfo) {
@@ -46,11 +45,10 @@ func (f *configFlags) bindTarget(flags *pflag.FlagSet, build config.BuildInfo) {
 
 func (f *configFlags) bindConcurrency(flags *pflag.FlagSet) {
 	flags.IntVar(&f.concurrency, "concurrency", 1, "the most scenarios that run at once, at most the machine's logical CPUs")
-	f.concurrencyBound = true
+	f.hasConcurrencyFlag = true
 }
 
-// options put the --repository-* flags after --set, so they win over it; --engine
-// selects among the engines both configure.
+// The --repository-* flags come after --set, so they win over it.
 func (f configFlags) options() []config.Option {
 	opts := []config.Option{
 		config.WithFile(f.file),
@@ -59,7 +57,7 @@ func (f configFlags) options() []config.Option {
 		config.WithEngine(f.engine),
 		config.WithParameters(f.parameters...),
 	}
-	if f.concurrencyBound {
+	if f.hasConcurrencyFlag {
 		opts = append(opts, config.WithConcurrency(f.concurrency))
 	}
 	return opts

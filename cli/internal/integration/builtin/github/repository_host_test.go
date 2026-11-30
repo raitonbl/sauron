@@ -31,7 +31,6 @@ func expectBranch(f *mockedGitHub, branch string, exists bool) {
 	f.on("GET", "/git/ref/heads/"+branch, http.StatusNotFound, notFound)
 }
 
-// expectCommit answers a commit of want, made as testSHA at committed.
 func expectCommit(t *testing.T, f *mockedGitHub, from string, want []lifecycle.Change) {
 	f.on("GET", "/git/ref/heads/"+from, http.StatusOK, map[string]any{"object": map[string]any{"sha": parentSHA}})
 	f.on("GET", "/git/commits/"+parentSHA, http.StatusOK, map[string]any{"sha": parentSHA, "tree": map[string]any{"sha": "tree0"}})
@@ -85,7 +84,7 @@ func expectNewRef(t *testing.T, f *mockedGitHub, branch string) {
 	})
 }
 
-func TestHostBranchExists(t *testing.T) {
+func TestWorktreeHostBranchExists(t *testing.T) {
 	tests := []struct {
 		name   string
 		status int
@@ -101,7 +100,7 @@ func TestHostBranchExists(t *testing.T) {
 			f.on("GET", "/git/ref/heads/develop", tt.status, map[string]any{"object": map[string]any{"sha": parentSHA}})
 
 			// Act
-			got, err := host{r}.BranchExists(t.Context(), "develop")
+			got, err := worktreeHost{r}.BranchExists(t.Context(), "develop")
 
 			// Assert
 			require.NoError(t, err)
@@ -110,27 +109,27 @@ func TestHostBranchExists(t *testing.T) {
 	}
 }
 
-func TestHostBranchExistsFails(t *testing.T) {
+func TestWorktreeHostBranchExistsFails(t *testing.T) {
 	// Arrange
 	r, f := newRepository(t)
 	f.on("GET", "/git/ref/heads/develop", http.StatusInternalServerError, failure)
 
 	// Act
-	_, err := host{r}.BranchExists(t.Context(), "develop")
+	_, err := worktreeHost{r}.BranchExists(t.Context(), "develop")
 
 	// Assert
 	require.ErrorContains(t, err, `github: branch "develop"`)
 }
 
-func TestHostMergeRequest(t *testing.T) {
+func TestWorktreeHostMergeRequest(t *testing.T) {
 	opened := committed.Add(-time.Hour)
 	tests := []struct {
 		name  string
 		state string
 		want  lifecycle.MergeRequest
 	}{
-		{name: "an open pull request", state: "open", want: lifecycle.MergeRequest{ID: 42, SourceBranch: "feature", Open: true, State: "open", SHA: testSHA, At: opened}},
-		{name: "a closed one", state: "closed", want: lifecycle.MergeRequest{ID: 42, SourceBranch: "feature", State: "closed", SHA: testSHA, At: opened}},
+		{name: "an open pull request", state: "open", want: lifecycle.MergeRequest{ID: 42, SourceBranch: "feature", Open: true, State: "open", HeadSHA: testSHA, OpenedAt: opened}},
+		{name: "a closed one", state: "closed", want: lifecycle.MergeRequest{ID: 42, SourceBranch: "feature", State: "closed", HeadSHA: testSHA, OpenedAt: opened}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -139,7 +138,7 @@ func TestHostMergeRequest(t *testing.T) {
 			f.on("GET", "/pulls/42", http.StatusOK, map[string]any{"number": 42, "state": tt.state, "created_at": opened, "head": map[string]any{"ref": "feature", "sha": testSHA}})
 
 			// Act
-			got, err := host{r}.MergeRequest(t.Context(), 42)
+			got, err := worktreeHost{r}.MergeRequest(t.Context(), 42)
 
 			// Assert
 			require.NoError(t, err)
@@ -148,7 +147,7 @@ func TestHostMergeRequest(t *testing.T) {
 	}
 }
 
-func TestHostOpenMergeRequest(t *testing.T) {
+func TestWorktreeHostOpenMergeRequest(t *testing.T) {
 	// Arrange
 	r, f := newRepository(t)
 	f.respond("POST", "/pulls", func(req *http.Request) (*http.Response, error) {
@@ -159,16 +158,16 @@ func TestHostOpenMergeRequest(t *testing.T) {
 	})
 
 	// Act
-	got, err := host{r}.OpenMergeRequest(t.Context(), "develop", "main")
+	got, err := worktreeHost{r}.OpenMergeRequest(t.Context(), "develop", "main")
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, lifecycle.MergeRequest{ID: 12, SourceBranch: "develop", Open: true, State: "open", SHA: testSHA, At: committed}, got)
+	assert.Equal(t, lifecycle.MergeRequest{ID: 12, SourceBranch: "develop", Open: true, State: "open", HeadSHA: testSHA, OpenedAt: committed}, got)
 	expectClosed(t, f, 12)
 	require.NoError(t, r.Cleanup(t.Context(), lifecycle.UndoOptions{MergeRequests: true}), "cleanup closes the pull request")
 }
 
-func TestHostRead(t *testing.T) {
+func TestWorktreeHostRead(t *testing.T) {
 	tests := []struct {
 		name    string
 		status  int
@@ -205,7 +204,7 @@ func TestHostRead(t *testing.T) {
 			})
 
 			// Act
-			got, err := host{r}.Read(t.Context(), "VERSION", "develop")
+			got, err := worktreeHost{r}.Read(t.Context(), "VERSION", "develop")
 
 			// Assert
 			if tt.wantMsg != "" {
@@ -219,7 +218,7 @@ func TestHostRead(t *testing.T) {
 	}
 }
 
-func TestHostCommit(t *testing.T) {
+func TestWorktreeHostCommit(t *testing.T) {
 	tests := []struct {
 		name     string
 		start    string
@@ -251,7 +250,7 @@ func TestHostCommit(t *testing.T) {
 			tt.setup(t, f)
 
 			// Act
-			got, err := host{r}.Commit(t.Context(), "develop", tt.start, changes)
+			got, err := worktreeHost{r}.Commit(t.Context(), "develop", tt.start, changes)
 
 			// Assert
 			require.NoError(t, err)
@@ -262,14 +261,14 @@ func TestHostCommit(t *testing.T) {
 	}
 }
 
-func TestHostCommitRejectedWhenTheBranchMoved(t *testing.T) {
+func TestWorktreeHostCommitRejectedWhenTheBranchMoved(t *testing.T) {
 	// Arrange
 	r, f := newRepository(t)
 	expectCommit(t, f, "develop", changes)
 	f.on("PATCH", "/git/refs/heads/develop", http.StatusUnprocessableEntity, map[string]any{"message": "Update is not a fast forward"})
 
 	// Act
-	_, err := host{r}.Commit(t.Context(), "develop", "", changes)
+	_, err := worktreeHost{r}.Commit(t.Context(), "develop", "", changes)
 
 	// Assert
 	require.ErrorContains(t, err, `github: push to "develop"`)
@@ -323,9 +322,9 @@ func TestRepositoryCleanupClosesPullRequestsOnlyWhenAsked(t *testing.T) {
 				deleted++
 				return jsonResponse(http.StatusNoContent, nil)(r)
 			})
-			_, err := host{r}.Commit(t.Context(), "develop", "main", changes)
+			_, err := worktreeHost{r}.Commit(t.Context(), "develop", "main", changes)
 			require.NoError(t, err)
-			_, err = host{r}.OpenMergeRequest(t.Context(), "develop", "main")
+			_, err = worktreeHost{r}.OpenMergeRequest(t.Context(), "develop", "main")
 			require.NoError(t, err)
 
 			// Act
@@ -369,9 +368,9 @@ func TestRepositoryCleanupFails(t *testing.T) {
 			expectCommit(t, f, "main", changes)
 			expectNewRef(t, f, "develop")
 			f.on("POST", "/pulls", http.StatusCreated, map[string]any{"number": 12})
-			_, err := host{r}.Commit(t.Context(), "develop", "main", changes)
+			_, err := worktreeHost{r}.Commit(t.Context(), "develop", "main", changes)
 			require.NoError(t, err)
-			_, err = host{r}.OpenMergeRequest(t.Context(), "develop", "main")
+			_, err = worktreeHost{r}.OpenMergeRequest(t.Context(), "develop", "main")
 			require.NoError(t, err)
 			tt.setup(t, f)
 
@@ -395,32 +394,35 @@ func expectClosed(t *testing.T, f *mockedGitHub, number int) {
 	})
 }
 
-func TestHostFails(t *testing.T) {
+func TestWorktreeHostFails(t *testing.T) {
 	tests := []struct {
 		name    string
 		setup   func(*mockedGitHub)
-		call    func(*testing.T, host) error
+		call    func(*testing.T, worktreeHost) error
 		wantMsg string
 	}{
 		{
 			name:    "reading a pull request",
 			setup:   func(f *mockedGitHub) { f.on("GET", "/pulls/42", http.StatusInternalServerError, failure) },
-			call:    func(t *testing.T, h host) error { _, err := h.MergeRequest(t.Context(), 42); return err },
+			call:    func(t *testing.T, h worktreeHost) error { _, err := h.MergeRequest(t.Context(), 42); return err },
 			wantMsg: "github: pull request #42",
 		},
 		{
 			name:  "opening a pull request",
 			setup: func(f *mockedGitHub) { f.on("POST", "/pulls", http.StatusUnprocessableEntity, failure) },
-			call: func(t *testing.T, h host) error {
+			call: func(t *testing.T, h worktreeHost) error {
 				_, err := h.OpenMergeRequest(t.Context(), "develop", "main")
 				return err
 			},
 			wantMsg: `github: pull request from "develop" into "main"`,
 		},
 		{
-			name:    "reading a file",
-			setup:   func(f *mockedGitHub) { f.on("GET", "/contents/VERSION", http.StatusNotFound, notFound) },
-			call:    func(t *testing.T, h host) error { _, err := h.Read(t.Context(), "VERSION", "develop"); return err },
+			name:  "reading a file",
+			setup: func(f *mockedGitHub) { f.on("GET", "/contents/VERSION", http.StatusNotFound, notFound) },
+			call: func(t *testing.T, h worktreeHost) error {
+				_, err := h.Read(t.Context(), "VERSION", "develop")
+				return err
+			},
 			wantMsg: `file "VERSION" on "develop"`,
 		},
 		{
@@ -465,7 +467,7 @@ func TestHostFails(t *testing.T) {
 				f.on("POST", "/git/commits", http.StatusCreated, map[string]any{"sha": testSHA})
 				f.on("POST", "/git/refs", http.StatusUnprocessableEntity, failure)
 			},
-			call: func(t *testing.T, h host) error {
+			call: func(t *testing.T, h worktreeHost) error {
 				_, err := h.Commit(t.Context(), "develop", "main", changes)
 				return err
 			},
@@ -479,7 +481,7 @@ func TestHostFails(t *testing.T) {
 			tt.setup(f)
 
 			// Act
-			err := tt.call(t, host{r})
+			err := tt.call(t, worktreeHost{r})
 
 			// Assert
 			require.ErrorContains(t, err, tt.wantMsg)
@@ -493,7 +495,7 @@ func expectHead(f *mockedGitHub, branch string) {
 	f.on("GET", "/git/commits/"+parentSHA, http.StatusOK, map[string]any{"sha": parentSHA, "tree": map[string]any{"sha": "tree0"}})
 }
 
-func commitOnDevelop(t *testing.T, h host) error {
+func commitOnDevelop(t *testing.T, h worktreeHost) error {
 	_, err := h.Commit(t.Context(), "develop", "", changes)
 	return err
 }

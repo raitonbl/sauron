@@ -18,6 +18,8 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
 	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
+
+	builtinmock "github.com/raitonbl/sauron/cli/internal/integration/builtin/mock"
 )
 
 func TestEngineWorkflowArtifactIsUnsupported(t *testing.T) {
@@ -202,8 +204,9 @@ func TestEngineJobArtifactsFetchFails(t *testing.T) {
 	}
 }
 
-// TestEngineStreamBody's body ends before its Content-Length, as a connection closed early ends it.
-func TestEngineStreamBody(t *testing.T) {
+func TestEngineStreamTruncatedBody(t *testing.T) {
+	failing := &builtinmock.MockBasedWriter{}
+	failing.On("Write", mock.Anything).Return(0, errBoom)
 	tests := []struct {
 		name          string
 		w             io.Writer
@@ -211,7 +214,7 @@ func TestEngineStreamBody(t *testing.T) {
 		wantRetryable bool
 	}{
 		{name: "a body cut short", w: &bytes.Buffer{}, wantErr: io.ErrUnexpectedEOF, wantRetryable: true},
-		{name: "a write that fails", w: failingWriter{}, wantErr: errBoom},
+		{name: "a write that fails", w: failing, wantErr: errBoom},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -223,7 +226,7 @@ func TestEngineStreamBody(t *testing.T) {
 					Status:        "200 OK",
 					Proto:         "HTTP/1.1",
 					Header:        http.Header{},
-					Body:          &chunks{parts: []string{"PK"}, end: io.ErrUnexpectedEOF},
+					Body:          &chunkedBody{parts: []string{"PK"}, end: io.ErrUnexpectedEOF},
 					ContentLength: 10,
 					Request:       r,
 				}, nil

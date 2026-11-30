@@ -16,7 +16,7 @@ func TestWithBuffer(t *testing.T) {
 	ids := publishN(b, 3)
 
 	// Assert
-	got, open := queued(sub.C())
+	got, open := drainNow(sub.C())
 	assert.Equal(t, ids[:2], idsOf(got))
 	assert.False(t, open)
 }
@@ -56,7 +56,7 @@ func TestWithReplay(t *testing.T) {
 			ids := publishN(b, 4)
 
 			// Act
-			got, open := queued(b.Subscribe(tt.from(ids)).C())
+			got, open := drainNow(b.Subscribe(tt.from(ids)).C())
 
 			// Assert
 			assert.True(t, open)

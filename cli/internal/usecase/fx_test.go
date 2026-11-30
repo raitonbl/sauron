@@ -17,11 +17,9 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service/scheduler"
 )
 
-// repository is what run needs to build its providers.
-var repository = config.Repository{Kind: config.KindGitHub, Token: "t"}
+// What run needs to build its providers.
+var githubRepository = config.Repository{Kind: config.KindGitHub, Token: "t"}
 
-// TestNewFxOption resolves every use case and the encoder on the catalog, the plugins, discovery and a
-// scheduler over a stub.
 func TestNewFxOption(t *testing.T) {
 	// Arrange
 	var graph struct {
@@ -43,9 +41,9 @@ func TestNewFxOption(t *testing.T) {
 		Validate      UseCase[ValidateRequest, *ValidateResult]
 		Vocabulary    UseCase[GetVocabularyRequest, *GetVocabularyResult]
 		Run           UseCase[RunRequest, RunResult]
-		Encode        service.EventEncoder
+		Encode        service.APIEventEncoder
 	}
-	app := fxtest.New(t, baseGraph(config.Configuration{Repository: repository}, fx.Supply(build)),
+	app := fxtest.New(t, baseGraph(config.Configuration{Repository: githubRepository}, fx.Supply(testBuild)),
 		integration.NewFxOption(), plugin.NewFxOption(), discovery.NewFxOption(), scheduler.NewFxOption(), fx.Provide(func() service.Runner { return &servicemock.MockBasedRunner{} }),
 		NewFxOption(), fx.Populate(&graph))
 	app.RequireStart()
@@ -83,7 +81,7 @@ func TestNewFxOptionResolvesLazily(t *testing.T) {
 			// Arrange
 			var built atomic.Bool
 			opts := []fx.Option{
-				baseGraph(config.Configuration{Repository: repository}, fx.Supply(build)),
+				baseGraph(config.Configuration{Repository: githubRepository}, fx.Supply(testBuild)),
 				integration.NewFxOption(), plugin.NewFxOption(), discovery.NewFxOption(), NewFxOption(),
 				fx.Options(tt.extra(&built)...),
 				fx.Populate(tt.target()),

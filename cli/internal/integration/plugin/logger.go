@@ -12,8 +12,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
-// Every line of go-plugin and of the plugins' stderr is one entry of logger, at its own
-// level. go-plugin reads the returned logger's level to skip a plugin's lines early.
+// go-plugin reads the returned logger's level to skip a plugin's lines early, so it follows zap's.
 func newHCLogger(logger *zap.Logger, mask *config.SecretMask) hclog.Logger {
 	level := hclog.Info
 	if logger.Core().Enabled(zapcore.DebugLevel) {
@@ -24,7 +23,7 @@ func newHCLogger(logger *zap.Logger, mask *config.SecretMask) hclog.Logger {
 	return hc
 }
 
-// zapSink is a struct, not a func, because hclog keeps its sinks as map keys.
+// A struct, not a func, because hclog keeps its sinks as map keys.
 type zapSink struct {
 	logger *zap.Logger
 	mask   *config.SecretMask
@@ -37,7 +36,7 @@ var zapLevels = map[hclog.Level]zapcore.Level{
 	hclog.Error: zapcore.ErrorLevel,
 }
 
-// Accept is called whatever the intercept logger's level, so it drops Trace, which zap
+// Called whatever the intercept logger's level, so it drops Trace, which zap
 // has no level for, and what logger does not enable. A trace.id among args stays a
 // string field, which routes the entry to its scenario's logs.
 func (s zapSink) Accept(name string, level hclog.Level, msg string, args ...any) {
@@ -63,9 +62,8 @@ func (s zapSink) fieldKey(key any) string {
 	return fmt.Sprint(key)
 }
 
-// maskNumbers turns a number whose text holds a secret into its masked text, at any
-// depth: the log writer masks only strings, and go-plugin reads a plugin's numbers as
-// float64, so a sensitive number setting would reach the logs in its own digits.
+// The log writer masks only strings, and go-plugin reads a plugin's numbers as float64: a
+// sensitive number setting would reach the logs in its own digits. Applies at any depth.
 func (s zapSink) maskNumbers(value any) any {
 	switch v := value.(type) {
 	case map[string]any:

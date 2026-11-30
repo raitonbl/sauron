@@ -20,10 +20,9 @@ func TestCancelExecutionUseCase(t *testing.T) {
 	none := service.ExecutionSnapshot{}
 	cancelling := executionOf(snapshot(service.StateCancelling))
 	tests := []struct {
-		name  string
-		state ExecutionState
-		setup func(executions *servicemock.MockBasedExecutionService)
-		// neverCalled names the methods of the ExecutionService the case must not reach.
+		name        string
+		state       ExecutionState
+		setup       func(executions *servicemock.MockBasedExecutionService)
 		neverCalled []string
 		want        *CancelExecutionResult
 		wantKind    ErrorKind
@@ -35,7 +34,7 @@ func TestCancelExecutionUseCase(t *testing.T) {
 			name:  "unknown id",
 			state: service.StateCancelling,
 			setup: func(executions *servicemock.MockBasedExecutionService) {
-				executions.On("Get", testExecutionID).Return(none, service.ErrNotFound).Once()
+				executions.On("Get", testExecutionID).Return(none, service.ErrExecutionNotFound).Once()
 			},
 			neverCalled: []string{"Cancel"},
 			wantKind:    ErrorKindNotFound,
@@ -68,7 +67,7 @@ func TestCancelExecutionUseCase(t *testing.T) {
 			state: service.StateCancelling,
 			setup: func(executions *servicemock.MockBasedExecutionService) {
 				executions.On("Get", testExecutionID).Return(snapshot(service.StatePassed), nil).Once()
-				executions.On("Cancel", testExecutionID).Return(none, service.ErrAlreadyFinished).Once()
+				executions.On("Cancel", testExecutionID).Return(none, service.ErrExecutionAlreadyFinished).Once()
 			},
 			wantKind:   ErrorKindConflict,
 			wantCode:   CodeAlreadyFinished,
@@ -79,7 +78,7 @@ func TestCancelExecutionUseCase(t *testing.T) {
 			state: service.StateCancelling,
 			setup: func(executions *servicemock.MockBasedExecutionService) {
 				executions.On("Get", testExecutionID).Return(snapshot(service.StateRunning), nil).Once()
-				executions.On("Cancel", testExecutionID).Return(none, service.ErrNotFound).Once()
+				executions.On("Cancel", testExecutionID).Return(none, service.ErrExecutionNotFound).Once()
 			},
 			wantKind:   ErrorKindNotFound,
 			wantCode:   CodeNotFound,

@@ -7,9 +7,8 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
-// newAppPondPool is the process's one pool, unbounded: every other pool is a subpool of it. It never queues, so a
-// task may wait on another, and it leaves a panic to crash the process as a plain goroutine's would: a recovered
-// panic in a waiter would hang whoever waits for it. Its subpools inherit that.
+// Unbounded and never queueing, so a task may wait on another; every other pool is a subpool of it and inherits
+// that. A panic crashes the process: recovered in a waiter, it would hang whoever waits for it.
 func newAppPondPool() pond.Pool {
 	return pond.NewPool(0, pond.WithoutPanicRecovery())
 }
@@ -19,18 +18,17 @@ type subpoolParams struct {
 	AppPondPool pond.Pool `name:"appPondPool"`
 }
 
-// newScenarioPondPool bounds the scenarios running in the process, one per CPU; each run takes its slots from it.
+// Bounds the scenarios running in the process, one per CPU; each run takes its slots from it.
 func newScenarioPondPool(in subpoolParams) pond.Pool {
-	return in.AppPondPool.NewSubpool(config.MaxConcurrency())
+	return in.AppPondPool.NewSubpool(config.MachineConcurrencyLimit())
 }
 
-// newPluginPondPool bounds the plugins starting at once, one per CPU.
+// Bounds the plugins starting at once, one per CPU.
 func newPluginPondPool(in subpoolParams) pond.Pool {
-	return in.AppPondPool.NewSubpool(config.MaxConcurrency())
+	return in.AppPondPool.NewSubpool(config.MachineConcurrencyLimit())
 }
 
-// newSuitePondPool runs the suites, each holding its task while its scenarios run; unbounded for now, since the
-// scenarios pool already bounds the work.
+// Unbounded: each suite holds its task while its scenarios run, and the scenario pool already bounds the work.
 func newSuitePondPool(in subpoolParams) pond.Pool {
 	return in.AppPondPool.NewSubpool(0)
 }

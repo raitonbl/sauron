@@ -12,7 +12,6 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// withoutErr splits an event into the event without its error, and that error.
 func withoutErr(e service.Event) (service.Event, error) {
 	switch e := e.(type) {
 	case service.StepFinishedEvent:
@@ -35,7 +34,7 @@ func withoutErr(e service.Event) (service.Event, error) {
 func TestNewMaskedPublishMasks(t *testing.T) {
 	const secret = "s3cr3t-token"
 	leaked := fmt.Errorf("gitlab: token %s refused, again %s: %w", secret, secret, errBoom)
-	scenario := service.Pickle{Source: service.Source{Path: "a.feature"}}
+	scenario := service.SourcedPickle{Source: service.FeatureSource{Path: "a.feature"}}
 	tests := []struct {
 		name    string
 		event   service.Event
@@ -50,7 +49,7 @@ func TestNewMaskedPublishMasks(t *testing.T) {
 		},
 		{
 			name:    "a scenario's error",
-			event:   service.ScenarioFinishedEvent{Result: service.ScenarioResult{Scenario: scenario, Outcome: service.OutcomeFailed, Step: 3, Err: leaked}},
+			event:   service.ScenarioFinishedEvent{Result: service.ScenarioResult{Scenario: scenario, Outcome: service.OutcomeFailed, LastStepNumber: 3, Err: leaked}},
 			wantErr: errBoom,
 			wantMsg: "gitlab: token *** refused, again ***: boom",
 		},
@@ -83,7 +82,7 @@ func TestNewMaskedPublishMasks(t *testing.T) {
 			event: service.RunStartedEvent{
 				RunID: "01JDZ8K3V7Q2M4N6P8R0S2T4V6", Name: "Release check", Path: "/c/smoke",
 				Features:  []service.Feature{{ID: "01JDZ8K3V7Q2M4N6P8R0S2T4V7", Name: "Smoke", Source: scenario.Source}},
-				Scenarios: []service.Scenario{{Pickle: scenario, FeatureID: "01JDZ8K3V7Q2M4N6P8R0S2T4V7", Lines: []int64{3}, Directory: "a/s"}},
+				Scenarios: []service.Scenario{{Pickle: scenario, FeatureID: "01JDZ8K3V7Q2M4N6P8R0S2T4V7", StepLines: []int64{3}, Directory: "a/s"}},
 			},
 		},
 		{
@@ -126,8 +125,6 @@ func TestNewMaskedPublishMasks(t *testing.T) {
 	}
 }
 
-// TestNewMaskedPublishMasksAtEachEvent: a secret the mask learns between two events is masked in the
-// second only.
 func TestNewMaskedPublishMasksAtEachEvent(t *testing.T) {
 	// Arrange
 	const secret = "s3cr3t-token"

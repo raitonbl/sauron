@@ -22,10 +22,9 @@ func (t *toolkit) FileIsDownloadedAgain(ctx context.Context, rawURL, alias strin
 	return ctx, err
 }
 
-// fetchFile is workspace.Workspace's Fetch or FetchAgain.
-type fetchFile func(ctx context.Context, src workspace.Source, alias string, fetch workspace.FetchFunc) (string, error)
+type workspaceFetch func(ctx context.Context, src workspace.Source, alias string, fetch workspace.FetchFunc) (string, error)
 
-func (t *toolkit) download(ctx context.Context, get fetchFile, rawURL, alias string, headers []service.Header) (string, error) {
+func (t *toolkit) download(ctx context.Context, get workspaceFetch, rawURL, alias string, headers []service.Header) (string, error) {
 	var name string
 	if u, err := url.Parse(rawURL); err == nil {
 		name = u.Path
@@ -35,8 +34,7 @@ func (t *toolkit) download(ctx context.Context, get fetchFile, rawURL, alias str
 	})
 }
 
-// downloadKey is the URL and the headers, sorted, so their order in the table does not
-// make another download.
+// Headers are sorted, so their order in the table does not make another download.
 func (t *toolkit) downloadKey(rawURL string, headers []service.Header) string {
 	lines := make([]string, 0, len(headers))
 	for _, h := range headers {
@@ -46,8 +44,8 @@ func (t *toolkit) downloadKey(rawURL string, headers []service.Header) string {
 	return strings.Join(append([]string{rawURL}, lines...), "\n")
 }
 
-// ref is the path of r's file, downloaded when r is a URL.
-func (t *toolkit) ref(ctx context.Context, r service.FileRef) (string, error) {
+// Downloads r when it is a URL.
+func (t *toolkit) resolveFileRef(ctx context.Context, r service.FileRef) (string, error) {
 	if r.URL != "" {
 		return t.download(ctx, t.ws.Fetch, r.URL, "", nil)
 	}

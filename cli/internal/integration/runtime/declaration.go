@@ -14,22 +14,18 @@ import (
 
 type Declaration struct {
 	expression.Expression
-	// Regexp is the anchored regular expression a step's text must match. A block
-	// stands for the step's closing colon.
-	Regexp  string
-	types   []ParameterType
-	refills []*regexp.Regexp
-	matcher *regexp.Regexp
+	// Anchored; a block stands for the step's closing colon.
+	Regexp          string
+	types           []ParameterType
+	literalMatchers []*regexp.Regexp
+	matcher         *regexp.Regexp
 }
 
-// Declare builds e's Declaration, resolving each placeholder in types. It fails on a
-// parameter type Sauron cannot capture, on a custom placeholder types lacks and on a
-// quoted placeholder whose type is not text.
-func Declare(e expression.Expression, types Types) (Declaration, error) {
+func Declare(e expression.Expression, types ParameterTypes) (Declaration, error) {
 	if len(e.Words) != len(e.Parameters)+1 {
 		return Declaration{}, fmt.Errorf("runtime: %q: %d words around %d parameters", e.Text, len(e.Words), len(e.Parameters))
 	}
-	d := Declaration{Expression: e, types: make([]ParameterType, len(e.Parameters)), refills: make([]*regexp.Regexp, len(e.Parameters))}
+	d := Declaration{Expression: e, types: make([]ParameterType, len(e.Parameters)), literalMatchers: make([]*regexp.Regexp, len(e.Parameters))}
 	var b strings.Builder
 	b.WriteString("^")
 	for i, p := range e.Parameters {
@@ -40,9 +36,9 @@ func Declare(e expression.Expression, types Types) (Declaration, error) {
 		if p.Quoted && !t.quotable {
 			return Declaration{}, fmt.Errorf("runtime: %q: {%s} cannot be quoted", e.Text, p.Name)
 		}
-		d.types[i], d.refills[i] = t, t.refill(p)
+		d.types[i], d.literalMatchers[i] = t, t.literalMatcher(p)
 		b.WriteString(regexp.QuoteMeta(e.Words[i]))
-		b.WriteString(t.pattern(p))
+		b.WriteString(t.capturePattern(p))
 	}
 	tail := e.Words[len(e.Parameters)]
 	if e.Block != expression.NoBlock {
@@ -55,11 +51,10 @@ func Declare(e expression.Expression, types Types) (Declaration, error) {
 	return d, nil
 }
 
-// Matcher is Regexp compiled once: every copy of d shares it.
+// Compiled once: every copy of d shares it.
 func (d Declaration) Matcher() *regexp.Regexp { return d.matcher }
 
-// Match returns the text of each placeholder when text is a step of d.
-func (d Declaration) Match(text string) ([]string, bool) {
+func (d Declaration) Match(text string) (captures []string, ok bool) {
 	m := d.matcher.FindStringSubmatch(text)
 	if m == nil {
 		return nil, false
@@ -74,7 +69,7 @@ func (d Declaration) Check(captures []string) error {
 	for i, p := range d.Parameters {
 		var err error
 		if strings.Contains(captures[i], "{{") {
-			err = d.types[i].templates(p, captures[i])
+			err = d.types[i].checkTemplates(p, captures[i])
 		} else {
 			_, err = d.value(i, captures[i], nil)
 		}
@@ -86,10 +81,9 @@ func (d Declaration) Check(captures []string) error {
 }
 
 func (d Declaration) value(i int, raw string, fill filler) (any, error) {
-	return d.types[i].value(d.Parameters[i], raw, fill, d.refills[i])
+	return d.types[i].value(d.Parameters[i], raw, fill, d.literalMatchers[i])
 }
 
-// A nil resolve leaves dynamic values as written.
 func (d Declaration) values(ctx context.Context, captures []string, block any, resolve Resolver) ([]any, error) {
 	var fill filler
 	if resolve != nil {

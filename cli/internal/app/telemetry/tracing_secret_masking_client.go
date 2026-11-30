@@ -14,13 +14,12 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
-// urlAttribute is where otelhttp records a request's URL, signed query included.
+// Where otelhttp records a request's URL, signed query included.
 const urlAttribute = "url.full"
 
-// secretMaskingTraceClient uploads copies of the spans without a URL's query and with mask's
-// secrets masked in every text a span holds: its name, its status message, and its own, its
-// events' (an exception's message among them) and its links' attributes, arrays and lists
-// included, with each event's name. A number whose text holds a secret becomes its masked text.
+// Uploads copies of the spans without a URL's query and with mask's secrets masked in every text
+// they hold: names, status messages and attribute values, nested ones included. A number whose text
+// holds a secret becomes its masked text.
 type secretMaskingTraceClient struct {
 	otlptrace.Client
 	mask *config.SecretMask

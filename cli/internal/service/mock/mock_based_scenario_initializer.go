@@ -9,14 +9,13 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// MockBasedScenarioInitializer's Initialize registers one hook of each kind, each a method
-// of the mock called with the scenario's or the step's name, handing back the context it
-// was given and the error the expectation set with On("<Hook>", ...).Return(err).
+// Initialize registers one hook of each kind: each calls the mock's method of that name with the scenario's
+// or the step's name, and returns the context it was given with the expectation's error.
 type MockBasedScenarioInitializer struct {
 	mock.Mock
 }
 
-func (m *MockBasedScenarioInitializer) Initialize(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+func (m *MockBasedScenarioInitializer) Initialize(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 	sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 		return ctx, m.BeforeScenario(ctx, p.Name)
 	})

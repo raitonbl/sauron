@@ -16,7 +16,7 @@ type Repository struct {
 	URL  string
 }
 
-// Engine is the workflow engine of the run. Namespace is set for Argo Workflows only.
+// Workflow engine of the run. Namespace is set for Argo Workflows only.
 type Engine struct {
 	Name      string
 	Kind      string
@@ -34,7 +34,7 @@ func NewRunContext(cfg config.Configuration) RunContext {
 	}
 	if e, ok := cfg.Engine(); ok {
 		rc.Engine.Kind, rc.Engine.URL, rc.Engine.Namespace = e.Kind, e.URL, e.Namespace
-		if e.IsRepository() {
+		if e.IsRepositoryCI() {
 			rc.Engine.Kind, rc.Engine.URL = cfg.Repository.Kind, cfg.Repository.URL
 		}
 	}

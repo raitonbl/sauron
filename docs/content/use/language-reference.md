@@ -92,7 +92,7 @@ spec:
     - {keyword: Then, text: the service is deployed to {environment}, description: …, example: the service is deployed to staging, source: deployer, parameters: [{name: environment, type: environment}]}
 ```
 
-- Its JSON Schema is `api/vocabulary/v1alpha1/vocabulary.schema.json` (draft 2020-12, no extra keys anywhere); the tests validate the command's output against it. A new format gets a new `apiVersion` and directory.
+- Its JSON Schema is [vocabulary.schema.json](../../api/vocabulary/v1alpha1/vocabulary.schema.json) (draft 2020-12, no extra keys anywhere); the tests validate the command's output against it. A new format gets a new `apiVersion` and directory.
 - Every key is always written, except a sentence's `block` and a plugin table's `columns`.
 - **Order:** types by name; dynamic values by path; sentences by keyword (Given, When, Then), then text, then source.
 - **`types`:** the built-ins are `string`, `int`, `float`, `bool`, their lists `[]string`, `[]int`, `[]float`, `[]bool`, `url`, `status`, `glob`, `regexp`, `duration`, `date`, `timestamp`, `size`, `enum`, and the blocks `table` and `docstring`. Each has a description and a JSON Schema (`duration` is `{type: string, format: duration}`, `status` an `enum` of the statuses). A custom type's schema is the keywords the configuration sets.

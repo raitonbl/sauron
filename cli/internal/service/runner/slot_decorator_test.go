@@ -19,11 +19,9 @@ import (
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 )
 
-// TestTakeSlot runs each case in a bubble, where synctest.Wait lets a waiting takeSlot reach its
-// select and a released worker exit.
+// In a bubble, synctest.Wait lets a waiting takeSlot reach its select and a released worker exit.
 func TestTakeSlot(t *testing.T) {
-	// holdAndAbandon holds the one slot of slots, ends admission with cause while a second
-	// takeSlot waits for it, then gives the first back; it returns the second's error.
+	// Ends admission with cause while a second takeSlot waits for the one held slot, then returns the second's error.
 	holdAndAbandon := func(t *testing.T, slots pond.Pool, cause error) error {
 		t.Helper()
 		release, err := (&slotDecorator{admission: t.Context(), slots: slots}).takeSlot()
@@ -90,7 +88,7 @@ func TestTakeSlot(t *testing.T) {
 				err := holdAndAbandon(t, slots, context.Canceled)
 
 				// Assert
-				require.ErrorIs(t, err, errSkipped)
+				require.ErrorIs(t, err, errRunCancelled)
 				require.ErrorIs(t, err, context.Canceled)
 				assert.Zero(t, slots.RunningWorkers())
 			},
@@ -165,7 +163,6 @@ func TestTakeSlot(t *testing.T) {
 	}
 }
 
-// slotEventsOf describes, in order, the started and finished events of events.
 func slotEventsOf(events []service.Event) []string {
 	var got []string
 	for _, e := range events {
@@ -181,7 +178,7 @@ func slotEventsOf(events []service.Event) []string {
 	return got
 }
 
-func TestWithSlotDecorator(t *testing.T) {
+func TestSlotDecorator(t *testing.T) {
 	t.Run("a free slot is held from before the start until the cleanup ends", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			// Arrange
@@ -192,8 +189,8 @@ func TestWithSlotDecorator(t *testing.T) {
 			hooks := &servicemock.MockBasedScenarioInitializer{}
 			hooks.On("BeforeStep", mock.Anything, "a").Run(func(mock.Arguments) { duringStep = s.Slots.RunningWorkers() }).Return(nil).Once()
 			hooks.On("AfterScenario", mock.Anything, "one", mock.Anything).Run(func(mock.Arguments) { duringCleanup = s.Slots.RunningWorkers() }).Return(nil).Once()
-			allow(hooks)
-			initializer := func(dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
+			allowEveryHook(hooks)
+			initializer := func(dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
 				hooks.Initialize(dir, report, sc)
 				sc.Step(`^a$`, func() error { return nil })
 			}
@@ -220,7 +217,7 @@ func TestWithSlotDecorator(t *testing.T) {
 			s := suiteOn(t, publish, newFeature(t, "a.feature", two))
 			s.Concurrency, s.Slots = 2, pond.NewPool(1)
 			unblock := make(chan struct{})
-			initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+			initializer := func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 				sc.Step(`^blocks$`, func() error { <-unblock; return nil })
 			}
 			ran := make(chan error, 1)
@@ -250,7 +247,7 @@ func TestWithSlotDecorator(t *testing.T) {
 			admission, drain := context.WithCancelCause(t.Context())
 			s.Concurrency, s.Slots, s.Admission = 2, pond.NewPool(1), admission
 			var bound atomic.Int32
-			initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+			initializer := func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 				bound.Add(1)
 				sc.Step(`^blocks$`, func() error {
 					time.Sleep(time.Second)

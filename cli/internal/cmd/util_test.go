@@ -70,10 +70,9 @@ const (
 `
 )
 
-// TestMain gives the tests an empty home, so a command that loads the configuration reads none of
-// the developer's host files (~/.m2/settings.xml, ~/.npmrc, ...). A test that needs one sets HOME.
-// It also makes the test binary its own plugin: started by Sauron, it finds go-plugin's magic cookie
-// and runs only TestServePlugin, so the plugin serves on a test's ctx.
+// Gives the tests an empty home, so no command reads the developer's host files (~/.m2/settings.xml,
+// ~/.npmrc, ...). The test binary is also its own plugin: started by Sauron, it finds the
+// handshake's cookie and runs only TestServePlugin.
 func TestMain(m *testing.M) {
 	if servingPlugin() {
 		flag.Parse()
@@ -97,8 +96,6 @@ var (
 	errWrite = errors.New("broken pipe")
 )
 
-// writeConfig writes a configuration of spec under a new temporary directory and
-// returns its path.
 func writeConfig(t *testing.T, spec string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "sauron.yaml")
@@ -106,16 +103,12 @@ func writeConfig(t *testing.T, spec string) string {
 	return path
 }
 
-// workspace is a directory on the operating system's filesystem holding one collection and a
-// configuration file.
 type workspace struct {
 	collection string
 	cfg        string
 }
 
-// newWorkspace writes a collection of one feature file and a configuration file under a
-// temporary directory. Its repository is a local port nothing listens on: a scenario
-// binds its steps against it, and one that calls it fails at once.
+// Its repository is a local port nothing listens on: a scenario that calls it fails at once.
 func newWorkspace(t *testing.T) workspace {
 	t.Helper()
 	cfg := writeConfig(t, specLocalRepository)
@@ -126,16 +119,13 @@ func newWorkspace(t *testing.T) workspace {
 	return w
 }
 
-// newTokenlessConfig writes a configuration whose repository has no token and whose
-// engine is its own CI, and returns its path. The environment's token is cleared so it stays so.
+// Clears the environment's token too, so the repository stays without one.
 func newTokenlessConfig(t *testing.T) string {
 	t.Helper()
 	t.Setenv("SAURON_REPOSITORY_TOKEN", "")
 	return writeConfig(t, specTokenless)
 }
 
-// assertOneLineError checks the command failed with err alone: one line on its error
-// output, with no usage and no trace of the graph (Fx's event log).
 func assertOneLineError(t *testing.T, errOut string, err error, want string) {
 	t.Helper()
 	assert.ErrorContains(t, err, want)
@@ -143,22 +133,19 @@ func assertOneLineError(t *testing.T, errOut string, err error, want string) {
 	assert.NotContains(t, errOut, "[Fx]")
 }
 
-// execute runs the command c with args, as the binary would, and returns its output.
-// The logger only reports errors, to keep the test's output readable.
 func execute(t *testing.T, c *cobra.Command, args ...string) (string, error) {
 	t.Helper()
-	r := executeWithErr(t, c, args...)
+	r := executeWithErrOut(t, c, args...)
 	return r.out, r.err
 }
 
-// executed is what a command wrote to its output and to its error output, and its error.
-type executed struct {
+type commandOutput struct {
 	out, errOut string
 	err         error
 }
 
-// executeWithErr is execute that also returns what the command wrote to its error output.
-func executeWithErr(t *testing.T, c *cobra.Command, args ...string) executed {
+// Sets the log level to error, to keep the test's output readable.
+func executeWithErrOut(t *testing.T, c *cobra.Command, args ...string) commandOutput {
 	t.Helper()
 	t.Setenv("SAURON_LOG_LEVEL", "error")
 	var stdout, stderr bytes.Buffer
@@ -166,10 +153,9 @@ func executeWithErr(t *testing.T, c *cobra.Command, args ...string) executed {
 	c.SetErr(&stderr)
 	c.SetArgs(args)
 	err := c.ExecuteContext(t.Context())
-	return executed{out: stdout.String(), errOut: stderr.String(), err: err}
+	return commandOutput{out: stdout.String(), errOut: stderr.String(), err: err}
 }
 
-// newWriter returns an output that keeps what is written to it and answers err.
 func newWriter(t *testing.T, err error) (*MockBasedWriter, *bytes.Buffer) {
 	t.Helper()
 	var written bytes.Buffer
@@ -182,49 +168,46 @@ var epoch = time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
 
 func epochPlus(d time.Duration) time.Time { return epoch.Add(d) }
 
-// tableScenario is a planned scenario of the feature file path at line, in group when it is not
-// empty, with one step per "<keyword> <text>".
+// Each step is "<keyword> <text>".
 func tableScenario(path string, line int64, name, group string, steps ...string) service.Scenario {
 	pickle := &messages.Pickle{Id: fmt.Sprintf("%s:%d", path, line), Name: name, Location: &messages.Location{Line: line}}
-	planned := service.Scenario{Group: group, Keywords: make([]string, 0, len(steps))}
+	planned := service.Scenario{Group: group, StepKeywords: make([]string, 0, len(steps))}
 	for i, step := range steps {
 		keyword, text, _ := strings.Cut(step, " ")
-		planned.Keywords = append(planned.Keywords, keyword)
+		planned.StepKeywords = append(planned.StepKeywords, keyword)
 		pickle.Steps = append(pickle.Steps, &messages.PickleStep{Id: fmt.Sprintf("%s.%d", pickle.Id, i), Text: text})
 	}
-	planned.Pickle = service.Pickle{Source: service.Source{Path: path}, Pickle: pickle}
+	planned.Pickle = service.SourcedPickle{Source: service.FeatureSource{Path: path}, Pickle: pickle}
 	return planned
 }
 
-func evRunStarted(planned ...service.Scenario) service.RunStartedEvent {
+func runStartedEvent(planned ...service.Scenario) service.RunStartedEvent {
 	return service.RunStartedEvent{RunID: "run-1", At: epoch, Scenarios: planned}
 }
 
-func evStarted(p service.Scenario, at time.Duration) service.ScenarioStartedEvent {
+func scenarioStartedEvent(p service.Scenario, at time.Duration) service.ScenarioStartedEvent {
 	return service.ScenarioStartedEvent{Scenario: p.Pickle, TraceID: "trace-1", At: epochPlus(at)}
 }
 
-func evStepStarted(p service.Scenario, index int, at time.Duration) service.StepStartedEvent {
+func stepStartedEvent(p service.Scenario, index int, at time.Duration) service.StepStartedEvent {
 	return service.StepStartedEvent{Scenario: p.Pickle, Index: index, At: epochPlus(at)}
 }
 
-func evStepFinished(p service.Scenario, index int, status service.StepStatus, err error, at time.Duration) service.StepFinishedEvent {
+func stepFinishedEvent(p service.Scenario, index int, status service.StepStatus, err error, at time.Duration) service.StepFinishedEvent {
 	return service.StepFinishedEvent{Scenario: p.Pickle, Index: index, Status: status, Err: err, At: epochPlus(at)}
 }
 
-func evFinished(result service.ScenarioResult, at time.Duration) service.ScenarioFinishedEvent {
+func scenarioFinishedEvent(result service.ScenarioResult, at time.Duration) service.ScenarioFinishedEvent {
 	return service.ScenarioFinishedEvent{Result: result, At: epochPlus(at)}
 }
 
-func evDraining(at time.Duration) service.RunDrainingEvent {
+func runDrainingEvent(at time.Duration) service.RunDrainingEvent {
 	return service.RunDrainingEvent{At: epochPlus(at)}
 }
 
-// repository is what run needs to build its providers.
 var repository = config.Repository{Kind: config.KindGitHub, Token: "t"}
 
-// baseGraph is what the application gives every graph: cfg and its mask, a silent logger and error output, a
-// no-op tracer provider and its tracer, no relay, an HTTP client and the pool tree. extra adds what one test needs on top.
+// Stands in for what the application gives every graph, with a silent logger, a no-op tracer and no relay.
 func baseGraph(cfg config.Configuration, extra ...fx.Option) fx.Option {
 	return fx.Options(
 		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
@@ -237,9 +220,7 @@ func baseGraph(cfg config.Configuration, extra ...fx.Option) fx.Option {
 	)
 }
 
-// tracedBaseGraph is baseGraph as app.WithTracing makes it, for the graphs run and each execution are executed with:
-// the telemetry of telemetry.WithTracing, its recording tracer and hooks, its *telemetry.TraceFileRouter and the logger
-// teeing to it, in place of the silent logger and the no-op tracer, with their error output discarded.
+// baseGraph with the telemetry of telemetry.WithTracing in place of the silent logger and the no-op tracer.
 func tracedBaseGraph(cfg config.Configuration, extra ...fx.Option) fx.Option {
 	return fx.Options(
 		fx.Supply(cfg, config.NewSecretMask(cfg), &http.Client{}),
@@ -252,10 +233,9 @@ func tracedBaseGraph(cfg config.Configuration, extra ...fx.Option) fx.Option {
 	)
 }
 
-// pools provides the graph's pool tree, as the application builds it: an unbounded app pool, the only one with a
-// stop hook, and its scenario, plugin and suite subpools, the first two of two workers.
+// The pool tree as the application builds it, with scenario and plugin subpools of two workers.
 func pools() fx.Option {
-	newStoppedAppPondPool := func(lc fx.Lifecycle) pond.Pool {
+	newHookedAppPondPool := func(lc fx.Lifecycle) pond.Pool {
 		p := newAppPondPool()
 		lc.Append(fx.StopHook(p.StopAndWait))
 		return p
@@ -264,20 +244,17 @@ func pools() fx.Option {
 		return func(appPondPool pond.Pool) pond.Pool { return appPondPool.NewSubpool(size) }
 	}
 	return fx.Provide(
-		fx.Annotate(newStoppedAppPondPool, fx.ResultTags(`name:"appPondPool"`)),
+		fx.Annotate(newHookedAppPondPool, fx.ResultTags(`name:"appPondPool"`)),
 		fx.Annotate(newSubpool(2), fx.ParamTags(`name:"appPondPool"`), fx.ResultTags(`name:"scenarioPondPool"`)),
 		fx.Annotate(newSubpool(2), fx.ParamTags(`name:"appPondPool"`), fx.ResultTags(`name:"pluginPondPool"`)),
 		fx.Annotate(newSubpool(0), fx.ParamTags(`name:"appPondPool"`), fx.ResultTags(`name:"suitePondPool"`)),
 	)
 }
 
-// newAppPondPool is the app pool as the graph builds it: unbounded, with no panic recovery.
 func newAppPondPool() pond.Pool {
 	return pond.NewPool(0, pond.WithoutPanicRecovery())
 }
 
-// writeFiles writes files, by slash-separated path, under a new temporary directory and
-// returns it.
 func writeFiles(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()

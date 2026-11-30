@@ -3,7 +3,7 @@ kind: ExecutionReport
 id: 01JDZ8K3V7Q2M4N6P8R0S2T4V6
 name: Release check
 state: ERRORED
-error: 'execution: suite db: boom'
+error: 'runner: suite db: boom'
 scenarioCount: {WAITING: 2, RUNNING: 0, PASSED: 1, FAILED: 0, ERRORED: 0, SKIPPED: 0, CANCELLED: 0}
 startDate: 2026-11-24T10:00:00Z
 completionDate: 2026-11-24T10:00:12Z

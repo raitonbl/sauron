@@ -17,15 +17,14 @@ import (
 
 var featurePublisherStart = time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
 
-// scenarioIn is the scenario at line of the feature file whose path is its feature's id.
-func scenarioIn(feature string, line int64) service.Pickle {
-	return service.Pickle{
-		Source: service.Source{Path: feature},
+// The scenario at line of the feature file whose path is its feature's id.
+func scenarioIn(feature string, line int64) service.SourcedPickle {
+	return service.SourcedPickle{
+		Source: service.FeatureSource{Path: feature},
 		Pickle: &messages.Pickle{Location: &messages.Location{Line: line}},
 	}
 }
 
-// plannedIn plans count scenarios of feature, at lines 1 to count.
 func plannedIn(feature string, count int64) []service.Scenario {
 	planned := make([]service.Scenario, 0, count)
 	for line := int64(1); line <= count; line++ {
@@ -45,7 +44,7 @@ func finishedIn(feature string, line int64, at time.Time) service.ScenarioFinish
 	}
 }
 
-// featureTrace is events as "FS a", "S a/1", "F a/1" and "FF a".
+// The events as "FS a", "S a/1", "F a/1" and "FF a".
 func featureTrace(events []service.Event) []string {
 	trace := make([]string, 0, len(events))
 	for _, e := range events {
@@ -192,7 +191,7 @@ func TestFeatureEventPublisherConcurrent(t *testing.T) {
 		at := time.Now()
 		var events []service.Event
 		delivery := make(chan struct{}, 1)
-		// publish is slow behind a 1-slot turn, as the run's delivery is.
+		// Slow behind a 1-slot turn, as the run's delivery is.
 		publish := func(e service.Event) {
 			delivery <- struct{}{}
 			defer func() { <-delivery }()

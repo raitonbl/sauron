@@ -24,43 +24,43 @@ const (
 	subscriberBuffer = 256
 )
 
-// scheduler holds every execution in memory until removed. Lock order: scheduler, execution, level 2's turn.
+// Lock order: scheduler, execution, the API event bus's turn.
 type scheduler struct {
-	mu         sync.RWMutex
-	executions map[string]*execution
-	stopping   bool
-	runner     service.Runner
-	encode     service.EventEncoder
-	level2     *event.Bus[service.APIEvent]
-	now        func() time.Time
-	submit     func(task func()) error
+	mu                  sync.RWMutex
+	executions          map[string]*execution
+	stopping            bool
+	runner              service.Runner
+	encode              service.APIEventEncoder
+	apiEvents           *event.Bus[service.APIEvent]
+	now                 func() time.Time
+	submitToAppPondPool func(task func()) error
 }
 
 type schedulerParams struct {
 	fx.In
 	Runner service.Runner
-	Encode service.EventEncoder
-	// AppPondPool runs each execution's run; it never queues, so the scheduler has no bound of its own.
+	Encode service.APIEventEncoder
+	// Runs each execution's run; it never queues, so the scheduler has no bound of its own.
 	AppPondPool pond.Pool `name:"appPondPool"`
 }
 
 func newScheduler(in schedulerParams) *scheduler {
 	s := &scheduler{
-		executions: map[string]*execution{},
-		runner:     in.Runner,
-		encode:     in.Encode,
-		level2:     event.New[service.APIEvent](event.WithReplay(replaySize)),
-		now:        time.Now,
-		submit:     in.AppPondPool.Go,
+		executions:          map[string]*execution{},
+		runner:              in.Runner,
+		encode:              in.Encode,
+		apiEvents:           event.New[service.APIEvent](event.WithReplay(replaySize)),
+		now:                 time.Now,
+		submitToAppPondPool: in.AppPondPool.Go,
 	}
 	return s
 }
 
 func (s *scheduler) publish(c service.ExecutionChange) {
-	s.level2.Publish(s.encode(c))
+	s.apiEvents.Publish(s.encode(c))
 }
 
-// Schedule's run outlives ctx: only Cancel and Stop end it.
+// The run outlives ctx: only Cancel and Stop end it.
 func (s *scheduler) Schedule(ctx context.Context, spec service.ExecutionSpec) (service.ExecutionSnapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -82,19 +82,19 @@ func (s *scheduler) Schedule(ctx context.Context, spec service.ExecutionSpec) (s
 			State:              service.StateStarting,
 			CreationDate:       s.now().UTC(),
 		},
-		cancel:  cancel,
-		drain:   make(chan struct{}),
-		done:    make(chan struct{}),
-		publish: s.publish,
-		lastID:  s.level2.LastID,
-		now:     s.now,
+		cancel:         cancel,
+		drain:          make(chan struct{}),
+		done:           make(chan struct{}),
+		publish:        s.publish,
+		lastAPIEventID: s.apiEvents.LastID,
+		now:            s.now,
 	}
 	s.executions[e.snapshot.ID] = e
-	created := e.announce()
+	created := e.announceCreated()
 	// The run reads spec after Schedule returned.
 	spec.Parameters = maps.Clone(spec.Parameters)
 	// Refused only while the graph stops: the execution is announced, so it ends errored.
-	if err := s.submit(func() { s.run(runCtx, e, spec) }); err != nil {
+	if err := s.submitToAppPondPool(func() { s.run(runCtx, e, spec) }); err != nil {
 		cancel()
 		e.finish(fmt.Errorf("scheduler: start: %w", err))
 	}
@@ -105,7 +105,7 @@ func (s *scheduler) run(ctx context.Context, e *execution, spec service.Executio
 	bus := event.New[service.Event]()
 	var err error
 	for _, consume := range append([]service.Observer{e.consume}, spec.Observers...) {
-		if _, err = bus.Attach(s.submit, consume); err != nil {
+		if _, err = bus.Attach(s.submitToAppPondPool, consume); err != nil {
 			err = fmt.Errorf("scheduler: start: %w", err)
 			break
 		}
@@ -138,12 +138,12 @@ func (s *scheduler) Conflicts(name, reportDirectory string) ([]error, error) {
 	return s.conflicts(name, reportDirectory), nil
 }
 
-// conflicts lists the name's clash first; the caller holds the lock. A name clashes with every
+// Lists the name's clash first; the caller holds the lock. A name clashes with every
 // execution in memory, a report directory only with the unfinished ones.
 func (s *scheduler) conflicts(name, reportDirectory string) []error {
 	var nameTaken, directoryInUse bool
 	for _, e := range s.executions {
-		snapshot := e.get()
+		snapshot := e.readSnapshot()
 		nameTaken = nameTaken || (name != "" && snapshot.Name == name)
 		directoryInUse = directoryInUse ||
 			(reportDirectory != "" && snapshot.ReportDirectory == reportDirectory && !snapshot.State.Finished())
@@ -168,7 +168,7 @@ func (s *scheduler) find(id string) (*execution, error) {
 	defer s.mu.RUnlock()
 	e, ok := s.executions[id]
 	if !ok {
-		return nil, service.ErrNotFound
+		return nil, service.ErrExecutionNotFound
 	}
 	return e, nil
 }
@@ -190,17 +190,17 @@ func (s *scheduler) Drain(id string) error {
 	return nil
 }
 
-// Remove leaves the report directory on disk.
+// Leaves the report directory on disk.
 func (s *scheduler) Remove(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.executions[id]
 	if !ok {
-		return service.ErrNotFound
+		return service.ErrExecutionNotFound
 	}
-	last := e.get()
+	last := e.readSnapshot()
 	if !last.State.Finished() {
-		return service.ErrNotFinished
+		return service.ErrExecutionNotFinished
 	}
 	delete(s.executions, id)
 	s.publish(service.ExecutionChange{Kind: service.ExecutionDeleted, Execution: last})
@@ -212,17 +212,17 @@ func (s *scheduler) Get(id string) (service.ExecutionSnapshot, error) {
 	if err != nil {
 		return service.ExecutionSnapshot{}, err
 	}
-	return e.get(), nil
+	return e.readSnapshot(), nil
 }
 
-// List reads the event id before the snapshots, so it is never newer than what they reflect.
+// Reads the event id before the snapshots, so it is never newer than what they reflect.
 func (s *scheduler) List() ([]service.ExecutionSnapshot, string) {
-	eventID := s.level2.LastID()
+	eventID := s.apiEvents.LastID()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	all := make([]service.ExecutionSnapshot, 0, len(s.executions))
 	for _, e := range s.executions {
-		all = append(all, e.get())
+		all = append(all, e.readSnapshot())
 	}
 	slices.SortFunc(all, func(a, b service.ExecutionSnapshot) int { return cmp.Compare(a.ID, b.ID) })
 	return all, eventID
@@ -235,7 +235,7 @@ func (s *scheduler) View(id string, read func(service.ExecutionSnapshot, *servic
 	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	read(e.current(), &e.state)
+	read(e.currentSnapshot(), &e.runState)
 	return nil
 }
 
@@ -246,15 +246,15 @@ func (s *scheduler) Wait(ctx context.Context, id string) (service.ExecutionSnaps
 	}
 	select {
 	case <-e.done:
-		return e.get(), e.err
+		return e.readSnapshot(), e.err
 	case <-ctx.Done():
 		return service.ExecutionSnapshot{}, ctx.Err() //nolint:wrapcheck // the caller's own context ended: its error as it is
 	}
 }
 
-// Stop refuses every later Schedule, cancels the unfinished executions and waits for them. Each call
-// waits again, so a later Stop waits for the runs an earlier one, cut short by its ctx, left running.
-// The first call closes level 2, even when its ctx ends first.
+// Refuses every later Schedule, cancels the unfinished executions and waits for them. Each call waits again, so a
+// later Stop waits for the runs an earlier one, cut short by its ctx, left running. The first call closes the API
+// event bus, even when its ctx ends first.
 func (s *scheduler) Stop(ctx context.Context) error {
 	s.mu.Lock()
 	first := !s.stopping
@@ -262,7 +262,7 @@ func (s *scheduler) Stop(ctx context.Context) error {
 	executions := slices.Collect(maps.Values(s.executions))
 	s.mu.Unlock()
 	if first {
-		defer s.level2.Close()
+		defer s.apiEvents.Close()
 	}
 	for _, e := range executions {
 		_, _ = e.requestCancel()
@@ -282,5 +282,5 @@ func (s *scheduler) Subscribe(from string, accept func(service.APIEvent) bool) *
 	if accept != nil {
 		opts = append(opts, event.WithFilter(accept))
 	}
-	return s.level2.Subscribe(from, opts...)
+	return s.apiEvents.Subscribe(from, opts...)
 }

@@ -34,7 +34,7 @@ func validates(validate *validateMock, result *ValidateResult, err error) {
 }
 
 func TestCreateExecutionUseCase(t *testing.T) {
-	limit := config.MaxConcurrency()
+	limit := config.MachineConcurrencyLimit()
 	aboveLimit := FieldError{Field: "maximumConcurrency", Code: CodeConcurrencyAboveLimit, Reason: "more than this machine's limit of " + strconv.Itoa(limit)}
 	invalidCollection := &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{
 		{Path: "a.feature", Problem: []ValidateProblem{{Type: problemUndefinedStep, Reason: "x"}}},
@@ -59,7 +59,6 @@ func TestCreateExecutionUseCase(t *testing.T) {
 			executions.On("Schedule", mock.Anything, mock.Anything).Return(snapshot, err).Once()
 		}
 	}
-	// noConflict is a request with problems of its own that clashes with nothing.
 	noConflict := func(result *ValidateResult, err error) func(*testing.T, CreateExecutionRequest, *servicemock.MockBasedExecutionService, *validateMock) {
 		return func(_ *testing.T, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
 			validates(validate, result, err)
@@ -68,10 +67,9 @@ func TestCreateExecutionUseCase(t *testing.T) {
 	}
 	valid := func(t *testing.T) CreateExecutionRequest { return validCreate(t, "Release check") }
 	tests := []struct {
-		name  string
-		req   func(t *testing.T) CreateExecutionRequest
-		setup func(t *testing.T, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock)
-		// neverCalled names the methods of the ExecutionService the case must not reach.
+		name           string
+		req            func(t *testing.T) CreateExecutionRequest
+		setup          func(t *testing.T, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock)
 		neverCalled    []string
 		want           *Execution
 		wantKind       ErrorKind

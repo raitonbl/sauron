@@ -13,10 +13,9 @@ import (
 	"github.com/spf13/viper"
 )
 
-// Load decodes the Configuration from, by increasing precedence: the defaults, the optional file,
-// <envPrefix>_* variables (execution.scenario_timeout => SAURON_EXECUTION_SCENARIO_TIMEOUT) and key=value
-// overrides. It checks the structure only: what a command needs beyond it is Require's. Viper never
-// leaves this package.
+// Decodes the Configuration from, by increasing precedence: the defaults, the optional file, <envPrefix>_* variables
+// (execution.scenario_timeout => SAURON_EXECUTION_SCENARIO_TIMEOUT) and key=value overrides.
+// It checks the structure only: what a command needs beyond it is Require's.
 func Load(envPrefix string, opts ...Option) (Configuration, error) {
 	var o options
 	for _, opt := range opts {
@@ -77,7 +76,7 @@ func complete(cfg Configuration, envPrefix string, o options) (Configuration, er
 	if cfg.Concurrency, err = concurrency(o.concurrency); err != nil {
 		return Configuration{}, err
 	}
-	if cfg.Host, err = resolveHost(os.Getenv, os.UserHomeDir, runtime.GOOS); err != nil {
+	if cfg.HostFiles, err = resolveHostFiles(os.Getenv, os.UserHomeDir, runtime.GOOS); err != nil {
 		return Configuration{}, err
 	}
 	if cfg.Parameters, err = parameters(envPrefix, os.Environ(), o.parameters); err != nil {
@@ -94,8 +93,8 @@ func concurrency(given *int) (int, error) {
 	switch n := *given; {
 	case n < 1:
 		return 0, fmt.Errorf("%w: concurrency %d: at least 1", ErrInvalid, n)
-	case n > MaxConcurrency():
-		return 0, fmt.Errorf("%w: concurrency %d: at most %d on this machine", ErrInvalid, n, MaxConcurrency())
+	case n > MachineConcurrencyLimit():
+		return 0, fmt.Errorf("%w: concurrency %d: at most %d on this machine", ErrInvalid, n, MachineConcurrencyLimit())
 	default:
 		return n, nil
 	}
@@ -114,8 +113,7 @@ const (
 	configurationKind = "Configuration"
 )
 
-// mergeFile merges the spec of the file at path into v. Everything but the header is under spec; the
-// environment and the overrides address the same keys without that level.
+// Everything but the header is under spec; the environment and the overrides address the same keys without that level.
 func mergeFile(v *viper.Viper, path string) error {
 	spec, err := readSpec(path)
 	if err != nil {
@@ -157,13 +155,12 @@ func readSpec(path string) (map[string]any, error) {
 	}
 }
 
-// ValidParameterName: letters, digits and underscores, not starting with a digit.
+// Letters, digits and underscores, not starting with a digit.
 func ValidParameterName(name string) bool {
 	return identifier.MatchString(name)
 }
 
-// parameters are those of environ's <envPrefix>_PARAMETER_<NAME> variables, named in lower case,
-// then of given, which win.
+// environ's <envPrefix>_PARAMETER_<NAME> variables, named in lower case, then given, which win.
 func parameters(envPrefix string, environ, given []string) (map[string]string, error) {
 	out := map[string]string{}
 	prefix := envPrefix + "_PARAMETER_"
@@ -183,7 +180,7 @@ func parameters(envPrefix string, environ, given []string) (map[string]string, e
 	return out, nil
 }
 
-// pluginEnvironment is environ's <envPrefix>_PLUGIN_<NAME>_<PATH> variables, by name. Neither
+// The <envPrefix>_PLUGIN_<NAME>_<PATH> variables of environ, by name. Neither
 // viper's <envPrefix>_PLUGINS_* nor go-plugin's cookie <envPrefix>_PLUGIN carries that prefix.
 func pluginEnvironment(envPrefix string, environ []string) map[string]string {
 	out := map[string]string{}

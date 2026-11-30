@@ -18,10 +18,10 @@ const (
 	indexName  = "index.html"
 )
 
-// hashed matches a name Bun emits with a content hash: name-<8 base-36 characters>.ext.
-var hashed = regexp.MustCompile(`-[0-9a-z]{8}\.[0-9a-z]+$`)
+// Bun's hashed names: name-<8 base-36 characters>.ext.
+var contentHashedName = regexp.MustCompile(`-[0-9a-z]{8}\.[0-9a-z]+$`)
 
-var placeholder = []byte(`<!doctype html>
+var notBuiltPage = []byte(`<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Sauron</title></head>
 <body><p>The web app was not built: run make webapp/build, then build sauron again.</p></body>
@@ -33,22 +33,21 @@ func Handler() gin.HandlerFunc {
 	if err != nil {
 		panic(err) // the embed directive guarantees the folder
 	}
-	return newStaticHandler(static)
+	return newSPAHandler(static)
 }
 
 func cacheOf(name string) string {
-	if hashed.MatchString(path.Base(name)) {
+	if contentHashedName.MatchString(path.Base(name)) {
 		return cacheAsset
 	}
 	return cacheIndex
 }
 
-// newStaticHandler writes its own 404 and 405, never a gin error, so that rest.Errors does not answer
-// for the page.
-func newStaticHandler(static fs.FS) gin.HandlerFunc {
+// Writes its own 404 and 405, never a gin error, so that rest.WriteErrors does not answer for the page.
+func newSPAHandler(static fs.FS) gin.HandlerFunc {
 	index, err := fs.ReadFile(static, indexName)
 	if err != nil {
-		index = placeholder
+		index = notBuiltPage
 	}
 	files := http.FileServerFS(static)
 	return func(c *gin.Context) {

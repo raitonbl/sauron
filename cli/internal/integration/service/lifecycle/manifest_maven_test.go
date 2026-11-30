@@ -20,7 +20,7 @@ const pomXML = `<?xml version="1.0"?>
 </project>
 `
 
-func TestMavenVersion(t *testing.T) {
+func TestSetMavenProjectVersion(t *testing.T) {
 	tests := []struct {
 		name    string
 		content string

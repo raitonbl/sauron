@@ -5,8 +5,8 @@ import (
 	"syscall"
 )
 
-// Groups is the process groups of the steps running now, so that the process can kill them
-// before it ends. The zero value is ready; one value is shared by every graph of the process.
+// The process groups of the steps running now, so that the process can kill them before it ends.
+// The zero value is ready; one value is shared by every graph of the process.
 type Groups struct {
 	mu   sync.Mutex
 	pids map[int]struct{}
@@ -27,7 +27,7 @@ func (g *Groups) remove(pid int) {
 	delete(g.pids, pid)
 }
 
-// Kill sends SIGKILL to every group still running; a group already gone is no error.
+// Sends SIGKILL to every group still running; a group already gone is no error.
 func (g *Groups) Kill() {
 	g.mu.Lock()
 	defer g.mu.Unlock()

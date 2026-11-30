@@ -15,7 +15,6 @@ import (
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
-// lockedBuffer is a buffer the printer's timer and the test may touch at once.
 type lockedBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -33,8 +32,7 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-// take returns what was written since the last take.
-func (b *lockedBuffer) take() string {
+func (b *lockedBuffer) readAndReset() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	s := b.buf.String()
@@ -49,13 +47,13 @@ func printerScenario(line int64, name string) service.Scenario {
 }
 
 func printerRunStarted(planned ...service.Scenario) service.RunStartedEvent {
-	e := evRunStarted(planned...)
+	e := runStartedEvent(planned...)
 	e.Features = []service.Feature{{ID: "f1", Name: "A"}}
 	return e
 }
 
-func printerFinished(p service.Scenario, o service.Outcome, d time.Duration) service.ScenarioFinishedEvent {
-	return evFinished(service.ScenarioResult{Scenario: p.Pickle, Outcome: o, Duration: d}, d)
+func printerScenarioFinished(p service.Scenario, o service.Outcome, d time.Duration) service.ScenarioFinishedEvent {
+	return scenarioFinishedEvent(service.ScenarioResult{Scenario: p.Pickle, Outcome: o, Duration: d}, d)
 }
 
 func notifyAll(p *runPrinter, events ...service.Event) {
@@ -69,7 +67,7 @@ func TestRunPrinterConsume(t *testing.T) {
 		// Arrange
 		a := printerScenario(3, "deploys")
 		stream := []service.Event{
-			printerRunStarted(a), evStarted(a, 0), printerFinished(a, service.OutcomePassed, 48*time.Second),
+			printerRunStarted(a), scenarioStartedEvent(a, 0), printerScenarioFinished(a, service.OutcomePassed, 48*time.Second),
 			service.RunFinishedEvent{At: epochPlus(48 * time.Second)},
 		}
 		events := make(chan event.Envelope[service.Event], len(stream))
@@ -86,7 +84,7 @@ func TestRunPrinterConsume(t *testing.T) {
 
 		// Assert
 		assert.Equal(t, "sauron: RUNNING  1 scenario in 1 feature\nPASSED     deploys  books/smoke/a.feature:3  1/1  48s\n", w.String())
-		assert.True(t, strings.HasPrefix(p.Closing(), "sauron: PASSED  1 passed, 0 failed"), p.Closing())
+		assert.True(t, strings.HasPrefix(p.ClosingLine(), "sauron: PASSED  1 passed, 0 failed"), p.ClosingLine())
 	})
 }
 
@@ -104,31 +102,31 @@ func TestRunPrinterLines(t *testing.T) {
 			want:   "sauron: RUNNING  2 scenarios in 1 feature\n",
 		},
 		{
-			name:   "singular",
+			name:   "one scenario is singular",
 			events: []service.Event{printerRunStarted(a)},
 			want:   "sauron: RUNNING  1 scenario in 1 feature\n",
 		},
 		{
 			name: "a scenario start and a step write nothing",
 			events: []service.Event{
-				printerRunStarted(a), evStarted(a, 0), evStepStarted(a, 0, 0),
-				evStepFinished(a, 0, service.StepStatusPassed, nil, time.Second),
+				printerRunStarted(a), scenarioStartedEvent(a, 0), stepStartedEvent(a, 0, 0),
+				stepFinishedEvent(a, 0, service.StepStatusPassed, nil, time.Second),
 				service.ScenarioEngineActivityChangedEvent{Scenario: a.Pickle, At: epoch},
 			},
 			want: "sauron: RUNNING  1 scenario in 1 feature\n",
 		},
 		{
 			name:   "a passed scenario",
-			events: []service.Event{printerRunStarted(a, b), evStarted(a, 0), printerFinished(a, service.OutcomePassed, 48*time.Second)},
+			events: []service.Event{printerRunStarted(a, b), scenarioStartedEvent(a, 0), printerScenarioFinished(a, service.OutcomePassed, 48*time.Second)},
 			want:   "sauron: RUNNING  2 scenarios in 1 feature\nPASSED     deploys  books/smoke/a.feature:3  1/2  48s\n",
 		},
 		{
 			name: "one line per outcome",
 			events: []service.Event{
 				printerRunStarted(a, b, c),
-				evStarted(a, 0), printerFinished(a, service.OutcomeFailed, 1200*time.Millisecond),
-				evStarted(b, 0), printerFinished(b, service.OutcomeErrored, 400*time.Millisecond),
-				printerFinished(c, service.OutcomeSkipped, 0),
+				scenarioStartedEvent(a, 0), printerScenarioFinished(a, service.OutcomeFailed, 1200*time.Millisecond),
+				scenarioStartedEvent(b, 0), printerScenarioFinished(b, service.OutcomeErrored, 400*time.Millisecond),
+				printerScenarioFinished(c, service.OutcomeSkipped, 0),
 			},
 			want: "sauron: RUNNING  3 scenarios in 1 feature\n" +
 				"FAILED     deploys  books/smoke/a.feature:3  1/3  1.2s\n" +
@@ -138,7 +136,7 @@ func TestRunPrinterLines(t *testing.T) {
 		{
 			name: "a cancelled scenario that never ran",
 			events: []service.Event{
-				printerRunStarted(a), printerFinished(a, service.OutcomeCancelled, 0),
+				printerRunStarted(a), printerScenarioFinished(a, service.OutcomeCancelled, 0),
 			},
 			want: "sauron: RUNNING  1 scenario in 1 feature\nCANCELLED  deploys  books/smoke/a.feature:3  1/1  0s\n",
 		},
@@ -146,8 +144,8 @@ func TestRunPrinterLines(t *testing.T) {
 			name: "draining",
 			events: []service.Event{
 				printerRunStarted(a, b, c),
-				evStarted(a, 0), printerFinished(a, service.OutcomePassed, time.Second),
-				evStarted(b, 0), evDraining(time.Second),
+				scenarioStartedEvent(a, 0), printerScenarioFinished(a, service.OutcomePassed, time.Second),
+				scenarioStartedEvent(b, 0), runDrainingEvent(time.Second),
 			},
 			want: "sauron: RUNNING  3 scenarios in 1 feature\n" +
 				"PASSED     deploys  books/smoke/a.feature:3  1/3  1s\n" +
@@ -156,21 +154,21 @@ func TestRunPrinterLines(t *testing.T) {
 		{
 			name: "a second drain writes nothing",
 			events: []service.Event{
-				printerRunStarted(a), evDraining(0), evDraining(time.Second),
+				printerRunStarted(a), runDrainingEvent(0), runDrainingEvent(time.Second),
 			},
 			want: "sauron: RUNNING  1 scenario in 1 feature\nsauron: DRAINING  0 running, 0/1 finished, 0s\n",
 		},
 		{
 			name: "the run's end writes nothing",
 			events: []service.Event{
-				printerRunStarted(a), evStarted(a, 0), printerFinished(a, service.OutcomePassed, time.Second),
+				printerRunStarted(a), scenarioStartedEvent(a, 0), printerScenarioFinished(a, service.OutcomePassed, time.Second),
 				service.RunFinishedEvent{At: epochPlus(time.Second)},
 			},
 			want: "sauron: RUNNING  1 scenario in 1 feature\nPASSED     deploys  books/smoke/a.feature:3  1/1  1s\n",
 		},
 		{
 			name:   "nothing before the run start",
-			events: []service.Event{evStarted(a, 0), printerFinished(a, service.OutcomePassed, time.Second), evDraining(0)},
+			events: []service.Event{scenarioStartedEvent(a, 0), printerScenarioFinished(a, service.OutcomePassed, time.Second), runDrainingEvent(0)},
 			want:   "",
 		},
 		{
@@ -178,8 +176,8 @@ func TestRunPrinterLines(t *testing.T) {
 			mask: config.NewSecretMask(config.Configuration{Repository: config.Repository{Token: "s3cr3t"}}),
 			events: []service.Event{
 				printerRunStarted(printerScenario(3, "deploy s3cr3t")),
-				evStarted(printerScenario(3, "deploy s3cr3t"), 0),
-				printerFinished(printerScenario(3, "deploy s3cr3t"), service.OutcomePassed, time.Second),
+				scenarioStartedEvent(printerScenario(3, "deploy s3cr3t"), 0),
+				printerScenarioFinished(printerScenario(3, "deploy s3cr3t"), service.OutcomePassed, time.Second),
 			},
 			want: "sauron: RUNNING  1 scenario in 1 feature\nPASSED     deploy ***  books/smoke/a.feature:3  1/1  1s\n",
 		},
@@ -216,32 +214,31 @@ func TestRunPrinterHeartbeat(t *testing.T) {
 		after := func(d time.Duration) string {
 			time.Sleep(d)
 			synctest.Wait()
-			return out.take()
+			return out.readAndReset()
 		}
 
-		// Act and Assert: no heartbeat before the run starts.
+		// Act and Assert
 		assert.Empty(t, after(10*time.Minute))
 
 		p.notify(printerRunStarted(a, b, c))
-		assert.Equal(t, "sauron: RUNNING  3 scenarios in 1 feature\n", out.take())
+		assert.Equal(t, "sauron: RUNNING  3 scenarios in 1 feature\n", out.readAndReset())
 		assert.Empty(t, after(59*time.Second))
 		assert.Equal(t, "sauron: WAITING  0 running, 0/3 finished, 1m0s\n", after(time.Second))
 
 		// A line written restarts the timer.
 		assert.Empty(t, after(10*time.Second))
-		notifyAll(p, evStarted(a, 0), printerFinished(a, service.OutcomePassed, time.Second))
-		assert.Equal(t, "PASSED     deploys  books/smoke/a.feature:3  1/3  1s\n", out.take())
+		notifyAll(p, scenarioStartedEvent(a, 0), printerScenarioFinished(a, service.OutcomePassed, time.Second))
+		assert.Equal(t, "PASSED     deploys  books/smoke/a.feature:3  1/3  1s\n", out.readAndReset())
 		assert.Empty(t, after(59*time.Second))
 		assert.Equal(t, "sauron: WAITING  0 running, 1/3 finished, 2m10s\n", after(time.Second))
 
-		p.notify(evStarted(b, 0))
+		p.notify(scenarioStartedEvent(b, 0))
 		assert.Equal(t, "sauron: RUNNING  1 running, 1/3 finished, 3m10s\n", after(time.Minute))
 
-		p.notify(evDraining(0))
-		assert.Equal(t, "sauron: DRAINING  1 running, 1/3 finished, 3m10s\n", out.take())
+		p.notify(runDrainingEvent(0))
+		assert.Equal(t, "sauron: DRAINING  1 running, 1/3 finished, 3m10s\n", out.readAndReset())
 		assert.Equal(t, "sauron: DRAINING  1 running, 1/3 finished, 4m10s\n", after(time.Minute))
 
-		// None after the run's end.
 		p.notify(service.RunFinishedEvent{At: epoch})
 		assert.Empty(t, after(10*time.Minute))
 	})
@@ -253,7 +250,7 @@ func TestRunPrinterHeartbeatStopsOnClose(t *testing.T) {
 		var out lockedBuffer
 		p := newRunPrinter(&out, time.Minute, &config.SecretMask{})
 		p.notify(printerRunStarted(printerScenario(3, "deploys")))
-		out.take()
+		out.readAndReset()
 
 		// Act
 		p.Close()
@@ -275,13 +272,13 @@ func TestRunPrinterCancelling(t *testing.T) {
 	}{
 		{
 			name:   "a cancel",
-			events: []service.Event{printerRunStarted(a, b), evStarted(a, 0), service.RunCancellingEvent{At: epoch}},
+			events: []service.Event{printerRunStarted(a, b), scenarioStartedEvent(a, 0), service.RunCancellingEvent{At: epoch}},
 			want:   "sauron: CANCELLING  1 running, 0/2 finished, 0s\n",
 		},
 		{
 			name: "a drain then a cancel",
 			events: []service.Event{
-				printerRunStarted(a, b), evStarted(a, 0), evDraining(0), service.RunCancellingEvent{At: epoch},
+				printerRunStarted(a, b), scenarioStartedEvent(a, 0), runDrainingEvent(0), service.RunCancellingEvent{At: epoch},
 			},
 			want: "sauron: DRAINING  1 running, 0/2 finished, 0s\nsauron: CANCELLING  1 running, 0/2 finished, 0s\n",
 		},
@@ -297,7 +294,7 @@ func TestRunPrinterCancelling(t *testing.T) {
 				// Act
 				notifyAll(p, tt.events...)
 				p.notify(service.RunCancellingEvent{At: epoch})
-				lines := out.take()
+				lines := out.readAndReset()
 				time.Sleep(time.Minute)
 				synctest.Wait()
 
@@ -315,7 +312,7 @@ func TestRunPrinterCancellingAfterClose(t *testing.T) {
 		var out lockedBuffer
 		p := newRunPrinter(&out, time.Minute, &config.SecretMask{})
 		p.notify(printerRunStarted(printerScenario(3, "deploys")))
-		out.take()
+		out.readAndReset()
 		p.Close()
 
 		// Act
@@ -326,7 +323,7 @@ func TestRunPrinterCancellingAfterClose(t *testing.T) {
 	})
 }
 
-func TestRunPrinterClosing(t *testing.T) {
+func TestRunPrinterClosingLine(t *testing.T) {
 	a, b, c, d := printerScenario(3, "a"), printerScenario(9, "b"), printerScenario(15, "c"), printerScenario(21, "d")
 	tests := []struct {
 		name    string
@@ -342,18 +339,18 @@ func TestRunPrinterClosing(t *testing.T) {
 			name: "all passed",
 			events: []service.Event{
 				printerRunStarted(a, b, c),
-				printerFinished(a, service.OutcomePassed, 0), printerFinished(b, service.OutcomePassed, 0),
-				printerFinished(c, service.OutcomePassed, 0), service.RunFinishedEvent{At: epoch},
+				printerScenarioFinished(a, service.OutcomePassed, 0), printerScenarioFinished(b, service.OutcomePassed, 0),
+				printerScenarioFinished(c, service.OutcomePassed, 0), service.RunFinishedEvent{At: epoch},
 			},
 			elapsed: 3 * time.Second,
 			want:    "sauron: PASSED  3 passed, 0 failed  3s",
 		},
 		{
-			name: "mixed",
+			name: "every outcome is counted",
 			events: []service.Event{
 				printerRunStarted(a, b, c, d),
-				printerFinished(a, service.OutcomePassed, 0), printerFinished(b, service.OutcomeFailed, 0),
-				printerFinished(c, service.OutcomeErrored, 0), printerFinished(d, service.OutcomeSkipped, 0),
+				printerScenarioFinished(a, service.OutcomePassed, 0), printerScenarioFinished(b, service.OutcomeFailed, 0),
+				printerScenarioFinished(c, service.OutcomeErrored, 0), printerScenarioFinished(d, service.OutcomeSkipped, 0),
 				service.RunFinishedEvent{At: epoch},
 			},
 			elapsed: 12*time.Minute + 4*time.Second,
@@ -363,7 +360,7 @@ func TestRunPrinterClosing(t *testing.T) {
 			name: "cancelled",
 			events: []service.Event{
 				printerRunStarted(a, b), service.RunCancellingEvent{At: epoch},
-				printerFinished(a, service.OutcomePassed, 0), printerFinished(b, service.OutcomeCancelled, 0),
+				printerScenarioFinished(a, service.OutcomePassed, 0), printerScenarioFinished(b, service.OutcomeCancelled, 0),
 				service.RunFinishedEvent{At: epoch},
 			},
 			elapsed: time.Second,
@@ -386,7 +383,7 @@ func TestRunPrinterClosing(t *testing.T) {
 					notifyAll(p, tt.events[1:]...)
 				}
 				time.Sleep(time.Minute)
-				got := p.Closing()
+				got := p.ClosingLine()
 
 				// Assert
 				assert.Equal(t, tt.want, got)
@@ -430,12 +427,12 @@ func TestRunPrinterPlainText(t *testing.T) {
 
 		// Act
 		p.notify(printerRunStarted(a, b))
-		p.notify(evStarted(a, 0))
+		p.notify(scenarioStartedEvent(a, 0))
 		time.Sleep(3 * time.Second)
-		notifyAll(p, printerFinished(a, service.OutcomeFailed, time.Second), evDraining(0),
-			service.RunCancellingEvent{At: epoch}, printerFinished(b, service.OutcomeCancelled, 0),
+		notifyAll(p, printerScenarioFinished(a, service.OutcomeFailed, time.Second), runDrainingEvent(0),
+			service.RunCancellingEvent{At: epoch}, printerScenarioFinished(b, service.OutcomeCancelled, 0),
 			service.RunFinishedEvent{At: epoch})
-		got := out.String() + p.Closing()
+		got := out.String() + p.ClosingLine()
 
 		// Assert
 		assert.NotContains(t, got, "\x1b")
@@ -458,10 +455,10 @@ func TestRunPrinterConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, sc := range planned {
 		wg.Go(func() {
-			p.notify(evStarted(sc, 0))
+			p.notify(scenarioStartedEvent(sc, 0))
 			time.Sleep(2 * time.Millisecond)
-			p.notify(printerFinished(sc, service.OutcomePassed, time.Millisecond))
-			_ = p.Closing()
+			p.notify(printerScenarioFinished(sc, service.OutcomePassed, time.Millisecond))
+			_ = p.ClosingLine()
 		})
 	}
 	wg.Wait()
@@ -470,5 +467,5 @@ func TestRunPrinterConcurrent(t *testing.T) {
 
 	// Assert
 	assert.Equal(t, 20, strings.Count(out.String(), "PASSED "))
-	assert.True(t, strings.HasPrefix(p.Closing(), "sauron: PASSED  20 passed, 0 failed  "))
+	assert.True(t, strings.HasPrefix(p.ClosingLine(), "sauron: PASSED  20 passed, 0 failed  "))
 }

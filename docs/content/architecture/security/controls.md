@@ -82,7 +82,7 @@ A number whose digits, written in full, hold a secret is written as its masked t
 - `config.SecretMask`, of {{ <ref id="cmp.run.config" /> }}, is the one rule. `Add` takes more secrets while the command runs; it is safe for concurrent use, and `Mask` takes no lock.
 - `app.Execute`, of {{ <ref id="cmp.run.app" /> }}, builds the command's one mask with `config.NewSecretMask`, supplies it to the graph, and masks the error it returns with `MaskError`; no other code builds one. The masked error still wraps the original.
 - {{ <ref id="cmp.host.registry" /> }} adds the sensitive values when it checks the settings, before the Configure stage.
-- `withSecretMaskingDecorator`, of {{ <ref id="cmp.run.execution" /> }}, masks the events before any of the run's monitors sees them; the validate use case, one of {{ <ref id="cmp.run.usecase" /> }}, masks each file's path and error.
+- `newMaskedPublish`, of {{ <ref id="cmp.run.execution" /> }}, masks the events before any of the run's monitors sees them; the validate use case, one of {{ <ref id="cmp.run.usecase" /> }}, masks each file's path and error.
 - `secretMaskingWriteSyncer` masks the lines of the error output, and `traceFileLogCore` those of `logs.jsonl`; both are part of {{ <ref id="cmp.run.telemetry" /> }}. Both mask each JSON string as it reads unescaped, so a secret the encoder escaped is still found. The log sink of {{ <ref id="cmp.host.logger" /> }} masks the numbers of a plugin's log lines.
 - `secretMaskingTraceClient`, of {{ <ref id="cmp.run.telemetry" /> }}, wraps the client of each span output: the files' and the console's.
 
@@ -125,9 +125,9 @@ A credential that is in its place is sent only where it was set for. A server's 
 
 {% <devlab.details summary="For engineers: where the checks sit"> %}
 - The validation of `config.Configuration`, in {{ <ref id="cmp.run.config" /> }}, refuses a URL with a user: the repository's and each engine's without quoting it, because the load runs before the command's mask exists; the proxy's and each server's together with their scheme. `config.Credentials`, the requirement `sauron run` adds, asks for each server's secrets, so `validate` and the vocabulary commands need none.
-- The settings stage of {{ <ref id="cmp.host.registry" /> }} runs `pluginSettings.resolve`, which reports a sensitive setting found in the configuration as an `extension.SettingError`; the stage adds every sensitive value it meets, a refused one included, to the mask before it returns, so before any diagnostic is printed.
+- The settings stage of {{ <ref id="cmp.host.registry" /> }} runs `unresolvedSettings.resolve`, which reports a sensitive setting found in the configuration as an `extension.SettingError`; the stage adds every sensitive value it meets, a refused one included, to the mask before it returns, so before any diagnostic is printed.
 - The `Downloader` of `builtin/http`, part of {{ <ref id="cmp.int.toolkit" /> }}, refuses a URL with a user and the credential headers before a request is made, then sets the matched server's credential, else the authorization an npm registry read from the host's files. Each request gets a copy of the graph's client whose redirect policy deletes the server's header wherever the server does not match, because Go drops `Authorization` on a redirect to another domain but not a custom header.
-- `gitlab.NewHTTPClient`, of {{ <ref id="cmp.int.providers" /> }}, gives the GitLab client a copy of the graph's client whose redirect policy deletes `Private-Token`, `Job-Token`, `Authorization` and `Referer` off the scheme and host of the first request. The GitHub `CI` fetches an artifact's signed URL with the graph's plain client; the Argo client sets its bearer token on each request of the graph's client.
+- `gitlab.NewTokenSafeHTTPClient`, of {{ <ref id="cmp.int.providers" /> }}, gives the GitLab client a copy of the graph's client whose redirect policy deletes `Private-Token`, `Job-Token`, `Authorization` and `Referer` off the scheme and host of the first request. The GitHub `CI` fetches an artifact's signed URL with the graph's plain client; the Argo client sets its bearer token on each request of the graph's client.
 
 [Configuration](@/use/configuration.md#configuration) describes the same checks.
 {% </devlab.details> %}
@@ -199,7 +199,7 @@ The expansion is counted on the bytes actually read, never on the sizes the arch
 
 {% <devlab.details summary="For engineers: where the checks sit"> %}
 - {{ <ref id="cmp.int.toolkit" /> }} builds each scenario its own `Archiver`, from the `archive` limits and the formats zip, tar, gzip over tar and the other compressions over tar, in that order. The engine holds the safety rules, so a format only walks its entries; a name is checked with `\` read as `/`.
-- A `Budget` is shared by the walks of one operation. A format reads what it inflates through `Limit`, which counts every byte, and the engine counts what it reads of the entries apart, so a tar's sparse holes count too.
+- A `Budget` is shared by the walks of one operation. A format reads what it inflates through `LimitInflated`, which counts every byte, and the engine counts what it reads of the entries apart, so a tar's sparse holes count too.
 - The cap of a zstd window and of an xz dictionary is enforced by the decoders, which fail with an error that names the cap.
 - {{ <ref id="cmp.run.config" /> }} loads the limits as `Archive`, with `max_extracted_size`, `max_entries` and `max_saved_entry_size`.
 
@@ -233,7 +233,7 @@ The bytes go to the file in the scenario's folder and to a hash at the same time
 {{ <ref id="THR-007" /> }} says what these limits leave open.
 
 {% <devlab.details summary="For engineers: where the check sits"> %}
-- {{ <ref id="cmp.int.toolkit" /> }} holds one resolver per ecosystem, chosen by the `maven` or `npm` value of the sentence. A resolver returns a `Resolved` whose `Verify` starts the hash of one attempt, or is empty when the registry published no checksum.
+- {{ <ref id="cmp.int.toolkit" /> }} holds one resolver per ecosystem, chosen by the `maven` or `npm` value of the sentence. A resolver returns a `ResolvedPackage` whose `Verify` starts the hash of one attempt, or is empty when the registry published no checksum.
 - `Verify` is used while `Workspace.Fetch` writes the file, through one function that serves a package's checksum and a CI artifact's published sha256 digest alike; a mismatch is an `integrity` error. The download goes to a temporary file that is renamed only when it succeeds.
 
 [The language](@/use/writing-scenarios.md#the-language) describes the check.

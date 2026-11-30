@@ -13,8 +13,8 @@ import (
 type MockBasedToolkit struct {
 	mock.Mock
 	servicemock.MockBasedDownloader
-	servicemock.MockBasedChecksum
-	servicemock.MockBasedArchive
+	servicemock.MockBasedChecksums
+	servicemock.MockBasedArchives
 	servicemock.MockBasedArtifacts
 	servicemock.MockBasedPackages
 	servicemock.MockBasedFiles

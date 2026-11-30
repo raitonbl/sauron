@@ -41,7 +41,7 @@ func TestCommandOf(t *testing.T) {
 	}
 }
 
-func TestStartCommand(t *testing.T) {
+func TestStartCommandSpan(t *testing.T) {
 	tests := []struct {
 		name       string
 		err        error
@@ -58,7 +58,7 @@ func TestStartCommand(t *testing.T) {
 			ctx := WithCommand(t.Context(), "sauron run")
 
 			// Act
-			spanCtx, span := startCommand(ctx, tp.Tracer(""))
+			spanCtx, span := startCommandSpan(ctx, tp.Tracer(""))
 			telemetry.End(span, tt.err)
 
 			// Assert

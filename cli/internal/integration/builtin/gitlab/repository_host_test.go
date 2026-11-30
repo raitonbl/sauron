@@ -19,7 +19,7 @@ const lastCommit = "c0ffee"
 
 var created = time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 
-func TestHostBranchExists(t *testing.T) {
+func TestWorktreeHostBranchExists(t *testing.T) {
 	tests := []struct {
 		name    string
 		err     error
@@ -37,7 +37,7 @@ func TestHostBranchExists(t *testing.T) {
 			tc.branches.On("GetBranch", testProject.ID, "develop", mock.Anything).Return(&gl.Branch{Name: "develop"}, &gl.Response{}, tt.err).Once()
 
 			// Act
-			got, err := host{r}.BranchExists(t.Context(), "develop")
+			got, err := worktreeHost{r}.BranchExists(t.Context(), "develop")
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -46,14 +46,14 @@ func TestHostBranchExists(t *testing.T) {
 	}
 }
 
-func TestHostMergeRequest(t *testing.T) {
+func TestWorktreeHostMergeRequest(t *testing.T) {
 	tests := []struct {
 		name  string
 		state string
 		want  lifecycle.MergeRequest
 	}{
-		{name: "an open merge request", state: "opened", want: lifecycle.MergeRequest{ID: 42, SourceBranch: "feature", Open: true, State: "opened", SHA: testSHA, At: created}},
-		{name: "a merged one", state: "merged", want: lifecycle.MergeRequest{ID: 42, SourceBranch: "feature", State: "merged", SHA: testSHA, At: created}},
+		{name: "an open merge request", state: "opened", want: lifecycle.MergeRequest{ID: 42, SourceBranch: "feature", Open: true, State: "opened", HeadSHA: testSHA, OpenedAt: created}},
+		{name: "a merged one", state: "merged", want: lifecycle.MergeRequest{ID: 42, SourceBranch: "feature", State: "merged", HeadSHA: testSHA, OpenedAt: created}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -63,7 +63,7 @@ func TestHostMergeRequest(t *testing.T) {
 				Return(&gl.MergeRequest{IID: 42, SourceBranch: "feature", State: tt.state, SHA: testSHA, CreatedAt: &created}, &gl.Response{}, nil).Once()
 
 			// Act
-			got, err := host{r}.MergeRequest(t.Context(), 42)
+			got, err := worktreeHost{r}.MergeRequest(t.Context(), 42)
 
 			// Assert
 			require.NoError(t, err)
@@ -72,7 +72,7 @@ func TestHostMergeRequest(t *testing.T) {
 	}
 }
 
-func TestHostOpenMergeRequest(t *testing.T) {
+func TestWorktreeHostOpenMergeRequest(t *testing.T) {
 	// Arrange
 	r, tc := newRepository(t)
 	tc.mergeRequests.On("CreateMergeRequest", testProject.ID, &gl.CreateMergeRequestOptions{
@@ -83,17 +83,17 @@ func TestHostOpenMergeRequest(t *testing.T) {
 		Return(&gl.MergeRequest{IID: 12, SourceBranch: "develop", State: "opened", SHA: testSHA, CreatedAt: &created}, &gl.Response{}, nil).Once()
 
 	// Act
-	got, err := host{r}.OpenMergeRequest(t.Context(), "develop", "main")
+	got, err := worktreeHost{r}.OpenMergeRequest(t.Context(), "develop", "main")
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, lifecycle.MergeRequest{ID: 12, SourceBranch: "develop", Open: true, State: "opened", SHA: testSHA, At: created}, got)
+	assert.Equal(t, lifecycle.MergeRequest{ID: 12, SourceBranch: "develop", Open: true, State: "opened", HeadSHA: testSHA, OpenedAt: created}, got)
 	tc.mergeRequests.On("UpdateMergeRequest", testProject.ID, int64(12), &gl.UpdateMergeRequestOptions{StateEvent: new("close")}, mock.Anything).
 		Return(&gl.MergeRequest{}, &gl.Response{}, nil).Once()
 	require.NoError(t, r.Cleanup(t.Context(), lifecycle.UndoOptions{MergeRequests: true}), "cleanup closes the merge request")
 }
 
-func TestHostRead(t *testing.T) {
+func TestWorktreeHostRead(t *testing.T) {
 	tests := []struct {
 		name     string
 		encoding string
@@ -110,7 +110,7 @@ func TestHostRead(t *testing.T) {
 				Return(&gl.File{Encoding: tt.encoding, Content: tt.content, LastCommitID: lastCommit}, &gl.Response{}, nil).Once()
 
 			// Act
-			got, err := host{r}.Read(t.Context(), "VERSION", "develop")
+			got, err := worktreeHost{r}.Read(t.Context(), "VERSION", "develop")
 
 			// Assert
 			require.NoError(t, err)
@@ -119,7 +119,7 @@ func TestHostRead(t *testing.T) {
 	}
 }
 
-func TestHostReadFailures(t *testing.T) {
+func TestWorktreeHostReadFailures(t *testing.T) {
 	tests := []struct {
 		name    string
 		err     error
@@ -136,7 +136,7 @@ func TestHostReadFailures(t *testing.T) {
 				Return(nil, &gl.Response{}, tt.err).Once()
 
 			// Act
-			_, err := host{r}.Read(t.Context(), "VERSION", "develop")
+			_, err := worktreeHost{r}.Read(t.Context(), "VERSION", "develop")
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -145,20 +145,20 @@ func TestHostReadFailures(t *testing.T) {
 	}
 }
 
-func TestHostReadRejectsBadBase64(t *testing.T) {
+func TestWorktreeHostReadRejectsBadBase64(t *testing.T) {
 	// Arrange
 	r, tc := newRepository(t)
 	tc.repositoryFiles.On("GetFile", testProject.ID, "VERSION", mock.Anything, mock.Anything).
 		Return(&gl.File{Encoding: "base64", Content: "not base64!"}, &gl.Response{}, nil).Once()
 
 	// Act
-	_, err := host{r}.Read(t.Context(), "VERSION", "develop")
+	_, err := worktreeHost{r}.Read(t.Context(), "VERSION", "develop")
 
 	// Assert
 	require.ErrorContains(t, err, `file "VERSION" on "develop"`)
 }
 
-func TestHostStat(t *testing.T) {
+func TestWorktreeHostStat(t *testing.T) {
 	tests := []struct {
 		name    string
 		err     error
@@ -177,7 +177,7 @@ func TestHostStat(t *testing.T) {
 				Return(&gl.File{LastCommitID: lastCommit}, &gl.Response{}, tt.err).Once()
 
 			// Act
-			got, err := host{r}.Stat(t.Context(), "VERSION", "develop")
+			got, err := worktreeHost{r}.Stat(t.Context(), "VERSION", "develop")
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -186,7 +186,7 @@ func TestHostStat(t *testing.T) {
 	}
 }
 
-func TestHostCommit(t *testing.T) {
+func TestWorktreeHostCommit(t *testing.T) {
 	changes := []lifecycle.Change{
 		{Path: "VERSION", Content: "2.0.0", Exists: true, Version: lastCommit},
 		{Path: "NOTES", Content: "hi", Exists: true},
@@ -221,7 +221,7 @@ func TestHostCommit(t *testing.T) {
 			tc.commits.On("CreateCommit", testProject.ID, want, mock.Anything).Return(&gl.Commit{ID: testSHA, CreatedAt: &created}, &gl.Response{}, nil).Once()
 
 			// Act
-			got, err := host{r}.Commit(t.Context(), "develop", tt.start, changes)
+			got, err := worktreeHost{r}.Commit(t.Context(), "develop", tt.start, changes)
 
 			// Assert
 			require.NoError(t, err)
@@ -232,13 +232,13 @@ func TestHostCommit(t *testing.T) {
 	}
 }
 
-func TestHostCommitFails(t *testing.T) {
+func TestWorktreeHostCommitFails(t *testing.T) {
 	// Arrange
 	r, tc := newRepository(t)
 	tc.commits.On("CreateCommit", testProject.ID, mock.Anything, mock.Anything).Return(nil, &gl.Response{}, errBoom).Once()
 
 	// Act
-	_, err := host{r}.Commit(t.Context(), "develop", "", nil)
+	_, err := worktreeHost{r}.Commit(t.Context(), "develop", "", nil)
 
 	// Assert
 	require.ErrorIs(t, err, errBoom)
@@ -300,9 +300,9 @@ func TestRepositoryCleanupClosesMergeRequestsOnlyWhenAsked(t *testing.T) {
 			r, tc := newRepository(t)
 			tc.commits.On("CreateCommit", testProject.ID, mock.Anything, mock.Anything).Return(&gl.Commit{ID: testSHA}, &gl.Response{}, nil).Once()
 			tc.mergeRequests.On("CreateMergeRequest", testProject.ID, mock.Anything, mock.Anything).Return(&gl.MergeRequest{IID: 12}, &gl.Response{}, nil).Once()
-			_, err := host{r}.Commit(t.Context(), "develop", "main", nil)
+			_, err := worktreeHost{r}.Commit(t.Context(), "develop", "main", nil)
 			require.NoError(t, err)
-			_, err = host{r}.OpenMergeRequest(t.Context(), "develop", "main")
+			_, err = worktreeHost{r}.OpenMergeRequest(t.Context(), "develop", "main")
 			require.NoError(t, err)
 			tt.setup(tc)
 			tc.branches.On("DeleteBranch", testProject.ID, "develop", mock.Anything).Return(&gl.Response{}, nil).Once()
@@ -345,9 +345,9 @@ func TestRepositoryCleanupFails(t *testing.T) {
 			r, tc := newRepository(t)
 			tc.commits.On("CreateCommit", testProject.ID, mock.Anything, mock.Anything).Return(&gl.Commit{ID: testSHA}, &gl.Response{}, nil).Once()
 			tc.mergeRequests.On("CreateMergeRequest", testProject.ID, mock.Anything, mock.Anything).Return(&gl.MergeRequest{IID: 12}, &gl.Response{}, nil).Once()
-			_, err := host{r}.Commit(t.Context(), "develop", "main", nil)
+			_, err := worktreeHost{r}.Commit(t.Context(), "develop", "main", nil)
 			require.NoError(t, err)
-			_, err = host{r}.OpenMergeRequest(t.Context(), "develop", "main")
+			_, err = worktreeHost{r}.OpenMergeRequest(t.Context(), "develop", "main")
 			require.NoError(t, err)
 			tt.setup(tc)
 

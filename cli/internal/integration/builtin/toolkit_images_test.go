@@ -26,7 +26,7 @@ const (
 var errNoImage = fmt.Errorf("image: %q: %w", appImage, service.ErrNotFound)
 
 func TestToolkitImages(t *testing.T) {
-	run(t, []toolkitCase{
+	runToolkitCases(t, []toolkitCase{
 		{
 			name: "an image the registry has",
 			setup: func(m toolkitMocks, _ *runtime.State) {

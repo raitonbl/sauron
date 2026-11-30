@@ -4,11 +4,11 @@ Status: Accepted · Date: 2026-11-29 · Importance: normal
 
 ## Decision
 
-- **One index, two homes, one sequence.** The root `DECISIONS.md` indexes every record. Product and system records stay on the site's two decision pages. Engineering records (a convention inside packages, a framework choice, a record still Proposed) live unpublished under `docs/adr/NNNN-<slug>.md`, where they may name frameworks, packages and files; `docs/CONSTITUTION.md` exempts them from its page rules. A number is taken once, in `DECISIONS.md`, for either home; the first number after the site's was 0027.
+- **One index, two homes, one sequence.** The root decisions index lists every record. Product and system records stay on the site's two decision pages. Engineering records (a convention inside packages, a framework choice, a record still Proposed) live unpublished, one file per record beside the site's sources, and the site's page rules do not apply to them. They state behaviour: they may name the frameworks and libraries Sauron is built with, never its code (a package, type, function, field, file, test, Make target or CI job), and they link only the site. A number is taken once, in the index, for either home; the first number after the site's was 0027.
 - **Rewritten in place before the first release.** An outdated record is rewritten, or replaced under its number; no record is marked superseded and none points to a successor. ADR-0010 is rewritten in place to the pool tree.
 - **IDs are frozen from the first release.** Before it, a removed acceptance criterion's later siblings are renumbered in place, with every reference (REQ-F-009.3 and .4 became .2 and .3). From it, an ID is never reused or renumbered.
 - **Decided items are recorded without alternatives:** a record of a decision taken before it was written has Decision, Reason and Consequences. A Reason states only what a written source says; where none does, it says so.
-- **The decisions of 2026-11-28 and 2026-11-29 are recorded as twelve grouped records,** ADR-0027 to ADR-0037 under `docs/adr/` and the site's ADR-0022, which already states the twelfth group: no record repeats a site record.
+- **The decisions of 2026-11-28 and 2026-11-29 are recorded as twelve grouped records:** ADR-0027 to ADR-0037, unpublished, and the site's ADR-0022, which already states the twelfth group. No record repeats a site record.
 
 ## Reason
 
@@ -17,9 +17,9 @@ Status: Accepted · Date: 2026-11-29 · Importance: normal
 - No release has been made yet. ADR-0010 still described the semaphore the pool tree replaced.
 - For several decided items the alternatives were never written down, and the site's rules forbid supplying them by inference.
 - The grouping into twelve records: not written down when it was decided.
+- Records that named packages, types, files and tests went stale with each rename, and they repeated rules and facts their own files hold. On 2026-11-30 the maintainer asked that records describe behaviour and name only frameworks and libraries.
 
 ## Consequences
 
-- Rule: [docs/CONSTITUTION.md](../CONSTITUTION.md), "ADR or not" and the IDs rule; [CONSTITUTION.md](../../CONSTITUTION.md), pillar X.
-- Fact: [docs/README.md](../README.md), Layout; [DECISIONS.md](../../DECISIONS.md).
-- Site: [ADR-0010](https://raitonbl.github.io/sauron/architecture/containers/sauron-cli/design-decisions/#adr-0010) and the [system decisions](https://raitonbl.github.io/sauron/architecture/decisions/) page.
+- The index is the one way into the records. A record links only the site, names another record by its ID, and names no code.
+- Published: [ADR-0010](https://raitonbl.github.io/sauron/architecture/containers/sauron-cli/design-decisions/#adr-0010) and the [system decisions](https://raitonbl.github.io/sauron/architecture/decisions/) page.

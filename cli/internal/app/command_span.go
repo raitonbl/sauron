@@ -19,7 +19,6 @@ func commandOf(ctx context.Context) string {
 	return "sauron"
 }
 
-// startCommand opens one trace per invocation, under which every call the command makes nests.
-func startCommand(ctx context.Context, tracer trace.Tracer) (context.Context, trace.Span) {
+func startCommandSpan(ctx context.Context, tracer trace.Tracer) (context.Context, trace.Span) {
 	return tracer.Start(ctx, commandOf(ctx))
 }

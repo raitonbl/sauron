@@ -20,18 +20,16 @@ import (
 
 const unsupported = "not a supported archive"
 
-// names are the codecs' names, in the order Codecs gives them.
-var names = []string{"zst", "xz", "bz2", "lz4", "sz", "mz", "br"}
+// In the order the production list gives them.
+var codecNames = []string{"zst", "xz", "bz2", "lz4", "sz", "mz", "br"}
 
-// decodeMsg is what each decoder says of a stream cut short.
-var decodeMsg = map[string]string{
+var truncatedStreamMessage = map[string]string{
 	"zst": "unexpected EOF", "xz": "xz: data is truncated or corrupt", "bz2": "unexpected EOF", "lz4": "unexpected EOF",
 	"sz": "s2: corrupt input", "mz": "minlz: corrupt input", "br": "unexpected EOF",
 }
 
-// writer is the compressor of the codec named name, with zstd's window and xz's
-// dictionary at their encoders' defaults.
-func writer(t *testing.T, name string, w io.Writer) io.WriteCloser {
+// zstd's window and xz's dictionary stay at their encoders' defaults.
+func compressorOf(t *testing.T, name string, w io.Writer) io.WriteCloser {
 	t.Helper()
 	var wc io.WriteCloser
 	var err error
@@ -59,7 +57,7 @@ func writer(t *testing.T, name string, w io.Writer) io.WriteCloser {
 func compress(t *testing.T, name string, content []byte) []byte {
 	t.Helper()
 	var b bytes.Buffer
-	w := writer(t, name, &b)
+	w := compressorOf(t, name, &b)
 	_, err := w.Write(content)
 	require.NoError(t, err)
 	require.NoError(t, w.Close())
@@ -68,7 +66,7 @@ func compress(t *testing.T, name string, content []byte) []byte {
 
 func codecNamed(t *testing.T, name string) Codec {
 	t.Helper()
-	for _, c := range Library() {
+	for _, c := range MholtCodecs() {
 		if c.Name() == name {
 			return c
 		}
@@ -81,8 +79,7 @@ func head(content []byte) []byte {
 	return content[:min(len(content), archive.HeadSize)]
 }
 
-// random is n bytes no compression shrinks.
-func random(n int) []byte {
+func incompressible(n int) []byte {
 	b := make([]byte, n)
 	_, _ = rand.NewChaCha8([32]byte{}).Read(b)
 	return b
@@ -99,26 +96,26 @@ func readAll(c Codec, stream []byte) ([]byte, error) {
 	return io.ReadAll(rc)
 }
 
-func TestLibrary(t *testing.T) {
+func TestMholtCodecs(t *testing.T) {
 	// Arrange
 	var got, extensions []string
 
 	// Act
-	for _, c := range Library() {
+	for _, c := range MholtCodecs() {
 		got = append(got, c.Name())
 		extensions = append(extensions, c.Extension())
 	}
 
 	// Assert
-	assert.Equal(t, names, got, "every compression, in the order they are detected")
-	for i, name := range names {
+	assert.Equal(t, codecNames, got, "every compression, in the order they are detected")
+	for i, name := range codecNames {
 		assert.Equal(t, "."+name, extensions[i])
 	}
 }
 
 func detected(t *testing.T, head []byte) string {
 	t.Helper()
-	for _, c := range Library() {
+	for _, c := range MholtCodecs() {
 		if c.Detect(t.Context(), head) {
 			return c.Name()
 		}
@@ -126,7 +123,7 @@ func detected(t *testing.T, head []byte) string {
 	return ""
 }
 
-func TestLibraryDetect(t *testing.T) {
+func TestMholtCodecsDetect(t *testing.T) {
 	type testCase struct {
 		name string
 		head []byte
@@ -142,9 +139,9 @@ func TestLibraryDetect(t *testing.T) {
 		{name: "a head too short", head: []byte("\x28")},
 		{name: "no head"},
 		// The library's guess needs 1KiB inflated from the head: DetectFile is what reads it.
-		{name: "an incompressible brotli stream is not detected from its head", head: head(compress(t, "br", random(64<<10)))},
+		{name: "an incompressible brotli stream is not detected from its head", head: head(compress(t, "br", incompressible(64<<10)))},
 	}
-	for _, name := range names {
+	for _, name := range codecNames {
 		tests = append(tests, testCase{name: "a " + name + " stream", head: head(compress(t, name, []byte("hello, world"))), want: name})
 	}
 	for _, tc := range tests {
@@ -158,8 +155,8 @@ func TestLibraryDetect(t *testing.T) {
 	}
 }
 
-func TestLibraryNewReader(t *testing.T) {
-	for _, name := range names {
+func TestMholtCodecsNewReader(t *testing.T) {
+	for _, name := range codecNames {
 		t.Run("a "+name+" stream", func(t *testing.T) {
 			// Arrange
 			c := codecNamed(t, name)
@@ -174,22 +171,22 @@ func TestLibraryNewReader(t *testing.T) {
 	}
 }
 
-func TestLibraryNewReaderRefusesATruncatedStream(t *testing.T) {
-	for _, name := range names {
+func TestMholtCodecsNewReaderRefusesATruncatedStream(t *testing.T) {
+	for _, name := range codecNames {
 		t.Run("a truncated "+name+" stream", func(t *testing.T) {
 			// Arrange
 			c := codecNamed(t, name)
 
 			// Act
-			_, err := readAll(c, half(compress(t, name, random(64<<10))))
+			_, err := readAll(c, half(compress(t, name, incompressible(64<<10))))
 
 			// Assert
-			require.ErrorContains(t, err, decodeMsg[name])
+			require.ErrorContains(t, err, truncatedStreamMessage[name])
 		})
 	}
 }
 
-// zstdFrame is an empty zstd frame declaring a window of 1<<windowLog bytes.
+// An empty zstd frame declaring a window of 1<<windowLog bytes.
 func zstdFrame(windowLog byte) []byte {
 	return []byte{0x28, 0xb5, 0x2f, 0xfd, 0x00, (windowLog - 10) << 3, 0x01, 0x00, 0x00}
 }
@@ -205,12 +202,9 @@ func xzStream(t *testing.T, size int, content []byte) []byte {
 	return b.Bytes()
 }
 
-// TestCodecsWindowMax checks zstd and xz accept every window their encoders write by
-// default, whatever the content's size, and refuse one over their fixed cap before
-// allocating it, naming that cap.
-func TestLibraryWindowMax(t *testing.T) {
+func TestMholtCodecsWindowMax(t *testing.T) {
 	small := []byte("hello")
-	// large is over zstd's first block, so the default window is declared as written.
+	// Over zstd's first block, so the default window is declared as written.
 	large := bytes.Repeat([]byte("hello, world\n"), 32<<10)
 	tests := []struct {
 		name    string
@@ -256,11 +250,11 @@ func TestBrotliDetectFile(t *testing.T) {
 		file []byte
 		want bool
 	}{
-		{name: "an incompressible stream", file: compress(t, "br", random(256<<10)), want: true},
-		{name: "a small incompressible stream", file: compress(t, "br", random(600)), want: true},
+		{name: "an incompressible stream", file: compress(t, "br", incompressible(256<<10)), want: true},
+		{name: "a small incompressible stream", file: compress(t, "br", incompressible(600)), want: true},
 		{name: "text", file: compress(t, "br", []byte("hello, world")), want: true},
-		{name: "a truncated stream, which fails when it is read", file: half(compress(t, "br", random(1<<10))), want: true},
-		{name: "random bytes", file: random(128 << 10)},
+		{name: "a truncated stream, which fails when it is read", file: half(compress(t, "br", incompressible(1<<10))), want: true},
+		{name: "random bytes", file: incompressible(128 << 10)},
 		{name: "a gzip", file: []byte("\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\xcb\x48\xcd\xc9\xc9\x07\x00")},
 	}
 	for _, tc := range tests {
@@ -287,34 +281,31 @@ type archiverCase struct {
 	wantMsg string
 }
 
-// TestCodecsWithArchiver checks each codec around a tar, through the composition and the
-// engine: what is the codec's own, its detection and its decoder, and nothing the
-// composition holds once for every codec.
-func TestLibraryWithArchiver(t *testing.T) {
-	// cutOff is a tar.<name> cut off in its first 6 bytes: a codec whose magic is longer
+func TestMholtCodecsWithArchiver(t *testing.T) {
+	// A tar.<name> cut off in its first 6 bytes: a codec whose magic is longer
 	// is not detected; the others are, and their decoders fail.
 	cutOff := map[string]bool{"zst": true, "xz": true, "bz2": true, "lz4": true, "br": true}
-	incompressible := random(256 << 10)
+	incompressibleBlob := incompressible(256 << 10)
 	tests := []archiverCase{
-		{name: "an incompressible .br, detected by its name", codec: "br", base: "blob.br", content: compress(t, "br", incompressible),
-			want: string(incompressible)},
+		{name: "an incompressible .br, detected by its name", codec: "br", base: "blob.br", content: compress(t, "br", incompressibleBlob),
+			want: string(incompressibleBlob)},
 		{name: "a tar.br whose first file is incompressible", codec: "br", base: "app.tar.br",
-			content: compress(t, "br", tarOf(t, "blob", string(incompressible))), want: string(incompressible)},
+			content: compress(t, "br", tarOf(t, "blob", string(incompressibleBlob))), want: string(incompressibleBlob)},
 		{name: "an incompressible brotli named otherwise is not supported", codec: "br", base: "blob.bin",
-			content: compress(t, "br", incompressible), wantMsg: unsupported + " (br)"},
+			content: compress(t, "br", incompressibleBlob), wantMsg: unsupported + " (br)"},
 	}
-	truncated := tarOf(t, "blob", string(random(64<<10)))
-	for _, name := range names {
+	truncated := tarOf(t, "blob", string(incompressible(64<<10)))
+	for _, name := range codecNames {
 		head := archiverCase{name: "a tar." + name + " cut off in its first 6 bytes is not supported", codec: name, base: "cut.tar." + name,
 			content: compress(t, name, truncated)[:6], wantMsg: unsupported}
 		if cutOff[name] {
 			head = archiverCase{name: "a tar." + name + " cut off in its first 6 bytes fails to decode", codec: name, base: "cut.tar." + name,
-				content: compress(t, name, truncated)[:6], wantMsg: decodeMsg[name]}
+				content: compress(t, name, truncated)[:6], wantMsg: truncatedStreamMessage[name]}
 		}
 		tests = append(tests,
 			archiverCase{name: "a tar." + name, codec: name, base: "app.tar." + name, content: compress(t, name, tarOf(t, "blob", "hello")), want: "hello"},
 			archiverCase{name: "a truncated tar." + name + " fails to decode", codec: name, base: "cut.tar." + name,
-				content: half(compress(t, name, truncated)), wantMsg: decodeMsg[name]},
+				content: half(compress(t, name, truncated)), wantMsg: truncatedStreamMessage[name]},
 			head,
 		)
 	}

@@ -13,21 +13,20 @@ import (
 	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
-type Source interface {
+type DynamicValueSource interface {
 	Snapshot() map[string]any
 	GitRef() (step.GitRef, bool)
 	Workflow() (step.Workflow, bool)
 	Files() map[string]string
 }
 
-// DynamicValue is a field a dynamic value may read, such as .Git.Branch. A segment in
-// angle brackets, such as <name>, stands for any key of its map.
-type DynamicValue struct {
+type DynamicValueField struct {
+	// Such as .Git.Branch; a segment in angle brackets, such as <name>, stands for any key of its map.
 	Path        string
 	Description string
 }
 
-var dynamicValueDescriptions = map[string]string{
+var dynamicValueFieldDescriptions = map[string]string{
 	".Parameters.<name>":                                      "A test parameter of the run, given on the command line or in the environment, as text.",
 	".Configuration.repository.kind":                          "The repository's kind: gitlab or github.",
 	".Configuration.repository.url":                           "The repository's address.",
@@ -67,31 +66,31 @@ var dynamicValueDescriptions = map[string]string{
 	".Files.<name>":                                           "The absolute path of a file the scenario's steps and plugins share, once one sets it.",
 }
 
-var aliases = map[string]string{".Config.": ".Configuration.", ".Values.": ".Execution.Values."}
+var namespaceAliases = map[string]string{".Config.": ".Configuration.", ".Values.": ".Execution.Values."}
 
 // Read from the data as a scenario has it once every namespace is produced, so no field
 // is missed.
-func DynamicValues() []DynamicValue {
+func DynamicValueFields() []DynamicValueField {
 	rc := RunContext{
 		Parameters:    map[string]string{"<name>": ""},
 		Configuration: config.Configuration{Engines: map[string]config.Engine{"<name>": {}}}.PublicWithEmpty(),
 		Engine:        Engine{Namespace: "-"},
 	}
-	d, err := data(completeSource{}, rc)
+	d, err := templateData(completeSource{}, rc)
 	if err != nil {
 		panic(err) // completeSource's values are all text
 	}
-	var out []DynamicValue
-	walk("", d, func(path string) {
+	var out []DynamicValueField
+	walkLeafPaths("", d, func(path string) {
 		key := path
-		for alias, of := range aliases {
+		for alias, of := range namespaceAliases {
 			if rest, ok := strings.CutPrefix(path, alias); ok {
 				key = of + rest
 			}
 		}
-		out = append(out, DynamicValue{Path: path, Description: dynamicValueDescriptions[key]})
+		out = append(out, DynamicValueField{Path: path, Description: dynamicValueFieldDescriptions[key]})
 	})
-	slices.SortFunc(out, func(a, b DynamicValue) int { return strings.Compare(a.Path, b.Path) })
+	slices.SortFunc(out, func(a, b DynamicValueField) int { return strings.Compare(a.Path, b.Path) })
 	return out
 }
 
@@ -110,11 +109,9 @@ func (completeSource) Workflow() (step.Workflow, bool) { return step.Workflow{ID
 
 func (completeSource) Files() map[string]string { return map[string]string{"<name>": "-"} }
 
-// data is what dynamic values are filled from, as the State stands: one entry per
-// namespace, by its name and its alias. A namespace no action has produced yet, and a
-// field it does not have yet, are left out, so a template that uses them fails naming
-// them. Shared values are written out in the notation.
-func data(s Source, rc RunContext) (map[string]any, error) {
+// A namespace no action has produced yet, and a field it does not have yet, are left out, so a
+// template that uses them fails naming them.
+func templateData(s DynamicValueSource, rc RunContext) (map[string]any, error) {
 	values, err := formattedValues(s)
 	if err != nil {
 		return nil, err
@@ -173,11 +170,11 @@ func gitData(ref step.GitRef) map[string]any {
 	return git
 }
 
-func formattedValues(s Source) (map[string]any, error) {
+func formattedValues(s DynamicValueSource) (map[string]any, error) {
 	snapshot := s.Snapshot()
 	out := make(map[string]any, len(snapshot))
 	for k, v := range snapshot {
-		text, err := format(v)
+		text, err := formatValue(v)
 		if err != nil {
 			return nil, fmt.Errorf("runtime: value %q: %w", k, err)
 		}
@@ -193,19 +190,19 @@ func shortSHA(sha string) string {
 	return sha
 }
 
-func walk(prefix string, v any, leaf func(path string)) {
+func walkLeafPaths(prefix string, v any, leaf func(path string)) {
 	m, ok := v.(map[string]any)
 	if !ok {
 		leaf(prefix)
 		return
 	}
 	for _, k := range slices.Sorted(maps.Keys(m)) {
-		walk(prefix+"."+k, m[k], leaf)
+		walkLeafPaths(prefix+"."+k, m[k], leaf)
 	}
 }
 
 // The result converts back to the same value where a parameter of its type expects it.
-func format(v any) (string, error) {
+func formatValue(v any) (string, error) {
 	v, err := step.Value(v)
 	if err != nil {
 		return "", err
@@ -231,7 +228,7 @@ func format(v any) (string, error) {
 	rv := reflect.ValueOf(v)
 	items := make([]string, rv.Len())
 	for i := range items {
-		if items[i], err = format(rv.Index(i).Interface()); err != nil {
+		if items[i], err = formatValue(rv.Index(i).Interface()); err != nil {
 			return "", err
 		}
 	}

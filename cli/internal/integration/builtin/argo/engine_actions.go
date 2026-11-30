@@ -37,7 +37,7 @@ func (e *Engine) submit(ctx context.Context, ref string, variables []service.Var
 		}
 		parameters = append(parameters, p.Name+"="+p.Value)
 	}
-	tmpl, err := e.template(ctx)
+	tmpl, err := e.workflowTemplateName(ctx)
 	if err != nil {
 		return err
 	}
@@ -45,17 +45,16 @@ func (e *Engine) submit(ctx context.Context, ref string, variables []service.Var
 	if err != nil {
 		return err
 	}
-	return e.Started(wf.Metadata.Name, tmpl, e.workflows+wf.Metadata.Name)
+	return e.RunStarted(wf.Metadata.Name, tmpl, e.workflowsURL+wf.Metadata.Name)
 }
 
-// template returns the one workflow template the scenario uses: the one `using
-// workflow` names, or the only one there is.
-func (e *Engine) template(ctx context.Context) (string, error) {
+// The one `using workflow` names, or the only one there is.
+func (e *Engine) workflowTemplateName(ctx context.Context) (string, error) {
 	names, err := e.client.Templates(ctx)
 	if err != nil {
 		return "", err
 	}
-	i, err := e.One(names)
+	i, err := e.IndexOfUsedWorkflow(names)
 	if err != nil {
 		return "", err
 	}

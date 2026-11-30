@@ -13,10 +13,9 @@ import (
 
 const reportAPIVersion = "sauron.raitonbl.github.io/v1"
 
-// maxIndexErrorBytes bounds the copy of a scenario's error on its index line.
-const maxIndexErrorBytes = 300
+const maxOverviewErrorBytes = 300
 
-// reportSettings is what the fold does not hold, written last in overview.yaml.
+// What the run state does not hold; written last in overview.yaml.
 type reportSettings struct {
 	Parameters         map[string]string
 	MaximumConcurrency int
@@ -57,21 +56,21 @@ type reportPlugin struct {
 	File    string `yaml:"file,omitempty"`
 }
 
-// MarshalYAML writes the plugin on one line.
+// Writes the plugin on one line.
 func (p reportPlugin) MarshalYAML() (any, error) {
 	type plain reportPlugin
 	return flowNode(plain(p))
 }
 
 type reportFeature struct {
-	ID       string                `yaml:"id"`
-	Name     string                `yaml:"name,omitempty"`
-	Path     string                `yaml:"path,omitempty"`
-	State    service.State         `yaml:"state"`
-	Scenario []reportIndexScenario `yaml:"scenario,omitempty"`
+	ID       string             `yaml:"id"`
+	Name     string             `yaml:"name,omitempty"`
+	Path     string             `yaml:"path,omitempty"`
+	State    service.State      `yaml:"state"`
+	Scenario []overviewScenario `yaml:"scenario,omitempty"`
 }
 
-type reportIndexScenario struct {
+type overviewScenario struct {
 	ID             string                `yaml:"id"`
 	Line           int64                 `yaml:"line,omitempty"`
 	State          service.State         `yaml:"state"`
@@ -83,9 +82,9 @@ type reportIndexScenario struct {
 	Error          string                `yaml:"error,omitempty"`
 }
 
-// MarshalYAML writes the scenario on one line, so a grep returns it whole.
-func (s reportIndexScenario) MarshalYAML() (any, error) {
-	type plain reportIndexScenario
+// Writes the scenario on one line, so a grep returns it whole.
+func (s overviewScenario) MarshalYAML() (any, error) {
+	type plain overviewScenario
 	return flowNode(plain(s))
 }
 
@@ -139,7 +138,7 @@ type reportStep struct {
 	Text      string        `yaml:"text"`
 	State     service.State `yaml:"state,omitempty"`
 	StartDate time.Time     `yaml:"startDate,omitempty"`
-	// Duration is nil for a skipped step and one not finished.
+	// Nil for a skipped step and one not finished.
 	Duration *int64 `yaml:"duration,omitempty"`
 	SpanID   string `yaml:"spanId,omitempty"`
 	Error    string `yaml:"error,omitempty"`
@@ -165,14 +164,14 @@ func (w *Writer) executionReportOf(s *service.RunState, settings reportSettings)
 		Configuration:      settings.Configuration,
 	}
 	for _, f := range s.Features {
-		feature := reportFeature{ID: f.ID, Name: f.Name, Path: f.Source.RelativePath(), State: f.State}
+		feature := reportFeature{ID: f.ID, Name: f.Name, Path: f.Source.DisplayPath(), State: f.State}
 		for _, sc := range f.Scenarios {
-			line := reportIndexScenario{
+			line := overviewScenario{
 				ID: sc.Pickle.Id, Line: sc.Pickle.Line(), State: sc.State, Reason: sc.Reason,
 				Name: sc.Pickle.Name, Directory: sc.Directory, ExecutionGroup: sc.Group,
 			}
 			if w.finishedNotPassed(sc) {
-				line.FailedStep, line.Error = w.failedStepOf(sc), w.indexErrorOf(sc)
+				line.FailedStep, line.Error = w.failedStepOf(sc), w.overviewErrorOf(sc)
 			}
 			feature.Scenario = append(feature.Scenario, line)
 		}
@@ -189,7 +188,7 @@ func (w *Writer) scenarioReportOf(s *service.RunState, sc *service.ScenarioState
 		ExecutionID:    s.ID,
 		FeatureID:      sc.FeatureID,
 		Name:           sc.Pickle.Name,
-		Path:           sc.Pickle.Source.RelativePath(),
+		Path:           sc.Pickle.Source.DisplayPath(),
 		Line:           sc.Pickle.Line(),
 		Tag:            sc.Tags(),
 		ExecutionGroup: sc.Group,
@@ -221,46 +220,44 @@ func (w *Writer) scenarioReportOf(s *service.RunState, sc *service.ScenarioState
 	return report
 }
 
-func (w *Writer) engineOf(f service.EngineActivity) *reportEngine {
-	if f.Branch == "" && f.Commit == "" && f.MergeRequestID == 0 && f.GitEvent == "" && f.GitEventAt.IsZero() && len(f.Workflows) == 0 {
+func (w *Writer) engineOf(activity service.EngineActivity) *reportEngine {
+	if activity.Branch == "" && activity.Commit == "" && activity.MergeRequestID == 0 && activity.GitEvent == "" && activity.GitEventAt.IsZero() && len(activity.Workflows) == 0 {
 		return nil
 	}
-	engine := &reportEngine{Branch: f.Branch, Commit: f.Commit, GitEvent: f.GitEvent, GitEventDate: w.reportTime(f.GitEventAt)}
-	if f.MergeRequestID != 0 {
-		engine.MergeRequest = &reportMergeRequest{ID: f.MergeRequestID, URL: f.MergeRequestURL}
+	engine := &reportEngine{Branch: activity.Branch, Commit: activity.Commit, GitEvent: activity.GitEvent, GitEventDate: w.reportTime(activity.GitEventAt)}
+	if activity.MergeRequestID != 0 {
+		engine.MergeRequest = &reportMergeRequest{ID: activity.MergeRequestID, URL: activity.MergeRequestURL}
 	}
-	for _, w := range f.Workflows {
-		engine.Workflow = append(engine.Workflow, reportWorkflowLink(w))
+	for _, workflow := range activity.Workflows {
+		engine.Workflow = append(engine.Workflow, reportWorkflowLink(workflow))
 	}
 	return engine
 }
 
-// finishedNotPassed says whether the scenario finished other than PASSED: only then are its
-// failed step and error written.
+// Only then are its failed step and error written.
 func (w *Writer) finishedNotPassed(sc *service.ScenarioState) bool {
 	return sc.State != service.StatePassed && sc.State != service.StateWaiting && sc.State != service.StateRunning
 }
 
 func (w *Writer) failedStepOf(sc *service.ScenarioState) *int {
-	if sc.FailedStep < 0 {
+	if sc.FailedStepIndex < 0 {
 		return nil
 	}
-	i := sc.FailedStep
+	i := sc.FailedStepIndex
 	return &i
 }
 
-// indexErrorOf is the first line of the failed step's error, else of the scenario's, cut on a
-// rune at maxIndexErrorBytes.
-func (w *Writer) indexErrorOf(sc *service.ScenarioState) string {
+// The first line of the failed step's error, else of the scenario's, cut on a rune.
+func (w *Writer) overviewErrorOf(sc *service.ScenarioState) string {
 	err := sc.Err
-	if sc.FailedStep >= 0 && sc.FailedStep < len(sc.Steps) && sc.Steps[sc.FailedStep].Err != nil {
-		err = sc.Steps[sc.FailedStep].Err
+	if sc.FailedStepIndex >= 0 && sc.FailedStepIndex < len(sc.Steps) && sc.Steps[sc.FailedStepIndex].Err != nil {
+		err = sc.Steps[sc.FailedStepIndex].Err
 	}
 	text, _, _ := strings.Cut(w.errorText(err), "\n")
-	if len(text) <= maxIndexErrorBytes {
+	if len(text) <= maxOverviewErrorBytes {
 		return text
 	}
-	cut := maxIndexErrorBytes
+	cut := maxOverviewErrorBytes
 	for cut > 0 && !utf8.RuneStart(text[cut]) {
 		cut--
 	}
@@ -274,7 +271,7 @@ func (w *Writer) errorText(err error) string {
 	return err.Error()
 }
 
-// reportTime is t in UTC to the millisecond, the zero time left zero.
+// Returns t in UTC to the millisecond, the zero time left zero.
 func (w *Writer) reportTime(t time.Time) time.Time {
 	if t.IsZero() {
 		return t
@@ -287,8 +284,6 @@ func (w *Writer) milliseconds(d time.Duration) *int64 {
 	return &ms
 }
 
-// bddOf is the scenario as written, each step that finished with its state and time, the error
-// under the step it failed at, and the outcome.
 func (w *Writer) bddOf(sc *service.ScenarioState) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n", sc.Pickle.Location())
@@ -329,7 +324,7 @@ func (w *Writer) bddOf(sc *service.ScenarioState) string {
 	return b.String()
 }
 
-// bddErrorIndent lines an error's later lines up under its first.
+// Lines an error's later lines up under its first.
 const bddErrorIndent = "           "
 
 func (w *Writer) writeBDDError(b *strings.Builder, err error) {
@@ -339,7 +334,6 @@ func (w *Writer) writeBDDError(b *strings.Builder, err error) {
 	_, _ = b.WriteString("    Error: " + strings.ReplaceAll(err.Error(), "\n", "\n"+bddErrorIndent) + "\n")
 }
 
-// writeBDDArgument writes step i's doc string or data table.
 func (w *Writer) writeBDDArgument(b *strings.Builder, sc *service.ScenarioState, i int) {
 	arg := sc.Pickle.Steps[i].Argument
 	switch {

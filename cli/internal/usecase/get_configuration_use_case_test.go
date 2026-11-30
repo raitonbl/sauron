@@ -12,16 +12,16 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
-func TestNewEntryDropsASensitiveValue(t *testing.T) {
+func TestNewSettingEntryDropsASensitiveValue(t *testing.T) {
 	tests := []struct {
 		name  string
-		entry Entry
+		entry SettingEntry
 		want  string
 	}{
-		{"sensitive", newEntry("token", "s3cr3t", true), `{"key":"token","sensitive":true}`},
-		{"plain", newEntry("registry", "https://registry.npmjs.org", false), `{"key":"registry","value":"https://registry.npmjs.org"}`},
-		{"false kept", newEntry("enabled", false, false), `{"key":"enabled","value":false}`},
-		{"literal with a sensitive value", Entry{Key: "token", Value: "s3cr3t", Sensitive: true}, `{"key":"token","sensitive":true}`},
+		{"sensitive", newSettingEntry("token", "s3cr3t", true), `{"key":"token","sensitive":true}`},
+		{"plain", newSettingEntry("registry", "https://registry.npmjs.org", false), `{"key":"registry","value":"https://registry.npmjs.org"}`},
+		{"false kept", newSettingEntry("enabled", false, false), `{"key":"enabled","value":false}`},
+		{"literal with a sensitive value", SettingEntry{Key: "token", Value: "s3cr3t", Sensitive: true}, `{"key":"token","sensitive":true}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -44,7 +44,7 @@ func TestGetConfigurationUseCase(t *testing.T) {
 			Repository: config.Repository{Kind: config.KindGitLab, URL: "https://gitlab.example/acme/app", Token: token},
 			Engines: map[string]config.Engine{
 				"gitlab-ci": {Ref: config.RefRepository, Token: engineToken},
-				"argo":      {Kind: config.KindArgoWorkflows, URL: "https://argo.example", Namespace: "ci", RefParameter: "ref"},
+				"argo":      {Kind: config.KindArgoWorkflows, URL: "https://argo.example", Namespace: "ci", GitRefParameter: "ref"},
 			},
 			EngineName: "gitlab-ci",
 			Execution: config.Execution{

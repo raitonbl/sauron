@@ -15,14 +15,12 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/web"
 )
 
-// catalogGraph is in every graph: the catalog, the plugins launched (with their settings checked unless pluginOpts
-// say otherwise), every use case and the encoder.
+// In every graph. Launches the plugins, checking their settings unless pluginOpts say otherwise.
 func catalogGraph(pluginOpts ...plugin.Option) fx.Option {
 	return fx.Options(integration.NewFxOption(), plugin.NewFxOption(pluginOpts...), usecase.NewFxOption())
 }
 
-// scenarioGraph runs scenarios: run's graph and each execution's, both executed with app.WithTracing. It configures
-// the plugins before any scenario. Its steps' process groups go in groups, the process's one value.
+// Shared by run and by each server execution; configures the plugins on start.
 func scenarioGraph(groups *process.Groups) fx.Option {
 	return fx.Options(
 		catalogGraph(plugin.WithConfigure()), fx.Supply(groups), discovery.NewFxOption(), runner.NewFxOption(),
@@ -33,7 +31,7 @@ func runGraph(groups *process.Groups) fx.Option {
 	return fx.Options(scenarioGraph(groups), scheduler.NewFxOption())
 }
 
-// validateGraph never configures the plugins: a required sensitive setting may be absent.
+// Never configures the plugins: a required sensitive setting may be absent.
 func validateGraph() fx.Option {
 	return fx.Options(catalogGraph(), discovery.NewFxOption())
 }
@@ -42,7 +40,6 @@ func vocabularyGraph() fx.Option {
 	return catalogGraph(plugin.WithoutSettings())
 }
 
-// serverGraph hands groups to the execution runner, which runs each execution's steps in it.
 func serverGraph(groups *process.Groups) fx.Option {
 	return fx.Options(
 		// The scheduler is built first so that its stop, which waits for the cancelled runs, comes last: the plugins
@@ -57,6 +54,6 @@ func serverGraph(groups *process.Groups) fx.Option {
 	)
 }
 
-func newWebMask(m *config.SecretMask) web.Mask {
+func newWebMask(m *config.SecretMask) web.MaskSecrets {
 	return m.Mask
 }

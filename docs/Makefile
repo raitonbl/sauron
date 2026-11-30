@@ -18,18 +18,19 @@ ENGINES      := ci argo
 require = @out="$$($(3) 2>&1)"; echo "$$out" | grep -Eq '(^|[^0-9.])$(subst .,\.,$(2))([^0-9.]|$$)' || \
 	{ echo "$(1) $(2) is required; found: $$(echo "$$out" | head -1)"; exit 1; }
 
-.PHONY: build serve check diagrams vocabulary
+.PHONY: build serve check diagrams vocabulary api
 
-# The Language reference loads the vocabulary documents, so every target that runs Zola regenerates them first.
-build: vocabulary
+# The Language reference loads the vocabulary documents and links the schemas, so every target that runs Zola
+# regenerates both first.
+build: vocabulary api
 	$(call require,zola,$(ZOLA_VERSION),$(ZOLA) --version)
 	$(ZOLA) build
 
-serve: vocabulary
+serve: vocabulary api
 	$(call require,zola,$(ZOLA_VERSION),$(ZOLA) --version)
 	$(ZOLA) serve --drafts
 
-check: vocabulary
+check: vocabulary api
 	$(call require,zola,$(ZOLA_VERSION),$(ZOLA) --version)
 	python3 -m unittest scripts/check_test.py
 	python3 scripts/check.py --complete
@@ -47,3 +48,9 @@ vocabulary:
 		echo "vocabulary $$repository-$$engine"; \
 		$(SAURON) export vocabulary --config vocabulary/$$repository.yaml --engine $$engine --format yaml data/vocabulary/$$repository-$$engine.yaml; \
 	done; done
+
+# The CLI's schemas under static/api/, generated (git-ignored) from ../cli/api/ as it is, so Zola serves each one at
+# its $id.
+api:
+	rm -rf static/api
+	cp -R ../cli/api static/api

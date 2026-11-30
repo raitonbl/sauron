@@ -13,8 +13,6 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// TestTimeoutDecorator checks what a decorator after timeoutDecorator sees in its After hook: whether the
-// scenario's own timeout ran out, and a ctx cut from the cancellation.
 func TestTimeoutDecorator(t *testing.T) {
 	const feature = "Feature: f\n  Scenario: s\n    Given waits\n"
 	tests := []struct {
@@ -57,13 +55,13 @@ func TestTimeoutDecorator(t *testing.T) {
 				// Arrange
 				in, err := newGodogSuiteInput(suiteOf(t, newFeature(t, "f.feature", feature)))
 				require.NoError(t, err)
-				initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+				initializer := func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 					sc.Step(`^waits$`, func() { time.Sleep(tt.wait) })
 				}
 				var timedOut []bool
 				var errs []error
-				recorder := scenarioDecoratorFunc(func(next scenarioHooks) scenarioHooks {
-					return func(s *scenarioHookState, dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
+				recorder := scenarioDecoratorFunc(func(next scenarioHookRegistrar) scenarioHookRegistrar {
+					return func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
 						next(s, dir, report, sc)
 						sc.After(func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
 							timedOut = append(timedOut, s.timedOut)

@@ -15,33 +15,32 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/web/rest"
 )
 
-func newToken() string {
+func newSessionToken() string {
 	return rand.Text()
 }
 
-// cookieName carries the port because browsers scope cookies by host alone: two servers on one
+// Carries the port because browsers scope cookies by host alone: two servers on one
 // machine would otherwise replace each other's session.
-func cookieName(port int) string {
+func sessionCookieName(port int) string {
 	return "sauron_session_" + strconv.Itoa(port)
 }
 
-// securityChain is rows 4-8 of the stack, in order. The Host check follows the headers so that a
-// refusal still carries them; crossOrigin precedes session so that another site learns nothing of the
-// session from a 401.
+// The Host check follows the headers so that a refusal still carries them; the cross-origin check precedes the session
+// so that another site learns nothing of the session from a 401.
 func securityChain(port int, token string) []gin.HandlerFunc {
 	p := strconv.Itoa(port)
 	return []gin.HandlerFunc{
-		secure.New(secureConfig(port)),
+		secure.New(securityHeaders()),
 		allowedHosts([]string{"127.0.0.1:" + p, "localhost:" + p}),
-		crossOrigin(http.NewCrossOriginProtection()),
-		sameOrigin([]string{"http://127.0.0.1:" + p, "http://localhost:" + p}),
-		session(cookieName(port), token),
-		mediaType(),
+		crossOriginProtection(http.NewCrossOriginProtection()),
+		allowedOrigins([]string{"http://127.0.0.1:" + p, "http://localhost:" + p}),
+		requireSession(sessionCookieName(port), token),
+		requireJSONMediaType(),
 	}
 }
 
-// secureConfig sets the headers alone: the library's Host list ignores case, so allowedHosts holds it.
-func secureConfig(_ int) secure.Config {
+// Sets the headers alone: the library's Host list ignores case, so allowedHosts holds it.
+func securityHeaders() secure.Config {
 	return secure.Config{
 		FrameDeny:             true,
 		ContentTypeNosniff:    true,
@@ -50,7 +49,7 @@ func secureConfig(_ int) secure.Config {
 	}
 }
 
-// allowedHosts refuses a rebinding DNS name; the match is exact, case and port included.
+// Refuses a rebinding DNS name; the match is exact, case and port included.
 func allowedHosts(hosts []string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !slices.Contains(hosts, c.Request.Host) {
@@ -61,7 +60,7 @@ func allowedHosts(hosts []string) gin.HandlerFunc {
 	}
 }
 
-func crossOrigin(p *http.CrossOriginProtection) gin.HandlerFunc {
+func crossOriginProtection(p *http.CrossOriginProtection) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if p.Check(c.Request) != nil {
 			fail(c, rest.ForbiddenOrigin())
@@ -71,8 +70,8 @@ func crossOrigin(p *http.CrossOriginProtection) gin.HandlerFunc {
 	}
 }
 
-// sameOrigin refuses another site's page on every method, reads and the event stream included.
-func sameOrigin(origins []string) gin.HandlerFunc {
+// Refuses another site's page on every method, reads and the event stream included.
+func allowedOrigins(origins []string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		origin, sent := c.Request.Header["Origin"]
 		if sent && (len(origin) != 1 || !slices.Contains(origins, origin[0])) {
@@ -83,11 +82,11 @@ func sameOrigin(origins []string) gin.HandlerFunc {
 	}
 }
 
-func session(name, token string) gin.HandlerFunc {
+func requireSession(name, token string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !strings.HasPrefix(c.Request.URL.Path, rest.BasePath+"/") {
 			if c.Request.Method == http.MethodGet && c.Request.URL.Query().Has("token") {
-				exchange(c, name, token)
+				exchangeTokenForCookie(c, name, token)
 				return
 			}
 			c.Next()
@@ -95,7 +94,7 @@ func session(name, token string) gin.HandlerFunc {
 		}
 		c.Writer.Header().Set("Cache-Control", "no-store")
 		ck, err := c.Request.Cookie(name)
-		if err != nil || !equal(ck.Value, token) {
+		if err != nil || !constantTimeEqual(ck.Value, token) {
 			fail(c, rest.Unauthenticated())
 			return
 		}
@@ -103,8 +102,8 @@ func session(name, token string) gin.HandlerFunc {
 	}
 }
 
-// mediaType makes a cross-site form or text/plain post, which needs no preflight, a refusal.
-func mediaType() gin.HandlerFunc {
+// Makes a cross-site form or text/plain post, which needs no preflight, a refusal.
+func requireJSONMediaType() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !strings.HasPrefix(c.Request.URL.Path, rest.BasePath+"/") {
 			c.Next()
@@ -125,11 +124,11 @@ func mediaType() gin.HandlerFunc {
 	}
 }
 
-// exchange swaps the printed URL's token for a cookie and redirects to the same page without it,
+// Swaps the printed URL's token for a cookie and redirects to the same page without it,
 // so the token leaves the address bar and history. It stays valid while the process lives.
-func exchange(c *gin.Context, name, token string) {
+func exchangeTokenForCookie(c *gin.Context, name, token string) {
 	q := c.Request.URL.Query()
-	if !equal(q.Get("token"), token) {
+	if !constantTimeEqual(q.Get("token"), token) {
 		fail(c, rest.Unauthenticated())
 		return
 	}
@@ -152,6 +151,6 @@ func checkMediaType(r *http.Request, allowed ...string) error {
 	return nil
 }
 
-func equal(a, b string) bool {
+func constantTimeEqual(a, b string) bool {
 	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }

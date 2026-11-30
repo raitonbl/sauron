@@ -8,16 +8,14 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// groupEventPublisher publishes a suite's GroupStartedEvent and GroupFinishedEvent, once each,
-// around everything else of the suite. Its methods run one after the other, on the suite
-// runner's goroutine or godog's main one: it has no lock.
+// Publishes each of the two events once, around everything else of the suite. It has no lock:
+// its methods run one after the other, on the suite runner's goroutine or godog's main one.
 type groupEventPublisher struct {
 	publish func(service.Event)
-	// group is "" for the ungrouped suite.
-	group string
-	// stepless finishes the suite's scenarios without steps, which godog never sees.
-	stepless func()
-	ran      struct{ started, stepless, finished bool }
+	group   string
+	// godog never sees the scenarios without steps.
+	finishSteplessScenarios func()
+	ran                     struct{ started, stepless, finished bool }
 }
 
 func (l *groupEventPublisher) register(sc *godog.TestSuiteContext) {
@@ -32,7 +30,7 @@ func (l *groupEventPublisher) started() {
 	}
 	if !l.ran.stepless {
 		l.ran.stepless = true
-		l.stepless()
+		l.finishSteplessScenarios()
 	}
 }
 
@@ -44,8 +42,7 @@ func (l *groupEventPublisher) finished() {
 	l.publish(service.GroupFinishedEvent{Group: l.group, At: time.Now()})
 }
 
-// complete runs what godog's suite hooks did not: godog calls neither when it cannot read
-// the suite, and it is not run at all for a suite without a scenario that has steps.
+// godog calls neither suite hook when it cannot read the suite, and is not run at all for a suite of stepless scenarios.
 func (l *groupEventPublisher) complete() {
 	l.started()
 	l.finished()

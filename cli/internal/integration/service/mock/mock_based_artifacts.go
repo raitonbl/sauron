@@ -22,15 +22,15 @@ func (m *MockBasedArtifacts) WorkflowArtifactIsDownloadedAgain(ctx context.Conte
 	return nextContext(args, ctx), args.Error(1)
 }
 
-func (m *MockBasedArtifacts) WorkflowArtifactShouldContain(ctx context.Context, name string, entries []service.Entry) error {
+func (m *MockBasedArtifacts) WorkflowArtifactShouldContain(ctx context.Context, name string, entries []service.EntryRow) error {
 	return m.Called(ctx, name, entries).Error(0)
 }
 
-func (m *MockBasedArtifacts) WorkflowArtifactShouldContainExactly(ctx context.Context, name string, entries []service.Entry) error {
+func (m *MockBasedArtifacts) WorkflowArtifactShouldContainExactly(ctx context.Context, name string, entries []service.EntryRow) error {
 	return m.Called(ctx, name, entries).Error(0)
 }
 
-func (m *MockBasedArtifacts) WorkflowArtifactShouldNotContain(ctx context.Context, name string, entries []service.Entry) error {
+func (m *MockBasedArtifacts) WorkflowArtifactShouldNotContain(ctx context.Context, name string, entries []service.EntryRow) error {
 	return m.Called(ctx, name, entries).Error(0)
 }
 
@@ -62,27 +62,27 @@ func (m *MockBasedArtifacts) JobArtifactsAreDownloadedAgain(ctx context.Context,
 	return nextContext(args, ctx), args.Error(1)
 }
 
-func (m *MockBasedArtifacts) JobArtifactShouldContain(ctx context.Context, job, path string, entries []service.Entry) error {
+func (m *MockBasedArtifacts) JobArtifactShouldContain(ctx context.Context, job, path string, entries []service.EntryRow) error {
 	return m.Called(ctx, job, path, entries).Error(0)
 }
 
-func (m *MockBasedArtifacts) JobArtifactShouldContainExactly(ctx context.Context, job, path string, entries []service.Entry) error {
+func (m *MockBasedArtifacts) JobArtifactShouldContainExactly(ctx context.Context, job, path string, entries []service.EntryRow) error {
 	return m.Called(ctx, job, path, entries).Error(0)
 }
 
-func (m *MockBasedArtifacts) JobArtifactShouldNotContain(ctx context.Context, job, path string, entries []service.Entry) error {
+func (m *MockBasedArtifacts) JobArtifactShouldNotContain(ctx context.Context, job, path string, entries []service.EntryRow) error {
 	return m.Called(ctx, job, path, entries).Error(0)
 }
 
-func (m *MockBasedArtifacts) JobArtifactsShouldContain(ctx context.Context, job string, entries []service.Entry) error {
+func (m *MockBasedArtifacts) JobArtifactsShouldContain(ctx context.Context, job string, entries []service.EntryRow) error {
 	return m.Called(ctx, job, entries).Error(0)
 }
 
-func (m *MockBasedArtifacts) JobArtifactsShouldContainExactly(ctx context.Context, job string, entries []service.Entry) error {
+func (m *MockBasedArtifacts) JobArtifactsShouldContainExactly(ctx context.Context, job string, entries []service.EntryRow) error {
 	return m.Called(ctx, job, entries).Error(0)
 }
 
-func (m *MockBasedArtifacts) JobArtifactsShouldNotContain(ctx context.Context, job string, entries []service.Entry) error {
+func (m *MockBasedArtifacts) JobArtifactsShouldNotContain(ctx context.Context, job string, entries []service.EntryRow) error {
 	return m.Called(ctx, job, entries).Error(0)
 }
 

@@ -20,26 +20,28 @@ docs/
 ├── diagrams/             model.puml, style.puml and one <view>.puml per diagram
 ├── adr/                  unpublished engineering records, indexed by the root DECISIONS.md; Zola never reads them
 ├── static/diagrams/      the rendered SVGs, committed
+├── static/api/           the CLI's JSON Schemas, copied from cli/api/ so each is served at its $id, generated (see Commands)
 ├── vocabulary/           gitlab.yaml, github.yaml: credential-free configurations for `sauron export vocabulary`
 ├── data/vocabulary/      the four vocabulary documents the Language reference is built from, generated (see Vocabulary)
 └── scripts/              check.py (the checker) and check_test.py
 ```
 
-Generated and git-ignored: `public/` (the built site), `data/vocabulary/` (the vocabulary documents) and `scripts/__pycache__/` (the bytecode Python writes for the checker's tests).
+Generated and git-ignored: `public/` (the built site), `data/vocabulary/` (the vocabulary documents), `static/api/` (the CLI's schemas) and `scripts/__pycache__/` (the bytecode Python writes for the checker's tests).
 
 ## Commands
 
 Run them from the repo root (see the root README's [Commands](../README.md#commands)).
 
 ```sh
-make docs/build        # the vocabulary documents, then the site into docs/public/, drafts left out
-make docs/serve        # the vocabulary documents, then the site on a local server with the drafts, rebuilt on each change
-make docs/check        # the vocabulary documents, then check_test.py, check.py --complete and zola check
+make docs/build        # the vocabulary documents and the schemas, then the site into docs/public/, drafts left out
+make docs/serve        # the vocabulary documents and the schemas, then the site on a local server with the drafts, rebuilt on each change
+make docs/check        # the vocabulary documents and the schemas, then check_test.py, check.py --complete and zola check
 make docs/diagrams     # every view in diagrams/ to static/diagrams/<view>.svg (needs Docker)
 make docs/vocabulary   # builds the CLI with `make cli/compile` (no web app), then the four vocabulary documents
+make docs/api          # clears static/api/, then copies cli/api/ into it as it is
 ```
 
-`build`, `serve` and `check` run `vocabulary` first, because the Language reference loads the vocabulary documents and Zola fails without them; so the three need Go as well, to build the CLI. They refuse any Zola but the pinned one. `ZOLA` names the binary when the pinned one is not `zola` on the `PATH`: `make docs/build ZOLA=/path/to/zola-0.23.6`.
+`build`, `serve` and `check` run `vocabulary` first, because the Language reference loads the vocabulary documents and Zola fails without them; so the three need Go as well, to build the CLI. They run `api` too: Zola copies `static/` to the site's root, so each schema under `cli/api/` is served at its `$id`, and the Language reference links it. They refuse any Zola but the pinned one. `ZOLA` names the binary when the pinned one is not `zola` on the `PATH`: `make docs/build ZOLA=/path/to/zola-0.23.6`.
 
 `python3 docs/scripts/check.py` runs rules R1 to R18 and takes `--only R5,R6` (those rules only), `--list-ids` (every defined ID, one per line: records, criteria, features and elements) and `--complete` (adds R4: every functional requirement is linked from a feature, every non-functional requirement from a feature, control or ADR). `make docs/check` passes `--complete`, so a requirement nothing delivers fails it. R4 runs only with `--complete`, so its rules are named as `--complete --only R4,R7`. R18 reads files outside `content/`: every link to `base_url` in the READMEs, the CONSTITUTION files, `AGENTS.md`, `ARCHITECTURE.md` and `DECISIONS.md` (this file and `docs/CONSTITUTION.md` included) must name a page or a section of `content/`, and its fragment an explicit heading id, a record or criterion anchor or an element ID of that page. The checker's tests run alone from `docs/`: `python3 -m unittest scripts/check_test.py`.
 

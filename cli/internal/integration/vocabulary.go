@@ -19,23 +19,20 @@ const (
 	keywordThen  keyword = "Then"
 )
 
-// Only Sauron binds sentences; the providers implement the methods of
-// integration/service and never see the vocabulary.
 type sentence struct {
 	text        string
 	keyword     keyword
 	description string
-	// example is written as in a scenario without its keyword; a block follows on the
-	// next lines, indented by two spaces.
-	example           string
-	table             []step.Column
-	gitOnly           bool
-	mergeRequestStart bool
-	// bind is a closure when the sentence only maps its arguments to the method's.
-	bind func(Scope) runtime.Invoker
+	// Written as in a scenario without its keyword; a block follows on the next lines, indented by
+	// two spaces.
+	example                  string
+	table                    []step.Column
+	needsGitEngine           bool
+	needsMergeRequestStarter bool
+	bind                     func(ScenarioScope) runtime.Invoker
 }
 
-var core = []sentence{
+var coreSentences = []sentence{
 	sentenceProject,
 	sentenceMergeRequestIsOpen,
 	sentenceBranch,
@@ -153,10 +150,10 @@ var core = []sentence{
 
 type coreSource struct{}
 
-func (cs coreSource) Definitions(_ context.Context, types runtime.Types) ([]Definition, error) {
+func (cs coreSource) Definitions(_ context.Context, types runtime.ParameterTypes) ([]SentenceDefinition, error) {
 	columns := cs.columnTypes()
-	out := make([]Definition, 0, len(core))
-	for _, s := range core {
+	out := make([]SentenceDefinition, 0, len(coreSentences))
+	for _, s := range coreSentences {
 		e, err := expression.Parse(s.text)
 		if err != nil {
 			return nil, fmt.Errorf("integration: %w", err)
@@ -165,10 +162,10 @@ func (cs coreSource) Definitions(_ context.Context, types runtime.Types) ([]Defi
 		if err != nil {
 			return nil, fmt.Errorf("integration: %w", err)
 		}
-		def := Definition{
+		def := SentenceDefinition{
 			Keyword: string(s.keyword), Text: s.text, Description: s.description, Example: s.example,
-			Source: sourceCore, Declaration: d, Bind: s.bind,
-			gitOnly: s.gitOnly, mergeRequestStart: s.mergeRequestStart,
+			Source: coreSourceName, Declaration: d, Bind: s.bind,
+			needsGitEngine: s.needsGitEngine, needsMergeRequestStarter: s.needsMergeRequestStarter,
 		}
 		for _, c := range s.table {
 			t, ok := columns[c.Name]
@@ -186,42 +183,37 @@ func (coreSource) columnTypes() map[string]string {
 	return map[string]string{"start": "enum:" + strings.Join(enumOf(service.StartModes), ","), "status": "status", "entry": "glob", "size": "size"}
 }
 
-// A table that is not valid fails the step before the method runs. A {status} needs no
-// decoder: service.Status unmarshals from text.
-func decoders() []runtime.Option {
+// A {status} needs no decoder: service.Status unmarshals from text.
+func tableDecoders() []runtime.Option {
 	return []runtime.Option{
 		runtime.WithDecoder(service.ReadVariables),
 		runtime.WithDecoder(service.ReadArtifacts),
 		runtime.WithDecoder(service.ReadJobRows),
-		runtime.WithDecoder(service.ReadEntries),
+		runtime.WithDecoder(service.ReadEntryRows),
 		runtime.WithDecoder(service.ReadHeaders),
 		runtime.WithDecoder(service.ReadLabels),
 	}
 }
 
-// gitEngine is s's engine as a GitEngine; Catalog.Bind binds a Git-only sentence only
-// to an engine that is one.
-func gitEngine(s Scope) service.GitEngine {
+// Nil on an engine that is none: SentenceCatalog.Bind binds a Git-only sentence only to one that is.
+func gitEngine(s ScenarioScope) service.GitEngine {
 	g, _ := s.Driver.(service.GitEngine)
 	return g
 }
 
-// Nil on an engine that is none: Catalog.Bind binds the start on a merge request only
-// to an engine that is one.
-func mergeRequestStarter(s Scope) service.MergeRequestStarter {
+// Nil on an engine that is none, as gitEngine.
+func mergeRequestStarter(s ScenarioScope) service.MergeRequestStarter {
 	m, _ := s.Driver.(service.MergeRequestStarter)
 	return m
 }
 
-// versionIsStaged binds a staging sentence that names no path: the root manifest.
-func versionIsStaged(r service.Repository, eco service.Ecosystem) func(context.Context, string) (context.Context, error) {
+func rootVersionIsStaged(r service.Repository, eco service.ManifestEcosystem) func(context.Context, string) (context.Context, error) {
 	return func(ctx context.Context, version string) (context.Context, error) {
 		return r.VersionIsStaged(ctx, eco, "", version)
 	}
 }
 
-// versionInIsStaged binds a staging sentence that names the manifest's path.
-func versionInIsStaged(r service.Repository, eco service.Ecosystem) func(context.Context, string, string) (context.Context, error) {
+func versionAtPathIsStaged(r service.Repository, eco service.ManifestEcosystem) func(context.Context, string, string) (context.Context, error) {
 	return func(ctx context.Context, path, version string) (context.Context, error) {
 		return r.VersionIsStaged(ctx, eco, path, version)
 	}
@@ -235,21 +227,21 @@ func enumOf[T ~string](values []T) []string {
 	return out
 }
 
-func omit0[T any](action func(context.Context, T) (context.Context, error)) func(context.Context) (context.Context, error) {
+func withoutTrailingArg[T any](action func(context.Context, T) (context.Context, error)) func(context.Context) (context.Context, error) {
 	return func(ctx context.Context) (context.Context, error) {
 		var zero T
 		return action(ctx, zero)
 	}
 }
 
-func omit1[A, T any](action func(context.Context, A, T) (context.Context, error)) func(context.Context, A) (context.Context, error) {
+func withoutTrailingArgAfter1[A, T any](action func(context.Context, A, T) (context.Context, error)) func(context.Context, A) (context.Context, error) {
 	return func(ctx context.Context, a A) (context.Context, error) {
 		var zero T
 		return action(ctx, a, zero)
 	}
 }
 
-func omit2[A, B, T any](action func(context.Context, A, B, T) (context.Context, error)) func(context.Context, A, B) (context.Context, error) {
+func withoutTrailingArgAfter2[A, B, T any](action func(context.Context, A, B, T) (context.Context, error)) func(context.Context, A, B) (context.Context, error) {
 	return func(ctx context.Context, a A, b B) (context.Context, error) {
 		var zero T
 		return action(ctx, a, b, zero)

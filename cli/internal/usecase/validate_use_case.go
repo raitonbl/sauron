@@ -52,17 +52,16 @@ type ValidateProblem struct {
 type validateUseCase struct {
 	parser    service.FeatureParser
 	discovery service.DiscoveryService
-	catalog   integration.Catalog
+	catalog   integration.SentenceCatalog
 	mask      *config.SecretMask
 }
 
-func newValidateUseCase(parser service.FeatureParser, discovery service.DiscoveryService, catalog integration.Catalog, mask *config.SecretMask) UseCase[ValidateRequest, *ValidateResult] {
+func newValidateUseCase(parser service.FeatureParser, discovery service.DiscoveryService, catalog integration.SentenceCatalog, mask *config.SecretMask) UseCase[ValidateRequest, *ValidateResult] {
 	return &validateUseCase{parser: parser, discovery: discovery, catalog: catalog, mask: mask}
 }
 
-// Execute fails only when the path cannot be resolved, with a PATH_NOT_FOUND Error; an invalid feature file is
-// reported in the ValidateResult. The error's message and each file's path and reasons are masked, since
-// they are printed or sent in a response.
+// Fails only when the path cannot be resolved (PATH_NOT_FOUND); an invalid feature file is reported in the result.
+// The error's message and each file's path and reasons are masked: they are printed or sent in a response.
 func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*ValidateResult, error) {
 	sources, err := u.discovery.Discover(ctx, req.Path)
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -79,10 +78,10 @@ func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*Va
 		feature, err := u.parser.Parse(ctx, src)
 		problems := append(u.parseProblems(err), u.stepProblems(feature)...)
 		f := ValidateFeature{
-			Path:              u.mask.Mask(src.RelativePath()),
+			Path:              u.mask.Mask(src.DisplayPath()),
 			Name:              feature.Name,
 			NumberOfScenarios: len(feature.Pickles),
-			Problem:           u.distinct(problems),
+			Problem:           u.reportableProblems(problems),
 		}
 		if len(f.Problem) > 0 {
 			result.State = validationInvalid
@@ -92,7 +91,6 @@ func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*Va
 	return result, nil
 }
 
-// parseProblems is one problem per error the parser joined.
 func (u *validateUseCase) parseProblems(err error) []ValidateProblem {
 	if err == nil {
 		return nil
@@ -104,7 +102,7 @@ func (u *validateUseCase) parseProblems(err error) []ValidateProblem {
 	problems := make([]ValidateProblem, 0, len(errs))
 	for _, e := range errs {
 		p := ValidateProblem{Type: problemSyntax, Reason: e.Error()}
-		if errors.Is(e, service.ErrGroup) {
+		if errors.Is(e, service.ErrGroupTag) {
 			p.Type = problemGroup
 		}
 		if le, ok := errors.AsType[*service.LineError](e); ok {
@@ -136,8 +134,8 @@ func (u *validateUseCase) stepProblems(feature service.FeatureFile) []ValidatePr
 	return problems
 }
 
-// distinct masks the reasons, reports an outline's rows once and sorts by line, then type.
-func (u *validateUseCase) distinct(problems []ValidateProblem) []ValidateProblem {
+// Reasons are masked, an outline's rows are reported once, and the order is line, then type.
+func (u *validateUseCase) reportableProblems(problems []ValidateProblem) []ValidateProblem {
 	var out []ValidateProblem
 	for _, p := range problems {
 		p.Reason = u.mask.Mask(p.Reason)

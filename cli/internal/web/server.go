@@ -17,24 +17,22 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/web/rest"
 )
 
-// shutdownGrace bounds the wait for open requests on
-// stop: Shutdown counts a connection with no request yet (a browser's preconnect) as idle only after
-// 5 s, so the rest is closed when the grace runs out.
+// shutdownGrace bounds stop's wait for open requests: Shutdown counts a connection with no request yet (a browser's
+// preconnect) as idle only after 5 s, so what is left is closed when the grace runs out.
 const (
 	readHeaderTimeout = 5 * time.Second
 	shutdownGrace     = time.Second
 )
 
-// Mask hides the configuration's sensitive values in a text sent to the client or the log.
-type Mask func(string) string
+type MaskSecrets func(string) string
 
 type Server struct {
-	api    *rest.API
-	mask   Mask
-	log    *zap.Logger
-	srv    *http.Server
-	cancel context.CancelFunc
-	url    string
+	api            *rest.API
+	mask           MaskSecrets
+	log            *zap.Logger
+	srv            *http.Server
+	cancelRequests context.CancelFunc
+	url            string
 }
 
 func (s *Server) URL() string {
@@ -43,7 +41,7 @@ func (s *Server) URL() string {
 
 type serverParams struct {
 	fx.In
-	Mask Mask
+	Mask MaskSecrets
 	Log  *zap.Logger
 	API  *rest.API
 }
@@ -52,9 +50,9 @@ func newServer(in serverParams) *Server {
 	return &Server{api: in.API, mask: in.Mask, log: in.Log}
 }
 
-// newEngine turns gin's redirects and 405 off, so that every unknown /api/ path reaches the API's NoRoute
+// Turns gin's redirects and 405 off, so that every unknown /api/ path reaches the API's NoRoute
 // as a JSON 404 instead of the web app's page. With no trusted proxy, forwarding headers are ignored.
-func newEngine(port int, token string, api *rest.API, mask Mask, log *zap.Logger, page gin.HandlerFunc) (*gin.Engine, error) {
+func newRouter(port int, token string, api *rest.API, mask MaskSecrets, log *zap.Logger, page gin.HandlerFunc) (*gin.Engine, error) {
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
 	engine.RedirectTrailingSlash = false
@@ -63,14 +61,14 @@ func newEngine(port int, token string, api *rest.API, mask Mask, log *zap.Logger
 	if err := engine.SetTrustedProxies(nil); err != nil {
 		return nil, fmt.Errorf("trusted proxies: %w", err)
 	}
-	engine.Use(requestLog(log), rest.Errors(mask), recoverer(log, mask))
+	engine.Use(requestLog(log), rest.WriteErrors(mask), recoverer(log, mask))
 	engine.Use(securityChain(port, token)...)
 	api.Bind(engine.Group(rest.BasePath))
 	engine.NoRoute(api.NoRoute(), page)
 	return engine, nil
 }
 
-// start listens on loopback only. Its requests derive from a context stop cancels, so that an open
+// Listens on loopback only. Its requests derive from a context stop cancels, so that an open
 // event stream ends and does not hold Shutdown; fx's start context expires, hence WithoutCancel.
 func (s *Server) start(ctx context.Context) error {
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
@@ -78,13 +76,13 @@ func (s *Server) start(ctx context.Context) error {
 		return fmt.Errorf("listen on loopback: %w", err)
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
-	token := newToken()
-	engine, err := newEngine(port, token, s.api, s.mask, s.log, app.Handler())
+	token := newSessionToken()
+	engine, err := newRouter(port, token, s.api, s.mask, s.log, app.Handler())
 	if err != nil {
 		return errors.Join(err, ln.Close())
 	}
 	base, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	s.cancel = cancel
+	s.cancelRequests = cancel
 	s.srv = &http.Server{
 		Handler:           engine,
 		ReadHeaderTimeout: readHeaderTimeout,
@@ -105,7 +103,7 @@ func (s *Server) stop(ctx context.Context) error {
 	if s.srv == nil {
 		return nil
 	}
-	s.cancel()
+	s.cancelRequests()
 	ctx, cancel := context.WithTimeout(ctx, shutdownGrace)
 	defer cancel()
 	err := s.srv.Shutdown(ctx)

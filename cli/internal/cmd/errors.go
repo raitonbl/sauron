@@ -2,12 +2,18 @@ package cmd
 
 import "errors"
 
-// ranError marks an error a command returned once its application ran; its text is the error's.
-type ranError struct{ error }
+type failureError struct{ error }
 
-func (e ranError) Unwrap() error { return e.error }
+func (e failureError) Unwrap() error { return e.error }
 
-// IsUsage reports whether err came before any application ran: the command line or the configuration refused it.
+// Every error asFailure did not mark is a usage error: the command line or the configuration refused it.
 func IsUsage(err error) bool {
-	return !errors.As(err, new(ranError))
+	return !errors.As(err, new(failureError))
+}
+
+func asFailure(err error) error {
+	if err == nil {
+		return nil
+	}
+	return failureError{err}
 }

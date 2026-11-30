@@ -10,8 +10,7 @@ import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 )
 
-// expectManualJobs makes the GraphQL manual jobs query of pipeline #12 answer body,
-// decoded as GitLab's JSON would be.
+// Answers the manual-jobs query of pipeline #12 with body, decoded as GitLab's JSON would be.
 func expectManualJobs(tc *mockedGitLab, body string, err error) {
 	want := gl.GraphQLQuery{
 		Query:     manualJobsQuery,

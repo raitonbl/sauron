@@ -20,8 +20,8 @@ func TestDeleteExecutionUseCase(t *testing.T) {
 		wantReason string
 	}{
 		{name: "deleted", want: &DeleteExecutionResult{}},
-		{name: "unknown", removeErr: service.ErrNotFound, wantKind: ErrorKindNotFound, wantCode: CodeNotFound, wantReason: "no such execution"},
-		{name: "not finished", removeErr: service.ErrNotFinished, wantKind: ErrorKindConflict, wantCode: CodeNotFinished, wantReason: "the execution has not finished"},
+		{name: "unknown", removeErr: service.ErrExecutionNotFound, wantKind: ErrorKindNotFound, wantCode: CodeNotFound, wantReason: "no such execution"},
+		{name: "not finished", removeErr: service.ErrExecutionNotFinished, wantKind: ErrorKindConflict, wantCode: CodeNotFinished, wantReason: "the execution has not finished"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

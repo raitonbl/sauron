@@ -17,55 +17,48 @@ import (
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
-// run is one Run of the service, never reused: it owns the run's folder, slots and
-// publish, and the report.
+// One Run of the service, never reused.
 type run struct {
-	id   string
-	name string
-	// path is the plan's path, absolute.
-	path      string
-	suitePlan suitePlan
-	// features and planned are every feature and scenario of the plan, in the order written.
-	features []service.Feature
-	planned  []service.Scenario
-	runner   suiteRunner
-	// slots is the run's subpool of the scenarios pool: a scenario runs only while it holds one of its
-	// workers. It is not stopped, since pond stops a pool on a goroutine of its process-wide
-	// pool; close ends its context instead, which drops it from the scenarios pool context's children.
-	// Every slot is back by then, and an abandoned queued task returns as soon as a worker
-	// reaches it.
+	id          string
+	name        string
+	path        string
+	suitePlan   suitePlan
+	features    []service.Feature
+	scenarios   []service.Scenario
+	suiteRunner suiteRunner
+	// The run's subpool of the scenarios pool: a scenario runs only while it holds one of its workers. It is never
+	// stopped, since pond stops a pool on a goroutine of its process-wide pool: close ends its context instead,
+	// which drops it from the scenarios pool's children. Every slot is back by then.
 	slots     pond.Pool
 	suitePool pond.Pool
 	stopSlots context.CancelFunc
-	// dir holds a folder per feature file of each suite, which holds a folder per
-	// scenario: the files the scenarios share with their plugins.
-	dir string
-	// bus is the plan's: the run closes it once it has published its end.
-	bus *event.Bus[service.Event]
-	// publish masks an event's error, then publishes it on bus.
+	// A folder per feature file of each suite, holding a folder per scenario: the files scenarios share with their plugins.
+	workDir string
+	// The plan's: the run closes it once it has published its end.
+	bus              *event.Bus[service.Event]
 	publish          func(service.Event)
 	featurePublisher *featureEventPublisher
-	// timeout bounds each scenario; zero means no deadline.
-	timeout time.Duration
-	// report is nil when the plan asks for none.
-	report *report.Writer
-	// files is nil when the plan asks for no report.
-	files        *telemetryFiles
-	runPublisher *runEventPublisher
-	admission    *runAdmission
+	// Zero means no deadline.
+	scenarioTimeout time.Duration
+	// Nil when the plan asks for none.
+	reportWriter *report.Writer
+	// Nil when the plan asks for no report.
+	telemetryFiles *telemetryFiles
+	runPublisher   *runEventPublisher
+	admission      *runAdmission
 }
 
-func newRun(suites suitePlan, plan service.RunPlan, plugins []service.Plugin, runner suiteRunner, build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, traceFiles traceFileRouter, scenarios, suitePool pond.Pool, submit func(task func()) error) (*run, error) {
+func newRun(suites suitePlan, plan service.RunPlan, plugins []service.Plugin, runner suiteRunner, build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, traceFiles traceFileRouter, scenarioPondPool, suitePool pond.Pool, submitToAppPondPool func(task func()) error) (*run, error) {
 	// A subpool of 0 would be the scenarios pool's whole size, and one above it panics: it was
 	// sized when the process started, and GOMAXPROCS may have grown since.
 	size := max(cfg.Concurrency, 1)
-	if size > scenarios.MaxConcurrency() {
-		return nil, fmt.Errorf("%w: concurrency %d: at most %d", config.ErrInvalid, size, scenarios.MaxConcurrency())
+	if size > scenarioPondPool.MaxConcurrency() {
+		return nil, fmt.Errorf("%w: concurrency %d: at most %d", config.ErrInvalid, size, scenarioPondPool.MaxConcurrency())
 	}
-	features, planned := plannedOf(suites.Features)
+	features, planned := featuresAndScenariosOf(suites.Features)
 	path, err := filepath.Abs(plan.Path)
 	if err != nil {
-		return nil, fmt.Errorf("execution: plan path: %w", err)
+		return nil, fmt.Errorf("runner: plan path: %w", err)
 	}
 	id := plan.ID
 	var (
@@ -81,59 +74,58 @@ func newRun(suites suitePlan, plan service.RunPlan, plugins []service.Plugin, ru
 	}
 	dir, err := os.MkdirTemp("", "sauron-*")
 	if err != nil {
-		return nil, fmt.Errorf("execution: run dir: %w", err)
+		return nil, fmt.Errorf("runner: run dir: %w", err)
 	}
-	slotsCtx, stopSlots := context.WithCancel(scenarios.Context())
+	slotsCtx, stopSlots := context.WithCancel(scenarioPondPool.Context())
 	// Nothing above may attach a subscriber: a run refused there leaves the bus as it found it.
 	bus := plan.Events
 	if writer != nil {
-		_, err = bus.Attach(submit, writer.Consume)
+		_, err = bus.Attach(submitToAppPondPool, writer.Consume)
 	}
 	if err != nil {
 		stopSlots()
-		err = fmt.Errorf("execution: subscribe: %w", err)
+		err = fmt.Errorf("runner: subscribe: %w", err)
 		if rmErr := os.RemoveAll(dir); rmErr != nil {
-			err = errors.Join(err, fmt.Errorf("execution: remove run dir: %w", rmErr))
+			err = errors.Join(err, fmt.Errorf("runner: remove run dir: %w", rmErr))
 		}
 		return nil, err
 	}
 	publish := newMaskedPublish(mask, bus)
 	return &run{
-		id:           id,
-		name:         plan.Name,
-		path:         path,
-		suitePlan:    suites,
-		features:     features,
-		planned:      planned,
-		runner:       runner,
-		slots:        scenarios.NewSubpool(size, pond.WithContext(slotsCtx)),
-		suitePool:    suitePool,
-		stopSlots:    stopSlots,
-		dir:          dir,
-		bus:          bus,
-		publish:      publish,
-		timeout:      cfg.Execution.ScenarioTimeout,
-		report:       writer,
-		files:        files,
-		runPublisher: &runEventPublisher{publish: publish, files: files},
-		admission:    &runAdmission{submit: submit, publish: publish, drain: plan.Drain},
+		id:              id,
+		name:            plan.Name,
+		path:            path,
+		suitePlan:       suites,
+		features:        features,
+		scenarios:       planned,
+		suiteRunner:     runner,
+		slots:           scenarioPondPool.NewSubpool(size, pond.WithContext(slotsCtx)),
+		suitePool:       suitePool,
+		stopSlots:       stopSlots,
+		workDir:         dir,
+		bus:             bus,
+		publish:         publish,
+		scenarioTimeout: cfg.Execution.ScenarioTimeout,
+		reportWriter:    writer,
+		telemetryFiles:  files,
+		runPublisher:    &runEventPublisher{publish: publish, files: files},
+		admission:       &runAdmission{submitToAppPondPool: submitToAppPondPool, publish: publish, drain: plan.Drain},
 
 		featurePublisher: newFeatureEventPublisher(publish, planned),
 	}, nil
 }
 
-// start publishes the run's start and end, around its suites, then closes the bus and waits
-// for its subscribers: every one has read the run, and the report is whole, once it returns.
-func (r *run) start(ctx context.Context) error {
+// Returns once the bus is closed and every subscriber has read the run: the report is whole by then.
+func (r *run) execute(ctx context.Context) error {
 	r.runPublisher.started(service.RunStartedEvent{
-		RunID: r.id, Name: r.name, Path: r.path, At: time.Now(), Features: r.features, Scenarios: r.planned,
+		RunID: r.id, Name: r.name, Path: r.path, At: time.Now(), Features: r.features, Scenarios: r.scenarios,
 	})
-	admission, stopAdmitting, err := r.admission.admit(ctx)
+	admission, err := r.admission.admit(ctx)
 	if err != nil {
-		err = fmt.Errorf("execution: admission: %w", err)
+		err = fmt.Errorf("runner: admission: %w", err)
 	} else {
 		err = r.runSuites(ctx, admission)
-		stopAdmitting()
+		r.admission.stopAdmitting()
 	}
 	r.runPublisher.finished(err)
 	r.bus.Close()
@@ -141,13 +133,12 @@ func (r *run) start(ctx context.Context) error {
 	return err
 }
 
-// suites builds the run's suites: the groups by name, at 1 each, then the ungrouped suite at the
-// run's concurrency, all drawing their scenarios' slots from the run's subpool.
+// The groups by name, at concurrency 1 each, then the ungrouped suite at the run's.
 func (r *run) suites(admission context.Context) []suite {
 	build := func(spec suiteSpec, concurrency int) suite {
 		return suite{
-			Group: spec.Group, Features: spec.Features, Tags: spec.Tags, Concurrency: concurrency, Slots: r.slots,
-			Admission: admission, Root: r.dir, Publish: r.publish, FeaturePublisher: r.featurePublisher, TelemetryFiles: r.files, Timeout: r.timeout,
+			Group: spec.Group, Features: spec.Features, TagFilter: spec.TagFilter, Concurrency: concurrency, Slots: r.slots,
+			Admission: admission, RunWorkDir: r.workDir, Publish: r.publish, FeaturePublisher: r.featurePublisher, TelemetryFiles: r.telemetryFiles, Timeout: r.scenarioTimeout,
 		}
 	}
 	suites := make([]suite, 0, len(r.suitePlan.Groups)+1)
@@ -160,15 +151,14 @@ func (r *run) suites(admission context.Context) []suite {
 	return suites
 }
 
-// runSuites starts every suite at once, each a task of the unbounded suites pool, since a suite
-// keeps its task for as long as its scenarios run. Each suite is a task of its own, not of
-// a pond group, which would start no task once one failed. A suite's panic is its task's
-// error, since the pool recovers none.
+// Every suite starts at once, each a task of the unbounded suites pool: a suite keeps its task while its scenarios run.
+// Not a pond group, which starts no task once one failed. A suite's panic is its task's error: the pool recovers none.
+// A suite's error already starts with "runner: ", so it is returned as it is.
 func (r *run) runSuites(ctx, admission context.Context) error {
 	suites := r.suites(admission)
 	tasks := make([]pond.Task, 0, len(suites))
 	for _, s := range suites {
-		tasks = append(tasks, r.suitePool.SubmitErr(recovered(func() error { return r.runner.Run(ctx, s) })))
+		tasks = append(tasks, r.suitePool.SubmitErr(panicAsError(func() error { return r.suiteRunner.Run(ctx, s) })))
 	}
 	var first error
 	for _, task := range tasks {
@@ -176,32 +166,26 @@ func (r *run) runSuites(ctx, admission context.Context) error {
 			first = err
 		}
 	}
-	if first != nil {
-		return fmt.Errorf("execution: %w", first)
-	}
-	return nil
+	return first
 }
 
-// close ends the slots' context, gives the report's first error, then the telemetry files',
-// and removes the run's folder.
+// Ends the slots' context and removes the run's folder; returns the report's first error, then the telemetry files'.
 func (r *run) close() error {
 	r.stopSlots()
 	var errs []error
-	if r.report != nil {
-		errs = append(errs, r.report.Err())
+	if r.reportWriter != nil {
+		errs = append(errs, r.reportWriter.Err())
 	}
-	if r.files != nil {
-		errs = append(errs, r.files.err())
+	if r.telemetryFiles != nil {
+		errs = append(errs, r.telemetryFiles.err())
 	}
-	if err := os.RemoveAll(r.dir); err != nil {
-		errs = append(errs, fmt.Errorf("execution: remove run dir: %w", err))
+	if err := os.RemoveAll(r.workDir); err != nil {
+		errs = append(errs, fmt.Errorf("runner: remove run dir: %w", err))
 	}
 	return errors.Join(errs...)
 }
 
-// plannedOf is every feature of features and their scenarios, by feature file, in the order
-// written.
-func plannedOf(features []service.FeatureFile) ([]service.Feature, []service.Scenario) {
+func featuresAndScenariosOf(features []service.FeatureFile) ([]service.Feature, []service.Scenario) {
 	plannedFeatures := make([]service.Feature, 0, len(features))
 	var planned []service.Scenario
 	for _, f := range features {
@@ -214,27 +198,27 @@ func plannedOf(features []service.FeatureFile) ([]service.Feature, []service.Sce
 				lines = append(lines, f.LineOf(step))
 			}
 			planned = append(planned, service.Scenario{
-				Pickle: service.Pickle{Source: f.Source, Pickle: p}, FeatureID: f.ID, Group: f.GroupOf(p), Keywords: keywords, Lines: lines,
+				Pickle: service.SourcedPickle{Source: f.Source, Pickle: p}, FeatureID: f.ID, Group: f.GroupOf(p), StepKeywords: keywords, StepLines: lines,
 			})
 		}
 	}
 	// the report writer's folders are made by the same function, so they are these.
-	dirs := report.NewDirectories("", planned)
+	dirs := report.NewScenarioDirectories("", planned)
 	for i := range planned {
 		planned[i].Directory = dirs.RelativeOf(planned[i].Pickle)
 	}
 	return plannedFeatures, planned
 }
 
-// recovered makes a panic of task its error, in the text pond's own recovery gives it: the tree's pools have none.
-func recovered(task func() error) func() error {
+// In the text pond's own recovery gives a panic: the app's pools recover none.
+func panicAsError(task func() error) func() error {
 	return func() (err error) {
 		defer func() {
 			if p := recover(); p != nil {
 				if e, ok := p.(error); ok {
-					err = fmt.Errorf("%w: %w, %s", pond.ErrPanic, e, debug.Stack())
+					err = fmt.Errorf("runner: %w: %w, %s", pond.ErrPanic, e, debug.Stack())
 				} else {
-					err = fmt.Errorf("%w: %v, %s", pond.ErrPanic, p, debug.Stack())
+					err = fmt.Errorf("runner: %w: %v, %s", pond.ErrPanic, p, debug.Stack())
 				}
 			}
 		}()

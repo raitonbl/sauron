@@ -6,8 +6,7 @@ import (
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
-// newMaskedPublish is the run's one way out for an event: it masks mask's secrets, as the mask is
-// at each event, in the event's error, then publishes on bus.
+// The run's only way out for an event; the mask is read at each event, so it covers secrets learnt mid-run.
 func newMaskedPublish(mask *config.SecretMask, bus *event.Bus[service.Event]) func(service.Event) {
 	return func(e service.Event) { bus.Publish(maskEvent(mask, e)) }
 }

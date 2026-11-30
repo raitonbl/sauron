@@ -28,7 +28,7 @@ func atSecond(s int) time.Time {
 }
 
 func newTestScenario(id string, line int64) service.Scenario {
-	src := service.Source{Path: "/home/dev/features/gitlab/merge_request.feature", Collection: "gitlab"}
+	src := service.FeatureSource{Path: "/home/dev/features/gitlab/merge_request.feature", Collection: "gitlab"}
 	pickle := &messages.Pickle{
 		Id:       id,
 		Name:     "scenario " + id,
@@ -37,17 +37,17 @@ func newTestScenario(id string, line int64) service.Scenario {
 		Steps:    []*messages.PickleStep{{Text: "a commit is pushed"}, {Text: "the pipeline passes"}},
 	}
 	return service.Scenario{
-		Pickle:    service.Pickle{Source: src, Pickle: pickle},
-		FeatureID: testFeatureID,
-		Group:     "gitlab",
-		Keywords:  []string{"When", "Then"},
-		Lines:     []int64{line + 1, line + 2},
-		Directory: "gitlab/merge_request/" + id,
+		Pickle:       service.SourcedPickle{Source: src, Pickle: pickle},
+		FeatureID:    testFeatureID,
+		Group:        "gitlab",
+		StepKeywords: []string{"When", "Then"},
+		StepLines:    []int64{line + 1, line + 2},
+		Directory:    "gitlab/merge_request/" + id,
 	}
 }
 
-// runEvents is one feature of two scenarios of two steps each.
-func runEvents(t *testing.T) (service.RunStartedEvent, []service.Pickle) {
+// One feature of two scenarios of two steps each.
+func startedRunOfTwoScenarios(t *testing.T) (service.RunStartedEvent, []service.SourcedPickle) {
 	t.Helper()
 	a, b := newTestScenario(testScenarioA, 3), newTestScenario(testScenarioB, 9)
 	started := service.RunStartedEvent{
@@ -63,7 +63,7 @@ func runEvents(t *testing.T) (service.RunStartedEvent, []service.Pickle) {
 		}},
 		Scenarios: []service.Scenario{a, b},
 	}
-	return started, []service.Pickle{a.Pickle, b.Pickle}
+	return started, []service.SourcedPickle{a.Pickle, b.Pickle}
 }
 
 func testActivity() service.EngineActivity {
@@ -78,7 +78,6 @@ func testActivity() service.EngineActivity {
 	}
 }
 
-// jsonObject marshals v and decodes it back as a generic object.
 func jsonObject(t *testing.T, v any) map[string]any {
 	t.Helper()
 	data, err := json.Marshal(v)
@@ -88,8 +87,7 @@ func jsonObject(t *testing.T, v any) map[string]any {
 	return out
 }
 
-// at is the value at a dot-separated path, nil when absent.
-func at(m map[string]any, path string) any {
+func valueAtPath(m map[string]any, path string) any {
 	var cur any = m
 	for key := range strings.SplitSeq(path, ".") {
 		obj, ok := cur.(map[string]any)
@@ -148,31 +146,31 @@ func TestExecutionJSON(t *testing.T) {
 func TestScenarioOf(t *testing.T) {
 	planned := newTestScenario(testScenarioA, 3)
 	failed := &service.ScenarioState{
-		Scenario:    planned,
-		State:       service.StateFailed,
-		FailedStep:  0,
-		WaitingDate: testNow, StartDate: atSecond(1), CompletionDate: atSecond(3),
+		Scenario:        planned,
+		State:           service.StateFailed,
+		FailedStepIndex: 0,
+		WaitingDate:     testNow, StartDate: atSecond(1), CompletionDate: atSecond(3),
 		Activity: testActivity(),
 		Steps: []service.StepState{
 			{Index: 0, Keyword: "When", Text: "a commit is pushed", State: service.StateFailed, StartDate: atSecond(1), Duration: 1500 * time.Millisecond, Err: errors.New("rejected")},
 			{Index: 1, Keyword: "Then", Text: "the pipeline passes", State: service.StateSkipped},
 		},
 	}
-	setup := &service.ScenarioState{Scenario: planned, State: service.StateErrored, FailedStep: -1, Err: errors.New("setup failed"),
+	setup := &service.ScenarioState{Scenario: planned, State: service.StateErrored, FailedStepIndex: -1, Err: errors.New("setup failed"),
 		Steps: []service.StepState{{Index: 0}, {Index: 1}}}
-	waiting := &service.ScenarioState{Scenario: planned, State: service.StateWaiting, FailedStep: -1, WaitingDate: testNow,
+	waiting := &service.ScenarioState{Scenario: planned, State: service.StateWaiting, FailedStepIndex: -1, WaitingDate: testNow,
 		Steps: []service.StepState{{Index: 0}, {Index: 1}}}
-	noMergeRequest := &service.ScenarioState{Scenario: planned, State: service.StateRunning, FailedStep: -1,
+	noMergeRequest := &service.ScenarioState{Scenario: planned, State: service.StateRunning, FailedStepIndex: -1,
 		Activity: service.EngineActivity{Branch: "b", MergeRequestURL: "u"}}
 
 	tests := []struct {
-		name   string
-		given  *service.ScenarioState
-		full   bool
-		assert func(t *testing.T, got map[string]any)
+		name       string
+		given      *service.ScenarioState
+		scenarioOf func(*service.ScenarioState) Scenario
+		assert     func(t *testing.T, got map[string]any)
 	}{
 		{
-			name: "list form has no step and no engine", given: failed,
+			name: "list form has no step and no engine", given: failed, scenarioOf: listedScenarioOf,
 			assert: func(t *testing.T, got map[string]any) {
 				assert.NotContains(t, got, "step")
 				assert.NotContains(t, got, "engine")
@@ -184,7 +182,7 @@ func TestScenarioOf(t *testing.T) {
 			},
 		},
 		{
-			name: "full form of a failed scenario", given: failed, full: true,
+			name: "full form of a failed scenario", given: failed, scenarioOf: fullScenarioOf,
 			assert: func(t *testing.T, got map[string]any) {
 				steps := got["step"].([]any)
 				require.Len(t, steps, 2)
@@ -195,19 +193,19 @@ func TestScenarioOf(t *testing.T) {
 				assert.NotContains(t, skipped, "duration")
 				assert.NotContains(t, skipped, "startDate")
 				assert.NotContains(t, got, "error")
-				assert.EqualValues(t, 483, at(got, "engine.mergeRequest.id"))
-				assert.Equal(t, "push", at(got, "engine.gitEvent"))
+				assert.EqualValues(t, 483, valueAtPath(got, "engine.mergeRequest.id"))
+				assert.Equal(t, "push", valueAtPath(got, "engine.gitEvent"))
 			},
 		},
 		{
-			name: "a setup error is the scenario's", given: setup, full: true,
+			name: "a setup error is the scenario's", given: setup, scenarioOf: fullScenarioOf,
 			assert: func(t *testing.T, got map[string]any) {
 				assert.Equal(t, "setup failed", got["error"])
 				assert.NotContains(t, got, "engine")
 			},
 		},
 		{
-			name: "waiting", given: waiting, full: true,
+			name: "waiting", given: waiting, scenarioOf: fullScenarioOf,
 			assert: func(t *testing.T, got map[string]any) {
 				for _, key := range []string{"startDate", "completionDate", "reason", "error", "currentStep", "engine"} {
 					assert.NotContains(t, got, key)
@@ -219,17 +217,17 @@ func TestScenarioOf(t *testing.T) {
 			},
 		},
 		{
-			name: "merge request id 0 gives no mergeRequest", given: noMergeRequest, full: true,
+			name: "merge request id 0 gives no mergeRequest", given: noMergeRequest, scenarioOf: fullScenarioOf,
 			assert: func(t *testing.T, got map[string]any) {
-				assert.Equal(t, "b", at(got, "engine.branch"))
-				assert.Nil(t, at(got, "engine.mergeRequest"))
+				assert.Equal(t, "b", valueAtPath(got, "engine.branch"))
+				assert.Nil(t, valueAtPath(got, "engine.mergeRequest"))
 			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got := jsonObject(t, scenarioOf(tt.given, tt.full))
+			got := jsonObject(t, tt.scenarioOf(tt.given))
 
 			// Assert
 			assert.Equal(t, testScenarioA, got["id"])
@@ -241,9 +239,9 @@ func TestScenarioOf(t *testing.T) {
 
 func TestScenarioOfCopiesItsSlices(t *testing.T) {
 	// Arrange
-	sc := &service.ScenarioState{Scenario: newTestScenario(testScenarioA, 3), FailedStep: -1,
+	sc := &service.ScenarioState{Scenario: newTestScenario(testScenarioA, 3), FailedStepIndex: -1,
 		Steps: []service.StepState{{Index: 0, Text: "x"}}}
-	got := scenarioOf(sc, true)
+	got := fullScenarioOf(sc)
 
 	// Act
 	sc.Steps[0].Text = "changed"
@@ -255,7 +253,7 @@ func TestScenarioOfCopiesItsSlices(t *testing.T) {
 func TestFeatureOf(t *testing.T) {
 	// Arrange
 	f := &service.FeatureState{
-		ID: testFeatureID, Name: "F", Source: service.Source{Path: "/c/gitlab/a.feature", Collection: "gitlab"},
+		ID: testFeatureID, Name: "F", Source: service.FeatureSource{Path: "/c/gitlab/a.feature", Collection: "gitlab"},
 		State:     service.StateRunning,
 		StartDate: atSecond(1).In(time.FixedZone("x", 3600)),
 	}
@@ -267,72 +265,6 @@ func TestFeatureOf(t *testing.T) {
 	assert.Equal(t, "gitlab/a.feature", got.Path)
 	assert.Equal(t, time.UTC, got.StartDate.Location())
 	assert.True(t, got.CompletionDate.IsZero())
-}
-
-func TestPaginate(t *testing.T) {
-	items := []int{0, 1, 2, 3, 4}
-	tests := []struct {
-		name          string
-		offset, limit int
-		want          []int
-	}{
-		{name: "all", want: []int{0, 1, 2, 3, 4}},
-		{name: "a middle page", offset: 2, limit: 2, want: []int{2, 3}},
-		{name: "a short last page", offset: 4, limit: 10, want: []int{4}},
-		{name: "past the end", offset: 9, want: []int{}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Act
-			got := paginate(items, tt.offset, tt.limit)
-
-			// Assert
-			require.NotNil(t, got)
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}
-
-func TestNewPage(t *testing.T) {
-	tests := []struct {
-		name      string
-		req       PageRequest
-		eventID   string
-		wantItems []string
-	}{
-		{name: "no bounds is all", wantItems: []string{"a", "b", "c"}},
-		{name: "offset and limit", req: PageRequest{Offset: 1, Limit: 1}, wantItems: []string{"b"}},
-		{name: "offset past the end is empty, not nil", req: PageRequest{Offset: 9}, wantItems: []string{}},
-		{name: "a negative offset starts at 0", req: PageRequest{Offset: -1, Limit: 2}, wantItems: []string{"a", "b"}},
-		{name: "the event id is kept", eventID: "01J", wantItems: []string{"a", "b", "c"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			all := []string{"a", "b", "c"}
-
-			// Act
-			page := newPage(all, tt.req, tt.eventID)
-
-			// Assert
-			require.NotNil(t, page.Items)
-			assert.Equal(t, tt.wantItems, page.Items)
-			assert.Equal(t, 3, page.Total, "total counts before the page")
-			assert.Equal(t, tt.eventID, page.EventID)
-		})
-	}
-}
-
-func TestNewPageCopiesItsItems(t *testing.T) {
-	// Arrange
-	all := []string{"a", "b", "c"}
-
-	// Act
-	page := newPage(all, PageRequest{}, "")
-	page.Items[0] = "changed"
-
-	// Assert
-	assert.Equal(t, "a", all[0])
 }
 
 func TestExecutionOf(t *testing.T) {

@@ -52,8 +52,8 @@ func TestJSONv2KeepsTheV1Shape(t *testing.T) {
 	}{
 		{name: "validation problem at line 0", value: usecase.ValidateResult{State: "INVALID", Feature: []usecase.ValidateFeature{{Path: "a.feature", Problem: []usecase.ValidateProblem{{Type: "T", Reason: "r"}}}}}},
 		{name: "trace with zero durations and status", value: usecase.Trace{Step: []usecase.TraceStep{{Request: []usecase.TraceHTTPRequest{{}}}}, Request: []usecase.TraceHTTPRequest{{}}}},
-		{name: "entry with a key only", value: usecase.Entry{Key: "k"}},
-		{name: "sensitive entry", value: usecase.Entry{Key: "t", Value: "s", Sensitive: true}},
+		{name: "entry with a key only", value: usecase.SettingEntry{Key: "k"}},
+		{name: "sensitive entry", value: usecase.SettingEntry{Key: "t", Value: "s", Sensitive: true}},
 		{name: "execution", value: usecase.Execution{}},
 		{name: "scenario with an empty engine", value: usecase.Scenario{Engine: &usecase.Engine{}}},
 		{name: "log entry", value: usecase.LogEntry{}},

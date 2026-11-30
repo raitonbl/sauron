@@ -12,7 +12,7 @@ var (
 	ErrNotDir      = errors.New("not a directory")
 )
 
-// CheckEmptyDir accepts a missing or empty directory; otherwise ErrDirNotEmpty, ErrNotDir or the read error.
+// Accepts a missing or empty directory; otherwise ErrDirNotEmpty, ErrNotDir or the read error.
 func CheckEmptyDir(path string) error {
 	entries, err := os.ReadDir(path)
 	switch {

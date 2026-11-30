@@ -6,7 +6,6 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// NewFxOption provides every use case and the API event encoder; fx builds only those a graph asks for, with their dependencies.
 func NewFxOption() fx.Option {
 	return fx.Provide(
 		newValidateUseCase,
@@ -25,7 +24,7 @@ func NewFxOption() fx.Option {
 		newGetInfoUseCase,
 		newGetConfigurationUseCase,
 		newListPluginsUseCase,
-		func() service.EventEncoder { return encodeExecutionChange },
+		func() service.APIEventEncoder { return encodeExecutionChange },
 		newRunUseCase,
 	)
 }

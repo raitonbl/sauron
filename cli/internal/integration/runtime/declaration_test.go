@@ -165,9 +165,9 @@ func TestDeclareAnchorsTheRegexp(t *testing.T) {
 	assert.Equal(t, `^the project "((?:[^\s,"{}]*\{\{(?:[^}]|\}[^}])*\}\})+[^\s,"{}]*|(?:[^"\\]|\\.)*)"$`, d.Regexp)
 }
 
-func everyBase(t *testing.T) Types {
+func everyBase(t *testing.T) ParameterTypes {
 	t.Helper()
-	types, err := NewTypes(map[string]config.Type{
+	types, err := NewParameterTypes(map[string]config.Type{
 		"service":     {Type: config.TypeString, Pattern: "^(api|web)$"},
 		"environment": {Type: config.TypeString, Enum: []any{"dev", "prod"}},
 		"replicas":    {Type: config.TypeInteger, Maximum: new(5.0)},

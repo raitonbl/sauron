@@ -34,22 +34,21 @@ import (
 // through service.ArtifactSource.
 type Toolkit interface {
 	service.Downloader
-	service.Checksum
-	service.Archive
+	service.Checksums
+	service.Archives
 	service.Artifacts
 	service.Packages
 	service.Files
 	service.Images
 	service.Commands
 	service.Containers
-	// Cleanup undoes what the scenario's steps started, such as its containers.
+	// Undoes what the scenario's steps started, such as its containers.
 	Cleanup(ctx context.Context) error
 }
 
 type ToolkitFactory func(ws *workspace.Workspace, files service.FileState, values service.ValueState, source service.ArtifactSource) Toolkit
 
-// downloader makes one attempt of a GET and marks the retryable errors.
-// DownloadAuthorized adds the credential a package's registry resolved with it.
+// One attempt per call, with retryable errors marked; DownloadAuthorized adds the registry's resolved credential.
 type downloader interface {
 	Download(ctx context.Context, url string, headers []service.Header, w io.Writer) error
 	DownloadAuthorized(ctx context.Context, url, authorization string, headers []service.Header, w io.Writer) error
@@ -58,47 +57,46 @@ type downloader interface {
 type hasher interface {
 	Sum(path string, alg service.Algorithm) (string, error)
 	Verify(path string, alg service.Algorithm, digest string) error
-	VerifyFile(path, sums string) error
+	VerifyAgainstChecksumFile(path, checksumFile string) error
 }
 
 type archiver interface {
-	ShouldContain(ctx context.Context, path string, entries []service.Entry) error
-	ShouldContainExactly(ctx context.Context, path string, entries []service.Entry) error
-	ShouldNotContain(ctx context.Context, path string, entries []service.Entry) error
+	ShouldContain(ctx context.Context, path string, entries []service.EntryRow) error
+	ShouldContainExactly(ctx context.Context, path string, entries []service.EntryRow) error
+	ShouldNotContain(ctx context.Context, path string, entries []service.EntryRow) error
 	ShouldContainEntry(ctx context.Context, path, entry string) error
 	ShouldNotContainEntry(ctx context.Context, path, entry string) error
 	Read(ctx context.Context, path, entry string, use func(content io.Reader) error) error
 	Extract(ctx context.Context, path, entry string, w io.Writer) error
 }
 
-// resolver returns the file a coordinate names, or an error wrapping service.ErrNotFound
-// while the registry does not have it.
+// Returns the file a coordinate names, or an error wrapping service.ErrNotFound while the registry
+// does not have it.
 type resolver interface {
-	Resolve(ctx context.Context, coordinate string) (service.Resolved, error)
+	Resolve(ctx context.Context, coordinate string) (service.ResolvedPackage, error)
 }
 
-// imageReader wraps service.ErrNotFound for an image the registry does not have.
+// Wraps service.ErrNotFound for an image the registry does not have.
 type imageReader interface {
 	Digest(ctx context.Context, image string) (string, error)
 	Labels(ctx context.Context, image string) (map[string]string, error)
 }
 
-// processRunner reports a non-zero exit as a result, not an error.
+// Reports a non-zero exit as a result, not an error.
 type processRunner interface {
-	Run(ctx context.Context, cmd service.Command) (service.RunResult, error)
+	Run(ctx context.Context, cmd service.Command) (service.CommandResult, error)
 }
 
-// containers are the scenario's, by alias; each one started is pushed on the toolkit's undo.
+// The scenario's containers, by alias; each one started is pushed on the toolkit's undo.
 type containers interface {
-	Run(ctx context.Context, image string, args []string) (service.RunResult, error)
+	Run(ctx context.Context, image string, args []string) (service.CommandResult, error)
 	Start(ctx context.Context, alias, image string) error
-	Exec(ctx context.Context, alias string, args []string) (service.RunResult, error)
+	Exec(ctx context.Context, alias string, args []string) (service.CommandResult, error)
 }
 
-// newToolkitFactory builds the tools once; each scenario's Toolkit shares them, and has
-// containers and an archiver of its own, as the archiver remembers what it checked.
+// Tools are shared; containers and the archiver are per scenario, as the archiver remembers what it checked.
 func newToolkitFactory(cfg config.Configuration, build config.BuildInfo, hc *nethttp.Client, groups *process.Groups, log *zap.Logger) (ToolkitFactory, error) {
-	host := cfg.Host
+	host := cfg.HostFiles
 	d, err := http.New(cfg.HTTP, cfg.Repository.Token, cfg.Registries.Maven.Server, hc, host.Netrc, host.MavenSettings)
 	if err != nil {
 		return nil, err
@@ -111,7 +109,7 @@ func newToolkitFactory(cfg config.Configuration, build config.BuildInfo, hc *net
 	if err != nil {
 		return nil, err
 	}
-	images := retryingImages{reader, cfg.Registries.Container.Retry}
+	images := retryingImageReader{reader, cfg.Registries.Container.Retry}
 	var mavenRegistry resolver
 	if repository, err := d.MavenRepository(); err != nil {
 		mavenRegistry = unusableResolver{err}
@@ -125,12 +123,12 @@ func newToolkitFactory(cfg config.Configuration, build config.BuildInfo, hc *net
 	poll := []watch.Option{watch.WithInterval(cfg.Execution.Poll.Initial, cfg.Execution.Poll.Max)}
 	h, formats := checksum.New(), archiveFormats()
 	r := process.New(cfg.Execution.Commands, build.EnvPrefix(), groups)
-	provider, imageWait, java := cfg.Registries.Container.Provider, cfg.Registries.Container.PullWait, javaOf(cfg.Execution.Commands)
+	provider, imageWait, java := cfg.Registries.Container.Provider, cfg.Registries.Container.PullWait, javaBinaryFor(cfg.Execution.Commands)
 	return func(ws *workspace.Workspace, files service.FileState, values service.ValueState, source service.ArtifactSource) Toolkit {
 		t := &toolkit{
-			downloader: d, hasher: h, archiver: archive.New(cfg.Archive, formats...), maxSaved: int64(cfg.Archive.MaxSavedEntrySize),
-			registries: registries, images: images, imageWait: imageWait, poll: poll,
-			runner: r, java: java, ws: ws, files: files, values: values, source: source,
+			downloader: d, hasher: h, archiver: archive.New(cfg.Archive, formats...), maxSavedEntrySize: int64(cfg.Archive.MaxSavedEntrySize),
+			registries: registries, images: images, imagePullWait: imageWait, poll: poll,
+			runner: r, javaBinary: java, ws: ws, files: files, values: values, source: source,
 		}
 		// A random id names the scenario's containers and labels them, so two runs on one
 		// host never share one.
@@ -139,12 +137,11 @@ func newToolkitFactory(cfg config.Configuration, build config.BuildInfo, hc *net
 	}, nil
 }
 
-// unusableResolver fails every coordinate with why the registry cannot be reached, so the steps that need it
-// fail and the others run.
+// Defers a registry's configuration error to the steps that need it, so the others run.
 type unusableResolver struct{ err error }
 
-func (r unusableResolver) Resolve(context.Context, string) (service.Resolved, error) {
-	return service.Resolved{}, r.err
+func (r unusableResolver) Resolve(context.Context, string) (service.ResolvedPackage, error) {
+	return service.ResolvedPackage{}, r.err
 }
 
 type registry struct {
@@ -156,42 +153,39 @@ type toolkit struct {
 	downloader downloader
 	hasher     hasher
 	archiver   archiver
-	// maxSaved caps an entry saved as a value, which the State holds; 0 is no limit.
-	maxSaved   int64
-	registries map[service.PackageEcosystem]registry
-	images     imageReader
-	imageWait  time.Duration
-	poll       []watch.Option
-	runner     processRunner
-	java       string
-	containers containers
-	ws         *workspace.Workspace
-	files      service.FileState
-	values     service.ValueState
-	source     service.ArtifactSource
-	undo       lifecycle.Undo
-	// last is the result of the latest run, nil before the first or after one that failed.
-	last *service.RunResult
+	// 0 is no limit.
+	maxSavedEntrySize int64
+	registries        map[service.PackageEcosystem]registry
+	images            imageReader
+	imagePullWait     time.Duration
+	poll              []watch.Option
+	runner            processRunner
+	javaBinary        string
+	containers        containers
+	ws                *workspace.Workspace
+	files             service.FileState
+	values            service.ValueState
+	source            service.ArtifactSource
+	undo              lifecycle.UndoStack
+	// nil before the first run and after a failed one.
+	lastCommandResult *service.CommandResult
 }
 
 func (t *toolkit) Cleanup(ctx context.Context) error {
 	return t.undo.Run(ctx, lifecycle.UndoOptions{})
 }
 
-// archiveFormats are zip, tar, then each compression of a tar or of one file, in the
-// order they are detected.
+// Detection order: zip, tar, then each compression of a tar or of one file.
 func archiveFormats() []archive.Format {
 	formats := []archive.Format{zip.Format{}, tar.Format{}, codecs.New(codecs.Gzip{}, tar.Format{})}
-	for _, c := range codecs.Library() {
+	for _, c := range codecs.MholtCodecs() {
 		formats = append(formats, codecs.New(c, tar.Format{}))
 	}
 	return formats
 }
 
-// await calls probe until it finds what it reads, for at most wait, or once when wait is
-// 0. It keeps waiting while the registry does not have it (service.ErrNotFound) or fails
-// in a way another attempt may not meet (workspace.ErrRetryable); any other failure ends
-// it at once. It probes on poll's schedule; the scenario's ctx still bounds it.
+// Probes once when wait is 0, else on poll's schedule for at most wait. Only service.ErrNotFound and
+// workspace.ErrRetryable keep it waiting; any other failure ends it at once.
 func await[T any](ctx context.Context, poll []watch.Option, wait time.Duration, probe func(context.Context) (T, error)) (T, error) {
 	if wait <= 0 {
 		return probe(ctx)
@@ -214,15 +208,13 @@ func await[T any](ctx context.Context, poll []watch.Option, wait time.Duration, 
 	return v, err
 }
 
-// absent is nil when the probe found nothing (service.ErrNotFound); what it found is
-// described by exists.
-func absent[T any](found T, err error, exists func(T) string) error {
+func expectNotFound[T any](found T, err error, describeFound func(T) string) error {
 	switch {
 	case errors.Is(err, service.ErrNotFound):
 		return nil
 	case err != nil:
 		return err
 	default:
-		return fmt.Errorf("%w: %s", expect.ErrNotMet, exists(found))
+		return fmt.Errorf("%w: %s", expect.ErrNotMet, describeFound(found))
 	}
 }

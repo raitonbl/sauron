@@ -32,16 +32,16 @@ func TestDiscoveryServiceDiscoverOnFs(t *testing.T) {
 		name    string
 		setup   func(t *testing.T, dir string)
 		path    string
-		want    []service.Source
+		want    []service.FeatureSource
 		wantErr error
 	}{
 		{
 			name: "a collection: the feature files directly inside it, sorted",
 			path: "smoke",
-			want: []service.Source{{Path: "smoke/a.feature", Collection: "smoke"}, {Path: "smoke/b.feature", Collection: "smoke"}},
+			want: []service.FeatureSource{{Path: "smoke/a.feature", Collection: "smoke"}, {Path: "smoke/b.feature", Collection: "smoke"}},
 		},
-		{name: "a collection given with a trailing slash", path: "smoke/", want: []service.Source{{Path: "smoke/a.feature", Collection: "smoke"}, {Path: "smoke/b.feature", Collection: "smoke"}}},
-		{name: "a feature file given directly", path: "other/single.feature", want: []service.Source{{Path: "other/single.feature"}}},
+		{name: "a collection given with a trailing slash", path: "smoke/", want: []service.FeatureSource{{Path: "smoke/a.feature", Collection: "smoke"}, {Path: "smoke/b.feature", Collection: "smoke"}}},
+		{name: "a feature file given directly", path: "other/single.feature", want: []service.FeatureSource{{Path: "other/single.feature"}}},
 		{name: "a collection with feature files only in subdirectories", path: "empty", wantErr: errEmptyCollection},
 		{name: "a file with another extension", path: "other/notes.txt", wantErr: errNotFeature},
 		{name: "a .gherkin file", path: "smoke/c.gherkin", wantErr: errNotFeature},
@@ -55,7 +55,7 @@ func TestDiscoveryServiceDiscoverOnFs(t *testing.T) {
 			if tt.setup != nil {
 				tt.setup(t, dir)
 			}
-			want := make([]service.Source, 0, len(tt.want))
+			want := make([]service.FeatureSource, 0, len(tt.want))
 			for _, src := range tt.want {
 				src.Path = filepath.Join(dir, src.Path)
 				want = append(want, src)

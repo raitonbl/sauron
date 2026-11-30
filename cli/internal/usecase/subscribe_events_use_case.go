@@ -13,7 +13,7 @@ import (
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
-// StreamEvent's Data is the marshalled envelope {eventId, eventTime, eventType, event}, built per client.
+// Data is the marshalled envelope {eventId, eventTime, eventType, event}, built per client.
 type StreamEvent struct {
 	ID   string
 	Type string
@@ -37,8 +37,7 @@ type subscribeEventsUseCaseParams struct {
 	AppPondPool pond.Pool `name:"appPondPool"`
 }
 
-// newSubscribeEventsUseCase refuses an unknown executionId as a bad request: the id is a query value, not the path.
-// Each stream's stage is a task of appPondPool.
+// An unknown executionId is refused as invalid, not as not found: the id is a query value, not the path.
 func newSubscribeEventsUseCase(in subscribeEventsUseCaseParams) UseCase[SubscribeEventsRequest, *SubscribeEventsResult] {
 	return newUseCase(
 		func(ctx context.Context, req SubscribeEventsRequest) (*SubscribeEventsResult, error) {
@@ -48,9 +47,9 @@ func newSubscribeEventsUseCase(in subscribeEventsUseCaseParams) UseCase[Subscrib
 						[]FieldError{{Field: "executionId", Code: CodeNotFound, Reason: "no such execution"}}, nil)
 				}
 			}
-			sub, err := streamOf(ctx, in.AppPondPool.Go, in.Executions.Subscribe(req.LastEventID, acceptFor(req.ExecutionID)))
+			sub, err := startEventStream(ctx, in.AppPondPool.Go, in.Executions.Subscribe(req.LastEventID, audienceFilter(req.ExecutionID)))
 			if err != nil {
-				return nil, schedulerError("", err)
+				return nil, executionErrorOf("", err)
 			}
 			return sub, nil
 		})
@@ -63,8 +62,8 @@ type streamEnvelope struct {
 	Event     json.RawMessage `json:"event"`
 }
 
-// acceptFor runs while the bus publishes: it must not block, lock or publish.
-func acceptFor(executionID string) func(service.APIEvent) bool {
+// Runs while the bus publishes: it must not block, lock or publish.
+func audienceFilter(executionID string) func(service.APIEvent) bool {
 	return func(e service.APIEvent) bool {
 		if executionID == "" {
 			return e.Audience == service.AudienceAll || e.Audience == service.AudienceOverview
@@ -74,7 +73,7 @@ func acceptFor(executionID string) func(service.APIEvent) bool {
 	}
 }
 
-// streamEventOf wraps the payload, already encoded, in the envelope; it keeps every event.
+// Always true: the stream drops no event.
 func streamEventOf(env event.Envelope[service.APIEvent]) (StreamEvent, bool) {
 	eventType, payload := env.Event.Type, json.RawMessage(env.Event.Data)
 	if env.Reset {
@@ -87,9 +86,9 @@ func streamEventOf(env event.Envelope[service.APIEvent]) (StreamEvent, bool) {
 	return StreamEvent{ID: env.ID, Type: eventType, Data: data}, true
 }
 
-// streamOf runs the stage on sub until it closes, Close is called or ctx ends. A refused stage is
+// Runs the stage on sub until it closes, Close is called or ctx ends. A refused stage is
 // refused only while the graph stops: sub is closed and the server is shutting down.
-func streamOf(ctx context.Context, submit func(task func()) error, sub *event.Subscription[service.APIEvent]) (*EventSubscription, error) {
+func startEventStream(ctx context.Context, submit func(task func()) error, sub *event.Subscription[service.APIEvent]) (*EventSubscription, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	closeAll := func() { sub.Close(); cancel() }
 	events, err := event.Pipe(ctx, submit, sub.C(), streamEventOf)

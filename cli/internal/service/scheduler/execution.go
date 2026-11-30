@@ -12,28 +12,27 @@ import (
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
-// maxErrorBytes bounds an error kept in memory: a step's, a scenario's, an execution's.
+// Bounds an error kept in memory: a step's, a scenario's, an execution's.
 const maxErrorBytes = 8 << 10
 
-// execution is one scheduled run. Lock order: execution, then level 2's turn (inside publish).
+// Lock order: execution, then the API event bus's turn (inside publish).
 type execution struct {
 	mu sync.RWMutex
-	// snapshot's Count and EventID are filled by current.
-	snapshot service.ExecutionSnapshot
-	state    service.RunState
-	// started says RunStartedEvent was folded.
-	started   bool
-	cancelled bool
-	cancel    context.CancelFunc
-	drain     chan struct{}
-	drainOnce sync.Once
-	// done is closed after the final state and its change were published.
+	// Count and EventID are filled by currentSnapshot.
+	snapshot        service.ExecutionSnapshot
+	runState        service.RunState
+	runStarted      bool
+	cancelRequested bool
+	cancel          context.CancelFunc
+	drain           chan struct{}
+	drainOnce       sync.Once
+	// Closed after the final state and its change were published.
 	done chan struct{}
 	err  error
-	// publish is called under mu.
-	publish func(service.ExecutionChange)
-	lastID  func() string
-	now     func() time.Time
+	// Called under mu.
+	publish        func(service.ExecutionChange)
+	lastAPIEventID func() string
+	now            func() time.Time
 }
 
 func (e *execution) consume(events <-chan event.Envelope[service.Event]) {
@@ -42,41 +41,40 @@ func (e *execution) consume(events <-chan event.Envelope[service.Event]) {
 	}
 }
 
-// apply's every change carries the snapshot taken before its own publish.
+// Every change carries the snapshot taken before its own publish.
 func (e *execution) apply(ev service.Event) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	change := e.state.Apply(e.cutErrors(ev))
+	change := e.runState.Apply(e.cutErrors(ev))
 	_, runStarted := ev.(service.RunStartedEvent)
-	if runStarted && !e.started && e.state.State != "" {
-		e.started = true
-		e.snapshot.StartDate = e.state.StartDate.UTC()
+	if runStarted && !e.runStarted && e.runState.State != "" {
+		e.runStarted = true
+		e.snapshot.StartDate = e.runState.StartDate.UTC()
 		if e.snapshot.State != service.StateCancelling {
 			e.snapshot.State = service.StateRunning
 		}
-		e.publish(service.ExecutionChange{Kind: service.ExecutionStateChanged, Execution: e.current()})
+		e.publish(service.ExecutionChange{Kind: service.ExecutionStateChanged, Execution: e.currentSnapshot()})
 	}
-	if change.ScenarioState {
+	if change.ScenarioStatesChanged {
 		for _, sc := range change.Scenarios {
-			e.publish(service.ExecutionChange{Kind: service.ScenarioStateChanged, Execution: e.current(), Run: &e.state, Scenario: sc})
+			e.publish(service.ExecutionChange{Kind: service.ScenarioStateChanged, Execution: e.currentSnapshot(), Run: &e.runState, Scenario: sc})
 		}
 	}
-	if change.Counts && !runStarted {
-		e.publish(service.ExecutionChange{Kind: service.ExecutionCountsChanged, Execution: e.current(), Run: &e.state})
+	if change.CountsChanged && !runStarted {
+		e.publish(service.ExecutionChange{Kind: service.ExecutionCountsChanged, Execution: e.currentSnapshot(), Run: &e.runState})
 	}
-	if (change.Step != nil || change.Activity) && len(change.Scenarios) > 0 {
+	if (change.Step != nil || change.ActivityChanged) && len(change.Scenarios) > 0 {
 		e.publish(service.ExecutionChange{
-			Kind:      service.ScenarioAttributeChanged,
-			Execution: e.current(),
-			Scenario:  change.Scenarios[0],
-			Step:      change.Step,
-			Activity:  change.Activity,
+			Kind:            service.ScenarioAttributeChanged,
+			Execution:       e.currentSnapshot(),
+			Scenario:        change.Scenarios[0],
+			Step:            change.Step,
+			ActivityChanged: change.ActivityChanged,
 		})
 	}
 }
 
-// cutErrors cuts a step's error and a scenario's; the scenario's error that repeats its step's
-// stays the same text, so the fold still sees them as one.
+// A scenario's error that repeats its step's is cut to the same text, so the run state still sees them as one.
 func (ex *execution) cutErrors(ev service.Event) service.Event {
 	switch e := ev.(type) {
 	case service.StepFinishedEvent:
@@ -91,59 +89,56 @@ func (ex *execution) cutErrors(ev service.Event) service.Event {
 
 func (e *execution) cutError(err error) error {
 	if err != nil && len(err.Error()) > maxErrorBytes {
-		return errors.New(e.cut(err.Error(), maxErrorBytes))
+		return errors.New(e.truncateOnRune(err.Error(), maxErrorBytes))
 	}
 	return err
 }
 
-// current is a copy of the snapshot with its counts and level 2's last event id; the caller
-// holds the lock.
-func (e *execution) current() service.ExecutionSnapshot {
+// The caller holds the lock.
+func (e *execution) currentSnapshot() service.ExecutionSnapshot {
 	s := e.snapshot
 	s.Parameters = maps.Clone(s.Parameters)
-	s.Count = e.state.Count
-	s.EventID = e.lastID()
+	s.Count = e.runState.Count
+	s.EventID = e.lastAPIEventID()
 	return s
 }
 
-// announce publishes the execution's creation and returns the snapshot taken after it.
-func (e *execution) announce() service.ExecutionSnapshot {
+// The snapshot returned is taken after the publish.
+func (e *execution) announceCreated() service.ExecutionSnapshot {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.publish(service.ExecutionChange{Kind: service.ExecutionCreated, Execution: e.current()})
-	return e.current()
+	e.publish(service.ExecutionChange{Kind: service.ExecutionCreated, Execution: e.currentSnapshot()})
+	return e.currentSnapshot()
 }
 
-func (e *execution) get() service.ExecutionSnapshot {
+func (e *execution) readSnapshot() service.ExecutionSnapshot {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	return e.current()
+	return e.currentSnapshot()
 }
 
-// requestCancel moves an unfinished execution to CANCELLING and cancels its run; a repeat
-// changes nothing.
+// Moves an unfinished execution to CANCELLING and cancels its run; a repeat changes nothing.
 func (e *execution) requestCancel() (service.ExecutionSnapshot, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.snapshot.State.Finished() {
-		return e.current(), service.ErrAlreadyFinished
+		return e.currentSnapshot(), service.ErrExecutionAlreadyFinished
 	}
-	if e.cancelled {
-		return e.current(), nil
+	if e.cancelRequested {
+		return e.currentSnapshot(), nil
 	}
-	e.cancelled = true
+	e.cancelRequested = true
 	e.snapshot.State = service.StateCancelling
 	e.cancel()
-	e.publish(service.ExecutionChange{Kind: service.ExecutionStateChanged, Execution: e.current()})
-	return e.current(), nil
+	e.publish(service.ExecutionChange{Kind: service.ExecutionStateChanged, Execution: e.currentSnapshot()})
+	return e.currentSnapshot(), nil
 }
 
 func (e *execution) requestDrain() {
 	e.drainOnce.Do(func() { close(e.drain) })
 }
 
-// finish sets the final state once the run has returned and its events are folded, then closes
-// done; a second call changes nothing.
+// Called once the run has returned and its events are applied; closes done. A second call changes nothing.
 func (e *execution) finish(err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -151,28 +146,27 @@ func (e *execution) finish(err error) {
 		return
 	}
 	switch {
-	case e.cancelled:
+	case e.cancelRequested:
 		e.snapshot.State = service.StateCancelled
-	case !e.started || err != nil:
+	case !e.runStarted || err != nil:
 		e.snapshot.State = service.StateErrored
 		if err != nil {
-			e.snapshot.Error = e.cut(err.Error(), maxErrorBytes)
+			e.snapshot.Error = e.truncateOnRune(err.Error(), maxErrorBytes)
 		}
-	case e.state.State.Finished():
-		// The fold says PASSED or FAILED here: its ERRORED comes with a run error, its CANCELLED with a cancel.
-		e.snapshot.State = e.state.State
+	case e.runState.State.Finished():
+		// The run state says PASSED or FAILED here: its ERRORED comes with a run error, its CANCELLED with a cancel.
+		e.snapshot.State = e.runState.State
 	default:
 		// The run returned without telling its end.
 		e.snapshot.State = service.StateErrored
 	}
 	e.snapshot.CompletionDate = e.now().UTC()
 	e.err = err
-	e.publish(service.ExecutionChange{Kind: service.ExecutionStateChanged, Execution: e.current()})
+	e.publish(service.ExecutionChange{Kind: service.ExecutionStateChanged, Execution: e.currentSnapshot()})
 	close(e.done)
 }
 
-// cut shortens s to at most n bytes, on a character boundary.
-func (e *execution) cut(s string, n int) string {
+func (e *execution) truncateOnRune(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}

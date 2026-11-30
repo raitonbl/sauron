@@ -27,9 +27,8 @@ func (x Expectations[ID]) readsStage(rows []service.JobRow) bool {
 	return false
 }
 
-// checkJobRows checks every row, and, for an exact table, that no other job exists.
 // A row that can no longer hold fails the table at once, with every such row named.
-func (x Expectations[ID]) checkJobRows(rows []service.JobRow, jobs []Job, match matcher, exactly bool) error {
+func (x Expectations[ID]) checkJobRows(rows []service.JobRow, jobs []Job, match jobRefMatcher, exactly bool) error {
 	var pending []string
 	var failed []error
 	for _, r := range rows {
@@ -53,9 +52,8 @@ func (x Expectations[ID]) checkJobRows(rows []service.JobRow, jobs []Job, match 
 	return nil
 }
 
-// checkJobRow checks one row against every job its reference names. It returns what
-// it still waits for, or "" once the row holds.
-func (x Expectations[ID]) checkJobRow(r service.JobRow, jobs []Job, match matcher) (string, error) {
+// It returns what the row still waits for, or "" once it holds.
+func (x Expectations[ID]) checkJobRow(r service.JobRow, jobs []Job, match jobRefMatcher) (string, error) {
 	named := x.selectJobs(jobs, r.Name, match)
 	if len(named) == 0 {
 		return fmt.Sprintf("no job %q yet", r.Name), nil
@@ -100,7 +98,7 @@ func (x Expectations[ID]) checkStatus(r service.JobRow, j Job) (string, error) {
 	if r.Status == "" {
 		return "", nil
 	}
-	got, err := j.state()
+	got, err := j.statusOrErr()
 	if err != nil {
 		return "", err
 	}
@@ -111,18 +109,16 @@ func (x Expectations[ID]) checkStatus(r service.JobRow, j Job) (string, error) {
 	return fmt.Sprintf("job %q is %s", j.Name, got), nil
 }
 
-// checkRunsAfter checks that j did not start before every job it runs after had
-// completed, from the times the provider reports. A job that has not started holds
-// once those jobs have completed. It proves the order of execution, not a declared
-// dependency.
-func (x Expectations[ID]) checkRunsAfter(r service.JobRow, j Job, jobs []Job, match matcher) (string, error) {
+// It proves the order of execution, from the times the provider reports, not a declared
+// dependency. A job that has not started holds once the jobs it runs after have completed.
+func (x Expectations[ID]) checkRunsAfter(r service.JobRow, j Job, jobs []Job, match jobRefMatcher) (string, error) {
 	for _, ref := range r.RunsAfter {
 		deps := x.selectJobs(jobs, ref, match)
 		if len(deps) == 0 {
 			return fmt.Sprintf("no job %q yet", ref), nil
 		}
 		for _, d := range deps {
-			st, err := d.state()
+			st, err := d.statusOrErr()
 			if err != nil {
 				return "", err
 			}
@@ -139,7 +135,7 @@ func (x Expectations[ID]) checkRunsAfter(r service.JobRow, j Job, jobs []Job, ma
 	return "", nil
 }
 
-func (x Expectations[ID]) unlistedJobs(rows []service.JobRow, jobs []Job, match matcher) []error {
+func (x Expectations[ID]) unlistedJobs(rows []service.JobRow, jobs []Job, match jobRefMatcher) []error {
 	var out []error
 	for _, j := range jobs {
 		listed := false

@@ -33,10 +33,9 @@ const (
 	vocabularySchemaPath = "../../api/vocabulary/v1alpha1/vocabulary.schema.json"
 )
 
-var build = config.BuildInfo{Name: "sauron", Version: "1.0.0", Hash: "0123abc"}
+var testBuild = config.BuildInfo{Name: "sauron", Version: "1.0.0", Hash: "0123abc"}
 
-// gitlab is a configuration whose engine is the repository's own CI, with a custom type.
-var gitlab = config.Configuration{
+var gitlabOwnCIConfiguration = config.Configuration{
 	Repository: config.Repository{Kind: config.KindGitLab, URL: "https://gitlab.local"},
 	Engines:    map[string]config.Engine{"gitlab-ci": {Ref: config.RefRepository}},
 	EngineName: "gitlab-ci",
@@ -45,20 +44,18 @@ var gitlab = config.Configuration{
 	},
 }
 
-var github = config.Configuration{
+var githubOwnCIConfiguration = config.Configuration{
 	Repository: config.Repository{Kind: config.KindGitHub, URL: "https://github.com"},
 	Engines:    map[string]config.Engine{"actions": {Ref: config.RefRepository}},
 	EngineName: "actions",
 }
 
-// argo is a configuration whose engine is not the repository's own CI.
-var argo = config.Configuration{
+var argoConfiguration = config.Configuration{
 	Repository: config.Repository{Kind: config.KindGitHub, URL: "https://github.com"},
 	Engines:    map[string]config.Engine{"argo": {Kind: config.KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci"}},
 	EngineName: "argo",
 }
 
-// pluginSentence is a sentence a plugin declares.
 type pluginSentence struct {
 	plugin string
 	extension.Capability
@@ -75,36 +72,35 @@ var pluginSentences = []pluginSentence{
 		Example:     "the release \"api:1.4.0\" should have the tags:\n  | name | value |\n  | team | core  |"},
 }
 
-// getVocabularyUseCaseOf is the use case of cfg, on the graph's catalog and types with plugins'
-// sentences, read once the application has started.
+// Built by the application's graph and read once it has started, with the plugins' sentences in the catalog.
 func getVocabularyUseCaseOf(t *testing.T, cfg config.Configuration, plugins []pluginSentence) UseCase[GetVocabularyRequest, *GetVocabularyResult] {
 	t.Helper()
-	types, err := runtime.NewTypes(cfg.Types)
+	types, err := runtime.NewParameterTypes(cfg.Types)
 	require.NoError(t, err)
-	definitions := make([]integration.Definition, len(plugins))
+	definitions := make([]integration.SentenceDefinition, len(plugins))
 	for i, p := range plugins {
 		d, err := runtime.Declare(p.Expression, types)
 		require.NoError(t, err)
-		definitions[i] = integration.Definition{
+		definitions[i] = integration.SentenceDefinition{
 			Keyword: "Then", Text: p.Expression.Text, Description: p.Description, Example: p.Example, Source: p.plugin, Declaration: d,
 		}
 	}
-	source := &integrationmock.MockBasedSource{}
+	source := &integrationmock.MockBasedSentenceSource{}
 	source.On("Definitions", mock.Anything, mock.Anything).Return(definitions, nil).Once()
 	var (
-		c  integration.Catalog
-		ts runtime.Types
+		c  integration.SentenceCatalog
+		ts runtime.ParameterTypes
 	)
 	app := fxtest.New(t,
 		baseGraph(cfg),
 		integration.NewFxOption(),
-		integration.AsSource(func() *integrationmock.MockBasedSource { return source }),
+		integration.AsSentenceSource(func() *integrationmock.MockBasedSentenceSource { return source }),
 		fx.Populate(&c, &ts),
 	)
 	app.RequireStart()
 	t.Cleanup(app.RequireStop)
 	source.AssertExpectations(t)
-	return newGetVocabularyUseCase(build, cfg, c, ts)
+	return newGetVocabularyUseCase(testBuild, cfg, c, ts)
 }
 
 func texts(sentences []VocabularySentence) []string {
@@ -131,22 +127,22 @@ func TestGetVocabularyUseCaseExecute(t *testing.T) {
 	}{
 		{
 			name:         "GitLab's own CI has the Git-only sentences",
-			cfg:          gitlab,
+			cfg:          gitlabOwnCIConfiguration,
 			wantMetadata: VocabularyMetadata{CLI: VocabularyCLI{Version: "1.0.0", Hash: "0123abc"}, Repository: "gitlab", Engine: "gitlab-ci"},
 			wantGitOnly:  gitOnly,
 		},
 		{
 			name:         "GitHub's own CI has them but the start on the merge request",
-			cfg:          github,
+			cfg:          githubOwnCIConfiguration,
 			wantMetadata: VocabularyMetadata{CLI: VocabularyCLI{Version: "1.0.0", Hash: "0123abc"}, Repository: "github", Engine: "actions"},
 			wantGitOnly:  gitOnly[1:],
 		},
 		{
 			name:         "another engine has none",
-			cfg:          argo,
+			cfg:          argoConfiguration,
 			wantMetadata: VocabularyMetadata{CLI: VocabularyCLI{Version: "1.0.0", Hash: "0123abc"}, Repository: "github", Engine: "argo"},
 		},
-		{name: "no engine selected", cfg: config.Configuration{Repository: gitlab.Repository}, wantErr: ErrVocabularyNoEngine},
+		{name: "no engine selected", cfg: config.Configuration{Repository: gitlabOwnCIConfiguration.Repository}, wantErr: ErrVocabularyNoEngine},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -217,7 +213,7 @@ func TestGetVocabularyUseCaseExecuteDescribesEachSentence(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			uc := getVocabularyUseCaseOf(t, gitlab, pluginSentences)
+			uc := getVocabularyUseCaseOf(t, gitlabOwnCIConfiguration, pluginSentences)
 
 			// Act
 			got, err := uc.Execute(t.Context(), GetVocabularyRequest{})
@@ -239,7 +235,7 @@ func TestGetVocabularyUseCaseExecuteDescribesEachSentence(t *testing.T) {
 
 func TestGetVocabularyUseCaseExecuteOrder(t *testing.T) {
 	// Arrange
-	uc := getVocabularyUseCaseOf(t, gitlab, pluginSentences)
+	uc := getVocabularyUseCaseOf(t, gitlabOwnCIConfiguration, pluginSentences)
 
 	// Act
 	got, err := uc.Execute(t.Context(), GetVocabularyRequest{})
@@ -263,12 +259,11 @@ func TestGetVocabularyUseCaseExecuteOrder(t *testing.T) {
 	assert.Equal(t, "Then", got.Spec.Sentences[len(got.Spec.Sentences)-1].Keyword)
 }
 
-// TestGetVocabularyUseCaseExecuteMatchesTheSample keeps testdata/vocabulary.yaml, the document of the
-// gitlab configuration with two plugins, in YAML indented by two spaces, which the
-// page's tests render. Run with -update to rewrite it.
+// testdata/vocabulary.yaml is the document of the gitlab configuration with two plugins, which the page's tests render.
+// Run with -update to rewrite it.
 func TestGetVocabularyUseCaseExecuteMatchesTheSample(t *testing.T) {
 	// Arrange
-	uc := getVocabularyUseCaseOf(t, gitlab, pluginSentences)
+	uc := getVocabularyUseCaseOf(t, gitlabOwnCIConfiguration, pluginSentences)
 
 	// Act
 	got, err := uc.Execute(t.Context(), GetVocabularyRequest{})
@@ -295,8 +290,8 @@ func TestGetVocabularyUseCaseExecuteFollowsTheSchema(t *testing.T) {
 		cfg     config.Configuration
 		plugins []pluginSentence
 	}{
-		{name: "gitlab with its own CI and plugins", cfg: gitlab, plugins: pluginSentences},
-		{name: "argo", cfg: argo, plugins: pluginSentences[1:]},
+		{name: "gitlab with its own CI and plugins", cfg: gitlabOwnCIConfiguration, plugins: pluginSentences},
+		{name: "argo", cfg: argoConfiguration, plugins: pluginSentences[1:]},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -318,7 +313,6 @@ func TestGetVocabularyUseCaseExecuteFollowsTheSchema(t *testing.T) {
 	}
 }
 
-// TestVocabularySchemaRefusesAnotherDocument checks the schema is not so loose it takes anything.
 func TestVocabularySchemaRefusesAnotherDocument(t *testing.T) {
 	schema := compileVocabularySchema(t)
 	tests := []struct {
@@ -356,7 +350,7 @@ func compileVocabularySchema(t *testing.T) *jsonschema.Schema {
 
 func TestVocabularyTypesOf(t *testing.T) {
 	// Arrange
-	ts, err := runtime.NewTypes(map[string]config.Type{"environment": {Type: config.TypeString, Enum: []any{"dev"}, Description: "Where."}})
+	ts, err := runtime.NewParameterTypes(map[string]config.Type{"environment": {Type: config.TypeString, Enum: []any{"dev"}, Description: "Where."}})
 	require.NoError(t, err)
 
 	// Act

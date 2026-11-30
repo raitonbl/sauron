@@ -18,7 +18,7 @@ import (
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
-// keyPaths is every key path of a JSON value: objects joined by '.', array elements as "[]".
+// Every key path of a JSON value: objects joined by '.', array elements as "[]".
 func keyPaths(prefix string, v any, out map[string]bool) {
 	switch v := v.(type) {
 	case map[string]any:
@@ -51,9 +51,8 @@ func keyPathsOf(t *testing.T, data []byte) []string {
 	return out
 }
 
-// TestEventPayloadsMatchTheGoldenFixtures is the drift alarm between the published payloads and the
-// UI's hand-written fixtures: each fixture decodes into the payload this package publishes, with
-// no key unknown to it, and marshals back with the same key paths.
+// The drift alarm between the published payloads and the UI's hand-written fixtures: each fixture decodes into its
+// payload with no unknown key, and marshals back with the same key paths.
 func TestEventPayloadsMatchTheGoldenFixtures(t *testing.T) {
 	tests := []struct {
 		eventType string
@@ -148,7 +147,7 @@ func mustJSON(t *testing.T, v any) string {
 }
 
 func TestEncodeExecutionChange(t *testing.T) {
-	started, sc := runEvents(t)
+	started, sc := startedRunOfTwoScenarios(t)
 	var state service.RunState
 	state.Apply(started)
 	state.Apply(service.ScenarioStartedEvent{Scenario: sc[0], At: atSecond(1)})
@@ -203,7 +202,7 @@ func TestEncodeExecutionChange(t *testing.T) {
 		{
 			name: "scenario attribute",
 			given: service.ExecutionChange{
-				Kind: service.ScenarioAttributeChanged, Execution: counted, Scenario: state.Scenario(testScenarioA), Activity: true,
+				Kind: service.ScenarioAttributeChanged, Execution: counted, Scenario: state.Scenario(testScenarioA), ActivityChanged: true,
 			},
 			wantType: "ScenarioAttributeValueChangeEvent", wantAudience: service.AudienceExecution,
 			wantData: mustJSON(t, scenarioAttributeValueChangeEventOf(testExecutionID, state.Scenario(testScenarioA), nil, true)),
@@ -246,19 +245,18 @@ func goldenAt(clock string) time.Time {
 	return time.Date(2026, 11, 28, at.Hour(), at.Minute(), at.Second(), 0, time.UTC)
 }
 
-func goldenScenario(id, featureID string, src service.Source, line int64, steps ...string) service.Scenario {
+func goldenScenario(id, featureID string, src service.FeatureSource, line int64, steps ...string) service.Scenario {
 	pickle := &messages.Pickle{Id: id, Name: "scenario " + id, Location: &messages.Location{Line: line}}
 	keywords := make([]string, len(steps))
 	for i, text := range steps {
 		pickle.Steps = append(pickle.Steps, &messages.PickleStep{Text: text})
 		keywords[i] = "Given"
 	}
-	return service.Scenario{Pickle: service.Pickle{Source: src, Pickle: pickle}, FeatureID: featureID, Keywords: keywords}
+	return service.Scenario{Pickle: service.SourcedPickle{Source: src, Pickle: pickle}, FeatureID: featureID, StepKeywords: keywords}
 }
 
-// goldenFillers plans, for each state, that many scenarios of the feature, and the events that put them there:
-// started at startAt, finished at startAt plus a second.
-func goldenFillers(featureID string, src service.Source, firstLine int64, startAt time.Time, count map[service.State]int) ([]service.Scenario, []service.Event) {
+// Each scenario starts at startAt and finishes a second later.
+func scenariosInStates(featureID string, src service.FeatureSource, firstLine int64, startAt time.Time, count map[service.State]int) ([]service.Scenario, []service.Event) {
 	var planned []service.Scenario
 	var events []service.Event
 	line := firstLine
@@ -287,20 +285,19 @@ func goldenFillers(featureID string, src service.Source, firstLine int64, startA
 	return planned, events
 }
 
-// goldenRun folds the golden fixtures' run and returns it.
 func goldenRun() *service.RunState {
-	src := service.Source{Path: "/home/dev/cli/features/gitlab/merge_request.feature", Collection: "gitlab"}
-	other := service.Source{Path: "/home/dev/cli/features/github/push.feature", Collection: "github"}
+	src := service.FeatureSource{Path: "/home/dev/cli/features/gitlab/merge_request.feature", Collection: "gitlab"}
+	other := service.FeatureSource{Path: "/home/dev/cli/features/github/push.feature", Collection: "github"}
 	sc := goldenScenario(goldenScenarioID, goldenFeatureID, src, 33,
 		"a merge request is open", "its pipeline is running", "a commit is pushed", "a second commit is pushed", "the old pipeline is cancelled")
 	sc.Pickle.Name = "New push cancels the old pipeline"
 	sc.Pickle.Tags = []*messages.PickleTag{{Name: "@gitlab"}, {Name: "@slow"}}
 	sc.Group = "gitlab"
-	sc.Keywords = []string{"Given", "And", "When", "And", "Then"}
-	fillers, fillerEvents := goldenFillers(goldenFeatureID, src, 100, goldenAt("09:00:22"), map[service.State]int{
+	sc.StepKeywords = []string{"Given", "And", "When", "And", "Then"}
+	fillers, fillerEvents := scenariosInStates(goldenFeatureID, src, 100, goldenAt("09:00:22"), map[service.State]int{
 		service.StateWaiting: 2, service.StateRunning: 1, service.StatePassed: 2, service.StateFailed: 1,
 	})
-	others, otherEvents := goldenFillers("01M8GP3VQ0OTHERFEATURE0000", other, 1, goldenAt("09:00:05"), map[service.State]int{
+	others, otherEvents := scenariosInStates("01M8GP3VQ0OTHERFEATURE0000", other, 1, goldenAt("09:00:05"), map[service.State]int{
 		service.StateWaiting: 6, service.StateRunning: 1, service.StatePassed: 9, service.StateFailed: 1,
 		service.StateErrored: 1, service.StateSkipped: 1, service.StateCancelled: 1,
 	})
@@ -340,8 +337,7 @@ func goldenRun() *service.RunState {
 	return state
 }
 
-// TestEncodeExecutionChangeMatchesTheGoldenFixtures holds the encoder to the frozen payloads: each change built from
-// the fixtures' run encodes to its fixture's event. StreamResetEvent is the stream's own, not the encoder's.
+// StreamResetEvent has no row: it is the stream's own, not the encoder's.
 func TestEncodeExecutionChangeMatchesTheGoldenFixtures(t *testing.T) {
 	run := goldenRun()
 	sc := run.Scenario(goldenScenarioID)
@@ -388,7 +384,7 @@ func TestEncodeExecutionChangeMatchesTheGoldenFixtures(t *testing.T) {
 		{
 			eventType: "ScenarioAttributeValueChangeEvent",
 			given: service.ExecutionChange{
-				Kind: service.ScenarioAttributeChanged, Execution: running, Run: run, Scenario: sc, Step: &sc.Steps[3], Activity: true,
+				Kind: service.ScenarioAttributeChanged, Execution: running, Run: run, Scenario: sc, Step: &sc.Steps[3], ActivityChanged: true,
 			},
 			wantAudience: service.AudienceExecution,
 		},

@@ -8,8 +8,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
 )
 
-// Cleaner is the cleanup half of builtin.Driver, which a test driver adds to its
-// repository and engine.
+// The cleanup half of builtin.Driver, which a test driver adds to its repository and engine.
 type Cleaner interface {
 	Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error
 }

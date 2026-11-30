@@ -20,7 +20,7 @@ import (
 	"go.uber.org/zap"
 )
 
-func TestNewEngine(t *testing.T) {
+func TestNewRouter(t *testing.T) {
 	page := func(c *gin.Context) {
 		c.Data(http.StatusOK, "text/html", []byte("page"))
 	}
@@ -54,7 +54,7 @@ func TestNewEngine(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			engine, err := newEngine(testPort, testToken, newFixture(t), testMask, zap.NewNop(), page)
+			engine, err := newRouter(testPort, testToken, newFixture(t), testMask, zap.NewNop(), page)
 			require.NoError(t, err)
 			req := httptest.NewRequest(tt.method, tt.target, strings.NewReader("{}"))
 			req.Host = testHost

@@ -36,12 +36,12 @@ func TestAdaptersRequireTheProject(t *testing.T) {
 	requireOfHost := func(t *testing.T, project *gh.Repository) error {
 		r, _ := newRepository(t)
 		r.state.project = project
-		return host{r}.Require()
+		return worktreeHost{r}.RequireProject()
 	}
 	requireOfFinder := func(t *testing.T, project *gh.Repository) error {
 		e, _ := newEngine(t)
 		e.state.project = project
-		return finder{e}.Require()
+		return runFinder{e}.Require()
 	}
 	project := &gh.Repository{ID: new(int64(7))}
 	tests := []struct {

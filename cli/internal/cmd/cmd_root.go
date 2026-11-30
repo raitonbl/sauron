@@ -44,8 +44,8 @@ func New(appName, appVersion, appHash string, opts ...Option) *cobra.Command {
 	return c
 }
 
-// serverConfig clears the parameters config.Load reads from the environment: an execution takes
-// its parameters from its create request only.
+// The parameters read from the environment are cleared: an execution takes its own from its create
+// request only.
 func serverConfig(build config.BuildInfo, f configFlags) (config.Configuration, error) {
 	cfg, err := f.load(build, config.Credentials, config.EngineSelected)
 	if err != nil {
@@ -61,18 +61,16 @@ type serveDeps struct {
 	Executions service.ExecutionService
 }
 
-// serve: while it serves, a first SIGINT or SIGTERM reaches serveWith instead of cancelling.
 func serve(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, d *drain, opts ...fx.Option) error {
-	return ran(app.Execute(ctx, build, cfg, func(ctx context.Context, in serveDeps) error {
-		return d.whileRunning(Serving, func(stop <-chan struct{}) error {
+	return asFailure(app.Execute(ctx, build, cfg, func(ctx context.Context, in serveDeps) error {
+		return d.withActivity(Serving, func(stop <-chan struct{}) error {
 			return serveWith(ctx, out, in.Server.URL(), stop, in.Executions)
 		})
-	}, fx.Options(serverGraph(d.groups()), fx.Options(opts...))))
+	}, fx.Options(serverGraph(d.stepGroups()), fx.Options(opts...))))
 }
 
-// serveWith prints url, waits for stop or the end of ctx, then stops the executions once. It returns
-// ctx's error when ctx has ended (a second signal, or a stop and an ended ctx both ready), else Stop's
-// error, else nil.
+// Stops the executions once, on stop or on the end of ctx. Returns ctx's error when ctx has ended,
+// even if stop was ready too; else Stop's error.
 func serveWith(ctx context.Context, out io.Writer, url string, stop <-chan struct{}, executions service.ExecutionService) error {
 	if _, err := io.WriteString(out, url+"\n"); err != nil {
 		return fmt.Errorf("print address: %w", err)

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -17,38 +18,27 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-// roundTripper answers every request with its response and error.
-type roundTripper struct {
-	resp *http.Response
-	err  error
-}
-
-func (r roundTripper) RoundTrip(*http.Request) (*http.Response, error) { return r.resp, r.err }
-
-type roundTripperFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
-
 func TestLoggingTransportRoundTrip(t *testing.T) {
 	errDial := errors.New("connection refused")
 	sc := trace.NewSpanContext(trace.SpanContextConfig{TraceID: trace.TraceID{1}, SpanID: trace.SpanID{2}, TraceFlags: trace.FlagsSampled})
 	tests := []struct {
 		name       string
 		ctx        func(context.Context) context.Context
-		next       roundTripper
+		resp       *http.Response
+		nextErr    error
 		wantMsg    string
 		wantFields map[string]any
 		wantErr    error
 	}{
 		{
 			name:       "a response",
-			next:       roundTripper{resp: &http.Response{StatusCode: http.StatusCreated}},
+			resp:       &http.Response{StatusCode: http.StatusCreated},
 			wantMsg:    "http request",
 			wantFields: map[string]any{"http.request.method": "POST", "url.full": "https://gitlab.local/api/v4/projects", "http.response.status_code": int64(http.StatusCreated)},
 		},
 		{
 			name:       "a failure",
-			next:       roundTripper{err: errDial},
+			nextErr:    errDial,
 			wantMsg:    "http request failed",
 			wantFields: map[string]any{"http.request.method": "POST", "error": errDial.Error()},
 			wantErr:    errDial,
@@ -56,7 +46,7 @@ func TestLoggingTransportRoundTrip(t *testing.T) {
 		{
 			name:       "inside a span",
 			ctx:        func(ctx context.Context) context.Context { return trace.ContextWithSpanContext(ctx, sc) },
-			next:       roundTripper{resp: &http.Response{StatusCode: http.StatusOK}},
+			resp:       &http.Response{StatusCode: http.StatusOK},
 			wantMsg:    "http request",
 			wantFields: map[string]any{"trace.id": sc.TraceID().String(), "span.id": sc.SpanID().String()},
 		},
@@ -65,7 +55,9 @@ func TestLoggingTransportRoundTrip(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			core, logs := observer.New(zapcore.DebugLevel)
-			transport := &loggingTransport{next: tt.next, logger: zap.New(core)}
+			next := &MockBasedRoundTripper{}
+			next.On("RoundTrip", mock.Anything).Return(tt.resp, tt.nextErr)
+			transport := &loggingTransport{next: next, logger: zap.New(core)}
 			ctx := t.Context()
 			if tt.ctx != nil {
 				ctx = tt.ctx(ctx)
@@ -79,7 +71,7 @@ func TestLoggingTransportRoundTrip(t *testing.T) {
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
 			if tt.wantErr == nil {
-				assert.Same(t, tt.next.resp, resp)
+				assert.Same(t, tt.resp, resp)
 			}
 			require.Equal(t, 1, logs.Len())
 			entry := logs.All()[0]
@@ -101,7 +93,8 @@ func TestHTTPTransport(t *testing.T) {
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	core, logs := observer.New(zapcore.DebugLevel)
 	var traceparent string
-	next := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+	next := &MockBasedRoundTripper{}
+	next.On("RoundTrip", mock.Anything).Return(func(req *http.Request) (*http.Response, error) {
 		traceparent = req.Header.Get("traceparent")
 		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: req}, nil
 	})

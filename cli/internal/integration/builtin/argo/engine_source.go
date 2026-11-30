@@ -10,11 +10,11 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
 )
 
-type source struct {
+type runSource struct {
 	e *Engine
 }
 
-func (s source) Run(ctx context.Context, name string) (expect.Run, error) {
+func (s runSource) Run(ctx context.Context, name string) (expect.Run, error) {
 	wf, err := s.e.client.Workflow(ctx, name)
 	if err != nil {
 		return expect.Run{}, err
@@ -23,7 +23,7 @@ func (s source) Run(ctx context.Context, name string) (expect.Run, error) {
 }
 
 // A step's start is read from its template, so withStart changes nothing.
-func (s source) Jobs(ctx context.Context, name string, _ bool) ([]expect.Job, error) {
+func (s runSource) Jobs(ctx context.Context, name string, _ bool) ([]expect.Job, error) {
 	wf, err := s.e.client.Workflow(ctx, name)
 	if err != nil {
 		return nil, err
@@ -33,7 +33,7 @@ func (s source) Jobs(ctx context.Context, name string, _ bool) ([]expect.Job, er
 
 // Reads the last attempt of a step with retries. Argo reads it from the pod, so it is gone once
 // the pod is cleaned up, unless the workflow archives logs.
-func (s source) Log(ctx context.Context, name string, j expect.Job, w io.Writer) error {
+func (s runSource) Log(ctx context.Context, name string, j expect.Job, w io.Writer) error {
 	wf, err := s.e.client.Workflow(ctx, name)
 	if err != nil {
 		return err
@@ -48,28 +48,28 @@ func (s source) Log(ctx context.Context, name string, j expect.Job, w io.Writer)
 	return s.e.client.Log(ctx, wf.Metadata.Name, wf.podName(n), w)
 }
 
-func (s source) Match(ref, name string) bool {
+func (s runSource) Match(ref, name string) bool {
 	return s.matchesRef(ref, name)
 }
 
-// member is a display name of a loop's member: `name(index:values)`.
-var member = regexp.MustCompile(`^(.*)\(\d+:(.*)\)$`)
+// Matches the display name of a loop's member: `name(index:values)`.
+var loopMemberName = regexp.MustCompile(`^(.*)\(\d+:(.*)\)$`)
 
 // A ref names a step, every member of a loop over it (`build` names `build(0:linux)`), or one
 // member by its values (`build[linux]` names `build(0:linux)`).
-func (s source) matchesRef(ref, name string) bool {
+func (s runSource) matchesRef(ref, name string) bool {
 	if ref == name {
 		return true
 	}
-	m := member.FindStringSubmatch(name)
+	m := loopMemberName.FindStringSubmatch(name)
 	if m == nil {
 		return false
 	}
 	r := expect.ParseJobRef(ref)
-	if !r.Member {
+	if !r.IsMatrixMember {
 		return ref == m[1]
 	}
-	return r.Name == m[1] && r.Values == m[2]
+	return r.Name == m[1] && r.MatrixValues == m[2]
 }
 
 // Zero when either of started and finished is unknown.
@@ -96,7 +96,7 @@ func (wf *Workflow) compareTimes(a, b *time.Time) int {
 
 // A WAITING step on Argo is a suspend with no duration. The variables become the step's output
 // parameters first.
-func (s source) Trigger(ctx context.Context, name string, jobs []expect.Job, variables []service.Variable) error {
+func (s runSource) Trigger(ctx context.Context, name string, jobs []expect.Job, variables []service.Variable) error {
 	outputs := make(map[string]string, len(variables))
 	for _, p := range variables {
 		outputs[p.Name] = p.Value

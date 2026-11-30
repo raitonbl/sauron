@@ -5,11 +5,11 @@ import (
 	"strings"
 )
 
-// netrc holds the credentials of a netrc file: machine, login, password and default are
-// read, account is ignored and macdef is skipped.
+// The credentials of a netrc file: machine, login, password and default are read, account is
+// ignored and macdef is skipped.
 type netrc struct {
-	machines map[string]credential
-	fallback *credential
+	machines     map[string]credential
+	defaultEntry *credential
 }
 
 type credential struct {
@@ -36,48 +36,47 @@ func (n netrc) lookup(host string) (credential, bool) {
 	if c, ok := n.machines[host]; ok {
 		return c, true
 	}
-	if n.fallback != nil {
-		return *n.fallback, true
+	if n.defaultEntry != nil {
+		return *n.defaultEntry, true
 	}
 	return credential{}, false
 }
 
 type netrcParser struct {
-	n netrc
-	// name is the machine of the entry being read, "" for default.
-	name string
-	cur  *credential
+	parsed netrc
+	// "" for the default entry.
+	machine string
+	current *credential
 }
 
 func (p *netrcParser) start(name string) {
 	p.commit()
-	p.name, p.cur = name, &credential{}
+	p.machine, p.current = name, &credential{}
 }
 
 func (p *netrcParser) set(tok, value string) {
 	switch {
 	case tok == "machine":
 		p.start(value)
-	case p.cur == nil:
+	case p.current == nil:
 	case tok == "login":
-		p.cur.login = value
+		p.current.login = value
 	case tok == "password":
-		p.cur.password = value
+		p.current.password = value
 	}
 }
 
-// commit stores the entry being read; the first entry of a machine, and the first
-// default, win.
+// The first entry of a machine, and the first default, win.
 func (p *netrcParser) commit() {
 	switch {
-	case p.cur == nil:
-	case p.name == "":
-		if p.n.fallback == nil {
-			p.n.fallback = p.cur
+	case p.current == nil:
+	case p.machine == "":
+		if p.parsed.defaultEntry == nil {
+			p.parsed.defaultEntry = p.current
 		}
 	default:
-		if _, seen := p.n.machines[p.name]; !seen {
-			p.n.machines[p.name] = *p.cur
+		if _, seen := p.parsed.machines[p.machine]; !seen {
+			p.parsed.machines[p.machine] = *p.current
 		}
 	}
 }
@@ -87,8 +86,8 @@ type netrcScanner struct {
 	pos  int
 }
 
-// next returns the next whitespace-separated token, or "" at the end.
-func (s *netrcScanner) next() string {
+// "" at the end.
+func (s *netrcScanner) nextToken() string {
 	rest := s.data[s.pos:]
 	trimmed := strings.TrimLeft(rest, " \t\n")
 	start := s.pos + len(rest) - len(trimmed)
@@ -100,7 +99,7 @@ func (s *netrcScanner) next() string {
 	return trimmed[:end]
 }
 
-// skipMacro skips a macro's body, which ends at the first blank line.
+// Skips a macro's body, which ends at the first blank line.
 func (s *netrcScanner) skipMacro() {
 	nl := strings.IndexByte(s.data[s.pos:], '\n')
 	if nl < 0 {
@@ -125,14 +124,14 @@ func parseNetrcFile(path string, data []byte) (*netrcFile, error) {
 }
 
 func parseNetrc(data string) (netrc, error) {
-	p := &netrcParser{n: netrc{machines: map[string]credential{}}}
+	p := &netrcParser{parsed: netrc{machines: map[string]credential{}}}
 	s := &netrcScanner{data: strings.ReplaceAll(data, "\r\n", "\n")}
-	for tok := s.next(); tok != ""; tok = s.next() {
+	for tok := s.nextToken(); tok != ""; tok = s.nextToken() {
 		switch tok {
 		case "default":
 			p.start("")
 		case "machine", "login", "password", "account", "macdef":
-			value := s.next()
+			value := s.nextToken()
 			if value == "" {
 				return netrc{}, fmt.Errorf("netrc: %q needs a value", tok)
 			}
@@ -144,5 +143,5 @@ func parseNetrc(data string) (netrc, error) {
 		}
 	}
 	p.commit()
-	return p.n, nil
+	return p.parsed, nil
 }

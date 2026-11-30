@@ -52,8 +52,8 @@ func TestIndexEnvironment(t *testing.T) {
 				"SAURON_PLUGIN_VAULT_AUTH_TOKEN": "s3cret-token", "SAURON_PLUGIN_VAULT_HOSTS": "a,b", "SAURON_PLUGIN_MY_DEPLOYER_URL": "https://deploy.local",
 			},
 			want: map[string]pluginVariables{
-				"vault":       {text: map[string]string{"auth.token": "s3cret-token", "hosts": "a,b"}},
-				"my-deployer": {text: map[string]string{"url": "https://deploy.local"}},
+				"vault":       {textByPath: map[string]string{"auth.token": "s3cret-token", "hosts": "a,b"}},
+				"my-deployer": {textByPath: map[string]string{"url": "https://deploy.local"}},
 			},
 		},
 		{name: "no variable set", schemas: map[string]extension.Schema{"vault": vault}, want: map[string]pluginVariables{}},
@@ -91,8 +91,8 @@ func TestIndexEnvironment(t *testing.T) {
 			},
 			environ: map[string]string{"SAURON_PLUGIN_VAULT_AUTH_TOKEN": "s3cret-token", "SAURON_PLUGIN_VAULT_RETRIES": "3"},
 			want: map[string]pluginVariables{
-				"vault":      {text: map[string]string{"retries": "3"}, refused: []string{"auth.token"}},
-				"vault_auth": {refused: []string{"token"}},
+				"vault":      {textByPath: map[string]string{"retries": "3"}, refusedPaths: []string{"auth.token"}},
+				"vault_auth": {refusedPaths: []string{"token"}},
 			},
 			wantMsg: `SAURON_PLUGIN_VAULT_AUTH_TOKEN names plugin "vault" attribute auth.token and plugin "vault_auth" attribute token`,
 		},
@@ -104,7 +104,7 @@ func TestIndexEnvironment(t *testing.T) {
 				"a_b":   {Type: extension.TypeObject, Attributes: extension.Schema{"c": {Type: extension.TypeStringList}}},
 			}},
 			environ: map[string]string{"SAURON_PLUGIN_VAULT_A_B_C": "s3cret-token"},
-			want:    map[string]pluginVariables{"vault": {refused: []string{"a.b_c", "a_b.c", "a_b_c"}}},
+			want:    map[string]pluginVariables{"vault": {refusedPaths: []string{"a.b_c", "a_b.c", "a_b_c"}}},
 			wantMsg: `SAURON_PLUGIN_VAULT_A_B_C names plugin "vault" attribute a.b_c, plugin "vault" attribute a_b.c and plugin "vault" attribute a_b_c`,
 		},
 	}

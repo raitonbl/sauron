@@ -11,10 +11,9 @@ import (
 
 type decoder[R any] func(c *gin.Context) (R, error)
 
-// responder writes out, or returns an error, and handle fails with it, before it writes anything.
+// A responder returns its error before it writes anything.
 type responder[O any] func(c *gin.Context, out O) error
 
-// handle is the only caller of Execute and fail for the JSON endpoints.
 func handle[R, O any](uc usecase.UseCase[R, O], decode decoder[R], respond responder[O]) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		req, err := decode(c)
@@ -33,7 +32,6 @@ func handle[R, O any](uc usecase.UseCase[R, O], decode decoder[R], respond respo
 	}
 }
 
-// respondJSON sets X-Event-Id from eventID, when given and not empty.
 func respondJSON[O any](status int, eventID func(O) string) responder[O] {
 	return func(c *gin.Context, out O) error {
 		body, err := encode(out)
@@ -61,7 +59,7 @@ func setEventID(c *gin.Context, id string) {
 	}
 }
 
-func none[R any](*gin.Context) (R, error) {
+func emptyRequest[R any](*gin.Context) (R, error) {
 	var r R
 	return r, nil
 }

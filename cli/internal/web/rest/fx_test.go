@@ -10,7 +10,7 @@ import (
 	"go.uber.org/fx"
 )
 
-// TestNewFxOption fails when a controller is left out of the group: nothing else enumerates it.
+// Fails when a controller is left out of the group: nothing else enumerates it.
 func TestNewFxOption(t *testing.T) {
 	// Arrange
 	m := newFixtureMocks()

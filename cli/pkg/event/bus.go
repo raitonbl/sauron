@@ -10,33 +10,30 @@ import (
 	"github.com/oklog/ulid/v2"
 )
 
-// Envelope is one published event as a subscriber receives it.
 type Envelope[E any] struct {
-	ID    string    // ULID, strictly increasing per bus
-	At    time.Time // when it was published
-	Event E         // zero when Reset
-	Reset bool      // first envelope when the requested id is not in the ring
+	ID    string // ULID, strictly increasing per bus
+	At    time.Time
+	Event E    // zero when Reset
+	Reset bool // first envelope when the requested id is not in the ring
 }
 
-// Bus delivers every published event, in one total order, to its subscriptions.
+// Delivers every published event, in one total order, to its subscriptions.
 type Bus[E any] struct {
-	// turn is a 1-slot channel rather than a mutex so a publisher waiting for it inside a
+	// A 1-slot channel rather than a mutex so a publisher waiting for it inside a
 	// synctest bubble is durably blocked. Every field below is read and written only while holding it.
-	turn    chan struct{}
-	entropy *ulid.MonotonicEntropy
-	lastMs  uint64
-	lastID  string
-	ring    []Envelope[E] // nil without WithReplay
-	next    int           // the ring slot the next envelope goes to
-	count   int           // how many ring slots hold an envelope
-	subs    map[*Subscription[E]]struct{}
-	closed  bool
+	turn      chan struct{}
+	entropy   *ulid.MonotonicEntropy
+	lastMs    uint64
+	lastID    string
+	ring      []Envelope[E] // empty without WithReplay
+	ringNext  int
+	ringCount int
+	subs      map[*Subscription[E]]struct{}
+	closed    bool
 
-	// blocking counts the registered blocking subscriptions not yet closed by their owner.
-	blocking sync.WaitGroup
+	openBlockingSubscriptions sync.WaitGroup
 }
 
-// New returns an open bus.
 func New[E any](opts ...Option) *Bus[E] {
 	var s settings
 	for _, opt := range opts {
@@ -53,10 +50,8 @@ func New[E any](opts ...Option) *Bus[E] {
 func (b *Bus[E]) lock()   { b.turn <- struct{}{} }
 func (b *Bus[E]) unlock() { <-b.turn }
 
-// Publish stamps e with a new id and the current time and returns the id, or "" once the bus is closed.
-//
-// A subscriber must not publish on the bus it reads, and a WithFilter accept must not block, lock
-// or publish: both run while the publisher holds the bus.
+// Returns the event's id, or "" once the bus is closed. A subscriber must not publish on the bus it reads,
+// nor a WithFilter accept block, lock or publish: both run while the publisher holds the bus.
 func (b *Bus[E]) Publish(e E) string {
 	b.lock()
 	defer b.unlock()
@@ -66,19 +61,18 @@ func (b *Bus[E]) Publish(e E) string {
 	at := time.Now()
 	env := Envelope[E]{ID: b.newID(at), At: at, Event: e}
 	b.lastID = env.ID
-	b.keep(env)
+	b.storeInRingLocked(env)
 	for sub := range b.subs {
 		if sub.accepts(e) {
-			b.deliver(sub, env)
+			b.deliverLocked(sub, env)
 		}
 	}
 	return env.ID
 }
 
-// deliver hands env to sub. A blocking subscription makes the publisher wait, holding the turn,
-// until there is room or its owner closes it. A full drop subscription is closed and forgotten, so
-// a slow reader never holds up the publisher or the other subscriptions. Called under the turn.
-func (b *Bus[E]) deliver(sub *Subscription[E], env Envelope[E]) {
+// A blocking subscription makes the publisher wait, holding the lock, until there is room or its owner closes it.
+// A full dropping subscription is closed and forgotten, so a slow reader never holds up the publisher or the others.
+func (b *Bus[E]) deliverLocked(sub *Subscription[E], env Envelope[E]) {
 	if sub.blocking {
 		select {
 		case sub.ch <- env:
@@ -89,12 +83,11 @@ func (b *Bus[E]) deliver(sub *Subscription[E], env Envelope[E]) {
 	select {
 	case sub.ch <- env:
 	default:
-		b.forget(sub)
+		b.closeSubscriptionLocked(sub)
 	}
 }
 
-// forget unregisters sub and closes its channel, once. Called under the turn.
-func (b *Bus[E]) forget(sub *Subscription[E]) {
+func (b *Bus[E]) closeSubscriptionLocked(sub *Subscription[E]) {
 	delete(b.subs, sub)
 	if !sub.chClosed {
 		sub.chClosed = true
@@ -102,31 +95,29 @@ func (b *Bus[E]) forget(sub *Subscription[E]) {
 	}
 }
 
-// keep stores env in the ring, over the oldest one when it is full. Called under the turn.
-func (b *Bus[E]) keep(env Envelope[E]) {
+func (b *Bus[E]) storeInRingLocked(env Envelope[E]) {
 	n := len(b.ring)
 	if n == 0 {
 		return
 	}
-	b.ring[b.next] = env
-	b.next = (b.next + 1) % n
-	b.count = min(b.count+1, n)
+	b.ring[b.ringNext] = env
+	b.ringNext = (b.ringNext + 1) % n
+	b.ringCount = min(b.ringCount+1, n)
 }
 
-// after returns the envelopes the ring holds after id, oldest first, and whether id is in the
-// ring. Called under the turn.
-func (b *Bus[E]) after(id string) ([]Envelope[E], bool) {
+// Oldest first; the bool is whether id is in the ring.
+func (b *Bus[E]) ringAfterLocked(id string) ([]Envelope[E], bool) {
 	n := len(b.ring)
 	if n == 0 {
 		return nil, false
 	}
-	oldest := (b.next - b.count + n) % n
-	for i := range b.count {
+	oldest := (b.ringNext - b.ringCount + n) % n
+	for i := range b.ringCount {
 		if b.ring[(oldest+i)%n].ID != id {
 			continue
 		}
-		later := make([]Envelope[E], 0, b.count-i-1)
-		for j := i + 1; j < b.count; j++ {
+		later := make([]Envelope[E], 0, b.ringCount-i-1)
+		for j := i + 1; j < b.ringCount; j++ {
 			later = append(later, b.ring[(oldest+j)%n])
 		}
 		return later, true
@@ -134,15 +125,14 @@ func (b *Bus[E]) after(id string) ([]Envelope[E], bool) {
 	return nil, false
 }
 
-// replay returns what a subscription from id receives before the live events: nothing for "",
-// the later envelopes accept takes when id is in the ring, else one Reset. A Reset never enters
-// the ring nor meets accept, and before the first publish its id is a new one that LastID does not
-// report. Called under the turn.
-func (b *Bus[E]) replay(from string, accept func(E) bool) []Envelope[E] {
+// What a subscription from id receives before the live events: nothing for "", the later envelopes accept takes when id
+// is in the ring, else one Reset. A Reset never enters the ring nor meets accept, and before the first publish its id is a
+// new one that LastID does not report.
+func (b *Bus[E]) replayLocked(from string, accept func(E) bool) []Envelope[E] {
 	if from == "" {
 		return nil
 	}
-	if later, ok := b.after(from); ok {
+	if later, ok := b.ringAfterLocked(from); ok {
 		if accept == nil {
 			return later
 		}
@@ -156,10 +146,9 @@ func (b *Bus[E]) replay(from string, accept func(E) bool) []Envelope[E] {
 	return []Envelope[E]{{ID: id, At: at, Reset: true}}
 }
 
-// Subscribe returns a subscription to the events published after from: the envelopes the ring
-// holds after it, then the live ones. "" asks for live events only; an id the ring does not hold
-// starts the subscription with one Reset envelope. On a closed bus the channel holds the replay
-// and is already closed.
+// Delivers the envelopes the ring holds after from, then the live ones. "" asks for live events only; an id the
+// ring does not hold starts the subscription with one Reset envelope. On a closed bus the channel holds the replay and is
+// already closed.
 func (b *Bus[E]) Subscribe(from string, opts ...SubscribeOption[E]) *Subscription[E] {
 	s := subscribeSettings[E]{buffer: defaultBuffer}
 	for _, opt := range opts {
@@ -167,7 +156,7 @@ func (b *Bus[E]) Subscribe(from string, opts ...SubscribeOption[E]) *Subscriptio
 	}
 	b.lock()
 	defer b.unlock()
-	queued := b.replay(from, s.accept)
+	queued := b.replayLocked(from, s.accept)
 	// The replay gets room of its own so it never eats the live buffer.
 	sub := &Subscription[E]{
 		bus:      b,
@@ -187,15 +176,13 @@ func (b *Bus[E]) Subscribe(from string, opts ...SubscribeOption[E]) *Subscriptio
 	b.subs[sub] = struct{}{}
 	if sub.blocking {
 		sub.counted = true
-		b.blocking.Add(1)
+		b.openBlockingSubscriptions.Add(1)
 	}
 	return sub
 }
 
-// Attach consumes the live events on a blocking subscription in a task of the submitter and closes
-// the subscription when consume returns. It returns the subscription, for its caller to close
-// early; a refused task leaves no subscription. Attach before Close: Wait does not count a consumer
-// attached to a closed bus.
+// Consumes the live events on a blocking subscription in a task of the submitter and closes it when consume returns.
+// A refused task leaves no subscription. Attach before Close: Wait does not count a consumer attached to a closed bus.
 func (b *Bus[E]) Attach(submit func(task func()) error, consume func(<-chan Envelope[E]), opts ...SubscribeOption[E]) (*Subscription[E], error) {
 	sub := b.Subscribe("", append([]SubscribeOption[E]{withBlocking[E]()}, opts...)...)
 	if err := submit(func() {
@@ -208,33 +195,32 @@ func (b *Bus[E]) Attach(submit func(task func()) error, consume func(<-chan Enve
 	return sub, nil
 }
 
-// newID keeps ids strictly increasing when the clock goes back or many ids share a millisecond.
+// Keeps ids strictly increasing when the clock goes back or many ids share a millisecond.
 func (b *Bus[E]) newID(at time.Time) string {
 	b.lastMs = max(ulid.Timestamp(at), b.lastMs)
 	return ulid.MustNew(b.lastMs, b.entropy).String()
 }
 
-// LastID returns the id of the last published event, or "" before the first.
+// "" before the first publish.
 func (b *Bus[E]) LastID() string {
 	b.lock()
 	defer b.unlock()
 	return b.lastID
 }
 
-// Close stops the bus: later publishes return "" and every subscription's channel is closed,
-// after what it already holds. A publish waiting on a blocking subscription finishes first. It is
-// idempotent.
+// Later publishes return "" and every subscription's channel is closed, after what it already holds. A publish waiting on
+// a blocking subscription finishes first. It is idempotent.
 func (b *Bus[E]) Close() {
 	b.lock()
 	defer b.unlock()
 	b.closed = true
 	for sub := range b.subs {
-		b.forget(sub)
+		b.closeSubscriptionLocked(sub)
 	}
 }
 
-// Wait returns once every blocking subscription registered before Close has been closed by its
+// Returns once every blocking subscription registered before Close has been closed by its
 // owner. Call it after Close; a blocking subscription whose owner never calls Close keeps it waiting.
 func (b *Bus[E]) Wait() {
-	b.blocking.Wait()
+	b.openBlockingSubscriptions.Wait()
 }

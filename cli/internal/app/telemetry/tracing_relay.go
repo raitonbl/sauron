@@ -20,13 +20,12 @@ import (
 
 type Relay func(ctx context.Context, spans []*tracepb.ResourceSpans) error
 
-var errSpanID = errors.New("tracing: relayed span: malformed trace or span id")
+var errMalformedSpanID = errors.New("tracing: relayed span: malformed trace or span id")
 
-// isRemoteFlag is OTLP's SPAN_FLAGS_CONTEXT_IS_REMOTE_MASK: the parent is another
-// process's.
+// OTLP's SPAN_FLAGS_CONTEXT_IS_REMOTE_MASK: the parent is another process's.
 const isRemoteFlag = 0x200
 
-// relayInto ends each relayed span on p, as if it had ended here.
+// Ends each relayed span on p, as if it had ended here.
 func relayInto(p broadcastingSpanProcessor) Relay {
 	return func(_ context.Context, spans []*tracepb.ResourceSpans) error {
 		var errs []error
@@ -97,7 +96,7 @@ func spanContext(traceID, spanID []byte, flags uint32, state string, remote bool
 	var tid trace.TraceID
 	var sid trace.SpanID
 	if len(traceID) != len(tid) || len(spanID) != len(sid) {
-		return trace.SpanContext{}, errSpanID
+		return trace.SpanContext{}, errMalformedSpanID
 	}
 	copy(tid[:], traceID)
 	copy(sid[:], spanID)
@@ -143,8 +142,7 @@ func toLinks(s *tracepb.Span) []sdktrace.Link {
 	return out
 }
 
-// toStatus maps OTLP's codes (unset 0, ok 1, error 2) onto the API's (unset 0, error 1,
-// ok 2).
+// OTLP numbers its codes unset 0, ok 1, error 2; the API unset 0, error 1, ok 2.
 func toStatus(s *tracepb.Status) sdktrace.Status {
 	switch s.GetCode() {
 	case tracepb.Status_STATUS_CODE_OK:
@@ -164,8 +162,7 @@ func toAttributes(in []*commonpb.KeyValue) []attribute.KeyValue {
 	return out
 }
 
-// toAttribute keeps the scalar types and homogeneous arrays; a map, bytes or a mixed
-// array, which attributes cannot hold, becomes a string.
+// A map, bytes or a mixed array, which an attribute cannot hold, becomes a string.
 func toAttribute(key string, v *commonpb.AnyValue) attribute.KeyValue {
 	switch v := v.GetValue().(type) {
 	case *commonpb.AnyValue_StringValue:

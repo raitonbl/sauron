@@ -20,6 +20,6 @@ func (m *MockBasedEngineState) GitRef() (step.GitRef, bool) {
 	return ref, args.Bool(1)
 }
 
-func (m *MockBasedEngineState) WithWorkflow(w step.Workflow) error {
+func (m *MockBasedEngineState) SetWorkflow(w step.Workflow) error {
 	return m.Called(w).Error(0)
 }

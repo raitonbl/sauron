@@ -15,12 +15,9 @@ import (
 )
 
 var (
-	// errInvalidFeatures makes the command exit 1 once the report is printed.
 	errInvalidFeatures = errors.New("one or more feature files are invalid")
 )
 
-// newValidateCmd reads the CLI configuration too: the vocabulary will include the sentences of the
-// extensions it enables, and --engine selects the engine whose sentences the feature files are checked against.
 func newValidateCmd(build config.BuildInfo) *cobra.Command {
 	var (
 		flags configFlags
@@ -43,7 +40,7 @@ func newValidateCmd(build config.BuildInfo) *cobra.Command {
 }
 
 func validate(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.ValidateRequest, opts ...fx.Option) error {
-	return ran(app.Execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult]) error {
+	return asFailure(app.Execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult]) error {
 		return validateWith(ctx, out, uc, req)
 	}, fx.Options(validateGraph(), fx.Options(opts...))))
 }

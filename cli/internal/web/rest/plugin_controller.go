@@ -17,6 +17,6 @@ func newPluginController(list usecase.UseCase[usecase.ListPluginsRequest, *useca
 
 func (ctl *pluginController) Bind(g *gin.RouterGroup, v *validator.Validate) {
 	g.GET("/plugin", handle(ctl.list, bindQuery(v, func(_ *gin.Context, q pageRequest) usecase.ListPluginsRequest {
-		return usecase.ListPluginsRequest{PageRequest: q.request()}
+		return usecase.ListPluginsRequest{PageRequest: q.asPageRequest()}
 	}), respondList(identity[usecase.Plugin])))
 }

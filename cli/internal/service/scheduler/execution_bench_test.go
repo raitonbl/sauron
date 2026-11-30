@@ -21,17 +21,16 @@ func BenchmarkExecutionApplyRunStarted(b *testing.B) {
 			for b.Loop() {
 				b.StopTimer()
 				e, _ := newTestExecution(b)
-				s = &scheduler{encode: encode, level2: event.New[service.APIEvent](event.WithReplay(replaySize))}
+				s = &scheduler{encode: encode, apiEvents: event.New[service.APIEvent](event.WithReplay(replaySize))}
 				e.publish = s.publish
 				b.StartTimer()
 				e.apply(run)
 			}
-			require.NotEmpty(b, s.level2.LastID())
+			require.NotEmpty(b, s.apiEvents.LastID())
 		})
 	}
 }
 
-// runStartedOf is the start of a run of scenarios scenarios in one feature.
 func runStartedOf(scenarios int) service.RunStartedEvent {
 	planned := make([]service.Scenario, scenarios)
 	for i := range planned {

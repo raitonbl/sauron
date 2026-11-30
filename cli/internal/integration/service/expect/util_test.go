@@ -20,8 +20,7 @@ var (
 	errOwned        = errors.New("acme: status has no equivalent")
 )
 
-// inBubble runs f on a fake clock, with a ctx that ends after a minute, so watches
-// finish at once.
+// A fake clock and a ctx that ends after a minute: watches finish at once.
 func inBubble(t *testing.T, f func(t *testing.T, ctx context.Context)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
@@ -31,7 +30,7 @@ func inBubble(t *testing.T, f func(t *testing.T, ctx context.Context)) {
 	})
 }
 
-// sequence returns a func that answers each call with the next value, then the last one again.
+// Returns a func that answers each call with the next value, then the last one again.
 func sequence[T any](vals ...T) func() T {
 	n := 0
 	return func() T {
@@ -41,52 +40,47 @@ func sequence[T any](vals ...T) func() T {
 	}
 }
 
-// member matches a job and its matrix members, named "name: [values]".
-func member(ref, name string) bool {
+// A matrix member is named "name: [values]".
+func matchesJobOrMember(ref, name string) bool {
 	return name == ref || strings.HasPrefix(name, ref+": [")
 }
 
-// at returns a time some minutes after a fixed start, for job start and finish times.
 func at(minutes int) *time.Time {
 	t := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC).Add(time.Duration(minutes) * time.Minute)
 	return &t
 }
 
-// newSource returns a source with jobs matched by member.
-func newSource(t *testing.T) *MockBasedSource {
-	src := &MockBasedSource{}
+func newSource(t *testing.T) *MockBasedRunSource {
+	src := &MockBasedRunSource{}
 	src.Test(t)
 	t.Cleanup(func() { src.AssertExpectations(t) })
-	src.On("Match", mock.Anything, mock.Anything).Return(member).Maybe()
+	src.On("Match", mock.Anything, mock.Anything).Return(matchesJobOrMember).Maybe()
 	return src
 }
 
-// newLocator returns a locator that has located testRun.
-func newLocator(t *testing.T) *MockBasedLocator {
-	l := &MockBasedLocator{}
+func newLocator(t *testing.T) *MockBasedRunLocator {
+	l := &MockBasedRunLocator{}
 	l.Test(t)
 	t.Cleanup(func() { l.AssertExpectations(t) })
-	l.On("Require").Return(nil).Maybe()
-	l.On("Current", mock.Anything).Return(testRun, nil).Maybe()
+	l.On("RequireRun").Return(nil).Maybe()
+	l.On("CurrentRun", mock.Anything).Return(testRun, nil).Maybe()
 	return l
 }
 
-// noProject returns a locator that can never find a run.
-func noProject(t *testing.T) *MockBasedLocator {
-	l := &MockBasedLocator{}
+func newLocatorWithoutProject(t *testing.T) *MockBasedRunLocator {
+	l := &MockBasedRunLocator{}
 	l.Test(t)
 	t.Cleanup(func() { l.AssertExpectations(t) })
-	l.On("Require").Return(errNoProject)
+	l.On("RequireRun").Return(errNoProject)
 	return l
 }
 
-// folder is a scenario's folder at its path.
-type folder string
+func newFolder(dir string) *MockBasedScenarioFolder {
+	f := &MockBasedScenarioFolder{}
+	f.On("Dir").Return(dir).Maybe()
+	return f
+}
 
-func (f folder) Dir() string { return string(f) }
-
-// newExpectations returns the expectations of testRun, read through src, writing logs
-// to a new folder.
-func newExpectations(t *testing.T, src Source[int64], opts ...Option) Expectations[int64] {
-	return New[int64]("acme", newLocator(t), src, folder(t.TempDir()), opts...)
+func newExpectations(t *testing.T, src RunSource[int64], opts ...Option) Expectations[int64] {
+	return New[int64]("acme", newLocator(t), src, newFolder(t.TempDir()), opts...)
 }

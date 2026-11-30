@@ -8,8 +8,6 @@ import (
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 )
 
-// spanConsoleClient is the otlptrace.Client that writes each span as one line of OTLP JSON to
-// out, the command's error output.
 type spanConsoleClient struct {
 	out io.Writer
 }

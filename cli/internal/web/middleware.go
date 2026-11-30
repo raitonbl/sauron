@@ -10,7 +10,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// requestLog logs the path alone: the printed URL's query holds the session token.
+// Logs the path alone: the printed URL's query holds the session token.
 func requestLog(log *zap.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
@@ -24,15 +24,14 @@ func requestLog(log *zap.Logger) gin.HandlerFunc {
 	}
 }
 
-// fail records err for rest.Errors and stops the chain.
 func fail(c *gin.Context, err error) {
 	_ = c.Error(err)
 	c.Abort()
 }
 
-// recoverer turns a panic into an error for rest.Errors (a masked 500). http.ErrAbortHandler is the standard library's way to
+// Turns a panic into an error for rest.WriteErrors (a masked 500). http.ErrAbortHandler is the standard library's way to
 // drop a connection, so it is passed on.
-func recoverer(log *zap.Logger, mask Mask) gin.HandlerFunc {
+func recoverer(log *zap.Logger, mask MaskSecrets) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		defer func() {
 			r := recover()

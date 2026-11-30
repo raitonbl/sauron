@@ -27,20 +27,19 @@ func isError(target error) func(*testing.T, error) {
 func refusedAs(kind ErrorKind) func(*testing.T, error) {
 	return func(t *testing.T, err error) {
 		t.Helper()
-		refusal(t, err, kind)
+		requireRefusal(t, err, kind)
 	}
 }
 
 func refusedBecause(kind ErrorKind, reason string) func(*testing.T, error) {
 	return func(t *testing.T, err error) {
 		t.Helper()
-		_, got, _ := refusal(t, err, kind)
-		assert.Equal(t, reason, got)
+		assert.Equal(t, reason, requireRefusal(t, err, kind).Reason)
 	}
 }
 
-func TestScenarioFile(t *testing.T) {
-	started, _ := runEvents(t)
+func TestEachScenarioReportLine(t *testing.T) {
+	started, _ := startedRunOfTwoScenarios(t)
 	tests := []struct {
 		name       string
 		view       viewArrangement
@@ -67,7 +66,7 @@ func TestScenarioFile(t *testing.T) {
 
 			// Act
 			got := []string{}
-			state, err := scenarioFile(tt.ctx(t), executions, testExecutionID, tt.scenarioID, "logs.jsonl", func(line []byte) { got = append(got, string(line)) })
+			state, err := eachScenarioReportLine(tt.ctx(t), executions, testExecutionID, tt.scenarioID, "logs.jsonl", func(line []byte) { got = append(got, string(line)) })
 
 			// Assert
 			assertOnlyViewed(t, executions, 1)
@@ -83,14 +82,14 @@ func TestScenarioFile(t *testing.T) {
 		// Arrange
 		executions := &servicemock.MockBasedExecutionService{}
 		expectView(executions, testExecutionID, viewedSnapshot(t.TempDir()), append([]service.Event{started}, scenarioWithTwoSteps(t)...)...)
-		s, err := scenarioFile(t.Context(), executions, testExecutionID, testScenarioA, "logs.jsonl", func([]byte) {})
+		s, err := eachScenarioReportLine(t.Context(), executions, testExecutionID, testScenarioA, "logs.jsonl", func([]byte) {})
 		require.NoError(t, err)
 		require.NotEmpty(t, s.Steps)
 		want := s.Steps[0].Text
 
 		// Act
 		s.Steps[0].Text = "changed"
-		again, err := scenarioFile(t.Context(), executions, testExecutionID, testScenarioA, "logs.jsonl", func([]byte) {})
+		again, err := eachScenarioReportLine(t.Context(), executions, testExecutionID, testScenarioA, "logs.jsonl", func([]byte) {})
 
 		// Assert
 		require.NoError(t, err)

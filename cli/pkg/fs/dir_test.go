@@ -79,7 +79,7 @@ func aFile(t *testing.T) string {
 	return path
 }
 
-// unreadable skips when the process may read a mode 0 directory anyway (root, or a filesystem without modes).
+// Skips when the process may read a mode 0 directory anyway (root, or a filesystem without modes).
 func unreadable(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "locked")

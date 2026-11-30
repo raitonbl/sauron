@@ -58,11 +58,11 @@ func TestResolver(t *testing.T) {
 			// Arrange
 			s := NewState()
 			s.Open()
-			require.NoError(t, s.WithGitRef(step.GitRef{
+			require.NoError(t, s.SetGitRef(step.GitRef{
 				Branch: "release/1", SHA: "0123abcd99", Event: step.EventMergeRequest, At: time.Now(),
 				MergeRequest: step.MergeRequest{ID: 4, URL: "https://gitlab.local/mr/4"},
 			}))
-			require.NoError(t, s.WithWorkflow(step.Workflow{ID: "42"}))
+			require.NoError(t, s.SetWorkflow(step.Workflow{ID: "42"}))
 			require.NoError(t, s.Set("limit", 5*time.Minute))
 			s.Seal()
 

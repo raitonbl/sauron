@@ -19,7 +19,7 @@ feature:
     state: ERRORED
     scenario:
       - {id: 01JDZA00000000000000000001, line: 3, state: PASSED, name: Answers on /health, directory: smoke/Answers-on-health}
-      - {id: 01JDZA00000000000000000002, line: 7, state: ERRORED, reason: NO-STEPS, name: Has no steps, directory: smoke/Has-no-steps, error: 'executor: scenario has no steps: "Has no steps"'}
+      - {id: 01JDZA00000000000000000002, line: 7, state: ERRORED, reason: NO-STEPS, name: Has no steps, directory: smoke/Has-no-steps, error: 'runner: scenario has no steps: "Has no steps"'}
 path: /home/dev/features
 parameters: {release_token: p4ram-value}
 maximumConcurrency: 2

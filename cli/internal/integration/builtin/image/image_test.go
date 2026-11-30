@@ -23,15 +23,16 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
+
+	builtinmock "github.com/raitonbl/sauron/cli/internal/integration/builtin/mock"
 )
 
-// registryHost is the host of the mocked registry, which the library reaches over plain HTTP.
+// The library reaches it over plain HTTP.
 const registryHost = "registry.test"
 
-// serve mocks a registry: every request is served by h. It returns the transport and the host.
 func serve(t *testing.T, h http.Handler) (http.RoundTripper, string) {
 	t.Helper()
-	rt := &MockBasedRoundTripper{}
+	rt := &builtinmock.MockBasedRoundTripper{}
 	rt.Test(t)
 	rt.On("RoundTrip", mock.Anything).Return(func(r *http.Request) (*http.Response, error) {
 		rec := httptest.NewRecorder()
@@ -48,22 +49,20 @@ func serve(t *testing.T, h http.Handler) (http.RoundTripper, string) {
 	return rt, registryHost
 }
 
-// status is a registry that answers every request with code.
-func status(t *testing.T, code int) (http.RoundTripper, string) {
+func registryAnswering(t *testing.T, code int) (http.RoundTripper, string) {
 	t.Helper()
 	return serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }))
 }
 
-// fails is a transport error: the connection to the registry failed.
-func fails(t *testing.T, err error) (http.RoundTripper, string) {
+func transportError(t *testing.T, err error) (http.RoundTripper, string) {
 	t.Helper()
-	rt := &MockBasedRoundTripper{}
+	rt := &builtinmock.MockBasedRoundTripper{}
 	rt.Test(t)
 	rt.On("RoundTrip", mock.Anything).Return(func(*http.Request) (*http.Response, error) { return nil, err })
 	return rt, registryHost
 }
 
-// anonymous is a keychain that knows no credentials, so the host's own never leaks in.
+// A keychain that knows no credentials, so the host's own never leaks in.
 func anonymous() authn.Keychain {
 	return authn.NewMultiKeychain()
 }
@@ -226,8 +225,8 @@ func TestReaderLabels(t *testing.T) {
 }
 
 func TestReaderMarksTransientFailures(t *testing.T) {
-	badGateway, host := status(t, http.StatusBadGateway)
-	refused, _ := fails(t, &net.OpError{Op: "dial", Net: "tcp", Err: &os.SyscallError{Syscall: "connect", Err: syscall.ECONNREFUSED}})
+	badGateway, host := registryAnswering(t, http.StatusBadGateway)
+	refused, _ := transportError(t, &net.OpError{Op: "dial", Net: "tcp", Err: &os.SyscallError{Syscall: "connect", Err: syscall.ECONNREFUSED}})
 	tests := []struct {
 		name string
 		rt   http.RoundTripper
@@ -267,8 +266,8 @@ func TestReaderMakesOneRequestForAFailingRegistry(t *testing.T) {
 }
 
 func TestReaderDoesNotRetryTheOtherFailures(t *testing.T) {
-	unauthorized, host := status(t, http.StatusUnauthorized)
-	notFound, _ := status(t, http.StatusNotFound)
+	unauthorized, host := registryAnswering(t, http.StatusUnauthorized)
+	notFound, _ := registryAnswering(t, http.StatusNotFound)
 	tests := []struct {
 		name    string
 		rt      http.RoundTripper
@@ -330,21 +329,12 @@ func TestNewDefaultsToTheHostsPlatform(t *testing.T) {
 	assert.Equal(t, "linux/"+runtime.GOARCH, r.platform.String())
 }
 
-type counting struct {
-	n    atomic.Int32
-	next http.RoundTripper
-}
-
-func (c *counting) RoundTrip(req *http.Request) (*http.Response, error) {
-	c.n.Add(1)
-	return c.next.RoundTrip(req)
-}
-
 func TestReaderUsesTheBaseTransport(t *testing.T) {
 	// Arrange
 	rt, host := serve(t, registry.New())
 	push(t, rt, host+"/app:1.0", amd64, nil)
-	base := &counting{next: rt}
+	base := &builtinmock.MockBasedRoundTripper{}
+	base.On("RoundTrip", mock.Anything).Return(rt.RoundTrip)
 	r, err := New(base, "linux/amd64")
 	require.NoError(t, err)
 	r.keychain = anonymous()
@@ -356,16 +346,10 @@ func TestReaderUsesTheBaseTransport(t *testing.T) {
 	// Assert
 	require.NoError(t, errDigest)
 	require.NoError(t, errLabels)
-	assert.Positive(t, base.n.Load())
+	base.AssertCalled(t, "RoundTrip", mock.Anything)
 }
 
-type fixed struct{ cfg authn.AuthConfig }
-
-func (f fixed) Resolve(authn.Resource) (authn.Authenticator, error) {
-	return authn.FromConfig(f.cfg), nil
-}
-
-// authenticated is a registry that serves one image only to the login ci:secret.
+// A registry that serves one image only to the login ci:secret.
 func authenticated(t *testing.T) (http.RoundTripper, string) {
 	t.Helper()
 	inner := registry.New()
@@ -390,7 +374,9 @@ func TestReaderAuthenticatesWithTheKeychain(t *testing.T) {
 	rt, host := authenticated(t)
 	r, err := New(rt, "linux/amd64")
 	require.NoError(t, err)
-	r.keychain = fixed{authn.AuthConfig{Username: "ci", Password: "secret"}}
+	keychain := &MockBasedKeychain{}
+	keychain.On("Resolve", mock.Anything).Return(authn.FromConfig(authn.AuthConfig{Username: "ci", Password: "secret"}), nil)
+	r.keychain = keychain
 
 	// Act
 	_, err = r.Digest(t.Context(), host+"/app:1.0")

@@ -27,13 +27,10 @@ import (
 
 var build = config.BuildInfo{Name: "sauron", Version: "0.0.1-SNAPSHOT"}
 
-// newConfiguration returns the configuration that logs at level.
 func newConfiguration(level string) config.Configuration {
 	return config.Configuration{Log: config.Log{Level: level}}
 }
 
-// newFileTracer is a tracer whose spans are exported, as each ends, to the files router
-// routes them to, and the processor a relay feeds.
 func newFileTracer(t *testing.T, router *TraceFileRouter) (trace.Tracer, sdktrace.SpanProcessor) {
 	t.Helper()
 	exporter, err := otlptrace.New(t.Context(), newSpanFileClient(router))
@@ -50,9 +47,8 @@ var (
 	hexSpanID  = regexp.MustCompile(`^[0-9a-f]{16}$`)
 )
 
-// spansIn is every span of the traces.jsonl file at path, one per line, nil when the file
-// is absent. It fails t unless each line is OTLP JSON a collector accepts: lowerCamelCase
-// fields, hex ids, enums as numbers, one span per line.
+// Nil when the file is absent. Fails t unless each line is OTLP JSON a collector accepts:
+// lowerCamelCase fields, hex ids, enums as numbers, one span per line.
 func spansIn(t *testing.T, path string) []*tracepb.Span {
 	t.Helper()
 	f, err := os.Open(path)
@@ -86,7 +82,7 @@ func otlpSpanOf(t *testing.T, line []byte) *tracepb.Span {
 	return data.GetResourceSpans()[0].GetScopeSpans()[0].GetSpans()[0]
 }
 
-// idsToBase64 checks OTLP JSON's hex ids and enums in v, and rewrites the ids as protojson
+// Also checks that the ids are hex and the enums numbers, before rewriting the ids as protojson
 // reads bytes.
 func idsToBase64(t *testing.T, v any) {
 	switch v := v.(type) {
@@ -122,8 +118,7 @@ func hexToBase64(t *testing.T, format *regexp.Regexp, value any) string {
 	return base64.StdEncoding.EncodeToString(b)
 }
 
-// namesIn is the name of each span of the traces.jsonl file in dir, in the order written.
-func namesIn(t *testing.T, dir string) []string {
+func spanNamesIn(t *testing.T, dir string) []string {
 	t.Helper()
 	var names []string
 	for _, s := range spansIn(t, filepath.Join(dir, "traces.jsonl")) {
@@ -132,7 +127,6 @@ func namesIn(t *testing.T, dir string) []string {
 	return names
 }
 
-// attributesOf is kvs by key, each an int64 or a string.
 func attributesOf(kvs []*commonpb.KeyValue) map[string]any {
 	attrs := make(map[string]any, len(kvs))
 	for _, kv := range kvs {

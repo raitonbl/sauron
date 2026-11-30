@@ -118,7 +118,7 @@ func TestReadScenarioLogUseCase(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			started, _ := runEvents(t)
+			started, _ := startedRunOfTwoScenarios(t)
 			started.Scenarios[0].Directory = cmp.Or(tt.directory, testScenarioADir)
 			reportDirectory := t.TempDir()
 			writeScenarioFile(t, reportDirectory, started.Scenarios[0].Directory, "logs.jsonl", tt.file)

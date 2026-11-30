@@ -30,6 +30,8 @@ import (
 	servicemock "github.com/raitonbl/sauron/cli/internal/integration/service/mock"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
 	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
+
+	builtinmock "github.com/raitonbl/sauron/cli/internal/integration/builtin/mock"
 )
 
 func TestAwaitProbesOnThePollSchedule(t *testing.T) {
@@ -133,7 +135,7 @@ func TestNewToolkitFactory(t *testing.T) {
 	assert.NotNil(t, tk.downloader)
 	assert.NotNil(t, tk.hasher)
 	assert.NotNil(t, tk.archiver)
-	assert.Equal(t, int64(1<<20), tk.maxSaved)
+	assert.Equal(t, int64(1<<20), tk.maxSavedEntrySize)
 	assert.Len(t, tk.poll, 1)
 	mavenResolver, ok := tk.registries[service.PackageEcosystemMaven].resolver.(retryingResolver)
 	require.True(t, ok)
@@ -144,10 +146,10 @@ func TestNewToolkitFactory(t *testing.T) {
 	require.True(t, ok)
 	assert.IsType(t, &npm.Registry{}, npmResolver.resolver)
 	assert.Equal(t, 2*time.Minute, tk.registries[service.PackageEcosystemNPM].pullWait)
-	images, ok := tk.images.(retryingImages)
+	images, ok := tk.images.(retryingImageReader)
 	require.True(t, ok)
 	assert.IsType(t, &image.Reader{}, images.imageReader)
-	assert.Equal(t, 3*time.Minute, tk.imageWait)
+	assert.Equal(t, 3*time.Minute, tk.imagePullWait)
 	assert.IsType(t, &process.Runner{}, tk.runner)
 	assert.Same(t, tk.runner, other.runner, "the tools are built once")
 	assert.IsType(t, &container.Containers{}, tk.containers)
@@ -159,7 +161,7 @@ func TestNewToolkitFactoryUnusableMavenSettingsFailOnlyMaven(t *testing.T) {
 	// Arrange
 	settings := filepath.Join(t.TempDir(), "settings.xml")
 	require.NoError(t, os.WriteFile(settings, []byte("<settings>"), 0o600))
-	cfg := config.Configuration{Host: config.Host{MavenSettings: settings}}
+	cfg := config.Configuration{HostFiles: config.HostFiles{MavenSettings: settings}}
 	s := openState(t)
 
 	// Act
@@ -226,9 +228,8 @@ func TestToolkitCleanup(t *testing.T) {
 	}
 }
 
-// helloClass is the class file of `class Hello`, whose main prints "hello", written by
-// hand so no JDK builds the tests: version 52 (Java 8), no constructor, no branch, so
-// it needs no stack map.
+// Returns the class file of `class Hello`, whose main prints "hello", written by hand so no JDK
+// builds the tests: version 52 (Java 8), no constructor, no branch, so it needs no stack map.
 func helloClass() []byte {
 	var b bytes.Buffer
 	u2 := func(v int) { b.WriteByte(byte(v >> 8)); b.WriteByte(byte(v)) }
@@ -294,7 +295,7 @@ func mavenRepository(t *testing.T, jar []byte) (*http.Client, string) {
 	t.Helper()
 	const path = "/org/example/hello/1.0.0/hello-1.0.0.jar"
 	sum := sha256.Sum256(jar)
-	rt := &MockBasedRoundTripper{}
+	rt := &builtinmock.MockBasedRoundTripper{}
 	rt.Test(t)
 	rt.On("RoundTrip", request(http.MethodGet, path)).Return(func(r *http.Request) (*http.Response, error) {
 		return bodyResponse(http.StatusOK, "", string(jar))(r)
@@ -305,7 +306,7 @@ func mavenRepository(t *testing.T, jar []byte) (*http.Client, string) {
 	return &http.Client{Transport: rt}, "https://maven.test"
 }
 
-// requireJava skips the test unless a java on PATH runs, as macOS's stub does not without a JDK.
+// Skips the test unless a java on PATH runs, as macOS's stub does not without a JDK.
 func requireJava(t *testing.T, cfg config.Commands) {
 	t.Helper()
 	res, err := process.New(cfg, "SAURON", new(process.Groups)).Run(t.Context(), service.Command{Path: "java", Args: []string{"-version"}})
@@ -365,7 +366,7 @@ func TestToolkitEndToEnd(t *testing.T) {
 			factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, client, new(process.Groups), zap.NewNop())
 			require.NoError(t, err)
 			s := openState(t)
-			s.WithDir(t.TempDir())
+			s.SetDir(t.TempDir())
 			tt.setup(t, s)
 			tk := factory(workspace.New(s, workspace.Options{MaxAttempts: 1}), s, s, &servicemock.MockBasedArtifactSource{})
 

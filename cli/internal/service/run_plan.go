@@ -3,19 +3,16 @@ package service
 import "github.com/raitonbl/sauron/cli/pkg/event"
 
 type RunPlan struct {
-	// ID is the run's id.
 	ID   string
 	Name string
 	Path string
-	// ReportDirectory is where the run's report is written: absent, it is made; not empty, the run
-	// is refused. Empty writes no report.
+	// An absent ReportDirectory is created and a non-empty one refuses the run; "" writes no report.
 	ReportDirectory string
-	// Events is the bus the run publishes on; the runner closes it once it has published its end.
+	// The bus the run publishes on; the runner closes it once it has published its end.
 	Events *event.Bus[Event]
-	// Drain, once closed, admits no further scenario and lets the running ones finish. Nil
-	// never drains.
+	// Closing Drain admits no further scenario and lets the running ones finish; nil never drains.
 	Drain <-chan struct{}
-	// Parameters and MaximumConcurrency are the execution's: a graph that runs the plan runs under them.
+	// With MaximumConcurrency, configures the graph that runs the plan; the Runner reads both from its configuration.
 	Parameters         map[string]string
 	MaximumConcurrency int
 }
@@ -24,46 +21,45 @@ type Feature struct {
 	ID          string
 	Name        string
 	Description string
-	Source      Source
+	Source      FeatureSource
 }
 
 type Scenario struct {
-	// Pickle's Id is the scenario's ULID.
-	Pickle    Pickle
+	// Its Id is the scenario's ULID.
+	Pickle    SourcedPickle
 	FeatureID string
 	Group     string
-	// Keywords are its steps' keywords as written, in order.
-	Keywords []string
-	// Lines are its steps' lines, in order.
-	Lines []int64
-	// Directory is its folder in the report, relative to the report directory, '/' separated.
+	// As written, in step order.
+	StepKeywords []string
+	StepLines    []int64
+	// Its folder in the report, relative to the report directory, '/' separated.
 	Directory string
 }
 
-// StepText is the step at index with its keyword as written, "" when it has no such step.
-func (p Scenario) StepText(index int) string {
-	if p.Pickle.Pickle == nil || index < 0 || index >= len(p.Pickle.Steps) {
+// The step at index with its keyword as written, "" when it has no such step.
+func (s Scenario) StepText(index int) string {
+	if s.Pickle.Pickle == nil || index < 0 || index >= len(s.Pickle.Steps) {
 		return ""
 	}
-	text := p.Pickle.Steps[index].Text
-	if index < len(p.Keywords) && p.Keywords[index] != "" {
-		text = p.Keywords[index] + " " + text
+	text := s.Pickle.Steps[index].Text
+	if index < len(s.StepKeywords) && s.StepKeywords[index] != "" {
+		text = s.StepKeywords[index] + " " + text
 	}
 	return text
 }
 
-func (p Scenario) plannedSteps() []StepState {
-	if p.Pickle.Pickle == nil || len(p.Pickle.Steps) == 0 {
+func (s Scenario) plannedSteps() []StepState {
+	if s.Pickle.Pickle == nil || len(s.Pickle.Steps) == 0 {
 		return nil
 	}
-	steps := make([]StepState, len(p.Pickle.Steps))
-	for i, step := range p.Pickle.Steps {
+	steps := make([]StepState, len(s.Pickle.Steps))
+	for i, step := range s.Pickle.Steps {
 		steps[i] = StepState{Index: i, Text: step.Text}
-		if i < len(p.Lines) {
-			steps[i].Line = p.Lines[i]
+		if i < len(s.StepLines) {
+			steps[i].Line = s.StepLines[i]
 		}
-		if i < len(p.Keywords) {
-			steps[i].Keyword = p.Keywords[i]
+		if i < len(s.StepKeywords) {
+			steps[i].Keyword = s.StepKeywords[i]
 		}
 	}
 	return steps

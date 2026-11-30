@@ -20,10 +20,9 @@ import (
 const defaultRefresh = 60 * time.Second
 
 var (
-	// errScenariosFailed makes the command exit 1 once the results are printed.
-	errScenariosFailed = errors.New("one or more feature files did not pass")
-	errNoReportDir     = errors.New("<report-dir> is empty: every run writes a report")
-	errRefresh         = errors.New("--refresh must be greater than zero")
+	errScenariosFailed    = errors.New("one or more feature files did not pass")
+	errNoReportDir        = errors.New("<report-dir> is empty: every run writes a report")
+	errRefreshNotPositive = errors.New("--refresh must be greater than zero")
 )
 
 func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
@@ -42,7 +41,7 @@ func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
 		}),
 		RunE: func(c *cobra.Command, args []string) error {
 			if refresh <= 0 {
-				return errRefresh
+				return errRefreshNotPositive
 			}
 			cfg, err := flags.load(build, config.Credentials, config.EngineSelected)
 			if err != nil {
@@ -66,16 +65,15 @@ type runDeps struct {
 	Mask     *config.SecretMask
 }
 
-// run is Running only while its use case runs: before, while the application starts, validates
-// and configures the plugins, and after, while it stops, a first signal cancels the command.
+// Running is published only while the run use case executes: before and after it, a first signal
+// cancels the command.
 func run(ctx context.Context, out, errOut io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.RunRequest, refresh time.Duration, d *drain, opts ...fx.Option) error {
-	return ran(app.Execute(ctx, build, cfg, func(ctx context.Context, deps runDeps) error {
+	return asFailure(app.Execute(ctx, build, cfg, func(ctx context.Context, deps runDeps) error {
 		return runWith(ctx, out, errOut, deps, req, refresh, d)
-	}, fx.Options(runGraph(d.groups()), fx.Options(opts...)), app.WithTracing()))
+	}, fx.Options(runGraph(d.stepGroups()), fx.Options(opts...)), app.WithTracing()))
 }
 
-// runWith refuses an invalid collection before anything starts; the lines go to errOut and the
-// closing output to out, once the run has started.
+// Progress lines go to errOut; the closing line goes to out, once the run has started.
 func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req usecase.RunRequest, refresh time.Duration, d *drain) error {
 	validation, err := deps.Validate.Execute(ctx, usecase.ValidateRequest{Path: req.Path})
 	if err != nil {
@@ -88,13 +86,13 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req useca
 	defer printer.Close()
 	req.Observers = []service.Observer{printer.Consume}
 	var result usecase.RunResult
-	err = d.whileRunning(Running, func(stop <-chan struct{}) error {
+	err = d.withActivity(Running, func(stop <-chan struct{}) error {
 		req.Drain = stop
 		var runErr error
 		result, runErr = deps.Run.Execute(ctx, req)
 		return runErr
 	})
-	closing := printer.Closing()
+	closing := printer.ClosingLine()
 	if closing == "" {
 		return err
 	}
@@ -107,7 +105,7 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req useca
 	switch {
 	case err != nil || printErr != nil:
 		return errors.Join(err, printErr)
-	case result.State != service.StatePassed:
+	case result.FinalState != service.StatePassed:
 		return errScenariosFailed
 	}
 	return nil

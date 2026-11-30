@@ -16,7 +16,7 @@ func newDeleteExecutionUseCase(executions service.ExecutionService) UseCase[Dele
 	return newUseCase(
 		func(_ context.Context, req DeleteExecutionRequest) (*DeleteExecutionResult, error) {
 			if err := executions.Remove(req.ID); err != nil {
-				return nil, schedulerError(req.ID, err)
+				return nil, executionErrorOf(req.ID, err)
 			}
 			return &DeleteExecutionResult{}, nil
 		})

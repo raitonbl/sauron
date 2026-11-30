@@ -28,7 +28,7 @@ func TestRunUseCaseExecute(t *testing.T) {
 	const id = "01JDZ8AAAAAAAAAAAAAAAAAAAA"
 	cfg := config.Configuration{Parameters: map[string]string{"ENV": "staging"}, Concurrency: 2}
 	final := service.ExecutionSnapshot{ID: id, State: service.StatePassed}
-	passed := RunResult{State: service.StatePassed}
+	passed := RunResult{FinalState: service.StatePassed}
 	conflict := &service.ConflictError{Conflicts: []error{fs.ErrDirNotEmpty}}
 	// The execution's own ctx never ends, and the wait outlasts the act.
 	waits := func(m *servicemock.MockBasedExecutionService, final service.ExecutionSnapshot, err error) {
@@ -136,8 +136,7 @@ func TestRunUseCaseExecute(t *testing.T) {
 	}
 }
 
-// A refused forward cancels the execution, still waits for it and returns what ran with the submit's error.
-func TestRunUseCaseForwardRefused(t *testing.T) {
+func TestRunUseCaseCancelsAndWaitsWhenTheForwardIsRefused(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange
 		const id = "01JDZ8AAAAAAAAAAAAAAAAAAAA"
@@ -148,21 +147,20 @@ func TestRunUseCaseForwardRefused(t *testing.T) {
 		waitCall := executions.On("Wait", mock.MatchedBy(func(ctx context.Context) bool { return ctx.Done() == nil }), id).
 			Return(final, context.Canceled).Once()
 		mock.InOrder(cancelCall, waitCall)
-		uc := &runUseCase{executions: executions, submit: func(func()) error { return pond.ErrPoolStopped }}
+		uc := &runUseCase{executions: executions, submitToAppPondPool: func(func()) error { return pond.ErrPoolStopped }}
 
 		// Act
 		got, err := uc.Execute(t.Context(), RunRequest{Path: "collections/smoke"})
 
 		// Assert
 		executions.AssertExpectations(t)
-		assert.Equal(t, RunResult{State: service.StateCancelled}, got)
+		assert.Equal(t, RunResult{FinalState: service.StateCancelled}, got)
 		assert.ErrorIs(t, err, pond.ErrPoolStopped)
 		assert.ErrorContains(t, err, "run: ")
 	})
 }
 
-// The composition the mocks cannot see: the drain and the cancel reach the runner, and Execute
-// returns only after the runner returned and the observers read the closed bus.
+// What the mocks cannot see: the use case composed with the real scheduler and runner.
 func TestRunUseCaseThroughTheScheduler(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -172,13 +170,13 @@ func TestRunUseCaseThroughTheScheduler(t *testing.T) {
 	}{
 		{name: "the drain reaches the runner's plan",
 			act:  func(_ context.CancelFunc, drain chan struct{}) { close(drain) },
-			want: RunResult{State: service.StatePassed}},
+			want: RunResult{FinalState: service.StatePassed}},
 		{name: "the cancel reaches the runner, and Execute returns after it",
 			act:  func(cancel context.CancelFunc, _ chan struct{}) { cancel() },
-			want: RunResult{State: service.StateCancelled}, wantErr: context.Canceled},
+			want: RunResult{FinalState: service.StateCancelled}, wantErr: context.Canceled},
 		{name: "the observers have read the closed bus when Execute returns",
 			act:  func(_ context.CancelFunc, drain chan struct{}) { close(drain) },
-			want: RunResult{State: service.StatePassed}},
+			want: RunResult{FinalState: service.StatePassed}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -187,7 +185,8 @@ func TestRunUseCaseThroughTheScheduler(t *testing.T) {
 			defer cancel()
 			drain, started := make(chan struct{}), make(chan struct{})
 			var returned, readToClose atomic.Bool
-			runner := runFunc(func(ctx context.Context, plan service.RunPlan) error {
+			runner := &servicemock.MockBasedRunner{}
+			runner.On("Run", mock.Anything, mock.Anything).Return(func(ctx context.Context, plan service.RunPlan) error {
 				defer returned.Store(true)
 				close(started)
 				select {
@@ -207,7 +206,7 @@ func TestRunUseCaseThroughTheScheduler(t *testing.T) {
 			}
 			var uc UseCase[RunRequest, RunResult]
 			app := fxtest.New(t, baseGraph(config.Configuration{Concurrency: 1}), scheduler.NewFxOption(),
-				fx.Supply(fx.Annotate(runner, fx.As(new(service.Runner))), service.EventEncoder(encodeExecutionChange)),
+				fx.Supply(fx.Annotate(runner, fx.As(new(service.Runner))), service.APIEventEncoder(encodeExecutionChange)),
 				fx.Provide(newRunUseCase), fx.Populate(&uc))
 			app.RequireStart()
 			defer app.RequireStop()

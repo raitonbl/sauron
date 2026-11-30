@@ -18,8 +18,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// foldOf is the run events tell.
-func foldOf(events []service.Event) *service.RunState {
+func runStateOf(events []service.Event) *service.RunState {
 	var s service.RunState
 	for _, e := range events {
 		s.Apply(e)
@@ -27,7 +26,6 @@ func foldOf(events []service.Event) *service.RunState {
 	return &s
 }
 
-// scenarioOf is the scenario of s with id.
 func scenarioOf(t *testing.T, s *service.RunState, id string) *service.ScenarioState {
 	t.Helper()
 	for sc := range s.Scenarios() {
@@ -39,7 +37,6 @@ func scenarioOf(t *testing.T, s *service.RunState, id string) *service.ScenarioS
 	return nil
 }
 
-// reportSettingsOf is the settings NewWriter gives reportConfig's run.
 func reportSettingsOf(t *testing.T) reportSettings {
 	t.Helper()
 	w, err := NewWriter(t.TempDir(), nil, reportPlugins, reportBuildInfo, reportConfig())
@@ -54,7 +51,7 @@ func mustEncodeYAML(t *testing.T, v any) string {
 	return string(content)
 }
 
-// reportRunEvents are the events of whole runs of the three scenarios, by how they end.
+// The events of whole runs of the three scenarios, by how they end.
 func (r reportRun) reportRunEvents() map[string][]service.Event {
 	sec := time.Second
 	deploy := r.deployEvents()
@@ -62,7 +59,7 @@ func (r reportRun) reportRunEvents() map[string][]service.Event {
 		[]service.Event{service.ScenarioStartedEvent{Scenario: r.health, TraceID: reportTraceID, At: reportAt(2 * sec)}},
 		step(r.health, 0, 2*sec, sec, service.StepStatusPassed, nil),
 		step(r.health, 1, 3*sec, sec, service.StepStatusPassed, nil),
-		[]service.Event{finished(r.health, 5*sec, service.ScenarioResult{Outcome: service.OutcomePassed, Step: 2, StepStatus: service.StepStatusPassed, Duration: 3 * sec})},
+		[]service.Event{finished(r.health, 5*sec, service.ScenarioResult{Outcome: service.OutcomePassed, LastStepNumber: 2, LastStepStatus: service.StepStatusPassed, Duration: 3 * sec})},
 	)
 	noSteps := finished(r.stepless, 0, service.ScenarioResult{
 		Outcome: service.OutcomeErrored, Reason: service.OutcomeReasonNoSteps, Err: fmt.Errorf("%w: %q", errNoSteps, "Has no steps"),
@@ -107,7 +104,7 @@ func TestExecutionReport(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			state := foldOf(tt.events)
+			state := runStateOf(tt.events)
 
 			// Act
 			got := mustEncodeYAML(t, (&Writer{}).executionReportOf(state, settings))
@@ -122,7 +119,7 @@ func TestExecutionReport(t *testing.T) {
 func TestExecutionReportFailed(t *testing.T) {
 	// Arrange
 	r := newReportRun(t)
-	state := foldOf(r.reportRunEvents()["failed"])
+	state := runStateOf(r.reportRunEvents()["failed"])
 
 	// Act
 	got := mustEncodeYAML(t, (&Writer{}).executionReportOf(state, reportSettingsOf(t)))
@@ -163,7 +160,7 @@ func TestExecutionReportFailed(t *testing.T) {
 	// The configuration's empty values are left out once Configuration.Public() prunes them.
 	assert.NotRegexp(t, regexp.MustCompile(`(?m)(: ""|: \[\]|: \{\})$`), settingsPart)
 	assert.NotContains(t, got, "drained:")
-	stepless := indexLineOf(t, got, reportStepless)
+	stepless := overviewLineOf(t, got, reportStepless)
 	assert.Contains(t, stepless, "state: ERRORED, reason: NO-STEPS")
 	assert.NotContains(t, stepless, "failedStep")
 	assert.Contains(t, got, "parameters: {"+reportParameterName+": "+reportParameterValue+"}")
@@ -173,7 +170,7 @@ func TestExecutionReportFailed(t *testing.T) {
 func TestExecutionReportStarted(t *testing.T) {
 	// Arrange
 	r := newReportRun(t)
-	state := foldOf(r.reportRunEvents()["started"])
+	state := runStateOf(r.reportRunEvents()["started"])
 
 	// Act
 	got := mustEncodeYAML(t, (&Writer{}).executionReportOf(state, reportSettingsOf(t)))
@@ -183,15 +180,15 @@ func TestExecutionReportStarted(t *testing.T) {
 		assert.NotContains(t, got, key)
 	}
 	for _, id := range []string{reportDeployScenario, reportHealthScenario, reportStepless} {
-		assert.Contains(t, indexLineOf(t, got, id), "state: WAITING")
+		assert.Contains(t, overviewLineOf(t, got, id), "state: WAITING")
 	}
 }
 
-func TestIndexErrorOf(t *testing.T) {
+func TestOverviewErrorOf(t *testing.T) {
 	failedAt := func(stepErr, err error) *service.ScenarioState {
-		sc := &service.ScenarioState{State: service.StateFailed, FailedStep: -1, Err: err, Steps: []service.StepState{{Index: 0}}}
+		sc := &service.ScenarioState{State: service.StateFailed, FailedStepIndex: -1, Err: err, Steps: []service.StepState{{Index: 0}}}
 		if stepErr != nil {
-			sc.FailedStep, sc.Steps[0].Err = 0, stepErr
+			sc.FailedStepIndex, sc.Steps[0].Err = 0, stepErr
 		}
 		return sc
 	}
@@ -219,7 +216,7 @@ func TestIndexErrorOf(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got := (&Writer{}).indexErrorOf(tt.sc)
+			got := (&Writer{}).overviewErrorOf(tt.sc)
 
 			// Assert
 			if tt.assert != nil {
@@ -231,20 +228,20 @@ func TestIndexErrorOf(t *testing.T) {
 	}
 }
 
-func TestIndexScenarioIsOneLine(t *testing.T) {
+func TestOverviewScenarioIsOneLine(t *testing.T) {
 	// Arrange
-	// Longer than a line the encoder would fold, and cut by indexErrorOf.
+	// Longer than a line the encoder would fold, and cut by overviewErrorOf.
 	first := `a: "b" #c {d}` + strings.Repeat(" wörd", 60)
 	sc := &service.ScenarioState{
-		State: service.StateFailed, FailedStep: -1,
+		State: service.StateFailed, FailedStepIndex: -1,
 		Err: errors.New(first + "\n" + strings.Repeat("é", 400)),
 	}
-	want := (&Writer{}).indexErrorOf(sc)
+	want := (&Writer{}).overviewErrorOf(sc)
 	require.Less(t, len(want), len(first))
-	line := reportIndexScenario{ID: reportDeployScenario, State: sc.State, Name: "x", Error: want}
+	line := overviewScenario{ID: reportDeployScenario, State: sc.State, Name: "x", Error: want}
 
 	// Act
-	out := mustEncodeYAML(t, []reportIndexScenario{line})
+	out := mustEncodeYAML(t, []overviewScenario{line})
 
 	// Assert
 	assert.Equal(t, 1, strings.Count(out, "\n"), out)
@@ -298,7 +295,7 @@ func TestScenarioReport(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			state := foldOf(tt.events)
+			state := runStateOf(tt.events)
 
 			// Act
 			got := mustEncodeYAML(t, (&Writer{}).scenarioReportOf(state, scenarioOf(t, state, tt.id)))
@@ -312,7 +309,7 @@ func TestScenarioReport(t *testing.T) {
 func TestScenarioReportFailed(t *testing.T) {
 	// Arrange
 	r := newReportRun(t)
-	state := foldOf(r.deployEvents()["failed"])
+	state := runStateOf(r.deployEvents()["failed"])
 
 	// Act
 	got := mustEncodeYAML(t, (&Writer{}).scenarioReportOf(state, scenarioOf(t, state, reportDeployScenario)))
@@ -384,7 +381,7 @@ func TestScenarioBDD(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			state := foldOf(tt.events)
+			state := runStateOf(tt.events)
 
 			// Act
 			got := (&Writer{}).bddOf(scenarioOf(t, state, tt.id))

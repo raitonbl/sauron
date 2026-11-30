@@ -80,11 +80,9 @@ func TestEscalatingSignals(t *testing.T) {
 	}
 }
 
-// TestEscalatingSignalsListens sends the process a real SIGTERM, which escalatingSignals turns
-// into a cancel without a drain.
 func TestEscalatingSignalsListens(t *testing.T) {
 	// Arrange
-	ctx, drain := escalatingSignals(t.Context(), (*cmd.State)(nil).Load, func() {}, syscall.SIGTERM)
+	ctx, drain := escalatingSignals(t.Context(), (*cmd.ProcessState)(nil).Activity, func() {}, syscall.SIGTERM)
 
 	// Act
 	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
@@ -100,8 +98,7 @@ const (
 	signalSpacing      = 50 * time.Millisecond
 )
 
-// TestForcedExitKillsStepGroups runs TestForcedExitHelper in a process of its own, whose step
-// ignores SIGTERM, and forces its exit: the process exits 130 and leaves no step running.
+// Runs TestForcedExitHelper in a process of its own: a forced exit ends the process that tests it.
 func TestForcedExitKillsStepGroups(t *testing.T) {
 	sigint, sigterm := os.Interrupt, syscall.SIGTERM
 	tests := []struct {
@@ -140,8 +137,6 @@ func TestForcedExitKillsStepGroups(t *testing.T) {
 	}
 }
 
-// TestForcedExitHelper is TestForcedExitKillsStepGroups's process: it runs a step that ignores
-// SIGTERM under the process's signal handling, as main does.
 func TestForcedExitHelper(t *testing.T) {
 	activity, ok := os.LookupEnv(forcedExitActivity)
 	if !ok {
@@ -149,17 +144,15 @@ func TestForcedExitHelper(t *testing.T) {
 	}
 	a, err := strconv.Atoi(activity)
 	require.NoError(t, err)
-	var state cmd.State
+	var state cmd.ProcessState
 	ctx, _ := escalatingSignals(t.Context(), func() cmd.Activity { return cmd.Activity(a) }, forcedExit(&state), os.Interrupt, syscall.SIGTERM)
 	step := service.Command{Path: "sh", Args: []string{"-c", `trap "" TERM; echo $$ > "$1"; exec sleep 60`, "sh", os.Getenv(forcedExitPidFile)}}
 
-	_, err = process.New(config.Commands{MaxOutput: 1024}, "SAURON", state.Groups()).Run(ctx, step)
+	_, err = process.New(config.Commands{MaxOutput: 1024}, "SAURON", state.StepGroups()).Run(ctx, step)
 
 	t.Fatalf("the step returned before a forced exit: %v", err)
 }
 
-// startForcedExitHelper starts this test binary on TestForcedExitHelper alone, and kills it if
-// the test ends first.
 func startForcedExitHelper(t *testing.T, activity cmd.Activity, pidFile string) *os.Process {
 	t.Helper()
 	env := append(os.Environ(), forcedExitActivity+"="+strconv.Itoa(int(activity)), forcedExitPidFile+"="+pidFile)

@@ -33,7 +33,6 @@ func (b *Binder) values(ctx context.Context, d Declaration, args []reflect.Value
 	return d.values(ctx, captures, block, resolve)
 }
 
-// The first row is the header.
 func (b *Binder) tableOf(t *godog.Table) step.Table {
 	var out step.Table
 	if t == nil {

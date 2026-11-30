@@ -25,7 +25,7 @@ func CheckVocabularyFormat(format string) error {
 	}
 }
 
-// Encode writes the document indented by two; JSON leaves <, > and & as they are.
+// Writes the document indented by two; JSON leaves <, > and & as they are.
 func (v *Vocabulary) Encode(w io.Writer, format string) error {
 	if err := CheckVocabularyFormat(format); err != nil {
 		return err

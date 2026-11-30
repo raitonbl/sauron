@@ -20,7 +20,7 @@ type loggingTransport struct {
 func (t *loggingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	start := time.Now()
 	resp, err := t.next.RoundTrip(req)
-	log := WithTrace(req.Context(), t.logger).With(
+	log := LoggerWithTrace(req.Context(), t.logger).With(
 		zap.String("http.request.method", req.Method),
 		zap.String("url.full", t.redact(req.URL)),
 		zap.Duration("event.duration", time.Since(start)),
@@ -33,7 +33,6 @@ func (t *loggingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	return resp, nil
 }
 
-// redact is u without its credentials and query, which may carry secrets.
 func (t *loggingTransport) redact(u *url.URL) string {
 	c := *u
 	c.User, c.RawQuery, c.ForceQuery = nil, "", false

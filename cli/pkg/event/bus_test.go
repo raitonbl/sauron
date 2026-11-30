@@ -20,7 +20,7 @@ var (
 	errRefused = errors.New("refused")
 )
 
-// spawn and refuse stand for a pool's submit: the package has no pool.
+// Stands, with refuse, for a pool's submit: the package has no pool.
 func spawn(task func()) error {
 	go task()
 	return nil
@@ -28,8 +28,7 @@ func spawn(task func()) error {
 
 func refuse(func()) error { return errRefused }
 
-// queued drains what ch holds now, without waiting, and says whether ch is still open.
-func queued[E any](ch <-chan Envelope[E]) (got []Envelope[E], open bool) {
+func drainNow[E any](ch <-chan Envelope[E]) (got []Envelope[E], open bool) {
 	for {
 		select {
 		case env, ok := <-ch:
@@ -51,7 +50,6 @@ func idsOf[E any](envs []Envelope[E]) []string {
 	return ids
 }
 
-// publishN publishes 0..n-1 and returns their ids.
 func publishN(b *Bus[int], n int) []string {
 	ids := make([]string, n)
 	for i := range ids {
@@ -60,7 +58,7 @@ func publishN(b *Bus[int], n int) []string {
 	return ids
 }
 
-// TestBusIDsAreMonotonic stamps the ids with the given times, as Publish does with the current time.
+// Stamps the ids with the given times, as Publish does with the current time.
 func TestBusIDsAreMonotonic(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -130,7 +128,7 @@ func TestBusPublishDelivers(t *testing.T) {
 
 		// Assert
 		for _, sub := range subs {
-			got, open := queued(sub.C())
+			got, open := drainNow(sub.C())
 			assert.True(t, open)
 			assert.Equal(t, ids, idsOf(got))
 			for i, env := range got {
@@ -152,17 +150,17 @@ func TestBusDropsASlowSubscriber(t *testing.T) {
 	// Act
 	for i := range 257 {
 		b.Publish(i)
-		got, _ := queued(reader.C())
+		got, _ := drainNow(reader.C())
 		read = append(read, got...)
 	}
 	b.Publish(257)
 
 	// Assert
-	got, open := queued(slow.C())
+	got, open := drainNow(slow.C())
 	assert.Len(t, got, 256)
 	assert.False(t, open)
 	assert.Len(t, read, 257)
-	last, open := queued(reader.C())
+	last, open := drainNow(reader.C())
 	assert.True(t, open)
 	require.Len(t, last, 1)
 	assert.Equal(t, 257, last[0].Event)
@@ -181,15 +179,15 @@ func TestBusClose(t *testing.T) {
 	b.Close()
 
 	// Assert
-	got, open := queued(first.C())
+	got, open := drainNow(first.C())
 	assert.Equal(t, ids, idsOf(got))
 	assert.False(t, open)
-	_, open = queued(second.C())
+	_, open = drainNow(second.C())
 	assert.False(t, open)
-	got, open = queued(closedEarly.C())
+	got, open = drainNow(closedEarly.C())
 	assert.Empty(t, got)
 	assert.False(t, open)
-	got, open = queued(b.Subscribe("").C())
+	got, open = drainNow(b.Subscribe("").C())
 	assert.Empty(t, got)
 	assert.False(t, open)
 	assert.NotPanics(t, func() {
@@ -260,7 +258,7 @@ func TestBusSubscribeReplay(t *testing.T) {
 			live := publishN(b, 256)
 
 			// Assert
-			got, open := queued(sub.C())
+			got, open := drainNow(sub.C())
 			assert.True(t, open)
 			require.Len(t, got, len(want)+len(live))
 			assert.Equal(t, want, idsOf(got[:len(want)]))
@@ -280,7 +278,7 @@ func TestBusResetWithoutEventsHasANewID(t *testing.T) {
 	b := New[int](WithReplay(8))
 
 	// Act
-	got, open := queued(b.Subscribe("nope").C())
+	got, open := drainNow(b.Subscribe("nope").C())
 
 	// Assert
 	assert.True(t, open)
@@ -299,7 +297,7 @@ func TestBusSubscribeAfterClose(t *testing.T) {
 	b.Close()
 
 	// Act
-	got, open := queued(b.Subscribe(ids[0]).C())
+	got, open := drainNow(b.Subscribe(ids[0]).C())
 
 	// Assert
 	assert.Equal(t, ids[1:], idsOf(got))
@@ -318,16 +316,16 @@ func TestBusFilter(t *testing.T) {
 		for i := range 1000 {
 			b.Publish(2*i + 1)
 		}
-		refused, refusedOpen := queued(sub.C())
+		refused, refusedOpen := drainNow(sub.C())
 		for i := range 256 {
 			b.Publish(2 * i)
 		}
-		accepted, acceptedOpen := queued(sub.C())
+		accepted, acceptedOpen := drainNow(sub.C())
 		for i := range 256 {
 			b.Publish(2 * i)
 		}
 		b.Publish(0)
-		overflow, overflowOpen := queued(sub.C())
+		overflow, overflowOpen := drainNow(sub.C())
 
 		// Assert
 		assert.Empty(t, refused)
@@ -344,7 +342,7 @@ func TestBusFilter(t *testing.T) {
 		ids := publishN(b, 10)
 
 		// Act
-		got, open := queued(b.Subscribe(ids[0], WithFilter(even)).C())
+		got, open := drainNow(b.Subscribe(ids[0], WithFilter(even)).C())
 
 		// Assert
 		assert.True(t, open)
@@ -357,7 +355,7 @@ func TestBusFilter(t *testing.T) {
 		publishN(b, 3)
 
 		// Act
-		got, open := queued(b.Subscribe("nope", WithFilter(func(int) bool { return false })).C())
+		got, open := drainNow(b.Subscribe("nope", WithFilter(func(int) bool { return false })).C())
 
 		// Assert
 		assert.True(t, open)
@@ -374,7 +372,7 @@ func TestBusFilter(t *testing.T) {
 		ids := publishN(b, 3)
 
 		// Assert
-		got, open := queued(sub.C())
+		got, open := drainNow(sub.C())
 		assert.True(t, open)
 		assert.Equal(t, ids, idsOf(got))
 	})
@@ -384,12 +382,12 @@ func TestBusFilter(t *testing.T) {
 		b := New[int](WithReplay(4096))
 		dropped := b.Subscribe("", WithBuffer[int](2), WithFilter(even))
 		publishN(b, 10)
-		seen, open := queued(dropped.C())
+		seen, open := drainNow(dropped.C())
 		require.False(t, open)
 		require.NotEmpty(t, seen)
 
 		// Act
-		got, _ := queued(b.Subscribe(seen[len(seen)-1].ID, WithFilter(even)).C())
+		got, _ := drainNow(b.Subscribe(seen[len(seen)-1].ID, WithFilter(even)).C())
 
 		// Assert
 		assert.Equal(t, []int{0, 2}, eventsOf(seen))
@@ -444,13 +442,13 @@ func TestBusTotalOrder(t *testing.T) {
 			assert.True(t, slices.IsSorted(bySender[sender]), "sender %d", sender)
 			assert.Len(t, bySender[sender], each, "sender %d", sender)
 		}
-		dropped, open := queued(dropping.C())
+		dropped, open := drainNow(dropping.C())
 		assert.False(t, open)
 		assert.Equal(t, idsOf(consumed), idsOf(dropped))
 	})
 }
 
-// valuesBySender splits sender*1000+i values by sender, keeping each sender's i in arrival order.
+// Splits sender*1000+i values by sender, keeping each sender's i in arrival order.
 func valuesBySender(envs []Envelope[int]) map[int][]int {
 	bySender := make(map[int][]int)
 	for _, env := range envs {
@@ -551,13 +549,12 @@ func TestBusCloseWaitsForABlockedPublish(t *testing.T) {
 		assert.False(t, closedBeforeRead)
 		assert.True(t, isClosed(closed))
 		assert.Equal(t, 1, env.Event)
-		_, open := queued(sub.C())
+		_, open := drainNow(sub.C())
 		assert.False(t, open)
 		sub.Close()
 	})
 }
 
-// isClosed says whether ch is closed, without waiting.
 func isClosed(ch <-chan struct{}) bool {
 	select {
 	case <-ch:

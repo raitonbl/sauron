@@ -77,7 +77,7 @@ func TestSubscriptionCloseOrders(t *testing.T) {
 
 				// Assert
 				assert.NotPanics(t, act)
-				_, open := queued(sub.C())
+				_, open := drainNow(sub.C())
 				assert.False(t, open)
 			})
 		})
@@ -104,7 +104,7 @@ func TestSubscriptionCloseFreesABlockedPublisher(t *testing.T) {
 		// Assert
 		assert.False(t, returnedBeforeClose)
 		assert.True(t, isClosed(returned))
-		_, open := queued(sub.C())
+		_, open := drainNow(sub.C())
 		assert.False(t, open)
 		b.Wait()
 		assert.NotPanics(t, sub.Close)

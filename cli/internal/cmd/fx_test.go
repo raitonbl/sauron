@@ -56,8 +56,7 @@ func TestGraphs(t *testing.T) {
 		base   fx.Option
 		graph  func(*process.Groups) fx.Option
 		target func() any
-		// assertUntraced checks the graph on the base without tracing: only a graph that runs scenarios needs the
-		// tracing it is executed with.
+		// The graph's outcome on the base without tracing: only a graph that runs scenarios needs it.
 		assertUntraced assert.ErrorAssertionFunc
 		wantGroups     bool
 	}{
@@ -66,14 +65,14 @@ func TestGraphs(t *testing.T) {
 		{name: "validate", base: untraced, graph: func(*process.Groups) fx.Option { return validateGraph() }, target: func() any { return new(validateUseCase) }, assertUntraced: assert.NoError},
 		{name: "vocabulary", base: untraced, graph: func(*process.Groups) fx.Option { return vocabularyGraph() }, target: func() any { return new(vocabularyUseCase) }, assertUntraced: assert.NoError},
 		{name: "server", base: untraced, graph: serverGraph, target: func() any { return new(serveDeps) }, assertUntraced: assert.NoError, wantGroups: true},
-		{name: "execution", base: traced, graph: func(*process.Groups) fx.Option { return execution.graph("X") }, target: func() any { return new(service.Runner) }, assertUntraced: needsTracing, wantGroups: true},
+		{name: "execution", base: traced, graph: func(*process.Groups) fx.Option { return execution.executionGraph("X") }, target: func() any { return new(service.Runner) }, assertUntraced: needsTracing, wantGroups: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			var got struct {
 				fx.In
-				Encode service.EventEncoder
+				Encode service.APIEventEncoder
 				Groups *process.Groups `optional:"true"`
 			}
 
@@ -92,9 +91,7 @@ func TestGraphs(t *testing.T) {
 	}
 }
 
-// TestCommandsTracing pins which commands are executed with tracing: run only, of those that take graph options; each
-// execution is pinned by TestExecutionRunnerTraces. The probe runs as the graph is built, so the command's own outcome,
-// on a cancelled ctx, does not matter.
+// The probe runs as the graph is built, so the command's own outcome, on a cancelled ctx, does not matter.
 func TestCommandsTracing(t *testing.T) {
 	cfg := config.Configuration{Repository: repository, Log: config.Log{Level: "error"}}
 	tests := []struct {
@@ -124,7 +121,7 @@ func TestCommandsTracing(t *testing.T) {
 		{
 			name: "show vocabulary",
 			execute: func(ctx context.Context, probe fx.Option) error {
-				return vocabulary(ctx, io.Discard, build, cfg, "json", probe)
+				return showVocabulary(ctx, io.Discard, build, cfg, "json", probe)
 			},
 		},
 		{
@@ -177,9 +174,6 @@ func TestScenarioGraph(t *testing.T) {
 	assert.NotNil(t, plugins)
 }
 
-// TestRunGraphConfiguresThePlugins checks run checks each plugin's settings against
-// its schema, then sends it the resolved settings when the application starts: the test
-// plugin refuses the setting `refuse`, and run fails before a scenario.
 func TestRunGraphConfiguresThePlugins(t *testing.T) {
 	self, err := os.Executable()
 	require.NoError(t, err)
@@ -197,7 +191,7 @@ func TestRunGraphConfiguresThePlugins(t *testing.T) {
 			environment: map[string]string{"SAURON_PLUGIN_P_AUTH_TOKEN": "s3cret-token"},
 			wantMasked:  []string{"s3cret-token"},
 		},
-		{name: "settings the plugin refuses", settings: map[string]any{refuse: "refused"}, wantMsg: `plugin "p": refused`},
+		{name: "settings the plugin refuses", settings: map[string]any{refuseSetting: "refused"}, wantMsg: `plugin "p": refused`},
 		{
 			name:        "a value from the environment reaches the plugin",
 			environment: map[string]string{"SAURON_PLUGIN_P_REFUSE": "from the environment"},
@@ -249,36 +243,34 @@ func TestRunGraphConfiguresThePlugins(t *testing.T) {
 	}
 }
 
-// TestRunGraphGroupErrorMessage runs the real discovery and execution on files:
-// run fails with the first group error in path order, only once every file is read.
 func TestRunGraphGroupErrorMessage(t *testing.T) {
 	conflict := "@sauron_group_a\nFeature: x\n  @sauron_group_b\n  Scenario: s\n    Given a\n"
 	plain := "Feature: y\n  Scenario: u\n    Given a\n"
 	tests := []struct {
 		name  string
 		files map[string]string
-		// wantMsg is formatted with the collection's path.
+		// Formatted with the collection's path.
 		wantMsg string
 	}{
 		{
 			name:    "two scenarios in two groups report the first",
 			files:   map[string]string{"a.feature": conflict + "  @sauron_group_c\n  Scenario: t\n    Given a\n", "b.feature": plain},
-			wantMsg: "run: execution: group: scenario is in two groups: %s/a.feature:4: @sauron_group_a and @sauron_group_b",
+			wantMsg: "run: runner: group: scenario is in two groups: %s/a.feature:4: @sauron_group_a and @sauron_group_b",
 		},
 		{
 			name:    "two files in two groups report the first path",
 			files:   map[string]string{"a.feature": plain, "b.feature": conflict, "c.feature": strings.Replace(conflict, "group_b", "group_c", 1)},
-			wantMsg: "run: execution: group: scenario is in two groups: %s/b.feature:4: @sauron_group_a and @sauron_group_b",
+			wantMsg: "run: runner: group: scenario is in two groups: %s/b.feature:4: @sauron_group_a and @sauron_group_b",
 		},
 		{
 			name:    "an invalid group name",
 			files:   map[string]string{"a.feature": "Feature: x\n  @sauron_group_deploy,prod\n  Scenario: s\n    Given a\n"},
-			wantMsg: "run: execution: group: invalid name: %s/a.feature:3: @sauron_group_deploy,prod: no ',', '~' or '&&'",
+			wantMsg: "run: runner: group: invalid name: %s/a.feature:3: @sauron_group_deploy,prod: no ',', '~' or '&&'",
 		},
 		{
 			name:  "a later file that cannot be parsed fails first",
 			files: map[string]string{"a.feature": conflict, "b.feature": plain + "    Feature: z\n"},
-			wantMsg: "run: execution: parser: %s/b.feature: (4:5): expected: #EOF, #TableRow, #DocStringSeparator, #StepLine, " +
+			wantMsg: "run: runner: parser: %s/b.feature: (4:5): expected: #EOF, #TableRow, #DocStringSeparator, #StepLine, " +
 				"#TagLine, #ExamplesLine, #ScenarioLine, #RuleLine, #Comment, #Empty, got '    Feature: z'",
 		},
 	}
@@ -297,20 +289,16 @@ func TestRunGraphGroupErrorMessage(t *testing.T) {
 			got, err := uc.Execute(t.Context(), usecase.RunRequest{Path: collection, ReportDirectory: filepath.Join(t.TempDir(), "report")})
 
 			// Assert
-			assert.Equal(t, usecase.RunResult{State: service.StateErrored}, got)
+			assert.Equal(t, usecase.RunResult{FinalState: service.StateErrored}, got)
 			assert.EqualError(t, err, fmt.Sprintf(tt.wantMsg, collection))
 		})
 	}
 }
 
-// withDiscovery puts discovery in place of the graph's discovery service.
 func withDiscovery(discovery service.DiscoveryService) fx.Option {
 	return fx.Decorate(func(service.DiscoveryService) service.DiscoveryService { return discovery })
 }
 
-// TestValidateGraphStartsThePlugins checks validate starts the plugins, so their
-// sentences are resolved against the configuration's custom types, and checks their
-// settings, without credentials and without configuring them.
 func TestValidateGraphStartsThePlugins(t *testing.T) {
 	self, err := os.Executable()
 	require.NoError(t, err)
@@ -345,7 +333,7 @@ func TestValidateGraphStartsThePlugins(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			settings := map[string]any{refuse: errConfigured.Error()}
+			settings := map[string]any{refuseSetting: errConfigured.Error()}
 			maps.Copy(settings, tt.settings)
 			cfg := config.Configuration{
 				EnvPrefix:         "SAURON",
@@ -370,8 +358,6 @@ func TestValidateGraphStartsThePlugins(t *testing.T) {
 	}
 }
 
-// TestValidateGraphDescribesThePlugins checks the graph describes the started test
-// plugin by its alias and reported metadata, with its settings in effect and no sensitive value.
 func TestValidateGraphDescribesThePlugins(t *testing.T) {
 	// Arrange
 	self, err := os.Executable()
@@ -403,8 +389,6 @@ func TestValidateGraphDescribesThePlugins(t *testing.T) {
 	assert.NotContains(t, fmt.Sprintf("%#v", got), "s3cret-token")
 }
 
-// TestValidateGraphChecksCustomValues runs validate end to end with the plugin started:
-// a literal value its custom type refuses is reported, a dynamic value is not checked.
 func TestValidateGraphChecksCustomValues(t *testing.T) {
 	self, err := os.Executable()
 	require.NoError(t, err)
@@ -421,11 +405,11 @@ func TestValidateGraphChecksCustomValues(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			dir := writeFiles(t, map[string]string{"a.feature": "Feature: x\n  Scenario: y\n    Then " + tt.step + "\n"})
-			src := service.Source{Path: filepath.Join(dir, "a.feature")}
+			src := service.FeatureSource{Path: filepath.Join(dir, "a.feature")}
 			discovery := &servicemock.MockBasedDiscoveryService{}
-			discovery.On("Discover", mock.Anything, "a.feature").Return([]service.Source{src}, nil).Once()
+			discovery.On("Discover", mock.Anything, "a.feature").Return([]service.FeatureSource{src}, nil).Once()
 			cfg := config.Configuration{
-				Plugins: map[string]config.Plugin{"deployer": {File: self, Settings: map[string]any{refuse: errConfigured.Error()}}},
+				Plugins: map[string]config.Plugin{"deployer": {File: self, Settings: map[string]any{refuseSetting: errConfigured.Error()}}},
 				Types:   map[string]config.Type{"environment": {Type: config.TypeString, Pattern: "^[a-z]+$"}},
 			}
 			var uc validateUseCase
@@ -448,12 +432,9 @@ func TestValidateGraphChecksCustomValues(t *testing.T) {
 	}
 }
 
-// TestValidateGraphChecksCoreSentences runs validate end to end on Sauron's own
-// sentences: a literal value of a built-in type is checked like a custom one, and a
-// Git-only sentence is reported when the engine is not the repository's own CI.
 func TestValidateGraphChecksCoreSentences(t *testing.T) {
 	argo := config.Configuration{
-		Engines:    map[string]config.Engine{"argo": {Kind: config.KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "revision"}},
+		Engines:    map[string]config.Engine{"argo": {Kind: config.KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", GitRefParameter: "revision"}},
 		EngineName: "argo",
 	}
 	github := config.Configuration{
@@ -479,9 +460,9 @@ func TestValidateGraphChecksCoreSentences(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			dir := writeFiles(t, map[string]string{"a.feature": "Feature: x\n  Scenario: y\n    Then " + tt.step + "\n"})
-			src := service.Source{Path: filepath.Join(dir, "a.feature")}
+			src := service.FeatureSource{Path: filepath.Join(dir, "a.feature")}
 			discovery := &servicemock.MockBasedDiscoveryService{}
-			discovery.On("Discover", mock.Anything, "a.feature").Return([]service.Source{src}, nil).Once()
+			discovery.On("Discover", mock.Anything, "a.feature").Return([]service.FeatureSource{src}, nil).Once()
 			var uc validateUseCase
 			app := fxtest.New(t, baseGraph(tt.cfg, withDiscovery(discovery)), validateGraph(), fx.Populate(&uc))
 			app.RequireStart()
@@ -502,10 +483,6 @@ func TestValidateGraphChecksCoreSentences(t *testing.T) {
 	}
 }
 
-// TestVocabularyGraphStartsThePlugins checks vocabulary reads the plugins'
-// sentences before any settings: it neither checks nor sends them, so a setting the
-// plugin refuses, one its schema does not declare and a variable that names no setting
-// all leave the plugin's sentence in the vocabulary.
 func TestVocabularyGraphStartsThePlugins(t *testing.T) {
 	self, err := os.Executable()
 	require.NoError(t, err)
@@ -514,7 +491,7 @@ func TestVocabularyGraphStartsThePlugins(t *testing.T) {
 		settings    map[string]any
 		environment map[string]string
 	}{
-		{name: "a setting the plugin refuses at Configure", settings: map[string]any{refuse: errConfigured.Error()}},
+		{name: "a setting the plugin refuses at Configure", settings: map[string]any{refuseSetting: errConfigured.Error()}},
 		{
 			name:        "a setting its schema does not declare, with a variable that names no setting",
 			settings:    map[string]any{"tokn": "x"},
@@ -631,8 +608,6 @@ func TestValidateGraphBuildsNoExporter(t *testing.T) {
 	}
 }
 
-// TestServerGraph checks the server's graph launches the plugins with their settings checked
-// and never configured, and that the use cases run on its scheduler.
 func TestServerGraph(t *testing.T) {
 	self, err := os.Executable()
 	require.NoError(t, err)
@@ -641,8 +616,8 @@ func TestServerGraph(t *testing.T) {
 		settings map[string]any
 		wantMsg  string
 	}{
-		{name: "a setting the plugin would refuse if it were configured", settings: map[string]any{refuse: errConfigured.Error()}},
-		{name: "a setting its schema refuses", settings: map[string]any{refuse: errConfigured.Error(), "retries": "many"}, wantMsg: `plugin "p": settings: retries: expected a number, got a string`},
+		{name: "a setting the plugin would refuse if it were configured", settings: map[string]any{refuseSetting: errConfigured.Error()}},
+		{name: "a setting its schema refuses", settings: map[string]any{refuseSetting: errConfigured.Error(), "retries": "many"}, wantMsg: `plugin "p": settings: retries: expected a number, got a string`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -703,9 +678,6 @@ func TestServerGraph(t *testing.T) {
 	}
 }
 
-// TestServerGraphNoSecretReachesTheAPI runs one execution whose step fails with an error that
-// holds the repository token and a plugin's sensitive setting: the runner's graph masks it once, and
-// neither the stream nor the scenario shows a secret.
 func TestServerGraphNoSecretReachesTheAPI(t *testing.T) {
 	// Arrange
 	self, err := os.Executable()
@@ -777,9 +749,8 @@ func TestServerGraphNoSecretReachesTheAPI(t *testing.T) {
 	}
 }
 
-// TestServerGraphStopsTheRunsBeforeThePools is the server's second signal: Stop is cut short once it has
-// cancelled the run, and the run then submits to the suites pool before it returns. The graph's stop must
-// wait for the run before the app pool stops, or the pool refuses the run's task and the stop hangs.
+// The graph's stop must wait for the cancelled run before the app pool stops, or the pool refuses the
+// run's late task and the stop hangs.
 func TestServerGraphStopsTheRunsBeforeThePools(t *testing.T) {
 	// Arrange
 	cancelled := make(chan struct{})
@@ -834,28 +805,24 @@ func TestServerGraphStopsTheRunsBeforeThePools(t *testing.T) {
 	assert.Equal(t, service.StateCancelled, got.State)
 }
 
-// stopOrder records the function name of every stop hook fx runs, in order.
-type stopOrder struct{ names []string }
-
-func (o *stopOrder) LogEvent(e fxevent.Event) {
-	if stop, ok := e.(*fxevent.OnStopExecuting); ok {
-		o.names = append(o.names, stop.FunctionName)
-	}
-}
-
-func (o *stopOrder) index(t *testing.T, part string) int {
+func stopHookIndex(t *testing.T, logger *MockBasedLogger, part string) int {
 	t.Helper()
-	i := slices.IndexFunc(o.names, func(name string) bool { return strings.Contains(name, part) })
-	require.NotEqual(t, -1, i, "no stop hook %q in %v", part, o.names)
+	var names []string
+	for _, call := range logger.Calls {
+		if stop, ok := call.Arguments.Get(0).(*fxevent.OnStopExecuting); ok {
+			names = append(names, stop.FunctionName)
+		}
+	}
+	i := slices.IndexFunc(names, func(name string) bool { return strings.Contains(name, part) })
+	require.NotEqual(t, -1, i, "no stop hook %q in %v", part, names)
 	return i
 }
 
-// TestServerGraphStopsThePluginsBeforeWaitingForTheRuns pins the server's stop order: its plugin processes are closed before
-// the scheduler waits for the cancelled runs, so a run that outlasts the stop deadline cannot keep them alive.
 func TestServerGraphStopsThePluginsBeforeWaitingForTheRuns(t *testing.T) {
 	// Arrange
-	order := &stopOrder{}
-	app := fxtest.New(t, fx.WithLogger(func() fxevent.Logger { return order }),
+	logger := &MockBasedLogger{}
+	logger.On("LogEvent", mock.Anything)
+	app := fxtest.New(t, fx.WithLogger(func() fxevent.Logger { return logger }),
 		baseGraph(config.Configuration{Repository: repository}, fx.Supply(build)), serverGraph(new(process.Groups)),
 		fx.Invoke(func(serveDeps) {}))
 	app.RequireStart()
@@ -864,5 +831,5 @@ func TestServerGraphStopsThePluginsBeforeWaitingForTheRuns(t *testing.T) {
 	app.RequireStop()
 
 	// Assert
-	assert.Less(t, order.index(t, "grpcRegistry).stop"), order.index(t, "scheduler).Stop"))
+	assert.Less(t, stopHookIndex(t, logger, "grpcRegistry).stop"), stopHookIndex(t, logger, "scheduler).Stop"))
 }

@@ -16,14 +16,14 @@ import (
 
 var errBoom = errors.New("boom")
 
-func builtinTypes(t *testing.T) Types {
+func builtinTypes(t *testing.T) ParameterTypes {
 	t.Helper()
-	types, err := NewTypes(nil)
+	types, err := NewParameterTypes(nil)
 	require.NoError(t, err)
 	return types
 }
 
-func declare(t *testing.T, text string, types Types) Declaration {
+func declare(t *testing.T, text string, types ParameterTypes) Declaration {
 	t.Helper()
 	d, err := Declare(expression.MustParse(text), types)
 	require.NoError(t, err)
@@ -35,19 +35,17 @@ func single(t *testing.T, placeholder string) Declaration {
 	return declare(t, placeholder, builtinTypes(t))
 }
 
-// bound is the regular expression of a declaration and the step function the binder gave godog.
-type bound struct {
+type boundStep struct {
 	regexp string
 	step   any
 	err    error
 }
 
-// bind is the regular expression of declaration and the step function b gives godog for fn.
-func bind(t *testing.T, b *Binder, declaration string, fn any) bound {
+func bindStep(t *testing.T, b *Binder, declaration string, fn any) boundStep {
 	t.Helper()
 	d := declare(t, declaration, builtinTypes(t))
 	step, err := b.StepFunc(d, Method(fn))
-	return bound{regexp: d.Regexp, step: step, err: err}
+	return boundStep{regexp: d.Regexp, step: step, err: err}
 }
 
 func resolver(values map[string]string) Resolver {
@@ -62,7 +60,6 @@ func resolver(values map[string]string) Resolver {
 	}
 }
 
-// callStep calls step as godog does, with t's context first, and returns what it returns.
 func callStep(t *testing.T, step any, args ...any) (context.Context, error) {
 	t.Helper()
 	in := []reflect.Value{reflect.ValueOf(t.Context())}

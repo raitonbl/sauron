@@ -100,7 +100,7 @@ func TestPageRequest(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantRequest, got.request())
+			assert.Equal(t, tt.wantRequest, got.asPageRequest())
 		})
 	}
 }

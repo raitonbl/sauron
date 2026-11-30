@@ -18,7 +18,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-func TestParse(t *testing.T) {
+func TestFeatureParserParse(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
 		"deploy.feature": "Feature: Deploy\n  Scenario Outline: Deploy on <service>\n    Given service \"<service>\"\n\n    Examples:\n      | service         |\n      | internal-gitlab |\n      | github-org      |\n",
 		"empty.feature":  "",
@@ -38,7 +38,7 @@ func TestParse(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			src := service.Source{Path: filepath.Join(dir, tt.path)}
+			src := service.FeatureSource{Path: filepath.Join(dir, tt.path)}
 
 			// Act
 			got, err := newFeatureParser(noop.NewTracerProvider().Tracer("")).Parse(t.Context(), src)
@@ -59,7 +59,7 @@ func TestParse(t *testing.T) {
 	}
 }
 
-func TestParseSpan(t *testing.T) {
+func TestFeatureParserParseSpan(t *testing.T) {
 	tests := []struct {
 		name       string
 		content    string
@@ -76,7 +76,7 @@ func TestParseSpan(t *testing.T) {
 			path := filepath.Join(writeFiles(t, map[string]string{"a.feature": tt.content}), "a.feature")
 
 			// Act
-			_, _ = newFeatureParser(tp.Tracer("")).Parse(t.Context(), service.Source{Path: path})
+			_, _ = newFeatureParser(tp.Tracer("")).Parse(t.Context(), service.FeatureSource{Path: path})
 
 			// Assert
 			spans := recorder.Ended()
@@ -88,7 +88,7 @@ func TestParseSpan(t *testing.T) {
 	}
 }
 
-func TestParserRecordsGroups(t *testing.T) {
+func TestFeatureParserRecordsGroups(t *testing.T) {
 	tests := []struct {
 		name       string
 		content    string
@@ -139,21 +139,21 @@ func TestParserRecordsGroups(t *testing.T) {
 			name:       "a name godog would read as a filter comes back with the feature",
 			content:    "Feature: x\n  @sauron_group_deploy,prod\n  Scenario: a\n    Given a\n",
 			wantGroups: map[string]string{"a": ""},
-			wantErr:    errGroupName,
+			wantErr:    errInvalidGroupName,
 			wantMsg:    "group: invalid name: a.feature:3: @sauron_group_deploy,prod: no ',', '~' or '&&'",
 		},
 		{
 			name:       "an and in the name",
 			content:    "Feature: x\n  @sauron_group_deploy&&prod\n  Scenario: a\n    Given a\n",
 			wantGroups: map[string]string{"a": ""},
-			wantErr:    errGroupName,
+			wantErr:    errInvalidGroupName,
 			wantMsg:    "group: invalid name: a.feature:3: @sauron_group_deploy&&prod: no ',', '~' or '&&'",
 		},
 		{
 			name:       "a tilde in the name",
 			content:    "@sauron_group_~deploy\nFeature: x\n  Scenario: a\n    Given a\n",
 			wantGroups: map[string]string{"a": ""},
-			wantErr:    errGroupName,
+			wantErr:    errInvalidGroupName,
 			wantMsg:    "group: invalid name: a.feature:3: @sauron_group_~deploy: no ',', '~' or '&&'",
 		},
 		{
@@ -175,7 +175,7 @@ func TestParserRecordsGroups(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			dir := writeFiles(t, map[string]string{"a.feature": tt.content})
-			src := service.Source{Path: filepath.Join(dir, "a.feature")}
+			src := service.FeatureSource{Path: filepath.Join(dir, "a.feature")}
 
 			// Act
 			got, err := newFeatureParser(noop.NewTracerProvider().Tracer("")).Parse(t.Context(), src)
@@ -196,7 +196,7 @@ func TestParserRecordsGroups(t *testing.T) {
 	}
 }
 
-func TestParserKeepsStepKeywords(t *testing.T) {
+func TestFeatureParserKeepsStepKeywords(t *testing.T) {
 	tests := []struct {
 		name         string
 		content      string
@@ -239,7 +239,7 @@ func TestParserKeepsStepKeywords(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			dir := writeFiles(t, map[string]string{"a.feature": tt.content})
-			src := service.Source{Path: filepath.Join(dir, "a.feature")}
+			src := service.FeatureSource{Path: filepath.Join(dir, "a.feature")}
 
 			// Act
 			got, err := newFeatureParser(noop.NewTracerProvider().Tracer("")).Parse(t.Context(), src)
@@ -263,11 +263,13 @@ func TestParserKeepsStepKeywords(t *testing.T) {
 }
 
 func TestFeatureParser(t *testing.T) {
-	parse := func(t *testing.T, content string) (service.FeatureFile, string, error) {
+	writeFeature := func(t *testing.T, content string) string {
 		t.Helper()
-		path := filepath.Join(writeFiles(t, map[string]string{"a.feature": content}), "a.feature")
-		got, err := newFeatureParser(noop.NewTracerProvider().Tracer("")).Parse(t.Context(), service.Source{Path: path})
-		return got, path, err
+		return filepath.Join(writeFiles(t, map[string]string{"a.feature": content}), "a.feature")
+	}
+	parse := func(t *testing.T, path string) (service.FeatureFile, error) {
+		t.Helper()
+		return newFeatureParser(noop.NewTracerProvider().Tracer("")).Parse(t.Context(), service.FeatureSource{Path: path})
 	}
 	stepLines := func(f service.FeatureFile, p *messages.Pickle) []int64 {
 		var lines []int64
@@ -287,9 +289,10 @@ func TestFeatureParser(t *testing.T) {
 	t.Run("feature data", func(t *testing.T) {
 		// Arrange
 		content := "Feature: Deploy\n  Rolls out\n  on tag\n\n  Background:\n    Given a\n\n  Scenario: S\n    When b\n    And c\n"
+		path := writeFeature(t, content)
 
 		// Act
-		got, _, err := parse(t, content)
+		got, err := parse(t, path)
 
 		// Assert
 		require.NoError(t, err)
@@ -312,9 +315,10 @@ func TestFeatureParser(t *testing.T) {
 		// Arrange
 		content := "Feature: x\n  Scenario Outline: <v>\n    Given <v>\n    And then <v>\n" +
 			"    Examples:\n      | v |\n      | 1 |\n      | 2 |\n"
+		path := writeFeature(t, content)
 
 		// Act
-		got, _, err := parse(t, content)
+		got, err := parse(t, path)
 
 		// Assert
 		require.NoError(t, err)
@@ -332,7 +336,7 @@ func TestFeatureParser(t *testing.T) {
 
 		for _, name := range []string{"a.feature", "a.feature", "b.feature"} {
 			// Act
-			got, err := parser.Parse(t.Context(), service.Source{Path: filepath.Join(dir, name)})
+			got, err := parser.Parse(t.Context(), service.FeatureSource{Path: filepath.Join(dir, name)})
 
 			// Assert
 			require.NoError(t, err)
@@ -346,9 +350,10 @@ func TestFeatureParser(t *testing.T) {
 	t.Run("a syntax error names each line", func(t *testing.T) {
 		// Arrange
 		content := "Feature: x\n  Scenario: y\n    Given a\n    bad one\n    Given b\n    bad two\n"
+		path := writeFeature(t, content)
 
 		// Act
-		_, path, err := parse(t, content)
+		_, err := parse(t, path)
 
 		// Assert
 		require.Error(t, err)
@@ -364,15 +369,16 @@ func TestFeatureParser(t *testing.T) {
 		assert.Equal(t, []int64{4, 6}, lines)
 	})
 
-	t.Run("a group error wraps ErrGroup and names the scenario's line", func(t *testing.T) {
+	t.Run("a group error wraps ErrGroupTag and names the scenario's line", func(t *testing.T) {
 		// Arrange
 		content := "Feature: x\n  Scenario: a\n    Given a\n  @sauron_group_a @sauron_group_b\n  Scenario: b\n    Given a\n"
+		path := writeFeature(t, content)
 
 		// Act
-		got, _, err := parse(t, content)
+		got, err := parse(t, path)
 
 		// Assert
-		require.ErrorIs(t, err, service.ErrGroup)
+		require.ErrorIs(t, err, service.ErrGroupTag)
 		var lineErr *service.LineError
 		require.ErrorAs(t, err, &lineErr)
 		assert.Equal(t, int64(5), lineErr.Line)

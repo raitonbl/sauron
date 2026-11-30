@@ -21,10 +21,10 @@ const (
 	cookie    = "sauron_session_4242=tok"
 )
 
-// newSecuredEngine answers 200 ok on every path, as server's NoRoute does, so every path runs the security chain.
-func newSecuredEngine(port int, next *bool) *gin.Engine {
+// Answers 200 ok on every path, as server's NoRoute does, so every path runs the security chain.
+func newSecuredRouter(port int, next *bool) *gin.Engine {
 	engine := gin.New()
-	engine.Use(rest.Errors(func(s string) string { return s }))
+	engine.Use(rest.WriteErrors(func(s string) string { return s }))
 	engine.Use(securityChain(port, testToken)...)
 	engine.NoRoute(func(c *gin.Context) {
 		*next = true
@@ -260,7 +260,7 @@ func TestSecurity(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			var next bool
-			engine := newSecuredEngine(testPort, &next)
+			engine := newSecuredRouter(testPort, &next)
 			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.target, strings.NewReader(tt.body))
 			req.Host = tt.host
 			maps.Copy(req.Header, tt.header)
@@ -284,24 +284,24 @@ func TestSecurity(t *testing.T) {
 func TestSessionCookieNameCarriesThePort(t *testing.T) {
 	// Arrange
 	var next bool
-	engine := newSecuredEngine(4243, &next)
+	engine := newSecuredRouter(4243, &next)
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/info", nil)
 	req.Host = "127.0.0.1:4243"
-	req.Header.Set("Cookie", cookieName(4242)+"="+testToken)
+	req.Header.Set("Cookie", sessionCookieName(4242)+"="+testToken)
 	rec := httptest.NewRecorder()
 
 	// Act
 	engine.ServeHTTP(rec, req)
 
 	// Assert
-	assert.NotEqual(t, cookieName(4242), cookieName(4243))
+	assert.NotEqual(t, sessionCookieName(4242), sessionCookieName(4243))
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	assert.False(t, next)
 }
 
-func TestNewToken(t *testing.T) {
+func TestNewSessionToken(t *testing.T) {
 	// Act
-	a, b := newToken(), newToken()
+	a, b := newSessionToken(), newSessionToken()
 
 	// Assert
 	assert.NotEqual(t, a, b)

@@ -19,14 +19,13 @@ import (
 )
 
 const (
-	logsFile     = "logs.jsonl"
 	otherTraceID = "0af7651916cd43dd8448eb211c80319c"
 	knownSecret  = "ghp_0123456789abcdef"
-	// quotedSecret holds what JSON escapes.
+	// A secret holding what JSON escapes.
 	quotedSecret = `p@ss\"w0rd-2026`
 )
 
-// logEntriesIn is each line of the logs.jsonl file at path, decoded; nil when the file is absent.
+// Nil when the file is absent.
 func logEntriesIn(t *testing.T, path string) []map[string]any {
 	t.Helper()
 	f, err := os.Open(path)
@@ -46,11 +45,10 @@ func logEntriesIn(t *testing.T, path string) []map[string]any {
 	return entries
 }
 
-// logMessagesIn is the message of each line of the logs.jsonl file in dir, in the order written.
 func logMessagesIn(t *testing.T, dir string) []string {
 	t.Helper()
 	var messages []string
-	for _, e := range logEntriesIn(t, filepath.Join(dir, logsFile)) {
+	for _, e := range logEntriesIn(t, filepath.Join(dir, logsFileName)) {
 		messages = append(messages, e["message"].(string))
 	}
 	return messages
@@ -65,7 +63,7 @@ func TestTraceFileLogCore(t *testing.T) {
 		name  string
 		level zapcore.Level
 		act   func(t *testing.T, logger *zap.Logger, router *TraceFileRouter, root string)
-		// want is the messages of each folder's logs.jsonl, by folder under root.
+		// The messages of each folder's logs.jsonl, by folder under root.
 		want map[string][]string
 	}{
 		{
@@ -163,7 +161,7 @@ func TestTraceFileLogCore(t *testing.T) {
 			// Arrange
 			root := t.TempDir()
 			router := newTraceFileRouter()
-			t.Cleanup(func() { assert.NoError(t, router.close()) })
+			t.Cleanup(func() { assert.NoError(t, router.closeAll()) })
 			logger := zap.New(newTraceFileLogCore(router, tt.level, secretMask))
 
 			// Act
@@ -173,7 +171,7 @@ func TestTraceFileLogCore(t *testing.T) {
 			for dir, messages := range tt.want {
 				assert.Equal(t, messages, logMessagesIn(t, filepath.Join(root, dir)), dir)
 			}
-			for _, e := range logEntriesIn(t, filepath.Join(root, logsFile)) {
+			for _, e := range logEntriesIn(t, filepath.Join(root, logsFileName)) {
 				assert.NotContains(t, fmt.Sprint(e), knownSecret)
 				assert.NotContains(t, fmt.Sprint(e), quotedSecret)
 			}

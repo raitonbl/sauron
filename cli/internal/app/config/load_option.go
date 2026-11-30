@@ -3,11 +3,10 @@ package config
 type Option func(*options)
 
 type options struct {
-	file       string
-	overrides  []string
-	engine     string
-	parameters []string
-	// concurrency is nil when the run gives none.
+	file        string
+	overrides   []string
+	engine      string
+	parameters  []string
 	concurrency *int
 }
 
@@ -27,7 +26,7 @@ func WithParameters(parameters ...string) Option {
 	return func(o *options) { o.parameters = append(o.parameters, parameters...) }
 }
 
-// WithConcurrency is the most scenarios the run executes at once; Load refuses it below 1 or above MaxConcurrency.
+// The most scenarios the run executes at once; Load refuses it below 1 or above MachineConcurrencyLimit.
 func WithConcurrency(n int) Option {
 	return func(o *options) { o.concurrency = &n }
 }

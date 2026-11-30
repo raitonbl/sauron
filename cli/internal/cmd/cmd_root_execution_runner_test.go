@@ -28,15 +28,13 @@ import (
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
-// failingConfiguration is refused by the run's graph: its repository has an unknown kind.
-func failingConfiguration(level string) config.Configuration {
+func unknownRepositoryKindConfiguration(level string) config.Configuration {
 	return config.Configuration{
 		Repository: config.Repository{Kind: "unknown", URL: "https://repository.local", Token: "s3cr3t"},
 		Log:        config.Log{Level: level},
 	}
 }
 
-// serverPools is the pool tree of the server, which every execution's graph shares.
 type serverPools struct {
 	appPondPool, scenarioPondPool, pluginPondPool, suitePondPool pond.Pool
 }
@@ -81,7 +79,7 @@ func TestNewExecutionRunnerSharesTheGroups(t *testing.T) {
 func TestExecutionRunnerReturnsTheGraphError(t *testing.T) {
 	// Arrange
 	pools := newServerPools(t)
-	runner := runnerOf(pools, zapcore.Lock(zapcore.AddSync(&bytes.Buffer{})), failingConfiguration("error"))
+	runner := runnerOf(pools, zapcore.Lock(zapcore.AddSync(&bytes.Buffer{})), unknownRepositoryKindConfiguration("error"))
 
 	// Act
 	err := runner.Run(t.Context(), plan(t))
@@ -105,7 +103,7 @@ func TestExecutionRunnerLeavesTheServerPoolsRunning(t *testing.T) {
 	}
 	// Arrange
 	pools := newServerPools(t)
-	runner := runnerOf(pools, zapcore.Lock(zapcore.AddSync(&bytes.Buffer{})), failingConfiguration("error"))
+	runner := runnerOf(pools, zapcore.Lock(zapcore.AddSync(&bytes.Buffer{})), unknownRepositoryKindConfiguration("error"))
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
@@ -128,7 +126,7 @@ func TestExecutionRunnerLogsWithTheExecutionID(t *testing.T) {
 	pools := newServerPools(t)
 	var written bytes.Buffer
 	p := plan(t)
-	runner := runnerOf(pools, zapcore.Lock(zapcore.AddSync(&written)), failingConfiguration("debug"))
+	runner := runnerOf(pools, zapcore.Lock(zapcore.AddSync(&written)), unknownRepositoryKindConfiguration("debug"))
 
 	// Act
 	err := runner.Run(t.Context(), p)
@@ -154,12 +152,10 @@ func TestExecutionRunnerWrapsTheRunError(t *testing.T) {
 
 	// Assert
 	require.Error(t, err)
-	assert.True(t, strings.HasPrefix(err.Error(), "run: execution: "), err.Error())
+	assert.True(t, strings.HasPrefix(err.Error(), "run: runner: "), err.Error())
 	assert.True(t, errors.Is(err, fs.ErrNotExist), err.Error())
 }
 
-// TestExecutionRunnerRunsUnderThePlan runs on a server configuration whose parameters the plan's replace, and on
-// a scenarios pool of 2 workers.
 func TestExecutionRunnerRunsUnderThePlan(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -210,8 +206,7 @@ func TestExecutionRunnerRunsUnderThePlan(t *testing.T) {
 	}
 }
 
-// sseFrames reads the stream's frames, each "id/event/data" block whole, until the frame telling the execution
-// finished. A keep-alive comment is no frame.
+// Reads whole frames until the one telling the execution finished; a keep-alive comment is no frame.
 func sseFrames(t *testing.T, body io.Reader) []string {
 	t.Helper()
 	var frames []string
@@ -248,7 +243,6 @@ func sseFrames(t *testing.T, body io.Reader) []string {
 	}
 }
 
-// openStream subscribes to the event stream at query, after lastEventID when not empty.
 func openStream(ctx context.Context, t *testing.T, c *http.Client, url, lastEventID string) io.ReadCloser {
 	t.Helper()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -263,14 +257,12 @@ func openStream(ctx context.Context, t *testing.T, c *http.Client, url, lastEven
 	return resp.Body
 }
 
-// TestServerNoSecretReachesTheAPI runs an execution on the graph serve builds, the command's execution runner included,
-// whose failure carries the repository token, and reads it back through every view of the API: the token is in no
-// JSON body and no event frame, and the masked marker is where the error is.
+// Runs on the graph serve builds, the command's own execution runner included.
 func TestServerNoSecretReachesTheAPI(t *testing.T) {
 	const token = "tok-7c1e-unique"
 	tests := []struct {
 		name string
-		// arrange returns the configuration's repository URL; it may put the token in the run's environment.
+		// Returns the configuration's repository URL; it may put the token in the run's environment.
 		arrange            func(t *testing.T, dir string) string
 		wantMasked         string
 		wantExecutionError string
@@ -288,7 +280,7 @@ func TestServerNoSecretReachesTheAPI(t *testing.T) {
 				return "http://127.0.0.1:1"
 			},
 			wantMasked:         `/missing-***`,
-			wantExecutionError: `^run: execution: run dir: .*/missing-\*\*\*`,
+			wantExecutionError: `^run: runner: run dir: .*/missing-\*\*\*`,
 		},
 	}
 	for _, tt := range tests {
@@ -357,7 +349,6 @@ func TestServerNoSecretReachesTheAPI(t *testing.T) {
 	}
 }
 
-// TestExecutionRunnerTraces pins that each execution is executed with tracing: its spans reach the run's traces.jsonl.
 func TestExecutionRunnerTraces(t *testing.T) {
 	// Arrange
 	cfg := config.Configuration{Repository: config.Repository{Kind: config.KindGitHub, Token: "s3cr3t"}, Log: config.Log{Level: "error"}}

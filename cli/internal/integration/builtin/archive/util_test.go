@@ -23,29 +23,26 @@ import (
 
 var errBoom = errors.New("boom")
 
-// opener is what a mocked Format's Open returns: a Reader of the operation's ctx and budget.
 type opener = func(ctx context.Context, r io.ReaderAt, size int64, budget *Budget) Reader
 
-// member is one entry of a mocked archive; a zero mode is a regular file.
+// A zero mode is a regular file.
 type member struct {
 	name string
 	body string
 	mode fs.FileMode
 	meta bool
-	// content, when set, is read in place of the body: one that fails, or one a format makes
-	// up rather than inflates, as a tar's sparse holes.
+	// When set, read in place of the body: one that fails, or one a format makes up rather than
+	// inflates, as a tar's sparse holes.
 	content io.Reader
 }
 
-// newFormat is a format named name, accepting the heads that start with magic, whose Open
-// is open's Reader and err.
+// Accepts the heads that start with magic; Open answers open's Reader and err.
 func newFormat(name, magic string, open opener, err error) *MockBasedFormat {
 	f := &MockBasedFormat{}
 	expectFormat(f, name, magic, open, err)
 	return f
 }
 
-// newTailDetector is newFormat's format, also accepting the whole file when accept is set.
 func newTailDetector(name, magic string, accept bool, open opener) *MockBasedTailDetector {
 	f := &MockBasedTailDetector{}
 	expectFormat(&f.MockBasedFormat, name, magic, open, nil)
@@ -60,7 +57,7 @@ func expectFormat(f *MockBasedFormat, name, magic string, open opener, err error
 	f.On("Open", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(open, err)
 }
 
-// walking opens archives whose walk gives the members as they are stored, then ends with err.
+// The walk gives the members as they are stored, then ends with err.
 func walking(members []member, err error) opener {
 	return func(context.Context, io.ReaderAt, int64, *Budget) Reader {
 		return newReader(func(fn func(Entry, io.Reader) error) error {
@@ -69,12 +66,11 @@ func walking(members []member, err error) opener {
 	}
 }
 
-// inflating opens archives whose walk inflates inflated before the entries, as a compressed
-// format inflates headers and bodies no one reads, then gives the members and ends with err.
-// It reads everything through Limit, as such a format does.
+// The walk inflates inflated before the entries, as a compressed format inflates headers and bodies
+// no one reads; it reads everything through LimitInflated, as such a format does.
 func inflating(inflated string, members []member, err error) opener {
 	return func(ctx context.Context, _ io.ReaderAt, _ int64, budget *Budget) Reader {
-		limit := func(s string) io.Reader { return Limit(ctx, strings.NewReader(s), budget) }
+		limit := func(s string) io.Reader { return LimitInflated(ctx, strings.NewReader(s), budget) }
 		return newReader(func(fn func(Entry, io.Reader) error) error {
 			if _, err := io.Copy(io.Discard, limit(inflated)); err != nil {
 				return err
@@ -100,7 +96,7 @@ func give(fn func(Entry, io.Reader) error, members []member, body func(string) i
 	return err
 }
 
-// cancelling is content whose first read calls cancel, then gives "x".
+// Content whose first read calls cancel, then gives "x".
 func cancelling(cancel context.CancelFunc) io.Reader {
 	r := &MockBasedReader{}
 	r.On("Read", mock.Anything).Run(func(args mock.Arguments) {
@@ -122,7 +118,6 @@ func arrange(t *testing.T, limits config.Archive, members ...member) (*Archiver,
 	return New(limits, newFormat("fake", "FAKE", walking(members, nil), nil)), writeFile(t, "FAKE")
 }
 
-// standard is an archive of two files under a folder, with the folder's own entry.
 var standard = []member{
 	{name: "bin/", mode: fs.ModeDir},
 	{name: "bin/app", body: "binary"},
@@ -134,11 +129,11 @@ func sum(s string) string {
 	return hex.EncodeToString(d[:])
 }
 
-func row(t *testing.T, glob string, size *int64, sha string) service.Entry {
+func row(t *testing.T, glob string, size *int64, sha string) service.EntryRow {
 	t.Helper()
 	g, err := step.ParseGlob(glob)
 	require.NoError(t, err)
-	e := service.Entry{Glob: g, SHA256: sha}
+	e := service.EntryRow{Glob: g, SHA256: sha}
 	if size != nil {
 		s := step.Size(*size)
 		e.Size = &s

@@ -19,6 +19,6 @@ func (m *MockBasedHasher) Verify(path string, alg service.Algorithm, digest stri
 	return m.Called(path, alg, digest).Error(0)
 }
 
-func (m *MockBasedHasher) VerifyFile(path, sums string) error {
-	return m.Called(path, sums).Error(0)
+func (m *MockBasedHasher) VerifyAgainstChecksumFile(path, checksumFile string) error {
+	return m.Called(path, checksumFile).Error(0)
 }

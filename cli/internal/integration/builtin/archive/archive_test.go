@@ -78,8 +78,6 @@ func TestArchiverSafety(t *testing.T) {
 	}
 }
 
-// TestArchiverBudget checks one operation draws on one max_extracted_size budget, across
-// every walk it makes, with what a format inflates counted once.
 func TestArchiverBudget(t *testing.T) {
 	entry := func(ctx context.Context, a *Archiver, path string) error {
 		return a.ShouldContainEntry(ctx, path, "README.md")
@@ -91,7 +89,7 @@ func TestArchiverBudget(t *testing.T) {
 		name     string
 		limits   config.Archive
 		inflated string
-		// members are standard's when nil.
+		// Standard's members when nil.
 		members []member
 		op      func(ctx context.Context, a *Archiver, path string) error
 		wantErr error
@@ -254,50 +252,50 @@ func TestArchiverShouldContain(t *testing.T) {
 		name    string
 		limits  config.Archive
 		members []member
-		rows    func(t *testing.T) []service.Entry
+		rows    func(t *testing.T) []service.EntryRow
 		wantErr error
 	}{
-		{name: "every row matches", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/*", nil, ""), row(t, "README.md", new(int64(5)), sum("hello"))}
+		{name: "every row matches", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/*", nil, ""), row(t, "README.md", new(int64(5)), sum("hello"))}
 		}},
-		{name: "a subset of the entries", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "*.md", nil, "")}
+		{name: "a subset of the entries", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "*.md", nil, "")}
 		}},
-		{name: "a glob matching no entry", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/*", nil, ""), row(t, "*.txt", nil, "")}
+		{name: "a glob matching no entry", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/*", nil, ""), row(t, "*.txt", nil, "")}
 		}, wantErr: expect.ErrNotMet},
-		{name: "a glob matching only a directory", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/", nil, "")}
+		{name: "a glob matching only a directory", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/", nil, "")}
 		}, wantErr: expect.ErrNotMet},
-		{name: "a size that differs", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", new(int64(6)), "")}
+		{name: "a size that differs", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "README.md", new(int64(6)), "")}
 		}, wantErr: expect.ErrNotMet},
-		{name: "a digest that differs", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", nil, sum("bye"))}
+		{name: "a digest that differs", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "README.md", nil, sum("bye"))}
 		}, wantErr: expect.ErrNotMet},
-		{name: "a size and digest held by one of the matches", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "*", new(int64(6)), sum("binary"))}
+		{name: "a size and digest held by one of the matches", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "*", new(int64(6)), sum("binary"))}
 		}},
-		{name: "the last of two entries of one name", members: []member{{name: "README.md", body: "bye"}, {name: "./README.md", body: "hello"}}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", new(int64(5)), sum("hello"))}
+		{name: "the last of two entries of one name", members: []member{{name: "README.md", body: "bye"}, {name: "./README.md", body: "hello"}}, rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "README.md", new(int64(5)), sum("hello"))}
 		}},
-		{name: "not the first of two entries of one name", members: []member{{name: "README.md", body: "hello"}, {name: "README.md", body: "bye"}}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", new(int64(5)), "")}
+		{name: "not the first of two entries of one name", members: []member{{name: "README.md", body: "hello"}, {name: "README.md", body: "bye"}}, rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "README.md", new(int64(5)), "")}
 		}, wantErr: expect.ErrNotMet},
-		{name: "the content read across rows over max_extracted_size", limits: config.Archive{MaxExtractedSize: 10}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/app", new(int64(6)), ""), row(t, "README.md", new(int64(5)), "")}
+		{name: "the content read across rows over max_extracted_size", limits: config.Archive{MaxExtractedSize: 10}, rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/app", new(int64(6)), ""), row(t, "README.md", new(int64(5)), "")}
 		}, wantErr: errTooLarge},
-		{name: "an entry read once for several rows", limits: config.Archive{MaxExtractedSize: 6}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/app", new(int64(6)), ""), row(t, "bin/*", nil, sum("binary"))}
+		{name: "an entry read once for several rows", limits: config.Archive{MaxExtractedSize: 6}, rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/app", new(int64(6)), ""), row(t, "bin/*", nil, sum("binary"))}
 		}},
-		{name: "a glob alone reads nothing", limits: config.Archive{MaxExtractedSize: 1}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "*", nil, "")}
+		{name: "a glob alone reads nothing", limits: config.Archive{MaxExtractedSize: 1}, rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "*", nil, "")}
 		}},
-		{name: "an entry no row checks is not read", members: []member{{name: "bin/app", content: iotest.ErrReader(errBoom)}, {name: "README.md", body: "hello"}}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/*", nil, ""), row(t, "*.md", new(int64(5)), "")}
+		{name: "an entry no row checks is not read", members: []member{{name: "bin/app", content: iotest.ErrReader(errBoom)}, {name: "README.md", body: "hello"}}, rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/*", nil, ""), row(t, "*.md", new(int64(5)), "")}
 		}},
-		{name: "an entry that fails to read", members: []member{{name: "README.md", content: iotest.ErrReader(errBoom)}}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", new(int64(5)), "")}
+		{name: "an entry that fails to read", members: []member{{name: "README.md", content: iotest.ErrReader(errBoom)}}, rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "README.md", new(int64(5)), "")}
 		}, wantErr: errBoom},
 	}
 	for _, tc := range tests {
@@ -324,23 +322,23 @@ func TestArchiverShouldContain(t *testing.T) {
 func TestArchiverShouldContainExactly(t *testing.T) {
 	tests := []struct {
 		name    string
-		rows    func(t *testing.T) []service.Entry
+		rows    func(t *testing.T) []service.EntryRow
 		wantErr error
 	}{
-		{name: "every entry matched, the directory ignored", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/app", nil, ""), row(t, "README.md", nil, "")}
+		{name: "every entry matched, the directory ignored", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/app", nil, ""), row(t, "README.md", nil, "")}
 		}},
-		{name: "one glob for every entry", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "*", nil, "")}
+		{name: "one glob for every entry", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "*", nil, "")}
 		}},
-		{name: "an entry matched by no row", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/*", nil, "")}
+		{name: "an entry matched by no row", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/*", nil, "")}
 		}, wantErr: expect.ErrNotMet},
-		{name: "an entry whose glob matches but whose size differs", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/*", nil, ""), row(t, "*", new(int64(6)), "")}
+		{name: "an entry whose glob matches but whose size differs", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/*", nil, ""), row(t, "*", new(int64(6)), "")}
 		}, wantErr: expect.ErrNotMet},
-		{name: "a row matching no entry", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "*", nil, ""), row(t, "*.txt", nil, "")}
+		{name: "a row matching no entry", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "*", nil, ""), row(t, "*.txt", nil, "")}
 		}, wantErr: expect.ErrNotMet},
 	}
 	for _, tc := range tests {
@@ -364,17 +362,17 @@ func TestArchiverShouldContainExactly(t *testing.T) {
 func TestArchiverShouldNotContain(t *testing.T) {
 	tests := []struct {
 		name    string
-		rows    func(t *testing.T) []service.Entry
+		rows    func(t *testing.T) []service.EntryRow
 		wantErr error
 	}{
-		{name: "no row matches", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "*.txt", nil, ""), row(t, "bin/", nil, "")}
+		{name: "no row matches", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "*.txt", nil, ""), row(t, "bin/", nil, "")}
 		}},
-		{name: "a glob matching with a size that differs", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", new(int64(1)), "")}
+		{name: "a glob matching with a size that differs", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "README.md", new(int64(1)), "")}
 		}},
-		{name: "a row that matches", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "*.txt", nil, ""), row(t, "bin/*", nil, sum("binary"))}
+		{name: "a row that matches", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "*.txt", nil, ""), row(t, "bin/*", nil, sum("binary"))}
 		}, wantErr: expect.ErrNotMet},
 	}
 	for _, tc := range tests {
@@ -402,7 +400,7 @@ func TestArchiverRead(t *testing.T) {
 		limits  config.Archive
 		members []member
 		entry   string
-		// read is how much use reads, all of it when 0; useErr is what use returns after.
+		// Bytes use reads, all of them when 0; useErr is what use returns after.
 		read    int64
 		useErr  error
 		want    string
@@ -491,8 +489,7 @@ func TestArchiverExtract(t *testing.T) {
 
 func TestArchiverContext(t *testing.T) {
 	tests := []struct {
-		name string
-		// members are given the context's cancel, which they may call before the archive is read.
+		name    string
 		members func(cancel context.CancelFunc) []member
 		wantMsg string
 	}{
@@ -514,7 +511,7 @@ func TestArchiverContext(t *testing.T) {
 			a, path := arrange(t, config.Archive{}, tc.members(cancel)...)
 
 			// Act
-			err := a.ShouldContain(ctx, path, []service.Entry{row(t, "*", new(int64(1)), "")})
+			err := a.ShouldContain(ctx, path, []service.EntryRow{row(t, "*", new(int64(1)), "")})
 
 			// Assert
 			require.ErrorIs(t, err, context.Canceled)
@@ -537,7 +534,7 @@ func TestArchiverCache(t *testing.T) {
 	}
 	table := func(size *int64) operation {
 		return func(ctx context.Context, a *Archiver, path string) error {
-			return a.ShouldContain(ctx, path, []service.Entry{row(t, "*.md", size, "")})
+			return a.ShouldContain(ctx, path, []service.EntryRow{row(t, "*.md", size, "")})
 		}
 	}
 	cancelled := func(op operation) operation {
@@ -560,16 +557,15 @@ func TestArchiverCache(t *testing.T) {
 	}
 	unsafe := []member{{name: "README.md", body: "x"}, {name: "../evil"}}
 	tests := []struct {
-		name          string
-		limits        config.Archive
-		inflated      string
-		members       []member
-		walkErr       error
-		first, second operation
-		// change, when set, changes the file between the two operations.
-		change    func(t *testing.T, path string)
-		wantWalks int
-		wantErr   error
+		name                    string
+		limits                  config.Archive
+		inflated                string
+		members                 []member
+		walkErr                 error
+		first, second           operation
+		changeBetweenOperations func(t *testing.T, path string)
+		wantWalks               int
+		wantErr                 error
 	}{
 		{name: "an entry sentence reuses the check", first: entry, second: entry},
 		{name: "a table of names reuses the check", first: entry, second: table(nil)},
@@ -585,8 +581,8 @@ func TestArchiverCache(t *testing.T) {
 			first: entry, second: extract("README.md"), wantWalks: 1, wantErr: errTooLarge,
 		},
 		{name: "a reused check within the budget", limits: config.Archive{MaxExtractedSize: 15}, inflated: "hello", first: entry, second: extract("README.md"), wantWalks: 1},
-		{name: "a file of another size is checked again", first: entry, change: resized, second: entry, wantWalks: 1},
-		{name: "a file of another mtime is checked again", first: entry, change: touched, second: entry, wantWalks: 1},
+		{name: "a file of another size is checked again", first: entry, changeBetweenOperations: resized, second: entry, wantWalks: 1},
+		{name: "a file of another mtime is checked again", first: entry, changeBetweenOperations: touched, second: entry, wantWalks: 1},
 		{name: "a walk that failed otherwise is walked again", walkErr: errBoom, first: entry, second: entry, wantWalks: 1, wantErr: errBoom},
 		{name: "a check the context stopped is walked again", first: cancelled(entry), second: entry, wantWalks: 1},
 	}
@@ -599,8 +595,8 @@ func TestArchiverCache(t *testing.T) {
 			format := newFormat("fake", "FAKE", inflating(tc.inflated, tc.members, tc.walkErr), nil)
 			a, path := New(tc.limits, format), writeFile(t, "FAKE")
 			_ = tc.first(t.Context(), a, path)
-			if tc.change != nil {
-				tc.change(t, path)
+			if tc.changeBetweenOperations != nil {
+				tc.changeBetweenOperations(t, path)
 			}
 			format.Calls = nil
 

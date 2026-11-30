@@ -28,11 +28,11 @@ func at(seconds int) time.Time {
 
 func plannedScenario(id, featureID, path string, line int64, steps ...string) Scenario {
 	pickle := &messages.Pickle{Id: id, Name: id, Location: &messages.Location{Line: line}, Tags: []*messages.PickleTag{{Name: "@smoke"}}}
-	p := Scenario{Pickle: Pickle{Source: Source{Path: path}, Pickle: pickle}, FeatureID: featureID}
+	p := Scenario{Pickle: SourcedPickle{Source: FeatureSource{Path: path}, Pickle: pickle}, FeatureID: featureID}
 	for i, text := range steps {
 		pickle.Steps = append(pickle.Steps, &messages.PickleStep{Text: text})
-		p.Keywords = append(p.Keywords, "Given")
-		p.Lines = append(p.Lines, line+int64(i)+1)
+		p.StepKeywords = append(p.StepKeywords, "Given")
+		p.StepLines = append(p.StepLines, line+int64(i)+1)
 	}
 	return p
 }
@@ -47,16 +47,16 @@ func runStarted() RunStartedEvent {
 	return RunStartedEvent{
 		RunID: runULID, Name: "nightly", Path: "/c", At: at(0),
 		Features: []Feature{
-			{ID: f1ULID, Name: "F1", Source: Source{Path: "/c/f1.feature"}},
-			{ID: f2ULID, Name: "F2", Source: Source{Path: "/c/f2.feature"}},
+			{ID: f1ULID, Name: "F1", Source: FeatureSource{Path: "/c/f1.feature"}},
+			{ID: f2ULID, Name: "F2", Source: FeatureSource{Path: "/c/f2.feature"}},
 		},
 		Scenarios: []Scenario{planA, planB, planC},
 	}
 }
 
-// foreign is the scenario as godog sees it: the same location under another pickle id.
-func foreign(p Scenario) Pickle {
-	return Pickle{Source: p.Pickle.Source, Pickle: &messages.Pickle{Id: "7", Location: &messages.Location{Line: p.Pickle.Line()}}}
+// The scenario as godog sees it: the same location under another pickle id.
+func foreign(p Scenario) SourcedPickle {
+	return SourcedPickle{Source: p.Pickle.Source, Pickle: &messages.Pickle{Id: "7", Location: &messages.Location{Line: p.Pickle.Line()}}}
 }
 
 func started(p Scenario, s int) ScenarioStartedEvent {
@@ -75,17 +75,17 @@ func finished(p Scenario, o Outcome, err error, s int) ScenarioFinishedEvent {
 	return ScenarioFinishedEvent{Result: ScenarioResult{Scenario: foreign(p), Outcome: o, Err: err, Duration: time.Second}, At: at(s)}
 }
 
-// changeShape is a RunChange with its pointers named by the scenarios' ids and the step's index.
+// A RunChange with its pointers named by the scenarios' ids and the step's index.
 type changeShape struct {
 	Execution, Counts, ScenarioState, Activity bool
 	Scenarios                                  []string
 	Step                                       int // -1 when none
-	// Group is the group's name after "group:", so the ungrouped rest is not the nil's "".
+	// The group's name after "group:", so the ungrouped rest is not the nil's "".
 	Group, Feature string
 }
 
 func shapeOf(c RunChange) changeShape {
-	s := changeShape{Execution: c.Run, Counts: c.Counts, ScenarioState: c.ScenarioState, Activity: c.Activity, Step: -1}
+	s := changeShape{Execution: c.RunChanged, Counts: c.CountsChanged, ScenarioState: c.ScenarioStatesChanged, Activity: c.ActivityChanged, Step: -1}
 	for _, sc := range c.Scenarios {
 		s.Scenarios = append(s.Scenarios, sc.Pickle.Id)
 	}
@@ -132,7 +132,7 @@ func TestRunStateApply(t *testing.T) {
 				for sc := range s.Scenarios() {
 					assert.Equal(t, StateWaiting, sc.State)
 					assert.Equal(t, at(0), sc.WaitingDate)
-					assert.Equal(t, -1, sc.FailedStep)
+					assert.Equal(t, -1, sc.FailedStepIndex)
 				}
 				a := s.Features[0].Scenarios[0]
 				assert.Equal(t, []StepState{
@@ -169,7 +169,7 @@ func TestRunStateApply(t *testing.T) {
 				assert.Equal(t, StateRunning, a.Steps[0].State)
 				assert.Equal(t, at(2), a.Steps[0].StartDate)
 				assert.Equal(t, "span", a.Steps[0].SpanID)
-				assert.Equal(t, 0, a.CurrentStep())
+				assert.Equal(t, 0, a.RunningStepIndex())
 				assert.Equal(t, 0, a.FinishedStepCount())
 			},
 		},
@@ -182,8 +182,8 @@ func TestRunStateApply(t *testing.T) {
 				a := s.Features[0].Scenarios[0]
 				assert.Equal(t, StatePassed, a.Steps[0].State)
 				assert.Equal(t, 3*time.Second, a.Steps[0].Duration)
-				assert.Equal(t, -1, a.FailedStep)
-				assert.Equal(t, -1, a.CurrentStep())
+				assert.Equal(t, -1, a.FailedStepIndex)
+				assert.Equal(t, -1, a.RunningStepIndex())
 				assert.Equal(t, 1, a.FinishedStepCount())
 			},
 		},
@@ -196,7 +196,7 @@ func TestRunStateApply(t *testing.T) {
 				a := s.Features[0].Scenarios[0]
 				assert.Equal(t, StateErrored, a.Steps[0].State)
 				assert.Equal(t, stepErr, a.Steps[0].Err)
-				assert.Equal(t, 0, a.FailedStep)
+				assert.Equal(t, 0, a.FailedStepIndex)
 			},
 		},
 		{
@@ -300,7 +300,7 @@ func TestRunStateApply(t *testing.T) {
 				assert.True(t, step.StartDate.IsZero())
 				assert.Zero(t, step.Duration)
 				assert.Empty(t, step.SpanID)
-				assert.Equal(t, 0, s.Features[0].Scenarios[0].FailedStep)
+				assert.Equal(t, 0, s.Features[0].Scenarios[0].FailedStepIndex)
 			},
 		},
 		{
@@ -312,7 +312,7 @@ func TestRunStateApply(t *testing.T) {
 			assert: func(t *testing.T, s *RunState) {
 				a := s.Features[0].Scenarios[0]
 				assert.Nil(t, a.Err)
-				assert.Equal(t, 0, a.FailedStep)
+				assert.Equal(t, 0, a.FailedStepIndex)
 				assert.False(t, a.SetupFailed())
 				assert.False(t, a.CleanupFailed())
 			},
@@ -326,7 +326,7 @@ func TestRunStateApply(t *testing.T) {
 			assert: func(t *testing.T, s *RunState) {
 				b := s.Features[0].Scenarios[1]
 				assert.Equal(t, cleanupErr, b.Err)
-				assert.Equal(t, -1, b.FailedStep)
+				assert.Equal(t, -1, b.FailedStepIndex)
 				assert.True(t, b.CleanupFailed())
 				assert.False(t, b.SetupFailed())
 			},
@@ -339,7 +339,7 @@ func TestRunStateApply(t *testing.T) {
 			want: changeShape{Counts: true, ScenarioState: true, Scenarios: []string{bULID}, Step: -1},
 			assert: func(t *testing.T, s *RunState) {
 				b := s.Features[0].Scenarios[1]
-				assert.Equal(t, 0, b.FailedStep)
+				assert.Equal(t, 0, b.FailedStepIndex)
 				assert.Equal(t, errors.Join(stepErr, cleanupErr).Error(), b.Err.Error())
 			},
 		},
@@ -434,17 +434,17 @@ func TestRunStateApply(t *testing.T) {
 		{
 			name:  "execution: an error is ERRORED",
 			given: allPassed(),
-			when:  RunFinishedEvent{Err: errors.New("execution: boom"), At: at(9)},
+			when:  RunFinishedEvent{Err: errors.New("runner: boom"), At: at(9)},
 			want:  changeShape{Execution: true, Step: -1},
 			assert: func(t *testing.T, s *RunState) {
 				assert.Equal(t, StateErrored, s.State)
-				assert.EqualError(t, s.Err, "execution: boom")
+				assert.EqualError(t, s.Err, "runner: boom")
 			},
 		},
 		{
 			name:  "execution: cancelling then an error is CANCELLED",
 			given: []Event{runStarted(), RunCancellingEvent{At: at(1)}},
-			when:  RunFinishedEvent{Err: errors.New("execution: cancelled"), At: at(2)},
+			when:  RunFinishedEvent{Err: errors.New("runner: cancelled"), At: at(2)},
 			want:  changeShape{Execution: true, Step: -1},
 			assert: func(t *testing.T, s *RunState) {
 				assert.Equal(t, StateCancelled, s.State)
@@ -462,7 +462,7 @@ func TestRunStateApply(t *testing.T) {
 		{
 			name:  "an event carrying a foreign pickle id resolves to the plan's id",
 			given: []Event{runStarted()},
-			when:  ScenarioStartedEvent{Scenario: Pickle{Source: planA.Pickle.Source, Pickle: &messages.Pickle{Id: "7", Location: &messages.Location{Line: 3}}}, At: at(1)},
+			when:  ScenarioStartedEvent{Scenario: SourcedPickle{Source: planA.Pickle.Source, Pickle: &messages.Pickle{Id: "7", Location: &messages.Location{Line: 3}}}, At: at(1)},
 			want:  changeShape{Counts: true, ScenarioState: true, Scenarios: []string{aULID}, Step: -1},
 			assert: func(t *testing.T, s *RunState) {
 				assert.Equal(t, aULID, s.Features[0].Scenarios[0].Pickle.Id)
@@ -522,7 +522,7 @@ func TestRunStateApply(t *testing.T) {
 	}
 }
 
-// allPassed is a run whose three scenarios passed, RunFinishedEvent excepted.
+// Without RunFinishedEvent.
 func allPassed() []Event {
 	return []Event{
 		runStarted(),
@@ -594,7 +594,6 @@ func TestRunStateIsPure(t *testing.T) {
 	assert.Equal(t, first, second)
 }
 
-// runStartedInGroups is runStarted with one more scenario per group, in the order given.
 func runStartedInGroups(groups ...string) RunStartedEvent {
 	e := runStarted()
 	e.Scenarios = nil

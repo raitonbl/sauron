@@ -140,7 +140,7 @@ Review.
 ### Mandatory
 
 - **Every blocking call takes the caller's `ctx`;** code never makes its own with `context.Background` or `context.TODO` (forbidigo, both modules).
-- **One function maps an error to the exit status:** 0, 1, 2 or 130 (`TestExitStatus`).
+- **One function maps an error to the exit status:** 0, 1, 2 or 130 (`TestExitStatus`, `TestSignalled`).
 
 ### Recommended
 
@@ -152,7 +152,7 @@ None.
 
 ### Verification
 
-`make cli/lint` and `make plugin-sdk/lint` run forbidigo, in the `lint` jobs of `cli.yaml` and `plugin-sdk.yaml`; `make cli/test` runs `TestExitStatus`, in `cli.yaml`'s `test` job.
+`make cli/lint` and `make plugin-sdk/lint` run forbidigo, in the `lint` jobs of `cli.yaml` and `plugin-sdk.yaml`; `make cli/test` runs `TestExitStatus` and `TestSignalled`, in `cli.yaml`'s `test` job.
 
 ## VIII. Testing and quality
 

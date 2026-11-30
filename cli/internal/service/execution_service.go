@@ -8,14 +8,14 @@ import (
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
-// Observer reads an execution's events until the channel closes.
+// Reads an execution's events until the channel closes.
 type Observer func(events <-chan event.Envelope[Event])
 
 type ExecutionSpec struct {
 	Name, Path, ReportDirectory string
 	Parameters                  map[string]string
 	MaximumConcurrency          int
-	// Observers are attached to the execution's bus before it starts.
+	// Attached to the execution's bus before it starts.
 	Observers []Observer
 }
 
@@ -24,43 +24,42 @@ type ExecutionSnapshot struct {
 	Parameters                      map[string]string
 	MaximumConcurrency              int
 	State                           State
-	// Error is cut to 8 KiB.
+	// Cut to 8 KiB.
 	Error                                   string
 	CreationDate, StartDate, CompletionDate time.Time
 	Count                                   ScenarioCount
-	// EventID is the last API event the snapshot reflects.
+	// The last API event the snapshot reflects.
 	EventID string
 }
 
-// ExecutionService holds many executions, each run from its own plan.
 type ExecutionService interface {
 	Schedule(ctx context.Context, spec ExecutionSpec) (ExecutionSnapshot, error)
-	// Conflicts lists what a Schedule of name and reportDirectory would clash with, reserving nothing.
+	// Lists what a Schedule of name and reportDirectory would clash with, reserving nothing.
 	Conflicts(name, reportDirectory string) ([]error, error)
 	Cancel(id string) (ExecutionSnapshot, error)
 	Drain(id string) error
 	Remove(id string) error
 	Get(id string) (ExecutionSnapshot, error)
 	List() (all []ExecutionSnapshot, eventID string)
-	// View calls read with the execution's snapshot and state, both valid only during the call. read runs under the
+	// Calls read with the execution's snapshot and state, both valid only during the call. read runs under the
 	// execution's read lock, so it must not call the ExecutionService.
 	View(id string, read func(ExecutionSnapshot, *RunState)) error
-	// Wait returns the final snapshot and the run's error once the execution has finished.
+	// Returns the final snapshot and the run's error once the execution has finished.
 	Wait(ctx context.Context, id string) (ExecutionSnapshot, error)
 	Stop(ctx context.Context) error
 	Subscribe(from string, accept func(APIEvent) bool) *event.Subscription[APIEvent]
 }
 
 var (
-	ErrNotFound             = errors.New("service: no such execution")
-	ErrNameTaken            = errors.New("service: name used by a live execution")
-	ErrReportDirectoryInUse = errors.New("service: report directory used by a live execution")
-	ErrNotFinished          = errors.New("service: the execution has not finished")
-	ErrAlreadyFinished      = errors.New("service: the execution has finished")
-	ErrShuttingDown         = errors.New("service: shutting down")
+	ErrExecutionNotFound        = errors.New("service: no such execution")
+	ErrNameTaken                = errors.New("service: name used by a live execution")
+	ErrReportDirectoryInUse     = errors.New("service: report directory used by a live execution")
+	ErrExecutionNotFinished     = errors.New("service: the execution has not finished")
+	ErrExecutionAlreadyFinished = errors.New("service: the execution has finished")
+	ErrShuttingDown             = errors.New("service: shutting down")
 )
 
-// ConflictError holds every clash of a Schedule, the name's first.
+// Every clash of a Schedule, the name's first.
 type ConflictError struct{ Conflicts []error }
 
 func (e *ConflictError) Error() string { return errors.Join(e.Conflicts...).Error() }

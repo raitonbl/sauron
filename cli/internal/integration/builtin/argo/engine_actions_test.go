@@ -40,10 +40,10 @@ func TestEngineWorkflowIsStarted(t *testing.T) {
 			// Arrange
 			s := openState(t)
 			e, c := newEngineOn(t, s)
-			using(t, e, tt.using)
-			require.NoError(t, s.WithGitRef(pushed))
+			useWorkflow(t, e, tt.using)
+			require.NoError(t, s.SetGitRef(pushed))
 			c.On("Templates", mock.Anything).Return(templates, nil)
-			c.On("Submit", mock.Anything, "ci", tt.want).Return(wf(""), nil)
+			c.On("Submit", mock.Anything, "ci", tt.want).Return(testWorkflowIn(""), nil)
 			ctx := t.Context()
 
 			// Act
@@ -52,7 +52,7 @@ func TestEngineWorkflowIsStarted(t *testing.T) {
 			// Assert
 			require.NoError(t, err)
 			assert.Equal(t, ctx, got)
-			name, known := e.Known()
+			name, known := e.KnownRun()
 			assert.True(t, known)
 			assert.Equal(t, testWorkflow, name)
 		})
@@ -117,8 +117,8 @@ func TestEngineWorkflowIsStartedRejections(t *testing.T) {
 			// Arrange
 			s := openState(t)
 			e, c := newEngineOn(t, s)
-			using(t, e, tt.using)
-			require.NoError(t, s.WithGitRef(tt.ref))
+			useWorkflow(t, e, tt.using)
+			require.NoError(t, s.SetGitRef(tt.ref))
 			if tt.setup != nil {
 				tt.setup(c)
 			}
@@ -128,7 +128,7 @@ func TestEngineWorkflowIsStartedRejections(t *testing.T) {
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
-			_, known := e.Known()
+			_, known := e.KnownRun()
 			assert.False(t, known)
 			require.NoError(t, e.Cleanup(t.Context(), lifecycle.UndoOptions{}), "nothing to undo")
 		})
@@ -180,7 +180,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
 				e, c := newWorkflowEngine(t)
-				c.On("Workflow", mock.Anything, testWorkflow).Return(wf("Running", tt.node), nil)
+				c.On("Workflow", mock.Anything, testWorkflow).Return(testWorkflowIn("Running", tt.node), nil)
 				if tt.setup != nil {
 					tt.setup(c)
 				}

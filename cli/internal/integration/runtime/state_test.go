@@ -24,10 +24,10 @@ func TestStateWrites(t *testing.T) {
 		{name: "a value, while a step runs", open: true, write: func(s *State) error { return s.Set("version", "1.0") }},
 		{name: "a value, once sealed", write: func(s *State) error { return s.Set("version", "1.0") }, wantErr: ErrSealed},
 		{name: "an unset, once sealed", write: func(s *State) error { return s.Unset("version") }, wantErr: ErrSealed},
-		{name: "a Git ref, once sealed", write: func(s *State) error { return s.WithGitRef(ref) }, wantErr: ErrSealed},
-		{name: "a Git ref, while a step runs", open: true, write: func(s *State) error { return s.WithGitRef(ref) }},
-		{name: "a workflow, once sealed", write: func(s *State) error { return s.WithWorkflow(workflow) }, wantErr: ErrSealed},
-		{name: "a workflow, while a step runs", open: true, write: func(s *State) error { return s.WithWorkflow(workflow) }},
+		{name: "a Git ref, once sealed", write: func(s *State) error { return s.SetGitRef(ref) }, wantErr: ErrSealed},
+		{name: "a Git ref, while a step runs", open: true, write: func(s *State) error { return s.SetGitRef(ref) }},
+		{name: "a workflow, once sealed", write: func(s *State) error { return s.SetWorkflow(workflow) }, wantErr: ErrSealed},
+		{name: "a workflow, while a step runs", open: true, write: func(s *State) error { return s.SetWorkflow(workflow) }},
 		{name: "a key that is not a name", open: true, write: func(s *State) error { return s.Set("my-key", "x") }, wantErr: step.ErrKey},
 		{name: "a value of no placeholder's type", open: true, write: func(s *State) error { return s.Set("m", map[string]any{}) }, wantMsg: "is not a placeholder's value"},
 	}
@@ -53,8 +53,7 @@ func TestStateWrites(t *testing.T) {
 	}
 }
 
-// TestStateOnActivityChange pins that a change of the engine activity is told at once, outside
-// the lock (the callback reads the State back), and that nothing else, nor a sealed write, is told.
+// The callback reads the State back, so it must be called outside the lock.
 func TestStateOnActivityChange(t *testing.T) {
 	ref := step.GitRef{Branch: "main", SHA: "abc"}
 	workflow := step.Workflow{ID: "42", URL: "https://ci/42"}
@@ -66,10 +65,10 @@ func TestStateOnActivityChange(t *testing.T) {
 		wantRef   step.GitRef
 		wantRun   step.Workflow
 	}{
-		{name: "a Git ref", open: true, write: func(s *State) error { return s.WithGitRef(ref) }, wantCalls: 1, wantRef: ref},
-		{name: "a workflow", open: true, write: func(s *State) error { return s.WithWorkflow(workflow) }, wantCalls: 1, wantRun: workflow},
+		{name: "a Git ref", open: true, write: func(s *State) error { return s.SetGitRef(ref) }, wantCalls: 1, wantRef: ref},
+		{name: "a workflow", open: true, write: func(s *State) error { return s.SetWorkflow(workflow) }, wantCalls: 1, wantRun: workflow},
 		{name: "a value is not a fact", open: true, write: func(s *State) error { return s.Set("version", "1.0") }},
-		{name: "a sealed write changes nothing", write: func(s *State) error { return s.WithWorkflow(workflow) }},
+		{name: "a sealed write changes nothing", write: func(s *State) error { return s.SetWorkflow(workflow) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -197,8 +196,8 @@ func TestStateReads(t *testing.T) {
 	_, refBefore := s.GitRef()
 	_, workflowBefore := s.Workflow()
 	s.Open()
-	require.NoError(t, s.WithGitRef(ref))
-	require.NoError(t, s.WithWorkflow(workflow))
+	require.NoError(t, s.SetGitRef(ref))
+	require.NoError(t, s.SetWorkflow(workflow))
 
 	// Act
 	gotRef, refAfter := s.GitRef()
@@ -281,7 +280,7 @@ func TestStateFiles(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			s := NewState()
-			s.WithDir(tt.dir)
+			s.SetDir(tt.dir)
 			s.Open()
 			if tt.sealed {
 				s.Seal()
@@ -306,7 +305,7 @@ func TestStateGetFile(t *testing.T) {
 	// Arrange
 	dir := t.TempDir()
 	s := NewState()
-	s.WithDir(dir)
+	s.SetDir(dir)
 	s.Open()
 	require.NoError(t, s.SetFile("report", "report.json"))
 	s.Seal()
@@ -324,7 +323,7 @@ func TestStateGetFile(t *testing.T) {
 func TestStateFilesAreCopied(t *testing.T) {
 	// Arrange
 	s := NewState()
-	s.WithDir(t.TempDir())
+	s.SetDir(t.TempDir())
 	s.Open()
 	require.NoError(t, s.SetFile("report", "report.json"))
 

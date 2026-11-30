@@ -10,12 +10,12 @@ import (
 	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
 )
 
-func TestSelect(t *testing.T) {
+func TestSelectJobs(t *testing.T) {
 	// Arrange
 	jobs := []Job{{Name: "test: [a]"}, {Name: "test: [b]"}, {Name: "lint"}}
 
 	// Act
-	got := Expectations[int64]{}.selectJobs(jobs, "test", member)
+	got := Expectations[int64]{}.selectJobs(jobs, "test", matchesJobOrMember)
 
 	// Assert
 	assert.Equal(t, []Job{{Name: "test: [a]"}, {Name: "test: [b]"}}, got)
@@ -85,8 +85,8 @@ func TestParseJobRef(t *testing.T) {
 		want JobRef
 	}{
 		{ref: "build", want: JobRef{Name: "build"}},
-		{ref: "build[linux, 18]", want: JobRef{Name: "build", Values: "linux, 18", Member: true}},
-		{ref: "build[]", want: JobRef{Name: "build", Member: true}},
+		{ref: "build[linux, 18]", want: JobRef{Name: "build", MatrixValues: "linux, 18", IsMatrixMember: true}},
+		{ref: "build[]", want: JobRef{Name: "build", IsMatrixMember: true}},
 		{ref: "build[linux", want: JobRef{Name: "build[linux"}},
 		{ref: "build]", want: JobRef{Name: "build]"}},
 		{ref: "[linux]", want: JobRef{Name: "[linux]"}},

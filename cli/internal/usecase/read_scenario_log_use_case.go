@@ -22,7 +22,7 @@ type LogEntry struct {
 	Field   map[string]any `json:"field,omitempty"`
 }
 
-// ReadScenarioLogResult leaves EventID empty: a log is not state.
+// Leaves EventID empty: a log is not state.
 type ReadScenarioLogResult = Page[LogEntry]
 
 type readScenarioLogUseCase struct {
@@ -37,7 +37,7 @@ func (u *readScenarioLogUseCase) Execute(ctx context.Context, req ReadScenarioLo
 	start := max(req.Offset, 0)
 	items := []LogEntry{}
 	total := 0
-	_, err := scenarioFile(ctx, u.executions, req.ExecutionID, req.ScenarioID, "logs.jsonl", func(line []byte) {
+	_, err := eachScenarioReportLine(ctx, u.executions, req.ExecutionID, req.ScenarioID, "logs.jsonl", func(line []byte) {
 		if total >= start && (req.Limit <= 0 || total < start+req.Limit) {
 			items = append(items, u.logEntryOf(line))
 		}
@@ -49,7 +49,7 @@ func (u *readScenarioLogUseCase) Execute(ctx context.Context, req ReadScenarioLo
 	return &ReadScenarioLogResult{Items: items, Total: total}, nil
 }
 
-// logEntryOf keeps a line that is not a JSON object as its message, so offsets never shift.
+// Keeps a line that is not a JSON object as its message, so offsets never shift.
 func (u *readScenarioLogUseCase) logEntryOf(line []byte) LogEntry {
 	var fields map[string]any
 	if err := json.Unmarshal(line, &fields); err != nil || fields == nil {

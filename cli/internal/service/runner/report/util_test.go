@@ -16,13 +16,12 @@ import (
 
 // The run's errors, as the runner words them.
 var (
-	errDrained = errors.New("executor: run drained")
-	errNoSteps = errors.New("executor: scenario has no steps")
+	errDrained = errors.New("runner: run drained")
+	errNoSteps = errors.New("runner: scenario has no steps")
 )
 
-// parseFeature parses content as the feature file at path, as service/discovery does: the
-// feature's name, each scenario in the group of its group tag, each step with its keyword and
-// line as written. Its ids count from 1.
+// As service/discovery does: the feature's name, each scenario in the group of its group tag, each step with its
+// keyword and line as written. Its ids count from 1.
 func parseFeature(t testing.TB, path, content string) service.FeatureFile {
 	t.Helper()
 	var next int
@@ -46,26 +45,25 @@ func parseFeature(t testing.TB, path, content string) service.FeatureFile {
 		}
 	}
 	feature := service.FeatureFile{
-		Name: doc.Feature.Name, Source: service.Source{Path: path}, Contents: []byte(content), Pickles: gherkin.Pickles(*doc, path, newID),
-		Groups: map[string]string{}, Keywords: map[string]string{}, Lines: map[string]int64{},
+		Name: doc.Feature.Name, Source: service.FeatureSource{Path: path}, Contents: []byte(content), Pickles: gherkin.Pickles(*doc, path, newID),
+		GroupByPickleID: map[string]string{}, KeywordByStepID: map[string]string{}, LineByStepID: map[string]int64{},
 	}
 	for _, p := range feature.Pickles {
 		for _, tag := range p.Tags {
 			if g, ok := strings.CutPrefix(tag.Name, service.GroupTagPrefix); ok {
-				feature.Groups[p.Id] = g
+				feature.GroupByPickleID[p.Id] = g
 			}
 		}
 		for _, s := range p.Steps {
 			step := written[s.AstNodeIds[0]]
-			feature.Keywords[s.Id] = strings.TrimSpace(step.Keyword)
-			feature.Lines[s.Id] = step.Location.Line
+			feature.KeywordByStepID[s.Id] = strings.TrimSpace(step.Keyword)
+			feature.LineByStepID[s.Id] = step.Location.Line
 		}
 	}
 	return feature
 }
 
-// plannedFeature parses content as the feature file at path, then gives it and its scenarios
-// ids: fixed ULIDs, so the report files can be compared.
+// Gives the feature and its scenarios fixed ULIDs, so the report files can be compared.
 func plannedFeature(t testing.TB, path, content, id string, scenarioIDs ...string) service.FeatureFile {
 	t.Helper()
 	f := parseFeature(t, path, content)
@@ -73,18 +71,17 @@ func plannedFeature(t testing.TB, path, content, id string, scenarioIDs ...strin
 	f.ID = id
 	groups := map[string]string{}
 	for i, p := range f.Pickles {
-		if g, ok := f.Groups[p.Id]; ok {
+		if g, ok := f.GroupByPickleID[p.Id]; ok {
 			groups[scenarioIDs[i]] = g
 		}
 		p.Id = scenarioIDs[i]
 	}
-	f.Groups = groups
+	f.GroupByPickleID = groups
 	return f
 }
 
-// plannedOf is every feature of features and their scenarios, in the order written, as the
-// run plans them.
-func plannedOf(features []service.FeatureFile) ([]service.Feature, []service.Scenario) {
+// Mirrors the runner's planning: every feature and its scenarios, in the order written.
+func featuresAndScenariosOf(features []service.FeatureFile) ([]service.Feature, []service.Scenario) {
 	plannedFeatures := make([]service.Feature, 0, len(features))
 	var planned []service.Scenario
 	for _, f := range features {
@@ -97,11 +94,11 @@ func plannedOf(features []service.FeatureFile) ([]service.Feature, []service.Sce
 				lines = append(lines, f.LineOf(step))
 			}
 			planned = append(planned, service.Scenario{
-				Pickle: service.Pickle{Source: f.Source, Pickle: p}, FeatureID: f.ID, Group: f.GroupOf(p), Keywords: keywords, Lines: lines,
+				Pickle: service.SourcedPickle{Source: f.Source, Pickle: p}, FeatureID: f.ID, Group: f.GroupOf(p), StepKeywords: keywords, StepLines: lines,
 			})
 		}
 	}
-	dirs := NewDirectories("", planned)
+	dirs := NewScenarioDirectories("", planned)
 	for i := range planned {
 		planned[i].Directory = dirs.RelativeOf(planned[i].Pickle)
 	}
@@ -109,11 +106,11 @@ func plannedOf(features []service.FeatureFile) ([]service.Feature, []service.Sce
 }
 
 func plannedScenariosOf(features []service.FeatureFile) []service.Scenario {
-	_, planned := plannedOf(features)
+	_, planned := featuresAndScenariosOf(features)
 	return planned
 }
 
-// envelopesOf is a closed stream of events, as a bus hands them to a subscriber.
+// A closed stream of events, as a bus hands them to a subscriber.
 func envelopesOf(events ...service.Event) <-chan event.Envelope[service.Event] {
 	ch := make(chan event.Envelope[service.Event], len(events))
 	for _, e := range events {

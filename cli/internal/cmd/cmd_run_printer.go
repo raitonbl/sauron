@@ -12,29 +12,27 @@ import (
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
-// draining is the heartbeat's word while the run drains: the run has no state of that name.
-const draining = "DRAINING"
+// The heartbeat's word while the run drains: the run has no state of that name.
+const drainingLabel = "DRAINING"
 
-// runPrinter is the run's subscriber for the terminal: one plain line per event that
-// matters, and a heartbeat after refresh of silence. Writes are best effort.
+// One plain line per event that matters, and a heartbeat after refresh of silence; write errors are
+// ignored.
 type runPrinter struct {
-	w       io.Writer
-	mu      sync.Mutex
-	timer   *time.Timer
-	refresh time.Duration
-	state   service.RunState
-	mask    *config.SecretMask
-	// began is taken at RunStartedEvent, ended at RunFinishedEvent; lastLine is the last write.
-	began, ended, lastLine time.Time
-	// stopped is set by RunFinishedEvent or Close: no line and no heartbeat after it.
-	stopped, closed bool
+	w                                       io.Writer
+	mu                                      sync.Mutex
+	timer                                   *time.Timer
+	refresh                                 time.Duration
+	state                                   service.RunState
+	mask                                    *config.SecretMask
+	runStartedAt, runFinishedAt, lastLineAt time.Time
+	silenced, closed                        bool
 }
 
 func newRunPrinter(w io.Writer, refresh time.Duration, mask *config.SecretMask) *runPrinter {
 	return &runPrinter{w: w, refresh: refresh, mask: mask}
 }
 
-// Consume prints every event until events closes. Run it as a task of its own (Bus.Attach).
+// Blocks until events closes: run it as a task of its own.
 func (p *runPrinter) Consume(events <-chan event.Envelope[service.Event]) {
 	for env := range events {
 		p.notify(env.Event)
@@ -50,15 +48,15 @@ func (p *runPrinter) notify(e service.Event) {
 	change := p.state.Apply(e)
 	switch e := e.(type) {
 	case service.RunStartedEvent:
-		if !change.Run {
+		if !change.RunChanged {
 			return
 		}
-		p.began = time.Now()
+		p.runStartedAt = time.Now()
 		p.writeLine(fmt.Sprintf("sauron: %s  %s in %s", service.StateRunning,
 			p.plural(p.state.Count.Total(), "scenario"), p.plural(len(e.Features), "feature")))
-		p.timer = time.AfterFunc(p.refresh, p.beat)
+		p.timer = time.AfterFunc(p.refresh, p.printHeartbeat)
 	case service.ScenarioFinishedEvent:
-		if !change.ScenarioState {
+		if !change.ScenarioStatesChanged {
 			return
 		}
 		r := e.Result
@@ -69,26 +67,26 @@ func (p *runPrinter) notify(e service.Event) {
 		p.writeLine(fmt.Sprintf("%-9s  %s  %s  %d/%d  %s", r.Outcome, name, r.Scenario.Location(),
 			p.finishedCount(), p.state.Count.Total(), p.formatElapsed(r.Duration)))
 	case service.RunDrainingEvent:
-		if change.Run {
-			p.writeLine(p.progress(draining))
+		if change.RunChanged {
+			p.writeLine(p.progress(drainingLabel))
 		}
 	case service.RunCancellingEvent:
-		if change.Run {
+		if change.RunChanged {
 			p.writeLine(p.progress(string(service.StateCancelling)))
 		}
 	case service.RunFinishedEvent:
-		if change.Run {
-			p.ended = time.Now()
-			p.stop()
+		if change.RunChanged {
+			p.runFinishedAt = time.Now()
+			p.silence()
 		}
 	}
 }
 
-// Closing is "" before RunStartedEvent.
-func (p *runPrinter) Closing() string {
+// Empty before RunStartedEvent.
+func (p *runPrinter) ClosingLine() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.began.IsZero() {
+	if p.runStartedAt.IsZero() {
 		return ""
 	}
 	c := p.state.Count
@@ -102,11 +100,11 @@ func (p *runPrinter) Closing() string {
 			fmt.Fprintf(&b, ", %d %s", n.count, n.word)
 		}
 	}
-	end := p.ended
+	end := p.runFinishedAt
 	if end.IsZero() {
 		end = time.Now()
 	}
-	fmt.Fprintf(&b, "  %s", p.formatElapsed(end.Sub(p.began)))
+	fmt.Fprintf(&b, "  %s", p.formatElapsed(end.Sub(p.runStartedAt)))
 	return b.String()
 }
 
@@ -114,14 +112,14 @@ func (p *runPrinter) Close() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.closed = true
-	p.stop()
+	p.silence()
 }
 
-func (p *runPrinter) beat() {
+func (p *runPrinter) printHeartbeat() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	// A line written while this callback waited for the lock has re-armed the timer already.
-	if p.stopped || time.Since(p.lastLine) < p.refresh {
+	if p.silenced || time.Since(p.lastLineAt) < p.refresh {
 		return
 	}
 	word := string(service.StateWaiting)
@@ -129,7 +127,7 @@ func (p *runPrinter) beat() {
 	case p.state.State == service.StateCancelling:
 		word = string(service.StateCancelling)
 	case p.state.Draining():
-		word = draining
+		word = drainingLabel
 	case p.state.Count.Running > 0:
 		word = string(service.StateRunning)
 	}
@@ -138,7 +136,7 @@ func (p *runPrinter) beat() {
 
 func (p *runPrinter) progress(word string) string {
 	return fmt.Sprintf("sauron: %s  %d running, %d/%d finished, %s", word, p.state.Count.Running,
-		p.finishedCount(), p.state.Count.Total(), p.formatElapsed(time.Since(p.began)))
+		p.finishedCount(), p.state.Count.Total(), p.formatElapsed(time.Since(p.runStartedAt)))
 }
 
 func (p *runPrinter) finishedCount() int {
@@ -146,26 +144,25 @@ func (p *runPrinter) finishedCount() int {
 	return c.Total() - c.Waiting - c.Running
 }
 
-// writeLine must be called with mu held; it restarts the heartbeat.
+// Must be called with mu held; it restarts the heartbeat.
 func (p *runPrinter) writeLine(line string) {
-	if p.stopped {
+	if p.silenced {
 		return
 	}
 	_, _ = io.WriteString(p.w, p.mask.Mask(line)+"\n")
-	p.lastLine = time.Now()
+	p.lastLineAt = time.Now()
 	if p.timer != nil {
 		p.timer.Reset(p.refresh)
 	}
 }
 
-func (p *runPrinter) stop() {
-	p.stopped = true
+func (p *runPrinter) silence() {
+	p.silenced = true
 	if p.timer != nil {
 		p.timer.Stop()
 	}
 }
 
-// formatElapsed rounds to 100 ms under a minute, to the second above.
 func (p *runPrinter) formatElapsed(d time.Duration) string {
 	if d < time.Minute {
 		return d.Round(100 * time.Millisecond).String()

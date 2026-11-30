@@ -11,31 +11,31 @@ import (
 
 var errInvalidBranch = errors.New("invalid branch name")
 
-const suffixLength = 8
+const wildcardLength = 8
 
 const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
 
 // The name is random so that two runs do not collide.
-func (w *Worktree) branchName(g step.Glob) (string, error) {
+func (w *Worktree) randomBranchName(g step.Glob) (string, error) {
 	var b strings.Builder
 	for _, r := range g.String() {
 		switch r {
 		case '*':
-			b.WriteString(w.random(suffixLength))
+			b.WriteString(w.randomText(wildcardLength))
 		case '?':
-			b.WriteString(w.random(1))
+			b.WriteString(w.randomText(1))
 		default:
 			b.WriteRune(r)
 		}
 	}
 	name := b.String()
-	if reason := w.invalidBranch(name); reason != "" {
+	if reason := w.invalidBranchReason(name); reason != "" {
 		return "", fmt.Errorf("%w: %q from glob %q %s", errInvalidBranch, name, g, reason)
 	}
 	return name, nil
 }
 
-func (w *Worktree) random(n int) string {
+func (w *Worktree) randomText(n int) string {
 	b := make([]byte, n)
 	for i := range b {
 		b[i] = alphabet[rand.IntN(len(alphabet))] //nolint:gosec // a branch name, not a secret
@@ -43,7 +43,7 @@ func (w *Worktree) random(n int) string {
 	return string(b)
 }
 
-func (w *Worktree) invalidBranch(name string) string {
+func (w *Worktree) invalidBranchReason(name string) string {
 	switch {
 	case name == "" || name == "@":
 		return "is empty"

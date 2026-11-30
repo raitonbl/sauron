@@ -19,7 +19,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
 )
 
-// member is one entry of an archive a test builds; a zero mode is a regular file.
+// A zero mode is a regular file.
 type member struct {
 	name string
 	body string
@@ -44,8 +44,7 @@ func zipOf(t *testing.T, members ...member) []byte {
 	return buf.Bytes()
 }
 
-// lyingZipOf is one entry whose header declares another size than its content holds.
-func lyingZipOf(t *testing.T, name string, body []byte, declared uint64) []byte {
+func zipDeclaringSize(t *testing.T, name string, body []byte, declared uint64) []byte {
 	t.Helper()
 	var compressed bytes.Buffer
 	fw, err := flate.NewWriter(&compressed, flate.BestCompression)
@@ -73,8 +72,7 @@ func writeFile(t *testing.T, content []byte) string {
 	return path
 }
 
-// standard is an archive of two files under a folder, with the folder's own entry.
-func standard(t *testing.T) []byte {
+func standardZip(t *testing.T) []byte {
 	t.Helper()
 	return zipOf(t,
 		member{name: "bin/"},
@@ -111,10 +109,9 @@ func TestFormatDetect(t *testing.T) {
 	}
 }
 
-// prefixed is a zip behind a prefix, as an executable jar or a self-extracting zip is.
-func prefixed(t *testing.T) []byte {
+func zipBehindPrefix(t *testing.T) []byte {
 	t.Helper()
-	return append([]byte("#!/bin/sh\nexec java -jar \"$0\" \"$@\"\n"), standard(t)...)
+	return append([]byte("#!/bin/sh\nexec java -jar \"$0\" \"$@\"\n"), standardZip(t)...)
 }
 
 func TestFormatDetectFile(t *testing.T) {
@@ -123,8 +120,8 @@ func TestFormatDetectFile(t *testing.T) {
 		content func(t *testing.T) []byte
 		want    bool
 	}{
-		{name: "a zip", content: standard, want: true},
-		{name: "a zip behind a prefix", content: prefixed, want: true},
+		{name: "a zip", content: standardZip, want: true},
+		{name: "a zip behind a prefix", content: zipBehindPrefix, want: true},
 		{name: "an empty zip", content: func(t *testing.T) []byte { return zipOf(t) }, want: true},
 		{name: "an insecure name is the engine's to refuse", content: func(t *testing.T) []byte {
 			return zipOf(t, member{name: "../evil", body: "x"})
@@ -171,7 +168,7 @@ func TestFormatOpen(t *testing.T) {
 		content func(t *testing.T) []byte
 		want    []walked
 	}{
-		{name: "each entry once, in order, with its mode", content: standard, want: []walked{
+		{name: "each entry once, in order, with its mode", content: standardZip, want: []walked{
 			{entry: archive.Entry{Name: "bin/", Mode: fs.ModeDir | 0o666}},
 			{entry: archive.Entry{Name: "bin/app", Mode: 0o666}, content: "binary"},
 			{entry: archive.Entry{Name: "README.md", Mode: 0o666}, content: "hello"},
@@ -182,7 +179,7 @@ func TestFormatOpen(t *testing.T) {
 		{name: "an unsafe name is walked as it is", content: func(t *testing.T) []byte {
 			return zipOf(t, member{name: "../evil", body: "x"})
 		}, want: []walked{{entry: archive.Entry{Name: "../evil", Mode: 0o666}, content: "x"}}},
-		{name: "a zip behind a prefix", content: prefixed, want: []walked{
+		{name: "a zip behind a prefix", content: zipBehindPrefix, want: []walked{
 			{entry: archive.Entry{Name: "bin/", Mode: fs.ModeDir | 0o666}},
 			{entry: archive.Entry{Name: "bin/app", Mode: 0o666}, content: "binary"},
 			{entry: archive.Entry{Name: "README.md", Mode: 0o666}, content: "hello"},
@@ -222,10 +219,10 @@ func TestFormatWalkRefusesALyingHeader(t *testing.T) {
 		wantErr error
 	}{
 		{name: "a bomb declaring fewer bytes than it holds", content: func(t *testing.T) []byte {
-			return lyingZipOf(t, "bomb", make([]byte, 1<<20), 10)
+			return zipDeclaringSize(t, "bomb", make([]byte, 1<<20), 10)
 		}, wantErr: zip.ErrFormat},
 		{name: "a declared size over the content", content: func(t *testing.T) []byte {
-			return lyingZipOf(t, "small", []byte("hello"), 1<<40)
+			return zipDeclaringSize(t, "small", []byte("hello"), 1<<40)
 		}, wantErr: io.ErrUnexpectedEOF},
 	}
 	for _, tc := range tests {
@@ -244,7 +241,7 @@ func TestFormatWalkRefusesALyingHeader(t *testing.T) {
 
 func TestFormatWalkError(t *testing.T) {
 	// Arrange
-	content := standard(t)
+	content := standardZip(t)
 	r, err := Format{}.Open(t.Context(), bytes.NewReader(content), int64(len(content)), nil)
 	require.NoError(t, err)
 	calls := 0
@@ -260,8 +257,6 @@ func TestFormatWalkError(t *testing.T) {
 	assert.Equal(t, 1, calls)
 }
 
-// TestFormatWithArchiver checks the zip format end to end, through the engine, whose own
-// rules archive_test.go tests.
 func TestFormatWithArchiver(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -271,14 +266,14 @@ func TestFormatWithArchiver(t *testing.T) {
 		want    string
 		wantErr error
 	}{
-		{name: "a file entry", content: standard, entry: "README.md", want: "hello"},
-		{name: "a zip behind a prefix", content: prefixed, entry: "bin/app", want: "binary"},
+		{name: "a file entry", content: standardZip, entry: "README.md", want: "hello"},
+		{name: "a zip behind a prefix", content: zipBehindPrefix, entry: "bin/app", want: "binary"},
 		{name: "a bomb declaring fewer bytes than it holds", limits: config.Archive{MaxExtractedSize: 1 << 10}, content: func(t *testing.T) []byte {
-			return lyingZipOf(t, "bomb", make([]byte, 1<<20), 10)
+			return zipDeclaringSize(t, "bomb", make([]byte, 1<<20), 10)
 		}, entry: "bomb", wantErr: zip.ErrFormat},
 		// Not refused as too large: the integrity check fails on the bytes read.
 		{name: "a declared size over the limit is not trusted", limits: config.Archive{MaxExtractedSize: 5}, content: func(t *testing.T) []byte {
-			return lyingZipOf(t, "small", []byte("hello"), 1<<40)
+			return zipDeclaringSize(t, "small", []byte("hello"), 1<<40)
 		}, entry: "small", wantErr: io.ErrUnexpectedEOF},
 	}
 	for _, tc := range tests {

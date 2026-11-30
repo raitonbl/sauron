@@ -22,7 +22,7 @@ var workflows = map[string]any{"total_count": 3, "workflows": []map[string]any{
 	{"id": 9, "name": "nightly", "state": "disabled_manually"},
 }}
 
-// expectDispatch answers the dispatch with no run when run is 0.
+// Answers the dispatch with no run when run is 0.
 func expectDispatch(t *testing.T, f *mockedGitHub, ref string, inputs map[string]any, run int64) {
 	f.on("GET", "/actions/workflows", http.StatusOK, workflows)
 	f.respond("POST", "/actions/workflows/7/dispatches", func(r *http.Request) (*http.Response, error) {
@@ -61,9 +61,9 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 			// Arrange
 			s := openState(t)
 			e, f := newEngineOn(t, s)
-			using(t, e, "ci")
+			useWorkflow(t, e, "ci")
 			if tt.ref != nil {
-				require.NoError(t, s.WithGitRef(*tt.ref))
+				require.NoError(t, s.SetGitRef(*tt.ref))
 			}
 			expectDispatch(t, f, tt.want, tt.inputs, testRun)
 
@@ -72,7 +72,7 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 
 			// Assert
 			require.NoError(t, err)
-			require.NoError(t, e.Require())
+			require.NoError(t, e.RequireRun())
 			assert.Equal(t, testRun, runOf(t, e), "the started run spends the earlier event")
 			expectCanceled(f)
 			require.NoError(t, e.Cleanup(t.Context(), lifecycle.UndoOptions{}), "cleanup cancels the started run")
@@ -83,7 +83,7 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 func TestEngineWorkflowIsStartedOnBranchReadsEveryPageOfWorkflows(t *testing.T) {
 	// Arrange
 	e, f := newEngine(t)
-	using(t, e, "release")
+	useWorkflow(t, e, "release")
 	f.paged("/actions/workflows", "workflows",
 		[]map[string]any{{"id": 7, "name": "ci", "state": "active"}},
 		[]map[string]any{{"id": 8, "name": "release", "state": "active"}},
@@ -103,7 +103,7 @@ func TestEngineWorkflowIsStartedOnBranchReadsEveryPageOfWorkflows(t *testing.T) 
 func TestEngineWorkflowIsStartedOnBranchWithoutTheRun(t *testing.T) {
 	// Arrange
 	e, f := newEngine(t)
-	using(t, e, "ci")
+	useWorkflow(t, e, "ci")
 	expectDispatch(t, f, "main", nil, 0)
 
 	f.respond("GET", "/actions/runs", func(r *http.Request) (*http.Response, error) {
@@ -120,9 +120,9 @@ func TestEngineWorkflowIsStartedOnBranchWithoutTheRun(t *testing.T) {
 
 	// Assert
 	require.NoError(t, err)
-	_, known := e.Known()
+	_, known := e.KnownRun()
 	assert.False(t, known, "the run is found later")
-	got, err := e.Current(t.Context())
+	got, err := e.CurrentRun(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, testRun, got, "the dispatched workflow's run on the branch")
 }
@@ -148,7 +148,7 @@ func TestEngineWorkflowIsStartedOnBranchRejections(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			e, f := newEngine(t)
-			using(t, e, tt.using)
+			useWorkflow(t, e, tt.using)
 			tt.setup(e, f)
 
 			// Act
@@ -175,8 +175,8 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 			// Arrange
 			s := openState(t)
 			e, f := newEngineOn(t, s)
-			using(t, e, "ci")
-			require.NoError(t, s.WithGitRef(pushed))
+			useWorkflow(t, e, "ci")
+			require.NoError(t, s.SetGitRef(pushed))
 			expectDispatch(t, f, "develop", nil, testRun)
 			f.on("GET", "/actions/runs/901", http.StatusOK, map[string]any{"id": testRun, "head_sha": tt.headSHA})
 
@@ -205,9 +205,9 @@ func TestEngineWorkflowIsStartedOnCommitRejections(t *testing.T) {
 			// No route is set: the action must fail before calling GitHub.
 			s := openState(t)
 			e, _ := newEngineOn(t, s)
-			using(t, e, "ci")
+			useWorkflow(t, e, "ci")
 			if tt.ref != nil {
-				require.NoError(t, s.WithGitRef(*tt.ref))
+				require.NoError(t, s.SetGitRef(*tt.ref))
 			}
 
 			// Act
@@ -223,8 +223,8 @@ func TestEngineWorkflowIsStartedOnCommitFailsToReadTheRun(t *testing.T) {
 	// Arrange
 	s := openState(t)
 	e, f := newEngineOn(t, s)
-	using(t, e, "ci")
-	require.NoError(t, s.WithGitRef(step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush}))
+	useWorkflow(t, e, "ci")
+	require.NoError(t, s.SetGitRef(step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush}))
 	expectDispatch(t, f, "develop", nil, testRun)
 	f.on("GET", "/actions/runs/901", http.StatusInternalServerError, map[string]any{"message": "Server Error"})
 

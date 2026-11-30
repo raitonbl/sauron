@@ -6,7 +6,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// ExecutionState is an alias so that rest names it without importing service.
+// An alias so that rest names it without importing service.
 type ExecutionState = service.State
 
 type Execution struct {
@@ -22,7 +22,7 @@ type Execution struct {
 	StartDate          time.Time             `json:"startDate,omitzero"`
 	CompletionDate     time.Time             `json:"completionDate,omitzero"`
 	ScenarioCount      service.ScenarioCount `json:"scenarioCount"`
-	// EventID is the last event this copy reflects.
+	// The last event this copy reflects.
 	EventID string `json:"-"`
 }
 
@@ -46,7 +46,7 @@ type Scenario struct {
 	ExecutionGroup string                `json:"executionGroup,omitempty"`
 	State          service.State         `json:"state"`
 	Reason         service.OutcomeReason `json:"reason,omitempty"`
-	// Error is an error no step holds.
+	// An error no step holds.
 	Error             string       `json:"error,omitempty"`
 	WaitingDate       time.Time    `json:"waitingDate,omitzero"`
 	StartDate         time.Time    `json:"startDate,omitzero"`
@@ -54,7 +54,7 @@ type Scenario struct {
 	StepCount         int          `json:"stepCount"`
 	FinishedStepCount int          `json:"finishedStepCount"`
 	CurrentStep       *CurrentStep `json:"currentStep,omitempty"`
-	// Engine and Step are the full form's only.
+	// Full form only, as is Step.
 	Engine  *Engine `json:"engine,omitzero"`
 	Step    []Step  `json:"step,omitempty"`
 	EventID string  `json:"-"`
@@ -70,12 +70,12 @@ type Step struct {
 	Index   int    `json:"index"`
 	Keyword string `json:"keyword"`
 	Text    string `json:"text"`
-	// State is absent until it started.
+	// Absent until it started.
 	State     service.State `json:"state,omitempty"`
 	StartDate time.Time     `json:"startDate,omitzero"`
-	// Duration is in milliseconds; nil until it finished, and for a skipped step.
-	Duration *int64 `json:"duration,omitempty"`
-	Error    string `json:"error,omitempty"`
+	// nil until it finished, and for a skipped step.
+	DurationMillis *int64 `json:"duration,omitempty"`
+	Error          string `json:"error,omitempty"`
 }
 
 type Engine struct {
@@ -95,32 +95,6 @@ type MergeRequest struct {
 type Workflow struct {
 	ID  string `json:"id"`
 	URL string `json:"url,omitempty"`
-}
-
-// Page is every list result: Items after offset and limit, Total before them.
-type Page[T any] struct {
-	Items   []T
-	Total   int
-	EventID string
-}
-
-// PageRequest is every list request's paging: limit 0 is all.
-type PageRequest struct{ Offset, Limit int }
-
-func newPage[T any](all []T, req PageRequest, eventID string) *Page[T] {
-	return &Page[T]{Items: paginate(all, req.Offset, req.Limit), Total: len(all), EventID: eventID}
-}
-
-// paginate copies the page: limit 0 is all; an offset past the end is empty, never nil.
-func paginate[T any](items []T, offset, limit int) []T {
-	start := min(max(offset, 0), len(items))
-	end := len(items)
-	if limit > 0 {
-		end = min(start+limit, end)
-	}
-	out := make([]T, end-start)
-	copy(out, items[start:end])
-	return out
 }
 
 func executionOf(s service.ExecutionSnapshot) Execution {
@@ -149,7 +123,7 @@ func featureOf(f *service.FeatureState) Feature {
 		ID:             f.ID,
 		Name:           f.Name,
 		Description:    f.Description,
-		Path:           f.Source.RelativePath(),
+		Path:           f.Source.DisplayPath(),
 		State:          f.State,
 		StartDate:      utc(f.StartDate),
 		CompletionDate: utc(f.CompletionDate),
@@ -157,8 +131,7 @@ func featureOf(f *service.FeatureState) Feature {
 	}
 }
 
-// scenarioOf's list form (full false) has no Step and no Engine.
-func scenarioOf(s *service.ScenarioState, full bool) Scenario {
+func listedScenarioOf(s *service.ScenarioState) Scenario {
 	out := Scenario{
 		FeatureID:         s.FeatureID,
 		Line:              s.Pickle.Line(),
@@ -177,9 +150,11 @@ func scenarioOf(s *service.ScenarioState, full bool) Scenario {
 	if s.Pickle.Pickle != nil {
 		out.ID, out.Name = s.Pickle.Id, s.Pickle.Name
 	}
-	if !full {
-		return out
-	}
+	return out
+}
+
+func fullScenarioOf(s *service.ScenarioState) Scenario {
+	out := listedScenarioOf(s)
 	out.Engine = engineOf(s.Activity)
 	if len(s.Steps) > 0 {
 		out.Step = make([]Step, len(s.Steps))
@@ -191,7 +166,7 @@ func scenarioOf(s *service.ScenarioState, full bool) Scenario {
 }
 
 func currentStepOf(s *service.ScenarioState) *CurrentStep {
-	i := s.CurrentStep()
+	i := s.RunningStepIndex()
 	if i < 0 {
 		return nil
 	}
@@ -209,12 +184,12 @@ func stepOf(s service.StepState) Step {
 	}
 	if s.State != "" && s.State != service.StateRunning && s.State != service.StateSkipped {
 		ms := s.Duration.Milliseconds()
-		out.Duration = &ms
+		out.DurationMillis = &ms
 	}
 	return out
 }
 
-// engineOf is nil when no engine activity is known.
+// Nil when no engine activity is known.
 func engineOf(a service.EngineActivity) *Engine {
 	if a.Branch == "" && a.Commit == "" && a.MergeRequestID == 0 && a.GitEvent == "" && len(a.Workflows) == 0 {
 		return nil

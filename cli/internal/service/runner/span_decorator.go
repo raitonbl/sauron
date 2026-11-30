@@ -11,17 +11,14 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// stepIndexAttribute is the step span's attribute holding the step's 0-based index.
 const stepIndexAttribute = "sauron.step.index"
 
-// spanDecorator gives each scenario a trace of its own, linked to the run's span, and each
-// of its steps a span under the scenario's: what the integration records in a step, and in
-// the cleanup, nests under them. Its After hook is registered after next's, so the span ends
-// once the cleanup has run, and before any event of the scenario's end.
+// Each scenario gets a trace of its own, linked to the run's span, and each step a span under the scenario's. Its After
+// hook is registered after next's, so the span ends once the cleanup has run and before any event of the scenario's end.
 type spanDecorator struct{ tracer trace.Tracer }
 
-func (d *spanDecorator) decorate(next scenarioHooks) scenarioHooks {
-	return func(s *scenarioHookState, dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
+func (d *spanDecorator) decorate(next scenarioHookRegistrar) scenarioHookRegistrar {
+	return func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
 		spans := &scenarioSpans{tracer: d.tracer}
 		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 			ctx = spans.start(ctx, p)
@@ -42,8 +39,7 @@ func (d *spanDecorator) decorate(next scenarioHooks) scenarioHooks {
 	}
 }
 
-// scenarioSpans is the open spans of one scenario. The steps godog skips once the scenario's
-// After hooks ran get none: the nil spans make the step methods a no-op for them.
+// The steps godog skips once the scenario's After hooks ran get no span: nil spans make the step methods a no-op.
 type scenarioSpans struct {
 	tracer         trace.Tracer
 	pickle         *godog.Scenario
@@ -65,7 +61,7 @@ func (s *scenarioSpans) startStep(ctx context.Context, st *godog.Step) context.C
 	return ctx
 }
 
-// endStep puts the scenario's span back in ctx, so the next step and the cleanup start under it.
+// Puts the scenario's span back in ctx, so the next step and the cleanup start under it.
 func (s *scenarioSpans) endStep(ctx context.Context, err error) context.Context {
 	if s.step == nil {
 		return ctx
@@ -80,7 +76,6 @@ func (s *scenarioSpans) end(err error) {
 	s.scenario = nil
 }
 
-// traceIDOf is the id of the trace ctx's span is in, "" when it has none.
 func (d *spanDecorator) traceIDOf(ctx context.Context) string {
 	if sc := trace.SpanContextFromContext(ctx); sc.HasTraceID() {
 		return sc.TraceID().String()
@@ -88,7 +83,6 @@ func (d *spanDecorator) traceIDOf(ctx context.Context) string {
 	return ""
 }
 
-// spanIDOf is the id of ctx's span, "" when it has none.
 func (l *stepEventPublisher) spanIDOf(ctx context.Context) string {
 	if sc := trace.SpanContextFromContext(ctx); sc.HasSpanID() {
 		return sc.SpanID().String()

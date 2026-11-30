@@ -58,14 +58,14 @@ func (t Type) validate(name string) error {
 	default:
 		return fmt.Errorf("type %q is not string, integer, number or boolean", t.Type)
 	}
-	re, err := t.compile()
+	re, err := t.compilePattern()
 	if err := errors.Join(t.validateKeywords(), t.validateBounds(), err); err != nil {
 		return err
 	}
 	return errors.Join(t.validateEnum(re), t.validateExamples(re))
 }
 
-func (t Type) compile() (*regexp.Regexp, error) {
+func (t Type) compilePattern() (*regexp.Regexp, error) {
 	if t.Pattern == "" {
 		return nil, nil
 	}
@@ -193,7 +193,7 @@ func (t Type) validateRange() error {
 	return nil
 }
 
-// tighter is the bound of inclusive and exclusive, either nil, that restricts more: the
+// The bound of inclusive and exclusive, either nil, that restricts more: the
 // one beyond the other, or the exclusive one when they are equal.
 func (t Type) tighter(inclusive, exclusive *float64, inclusiveName, exclusiveName string, beyond func(a, b float64) bool) *bound {
 	switch {
@@ -234,7 +234,7 @@ func (t Type) validateExamples(re *regexp.Regexp) error {
 	return nil
 }
 
-// Checker compiles the pattern once, so the check can run for every value.
+// Compiles the pattern once, so the check can run for every value.
 func (t Type) Checker() func(any) error {
 	var re *regexp.Regexp
 	if t.Pattern != "" {
@@ -276,9 +276,8 @@ func (t Type) equalNormalized(a, b any) bool {
 	return a == b
 }
 
-// normalize is v as the type compares it: a string, a bool, or an exact *big.Float for a
-// number or an integer, so a value beyond 2^53 compares exactly with the enum and with a
-// bound; the bounds themselves are float64, so a bound beyond 2^53 is rounded.
+// Returns a string, a bool, or an exact *big.Float for a number or an integer, so a value beyond 2^53 compares
+// exactly with the enum and with a bound; the bounds themselves are float64, so one beyond 2^53 is rounded.
 func (t Type) normalize(v any) (any, error) {
 	switch t.Type {
 	case TypeString:

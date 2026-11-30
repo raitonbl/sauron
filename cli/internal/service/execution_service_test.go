@@ -33,11 +33,11 @@ func TestExecutionServiceErrors(t *testing.T) {
 		err  error
 		want string
 	}{
-		{name: "not found", err: ErrNotFound, want: "service: no such execution"},
+		{name: "not found", err: ErrExecutionNotFound, want: "service: no such execution"},
 		{name: "name taken", err: ErrNameTaken, want: "service: name used by a live execution"},
 		{name: "report directory in use", err: ErrReportDirectoryInUse, want: "service: report directory used by a live execution"},
-		{name: "not finished", err: ErrNotFinished, want: "service: the execution has not finished"},
-		{name: "already finished", err: ErrAlreadyFinished, want: "service: the execution has finished"},
+		{name: "not finished", err: ErrExecutionNotFinished, want: "service: the execution has not finished"},
+		{name: "already finished", err: ErrExecutionAlreadyFinished, want: "service: the execution has finished"},
 		{name: "shutting down", err: ErrShuttingDown, want: "service: shutting down"},
 	}
 	for _, tt := range tests {

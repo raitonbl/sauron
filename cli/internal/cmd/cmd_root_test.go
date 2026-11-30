@@ -85,7 +85,7 @@ func TestNewHasNoVocabularyCommand(t *testing.T) {
 	}
 }
 
-// feedOnOpen makes path a named pipe that gives content to reads readers in turn, and runs opened
+// Makes path a named pipe that gives content to reads readers in turn, and runs opened
 // once the last one has opened it, so opened runs while that reader is reading. The function
 // returned waits for the writer, first releasing it when nothing opened the pipe.
 func feedOnOpen(t *testing.T, path, content string, reads int, opened func()) func() {
@@ -125,32 +125,30 @@ func feedPipe(path, content string, reads int, opened func()) {
 	}
 }
 
-// TestNewWithDrain runs a feature file that is a named pipe, read first by the validation and
-// then by the run, and closes the drain once the run opens it to parse it: while the run's use
-// case runs, which is when the state is read.
+// The feature file is a named pipe, read by the validation and then by the run: the drain closes
+// once the run opens it, so while the run use case executes, which is when the state is read.
 func TestNewWithDrain(t *testing.T) {
 	tests := []struct {
-		name         string
-		opts         func(drain <-chan struct{}, state *State) []Option
-		wantErrOut   []string
-		wantNoErrOut []string
-		wantOut      string
-		// wantDrainings is how many DRAINING lines are written: one at most, whatever the heartbeat.
-		wantDrainings int
-		wantDuring    Activity
+		name              string
+		opts              func(drain <-chan struct{}, state *ProcessState) []Option
+		wantErrOut        []string
+		wantNoErrOut      []string
+		wantOut           string
+		wantDrainingLines int
+		wantDuring        Activity
 	}{
 		{
-			name:          "the option's drain reaches the run, which is Running and skips its scenarios as drained",
-			opts:          func(d <-chan struct{}, s *State) []Option { return []Option{WithDrain(d, s)} },
-			wantErrOut:    []string{"sauron: DRAINING", "SKIPPED"},
-			wantNoErrOut:  []string{"FAILED"},
-			wantOut:       "1 skipped",
-			wantDrainings: 1,
-			wantDuring:    Running,
+			name:              "the option's drain reaches the run, which is Running and skips its scenarios as drained",
+			opts:              func(d <-chan struct{}, s *ProcessState) []Option { return []Option{WithDrain(d, s)} },
+			wantErrOut:        []string{"sauron: DRAINING", "SKIPPED"},
+			wantNoErrOut:      []string{"FAILED"},
+			wantOut:           "1 skipped",
+			wantDrainingLines: 1,
+			wantDuring:        Running,
 		},
 		{
 			name:         "without the option the run never drains",
-			opts:         func(<-chan struct{}, *State) []Option { return nil },
+			opts:         func(<-chan struct{}, *ProcessState) []Option { return nil },
 			wantErrOut:   []string{"FAILED"},
 			wantNoErrOut: []string{"DRAINING"},
 			wantOut:      "1 failed",
@@ -163,36 +161,36 @@ func TestNewWithDrain(t *testing.T) {
 			w := newWorkspace(t)
 			feature := filepath.Join(t.TempDir(), "deploy.feature")
 			drain := make(chan struct{})
-			var state State
+			var state ProcessState
 			var during Activity
 			wait := feedOnOpen(t, feature, "Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n", 2, func() {
-				during = state.Load()
+				during = state.Activity()
 				close(drain)
 			})
 			root := New(build.Name, build.Version, build.Hash, tt.opts(drain, &state)...)
 
 			// Act
-			r := executeWithErr(t, root, "run", "--config", w.cfg, feature, filepath.Join(t.TempDir(), "report"))
+			r := executeWithErrOut(t, root, "run", "--config", w.cfg, feature, filepath.Join(t.TempDir(), "report"))
 			wait()
 
 			// Assert
 			require.ErrorIs(t, r.err, errScenariosFailed)
 			assert.Equal(t, tt.wantDuring, during)
-			assert.Equal(t, Idle, state.Load())
+			assert.Equal(t, Idle, state.Activity())
 			for _, want := range tt.wantErrOut {
 				assert.Contains(t, r.errOut, want)
 			}
 			for _, no := range tt.wantNoErrOut {
 				assert.NotContains(t, r.errOut, no)
 			}
-			assert.Equal(t, tt.wantDrainings, strings.Count(r.errOut, "sauron: DRAINING"))
+			assert.Equal(t, tt.wantDrainingLines, strings.Count(r.errOut, "sauron: DRAINING"))
 			assert.Contains(t, r.out, tt.wantOut)
 		})
 	}
 }
 
-// TestNewMasksSecrets fails each command that loads the configuration on a directory named
-// after the configured token.
+// Each command fails on a directory named after the configured token, so its error would show the
+// token.
 func TestNewMasksSecrets(t *testing.T) {
 	const token = "s3cr3t-token"
 	tests := []struct {
@@ -235,7 +233,7 @@ func TestNewMasksSecrets(t *testing.T) {
 			root := New(build.Name, build.Version, build.Hash)
 
 			// Act
-			r := executeWithErr(t, root, tt.args(filepath.Base(cfg), token)...)
+			r := executeWithErrOut(t, root, tt.args(filepath.Base(cfg), token)...)
 
 			// Assert
 			require.ErrorIs(t, r.err, tt.wantErr)
@@ -385,7 +383,6 @@ func TestServeWith(t *testing.T) {
 	stopsEnded := func(m *servicemock.MockBasedExecutionService) {
 		m.On("Stop", ended).Return(errors.New("wait for execution X: context canceled")).Once()
 	}
-	// waitsForCtx is the scheduler's Stop: it waits for the executions until its ctx ends.
 	waitsForCtx := func(m *servicemock.MockBasedExecutionService) {
 		m.On("Stop", live).Run(func(args mock.Arguments) { <-args.Get(0).(context.Context).Done() }).
 			Return(fmt.Errorf("wait for execution X: %w", context.Canceled)).Once()
@@ -516,14 +513,12 @@ func TestServeWith(t *testing.T) {
 	}
 }
 
-// liveServer is a server started by startServing: its printed URL, its address and the end of
-// the function that runs it.
 type liveServer struct {
 	url, base, token string
 	done             chan error
 }
 
-// startServing runs serve with out a pipe, in a goroutine, and returns once it printed the URL.
+// Returns once serve printed its URL.
 func startServing(t *testing.T, serve func(out io.Writer) error) liveServer {
 	t.Helper()
 	r, w := io.Pipe()
@@ -564,13 +559,12 @@ func get(t *testing.T, c *http.Client, url string) (int, string) {
 	return resp.StatusCode, string(body)
 }
 
-// TestServe runs the root command on the real graph and a real socket.
 func TestServe(t *testing.T) {
 	// Arrange
 	t.Setenv("SAURON_LOG_LEVEL", "error")
 	cfg := writeConfig(t, specLocalRepository)
 	stop := make(chan struct{})
-	var state State
+	var state ProcessState
 	root := New(build.Name, build.Version, build.Hash, WithDrain(stop, &state))
 	root.SetErr(io.Discard)
 	root.SetArgs([]string{"--config", cfg})
@@ -584,7 +578,7 @@ func TestServe(t *testing.T) {
 	pageStatus, _ := get(t, withJar, srv.url)
 	infoStatus, infoBody := get(t, withJar, srv.base+"/api/v1/info")
 	anonymousStatus, _ := get(t, newClient(t, false), srv.base+"/api/v1/info")
-	activityWhileServing := state.Load()
+	activityWhileServing := state.Activity()
 
 	// Assert
 	assert.Equal(t, http.StatusOK, pageStatus)
@@ -607,14 +601,12 @@ func TestServe(t *testing.T) {
 		require.NoError(t, err)
 		_, dialErr := net.Dial("tcp", strings.TrimPrefix(srv.base, "http://"))
 		assert.Error(t, dialErr, "the port refuses connections")
-		assert.Equal(t, Idle, state.Load(), "a first signal cancels again once the server stopped")
+		assert.Equal(t, Idle, state.Activity(), "a first signal cancels again once the server stopped")
 	})
 }
 
-// TestServeTwoSignalsMessage is what the operator reads after two signals while the server serves: the
-// first stops the executions and waits for them, the second ends that wait. The execution's feature file is
-// a named pipe, read once by the validation and then by the run, which holds the run past its cancel until
-// the second signal.
+// What the operator reads after two signals while the server serves. The execution's feature file is a
+// named pipe, which holds the run past its cancel until the second signal.
 func TestServeTwoSignalsMessage(t *testing.T) {
 	// Arrange
 	t.Setenv("SAURON_LOG_LEVEL", "error")
@@ -659,7 +651,6 @@ func TestServeTwoSignalsMessage(t *testing.T) {
 	require.EqualError(t, err, "serve: context canceled")
 }
 
-// createExecution posts body to the execution collection and returns the created execution's id.
 func createExecution(t *testing.T, c *http.Client, base, body string) string {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+"/api/v1/execution", strings.NewReader(body))
@@ -674,8 +665,6 @@ func createExecution(t *testing.T, c *http.Client, base, body string) string {
 	return created.ID
 }
 
-// TestNewServesWhileServing: only the server is Serving, and every command ends Idle; TestServe reads the
-// server's state while it serves.
 func TestNewServesWhileServing(t *testing.T) {
 	tests := []struct {
 		name string
@@ -692,7 +681,7 @@ func TestNewServesWhileServing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			cfg := writeConfig(t, specLocalRepository)
-			var state State
+			var state ProcessState
 			root := New(build.Name, build.Version, build.Hash, WithDrain(make(chan struct{}), &state))
 
 			// Act
@@ -700,13 +689,11 @@ func TestNewServesWhileServing(t *testing.T) {
 
 			// Assert
 			require.Error(t, err)
-			assert.Equal(t, Idle, state.Load())
+			assert.Equal(t, Idle, state.Activity())
 		})
 	}
 }
 
-// TestServeHidesTheRepositoryToken reads every view of the configuration from the real graph and
-// keeps its error output, the request log included.
 func TestServeHidesTheRepositoryToken(t *testing.T) {
 	// Arrange
 	const repositoryToken = "tok-9f3a-unique"

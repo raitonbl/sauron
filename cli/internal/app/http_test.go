@@ -28,7 +28,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
-func TestNewHTTPClient(t *testing.T) {
+func TestNewHookedHTTPClient(t *testing.T) {
 	absent := filepath.Join(t.TempDir(), "absent.pem")
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	t.Cleanup(server.Close)
@@ -54,7 +54,7 @@ func TestNewHTTPClient(t *testing.T) {
 			core, logs := observer.New(zapcore.DebugLevel)
 
 			// Act
-			c, _, err := newHTTPClient(tt.cfg, zap.New(core), tp)
+			c, err := newHookedHTTPClient(fxtest.NewLifecycle(t), tt.cfg, zap.New(core), tp)
 
 			// Assert
 			if tt.wantErr != nil {
@@ -119,7 +119,6 @@ func TestNewTransportTLS(t *testing.T) {
 	}
 }
 
-// proxyEnv are the variables the environment names a proxy with.
 var proxyEnv = []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy", "REQUEST_METHOD"}
 
 func TestNewTransportProxy(t *testing.T) {
@@ -204,7 +203,6 @@ func TestNewTransportProxy(t *testing.T) {
 	}
 }
 
-// get requests url through transport and fails unless the response is a 200.
 func get(t *testing.T, transport http.RoundTripper, url string) error {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)

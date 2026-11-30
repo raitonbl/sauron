@@ -27,8 +27,7 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
-// assertGolden compares got, indented by two spaces and ended by a newline, byte for byte with
-// testdata/golden/<name>, or writes it there under -update.
+// got is compared indented by two and ended by a newline; -update rewrites testdata/golden/<name>.
 func assertGolden(t *testing.T, name string, got []byte) {
 	t.Helper()
 	v := jsontext.Value(append([]byte(nil), got...))
@@ -36,7 +35,7 @@ func assertGolden(t *testing.T, name string, got []byte) {
 	assertGoldenBytes(t, name, append(v, '\n'))
 }
 
-// assertGoldenBytes compares got as it is, byte for byte, with testdata/golden/<name>, or writes it there under -update.
+// As assertGolden, with got as it is.
 func assertGoldenBytes(t *testing.T, name string, got []byte) {
 	t.Helper()
 	path := filepath.Join("testdata", "golden", filepath.FromSlash(name))
@@ -50,7 +49,7 @@ func assertGoldenBytes(t *testing.T, name string, got []byte) {
 	assert.Equal(t, string(want), string(got))
 }
 
-// sensitiveMarker is the value of every sensitive setting in the samples: only usecase.Entry's
+// The value of every sensitive setting in the samples: only usecase.SettingEntry's
 // MarshalJSON, and the mask on error texts, keep it out of a response.
 const sensitiveMarker = "s3cr3t-marker"
 
@@ -58,8 +57,7 @@ func testMask(s string) string {
 	return strings.ReplaceAll(s, sensitiveMarker, "***")
 }
 
-// sample decodes testdata/golden/<name>, the §4.2 example, into the use case's type; members the
-// type does not have (href) are ignored.
+// Members the type does not have (href) are ignored.
 func sample[T any](t *testing.T, name string) T {
 	t.Helper()
 	var v T
@@ -81,8 +79,7 @@ func sampleError(t *testing.T, code string, kind usecase.ErrorKind) error {
 	return &e
 }
 
-// withSensitiveValues gives every sensitive entry the marker as its value.
-func withSensitiveValues(entries []usecase.Entry) []usecase.Entry {
+func withSensitiveValues(entries []usecase.SettingEntry) []usecase.SettingEntry {
 	for i := range entries {
 		if entries[i].Sensitive {
 			entries[i].Value = sensitiveMarker
@@ -110,7 +107,6 @@ type fixtureMocks struct {
 	SubscribeEvents   *usecasemock.MockBasedUseCase[usecase.SubscribeEventsRequest, *usecase.SubscribeEventsResult]
 }
 
-// assertExpectations fails for an expected call that did not happen; an unexpected call panics in the mock.
 func (m *fixtureMocks) assertExpectations(t *testing.T) {
 	t.Helper()
 	m.GetInfo.AssertExpectations(t)
@@ -165,7 +161,7 @@ func newFixtureMocks() *fixtureMocks {
 	}
 }
 
-// newFixture builds the API the way the server's graph does: through NewFxOption.
+// Builds the API the way the server's graph does: through NewFxOption.
 func newFixture(t *testing.T) (*API, *fixtureMocks) {
 	t.Helper()
 	m := newFixtureMocks()
@@ -175,11 +171,11 @@ func newFixture(t *testing.T) (*API, *fixtureMocks) {
 	return api, m
 }
 
-// serve is rest alone on an engine: no security middleware and no web app (server's tests cover them).
-func serve(t *testing.T, api *API) *gin.Engine {
+// The rest package alone on an engine: no security middleware and no web app (server's tests cover them).
+func newRESTOnlyRouter(t *testing.T, api *API) *gin.Engine {
 	t.Helper()
 	engine := gin.New()
-	engine.Use(Errors(testMask))
+	engine.Use(WriteErrors(testMask))
 	api.Bind(engine.Group(BasePath))
 	engine.NoRoute(api.NoRoute())
 	return engine
@@ -283,7 +279,7 @@ func runRoutes(t *testing.T, cases []routeCase) {
 			// Arrange
 			api, m := newFixture(t)
 			tt.arrange(m)
-			engine := serve(t, api)
+			engine := newRESTOnlyRouter(t, api)
 
 			// Act
 			w := sendRoute(t, engine, tt)
@@ -299,7 +295,7 @@ func runRoutes(t *testing.T, cases []routeCase) {
 	}
 }
 
-// streamRecorder is what gin's Stream needs beyond httptest.ResponseRecorder: CloseNotify (without it
+// What gin's Stream needs beyond httptest.ResponseRecorder: CloseNotify (without it
 // the handler panics) and the body as it stood at each Flush.
 type streamRecorder struct {
 	*httptest.ResponseRecorder

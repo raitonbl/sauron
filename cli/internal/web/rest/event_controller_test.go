@@ -21,7 +21,7 @@ import (
 
 const keepAlive = ": keep-alive\n\n"
 
-// fixtureEvent is what the hub sends for testdata/golden/event/<eventType>.json: its envelope on one line.
+// The fixture's envelope on one line, as the stream sends it.
 func fixtureEvent(t *testing.T, eventType string) usecase.StreamEvent {
 	t.Helper()
 	data := jsontext.Value(goldenFile(t, "event/"+eventType+".json"))
@@ -57,13 +57,13 @@ func TestEventController(t *testing.T) {
 		lastEventID string
 		wantRequest usecase.SubscribeEventsRequest
 		subscribe   func(sub *usecase.SubscribeEventsResult) (*usecase.SubscribeEventsResult, error)
-		// script runs while the request is served; the handler must have returned when it ends.
+		// Runs while the request is served; the handler must have returned when it ends.
 		script     func(events chan<- usecase.StreamEvent, cancel context.CancelFunc)
 		wantStatus int
 		wantHeader map[string]string
 		assertBody func(t *testing.T, body []byte)
 		wantClosed int
-		// wantFirstFlush is the body at the first flush: empty when the headers go out before any frame.
+		// The body at the first flush: empty when the headers go out before any frame.
 		wantFirstFlush []string
 	}{
 		{
@@ -98,7 +98,7 @@ func TestEventController(t *testing.T) {
 			assertBody: exactBody([]byte(keepAlive + keepAlive)), wantClosed: 1, wantFirstFlush: []string{""},
 		},
 		{
-			name: "an event resets nothing it should not", target: BasePath + "/event", subscribe: subscribed,
+			name: "an event does not postpone the keep-alive", target: BasePath + "/event", subscribe: subscribed,
 			script: func(events chan<- usecase.StreamEvent, cancel context.CancelFunc) {
 				time.Sleep(10 * time.Second)
 				events <- created
@@ -158,7 +158,7 @@ func TestEventController(t *testing.T) {
 				out, err := tt.subscribe(sub)
 				api, m := newFixture(t)
 				m.SubscribeEvents.On("Execute", mock.Anything, tt.wantRequest).Return(out, err).Once()
-				engine := serve(t, api)
+				engine := newRESTOnlyRouter(t, api)
 				ctx, cancel := context.WithCancel(t.Context())
 				t.Cleanup(cancel)
 				r := httptest.NewRequestWithContext(ctx, http.MethodGet, tt.target, nil)
@@ -183,7 +183,7 @@ func TestEventController(t *testing.T) {
 				body := w.Body.String()
 				tt.assertBody(t, w.Body.Bytes())
 				assert.Equal(t, strings.Count(body, "\nevent: "), strings.Count(body, "\ndata: "), "one data line per frame")
-				assert.Subset(t, w.flushed, framePrefixes(body), "flushed after each frame")
+				assert.Subset(t, w.flushed, bodyAfterEachFrame(body), "flushed after each frame")
 				assert.Equal(t, tt.wantClosed, closed)
 				assert.Equal(t, tt.wantFirstFlush, w.flushed[:min(1, len(w.flushed))], "headers flushed before the first frame")
 			})
@@ -191,8 +191,7 @@ func TestEventController(t *testing.T) {
 	}
 }
 
-// framePrefixes is the body as it stood after each frame or comment.
-func framePrefixes(body string) []string {
+func bodyAfterEachFrame(body string) []string {
 	var prefixes []string
 	for i := strings.Index(body, "\n\n"); i >= 0; {
 		prefixes = append(prefixes, body[:i+2])

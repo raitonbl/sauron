@@ -7,12 +7,9 @@ import (
 	"slices"
 )
 
-// AwaitArtifacts implements the workflow artifact expectations for a provider that
-// keeps artifacts on the workflow: it waits until the workflow has finished, since
-// artifacts are uploaded while it runs, then checks list, given the run, has every
-// one of names.
-func (x Expectations[ID]) AwaitArtifacts(ctx context.Context, names []string, list func(context.Context, ID) ([]string, error)) error {
-	return x.awaitFinished(ctx, func(run ID, _ Run) error {
+// It waits until the workflow has finished, since artifacts are uploaded while it runs.
+func (x Expectations[ID]) AwaitWorkflowArtifacts(ctx context.Context, names []string, list func(context.Context, ID) ([]string, error)) error {
+	return x.awaitFinishedWorkflow(ctx, func(run ID, _ Run) error {
 		have, err := list(ctx, run)
 		if err != nil {
 			return err

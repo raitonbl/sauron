@@ -1,9 +1,7 @@
 package npm
 
 import (
-	"context"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -22,13 +20,6 @@ var (
 
 var acceptHeaders = []service.Header{{Name: "Accept", Value: "application/vnd.npm.install-v1+json"}}
 
-type downloaderFunc func(w io.Writer) error
-
-func (f downloaderFunc) DownloadAuthorized(_ context.Context, _, _ string, _ []service.Header, w io.Writer) error {
-	return f(w)
-}
-
-// The names of the host's files under hostFiles' directory.
 const (
 	npmrcName     = ".npmrc"
 	pnpmrcName    = "pnpm/rc"
@@ -36,9 +27,8 @@ const (
 	yarnrcYMLName = ".yarnrc.yml"
 )
 
-// hostFiles writes files, by name, under a new temporary directory and returns the paths
-// of the four host files there, written or not. It clears the variables that name a
-// registry, so the host's own never apply.
+// Returns the paths of the four host files under a new temporary directory, written or not, and
+// clears the variables that name a registry, so the host's own never apply.
 func hostFiles(t *testing.T, files map[string]string) hostPaths {
 	t.Helper()
 	for _, name := range []string{"NPM_CONFIG_REGISTRY", "YARN_NPM_REGISTRY_SERVER", "YARN_NPM_AUTH_TOKEN", "YARN_REGISTRY"} {

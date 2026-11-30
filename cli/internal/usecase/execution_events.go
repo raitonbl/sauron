@@ -17,7 +17,6 @@ const (
 	eventTypeStreamReset                   = "StreamResetEvent"
 )
 
-// The four Execution* events are keyed by resource: {"execution": …}.
 type executionCreateEvent struct {
 	Execution Execution `json:"execution"`
 }
@@ -42,10 +41,9 @@ type executionRef struct {
 }
 
 type scenarioStateChangeEvent struct {
-	ExecutionID string `json:"executionId"`
-	// Scenario is the list form.
-	Scenario Scenario `json:"scenario"`
-	// Feature is the scenario's, whole: its state and dates are the fold's.
+	ExecutionID string   `json:"executionId"`
+	Scenario    Scenario `json:"scenario"`
+	// The scenario's feature, whole, as the run's state has it after this change.
 	Feature        Feature               `json:"feature"`
 	ExecutionCount service.ScenarioCount `json:"executionCount"`
 }
@@ -66,14 +64,13 @@ type scenarioProgress struct {
 func scenarioStateChangeEventOf(executionID string, state *service.RunState, sc *service.ScenarioState) scenarioStateChangeEvent {
 	return scenarioStateChangeEvent{
 		ExecutionID:    executionID,
-		Scenario:       scenarioOf(sc, false),
+		Scenario:       listedScenarioOf(sc),
 		Feature:        featureOf(state.Feature(sc.FeatureID)),
 		ExecutionCount: state.Count,
 	}
 }
 
-// scenarioAttributeValueChangeEventOf carries step when not nil, and the engine when activity is true.
-func scenarioAttributeValueChangeEventOf(executionID string, sc *service.ScenarioState, step *service.StepState, activity bool) scenarioAttributeValueChangeEvent {
+func scenarioAttributeValueChangeEventOf(executionID string, sc *service.ScenarioState, step *service.StepState, withEngine bool) scenarioAttributeValueChangeEvent {
 	p := scenarioAttributeValueChangeEvent{
 		ExecutionID: executionID,
 		Scenario:    scenarioProgress{CurrentStep: currentStepOf(sc), FinishedStepCount: sc.FinishedStepCount()},
@@ -85,13 +82,12 @@ func scenarioAttributeValueChangeEventOf(executionID string, sc *service.Scenari
 		s := stepOf(*step)
 		p.Step = &s
 	}
-	if activity {
+	if withEngine {
 		p.Engine = engineOf(sc.Activity)
 	}
 	return p
 }
 
-// encodeExecutionChange is the server's service.EventEncoder: the payload's JSON, encoded once.
 func encodeExecutionChange(c service.ExecutionChange) service.APIEvent {
 	id := c.Execution.ID
 	switch c.Kind {
@@ -108,13 +104,12 @@ func encodeExecutionChange(c service.ExecutionChange) service.APIEvent {
 		return apiEventOf(id, service.AudienceExecution, eventTypeScenarioStateChange, scenarioStateChangeEventOf(id, c.Run, c.Scenario))
 	case service.ScenarioAttributeChanged:
 		return apiEventOf(id, service.AudienceExecution, eventTypeScenarioAttributeValueChange,
-			scenarioAttributeValueChangeEventOf(id, c.Scenario, c.Step, c.Activity))
+			scenarioAttributeValueChangeEventOf(id, c.Scenario, c.Step, c.ActivityChanged))
 	default:
 		panic(fmt.Sprintf("usecase: encode: unknown change kind %d", c.Kind))
 	}
 }
 
-// apiEventOf marshals payload once; a payload that cannot be marshalled panics.
 func apiEventOf(executionID string, audience service.Audience, eventType string, payload any) service.APIEvent {
 	data, err := json.Marshal(payload)
 	if err != nil {

@@ -6,8 +6,7 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-// MockBasedReader is a testify mock of a Reader, and of an io.Reader so an entry's content
-// can be one too. Walk's return value may be a function of fn.
+// Also an io.Reader, so an entry's content can be one too; Walk's return value may be a function of fn.
 type MockBasedReader struct {
 	mock.Mock
 }

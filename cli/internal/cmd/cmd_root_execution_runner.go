@@ -16,7 +16,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// executionRunner runs each execution in an application graph of its own, which shares only the server's pool
+// Runs each execution in an application graph of its own, which shares only the server's pool
 // tree, its locked error output and the process's step groups. The error returned is masked by the execution's own mask.
 type executionRunner struct {
 	appPondPool      pond.Pool
@@ -52,7 +52,6 @@ func newExecutionRunner(in struct {
 	}
 }
 
-// Run runs the plan under the server's configuration with the plan's parameters and concurrency.
 func (r *executionRunner) Run(ctx context.Context, plan service.RunPlan) error {
 	cfg := r.cfg
 	cfg.Parameters = maps.Clone(plan.Parameters)
@@ -62,11 +61,10 @@ func (r *executionRunner) Run(ctx context.Context, plan service.RunPlan) error {
 			return fmt.Errorf("run: %w", err)
 		}
 		return nil
-	}, r.graph(plan.ID), app.WithTracing(), app.WithPondPools(r.appPondPool, r.scenarioPondPool, r.pluginPondPool, r.suitePondPool))
+	}, r.executionGraph(plan.ID), app.WithTracing(), app.WithPondPools(r.appPondPool, r.scenarioPondPool, r.pluginPondPool, r.suitePondPool))
 }
 
-// graph is what one execution runs on: the scenario graph on the server's pool tree, logging with id.
-func (r *executionRunner) graph(id string) fx.Option {
+func (r *executionRunner) executionGraph(id string) fx.Option {
 	return fx.Options(
 		scenarioGraph(r.groups),
 		fx.Decorate(fx.Annotate(func() zapcore.WriteSyncer { return r.stderr }, fx.ResultTags(`name:"stderr"`))),

@@ -29,13 +29,13 @@ func newScenarioController(in struct {
 
 func (ctl *scenarioController) Bind(g *gin.RouterGroup, v *validator.Validate) {
 	g.GET("/execution/:id/scenario", handle(ctl.list, bindQuery(v, func(c *gin.Context, q listScenariosRequest) usecase.ListScenariosRequest {
-		return usecase.ListScenariosRequest{ExecutionID: c.Param("id"), FeatureID: q.FeatureID, State: q.State, PageRequest: q.request()}
+		return usecase.ListScenariosRequest{ExecutionID: c.Param("id"), FeatureID: q.FeatureID, State: q.State, PageRequest: q.asPageRequest()}
 	}), respondList(ctl.response)))
 	g.GET("/execution/:id/scenario/:sid", handle(ctl.get, func(c *gin.Context) (usecase.GetScenarioRequest, error) {
 		return usecase.GetScenarioRequest{ExecutionID: c.Param("id"), ScenarioID: c.Param("sid")}, nil
 	}, respondView(ctl.response, ctl.scenarioEventID)))
 	g.GET("/execution/:id/scenario/:sid/log", handle(ctl.log, bindQuery(v, func(c *gin.Context, q pageRequest) usecase.ReadScenarioLogRequest {
-		return usecase.ReadScenarioLogRequest{ExecutionID: c.Param("id"), ScenarioID: c.Param("sid"), PageRequest: q.request()}
+		return usecase.ReadScenarioLogRequest{ExecutionID: c.Param("id"), ScenarioID: c.Param("sid"), PageRequest: q.asPageRequest()}
 	}), respondList(identity[usecase.LogEntry])))
 	g.GET("/execution/:id/scenario/:sid/trace", handle(ctl.trace, func(c *gin.Context) (usecase.ReadScenarioTraceRequest, error) {
 		return usecase.ReadScenarioTraceRequest{ExecutionID: c.Param("id"), ScenarioID: c.Param("sid")}, nil

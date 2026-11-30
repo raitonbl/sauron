@@ -23,8 +23,7 @@ func fileNames(features []service.FeatureFile) []string {
 	return out
 }
 
-// scenariosBySuite is, by suite ("" for the ungrouped) and by file, the names of the
-// scenarios the suite holds.
+// By suite ("" for the ungrouped) and by file: the scenario names.
 func scenariosBySuite(plan suitePlan) map[string]map[string][]string {
 	out := map[string]map[string][]string{}
 	add := func(group string, s suiteSpec) {
@@ -37,7 +36,7 @@ func scenariosBySuite(plan suitePlan) map[string]map[string][]string {
 		}
 	}
 	for _, s := range plan.Groups {
-		add(strings.TrimPrefix(s.Tags, service.GroupTagPrefix), s)
+		add(strings.TrimPrefix(s.TagFilter, service.GroupTagPrefix), s)
 	}
 	if plan.Ungrouped != nil {
 		add("", *plan.Ungrouped)
@@ -45,7 +44,7 @@ func scenariosBySuite(plan suitePlan) map[string]map[string][]string {
 	return out
 }
 
-// assertPlanHolds checks only the expectations a row sets.
+// Checks only the expectations a row sets.
 func assertPlanHolds(t *testing.T, got suitePlan, wantScenarios map[string]map[string][]string, wantFeatures []string) {
 	t.Helper()
 	if wantScenarios != nil {
@@ -56,7 +55,6 @@ func assertPlanHolds(t *testing.T, got suitePlan, wantScenarios map[string]map[s
 	}
 }
 
-// parseAll writes the [name, content] files under one folder and parses them in order.
 func parseAll(t *testing.T, files [][2]string) []service.FeatureFile {
 	t.Helper()
 	contents := map[string]string{}
@@ -67,7 +65,7 @@ func parseAll(t *testing.T, files [][2]string) []service.FeatureFile {
 	_, parser := realDiscovery()
 	var features []service.FeatureFile
 	for _, f := range files {
-		feature, err := parser.Parse(t.Context(), service.Source{Path: filepath.Join(dir, f[0])})
+		feature, err := parser.Parse(t.Context(), service.FeatureSource{Path: filepath.Join(dir, f[0])})
 		require.NoError(t, err)
 		features = append(features, feature)
 	}
@@ -81,16 +79,14 @@ func TestPlanSuites(t *testing.T) {
 	const plain = "Feature: x\n  Scenario: a\n    Given a\n"
 	const mixed = "Feature: x\n  @sauron_group_b\n  Scenario: a\n    Given a\n  Scenario: b\n    Given a\n"
 	tests := []struct {
-		name          string
-		files         [][2]string
-		wantTags      string
-		wantUngrouped []string
-		wantGroups    map[string][]string
-		// wantGroupNames is the Group of each group's suite, in the plan's order.
+		name           string
+		files          [][2]string
+		wantTags       string
+		wantUngrouped  []string
+		wantGroups     map[string][]string
 		wantGroupNames []string
-		// wantScenarios is, by suite ("" for the ungrouped) and by file, the scenarios it holds.
-		wantScenarios map[string]map[string][]string
-		wantFeatures  []string
+		wantScenarios  map[string]map[string][]string
+		wantFeatures   []string
 	}{
 		{name: "no group has no filter", files: [][2]string{{"a.feature", plain}}, wantUngrouped: []string{"a.feature"}, wantGroups: map[string][]string{}},
 		{
@@ -162,7 +158,7 @@ func TestPlanSuites(t *testing.T) {
 				assert.Nil(t, got.Ungrouped)
 			} else {
 				require.NotNil(t, got.Ungrouped)
-				assert.Equal(t, tt.wantTags, got.Ungrouped.Tags)
+				assert.Equal(t, tt.wantTags, got.Ungrouped.TagFilter)
 				assert.Empty(t, got.Ungrouped.Group)
 				assert.Equal(t, tt.wantUngrouped, baseNames(*got.Ungrouped))
 			}
@@ -173,7 +169,7 @@ func TestPlanSuites(t *testing.T) {
 			}
 			assert.Equal(t, tt.wantGroupNames, groupNames)
 			for _, g := range got.Groups {
-				group := strings.TrimPrefix(g.Tags, service.GroupTagPrefix)
+				group := strings.TrimPrefix(g.TagFilter, service.GroupTagPrefix)
 				assert.Equal(t, tt.wantGroups[group], baseNames(g))
 			}
 			assertPlanHolds(t, got, tt.wantScenarios, tt.wantFeatures)

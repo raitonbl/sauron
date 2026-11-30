@@ -3,20 +3,18 @@ package service
 import "github.com/raitonbl/sauron/plugin-sdk/step"
 
 type RepositoryState interface {
-	WithGitRef(ref step.GitRef) error
+	SetGitRef(ref step.GitRef) error
 }
 
-// Folder is the scenario's folder, set before its first step.
-type Folder interface {
+type ScenarioFolder interface {
 	Dir() string
 }
 
 type EngineState interface {
 	// The engine writes the job logs it reads to the folder.
-	Folder
-	// GitRef is false before the repository recorded any.
+	ScenarioFolder
 	GitRef() (step.GitRef, bool)
-	WithWorkflow(w step.Workflow) error
+	SetWorkflow(w step.Workflow) error
 }
 
 type CIState interface {
@@ -25,9 +23,9 @@ type CIState interface {
 }
 
 type FileState interface {
-	Folder
+	ScenarioFolder
 	GetFile(name string) (string, error)
-	// SetFile names the file at path, which is written first.
+	// The file at path must be written first.
 	SetFile(name, path string) error
 }
 

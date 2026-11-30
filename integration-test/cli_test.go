@@ -27,11 +27,11 @@ import (
 const (
 	collectionSmoke = "testdata/collection/smoke"
 	singletonBroken = "testdata/singleton/broken.feature"
-	// singletonDownload downloads {{ .Parameters.base }}/app.zip and checks it.
+	// Downloads {{ .Parameters.base }}/app.zip and checks it.
 	singletonDownload = "testdata/singleton/download.feature"
-	// singletonUndefined holds a step no sentence matches.
+	// Holds a step no sentence matches.
 	singletonUndefined = "testdata/singleton/undefined.feature"
-	// unreachable is a configuration whose repository is a local port nothing listens on.
+	// A configuration whose repository is a local port nothing listens on.
 	unreachable = "testdata/sauron.yaml"
 )
 
@@ -161,7 +161,7 @@ func readFile(t *testing.T, path string) string {
 	return string(content)
 }
 
-// release is a zip archive holding bin/app and VERSION.
+// A zip archive holding bin/app and VERSION.
 func release(t *testing.T) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -176,7 +176,7 @@ func release(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-// finishedLine matches the line of the scenario of feature at line, finished with status.
+// Matches the line of the scenario of feature at line, finished with status.
 func finishedLine(feature string, line int, status string) string {
 	return fmt.Sprintf(`(?m)^%s +.+  %s:%d  \d+/\d+  \S+$`, status, regexp.QuoteMeta(feature), line)
 }
@@ -186,7 +186,7 @@ func TestRunDownloadsAndChecksAFile(t *testing.T) {
 		name string
 		sums func(archive []byte) string
 		want []string
-		// wantReport is held by the report's overview.yaml.
+		// Held by the report's overview.yaml.
 		wantReport string
 		wantErr    bool
 	}{
@@ -287,7 +287,7 @@ func TestVocabularyCommandIsGone(t *testing.T) {
 	assert.Contains(t, out, "unknown command")
 }
 
-// exitCode is the exit status of the process that returned err: 0 for nil, -1 when it did not exit.
+// The exit status of the process that returned err: 0 for nil, -1 when it did not exit.
 func exitCode(err error) int {
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {

@@ -13,8 +13,7 @@ import (
 func TestRunEventPublisherStarted(t *testing.T) {
 	started := service.RunStartedEvent{RunID: "01J0000000000000000000000", Name: "smoke", Path: "/plans/smoke"}
 	tests := []struct {
-		name string
-		// files gives the publisher's telemetry files, on a router that notes its Open in calls.
+		name  string
 		files func(router *MockBasedTraceFileRouter, root string, calls *[]string) *telemetryFiles
 		want  []string
 	}{

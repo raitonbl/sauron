@@ -7,10 +7,8 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
-// The expectation that meets it fails naming it.
 var errNoEquivalentStatus = errors.New(providerName + ": status has no Sauron equivalent")
 
-// As the specification's Service support tab defines it. Jobs and pipelines share it.
 var statuses = map[string]service.Status{
 	"created":              service.StatusPending,
 	"pending":              service.StatusPending,

@@ -7,8 +7,7 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-// MockBasedFormat is a testify mock of a Format. Open's return value may be a function of
-// its arguments, so each walk can read through the operation's ctx and budget.
+// Open's return value may be a function of its arguments, so each walk reads through the operation's ctx and budget.
 type MockBasedFormat struct {
 	mock.Mock
 }

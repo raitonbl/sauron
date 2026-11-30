@@ -14,10 +14,9 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// activitySteps binds a step that passes and, when reports is set, reports after each step the
-// activity of a scenario that works on a branch named after it, as the integration root does.
+// When reports is set, each step reports the activity of a scenario working on a branch named after it.
 func activitySteps(reports bool) service.ScenarioInitializer {
-	return func(_ service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
+	return func(_ service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
 		var scenario *godog.Scenario
 		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 			scenario = p
@@ -50,9 +49,6 @@ func activityChangedIn(events []service.Event) []service.ScenarioEngineActivityC
 	return changed
 }
 
-// TestEngineActivityEventPublisher runs scenarios in a bubble, on the real suite runner, with an
-// initializer whose step hook reports activity, and pins the ScenarioEngineActivityChangedEvent the
-// monitor receives: when, for which planned scenario, with which activity.
 func TestEngineActivityEventPublisher(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -104,7 +100,7 @@ func TestEngineActivityEventPublisher(t *testing.T) {
 				s.Concurrency = max(tt.concurrency, 1)
 				planned := map[string]string{}
 				for _, p := range feature.Pickles {
-					planned[p.Name] = service.Pickle{Source: feature.Source, Pickle: p}.Location()
+					planned[p.Name] = service.SourcedPickle{Source: feature.Source, Pickle: p}.Location()
 				}
 
 				// Act

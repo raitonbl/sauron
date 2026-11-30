@@ -8,20 +8,18 @@ import (
 	messages "github.com/cucumber/messages/go/v34"
 )
 
-// ErrGroup is wrapped by every error of a scenario's group tags.
-var ErrGroup = errors.New("group")
+var ErrGroupTag = errors.New("group")
 
-// GroupTagPrefix starts the tag that puts a scenario in a group: @sauron_group_<name>.
 const GroupTagPrefix = "@sauron_group_"
 
-type Source struct {
+type FeatureSource struct {
 	Path string
-	// Collection is empty for a feature file given directly.
+	// Empty for a feature file given directly.
 	Collection string
 }
 
-// RelativePath is "[<collection>/]<file name>": how a feature is named to a reader.
-func (s Source) RelativePath() string {
+// "[<collection>/]<file name>".
+func (s FeatureSource) DisplayPath() string {
 	if s.Collection == "" {
 		return filepath.Base(s.Path)
 	}
@@ -29,37 +27,35 @@ func (s Source) RelativePath() string {
 }
 
 type FeatureFile struct {
-	// ID is a ULID, new at each parse.
-	ID   string
-	Name string
-	// Description is each line of the feature's description trimmed, joined by "\n".
+	// A ULID, new at each parse.
+	ID          string
+	Name        string
 	Description string
-	Source      Source
+	Source      FeatureSource
 	Contents    []byte
-	// Pickles' ids are ULIDs: a pickle's id is its scenario's.
-	Pickles []*messages.Pickle
-	// Groups is the group of each grouped pickle, by pickle id.
-	Groups map[string]string
-	// Keywords is each pickle step's keyword as written, And and But included, by step id.
-	Keywords map[string]string
-	// Lines is each pickle step's line as written, by step id: an outline's rows share theirs.
-	Lines map[string]int64
+	// Each id is a ULID: a pickle's id is its scenario's.
+	Pickles         []*messages.Pickle
+	GroupByPickleID map[string]string
+	// As written, And and But included.
+	KeywordByStepID map[string]string
+	// An outline's rows share their step's line.
+	LineByStepID map[string]int64
 }
 
-// GroupOf is "" for a pickle in no group.
+// Empty for a pickle in no group.
 func (f FeatureFile) GroupOf(p *messages.Pickle) string {
-	return f.Groups[p.Id]
+	return f.GroupByPickleID[p.Id]
 }
 
 func (f FeatureFile) KeywordOf(s *messages.PickleStep) string {
-	return f.Keywords[s.Id]
+	return f.KeywordByStepID[s.Id]
 }
 
 func (f FeatureFile) LineOf(s *messages.PickleStep) int64 {
-	return f.Lines[s.Id]
+	return f.LineByStepID[s.Id]
 }
 
-// LineError is a problem of a feature file at Line, 0 when it names none.
+// A problem of a feature file at Line, 0 when it names none.
 type LineError struct {
 	Line int64
 	Err  error
@@ -73,20 +69,20 @@ func (e *LineError) Unwrap() error {
 	return e.Err
 }
 
-type Pickle struct {
-	Source Source
+type SourcedPickle struct {
+	Source FeatureSource
 	*messages.Pickle
 }
 
-func (s Pickle) Line() int64 {
-	if s.Pickle == nil || s.Pickle.Location == nil {
+func (p SourcedPickle) Line() int64 {
+	if p.Pickle == nil || p.Pickle.Location == nil {
 		return 0
 	}
-	return s.Pickle.Location.Line
+	return p.Pickle.Location.Line
 }
 
-// Location is the scenario's "path:line". It is also what finds the same scenario in the plan
+// The scenario's "path:line". It is also what finds the same scenario in the plan
 // and in a suite: godog parses the files again, so their pickle ids differ.
-func (s Pickle) Location() string {
-	return fmt.Sprintf("%s:%d", s.Source.Path, s.Line())
+func (p SourcedPickle) Location() string {
+	return fmt.Sprintf("%s:%d", p.Source.Path, p.Line())
 }

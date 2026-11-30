@@ -30,15 +30,13 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service/runner/report"
 )
 
-// only keeps of f the scenarios named names.
-func only(f service.FeatureFile, names ...string) service.FeatureFile {
+func onlyScenarios(f service.FeatureFile, names ...string) service.FeatureFile {
 	f.Pickles = slices.DeleteFunc(slices.Clone(f.Pickles), func(p *messages.Pickle) bool { return !slices.Contains(names, p.Name) })
 	return f
 }
 
-// allow lets every hook pass, for what a case does not set itself; expectations set before
-// it take precedence.
-func allow(hooks *servicemock.MockBasedScenarioInitializer) {
+// Expectations set before it take precedence.
+func allowEveryHook(hooks *servicemock.MockBasedScenarioInitializer) {
 	for _, hook := range []string{"BeforeScenario", "BeforeStep"} {
 		hooks.On(hook, mock.Anything, mock.Anything).Return(nil).Maybe()
 	}
@@ -47,7 +45,6 @@ func allow(hooks *servicemock.MockBasedScenarioInitializer) {
 	}
 }
 
-// hasDeadline matches a ctx that has a deadline, or none when want is false.
 func hasDeadline(want bool) func(context.Context) bool {
 	return func(ctx context.Context) bool {
 		_, ok := ctx.Deadline()
@@ -55,17 +52,14 @@ func hasDeadline(want bool) func(context.Context) bool {
 	}
 }
 
-// want is the expected result of one scenario: its name, its outcome, the errors its
-// error wraps and the texts it contains.
-type want struct {
+type wantScenarioResult struct {
 	name     string
 	outcome  service.Outcome
 	errs     []error
 	contains []string
 }
 
-// assert checks one scenario's result against w.
-func (w want) assert(t *testing.T, got service.ScenarioResult) {
+func (w wantScenarioResult) assert(t *testing.T, got service.ScenarioResult) {
 	t.Helper()
 	assert.Equal(t, w.name, got.Scenario.Name)
 	assert.Equal(t, w.outcome, got.Outcome, w.name)
@@ -85,11 +79,11 @@ func TestSuiteRunnerRun(t *testing.T) {
 	unrun := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n")
 	unrun.Pickles = append(unrun.Pickles, unrun.Pickles[0])
 
-	undefinedA := want{name: "one", outcome: service.OutcomeErrored, errs: []error{errNotImplemented}, contains: []string{`executor: step not implemented: "a"`}}
-	afterUndefinedA := func(contains string) []want {
+	undefinedA := wantScenarioResult{name: "one", outcome: service.OutcomeErrored, errs: []error{errNotImplemented}, contains: []string{`runner: step not implemented: "a"`}}
+	afterUndefinedA := func(contains string) []wantScenarioResult {
 		w := undefinedA
 		w.contains = append([]string{contains}, w.contains...)
-		return []want{w}
+		return []wantScenarioResult{w}
 	}
 
 	tests := []struct {
@@ -97,7 +91,7 @@ func TestSuiteRunnerRun(t *testing.T) {
 		feature service.FeatureFile
 		timeout time.Duration
 		setup   func(hooks *servicemock.MockBasedScenarioInitializer)
-		want    []want
+		want    []wantScenarioResult
 		wantMsg string
 	}{
 		{
@@ -107,9 +101,9 @@ func TestSuiteRunnerRun(t *testing.T) {
 		{
 			name:    "every undefined step errors its scenario, in the order written",
 			feature: a,
-			want: []want{
+			want: []wantScenarioResult{
 				undefinedA,
-				{name: "two", outcome: service.OutcomeErrored, errs: []error{errNotImplemented}, contains: []string{`executor: step not implemented: "b"`}},
+				{name: "two", outcome: service.OutcomeErrored, errs: []error{errNotImplemented}, contains: []string{`runner: step not implemented: "b"`}},
 			},
 		},
 		{
@@ -123,7 +117,7 @@ func TestSuiteRunnerRun(t *testing.T) {
 					hooks.On("AfterScenario", mock.Anything, "one", mock.Anything).Return(nil).Once(),
 				)
 			},
-			want: []want{undefinedA},
+			want: []wantScenarioResult{undefinedA},
 		},
 		{
 			name:    "a before scenario hook fails the scenario",
@@ -131,7 +125,7 @@ func TestSuiteRunnerRun(t *testing.T) {
 			setup: func(hooks *servicemock.MockBasedScenarioInitializer) {
 				hooks.On("BeforeScenario", mock.Anything, mock.Anything).Return(errHook).Once()
 			},
-			want: []want{{name: "one", outcome: service.OutcomeFailed, errs: []error{errHook}}},
+			want: []wantScenarioResult{{name: "one", outcome: service.OutcomeFailed, errs: []error{errHook}}},
 		},
 		{
 			name:    "a before step hook fails the scenario",
@@ -139,7 +133,7 @@ func TestSuiteRunnerRun(t *testing.T) {
 			setup: func(hooks *servicemock.MockBasedScenarioInitializer) {
 				hooks.On("BeforeStep", mock.Anything, mock.Anything).Return(errHook).Once()
 			},
-			want: []want{{name: "one", outcome: service.OutcomeFailed, errs: []error{errHook}}},
+			want: []wantScenarioResult{{name: "one", outcome: service.OutcomeFailed, errs: []error{errHook}}},
 		},
 		{
 			name:    "an after step hook error is kept with the undefined step",
@@ -160,12 +154,12 @@ func TestSuiteRunnerRun(t *testing.T) {
 		{
 			name:    "a scenario without steps errors",
 			feature: stepless,
-			want:    []want{{name: "empty", outcome: service.OutcomeErrored, errs: []error{errNoSteps}, contains: []string{`executor: scenario has no steps: "empty"`}}},
+			want:    []wantScenarioResult{{name: "empty", outcome: service.OutcomeErrored, errs: []error{errNoSteps}, contains: []string{`runner: scenario has no steps: "empty"`}}},
 		},
 		{
 			name:    "a scenario without steps keeps its place among the others",
 			feature: mixed,
-			want: []want{
+			want: []wantScenarioResult{
 				undefinedA,
 				{name: "empty", outcome: service.OutcomeErrored, errs: []error{errNoSteps}},
 				{name: "two", outcome: service.OutcomeErrored, errs: []error{errNotImplemented}},
@@ -181,7 +175,7 @@ func TestSuiteRunnerRun(t *testing.T) {
 					return hasDeadline(false)(ctx) && ctx.Err() == nil
 				}), "one", mock.Anything).Return(nil).Once()
 			},
-			want: []want{undefinedA},
+			want: []wantScenarioResult{undefinedA},
 		},
 		{
 			name:    "no timeout, no deadline",
@@ -189,12 +183,12 @@ func TestSuiteRunnerRun(t *testing.T) {
 			setup: func(hooks *servicemock.MockBasedScenarioInitializer) {
 				hooks.On("BeforeStep", mock.MatchedBy(hasDeadline(false)), mock.Anything).Return(nil).Once()
 			},
-			want: []want{undefinedA},
+			want: []wantScenarioResult{undefinedA},
 		},
 		{
 			name:    "a scenario godog did not run fails the suite",
 			feature: unrun,
-			wantMsg: "executor: godog ran 1 of 2 scenarios",
+			wantMsg: "runner: godog ran 1 of 2 scenarios",
 		},
 	}
 	for _, tt := range tests {
@@ -204,7 +198,7 @@ func TestSuiteRunnerRun(t *testing.T) {
 			if tt.setup != nil {
 				tt.setup(hooks)
 			}
-			allow(hooks)
+			allowEveryHook(hooks)
 			publish, events := recordEvents()
 			s := suiteOn(t, publish, tt.feature)
 			s.Timeout = tt.timeout
@@ -228,15 +222,13 @@ func TestSuiteRunnerRun(t *testing.T) {
 	}
 }
 
-// TestSuiteRunnerRunCancelledBeforeStart covers a run cancelled before it began: every scenario
-// is skipped, without a hook run.
 func TestSuiteRunnerRunCancelledBeforeStart(t *testing.T) {
 	// Arrange
 	a := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	hooks := &servicemock.MockBasedScenarioInitializer{}
-	allow(hooks)
+	allowEveryHook(hooks)
 
 	publish, events := recordEvents()
 	s := suiteOn(t, publish, a)
@@ -253,14 +245,11 @@ func TestSuiteRunnerRunCancelledBeforeStart(t *testing.T) {
 	require.Len(t, results, 2)
 	for _, got := range results {
 		assert.Equal(t, service.OutcomeCancelled, got.Outcome, got.Scenario.Name)
-		assert.ErrorIs(t, got.Err, errSkipped)
+		assert.ErrorIs(t, got.Err, errRunCancelled)
 		assert.ErrorIs(t, got.Err, context.Canceled)
 	}
 }
 
-// TestSuiteRunnerRunCancelledWhileRunning covers a run cancelled during its first scenario: that
-// scenario still runs its AfterScenario hooks on a ctx that is not cancelled, and it and the
-// scenarios that had not started are cancelled.
 func TestSuiteRunnerRunCancelledWhileRunning(t *testing.T) {
 	// Arrange
 	feature := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n")
@@ -269,7 +258,7 @@ func TestSuiteRunnerRunCancelledWhileRunning(t *testing.T) {
 	hooks := &servicemock.MockBasedScenarioInitializer{}
 	hooks.On("BeforeScenario", mock.Anything, "one").Run(func(mock.Arguments) { cancel() }).Return(nil).Once()
 	hooks.On("AfterScenario", mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() == nil }), "one", mock.Anything).Return(nil).Once()
-	allow(hooks)
+	allowEveryHook(hooks)
 
 	publish, events := recordEvents()
 	s := suiteOn(t, publish, feature)
@@ -288,7 +277,6 @@ func TestSuiteRunnerRunCancelledWhileRunning(t *testing.T) {
 	assert.Equal(t, service.OutcomeCancelled, results[1].Outcome)
 }
 
-// TestSuiteRunnerRunSuite runs suites of several feature files, as the plan runner builds them.
 func TestSuiteRunnerRunSuite(t *testing.T) {
 	a := newFeature(t, "a.feature", "Feature: a\n  Scenario: two\n    Given b\n  Scenario: empty\n")
 	b := newFeature(t, "b.feature", "Feature: b\n  Scenario: one\n    Given a\n  Scenario: none\n")
@@ -297,13 +285,13 @@ func TestSuiteRunnerRunSuite(t *testing.T) {
 		name      string
 		features  []service.FeatureFile
 		tags      string
-		want      []want
+		want      []wantScenarioResult
 		wantPaths []string
 	}{
 		{
 			name:     "the scenarios of every feature file, by file, each in the order written",
 			features: []service.FeatureFile{a, b},
-			want: []want{
+			want: []wantScenarioResult{
 				{name: "two", outcome: service.OutcomeErrored, errs: []error{errNotImplemented}},
 				{name: "empty", outcome: service.OutcomeErrored, errs: []error{errNoSteps}},
 				{name: "one", outcome: service.OutcomeErrored, errs: []error{errNotImplemented}},
@@ -313,9 +301,9 @@ func TestSuiteRunnerRunSuite(t *testing.T) {
 		},
 		{
 			name:      "the tag filter keeps the suite's scenarios",
-			features:  []service.FeatureFile{only(grouped, "three")},
+			features:  []service.FeatureFile{onlyScenarios(grouped, "three")},
 			tags:      "@sauron_group_g",
-			want:      []want{{name: "three", outcome: service.OutcomeErrored, errs: []error{errNotImplemented}}},
+			want:      []wantScenarioResult{{name: "three", outcome: service.OutcomeErrored, errs: []error{errNotImplemented}}},
 			wantPaths: []string{grouped.Source.Path},
 		},
 	}
@@ -323,10 +311,10 @@ func TestSuiteRunnerRunSuite(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			hooks := &servicemock.MockBasedScenarioInitializer{}
-			allow(hooks)
+			allowEveryHook(hooks)
 			publish, events := recordEvents()
 			s := suiteOn(t, publish, tt.features...)
-			s.Tags = tt.tags
+			s.TagFilter = tt.tags
 
 			// Act
 			err := newGodogSuiteRunner(zap.NewNop(), noopTracer, hooks.Initialize).Run(t.Context(), s)
@@ -345,7 +333,7 @@ func TestSuiteRunnerRunSuite(t *testing.T) {
 	}
 }
 
-func TestSuiteRunnerRunFeatureDir(t *testing.T) {
+func TestSuiteRunnerRunFeatureWorkDir(t *testing.T) {
 	a := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n")
 	b := newFeature(t, "b.feature", "Feature: b\n  Scenario: three\n    Given c\n")
 
@@ -353,7 +341,7 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 		// Arrange
 		s := suiteOf(t, a, b)
 		dirs := map[string][]string{}
-		initializer := func(dir service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+		initializer := func(dir service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 				got, err := dir(p.Uri)
 				require.NoError(t, err)
@@ -372,8 +360,8 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 		assert.Equal(t, dirs[a.Source.Path][0], dirs[a.Source.Path][1], "the scenarios of one file share its folder")
 		require.Len(t, dirs[b.Source.Path], 1)
 		for path, got := range dirs {
-			assert.Equal(t, s.Root, filepath.Dir(got[0]))
-			assert.True(t, strings.HasPrefix(filepath.Base(got[0]), report.FeatureName(path)+"-"), "%s is named after %s", got[0], path)
+			assert.Equal(t, s.RunWorkDir, filepath.Dir(got[0]))
+			assert.True(t, strings.HasPrefix(filepath.Base(got[0]), report.FeatureFileBaseName(path)+"-"), "%s is named after %s", got[0], path)
 			assert.NoDirExists(t, got[0])
 		}
 	})
@@ -382,7 +370,7 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 		// Arrange
 		s := suiteOf(t, b)
 		var dirs []string
-		initializer := func(dir service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+		initializer := func(dir service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 				got, err := dir(p.Uri)
 				dirs = append(dirs, got)
@@ -406,8 +394,8 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 		// Arrange
 		publish, events := recordEvents()
 		s := suiteOn(t, publish, b)
-		s.Root = filepath.Join(t.TempDir(), "missing")
-		initializer := func(dir service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+		s.RunWorkDir = filepath.Join(t.TempDir(), "missing")
+		initializer := func(dir service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 				_, err := dir(p.Uri)
 				return ctx, err
@@ -421,19 +409,19 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 		results := resultsOf(events())
 		require.NoError(t, err)
 		require.Len(t, results, 1)
-		want{name: "three", outcome: service.OutcomeErrored, errs: []error{errSetup}, contains: []string{"executor: feature dir"}}.assert(t, results[0])
+		wantScenarioResult{name: "three", outcome: service.OutcomeErrored, errs: []error{errSetup}, contains: []string{"runner: feature dir"}}.assert(t, results[0])
 	})
 
 	t.Run("a folder that cannot be removed fails the suite", func(t *testing.T) {
 		// Arrange
-		requireLockable(t)
+		requireUnremovable(t)
 		var locked string
 		t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
-		initializer := func(dir service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+		initializer := func(dir service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 				got, err := dir(p.Uri)
 				require.NoError(t, err)
-				locked, err = lock(got)
+				locked, err = makeUnremovable(got)
 				return ctx, err
 			})
 		}
@@ -442,7 +430,7 @@ func TestSuiteRunnerRunFeatureDir(t *testing.T) {
 		err := newGodogSuiteRunner(zap.NewNop(), noopTracer, initializer).Run(t.Context(), suiteOf(t, b))
 
 		// Assert
-		require.ErrorContains(t, err, "executor: remove feature dir")
+		require.ErrorContains(t, err, "runner: remove feature dir")
 	})
 }
 
@@ -454,13 +442,10 @@ func TestEmptyFSOpensNothing(t *testing.T) {
 	require.ErrorIs(t, err, fs.ErrNotExist)
 }
 
-// TestSuiteRunnerRunTraces runs scenarios on the suite runner's tracer, and checks the trace id
-// ScenarioStartedEvent carries.
 func TestSuiteRunnerRunTraces(t *testing.T) {
 	tests := []struct {
-		name   string
-		tracer trace.Tracer
-		// wantTraced says whether each scenario has a trace of its own.
+		name       string
+		tracer     trace.Tracer
 		wantTraced bool
 	}{
 		{name: "a recording tracer: a trace id per scenario", tracer: sdktrace.NewTracerProvider().Tracer("test"), wantTraced: true},
@@ -471,7 +456,7 @@ func TestSuiteRunnerRunTraces(t *testing.T) {
 			// Arrange
 			publish, events := recordEvents()
 			s := suiteOn(t, publish, newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given a\n"))
-			initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+			initializer := func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 				sc.Step(`^a$`, func() error { return nil })
 			}
 
@@ -558,7 +543,6 @@ func TestWithoutStepless(t *testing.T) {
 	}
 }
 
-// lineOf is the line of the scenario p was compiled from.
 func lineOf(doc *messages.GherkinDocument, p *messages.Pickle) int64 {
 	var scenarios []*messages.Scenario
 	for _, child := range doc.Feature.Children {
@@ -581,9 +565,7 @@ func lineOf(doc *messages.GherkinDocument, p *messages.Pickle) int64 {
 	return 0
 }
 
-// TestSuiteRunnerRunSteplessHoldsNoSlot covers a scenario without steps beside one with, at one
-// slot: godog never sees the first, so it calls no initializer for it and it takes no slot that
-// no hook would give back.
+// godog never sees a stepless scenario: no initializer call, so no slot that no hook would give back.
 func TestSuiteRunnerRunSteplessHoldsNoSlot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange
@@ -592,7 +574,7 @@ func TestSuiteRunnerRunSteplessHoldsNoSlot(t *testing.T) {
 		s := suiteOn(t, publish, feature)
 		s.Slots = pond.NewPool(1)
 		initialized := 0
-		initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+		initializer := func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 			initialized++
 			sc.Step(`^passes$`, func() error { return nil })
 		}
@@ -618,9 +600,7 @@ func TestSuiteRunnerRunSteplessHoldsNoSlot(t *testing.T) {
 	})
 }
 
-// TestSuiteRunnerRunKeepsScenariosApart runs eight two-step scenarios four at a time, one of
-// which fails at its first step, and checks that each scenario's events tell its own trace,
-// name, last step and duration: no decorator keeps one scenario's state for another.
+// Guards that no decorator keeps one scenario's state for another.
 func TestSuiteRunnerRunKeepsScenariosApart(t *testing.T) {
 	// Arrange
 	const failing = "s3"
@@ -639,7 +619,7 @@ func TestSuiteRunnerRunKeepsScenariosApart(t *testing.T) {
 	publish, events := recordEvents()
 	s := suiteOn(t, publish, newFeature(t, "f.feature", content.String()))
 	s.Concurrency = 4
-	initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+	initializer := func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 		sc.Step(`^first of (\w+)$`, func(name string) error {
 			time.Sleep(3 * time.Millisecond)
 			if name == failing {
@@ -671,7 +651,7 @@ func TestSuiteRunnerRunKeepsScenariosApart(t *testing.T) {
 	require.Len(t, results, 8)
 	gotSteps, gotStats := map[string]int{}, map[string]service.StepStatus{}
 	for _, r := range results {
-		gotSteps[r.Scenario.Name], gotStats[r.Scenario.Name] = r.Step, r.StepStatus
+		gotSteps[r.Scenario.Name], gotStats[r.Scenario.Name] = r.LastStepNumber, r.LastStepStatus
 		assert.Equal(t, startedAt[r.Scenario.Location()], r.Scenario.Name, "the scenario its start named")
 		assert.Positive(t, r.Duration, "scenario %s", r.Scenario.Name)
 	}
@@ -679,7 +659,6 @@ func TestSuiteRunnerRunKeepsScenariosApart(t *testing.T) {
 	assert.Equal(t, wantStats, gotStats)
 }
 
-// groupTrace is the group, feature and scenario events of events, in the order published.
 func groupTrace(events []service.Event) []string {
 	var trace []string
 	for _, e := range events {
@@ -701,8 +680,6 @@ func groupTrace(events []service.Event) []string {
 	return trace
 }
 
-// TestSuiteRunnerRunGroupEvents runs suites through godog: the group's two events come once
-// each, around everything else of the suite, whatever godog runs of it.
 func TestSuiteRunnerRunGroupEvents(t *testing.T) {
 	passing := newFeature(t, "p.feature", "Feature: p\n  Scenario: full\n    Given passes\n")
 	mixed := newFeature(t, "m.feature", "Feature: m\n  Scenario: empty\n  Scenario: full\n    Given passes\n")
@@ -748,7 +725,7 @@ func TestSuiteRunnerRunGroupEvents(t *testing.T) {
 			group:   "a",
 			feature: lost,
 			want:    []string{"group started a", "group finished a"},
-			wantErr: "executor: godog ran 0 of 1 scenarios (status 0)",
+			wantErr: "runner: godog ran 0 of 1 scenarios (status 0)",
 		},
 	}
 	for _, tt := range tests {
@@ -757,7 +734,7 @@ func TestSuiteRunnerRunGroupEvents(t *testing.T) {
 			publish, events := recordEvents()
 			s := suiteOn(t, publish, tt.feature)
 			s.Group = tt.group
-			initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+			initializer := func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 				sc.Step(`^passes$`, func() error { return nil })
 			}
 
@@ -775,11 +752,10 @@ func TestSuiteRunnerRunGroupEvents(t *testing.T) {
 	}
 }
 
-// hookTrace is what happened to a suite, in order, from any goroutine.
 type hookTrace struct {
 	mu      sync.Mutex
 	entries []string
-	// scenarioTrace is the trace id of the last scenario span started.
+	// The trace id of the last scenario span started.
 	scenarioTrace string
 }
 
@@ -789,7 +765,7 @@ func (h *hookTrace) record(entry string) {
 	h.entries = append(h.entries, entry)
 }
 
-func (h *hookTrace) OnStart(_ context.Context, s sdktrace.ReadWriteSpan) {
+func (h *hookTrace) spanStarted(s sdktrace.ReadWriteSpan) {
 	h.record("span start: " + s.Name())
 	if strings.HasPrefix(s.Name(), "scenario ") {
 		h.mu.Lock()
@@ -798,28 +774,27 @@ func (h *hookTrace) OnStart(_ context.Context, s sdktrace.ReadWriteSpan) {
 	}
 }
 
-func (h *hookTrace) OnEnd(s sdktrace.ReadOnlySpan) { h.record("span end: " + s.Name()) }
+func (h *hookTrace) spanProcessor() *MockBasedSpanProcessor {
+	p := &MockBasedSpanProcessor{}
+	p.On("OnStart", mock.Anything, mock.Anything).Run(func(args mock.Arguments) { h.spanStarted(args.Get(1).(sdktrace.ReadWriteSpan)) })
+	p.On("OnEnd", mock.Anything).Run(func(args mock.Arguments) { h.record("span end: " + args.Get(0).(sdktrace.ReadOnlySpan).Name()) })
+	p.On("Shutdown", mock.Anything).Return(nil).Maybe()
+	p.On("ForceFlush", mock.Anything).Return(nil).Maybe()
+	return p
+}
 
-func (h *hookTrace) Shutdown(context.Context) error { return nil }
-
-func (h *hookTrace) ForceFlush(context.Context) error { return nil }
-
-// inScenarioTrace matches the trace id of the scenario's span.
 func (h *hookTrace) inScenarioTrace(traceID string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return traceID != "" && traceID == h.scenarioTrace
 }
 
-// TestSuiteRunnerRunHookOrder runs one scenario through godog: its telemetry files open once
-// its span has a trace id and before ScenarioStartedEvent, and close after the span's end.
 func TestSuiteRunnerRunHookOrder(t *testing.T) {
 	ended := func(t *testing.T) context.Context {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		return ctx
 	}
-	// opening is a router whose files of the scenario's trace open, with openErr, in its folder, and close.
 	opening := func(openErr error) func(router *MockBasedTraceFileRouter, h *hookTrace, root string) {
 		return func(router *MockBasedTraceFileRouter, h *hookTrace, root string) {
 			router.On("Open", mock.MatchedBy(h.inScenarioTrace), filepath.Join(root, "deploy", "Deploys")).
@@ -837,8 +812,7 @@ func TestSuiteRunnerRunHookOrder(t *testing.T) {
 		"ScenarioFinishedEvent", "FeatureFinishedEvent", "GroupFinishedEvent",
 	}
 	tests := []struct {
-		name string
-		// files is the suite's telemetry files, of the run's f.
+		name      string
 		files     func(f *telemetryFiles) *telemetryFiles
 		admission func(t *testing.T) context.Context
 		setup     func(router *MockBasedTraceFileRouter, h *hookTrace, root string)
@@ -886,7 +860,7 @@ func TestSuiteRunnerRunHookOrder(t *testing.T) {
 			files := newTelemetryFiles(router, root, plannedScenariosOf([]service.FeatureFile{feature}))
 			s := suiteOn(t, publish, feature)
 			s.Admission, s.TelemetryFiles = tt.admission(t), tt.files(files)
-			initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+			initializer := func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 				sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 					h.record("setup")
 					return ctx, nil
@@ -900,7 +874,7 @@ func TestSuiteRunnerRunHookOrder(t *testing.T) {
 					return ctx, nil
 				})
 			}
-			tracer := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(h)).Tracer("test")
+			tracer := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(h.spanProcessor())).Tracer("test")
 
 			// Act
 			err := newGodogSuiteRunner(zap.NewNop(), tracer, initializer).Run(t.Context(), s)

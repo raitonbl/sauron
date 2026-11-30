@@ -4,13 +4,12 @@ import (
 	"time"
 )
 
-// Event is sealed: the events are the types of this file that implement it.
+// Sealed: the events are the types of this file that implement it.
 type Event interface {
 	event()
 }
 
-// RunStartedEvent's Path is the plan's path made absolute; Features and Scenarios are in the order
-// written.
+// Path is absolute; Features and Scenarios are in the order written.
 type RunStartedEvent struct {
 	RunID     string
 	Name      string
@@ -21,41 +20,37 @@ type RunStartedEvent struct {
 }
 
 type ScenarioStartedEvent struct {
-	Scenario Pickle
+	Scenario SourcedPickle
 	TraceID  string
 	At       time.Time
 }
 
-// StepStartedEvent and StepFinishedEvent come for every step after the scenario started, those
-// skipped after a failure included. Index is 0-based. SpanID is the step span's hex id, "" without
-// a span.
+// Step events come for every step once the scenario started, those godog skips after a failure included.
+// Index is 0-based; SpanID is "" without a span.
 type StepStartedEvent struct {
-	Scenario Pickle
+	Scenario SourcedPickle
 	Index    int
 	SpanID   string
 	At       time.Time
 }
 
 type StepFinishedEvent struct {
-	Scenario Pickle
+	Scenario SourcedPickle
 	Index    int
 	Status   StepStatus
 	Err      error
 	At       time.Time
 }
 
-// ScenarioEngineActivityChangedEvent is sent between a step's StepStartedEvent and
-// StepFinishedEvent when the step changed the scenario's EngineActivity. Activity is all that
-// is known so far, never a delta.
+// Sent between a step's StepStartedEvent and StepFinishedEvent. Activity is all that is known so far, never a delta.
 type ScenarioEngineActivityChangedEvent struct {
-	Scenario Pickle
+	Scenario SourcedPickle
 	Activity EngineActivity
 	At       time.Time
 }
 
-// EngineActivity's GitEvent is "push" or "merge_request", "" before the first; MergeRequestID is 0
-// when there is no merge request. Workflows is every run the scenario started or found, in order,
-// each once.
+// GitEvent is "push" or "merge_request", "" before the first; MergeRequestID is 0 without a merge request.
+// Workflows holds every run the scenario started or found, once each, in order.
 type EngineActivity struct {
 	Branch          string
 	Commit          string
@@ -71,8 +66,7 @@ type WorkflowRun struct {
 	URL string
 }
 
-// ScenarioFinishedEvent comes once for every planned scenario, after its cleanup, whether or not
-// it started.
+// Published once per planned scenario, after its cleanup, whether or not it started.
 type ScenarioFinishedEvent struct {
 	Result ScenarioResult
 	At     time.Time
@@ -82,7 +76,6 @@ type RunDrainingEvent struct {
 	At time.Time
 }
 
-// RunCancellingEvent comes once, when the run's ctx is cancelled before the run finished.
 type RunCancellingEvent struct {
 	At time.Time
 }
@@ -92,7 +85,7 @@ type RunFinishedEvent struct {
 	At  time.Time
 }
 
-// GroupStartedEvent and GroupFinishedEvent's Group is "" for the ungrouped rest.
+// Group, here and on GroupFinishedEvent, is "" for the ungrouped rest.
 type GroupStartedEvent struct {
 	Group string
 	At    time.Time
@@ -103,13 +96,13 @@ type GroupFinishedEvent struct {
 	At    time.Time
 }
 
-// FeatureStartedEvent's At is its first scenario's ScenarioStartedEvent's.
+// At is the first scenario's ScenarioStartedEvent's.
 type FeatureStartedEvent struct {
 	FeatureID string
 	At        time.Time
 }
 
-// FeatureFinishedEvent's At is its last scenario's ScenarioFinishedEvent's.
+// At is the last scenario's ScenarioFinishedEvent's.
 type FeatureFinishedEvent struct {
 	FeatureID string
 	At        time.Time

@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
 )
@@ -25,21 +25,20 @@ var sampleVocabulary = &Vocabulary{
 
 var errWrite = errors.New("broken pipe")
 
-type failingWriter struct{}
-
-func (failingWriter) Write([]byte) (int, error) { return 0, errWrite }
-
 func TestVocabularyEncode(t *testing.T) {
+	writesTo := func(w *MockBasedWriter, out *bytes.Buffer) { w.On("Write", mock.Anything).Return(out.Write) }
+	failing := func(w *MockBasedWriter, _ *bytes.Buffer) { w.On("Write", mock.Anything).Return(0, errWrite) }
 	tests := []struct {
 		name    string
 		format  string
-		failing bool
+		setup   func(w *MockBasedWriter, out *bytes.Buffer)
 		check   func(t *testing.T, out string)
 		wantErr error
 		wantMsg string
 	}{
 		{
 			name:   "json is indented by two",
+			setup:  writesTo,
 			format: VocabularyFormatJSON,
 			check: func(t *testing.T, out string) {
 				assert.Contains(t, out, "{\n  \"apiVersion\": \"sauron.raitonbl.github.io/v1alpha1\",\n")
@@ -51,6 +50,7 @@ func TestVocabularyEncode(t *testing.T) {
 		},
 		{
 			name:   "json does not escape HTML",
+			setup:  writesTo,
 			format: VocabularyFormatJSON,
 			check: func(t *testing.T, out string) {
 				assert.Contains(t, out, `"text": "a <branch> & more"`)
@@ -58,6 +58,7 @@ func TestVocabularyEncode(t *testing.T) {
 		},
 		{
 			name:   "yaml is indented by two",
+			setup:  writesTo,
 			format: VocabularyFormatYAML,
 			check: func(t *testing.T, out string) {
 				assert.Contains(t, out, "spec:\n  types:\n    - name: string\n")
@@ -69,6 +70,7 @@ func TestVocabularyEncode(t *testing.T) {
 		},
 		{
 			name:    "an unknown format is refused",
+			setup:   writesTo,
 			format:  "html",
 			check:   func(t *testing.T, out string) { assert.Empty(t, out) },
 			wantErr: ErrUnknownVocabularyFormat,
@@ -77,7 +79,7 @@ func TestVocabularyEncode(t *testing.T) {
 		{
 			name:    "a writer that fails",
 			format:  VocabularyFormatJSON,
-			failing: true,
+			setup:   failing,
 			wantErr: errWrite,
 			wantMsg: "encode vocabulary: broken pipe",
 		},
@@ -86,10 +88,8 @@ func TestVocabularyEncode(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			var out bytes.Buffer
-			var w io.Writer = &out
-			if tt.failing {
-				w = failingWriter{}
-			}
+			w := &MockBasedWriter{}
+			tt.setup(w, &out)
 
 			// Act
 			err := sampleVocabulary.Encode(w, tt.format)

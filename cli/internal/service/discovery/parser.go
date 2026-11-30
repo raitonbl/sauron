@@ -22,13 +22,13 @@ import (
 )
 
 var (
-	errGroupConflict = fmt.Errorf("%w: scenario is in two groups", service.ErrGroup)
-	// errGroupName reports a group name that godog's tag filter would read as an expression.
-	errGroupName = fmt.Errorf("%w: invalid name", service.ErrGroup)
+	errGroupConflict = fmt.Errorf("%w: scenario is in two groups", service.ErrGroupTag)
+	// godog's tag filter would read such a name as an expression.
+	errInvalidGroupName = fmt.Errorf("%w: invalid name", service.ErrGroupTag)
 )
 
-// syntaxErrorLine is a line of gherkin's error message that names a "(line:column): " of the file.
-var syntaxErrorLine = regexp.MustCompile(`^\((\d+):\d+\): `)
+// gherkin's error message carries one "(line:column): " per line.
+var syntaxErrorLinePattern = regexp.MustCompile(`^\((\d+):\d+\): `)
 
 type featureParser struct {
 	tracer trace.Tracer
@@ -38,17 +38,16 @@ func newFeatureParser(tracer trace.Tracer) service.FeatureParser {
 	return &featureParser{tracer: tracer}
 }
 
-// Parse names the file in a syntax error; the closed vocabulary is not checked yet.
-func (p *featureParser) Parse(ctx context.Context, src service.Source) (service.FeatureFile, error) {
+func (p *featureParser) Parse(ctx context.Context, src service.FeatureSource) (service.FeatureFile, error) {
 	feature, err := p.parse(ctx, src)
 	if err != nil {
 		return service.FeatureFile{}, err
 	}
-	feature.Groups, err = p.groupsOf(feature.Pickles)
+	feature.GroupByPickleID, err = p.groupsOf(feature.Pickles)
 	return feature, err
 }
 
-func (p *featureParser) parse(ctx context.Context, src service.Source) (feature service.FeatureFile, err error) {
+func (p *featureParser) parse(ctx context.Context, src service.FeatureSource) (feature service.FeatureFile, err error) {
 	_, span := p.tracer.Start(ctx, "parse", trace.WithAttributes(attribute.String("sauron.feature.path", src.Path)))
 	defer func() { telemetry.End(span, err) }()
 	content, err := os.ReadFile(src.Path)
@@ -66,16 +65,15 @@ func (p *featureParser) parse(ctx context.Context, src service.Source) (feature 
 		feature.Name = doc.Feature.Name
 		feature.Description = p.descriptionOf(doc.Feature.Description)
 	}
-	feature.Keywords, feature.Lines = p.stepsOf(doc, pickles)
+	feature.KeywordByStepID, feature.LineByStepID = p.stepKeywordsAndLines(doc, pickles)
 	return feature, nil
 }
 
-// syntaxError splits gherkin's message, whose types are unexported, into one error per line
-// it names.
+// gherkin's error types are unexported: its message is split into one LineError per "(line:column)" it names.
 func (p *featureParser) syntaxError(path string, err error) error {
 	var errs []error
 	for line := range strings.SplitSeq(err.Error(), "\n") {
-		m := syntaxErrorLine.FindStringSubmatch(line)
+		m := syntaxErrorLinePattern.FindStringSubmatch(line)
 		if m == nil {
 			continue
 		}
@@ -96,10 +94,9 @@ func (p *featureParser) descriptionOf(description string) string {
 	return strings.Join(lines, "\n")
 }
 
-// stepsOf gives each pickle step the keyword and the line of the step it was made from: the
-// first of its AST node ids, the others being an outline's row.
-func (p *featureParser) stepsOf(doc *messages.GherkinDocument, pickles []*messages.Pickle) (keywords map[string]string, lines map[string]int64) {
-	written := p.writtenSteps(doc)
+// A pickle step's first AST node id is the step as written; the others are an outline's row.
+func (p *featureParser) stepKeywordsAndLines(doc *messages.GherkinDocument, pickles []*messages.Pickle) (keywords map[string]string, lines map[string]int64) {
+	written := p.stepsByASTNodeID(doc)
 	keywords, lines = map[string]string{}, map[string]int64{}
 	for _, p := range pickles {
 		for _, s := range p.Steps {
@@ -116,9 +113,7 @@ func (p *featureParser) stepsOf(doc *messages.GherkinDocument, pickles []*messag
 	return keywords, lines
 }
 
-// writtenSteps is each step of doc by AST node id: the backgrounds' and the scenarios', a
-// rule's included.
-func (p *featureParser) writtenSteps(doc *messages.GherkinDocument) map[string]*messages.Step {
+func (p *featureParser) stepsByASTNodeID(doc *messages.GherkinDocument) map[string]*messages.Step {
 	written := map[string]*messages.Step{}
 	keep := func(background *messages.Background, scenario *messages.Scenario) {
 		var steps []*messages.Step
@@ -147,14 +142,13 @@ func (p *featureParser) writtenSteps(doc *messages.GherkinDocument) map[string]*
 	return written
 }
 
-// groupsOf leaves out the pickles in no group, and those whose group is an error.
 func (fp *featureParser) groupsOf(pickles []*messages.Pickle) (map[string]string, error) {
 	groups := map[string]string{}
 	var errs []error
 	for _, p := range pickles {
 		g, err := fp.groupOf(p)
 		if err != nil {
-			errs = append(errs, &service.LineError{Line: service.Pickle{Pickle: p}.Line(), Err: err})
+			errs = append(errs, &service.LineError{Line: service.SourcedPickle{Pickle: p}.Line(), Err: err})
 			continue
 		}
 		if g != "" {
@@ -164,8 +158,7 @@ func (fp *featureParser) groupsOf(pickles []*messages.Pickle) (map[string]string
 	return groups, errors.Join(errs...)
 }
 
-// groupOf reads the group from the pickle's tags, which already hold the ones cascaded
-// from the feature, rule and examples.
+// A pickle's tags already hold those cascaded from its feature, rule and examples.
 func (*featureParser) groupOf(p *messages.Pickle) (string, error) {
 	var groups []string
 	for _, t := range p.Tags {
@@ -174,7 +167,7 @@ func (*featureParser) groupOf(p *messages.Pickle) (string, error) {
 			continue
 		}
 		if strings.ContainsAny(name, ",~") || strings.Contains(name, "&&") {
-			return "", fmt.Errorf("%w: %s:%d: %s: no ',', '~' or '&&'", errGroupName, p.Uri, service.Pickle{Pickle: p}.Line(), t.Name)
+			return "", fmt.Errorf("%w: %s:%d: %s: no ',', '~' or '&&'", errInvalidGroupName, p.Uri, service.SourcedPickle{Pickle: p}.Line(), t.Name)
 		}
 		if !slices.Contains(groups, name) {
 			groups = append(groups, name)
@@ -190,5 +183,5 @@ func (*featureParser) groupOf(p *messages.Pickle) (string, error) {
 	for i, g := range groups {
 		tags[i] = service.GroupTagPrefix + g
 	}
-	return "", fmt.Errorf("%w: %s:%d: %s", errGroupConflict, p.Uri, service.Pickle{Pickle: p}.Line(), strings.Join(tags, " and "))
+	return "", fmt.Errorf("%w: %s:%d: %s", errGroupConflict, p.Uri, service.SourcedPickle{Pickle: p}.Line(), strings.Join(tags, " and "))
 }

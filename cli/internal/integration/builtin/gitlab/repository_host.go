@@ -12,19 +12,18 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
 )
 
-// also a lifecycle worktree host that answers Stat: each staged file is created or updated, an update guarded by
-// the commit the file was last changed in, so GitLab rejects the commit if someone
-// changes the file in between.
-type host struct {
+// An update is guarded by the commit the file was last changed in, so GitLab rejects the commit if
+// someone changes the file in between.
+type worktreeHost struct {
 	r *Repository
 }
 
-func (h host) Require() error {
+func (h worktreeHost) RequireProject() error {
 	_, err := h.r.state.requireProject()
 	return err
 }
 
-func (h host) BranchExists(ctx context.Context, name string) (bool, error) {
+func (h worktreeHost) BranchExists(ctx context.Context, name string) (bool, error) {
 	_, _, err := h.r.client.Branches.GetBranch(h.r.state.project.ID, name, gl.WithContext(ctx))
 	switch {
 	case err == nil:
@@ -36,7 +35,7 @@ func (h host) BranchExists(ctx context.Context, name string) (bool, error) {
 	}
 }
 
-func (h host) MergeRequest(ctx context.Context, id int64) (lifecycle.MergeRequest, error) {
+func (h worktreeHost) MergeRequest(ctx context.Context, id int64) (lifecycle.MergeRequest, error) {
 	mr, _, err := h.r.client.MergeRequests.GetMergeRequest(h.r.state.project.ID, id, nil, gl.WithContext(ctx))
 	if err != nil {
 		return lifecycle.MergeRequest{}, fmt.Errorf(providerName+": merge request !%d: %w", id, err)
@@ -44,7 +43,7 @@ func (h host) MergeRequest(ctx context.Context, id int64) (lifecycle.MergeReques
 	return h.toMergeRequest(mr), nil
 }
 
-func (h host) OpenMergeRequest(ctx context.Context, source, target string) (lifecycle.MergeRequest, error) {
+func (h worktreeHost) OpenMergeRequest(ctx context.Context, source, target string) (lifecycle.MergeRequest, error) {
 	opts := &gl.CreateMergeRequestOptions{
 		Title:        new(lifecycle.MergeRequestTitle(source, target)),
 		SourceBranch: new(source),
@@ -58,7 +57,7 @@ func (h host) OpenMergeRequest(ctx context.Context, source, target string) (life
 	return h.toMergeRequest(mr), nil
 }
 
-func (h host) closeMergeRequest(project, iid int64) func(context.Context) error {
+func (h worktreeHost) closeMergeRequest(project, iid int64) func(context.Context) error {
 	return func(ctx context.Context) error {
 		opts := &gl.UpdateMergeRequestOptions{StateEvent: new("close")}
 		if _, _, err := h.r.client.MergeRequests.UpdateMergeRequest(project, iid, opts, gl.WithContext(ctx)); err != nil {
@@ -68,7 +67,7 @@ func (h host) closeMergeRequest(project, iid int64) func(context.Context) error 
 	}
 }
 
-func (h host) Read(ctx context.Context, path, ref string) (lifecycle.File, error) {
+func (h worktreeHost) Read(ctx context.Context, path, ref string) (lifecycle.File, error) {
 	f, _, err := h.r.client.RepositoryFiles.GetFile(h.r.state.project.ID, path, &gl.GetFileOptions{Ref: new(ref)}, gl.WithContext(ctx))
 	if errors.Is(err, gl.ErrNotFound) {
 		return lifecycle.File{}, fmt.Errorf("file %q on %q: %w", path, ref, lifecycle.ErrFileNotFound)
@@ -85,7 +84,7 @@ func (h host) Read(ctx context.Context, path, ref string) (lifecycle.File, error
 	return lifecycle.File{Exists: true, Content: string(content), Version: f.LastCommitID}, nil
 }
 
-func (h host) Stat(ctx context.Context, path, ref string) (lifecycle.File, error) {
+func (h worktreeHost) Stat(ctx context.Context, path, ref string) (lifecycle.File, error) {
 	f, _, err := h.r.client.RepositoryFiles.GetFileMetaData(h.r.state.project.ID, path, &gl.GetFileMetaDataOptions{Ref: new(ref)}, gl.WithContext(ctx))
 	switch {
 	case errors.Is(err, gl.ErrNotFound):
@@ -97,7 +96,7 @@ func (h host) Stat(ctx context.Context, path, ref string) (lifecycle.File, error
 	}
 }
 
-func (h host) Commit(ctx context.Context, branch, start string, changes []lifecycle.Change) (lifecycle.Commit, error) {
+func (h worktreeHost) Commit(ctx context.Context, branch, start string, changes []lifecycle.Change) (lifecycle.Commit, error) {
 	project := h.r.state.project.ID
 	opts := &gl.CreateCommitOptions{Branch: new(branch), CommitMessage: new(lifecycle.CommitMessage), Actions: h.toActions(changes)}
 	if start != "" {
@@ -111,10 +110,10 @@ func (h host) Commit(ctx context.Context, branch, start string, changes []lifecy
 	if start != "" {
 		h.r.state.undo.Push(h.deleteBranch(project, branch))
 	}
-	return lifecycle.Commit{SHA: c.ID, At: h.timeOf(c.CreatedAt)}, nil
+	return lifecycle.Commit{SHA: c.ID, At: h.timeOrZero(c.CreatedAt)}, nil
 }
 
-func (h host) deleteBranch(project int64, branch string) func(context.Context) error {
+func (h worktreeHost) deleteBranch(project int64, branch string) func(context.Context) error {
 	return func(ctx context.Context) error {
 		if _, err := h.r.client.Branches.DeleteBranch(project, branch, gl.WithContext(ctx)); err != nil {
 			return fmt.Errorf(providerName+": delete branch %q: %w", branch, err)
@@ -123,9 +122,7 @@ func (h host) deleteBranch(project int64, branch string) func(context.Context) e
 	}
 }
 
-// toActions returns the commit actions of changes: an update of a file that existed
-// when staged, guarded by its last commit, or the creation of one that did not.
-func (h host) toActions(changes []lifecycle.Change) []*gl.CommitActionOptions {
+func (h worktreeHost) toActions(changes []lifecycle.Change) []*gl.CommitActionOptions {
 	actions := make([]*gl.CommitActionOptions, 0, len(changes))
 	for _, c := range changes {
 		a := &gl.CommitActionOptions{Action: gl.Ptr(gl.FileCreate), FilePath: new(c.Path), Content: new(c.Content)}
@@ -140,20 +137,19 @@ func (h host) toActions(changes []lifecycle.Change) []*gl.CommitActionOptions {
 	return actions
 }
 
-func (h host) toMergeRequest(mr *gl.MergeRequest) lifecycle.MergeRequest {
+func (h worktreeHost) toMergeRequest(mr *gl.MergeRequest) lifecycle.MergeRequest {
 	return lifecycle.MergeRequest{
 		ID:           mr.IID,
 		URL:          mr.WebURL,
 		SourceBranch: mr.SourceBranch,
 		Open:         mr.State == "opened",
 		State:        mr.State,
-		SHA:          mr.SHA,
-		At:           h.timeOf(mr.CreatedAt),
+		HeadSHA:      mr.SHA,
+		OpenedAt:     h.timeOrZero(mr.CreatedAt),
 	}
 }
 
-// timeOf returns t, or the zero time when GitLab did not report it.
-func (h host) timeOf(t *time.Time) time.Time {
+func (h worktreeHost) timeOrZero(t *time.Time) time.Time {
 	if t == nil {
 		return time.Time{}
 	}

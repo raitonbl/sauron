@@ -14,8 +14,6 @@ import (
 	usecasemock "github.com/raitonbl/sauron/cli/internal/usecase/mock"
 )
 
-// TestNewValidateCmd drives the command from its flags to its output, through the real
-// graph on the operating system's filesystem.
 func TestNewValidateCmd(t *testing.T) {
 	w := newValidWorkspace(t)
 	tests := []struct {
@@ -26,7 +24,7 @@ func TestNewValidateCmd(t *testing.T) {
 		wantMsg string
 	}{
 		{name: "reports a valid collection", args: []string{"--config", w.cfg, "--set", "log.level=error", w.collection}, want: "OK\n"},
-		{name: "reports a step no sentence matches", args: []string{"--config", w.cfg, "--set", "log.level=error", w.undefined}, want: "INVALID\nundefined.feature:3 UNDEFINED-STEP no sentence matches \"the moon is full\"\n", wantErr: errInvalidFeatures},
+		{name: "reports a step no sentence matches", args: []string{"--config", w.cfg, "--set", "log.level=error", w.undefinedStepFeature}, want: "INVALID\nundefined.feature:3 UNDEFINED-STEP no sentence matches \"the moon is full\"\n", wantErr: errInvalidFeatures},
 		{name: "needs a path", wantMsg: "accepts 1 arg(s), received 0"},
 		{name: "takes one path", args: []string{w.collection, w.collection}, wantMsg: "accepts 1 arg(s), received 2"},
 		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", w.collection}, wantMsg: "unknown flag: --parameter"},
@@ -58,22 +56,18 @@ func TestNewValidateCmd(t *testing.T) {
 
 type validWorkspace struct {
 	workspace
-	// undefined is a feature file, beside the collection, whose step no sentence matches.
-	undefined string
+	undefinedStepFeature string
 }
 
-// newValidWorkspace is newWorkspace whose collection's step is a sentence validate takes.
 func newValidWorkspace(t *testing.T) validWorkspace {
 	t.Helper()
 	w := validWorkspace{workspace: newWorkspace(t)}
 	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    When the workflow is started on the branch\n"), 0o600))
-	w.undefined = filepath.Join(filepath.Dir(w.collection), "undefined.feature")
-	require.NoError(t, os.WriteFile(w.undefined, []byte("Feature: x\n  Scenario: y\n    Given the moon is full\n"), 0o600))
+	w.undefinedStepFeature = filepath.Join(filepath.Dir(w.collection), "undefined.feature")
+	require.NoError(t, os.WriteFile(w.undefinedStepFeature, []byte("Feature: x\n  Scenario: y\n    Given the moon is full\n"), 0o600))
 	return w
 }
 
-// TestNewValidateCmdConfiguration checks validate needs an engine but no credentials, so a
-// repository with no token is fine, and a bad configuration is one error line.
 func TestNewValidateCmdConfiguration(t *testing.T) {
 	w := newValidWorkspace(t)
 	noToken := newTokenlessConfig(t)
@@ -94,7 +88,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 		c.SilenceUsage = true
 
 		// Act
-		r := executeWithErr(t, c, "--set", "no-equals", w.collection)
+		r := executeWithErrOut(t, c, "--set", "no-equals", w.collection)
 
 		// Assert
 		assertOneLineError(t, r.errOut, r.err, `config: override "no-equals" is not key=value`)
@@ -105,7 +99,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 		c.SilenceUsage = true
 
 		// Act
-		r := executeWithErr(t, c, "--config", writeConfig(t, specGitLab), w.collection)
+		r := executeWithErrOut(t, c, "--config", writeConfig(t, specGitLab), w.collection)
 
 		// Assert
 		assertOneLineError(t, r.errOut, r.err, "engine: none is configured: declare one under engines")
@@ -124,8 +118,6 @@ func TestValidateFlags(t *testing.T) {
 	assert.ElementsMatch(t, []string{"config", "set", "engine"}, got)
 }
 
-// TestNewValidateCmdEngine checks the Git-only sentences against the engine --engine
-// selects, or the default one.
 func TestNewValidateCmdEngine(t *testing.T) {
 	cfg := writeConfig(t, specTwoEngines)
 	feature := filepath.Join(filepath.Dir(cfg), "mr.feature")

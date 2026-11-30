@@ -11,44 +11,40 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// stepEventPublisher turns godog's step hooks into step events, and keeps in the scenarioHookState the
-// step the scenario stopped at. It runs inside scenarioEventPublisher.finishedDecorator, which names the
-// scenario.
+// Also keeps in the scenarioHookState the step the scenario stopped at.
 type stepEventPublisher struct {
 	publish func(service.Event)
-	// runCtx is the suite's ctx: once it is done, the run is being cancelled.
-	runCtx context.Context
+	runCtx  context.Context
 }
 
-func (l *stepEventPublisher) decorate(next scenarioHooks) scenarioHooks {
-	return func(s *scenarioHookState, dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
+func (l *stepEventPublisher) decorate(next scenarioHookRegistrar) scenarioHookRegistrar {
+	return func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
 		sc.StepContext().Before(func(ctx context.Context, st *godog.Step) (context.Context, error) {
-			l.publish(service.StepStartedEvent{Scenario: s.scenario, Index: stepIndexOf(s.pickle, st), SpanID: l.spanIDOf(ctx), At: time.Now()})
+			l.publish(service.StepStartedEvent{Scenario: s.sourcedPickle, Index: stepIndexOf(s.pickle, st), SpanID: l.spanIDOf(ctx), At: time.Now()})
 			return ctx, nil
 		})
 		next(s, dir, report, sc)
 		sc.StepContext().After(func(ctx context.Context, st *godog.Step, status godog.StepResultStatus, err error) (context.Context, error) {
 			index := stepIndexOf(s.pickle, st)
 			cancelling := l.runCtx.Err() != nil
-			stepStatus, err := l.stepOutcomeOf(index, st, status, err, cancelling)
+			stepStatus, err := l.stepStatusOf(index, st, status, err, cancelling)
 			if stepStatus != service.StepStatusSkipped {
-				s.step, s.stepStatus = index+1, stepStatus
+				s.lastStepNumber, s.lastStepStatus = index+1, stepStatus
 				s.cancelled = cancelling && stepStatus != service.StepStatusPassed
 			}
-			l.publish(service.StepFinishedEvent{Scenario: s.scenario, Index: index, Status: stepStatus, Err: err, At: time.Now()})
+			l.publish(service.StepFinishedEvent{Scenario: s.sourcedPickle, Index: index, Status: stepStatus, Err: err, At: time.Now()})
 			return ctx, nil
 		})
 	}
 }
 
-// godogSetupFailedPrefix starts the error godog hands the first step, which then never runs, when a
+// Starts the error godog hands the first step, which then never runs, when a
 // Before scenario hook failed.
 const godogSetupFailedPrefix = "before scenario hook failed: "
 
-// stepOutcomeOf is how the step at index ended, and its error: a first step that godog handed a
-// failed setup's error never ran, so it is skipped; one that failed once the run was cancelled
-// was interrupted by the cancel.
-func (l *stepEventPublisher) stepOutcomeOf(index int, st *godog.Step, status godog.StepResultStatus, err error, cancelled bool) (service.StepStatus, error) {
+// A first step that godog handed a failed setup's error never ran, so it is skipped;
+// one that failed once the run was cancelled was interrupted by the cancel.
+func (l *stepEventPublisher) stepStatusOf(index int, st *godog.Step, status godog.StepResultStatus, err error, cancelled bool) (service.StepStatus, error) {
 	if index == 0 && err != nil && strings.HasPrefix(err.Error(), godogSetupFailedPrefix) {
 		return service.StepStatusSkipped, nil
 	}

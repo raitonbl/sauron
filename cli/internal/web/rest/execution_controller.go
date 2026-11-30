@@ -14,7 +14,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
 
-// cancelling is the only state a client may set.
+// The only state a client may set.
 const cancelling usecase.ExecutionState = "CANCELLING"
 
 type executionController struct {
@@ -38,7 +38,7 @@ func newExecutionController(in struct {
 
 func (ctl *executionController) Bind(g *gin.RouterGroup, v *validator.Validate) {
 	g.GET("/execution", handle(ctl.list, bindQuery(v, func(_ *gin.Context, q listExecutionsRequest) usecase.ListExecutionsRequest {
-		return usecase.ListExecutionsRequest{State: usecase.ExecutionState(q.State), PageRequest: q.request()}
+		return usecase.ListExecutionsRequest{State: usecase.ExecutionState(q.State), PageRequest: q.asPageRequest()}
 	}), respondList(ctl.response)))
 	g.POST("/execution", handle(ctl.create, bindBody(v, func(_ *gin.Context, b createExecutionRequest) usecase.CreateExecutionRequest {
 		return usecase.CreateExecutionRequest(b)
@@ -67,7 +67,7 @@ func (ctl *executionController) respondCreated(c *gin.Context, e *usecase.Execut
 	return nil
 }
 
-// decodePatch reports every member but state, and a state other than CANCELLING, together.
+// Reports every member but state, and a state other than CANCELLING, together.
 func (ctl *executionController) decodePatch(c *gin.Context) (usecase.CancelExecutionRequest, error) {
 	var members map[string]jsontext.Value
 	if err := decodeJSON(c.Request, &members); err != nil {

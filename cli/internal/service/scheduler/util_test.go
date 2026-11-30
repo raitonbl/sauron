@@ -12,9 +12,11 @@ import (
 
 	"github.com/alitto/pond/v2"
 	messages "github.com/cucumber/messages/go/v34"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/service"
+	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
@@ -35,7 +37,7 @@ func atSecond(s int) time.Time {
 }
 
 func newTestScenario(id string, line int64) service.Scenario {
-	src := service.Source{Path: "/home/dev/features/gitlab/merge_request.feature", Collection: "gitlab"}
+	src := service.FeatureSource{Path: "/home/dev/features/gitlab/merge_request.feature", Collection: "gitlab"}
 	pickle := &messages.Pickle{
 		Id:       id,
 		Name:     "scenario " + id,
@@ -43,17 +45,16 @@ func newTestScenario(id string, line int64) service.Scenario {
 		Steps:    []*messages.PickleStep{{Text: "a commit is pushed"}, {Text: "the pipeline passes"}},
 	}
 	return service.Scenario{
-		Pickle:    service.Pickle{Source: src, Pickle: pickle},
-		FeatureID: testFeatureID,
-		Group:     "gitlab",
-		Keywords:  []string{"When", "Then"},
-		Lines:     []int64{line + 1, line + 2},
-		Directory: "gitlab/merge_request/" + id,
+		Pickle:       service.SourcedPickle{Source: src, Pickle: pickle},
+		FeatureID:    testFeatureID,
+		Group:        "gitlab",
+		StepKeywords: []string{"When", "Then"},
+		StepLines:    []int64{line + 1, line + 2},
+		Directory:    "gitlab/merge_request/" + id,
 	}
 }
 
-// runEvents is one feature of two scenarios, a and b, of two steps each.
-func runEvents() (service.RunStartedEvent, []service.Pickle) {
+func runEvents() (service.RunStartedEvent, []service.SourcedPickle) {
 	a, b := newTestScenario(testScenarioA, 3), newTestScenario(testScenarioB, 9)
 	started := service.RunStartedEvent{
 		RunID:     testExecutionID,
@@ -63,21 +64,21 @@ func runEvents() (service.RunStartedEvent, []service.Pickle) {
 		Features:  []service.Feature{{ID: testFeatureID, Name: "Merge request pipelines", Source: a.Pickle.Source}},
 		Scenarios: []service.Scenario{a, b},
 	}
-	return started, []service.Pickle{a.Pickle, b.Pickle}
+	return started, []service.SourcedPickle{a.Pickle, b.Pickle}
 }
 
-func scenarioStarted(sc service.Pickle, s int) service.ScenarioStartedEvent {
+func scenarioStarted(sc service.SourcedPickle, s int) service.ScenarioStartedEvent {
 	return service.ScenarioStartedEvent{Scenario: sc, TraceID: "trace-" + sc.Id, At: atSecond(s)}
 }
 
-func scenarioFinished(sc service.Pickle, outcome service.Outcome, err error, s int) service.ScenarioFinishedEvent {
+func scenarioFinished(sc service.SourcedPickle, outcome service.Outcome, err error, s int) service.ScenarioFinishedEvent {
 	return service.ScenarioFinishedEvent{
 		Result: service.ScenarioResult{Scenario: sc, Outcome: outcome, Err: err, Duration: time.Second},
 		At:     atSecond(s),
 	}
 }
 
-// newTestExecution's recorder holds every change published; lastID is "id-" and how many there are.
+// lastAPIEventID is "id-" and the number of changes published.
 func newTestExecution(t testing.TB) (*execution, *[]service.ExecutionChange) {
 	t.Helper()
 	changes := &[]service.ExecutionChange{}
@@ -92,12 +93,12 @@ func newTestExecution(t testing.TB) (*execution, *[]service.ExecutionChange) {
 			State:              service.StateStarting,
 			CreationDate:       testNow,
 		},
-		cancel:  func() {},
-		drain:   make(chan struct{}),
-		done:    make(chan struct{}),
-		publish: func(c service.ExecutionChange) { *changes = append(*changes, c) },
-		lastID:  func() string { return "id-" + strconv.Itoa(len(*changes)) },
-		now:     func() time.Time { return testNow },
+		cancel:         func() {},
+		drain:          make(chan struct{}),
+		done:           make(chan struct{}),
+		publish:        func(c service.ExecutionChange) { *changes = append(*changes, c) },
+		lastAPIEventID: func() string { return "id-" + strconv.Itoa(len(*changes)) },
+		now:            func() time.Time { return testNow },
 	}
 	return e, changes
 }
@@ -137,7 +138,6 @@ func (r *recorder) encode(c service.ExecutionChange) service.APIEvent {
 	return service.APIEvent{ExecutionID: c.Execution.ID, Type: strconv.Itoa(int(c.Kind))}
 }
 
-// states are the states the execution was created with and changed to, in order.
 func (r *recorder) states(id string) []service.State {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -157,8 +157,8 @@ func cancelledContext(t *testing.T) context.Context {
 	return ctx
 }
 
-// newTestScheduler's scheduler is stopped, without waiting for its executions, when the test ends; its
-// pool is built where it is called, so inside a bubble for a bubble test, and never stopped.
+// The scheduler is stopped, without waiting for its executions, when the test ends; its pool is
+// built where it is called, so inside a bubble for a bubble test, and never stopped.
 func newTestScheduler(t *testing.T, runner service.Runner) (*scheduler, *recorder) {
 	t.Helper()
 	rec := &recorder{}
@@ -171,14 +171,12 @@ func newTestScheduler(t *testing.T, runner service.Runner) (*scheduler, *recorde
 	return s, rec
 }
 
-// runFunc is a service.Runner made of one function.
-type runFunc func(ctx context.Context, plan service.RunPlan) error
-
-func (f runFunc) Run(ctx context.Context, plan service.RunPlan) error {
-	return f(ctx, plan)
+func newMockBasedRunner(run func(ctx context.Context, plan service.RunPlan) error) *servicemock.MockBasedRunner {
+	runner := &servicemock.MockBasedRunner{}
+	runner.On("Run", mock.Anything, mock.Anything).Return(run)
+	return runner
 }
 
-// refusingAfter hands the first n tasks to submit, then refuses every later one as a stopped pool does.
 func refusingAfter(n int, submit func(func()) error) func(func()) error {
 	var accepted atomic.Int32
 	return func(task func()) error {
@@ -189,9 +187,8 @@ func refusingAfter(n int, submit func(func()) error) func(func()) error {
 	}
 }
 
-// blocking runs until its context ends.
-func blocking(calls *atomic.Int32) service.Runner {
-	return runFunc(func(ctx context.Context, plan service.RunPlan) error {
+func blockingRunner(calls *atomic.Int32) service.Runner {
+	return newMockBasedRunner(func(ctx context.Context, plan service.RunPlan) error {
 		calls.Add(1)
 		<-ctx.Done()
 		plan.Events.Close()
@@ -199,8 +196,8 @@ func blocking(calls *atomic.Int32) service.Runner {
 	})
 }
 
-func replaying(err error, events ...service.Event) service.Runner {
-	return runFunc(func(_ context.Context, plan service.RunPlan) error {
+func replayingRunner(err error, events ...service.Event) service.Runner {
+	return newMockBasedRunner(func(_ context.Context, plan service.RunPlan) error {
 		for _, ev := range events {
 			plan.Events.Publish(ev)
 		}
@@ -209,9 +206,9 @@ func replaying(err error, events ...service.Event) service.Runner {
 	})
 }
 
-// refusing returns at once and never closes the plan's bus.
-func refusing(err error) service.Runner {
-	return runFunc(func(context.Context, service.RunPlan) error {
+// Never closes the plan's bus.
+func refusingRunner(err error) service.Runner {
+	return newMockBasedRunner(func(context.Context, service.RunPlan) error {
 		return err
 	})
 }
@@ -233,8 +230,7 @@ func (r *recorder) last() recordedChange {
 	return r.changes[len(r.changes)-1]
 }
 
-// heldRun's runner publishes its events, waits for its context to end, closes cancelled and
-// returns once release is called.
+// Its runner publishes its events, waits for its context to end, closes cancelled and returns once release is called.
 type heldRun struct {
 	cancelled chan struct{}
 	release   func()
@@ -245,7 +241,7 @@ func newHeldRun(t *testing.T, events ...service.Event) *heldRun {
 	t.Helper()
 	cancelled, released := make(chan struct{}), make(chan struct{})
 	run := &heldRun{cancelled: cancelled, release: sync.OnceFunc(func() { close(released) })}
-	run.runner = runFunc(func(ctx context.Context, plan service.RunPlan) error {
+	run.runner = newMockBasedRunner(func(ctx context.Context, plan service.RunPlan) error {
 		for _, ev := range events {
 			plan.Events.Publish(ev)
 		}
@@ -259,9 +255,8 @@ func newHeldRun(t *testing.T, events ...service.Event) *heldRun {
 	return run
 }
 
-// draining hands over the plan's Drain channel and runs until it closes or its context ends.
-func draining(drains chan<- (<-chan struct{})) service.Runner {
-	return runFunc(func(ctx context.Context, plan service.RunPlan) error {
+func drainingRunner(drains chan<- (<-chan struct{})) service.Runner {
+	return newMockBasedRunner(func(ctx context.Context, plan service.RunPlan) error {
 		drains <- plan.Drain
 		select {
 		case <-plan.Drain:
@@ -287,11 +282,10 @@ func requireState(t *testing.T, s *scheduler, id string, want service.State) {
 	}, time.Second, time.Millisecond)
 }
 
-// flooding closes publishing once the run started, publishes 1 000 activity changes of scenario a
-// without yielding and then runs until its context ends.
-func flooding(publishing chan<- struct{}) service.Runner {
+// Publishes 1 000 activity changes of scenario a without yielding once the run started, then runs until its context ends.
+func floodingRunner(publishing chan<- struct{}) service.Runner {
 	started, sc := runEvents()
-	return runFunc(func(ctx context.Context, plan service.RunPlan) error {
+	return newMockBasedRunner(func(ctx context.Context, plan service.RunPlan) error {
 		plan.Events.Publish(started)
 		close(publishing)
 		for range 1000 {
@@ -307,8 +301,7 @@ func flooding(publishing chan<- struct{}) service.Runner {
 	})
 }
 
-// received is what the subscription holds now, without waiting; open is false once its channel
-// is closed.
+// Without waiting; open is false once the subscription's channel is closed.
 func received(sub *event.Subscription[service.APIEvent]) (envelopes []event.Envelope[service.APIEvent], open bool) {
 	for {
 		select {
@@ -330,7 +323,6 @@ func lastIDOf(envelopes []event.Envelope[service.APIEvent]) string {
 	return envelopes[len(envelopes)-1].ID
 }
 
-// seenEnvelope is an envelope without its time.
 type seenEnvelope struct {
 	ID          string
 	Reset       bool

@@ -45,7 +45,7 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 			api, tc := newEngineOn(t, s)
 			api.state.project = &gl.Project{ID: testProject.ID, DefaultBranch: "main"}
 			if tt.ref != nil {
-				require.NoError(t, s.WithGitRef(*tt.ref))
+				require.NoError(t, s.SetGitRef(*tt.ref))
 			}
 			tc.pipelines.On("CreatePipeline", testProject.ID, tt.want, mock.Anything).Return(&gl.Pipeline{ID: testPipeline}, &gl.Response{}, nil).Once()
 
@@ -54,7 +54,7 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 
 			// Assert
 			require.NoError(t, err)
-			require.NoError(t, api.Require())
+			require.NoError(t, api.RequireRun())
 			assert.Equal(t, testPipeline, pipelineOf(t, api), "the started workflow spends the earlier event")
 			expectCanceled(tc)
 			require.NoError(t, api.Cleanup(t.Context(), lifecycle.UndoOptions{}), "cleanup cancels the started pipeline")
@@ -91,7 +91,7 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 			// Arrange
 			s := openState(t)
 			api, tc := newEngineOn(t, s)
-			require.NoError(t, s.WithGitRef(pushed))
+			require.NoError(t, s.SetGitRef(pushed))
 			want := &gl.CreatePipelineOptions{Ref: new("develop")}
 			tc.pipelines.On("CreatePipeline", testProject.ID, want, mock.Anything).Return(&gl.Pipeline{ID: testPipeline, SHA: tt.sha}, &gl.Response{}, nil).Once()
 
@@ -123,7 +123,7 @@ func TestEngineWorkflowIsStartedOnCommitRejections(t *testing.T) {
 			s := openState(t)
 			api, _ := newEngineOn(t, s)
 			if tt.ref != nil {
-				require.NoError(t, s.WithGitRef(*tt.ref))
+				require.NoError(t, s.SetGitRef(*tt.ref))
 			}
 
 			// Act
@@ -139,7 +139,7 @@ func TestEngineWorkflowIsStartedOnMergeRequest(t *testing.T) {
 	// Arrange
 	s := openState(t)
 	api, tc := newEngineOn(t, s)
-	require.NoError(t, s.WithGitRef(step.GitRef{Branch: "feature", MergeRequest: step.MergeRequest{ID: 42}}))
+	require.NoError(t, s.SetGitRef(step.GitRef{Branch: "feature", MergeRequest: step.MergeRequest{ID: 42}}))
 	tc.mergeRequests.On("CreateMergeRequestPipeline", testProject.ID, int64(42), mock.Anything).Return(&gl.PipelineInfo{ID: testPipeline}, &gl.Response{}, nil).Once()
 
 	// Act
@@ -155,7 +155,7 @@ func TestEngineWorkflowIsStartedOnMergeRequestRejectsNone(t *testing.T) {
 	// No expectations are set: the action must fail before calling GitLab.
 	s := openState(t)
 	api, _ := newEngineOn(t, s)
-	require.NoError(t, s.WithGitRef(step.GitRef{Branch: "develop"}))
+	require.NoError(t, s.SetGitRef(step.GitRef{Branch: "develop"}))
 
 	// Act
 	_, err := api.WorkflowIsStartedOnMergeRequest(t.Context())

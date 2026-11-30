@@ -11,14 +11,12 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-func passingAndFailingSteps(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+func passingAndFailingSteps(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 	sc.Step(`^passes$`, func() error { return nil })
 	sc.Step(`^fails$`, func() error { return errBoom })
 	sc.Step(`^is pending$`, func() error { return godog.ErrPending })
 }
 
-// TestStepEventPublisherStepStatuses runs one scenario on the real suite runner
-// and checks its steps' statuses and the step it stopped at.
 func TestStepEventPublisherStepStatuses(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -27,7 +25,7 @@ func TestStepEventPublisherStepStatuses(t *testing.T) {
 		wantStep     int
 		wantErr      error
 		wantMsg      string
-		// wantStepErr and wantStepMsg are the error of the first step's StepFinishedEvent.
+		// With wantStepMsg, the error of the first step's StepFinishedEvent.
 		wantStepErr error
 		wantStepMsg string
 	}{
@@ -51,9 +49,9 @@ func TestStepEventPublisherStepStatuses(t *testing.T) {
 			wantStatuses: []service.StepStatus{service.StepStatusErrored, service.StepStatusSkipped},
 			wantStep:     1,
 			wantErr:      errNotImplemented,
-			wantMsg:      `executor: step not implemented: "is not defined"`,
+			wantMsg:      `runner: step not implemented: "is not defined"`,
 			wantStepErr:  errNotImplemented,
-			wantStepMsg:  `executor: step not implemented: "is not defined"`,
+			wantStepMsg:  `runner: step not implemented: "is not defined"`,
 		},
 		{
 			name:         "an undefined step is errored, its error naming its text",
@@ -61,9 +59,9 @@ func TestStepEventPublisherStepStatuses(t *testing.T) {
 			wantStatuses: []service.StepStatus{service.StepStatusErrored},
 			wantStep:     1,
 			wantErr:      errNotImplemented,
-			wantMsg:      `executor: step not implemented: "the project \"group/x\""`,
+			wantMsg:      `runner: step not implemented: "the project \"group/x\""`,
 			wantStepErr:  errNotImplemented,
-			wantStepMsg:  `executor: step not implemented: "the project \"group/x\""`,
+			wantStepMsg:  `runner: step not implemented: "the project \"group/x\""`,
 		},
 		{
 			name:         "a pending step is errored with godog's error",
@@ -100,7 +98,7 @@ func TestStepEventPublisherStepStatuses(t *testing.T) {
 			}
 			results := resultsOf(events())
 			require.Len(t, results, 1)
-			assert.Equal(t, tt.wantStep, results[0].Step)
+			assert.Equal(t, tt.wantStep, results[0].LastStepNumber)
 			if tt.wantErr == nil {
 				assert.NoError(t, results[0].Err)
 				return

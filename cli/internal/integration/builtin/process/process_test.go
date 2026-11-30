@@ -21,10 +21,10 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
-// newRunner is a Runner with a grace short enough for a test to wait it out.
+// Builds a Runner with a grace short enough for a test to wait it out.
 func newRunner(cfg config.Commands) *Runner {
 	r := New(cfg, "SAURON", new(Groups))
-	r.grace = 100 * time.Millisecond
+	r.terminationGrace = 100 * time.Millisecond
 	return r
 }
 
@@ -44,8 +44,6 @@ func pidIn(t *testing.T, path string) int {
 	return pid
 }
 
-// cancelOnceWritten cancels once the script has written its child's pid to path, and
-// sends when.
 func cancelOnceWritten(ctx context.Context, path string, cancel context.CancelFunc, when chan<- time.Time) {
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
@@ -72,22 +70,22 @@ func TestRunnerRun(t *testing.T) {
 	tests := []struct {
 		name string
 		body string
-		want service.RunResult
+		want service.CommandResult
 	}{
 		{
 			name: "each stream apart",
 			body: "echo out; echo err >&2",
-			want: service.RunResult{Stdout: []byte("out\n"), Stderr: []byte("err\n")},
+			want: service.CommandResult{Stdout: []byte("out\n"), Stderr: []byte("err\n")},
 		},
 		{
 			name: "a non-zero exit is a result",
 			body: "echo failing >&2; exit 3",
-			want: service.RunResult{ExitCode: 3, Stderr: []byte("failing\n")},
+			want: service.CommandResult{ExitCode: 3, Stderr: []byte("failing\n")},
 		},
 		{
 			name: "stdin is closed",
 			body: "if read line; then echo read; else echo eof; fi",
-			want: service.RunResult{Stdout: []byte("eof\n")},
+			want: service.CommandResult{Stdout: []byte("eof\n")},
 		},
 	}
 	for _, tt := range tests {
@@ -244,7 +242,7 @@ func TestRunnerRunOutputOverTheLimit(t *testing.T) {
 			_, err := r.Run(t.Context(), service.Command{Path: script(t, tt.body)})
 
 			// Assert
-			require.ErrorIs(t, err, errOutput)
+			require.ErrorIs(t, err, errOutputTooLong)
 			assert.ErrorContains(t, err, tt.wantMsg)
 			assert.ErrorContains(t, err, "process: ")
 		})

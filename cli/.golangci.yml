@@ -244,8 +244,8 @@ linters:
           files:
             - "**/internal/integration/**"
             - "!**/internal/integration/*.go"
-            - "!**/internal/integration/plugin/descriptor.go"
-            - "!**/internal/integration/plugin/descriptor_test.go"
+            - "!**/internal/integration/plugin/registry_list.go"
+            - "!**/internal/integration/plugin/registry_list_test.go"
             - "!**/internal/integration/plugin/fx.go"
             - "!**/internal/integration/plugin/fx_test.go"
           deny:

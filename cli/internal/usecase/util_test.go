@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/alitto/pond/v2"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
@@ -24,15 +26,12 @@ import (
 
 var errBoom = errors.New("boom")
 
-// runFunc is a service.Runner made of one function.
-type runFunc func(ctx context.Context, plan service.RunPlan) error
+const (
+	unknownID        = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	testScenarioADir = "gitlab/merge_request/" + testScenarioA
+)
 
-func (f runFunc) Run(ctx context.Context, plan service.RunPlan) error {
-	return f(ctx, plan)
-}
-
-// baseGraph is what the application gives every use case: cfg and its mask, a silent logger, a no-op
-// tracer provider and its tracer, no relay, an HTTP client and the pool tree. extra adds what one use case needs on top.
+// What the application gives every use case; extra adds what one of them needs on top.
 func baseGraph(cfg config.Configuration, extra ...fx.Option) fx.Option {
 	return fx.Options(
 		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
@@ -44,8 +43,7 @@ func baseGraph(cfg config.Configuration, extra ...fx.Option) fx.Option {
 	)
 }
 
-// pools provides the graph's pool tree, as the application builds it: an unbounded app pool, the only one with a
-// stop hook, and its scenarios, plugins and suites subpools, the first two of two workers.
+// The application's pool tree: an unbounded app pool, the only one with a stop hook, and its three subpools.
 func pools() fx.Option {
 	newStoppedAppPondPool := func(lc fx.Lifecycle) pond.Pool {
 		p := newAppPondPool()
@@ -63,13 +61,12 @@ func pools() fx.Option {
 	)
 }
 
-// newAppPondPool is the app pool as the graph builds it: unbounded, with no panic recovery. A bubble
+// The app pool as the graph builds it: unbounded, with no panic recovery. A bubble
 // test builds it in the bubble and never stops it.
 func newAppPondPool() pond.Pool {
 	return pond.NewPool(0, pond.WithoutPanicRecovery())
 }
 
-// testViewEventID is the event id of every snapshot a mocked View hands to read.
 const testViewEventID = "01JDZ8VVVVVVVVVVVVVVVVVVVV"
 
 func viewedSnapshot(reportDirectory string) service.ExecutionSnapshot {
@@ -79,7 +76,7 @@ func viewedSnapshot(reportDirectory string) service.ExecutionSnapshot {
 	}
 }
 
-// expectView makes View of id call read with snapshot and the fold of events.
+// Makes View of id call read with snapshot and the fold of events.
 func expectView(executions *servicemock.MockBasedExecutionService, id string, snapshot service.ExecutionSnapshot, events ...service.Event) {
 	state := &service.RunState{}
 	for _, e := range events {
@@ -90,12 +87,12 @@ func expectView(executions *servicemock.MockBasedExecutionService, id string, sn
 	}).Return(nil)
 }
 
-// expectNoExecution has expectView's parameters, so a table names either.
+// Has expectView's parameters, so a table names either.
 func expectNoExecution(executions *servicemock.MockBasedExecutionService, id string, _ service.ExecutionSnapshot, _ ...service.Event) {
-	executions.On("View", id, mock.Anything).Return(service.ErrNotFound)
+	executions.On("View", id, mock.Anything).Return(service.ErrExecutionNotFound)
 }
 
-// writeScenarioFile writes content, when given, as name in the scenario's report folder.
+// A nil content writes no file.
 func writeScenarioFile(t testing.TB, reportDirectory, directory, name string, content *string) {
 	t.Helper()
 	if content == nil {
@@ -111,4 +108,34 @@ func cancelledContext(t *testing.T) context.Context {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	return ctx
+}
+
+func requireRefusal(t *testing.T, err error, kind ErrorKind) Error {
+	t.Helper()
+	var refused *Error
+	require.ErrorAs(t, err, &refused)
+	assert.Equal(t, kind, refused.Kind)
+	return *refused
+}
+
+type viewArrangement func(executions *servicemock.MockBasedExecutionService, id string, snapshot service.ExecutionSnapshot, events ...service.Event)
+
+func assertOnlyViewed(t *testing.T, executions *servicemock.MockBasedExecutionService, views int) {
+	t.Helper()
+	executions.AssertExpectations(t)
+	executions.AssertNumberOfCalls(t, "View", views)
+	executions.AssertNotCalled(t, "List")
+	executions.AssertNotCalled(t, "Get", testExecutionID)
+}
+
+func nextEvent(t *testing.T, ch <-chan StreamEvent) StreamEvent {
+	t.Helper()
+	select {
+	case ev, ok := <-ch:
+		require.True(t, ok, "the subscription was closed")
+		return ev
+	case <-time.After(time.Second):
+		require.FailNow(t, "no event")
+		return StreamEvent{}
+	}
 }

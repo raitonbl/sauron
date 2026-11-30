@@ -6,12 +6,11 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-// MockBasedWorktreeHost is a testify mock of WorktreeHost.
 type MockBasedWorktreeHost struct {
 	mock.Mock
 }
 
-func (m *MockBasedWorktreeHost) Require() error {
+func (m *MockBasedWorktreeHost) RequireProject() error {
 	return m.Called().Error(0)
 }
 
@@ -44,7 +43,6 @@ func (m *MockBasedWorktreeHost) Commit(ctx context.Context, branch, start string
 	return c, args.Error(1)
 }
 
-// MockBasedWorktreeStater is a testify mock of a WorktreeHost that is a worktreeStater.
 type MockBasedWorktreeStater struct {
 	MockBasedWorktreeHost
 }

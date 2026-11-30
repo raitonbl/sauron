@@ -18,17 +18,16 @@ import (
 
 var errNoRun = errors.New("builtin: nothing has run yet")
 
-// record makes res the last result; a run that failed leaves none.
-func (t *toolkit) record(ctx context.Context, res service.RunResult, err error) (context.Context, error) {
-	t.last = nil
+func (t *toolkit) recordCommandResult(ctx context.Context, res service.CommandResult, err error) (context.Context, error) {
+	t.lastCommandResult = nil
 	if err != nil {
 		return ctx, err
 	}
-	t.last = &res
+	t.lastCommandResult = &res
 	return ctx, nil
 }
 
-// runLocal runs path in a new empty folder of the scenario's.
+// Runs path in a new empty folder of the scenario's.
 func (t *toolkit) runLocal(ctx context.Context, path string, args []string) (context.Context, error) {
 	if t.files.Dir() == "" {
 		return ctx, workspace.ErrNoDir
@@ -38,11 +37,11 @@ func (t *toolkit) runLocal(ctx context.Context, path string, args []string) (con
 		return ctx, fmt.Errorf("builtin: run folder: %w", err)
 	}
 	res, err := t.runner.Run(ctx, service.Command{Path: path, Args: args, Dir: dir})
-	return t.record(ctx, res, err)
+	return t.recordCommandResult(ctx, res, err)
 }
 
-// scenarioFile is the absolute path of the file alias, as a run's folder is another.
-func (t *toolkit) scenarioFile(alias string) (string, error) {
+// Absolute, as a run's working folder is another.
+func (t *toolkit) absoluteFilePath(alias string) (string, error) {
 	p, err := t.files.GetFile(alias)
 	if err != nil {
 		return "", err
@@ -54,9 +53,9 @@ func (t *toolkit) scenarioFile(alias string) (string, error) {
 	return abs, nil
 }
 
-// FileIsRun makes the scenario's file executable by its owner first.
+// Makes the scenario's file executable by its owner first.
 func (t *toolkit) FileIsRun(ctx context.Context, file string, args []string) (context.Context, error) {
-	p, err := t.scenarioFile(file)
+	p, err := t.absoluteFilePath(file)
 	if err != nil {
 		return ctx, err
 	}
@@ -71,22 +70,22 @@ func (t *toolkit) FileIsRun(ctx context.Context, file string, args []string) (co
 }
 
 func (t *toolkit) JarIsRun(ctx context.Context, jar string, args []string) (context.Context, error) {
-	p, err := t.scenarioFile(jar)
+	p, err := t.absoluteFilePath(jar)
 	if err != nil {
 		return ctx, err
 	}
-	return t.runLocal(ctx, t.java, append([]string{"-jar", p}, args...))
+	return t.runLocal(ctx, t.javaBinary, append([]string{"-jar", p}, args...))
 }
 
-func (t *toolkit) lastResult() (service.RunResult, error) {
-	if t.last == nil {
-		return service.RunResult{}, errNoRun
+func (t *toolkit) requireLastCommandResult() (service.CommandResult, error) {
+	if t.lastCommandResult == nil {
+		return service.CommandResult{}, errNoRun
 	}
-	return *t.last, nil
+	return *t.lastCommandResult, nil
 }
 
 func (t *toolkit) ExitCodeShouldBe(_ context.Context, code int) error {
-	res, err := t.lastResult()
+	res, err := t.requireLastCommandResult()
 	if err != nil {
 		return err
 	}
@@ -97,7 +96,7 @@ func (t *toolkit) ExitCodeShouldBe(_ context.Context, code int) error {
 }
 
 func (t *toolkit) onOutput(check textCheck) error {
-	res, err := t.lastResult()
+	res, err := t.requireLastCommandResult()
 	if err != nil {
 		return err
 	}
@@ -105,7 +104,7 @@ func (t *toolkit) onOutput(check textCheck) error {
 }
 
 func (t *toolkit) onErrorOutput(check textCheck) error {
-	res, err := t.lastResult()
+	res, err := t.requireLastCommandResult()
 	if err != nil {
 		return err
 	}
@@ -146,7 +145,7 @@ func (t *toolkit) ErrorOutputShouldNotMatch(_ context.Context, re *regexp.Regexp
 
 func (t *toolkit) ContainerIsRun(ctx context.Context, _, image string, args []string) (context.Context, error) {
 	res, err := t.containers.Run(ctx, image, args)
-	return t.record(ctx, res, err)
+	return t.recordCommandResult(ctx, res, err)
 }
 
 func (t *toolkit) ContainerIsStarted(ctx context.Context, alias, image string) (context.Context, error) {
@@ -155,11 +154,11 @@ func (t *toolkit) ContainerIsStarted(ctx context.Context, alias, image string) (
 
 func (t *toolkit) ContainerRuns(ctx context.Context, alias string, args []string) (context.Context, error) {
 	res, err := t.containers.Exec(ctx, alias, args)
-	return t.record(ctx, res, err)
+	return t.recordCommandResult(ctx, res, err)
 }
 
-// javaOf is $JAVA_HOME/bin/java when the runs are passed JAVA_HOME, else java on PATH.
-func javaOf(cfg config.Commands) string {
+// Returns $JAVA_HOME/bin/java when the runs are passed JAVA_HOME, else java on PATH.
+func javaBinaryFor(cfg config.Commands) string {
 	if home := os.Getenv("JAVA_HOME"); home != "" && slices.Contains(cfg.Environment, "JAVA_HOME") {
 		return filepath.Join(home, "bin", "java")
 	}

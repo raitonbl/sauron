@@ -49,11 +49,10 @@ func exportVocabulary(ctx context.Context, out io.Writer, build config.BuildInfo
 	}, opts...)
 }
 
-// exportVocabularyWith writes to out when path is empty; the file is written only once the
-// document is encoded, so a failure leaves no file behind.
+// The file is written only once the document is encoded, so a failed encode leaves no file behind.
 func exportVocabularyWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult], format, path string) error {
 	if path == "" {
-		return vocabularyWith(ctx, out, uc, format)
+		return showVocabularyWith(ctx, out, uc, format)
 	}
 	b, err := encodeVocabulary(ctx, uc, format)
 	if err != nil {

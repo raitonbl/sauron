@@ -7,10 +7,10 @@ import (
 )
 
 type state struct {
-	undo lifecycle.Undo
-	// project is nil until the Project sentence runs.
+	undo        lifecycle.UndoStack
 	owner, name string
-	project     *gh.Repository
+	// nil until the Project sentence runs.
+	project *gh.Repository
 }
 
 func (s *state) requireProject() (*gh.Repository, error) {

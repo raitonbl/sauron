@@ -43,7 +43,7 @@ func (m *MockBasedRepository) FileIsStagedWith(ctx context.Context, path string,
 	return nextContext(args, ctx), args.Error(1)
 }
 
-func (m *MockBasedRepository) VersionIsStaged(ctx context.Context, eco service.Ecosystem, path string, version string) (context.Context, error) {
+func (m *MockBasedRepository) VersionIsStaged(ctx context.Context, eco service.ManifestEcosystem, path string, version string) (context.Context, error) {
 	args := m.Called(ctx, eco, path, version)
 	return nextContext(args, ctx), args.Error(1)
 }

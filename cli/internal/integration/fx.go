@@ -12,34 +12,34 @@ import (
 func NewFxOption() fx.Option {
 	return fx.Options(
 		builtin.NewFxOption(),
-		AsSource(func() coreSource { return coreSource{} }),
+		AsSentenceSource(func() coreSource { return coreSource{} }),
 		fx.Provide(
-			newTypes,
-			newHookedCatalog,
-			newInitializer,
+			newParameterTypes,
+			newHookedSentenceCatalog,
+			newScenarioInitializer,
 			runtime.NewRunContext,
 		),
 	)
 }
 
-// newHookedCatalog reads every source once the application starts: the plugins' sentences are known only after
+// Reads every source once the application starts: the plugins' sentences are known only after
 // their launch, which their source's own start hook does first.
-func newHookedCatalog(lc fx.Lifecycle, in catalogParams) Catalog {
-	c := newCatalog(in)
+func newHookedSentenceCatalog(lc fx.Lifecycle, in sentenceCatalogParams) SentenceCatalog {
+	c := newSentenceCatalog(in)
 	lc.Append(fx.StartHook(c.start))
 	return c
 }
 
-func AsSource(constructor any) fx.Option {
-	return fx.Provide(fx.Annotate(constructor, fx.As(new(source)), fx.ResultTags(`group:"sources"`)))
+func AsSentenceSource(constructor any) fx.Option {
+	return fx.Provide(fx.Annotate(constructor, fx.As(new(sentenceSource)), fx.ResultTags(`group:"sources"`)))
 }
 
-func newTypes(cfg config.Configuration) (runtime.Types, error) {
+func newParameterTypes(cfg config.Configuration) (runtime.ParameterTypes, error) {
 	statuses := make([]any, 0, len(service.Statuses))
 	for _, s := range enumOf(service.Statuses) {
 		statuses = append(statuses, s)
 	}
-	return runtime.NewTypes(
+	return runtime.NewParameterTypes(
 		cfg.Types, runtime.WithCheck("status", checkStatus, map[string]any{"enum": statuses}),
 	)
 }

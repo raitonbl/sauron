@@ -37,8 +37,8 @@ func TestGroupsKill(t *testing.T) {
 	}
 }
 
-// startGroup starts a program that ignores SIGTERM in a process group of its own, and kills
-// that group when the test ends.
+// Starts a program that ignores SIGTERM in a process group of its own, and kills that group when
+// the test ends.
 func startGroup(t *testing.T) int {
 	t.Helper()
 	c := exec.Command("sh", "-c", `trap "" TERM; exec sleep 60`)
@@ -62,8 +62,7 @@ func killGroup(t *testing.T, pid int) {
 	require.Eventually(t, func() bool { return groupGone(pid) }, 5*time.Second, 10*time.Millisecond)
 }
 
-// groupGoneWithin reports whether the group is gone within d. The test's own reaper waits
-// for the leader, so a gone group is ESRCH, not a zombie.
+// The test's own reaper waits for the leader, so a gone group is ESRCH, not a zombie.
 func groupGoneWithin(pid int, d time.Duration) bool {
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {

@@ -23,7 +23,7 @@ type Client interface {
 	Log(ctx context.Context, workflow, pod string, w io.Writer) error
 	SetOutputs(ctx context.Context, workflow, node string, outputs map[string]string) error
 	Resume(ctx context.Context, workflow, node string) error
-	// Stop starts no new step, and its exit handlers run.
+	// Starts no new step, and its exit handlers run.
 	Stop(ctx context.Context, workflow string) error
 }
 
@@ -108,8 +108,7 @@ func (wf *Workflow) startMode(n Node) service.StartMode {
 	}
 }
 
-// template finds the template name among the workflow's own and those it stored from
-// its workflow template.
+// Looks among the workflow's own templates, then those stored from its workflow template.
 func (wf *Workflow) template(name string) (Template, bool) {
 	for _, t := range wf.Spec.Templates {
 		if t.Name == name {
@@ -128,14 +127,13 @@ func (wf *Workflow) template(name string) (Template, bool) {
 const (
 	annotationPodNameFormat = "workflows.argoproj.io/pod-name-format"
 	podNameV1               = "v1"
-	// maxPodNamePrefix keeps a pod name, its prefix, a dash and a hash, within the 253
-	// characters of a Kubernetes name.
+	// Keeps a pod name, its prefix, a dash and a hash, within the 253 characters of a Kubernetes
+	// name.
 	maxPodNamePrefix = 253 - 10 - 1
 )
 
-// podName is the name of the pod Argo runs node n of wf in, as Argo names it: the
-// node's ID in the v1 format; in v2, the workflow and template names and a hash of
-// the node's name.
+// As Argo names the pod of node n: the node's ID in the v1 format; in v2, the workflow and template
+// names and a hash of the node's name.
 func (wf *Workflow) podName(n Node) string {
 	if wf.Metadata.Annotations[annotationPodNameFormat] == podNameV1 {
 		return n.ID
@@ -170,7 +168,7 @@ type WorkflowStatus struct {
 	StartedAt  *time.Time      `json:"startedAt,omitempty"`
 	FinishedAt *time.Time      `json:"finishedAt,omitempty"`
 	Nodes      map[string]Node `json:"nodes,omitempty"`
-	// StoredTemplates are the templates a workflow from a template runs, by key.
+	// The templates a workflow from a template runs, by key.
 	StoredTemplates map[string]Template `json:"storedTemplates,omitempty"`
 	Outputs         *Outputs            `json:"outputs,omitempty"`
 }

@@ -16,7 +16,7 @@ func BenchmarkNewGodogSuiteInput(b *testing.B) {
 			s := suiteOfScenarios(b, scenarios)
 			in, err := newGodogSuiteInput(s)
 			require.NoError(b, err)
-			require.Equal(b, scenarios, in.expected)
+			require.Equal(b, scenarios, in.scenariosWithSteps)
 			b.ResetTimer()
 			for b.Loop() {
 				_, _ = newGodogSuiteInput(s)

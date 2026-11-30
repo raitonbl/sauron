@@ -14,94 +14,89 @@ import (
 )
 
 const (
-	// zstdWindowMax is the zstd CLI's own decoding limit: every level's window fits, only
-	// --long's may not.
+	// The zstd CLI's own decoding limit: every level's window fits, only --long's may not.
 	zstdWindowMax = 128 << 20
-	// xzDictMax is the dictionary cap the library opens the xz decoder with, xz -9's
-	// dictionary.
+	// The dictionary cap the library opens the xz decoder with, xz -9's dictionary.
 	xzDictMax = fastxz.DefaultDictMax
-	// probeSize bounds both what brotli's DetectFile reads of a file and what it inflates.
+	// Bounds both what brotli's DetectFile reads of a file and what it inflates.
 	probeSize = 64 << 10
 )
 
-// Library is the compressions of github.com/mholt/archives, in the order they are
-// detected. zstd and xz refuse a stream declaring a window over a fixed cap before
-// allocating it, so what a decoder holds never depends on the stream. Brotli has no magic
-// number, so the library guesses it from a trial decompression: it goes last. Zlib is left
-// out: its two-byte header is too weak a sign. Lzip is left out: the library's reader
-// panics on a short file and reads the whole file into memory before inflating any of it.
-func Library() []Codec {
+// In detection order. zstd and xz refuse a stream declaring a window over a fixed cap before allocating
+// it, so what a decoder holds never depends on the stream. Brotli has no magic number, so the library
+// guesses it from a trial decompression: it goes last. Zlib is left out: its two-byte header is too weak
+// a sign. Lzip is left out: the library's reader panics on a short file and reads the whole file into
+// memory before inflating any of it.
+func MholtCodecs() []Codec {
 	return []Codec{
-		library{c: mholt.Zstd{DecoderOptions: zstdOptions()}, tooLarge: zstd.ErrWindowSizeExceeded, windowMax: zstdWindowMax},
-		library{c: mholt.Xz{}, tooLarge: fastxz.ErrMemlimit, windowMax: xzDictMax},
-		library{c: mholt.Bz2{}},
-		library{c: mholt.Lz4{}},
-		library{c: mholt.Sz{}},
-		library{c: mholt.MinLZ{}},
-		brotli{library{c: mholt.Brotli{}}},
+		mholtCodec{compression: mholt.Zstd{DecoderOptions: zstdOptions()}, errWindowTooLarge: zstd.ErrWindowSizeExceeded, windowMax: zstdWindowMax},
+		mholtCodec{compression: mholt.Xz{}, errWindowTooLarge: fastxz.ErrMemlimit, windowMax: xzDictMax},
+		mholtCodec{compression: mholt.Bz2{}},
+		mholtCodec{compression: mholt.Lz4{}},
+		mholtCodec{compression: mholt.Sz{}},
+		mholtCodec{compression: mholt.MinLZ{}},
+		brotli{mholtCodec{compression: mholt.Brotli{}}},
 	}
 }
 
-type library struct {
-	c mholt.Compression
-	// tooLarge is the decoder's error for a window over windowMax bytes, nil for a
-	// decoder without one.
-	tooLarge  error
-	windowMax int64
+type mholtCodec struct {
+	compression mholt.Compression
+	// nil for a decoder without a window cap.
+	errWindowTooLarge error
+	windowMax         int64
 }
 
-func (c library) Name() string { return strings.TrimPrefix(c.c.Extension(), ".") }
+func (c mholtCodec) Name() string { return strings.TrimPrefix(c.compression.Extension(), ".") }
 
-func (c library) Extension() string { return c.c.Extension() }
+func (c mholtCodec) Extension() string { return c.compression.Extension() }
 
-func (c library) Detect(ctx context.Context, head []byte) bool {
-	mr, err := c.c.Match(ctx, "", bytes.NewReader(head))
+func (c mholtCodec) Detect(ctx context.Context, head []byte) bool {
+	mr, err := c.compression.Match(ctx, "", bytes.NewReader(head))
 	return err == nil && mr.ByStream
 }
 
-func (c library) NewReader(r io.Reader) (io.ReadCloser, error) {
-	rc, err := c.c.OpenReader(r)
+func (c mholtCodec) NewReader(r io.Reader) (io.ReadCloser, error) {
+	rc, err := c.compression.OpenReader(r)
 	if err != nil {
-		return nil, c.wrap(err)
+		return nil, c.explainWindowLimit(err)
 	}
-	if c.tooLarge == nil {
+	if c.errWindowTooLarge == nil {
 		return rc, nil
 	}
-	return windowed{ReadCloser: rc, c: c}, nil
+	return windowCheckedReader{ReadCloser: rc, c: c}, nil
 }
 
-func (c library) wrap(err error) error {
-	if c.tooLarge != nil && errors.Is(err, c.tooLarge) {
+func (c mholtCodec) explainWindowLimit(err error) error {
+	if c.errWindowTooLarge != nil && errors.Is(err, c.errWindowTooLarge) {
 		return fmt.Errorf("%w: the stream needs a window over the %d MiB the decoder allows", err, c.windowMax>>20)
 	}
 	return err
 }
 
-type windowed struct {
+type windowCheckedReader struct {
 	io.ReadCloser
-	c library
+	c mholtCodec
 }
 
-func (w windowed) Read(p []byte) (int, error) {
+func (w windowCheckedReader) Read(p []byte) (int, error) {
 	n, err := w.ReadCloser.Read(p)
-	if err != nil && errors.Is(err, w.c.tooLarge) {
-		return n, w.c.wrap(err)
+	if err != nil && errors.Is(err, w.c.errWindowTooLarge) {
+		return n, w.c.explainWindowLimit(err)
 	}
 	return n, err //nolint:wrapcheck // io.Copy relies on io.EOF unwrapped
 }
 
-// brotli is the library's brotli, which also recognises a whole file: the library's
-// guess refuses a head that does not inflate to 1KiB, as an incompressible content's
-// does not.
+// Also recognises a whole file: the library's guess refuses a head that does not inflate to 1KiB, as
+// an incompressible content's does not.
 type brotli struct {
-	library
+	mholtCodec
 }
 
-// DetectFile accepts a file whose first probeSize bytes inflate, to at most probeSize
-// bytes, without a decoding error. Running out of those bytes, or of the file, refuses
-// nothing: a truncated stream is a brotli all the same, and fails when it is read.
+// Accepts a file whose first probeSize bytes inflate, to at most probeSize bytes, without a
+// decoding error. Running out of those bytes, or of the file, refuses nothing: a truncated stream
+// is a brotli all the same, and fails when it is read.
 func (b brotli) DetectFile(_ context.Context, file io.Reader) bool {
-	rc, err := b.c.OpenReader(io.LimitReader(file, probeSize))
+	rc, err := b.compression.OpenReader(io.LimitReader(file, probeSize))
 	if err != nil {
 		return false
 	}
@@ -110,8 +105,6 @@ func (b brotli) DetectFile(_ context.Context, file io.Reader) bool {
 	return err == nil || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
-// zstdOptions decode on the caller's goroutine, with buffers grown as needed rather
-// than sized up front.
 func zstdOptions() []zstd.DOption {
 	return []zstd.DOption{
 		zstd.WithDecoderConcurrency(1),

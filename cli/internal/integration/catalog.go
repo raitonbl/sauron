@@ -16,49 +16,42 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
-const sourceCore = "core"
+const coreSourceName = "core"
 
-// Catalog is every sentence a scenario may use, from every source, read once the
-// application has started.
-type Catalog interface {
-	// Definitions are the sentences in declaration order, Sauron's first, then each
-	// plugin's, plugins in name order. Those the configured engine cannot carry out
-	// are kept, marked Unsupported.
-	Definitions() []Definition
-	// Check reports why the sentence a step's text matches cannot run as written: the
-	// engine cannot carry it out, or a literal value its type refuses. A value holding
-	// a dynamic value is not checked; a text no sentence matches is ErrUndefinedStep.
+type SentenceCatalog interface {
+	// Sauron's sentences first, then each plugin's in plugin-name order, each in declaration order.
+	// Those the configured engine cannot carry out are kept, marked Unsupported.
+	Definitions() []SentenceDefinition
+	// ErrUndefinedStep when no sentence matches; a value holding a dynamic value is not checked.
 	Check(text string) error
-	// Bind binds every sentence to sc with b, for the scenario s. A sentence s's engine
-	// cannot carry out is bound all the same, and fails with the reason.
-	Bind(sc StepRegistry, b *runtime.Binder, s Scope) error
+	// A sentence s's engine cannot carry out is bound all the same, and fails with the reason.
+	Bind(sc StepRegistry, b *runtime.Binder, s ScenarioScope) error
 }
 
-// catalog keeps what its start reads the sources with.
-type catalog struct {
-	definitions []Definition
+type sentenceCatalog struct {
+	definitions []SentenceDefinition
 	cfg         config.Configuration
-	types       runtime.Types
-	sources     []source
+	types       runtime.ParameterTypes
+	sources     []sentenceSource
 }
 
-type catalogParams struct {
+type sentenceCatalogParams struct {
 	fx.In
 	Config  config.Configuration
-	Types   runtime.Types
-	Sources []source `group:"sources"`
+	Types   runtime.ParameterTypes
+	Sources []sentenceSource `group:"sources"`
 }
 
-func newCatalog(in catalogParams) *catalog {
-	return &catalog{cfg: in.Config, types: in.Types, sources: in.Sources}
+func newSentenceCatalog(in sentenceCatalogParams) *sentenceCatalog {
+	return &sentenceCatalog{cfg: in.Config, types: in.Types, sources: in.Sources}
 }
 
-func (c *catalog) start(ctx context.Context) error {
+func (c *sentenceCatalog) start(ctx context.Context) error {
 	return c.load(ctx, c.cfg, c.types, c.sources)
 }
 
-func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runtime.Types, sources []source) error {
-	var all []Definition
+func (c *sentenceCatalog) load(ctx context.Context, cfg config.Configuration, types runtime.ParameterTypes, sources []sentenceSource) error {
+	var all []SentenceDefinition
 	for _, s := range sources {
 		ds, err := s.Definitions(ctx, types)
 		if err != nil {
@@ -66,7 +59,7 @@ func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runt
 		}
 		all = append(all, ds...)
 	}
-	slices.SortStableFunc(all, func(a, b Definition) int {
+	slices.SortStableFunc(all, func(a, b SentenceDefinition) int {
 		return cmp.Or(cmp.Compare(c.rank(a.Source), c.rank(b.Source)), strings.Compare(a.Source, b.Source))
 	})
 	claimed := map[string]string{}
@@ -76,7 +69,7 @@ func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runt
 			return fmt.Errorf("integration: sentence %q is declared by both %q and %q", d.Text, other, d.Source)
 		}
 		claimed[d.Text] = d.Source
-		if err := d.unsupported(c.repositoryIsEngine(cfg), c.startsOnMergeRequest(cfg)); err != nil {
+		if err := d.unsupportedReason(c.repositoryIsEngine(cfg), c.startsOnMergeRequest(cfg)); err != nil {
 			d.Unsupported = err
 		}
 	}
@@ -84,18 +77,18 @@ func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runt
 	return nil
 }
 
-func (c *catalog) rank(name string) int {
-	if name == sourceCore {
+func (c *sentenceCatalog) rank(name string) int {
+	if name == coreSourceName {
 		return 0
 	}
 	return 1
 }
 
-func (c *catalog) Definitions() []Definition {
+func (c *sentenceCatalog) Definitions() []SentenceDefinition {
 	return slices.Clone(c.definitions)
 }
 
-func (c *catalog) Check(text string) error {
+func (c *sentenceCatalog) Check(text string) error {
 	for _, d := range c.definitions {
 		captures, ok := d.Declaration.Match(text)
 		if !ok {
@@ -109,14 +102,14 @@ func (c *catalog) Check(text string) error {
 	return ErrUndefinedStep
 }
 
-func (c *catalog) Bind(sc StepRegistry, b *runtime.Binder, s Scope) error {
+func (c *sentenceCatalog) Bind(sc StepRegistry, b *runtime.Binder, s ScenarioScope) error {
 	_, git := s.Driver.(service.GitEngine)
 	_, mergeRequest := s.Driver.(service.MergeRequestStarter)
 	var errs []error
 	for _, d := range c.definitions {
 		inv := d.Bind
-		if err := d.unsupported(git, mergeRequest); err != nil {
-			inv = c.fails(err)
+		if err := d.unsupportedReason(git, mergeRequest); err != nil {
+			inv = c.failingBind(err)
 		}
 		stepFunc, err := b.StepFunc(d.Declaration, inv(s))
 		if err != nil {
@@ -128,31 +121,27 @@ func (c *catalog) Bind(sc StepRegistry, b *runtime.Binder, s Scope) error {
 	return errors.Join(errs...)
 }
 
-func (c *catalog) fails(err error) func(Scope) runtime.Invoker {
-	return func(Scope) runtime.Invoker {
+func (c *sentenceCatalog) failingBind(err error) func(ScenarioScope) runtime.Invoker {
+	return func(ScenarioScope) runtime.Invoker {
 		return runtime.InvokerFunc(func(context.Context, []any) error { return err })
 	}
 }
 
-type Definition struct {
+type SentenceDefinition struct {
 	Keyword     string
 	Text        string
 	Description string
 	Example     string
-	// Source is sourceCore or the name of the plugin that declares the sentence.
+	// "core", or the alias of the plugin that declares the sentence.
 	Source      string
 	Declaration runtime.Declaration
-	// Columns are those of the sentence's {table}, with their placeholder types; nil
-	// without one or when its source names none.
-	Columns []Column
-	// Unsupported is why the configured engine cannot carry the sentence out; nil when
-	// it can.
+	// Of the sentence's {table}; nil without one or when its source names none.
+	Columns     []Column
 	Unsupported error
-	Bind        func(Scope) runtime.Invoker
+	Bind        func(ScenarioScope) runtime.Invoker
 
-	// gitOnly sentences need the repository's own CI as the engine.
-	gitOnly           bool
-	mergeRequestStart bool
+	needsGitEngine           bool
+	needsMergeRequestStarter bool
 }
 
 type Column struct {
@@ -161,15 +150,14 @@ type Column struct {
 	Type     string
 }
 
-type source interface {
-	Definitions(ctx context.Context, types runtime.Types) ([]Definition, error)
+type sentenceSource interface {
+	Definitions(ctx context.Context, types runtime.ParameterTypes) ([]SentenceDefinition, error)
 }
 
-// Scope is what one scenario's sentences are bound to.
-type Scope struct {
+type ScenarioScope struct {
 	Driver builtin.Driver
 	Tools  builtin.Toolkit
-	Shared *runtime.State
+	State  *runtime.State
 }
 
 var (
@@ -178,11 +166,11 @@ var (
 	ErrNoMergeRequestStart = errors.New("integration: the engine cannot start a workflow on a merge request: push a commit to it instead")
 )
 
-func (d Definition) unsupported(git, mergeRequest bool) error {
+func (d SentenceDefinition) unsupportedReason(isGitEngine, startsOnMergeRequest bool) error {
 	switch {
-	case d.gitOnly && !git:
+	case d.needsGitEngine && !isGitEngine:
 		return ErrNotGitEngine
-	case d.mergeRequestStart && !mergeRequest:
+	case d.needsMergeRequestStarter && !startsOnMergeRequest:
 		return ErrNoMergeRequestStart
 	default:
 		return nil
@@ -190,14 +178,14 @@ func (d Definition) unsupported(git, mergeRequest bool) error {
 }
 
 // With no engine selected, the repository's own CI is the engine.
-func (c *catalog) repositoryIsEngine(cfg config.Configuration) bool {
+func (c *sentenceCatalog) repositoryIsEngine(cfg config.Configuration) bool {
 	e, ok := cfg.Engine()
-	return !ok || e.IsRepository()
+	return !ok || e.IsRepositoryCI()
 }
 
 // Only GitHub's own CI is refused: validate takes a configuration that names no
 // repository, and reports nothing for it.
-func (c *catalog) startsOnMergeRequest(cfg config.Configuration) bool {
+func (c *sentenceCatalog) startsOnMergeRequest(cfg config.Configuration) bool {
 	return c.repositoryIsEngine(cfg) && cfg.Repository.Kind != config.KindGitHub
 }
 

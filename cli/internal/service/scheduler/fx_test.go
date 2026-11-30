@@ -19,8 +19,8 @@ func TestNewFxOption(t *testing.T) {
 	// Arrange
 	var got service.ExecutionService
 	app := fxtest.New(t,
-		fx.Provide(func() service.Runner { return refusing(nil) }),
-		fx.Supply(service.EventEncoder((&recorder{}).encode)),
+		fx.Provide(func() service.Runner { return refusingRunner(nil) }),
+		fx.Supply(service.APIEventEncoder((&recorder{}).encode)),
 		fx.Provide(fx.Annotate(func() pond.Pool { return pond.NewPool(0, pond.WithoutPanicRecovery()) },
 			fx.ResultTags(`name:"appPondPool"`))),
 		NewFxOption(),
@@ -42,14 +42,12 @@ func TestNewFxOption(t *testing.T) {
 	assert.NotEmpty(t, snapshot.EventID)
 }
 
-// TestServerGraphStopWaitsForCancelledExecutions is the server's second signal: Stop on an ended ctx
-// cancels the executions and returns at once, and the graph's stop waits for their runs to return.
 // Outside a bubble: it stops the pool.
 func TestServerGraphStopWaitsForCancelledExecutions(t *testing.T) {
 	// Arrange
 	started := make(chan struct{})
 	var returned atomic.Bool
-	runner := runFunc(func(ctx context.Context, _ service.RunPlan) error {
+	runner := newMockBasedRunner(func(ctx context.Context, _ service.RunPlan) error {
 		close(started)
 		<-ctx.Done()
 		time.Sleep(50 * time.Millisecond)
@@ -63,7 +61,7 @@ func TestServerGraphStopWaitsForCancelledExecutions(t *testing.T) {
 	}
 	var executions service.ExecutionService
 	app := fxtest.New(t,
-		fx.Supply(fx.Annotate(runner, fx.As(new(service.Runner))), service.EventEncoder((&recorder{}).encode)),
+		fx.Supply(fx.Annotate(runner, fx.As(new(service.Runner))), service.APIEventEncoder((&recorder{}).encode)),
 		fx.Provide(fx.Annotate(newStoppedAppPondPool, fx.ResultTags(`name:"appPondPool"`))),
 		NewFxOption(),
 		fx.Populate(&executions),
@@ -86,8 +84,7 @@ func TestServerGraphStopWaitsForCancelledExecutions(t *testing.T) {
 	assert.Equal(t, service.StateCancelled, got.State)
 }
 
-// TestNewFxOptionStopsTheExecutions stops the graph without calling Stop: the scheduler's hook cancels the run
-// before the app pool waits for it. Outside a bubble: it stops the pool.
+// Outside a bubble: it stops the pool.
 func TestNewFxOptionStopsTheExecutions(t *testing.T) {
 	// Arrange
 	var appPondPool pond.Pool
@@ -99,7 +96,7 @@ func TestNewFxOptionStopsTheExecutions(t *testing.T) {
 	var calls atomic.Int32
 	var executions service.ExecutionService
 	app := fxtest.New(t,
-		fx.Supply(fx.Annotate(blocking(&calls), fx.As(new(service.Runner))), service.EventEncoder((&recorder{}).encode)),
+		fx.Supply(fx.Annotate(blockingRunner(&calls), fx.As(new(service.Runner))), service.APIEventEncoder((&recorder{}).encode)),
 		fx.Provide(fx.Annotate(newStoppedAppPondPool, fx.ResultTags(`name:"appPondPool"`))),
 		NewFxOption(),
 		fx.Populate(&executions),

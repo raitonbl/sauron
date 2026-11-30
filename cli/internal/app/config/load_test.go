@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	file           = "sauron.yaml"
+	configFile     = "sauron.yaml"
 	pluginsFile    = "plugins.yaml"
 	parametersFile = "parameters.yaml"
 	headerOnlyFile = "header-only.yaml"
@@ -53,9 +53,8 @@ const engineSpec = `  engines:
       namespace: ci
 `
 
-// refusedForms are the files whose spec says a value in another type than its field
-// declares; each is refused, with the key path and the type expected in the error.
-var refusedForms = []struct {
+// Each is refused with the key path and the type expected in the error.
+var wrongTypeSpecs = []struct {
 	name    string
 	file    string
 	spec    string
@@ -101,11 +100,10 @@ var refusedForms = []struct {
 
 const header = "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Configuration\n"
 
-// configDir writes the configuration files under a new temporary directory and returns it.
-func configDir(t *testing.T) string {
+func writeConfigurationFiles(t *testing.T) string {
 	t.Helper()
 	files := map[string]string{
-		file: header + `spec:
+		configFile: header + `spec:
   repository:
     kind: gitlab
     url: https://gitlab.local
@@ -251,14 +249,13 @@ func configDir(t *testing.T) string {
           type: bearer
 `,
 	}
-	for _, f := range refusedForms {
-		files[f.file] = header + "spec:\n" + indent(f.spec)
+	for _, f := range wrongTypeSpecs {
+		files[f.file] = header + "spec:\n" + underSpec(f.spec)
 	}
 	return writeFiles(t, files)
 }
 
-// indent puts every line of a spec one level under spec:.
-func indent(spec string) string {
+func underSpec(spec string) string {
 	lines := strings.SplitAfter(spec, "\n")
 	for i, l := range lines {
 		if l != "" {
@@ -286,19 +283,19 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "file over defaults, unknown engine keys kept as settings",
-			opts: []Option{WithFile(file)},
+			opts: []Option{WithFile(configFile)},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, 20*time.Minute, cfg.Execution.ScenarioTimeout)
 				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://gitlab.local", Token: "from-file"}, cfg.Repository)
 				assert.Equal(t, Engine{Ref: RefRepository, Default: true}, cfg.Engines["gitlab-ci"])
 				assert.Equal(t, "gitlab-ci", cfg.EngineName, "the default engine")
-				assert.Equal(t, Engine{Kind: KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref"}, cfg.Engines["argo-prod"])
+				assert.Equal(t, Engine{Kind: KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", GitRefParameter: "git-ref"}, cfg.Engines["argo-prod"])
 			},
 		},
 		{
 			name: "repository from the environment, over the file",
 			env:  map[string]string{"SAURON_REPOSITORY_TOKEN": "from-env", "SAURON_REPOSITORY_URL": "https://other.local"},
-			opts: []Option{WithFile(file)},
+			opts: []Option{WithFile(configFile)},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://other.local", Token: "from-env"}, cfg.Repository)
 			},
@@ -313,7 +310,7 @@ func TestLoad(t *testing.T) {
 		{
 			name: "environment under the application's prefix over the file",
 			env:  map[string]string{"SAURON_EXECUTION_SCENARIO_TIMEOUT": "45m", "SAURON_EXECUTION_POST_EXECUTION_CLEANUP_ENABLED": "false"},
-			opts: []Option{WithFile(file)},
+			opts: []Option{WithFile(configFile)},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, 45*time.Minute, cfg.Execution.ScenarioTimeout)
 				assert.False(t, cfg.Execution.PostExecutionCleanup.Enabled)
@@ -329,13 +326,13 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "--engine over the default",
-			opts: []Option{WithFile(file), WithEngine("argo-prod")},
+			opts: []Option{WithFile(configFile), WithEngine("argo-prod")},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, "argo-prod", cfg.EngineName)
 			},
 		},
-		{name: "--engine names no engine", opts: []Option{WithFile(file), WithEngine("jenkins")}, wantMsg: `config: invalid: engine "jenkins" is not configured; the engines are: argo-prod, gitlab-ci`},
-		{name: "two defaults", opts: []Option{WithFile(file), WithOverrides("engines.argo-prod.default=true")}, wantMsg: "config: invalid: engines argo-prod, gitlab-ci are all default"},
+		{name: "--engine names no engine", opts: []Option{WithFile(configFile), WithEngine("jenkins")}, wantMsg: `config: invalid: engine "jenkins" is not configured; the engines are: argo-prod, gitlab-ci`},
+		{name: "two defaults", opts: []Option{WithFile(configFile), WithOverrides("engines.argo-prod.default=true")}, wantMsg: "config: invalid: engines argo-prod, gitlab-ci are all default"},
 		{
 			name: "home defaults under the user's home",
 			want: func(t *testing.T, cfg Configuration) {
@@ -351,16 +348,16 @@ func TestLoad(t *testing.T) {
 			want: func(t *testing.T, cfg Configuration) {
 				user, err := os.UserHomeDir()
 				require.NoError(t, err)
-				assert.Equal(t, "/etc/netrc", cfg.Host.Netrc)
-				assert.Equal(t, filepath.Join(user, "m2.xml"), cfg.Host.MavenSettings)
-				assert.Equal(t, filepath.Join(user, ".yarnrc"), cfg.Host.Yarnrc)
+				assert.Equal(t, "/etc/netrc", cfg.HostFiles.Netrc)
+				assert.Equal(t, filepath.Join(user, "m2.xml"), cfg.HostFiles.MavenSettings)
+				assert.Equal(t, filepath.Join(user, ".yarnrc"), cfg.HostFiles.Yarnrc)
 			},
 		},
 		{
 			name: "no home directory is no host file, not a failure",
 			env:  map[string]string{"HOME": "", "SAURON_HOME": "/opt/sauron"},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, Host{}, cfg.Host)
+				assert.Equal(t, HostFiles{}, cfg.HostFiles)
 				assert.Equal(t, "/opt/sauron", cfg.Home)
 			},
 		},
@@ -415,7 +412,7 @@ func TestLoad(t *testing.T) {
 		{
 			name: "environment and overrides keep their paths, with no spec level",
 			env:  map[string]string{"SAURON_ARCHIVE_MAX_ENTRIES": "3"},
-			opts: []Option{WithFile(file), WithOverrides("log.level=debug")},
+			opts: []Option{WithFile(configFile), WithOverrides("log.level=debug")},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, 3, cfg.Archive.MaxEntries)
 				assert.Equal(t, "debug", cfg.Log.Level)
@@ -637,7 +634,7 @@ func TestLoad(t *testing.T) {
 		{
 			name: "execution and engine defaults",
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, Logs{MaxSize: 64 << 20}, cfg.Execution.Logs)
+				assert.Equal(t, JobLogs{MaxSize: 64 << 20}, cfg.Execution.Logs)
 				assert.Equal(t, Poll{Initial: time.Second, Max: 5 * time.Second}, cfg.Execution.Poll)
 			},
 		},
@@ -645,7 +642,7 @@ func TestLoad(t *testing.T) {
 			name: "execution and engine from the file",
 			opts: []Option{WithFile(limitsFile)},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, Logs{MaxSize: 8 << 20}, cfg.Execution.Logs)
+				assert.Equal(t, JobLogs{MaxSize: 8 << 20}, cfg.Execution.Logs)
 				assert.Equal(t, Poll{Initial: 500 * time.Millisecond, Max: 2 * time.Second}, cfg.Execution.Poll)
 			},
 		},
@@ -653,7 +650,7 @@ func TestLoad(t *testing.T) {
 			name: "execution from the environment",
 			env:  map[string]string{"SAURON_EXECUTION_LOGS_MAX_SIZE": "1MiB", "SAURON_EXECUTION_POLL_INITIAL": "2s", "SAURON_EXECUTION_POLL_MAX": "10s"},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, Logs{MaxSize: 1 << 20}, cfg.Execution.Logs)
+				assert.Equal(t, JobLogs{MaxSize: 1 << 20}, cfg.Execution.Logs)
 				assert.Equal(t, Poll{Initial: 2 * time.Second, Max: 10 * time.Second}, cfg.Execution.Poll)
 			},
 		},
@@ -674,7 +671,7 @@ func TestLoad(t *testing.T) {
 		{
 			name:    "credentials in the repository's url, from the environment, never quoted",
 			env:     map[string]string{"SAURON_REPOSITORY_URL": "https://oauth2:" + secretPwd + "@gitlab.local"},
-			opts:    []Option{WithFile(file)},
+			opts:    []Option{WithFile(configFile)},
 			wantMsg: "config: invalid: repository.url: holds credentials: set repository.token",
 		},
 		{
@@ -684,15 +681,15 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name:    "credentials in an engine's url, never quoted",
-			opts:    []Option{WithFile(file), WithOverrides("engines.argo-prod.url=https://u:" + secretPwd + "@argo.local")},
+			opts:    []Option{WithFile(configFile), WithOverrides("engines.argo-prod.url=https://u:" + secretPwd + "@argo.local")},
 			wantMsg: `config: invalid: engine "argo-prod": url: holds credentials: set token`,
 		},
-		{name: "a malformed engine", opts: []Option{WithFile(file), WithOverrides("engines.argo-prod.refParameter=")}, wantMsg: `config: invalid: engine "argo-prod": refParameter is required`},
+		{name: "a malformed engine", opts: []Option{WithFile(configFile), WithOverrides("engines.argo-prod.refParameter=")}, wantMsg: `config: invalid: engine "argo-prod": refParameter is required`},
 		{name: "unknown keys in the file, by their paths", opts: []Option{WithFile(extraKeysFile)}, wantMsg: "config: invalid: unknown keys execution.timeout, timeout"},
 		{name: "an unknown key from the overrides", opts: []Option{WithOverrides("execution.timeout=5m")}, wantMsg: "config: invalid: unknown keys execution.timeout"},
 		{name: "an unknown key of a server, from the overrides", opts: []Option{WithFile(httpFile), WithOverrides("http.servers.nexus.security.realm=r")}, wantMsg: "config: invalid: unknown keys http.servers[nexus].security.realm"},
 		{name: "an unknown key of a plugin, outside its settings", opts: []Option{WithFile(pluginsFile), WithOverrides("plugins.nexus.version=1")}, wantMsg: "config: invalid: unknown keys plugins[nexus].version"},
-		{name: "an engine's unknown key, the engine's own error", opts: []Option{WithFile(file), WithOverrides("engines.argo-prod.timeout=5m")}, wantMsg: `config: invalid: engine "argo-prod": unknown keys timeout`},
+		{name: "an engine's unknown key, the engine's own error", opts: []Option{WithFile(configFile), WithOverrides("engines.argo-prod.timeout=5m")}, wantMsg: `config: invalid: engine "argo-prod": unknown keys timeout`},
 		{name: "a custom type's unknown keyword, the type's own error", opts: []Option{WithFile(typesFile), WithOverrides("types.replicas.multipleof=2")}, wantMsg: `config: invalid: type "replicas": unknown keywords multipleof`},
 		{name: "parameters from the overrides", opts: []Option{WithOverrides("parameters.version=1")}, wantMsg: "config: invalid: parameters belong to a run"},
 		{
@@ -712,7 +709,7 @@ func TestLoad(t *testing.T) {
 			for k, v := range tt.env {
 				t.Setenv(k, v)
 			}
-			t.Chdir(configDir(t))
+			t.Chdir(writeConfigurationFiles(t))
 
 			// Act
 			cfg, err := Load("SAURON", tt.opts...)
@@ -730,7 +727,7 @@ func TestLoad(t *testing.T) {
 }
 
 func TestLoadConcurrency(t *testing.T) {
-	maxConcurrency := MaxConcurrency()
+	maxConcurrency := MachineConcurrencyLimit()
 	tests := []struct {
 		name    string
 		opts    []Option
@@ -768,10 +765,10 @@ func TestLoadConcurrency(t *testing.T) {
 }
 
 func TestLoadRefusesWrongTypes(t *testing.T) {
-	for _, tt := range refusedForms {
+	for _, tt := range wrongTypeSpecs {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			t.Chdir(configDir(t))
+			t.Chdir(writeConfigurationFiles(t))
 
 			// Act
 			_, err := Load("SAURON", WithFile(tt.file))

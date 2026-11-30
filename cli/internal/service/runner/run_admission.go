@@ -7,47 +7,50 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// runAdmission ends the run's admission and tells of the drain and the cancel. A channel it has
-// announced is set to nil, which never fires.
+// A channel it has announced is set to nil, which never fires.
 type runAdmission struct {
-	// submit runs the watcher as a task of the app pool.
-	submit           func(task func()) error
-	publish          func(service.Event)
-	drain, cancelled <-chan struct{}
-	// stop ends the run's admission.
-	stop context.CancelCauseFunc
+	submitToAppPondPool func(task func()) error
+	publish             func(service.Event)
+	drain, cancelled    <-chan struct{}
+	endAdmission        context.CancelCauseFunc
+	stopped, watched    chan struct{}
 }
 
-// admit gives the run's admission, which ends with ctx, or with errDrained as its cause once
-// the drain is closed. Its watcher publishes the drain and ctx's cancel, each
-// once, the drain first when both are seen at once; stopAdmitting ends the admission and
-// waits for the watcher, so neither follows RunFinishedEvent. A drain closed before the run starts
-// ends the admission before admit returns, so no scenario takes a slot while the watcher has
-// yet to see it. A refused watcher ends the admission and returns the error.
-func (a *runAdmission) admit(ctx context.Context) (admission context.Context, stopAdmitting func(), err error) {
+// The admission ends with ctx, or with errDrained as its cause once the drain is closed. The watcher publishes the
+// drain and ctx's cancel once each, the drain first when both fire at once; stopAdmitting waits for it, so neither
+// follows RunFinishedEvent. A drain closed before the run starts ends the admission before admit returns, so no
+// scenario takes a slot meanwhile. A refused watcher ends the admission and returns the error.
+func (a *runAdmission) admit(ctx context.Context) (context.Context, error) {
 	admission, stop := context.WithCancelCause(ctx)
-	a.cancelled, a.stop = ctx.Done(), stop
+	a.cancelled, a.endAdmission = ctx.Done(), stop
 	select {
 	case <-a.drain:
 		a.announce()
 	default:
 	}
 	stopped, watched := make(chan struct{}), make(chan struct{})
-	if err := a.submit(func() {
+	if err := a.submitToAppPondPool(func() {
 		defer close(watched)
 		a.watch(stopped)
 	}); err != nil {
 		stop(err)
-		return admission, nil, err
+		return admission, err
 	}
-	return admission, func() {
-		stop(nil)
-		close(stopped)
-		<-watched
-	}, nil
+	a.stopped, a.watched = stopped, watched
+	return admission, nil
 }
 
-// watch announces what fires until stopped, and what has fired by then.
+// Returns at once when admit's watcher was refused.
+func (a *runAdmission) stopAdmitting() {
+	a.endAdmission(nil)
+	if a.watched == nil {
+		return
+	}
+	close(a.stopped)
+	<-a.watched
+}
+
+// Announces what fires until stopped, and what has fired by then.
 func (a *runAdmission) watch(stopped <-chan struct{}) {
 	for {
 		select {
@@ -63,12 +66,12 @@ func (a *runAdmission) watch(stopped <-chan struct{}) {
 	}
 }
 
-// announce tells of one closed channel, the drain first, and says whether it did.
+// Tells of one closed channel, the drain first, and says whether it did.
 func (a *runAdmission) announce() bool {
 	select {
 	case <-a.drain:
 		a.publish(service.RunDrainingEvent{At: time.Now()})
-		a.stop(errDrained)
+		a.endAdmission(errDrained)
 		a.drain = nil
 		return true
 	default:

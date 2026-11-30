@@ -18,7 +18,6 @@ import (
 
 type ctxKey struct{}
 
-// status unmarshals from text, OPEN or CLOSED; label is a named string that does not.
 type (
 	status string
 	label  string
@@ -154,7 +153,7 @@ func TestMethod(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			got = nil
-			bd := bind(t, NewBinder(nil), tt.declaration, tt.fn)
+			bd := bindStep(t, NewBinder(nil), tt.declaration, tt.fn)
 			require.NoError(t, bd.err)
 
 			// Act
@@ -196,7 +195,7 @@ func TestMethodRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			err := bind(t, NewBinder(nil), tt.declaration, tt.fn).err
+			err := bindStep(t, NewBinder(nil), tt.declaration, tt.fn).err
 
 			// Assert
 			assert.ErrorContains(t, err, tt.wantMsg)
@@ -287,7 +286,7 @@ func TestBinderFills(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			got = nil
-			bd := bind(t, NewBinder(resolver(values)), tt.declaration, tt.fn)
+			bd := bindStep(t, NewBinder(resolver(values)), tt.declaration, tt.fn)
 			require.NoError(t, bd.err)
 			expr := bd.regexp
 			args := tt.args
@@ -341,7 +340,7 @@ func TestBinderStepScope(t *testing.T) {
 				func() { events = append(events, "end") },
 			))
 			fn := reflect.ValueOf(tt.fn)
-			bd := bind(t, b, `job "{string}"`, reflect.MakeFunc(fn.Type(), func(in []reflect.Value) []reflect.Value {
+			bd := bindStep(t, b, `job "{string}"`, reflect.MakeFunc(fn.Type(), func(in []reflect.Value) []reflect.Value {
 				events = append(events, "call")
 				return fn.Call(in)
 			}).Interface())

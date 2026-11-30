@@ -8,48 +8,40 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// scenarioHookState is one scenario's state, shared by its decorators: decorateInitializer makes one
-// per call of the initializer, so no decorator keeps a scenario's state in its own value.
+// One per call of the decorated initializer, shared by its decorators: no decorator keeps a scenario's state in its own value.
 type scenarioHookState struct {
-	// pickle and scenario name the scenario; scenarioEventPublisher.finishedDecorator writes them in the
-	// scenario's first Before hook, so every decorator inside it may read them.
-	pickle   *godog.Scenario
-	scenario service.Pickle
-	// traceID is the scenario's trace, "" when its span has none; spanDecorator writes it in
-	// the scenario's Before hook.
+	// Written by finishedDecorator in the scenario's first Before hook, so every decorator inside it may read them.
+	pickle        *godog.Scenario
+	sourcedPickle service.SourcedPickle
+	// "" when the scenario's span has no trace; written by spanDecorator in its Before hook.
 	traceID string
-	// started is when the scenario started, zero when it never did.
-	started time.Time
-	// step is the 1-based number of the last step that ran and was not skipped, and stepStatus
-	// how it ended.
-	step       int
-	stepStatus service.StepStatus
-	// timedOut says the scenario's own timeout ran out; timeoutDecorator writes it in its After hook,
-	// which runs before the scenario publisher's.
+	// Zero when the scenario never started.
+	startedAt time.Time
+	// 1-based; a skipped step does not count.
+	lastStepNumber int
+	lastStepStatus service.StepStatus
+	// The scenario's own timeout ran out; written by timeoutDecorator's After hook, which runs before the scenario publisher's.
 	timedOut bool
-	// cancelled says whether the run was cancelled when the first step that did not pass
+	// Whether the run was cancelled when the first step that did not pass
 	// finished; scenarioEventPublisher decides it at the cleanup when no step failed.
-	cancelled bool
-	// undefined is the text of the scenario's first undefined step.
-	undefined string
-	// lastStep says that the last step's hooks ran.
-	lastStep bool
-	// pending is the result of a scenario whose cleanup ran before its last step's hooks.
-	pending *service.ScenarioResult
+	cancelled              bool
+	firstUndefinedStepText string
+	lastStepHooksRan       bool
+	// Held when the cleanup ran before the last step's hooks.
+	deferredResult *service.ScenarioResult
 }
 
-// scenarioHooks registers the hooks of one scenario, whose state is s.
-type scenarioHooks func(s *scenarioHookState, dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext)
+type scenarioHookRegistrar func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext)
 
-// scenarioDecorator wraps the hooks of a scenario with one concern of the run. It registers
-// its Before hooks, lets next register its own, then registers its After hooks: godog runs
-// every hook in the order registered, so a decorator's hooks surround next's. godog calls the
-// initializer once per scenario, and a suite at a concurrency above 1 calls it from several
-// goroutines: what belongs to one scenario lives in s or in the values of one decorate call.
+// A decorator registers its Before hooks, lets next register its own, then registers its After hooks: godog runs hooks
+// in the order registered, so a decorator's hooks surround next's. A suite at a concurrency above 1 calls the initializer
+// from several goroutines: what belongs to one scenario lives in s or in the values of one decorate call.
 type scenarioDecorator interface {
-	decorate(next scenarioHooks) scenarioHooks
+	decorate(next scenarioHookRegistrar) scenarioHookRegistrar
 }
 
-type scenarioDecoratorFunc func(next scenarioHooks) scenarioHooks
+type scenarioDecoratorFunc func(next scenarioHookRegistrar) scenarioHookRegistrar
 
-func (f scenarioDecoratorFunc) decorate(next scenarioHooks) scenarioHooks { return f(next) }
+func (f scenarioDecoratorFunc) decorate(next scenarioHookRegistrar) scenarioHookRegistrar {
+	return f(next)
+}

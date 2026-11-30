@@ -10,8 +10,7 @@ import (
 
 var oneLine = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ")
 
-// WriteValidation prints the state word, then one line per problem: "<path>:<line> <TYPE> <reason>",
-// or "<path> <TYPE> <reason>" when the problem has no line.
+// After the state word, one line per problem: "<path>[:<line>] <TYPE> <reason>".
 func WriteValidation(w io.Writer, r *usecase.ValidateResult) error {
 	var b strings.Builder
 	b.WriteString(r.State + "\n")

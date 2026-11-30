@@ -12,13 +12,13 @@ import (
 
 func configurationRouteCases(t *testing.T) []routeCase {
 	t.Helper()
-	entries := withSensitiveValues(sample[[]usecase.Entry](t, "configuration.json"))
+	entries := withSensitiveValues(sample[[]usecase.SettingEntry](t, "configuration.json"))
 	return []routeCase{
 		{
 			name: "configuration", method: http.MethodGet, target: BasePath + "/configuration?offset=1&limit=1",
 			arrange: func(m *fixtureMocks) {
 				m.GetConfiguration.On("Execute", mock.Anything, usecase.GetConfigurationRequest{Offset: 1, Limit: 1}).
-					Return(&usecase.Page[usecase.Entry]{Items: entries, Total: 12}, nil).Once()
+					Return(&usecase.Page[usecase.SettingEntry]{Items: entries, Total: 12}, nil).Once()
 			},
 			wantStatus: http.StatusOK, wantHeader: map[string]string{"X-Total-Count": "12", "X-Result-Count": fmt.Sprint(len(entries))},
 			assertBody: goldenBody("configuration.json"),

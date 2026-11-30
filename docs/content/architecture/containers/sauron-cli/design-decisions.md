@@ -177,13 +177,13 @@ The CLI is layered: `internal/cmd`, the commands; `internal/usecase`, the use ca
 
 **One flat package:** engine and Git-host details would leak into the run logic, and testing the service with fakes needs a contract to fake.
 
-The validate and vocabulary use cases reading the integration's Catalog directly is accepted because they only read it.
+The validate and vocabulary use cases reading the integration's SentenceCatalog directly is accepted because they only read it.
 
 ### Consequences
 
 - The {{ <ref id="cmp.run.execution" /> }} runs suites without knowing a sentence, a provider or a plugin: the injected {{ <ref id="cmp.int.initializer" /> }} binds each scenario. The engine facts come back through the `ActivityReporter` the suite runner passes in, which returns nothing, so a report never fails a scenario.
 - Only the integration root and the plugin registry import `internal/service`: the root for `ScenarioInitializer`, its function types and the engine-activity values it reports, the registry for `PluginService` and the plugin descriptors.
-- The binding contract is the service layer's, not the only way in: the validate and vocabulary use cases read the integration's `Catalog` directly, and `internal/usecase` is the only importer of the integration root outside it.
+- The binding contract is the service layer's, not the only way in: the validate and vocabulary use cases read the integration's `SentenceCatalog` directly, and `internal/usecase` is the only importer of the integration root outside it.
 - A command adds the service packages its use cases need to its graph, so `internal/usecase` sees the service contracts only.
 - Use cases never import the command line's libraries or `internal/cmd`. The application's core never imports the command line's libraries, `internal/cmd`, `internal/usecase`, `internal/service` or `internal/integration`. A lint rule enforces each rule.
 - The scenario runner is confined: only the binding contract and its mock, `service/runner`, the integration root, `integration/runtime` and `integration/plugin` import it.
@@ -239,7 +239,7 @@ The process has one pool with no limit, and every other pool is a part of it: on
 What only waits (an execution's run, the readers of its events, an open event stream, a run's drain and cancel watcher) runs on the pool with no limit directly, so no task waits for a task of the same limited pool or of a limited pool above it. Every limit belongs to the process, so executions share it: the web server starts every execution at once, and only their scenarios, and their plugin starts, wait for each other. The application's stop waits for every task, for at most 15 seconds. Writing scenarios states the outcome under [Units of test](@/use/writing-scenarios.md#units-of-test).
 
 {% <devlab.details summary="For engineers"> %}
-`internal/app` builds the tree: the process's pool, the scenarios' and the plugins' parts at `config.MaxConcurrency()` each, and the suites' part with no limit. Its stop hook is the pool's own and is the last to stop, after everything that submits to its parts. The pool does not recover a panic, since a recovered panic in a task someone waits for would hang whoever waits; a suite's task and a plugin's start recover theirs into the task's error, so a panic still fails the run with an error. `internal/service/runner` takes the run's N slots from the scenarios' part, and refuses an N above it with `config: invalid: concurrency N: at most M`.
+`internal/app` builds the tree: the process's pool, the scenarios' and the plugins' parts at `config.MachineConcurrencyLimit()` each, and the suites' part with no limit. Its stop hook is the pool's own and is the last to stop, after everything that submits to its parts. The pool does not recover a panic, since a recovered panic in a task someone waits for would hang whoever waits; a suite's task and a plugin's start recover theirs into the task's error, so a panic still fails the run with an error. `internal/service/runner` takes the run's N slots from the scenarios' part, and refuses an N above it with `config: invalid: concurrency N: at most M`.
 {% </devlab.details> %}
 
 ### Alternatives considered

@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestOneOf(t *testing.T) {
+func TestNotOneOfError(t *testing.T) {
 	tests := []struct {
 		name    string
 		allowed []string
@@ -19,7 +19,7 @@ func TestOneOf(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			err := oneOf("kind", "x", tt.allowed...)
+			err := notOneOfError("kind", "x", tt.allowed...)
 
 			// Assert
 			assert.EqualError(t, err, tt.wantMsg)

@@ -19,7 +19,7 @@ import (
 
 const staleEventID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 
-// expectSubscribe makes Subscribe open a subscription of bus with the filter the use case hands it.
+// Makes Subscribe open a subscription of bus with the filter the use case hands it.
 func expectSubscribe(executions *servicemock.MockBasedExecutionService, bus *event.Bus[service.APIEvent], from any) {
 	call := executions.On("Subscribe", from, mock.Anything)
 	call.Run(func(args mock.Arguments) {
@@ -28,8 +28,7 @@ func expectSubscribe(executions *servicemock.MockBasedExecutionService, bus *eve
 	})
 }
 
-// streamed reads events until it closes or fails.
-func streamed(t *testing.T, events <-chan StreamEvent) []StreamEvent {
+func readUntilClosed(t *testing.T, events <-chan StreamEvent) []StreamEvent {
 	t.Helper()
 	var got []StreamEvent
 	for {
@@ -45,7 +44,6 @@ func streamed(t *testing.T, events <-chan StreamEvent) []StreamEvent {
 	}
 }
 
-// streamedEvent is a streamed event's type and payload, without the rest of its envelope.
 type streamedEvent struct{ Type, Event string }
 
 func TestSubscribeEventsUseCase(t *testing.T) {
@@ -93,7 +91,7 @@ func TestSubscribeEventsUseCase(t *testing.T) {
 			name: "unknown execution",
 			req:  SubscribeEventsRequest{ExecutionID: "X"},
 			setup: func(executions *servicemock.MockBasedExecutionService, _ *event.Bus[service.APIEvent]) {
-				executions.On("Get", "X").Return(service.ExecutionSnapshot{}, service.ErrNotFound).Once()
+				executions.On("Get", "X").Return(service.ExecutionSnapshot{}, service.ErrExecutionNotFound).Once()
 			},
 			wantKind: ErrorKindInvalid,
 		},
@@ -143,9 +141,9 @@ func TestSubscribeEventsUseCase(t *testing.T) {
 				// Assert
 				if tt.wantKind != 0 {
 					assert.Nil(t, got)
-					code, _, detail := refusal(t, err, tt.wantKind)
-					assert.Equal(t, CodeInvalidRequest, code)
-					assert.Equal(t, []FieldError{{Field: "executionId", Code: CodeNotFound, Reason: "no such execution"}}, detail)
+					refused := requireRefusal(t, err, tt.wantKind)
+					assert.Equal(t, CodeInvalidRequest, refused.Code)
+					assert.Equal(t, []FieldError{{Field: "executionId", Code: CodeNotFound, Reason: "no such execution"}}, refused.Detail)
 					executions.AssertNotCalled(t, "Subscribe", mock.Anything, mock.Anything)
 					executions.AssertExpectations(t)
 					return
@@ -156,10 +154,8 @@ func TestSubscribeEventsUseCase(t *testing.T) {
 					bus.Publish(e)
 				}
 				bus.Close()
-				events := streamed(t, got.Events)
-				received, data, want := streamedEnvelopes(t, events, tt.want)
-				assert.Equal(t, tt.want, received)
-				assert.Equal(t, want, data)
+				events := readUntilClosed(t, got.Events)
+				assertStreamedEnvelopes(t, events, tt.want)
 				executions.AssertExpectations(t)
 			})
 		})
@@ -180,7 +176,7 @@ func TestSubscribeEventsUseCaseClose(t *testing.T) {
 	got.Close()
 
 	// Assert
-	assert.Empty(t, streamed(t, got.Events))
+	assert.Empty(t, readUntilClosed(t, got.Events))
 	executions.AssertExpectations(t)
 }
 
@@ -253,7 +249,7 @@ func newTestBus() *event.Bus[service.APIEvent] {
 	return event.New[service.APIEvent](event.WithReplay(4096))
 }
 
-func TestAcceptFor(t *testing.T) {
+func TestAudienceFilter(t *testing.T) {
 	events := []service.APIEvent{
 		{ExecutionID: "A", Audience: service.AudienceAll},
 		{ExecutionID: "A", Audience: service.AudienceOverview},
@@ -271,7 +267,7 @@ func TestAcceptFor(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			accept := acceptFor(tt.executionID)
+			accept := audienceFilter(tt.executionID)
 
 			// Act
 			got := make([]bool, 0, len(events))
@@ -387,7 +383,7 @@ func TestSubscribeStageEnds(t *testing.T) {
 				bus := newTestBus()
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
-				sub, err := streamOf(ctx, newAppPondPool().Go, bus.Subscribe("", event.WithFilter(acceptFor(""))))
+				sub, err := startEventStream(ctx, newAppPondPool().Go, bus.Subscribe("", event.WithFilter(audienceFilter(""))))
 				require.NoError(t, err)
 				bus.Publish(apiEventOf("A", service.AudienceAll, eventTypeExecutionDelete, struct{}{}))
 				synctest.Wait()
@@ -416,7 +412,7 @@ func TestSubscribeResumes(t *testing.T) {
 	}
 
 	// Act
-	sub, err := streamOf(t.Context(), newAppPondPool().Go, bus.Subscribe(ids[0], event.WithFilter(acceptFor(""))))
+	sub, err := startEventStream(t.Context(), newAppPondPool().Go, bus.Subscribe(ids[0], event.WithFilter(audienceFilter(""))))
 	require.NoError(t, err)
 	t.Cleanup(sub.Close)
 	got := []string{nextEvent(t, sub.Events).ID, nextEvent(t, sub.Events).ID}
@@ -429,11 +425,11 @@ func TestSubscribeRefused(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange
 		bus := newTestBus()
-		subscription := bus.Subscribe("", event.WithFilter(acceptFor("")))
+		subscription := bus.Subscribe("", event.WithFilter(audienceFilter("")))
 		refuse := func(func()) error { return pond.ErrPoolStopped }
 
 		// Act
-		got, err := streamOf(t.Context(), refuse, subscription)
+		got, err := startEventStream(t.Context(), refuse, subscription)
 
 		// Assert: the subscription is closed, so a later publish reaches no one and nothing is left blocked
 		assert.Nil(t, got)
@@ -445,10 +441,13 @@ func TestSubscribeRefused(t *testing.T) {
 	})
 }
 
-// streamedEnvelopes decodes each event's envelope, and builds the bytes each event of want should have: its id, the
-// current time in UTC (constant in a synctest bubble) and its type and payload.
-func streamedEnvelopes(t *testing.T, events []StreamEvent, want []streamedEvent) (received []streamedEvent, data, wantData []string) {
+// wantData is each wanted event's bytes: its id, the current time in UTC (constant in a synctest bubble), its type and payload.
+func assertStreamedEnvelopes(t *testing.T, events []StreamEvent, want []streamedEvent) {
 	t.Helper()
+	var (
+		received       []streamedEvent
+		data, wantData []string
+	)
 	for i, ev := range events {
 		var env streamEnvelope
 		require.NoError(t, json.Unmarshal(ev.Data, &env))
@@ -458,5 +457,6 @@ func streamedEnvelopes(t *testing.T, events []StreamEvent, want []streamedEvent)
 			wantData = append(wantData, `{"eventId":"`+ev.ID+`","eventTime":"`+time.Now().UTC().Format(time.RFC3339Nano)+`","eventType":"`+want[i].Type+`","event":`+want[i].Event+`}`)
 		}
 	}
-	return received, data, wantData
+	assert.Equal(t, want, received)
+	assert.Equal(t, wantData, data)
 }

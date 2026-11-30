@@ -15,7 +15,6 @@ import (
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
-// consumeAll sends the events through consume on a channel that is then closed.
 func consumeAll(e *execution, events ...service.Event) {
 	ch := make(chan event.Envelope[service.Event], len(events))
 	for _, ev := range events {
@@ -95,14 +94,14 @@ func TestExecutionConsumeChangeContent(t *testing.T) {
 	assert.Equal(t, "id-1", afterStart[1].Execution.EventID)
 	require.NotNil(t, afterStart[1].Scenario)
 	assert.Equal(t, a.Id, afterStart[1].Scenario.Pickle.Id)
-	assert.Same(t, &e.state, afterStart[1].Run)
+	assert.Same(t, &e.runState, afterStart[1].Run)
 	assert.Equal(t, sc[1].Id, afterStart[2].Scenario.Pickle.Id)
 
 	require.Len(t, *changes, 1)
 	step := (*changes)[0]
 	require.NotNil(t, step.Step)
 	assert.Equal(t, 0, step.Step.Index)
-	assert.False(t, step.Activity)
+	assert.False(t, step.ActivityChanged)
 	assert.Equal(t, a.Id, step.Scenario.Pickle.Id)
 	assert.Equal(t, 1, step.Execution.Count.Running)
 }
@@ -120,7 +119,7 @@ func TestExecutionConsumeActivityChange(t *testing.T) {
 	// Assert
 	require.Len(t, *changes, 1)
 	got := (*changes)[0]
-	assert.True(t, got.Activity)
+	assert.True(t, got.ActivityChanged)
 	assert.Nil(t, got.Step)
 	assert.Equal(t, "sauron/b", got.Scenario.Activity.Branch)
 }
@@ -136,7 +135,7 @@ func TestExecutionRunStartedAfterACancelStaysCancelling(t *testing.T) {
 	consumeAll(e, started)
 
 	// Assert
-	got := e.get()
+	got := e.readSnapshot()
 	assert.Equal(t, service.StateCancelling, got.State)
 	assert.False(t, got.StartDate.IsZero())
 }
@@ -159,27 +158,27 @@ func TestExecutionConsumeCutsErrors(t *testing.T) {
 	)
 
 	// Assert
-	state := e.state.Scenario(a.Id)
+	state := e.runState.Scenario(a.Id)
 	require.NotNil(t, state)
 	require.Error(t, state.Steps[0].Err)
 	stepErr := state.Steps[0].Err.Error()
 	assert.Len(t, stepErr, maxErrorBytes-1, "the cut backs off the two-byte rune")
 	assert.True(t, utf8.ValidString(stepErr))
 	assert.NoError(t, state.Err, "the scenario's error repeats the step's and is not kept twice")
-	require.Error(t, e.state.Err)
-	assert.Len(t, e.state.Err.Error(), len(long), "RunFinishedEvent.Err is not cut")
+	require.Error(t, e.runState.Err)
+	assert.Len(t, e.runState.Err.Error(), len(long), "RunFinishedEvent.Err is not cut")
 }
 
-func TestExecutionCurrentClonesParameters(t *testing.T) {
+func TestExecutionCurrentSnapshotClonesParameters(t *testing.T) {
 	// Arrange
 	e, _ := newTestExecution(t)
 
 	// Act
-	got := e.get()
+	got := e.readSnapshot()
 	got.Parameters["version"] = "2"
 
 	// Assert
-	assert.Equal(t, map[string]string{"version": "1"}, e.get().Parameters)
+	assert.Equal(t, map[string]string{"version": "1"}, e.readSnapshot().Parameters)
 	assert.Equal(t, "id-0", got.EventID)
 }
 
@@ -231,7 +230,7 @@ func TestExecutionFinish(t *testing.T) {
 			e.finish(nil)
 
 			// Assert
-			got := e.get()
+			got := e.readSnapshot()
 			assert.Equal(t, tt.want, got.State)
 			assert.Equal(t, tt.wantErr, got.Error)
 			assert.Equal(t, testNow, got.CompletionDate)
@@ -254,7 +253,7 @@ func TestExecutionFinishCutsALongError(t *testing.T) {
 	e.finish(errors.New(strings.Repeat("x", maxErrorBytes+100)))
 
 	// Assert
-	assert.Len(t, e.get().Error, maxErrorBytes)
+	assert.Len(t, e.readSnapshot().Error, maxErrorBytes)
 }
 
 func TestExecutionRequestCancel(t *testing.T) {
@@ -283,7 +282,7 @@ func TestExecutionRequestCancel(t *testing.T) {
 	require.Len(t, recorded, 1)
 	assert.Equal(t, service.ExecutionStateChanged, recorded[0].Kind)
 	assert.Equal(t, service.StateCancelling, recorded[0].Execution.State)
-	require.ErrorIs(t, lastErr, service.ErrAlreadyFinished)
+	require.ErrorIs(t, lastErr, service.ErrExecutionAlreadyFinished)
 	assert.Equal(t, service.StateCancelled, last.State)
 	assert.Len(t, *changes, 2)
 }
@@ -301,7 +300,7 @@ func TestExecutionRequestDrain(t *testing.T) {
 	assert.Empty(t, *changes)
 }
 
-func TestCut(t *testing.T) {
+func TestExecutionTruncateOnRune(t *testing.T) {
 	tests := []struct {
 		name  string
 		given string
@@ -317,7 +316,7 @@ func TestCut(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got := (&execution{}).cut(tt.given, tt.n)
+			got := (&execution{}).truncateOnRune(tt.given, tt.n)
 
 			// Assert
 			assert.Equal(t, tt.want, got)

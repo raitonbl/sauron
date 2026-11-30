@@ -12,15 +12,14 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// runnerScenarios is every scenario of features as the suite runner reports it: it parses the files
-// again, so its pickle ids differ from the plan's.
-func runnerScenarios(features []service.FeatureFile) []service.Pickle {
-	var scenarios []service.Pickle
+// As the suite runner reports them: it parses the files again, so its pickle ids differ from the plan's.
+func runnerScenarios(features []service.FeatureFile) []service.SourcedPickle {
+	var scenarios []service.SourcedPickle
 	for _, f := range features {
 		for _, p := range f.Pickles {
 			runners := *p
 			runners.Id = "runner-" + p.Id
-			scenarios = append(scenarios, service.Pickle{Source: f.Source, Pickle: &runners})
+			scenarios = append(scenarios, service.SourcedPickle{Source: f.Source, Pickle: &runners})
 		}
 	}
 	return scenarios
@@ -28,7 +27,7 @@ func runnerScenarios(features []service.FeatureFile) []service.Pickle {
 
 func TestScenarioDirectories(t *testing.T) {
 	feature := func(collection, path string, names ...string) service.FeatureFile {
-		f := service.FeatureFile{Source: service.Source{Path: path, Collection: collection}}
+		f := service.FeatureFile{Source: service.FeatureSource{Path: path, Collection: collection}}
 		for i, name := range names {
 			f.Pickles = append(f.Pickles, &messages.Pickle{Id: path + name, Name: name, Location: &messages.Location{Line: int64(2 * (i + 1))}})
 		}
@@ -89,7 +88,7 @@ func TestScenarioDirectories(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			dirs := NewDirectories("out", plannedScenariosOf(tt.features))
+			dirs := NewScenarioDirectories("out", plannedScenariosOf(tt.features))
 			scenarios := runnerScenarios(tt.features)
 
 			// Act

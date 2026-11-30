@@ -10,25 +10,22 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// maxNameBytes bounds a scenario's folder name, its [n] aside, well under a file system's 255.
+// The [n] suffix is not counted; a file system allows 255.
 const maxNameBytes = 100
 
-// Directories is each scenario's folder in the report, [<collection>/]<feature file
-// name>/<scenario name>, fixed in the order written before any scenario runs. A folder whose
-// path is another's, letter case aside, such as another row of an outline whose name has no
-// placeholder, gets [2], then [3] and so on: a case-insensitive file system would merge them.
-type Directories struct {
-	root string
-	// rel is each scenario's folder, relative to root, by its Location.
-	rel map[string]string
+// [<collection>/]<feature file name>/<scenario name>, fixed in the order written before any scenario runs. A folder whose
+// path is another's, letter case aside, gets [2], then [3]: a case-insensitive file system would merge them.
+type ScenarioDirectories struct {
+	root               string
+	relativeByLocation map[string]string
 }
 
-func NewDirectories(root string, planned []service.Scenario) Directories {
+func NewScenarioDirectories(root string, planned []service.Scenario) ScenarioDirectories {
 	seen := map[string]int{}
 	rel := map[string]string{}
 	for _, p := range planned {
 		s := p.Pickle
-		dir := filepath.Join(s.Source.Collection, FeatureName(s.Source.Path), slug(s.Name))
+		dir := filepath.Join(s.Source.Collection, FeatureFileBaseName(s.Source.Path), slug(s.Name))
 		folded := strings.ToLower(dir)
 		seen[folded]++
 		if n := seen[folded]; n > 1 {
@@ -36,25 +33,23 @@ func NewDirectories(root string, planned []service.Scenario) Directories {
 		}
 		rel[s.Location()] = dir
 	}
-	return Directories{root: root, rel: rel}
+	return ScenarioDirectories{root: root, relativeByLocation: rel}
 }
 
-func (d Directories) Of(s service.Pickle) string {
-	return filepath.Join(d.root, d.rel[s.Location()])
+func (d ScenarioDirectories) Of(s service.SourcedPickle) string {
+	return filepath.Join(d.root, d.relativeByLocation[s.Location()])
 }
 
-// RelativeOf is s's folder relative to the root, '/' separated, as the run's overview lists it.
-func (d Directories) RelativeOf(s service.Pickle) string {
-	return filepath.ToSlash(d.rel[s.Location()])
+// '/' separated, as the run's overview lists it.
+func (d ScenarioDirectories) RelativeOf(s service.SourcedPickle) string {
+	return filepath.ToSlash(d.relativeByLocation[s.Location()])
 }
 
-// FeatureName is the feature file's name without its extension.
-func FeatureName(path string) string {
+func FeatureFileBaseName(path string) string {
 	return strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 }
 
-// slug keeps letters, digits, '-', '_' and '.' and turns every other run of characters into
-// one '-', so a scenario name is a safe file name, cut to maxNameBytes on a character.
+// Keeps letters, digits, '-', '_' and '.', turns every other run into one '-' and cuts to maxNameBytes on a character.
 func slug(name string) string {
 	var b strings.Builder
 	dash := false

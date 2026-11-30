@@ -13,23 +13,17 @@ import (
 	"github.com/raitonbl/sauron/plugin-sdk/extension"
 )
 
-// pluginSettings are one plugin's settings, as the configuration and the environment
-// give them.
-type pluginSettings struct {
-	variablePrefix string
-	schema         extension.Schema
-	configured     map[string]any
-	// environment is the text of each set variable, by the dotted path it names.
-	environment map[string]string
-	// refused are the paths whose variable is set but refused: it names another
-	// setting too.
-	refused []string
-	// credentials is false when the plugin is not configured: a required sensitive
-	// setting may then be absent.
-	credentials bool
+type unresolvedSettings struct {
+	variablePrefix     string
+	schema             extension.Schema
+	configured         map[string]any
+	variableTextByPath map[string]string
+	// Their variable is set but names another setting too.
+	refusedPaths     []string
+	requireSensitive bool
 }
 
-// resolvedSettings hold every sensitive value met, a refused one included, so that the
+// Holds every sensitive value met, a refused one included, so that the
 // caller masks them before it prints a diagnostic. A diagnostic never holds a value,
 // only names and types: a secret under a wrong key must not be printed.
 type resolvedSettings struct {
@@ -44,22 +38,21 @@ type diagnostic struct {
 }
 
 type resolution struct {
-	pluginSettings
+	unresolvedSettings
 	secrets     []string
 	diagnostics []diagnostic
 	reported    map[string]bool
 }
 
-// resolve checks the configured settings against the schema, lays the environment's
-// values over them and checks the required ones. The diagnostics are in path order.
-func (s pluginSettings) resolve() resolvedSettings {
-	r := &resolution{pluginSettings: s, reported: map[string]bool{}}
-	for _, path := range s.refused {
+// The diagnostics are in path order.
+func (s unresolvedSettings) resolve() resolvedSettings {
+	r := &resolution{unresolvedSettings: s, reported: map[string]bool{}}
+	for _, path := range s.refusedPaths {
 		r.reported[path] = true
 	}
-	values := r.check(s.schema, s.configured, "")
-	r.overlay(values)
-	r.require(s.schema, values, "")
+	values := r.checkConfigured(s.schema, s.configured, "")
+	r.overlayEnvironment(values)
+	r.requirePresent(s.schema, values, "")
 	slices.SortStableFunc(r.diagnostics, func(a, b diagnostic) int { return cmp.Compare(a.path, b.path) })
 	out := resolvedSettings{values: values, secrets: r.secrets}
 	for _, d := range r.diagnostics {
@@ -68,25 +61,25 @@ func (s pluginSettings) resolve() resolvedSettings {
 	return out
 }
 
-func (r *resolution) check(schema extension.Schema, values map[string]any, parent string) map[string]any {
+func (r *resolution) checkConfigured(schema extension.Schema, values map[string]any, parent string) map[string]any {
 	out := make(map[string]any, len(values))
 	for _, name := range slices.Sorted(maps.Keys(values)) {
-		path, value := join(parent, name), values[name]
+		path, value := dottedPath(parent, name), values[name]
 		a, ok := schema[name]
 		switch {
 		case !ok:
 			r.report(path, path, "unknown attribute")
 		case a.Sensitive:
-			r.secret(value)
-			r.report(path, path, "is sensitive: set "+r.variablePrefix+normalize(path))
+			r.collectSecret(value)
+			r.report(path, path, "is sensitive: set "+r.variablePrefix+variableSegment(path))
 		case a.Type == extension.TypeObject:
 			if m, ok := value.(map[string]any); ok {
-				out[name] = r.check(a.Attributes, m, path)
+				out[name] = r.checkConfigured(a.Attributes, m, path)
 			} else {
 				r.mismatch(path, a.Type, value)
 			}
 		case a.Type == extension.TypeStringList:
-			if list, ok := r.list(path, value); ok {
+			if list, ok := r.stringList(path, value); ok {
 				out[name] = list
 			}
 		default:
@@ -100,7 +93,7 @@ func (r *resolution) check(schema extension.Schema, values map[string]any, paren
 	return out
 }
 
-func (r *resolution) list(path string, value any) ([]any, bool) {
+func (r *resolution) stringList(path string, value any) ([]any, bool) {
 	items, ok := value.([]any)
 	if !ok {
 		r.mismatch(path, extension.TypeStringList, value)
@@ -118,10 +111,9 @@ func (r *resolution) list(path string, value any) ([]any, bool) {
 	return items, valid
 }
 
-// overlay sets each environment value at its path, creating the objects above it.
-func (r *resolution) overlay(values map[string]any) {
-	for _, path := range slices.Sorted(maps.Keys(r.environment)) {
-		variable, text := r.variablePrefix+normalize(path), r.environment[path]
+func (r *resolution) overlayEnvironment(values map[string]any) {
+	for _, path := range slices.Sorted(maps.Keys(r.variableTextByPath)) {
+		variable, text := r.variablePrefix+variableSegment(path), r.variableTextByPath[path]
 		a := attributeAt(r.schema, path)
 		if a.Sensitive {
 			r.secrets = append(r.secrets, text)
@@ -130,7 +122,7 @@ func (r *resolution) overlay(values map[string]any) {
 			r.report(path, variable, path+" is a list: set it in the configuration file")
 			continue
 		}
-		v, ok := r.parse(a.Type, text)
+		v, ok := r.parseScalar(a.Type, text)
 		if !ok {
 			r.report(path, variable, "not "+a.Type.String())
 			continue
@@ -139,12 +131,11 @@ func (r *resolution) overlay(values map[string]any) {
 	}
 }
 
-// require checks the members of a present object, and of an absent required one, which
-// it creates empty: the configuration cannot hold an empty object, which viper drops, or
-// a sensitive member.
-func (r *resolution) require(schema extension.Schema, values map[string]any, parent string) {
+// Checks the members of a present object, and of an absent required one, which it creates
+// empty: the configuration cannot hold an empty object, which viper drops, or a sensitive member.
+func (r *resolution) requirePresent(schema extension.Schema, values map[string]any, parent string) {
 	for _, name := range slices.Sorted(maps.Keys(schema)) {
-		path, a := join(parent, name), schema[name]
+		path, a := dottedPath(parent, name), schema[name]
 		value, present := values[name]
 		if !present && a.Type == extension.TypeObject && a.Required && !r.reported[path] {
 			value, present = map[string]any{}, true
@@ -153,25 +144,25 @@ func (r *resolution) require(schema extension.Schema, values map[string]any, par
 		switch {
 		case present && a.Type == extension.TypeObject:
 			members, _ := value.(map[string]any)
-			r.require(a.Attributes, members, path)
-		case present, r.reported[path], !a.Required, a.Sensitive && !r.credentials:
+			r.requirePresent(a.Attributes, members, path)
+		case present, r.reported[path], !a.Required, a.Sensitive && !r.requireSensitive:
 		default:
 			r.report(path, path, "is required")
 		}
 	}
 }
 
-// report records path's diagnostic under key, the path itself or the variable that set it.
+// key is the path itself or the variable that set it.
 func (r *resolution) report(path, key, reason string) {
 	r.reported[path] = true
 	r.diagnostics = append(r.diagnostics, diagnostic{path: path, err: &extension.SettingError{Key: key, Err: errors.New(reason)}})
 }
 
 func (r *resolution) mismatch(path string, want extension.AttributeType, value any) {
-	r.report(path, path, "expected "+want.String()+", got "+r.describe(value))
+	r.report(path, path, "expected "+want.String()+", got "+r.typeNameOf(value))
 }
 
-func (r *resolution) secret(value any) {
+func (r *resolution) collectSecret(value any) {
 	switch value.(type) {
 	case nil, map[string]any, []any:
 	default:
@@ -179,11 +170,10 @@ func (r *resolution) secret(value any) {
 	}
 }
 
-// scalar is value as the declared scalar type: any Go number is a number, and text is
-// parsed, whatever its source, since --set and the environment give only text.
+// Text is parsed whatever its source, since --set and the environment give only text.
 func (r *resolution) scalar(t extension.AttributeType, value any) (any, bool) {
 	if text, ok := value.(string); ok {
-		return r.parse(t, text)
+		return r.parseScalar(t, text)
 	}
 	switch t {
 	case extension.TypeNumber:
@@ -196,9 +186,7 @@ func (r *resolution) scalar(t extension.AttributeType, value any) (any, bool) {
 	}
 }
 
-// parse reads text as the declared scalar type, for the configuration and the
-// environment alike.
-func (r *resolution) parse(t extension.AttributeType, text string) (any, bool) {
+func (r *resolution) parseScalar(t extension.AttributeType, text string) (any, bool) {
 	switch t {
 	case extension.TypeNumber:
 		f, err := strconv.ParseFloat(text, 64)
@@ -211,7 +199,7 @@ func (r *resolution) parse(t extension.AttributeType, text string) (any, bool) {
 	}
 }
 
-func (r *resolution) describe(value any) string {
+func (r *resolution) typeNameOf(value any) string {
 	switch value.(type) {
 	case nil:
 		return "no value"
@@ -257,7 +245,7 @@ func number(value any) (float64, bool) {
 	}
 }
 
-// attributeAt is the attribute at a dotted path the schema declares; a name holds no dot.
+// path is one the schema declares; a name holds no dot.
 func attributeAt(schema extension.Schema, path string) extension.Attribute {
 	names := strings.Split(path, ".")
 	for _, name := range names[:len(names)-1] {

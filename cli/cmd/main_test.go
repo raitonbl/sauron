@@ -12,11 +12,11 @@ import (
 )
 
 func TestExitStatus(t *testing.T) {
-	usage := func(t *testing.T) error { return executeNew(t, io.Discard, "--no-such-flag") }
+	usage := func(t *testing.T) error { return executeRoot(t, io.Discard, "--no-such-flag") }
 	ran := func(t *testing.T) error {
 		_, out := io.Pipe()
 		require.NoError(t, out.Close())
-		return executeNew(t, out, "version")
+		return executeRoot(t, out, "version")
 	}
 	tests := []struct {
 		name      string
@@ -82,8 +82,7 @@ func TestSignalled(t *testing.T) {
 	}
 }
 
-// executeNew runs the root command on args, writing its output to out, and returns its error.
-func executeNew(t *testing.T, out io.Writer, args ...string) error {
+func executeRoot(t *testing.T, out io.Writer, args ...string) error {
 	t.Helper()
 	root := cmd.New("sauron", "dev", "none")
 	root.SetOut(out)

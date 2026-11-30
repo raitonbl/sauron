@@ -11,7 +11,6 @@ import (
 
 var errBoom = errors.New("boom")
 
-// newFileState returns the State of a scenario; each test sets what it expects.
 func newFileState(t *testing.T) *servicemock.MockBasedFileState {
 	files := &servicemock.MockBasedFileState{}
 	files.Test(t)
@@ -19,9 +18,8 @@ func newFileState(t *testing.T) *servicemock.MockBasedFileState {
 	return files
 }
 
-// writes is a fetch that writes content on each attempt and returns what errs returns
-// for that attempt, counted from 1; attempts counts the calls.
-func writes(content string, attempts *int, errs func(attempt int) error) FetchFunc {
+// errs is given the attempt, counted from 1.
+func fetchWriting(content string, attempts *int, errs func(attempt int) error) FetchFunc {
 	return func(_ context.Context, w io.Writer) error {
 		*attempts++
 		if _, err := io.WriteString(w, content); err != nil {

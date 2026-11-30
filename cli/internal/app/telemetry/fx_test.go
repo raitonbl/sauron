@@ -50,7 +50,7 @@ func TestNewFxOption(t *testing.T) {
 func TestWithTracing(t *testing.T) {
 	t.Run("without it, a no-op provider and no relay, whatever the environment", func(t *testing.T) {
 		// Arrange
-		t.Setenv(exporterEnv, "console")
+		t.Setenv(tracesExporterEnv, "console")
 		var graph struct {
 			fx.In
 			Provider trace.TracerProvider
@@ -81,7 +81,7 @@ func TestWithTracing(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			t.Setenv(exporterEnv, tt.exporter)
+			t.Setenv(tracesExporterEnv, tt.exporter)
 			root := t.TempDir()
 			var graph struct {
 				fx.In
@@ -103,7 +103,7 @@ func TestWithTracing(t *testing.T) {
 			_, span := graph.Tracer.Start(t.Context(), "run")
 			span.End()
 			require.NoError(t, app.Stop(t.Context()))
-			assert.Equal(t, []string{"plugin-op", "run"}, namesIn(t, root), "the run's file, complete once stopped")
+			assert.Equal(t, []string{"plugin-op", "run"}, spanNamesIn(t, root), "the run's file, complete once stopped")
 		})
 	}
 }

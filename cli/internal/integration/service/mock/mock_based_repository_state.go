@@ -10,6 +10,6 @@ type MockBasedRepositoryState struct {
 	mock.Mock
 }
 
-func (m *MockBasedRepositoryState) WithGitRef(ref step.GitRef) error {
+func (m *MockBasedRepositoryState) SetGitRef(ref step.GitRef) error {
 	return m.Called(ref).Error(0)
 }

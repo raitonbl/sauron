@@ -25,7 +25,7 @@ const (
 	testHTTPURL  = "https://gitlab.example/api/v4/projects/1"
 )
 
-// spanLine is one OTLP JSON line holding one span; an int attribute is written as intValue.
+// One OTLP JSON line holding one span; an int attribute is written as intValue.
 func spanLine(spanID, parentID string, start, end time.Time, attrs map[string]any) string {
 	attributes := make([]map[string]any, 0, len(attrs))
 	for k, v := range attrs {
@@ -65,10 +65,10 @@ func plainSpan(spanID, parentID string) string {
 	return spanLine(spanID, parentID, atSecond(1), atSecond(3), nil)
 }
 
-// scenarioWithTwoSteps is scenario A started with both steps finished; step 1's span is testStepSpan.
+// Scenario A started with both steps finished; step 1's span is testStepSpan.
 func scenarioWithTwoSteps(t *testing.T) []service.Event {
 	t.Helper()
-	_, scenarios := runEvents(t)
+	_, scenarios := startedRunOfTwoScenarios(t)
 	a := scenarios[0]
 	return []service.Event{
 		service.ScenarioStartedEvent{Scenario: a, TraceID: testTraceID, At: atSecond(1)},
@@ -79,24 +79,23 @@ func scenarioWithTwoSteps(t *testing.T) []service.Event {
 	}
 }
 
-// assertTraceRequests checks the number of requests under each step and the top-level URLs in order.
-func assertTraceRequests(t *testing.T, got *Trace, wantStep []int, wantTop []string) {
+func assertTraceRequests(t *testing.T, got *Trace, wantRequestsPerStep []int, wantTopLevelURLs []string) {
 	t.Helper()
-	require.Len(t, got.Step, len(wantStep))
-	for i, n := range wantStep {
+	require.Len(t, got.Step, len(wantRequestsPerStep))
+	for i, n := range wantRequestsPerStep {
 		assert.Len(t, got.Step[i].Request, n, "step %d", i)
 	}
 	top := make([]string, 0, len(got.Request))
 	for _, request := range got.Request {
 		top = append(top, request.URL)
 	}
-	if wantTop == nil {
-		wantTop = []string{}
+	if wantTopLevelURLs == nil {
+		wantTopLevelURLs = []string{}
 	}
-	assert.Equal(t, wantTop, top)
+	assert.Equal(t, wantTopLevelURLs, top)
 }
 
-func TestStripQuery(t *testing.T) {
+func TestStripURLSecrets(t *testing.T) {
 	tests := []struct {
 		raw  string
 		want string
@@ -118,7 +117,7 @@ func TestStripQuery(t *testing.T) {
 			raw := tt.raw
 
 			// Act
-			got := otlpSpan{}.stripQuery(raw)
+			got := otlpSpan{}.stripURLSecrets(raw)
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -128,22 +127,22 @@ func TestStripQuery(t *testing.T) {
 
 func TestReadScenarioTraceUseCase(t *testing.T) {
 	tests := []struct {
-		name       string
-		view       viewArrangement
-		file       *string
-		scenarioID string
-		ctx        func(t *testing.T) context.Context
-		assertErr  func(t *testing.T, err error)
-		wantStep   []int // the number of requests under each step
-		wantTop    []string
-		assert     func(t *testing.T, got *Trace)
+		name                string
+		view                viewArrangement
+		file                *string
+		scenarioID          string
+		ctx                 func(t *testing.T) context.Context
+		assertErr           func(t *testing.T, err error)
+		wantRequestsPerStep []int
+		wantTopLevelURLs    []string
+		assert              func(t *testing.T, got *Trace)
 	}{
 		{
-			name:      "no file",
-			ctx:       (*testing.T).Context,
-			assertErr: noError,
-			view:      expectView,
-			wantStep:  []int{0, 0},
+			name:                "no file",
+			ctx:                 (*testing.T).Context,
+			assertErr:           noError,
+			view:                expectView,
+			wantRequestsPerStep: []int{0, 0},
 			assert: func(t *testing.T, got *Trace) {
 				assert.Equal(t, testTraceID, got.TraceID)
 				assert.Equal(t, atSecond(1), got.StartDate)
@@ -152,56 +151,56 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 				assert.Equal(t, "a commit is pushed", got.Step[0].Text)
 				assert.Equal(t, "PASSED", got.Step[0].State)
 				assert.Equal(t, atSecond(1), got.Step[0].StartDate)
-				assert.Equal(t, int64(1000), got.Step[0].Duration)
+				assert.Equal(t, int64(1000), got.Step[0].DurationMillis)
 				assert.NotContains(t, jsonObject(t, got), "request")
 			},
 		},
 		{
-			name:      "request under its step",
-			ctx:       (*testing.T).Context,
-			assertErr: noError,
-			view:      expectView,
-			file:      new(httpSpan(testHTTPSpan, testStepSpan, testHTTPURL, 0, 404)),
-			wantStep:  []int{0, 1},
+			name:                "request under its step",
+			ctx:                 (*testing.T).Context,
+			assertErr:           noError,
+			view:                expectView,
+			file:                new(httpSpan(testHTTPSpan, testStepSpan, testHTTPURL, 0, 404)),
+			wantRequestsPerStep: []int{0, 1},
 			assert: func(t *testing.T, got *Trace) {
-				want := TraceHTTPRequest{Method: "GET", URL: testHTTPURL, Status: 404, StartDate: atSecond(2), Duration: 445}
+				want := TraceHTTPRequest{Method: "GET", URL: testHTTPURL, Status: 404, StartDate: atSecond(2), DurationMillis: 445}
 				assert.Equal(t, want, got.Step[1].Request[0])
 				assert.Equal(t, time.UTC, got.Step[1].Request[0].StartDate.Location())
 			},
 		},
 		{
-			name:      "request under a nested span",
-			ctx:       (*testing.T).Context,
-			assertErr: noError,
-			view:      expectView,
-			file:      new(httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200) + plainSpan(testMidSpan, testStepSpan)),
-			wantStep:  []int{0, 1},
+			name:                "request under a nested span",
+			ctx:                 (*testing.T).Context,
+			assertErr:           noError,
+			view:                expectView,
+			file:                new(httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200) + plainSpan(testMidSpan, testStepSpan)),
+			wantRequestsPerStep: []int{0, 1},
 		},
 		{
-			name:      "ancestor not written yet",
-			ctx:       (*testing.T).Context,
-			assertErr: noError,
-			view:      expectView,
-			file:      new(httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200)),
-			wantStep:  []int{0, 0},
-			wantTop:   []string{testHTTPURL},
+			name:                "ancestor not written yet",
+			ctx:                 (*testing.T).Context,
+			assertErr:           noError,
+			view:                expectView,
+			file:                new(httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200)),
+			wantRequestsPerStep: []int{0, 0},
+			wantTopLevelURLs:    []string{testHTTPURL},
 		},
 		{
-			name:      "request outside any step",
-			ctx:       (*testing.T).Context,
-			assertErr: noError,
-			view:      expectView,
-			file:      new(plainSpan(testRootSpan, "") + httpSpan(testHTTPSpan, testRootSpan, testHTTPURL, 0, 200)),
-			wantStep:  []int{0, 0},
-			wantTop:   []string{testHTTPURL},
+			name:                "request outside any step",
+			ctx:                 (*testing.T).Context,
+			assertErr:           noError,
+			view:                expectView,
+			file:                new(plainSpan(testRootSpan, "") + httpSpan(testHTTPSpan, testRootSpan, testHTTPURL, 0, 200)),
+			wantRequestsPerStep: []int{0, 0},
+			wantTopLevelURLs:    []string{testHTTPURL},
 		},
 		{
-			name:      "query string stripped",
-			ctx:       (*testing.T).Context,
-			assertErr: noError,
-			view:      expectView,
-			file:      new(httpSpan(testHTTPSpan, testStepSpan, "https://x.example/a?token=s3cr3t", 0, 200)),
-			wantStep:  []int{0, 1},
+			name:                "query string stripped",
+			ctx:                 (*testing.T).Context,
+			assertErr:           noError,
+			view:                expectView,
+			file:                new(httpSpan(testHTTPSpan, testStepSpan, "https://x.example/a?token=s3cr3t", 0, 200)),
+			wantRequestsPerStep: []int{0, 1},
 			assert: func(t *testing.T, got *Trace) {
 				assert.Equal(t, "https://x.example/a", got.Step[1].Request[0].URL)
 				data, err := json.Marshal(got)
@@ -210,12 +209,12 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 			},
 		},
 		{
-			name:      "no status yet",
-			ctx:       (*testing.T).Context,
-			assertErr: noError,
-			view:      expectView,
-			file:      new(httpSpan(testHTTPSpan, testStepSpan, testHTTPURL, 0, 0)),
-			wantStep:  []int{0, 1},
+			name:                "no status yet",
+			ctx:                 (*testing.T).Context,
+			assertErr:           noError,
+			view:                expectView,
+			file:                new(httpSpan(testHTTPSpan, testStepSpan, testHTTPURL, 0, 0)),
+			wantRequestsPerStep: []int{0, 1},
 			assert: func(t *testing.T, got *Trace) {
 				request := jsonObject(t, got.Step[1].Request[0])
 				assert.NotContains(t, request, "status")
@@ -223,31 +222,31 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 			},
 		},
 		{
-			name:      "ordered",
-			ctx:       (*testing.T).Context,
-			assertErr: noError,
-			view:      expectView,
-			file:      new(httpSpan("1111111111111111", "", "https://x.example/late", 300, 200) + httpSpan("2222222222222222", "", "https://x.example/early", 100, 200)),
-			wantStep:  []int{0, 0},
-			wantTop:   []string{"https://x.example/early", "https://x.example/late"},
+			name:                "ordered",
+			ctx:                 (*testing.T).Context,
+			assertErr:           noError,
+			view:                expectView,
+			file:                new(httpSpan("1111111111111111", "", "https://x.example/late", 300, 200) + httpSpan("2222222222222222", "", "https://x.example/early", 100, 200)),
+			wantRequestsPerStep: []int{0, 0},
+			wantTopLevelURLs:    []string{"https://x.example/early", "https://x.example/late"},
 		},
 		{
-			name:      "garbage and half lines",
-			ctx:       (*testing.T).Context,
-			assertErr: noError,
-			view:      expectView,
-			file:      new("not json\n" + httpSpan(testHTTPSpan, "", testHTTPURL, 0, 200) + `{"resourceSpans":[`),
-			wantStep:  []int{0, 0},
-			wantTop:   []string{testHTTPURL},
+			name:                "garbage and half lines",
+			ctx:                 (*testing.T).Context,
+			assertErr:           noError,
+			view:                expectView,
+			file:                new("not json\n" + httpSpan(testHTTPSpan, "", testHTTPURL, 0, 200) + `{"resourceSpans":[`),
+			wantRequestsPerStep: []int{0, 0},
+			wantTopLevelURLs:    []string{testHTTPURL},
 		},
 		{
-			name:      "parent cycle",
-			ctx:       (*testing.T).Context,
-			assertErr: noError,
-			view:      expectView,
-			file:      new(plainSpan(testMidSpan, testRootSpan) + plainSpan(testRootSpan, testMidSpan) + httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200)),
-			wantStep:  []int{0, 0},
-			wantTop:   []string{testHTTPURL},
+			name:                "parent cycle",
+			ctx:                 (*testing.T).Context,
+			assertErr:           noError,
+			view:                expectView,
+			file:                new(plainSpan(testMidSpan, testRootSpan) + plainSpan(testRootSpan, testMidSpan) + httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200)),
+			wantRequestsPerStep: []int{0, 0},
+			wantTopLevelURLs:    []string{testHTTPURL},
 		},
 		{name: "a cancelled context", view: expectView, file: new(plainSpan(testMidSpan, testRootSpan)), ctx: cancelledContext, assertErr: isError(context.Canceled)},
 		{name: "unknown execution", ctx: (*testing.T).Context, view: expectNoExecution, assertErr: refusedAs(ErrorKindNotFound)},
@@ -256,7 +255,7 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			started, _ := runEvents(t)
+			started, _ := startedRunOfTwoScenarios(t)
 			reportDirectory := t.TempDir()
 			writeScenarioFile(t, reportDirectory, testScenarioADir, "traces.jsonl", tt.file)
 			executions := &servicemock.MockBasedExecutionService{}
@@ -277,7 +276,7 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 			if err != nil {
 				return
 			}
-			assertTraceRequests(t, got, tt.wantStep, tt.wantTop)
+			assertTraceRequests(t, got, tt.wantRequestsPerStep, tt.wantTopLevelURLs)
 			if tt.assert != nil {
 				tt.assert(t, got)
 			}
@@ -304,12 +303,12 @@ func TestTraceSkeletonOf(t *testing.T) {
 
 	// Assert
 	assert.Equal(t, &Trace{
-		TraceID:   "t1",
-		StartDate: at.UTC(),
-		Duration:  3000,
+		TraceID:        "t1",
+		StartDate:      at.UTC(),
+		DurationMillis: 3000,
 		Step: []TraceStep{
-			{Index: 0, Keyword: "Given ", Text: "a", State: string(service.StatePassed), StartDate: at.UTC(), Duration: 1000},
-			{Index: 1, Keyword: "When ", Text: "b", State: string(service.StateFailed), StartDate: at.Add(time.Second).UTC(), Duration: 2000},
+			{Index: 0, Keyword: "Given ", Text: "a", State: string(service.StatePassed), StartDate: at.UTC(), DurationMillis: 1000},
+			{Index: 1, Keyword: "When ", Text: "b", State: string(service.StateFailed), StartDate: at.Add(time.Second).UTC(), DurationMillis: 2000},
 		},
 	}, trace)
 	assert.Equal(t, time.UTC, trace.StartDate.Location())

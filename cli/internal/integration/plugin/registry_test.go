@@ -25,29 +25,29 @@ import (
 
 func TestNewGrpcRegistry(t *testing.T) {
 	tests := []struct {
-		name    string
-		setup   func(t *testing.T, home, elsewhere string) map[string]config.Plugin
-		want    func(home, elsewhere string) map[string]string // alias ⇒ path
-		wantMsg string
+		name            string
+		setup           func(t *testing.T, home, elsewhere string) map[string]config.Plugin
+		wantPathByAlias func(home, elsewhere string) map[string]string
+		wantMsg         string
 	}{
 		{
-			name:  "none declared",
-			setup: func(*testing.T, string, string) map[string]config.Plugin { return nil },
-			want:  func(string, string) map[string]string { return map[string]string{} },
+			name:            "none declared",
+			setup:           func(*testing.T, string, string) map[string]config.Plugin { return nil },
+			wantPathByAlias: func(string, string) map[string]string { return map[string]string{} },
 		},
 		{
 			name: "relative to the plugin home, or absolute",
 			setup: func(t *testing.T, home, elsewhere string) map[string]config.Plugin {
-				write(t, filepath.Join(home, "plugin", "registry.plugin"), 0o755)
-				write(t, filepath.Join(home, "plugin", "acme", "nexus"), 0o755)
-				write(t, filepath.Join(elsewhere, "argo"), 0o755)
+				writeScript(t, filepath.Join(home, "plugin", "registry.plugin"), 0o755)
+				writeScript(t, filepath.Join(home, "plugin", "acme", "nexus"), 0o755)
+				writeScript(t, filepath.Join(elsewhere, "argo"), 0o755)
 				return map[string]config.Plugin{
 					"registry": {File: "registry.plugin", Settings: map[string]any{"url": "https://nexus.local"}},
 					"nexus":    {File: "acme/nexus"},
 					"argo":     {File: filepath.Join(elsewhere, "argo")},
 				}
 			},
-			want: func(home, elsewhere string) map[string]string {
+			wantPathByAlias: func(home, elsewhere string) map[string]string {
 				return map[string]string{
 					"registry": filepath.Join(home, "plugin", "registry.plugin"),
 					"nexus":    filepath.Join(home, "plugin", "acme", "nexus"),
@@ -58,12 +58,12 @@ func TestNewGrpcRegistry(t *testing.T) {
 		{
 			name: "a symlink to a plugin",
 			setup: func(t *testing.T, home, elsewhere string) map[string]config.Plugin {
-				write(t, filepath.Join(elsewhere, "registry"), 0o755)
+				writeScript(t, filepath.Join(elsewhere, "registry"), 0o755)
 				require.NoError(t, os.MkdirAll(filepath.Join(home, "plugin"), 0o755))
 				require.NoError(t, os.Symlink(filepath.Join(elsewhere, "registry"), filepath.Join(home, "plugin", "registry.plugin")))
 				return map[string]config.Plugin{"registry": {File: "registry.plugin"}}
 			},
-			want: func(home, _ string) map[string]string {
+			wantPathByAlias: func(home, _ string) map[string]string {
 				return map[string]string{"registry": filepath.Join(home, "plugin", "registry.plugin")}
 			},
 		},
@@ -85,7 +85,7 @@ func TestNewGrpcRegistry(t *testing.T) {
 		{
 			name: "a file that cannot be executed",
 			setup: func(t *testing.T, home, _ string) map[string]config.Plugin {
-				write(t, filepath.Join(home, "plugin", "registry.plugin"), 0o644)
+				writeScript(t, filepath.Join(home, "plugin", "registry.plugin"), 0o644)
 				return map[string]config.Plugin{"registry": {File: "registry.plugin"}}
 			},
 			wantMsg: "registry.plugin is not executable",
@@ -99,7 +99,7 @@ func TestNewGrpcRegistry(t *testing.T) {
 			var r *grpcRegistry
 
 			// Act
-			err := fx.New(graph(cfg), fx.Populate(&r)).Err()
+			err := fx.New(pluginGraph(cfg), fx.Populate(&r)).Err()
 
 			// Assert
 			if tt.wantMsg != "" {
@@ -109,10 +109,10 @@ func TestNewGrpcRegistry(t *testing.T) {
 			require.NoError(t, err)
 			got := make(map[string]string, len(r.plugins))
 			for alias, p := range r.plugins {
-				got[alias] = p.path
+				got[alias] = p.executablePath
 				assert.Equal(t, cfg.Plugins[alias].Settings, p.settings, alias)
 			}
-			assert.Equal(t, tt.want(home, elsewhere), got)
+			assert.Equal(t, tt.wantPathByAlias(home, elsewhere), got)
 			assert.False(t, r.configure, "a graph without WithConfigure only launches")
 			assert.True(t, r.checkSettings, "a graph without WithoutSettings checks the settings")
 		})
@@ -121,36 +121,35 @@ func TestNewGrpcRegistry(t *testing.T) {
 
 func TestGrpcRegistryStart(t *testing.T) {
 	tests := []struct {
-		name         string
-		exts         func() map[string]*MockBasedExtension
-		launchErr    map[string]error
-		configure    bool
-		wantPatterns []string
-		// wantConfigures is how many times each plugin is configured.
-		wantConfigures int
-		wantMsg        string
-		wantClosed     []string
+		name                        string
+		exts                        func() map[string]*MockBasedPluginExtension
+		launchErr                   map[string]error
+		configure                   bool
+		wantPatterns                []string
+		wantConfigureCallsPerPlugin int
+		wantMsg                     string
+		wantClosed                  []string
 	}{
 		{
 			name: "every plugin's sentences, plugins in alias order",
-			exts: func() map[string]*MockBasedExtension {
-				return map[string]*MockBasedExtension{"registry": capable(`the image "{string}" should exist`), "nexus": capable(`the package "{string}" should have version "{string}"`)}
+			exts: func() map[string]*MockBasedPluginExtension {
+				return map[string]*MockBasedPluginExtension{"registry": extensionDeclaring(`the image "{string}" should exist`), "nexus": extensionDeclaring(`the package "{string}" should have version "{string}"`)}
 			},
 			wantPatterns: []string{`the package "{string}" should have version "{string}"`, `the image "{string}" should exist`},
 		},
 		{
 			name: "every plugin configured with its settings once all launched",
-			exts: func() map[string]*MockBasedExtension {
-				return map[string]*MockBasedExtension{"registry": configurable("registry", nil, `the image "{string}" should exist`), "nexus": configurable("nexus", nil, `x`)}
+			exts: func() map[string]*MockBasedPluginExtension {
+				return map[string]*MockBasedPluginExtension{"registry": configurableExtension("registry", nil, `the image "{string}" should exist`), "nexus": configurableExtension("nexus", nil, `x`)}
 			},
-			configure:      true,
-			wantPatterns:   []string{`x`, `the image "{string}" should exist`},
-			wantConfigures: 1,
+			configure:                   true,
+			wantPatterns:                []string{`x`, `the image "{string}" should exist`},
+			wantConfigureCallsPerPlugin: 1,
 		},
 		{
 			name: "settings a plugin rejects stop every launched plugin",
-			exts: func() map[string]*MockBasedExtension {
-				return map[string]*MockBasedExtension{"a": configurable("a", errBoom, `x`), "b": capable(`y`)}
+			exts: func() map[string]*MockBasedPluginExtension {
+				return map[string]*MockBasedPluginExtension{"a": configurableExtension("a", errBoom, `x`), "b": extensionDeclaring(`y`)}
 			},
 			configure:  true,
 			wantMsg:    `plugin "a": boom`,
@@ -158,8 +157,8 @@ func TestGrpcRegistryStart(t *testing.T) {
 		},
 		{
 			name: "a plugin that does not start",
-			exts: func() map[string]*MockBasedExtension {
-				return map[string]*MockBasedExtension{"a": capable(`x`), "b": nil}
+			exts: func() map[string]*MockBasedPluginExtension {
+				return map[string]*MockBasedPluginExtension{"a": extensionDeclaring(`x`), "b": nil}
 			},
 			launchErr:  map[string]error{"b": errBoom},
 			wantMsg:    `plugin "b": boom`,
@@ -167,11 +166,11 @@ func TestGrpcRegistryStart(t *testing.T) {
 		},
 		{
 			name: "a plugin without capabilities",
-			exts: func() map[string]*MockBasedExtension {
-				ext := &MockBasedExtension{}
+			exts: func() map[string]*MockBasedPluginExtension {
+				ext := &MockBasedPluginExtension{}
 				ext.On("Capabilities", mock.Anything).Return(nil, errBoom)
 				ext.On("Close").Return(nil)
-				return map[string]*MockBasedExtension{"a": ext}
+				return map[string]*MockBasedPluginExtension{"a": ext}
 			},
 			wantMsg:    `plugin "a": boom`,
 			wantClosed: []string{"a"},
@@ -181,7 +180,7 @@ func TestGrpcRegistryStart(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			exts := tt.exts()
-			r := started(t, exts, tt.launchErr)
+			r := unstartedRegistry(t, exts, tt.launchErr)
 			r.configure = tt.configure
 
 			// Act
@@ -198,7 +197,7 @@ func TestGrpcRegistryStart(t *testing.T) {
 			}
 			require.NoError(t, err)
 			for _, ext := range exts {
-				ext.AssertNumberOfCalls(t, "Configure", tt.wantConfigures)
+				ext.AssertNumberOfCalls(t, "Configure", tt.wantConfigureCallsPerPlugin)
 			}
 			assert.Equal(t, tt.wantPatterns, launchedTexts(r))
 		})
@@ -208,12 +207,12 @@ func TestGrpcRegistryStart(t *testing.T) {
 func TestGrpcRegistryStartResolvesSettings(t *testing.T) {
 	tests := []struct {
 		name string
-		// settings are each plugin's in the configuration; every plugin's schema is vaultSchema.
+		// Every plugin's schema is vaultSchema.
 		settings      map[string]map[string]any
 		environment   map[string]string
 		checkSettings bool
 		configure     bool
-		// wantConfigured is what Configure receives, by plugin; one absent is not configured.
+		// By plugin; one absent is not configured.
 		wantConfigured map[string]map[string]any
 		wantMasked     []string
 		wantUnmasked   []string
@@ -283,9 +282,9 @@ func TestGrpcRegistryStartResolvesSettings(t *testing.T) {
 			mask := &config.SecretMask{}
 			r := &grpcRegistry{
 				plugins: map[string]declaredPlugin{}, pool: newPool(t, 2), mask: mask,
-				envPrefix: "SAURON", environment: tt.environment, checkSettings: tt.checkSettings, configure: tt.configure,
+				envPrefix: "SAURON", pluginEnvironment: tt.environment, checkSettings: tt.checkSettings, configure: tt.configure,
 			}
-			exts := vaults(r, tt.settings, tt.wantConfigured)
+			exts := declareVaultPlugins(r, tt.settings, tt.wantConfigured)
 
 			// Act
 			err := r.start(t.Context())
@@ -311,17 +310,16 @@ func TestGrpcRegistryStartResolvesSettings(t *testing.T) {
 	}
 }
 
-// TestGrpcRegistryStartReportsASetSharedVariableOnce: the operator set the variable, so
-// the settings it would set are not also reported missing.
+// The operator set the variable, so the settings it would set are not also reported missing.
 func TestGrpcRegistryStartReportsASetSharedVariableOnce(t *testing.T) {
 	// Arrange
 	r := &grpcRegistry{
 		plugins: map[string]declaredPlugin{}, pool: newPool(t, 2), mask: &config.SecretMask{},
-		envPrefix: "SAURON", environment: map[string]string{"SAURON_PLUGIN_VAULT_AUTH_TOKEN": "s3cret-token"},
+		envPrefix: "SAURON", pluginEnvironment: map[string]string{"SAURON_PLUGIN_VAULT_AUTH_TOKEN": "s3cret-token"},
 		checkSettings: true, configure: true,
 	}
-	exts := vaults(r, map[string]map[string]any{"vault": {"auth": map[string]any{"url": "https://vault.local"}}}, nil)
-	vaultAuth := &MockBasedExtension{}
+	exts := declareVaultPlugins(r, map[string]map[string]any{"vault": {"auth": map[string]any{"url": "https://vault.local"}}}, nil)
+	vaultAuth := &MockBasedPluginExtension{}
 	vaultAuth.On("Capabilities", mock.Anything).Return(pluginCapabilities{schema: extension.Schema{"token": {Type: extension.TypeString, Required: true}}}, nil)
 	vaultAuth.On("Close").Return(nil)
 	exts["vault_auth"] = vaultAuth
@@ -337,13 +335,11 @@ func TestGrpcRegistryStartReportsASetSharedVariableOnce(t *testing.T) {
 	}
 }
 
-// vaults declares in r one plugin of vaultSchema per entry of settings, with those
-// settings, each expecting Configure with its entry of configured, if any, and nothing
-// else.
-func vaults(r *grpcRegistry, settings, configured map[string]map[string]any) map[string]*MockBasedExtension {
-	exts := map[string]*MockBasedExtension{}
+// Each plugin expects Configure with its entry of configured, if any, and nothing else.
+func declareVaultPlugins(r *grpcRegistry, settings, configured map[string]map[string]any) map[string]*MockBasedPluginExtension {
+	exts := map[string]*MockBasedPluginExtension{}
 	for name := range settings {
-		ext := &MockBasedExtension{}
+		ext := &MockBasedPluginExtension{}
 		ext.On("Capabilities", mock.Anything).Return(pluginCapabilities{schema: vaultSchema}, nil)
 		ext.On("Close").Return(nil)
 		if want, ok := configured[name]; ok {
@@ -362,11 +358,11 @@ func TestGrpcRegistryLaunchesConcurrently(t *testing.T) {
 	launches := map[string]func() (pluginExtension, error){
 		"a": func() (pluginExtension, error) {
 			close(aStarted)
-			return capable(`a`), await(bStarted)
+			return extensionDeclaring(`a`), awaitOrStall(bStarted)
 		},
 		"b": func() (pluginExtension, error) {
 			close(bStarted)
-			return capable(`b`), await(aStarted)
+			return extensionDeclaring(`b`), awaitOrStall(aStarted)
 		},
 	}
 	r := &grpcRegistry{pool: newPool(t, 2), plugins: map[string]declaredPlugin{"a": {}, "b": {}},
@@ -384,14 +380,14 @@ func TestGrpcRegistryLaunchedInNameOrderWhateverTheFinishOrder(t *testing.T) {
 	// Arrange
 	cDone, bDone := make(chan struct{}), make(chan struct{})
 	launches := map[string]func() (pluginExtension, error){
-		"a": func() (pluginExtension, error) { return capable(`a`), await(bDone) },
+		"a": func() (pluginExtension, error) { return extensionDeclaring(`a`), awaitOrStall(bDone) },
 		"b": func() (pluginExtension, error) {
 			defer close(bDone)
-			return capable(`b`), await(cDone)
+			return extensionDeclaring(`b`), awaitOrStall(cDone)
 		},
 		"c": func() (pluginExtension, error) {
 			defer close(cDone)
-			return capable(`c`), nil
+			return extensionDeclaring(`c`), nil
 		},
 	}
 	r := &grpcRegistry{pool: newPool(t, 3), plugins: map[string]declaredPlugin{"a": {}, "b": {}, "c": {}},
@@ -406,10 +402,10 @@ func TestGrpcRegistryLaunchedInNameOrderWhateverTheFinishOrder(t *testing.T) {
 	assert.Equal(t, []string{"a", "b", "c"}, launchedTexts(r))
 }
 
-func TestGrpcRegistryLaunchOnAPoolOfOne(t *testing.T) {
+func TestGrpcRegistryLaunchAllOnAPoolOfOne(t *testing.T) {
 	// Arrange
-	exts := map[string]*MockBasedExtension{"a": capable(`a`), "b": capable(`b`)}
-	r := started(t, exts, nil)
+	exts := map[string]*MockBasedPluginExtension{"a": extensionDeclaring(`a`), "b": extensionDeclaring(`b`)}
+	r := unstartedRegistry(t, exts, nil)
 	r.pool = newPool(t, 1)
 
 	// Act
@@ -420,7 +416,7 @@ func TestGrpcRegistryLaunchOnAPoolOfOne(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, launchedAliases(r))
 }
 
-func TestGrpcRegistryLaunchRecoversAPanic(t *testing.T) {
+func TestGrpcRegistryLaunchAllRecoversAPanic(t *testing.T) {
 	tests := []struct {
 		name    string
 		panic   any
@@ -434,8 +430,8 @@ func TestGrpcRegistryLaunchRecoversAPanic(t *testing.T) {
 			// Arrange
 			appPondPool := pond.NewPool(0, pond.WithoutPanicRecovery())
 			t.Cleanup(appPondPool.StopAndWait)
-			ok := capable(`b`)
-			r := started(t, map[string]*MockBasedExtension{"a": nil, "b": ok}, nil)
+			ok := extensionDeclaring(`b`)
+			r := unstartedRegistry(t, map[string]*MockBasedPluginExtension{"a": nil, "b": ok}, nil)
 			r.pool = appPondPool.NewSubpool(2)
 			r.launcher = func(alias, _ string) (pluginExtension, error) {
 				if alias == "a" {
@@ -457,10 +453,10 @@ func TestGrpcRegistryLaunchRecoversAPanic(t *testing.T) {
 	}
 }
 
-func TestGrpcRegistryLaunchReportsEveryFailureAndStopsWhatStarted(t *testing.T) {
+func TestGrpcRegistryLaunchAllReportsEveryFailureAndStopsWhatStarted(t *testing.T) {
 	// Arrange
-	ok := capable(`b`)
-	r := started(t, map[string]*MockBasedExtension{"a": nil, "b": ok, "c": nil}, map[string]error{"a": errBoom, "c": errOther})
+	ok := extensionDeclaring(`b`)
+	r := unstartedRegistry(t, map[string]*MockBasedPluginExtension{"a": nil, "b": ok, "c": nil}, map[string]error{"a": errBoom, "c": errOther})
 
 	// Act
 	err := r.start(t.Context())
@@ -473,9 +469,9 @@ func TestGrpcRegistryLaunchReportsEveryFailureAndStopsWhatStarted(t *testing.T) 
 	assert.Empty(t, r.launched)
 }
 
-func TestGrpcRegistryLaunchKeepsMetadata(t *testing.T) {
+func TestGrpcRegistryLaunchAllKeepsMetadata(t *testing.T) {
 	// Arrange
-	r := started(t, map[string]*MockBasedExtension{"registry": capable(`x`)}, nil)
+	r := unstartedRegistry(t, map[string]*MockBasedPluginExtension{"registry": extensionDeclaring(`x`)}, nil)
 
 	// Act
 	err := r.start(t.Context())
@@ -486,13 +482,13 @@ func TestGrpcRegistryLaunchKeepsMetadata(t *testing.T) {
 	assert.Equal(t, testMetadata, r.launched[0].metadata)
 }
 
-func TestGrpcRegistryLaunchRefusesEmptyMetadata(t *testing.T) {
+func TestGrpcRegistryLaunchAllRefusesEmptyMetadata(t *testing.T) {
 	// Arrange
-	nameless := &MockBasedExtension{}
+	nameless := &MockBasedPluginExtension{}
 	nameless.On("Capabilities", mock.Anything).Return(nil, errors.New("plugin: capabilities: metadata: name is required"))
 	nameless.On("Close").Return(nil)
-	ok := capable(`b`)
-	r := started(t, map[string]*MockBasedExtension{"a": nameless, "b": ok}, nil)
+	ok := extensionDeclaring(`b`)
+	r := unstartedRegistry(t, map[string]*MockBasedPluginExtension{"a": nameless, "b": ok}, nil)
 
 	// Act
 	err := r.start(t.Context())
@@ -515,7 +511,7 @@ func launchedAliases(r *grpcRegistry) []string {
 func launchedTexts(r *grpcRegistry) []string {
 	var out []string
 	for _, p := range r.launched {
-		for _, c := range p.capabilities {
+		for _, c := range p.sentences {
 			out = append(out, c.Expression.Text)
 		}
 	}
@@ -524,7 +520,7 @@ func launchedTexts(r *grpcRegistry) []string {
 
 func TestGrpcRegistryStop(t *testing.T) {
 	// Arrange
-	a, b := &MockBasedExtension{}, &MockBasedExtension{}
+	a, b := &MockBasedPluginExtension{}, &MockBasedPluginExtension{}
 	a.On("Close").Return(errBoom).Once()
 	b.On("Close").Return(nil).Once()
 	r := &grpcRegistry{launched: []launchedPlugin{{alias: "a", ext: a}, {alias: "b", ext: b}}}
@@ -538,9 +534,9 @@ func TestGrpcRegistryStop(t *testing.T) {
 	assert.Empty(t, r.launched)
 }
 
-func typesOf(t *testing.T, custom map[string]config.Type) runtime.Types {
+func typesOf(t *testing.T, custom map[string]config.Type) runtime.ParameterTypes {
 	t.Helper()
-	types, err := runtime.NewTypes(custom)
+	types, err := runtime.NewParameterTypes(custom)
 	require.NoError(t, err)
 	return types
 }
@@ -557,30 +553,30 @@ func TestGrpcRegistryDefinitions(t *testing.T) {
 		name     string
 		launched []launchedPlugin
 		types    map[string]config.Type
-		want     []integration.Definition
+		want     []integration.SentenceDefinition
 		wantMsg  string
 	}{
 		{name: "before the plugins launch"},
 		{
 			name: "every launched plugin's sentence, an expectation from its plugin",
 			launched: []launchedPlugin{
-				{alias: "deployer", capabilities: []extension.Capability{deploy}},
-				{alias: "registry", capabilities: []extension.Capability{exists}},
+				{alias: "deployer", sentences: []extension.Capability{deploy}},
+				{alias: "registry", sentences: []extension.Capability{exists}},
 			},
 			types: environment,
-			want: []integration.Definition{
+			want: []integration.SentenceDefinition{
 				{Keyword: "Then", Text: `deploy to {environment}`, Description: "Deploys.", Example: `deploy to "prod"`, Source: "deployer"},
 				{Keyword: "Then", Text: `the image "{string}" should exist`, Source: "registry"},
 			},
 		},
 		{
 			name:     "a custom placeholder the configuration does not define",
-			launched: []launchedPlugin{{alias: "deployer", capabilities: []extension.Capability{deploy}}},
+			launched: []launchedPlugin{{alias: "deployer", sentences: []extension.Capability{deploy}}},
 			wantMsg:  `plugin "deployer": sentence "deploy to {environment}": runtime: "deploy to {environment}": {environment} is not a type the configuration defines`,
 		},
 		{
 			name:     "a parameter type Sauron cannot capture",
-			launched: []launchedPlugin{{alias: "a", capabilities: []extension.Capability{unknown}}},
+			launched: []launchedPlugin{{alias: "a", sentences: []extension.Capability{unknown}}},
 			wantMsg:  `plugin "a": sentence "job {name} exists": runtime: "job {name} exists": {name} has no capture`,
 		},
 	}
@@ -608,17 +604,15 @@ func TestGrpcRegistryDefinitions(t *testing.T) {
 	}
 }
 
-// bindAll binds r's sentences, declared against types, as the catalog does, with a
-// binder that opens and seals shared around each step, as Sauron's. It returns the
-// step functions by sentence text.
-func bindAll(t *testing.T, r *grpcRegistry, types runtime.Types, shared *runtime.State) map[string]any {
+// As the catalog does, with a binder that opens and seals the State around each step.
+func bindAll(t *testing.T, r *grpcRegistry, types runtime.ParameterTypes, shared *runtime.State) map[string]any {
 	t.Helper()
 	definitions, err := r.Definitions(t.Context(), types)
 	require.NoError(t, err)
 	b := runtime.NewBinder(nil, runtime.WithStepScope(shared.Open, shared.Seal))
 	bound := map[string]any{}
 	for _, d := range definitions {
-		stepFunc, err := b.StepFunc(d.Declaration, d.Bind(integration.Scope{Shared: shared}))
+		stepFunc, err := b.StepFunc(d.Declaration, d.Bind(integration.ScenarioScope{State: shared}))
 		require.NoError(t, err)
 		bound[d.Text] = stepFunc
 	}
@@ -686,21 +680,21 @@ func TestGrpcRegistryDefinitionsBind(t *testing.T) {
 				wantFiles = map[string]string{"report": "/tmp/s/report.json"}
 			}
 			shared := runtime.NewState()
-			shared.WithDir("/tmp/s")
+			shared.SetDir("/tmp/s")
 			shared.Open()
 			require.NoError(t, shared.SetFile("report", "report.json"))
 			require.NoError(t, shared.Set("tag", "1.0"))
-			require.NoError(t, shared.WithGitRef(ref))
-			require.NoError(t, shared.WithWorkflow(workflow))
+			require.NoError(t, shared.SetGitRef(ref))
+			require.NoError(t, shared.SetWorkflow(workflow))
 			shared.Seal()
-			ext := &MockBasedExtension{}
+			ext := &MockBasedPluginExtension{}
 			ext.On("Execute", mock.Anything, extension.Request{
 				Values: extension.NewValues(map[string]any{"tag": "1.0"}), GitRef: &ref, Workflow: &workflow,
 				Files:     extension.NewFiles("/tmp/s", map[string]string{"report": "/tmp/s/report.json"}),
 				Method:    "/acme.v1.Registry/ImageShouldExist",
 				Arguments: []any{"x:1", "internal"},
 			}).Return(tt.resp, tt.err).Once()
-			r := launched("registry", ext, declaration, "/acme.v1.Registry/ImageShouldExist")
+			r := registryWithLaunched("registry", ext, declaration, "/acme.v1.Registry/ImageShouldExist")
 
 			// Act
 			bound := bindAll(t, r, typesOf(t, nil), shared)
@@ -726,13 +720,13 @@ func TestGrpcRegistryDefinitionsBindBeforeAnyAction(t *testing.T) {
 	// Arrange
 	const declaration = `the image "{string}" should exist`
 	shared := runtime.NewState()
-	ext := &MockBasedExtension{}
+	ext := &MockBasedPluginExtension{}
 	ext.On("Execute", mock.Anything, extension.Request{
 		Values: extension.NewValues(map[string]any{}), Files: extension.NewFiles("", nil),
 		Method:    "/acme.v1.Registry/ImageShouldExist",
 		Arguments: []any{"x:1"},
 	}).Return(extension.Response{}, nil).Once()
-	r := launched("registry", ext, declaration, "/acme.v1.Registry/ImageShouldExist")
+	r := registryWithLaunched("registry", ext, declaration, "/acme.v1.Registry/ImageShouldExist")
 
 	// Act
 	bound := bindAll(t, r, typesOf(t, nil), shared)
@@ -750,11 +744,11 @@ func TestGrpcRegistryDefinitionsSendTypedValues(t *testing.T) {
 		{Cells: []*messages.PickleTableCell{{Value: "registry"}}},
 		{Cells: []*messages.PickleTableCell{{Value: "internal"}}},
 	}}
-	ext := &MockBasedExtension{}
+	ext := &MockBasedPluginExtension{}
 	ext.On("Execute", mock.Anything, extension.Request{Values: extension.NewValues(map[string]any{}), Files: extension.NewFiles("", nil), Method: "/acme.v1.Registry/ImageShouldBeAtMost", Arguments: []any{
 		"x:1", step.Size(1_500_000), step.Table{Header: []string{"registry"}, Rows: [][]string{{"internal"}}},
 	}}).Return(extension.Response{}, nil).Once()
-	r := launched("registry", ext, declaration, "/acme.v1.Registry/ImageShouldBeAtMost")
+	r := registryWithLaunched("registry", ext, declaration, "/acme.v1.Registry/ImageShouldBeAtMost")
 
 	// Act
 	bound := bindAll(t, r, typesOf(t, nil), runtime.NewState())
@@ -768,7 +762,7 @@ func TestGrpcRegistryDefinitionsSendTypedValues(t *testing.T) {
 func TestGrpcRegistryDefinitionsFailAValueThatDoesNotConvert(t *testing.T) {
 	// Arrange
 	const declaration = `the log should match "{regexp}"`
-	r := launched("logs", &MockBasedExtension{}, declaration, "/acme.v1.Logs/Match")
+	r := registryWithLaunched("logs", &MockBasedPluginExtension{}, declaration, "/acme.v1.Logs/Match")
 
 	// Act
 	bound := bindAll(t, r, typesOf(t, nil), runtime.NewState())
@@ -780,8 +774,7 @@ func TestGrpcRegistryDefinitionsFailAValueThatDoesNotConvert(t *testing.T) {
 
 const deployerService = "acme.deployer.v1.DeployerService"
 
-// deployer is a plugin whose sentence takes custom placeholders, as a plugin author
-// writes it: its operation takes their base values.
+// Its operation takes the base values of its sentence's custom placeholders.
 type deployer struct {
 	mock.Mock
 }

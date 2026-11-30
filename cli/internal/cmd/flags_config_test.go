@@ -66,13 +66,13 @@ func TestConfigFlagsBind(t *testing.T) {
 			name:      "the concurrency flag",
 			bind:      func(f *configFlags, set *pflag.FlagSet) { f.bindConcurrency(set) },
 			args:      []string{"--concurrency", "4"},
-			want:      configFlags{concurrency: 4, concurrencyBound: true},
+			want:      configFlags{concurrency: 4, hasConcurrencyFlag: true},
 			wantFlags: []string{"concurrency"},
 		},
 		{
 			name:      "the concurrency flag defaults to one",
 			bind:      func(f *configFlags, set *pflag.FlagSet) { f.bindConcurrency(set) },
-			want:      configFlags{concurrency: 1, concurrencyBound: true},
+			want:      configFlags{concurrency: 1, hasConcurrencyFlag: true},
 			wantFlags: []string{"concurrency"},
 		},
 		{

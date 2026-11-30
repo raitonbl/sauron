@@ -29,7 +29,7 @@ func (m *MockBasedClient) Workflow(ctx context.Context, name string) (*Workflow,
 	return wf, args.Error(1)
 }
 
-// Log writes the string it returns to w.
+// Writes the string it returns to w.
 func (m *MockBasedClient) Log(ctx context.Context, workflow, pod string, w io.Writer) error {
 	args := m.Called(ctx, workflow, pod, w)
 	if _, err := io.WriteString(w, args.String(0)); err != nil {

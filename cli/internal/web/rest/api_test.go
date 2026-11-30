@@ -64,7 +64,7 @@ func TestAPINoRoute(t *testing.T) {
 			api, _ := newFixture(t)
 			called := false
 			engine := gin.New()
-			engine.Use(Errors(testMask))
+			engine.Use(WriteErrors(testMask))
 			engine.NoRoute(api.NoRoute(), func(c *gin.Context) {
 				called = true
 				c.String(http.StatusOK, "page")
@@ -83,7 +83,7 @@ func TestAPINoRoute(t *testing.T) {
 	}
 }
 
-// TestNoSensitiveValueInAnyResponse fails if a view re-declares Entry, if rest writes a setting by
+// Fails if a view re-declares SettingEntry, if rest writes a setting by
 // hand, or if the 500 path skips the mask.
 func TestNoSensitiveValueInAnyResponse(t *testing.T) {
 	tests := append(allRouteCases(t), routeCase{
@@ -97,7 +97,7 @@ func TestNoSensitiveValueInAnyResponse(t *testing.T) {
 			// Arrange
 			api, m := newFixture(t)
 			tt.arrange(m)
-			engine := serve(t, api)
+			engine := newRESTOnlyRouter(t, api)
 
 			// Act
 			w := sendRoute(t, engine, tt)

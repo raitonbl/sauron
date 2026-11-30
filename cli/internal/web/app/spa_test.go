@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestNewSPA(t *testing.T) {
+func TestNewSPAHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	bundle := fstest.MapFS{
 		"index.html":               {Data: []byte("<!doctype html><title>app</title>")},
@@ -59,7 +59,7 @@ func TestNewSPA(t *testing.T) {
 				c.Next()
 				recorded = c.Errors
 			})
-			engine.NoRoute(newStaticHandler(tt.static))
+			engine.NoRoute(newSPAHandler(tt.static))
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, nil)
 

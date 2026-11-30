@@ -61,8 +61,8 @@ func TestGroupEventPublisher(t *testing.T) {
 			// Arrange
 			var got []string
 			l := &groupEventPublisher{
-				group:    tt.group,
-				stepless: func() { got = append(got, "stepless") },
+				group:                   tt.group,
+				finishSteplessScenarios: func() { got = append(got, "stepless") },
 				publish: func(e service.Event) {
 					switch e := e.(type) {
 					case service.GroupStartedEvent:

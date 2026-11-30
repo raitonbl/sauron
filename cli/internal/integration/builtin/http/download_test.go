@@ -26,6 +26,8 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
+
+	builtinmock "github.com/raitonbl/sauron/cli/internal/integration/builtin/mock"
 )
 
 const (
@@ -46,11 +48,8 @@ const (
 
 var errDisk = errors.New("disk full")
 
-// noFile is the path of a host file that is never there.
-const noFile = ""
+const missingHostFile = ""
 
-// writeFiles writes files, by slash-separated path, under a new temporary directory and
-// returns it.
 func writeFiles(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -116,7 +115,7 @@ func (r *recorder) last() http.Header {
 	return r.header
 }
 
-// newRecorder answers every request through respond and records those to repoURL.
+// Records only the requests to repoURL.
 func newRecorder(t *testing.T, respond responder) (*recorder, *http.Client) {
 	t.Helper()
 	rec := &recorder{}
@@ -130,10 +129,6 @@ func newRecorder(t *testing.T, respond responder) (*recorder, *http.Client) {
 	})
 	return rec, &http.Client{Transport: rt}
 }
-
-type failingWriter struct{}
-
-func (failingWriter) Write([]byte) (int, error) { return 0, errDisk }
 
 func TestNew(t *testing.T) {
 	const host = "https://nexus.local/releases"
@@ -214,7 +209,7 @@ func TestNew(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Len(t, d.servers, 1)
-			assert.Equal(t, tt.wantValue, d.servers[0].value)
+			assert.Equal(t, tt.wantValue, d.servers[0].authValue)
 		})
 	}
 }
@@ -309,7 +304,7 @@ func TestMavenRepository(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 			require.Len(t, d.servers, tt.wantServers)
 			if tt.wantServers > 0 {
-				assert.Equal(t, tt.wantValue, d.servers[0].value)
+				assert.Equal(t, tt.wantValue, d.servers[0].authValue)
 			}
 		})
 	}
@@ -358,7 +353,7 @@ func TestDownload(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			rec, client := newRecorder(t, tt.respond)
-			d, err := newFrom(newConfig(), client, noFile, noFile)
+			d, err := newFrom(newConfig(), client, missingHostFile, missingHostFile)
 			require.NoError(t, err)
 			var buf bytes.Buffer
 
@@ -375,6 +370,8 @@ func TestDownload(t *testing.T) {
 }
 
 func TestDownloadFailuresAreNotRetried(t *testing.T) {
+	failing := &builtinmock.MockBasedWriter{}
+	failing.On("Write", mock.Anything).Return(0, errDisk)
 	tests := []struct {
 		name     string
 		respond  responder
@@ -403,7 +400,7 @@ func TestDownloadFailuresAreNotRetried(t *testing.T) {
 		{
 			name:    "a write error",
 			respond: response(http.StatusOK, "hello"),
-			w:       failingWriter{},
+			w:       failing,
 			wantErr: errDisk,
 			wantMsg: "disk full",
 		},
@@ -416,7 +413,7 @@ func TestDownloadFailuresAreNotRetried(t *testing.T) {
 			if tt.security.Type != "" {
 				opts = append(opts, withServer("nexus", repoURL+"/releases", tt.security))
 			}
-			d, err := newFrom(newConfig(opts...), client, noFile, noFile)
+			d, err := newFrom(newConfig(opts...), client, missingHostFile, missingHostFile)
 			require.NoError(t, err)
 			var w io.Writer = &bytes.Buffer{}
 			if tt.w != nil {
@@ -464,7 +461,7 @@ func TestDownloadMarksTransientFailuresRetryable(t *testing.T) {
 			respond: func(r *http.Request) (*http.Response, error) {
 				res, _ := response(http.StatusOK, "")(r)
 				res.ContentLength = 10
-				res.Body = &chunks{parts: []string{"abc"}, end: io.ErrUnexpectedEOF}
+				res.Body = &chunkedBody{parts: []string{"abc"}, end: io.ErrUnexpectedEOF}
 				return res, nil
 			},
 			wantBody: "abc",
@@ -473,7 +470,7 @@ func TestDownloadMarksTransientFailuresRetryable(t *testing.T) {
 		},
 		{
 			name:    "a refused connection",
-			respond: fails(errRefused),
+			respond: transportError(errRefused),
 			url:     func(string) string { return closedURL + "/app.zip" },
 			wantMsg: "http: GET ",
 		},
@@ -482,7 +479,7 @@ func TestDownloadMarksTransientFailuresRetryable(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			rec, client := newRecorder(t, tt.respond)
-			d, err := newFrom(newConfig(), client, noFile, noFile)
+			d, err := newFrom(newConfig(), client, missingHostFile, missingHostFile)
 			require.NoError(t, err)
 			url := repoURL + "/releases/app.zip"
 			if tt.url != nil {
@@ -523,7 +520,7 @@ func TestDownloadRedactsTheURLInEveryMessage(t *testing.T) {
 		},
 		{
 			name:    "a refused connection",
-			respond: fails(errRefused),
+			respond: transportError(errRefused),
 			url:     func(string) string { return closedURL + "/app.zip" + query },
 			wantMsg: "/app.zip: ",
 		},
@@ -548,7 +545,7 @@ func TestDownloadRedactsTheURLInEveryMessage(t *testing.T) {
 				respond = response(http.StatusOK, "")
 			}
 			_, client := newRecorder(t, respond)
-			d, err := newFrom(newConfig(), client, noFile, noFile)
+			d, err := newFrom(newConfig(), client, missingHostFile, missingHostFile)
 			require.NoError(t, err)
 			url := repoURL + "/releases/app.zip" + query
 			if tt.url != nil {
@@ -626,7 +623,7 @@ func TestDownloadRefuses(t *testing.T) {
 			if tt.security.Type != "" {
 				opts = append(opts, withServer("nexus", repoURL+"/releases", tt.security))
 			}
-			d, err := newFrom(newConfig(opts...), client, noFile, noFile)
+			d, err := newFrom(newConfig(opts...), client, missingHostFile, missingHostFile)
 			require.NoError(t, err)
 			url := repoURL + "/releases/app.zip"
 			if tt.url != nil {
@@ -818,7 +815,7 @@ func TestDownloadRedirect(t *testing.T) {
 				final.record(r)
 				return response(http.StatusOK, "")(r)
 			})
-			d, err := newFrom(newConfig(withServer("nexus", originURL+"/repo", tt.security)), &http.Client{Transport: rt}, noFile, noFile)
+			d, err := newFrom(newConfig(withServer("nexus", originURL+"/repo", tt.security)), &http.Client{Transport: rt}, missingHostFile, missingHostFile)
 			require.NoError(t, err)
 
 			// Act
@@ -832,14 +829,12 @@ func TestDownloadRedirect(t *testing.T) {
 	}
 }
 
-// TestDownloadRedirectFailureIsRedacted checks a transport failure on a signed redirect
-// target leaves its query, the signature, out of the error.
 func TestDownloadRedirectFailureIsRedacted(t *testing.T) {
 	// Arrange
 	rt := newRoundTripper(t)
 	rt.On("RoundTrip", request(http.MethodGet, "origin.test/app.zip")).Return(redirect(closedURL + "/blob?sig=SIGNATURE"))
-	rt.On("RoundTrip", request(http.MethodGet, "closed.test/blob")).Return(fails(errRefused))
-	d, err := newFrom(newConfig(), &http.Client{Transport: rt}, noFile, noFile)
+	rt.On("RoundTrip", request(http.MethodGet, "closed.test/blob")).Return(transportError(errRefused))
+	d, err := newFrom(newConfig(), &http.Client{Transport: rt}, missingHostFile, missingHostFile)
 	require.NoError(t, err)
 
 	// Act
@@ -864,7 +859,7 @@ func TestDownloadStall(t *testing.T) {
 			name: "a stalled connect",
 			respond: func(r *http.Request) (*http.Response, error) {
 				httptrace.ContextClientTrace(r.Context()).GetConn(r.URL.Host)
-				return blocked(r)
+				return neverAnswers(r)
 			},
 			connect: short,
 			read:    time.Minute,
@@ -874,7 +869,7 @@ func TestDownloadStall(t *testing.T) {
 			name: "stalled response headers",
 			respond: func(r *http.Request) (*http.Response, error) {
 				connected(r)
-				return blocked(r)
+				return neverAnswers(r)
 			},
 			connect: time.Minute,
 			read:    short,
@@ -885,7 +880,7 @@ func TestDownloadStall(t *testing.T) {
 			respond: func(r *http.Request) (*http.Response, error) {
 				connected(r)
 				res, _ := response(http.StatusOK, "")(r)
-				res.Body = &chunks{parts: []string{"part"}, ctx: r.Context()}
+				res.Body = &chunkedBody{parts: []string{"part"}, ctx: r.Context()}
 				return res, nil
 			},
 			connect:  time.Minute,
@@ -899,7 +894,7 @@ func TestDownloadStall(t *testing.T) {
 			// Arrange
 			rt := newRoundTripper(t)
 			rt.On("RoundTrip", mock.Anything).Return(tt.respond)
-			d, err := newFrom(newConfig(withTimeouts(tt.connect, tt.read)), &http.Client{Transport: rt}, noFile, noFile)
+			d, err := newFrom(newConfig(withTimeouts(tt.connect, tt.read)), &http.Client{Transport: rt}, missingHostFile, missingHostFile)
 			require.NoError(t, err)
 			var buf bytes.Buffer
 
@@ -919,10 +914,10 @@ func TestDownloadSlowButSteadyBodyIsNoStall(t *testing.T) {
 	const short = 50 * time.Millisecond
 	_, client := newRecorder(t, func(r *http.Request) (*http.Response, error) {
 		res, _ := response(http.StatusOK, "")(r)
-		res.Body = &chunks{parts: []string{"x", "x", "x", "x"}, pause: short / 2, end: io.EOF}
+		res.Body = &chunkedBody{parts: []string{"x", "x", "x", "x"}, pause: short / 2, end: io.EOF}
 		return res, nil
 	})
-	d, err := newFrom(newConfig(withTimeouts(time.Minute, 4*short)), client, noFile, noFile)
+	d, err := newFrom(newConfig(withTimeouts(time.Minute, 4*short)), client, missingHostFile, missingHostFile)
 	require.NoError(t, err)
 	var buf bytes.Buffer
 
@@ -936,8 +931,8 @@ func TestDownloadSlowButSteadyBodyIsNoStall(t *testing.T) {
 
 func TestDownloadScenarioContextWinsOverAStall(t *testing.T) {
 	// Arrange
-	_, client := newRecorder(t, blocked)
-	d, err := newFrom(newConfig(withTimeouts(time.Minute, time.Minute)), client, noFile, noFile)
+	_, client := newRecorder(t, neverAnswers)
+	d, err := newFrom(newConfig(withTimeouts(time.Minute, time.Minute)), client, missingHostFile, missingHostFile)
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
@@ -969,7 +964,7 @@ func TestDownloadAuthorized(t *testing.T) {
 			if tt.server != nil {
 				cfg = newConfig(withServer("npm", repoURL, *tt.server))
 			}
-			d, err := newFrom(cfg, client, noFile, noFile)
+			d, err := newFrom(cfg, client, missingHostFile, missingHostFile)
 			require.NoError(t, err)
 
 			// Act
@@ -985,7 +980,7 @@ func TestDownloadAuthorized(t *testing.T) {
 func TestDownloadAuthorizedRefusesAnInvalidValue(t *testing.T) {
 	// Arrange
 	rec, client := newRecorder(t, response(http.StatusOK, ""))
-	d, err := newFrom(newConfig(), client, noFile, noFile)
+	d, err := newFrom(newConfig(), client, missingHostFile, missingHostFile)
 	require.NoError(t, err)
 
 	// Act
@@ -1001,15 +996,14 @@ type responder = func(*http.Request) (*http.Response, error)
 
 var errRefused = &net.OpError{Op: "dial", Net: "tcp", Err: &os.SyscallError{Syscall: "connect", Err: syscall.ECONNREFUSED}}
 
-func newRoundTripper(t *testing.T) *MockBasedRoundTripper {
+func newRoundTripper(t *testing.T) *builtinmock.MockBasedRoundTripper {
 	t.Helper()
-	rt := &MockBasedRoundTripper{}
+	rt := &builtinmock.MockBasedRoundTripper{}
 	rt.Test(t)
 	return rt
 }
 
-// request matches a request by method and target: a path ("/api/v1/..."), or host and path
-// ("blob.test/signed/2"). The query is ignored.
+// target is a path ("/api/v1/...") or host and path ("blob.test/signed/2"); the query is ignored.
 func request(method, target string) any {
 	return mock.MatchedBy(func(r *http.Request) bool {
 		if r.Method != method {
@@ -1022,7 +1016,6 @@ func request(method, target string) any {
 	})
 }
 
-// response answers status with body, built anew per call.
 func response(status int, body string) responder {
 	return func(r *http.Request) (*http.Response, error) {
 		reader := io.NopCloser(strings.NewReader(body))
@@ -1041,7 +1034,6 @@ func response(status int, body string) responder {
 	}
 }
 
-// redirect answers 302 to location, which http.Client follows above the transport.
 func redirect(location string) responder {
 	return func(r *http.Request) (*http.Response, error) {
 		res, _ := response(http.StatusFound, "")(r)
@@ -1050,37 +1042,34 @@ func redirect(location string) responder {
 	}
 }
 
-// fails is a transport error: the dial, the connection or the TLS handshake failed.
-func fails(err error) responder {
+func transportError(err error) responder {
 	return func(*http.Request) (*http.Response, error) { return nil, err }
 }
 
-// blocked never answers: it waits for the request's context to end.
-func blocked(r *http.Request) (*http.Response, error) {
+func neverAnswers(r *http.Request) (*http.Response, error) {
 	<-r.Context().Done()
 	return nil, r.Context().Err()
 }
 
-// connected fires the trace hooks http.Transport fires around getting a connection,
-// which the downloader's watchdog arms on. The stalled-connect row calls only GetConn.
+// Fires the trace hooks http.Transport fires around getting a connection, which the downloader's
+// watchdog arms on. The stalled-connect row calls only GetConn.
 func connected(r *http.Request) {
 	trace := httptrace.ContextClientTrace(r.Context())
 	trace.GetConn(r.URL.Host)
 	trace.GotConn(httptrace.GotConnInfo{})
 }
 
-// chunks is a response body read in parts: each Read returns the next part, after pause;
-// then, with ctx set, Read blocks until ctx ends and returns its error (a stalled body);
-// otherwise it returns end (io.EOF for a whole body, io.ErrUnexpectedEOF for one cut short,
-// as the transport reports a connection closed before Content-Length).
-type chunks struct {
+// A response body read in parts, each after pause. With ctx set, Read then blocks until ctx ends (a
+// stalled body); otherwise it returns end: io.EOF for a whole body, io.ErrUnexpectedEOF for one cut
+// short, as the transport reports a connection closed before Content-Length.
+type chunkedBody struct {
 	parts []string
 	pause time.Duration
 	ctx   context.Context
 	end   error
 }
 
-func (c *chunks) Read(p []byte) (int, error) {
+func (c *chunkedBody) Read(p []byte) (int, error) {
 	if len(c.parts) == 0 {
 		if c.ctx != nil {
 			<-c.ctx.Done()
@@ -1097,4 +1086,4 @@ func (c *chunks) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func (c *chunks) Close() error { return nil }
+func (c *chunkedBody) Close() error { return nil }

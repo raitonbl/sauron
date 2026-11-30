@@ -5,31 +5,31 @@ import (
 	"os"
 )
 
-// hostFiles reads the host's credential files, each once and only when asked.
+// Reads the host's credential files, each once and only when asked.
 type hostFiles struct {
-	netrc    once[*netrcFile]
-	settings once[*settingsFile]
+	netrc         cachedRead[*netrcFile]
+	mavenSettings cachedRead[*mavenSettingsFile]
 }
 
 func newHostFiles(netrc, settings string) *hostFiles {
 	return &hostFiles{
-		netrc: once[*netrcFile]{read: func() (*netrcFile, error) {
+		netrc: cachedRead[*netrcFile]{read: func() (*netrcFile, error) {
 			return readHostFile("netrc file", netrc, parseNetrcFile)
 		}},
-		settings: once[*settingsFile]{read: func() (*settingsFile, error) {
-			return readHostFile("maven settings file", settings, parseSettingsFile)
+		mavenSettings: cachedRead[*mavenSettingsFile]{read: func() (*mavenSettingsFile, error) {
+			return readHostFile("maven settings file", settings, parseMavenSettingsFile)
 		}},
 	}
 }
 
-// once keeps what read returns the first time it succeeds.
-type once[T any] struct {
+// A failed read is tried again on the next get.
+type cachedRead[T any] struct {
 	read func() (T, error)
 	v    T
 	done bool
 }
 
-func (o *once[T]) get() (T, error) {
+func (o *cachedRead[T]) get() (T, error) {
 	if !o.done {
 		v, err := o.read()
 		if err != nil {
@@ -40,7 +40,6 @@ func (o *once[T]) get() (T, error) {
 	return o.v, nil
 }
 
-// readHostFile parses the file at path; its errors name the file by label and path.
 func readHostFile[T any](label, path string, parse func(path string, data []byte) (T, error)) (T, error) {
 	data, err := os.ReadFile(path)
 	if err == nil {

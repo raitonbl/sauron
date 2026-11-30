@@ -8,11 +8,11 @@ import (
 	"io"
 )
 
-var mavenVersionEditor = manifestEditor{Name: "maven project version", Path: "pom.xml", Edit: mavenVersion}
+var mavenVersionEditor = manifestEditor{Name: "maven project version", Path: "pom.xml", Edit: setMavenProjectVersion}
 
-// mavenVersion sets the <version> that is a direct child of <project>, never the one
-// of <parent> or of a dependency.
-func mavenVersion(content []byte, version string) ([]byte, error) {
+// Only the <version> that is a direct child of <project>, never the one of <parent> or of
+// a dependency.
+func setMavenProjectVersion(content []byte, version string) ([]byte, error) {
 	dec := xml.NewDecoder(bytes.NewReader(content))
 	var path []string
 	for {

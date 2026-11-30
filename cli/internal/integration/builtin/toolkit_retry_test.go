@@ -22,8 +22,8 @@ func TestRetryingResolverRetriesTheRegistry(t *testing.T) {
 		// Arrange
 		inner := &MockBasedResolver{}
 		inner.Test(t)
-		inner.On("Resolve", mock.Anything, "g:a:1").Return(service.Resolved{}, errTransient).Once()
-		inner.On("Resolve", mock.Anything, "g:a:1").Return(service.Resolved{URL: "u"}, nil).Once()
+		inner.On("Resolve", mock.Anything, "g:a:1").Return(service.ResolvedPackage{}, errTransient).Once()
+		inner.On("Resolve", mock.Anything, "g:a:1").Return(service.ResolvedPackage{URL: "u"}, nil).Once()
 		r := retryingResolver{resolver: inner, retry: config.Retry{MaxAttempts: 2, Backoff: time.Second}}
 
 		// Act
@@ -36,7 +36,7 @@ func TestRetryingResolverRetriesTheRegistry(t *testing.T) {
 	})
 }
 
-func TestRetryingImagesRetryTheRegistry(t *testing.T) {
+func TestRetryingImageReaderRetriesTheRegistry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange
 		inner := &MockBasedImageReader{}
@@ -45,7 +45,7 @@ func TestRetryingImagesRetryTheRegistry(t *testing.T) {
 		inner.On("Digest", mock.Anything, appImage).Return(appDigest, nil).Once()
 		inner.On("Labels", mock.Anything, appImage).Return(nil, errTransient).Once()
 		inner.On("Labels", mock.Anything, appImage).Return(map[string]string{"a": "b"}, nil).Once()
-		r := retryingImages{imageReader: inner, retry: config.Retry{MaxAttempts: 2, Backoff: time.Second}}
+		r := retryingImageReader{imageReader: inner, retry: config.Retry{MaxAttempts: 2, Backoff: time.Second}}
 
 		// Act
 		digest, digestErr := r.Digest(t.Context(), appImage)
@@ -65,7 +65,7 @@ func TestRetryingResolverKeepsTheWordingOfAFailureItDidNotRetry(t *testing.T) {
 	notFound := fmt.Errorf("maven: %q: %w", "g:a:1", service.ErrNotFound)
 	inner := &MockBasedResolver{}
 	inner.Test(t)
-	inner.On("Resolve", mock.Anything, "g:a:1").Return(service.Resolved{}, notFound).Once()
+	inner.On("Resolve", mock.Anything, "g:a:1").Return(service.ResolvedPackage{}, notFound).Once()
 	r := retryingResolver{resolver: inner, retry: config.Retry{MaxAttempts: 3, Backoff: time.Second}}
 
 	// Act

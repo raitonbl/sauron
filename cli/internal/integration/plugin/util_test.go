@@ -41,8 +41,7 @@ func newPool(t *testing.T, size int) pond.Pool {
 	return p
 }
 
-// await fails a launch that waits for one that cannot have started yet.
-func await(ch <-chan struct{}) error {
+func awaitOrStall(ch <-chan struct{}) error {
 	select {
 	case <-ch:
 		return nil
@@ -51,13 +50,7 @@ func await(ch <-chan struct{}) error {
 	}
 }
 
-// registry is an extension with one operation, as a plugin author writes it. The
-// operation's response may be a function of the request.
-type registry struct {
-	mock.Mock
-}
-
-// bothSides is the plugin's server glue and Sauron's client glue in one, for go-plugin's
+// The plugin's server glue and Sauron's client glue in one, for go-plugin's
 // in-process connection, which serves and dispenses from the same plugin.
 type bothSides struct {
 	goplugin.NetRPCUnsupportedPlugin
@@ -127,7 +120,7 @@ func (r *relayedSpans) names() []string {
 	return names
 }
 
-func started(t *testing.T, exts map[string]*MockBasedExtension, launchErr map[string]error) *grpcRegistry {
+func unstartedRegistry(t *testing.T, exts map[string]*MockBasedPluginExtension, launchErr map[string]error) *grpcRegistry {
 	t.Helper()
 	r := &grpcRegistry{plugins: map[string]declaredPlugin{}, pool: newPool(t, max(1, len(exts))), mask: &config.SecretMask{}, checkSettings: true}
 	for alias := range exts {
@@ -137,8 +130,6 @@ func started(t *testing.T, exts map[string]*MockBasedExtension, launchErr map[st
 	return r
 }
 
-// vaultSchema holds one attribute of each kind, and an optional object with a required
-// member and a required sensitive one.
 var vaultSchema = extension.Schema{
 	"name":    {Type: extension.TypeString},
 	"retries": {Type: extension.TypeNumber},
@@ -151,29 +142,28 @@ var vaultSchema = extension.Schema{
 	}},
 }
 
-// nameSchema is the schema of every plugin capableOf builds: settingsOf's.
 var nameSchema = extension.Schema{"name": {Type: extension.TypeString}}
 
 func settingsOf(name string) extension.Configuration {
 	return extension.Configuration{Settings: map[string]any{"name": name}}
 }
 
-func configurable(name string, err error, patterns ...string) *MockBasedExtension {
-	ext := capable(patterns...)
+func configurableExtension(name string, err error, patterns ...string) *MockBasedPluginExtension {
+	ext := extensionDeclaring(patterns...)
 	ext.On("Configure", mock.Anything, settingsOf(name)).Return(err).Once()
 	return ext
 }
 
-func capable(patterns ...string) *MockBasedExtension {
+func extensionDeclaring(patterns ...string) *MockBasedPluginExtension {
 	exprs := make([]expression.Expression, 0, len(patterns))
 	for _, p := range patterns {
 		exprs = append(exprs, expression.MustParse(p))
 	}
-	return capableOf(exprs...)
+	return extensionDeclaringExpressions(exprs...)
 }
 
-func capableOf(exprs ...expression.Expression) *MockBasedExtension {
-	ext := &MockBasedExtension{}
+func extensionDeclaringExpressions(exprs ...expression.Expression) *MockBasedPluginExtension {
+	ext := &MockBasedPluginExtension{}
 	capabilities := make([]extension.Capability, 0, len(exprs))
 	for _, e := range exprs {
 		capabilities = append(capabilities, extension.Capability{Expression: e, Operation: "/acme.v1.Service/" + e.Text})
@@ -183,32 +173,19 @@ func capableOf(exprs ...expression.Expression) *MockBasedExtension {
 	return ext
 }
 
-func launched(alias string, ext pluginExtension, declaration, operation string) *grpcRegistry {
-	return &grpcRegistry{launched: []launchedPlugin{{alias: alias, ext: ext, metadata: testMetadata, capabilities: []extension.Capability{
+func registryWithLaunched(alias string, ext pluginExtension, declaration, operation string) *grpcRegistry {
+	return &grpcRegistry{launched: []launchedPlugin{{alias: alias, ext: ext, metadata: testMetadata, sentences: []extension.Capability{
 		{Expression: expression.MustParse(declaration), Operation: operation},
 	}}}}
 }
 
-func write(t *testing.T, path string, perm os.FileMode) {
+func writeScript(t *testing.T, path string, perm os.FileMode) {
 	t.Helper()
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"), perm))
 }
 
-func (r *registry) Close() error {
-	return r.Called().Error(0)
-}
-
-func (r *registry) ImageShouldExist(ctx context.Context, req extension.Request) (extension.Response, error) {
-	args := r.Called(ctx, req)
-	if f, ok := args.Get(0).(func(extension.Request) extension.Response); ok {
-		return f(req), args.Error(1)
-	}
-	resp, _ := args.Get(0).(extension.Response)
-	return resp, args.Error(1)
-}
-
-func graph(cfg config.Configuration, opts ...Option) fx.Option {
+func pluginGraph(cfg config.Configuration, opts ...Option) fx.Option {
 	return fx.Options(
 		fx.NopLogger,
 		fx.Supply(cfg, config.NewSecretMask(cfg), zap.NewNop()),
@@ -222,7 +199,6 @@ func graph(cfg config.Configuration, opts ...Option) fx.Option {
 	)
 }
 
-// callStep calls step as godog does, with t's context first, and returns what it returns.
 func callStep(t *testing.T, step any, args ...any) (context.Context, error) {
 	t.Helper()
 	in := []reflect.Value{reflect.ValueOf(t.Context())}

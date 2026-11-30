@@ -11,9 +11,8 @@ import (
 
 const traceIDKey = "trace.id"
 
-// traceFileLogCore writes each line, as ECS, to the logs.jsonl that router picks by the line's
-// trace.id. mask's secrets are masked in each string of the encoded line, so in the message and
-// in every field.
+// Writes each line to the logs.jsonl the router picks by the line's trace.id, masked in the message
+// and in every field.
 type traceFileLogCore struct {
 	zapcore.LevelEnabler
 	enc     zapcore.Encoder

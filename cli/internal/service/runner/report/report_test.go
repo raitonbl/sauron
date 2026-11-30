@@ -53,8 +53,7 @@ const (
   Scenario: Has no steps
 `
 	reportTraceID = "4bf92f3577b34da6a3ce929d0e0e4736"
-	// The configuration's secrets, which no report file may hold, and a parameter, which is
-	// not one.
+	// The configuration's secrets, which no report file may hold, and a parameter, which is not one.
 	reportToken          = "glpat-s3cr3t-token"
 	reportPluginPassword = "plugin-s3cr3t"
 	reportParameterName  = "release_token"
@@ -68,12 +67,11 @@ var (
 	errPipeline      = errors.New("gitlab: pipeline 123: failed\njob deploy: exit 1")
 	errUndo          = errors.New("undo: delete branch release/1: 403")
 	errFolder        = errors.New("setup: scenario folder: disk full")
-	errUndefinedStep = fmt.Errorf("executor: step not implemented: %q", `the project "group/x"`)
-	errSuite         = errors.New("execution: suite db: boom")
+	errUndefinedStep = fmt.Errorf("runner: step not implemented: %q", `the project "group/x"`)
+	errSuite         = errors.New("runner: suite db: boom")
 )
 
-// reportPlugins are the plugins the plan names: the report writes these, never the
-// configuration's.
+// The plugins the plan names: the report writes these, never the configuration's.
 var reportPlugins = []service.Plugin{{Alias: "acme", Name: "acme", Version: "0.3.1", File: "/opt/sauron/acme"}}
 
 func reportConfig() config.Configuration {
@@ -89,8 +87,7 @@ func reportConfig() config.Configuration {
 
 func reportAt(d time.Duration) time.Time { return reportEpoch.Add(d) }
 
-// reportActivity is an activity with every key: a merge request whose event came at 12:00:04 in
-// UTC+2, and two runs.
+// Every key set: a merge request whose event came at 12:00:04 in UTC+2, and two runs.
 func reportActivity() service.EngineActivity {
 	return service.EngineActivity{
 		Branch:          "sauron/answers-on-health",
@@ -117,11 +114,11 @@ const (
 	reportRunPath        = "/home/dev/features"
 )
 
-// reportRun is the features of the report tests as the run plans them, and their scenarios as
+// The features of the report tests as the run plans them, and their scenarios as
 // the suite runner reports them: it parses the files again, with ids of its own.
 type reportRun struct {
 	features                 []service.FeatureFile
-	deploy, health, stepless service.Pickle
+	deploy, health, stepless service.SourcedPickle
 }
 
 func newReportRun(t *testing.T) reportRun {
@@ -133,33 +130,32 @@ func newReportRun(t *testing.T) reportRun {
 			plannedFeature(t, "deploy.feature", reportDeployFeature, reportDeployID, reportDeployScenario),
 			plannedFeature(t, "smoke.feature", reportSmokeFeature, reportSmokeID, reportHealthScenario, reportStepless),
 		},
-		deploy:   service.Pickle{Source: deploy.Source, Pickle: deploy.Pickles[0]},
-		health:   service.Pickle{Source: smoke.Source, Pickle: smoke.Pickles[0]},
-		stepless: service.Pickle{Source: smoke.Source, Pickle: smoke.Pickles[1]},
+		deploy:   service.SourcedPickle{Source: deploy.Source, Pickle: deploy.Pickles[0]},
+		health:   service.SourcedPickle{Source: smoke.Source, Pickle: smoke.Pickles[0]},
+		stepless: service.SourcedPickle{Source: smoke.Source, Pickle: smoke.Pickles[1]},
 	}
 }
 
 func (r reportRun) started() service.RunStartedEvent {
-	features, planned := plannedOf(r.features)
+	features, planned := featuresAndScenariosOf(r.features)
 	return service.RunStartedEvent{RunID: reportRunID, Name: reportRunName, Path: reportRunPath, At: reportEpoch, Features: features, Scenarios: planned}
 }
 
-// reportSpanID is the span id of a step at index: step 4's is 7a1f0c22d4e5b6a7.
+// The span id of a step at index: step 4's is 7a1f0c22d4e5b6a7.
 func reportSpanID(index int) string {
 	return fmt.Sprintf("7a1f0c22d4e5b6%02x", 0xa3+index)
 }
 
-// step is the StepStartedEvent of s's step index at start, and its StepFinishedEvent took later.
-func step(s service.Pickle, index int, start, took time.Duration, status service.StepStatus, err error) []service.Event {
+// The StepStartedEvent of s's step index at start, and its StepFinishedEvent took later.
+func step(s service.SourcedPickle, index int, start, took time.Duration, status service.StepStatus, err error) []service.Event {
 	return []service.Event{
 		service.StepStartedEvent{Scenario: s, Index: index, SpanID: reportSpanID(index), At: reportAt(start)},
 		service.StepFinishedEvent{Scenario: s, Index: index, Status: status, Err: err, At: reportAt(start + took)},
 	}
 }
 
-// passedSteps are s's steps from first to before last, started from 1s on every 2s, each
-// passing in 1s.
-func passedSteps(s service.Pickle, first, last int) []service.Event {
+// s's steps from first to before last, started every 2s from 1s on, each passing in 1s.
+func passedSteps(s service.SourcedPickle, first, last int) []service.Event {
 	var events []service.Event
 	for i := first; i < last; i++ {
 		events = append(events, step(s, i, time.Duration(1+2*i)*time.Second, time.Second, service.StepStatusPassed, nil)...)
@@ -167,27 +163,27 @@ func passedSteps(s service.Pickle, first, last int) []service.Event {
 	return events
 }
 
-func finished(s service.Pickle, at time.Duration, result service.ScenarioResult) service.ScenarioFinishedEvent {
+func finished(s service.SourcedPickle, at time.Duration, result service.ScenarioResult) service.ScenarioFinishedEvent {
 	result.Scenario = s
 	return service.ScenarioFinishedEvent{Result: result, At: reportAt(at)}
 }
 
-// deployEvents are the events of the deploy scenario for each way it ends, from RunStartedEvent on.
+// The events of the deploy scenario for each way it ends, from RunStartedEvent on.
 func (r reportRun) deployEvents() map[string][]service.Event {
 	s, sec := r.deploy, time.Second
 	started := service.ScenarioStartedEvent{Scenario: s, TraceID: reportTraceID, At: reportAt(sec)}
 	allPassed := passedSteps(s, 0, 6)
 	return map[string][]service.Event{
 		"passed": slices.Concat([]service.Event{r.started(), started}, allPassed, []service.Event{
-			finished(s, 13*sec, service.ScenarioResult{Outcome: service.OutcomePassed, Step: 6, StepStatus: service.StepStatusPassed, Duration: 12 * sec}),
+			finished(s, 13*sec, service.ScenarioResult{Outcome: service.OutcomePassed, LastStepNumber: 6, LastStepStatus: service.StepStatusPassed, Duration: 12 * sec}),
 		}),
 		"failed": slices.Concat([]service.Event{r.started(), started}, passedSteps(s, 0, 4),
 			step(s, 4, 9*sec, sec, service.StepStatusFailed, errPipeline),
 			step(s, 5, 10*sec, 0, service.StepStatusSkipped, nil),
-			[]service.Event{finished(s, 13*sec, service.ScenarioResult{Outcome: service.OutcomeFailed, Step: 5, StepStatus: service.StepStatusFailed, Duration: 12 * sec, Err: errPipeline})},
+			[]service.Event{finished(s, 13*sec, service.ScenarioResult{Outcome: service.OutcomeFailed, LastStepNumber: 5, LastStepStatus: service.StepStatusFailed, Duration: 12 * sec, Err: errPipeline})},
 		),
 		"cleanup failed": slices.Concat([]service.Event{r.started(), started}, allPassed, []service.Event{
-			finished(s, 13*sec, service.ScenarioResult{Outcome: service.OutcomeFailed, Step: 6, StepStatus: service.StepStatusPassed, Duration: 12 * sec, Err: errUndo}),
+			finished(s, 13*sec, service.ScenarioResult{Outcome: service.OutcomeFailed, LastStepNumber: 6, LastStepStatus: service.StepStatusPassed, Duration: 12 * sec, Err: errUndo}),
 		}),
 		"setup failed": slices.Concat([]service.Event{r.started(), started},
 			step(s, 0, sec, 0, service.StepStatusSkipped, nil), step(s, 1, sec, 0, service.StepStatusSkipped, nil),
@@ -199,7 +195,7 @@ func (r reportRun) deployEvents() map[string][]service.Event {
 			finished(s, 0, service.ScenarioResult{Outcome: service.OutcomeErrored, Err: errFolder}),
 		},
 		"stopped after a step passed, before the last": slices.Concat([]service.Event{r.started(), started}, passedSteps(s, 0, 3), []service.Event{
-			finished(s, 7*sec, service.ScenarioResult{Outcome: service.OutcomeFailed, Step: 3, StepStatus: service.StepStatusPassed, Duration: 6 * sec, Err: errUndo}),
+			finished(s, 7*sec, service.ScenarioResult{Outcome: service.OutcomeFailed, LastStepNumber: 3, LastStepStatus: service.StepStatusPassed, Duration: 6 * sec, Err: errUndo}),
 		}),
 		"drained": {r.started(), service.RunDrainingEvent{At: reportAt(10 * sec)},
 			finished(s, 10*sec, service.ScenarioResult{Outcome: service.OutcomeSkipped, Reason: service.OutcomeReasonDrained, Err: errDrained}),
@@ -209,7 +205,7 @@ func (r reportRun) deployEvents() map[string][]service.Event {
 			step(s, 4, 30*time.Minute+sec, 0, service.StepStatusSkipped, nil),
 			step(s, 5, 30*time.Minute+sec, 0, service.StepStatusSkipped, nil),
 			[]service.Event{finished(s, 30*time.Minute+2*sec, service.ScenarioResult{
-				Outcome: service.OutcomeFailed, Reason: service.OutcomeReasonTimedOut, Step: 4, StepStatus: service.StepStatusFailed,
+				Outcome: service.OutcomeFailed, Reason: service.OutcomeReasonTimedOut, LastStepNumber: 4, LastStepStatus: service.StepStatusFailed,
 				Duration: 30*time.Minute + sec, Err: context.DeadlineExceeded,
 			})},
 		),
@@ -220,7 +216,7 @@ func (r reportRun) deployEvents() map[string][]service.Event {
 			step(s, 3, 6*sec, 0, service.StepStatusSkipped, nil), step(s, 4, 6*sec, 0, service.StepStatusSkipped, nil),
 			step(s, 5, 6*sec, 0, service.StepStatusSkipped, nil),
 			[]service.Event{finished(s, 7*sec, service.ScenarioResult{
-				Outcome: service.OutcomeCancelled, Step: 3, StepStatus: service.StepStatusCancelled, Duration: 6 * sec, Err: context.Canceled,
+				Outcome: service.OutcomeCancelled, LastStepNumber: 3, LastStepStatus: service.StepStatusCancelled, Duration: 6 * sec, Err: context.Canceled,
 			})},
 		),
 		"undefined": slices.Concat([]service.Event{r.started(), started},
@@ -229,7 +225,7 @@ func (r reportRun) deployEvents() map[string][]service.Event {
 			step(s, 3, sec, 0, service.StepStatusSkipped, nil), step(s, 4, sec, 0, service.StepStatusSkipped, nil),
 			step(s, 5, sec, 0, service.StepStatusSkipped, nil),
 			[]service.Event{finished(s, 2*sec, service.ScenarioResult{
-				Outcome: service.OutcomeErrored, Reason: service.OutcomeReasonUndefined, Step: 1, StepStatus: service.StepStatusErrored,
+				Outcome: service.OutcomeErrored, Reason: service.OutcomeReasonUndefined, LastStepNumber: 1, LastStepStatus: service.StepStatusErrored,
 				Duration: sec, Err: errUndefinedStep,
 			})},
 		),
@@ -248,7 +244,6 @@ func readGolden(t *testing.T, name string) string {
 	return readFile(t, filepath.Join("testdata", name))
 }
 
-// readTree is every file under dir, concatenated.
 func readTree(t *testing.T, dir string) string {
 	t.Helper()
 	var b strings.Builder
@@ -280,13 +275,11 @@ const reportOutlineFeature = `Feature: Rows
       | 2 |
 `
 
-// reportFile is a report file's content and modification time.
 type reportFile struct {
 	content string
 	modTime time.Time
 }
 
-// reportFiles is every file under dir, by slash-separated path relative to dir.
 func reportFiles(t *testing.T, dir string) map[string]reportFile {
 	t.Helper()
 	files := map[string]reportFile{}
@@ -308,8 +301,7 @@ func reportFiles(t *testing.T, dir string) map[string]reportFile {
 	return files
 }
 
-// indexLineOf is the line of overview.yaml holding id.
-func indexLineOf(t *testing.T, overview, id string) string {
+func overviewLineOf(t *testing.T, overview, id string) string {
 	t.Helper()
 	for line := range strings.Lines(overview) {
 		if strings.Contains(line, "{id: "+id+",") {
@@ -320,7 +312,7 @@ func indexLineOf(t *testing.T, overview, id string) string {
 	return ""
 }
 
-// idsOf is every value of a key named id or ending in Id in the YAML document content.
+// Every value of a key named id or ending in Id in the YAML document content.
 func idsOf(t *testing.T, content string) []string {
 	t.Helper()
 	var doc yaml.Node
@@ -344,8 +336,6 @@ func idsOf(t *testing.T, content string) []string {
 	return ids
 }
 
-// assertEveryScenarioHasItsFiles asserts each scenario's folder holds scenario.yaml and bdd.txt,
-// and only the report's root overview.yaml.
 func assertEveryScenarioHasItsFiles(t *testing.T, dir string, _ map[string]reportFile) {
 	t.Helper()
 	files := reportFiles(t, dir)
@@ -357,7 +347,6 @@ func assertEveryScenarioHasItsFiles(t *testing.T, dir string, _ map[string]repor
 	assert.Contains(t, files, "overview.yaml")
 }
 
-// assertIDsAreThePlans asserts every id of every YAML file under dir is a ULID of the plan.
 func assertIDsAreThePlans(t *testing.T, dir string, _ map[string]reportFile) {
 	t.Helper()
 	plan := []string{reportRunID, reportDeployID, reportSmokeID, reportDeployScenario, reportHealthScenario, reportStepless}
@@ -375,7 +364,6 @@ func assertIDsAreThePlans(t *testing.T, dir string, _ map[string]reportFile) {
 	}
 }
 
-// assertNothingRewritten checks that every file of the report at dir is the one it was before.
 func assertNothingRewritten(t *testing.T, dir string, before map[string]reportFile) {
 	t.Helper()
 	assert.Equal(t, before, reportFiles(t, dir))
@@ -386,15 +374,15 @@ func TestWriter(t *testing.T) {
 	deploy := r.deployEvents()
 	sec := time.Second
 	outline := plannedFeature(t, "rows.feature", reportOutlineFeature, reportDeployID, reportDeployScenario, reportHealthScenario)
-	outlineFeatures, outlinePlanned := plannedOf([]service.FeatureFile{outline})
+	outlineFeatures, outlinePlanned := featuresAndScenariosOf([]service.FeatureFile{outline})
 	runnerOutline := parseFeature(t, "rows.feature", reportOutlineFeature)
 	healthRunning := []service.Event{r.started(), service.ScenarioStartedEvent{Scenario: r.health, TraceID: reportTraceID, At: reportAt(sec)}}
-	failedDeploy := finished(r.deploy, 13*sec, service.ScenarioResult{Outcome: service.OutcomeFailed, Step: 5, StepStatus: service.StepStatusFailed, Duration: 12 * sec, Err: errPipeline})
+	failedDeploy := finished(r.deploy, 13*sec, service.ScenarioResult{Outcome: service.OutcomeFailed, LastStepNumber: 5, LastStepStatus: service.StepStatusFailed, Duration: 12 * sec, Err: errPipeline})
 	tests := []struct {
 		name string
-		// features are the run's, r.features when nil.
+		// The run's, r.features when nil.
 		features []service.FeatureFile
-		// before are consumed first, then the report's files are read, then when is consumed.
+		// Consumed in turn: before first, then the report's files are read, then when.
 		before, when []service.Event
 		mkdir        string
 		assert       func(t *testing.T, dir string, before map[string]reportFile)
@@ -436,10 +424,10 @@ func TestWriter(t *testing.T) {
 			when:   []service.Event{failedDeploy},
 			assert: func(t *testing.T, dir string, before map[string]reportFile) {
 				was := before["overview.yaml"].content
-				assert.Contains(t, indexLineOf(t, was, reportDeployScenario), "state: RUNNING")
+				assert.Contains(t, overviewLineOf(t, was, reportDeployScenario), "state: RUNNING")
 				assert.Contains(t, was, "scenarioCount: {WAITING: 2, RUNNING: 1, PASSED: 0, FAILED: 0,")
 				now := readFile(t, filepath.Join(dir, "overview.yaml"))
-				assert.Contains(t, indexLineOf(t, now, reportDeployScenario), "state: FAILED")
+				assert.Contains(t, overviewLineOf(t, now, reportDeployScenario), "state: FAILED")
 				assert.Contains(t, now, "scenarioCount: {WAITING: 2, RUNNING: 0, PASSED: 0, FAILED: 1,")
 			},
 		},
@@ -458,14 +446,14 @@ func TestWriter(t *testing.T) {
 			features: []service.FeatureFile{outline},
 			when: []service.Event{
 				service.RunStartedEvent{RunID: reportRunID, At: reportEpoch, Features: outlineFeatures, Scenarios: outlinePlanned},
-				service.ScenarioStartedEvent{Scenario: service.Pickle{Source: runnerOutline.Source, Pickle: runnerOutline.Pickles[1]}, At: reportAt(sec)},
+				service.ScenarioStartedEvent{Scenario: service.SourcedPickle{Source: runnerOutline.Source, Pickle: runnerOutline.Pickles[1]}, At: reportAt(sec)},
 			},
 			assert: func(t *testing.T, dir string, _ map[string]reportFile) {
 				files := reportFiles(t, dir)
 				assert.Contains(t, files, "rows/Row/scenario.yaml")
 				assert.Contains(t, files, "rows/Row[2]/scenario.yaml")
 				overview := files["overview.yaml"].content
-				first, second := indexLineOf(t, overview, reportDeployScenario), indexLineOf(t, overview, reportHealthScenario)
+				first, second := overviewLineOf(t, overview, reportDeployScenario), overviewLineOf(t, overview, reportHealthScenario)
 				assert.Contains(t, first, "line: 8, state: WAITING")
 				assert.Contains(t, first, "directory: rows/Row}")
 				assert.Contains(t, second, "line: 9, state: RUNNING")
@@ -558,12 +546,12 @@ func TestNewWriter(t *testing.T) {
 		{
 			name: "a directory that is not empty", path: holdingAFile,
 			wantErr: fs.ErrExist,
-			wantMsg: func(path string) string { return "execution: report: " + path + " is not empty: file already exists" },
+			wantMsg: func(path string) string { return "runner: report: " + path + " is not empty: file already exists" },
 		},
 		{
 			name: "a file", path: aFile,
 			wantErr: pkgfs.ErrNotDir,
-			wantMsg: func(string) string { return "execution: report: not a directory" },
+			wantMsg: func(string) string { return "runner: report: not a directory" },
 		},
 	}
 	for _, tt := range tests {
@@ -607,13 +595,13 @@ func TestWriterConsume(t *testing.T) {
 			mkdir:  "deploy/Deploys-on-tag/bdd.txt",
 			events: append(slices.Clone(r.deployEvents()["passed"]), service.RunFinishedEvent{At: reportAt(14 * time.Second)}),
 			assert: func(t *testing.T, dir string, err error) {
-				require.ErrorContains(t, err, "execution: report:")
+				require.ErrorContains(t, err, "runner: report:")
 				var got struct {
 					State string `yaml:"state"`
 					Error string `yaml:"error"`
 				}
 				require.NoError(t, yaml.Unmarshal([]byte(readFile(t, filepath.Join(dir, "overview.yaml"))), &got))
-				assert.Contains(t, got.Error, "execution: report:")
+				assert.Contains(t, got.Error, "runner: report:")
 				assert.Contains(t, got.Error, "bdd.txt")
 			},
 		},
@@ -778,7 +766,7 @@ func TestWriteFileAtomically(t *testing.T) {
 		// Arrange
 		p := filepath.Join(t.TempDir(), "overview.yaml")
 		contents := []string{strings.Repeat("a", 64<<10), strings.Repeat("b", 64<<10)}
-		require.NoError(t, (&Writer{}).writeFile(p, []byte(contents[0])))
+		require.NoError(t, (&Writer{}).writeFileAtomically(p, []byte(contents[0])))
 
 		// Act
 		reads := readWhileWriting(t, p, contents, 200)
@@ -796,7 +784,7 @@ func TestWriteFileAtomically(t *testing.T) {
 
 		// Act
 		for i := range 5 {
-			require.NoError(t, (&Writer{}).writeFile(p, []byte(strconv.Itoa(i))))
+			require.NoError(t, (&Writer{}).writeFileAtomically(p, []byte(strconv.Itoa(i))))
 		}
 
 		// Assert
@@ -820,7 +808,7 @@ func TestWriteFileAtomically(t *testing.T) {
 		}
 
 		// Act
-		err := (&Writer{}).writeFile(p, []byte("new"))
+		err := (&Writer{}).writeFileAtomically(p, []byte("new"))
 
 		// Assert
 		require.ErrorContains(t, err, "write:")
@@ -839,7 +827,7 @@ func TestWriteFileAtomically(t *testing.T) {
 		p := filepath.Join(t.TempDir(), "feature", "scenario", "bdd.txt")
 
 		// Act
-		err := (&Writer{}).writeFile(p, []byte("content"))
+		err := (&Writer{}).writeFileAtomically(p, []byte("content"))
 
 		// Assert
 		require.NoError(t, err)
@@ -849,14 +837,13 @@ func TestWriteFileAtomically(t *testing.T) {
 	})
 }
 
-// readWhileWriting rewrites p n times, alternating contents, and returns every read of p made
-// meanwhile.
+// Rewrites p n times, alternating contents, and returns every read of p made meanwhile.
 func readWhileWriting(t *testing.T, p string, contents []string, n int) []string {
 	t.Helper()
 	done := make(chan error, 1)
 	go func() {
 		for i := range n {
-			if err := (&Writer{}).writeFile(p, []byte(contents[i%len(contents)])); err != nil {
+			if err := (&Writer{}).writeFileAtomically(p, []byte(contents[i%len(contents)])); err != nil {
 				done <- err
 				return
 			}

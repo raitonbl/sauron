@@ -16,8 +16,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// describe is an event as the publishers' tests compare it: when it came, after start, and
-// what it says. A step's error shows only as present or not.
+// An event as the tables compare it: when it came, after start, and what it says; a step's error shows only as present or not.
 func describe(start time.Time, e service.Event) string {
 	switch e := e.(type) {
 	case service.ScenarioStartedEvent:
@@ -48,10 +47,9 @@ func describeAll(start time.Time, events []service.Event) []string {
 	return described
 }
 
-// hookSteps binds the steps the publishers' features use, and fails the setup with setupErr
-// and the cleanup with cleanupErr.
+// Fails the setup with setupErr and the cleanup with cleanupErr.
 func hookSteps(setupErr, cleanupErr error) service.ScenarioInitializer {
-	return func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+	return func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 		sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 			return ctx, setupErr
 		})
@@ -71,9 +69,7 @@ func hookSteps(setupErr, cleanupErr error) service.ScenarioInitializer {
 	}
 }
 
-// TestScenarioEventPublisherEvents runs one scenario in a bubble, on the real suite runner, and
-// pins the events its monitor receives and the result its ScenarioFinishedEvent carries. A
-// passing step takes three seconds.
+// A passing step takes three seconds.
 func TestScenarioEventPublisherEvents(t *testing.T) {
 	type wantResult struct {
 		outcome    service.Outcome
@@ -88,7 +84,6 @@ func TestScenarioEventPublisherEvents(t *testing.T) {
 		timeout    time.Duration
 		setupErr   error
 		cleanupErr error
-		// cancelled cancels the run before the scenario.
 		cancelled  bool
 		wantEvents []string
 		wantResult wantResult
@@ -138,7 +133,7 @@ func TestScenarioEventPublisherEvents(t *testing.T) {
 			},
 			wantResult: wantResult{outcome: service.OutcomeErrored, reason: service.OutcomeReasonUndefined, step: 2, stepStatus: service.StepStatusErrored, duration: 3 * time.Second},
 			wantErr:    errNotImplemented,
-			wantMsg:    `executor: step not implemented: "is not defined"`,
+			wantMsg:    `runner: step not implemented: "is not defined"`,
 		},
 		{
 			name:    "pending: errored at the pending step",
@@ -161,7 +156,7 @@ func TestScenarioEventPublisherEvents(t *testing.T) {
 			wantEvents: []string{"0s finished s ERRORED"},
 			wantResult: wantResult{outcome: service.OutcomeErrored, reason: service.OutcomeReasonNoSteps},
 			wantErr:    errNoSteps,
-			wantMsg:    `executor: scenario has no steps: "s"`,
+			wantMsg:    `runner: scenario has no steps: "s"`,
 		},
 		{
 			name:       "stepless: skipped like the others when the run was cancelled before it",
@@ -170,7 +165,7 @@ func TestScenarioEventPublisherEvents(t *testing.T) {
 			wantEvents: []string{"0s finished s CANCELLED"},
 			wantResult: wantResult{outcome: service.OutcomeCancelled},
 			wantErr:    context.Canceled,
-			wantMsg:    "executor: run cancelled: context canceled",
+			wantMsg:    "runner: run cancelled: context canceled",
 		},
 		{
 			name:       "skipped before init: the run was cancelled before the scenario",
@@ -179,7 +174,7 @@ func TestScenarioEventPublisherEvents(t *testing.T) {
 			wantEvents: []string{"0s finished s CANCELLED"},
 			wantResult: wantResult{outcome: service.OutcomeCancelled},
 			wantErr:    context.Canceled,
-			wantMsg:    "executor: run cancelled: context canceled",
+			wantMsg:    "runner: run cancelled: context canceled",
 		},
 		{
 			name:    "timed out",
@@ -256,7 +251,7 @@ func TestScenarioEventPublisherEvents(t *testing.T) {
 				require.True(t, ok, "the last event is the scenario's ScenarioFinishedEvent")
 				result := finished.Result
 				assert.Equal(t, feature.Source, result.Scenario.Source)
-				assert.Equal(t, tt.wantResult, wantResult{outcome: result.Outcome, reason: result.Reason, step: result.Step, stepStatus: result.StepStatus, duration: result.Duration})
+				assert.Equal(t, tt.wantResult, wantResult{outcome: result.Outcome, reason: result.Reason, step: result.LastStepNumber, stepStatus: result.LastStepStatus, duration: result.Duration})
 				if tt.wantErr == nil {
 					assert.NoError(t, result.Err)
 					return
@@ -293,7 +288,7 @@ func TestClassifyOutcome(t *testing.T) {
 			wantOutcome: service.OutcomeErrored,
 			wantReason:  service.OutcomeReasonUndefined,
 			wantErr:     errNotImplemented,
-			wantMsg:     `executor: step not implemented: "a"`,
+			wantMsg:     `runner: step not implemented: "a"`,
 		},
 		{
 			name:        "an undefined step keeps the errors joined to it",
@@ -302,7 +297,7 @@ func TestClassifyOutcome(t *testing.T) {
 			wantOutcome: service.OutcomeErrored,
 			wantReason:  service.OutcomeReasonUndefined,
 			wantErr:     errHook,
-			wantMsg:     "executor: step not implemented: \"a\"\nafter scenario hook failed: hook failed\nstep is undefined: a",
+			wantMsg:     "runner: step not implemented: \"a\"\nafter scenario hook failed: hook failed\nstep is undefined: a",
 		},
 		{
 			name:        "undefined without the step's text",
@@ -326,15 +321,15 @@ func TestClassifyOutcome(t *testing.T) {
 			wantOutcome: service.OutcomeErrored,
 			wantReason:  "",
 			wantErr:     errOpen,
-			wantMsg:     "executor: feature dir: permission denied",
+			wantMsg:     "runner: feature dir: permission denied",
 		},
 		{
 			name:        "a cancelled run cancels",
-			err:         fmt.Errorf("%w: %w", errSkipped, context.Canceled),
+			err:         fmt.Errorf("%w: %w", errRunCancelled, context.Canceled),
 			wantOutcome: service.OutcomeCancelled,
 			wantReason:  "",
 			wantErr:     context.Canceled,
-			wantMsg:     "executor: run cancelled: context canceled",
+			wantMsg:     "runner: run cancelled: context canceled",
 		},
 		{
 			name:        "a drained run skips, drained",
@@ -342,7 +337,7 @@ func TestClassifyOutcome(t *testing.T) {
 			wantOutcome: service.OutcomeSkipped,
 			wantReason:  service.OutcomeReasonDrained,
 			wantErr:     errDrained,
-			wantMsg:     "executor: run drained",
+			wantMsg:     "runner: run drained",
 		},
 		{
 			name:        "any other error fails",
@@ -380,11 +375,11 @@ func TestClassifyOutcome(t *testing.T) {
 		},
 		{
 			name:        "a scenario never admitted cancels, with no reason",
-			err:         skipped(context.Canceled),
+			err:         admissionEndedError(context.Canceled),
 			wantOutcome: service.OutcomeCancelled,
 			wantReason:  "",
 			wantErr:     context.Canceled,
-			wantMsg:     "executor: run cancelled: context canceled",
+			wantMsg:     "runner: run cancelled: context canceled",
 		},
 		{
 			name:        "a drained scenario stays skipped, drained, under a cancel",
@@ -393,7 +388,7 @@ func TestClassifyOutcome(t *testing.T) {
 			wantOutcome: service.OutcomeSkipped,
 			wantReason:  service.OutcomeReasonDrained,
 			wantErr:     errDrained,
-			wantMsg:     "executor: run drained",
+			wantMsg:     "runner: run drained",
 		},
 		{
 			name:        "the cancel wins over an undefined step",
@@ -440,11 +435,10 @@ func TestClassifyOutcome(t *testing.T) {
 	}
 }
 
-// cancelSteps binds the steps of TestScenarioEventPublisherCancel. cancel ends the run: after
-// the cleanup of the scenario "first" when cancelAfterFirst is set, and once a step waits for
-// it otherwise.
+// cancel ends the run: after the cleanup of the scenario "first" when cancelAfterFirst is set,
+// and once a step waits for it otherwise.
 func cancelSteps(cancel context.CancelFunc, cancelAfterFirst bool) service.ScenarioInitializer {
-	return func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+	return func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 		sc.Step(`^passes$`, func() error { return nil })
 		sc.Step(`^fails$`, func() error { return errBoom })
 		sc.Step(`^waits for the cancel$`, func(ctx context.Context) error {
@@ -461,8 +455,7 @@ func cancelSteps(cancel context.CancelFunc, cancelAfterFirst bool) service.Scena
 	}
 }
 
-// TestScenarioEventPublisherCancel runs three scenarios at concurrency 1 and cancels the run
-// during the first: the boundary is the first step that did not pass.
+// The boundary is the first step that did not pass.
 func TestScenarioEventPublisherCancel(t *testing.T) {
 	tests := []struct {
 		name             string
@@ -529,12 +522,9 @@ func TestScenarioEventPublisherCancel(t *testing.T) {
 	}
 }
 
-// TestScenarioEventPublisherStepless finishes the one scenario of a feature, which has no steps:
-// the feature finishes with it, and never starts.
-func TestScenarioEventPublisherStepless(t *testing.T) {
+func TestScenarioEventPublisherFinishStepless(t *testing.T) {
 	tests := []struct {
-		name string
-		// end ends the admission before the scenario, with a cause or by its cancel.
+		name        string
 		end         func(cancel context.CancelCauseFunc)
 		wantOutcome service.Outcome
 		wantReason  service.OutcomeReason
@@ -547,7 +537,7 @@ func TestScenarioEventPublisherStepless(t *testing.T) {
 			wantOutcome: service.OutcomeErrored,
 			wantReason:  service.OutcomeReasonNoSteps,
 			wantErr:     errNoSteps,
-			wantMsg:     `executor: scenario has no steps: "Empty"`,
+			wantMsg:     `runner: scenario has no steps: "Empty"`,
 		},
 		{
 			name:        "the admission ended with the drain: skipped",
@@ -555,14 +545,14 @@ func TestScenarioEventPublisherStepless(t *testing.T) {
 			wantOutcome: service.OutcomeSkipped,
 			wantReason:  service.OutcomeReasonDrained,
 			wantErr:     errDrained,
-			wantMsg:     "executor: run drained",
+			wantMsg:     "runner: run drained",
 		},
 		{
 			name:        "the admission was cancelled: cancelled",
 			end:         func(cancel context.CancelCauseFunc) { cancel(nil) },
 			wantOutcome: service.OutcomeCancelled,
-			wantErr:     errSkipped,
-			wantMsg:     "executor: run cancelled: context canceled",
+			wantErr:     errRunCancelled,
+			wantMsg:     "runner: run cancelled: context canceled",
 		},
 	}
 	for _, tt := range tests {
@@ -570,16 +560,16 @@ func TestScenarioEventPublisherStepless(t *testing.T) {
 			// Arrange
 			feature := newFeature(t, "f.feature", "Feature: f\n  Scenario: Empty\n")
 			features := []service.FeatureFile{feature}
-			_, planned := plannedOf(features)
+			_, planned := featuresAndScenariosOf(features)
 			publish, events := recordEvents()
-			l := &scenarioEventPublisher{features: newFeatureEventPublisher(publish, planned), runCtx: t.Context()}
+			l := &scenarioEventPublisher{featurePublisher: newFeatureEventPublisher(publish, planned), runCtx: t.Context()}
 			admission, cancel := context.WithCancelCause(t.Context())
 			defer cancel(nil)
 			tt.end(cancel)
-			scenario := service.Pickle{Source: feature.Source, Pickle: feature.Pickles[0]}
+			scenario := service.SourcedPickle{Source: feature.Source, Pickle: feature.Pickles[0]}
 
 			// Act
-			l.stepless(scenario, admission)
+			l.finishStepless(scenario, admission)
 
 			// Assert
 			got := events()
@@ -593,7 +583,7 @@ func TestScenarioEventPublisherStepless(t *testing.T) {
 			assert.EqualError(t, finished.Result.Err, tt.wantMsg)
 			assert.Equal(t, service.FeatureFinishedEvent{FeatureID: planned[0].FeatureID, At: finished.At}, got[1],
 				"the feature finishes without having started")
-			assert.Zero(t, l.finished.Load(), "godog did not run it")
+			assert.Zero(t, l.finishedCount.Load(), "godog did not run it")
 		})
 	}
 }

@@ -18,5 +18,5 @@ func newInfoController(get usecase.UseCase[usecase.GetInfoRequest, *usecase.GetI
 }
 
 func (ctl *infoController) Bind(g *gin.RouterGroup, _ *validator.Validate) {
-	g.GET("/info", handle(ctl.get, none[usecase.GetInfoRequest], respondJSON[*usecase.GetInfoResult](http.StatusOK, nil)))
+	g.GET("/info", handle(ctl.get, emptyRequest[usecase.GetInfoRequest], respondJSON[*usecase.GetInfoResult](http.StatusOK, nil)))
 }

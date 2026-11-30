@@ -35,7 +35,7 @@ func connect(t *testing.T, factory extension.Factory) *extensionClient {
 
 func connectRelaying(t *testing.T, factory extension.Factory, relay telemetry.Relay) *extensionClient {
 	t.Helper()
-	return serve(t, factory, relay, extension.WithService(registryService, (*registry)(nil)))
+	return serve(t, factory, relay, extension.WithService(registryService, (*MockBasedImageExtension)(nil)))
 }
 
 func TestExtensionClientConfigure(t *testing.T) {
@@ -50,7 +50,7 @@ func TestExtensionClientConfigure(t *testing.T) {
 			name: "accepted settings",
 			cfg:  extension.Configuration{Settings: map[string]any{"url": "https://nexus.local", "retries": 3}},
 			setup: func(f *MockBasedFactory) {
-				f.On("New", mock.Anything, extension.Configuration{Settings: map[string]any{"url": "https://nexus.local", "retries": float64(3)}}).Return(&registry{}, nil)
+				f.On("New", mock.Anything, extension.Configuration{Settings: map[string]any{"url": "https://nexus.local", "retries": float64(3)}}).Return(&MockBasedImageExtension{}, nil)
 			},
 		},
 		{
@@ -98,7 +98,7 @@ func TestExtensionClientConfigureRelaysTraces(t *testing.T) {
 	// Arrange
 	previous := otel.GetTracerProvider()
 	t.Cleanup(func() { otel.SetTracerProvider(previous) })
-	ext := &registry{}
+	ext := &MockBasedImageExtension{}
 	ext.On("ImageShouldExist", mock.Anything, mock.Anything).Return(func(extension.Request) extension.Response {
 		_, span := otel.Tracer("acme").Start(t.Context(), "lookup") // as a plugin author would
 		span.End()
@@ -227,8 +227,7 @@ func TestDecodeMetadata(t *testing.T) {
 	}
 }
 
-// foreignPlugin answers Capabilities with a schema of its own, as a plugin written
-// without the SDK, which checks none, could.
+// A plugin written without the SDK, which checks no schema, may answer one of its own.
 type foreignPlugin struct {
 	goplugin.NetRPCUnsupportedPlugin
 	extensionpb.UnimplementedExtensionServiceServer
@@ -298,7 +297,7 @@ func TestExtensionClientExecute(t *testing.T) {
 	tests := []struct {
 		name         string
 		req          extension.Request
-		setup        func(*registry)
+		setup        func(*MockBasedImageExtension)
 		unconfigured bool
 		want         extension.Response
 		wantCode     codes.Code
@@ -307,7 +306,7 @@ func TestExtensionClientExecute(t *testing.T) {
 		{
 			name: "the operation at the path receives the request; its changes come back",
 			req:  extension.Request{Method: imagePath, Arguments: []any{"x:1.0", "nexus"}, Input: extension.Input{Values: extension.NewValues(map[string]any{"tag": "1.0"}), GitRef: ref, Workflow: workflow, Files: extension.NewFiles("/tmp/s", map[string]string{"report": "/tmp/s/report.json"})}},
-			setup: func(e *registry) {
+			setup: func(e *MockBasedImageExtension) {
 				e.On("ImageShouldExist", mock.Anything, extension.Request{Method: imagePath, Arguments: []any{"x:1.0", "nexus"}, Values: extension.NewValues(map[string]any{"tag": "1.0"}), GitRef: ref, Workflow: workflow, Files: extension.NewFiles("/tmp/s", map[string]string{"report": "/tmp/s/report.json"})}).
 					Run(func(args mock.Arguments) {
 						req := args.Get(1).(extension.Request) //nolint:forcetypeassert // the operation's request
@@ -320,7 +319,7 @@ func TestExtensionClientExecute(t *testing.T) {
 		{
 			name: "a check that fails",
 			req:  extension.Request{Method: imagePath},
-			setup: func(e *registry) {
+			setup: func(e *MockBasedImageExtension) {
 				e.On("ImageShouldExist", mock.Anything, mock.Anything).Return(extension.Response{Error: errors.New("no such image")}, nil)
 			},
 			want: extension.Response{Error: errors.New("no such image")},
@@ -328,7 +327,7 @@ func TestExtensionClientExecute(t *testing.T) {
 		{
 			name: "the operation errs",
 			req:  extension.Request{Method: imagePath},
-			setup: func(e *registry) {
+			setup: func(e *MockBasedImageExtension) {
 				e.On("ImageShouldExist", mock.Anything, mock.Anything).Return(extension.Response{}, errBoom)
 			},
 			wantCode: codes.Unknown,
@@ -337,14 +336,14 @@ func TestExtensionClientExecute(t *testing.T) {
 		{
 			name:     "an operation the plugin does not serve",
 			req:      extension.Request{Method: "/" + registryService + "/PackageShouldExist"},
-			setup:    func(*registry) {},
+			setup:    func(*MockBasedImageExtension) {},
 			wantCode: codes.Unimplemented,
 			wantMsg:  "unknown method PackageShouldExist",
 		},
 		{
 			name:         "before Configure",
 			req:          extension.Request{Method: imagePath},
-			setup:        func(*registry) {},
+			setup:        func(*MockBasedImageExtension) {},
 			unconfigured: true,
 			wantCode:     codes.FailedPrecondition,
 			wantMsg:      "extension: not configured",
@@ -352,14 +351,14 @@ func TestExtensionClientExecute(t *testing.T) {
 		{
 			name:    "a request that cannot be encoded",
 			req:     extension.Request{Method: imagePath, Arguments: []any{make(chan int)}},
-			setup:   func(*registry) {},
+			setup:   func(*MockBasedImageExtension) {},
 			wantMsg: "is not a placeholder's value",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			ext := &registry{}
+			ext := &MockBasedImageExtension{}
 			tt.setup(ext)
 			c := connect(t, factoryOf(ext))
 			if !tt.unconfigured {

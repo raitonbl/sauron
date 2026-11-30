@@ -17,7 +17,7 @@ import (
 )
 
 func TestToolkitWorkflowArtifacts(t *testing.T) {
-	entries := []service.Entry{{SHA256: "abc"}}
+	entries := []service.EntryRow{{SHA256: "abc"}}
 	report := artifact("github:artifact/7", "report.zip", "zip")
 	sum := sha256.Sum256([]byte("zip"))
 	digest := "sha256:" + hex.EncodeToString(sum[:])
@@ -26,7 +26,7 @@ func TestToolkitWorkflowArtifacts(t *testing.T) {
 			m.source.On("WorkflowArtifact", mock.Anything, "report").Return(report, nil).Times(times)
 		}
 	}
-	run(t, []toolkitCase{
+	runToolkitCases(t, []toolkitCase{
 		{
 			name:  "downloaded as its alias, and fetched once for every later use",
 			setup: reportArtifact(2),
@@ -141,7 +141,7 @@ func TestToolkitWorkflowArtifacts(t *testing.T) {
 			name: "entries the artifact has",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				reportArtifact(1)(m, s)
-				m.archiver.On("ShouldContain", mock.Anything, fetched(s, "1", "report.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldContain", mock.Anything, fetchedFilePath(s, "1", "report.zip"), entries).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.WorkflowArtifactShouldContain(ctx, "report", entries)
@@ -151,7 +151,7 @@ func TestToolkitWorkflowArtifacts(t *testing.T) {
 			name: "the entries the artifact has, exactly",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				reportArtifact(1)(m, s)
-				m.archiver.On("ShouldContainExactly", mock.Anything, fetched(s, "1", "report.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldContainExactly", mock.Anything, fetchedFilePath(s, "1", "report.zip"), entries).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.WorkflowArtifactShouldContainExactly(ctx, "report", entries)
@@ -161,7 +161,7 @@ func TestToolkitWorkflowArtifacts(t *testing.T) {
 			name: "entries the artifact must not have",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				reportArtifact(1)(m, s)
-				m.archiver.On("ShouldNotContain", mock.Anything, fetched(s, "1", "report.zip"), entries).Return(expect.ErrNotMet).Once()
+				m.archiver.On("ShouldNotContain", mock.Anything, fetchedFilePath(s, "1", "report.zip"), entries).Return(expect.ErrNotMet).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.WorkflowArtifactShouldNotContain(ctx, "report", entries)
@@ -172,7 +172,7 @@ func TestToolkitWorkflowArtifacts(t *testing.T) {
 			name: "the artifact's checksum",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				reportArtifact(1)(m, s)
-				m.hasher.On("Verify", fetched(s, "1", "report.zip"), service.AlgorithmSHA256, "abc").Return(nil).Once()
+				m.hasher.On("Verify", fetchedFilePath(s, "1", "report.zip"), service.AlgorithmSHA256, "abc").Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.WorkflowArtifactShouldHaveChecksum(ctx, "report", service.AlgorithmSHA256, "abc")
@@ -182,7 +182,7 @@ func TestToolkitWorkflowArtifacts(t *testing.T) {
 			name: "the artifact against a checksum file",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				reportArtifact(1)(m, s)
-				m.hasher.On("VerifyFile", fetched(s, "1", "report.zip"), scenarioFile(s, "sums", "abc  report.zip")).Return(nil).Once()
+				m.hasher.On("VerifyAgainstChecksumFile", fetchedFilePath(s, "1", "report.zip"), scenarioFile(s, "sums", "abc  report.zip")).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.WorkflowArtifactShouldMatchChecksumFile(ctx, "report", service.FileRef{Alias: "sums"})
@@ -211,7 +211,7 @@ func TestToolkitWorkflowArtifacts(t *testing.T) {
 }
 
 func TestToolkitJobArtifacts(t *testing.T) {
-	entries := []service.Entry{{SHA256: "abc"}}
+	entries := []service.EntryRow{{SHA256: "abc"}}
 	amd64 := artifact("gitlab:job/1/dist/app.zip", "app.zip", "amd64")
 	arm64 := artifact("gitlab:job/2/dist/app.zip", "app.zip", "arm64")
 	archive := artifact("gitlab:job/1", "artifacts.zip", "zip")
@@ -226,7 +226,7 @@ func TestToolkitJobArtifacts(t *testing.T) {
 			m.source.On("JobArtifacts", mock.Anything, "build").Return([]service.Artifact{archive}, nil).Times(times)
 		}
 	}
-	run(t, []toolkitCase{
+	runToolkitCases(t, []toolkitCase{
 		{
 			name:  "a job's artifact downloaded as its alias",
 			setup: one,
@@ -295,8 +295,8 @@ func TestToolkitJobArtifacts(t *testing.T) {
 			name: "every matrix member's artifact is checked",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				matrix(m, s)
-				m.archiver.On("ShouldContain", mock.Anything, fetched(s, "1", "app.zip"), entries).Return(nil).Once()
-				m.archiver.On("ShouldContain", mock.Anything, fetched(s, "2", "app.zip"), entries).Return(expect.ErrNotMet).Once()
+				m.archiver.On("ShouldContain", mock.Anything, fetchedFilePath(s, "1", "app.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldContain", mock.Anything, fetchedFilePath(s, "2", "app.zip"), entries).Return(expect.ErrNotMet).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.JobArtifactShouldContain(ctx, "build", "dist/app.zip", entries)
@@ -308,7 +308,7 @@ func TestToolkitJobArtifacts(t *testing.T) {
 			name: "a job's artifact, exactly",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				one(m, s)
-				m.archiver.On("ShouldContainExactly", mock.Anything, fetched(s, "1", "app.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldContainExactly", mock.Anything, fetchedFilePath(s, "1", "app.zip"), entries).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.JobArtifactShouldContainExactly(ctx, "build", "dist/app.zip", entries)
@@ -318,7 +318,7 @@ func TestToolkitJobArtifacts(t *testing.T) {
 			name: "entries a job's artifact must not have",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				one(m, s)
-				m.archiver.On("ShouldNotContain", mock.Anything, fetched(s, "1", "app.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldNotContain", mock.Anything, fetchedFilePath(s, "1", "app.zip"), entries).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.JobArtifactShouldNotContain(ctx, "build", "dist/app.zip", entries)
@@ -328,7 +328,7 @@ func TestToolkitJobArtifacts(t *testing.T) {
 			name: "entries a job's artifacts archive has",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				whole(1)(m, s)
-				m.archiver.On("ShouldContain", mock.Anything, fetched(s, "1", "artifacts.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldContain", mock.Anything, fetchedFilePath(s, "1", "artifacts.zip"), entries).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.JobArtifactsShouldContain(ctx, "build", entries)
@@ -338,7 +338,7 @@ func TestToolkitJobArtifacts(t *testing.T) {
 			name: "the entries a job's artifacts archive has, exactly",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				whole(1)(m, s)
-				m.archiver.On("ShouldContainExactly", mock.Anything, fetched(s, "1", "artifacts.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldContainExactly", mock.Anything, fetchedFilePath(s, "1", "artifacts.zip"), entries).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.JobArtifactsShouldContainExactly(ctx, "build", entries)
@@ -348,7 +348,7 @@ func TestToolkitJobArtifacts(t *testing.T) {
 			name: "entries a job's artifacts archive must not have",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				whole(1)(m, s)
-				m.archiver.On("ShouldNotContain", mock.Anything, fetched(s, "1", "artifacts.zip"), entries).Return(nil).Once()
+				m.archiver.On("ShouldNotContain", mock.Anything, fetchedFilePath(s, "1", "artifacts.zip"), entries).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.JobArtifactsShouldNotContain(ctx, "build", entries)
@@ -358,7 +358,7 @@ func TestToolkitJobArtifacts(t *testing.T) {
 			name: "a job's artifact's checksum",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				one(m, s)
-				m.hasher.On("Verify", fetched(s, "1", "app.zip"), service.AlgorithmSHA256, "abc").Return(nil).Once()
+				m.hasher.On("Verify", fetchedFilePath(s, "1", "app.zip"), service.AlgorithmSHA256, "abc").Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.JobArtifactShouldHaveChecksum(ctx, "build", "dist/app.zip", service.AlgorithmSHA256, "abc")
@@ -376,7 +376,7 @@ func TestToolkitJobArtifacts(t *testing.T) {
 			name: "a job's artifact against a checksum file",
 			setup: func(m toolkitMocks, s *runtime.State) {
 				one(m, s)
-				m.hasher.On("VerifyFile", fetched(s, "1", "app.zip"), scenarioFile(s, "sums", "abc  app.zip")).Return(nil).Once()
+				m.hasher.On("VerifyAgainstChecksumFile", fetchedFilePath(s, "1", "app.zip"), scenarioFile(s, "sums", "abc  app.zip")).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.JobArtifactShouldMatchChecksumFile(ctx, "build", "dist/app.zip", service.FileRef{Alias: "sums"})
@@ -388,7 +388,7 @@ func TestToolkitJobArtifacts(t *testing.T) {
 				one(m, s)
 				sums := artifact("gitlab:job/1/dist/app.zip.sha256", "app.zip.sha256", "abc  app.zip")
 				m.source.On("JobArtifact", mock.Anything, "build", "dist/app.zip.sha256").Return([]service.Artifact{sums}, nil).Once()
-				m.hasher.On("VerifyFile", fetched(s, "1", "app.zip"), fetched(s, "2", "app.zip.sha256")).Return(nil).Once()
+				m.hasher.On("VerifyAgainstChecksumFile", fetchedFilePath(s, "1", "app.zip"), fetchedFilePath(s, "2", "app.zip.sha256")).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.JobArtifactShouldMatchChecksumArtifact(ctx, "build", "dist/app.zip", "dist/app.zip.sha256")

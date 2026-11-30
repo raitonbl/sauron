@@ -133,7 +133,7 @@ func TestErrorUnwrap(t *testing.T) {
 	assert.Equal(t, CodePathNotFound, target.Code)
 }
 
-func TestSchedulerError(t *testing.T) {
+func TestExecutionErrorOf(t *testing.T) {
 	tests := []struct {
 		name string
 		err  error
@@ -141,15 +141,15 @@ func TestSchedulerError(t *testing.T) {
 	}{
 		{name: "nil", err: nil, want: nil},
 		{
-			name: "not found", err: service.ErrNotFound,
+			name: "not found", err: service.ErrExecutionNotFound,
 			want: &Error{Kind: ErrorKindNotFound, Code: CodeNotFound, Reason: "no such execution", Message: "execution X does not exist"},
 		},
 		{
-			name: "already finished", err: service.ErrAlreadyFinished,
+			name: "already finished", err: service.ErrExecutionAlreadyFinished,
 			want: &Error{Kind: ErrorKindConflict, Code: CodeAlreadyFinished, Reason: "the execution has finished"},
 		},
 		{
-			name: "not finished", err: service.ErrNotFinished,
+			name: "not finished", err: service.ErrExecutionNotFinished,
 			want: &Error{Kind: ErrorKindConflict, Code: CodeNotFinished, Reason: "the execution has not finished"},
 		},
 		{
@@ -157,7 +157,7 @@ func TestSchedulerError(t *testing.T) {
 			want: &Error{Kind: ErrorKindUnavailable, Code: CodeShuttingDown, Reason: "the server is shutting down"},
 		},
 		{
-			name: "wrapped", err: fmt.Errorf("x: %w", service.ErrNotFinished),
+			name: "wrapped", err: fmt.Errorf("x: %w", service.ErrExecutionNotFinished),
 			want: &Error{Kind: ErrorKindConflict, Code: CodeNotFinished, Reason: "the execution has not finished"},
 		},
 		{name: "any other", err: errBoom, want: errBoom},
@@ -165,7 +165,7 @@ func TestSchedulerError(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got := schedulerError("X", tt.err)
+			got := executionErrorOf("X", tt.err)
 
 			// Assert
 			assert.Equal(t, tt.want, got)

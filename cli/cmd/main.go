@@ -15,10 +15,10 @@ var (
 )
 
 func main() {
-	var state cmd.State
-	ctx, drain := escalatingSignals(context.Background(), state.Load, forcedExit(&state), os.Interrupt, syscall.SIGTERM)
+	var state cmd.ProcessState
+	ctx, drain := escalatingSignals(context.Background(), state.Activity, forcedExit(&state), os.Interrupt, syscall.SIGTERM)
 	err := cmd.New(AppName, AppVersion, AppHash, cmd.WithDrain(drain, &state)).ExecuteContext(ctx)
 	if status := exitStatus(err, signalled(ctx, drain)); status != 0 {
-		exit(&state, status)
+		killStepGroupsAndExit(&state, status)
 	}
 }

@@ -14,7 +14,6 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
 
-// TestNewExportVocabularyCmd drives the command from its flags to its output or file, through the real graph.
 func TestNewExportVocabularyCmd(t *testing.T) {
 	cfg := writeConfig(t, specTwoEngines)
 	// Its secret is one letter, which the mask would hide in the path of the error.
@@ -58,7 +57,7 @@ func TestNewExportVocabularyCmd(t *testing.T) {
 			c.SilenceUsage = true
 
 			// Act
-			r := executeWithErr(t, c, tt.args...)
+			r := executeWithErrOut(t, c, tt.args...)
 
 			// Assert
 			if tt.wantMsg != "" {
@@ -95,7 +94,6 @@ func TestExportVocabularyFlags(t *testing.T) {
 	assert.Equal(t, "json", c.Flags().Lookup("format").DefValue)
 }
 
-// TestExportVocabularyWritesTheShownBytes pins one encoder: show, export to a file and Encode agree byte for byte.
 func TestExportVocabularyWritesTheShownBytes(t *testing.T) {
 	t.Run("through the real graph", func(t *testing.T) {
 		// Arrange
@@ -119,7 +117,7 @@ func TestExportVocabularyWritesTheShownBytes(t *testing.T) {
 		out, written := newWriter(t, nil)
 
 		// Act
-		showErr := vocabularyWith(t.Context(), out, newVocabularyUseCase(nil), usecase.VocabularyFormatYAML)
+		showErr := showVocabularyWith(t.Context(), out, newVocabularyUseCase(nil), usecase.VocabularyFormatYAML)
 		exportErr := exportVocabularyWith(t.Context(), out, newVocabularyUseCase(nil), usecase.VocabularyFormatYAML, path)
 
 		// Assert

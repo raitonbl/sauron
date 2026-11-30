@@ -18,7 +18,6 @@ const maskedToken = "glpat-s3cr3t-token"
 
 var errUpload = errors.New("upload refused")
 
-// spanOf is one span in OTLP, its other fields set by fill.
 func spanOf(fill func(s *tracepb.Span)) []*tracepb.ResourceSpans {
 	s := &tracepb.Span{TraceId: relayTraceID, SpanId: relaySpanID, Name: "GET"}
 	fill(s)

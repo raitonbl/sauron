@@ -92,7 +92,7 @@ func TestAppPondPool(t *testing.T) {
 	}
 }
 
-// TestAppPondPoolLeavesAPanicToCrash runs itself again, since the crash cannot be observed in its own process.
+// Runs itself again, since the crash cannot be observed in its own process.
 func TestAppPondPoolLeavesAPanicToCrash(t *testing.T) {
 	const env = "APP_POND_POOL_PANIC"
 	if os.Getenv(env) == "1" {
@@ -132,14 +132,14 @@ func TestPoolTree(t *testing.T) {
 		act  func(t *testing.T, app *fxtest.App, got pools)
 	}{
 		{
-			name: "sizes",
-			tree: graphTree,
+			name: "each pool has its size and is its own",
+			tree: graphBuiltPoolTree,
 			act: func(t *testing.T, app *fxtest.App, got pools) {
 				defer app.RequireStop()
 				assert.Equal(t, pond.Unbounded, got.AppPondPool.MaxConcurrency())
 				assert.Equal(t, pond.Unbounded, got.SuitePondPool.MaxConcurrency())
-				assert.Equal(t, config.MaxConcurrency(), got.ScenarioPondPool.MaxConcurrency())
-				assert.Equal(t, config.MaxConcurrency(), got.PluginPondPool.MaxConcurrency())
+				assert.Equal(t, config.MachineConcurrencyLimit(), got.ScenarioPondPool.MaxConcurrency())
+				assert.Equal(t, config.MachineConcurrencyLimit(), got.PluginPondPool.MaxConcurrency())
 				all := []pond.Pool{got.AppPondPool, got.ScenarioPondPool, got.PluginPondPool, got.SuitePondPool}
 				for i := range all {
 					for j := i + 1; j < len(all); j++ {
@@ -150,7 +150,7 @@ func TestPoolTree(t *testing.T) {
 		},
 		{
 			name: "a waiter on the app pool never blocks on saturated scenarios",
-			tree: treeOfOneScenario,
+			tree: suppliedSingleWorkerPoolTree,
 			act: func(t *testing.T, app *fxtest.App, got pools) {
 				defer app.RequireStop()
 				release := saturate(t, got.ScenarioPondPool)
@@ -171,17 +171,17 @@ func TestPoolTree(t *testing.T) {
 		},
 		{
 			name: "a plugin starts while scenarios are saturated",
-			tree: treeOfOneScenario,
+			tree: suppliedSingleWorkerPoolTree,
 			act: func(t *testing.T, app *fxtest.App, got pools) {
 				defer app.RequireStop()
 				release := saturate(t, got.ScenarioPondPool)
 				defer close(release)
-				requireWithin(t, waited(t, got.PluginPondPool.NewGroup().Submit(func() {}).Wait))
+				requireWithin(t, waitInBackground(t, got.PluginPondPool.NewGroup().Submit(func() {}).Wait))
 			},
 		},
 		{
 			name: "a suite starts while scenarios are saturated",
-			tree: treeOfOneScenario,
+			tree: suppliedSingleWorkerPoolTree,
 			act: func(t *testing.T, app *fxtest.App, got pools) {
 				defer app.RequireStop()
 				release := saturate(t, got.ScenarioPondPool)
@@ -193,12 +193,12 @@ func TestPoolTree(t *testing.T) {
 				for range n {
 					group.SubmitErr(func() error { together.Done(); together.Wait(); return nil })
 				}
-				requireWithin(t, waited(t, group.Wait))
+				requireWithin(t, waitInBackground(t, group.Wait))
 			},
 		},
 		{
 			name: "the graph's stop waits for a subpool's task and stops the tree",
-			tree: graphTree,
+			tree: graphBuiltPoolTree,
 			act: func(t *testing.T, app *fxtest.App, got pools) {
 				release := make(chan struct{})
 				require.NoError(t, got.ScenarioPondPool.Go(func() { <-release }))
@@ -226,16 +226,14 @@ func TestPoolTree(t *testing.T) {
 	}
 }
 
-func graphTree(*testing.T) []Option { return nil }
+func graphBuiltPoolTree(*testing.T) []Option { return nil }
 
-// treeOfOneScenario is the graph's tree with one scenario and one plugin at a time, stopped by the test.
-func treeOfOneScenario(t *testing.T) []Option {
+func suppliedSingleWorkerPoolTree(t *testing.T) []Option {
 	appPondPool := pond.NewPool(0, pond.WithoutPanicRecovery())
 	t.Cleanup(appPondPool.StopAndWait)
 	return []Option{WithPondPools(appPondPool, appPondPool.NewSubpool(1), appPondPool.NewSubpool(1), appPondPool.NewSubpool(0))}
 }
 
-// saturate holds every worker of p until the channel it returns is closed.
 func saturate(t *testing.T, p pond.Pool) chan struct{} {
 	t.Helper()
 	release := make(chan struct{})
@@ -254,7 +252,7 @@ func stopInBackground(app *fxtest.App) chan struct{} {
 	return stopped
 }
 
-func waited(t *testing.T, wait func() error) chan struct{} {
+func waitInBackground(t *testing.T, wait func() error) chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

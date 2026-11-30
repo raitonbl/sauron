@@ -9,7 +9,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+
+	builtinmock "github.com/raitonbl/sauron/cli/internal/integration/builtin/mock"
 )
 
 const testNamespace = "ci"
@@ -160,19 +163,17 @@ func TestHTTPClientLog(t *testing.T) {
 	}
 }
 
-type failingWriter struct{}
-
-func (failingWriter) Write([]byte) (int, error) { return 0, errBoom }
-
 func TestHTTPClientLogWriteFails(t *testing.T) {
 	// Arrange
+	failing := &builtinmock.MockBasedWriter{}
+	failing.On("Write", mock.Anything).Return(0, errBoom)
 	c, rt := newArgoClient(t)
 	rt.On("RoundTrip", request("GET", "/api/v1/workflows/ci/ci-x7k2p/log")).Return(func(r *http.Request) (*http.Response, error) {
 		return bodyResponse(http.StatusOK, "", `{"result":{"content":"building"}}`+"\n")(r)
 	})
 
 	// Act
-	err := c.Log(t.Context(), testWorkflow, "p", failingWriter{})
+	err := c.Log(t.Context(), testWorkflow, "p", failing)
 
 	// Assert
 	require.ErrorIs(t, err, errBoom)
@@ -288,7 +289,7 @@ func TestHTTPClientRejectsAnAnswerThatIsNotJSON(t *testing.T) {
 
 func TestHTTPClientSendsNoTokenWhenThereIsNone(t *testing.T) {
 	// Arrange
-	rt := &MockBasedRoundTripper{}
+	rt := &builtinmock.MockBasedRoundTripper{}
 	rt.Test(t)
 	rt.On("RoundTrip", request("GET", "/api/v1/workflow-templates/ci")).Return(func(r *http.Request) (*http.Response, error) {
 		assert.Empty(t, r.Header.Get("Authorization"))

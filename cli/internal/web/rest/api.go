@@ -16,7 +16,6 @@ type controller interface {
 	Bind(g *gin.RouterGroup, v *validator.Validate)
 }
 
-// API is every controller of the adapter; server binds it at BasePath.
 type API struct {
 	controllers []controller
 	validate    *validator.Validate
@@ -35,7 +34,7 @@ func (a *API) Bind(g *gin.RouterGroup) {
 	}
 }
 
-// NoRoute answers a path under /api/ with a JSON 404, so that an API path never falls to the web app.
+// Answers a path under /api/ with a JSON 404, so that an API path never falls to the web app.
 func (a *API) NoRoute() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		path := c.Request.URL.Path

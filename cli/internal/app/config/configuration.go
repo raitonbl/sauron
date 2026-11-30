@@ -17,15 +17,13 @@ type Configuration struct {
 	Repository Repository        `mapstructure:"repository"`
 	Engines    map[string]Engine `mapstructure:"engines"`
 	EngineName string            `mapstructure:"-"`
-	// Parameters belong to one run, never to the configuration file.
 	Parameters map[string]string `mapstructure:"-"`
-	// PluginEnvironment holds every <EnvPrefix>_PLUGIN_* variable set, by name; only the
-	// plugin host, which knows the plugins' schemas, resolves them.
+	// Every <EnvPrefix>_PLUGIN_* variable; only the plugin host, which knows the schemas, resolves them.
 	PluginEnvironment map[string]string `mapstructure:"-"`
-	Host              Host              `mapstructure:"-"`
-	// EnvPrefix is the one Load was given, so a message can name a variable it reads.
+	HostFiles         HostFiles         `mapstructure:"-"`
+	// The one Load was given, so a message can name a variable it reads.
 	EnvPrefix string `mapstructure:"-"`
-	// Concurrency is the most scenarios one run executes at once: a run's, never the file's.
+	// The most scenarios one run executes at once: a run's, never the file's.
 	Concurrency int               `mapstructure:"-"`
 	Execution   Execution         `mapstructure:"execution"`
 	Home        string            `mapstructure:"home"`
@@ -41,15 +39,15 @@ type Execution struct {
 	ScenarioTimeout      time.Duration `mapstructure:"scenario_timeout"`
 	PostExecutionCleanup Cleanup       `mapstructure:"post_execution_cleanup"`
 	Commands             Commands      `mapstructure:"commands"`
-	Logs                 Logs          `mapstructure:"logs"`
+	Logs                 JobLogs       `mapstructure:"logs"`
 	Poll                 Poll          `mapstructure:"poll"`
 }
 
-type Logs struct {
+type JobLogs struct {
 	MaxSize Size `mapstructure:"max_size"`
 }
 
-// Poll is how a step waits: the first probe is immediate, the next follows after Initial,
+// How a step waits: the first probe is immediate, the next follows after Initial,
 // and the interval doubles up to Max.
 type Poll struct {
 	Initial time.Duration `mapstructure:"initial"`
@@ -79,8 +77,7 @@ var (
 	identifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
-// validate refuses a name of the application's own (<envPrefix>_*), which may hold a
-// secret.
+// A name of the application's own (<envPrefix>_*) is refused: it may hold a secret.
 func (c Commands) validate(envPrefix string) error {
 	errs := make([]error, 0, len(c.Environment))
 	for _, name := range c.Environment {
@@ -109,22 +106,21 @@ func (c Configuration) Engine() (Engine, bool) {
 	return e, ok
 }
 
-// MaxConcurrency is the machine's ceiling on the scenarios that run at once, every run counted.
-func MaxConcurrency() int {
+// The ceiling on the scenarios that run at once, every run counted.
+func MachineConcurrencyLimit() int {
 	return runtime.GOMAXPROCS(0)
 }
 
-// Public is PublicWithEmpty without its empty values.
 func (c Configuration) Public() map[string]any {
 	return c.prune(c.PublicWithEmpty())
 }
 
-// PublicWithEmpty holds no token and no plugin settings, which may hold some. It keeps every key, so a dynamic value
+// Holds no token and no plugin settings, which may hold some. Every key stays, so a dynamic value
 // may name one that is not set.
 func (c Configuration) PublicWithEmpty() map[string]any {
 	engines := make(map[string]any, len(c.Engines))
 	for name, e := range c.Engines {
-		engines[name] = map[string]any{"kind": e.Kind, "url": e.URL, "namespace": e.Namespace, "refParameter": e.RefParameter, "$ref": e.Ref}
+		engines[name] = map[string]any{"kind": e.Kind, "url": e.URL, "namespace": e.Namespace, "refParameter": e.GitRefParameter, "$ref": e.Ref}
 	}
 	return map[string]any{
 		"repository": map[string]any{"kind": c.Repository.Kind, "url": c.Repository.URL},
@@ -141,7 +137,7 @@ func (c Configuration) PublicWithEmpty() map[string]any {
 	}
 }
 
-// prune drops, recursively, the keys whose value is an empty string, list or map, a map it empties included.
+// Drops in place, recursively, every key whose value is an empty string, list or map.
 func (c Configuration) prune(m map[string]any) map[string]any {
 	for k, v := range m {
 		switch v := v.(type) {
@@ -162,7 +158,7 @@ func (c Configuration) prune(m map[string]any) map[string]any {
 	return m
 }
 
-// validate leaves to the command that runs scenarios whether a repository or an engine is needed at all.
+// Leaves to the command that runs scenarios whether a repository or an engine is needed at all.
 func (c Configuration) validate(envPrefix string) error {
 	errs := []error{c.Repository.validate()}
 	var defaults []string

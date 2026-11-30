@@ -58,7 +58,7 @@ func (m method) compile(d Declaration, b *Binder) (invocation, error) {
 		return nil, fmt.Errorf("runtime: %q: no function", d.Text)
 	}
 	fn := m.fn.Type()
-	decoders, err := b.check(d, fn)
+	decoders, err := b.checkSignature(d, fn)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +98,7 @@ func (b *Binder) StepFunc(d Declaration, inv Invoker) (any, error) {
 	}).Interface(), nil
 }
 
-func (b *Binder) check(d Declaration, fn reflect.Type) ([]decodeFunc, error) {
+func (b *Binder) checkSignature(d Declaration, fn reflect.Type) ([]decodeFunc, error) {
 	if fn.Kind() != reflect.Func || fn.NumIn() == 0 || fn.In(0) != typeOfContext {
 		return nil, fmt.Errorf("runtime: %q: %v does not take a context first", d.Text, fn)
 	}

@@ -83,7 +83,7 @@ func TestRelayInto(t *testing.T) {
 		{
 			name:    "a malformed id is rejected",
 			spans:   relayed(&tracepb.Span{TraceId: []byte{1}, SpanId: relaySpanID}),
-			wantErr: errSpanID,
+			wantErr: errMalformedSpanID,
 		},
 	}
 	for _, tt := range tests {

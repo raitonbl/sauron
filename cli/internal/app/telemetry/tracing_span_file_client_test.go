@@ -18,10 +18,9 @@ func TestSpanFileClient(t *testing.T) {
 	tests := []struct {
 		name string
 		act  func(t *testing.T, tracer trace.Tracer, processor sdktrace.SpanProcessor, router *TraceFileRouter, root string)
-		// want is the spans' names of each folder's traces.jsonl, by folder under root, read
+		// The spans' names of each folder's traces.jsonl, by folder under root, read
 		// before anything is shut down.
-		want map[string][]string
-		// check looks further at the spans written under root.
+		want  map[string][]string
 		check func(t *testing.T, root string)
 	}{
 		{
@@ -37,9 +36,9 @@ func TestSpanFileClient(t *testing.T) {
 			name: "a scenario's spans land in its file, a child naming its parent by hex id",
 			act: func(t *testing.T, tracer trace.Tracer, _ sdktrace.SpanProcessor, router *TraceFileRouter, root string) {
 				require.NoError(t, router.Open("", root))
-				child, end, _ := openScenario(t, tracer, router, root, "scenario", "s1")
-				child("step")
-				end()
+				scenario := openScenario(t, tracer, router, root, "scenario", "s1")
+				scenario.child("step")
+				scenario.end()
 			},
 			want: map[string][]string{"s1": {"step", "scenario"}, ".": nil},
 			check: func(t *testing.T, root string) {
@@ -123,7 +122,7 @@ func TestSpanFileClient(t *testing.T) {
 
 			// Assert
 			for dir, want := range tt.want {
-				assert.Equal(t, want, namesIn(t, filepath.Join(root, dir)), dir)
+				assert.Equal(t, want, spanNamesIn(t, filepath.Join(root, dir)), dir)
 			}
 			tt.check(t, root)
 		})

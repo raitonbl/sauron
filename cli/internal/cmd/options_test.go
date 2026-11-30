@@ -22,30 +22,30 @@ import (
 func TestWithDrain(t *testing.T) {
 	tests := []struct {
 		name      string
-		opts      func(closed <-chan struct{}, state *State) []Option
-		wantDrain func(closed <-chan struct{}, state *State) *drain
+		opts      func(closed <-chan struct{}, state *ProcessState) []Option
+		wantDrain func(closed <-chan struct{}, state *ProcessState) *drain
 	}{
 		{
 			name:      "no option, no drain",
-			opts:      func(<-chan struct{}, *State) []Option { return nil },
-			wantDrain: func(<-chan struct{}, *State) *drain { return nil },
+			opts:      func(<-chan struct{}, *ProcessState) []Option { return nil },
+			wantDrain: func(<-chan struct{}, *ProcessState) *drain { return nil },
 		},
 		{
 			name: "the drain carries the channel and the state",
-			opts: func(closed <-chan struct{}, state *State) []Option {
+			opts: func(closed <-chan struct{}, state *ProcessState) []Option {
 				return []Option{WithDrain(closed, state)}
 			},
-			wantDrain: func(closed <-chan struct{}, state *State) *drain {
-				return &drain{closed: closed, state: state}
+			wantDrain: func(closed <-chan struct{}, state *ProcessState) *drain {
+				return &drain{drainRequested: closed, state: state}
 			},
 		},
 		{
 			name: "a nil state is kept nil",
-			opts: func(closed <-chan struct{}, _ *State) []Option {
+			opts: func(closed <-chan struct{}, _ *ProcessState) []Option {
 				return []Option{WithDrain(closed, nil)}
 			},
-			wantDrain: func(closed <-chan struct{}, _ *State) *drain {
-				return &drain{closed: closed}
+			wantDrain: func(closed <-chan struct{}, _ *ProcessState) *drain {
+				return &drain{drainRequested: closed}
 			},
 		},
 	}
@@ -53,7 +53,7 @@ func TestWithDrain(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			closed := make(chan struct{})
-			var state State
+			var state ProcessState
 
 			// Act
 			got := newOptions(tt.opts(closed, &state))
@@ -73,31 +73,31 @@ func TestNewOptions(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			var state State
+			var state ProcessState
 			o := newOptions([]Option{WithDrain(make(chan struct{}), &state)})
 
 			// Act
 			o2 := o
-			o.drain.state.store(Serving)
+			o.drain.state.setActivity(Serving)
 
 			// Assert
 			assert.Same(t, o.drain, o2.drain)
-			assert.Equal(t, Serving, o2.drain.state.Load())
+			assert.Equal(t, Serving, o2.drain.state.Activity())
 		})
 	}
 }
 
-func TestStateLoad(t *testing.T) {
+func TestProcessStateActivity(t *testing.T) {
 	tests := []struct {
 		name  string
-		state func() *State
+		state func() *ProcessState
 		want  Activity
 	}{
-		{name: "a nil state is Idle", state: func() *State { return nil }, want: Idle},
-		{name: "a new state is Idle", state: func() *State { return &State{} }, want: Idle},
-		{name: "a stored activity is loaded", state: func() *State {
-			var s State
-			s.store(Running)
+		{name: "a nil state is Idle", state: func() *ProcessState { return nil }, want: Idle},
+		{name: "a new state is Idle", state: func() *ProcessState { return &ProcessState{} }, want: Idle},
+		{name: "a stored activity is loaded", state: func() *ProcessState {
+			var s ProcessState
+			s.setActivity(Running)
 			return &s
 		}, want: Running},
 	}
@@ -107,7 +107,7 @@ func TestStateLoad(t *testing.T) {
 			s := tt.state()
 
 			// Act
-			got := s.Load()
+			got := s.Activity()
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -115,19 +115,19 @@ func TestStateLoad(t *testing.T) {
 	}
 }
 
-func TestStateGroups(t *testing.T) {
+func TestProcessStateStepGroups(t *testing.T) {
 	tests := []struct {
 		name     string
-		state    *State
+		state    *ProcessState
 		wantSame bool
 	}{
 		{name: "a nil state hands a fresh value each time", state: nil, wantSame: false},
-		{name: "a state hands its one value", state: &State{}, wantSame: true},
+		{name: "a state hands its one value", state: &ProcessState{}, wantSame: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			first, second := tt.state.Groups(), tt.state.Groups()
+			first, second := tt.state.StepGroups(), tt.state.StepGroups()
 
 			// Assert
 			require.NotNil(t, first)
@@ -137,22 +137,22 @@ func TestStateGroups(t *testing.T) {
 	}
 }
 
-func TestStateKillGroups(t *testing.T) {
+func TestProcessStateKillStepGroups(t *testing.T) {
 	tests := []struct {
 		name       string
-		state      *State
+		state      *ProcessState
 		wantKilled bool
 	}{
 		{name: "a nil state kills nothing", state: nil, wantKilled: false},
-		{name: "a state kills the steps it runs", state: &State{}, wantKilled: true},
+		{name: "a state kills the steps it runs", state: &ProcessState{}, wantKilled: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			pid := runStep(t, tt.state.Groups())
+			pid := runStepIgnoringSIGTERM(t, tt.state.StepGroups())
 
 			// Act
-			tt.state.KillGroups()
+			tt.state.KillStepGroups()
 
 			// Assert
 			assert.Equal(t, tt.wantKilled, goneWithin(pid, time.Second))
@@ -160,9 +160,7 @@ func TestStateKillGroups(t *testing.T) {
 	}
 }
 
-// runStep runs a step that ignores SIGTERM on groups until the test ends, and returns its pid
-// once it runs.
-func runStep(t *testing.T, groups *process.Groups) int {
+func runStepIgnoringSIGTERM(t *testing.T, groups *process.Groups) int {
 	t.Helper()
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	step := service.Command{Path: "sh", Args: []string{"-c", `trap "" TERM; echo $$ > "$1"; exec sleep 60`, "sh", pidFile}}

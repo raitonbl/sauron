@@ -15,7 +15,7 @@ import (
 func TestToolkitFiles(t *testing.T) {
 	notes := func(_ toolkitMocks, s *runtime.State) { scenarioFile(s, "notes", "release 1.0.0\n") }
 	digit := regexp.MustCompile(`\d+\.\d+`)
-	run(t, []toolkitCase{
+	runToolkitCases(t, []toolkitCase{
 		{
 			name:  "a file contains a text",
 			setup: notes,

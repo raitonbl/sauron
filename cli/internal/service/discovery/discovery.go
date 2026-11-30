@@ -32,7 +32,7 @@ func newDiscoveryService(tracer trace.Tracer) service.DiscoveryService {
 	return &discoveryService{tracer: tracer}
 }
 
-func (d *discoveryService) Discover(ctx context.Context, path string) (sources []service.Source, err error) {
+func (d *discoveryService) Discover(ctx context.Context, path string) (sources []service.FeatureSource, err error) {
 	_, span := d.tracer.Start(
 		ctx, "discover", trace.WithAttributes(attribute.String("sauron.path", path)),
 	)
@@ -43,7 +43,7 @@ func (d *discoveryService) Discover(ctx context.Context, path string) (sources [
 	return d.discover(path)
 }
 
-func (d *discoveryService) discover(path string) ([]service.Source, error) {
+func (d *discoveryService) discover(path string) ([]service.FeatureSource, error) {
 	path = filepath.Clean(path)
 	info, err := os.Stat(path)
 	if err != nil {
@@ -55,26 +55,26 @@ func (d *discoveryService) discover(path string) ([]service.Source, error) {
 	if !d.isFeature(path) {
 		return nil, fmt.Errorf("%w: %s (expected *%s)", errNotFeature, path, featureExtension)
 	}
-	return []service.Source{{Path: path}}, nil
+	return []service.FeatureSource{{Path: path}}, nil
 }
 
-// discoverCollection does not read subdirectories.
-func (d *discoveryService) discoverCollection(dir string) ([]service.Source, error) {
+// Does not read subdirectories.
+func (d *discoveryService) discoverCollection(dir string) ([]service.FeatureSource, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("discovery: read collection %s: %w", dir, err)
 	}
 	collection := filepath.Base(dir)
-	var sources []service.Source
+	var sources []service.FeatureSource
 	for _, entry := range entries {
 		if !entry.IsDir() && d.isFeature(entry.Name()) {
-			sources = append(sources, service.Source{Path: filepath.Join(dir, entry.Name()), Collection: collection})
+			sources = append(sources, service.FeatureSource{Path: filepath.Join(dir, entry.Name()), Collection: collection})
 		}
 	}
 	if len(sources) == 0 {
 		return nil, fmt.Errorf("%w: %s", errEmptyCollection, dir)
 	}
-	slices.SortFunc(sources, func(a, b service.Source) int { return cmp.Compare(a.Path, b.Path) })
+	slices.SortFunc(sources, func(a, b service.FeatureSource) int { return cmp.Compare(a.Path, b.Path) })
 	return sources, nil
 }
 

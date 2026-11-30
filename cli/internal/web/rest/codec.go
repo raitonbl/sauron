@@ -17,14 +17,13 @@ import (
 )
 
 const (
-	maxBodyBytes = 1 << 20
-	reasonBody   = "the body is not valid JSON for this request"
+	maxBodyBytes          = 1 << 20
+	reasonInvalidJSONBody = "the body is not valid JSON for this request"
 )
 
 const contentTypeJSON = "application/json"
 
-// newValidator names a field by its json tag, else its form tag, so that a detail names
-// what the client sent.
+// A field is named by its json tag, else its form tag, so that a detail names what the client sent.
 func newValidator() *validator.Validate {
 	v := validator.New(validator.WithRequiredStructEnabled())
 	v.SetTagName("binding")
@@ -58,7 +57,7 @@ func (b queryBinding) Bind(req *http.Request, obj any) error {
 	return bindError(b.validate.Struct(obj))
 }
 
-// marshalOptions writes invalid UTF-8, such as engine output in Latin-1, as U+FFFD, as v1 did.
+// Writes invalid UTF-8, such as engine output in Latin-1, as U+FFFD, as v1 did.
 func marshalOptions() json.Options {
 	return json.JoinOptions(json.Deterministic(true), jsontext.AllowInvalidUTF8(true))
 }
@@ -67,7 +66,7 @@ func unmarshalOptions() json.Options {
 	return json.RejectUnknownMembers(true)
 }
 
-// encode runs before a responder sets a header or the status, so that a marshal error is fail's 500.
+// Runs before a responder sets a header or the status, so that a marshal error is fail's 500.
 func encode(data any) ([]byte, error) {
 	body, err := json.Marshal(data, marshalOptions())
 	if err != nil {
@@ -76,10 +75,10 @@ func encode(data any) ([]byte, error) {
 	return body, nil
 }
 
-// decodeJSON is Bind without the validator, for a body no struct describes.
+// Bind without the validator, for a body no struct describes.
 func decodeJSON(req *http.Request, obj any) error {
 	if req == nil || req.Body == nil {
-		return invalidBody(reasonBody, "the body is empty")
+		return invalidBody(reasonInvalidJSONBody, "the body is empty")
 	}
 	if err := json.UnmarshalRead(http.MaxBytesReader(nil, req.Body, maxBodyBytes), obj, unmarshalOptions()); err != nil {
 		return decodeError(err)
@@ -87,12 +86,12 @@ func decodeJSON(req *http.Request, obj any) error {
 	return nil
 }
 
-// decodeError names the JSON member and the problem, never the decoder's text, which holds Go type names.
+// Names the JSON member and the problem, never the decoder's text, which holds Go type names.
 func decodeError(err error) error {
 	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		return invalidBody("the body is larger than 1 MiB", "the body is larger than 1 MiB")
 	}
-	return invalidBody(reasonBody, bodyProblem(err))
+	return invalidBody(reasonInvalidJSONBody, bodyProblem(err))
 }
 
 func bodyProblem(err error) string {
@@ -108,7 +107,6 @@ func bodyProblem(err error) string {
 	return "the body is not well-formed JSON"
 }
 
-// memberOf writes a JSON Pointer as a dotted path; the root is the body.
 func memberOf(p jsontext.Pointer) string {
 	if p == "" {
 		return "the body"
@@ -116,8 +114,7 @@ func memberOf(p jsontext.Pointer) string {
 	return `the member "` + strings.Join(slices.Collect(p.Tokens()), ".") + `"`
 }
 
-// bindError turns the validator's field errors, in field order, into one INVALID_REQUEST.
-// Any other validator error is a request struct the validator cannot read: a bug, not the client's.
+// An error other than field errors is a request struct the validator cannot read: a bug, not the client's.
 func bindError(err error) error {
 	if err == nil {
 		return nil

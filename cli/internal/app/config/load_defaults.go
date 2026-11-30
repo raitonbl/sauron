@@ -46,7 +46,7 @@ var defaults = map[string]any{
 	"registries.container.backoff":             "2s",
 }
 
-// serverKeys default to empty so the environment can set them (<PREFIX>_HTTP_SERVERS_<NAME>_SECURITY_PASSWORD).
+// Default to empty so the environment can set them (<PREFIX>_HTTP_SERVERS_<NAME>_SECURITY_PASSWORD).
 var serverKeys = []string{
 	"url", "security.type", "security.username", "security.password", "security.token", "security.header", "security.value", "security.server",
 }

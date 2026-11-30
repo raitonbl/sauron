@@ -33,7 +33,7 @@ const (
 	CodeShuttingDown            = "SHUTTING_DOWN"
 )
 
-// Error is a refusal a caller can act on; its JSON is the API's error body.
+// A refusal a caller can act on; its JSON is the API's error body.
 type Error struct {
 	Kind       ErrorKind       `json:"-"`
 	Code       string          `json:"code"`
@@ -77,8 +77,7 @@ func invalid(code, reason string, cause error) *Error {
 	return e
 }
 
-// invalidRequest is a 409 only when every detail is a conflict with live state; any other
-// problem makes the whole request a 400.
+// A conflict only when every detail is a conflict with live state; any other problem makes the whole request invalid.
 func invalidRequest(reason string, detail []FieldError, validation *ValidateResult) *Error {
 	e := &Error{Kind: ErrorKindConflict, Reason: reason, Detail: detail, Validation: validation}
 	parts := make([]string, 0, len(detail))
@@ -108,14 +107,13 @@ func isConflictCode(code string) bool {
 	return false
 }
 
-// schedulerError maps an ExecutionService error about execution id; any other error is returned as it is.
-func schedulerError(id string, err error) error {
+func executionErrorOf(id string, err error) error {
 	switch {
-	case errors.Is(err, service.ErrNotFound):
+	case errors.Is(err, service.ErrExecutionNotFound):
 		return notFound("execution", id)
-	case errors.Is(err, service.ErrAlreadyFinished):
+	case errors.Is(err, service.ErrExecutionAlreadyFinished):
 		return conflict(CodeAlreadyFinished, "the execution has finished")
-	case errors.Is(err, service.ErrNotFinished):
+	case errors.Is(err, service.ErrExecutionNotFinished):
 		return conflict(CodeNotFinished, "the execution has not finished")
 	case errors.Is(err, service.ErrShuttingDown):
 		return &Error{Kind: ErrorKindUnavailable, Code: CodeShuttingDown, Reason: "the server is shutting down"}
@@ -123,7 +121,6 @@ func schedulerError(id string, err error) error {
 	return err
 }
 
-// conflictDetails keeps the conflicts' order.
 func conflictDetails(conflicts []error) []FieldError {
 	details := make([]FieldError, 0, len(conflicts))
 	for _, err := range conflicts {

@@ -10,7 +10,7 @@ import (
 )
 
 func (t *toolkit) ImageShouldExist(ctx context.Context, image string) error {
-	_, err := await(ctx, t.poll, t.imageWait, func(ctx context.Context) (string, error) {
+	_, err := await(ctx, t.poll, t.imagePullWait, func(ctx context.Context) (string, error) {
 		return t.images.Digest(ctx, image)
 	})
 	return err
@@ -18,7 +18,7 @@ func (t *toolkit) ImageShouldExist(ctx context.Context, image string) error {
 
 func (t *toolkit) ImageShouldNotExist(ctx context.Context, image string) error {
 	digest, err := t.images.Digest(ctx, image)
-	return absent(digest, err, func(digest string) string {
+	return expectNotFound(digest, err, func(digest string) string {
 		return fmt.Sprintf("the image %s exists: %s", image, digest)
 	})
 }

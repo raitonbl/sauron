@@ -9,8 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// writeFiles writes files, by slash-separated path, under a new temporary directory and
-// returns it.
+// Paths are slash-separated; the new temporary directory is returned.
 func writeFiles(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -22,19 +21,18 @@ func writeFiles(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-// validConfiguration is the smallest configuration that validates: what the defaults would
-// have set and no key of the file.
+// The smallest configuration that validates: what the defaults would have set.
 func validConfiguration() Configuration {
 	retry := Retry{MaxAttempts: 1}
 	return Configuration{
 		HTTP:       HTTP{Download: Download{Retry: Retry{MaxAttempts: 1}}},
-		Execution:  Execution{Logs: Logs{MaxSize: 1}, Poll: Poll{Initial: time.Second, Max: time.Second}},
+		Execution:  Execution{Logs: JobLogs{MaxSize: 1}, Poll: Poll{Initial: time.Second, Max: time.Second}},
 		Archive:    Archive{MaxSavedEntrySize: 1},
 		Registries: Registries{Maven: Registry{Retry: retry}, Npm: NpmRegistry{Registry: Registry{Retry: retry}}, Container: ContainerRegistry{Provider: ProviderDocker, Retry: retry}},
 	}
 }
 
-// clearHostEnv empties the variables that name the host's files, so a machine that sets
+// Empties the variables that name the host's files, so a machine that sets
 // one (a CI runner's XDG_CONFIG_HOME) does not change what Load resolves.
 func clearHostEnv(t *testing.T) {
 	t.Helper()

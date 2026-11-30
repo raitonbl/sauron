@@ -21,10 +21,9 @@ var (
 	errUnsupported = errors.New(providerName + ": not supported")
 )
 
-var errStages = fmt.Errorf("%w: GitHub jobs have no stage", errUnsupported)
+var errNoStages = fmt.Errorf("%w: GitHub jobs have no stage", errUnsupported)
 
-// A manual job on GitHub waits on an approval, which takes none.
-var errApprovalVariables = fmt.Errorf("%w: approving a deployment takes no variables", errUnsupported)
+var errNoApprovalVariables = fmt.Errorf("%w: approving a deployment takes no variables", errUnsupported)
 
 type Repository struct {
 	*lifecycle.Worktree
@@ -33,35 +32,33 @@ type Repository struct {
 	state  *state
 }
 
-// CI embeds the scenario's *Repository, so the CI and the repository share the
-// worktree, the client and the provider's state.
+// Shares the embedded Repository's worktree, client and state.
 type CI struct {
 	*Repository
 	expect.Expectations[int64]
-	*lifecycle.Runs[int64, search]
-	// downloads streams the signed URLs of artifacts, which must not get the token.
-	downloads *http.Client
+	*lifecycle.RunTracker[int64, runQuery]
+	// Fetches the artifact URLs GitHub signs; it must not carry the token.
+	signedURLClient *http.Client
 }
 
 func NewRepository(client *gh.Client, shared service.RepositoryState) *Repository {
 	r := &Repository{client: client, state: &state{}}
-	r.Worktree = lifecycle.NewWorktree(providerName, host{r}, shared)
+	r.Worktree = lifecycle.NewWorktree(providerName, worktreeHost{r}, shared)
 	return r
 }
 
-// Cleanup undoes what the scenario created, the last first: it cancels the runs still
-// in progress and deletes the branches it created, and closes the pull requests it
-// opened when opts asks for it. The CI shares it, with the repository's state.
+// Undoes what the scenario created, the last first: cancels runs in progress, deletes its branches,
+// and closes its pull requests when opts asks. The CI shares it.
 func (r *Repository) Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error {
 	return r.state.undo.Run(ctx, opts)
 }
 
-func NewCI(client *gh.Client, downloads *http.Client, shared service.CIState, opts ...expect.Option) *CI {
-	c := &CI{Repository: NewRepository(client, shared), downloads: downloads}
-	c.Runs = lifecycle.NewRunsWithFinder[int64, search](providerName, finder{c}, shared)
-	c.Expectations = expect.New[int64](providerName, c.Runs, source{c}, shared, append([]expect.Option{
-		expect.WithoutStages(errStages),
-		expect.WithoutTriggerVariables(errApprovalVariables),
+func NewCI(client *gh.Client, signedURLClient *http.Client, shared service.CIState, opts ...expect.Option) *CI {
+	c := &CI{Repository: NewRepository(client, shared), signedURLClient: signedURLClient}
+	c.RunTracker = lifecycle.NewRunTrackerWithFinder[int64, runQuery](providerName, runFinder{c}, shared)
+	c.Expectations = expect.New[int64](providerName, c.RunTracker, runSource{c}, shared, append([]expect.Option{
+		expect.WithoutStages(errNoStages),
+		expect.WithoutTriggerVariables(errNoApprovalVariables),
 	}, opts...)...)
 	return c
 }

@@ -17,6 +17,6 @@ func newConfigurationController(get usecase.UseCase[usecase.GetConfigurationRequ
 
 func (ctl *configurationController) Bind(g *gin.RouterGroup, v *validator.Validate) {
 	g.GET("/configuration", handle(ctl.get, bindQuery(v, func(_ *gin.Context, q pageRequest) usecase.GetConfigurationRequest {
-		return usecase.GetConfigurationRequest{PageRequest: q.request()}
-	}), respondList(identity[usecase.Entry])))
+		return usecase.GetConfigurationRequest{PageRequest: q.asPageRequest()}
+	}), respondList(identity[usecase.SettingEntry])))
 }

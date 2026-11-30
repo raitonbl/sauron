@@ -62,7 +62,6 @@ const (
 	SecurityMaven      = "maven"
 )
 
-// validate never names a secret: a URL that holds credentials is refused without being quoted.
 func (h HTTP) validate(repository Repository) error {
 	errs := []error{h.TLS.validate(), h.Proxy.validate()}
 	errs = append(errs, h.Download.validate("http.download"))
@@ -88,7 +87,7 @@ func (t TLS) validate() error {
 	return nil
 }
 
-// AppendCA adds the certificates of CAFile to pool, and reports whether the file held any.
+// The bool reports whether CAFile held any certificate.
 func (t TLS) AppendCA(pool *x509.CertPool) (bool, error) {
 	data, err := os.ReadFile(t.CAFile)
 	if err != nil {
@@ -127,13 +126,13 @@ func (s Security) validate(repository Repository) error {
 		}
 	case SecurityBasic, SecurityBearer, SecurityNetrc:
 	default:
-		return oneOf("security type", s.Type, SecurityBasic, SecurityBearer, SecurityHeader, SecurityRepository, SecurityNetrc, SecurityMaven)
+		return notOneOfError("security type", s.Type, SecurityBasic, SecurityBearer, SecurityHeader, SecurityRepository, SecurityNetrc, SecurityMaven)
 	}
 	return nil
 }
 
 // Netrc's secrets are read from its file when the toolkit is built, and the repository's is the repository's token.
-func (s Security) credentials() error {
+func (s Security) missingCredentials() error {
 	var missing []string
 	need := func(field, value string) {
 		if value == "" {
@@ -155,7 +154,7 @@ func (s Security) credentials() error {
 	return nil
 }
 
-// checkURL quotes raw only when it holds no credentials, which are refused with advice.
+// Quotes raw only when it holds no credentials, which are refused with advice.
 func checkURL(key, raw, advice string, schemes ...string) error {
 	want := joinOr(schemes)
 	u, err := url.Parse(raw)

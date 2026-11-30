@@ -14,8 +14,7 @@ import (
 	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
-// expectPushPipelines makes each lookup of testSHA's push pipelines return the next
-// poll, then the last one again.
+// Each lookup of testSHA's push pipelines returns the next poll, then the last one again.
 func expectPushPipelines(tc *mockedGitLab, polls ...[]*gl.PipelineInfo) {
 	want := &gl.ListProjectPipelinesOptions{SHA: new(testSHA), Source: new(sourcePush)}
 	for i, p := range polls {
@@ -31,22 +30,22 @@ func expectPushPipelines(tc *mockedGitLab, polls ...[]*gl.PipelineInfo) {
 func newTriggeredAPI(t *testing.T) (*CI, *mockedGitLab) {
 	s := openState(t)
 	api, tc := newEngineOn(t, s)
-	require.NoError(t, s.WithGitRef(step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush}))
+	require.NoError(t, s.SetGitRef(step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush}))
 	return api, tc
 }
 
-func TestFinderSearch(t *testing.T) {
+func TestRunFinderQueryFor(t *testing.T) {
 	opened := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name string
 		ref  step.GitRef
-		want search
+		want runQuery
 	}{
-		{name: "a push, by its commit", ref: step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush, At: opened}, want: search{sha: testSHA}},
+		{name: "a push, by its commit", ref: step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush, At: opened}, want: runQuery{sha: testSHA}},
 		{
 			name: "a merge request event, by its merge request and time",
 			ref:  step.GitRef{Branch: "feature", SHA: testSHA, MergeRequest: step.MergeRequest{ID: 12}, Event: step.EventMergeRequest, At: opened},
-			want: search{mergeRequest: 12, after: opened},
+			want: runQuery{mergeRequest: 12, after: opened},
 		},
 	}
 	for _, tt := range tests {
@@ -55,7 +54,7 @@ func TestFinderSearch(t *testing.T) {
 			ref := tt.ref
 
 			// Act
-			got := finder{}.Search(ref)
+			got := runFinder{}.QueryFor(ref)
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -63,20 +62,20 @@ func TestFinderSearch(t *testing.T) {
 	}
 }
 
-func TestFinderFindsThePushPipelines(t *testing.T) {
+func TestRunFinderFindsThePushPipelines(t *testing.T) {
 	// Arrange
 	api, tc := newEngine(t)
 	expectPushPipelines(tc, []*gl.PipelineInfo{{ID: 1, Name: "build"}, {ID: testPipeline, Name: "release main"}})
 
 	// Act
-	got, err := finder{api}.Find(t.Context(), search{sha: testSHA})
+	got, err := runFinder{api}.Find(t.Context(), runQuery{sha: testSHA})
 
 	// Assert
 	require.NoError(t, err)
 	assert.Equal(t, []lifecycle.RunCandidate[int64]{{ID: 1, Name: "build"}, {ID: testPipeline, Name: "release main"}}, got)
 }
 
-func TestFinderFindsTheMergeRequestPipelines(t *testing.T) {
+func TestRunFinderFindsTheMergeRequestPipelines(t *testing.T) {
 	// Arrange
 	opened := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	before, after := opened.Add(-time.Minute), opened.Add(time.Minute)
@@ -90,24 +89,24 @@ func TestFinderFindsTheMergeRequestPipelines(t *testing.T) {
 	}, &gl.Response{}, nil).Once()
 
 	// Act
-	got, err := finder{api}.Find(t.Context(), search{mergeRequest: 12, after: opened})
+	got, err := runFinder{api}.Find(t.Context(), runQuery{mergeRequest: 12, after: opened})
 
 	// Assert
 	require.NoError(t, err)
 	assert.Equal(t, []lifecycle.RunCandidate[int64]{{ID: 3, Name: "verify"}, {ID: 4}}, got, "merge request pipelines created since the event")
 }
 
-func TestFinderFindReadsEveryPage(t *testing.T) {
+func TestRunFinderFindReadsEveryPage(t *testing.T) {
 	opened := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name  string
-		t     search
+		t     runQuery
 		setup func(tc *mockedGitLab)
 		want  []lifecycle.RunCandidate[int64]
 	}{
 		{
 			name: "the push pipelines",
-			t:    search{sha: testSHA},
+			t:    runQuery{sha: testSHA},
 			setup: func(tc *mockedGitLab) {
 				want := &gl.ListProjectPipelinesOptions{SHA: new(testSHA), Source: new(sourcePush)}
 				mock.InOrder(
@@ -121,7 +120,7 @@ func TestFinderFindReadsEveryPage(t *testing.T) {
 		},
 		{
 			name: "the merge request pipelines",
-			t:    search{mergeRequest: 12, after: opened},
+			t:    runQuery{mergeRequest: 12, after: opened},
 			setup: func(tc *mockedGitLab) {
 				mock.InOrder(
 					tc.mergeRequests.On("ListMergeRequestPipelines", testProject.ID, int64(12), mock.Anything).
@@ -140,7 +139,7 @@ func TestFinderFindReadsEveryPage(t *testing.T) {
 			tt.setup(tc)
 
 			// Act
-			got, err := finder{api}.Find(t.Context(), tt.t)
+			got, err := runFinder{api}.Find(t.Context(), tt.t)
 
 			// Assert
 			require.NoError(t, err)
@@ -149,16 +148,16 @@ func TestFinderFindReadsEveryPage(t *testing.T) {
 	}
 }
 
-func TestFinderFindFails(t *testing.T) {
+func TestRunFinderFindFails(t *testing.T) {
 	tests := []struct {
 		name    string
-		t       search
+		t       runQuery
 		setup   func(*mockedGitLab)
 		wantMsg string
 	}{
 		{
 			name: "the push pipelines",
-			t:    search{sha: testSHA},
+			t:    runQuery{sha: testSHA},
 			setup: func(tc *mockedGitLab) {
 				tc.pipelines.On("ListProjectPipelines", testProject.ID, mock.Anything, mock.Anything).Return(nil, &gl.Response{}, errBoom).Once()
 			},
@@ -166,7 +165,7 @@ func TestFinderFindFails(t *testing.T) {
 		},
 		{
 			name: "the merge request pipelines",
-			t:    search{mergeRequest: 12},
+			t:    runQuery{mergeRequest: 12},
 			setup: func(tc *mockedGitLab) {
 				tc.mergeRequests.On("ListMergeRequestPipelines", testProject.ID, int64(12), mock.Anything).Return(nil, &gl.Response{}, errBoom).Once()
 			},
@@ -180,7 +179,7 @@ func TestFinderFindFails(t *testing.T) {
 			tt.setup(tc)
 
 			// Act
-			_, err := finder{api}.Find(t.Context(), tt.t)
+			_, err := runFinder{api}.Find(t.Context(), tt.t)
 
 			// Assert
 			require.ErrorIs(t, err, errBoom)
@@ -189,7 +188,7 @@ func TestFinderFindFails(t *testing.T) {
 	}
 }
 
-func TestFinderRecordUndoesTheRunningPipeline(t *testing.T) {
+func TestRunFinderRecordUndoesTheRunningPipeline(t *testing.T) {
 	tests := []struct {
 		name    string
 		setup   func(tc *mockedGitLab)
@@ -235,7 +234,7 @@ func TestFinderRecordUndoesTheRunningPipeline(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			api, tc := newEngine(t)
-			finder{api}.Record(testPipeline)
+			runFinder{api}.Record(testPipeline)
 			tt.setup(tc)
 
 			// Act

@@ -14,7 +14,7 @@ func TestNewRunContext(t *testing.T) {
 		Repository: config.Repository{Kind: config.KindGitLab, URL: "https://gitlab.local", Token: "secret"},
 		Engines: map[string]config.Engine{
 			"gitlab-ci": {Ref: config.RefRepository},
-			"argo-prod": {Kind: config.KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref", Token: "secret"},
+			"argo-prod": {Kind: config.KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", GitRefParameter: "git-ref", Token: "secret"},
 		},
 		Execution: config.Execution{
 			ScenarioTimeout: 30 * time.Minute, PostExecutionCleanup: config.Cleanup{Enabled: true},

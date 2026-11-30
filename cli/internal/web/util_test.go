@@ -29,7 +29,7 @@ func useCase[R, O any](m *usecasemock.MockBasedUseCase[R, O]) fx.Option {
 	return fx.Provide(func() usecase.UseCase[R, O] { return m })
 }
 
-// useCaseOptions answers GET /info, panics with the secret on GET /execution/panic and opens an
+// Answers GET /info, panics with the secret on GET /execution/panic and opens an
 // event stream that never yields; any other call fails the mock.
 func useCaseOptions() fx.Option {
 	info := &usecasemock.MockBasedUseCase[usecase.GetInfoRequest, *usecase.GetInfoResult]{}

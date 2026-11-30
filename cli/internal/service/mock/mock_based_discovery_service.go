@@ -12,8 +12,8 @@ type MockBasedDiscoveryService struct {
 	mock.Mock
 }
 
-func (m *MockBasedDiscoveryService) Discover(ctx context.Context, path string) ([]service.Source, error) {
+func (m *MockBasedDiscoveryService) Discover(ctx context.Context, path string) ([]service.FeatureSource, error) {
 	args := m.Called(ctx, path)
-	sources, _ := args.Get(0).([]service.Source)
+	sources, _ := args.Get(0).([]service.FeatureSource)
 	return sources, args.Error(1)
 }

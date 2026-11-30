@@ -10,22 +10,21 @@ import (
 
 const KindArgoWorkflows = "argo-workflows"
 
-// RefRepository is the only value of an engine's `$ref`: the engine is the
-// repository's own CI.
+// The only value of an engine's `$ref`: the engine is the repository's own CI.
 const RefRepository = "repository"
 
 type Engine struct {
-	Ref          string         `mapstructure:"$ref"`
-	Kind         string         `mapstructure:"kind"`
-	Default      bool           `mapstructure:"default"`
-	URL          string         `mapstructure:"url"`
-	Namespace    string         `mapstructure:"namespace"`
-	Token        string         `mapstructure:"token"`
-	RefParameter string         `mapstructure:"refParameter"`
-	Unknown      map[string]any `mapstructure:",remain"`
+	Ref             string         `mapstructure:"$ref"`
+	Kind            string         `mapstructure:"kind"`
+	Default         bool           `mapstructure:"default"`
+	URL             string         `mapstructure:"url"`
+	Namespace       string         `mapstructure:"namespace"`
+	Token           string         `mapstructure:"token"`
+	GitRefParameter string         `mapstructure:"refParameter"`
+	Unknown         map[string]any `mapstructure:",remain"`
 }
 
-func (e Engine) IsRepository() bool {
+func (e Engine) IsRepositoryCI() bool {
 	return e.Ref == RefRepository
 }
 
@@ -54,7 +53,7 @@ func (e Engine) validateArgo() error {
 	if e.Namespace == "" {
 		errs = append(errs, errors.New("namespace is required: the namespace of the workflow templates"))
 	}
-	if e.RefParameter == "" {
+	if e.GitRefParameter == "" {
 		errs = append(errs, errors.New("refParameter is required: the workflow parameter that receives the Git ref"))
 	}
 	if unknown := slices.Sorted(maps.Keys(e.Unknown)); len(unknown) > 0 {
@@ -77,7 +76,7 @@ func (e Engine) validateRef(repository Repository) error {
 	if e.Token != "" {
 		extra = append(extra, "token")
 	}
-	if e.RefParameter != "" {
+	if e.GitRefParameter != "" {
 		extra = append(extra, "refParameter")
 	}
 	extra = append(extra, slices.Sorted(maps.Keys(e.Unknown))...)

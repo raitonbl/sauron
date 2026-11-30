@@ -31,18 +31,15 @@ import (
 	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
-// secretEnv is set in the tests' environment; the plugin process must not see it.
+// The plugin process must not see it.
 const secretEnv = "SAURON_TEST_SECRET"
 
-// otelEnv is an OTEL_* variable set in the tests' environment; the plugin must not see
-// it either: its spans go to Sauron's relay.
+// Nor this one: the plugin's spans go to Sauron's relay.
 const otelEnv = "OTEL_EXPORTER_OTLP_HEADERS"
 
-// stderrLine is what the plugin process writes on stderr before it serves, as a plugin's
-// logger would.
 const stderrLine = `{"@level":"warn","@message":"spike","@timestamp":"2026-11-25T10:00:00.000000Z","trace.id":"0af7651916cd43dd8448eb211c80319c","image":"nginx"}`
 
-// TestMain makes the test binary its own plugin: started by Sauron, it finds go-plugin's
+// Makes the test binary its own plugin: started by Sauron, it finds go-plugin's
 // magic cookie and runs only TestServePlugin, so the plugin serves on a test's ctx.
 func TestMain(m *testing.M) {
 	if servingPlugin() {
@@ -61,17 +58,14 @@ func TestServePlugin(t *testing.T) {
 		t.Skip("only the plugin process serves")
 	}
 	_, _ = fmt.Fprintln(os.Stderr, stderrLine)
-	_ = extension.Serve(t.Context(), servedFactory(), extension.WithService(registryService, (*registry)(nil)))
+	_ = extension.Serve(t.Context(), servedFactory(), extension.WithService(registryService, (*MockBasedImageExtension)(nil)))
 }
 
-// servedSchema is the schema of servedFactory's settings.
 var servedSchema = extension.Schema{"url": {Type: extension.TypeString, Description: "The registry."}}
 
-// servedFactory declares one sentence, accepts settings with a url and rejects the
-// rest. Its operation logs with the SDK's logger and reports, as the "secret" value,
-// what the plugin process sees of secretEnv.
+// Its operation reports, as the "secret" value, what the plugin process sees of secretEnv.
 func servedFactory() extension.Factory {
-	ext := &registry{}
+	ext := &MockBasedImageExtension{}
 	ext.On("ImageShouldExist", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		ctx, _ := args.Get(0).(context.Context)
 		extension.Logger(ctx).Info("checking the image", "image", "nginx")
@@ -99,8 +93,7 @@ func TestLauncher(t *testing.T) {
 	tests := []struct {
 		name string
 		path string
-		// hostVersion, when set, is the protocol version this process speaks; the plugin
-		// keeps the SDK's.
+		// The protocol version this process speaks, when set; the plugin keeps the SDK's.
 		hostVersion uint
 		wantMsg     string
 	}{

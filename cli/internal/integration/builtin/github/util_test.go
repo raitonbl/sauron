@@ -20,6 +20,8 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
 	"github.com/raitonbl/sauron/plugin-sdk/step"
+
+	builtinmock "github.com/raitonbl/sauron/cli/internal/integration/builtin/mock"
 )
 
 const (
@@ -32,15 +34,12 @@ const (
 const testRun int64 = 901
 
 var (
-	errBoom = errors.New("boom")
-	// notFound and failure are GitHub's answers to a call for something that does not
-	// exist and to one that fails.
+	errBoom  = errors.New("boom")
 	notFound = map[string]string{"message": "Not Found"}
 	failure  = map[string]any{"message": "Server Error"}
 )
 
-// inBubble runs f on a fake clock, with a ctx that ends after a minute, so watches
-// finish at once.
+// A fake clock and a ctx that ends after a minute, so watches finish at once.
 func inBubble(t *testing.T, f func(t *testing.T, ctx context.Context)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
@@ -50,23 +49,22 @@ func inBubble(t *testing.T, f func(t *testing.T, ctx context.Context)) {
 	})
 }
 
-// mockedGitHub is GitHub's API as the expectations a test registers answer it. A request
-// no expectation answers fails the test.
+// A request no expectation answers fails the test.
 type mockedGitHub struct {
 	client *gh.Client
-	rt     *MockBasedRoundTripper
+	rt     *builtinmock.MockBasedRoundTripper
 }
 
 func newMockedGitHub(t *testing.T) *mockedGitHub {
 	t.Helper()
-	rt := &MockBasedRoundTripper{}
+	rt := &builtinmock.MockBasedRoundTripper{}
 	rt.Test(t)
 	c, err := gh.NewClient(gh.WithHTTPClient(&http.Client{Transport: rt}), gh.WithURLs(new("https://github.test/"), nil))
 	require.NoError(t, err)
 	return &mockedGitHub{client: c, rt: rt}
 }
 
-// on answers method and path, relative to the repository, with body as JSON.
+// path is relative to the repository; body is sent as JSON.
 func (f *mockedGitHub) on(method, path string, status int, body any) {
 	f.respond(method, path, jsonResponse(status, body))
 }
@@ -75,8 +73,8 @@ func (f *mockedGitHub) respond(method, path string, respond func(*http.Request) 
 	f.rt.On("RoundTrip", request(method, repoPath+path)).Return(respond)
 }
 
-// paged answers path with pages[0], and the page named by the query with the next one,
-// linked as GitHub links them; each page is {key: items}.
+// Answers path with pages[0], and the page named by the query with the next one, linked as GitHub
+// links them; each page is {key: items}.
 func (f *mockedGitHub) paged(path, key string, pages ...[]map[string]any) {
 	f.respond("GET", path, func(r *http.Request) (*http.Response, error) {
 		page := 1
@@ -131,19 +129,19 @@ func newEngineOn(t *testing.T, s *runtime.State) (*CI, *mockedGitHub) {
 
 func newWorkflowEngine(t *testing.T) (*CI, *mockedGitHub) {
 	e, f := newEngine(t)
-	require.NoError(t, e.Started(testRun, "", ""))
-	e.state.undo = lifecycle.Undo{} // as if an earlier test step had created it
+	require.NoError(t, e.RunStarted(testRun, "", ""))
+	e.state.undo = lifecycle.UndoStack{} // as if an earlier test step had created it
 	return e, f
 }
 
-// expectCanceled: GitHub accepts a cancel with 202.
+// GitHub accepts a cancel with 202.
 func expectCanceled(f *mockedGitHub) {
 	f.on("GET", "/actions/runs/901", http.StatusOK, map[string]any{"id": testRun, "status": "in_progress"})
 	f.on("POST", "/actions/runs/901/cancel", http.StatusAccepted, map[string]any{})
 }
 
-// using names the workflow the scenario uses, unless name is empty.
-func using(t *testing.T, e *CI, name string) {
+// Does nothing when name is empty.
+func useWorkflow(t *testing.T, e *CI, name string) {
 	t.Helper()
 	if name == "" {
 		return
@@ -156,13 +154,12 @@ func using(t *testing.T, e *CI, name string) {
 
 func runOf(t *testing.T, e *CI) int64 {
 	t.Helper()
-	id, known := e.Known()
+	id, known := e.KnownRun()
 	require.True(t, known, "the engine knows its run")
 	return id
 }
 
-// request matches a request by method and target: a path ("/repos/…"), or host and path
-// ("blob.test/signed/2"). The query is ignored, as http.ServeMux ignored it.
+// target is a path ("/repos/…") or host and path ("blob.test/signed/2"); the query is ignored.
 func request(method, target string) any {
 	return mock.MatchedBy(func(r *http.Request) bool {
 		if r.Method != method {
@@ -175,7 +172,6 @@ func request(method, target string) any {
 	})
 }
 
-// response answers status with header and body, built anew per call.
 func response(status int, header http.Header, body string) func(*http.Request) (*http.Response, error) {
 	return func(r *http.Request) (*http.Response, error) {
 		reader := io.NopCloser(strings.NewReader(body))
@@ -199,7 +195,7 @@ func response(status int, header http.Header, body string) func(*http.Request) (
 	}
 }
 
-// jsonResponse answers status with body encoded as JSON (no body when nil), built anew per call.
+// A nil body sends none.
 func jsonResponse(status int, body any) func(*http.Request) (*http.Response, error) {
 	return jsonResponseWith(nil, status, body)
 }
@@ -220,12 +216,10 @@ func jsonResponseWith(header http.Header, status int, body any) func(*http.Reque
 	return response(status, h, string(encoded)+"\n")
 }
 
-// redirectTo answers status with a Location, which http.Client follows.
 func redirectTo(status int, location string) func(*http.Request) (*http.Response, error) {
 	return response(status, http.Header{"Location": {location}}, "")
 }
 
-// fails is a transport error: the dial, the connection or the TLS handshake failed.
-func fails(err error) func(*http.Request) (*http.Response, error) {
+func transportError(err error) func(*http.Request) (*http.Response, error) {
 	return func(*http.Request) (*http.Response, error) { return nil, err }
 }

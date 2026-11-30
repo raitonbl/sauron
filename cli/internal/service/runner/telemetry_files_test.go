@@ -14,13 +14,12 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service/runner/report"
 )
 
-// tracedAs stands for the decorators that name the scenario and start its span: its Before
-// hook writes the scenario and traceID.
+// Stands for the decorators that name the scenario and start its span.
 func tracedAs(sources featureSources, traceID string) scenarioDecorator {
-	return scenarioDecoratorFunc(func(next scenarioHooks) scenarioHooks {
-		return func(s *scenarioHookState, dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
+	return scenarioDecoratorFunc(func(next scenarioHookRegistrar) scenarioHookRegistrar {
+		return func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
 			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
-				s.pickle, s.scenario, s.traceID = p, sources.scenario(p), traceID
+				s.pickle, s.sourcedPickle, s.traceID = p, sources.sourcedPickle(p), traceID
 				return ctx, nil
 			})
 			next(s, dir, report, sc)
@@ -31,9 +30,8 @@ func tracedAs(sources featureSources, traceID string) scenarioDecorator {
 func TestTelemetryFiles(t *testing.T) {
 	tests := []struct {
 		name string
-		// act drives f; scenario runs the deploy scenario on godog, in the trace traceID.
-		act func(f *telemetryFiles, scenario func(traceID string))
-		// setup sets the router's expectations for the report at root.
+		// Drives f; scenario runs the deploy scenario on godog, in the trace traceID.
+		act     func(f *telemetryFiles, scenario func(traceID string))
 		setup   func(router *MockBasedTraceFileRouter, root string)
 		wantErr error
 	}{
@@ -111,7 +109,7 @@ func TestTelemetryFiles(t *testing.T) {
 			in, err := newGodogSuiteInput(suiteOf(t, features...))
 			require.NoError(t, err)
 			scenario := func(traceID string) {
-				noHooks := func(service.FeatureDir, service.ActivityReporter, *godog.ScenarioContext) {}
+				noHooks := func(service.FeatureWorkDirFunc, service.ActivityReporter, *godog.ScenarioContext) {}
 				runChained(t, t.Context(), in, (&godogSuiteRunner{}).decorateInitializer(noHooks, f.closeDecorator(), tracedAs(in.sources, traceID), f.openDecorator()))
 			}
 
@@ -122,7 +120,7 @@ func TestTelemetryFiles(t *testing.T) {
 			router.AssertExpectations(t)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, f.err(), tt.wantErr)
-				assert.ErrorContains(t, f.err(), "execution: report: ")
+				assert.ErrorContains(t, f.err(), "runner: report: ")
 				assert.NotErrorIs(t, f.err(), errBoom)
 				return
 			}
@@ -140,7 +138,7 @@ func TestTelemetryFilesDirectories(t *testing.T) {
 	planned := plannedScenariosOf(features)
 	root := t.TempDir()
 	want := map[string]string{}
-	dirs := report.NewDirectories(root, planned)
+	dirs := report.NewScenarioDirectories(root, planned)
 	for _, p := range planned {
 		want[p.Pickle.Location()] = dirs.Of(p.Pickle)
 	}
@@ -152,5 +150,5 @@ func TestTelemetryFilesDirectories(t *testing.T) {
 	require.Len(t, want, 4)
 	assert.Contains(t, want, features[1].Source.Path+":7")
 	assert.Equal(t, filepath.Join(root, "rows", "Row[2]"), want[features[1].Source.Path+":7"])
-	assert.Equal(t, want, f.directory)
+	assert.Equal(t, want, f.directoryByLocation)
 }

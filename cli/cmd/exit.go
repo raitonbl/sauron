@@ -6,9 +6,9 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/cmd"
 )
 
-// exit kills the steps still running, whose process groups no signal to Sauron reaches, then exits.
-func exit(state *cmd.State, status int) {
-	state.KillGroups()
+// Steps run in process groups of their own, which no signal to Sauron reaches.
+func killStepGroupsAndExit(state *cmd.ProcessState, status int) {
+	state.KillStepGroups()
 	os.Exit(status)
 }
 
@@ -18,7 +18,6 @@ const (
 	statusSignalled = 130
 )
 
-// exitStatus is the process's exit status for what the command returned and whether a signal ended it.
 func exitStatus(err error, signalled bool) int {
 	switch {
 	case signalled:

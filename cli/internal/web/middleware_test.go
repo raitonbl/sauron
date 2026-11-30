@@ -73,7 +73,7 @@ func TestRecoverer(t *testing.T) {
 			// Arrange
 			core, logs := observer.New(zapcore.DebugLevel)
 			engine := gin.New()
-			engine.Use(rest.Errors(testMask), recoverer(zap.New(core), testMask))
+			engine.Use(rest.WriteErrors(testMask), recoverer(zap.New(core), testMask))
 			engine.GET("/", tt.handler)
 			rec := httptest.NewRecorder()
 

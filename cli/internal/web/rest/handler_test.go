@@ -17,27 +17,27 @@ import (
 	usecasemock "github.com/raitonbl/sauron/cli/internal/usecase/mock"
 )
 
-type handleReq struct{ N int }
+type handleRequest struct{ N int }
 
 type badJSON struct{}
 
 func (badJSON) MarshalJSON() ([]byte, error) { return nil, errors.New("leaks s3cret") }
 
-type handleRes struct {
+type handleResult struct {
 	V       string `json:"v"`
 	EventID string `json:"-"`
 	Bad     any    `json:"bad,omitzero"`
 }
 
 func TestHandle(t *testing.T) {
-	decoded := func(c *gin.Context) (handleReq, error) { return handleReq{N: 1}, nil }
-	eventID := func(o *handleRes) string { return o.EventID }
+	decoded := func(c *gin.Context) (handleRequest, error) { return handleRequest{N: 1}, nil }
+	eventID := func(o *handleResult) string { return o.EventID }
 	mask := func(s string) string { return strings.ReplaceAll(s, "s3cret", "***") }
 	tests := []struct {
 		name        string
-		decode      decoder[handleReq]
-		respond     responder[*handleRes]
-		out         *handleRes
+		decode      decoder[handleRequest]
+		respond     responder[*handleResult]
+		out         *handleResult
 		err         error
 		wantCalls   int
 		wantStatus  int
@@ -45,33 +45,33 @@ func TestHandle(t *testing.T) {
 		wantEventID []string
 	}{
 		{
-			name: "the result goes to the responder", decode: decoded, respond: respondJSON[*handleRes](http.StatusCreated, nil),
-			out: &handleRes{V: "a", EventID: "01JE"}, wantCalls: 1, wantStatus: http.StatusCreated, wantBody: `{"v":"a"}`,
+			name: "the result goes to the responder", decode: decoded, respond: respondJSON[*handleResult](http.StatusCreated, nil),
+			out: &handleResult{V: "a", EventID: "01JE"}, wantCalls: 1, wantStatus: http.StatusCreated, wantBody: `{"v":"a"}`,
 		},
 		{
 			name: "the event id is a header", decode: decoded, respond: respondJSON(http.StatusOK, eventID),
-			out: &handleRes{V: "a", EventID: "01JE"}, wantCalls: 1, wantStatus: http.StatusOK, wantBody: `{"v":"a"}`, wantEventID: []string{"01JE"},
+			out: &handleResult{V: "a", EventID: "01JE"}, wantCalls: 1, wantStatus: http.StatusOK, wantBody: `{"v":"a"}`, wantEventID: []string{"01JE"},
 		},
 		{
 			name: "an empty event id is no header", decode: decoded, respond: respondJSON(http.StatusOK, eventID),
-			out: &handleRes{V: "a"}, wantCalls: 1, wantStatus: http.StatusOK, wantBody: `{"v":"a"}`,
+			out: &handleResult{V: "a"}, wantCalls: 1, wantStatus: http.StatusOK, wantBody: `{"v":"a"}`,
 		},
 		{
-			name: "no content", decode: decoded, respond: respondNoContent[*handleRes](),
-			out: &handleRes{V: "a"}, wantCalls: 1, wantStatus: http.StatusNoContent,
+			name: "no content", decode: decoded, respond: respondNoContent[*handleResult](),
+			out: &handleResult{V: "a"}, wantCalls: 1, wantStatus: http.StatusNoContent,
 		},
 		{
-			name: "a decoder error never reaches the use case", respond: respondJSON[*handleRes](http.StatusOK, nil),
-			decode:     func(c *gin.Context) (handleReq, error) { return handleReq{}, InvalidBody("bad") },
+			name: "a decoder error never reaches the use case", respond: respondJSON[*handleResult](http.StatusOK, nil),
+			decode:     func(c *gin.Context) (handleRequest, error) { return handleRequest{}, InvalidBody("bad") },
 			wantStatus: http.StatusBadRequest, wantBody: `{"code":"INVALID_BODY","reason":"bad"}`,
 		},
 		{
-			name: "a use-case error keeps its status", decode: decoded, respond: respondJSON[*handleRes](http.StatusOK, nil),
+			name: "a use-case error keeps its status", decode: decoded, respond: respondJSON[*handleResult](http.StatusOK, nil),
 			err:       &usecase.Error{Kind: usecase.ErrorKindNotFound, Code: usecase.CodeNotFound, Reason: "no such execution"},
 			wantCalls: 1, wantStatus: http.StatusNotFound, wantBody: `{"code":"NOT_FOUND","reason":"no such execution"}`,
 		},
 		{
-			name: "a plain error is a masked 500", decode: decoded, respond: respondJSON[*handleRes](http.StatusOK, nil),
+			name: "a plain error is a masked 500", decode: decoded, respond: respondJSON[*handleResult](http.StatusOK, nil),
 			err:       errors.New("boom s3cret"),
 			wantCalls: 1, wantStatus: http.StatusInternalServerError, wantBody: `{"code":"INTERNAL","reason":"an internal error occurred","message":"boom ***"}`,
 		},
@@ -81,11 +81,11 @@ func TestHandle(t *testing.T) {
 			// Arrange
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 			w := httptest.NewRecorder()
-			uc := &usecasemock.MockBasedUseCase[handleReq, *handleRes]{}
-			uc.On("Execute", mock.MatchedBy(func(ctx any) bool { return ctx == r.Context() }), handleReq{N: 1}).
+			uc := &usecasemock.MockBasedUseCase[handleRequest, *handleResult]{}
+			uc.On("Execute", mock.MatchedBy(func(ctx any) bool { return ctx == r.Context() }), handleRequest{N: 1}).
 				Return(tt.out, tt.err).Maybe()
 			engine := gin.New()
-			engine.Use(Errors(mask))
+			engine.Use(WriteErrors(mask))
 			engine.GET("/", handle(uc, tt.decode, tt.respond))
 
 			// Act
@@ -109,13 +109,13 @@ func TestHandleEncodeError(t *testing.T) {
 	// Arrange
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 	w := httptest.NewRecorder()
-	uc := &usecasemock.MockBasedUseCase[handleReq, *handleRes]{}
-	uc.On("Execute", mock.Anything, handleReq{N: 1}).Return(&handleRes{V: "a", EventID: "01JE", Bad: badJSON{}}, nil)
-	decode := func(c *gin.Context) (handleReq, error) { return handleReq{N: 1}, nil }
+	uc := &usecasemock.MockBasedUseCase[handleRequest, *handleResult]{}
+	uc.On("Execute", mock.Anything, handleRequest{N: 1}).Return(&handleResult{V: "a", EventID: "01JE", Bad: badJSON{}}, nil)
+	decode := func(c *gin.Context) (handleRequest, error) { return handleRequest{N: 1}, nil }
 	mask := func(s string) string { return strings.ReplaceAll(s, "s3cret", "***") }
 	engine := gin.New()
-	engine.Use(Errors(mask))
-	engine.GET("/", handle(uc, decode, respondJSON(http.StatusCreated, func(o *handleRes) string { return o.EventID })))
+	engine.Use(WriteErrors(mask))
+	engine.GET("/", handle(uc, decode, respondJSON(http.StatusCreated, func(o *handleResult) string { return o.EventID })))
 
 	// Act
 	engine.ServeHTTP(w, r)

@@ -21,9 +21,8 @@ import (
 
 var errNotStarted = errors.New("telemetry: tracing has not started")
 
-// tracer: with traces off the provider is a no-op and there is no relay. A recording tracer
-// also holds what its start and stop need.
-type tracer struct {
+// With traces off, provider is a no-op and relay stays nil; only a recording one holds the rest.
+type tracing struct {
 	provider trace.TracerProvider
 	off      bool
 	relay    Relay
@@ -33,12 +32,11 @@ type tracer struct {
 	router   *TraceFileRouter
 }
 
-// newTracer is the tracer of a command that records no span.
-func newTracer() *tracer {
-	return &tracer{provider: noop.NewTracerProvider(), off: true}
+func newNoopTracing() *tracing {
+	return &tracing{provider: noop.NewTracerProvider(), off: true}
 }
 
-type recordingTracerParams struct {
+type recordingTracingParams struct {
 	fx.In
 	Build  config.BuildInfo
 	Mask   *config.SecretMask
@@ -46,23 +44,21 @@ type recordingTracerParams struct {
 	Router *TraceFileRouter
 }
 
-// newRecordingTracer sends a span, as it ends, to its trace's file through router, and in
-// batches to the console exporter, which writes to stderr, when OTEL_TRACES_EXPORTER is
-// console. Both see the spans masked with mask as it is when each span is exported. The
-// exporters are created when the application starts, with the start's ctx; spans ended before
-// are dropped. It stops by flushing them, then closing router's files. It is never installed as
+// Each span goes, as it ends, to its trace's file and, when OTEL_TRACES_EXPORTER is console, in
+// batches to stderr, masked as the mask is at export. The exporters are created on start, so spans
+// ended before are dropped; stop flushes them, then closes the router's files. Never installed as
 // OpenTelemetry's global.
-func newRecordingTracer(in recordingTracerParams) *tracer {
-	provider := newProvider(in.Build.Name, in.Build.Version)
-	return &tracer{provider: provider, sdk: provider, mask: in.Mask, stderr: in.Stderr, router: in.Router}
+func newRecordingTracing(in recordingTracingParams) *tracing {
+	provider := newSDKTracerProvider(in.Build.Name, in.Build.Version)
+	return &tracing{provider: provider, sdk: provider, mask: in.Mask, stderr: in.Stderr, router: in.Router}
 }
 
-func (t *tracer) start(ctx context.Context) error {
+func (t *tracing) start(ctx context.Context) error {
 	// The file client has nothing to start.
 	files := otlptrace.NewUnstarted(newSecretMaskingTraceClient(newSpanFileClient(t.router), t.mask))
 	processors := broadcastingSpanProcessor{sdktrace.NewSimpleSpanProcessor(files)}
-	if enabled() {
-		console, err := newProcessor(ctx, t.mask, t.stderr)
+	if consoleExporterEnabled() {
+		console, err := newConsoleSpanProcessor(ctx, t.mask, t.stderr)
 		if err != nil {
 			return fmt.Errorf("telemetry: %w", err)
 		}
@@ -75,23 +71,22 @@ func (t *tracer) start(ctx context.Context) error {
 	return nil
 }
 
-func (t *tracer) stop(ctx context.Context) error {
-	return errors.Join(t.sdk.Shutdown(ctx), t.router.close())
+func (t *tracing) stop(ctx context.Context) error {
+	return errors.Join(t.sdk.Shutdown(ctx), t.router.closeAll())
 }
 
-func newTracerProvider(t *tracer) trace.TracerProvider {
+func newTracerProvider(t *tracing) trace.TracerProvider {
 	return t.provider
 }
 
-// newSpanTracer is the graph's one trace.Tracer, named after the build: whatever records
-// spans takes it, and only what instruments a transport takes the provider.
-func newSpanTracer(tp trace.TracerProvider, build config.BuildInfo) trace.Tracer {
+// The graph's one trace.Tracer; only what instruments a transport takes the provider instead.
+func newTracer(tp trace.TracerProvider, build config.BuildInfo) trace.Tracer {
 	return tp.Tracer(build.Name)
 }
 
-// newRelay sends the plugins' spans on with Sauron's own; nil with traces off. Plugins
-// start after the tracer, which they depend on through it, so it has its relay.
-func newRelay(t *tracer) Relay {
+// Nil with traces off. The plugins reach the tracing through it, so they start after it and find
+// its relay set.
+func newRelay(t *tracing) Relay {
 	if t.off {
 		return nil
 	}
@@ -103,7 +98,7 @@ func newRelay(t *tracer) Relay {
 	}
 }
 
-func WithTrace(ctx context.Context, logger *zap.Logger) *zap.Logger {
+func LoggerWithTrace(ctx context.Context, logger *zap.Logger) *zap.Logger {
 	sc := trace.SpanContextFromContext(ctx)
 	if !sc.IsValid() {
 		return logger
@@ -111,10 +106,9 @@ func WithTrace(ctx context.Context, logger *zap.Logger) *zap.Logger {
 	return logger.With(zap.String("trace.id", sc.TraceID().String()), zap.String("span.id", sc.SpanID().String()))
 }
 
-// newProvider's Shutdown must run before the process exits; a CLI otherwise loses its last spans.
-// It samples every span, whatever OTEL_TRACES_SAMPLER says, since the report's traces.jsonl
-// holds them all.
-func newProvider(name, version string) *sdktrace.TracerProvider {
+// Samples every span, whatever OTEL_TRACES_SAMPLER says, since the report's traces.jsonl holds them all.
+// Its Shutdown must run before the process exits, or the last spans are lost.
+func newSDKTracerProvider(name, version string) *sdktrace.TracerProvider {
 	return sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()),
 		sdktrace.WithResource(resource.NewWithAttributes(semconv.SchemaURL, semconv.ServiceName(name), semconv.ServiceVersion(version))))
 }

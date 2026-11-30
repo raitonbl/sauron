@@ -9,12 +9,11 @@ import (
 	"github.com/raitonbl/sauron/plugin-sdk/extension"
 )
 
-// sensitiveAuthSchema is a required object whose one member comes only from its variable.
 var sensitiveAuthSchema = extension.Schema{"auth": {Type: extension.TypeObject, Required: true, Attributes: extension.Schema{
 	"token": {Type: extension.TypeString, Required: true, Sensitive: true},
 }}}
 
-func TestPluginSettingsResolve(t *testing.T) {
+func TestUnresolvedSettingsResolve(t *testing.T) {
 	tests := []struct {
 		name        string
 		schema      extension.Schema
@@ -205,13 +204,13 @@ func TestPluginSettingsResolve(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			s := pluginSettings{
-				variablePrefix: "SAURON_PLUGIN_VAULT_",
-				schema:         tt.schema,
-				configured:     tt.configured,
-				environment:    tt.environment,
-				refused:        tt.refused,
-				credentials:    tt.credentials,
+			s := unresolvedSettings{
+				variablePrefix:     "SAURON_PLUGIN_VAULT_",
+				schema:             tt.schema,
+				configured:         tt.configured,
+				variableTextByPath: tt.environment,
+				refusedPaths:       tt.refused,
+				requireSensitive:   tt.credentials,
 			}
 
 			// Act

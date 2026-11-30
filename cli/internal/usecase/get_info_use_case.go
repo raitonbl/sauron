@@ -34,12 +34,11 @@ func newGetInfoUseCase(build config.BuildInfo, cfg config.Configuration) UseCase
 			Hash:               build.Hash,
 			Repository:         InfoRepository{Kind: cfg.Repository.Kind},
 			Engine:             InfoEngine{Name: cfg.EngineName},
-			MaximumConcurrency: config.MaxConcurrency(),
+			MaximumConcurrency: config.MachineConcurrencyLimit(),
 		}
 		if e, ok := cfg.Engine(); ok {
 			info.Engine.Kind = e.Kind
-			// An engine that is the repository's own CI has the repository's kind.
-			if e.IsRepository() {
+			if e.IsRepositoryCI() {
 				info.Engine.Kind = cfg.Repository.Kind
 			}
 		}

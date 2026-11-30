@@ -15,10 +15,7 @@ import (
 
 type launcher func(alias, path string) (pluginExtension, error)
 
-// logger receives go-plugin's events and the plugin's own logs; relay, nil when Sauron
-// records no traces, receives the plugin's spans once it is configured; tp records a
-// span per call to it. The process gets none of Sauron's environment, so the repository
-// token never reaches it.
+// The process gets none of Sauron's environment, so the repository token never reaches it.
 func newLauncher(logger hclog.Logger, relay telemetry.Relay, tp trace.TracerProvider) launcher {
 	return func(alias, path string) (pluginExtension, error) {
 		client := goplugin.NewClient(&goplugin.ClientConfig{

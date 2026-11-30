@@ -46,7 +46,7 @@ func TestRetryable(t *testing.T) {
 	}
 }
 
-func TestStatusError(t *testing.T) {
+func TestClassifyStatus(t *testing.T) {
 	tests := []struct {
 		code          int
 		wantNotFound  bool
@@ -69,7 +69,7 @@ func TestStatusError(t *testing.T) {
 			err := errBoom
 
 			// Act
-			got := StatusError(tt.code, err)
+			got := ClassifyStatus(tt.code, err)
 
 			// Assert
 			require.ErrorIs(t, got, errBoom)
@@ -192,8 +192,8 @@ func TestRetryStopsWhenTheContextEnds(t *testing.T) {
 	})
 }
 
-// delayBounds returns, for each wait before an attempt, the least and the most it may take:
-// the backoff doubled once per earlier wait, give or take the jitter.
+// The least and the most each wait may take: the backoff doubled once per earlier wait,
+// give or take the jitter.
 func delayBounds(backoff time.Duration, attempts int) [][2]time.Duration {
 	var bounds [][2]time.Duration
 	for k := range attempts - 1 {

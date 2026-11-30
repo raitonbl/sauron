@@ -22,7 +22,7 @@ func newVersionCmd(build config.BuildInfo) *cobra.Command {
 
 func version(out io.Writer, build config.BuildInfo) error {
 	if _, err := fmt.Fprintf(out, "%s %s (%s)\n", build.Name, build.Version, build.Hash); err != nil {
-		return ran(fmt.Errorf("print version: %w", err))
+		return asFailure(fmt.Errorf("print version: %w", err))
 	}
 	return nil
 }

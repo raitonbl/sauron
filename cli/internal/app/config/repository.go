@@ -27,7 +27,7 @@ func (r Repository) validate() error {
 	}
 	var err error
 	if !r.isGit() {
-		err = oneOf("repository: kind", r.Kind, KindGitLab, KindGitHub)
+		err = notOneOfError("repository: kind", r.Kind, KindGitLab, KindGitHub)
 	}
 	return errors.Join(err, checkNoCredentials("repository.url", r.URL, "set repository.token"))
 }

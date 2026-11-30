@@ -2,7 +2,6 @@ package rest
 
 import "go.uber.org/fx"
 
-// NewFxOption provides the *API; the graph must provide every use case the controllers take.
 func NewFxOption() fx.Option {
 	return fx.Provide(
 		asController(newInfoController),

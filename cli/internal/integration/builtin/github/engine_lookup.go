@@ -18,39 +18,37 @@ const (
 	eventDispatch    = "workflow_dispatch"
 )
 
-// search is how to find the run an action caused: by its event and its head commit,
-// created after the action by GitHub's clock; a dispatch also by its workflow and
-// branch.
-type search struct {
+// A run is found by its event and head commit, created after the action by GitHub's clock; a dispatch
+// also by its workflow and branch.
+type runQuery struct {
 	event string
-	// sha is the run's head commit; empty for a dispatch on a branch.
+	// The run's head commit; empty for a dispatch on a branch.
 	sha      string
 	branch   string
 	workflow int64
-	// after is the time of the action; zero when the commit makes the run unique.
+	// The time of the action; zero when the commit makes the run unique.
 	after time.Time
 }
 
-// finder finds the runs an action caused, for the engine's lifecycle.Runs. On GitHub, a
-// workflow is a workflow file, and `using workflow` matches its name (its `name:`, or
-// its path when it has none).
-type finder struct {
+// On GitHub, a workflow is a workflow file, and `using workflow` matches its name (its `name:`, or its
+// path when it has none).
+type runFinder struct {
 	e *CI
 }
 
-func (f finder) Require() error {
+func (f runFinder) Require() error {
 	_, err := f.e.state.requireProject()
 	return err
 }
 
-func (finder) Search(ref step.GitRef) search {
+func (runFinder) QueryFor(ref step.GitRef) runQuery {
 	if ref.Event == step.EventMergeRequest {
-		return search{event: eventPullRequest, sha: ref.SHA, after: ref.At}
+		return runQuery{event: eventPullRequest, sha: ref.SHA, after: ref.At}
 	}
-	return search{event: eventPush, sha: ref.SHA}
+	return runQuery{event: eventPush, sha: ref.SHA}
 }
 
-func (f finder) Find(ctx context.Context, t search) ([]lifecycle.RunCandidate[int64], error) {
+func (f runFinder) Find(ctx context.Context, t runQuery) ([]lifecycle.RunCandidate[int64], error) {
 	opts := &gh.ListWorkflowRunsOptions{Event: t.event, HeadSHA: t.sha, Branch: t.branch, PerPage: 100}
 	runs, err := collect(f.e.client.Actions.ListRepositoryWorkflowRunsIter(ctx, f.e.state.owner, f.e.state.name, opts))
 	if err != nil {
@@ -66,8 +64,8 @@ func (f finder) Find(ctx context.Context, t search) ([]lifecycle.RunCandidate[in
 	return found, nil
 }
 
-// Record makes cleanup cancel run id, unless it has completed by then.
-func (f finder) Record(id int64) {
+// Makes cleanup cancel run id, unless it has completed by then.
+func (f runFinder) Record(id int64) {
 	owner, name := f.e.state.owner, f.e.state.name
 	f.e.state.undo.Push(func(ctx context.Context) error {
 		run, _, err := f.e.client.Actions.GetWorkflowRunByID(ctx, owner, name, id)

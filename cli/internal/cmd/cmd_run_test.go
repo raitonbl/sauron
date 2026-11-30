@@ -26,8 +26,6 @@ import (
 	"github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
-// TestNewRunCmd drives the command from its flags to its output, through the real
-// graph on the operating system's filesystem.
 func TestNewRunCmd(t *testing.T) {
 	w := newWorkspace(t)
 	report := filepath.Join(t.TempDir(), "report")
@@ -59,7 +57,7 @@ func TestNewRunCmd(t *testing.T) {
 			c.SilenceUsage = true
 
 			// Act
-			r := executeWithErr(t, c, tt.args...)
+			r := executeWithErrOut(t, c, tt.args...)
 
 			// Assert
 			if tt.wantErr != nil {
@@ -80,8 +78,6 @@ func TestNewRunCmd(t *testing.T) {
 	}
 }
 
-// TestNewRunCmdArguments takes the path and the report directory, through the real graph on
-// the operating system's filesystem.
 func TestNewRunCmdArguments(t *testing.T) {
 	w := newWorkspace(t)
 	report := filepath.Join(t.TempDir(), "report")
@@ -155,7 +151,6 @@ func TestNewRunCmdArguments(t *testing.T) {
 	}
 }
 
-// TestNewRunCmdFlags pins run's whole flag set: the report directory is an argument, no flag.
 func TestNewRunCmdFlags(t *testing.T) {
 	// Arrange
 	c := newRunCmd(build, options{})
@@ -189,8 +184,6 @@ func TestNewRunCmdIgnoresUnusableMavenSettingsWithoutAMavenStep(t *testing.T) {
 	assert.ErrorIs(t, err, errScenariosFailed)
 }
 
-// TestNewRunCmdConfiguration checks run declares the credentials: it fails without the
-// repository's token, with one error line.
 func TestNewRunCmdConfiguration(t *testing.T) {
 	w := newWorkspace(t)
 	noToken := newTokenlessConfig(t)
@@ -211,7 +204,7 @@ func TestNewRunCmdConfiguration(t *testing.T) {
 			c.SilenceUsage = true
 
 			// Act
-			r := executeWithErr(t, c, tt.args...)
+			r := executeWithErrOut(t, c, tt.args...)
 
 			// Assert
 			assertOneLineError(t, r.errOut, r.err, tt.wantMsg)
@@ -219,7 +212,6 @@ func TestNewRunCmdConfiguration(t *testing.T) {
 	}
 }
 
-// TestNewRunCmdNeedsAnEngine refuses a configuration with no engine before any graph.
 func TestNewRunCmdNeedsAnEngine(t *testing.T) {
 	// Arrange
 	w := newWorkspace(t)
@@ -229,14 +221,13 @@ func TestNewRunCmdNeedsAnEngine(t *testing.T) {
 	c.SilenceUsage = true
 
 	// Act
-	r := executeWithErr(t, c, "--config", cfg, w.collection, report)
+	r := executeWithErrOut(t, c, "--config", cfg, w.collection, report)
 
 	// Assert
 	assertOneLineError(t, r.errOut, r.err, "engine: none is configured")
 	assert.NoDirExists(t, report)
 }
 
-// TestNewRunCmdRefusesAnInvalidCollection prints the validation report and starts nothing.
 func TestNewRunCmdRefusesAnInvalidCollection(t *testing.T) {
 	// Arrange
 	w := newWorkspace(t)
@@ -246,7 +237,7 @@ func TestNewRunCmdRefusesAnInvalidCollection(t *testing.T) {
 	c.SilenceUsage = true
 
 	// Act
-	r := executeWithErr(t, c, "--config", w.cfg, w.collection, report)
+	r := executeWithErrOut(t, c, "--config", w.cfg, w.collection, report)
 
 	// Assert
 	require.ErrorIs(t, r.err, errInvalidFeatures)
@@ -258,7 +249,6 @@ func TestNewRunCmdRefusesAnInvalidCollection(t *testing.T) {
 	assert.NoDirExists(t, report)
 }
 
-// TestNewRunCmdOutputChannels pins the plain output whatever the terminal says.
 func TestNewRunCmdOutputChannels(t *testing.T) {
 	tests := []struct {
 		name string
@@ -282,7 +272,7 @@ func TestNewRunCmdOutputChannels(t *testing.T) {
 			c.SilenceUsage = true
 
 			// Act
-			r := executeWithErr(t, c, "--config", w.cfg, w.collection, report)
+			r := executeWithErrOut(t, c, "--config", w.cfg, w.collection, report)
 
 			// Assert
 			require.ErrorIs(t, r.err, errScenariosFailed)
@@ -309,8 +299,8 @@ func TestNewRunCmdConcurrency(t *testing.T) {
 		{name: "two at once runs", flags: []string{"--concurrency", "2"}, wantErr: errScenariosFailed},
 		{name: "zero is refused", flags: []string{"--concurrency", "0"}, wantMsg: "concurrency"},
 		{name: "more than the machine's CPUs is refused", flags: []string{"--concurrency", strconv.Itoa(runtime.GOMAXPROCS(0) + 1)}, wantMsg: "concurrency"},
-		{name: "a refresh of zero is refused", flags: []string{"--refresh", "0"}, wantMsg: errRefresh.Error()},
-		{name: "a negative refresh is refused", flags: []string{"--refresh", "-1s"}, wantMsg: errRefresh.Error()},
+		{name: "a refresh of zero is refused", flags: []string{"--refresh", "0"}, wantMsg: errRefreshNotPositive.Error()},
+		{name: "a negative refresh is refused", flags: []string{"--refresh", "-1s"}, wantMsg: errRefreshNotPositive.Error()},
 		{name: "a refresh of five minutes is accepted", flags: []string{"--refresh", "5m"}, wantErr: errScenariosFailed},
 	}
 	for _, tt := range tests {
@@ -322,7 +312,7 @@ func TestNewRunCmdConcurrency(t *testing.T) {
 			args := append([]string{"--config", w.cfg}, tt.flags...)
 
 			// Act
-			r := executeWithErr(t, c, append(args, w.collection, report)...)
+			r := executeWithErrOut(t, c, append(args, w.collection, report)...)
 
 			// Assert
 			if tt.wantErr != nil {
@@ -338,20 +328,19 @@ func TestNewRunCmdConcurrency(t *testing.T) {
 
 func TestRunWith(t *testing.T) {
 	a := printerScenario(3, "deploys")
-	passed := usecase.RunResult{State: service.StatePassed}
-	failed := usecase.RunResult{State: service.StateFailed}
-	errored := usecase.RunResult{State: service.StateErrored}
+	passed := usecase.RunResult{FinalState: service.StatePassed}
+	failed := usecase.RunResult{FinalState: service.StateFailed}
+	errored := usecase.RunResult{FinalState: service.StateErrored}
 	ok := &usecase.ValidateResult{State: "OK"}
 	invalid := &usecase.ValidateResult{State: "INVALID", Feature: []usecase.ValidateFeature{
 		{Path: "books/smoke/a.feature", Problem: []usecase.ValidateProblem{{Type: "UNDEFINED-STEP", Line: 4, Reason: "no sentence matches"}}},
 	}}
-	// finish runs one scenario of 48s to outcome o.
 	finish := func(o service.Outcome) func(func(service.Event)) {
 		return func(publish func(service.Event)) {
 			publish(printerRunStarted(a))
-			publish(evStarted(a, 0))
+			publish(scenarioStartedEvent(a, 0))
 			time.Sleep(48 * time.Second)
-			publish(printerFinished(a, o, 48*time.Second))
+			publish(printerScenarioFinished(a, o, 48*time.Second))
 			publish(service.RunFinishedEvent{At: epochPlus(48 * time.Second)})
 		}
 	}
@@ -419,7 +408,7 @@ func TestRunWith(t *testing.T) {
 		},
 		{
 			name:       "the drain channel reaches the run use case",
-			drain:      &drain{closed: closed},
+			drain:      &drain{drainRequested: closed},
 			wantDrain:  closed,
 			validation: ok, events: finish(service.OutcomePassed), result: passed,
 			wantOut:    "sauron: PASSED  1 passed, 0 failed  48s\nReport: out\n",
@@ -465,21 +454,18 @@ func TestRunWith(t *testing.T) {
 	}
 }
 
-// expectRun expects a run of a request that carries one observer and the drain channel, and feeds
-// the observer the events.
 func expectRun(run *usecasemock.MockBasedUseCase[usecase.RunRequest, usecase.RunResult], req usecase.RunRequest, drain <-chan struct{}, events func(publish func(service.Event))) *mock.Call {
 	carriesTheObserver := mock.MatchedBy(func(r usecase.RunRequest) bool {
 		return len(r.Observers) == 1 && r.Path == req.Path && r.ReportDirectory == req.ReportDirectory && r.Drain == drain
 	})
 	return run.On("Execute", mock.Anything, carriesTheObserver).Run(func(args mock.Arguments) {
 		if events != nil {
-			feed(args.Get(1).(usecase.RunRequest).Observers, events)
+			publishToObservers(args.Get(1).(usecase.RunRequest).Observers, events)
 		}
 	})
 }
 
-// feed hands events to the request's observers as the scheduler does: a bus, closed and waited for.
-func feed(observers []service.Observer, events func(publish func(service.Event))) {
+func publishToObservers(observers []service.Observer, events func(publish func(service.Event))) {
 	bus := event.New[service.Event]()
 	global := pond.NewPool(0, pond.WithoutPanicRecovery())
 	for _, o := range observers {
@@ -502,10 +488,8 @@ func assertErr(t *testing.T, err, wantErr error, wantMsg string) {
 	assert.ErrorContains(t, err, wantMsg)
 }
 
-// heartbeat is a line of the printer's heartbeat or of a drain.
-var heartbeat = regexp.MustCompile(`(?m)^sauron: (RUNNING|WAITING)  \d+ running`)
+var heartbeatLine = regexp.MustCompile(`(?m)^sauron: (RUNNING|WAITING)  \d+ running`)
 
-// TestRunWithHeartbeatEndsWithTheRun writes no heartbeat after the closing output.
 func TestRunWithHeartbeatEndsWithTheRun(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange
@@ -514,14 +498,14 @@ func TestRunWithHeartbeatEndsWithTheRun(t *testing.T) {
 		validate.On("Execute", mock.Anything, mock.Anything).Return(&usecase.ValidateResult{State: "OK"}, nil)
 		run := &usecasemock.MockBasedUseCase[usecase.RunRequest, usecase.RunResult]{}
 		run.On("Execute", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
-			feed(args.Get(1).(usecase.RunRequest).Observers, func(publish func(service.Event)) {
+			publishToObservers(args.Get(1).(usecase.RunRequest).Observers, func(publish func(service.Event)) {
 				publish(printerRunStarted(a))
-				publish(evStarted(a, 0))
+				publish(scenarioStartedEvent(a, 0))
 				time.Sleep(90 * time.Second)
-				publish(printerFinished(a, service.OutcomePassed, 90*time.Second))
+				publish(printerScenarioFinished(a, service.OutcomePassed, 90*time.Second))
 				publish(service.RunFinishedEvent{})
 			})
-		}).Return(usecase.RunResult{State: service.StatePassed}, nil)
+		}).Return(usecase.RunResult{FinalState: service.StatePassed}, nil)
 		deps := runDeps{Validate: validate, Run: run, Mask: config.NewSecretMask(config.Configuration{})}
 		var out, errOut lockedBuffer
 
@@ -531,6 +515,6 @@ func TestRunWithHeartbeatEndsWithTheRun(t *testing.T) {
 
 		// Assert
 		require.NoError(t, err)
-		assert.Len(t, heartbeat.FindAllString(errOut.String(), -1), 1, errOut.String())
+		assert.Len(t, heartbeatLine.FindAllString(errOut.String(), -1), 1, errOut.String())
 	})
 }

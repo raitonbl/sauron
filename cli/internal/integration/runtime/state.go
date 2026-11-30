@@ -97,8 +97,8 @@ func (s *State) clone(v reflect.Value) reflect.Value {
 	return out
 }
 
-func (s *State) WithGitRef(ref step.GitRef) error {
-	return s.writeFact(func() { s.ref = &ref })
+func (s *State) SetGitRef(ref step.GitRef) error {
+	return s.writeActivity(func() { s.ref = &ref })
 }
 
 func (s *State) GitRef() (step.GitRef, bool) {
@@ -110,19 +110,19 @@ func (s *State) GitRef() (step.GitRef, bool) {
 	return *s.ref, true
 }
 
-func (s *State) WithWorkflow(w step.Workflow) error {
-	return s.writeFact(func() { s.workflow = &w })
+func (s *State) SetWorkflow(w step.Workflow) error {
+	return s.writeActivity(func() { s.workflow = &w })
 }
 
-// OnActivityChange sets what is called after each write of the Git ref or the workflow. It is
-// called outside the lock, so it may read the State back. Set before the first step.
+// Sets what is called after each write of the Git ref or the workflow. It is called outside the
+// lock, so it may read the State back. Set before the first step.
 func (s *State) OnActivityChange(f func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.activityChanged = f
 }
 
-func (s *State) writeFact(set func()) error {
+func (s *State) writeActivity(set func()) error {
 	if err := s.write(func() error {
 		set()
 		return nil
@@ -148,7 +148,7 @@ func (s *State) Workflow() (step.Workflow, bool) {
 }
 
 // Made before the first step, so it is not sealed.
-func (s *State) WithDir(dir string) {
+func (s *State) SetDir(dir string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.dir = dir

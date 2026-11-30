@@ -31,7 +31,7 @@ func newShowVocabularyCmd(build config.BuildInfo) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return vocabulary(c.Context(), c.OutOrStdout(), build, cfg, format)
+			return showVocabulary(c.Context(), c.OutOrStdout(), build, cfg, format)
 		},
 	}
 	bindVocabularyFlags(c, &flags, &format, build)
@@ -45,19 +45,18 @@ func bindVocabularyFlags(c *cobra.Command, flags *configFlags, format *string, b
 	bindVocabularyFormat(c.Flags(), format)
 }
 
-// vocabulary takes no engine: no scenario runs.
-func vocabulary(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, format string, opts ...fx.Option) error {
+func showVocabulary(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, format string, opts ...fx.Option) error {
 	return executeVocabulary(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult]) error {
-		return vocabularyWith(ctx, out, uc, format)
+		return showVocabularyWith(ctx, out, uc, format)
 	}, opts...)
 }
 
 func executeVocabulary(ctx context.Context, build config.BuildInfo, cfg config.Configuration, fn func(context.Context, usecase.UseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult]) error, opts ...fx.Option) error {
-	return ran(app.Execute(ctx, build, cfg, fn, fx.Options(vocabularyGraph(), fx.Options(opts...))))
+	return asFailure(app.Execute(ctx, build, cfg, fn, fx.Options(vocabularyGraph(), fx.Options(opts...))))
 }
 
-// vocabularyWith encodes the whole document before writing it, so a failed encode writes nothing.
-func vocabularyWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult], format string) error {
+// Encodes the whole document before writing it, so a failed encode writes nothing.
+func showVocabularyWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult], format string) error {
 	b, err := encodeVocabulary(ctx, uc, format)
 	if err != nil {
 		return err

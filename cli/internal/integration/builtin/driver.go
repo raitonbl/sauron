@@ -22,9 +22,9 @@ type Driver interface {
 	service.Engine
 	service.Repository
 	service.ArtifactSource
-	// Cleanup undoes what the scenario created on the services, the last first. Branches
-	// and runs are always undone; the merge requests only when opts asks for them. An
-	// undo that fails does not stop the others; their errors are joined.
+	// Undoes what the scenario created on the services, the last first. Branches and runs are
+	// always undone; the merge requests only when opts asks for them. An undo that fails does not
+	// stop the others; their errors are joined.
 	Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error
 }
 
@@ -39,15 +39,13 @@ type cleanableEngine interface {
 	Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error
 }
 
-// simpleDriverImplementation drives the repository and an engine that is not its own CI.
-type simpleDriverImplementation struct {
+type externalEngineDriver struct {
 	cleanableEngine
 	cleanableRepository
 }
 
-// Cleanup undoes the engine's runs, then the repository's branches and merge requests
-// they ran on.
-func (d simpleDriverImplementation) Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error {
+// Runs first: they ran on the branches and merge requests the repository then undoes.
+func (d externalEngineDriver) Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error {
 	return errors.Join(d.cleanableEngine.Cleanup(ctx, opts), d.cleanableRepository.Cleanup(ctx, opts))
 }
 
@@ -78,7 +76,7 @@ func newDriverFactory(cfg config.Configuration, hc *http.Client) (DriverFactory,
 	}
 
 	e, ok := cfg.Engine()
-	if !ok || e.IsRepository() {
+	if !ok || e.IsRepositoryCI() {
 		return ci, nil
 	}
 
@@ -90,9 +88,9 @@ func newDriverFactory(cfg config.Configuration, hc *http.Client) (DriverFactory,
 		}
 		workflowsURL := argo.WorkflowsURL(e.URL, e.Namespace)
 		return func(s service.CIState) Driver {
-			return simpleDriverImplementation{
+			return externalEngineDriver{
 				cleanableRepository: repository(s),
-				cleanableEngine:     argo.NewEngine(client, s, e.RefParameter, workflowsURL, logs, poll),
+				cleanableEngine:     argo.NewEngine(client, s, e.GitRefParameter, workflowsURL, logs, poll),
 			}
 		}, nil
 	default:

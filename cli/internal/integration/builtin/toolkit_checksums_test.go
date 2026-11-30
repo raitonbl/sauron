@@ -15,7 +15,7 @@ import (
 )
 
 func TestToolkitChecksum(t *testing.T) {
-	run(t, []toolkitCase{
+	runToolkitCases(t, []toolkitCase{
 		{
 			name: "a file's checksum",
 			setup: func(m toolkitMocks, s *runtime.State) {
@@ -45,7 +45,7 @@ func TestToolkitChecksum(t *testing.T) {
 		{
 			name: "a checksum file named by its alias",
 			setup: func(m toolkitMocks, s *runtime.State) {
-				m.hasher.On("VerifyFile", scenarioFile(s, "app", "zip"), scenarioFile(s, "sums", "abc  app.zip")).Return(nil).Once()
+				m.hasher.On("VerifyAgainstChecksumFile", scenarioFile(s, "app", "zip"), scenarioFile(s, "sums", "abc  app.zip")).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.FileShouldMatchChecksumFile(ctx, "app", service.FileRef{Alias: "sums"})
@@ -54,8 +54,8 @@ func TestToolkitChecksum(t *testing.T) {
 		{
 			name: "a checksum file named by its URL, downloaded",
 			setup: func(m toolkitMocks, s *runtime.State) {
-				m.downloader.On("Download", mock.Anything, appURL+".sha256", []service.Header(nil), mock.Anything).Run(writes("abc", 3)).Return(nil).Once()
-				m.hasher.On("VerifyFile", scenarioFile(s, "app", "zip"), fetched(s, "1", "app.zip.sha256")).Return(nil).Once()
+				m.downloader.On("Download", mock.Anything, appURL+".sha256", []service.Header(nil), mock.Anything).Run(writesToArg("abc", 3)).Return(nil).Once()
+				m.hasher.On("VerifyAgainstChecksumFile", scenarioFile(s, "app", "zip"), fetchedFilePath(s, "1", "app.zip.sha256")).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.FileShouldMatchChecksumFile(ctx, "app", service.FileRef{URL: appURL + ".sha256"})

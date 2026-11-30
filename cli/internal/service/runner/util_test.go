@@ -31,14 +31,12 @@ var (
 	errOpen = errors.New("permission denied")
 )
 
-// newTestPlan is a plan as the scheduler gives it: a fresh id and a bus of its own.
 func newTestPlan(path, reportDir string) service.RunPlan {
 	return service.RunPlan{ID: ulid.Make().String(), Path: path, ReportDirectory: reportDir, Events: event.New[service.Event]()}
 }
 
-// newRecordingPlan is newTestPlan on a recordingBus. Once Run has returned, the function gives the
-// planned scenarios of its RunStartedEvent and the finished scenarios' results in the plan's order,
-// then as written, each carrying its planned scenario found by Location (godog's own ids differ).
+// newTestPlan on a recordingBus. Once Run has returned, the function gives the planned scenarios and the finished ones'
+// results in the plan's order, each carrying its planned scenario found by Location (godog's own ids differ).
 func newRecordingPlan(path, reportDir string) (service.RunPlan, func() ([]service.Scenario, []service.ScenarioResult)) {
 	plan := newTestPlan(path, reportDir)
 	events := recordOn(plan.Events)
@@ -74,7 +72,7 @@ func newRecordingPlan(path, reportDir string) (service.RunPlan, func() ([]servic
 	}
 }
 
-// writtenOrder sorts results by feature file, then in the order written: by line, then by AST ids.
+// Sorts results by feature file, then in the order written: by line, then by AST ids.
 func writtenOrder(a, b service.ScenarioResult) int {
 	return cmp.Or(
 		strings.Compare(a.Scenario.Source.Path, b.Scenario.Source.Path),
@@ -85,7 +83,6 @@ func writtenOrder(a, b service.ScenarioResult) int {
 
 var noopTracer = noop.NewTracerProvider().Tracer("")
 
-// realDiscovery is service/discovery's service and parser, built from its fx options.
 func realDiscovery() (service.DiscoveryService, service.FeatureParser) {
 	var (
 		discovery service.DiscoveryService
@@ -103,8 +100,6 @@ func realDiscovery() (service.DiscoveryService, service.FeatureParser) {
 	return discovery, parser
 }
 
-// writeFiles writes files, by slash-separated path, under a new temporary directory and
-// returns it.
 func writeFiles(t testing.TB, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -116,19 +111,17 @@ func writeFiles(t testing.TB, files map[string]string) string {
 	return dir
 }
 
-// newFeature parses content as the feature file at path.
 func newFeature(t testing.TB, path, content string) service.FeatureFile {
 	t.Helper()
 	dir := writeFiles(t, map[string]string{path: content})
 	_, parser := realDiscovery()
-	feature, err := parser.Parse(t.Context(), service.Source{Path: filepath.Join(dir, path)})
+	feature, err := parser.Parse(t.Context(), service.FeatureSource{Path: filepath.Join(dir, path)})
 	require.NoError(t, err)
 	return feature
 }
 
-// lock leaves dir/locked holding a file it cannot lose, so removing dir fails, and returns
-// the folder to unlock.
-func lock(dir string) (string, error) {
+// Returns the folder to unlock.
+func makeUnremovable(dir string) (string, error) {
 	locked := filepath.Join(dir, "locked")
 	if err := os.Mkdir(locked, 0o700); err != nil {
 		return "", err
@@ -139,12 +132,11 @@ func lock(dir string) (string, error) {
 	return locked, os.Chmod(locked, 0o500)
 }
 
-// requireLockable skips the test where lock does not stop a removal (as root, or on a
-// filesystem that ignores modes).
-func requireLockable(t *testing.T) {
+// Skips the test where a folder's mode does not stop a removal (as root, or on a filesystem that ignores modes).
+func requireUnremovable(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
-	locked, err := lock(dir)
+	locked, err := makeUnremovable(dir)
 	require.NoError(t, err)
 	if os.RemoveAll(dir) == nil {
 		t.Skip("a folder's mode does not stop a removal here")
@@ -152,8 +144,7 @@ func requireLockable(t *testing.T) {
 	require.NoError(t, os.Chmod(locked, 0o700))
 }
 
-// recordEvents is a publish that keeps every event it is given, from any goroutine, and a
-// function giving the events kept so far.
+// Safe from any goroutine.
 func recordEvents() (publish func(service.Event), events func() []service.Event) {
 	var (
 		mu   sync.Mutex
@@ -171,13 +162,11 @@ func recordEvents() (publish func(service.Event), events func() []service.Event)
 	}
 }
 
-// newAppPondPool is the app pool as the graph builds it: unbounded, with no panic recovery. It is
-// built inside a bubble for a bubble test and never stopped.
+// As the graph builds it: unbounded, with no panic recovery; built inside the bubble of a bubble test and never stopped.
 func newAppPondPool() pond.Pool {
 	return pond.NewPool(0, pond.WithoutPanicRecovery())
 }
 
-// refusingAfter hands the first n tasks to submit, then refuses every later one as a stopped pool does.
 func refusingAfter(n int, submit func(func()) error) func(func()) error {
 	var accepted atomic.Int32
 	return func(task func()) error {
@@ -188,8 +177,8 @@ func refusingAfter(n int, submit func(func()) error) func(func()) error {
 	}
 }
 
-// tracking hands every task to submit and counts the tasks it accepted that have not returned.
-func tracking(submit func(func()) error) (func(func()) error, func() int32) {
+// The count is of accepted tasks that have not returned.
+func trackingSubmit(submit func(func()) error) (func(func()) error, func() int32) {
 	var running atomic.Int32
 	return func(task func()) error {
 		running.Add(1)
@@ -204,21 +193,18 @@ func tracking(submit func(func()) error) (func(func()) error, func() int32) {
 	}, running.Load
 }
 
-// recordingBus is a bus with a subscriber that keeps every event, and a function giving the
-// events kept so far: every one of them once the bus has been closed and waited for.
+// The function gives the events kept so far: every one of them once the bus has been closed and waited for.
 func recordingBus() (*event.Bus[service.Event], func() []service.Event) {
 	bus := event.New[service.Event]()
 	return bus, recordOn(bus)
 }
 
-// recordOn attaches to bus a subscriber that keeps every event, and gives the events kept so far.
 func recordOn(bus *event.Bus[service.Event]) func() []service.Event {
 	record, events := recordEvents()
 	attachTo(bus, record)
 	return events
 }
 
-// attachTo attaches to bus a subscriber that gives each event to consume.
 func attachTo(bus *event.Bus[service.Event], consume func(service.Event)) {
 	_, err := bus.Attach(newAppPondPool().Go, func(events <-chan event.Envelope[service.Event]) {
 		for env := range events {
@@ -230,7 +216,6 @@ func attachTo(bus *event.Bus[service.Event], consume func(service.Event)) {
 	}
 }
 
-// resultsOf keeps the results of events' ScenarioFinishedEvent, in the order written.
 func resultsOf(events []service.Event) []service.ScenarioResult {
 	var results []service.ScenarioResult
 	for _, e := range events {
@@ -242,7 +227,6 @@ func resultsOf(events []service.Event) []service.ScenarioResult {
 	return results
 }
 
-// traceIDsOf keeps the trace ids of events' ScenarioStartedEvent, in the order sent.
 func traceIDsOf(events []service.Event) []string {
 	var ids []string
 	for _, e := range events {
@@ -253,10 +237,8 @@ func traceIDsOf(events []service.Event) []string {
 	return ids
 }
 
-// wantFeature is a feature file's result: its source, under the test's folder, and its
-// scenarios' names and outcomes, in order.
 type wantFeature struct {
-	source    service.Source
+	source    service.FeatureSource
 	scenarios []string
 	outcomes  []service.Outcome
 }
@@ -278,8 +260,7 @@ func featuresOf(dir string, results []service.ScenarioResult) []wantFeature {
 	return got
 }
 
-// byFeature splits results into runs of one feature file each: a file whose results are not
-// together comes twice.
+// A file whose results are not together comes twice.
 func byFeature(results []service.ScenarioResult) [][]service.ScenarioResult {
 	var features [][]service.ScenarioResult
 	for i, s := range results {
@@ -291,30 +272,25 @@ func byFeature(results []service.ScenarioResult) [][]service.ScenarioResult {
 	return features
 }
 
-// plannedScenariosOf is plannedOf's scenarios.
 func plannedScenariosOf(features []service.FeatureFile) []service.Scenario {
-	_, planned := plannedOf(features)
+	_, planned := featuresAndScenariosOf(features)
 	return planned
 }
 
-// suiteOf is a suite of features that keeps no event, without a timeout, that runs one
-// scenario at a time, admitted for the test.
+// Keeps no event, has no timeout, runs one scenario at a time and admits for the whole test.
 func suiteOf(t testing.TB, features ...service.FeatureFile) suite {
 	t.Helper()
 	return suiteOn(t, func(service.Event) {}, features...)
 }
 
-// suiteOn is suiteOf's suite, publishing to publish.
 func suiteOn(t testing.TB, publish func(service.Event), features ...service.FeatureFile) suite {
 	t.Helper()
 	return suite{
-		Features: features, Root: t.TempDir(), Concurrency: 1, Slots: pond.NewPool(4), Admission: t.Context(),
+		Features: features, RunWorkDir: t.TempDir(), Concurrency: 1, Slots: pond.NewPool(4), Admission: t.Context(),
 		Publish: publish, FeaturePublisher: newFeatureEventPublisher(publish, plannedScenariosOf(features)),
 	}
 }
 
-// withoutGroupsAndFeatures is events without the group and feature events, for the tests
-// that compare a whole list of a scenario's events.
 func withoutGroupsAndFeatures(events []service.Event) []service.Event {
 	return slices.DeleteFunc(slices.Clone(events), func(e service.Event) bool {
 		switch e.(type) {
@@ -330,37 +306,37 @@ func TestNewRecordingPlan(t *testing.T) {
 	a := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n")
 	b := newFeature(t, "b.feature", "Feature: b\n  Scenario: three\n    Given c\n")
 	planned := plannedScenariosOf([]service.FeatureFile{a, b})
-	scenario := func(f service.FeatureFile, i int) service.Pickle {
-		return service.Pickle{Source: f.Source, Pickle: f.Pickles[i]}
+	scenario := func(f service.FeatureFile, i int) service.SourcedPickle {
+		return service.SourcedPickle{Source: f.Source, Pickle: f.Pickles[i]}
 	}
-	reparsed := func(line int64) service.Pickle {
+	reparsed := func(line int64) service.SourcedPickle {
 		pickle := *a.Pickles[0]
 		pickle.Id = "1"
 		pickle.Location = &messages.Location{Line: line}
-		return service.Pickle{Source: a.Source, Pickle: &pickle}
+		return service.SourcedPickle{Source: a.Source, Pickle: &pickle}
 	}
-	finished := func(s service.Pickle) service.Event {
+	finished := func(s service.SourcedPickle) service.Event {
 		return service.ScenarioFinishedEvent{Result: service.ScenarioResult{Scenario: s, Outcome: service.OutcomePassed}}
 	}
 	tests := []struct {
 		name   string
 		events []service.Event
-		want   []service.Pickle
+		want   []service.SourcedPickle
 	}{
 		{
 			name:   "in the plan's order, whatever the order finished",
 			events: []service.Event{finished(scenario(b, 0)), service.RunFinishedEvent{}, finished(scenario(a, 1)), finished(scenario(a, 0))},
-			want:   []service.Pickle{scenario(a, 0), scenario(a, 1), scenario(b, 0)},
+			want:   []service.SourcedPickle{scenario(a, 0), scenario(a, 1), scenario(b, 0)},
 		},
 		{
 			name:   "a re-parsed scenario carries the planned one",
 			events: []service.Event{finished(reparsed(a.Pickles[0].Location.Line))},
-			want:   []service.Pickle{scenario(a, 0)},
+			want:   []service.SourcedPickle{scenario(a, 0)},
 		},
 		{
 			name:   "a scenario that is not planned keeps its own",
 			events: []service.Event{finished(reparsed(99))},
-			want:   []service.Pickle{reparsed(99)},
+			want:   []service.SourcedPickle{reparsed(99)},
 		},
 	}
 	for _, tt := range tests {
@@ -377,7 +353,7 @@ func TestNewRecordingPlan(t *testing.T) {
 
 			// Assert
 			assert.Equal(t, planned, gotPlanned)
-			scenarios := make([]service.Pickle, 0, len(got))
+			scenarios := make([]service.SourcedPickle, 0, len(got))
 			for _, r := range got {
 				scenarios = append(scenarios, r.Scenario)
 			}

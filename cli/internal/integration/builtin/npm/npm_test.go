@@ -1,7 +1,6 @@
 package npm
 
 import (
-	"context"
 	"crypto/sha1"
 	"crypto/sha512"
 	"encoding/base64"
@@ -81,33 +80,27 @@ func sha1Hex(data string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// registry is an in-memory downloader that serves packuments by escaped path, and records
-// the calls.
-type registry struct {
-	packuments map[string]map[string]dist
-	calls      []call
-}
-
-type call struct {
-	url, authorization string
-	headers            []service.Header
-}
-
-func (r *registry) DownloadAuthorized(_ context.Context, url, authorization string, headers []service.Header, w io.Writer) error {
-	r.calls = append(r.calls, call{url, authorization, headers})
-	path := strings.TrimPrefix(url, testRegistry)
-	if path == "/boom" {
-		return errServer
+// boom fails with errServer; a path without a packument is not found.
+func newPackumentRegistry(t *testing.T, packuments map[string]map[string]dist) *MockBasedDownloader {
+	t.Helper()
+	dl := &MockBasedDownloader{}
+	dl.Test(t)
+	for path, versions := range packuments {
+		wrapped := map[string]any{}
+		for v, d := range versions {
+			wrapped[v] = map[string]dist{"dist": d}
+		}
+		body, err := json.Marshal(map[string]any{"versions": wrapped})
+		require.NoError(t, err)
+		dl.On("DownloadAuthorized", mock.Anything, testRegistry+path, mock.Anything, mock.Anything, mock.Anything).
+			Return(func(w io.Writer) error {
+				_, err := w.Write(body)
+				return err
+			})
 	}
-	versions, ok := r.packuments[path]
-	if !ok {
-		return service.ErrNotFound
-	}
-	wrapped := map[string]any{}
-	for v, d := range versions {
-		wrapped[v] = map[string]dist{"dist": d}
-	}
-	return json.NewEncoder(w).Encode(map[string]any{"versions": wrapped})
+	dl.On("DownloadAuthorized", mock.Anything, testRegistry+"/boom", mock.Anything, mock.Anything, mock.Anything).Return(errServer)
+	dl.On("DownloadAuthorized", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(service.ErrNotFound)
+	return dl
 }
 
 func newTestRegistry(t *testing.T, cfg config.NpmRegistry, servers map[string]config.Server, dl downloader, files map[string]string) *Registry {
@@ -131,8 +124,6 @@ func newDownloader(t *testing.T) *MockBasedDownloader {
 	return dl
 }
 
-// serve makes dl answer the request of the packument at url, made with authorization, with
-// body and err.
 func serve(dl *MockBasedDownloader, url, authorization, body string, err error) {
 	dl.On("DownloadAuthorized", mock.Anything, url, authorization, acceptHeaders, mock.Anything).
 		Run(func(args mock.Arguments) { _, _ = io.WriteString(args.Get(4).(io.Writer), body) }).
@@ -171,7 +162,7 @@ func TestRegistryResolve(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r := atRegistry(t, &registry{packuments: tt.packuments})
+			r := atRegistry(t, newPackumentRegistry(t, tt.packuments))
 
 			// Act
 			got, err := r.Resolve(t.Context(), tt.coordinate)
@@ -211,7 +202,7 @@ func TestRegistryResolveRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r := atRegistry(t, &registry{packuments: tt.packuments})
+			r := atRegistry(t, newPackumentRegistry(t, tt.packuments))
 
 			// Act
 			_, err := r.Resolve(t.Context(), tt.coordinate)
@@ -242,7 +233,7 @@ func TestResolvedVerify(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			tt.dist.Tarball = testRegistry + "/tool.tgz"
-			r := atRegistry(t, &registry{packuments: map[string]map[string]dist{"/tool": {"1.0.0": tt.dist}}})
+			r := atRegistry(t, newPackumentRegistry(t, map[string]map[string]dist{"/tool": {"1.0.0": tt.dist}}))
 			got, err := r.Resolve(t.Context(), "tool@1.0.0")
 			require.NoError(t, err)
 			require.NotNil(t, got.Verify)
@@ -259,7 +250,7 @@ func TestResolvedVerify(t *testing.T) {
 
 func TestRegistryResolveSendsCredentials(t *testing.T) {
 	// Arrange
-	reg := &registry{packuments: map[string]map[string]dist{"/tool": {"1.0.0": {Tarball: testRegistry + "/tool.tgz"}}}}
+	reg := newPackumentRegistry(t, map[string]map[string]dist{"/tool": {"1.0.0": {Tarball: testRegistry + "/tool.tgz"}}})
 	r := newTestRegistry(t, config.NpmRegistry{}, nil, reg, map[string]string{npmrcName: "registry=" + testRegistry + "/\n//npm.test/:_authToken=tok\n"})
 
 	// Act
@@ -267,7 +258,8 @@ func TestRegistryResolveSendsCredentials(t *testing.T) {
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, []call{{url: testRegistry + "/tool", authorization: "Bearer tok", headers: acceptHeaders}}, reg.calls)
+	reg.AssertNumberOfCalls(t, "DownloadAuthorized", 1)
+	reg.AssertCalled(t, "DownloadAuthorized", mock.Anything, testRegistry+"/tool", "Bearer tok", acceptHeaders, mock.Anything)
 	assert.Equal(t, "Bearer tok", got.Authorization)
 }
 
@@ -351,10 +343,12 @@ func TestRegistryResolveUsesTheCredentialOfThePackagesScope(t *testing.T) {
 
 func TestRegistryResolveRefusesAPackumentOverTheLimitOnEitherBranch(t *testing.T) {
 	// Arrange
-	oversized := downloaderFunc(func(w io.Writer) error {
-		_, err := w.Write(make([]byte, maxPackument+1))
-		return err
-	})
+	oversized := &MockBasedDownloader{}
+	oversized.On("DownloadAuthorized", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Return(func(w io.Writer) error {
+			_, err := w.Write(make([]byte, maxPackument+1))
+			return err
+		})
 	servers := map[string]config.Server{"internal": {URL: testRegistry}}
 	tests := []struct {
 		name string

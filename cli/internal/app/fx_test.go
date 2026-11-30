@@ -31,8 +31,6 @@ var (
 	errCall  = errors.New("cannot greet")
 )
 
-// newGraph provides a greeter built by build, whose lifecycle hooks answer onStart and
-// onStop and record themselves in events.
 func newGraph(events *[]string, build func() (*greeter, error), onStart, onStop error) fx.Option {
 	return fx.Options(fx.NopLogger, fx.Provide(func(lc fx.Lifecycle) (*greeter, error) {
 		lc.Append(fx.Hook{
@@ -171,8 +169,6 @@ func TestExecute(t *testing.T) {
 	}
 }
 
-// TestExecuteSuppliesTheMask proves the graph's mask is the one Execute applies: a secret
-// added to it while the use case runs is masked in the error Execute returns.
 func TestExecuteSuppliesTheMask(t *testing.T) {
 	// Arrange
 	cfg := config.Configuration{Repository: config.Repository{Token: "glpat-repository"}}

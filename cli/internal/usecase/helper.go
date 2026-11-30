@@ -23,9 +23,8 @@ func utc(t time.Time) time.Time {
 	return t.UTC()
 }
 
-// scenarioFile calls yield with each complete line of name in the scenario's report folder, read
-// after the View returned, and returns a copy of the scenario's state.
-func scenarioFile(ctx context.Context, executions service.ExecutionService, executionID, scenarioID, name string, yield func(line []byte)) (service.ScenarioState, error) {
+// The file is read after View returned; the state returned is a copy.
+func eachScenarioReportLine(ctx context.Context, executions service.ExecutionService, executionID, scenarioID, name string, yield func(line []byte)) (service.ScenarioState, error) {
 	var (
 		scenario service.ScenarioState
 		dir      string
@@ -41,7 +40,7 @@ func scenarioFile(ctx context.Context, executions service.ExecutionService, exec
 		dir = filepath.Join(snapshot.ReportDirectory, filepath.FromSlash(s.Directory))
 	})
 	if err != nil {
-		return service.ScenarioState{}, schedulerError(executionID, err)
+		return service.ScenarioState{}, executionErrorOf(executionID, err)
 	}
 	if !found {
 		return service.ScenarioState{}, notFound("scenario", scenarioID)
@@ -52,9 +51,8 @@ func scenarioFile(ctx context.Context, executions service.ExecutionService, exec
 	return scenario, nil
 }
 
-// eachCompleteLine skips a last line still being written; a missing file has none. It checks ctx
-// before each line. A Scanner is not used because it limits a line's length. The line passed to
-// yield is reused for the next one, so yield must not keep it.
+// A last line still being written is skipped; a missing file has none. No Scanner: it limits a line's length.
+// yield must not keep the line: its buffer is reused for the next one.
 func eachCompleteLine(ctx context.Context, path string, yield func(line []byte)) error {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -85,4 +83,8 @@ func eachCompleteLine(ctx context.Context, path string, yield func(line []byte))
 		}
 		yield(bytes.TrimRight(buf, "\r\n"))
 	}
+}
+
+func invalidStateFilter(reason string) *Error {
+	return invalidRequest(reason, []FieldError{{Field: "state", Code: CodeInvalidRequest, Reason: "not a state"}}, nil)
 }

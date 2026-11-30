@@ -11,23 +11,23 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
-// Entry is one configuration key or plugin setting. A sensitive one never has a value.
-type Entry struct {
+// A sensitive SettingEntry never has a value.
+type SettingEntry struct {
 	Key       string `json:"key"`
 	Value     any    `json:"value,omitempty"`
 	Sensitive bool   `json:"sensitive,omitzero"`
 }
 
-func newEntry(key string, value any, sensitive bool) Entry {
+func newSettingEntry(key string, value any, sensitive bool) SettingEntry {
 	if sensitive {
-		return Entry{Key: key, Sensitive: true}
+		return SettingEntry{Key: key, Sensitive: true}
 	}
-	return Entry{Key: key, Value: value}
+	return SettingEntry{Key: key, Value: value}
 }
 
-// MarshalJSON writes no value for a sensitive entry, even one built without newEntry.
-func (e Entry) MarshalJSON() ([]byte, error) {
-	type entry Entry
+// Writes no value for a sensitive entry, even one built without newSettingEntry.
+func (e SettingEntry) MarshalJSON() ([]byte, error) {
+	type entry SettingEntry
 	if e.Sensitive {
 		e.Value = nil
 	}
@@ -42,7 +42,7 @@ type GetConfigurationRequest struct {
 	PageRequest
 }
 
-type GetConfigurationResult = Page[Entry]
+type GetConfigurationResult = Page[SettingEntry]
 
 type getConfigurationUseCase struct {
 	cfg  config.Configuration
@@ -58,28 +58,28 @@ func (u *getConfigurationUseCase) Execute(_ context.Context, req GetConfiguratio
 	return newPage(all, req.PageRequest, ""), nil
 }
 
-// configurationEntries keeps, of the engines, only the selected one, and names a token without reading it.
+// Keeps, of the engines, only the selected one, and names a token without reading it.
 // Every value goes through the mask, since a public one may hold a secret (a token in a URL).
-func (u *getConfigurationUseCase) configurationEntries(cfg config.Configuration, mask *config.SecretMask) []Entry {
+func (u *getConfigurationUseCase) configurationEntries(cfg config.Configuration, mask *config.SecretMask) []SettingEntry {
 	public := cfg.Public()
 	engines, _ := public["engines"].(map[string]any)
 	delete(public, "engines")
 	if selected, ok := engines[cfg.EngineName]; ok {
 		public["engines"] = map[string]any{cfg.EngineName: selected}
 	}
-	var out []Entry
+	var out []SettingEntry
 	u.flatten("", public, mask, &out)
 	if cfg.Repository.Token != "" {
-		out = append(out, newEntry("repository.token", nil, true))
+		out = append(out, newSettingEntry("repository.token", nil, true))
 	}
 	if e, ok := cfg.Engine(); ok && e.Token != "" {
-		out = append(out, newEntry("engines."+cfg.EngineName+".token", nil, true))
+		out = append(out, newSettingEntry("engines."+cfg.EngineName+".token", nil, true))
 	}
-	slices.SortFunc(out, func(a, b Entry) int { return cmp.Compare(a.Key, b.Key) })
+	slices.SortFunc(out, func(a, b SettingEntry) int { return cmp.Compare(a.Key, b.Key) })
 	return out
 }
 
-func (u *getConfigurationUseCase) flatten(prefix string, m map[string]any, mask *config.SecretMask, out *[]Entry) {
+func (u *getConfigurationUseCase) flatten(prefix string, m map[string]any, mask *config.SecretMask, out *[]SettingEntry) {
 	for k, v := range m {
 		key := prefix + k
 		if child, ok := v.(map[string]any); ok {
@@ -89,7 +89,7 @@ func (u *getConfigurationUseCase) flatten(prefix string, m map[string]any, mask 
 		if u.isEmpty(v) {
 			continue
 		}
-		*out = append(*out, newEntry(key, u.maskValue(v, mask), false))
+		*out = append(*out, newSettingEntry(key, u.maskValue(v, mask), false))
 	}
 }
 

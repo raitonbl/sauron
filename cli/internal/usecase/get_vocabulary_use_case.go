@@ -22,11 +22,11 @@ var ErrVocabularyNoEngine = errors.New("vocabulary: the vocabulary depends on th
 type getVocabularyUseCase struct {
 	build   config.BuildInfo
 	cfg     config.Configuration
-	catalog integration.Catalog
-	types   runtime.Types
+	catalog integration.SentenceCatalog
+	types   runtime.ParameterTypes
 }
 
-func newGetVocabularyUseCase(build config.BuildInfo, cfg config.Configuration, catalog integration.Catalog, types runtime.Types) UseCase[GetVocabularyRequest, *GetVocabularyResult] {
+func newGetVocabularyUseCase(build config.BuildInfo, cfg config.Configuration, catalog integration.SentenceCatalog, types runtime.ParameterTypes) UseCase[GetVocabularyRequest, *GetVocabularyResult] {
 	return &getVocabularyUseCase{build: build, cfg: cfg, catalog: catalog, types: types}
 }
 
@@ -45,13 +45,13 @@ func (u *getVocabularyUseCase) Execute(context.Context, GetVocabularyRequest) (*
 		Spec: VocabularySpec{
 			Types:         u.vocabularyTypesOf(u.types),
 			DynamicValues: u.vocabularyDynamicValues(),
-			Sentences:     u.sentences(),
+			Sentences:     u.supportedSentences(),
 		},
 	}, nil
 }
 
 func (u *getVocabularyUseCase) vocabularyDynamicValues() []VocabularyDynamicValue {
-	values := runtime.DynamicValues()
+	values := runtime.DynamicValueFields()
 	out := make([]VocabularyDynamicValue, len(values))
 	for i, v := range values {
 		out[i] = VocabularyDynamicValue{Path: v.Path, Description: v.Description}
@@ -59,8 +59,7 @@ func (u *getVocabularyUseCase) vocabularyDynamicValues() []VocabularyDynamicValu
 	return out
 }
 
-// sentences are the catalog's, those the engine cannot carry out left out.
-func (u *getVocabularyUseCase) sentences() []VocabularySentence {
+func (u *getVocabularyUseCase) supportedSentences() []VocabularySentence {
 	var out []VocabularySentence
 	for _, d := range u.catalog.Definitions() {
 		if d.Unsupported != nil {
@@ -103,7 +102,7 @@ func (u *getVocabularyUseCase) vocabularyBlockOf(b expression.Block, columns []i
 	}
 }
 
-func (u *getVocabularyUseCase) vocabularyTypesOf(ts runtime.Types) []VocabularyType {
+func (u *getVocabularyUseCase) vocabularyTypesOf(ts runtime.ParameterTypes) []VocabularyType {
 	all := ts.All()
 	out := make([]VocabularyType, len(all))
 	for i, t := range all {

@@ -8,6 +8,6 @@ path: smoke.feature
 line: 7
 state: ERRORED
 reason: NO-STEPS
-error: 'executor: scenario has no steps: "Has no steps"'
+error: 'runner: scenario has no steps: "Has no steps"'
 waitingDate: 2026-11-24T10:00:00Z
 completionDate: 2026-11-24T10:00:00Z

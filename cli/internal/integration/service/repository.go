@@ -6,44 +6,37 @@ import (
 	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
-// Repository is the one Git host every scenario works on, GitLab or GitHub: the
-// project, the branch the scenario works on, its merge request, its staged changes and
-// the Git events (pushes, merge requests) it causes. It writes the GitRef of what it
-// did to the scenario's State, where the engine reads it.
-//
-// The branch is context: at most one of Branch, NewBranch and NewBranchMatching, or,
-// when none is given, the source branch of the merge request MergeRequestIsOpen names.
-// A new branch is created lazily, by the commit or the merge request that needs it,
-// so a scenario that fails before its action leaves no branch behind.
+// At most one of Branch, NewBranch and NewBranchMatching; with none, the branch is the
+// source branch of the merge request MergeRequestIsOpen names. A new branch is created
+// lazily, by the commit or the merge request that needs it, so a scenario that fails
+// before its action leaves no branch behind. Each action writes its GitRef to the
+// scenario's State, where the engine reads it.
 type Repository interface {
 	Project(ctx context.Context, project string) (context.Context, error)
 
 	MergeRequestIsOpen(ctx context.Context, id int) (context.Context, error)
-	// An existing branch, used in place.
+	// An existing branch, used in place: its commits stay in its history and it is never
+	// deleted.
 	Branch(ctx context.Context, branch string) (context.Context, error)
 	NewBranch(ctx context.Context, name, base string) (context.Context, error)
 	NewBranchMatching(ctx context.Context, glob step.Glob, base string) (context.Context, error)
 
-	// The staging sentences read the files they change from the branch the scenario works
-	// on, or from its base for a new branch, so the branch must be named before them.
+	// Staging reads the files it changes from the working branch, or from its base for a
+	// new branch: name the branch first.
 
 	FileIsStagedWith(ctx context.Context, path string, content step.DocString) (context.Context, error)
-	// The version eco sets in the manifest at path, or in the ecosystem's root manifest when
-	// path is "".
-	VersionIsStaged(ctx context.Context, eco Ecosystem, path, version string) (context.Context, error)
+	// An empty path is the ecosystem's root manifest.
+	VersionIsStaged(ctx context.Context, eco ManifestEcosystem, path, version string) (context.Context, error)
 
-	// The staged changes go to the branch the scenario works on.
 	CommitIsPushed(ctx context.Context) (context.Context, error)
-	// From the branch the scenario works on.
 	MergeRequestIsOpenedInto(ctx context.Context, into string) (context.Context, error)
 }
 
-// Ecosystem is a manifest format a version can be staged in.
-type Ecosystem string
+type ManifestEcosystem string
 
 const (
-	EcosystemNPM         Ecosystem = "npm"
-	EcosystemMaven       Ecosystem = "maven"
-	EcosystemGo          Ecosystem = "go"
-	EcosystemGoToolchain Ecosystem = "go toolchain"
+	ManifestEcosystemNPM         ManifestEcosystem = "npm"
+	ManifestEcosystemMaven       ManifestEcosystem = "maven"
+	ManifestEcosystemGo          ManifestEcosystem = "go"
+	ManifestEcosystemGoToolchain ManifestEcosystem = "go toolchain"
 )

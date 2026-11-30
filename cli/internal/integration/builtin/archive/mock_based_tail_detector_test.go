@@ -5,7 +5,6 @@ import (
 	"io"
 )
 
-// MockBasedTailDetector is a testify mock of a Format that is also a tailDetector.
 type MockBasedTailDetector struct {
 	MockBasedFormat
 }

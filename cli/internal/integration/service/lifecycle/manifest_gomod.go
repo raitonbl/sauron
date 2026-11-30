@@ -7,17 +7,17 @@ import (
 )
 
 var (
-	goVersionEditor   = manifestEditor{Name: "go version", Path: "go.mod", Edit: goVersion}
-	goToolchainEditor = manifestEditor{Name: "go toolchain", Path: "go.mod", Edit: goToolchain}
+	goVersionEditor   = manifestEditor{Name: "go version", Path: "go.mod", Edit: setGoVersion}
+	goToolchainEditor = manifestEditor{Name: "go toolchain", Path: "go.mod", Edit: setGoToolchain}
 )
 
-// goVersion adds the directive when there is none.
-func goVersion(content []byte, version string) ([]byte, error) {
+// Adds the directive when there is none.
+func setGoVersion(content []byte, version string) ([]byte, error) {
 	return editGoMod(content, func(f *modfile.File) error { return f.AddGoStmt(version) })
 }
 
-// goToolchain adds the directive when there is none; version is a toolchain name, such as go1.24.2.
-func goToolchain(content []byte, version string) ([]byte, error) {
+// Adds the directive when there is none; version is a toolchain name, such as go1.24.2.
+func setGoToolchain(content []byte, version string) ([]byte, error) {
 	return editGoMod(content, func(f *modfile.File) error { return f.AddToolchainStmt(version) })
 }
 

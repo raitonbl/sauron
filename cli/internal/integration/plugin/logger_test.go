@@ -4,13 +4,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/hashicorp/go-hclog"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
@@ -141,7 +140,10 @@ func TestPluginStderrReachesAnInterceptSink(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			logger := hclog.NewInterceptLogger(&hclog.LoggerOptions{Name: "plugin", Level: hclog.Debug, Output: io.Discard})
-			sink := &recordingSink{}
+			accepted := make(chan struct{})
+			sink := &MockBasedSinkAdapter{}
+			sink.On("Accept", mock.Anything, mock.Anything, tt.wantLine.msg, mock.Anything).Run(func(mock.Arguments) { close(accepted) }).Once()
+			sink.On("Accept", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			logger.RegisterSink(sink)
 
 			// Act
@@ -150,17 +152,12 @@ func TestPluginStderrReachesAnInterceptSink(t *testing.T) {
 			t.Cleanup(func() { _ = ext.Close() })
 
 			// Assert
-			var line sunkLine
-			require.Eventually(t, func() bool {
-				var ok bool
-				line, ok = sink.line(tt.wantLine.msg)
-				return ok
-			}, 5*time.Second, 10*time.Millisecond)
-			assert.Equal(t, tt.wantLine.name, line.name)
-			assert.Equal(t, tt.wantLine.level, line.level)
-			for key, value := range tt.wantArgs {
-				assert.Equal(t, value, line.args[key], key)
+			select {
+			case <-accepted:
+			case <-time.After(5 * time.Second):
+				require.FailNow(t, "the line never reached the sink", tt.wantLine.msg)
 			}
+			sink.AssertCalled(t, "Accept", tt.wantLine.name, tt.wantLine.level, tt.wantLine.msg, mock.MatchedBy(holdsPairs(tt.wantArgs)))
 		})
 	}
 }
@@ -169,31 +166,21 @@ type sunkLine struct {
 	name  string
 	level hclog.Level
 	msg   string
-	args  map[string]any
 }
 
-type recordingSink struct {
-	mu    sync.Mutex
-	lines []sunkLine
-}
-
-func (s *recordingSink) Accept(name string, level hclog.Level, msg string, args ...any) {
-	pairs := map[string]any{}
-	for i := 0; i+1 < len(args); i += 2 {
-		key, _ := args[i].(string)
-		pairs[key] = args[i+1]
+// Whether hclog's key-value args hold every pair of want.
+func holdsPairs(want map[string]any) func(args []any) bool {
+	return func(args []any) bool {
+		pairs := map[string]any{}
+		for i := 0; i+1 < len(args); i += 2 {
+			key, _ := args[i].(string)
+			pairs[key] = args[i+1]
+		}
+		for key, value := range want {
+			if pairs[key] != value {
+				return false
+			}
+		}
+		return true
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.lines = append(s.lines, sunkLine{name: name, level: level, msg: msg, args: pairs})
-}
-
-func (s *recordingSink) line(msg string) (sunkLine, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := slices.IndexFunc(s.lines, func(l sunkLine) bool { return l.msg == msg })
-	if i < 0 {
-		return sunkLine{}, false
-	}
-	return s.lines[i], true
 }

@@ -1,4 +1,4 @@
-// Package telemetry builds the ECS logger, which writes to stderr so stdout stays the commands' output, and to the run's logs.jsonl files.
+// Package telemetry builds the logger and the tracing; logs go to stderr, so stdout stays the commands' output.
 package telemetry
 
 import (
@@ -21,36 +21,34 @@ type loggerParams struct {
 	Stderr zapcore.WriteSyncer `name:"stderr"`
 }
 
-// newLogger writes to Stderr, with mask's secrets, those added later included, masked.
+// Secrets added to the mask after the logger is built are masked too.
 func newLogger(in loggerParams) (*zap.Logger, error) {
 	level, err := zapcore.ParseLevel(in.Cfg.Log.Level)
 	if err != nil {
 		return nil, fmt.Errorf("telemetry: log level: %w", err)
 	}
-	return in.build(in.stderrCore(level)), nil
+	return in.loggerFrom(in.stderrCore(level)), nil
 }
 
-// newTracingLogger is newLogger teeing to the logs.jsonl files of router, masked the same way.
-func newTracingLogger(in loggerParams, router *TraceFileRouter) (*zap.Logger, error) {
+func newLoggerWithTraceFiles(in loggerParams, router *TraceFileRouter) (*zap.Logger, error) {
 	level, err := zapcore.ParseLevel(in.Cfg.Log.Level)
 	if err != nil {
 		return nil, fmt.Errorf("telemetry: log level: %w", err)
 	}
-	return in.build(zapcore.NewTee(in.stderrCore(level), newTraceFileLogCore(router, level, in.Mask))), nil
+	return in.loggerFrom(zapcore.NewTee(in.stderrCore(level), newTraceFileLogCore(router, level, in.Mask))), nil
 }
 
 func (in loggerParams) stderrCore(level zapcore.Level) zapcore.Core {
 	return ecszap.NewCore(ecszap.NewDefaultEncoderConfig(), secretMaskingWriteSyncer{WriteSyncer: in.Stderr, mask: in.Mask}, level)
 }
 
-func (in loggerParams) build(core zapcore.Core) *zap.Logger {
+func (in loggerParams) loggerFrom(core zapcore.Core) *zap.Logger {
 	return zap.New(core, zap.AddCaller(), zap.WithClock(utcClock{})).With(
 		zap.String("service.name", in.Build.Name),
 		zap.String("service.version", in.Build.Version),
 	)
 }
 
-// utcClock dates log lines in UTC, whatever the machine's zone.
 type utcClock struct{}
 
 func (utcClock) Now() time.Time { return time.Now().UTC() }

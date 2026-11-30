@@ -29,26 +29,26 @@ type godogSuiteRunner struct {
 }
 
 func newGodogSuiteRunner(logger *zap.Logger, tracer trace.Tracer, initializer service.ScenarioInitializer) suiteRunner {
-	return &godogSuiteRunner{logger: logger.Named("executor"), tracer: tracer, initializer: initializer}
+	return &godogSuiteRunner{logger: logger.Named("runner"), tracer: tracer, initializer: initializer}
 }
 
 func (g *godogSuiteRunner) Run(ctx context.Context, s suite) (err error) {
 	in, err := newGodogSuiteInput(s)
 	if err != nil {
-		return fmt.Errorf("executor: %w", err)
+		return fmt.Errorf("runner: %w", err)
 	}
-	scenarios := &scenarioEventPublisher{features: s.FeaturePublisher, sources: in.sources, runCtx: ctx}
-	group := &groupEventPublisher{publish: s.Publish, group: s.Group, stepless: func() {
+	scenarios := &scenarioEventPublisher{featurePublisher: s.FeaturePublisher, sources: in.sources, runCtx: ctx}
+	group := &groupEventPublisher{publish: s.Publish, group: s.Group, finishSteplessScenarios: func() {
 		for _, scenario := range in.stepless {
-			scenarios.stepless(scenario, s.Admission)
+			scenarios.finishStepless(scenario, s.Admission)
 		}
 	}}
-	if in.expected == 0 {
+	if in.scenariosWithSteps == 0 {
 		group.complete()
 		return nil
 	}
 
-	dirs := &featureWorkDirs{root: s.Root, made: map[string]string{}}
+	dirs := &featureWorkDirs{root: s.RunWorkDir, made: map[string]string{}}
 	defer func() { err = errors.Join(err, dirs.remove()) }()
 
 	activity := &engineActivityEventPublisher{publish: s.Publish, sources: in.sources}
@@ -72,7 +72,7 @@ func (g *godogSuiteRunner) Run(ctx context.Context, s suite) (err error) {
 			Format:          "progress",
 			Output:          io.Discard,
 			FeatureContents: in.features,
-			Tags:            s.Tags,
+			Tags:            s.TagFilter,
 			Concurrency:     s.Concurrency,
 			// godog reads ./features when it has nothing else; it never should.
 			FS: emptyFS{},
@@ -81,43 +81,41 @@ func (g *godogSuiteRunner) Run(ctx context.Context, s suite) (err error) {
 
 	status := godogSuite.Run()
 	group.complete()
-	ran := int(scenarios.finished.Load())
-	telemetry.WithTrace(ctx, g.logger).Debug(
+	ran := int(scenarios.finishedCount.Load())
+	telemetry.LoggerWithTrace(ctx, g.logger).Debug(
 		"suite finished",
 		zap.Int("scenarios", ran+len(in.stepless)),
 		zap.Int("godog.status", status),
 	)
 
-	if ran != in.expected {
-		return fmt.Errorf("executor: godog ran %d of %d scenarios (status %d)", ran, in.expected, status)
+	if ran != in.scenariosWithSteps {
+		return fmt.Errorf("runner: godog ran %d of %d scenarios (status %d)", ran, in.scenariosWithSteps, status)
 	}
 	return nil
 }
 
-// decorateInitializer applies decorators around initializer, the first outermost.
+// The first decorator is the outermost.
 func (g *godogSuiteRunner) decorateInitializer(initializer service.ScenarioInitializer, decorators ...scenarioDecorator) service.ScenarioInitializer {
-	hooks := scenarioHooks(func(_ *scenarioHookState, dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
+	hooks := scenarioHookRegistrar(func(_ *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
 		initializer(dir, report, sc)
 	})
 	for _, d := range slices.Backward(decorators) {
 		hooks = d.decorate(hooks)
 	}
-	return func(dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
+	return func(dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
 		hooks(&scenarioHookState{}, dir, report, sc)
 	}
 }
 
-// godogSuiteInput is what godog reads of a suite, and what it leaves to the suite runner.
 type godogSuiteInput struct {
-	features []godog.Feature
-	sources  featureSources
-	// expected counts the scenarios godog runs: those with at least one step.
-	expected int
-	// stepless are the scenarios without a step, which godog fails before any hook runs.
-	stepless []service.Pickle
+	features           []godog.Feature
+	sources            featureSources
+	scenariosWithSteps int
+	// The scenarios without a step, which godog fails before any hook runs.
+	stepless []service.SourcedPickle
 }
 
-// newGodogSuiteInput hands godog only the scenarios that have steps: godog calls the
+// Hands godog only the scenarios that have steps: godog calls the
 // scenario initializer for a stepless one too, then runs none of its hooks.
 func newGodogSuiteInput(s suite) (godogSuiteInput, error) {
 	in := godogSuiteInput{sources: make(featureSources, len(s.Features))}
@@ -126,12 +124,12 @@ func newGodogSuiteInput(s suite) (godogSuiteInput, error) {
 		withSteps := 0
 		for _, pickle := range f.Pickles {
 			if len(pickle.Steps) == 0 {
-				in.stepless = append(in.stepless, service.Pickle{Source: f.Source, Pickle: pickle})
+				in.stepless = append(in.stepless, service.SourcedPickle{Source: f.Source, Pickle: pickle})
 				continue
 			}
 			withSteps++
 		}
-		in.expected += withSteps
+		in.scenariosWithSteps += withSteps
 		if withSteps == 0 {
 			continue
 		}
@@ -144,16 +142,15 @@ func newGodogSuiteInput(s suite) (godogSuiteInput, error) {
 	return in, nil
 }
 
-// featureSources are a suite's feature files by path, which is each pickle's Uri.
-type featureSources map[string]service.Source
+// By path, which is each pickle's Uri.
+type featureSources map[string]service.FeatureSource
 
-func (s featureSources) scenario(p *godog.Scenario) service.Pickle {
-	return service.Pickle{Source: s[p.Uri], Pickle: p}
+func (s featureSources) sourcedPickle(p *godog.Scenario) service.SourcedPickle {
+	return service.SourcedPickle{Source: s[p.Uri], Pickle: p}
 }
 
-// featureWorkDirs makes each feature file's folder in root the first time one of its
-// scenarios asks, from any of the suite's goroutines. The random suffix keeps every suite,
-// and every attempt at one, in folders of its own.
+// Makes each feature file's folder under root on first use, from any of the suite's goroutines.
+// The random suffix gives every suite, and every attempt at one, folders of its own.
 type featureWorkDirs struct {
 	root string
 	mu   sync.Mutex
@@ -166,7 +163,7 @@ func (d *featureWorkDirs) dir(uri string) (string, error) {
 	if dir, ok := d.made[uri]; ok {
 		return dir, nil
 	}
-	dir, err := os.MkdirTemp(d.root, report.FeatureName(uri)+"-*")
+	dir, err := os.MkdirTemp(d.root, report.FeatureFileBaseName(uri)+"-*")
 	if err != nil {
 		return "", fmt.Errorf("%w: feature dir: %w", errSetup, err)
 	}
@@ -174,14 +171,13 @@ func (d *featureWorkDirs) dir(uri string) (string, error) {
 	return dir, nil
 }
 
-// remove deletes every folder made, with what is left in it.
 func (d *featureWorkDirs) remove() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var errs []error
 	for _, dir := range d.made {
 		if err := os.RemoveAll(dir); err != nil {
-			errs = append(errs, fmt.Errorf("executor: remove feature dir: %w", err))
+			errs = append(errs, fmt.Errorf("runner: remove feature dir: %w", err))
 		}
 	}
 	return errors.Join(errs...)
@@ -193,15 +189,14 @@ func (emptyFS) Open(name string) (fs.File, error) {
 	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 }
 
-// withoutStepless blanks every line of each scenario without a step of its own, from its
-// first tag to the line before the next scenario or rule. Lines keep their numbers, which
-// is how events find their scenario.
+// Blanks each stepless scenario, from its first tag to the line before the next scenario or rule.
+// Lines keep their numbers, which is how events find their scenario.
 func withoutStepless(contents []byte) ([]byte, error) {
 	doc, err := gherkin.ParseGherkinDocument(bytes.NewReader(contents), func() string { return "" })
 	if err != nil {
 		return nil, fmt.Errorf("parse: %w", err)
 	}
-	starts, stepless := outlineOf(doc)
+	starts, stepless := startLinesAndSteplessOf(doc)
 	if len(stepless) == 0 {
 		return contents, nil
 	}
@@ -220,9 +215,7 @@ func withoutStepless(contents []byte) ([]byte, error) {
 	return bytes.Join(lines, []byte("\n")), nil
 }
 
-// outlineOf lists the first line of every scenario and rule of doc, and its scenarios
-// without a step.
-func outlineOf(doc *messages.GherkinDocument) (starts []int64, stepless []*messages.Scenario) {
+func startLinesAndSteplessOf(doc *messages.GherkinDocument) (starts []int64, stepless []*messages.Scenario) {
 	if doc.Feature == nil {
 		return nil, nil
 	}
@@ -248,7 +241,6 @@ func outlineOf(doc *messages.GherkinDocument) (starts []int64, stepless []*messa
 	return starts, stepless
 }
 
-// startLine is the line of an element's first tag, or of its keyword when it has none.
 func startLine(keyword *messages.Location, tags []*messages.Tag) int64 {
 	line := keyword.Line
 	for _, tag := range tags {

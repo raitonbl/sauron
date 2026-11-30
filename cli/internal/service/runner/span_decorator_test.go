@@ -17,10 +17,10 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-// spanSteps binds `step <name>`, whose call opens the span "call <name>", and `fails`; its
+// Binds `step <name>`, whose call opens the span "call <name>", and `fails`; its
 // cleanup opens the span "cleanup <scenario>". Both spans start from the ctx godog gives.
 func spanSteps(tracer trace.Tracer) service.ScenarioInitializer {
-	return func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+	return func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 		sc.Step(`^step (\w+)$`, func(ctx context.Context, name string) error {
 			_, span := tracer.Start(ctx, "call "+name)
 			span.End()
@@ -35,8 +35,7 @@ func spanSteps(tracer trace.Tracer) service.ScenarioInitializer {
 	}
 }
 
-// endedAtFinish records every event and, at each ScenarioFinishedEvent, the
-// spans exported by then.
+// Records every event and, at each ScenarioFinishedEvent, the spans exported by then.
 type endedAtFinish struct {
 	exporter *tracetest.InMemoryExporter
 	mu       sync.Mutex
@@ -57,7 +56,6 @@ func (m *endedAtFinish) Notify(e service.Event) {
 	}
 }
 
-// exportedSpans are the spans exported, by name and by span id.
 type exportedSpans struct {
 	byName map[string]tracetest.SpanStub
 	byID   map[trace.SpanID]tracetest.SpanStub
@@ -72,8 +70,7 @@ func indexSpans(spans tracetest.SpanStubs) exportedSpans {
 	return exported
 }
 
-// assertScenarioSpans checks the spans of one scenario, whose steps made calls, and records
-// its trace in traces to tell that no two scenarios share one.
+// Also records the scenario's trace in traces, to tell that no two scenarios share one.
 func assertScenarioSpans(t *testing.T, exported exportedSpans, monitor *endedAtFinish, scenario string, calls []string, traces map[trace.TraceID]bool) {
 	t.Helper()
 	byName, byID := exported.byName, exported.byID
@@ -117,17 +114,15 @@ func assertScenarioSpans(t *testing.T, exported exportedSpans, monitor *endedAtF
 	assert.Equal(t, []string{traceID.String()}, started, "scenario %s: ScenarioStartedEvent carries its trace id", scenario)
 }
 
-// runSpannedSuite runs feature on godog, under ctx, through the scenario's and step's publishers around
-// spanDecorator, publishing its events to publish.
 func runSpannedSuite(t *testing.T, ctx context.Context, tracer trace.Tracer, feature string, publish func(service.Event)) {
 	t.Helper()
 	features := []service.FeatureFile{newFeature(t, "f.feature", feature)}
 	in, err := newGodogSuiteInput(suiteOf(t, features...))
 	require.NoError(t, err)
 	scenarios := &scenarioEventPublisher{
-		features: newFeatureEventPublisher(publish, plannedScenariosOf(features)),
-		sources:  in.sources,
-		runCtx:   t.Context(),
+		featurePublisher: newFeatureEventPublisher(publish, plannedScenariosOf(features)),
+		sources:          in.sources,
+		runCtx:           t.Context(),
 	}
 	runChained(t, ctx, in, (&godogSuiteRunner{}).decorateInitializer(spanSteps(tracer),
 		scenarios.finishedDecorator(),
@@ -136,7 +131,6 @@ func runSpannedSuite(t *testing.T, ctx context.Context, tracer trace.Tracer, fea
 		&stepEventPublisher{publish: publish, runCtx: t.Context()}))
 }
 
-// runChained runs in's features on godog, under ctx, with initializer.
 func runChained(t *testing.T, ctx context.Context, in godogSuiteInput, initializer service.ScenarioInitializer) {
 	t.Helper()
 	dir := t.TempDir()
@@ -158,16 +152,13 @@ func runChained(t *testing.T, ctx context.Context, in godogSuiteInput, initializ
 	suite.Run()
 }
 
-// TestSpanDecoratorWritesTheTraceID checks the scenarioHookState a decorator inside spanDecorator sees
-// in its Before hook: the scenario span's trace id, "" with a tracer that records none.
 func TestSpanDecoratorWritesTheTraceID(t *testing.T) {
 	const feature = "Feature: f\n  Scenario: a\n    Given step a1\n"
 	exporter := tracetest.NewInMemoryExporter()
 	tests := []struct {
 		name   string
 		tracer trace.Tracer
-		// want is the trace id expected, from the spans exported.
-		want func() string
+		want   func() string
 	}{
 		{
 			name:   "a recording tracer: the scenario span's trace id",
@@ -188,8 +179,8 @@ func TestSpanDecoratorWritesTheTraceID(t *testing.T) {
 			in, err := newGodogSuiteInput(suiteOf(t, newFeature(t, "f.feature", feature)))
 			require.NoError(t, err)
 			got := []string{}
-			following := scenarioDecoratorFunc(func(next scenarioHooks) scenarioHooks {
-				return func(s *scenarioHookState, dir service.FeatureDir, report service.ActivityReporter, sc *godog.ScenarioContext) {
+			following := scenarioDecoratorFunc(func(next scenarioHookRegistrar) scenarioHookRegistrar {
+				return func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
 					sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 						got = append(got, s.traceID)
 						return ctx, nil
@@ -207,14 +198,10 @@ func TestSpanDecoratorWritesTheTraceID(t *testing.T) {
 	}
 }
 
-// TestSpanDecorator runs features on godog, through the publishers' decorators
-// around spanDecorator, under a run's span, and checks the spans exported and
-// the events sent.
 func TestSpanDecorator(t *testing.T) {
 	tests := []struct {
-		name    string
-		feature string
-		// wantCalls are, by scenario, the step calls that ran.
+		name      string
+		feature   string
 		wantCalls map[string][]string
 		wantErr   error
 		wantMsg   string
@@ -272,13 +259,10 @@ func TestSpanDecorator(t *testing.T) {
 	}
 }
 
-// TestStepSpanIndexAndID checks each step span's index attribute and that StepStartedEvent carries
-// the step span's id, "" with a tracer that records none.
 func TestStepSpanIndexAndID(t *testing.T) {
 	const feature = "Feature: f\n  Scenario: a\n    Given step a1\n    When step a2\n    Then step a3\n"
 	tests := []struct {
-		name string
-		// recorded says whether the tracer records spans.
+		name     string
 		recorded bool
 	}{
 		{name: "a recording tracer: the step span's id and index", recorded: true},
@@ -318,7 +302,6 @@ func TestStepSpanIndexAndID(t *testing.T) {
 	}
 }
 
-// stepSpanIDsOf keeps the span ids of events' StepStartedEvent, in the order sent.
 func stepSpanIDsOf(events []service.Event) []string {
 	var ids []string
 	for _, e := range events {

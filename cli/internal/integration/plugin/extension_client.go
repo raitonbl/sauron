@@ -23,7 +23,6 @@ type extensionPlugin struct {
 	relay telemetry.Relay
 }
 
-// The plugin side serves with extension.Serve; Sauron only dispenses.
 func (extensionPlugin) GRPCServer(*goplugin.GRPCBroker, *grpc.Server) error {
 	return errors.New("plugin: Sauron dispenses; the plugin serves")
 }
@@ -37,8 +36,7 @@ func (p extensionPlugin) GRPCClient(_ context.Context, broker *goplugin.GRPCBrok
 type pluginExtension interface {
 	io.Closer
 	Capabilities(ctx context.Context) (pluginCapabilities, error)
-	// Configure sends the settings, and the broker ID of Sauron's trace relay; the
-	// settings the plugin rejects come back as the errors its Factory returned.
+	// Also sends the trace relay's broker ID; rejected settings come back as the Factory's errors.
 	Configure(ctx context.Context, cfg extension.Configuration) error
 	// req.Method is the full gRPC path a Capability names.
 	Execute(ctx context.Context, req extension.Request) (extension.Response, error)
@@ -67,12 +65,11 @@ func (c *extensionClient) Configure(ctx context.Context, cfg extension.Configura
 	if err != nil {
 		return fmt.Errorf("plugin: configure: %w", err)
 	}
-	return c.fromDiagnostics(resp.GetDiagnostics())
+	return c.settingErrors(resp.GetDiagnostics())
 }
 
-// serveTraceRelay serves the OTLP TraceService on a new broker ID, for the plugin to
-// export its spans to, and returns the ID; 0 when Sauron records no traces. It serves
-// until the plugin stops.
+// Serves the OTLP TraceService on a new broker ID until the plugin stops, for the plugin to
+// export its spans to; 0 when Sauron records no traces.
 func (c *extensionClient) serveTraceRelay() uint32 {
 	if c.relay == nil || c.broker == nil {
 		return 0
@@ -148,7 +145,7 @@ func (c *extensionClient) Close() error {
 	return nil
 }
 
-func (c *extensionClient) fromDiagnostics(diagnostics []*extensionpb.Diagnostic) error {
+func (c *extensionClient) settingErrors(diagnostics []*extensionpb.Diagnostic) error {
 	errs := make([]error, 0, len(diagnostics))
 	for _, d := range diagnostics {
 		if d.GetKey() == "" {

@@ -51,7 +51,7 @@ func (m *MockBasedExecutionService) List() ([]service.ExecutionSnapshot, string)
 	return all, args.String(1)
 }
 
-// View never calls read: a test does, in its Run.
+// Never calls read: a test does, in its Run.
 func (m *MockBasedExecutionService) View(id string, read func(service.ExecutionSnapshot, *service.RunState)) error {
 	return m.Called(id, read).Error(0)
 }

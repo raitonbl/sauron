@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
+
+	builtinmock "github.com/raitonbl/sauron/cli/internal/integration/builtin/mock"
 )
 
 func TestContracts(t *testing.T) {
@@ -37,7 +39,7 @@ func TestNewRepositoryGivesEachValueItsOwnState(t *testing.T) {
 	assert.NotSame(t, a.state, b.state)
 }
 
-func TestNewHTTPClient(t *testing.T) {
+func TestNewTokenSafeHTTPClient(t *testing.T) {
 	tests := []struct {
 		name       string
 		policy     func(*http.Request, []*http.Request) error
@@ -50,10 +52,10 @@ func TestNewHTTPClient(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			rt := &MockBasedRoundTripper{}
+			rt := &builtinmock.MockBasedRoundTripper{}
 			rt.Test(t)
 			rt.On("RoundTrip", mock.Anything).Return(response(http.StatusFound, http.Header{"Location": {"/again"}}, ""))
-			hc := NewHTTPClient(&http.Client{Transport: rt, CheckRedirect: tt.policy})
+			hc := NewTokenSafeHTTPClient(&http.Client{Transport: rt, CheckRedirect: tt.policy})
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://gitlab.test/api/v4/x", nil)
 			require.NoError(t, err)
 

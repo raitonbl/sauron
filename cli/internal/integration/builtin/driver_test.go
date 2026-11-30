@@ -20,9 +20,11 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
+
+	builtinmock "github.com/raitonbl/sauron/cli/internal/integration/builtin/mock"
 )
 
-var argoEngine = config.Engine{Kind: config.KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref"}
+var argoEngine = config.Engine{Kind: config.KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", GitRefParameter: "git-ref"}
 
 func TestNewDriverFactory(t *testing.T) {
 	onArgo := map[string]config.Engine{"argo": argoEngine}
@@ -75,7 +77,7 @@ func TestNewDriverFactory(t *testing.T) {
 			name: "GitHub and Argo Workflows",
 			cfg:  config.Configuration{Repository: config.Repository{Kind: config.KindGitHub, Token: "t"}, Engines: onArgo, EngineName: "argo"},
 			want: func(t *testing.T, d Driver) {
-				p, ok := d.(simpleDriverImplementation)
+				p, ok := d.(externalEngineDriver)
 				require.True(t, ok, "got %T", d)
 				assert.IsType(t, &github.Repository{}, p.cleanableRepository)
 				assert.IsType(t, &argo.Engine{}, p.cleanableEngine)
@@ -104,7 +106,7 @@ func TestNewDriverFactoryCapsJobLogs(t *testing.T) {
 		// Arrange
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
-		rt := &MockBasedRoundTripper{}
+		rt := &builtinmock.MockBasedRoundTripper{}
 		rt.Test(t)
 		rt.On("RoundTrip", request(http.MethodGet, "/api/v1/workflows/ci/ci-1")).Return(
 			bodyResponse(http.StatusOK, "", `{"metadata":{"name":"ci-1"},"status":{"phase":"Succeeded","nodes":{"b":{"id":"b","name":"ci-1.build","displayName":"build","type":"Pod","phase":"Succeeded","templateName":"build"}}}}`))
@@ -114,16 +116,16 @@ func TestNewDriverFactoryCapsJobLogs(t *testing.T) {
 			Repository: config.Repository{Kind: config.KindGitHub, Token: "t"},
 			Engines:    map[string]config.Engine{"argo": argoEngine},
 			EngineName: "argo",
-			Execution:  config.Execution{Logs: config.Logs{MaxSize: 4}},
+			Execution:  config.Execution{Logs: config.JobLogs{MaxSize: 4}},
 		}
 		factory, err := newDriverFactory(cfg, &http.Client{Transport: rt})
 		require.NoError(t, err)
 		s := openState(t)
-		s.WithDir(t.TempDir())
+		s.SetDir(t.TempDir())
 		d := factory(s)
-		engine, ok := d.(simpleDriverImplementation).cleanableEngine.(*argo.Engine)
+		engine, ok := d.(externalEngineDriver).cleanableEngine.(*argo.Engine)
 		require.True(t, ok)
-		require.NoError(t, engine.Started("ci-1", "ci", ""))
+		require.NoError(t, engine.RunStarted("ci-1", "ci", ""))
 
 		// Act
 		err = d.JobLogShouldContain(ctx, "build", "ok")
@@ -140,7 +142,7 @@ func TestNewDriverFactoryPollsOnTheConfiguredSchedule(t *testing.T) {
 		defer cancel()
 		start := time.Now()
 		var reads []time.Duration
-		rt := &MockBasedRoundTripper{}
+		rt := &builtinmock.MockBasedRoundTripper{}
 		rt.Test(t)
 		rt.On("RoundTrip", request(http.MethodGet, "/api/v1/workflows/ci/ci-1")).Return(func(r *http.Request) (*http.Response, error) {
 			reads = append(reads, time.Since(start))
@@ -159,11 +161,11 @@ func TestNewDriverFactoryPollsOnTheConfiguredSchedule(t *testing.T) {
 		factory, err := newDriverFactory(cfg, &http.Client{Transport: rt})
 		require.NoError(t, err)
 		s := openState(t)
-		s.WithDir(t.TempDir())
+		s.SetDir(t.TempDir())
 		d := factory(s)
-		engine, ok := d.(simpleDriverImplementation).cleanableEngine.(*argo.Engine)
+		engine, ok := d.(externalEngineDriver).cleanableEngine.(*argo.Engine)
 		require.True(t, ok)
-		require.NoError(t, engine.Started("ci-1", "ci", ""))
+		require.NoError(t, engine.RunStarted("ci-1", "ci", ""))
 
 		// Act
 		err = d.WorkflowStatusShouldBe(ctx, service.StatusSucceeded)
@@ -233,7 +235,7 @@ func TestNewDriverFactoryRejections(t *testing.T) {
 	}
 }
 
-func TestSimpleDriverImplementationCleanup(t *testing.T) {
+func TestExternalEngineDriverCleanup(t *testing.T) {
 	errEngine := errors.New("argo: stop workflow")
 	errRepository := errors.New("github: delete branch")
 	tests := []struct {
@@ -268,7 +270,7 @@ func TestSimpleDriverImplementationCleanup(t *testing.T) {
 			ctx := t.Context()
 			e.On("Cleanup", ctx, tt.opts).Run(func(mock.Arguments) { called = append(called, "engine") }).Return(tt.engineErr).Once()
 			r.On("Cleanup", ctx, tt.opts).Run(func(mock.Arguments) { called = append(called, "repository") }).Return(tt.repoErr).Once()
-			d := simpleDriverImplementation{cleanableEngine: e, cleanableRepository: r}
+			d := externalEngineDriver{cleanableEngine: e, cleanableRepository: r}
 
 			// Act
 			err := d.Cleanup(ctx, tt.opts)

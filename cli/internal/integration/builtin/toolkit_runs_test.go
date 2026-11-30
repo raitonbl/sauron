@@ -20,8 +20,6 @@ import (
 	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
-// inFreshDir matches a command of path and args, run in a new empty folder of the
-// scenario's.
 func inFreshDir(s *runtime.State, path string, args ...string) any {
 	return mock.MatchedBy(func(cmd service.Command) bool {
 		entries, err := os.ReadDir(cmd.Dir)
@@ -30,7 +28,7 @@ func inFreshDir(s *runtime.State, path string, args ...string) any {
 	})
 }
 
-func ran(res service.RunResult) func(m toolkitMocks, s *runtime.State) {
+func ran(res service.CommandResult) func(m toolkitMocks, s *runtime.State) {
 	return func(m toolkitMocks, s *runtime.State) {
 		scenarioFile(s, "cli", "#!/bin/sh\n")
 		m.runner.On("Run", mock.Anything, mock.Anything).Return(res, nil).Once()
@@ -47,9 +45,9 @@ func afterRun(check func(ctx context.Context, tk *toolkit) error) func(ctx conte
 }
 
 func TestToolkitRuns(t *testing.T) {
-	result := service.RunResult{ExitCode: 2, Stdout: []byte("version 1.0.0\n"), Stderr: []byte("warning: deprecated\n")}
+	result := service.CommandResult{ExitCode: 2, Stdout: []byte("version 1.0.0\n"), Stderr: []byte("warning: deprecated\n")}
 	version := regexp.MustCompile(`\d+\.\d+\.\d+`)
-	run(t, []toolkitCase{
+	runToolkitCases(t, []toolkitCase{
 		{
 			name: "a scenario file run with its arguments, made executable, in a new folder",
 			setup: func(m toolkitMocks, s *runtime.State) {
@@ -126,7 +124,7 @@ func TestToolkitRuns(t *testing.T) {
 			name: "a run before the scenario has its folder",
 			setup: func(_ toolkitMocks, s *runtime.State) {
 				scenarioFile(s, "cli", "#!/bin/sh\n")
-				s.WithDir("")
+				s.SetDir("")
 			},
 			act:     func(ctx context.Context, tk *toolkit) error { _, err := tk.FileIsRun(ctx, "cli", nil); return err },
 			wantErr: workspace.ErrNoDir,
@@ -241,8 +239,8 @@ func afterRunOf(act func(ctx context.Context, tk *toolkit) (context.Context, err
 }
 
 func TestToolkitContainers(t *testing.T) {
-	result := service.RunResult{ExitCode: 3, Stdout: []byte("ready\n")}
-	run(t, []toolkitCase{
+	result := service.CommandResult{ExitCode: 3, Stdout: []byte("ready\n")}
+	runToolkitCases(t, []toolkitCase{
 		{
 			name: "a container run to completion leaves the result",
 			setup: func(m toolkitMocks, _ *runtime.State) {
@@ -304,7 +302,7 @@ func TestToolkitContainers(t *testing.T) {
 	})
 }
 
-func TestJavaOf(t *testing.T) {
+func TestJavaBinaryFor(t *testing.T) {
 	tests := []struct {
 		name     string
 		cfg      config.Commands
@@ -321,7 +319,7 @@ func TestJavaOf(t *testing.T) {
 			t.Setenv("JAVA_HOME", tt.javaHome)
 
 			// Act
-			got := javaOf(tt.cfg)
+			got := javaBinaryFor(tt.cfg)
 
 			// Assert
 			assert.Equal(t, tt.want, got)

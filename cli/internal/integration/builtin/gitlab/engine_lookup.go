@@ -16,39 +16,37 @@ const (
 	sourceMergeRequest = "merge_request_event"
 )
 
-// search is how to find the pipeline a Git event caused. A push is found by its
-// commit, which the scenario made, so the match is unique. A merge request event is
-// found among the merge request's own pipelines, by event type and a creation time
-// after the event.
-type search struct {
-	// sha is the commit a push made; empty for a merge request action.
+// A push is found by its commit, which the scenario made, so the match is unique. A merge request
+// event is found among the merge request's own pipelines, by event type and a creation time after the
+// event.
+type runQuery struct {
+	// The commit a push made; empty for a merge request action.
 	sha          string
 	mergeRequest int64
-	// after is GitLab's time of the action: the merge request's or the commit's
-	// creation, so the local clock never matters.
+	// GitLab's time of the action: the merge request's or the commit's creation, so the local clock
+	// never matters.
 	after time.Time
 }
 
-// finder finds the pipelines a Git event caused, for the engine's lifecycle.Runs. On
-// GitLab, a workflow is a pipeline, and `using workflow` matches the pipeline's name,
-// which `workflow:name` sets in .gitlab-ci.yml.
-type finder struct {
+// On GitLab, a workflow is a pipeline, and `using workflow` matches the pipeline's name, which
+// `workflow:name` sets in .gitlab-ci.yml.
+type runFinder struct {
 	e *CI
 }
 
-func (f finder) Require() error {
+func (f runFinder) Require() error {
 	_, err := f.e.state.requireProject()
 	return err
 }
 
-func (finder) Search(ref step.GitRef) search {
+func (runFinder) QueryFor(ref step.GitRef) runQuery {
 	if ref.Event == step.EventMergeRequest {
-		return search{mergeRequest: ref.MergeRequest.ID, after: ref.At}
+		return runQuery{mergeRequest: ref.MergeRequest.ID, after: ref.At}
 	}
-	return search{sha: ref.SHA}
+	return runQuery{sha: ref.SHA}
 }
 
-func (f finder) Find(ctx context.Context, t search) ([]lifecycle.RunCandidate[int64], error) {
+func (f runFinder) Find(ctx context.Context, t runQuery) ([]lifecycle.RunCandidate[int64], error) {
 	pid := f.e.state.project.ID
 	var pipelines []*gl.PipelineInfo
 	if t.sha != "" {
@@ -80,8 +78,8 @@ func (f finder) Find(ctx context.Context, t search) ([]lifecycle.RunCandidate[in
 	return out, nil
 }
 
-// Record makes cleanup cancel pipeline id, unless it has finished by then.
-func (f finder) Record(id int64) {
+// Makes cleanup cancel pipeline id, unless it has finished by then.
+func (f runFinder) Record(id int64) {
 	project := f.e.state.project.ID
 	f.e.state.undo.Push(func(ctx context.Context) error {
 		p, _, err := f.e.client.Pipelines.GetPipeline(project, id, gl.WithContext(ctx))

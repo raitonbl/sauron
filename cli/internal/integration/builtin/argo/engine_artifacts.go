@@ -14,7 +14,7 @@ import (
 // output artifacts. Both need an artifact repository configured on Argo.
 
 func (e *Engine) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts []string) error {
-	return e.AwaitArtifacts(ctx, artifacts, e.workflowArtifacts)
+	return e.AwaitWorkflowArtifacts(ctx, artifacts, e.workflowArtifacts)
 }
 
 func (e *Engine) JobShouldHaveTheArtifacts(ctx context.Context, job string, names []string) error {

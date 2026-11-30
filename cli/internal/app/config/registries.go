@@ -19,20 +19,19 @@ const (
 	ClientYarn = "yarn"
 )
 
-// Registries hold no secret: a registry's credentials are those of its http.servers entry, or the host's own.
+// No secret here: a registry's credentials are those of its http.servers entry, or the host's own.
 type Registries struct {
 	Maven     Registry          `mapstructure:"maven"`
 	Npm       NpmRegistry       `mapstructure:"npm"`
 	Container ContainerRegistry `mapstructure:"container"`
 }
 
-// Retry: MaxAttempts tries, Backoff before the second, doubling after each.
+// MaxAttempts tries, Backoff before the second, doubling after each.
 type Retry struct {
 	MaxAttempts int           `mapstructure:"max_attempts"`
 	Backoff     time.Duration `mapstructure:"backoff"`
 }
 
-// validate takes the key that holds the settings, such as http.download.
 func (r Retry) validate(key string) error {
 	if r.MaxAttempts < 1 {
 		return fmt.Errorf("%s.max_attempts %d: at least 1", key, r.MaxAttempts)
@@ -61,16 +60,16 @@ type ContainerRegistry struct {
 func (r Registries) validate(servers map[string]Server) error {
 	errs := []error{r.Maven.validate("maven", servers), r.Npm.validate(servers), r.Container.validate("registries.container")}
 	if p := r.Container.Provider; p != ProviderDocker && p != ProviderPodman {
-		errs = append(errs, oneOf("registries.container.provider", p, ProviderDocker, ProviderPodman))
+		errs = append(errs, notOneOfError("registries.container.provider", p, ProviderDocker, ProviderPodman))
 	}
 	return errors.Join(errs...)
 }
 
-// validate takes no client for auto, as the defaults would have set it.
+// An empty client is auto: the defaults would have set it.
 func (r NpmRegistry) validate(servers map[string]Server) error {
 	err := r.Registry.validate("npm", servers)
 	if !slices.Contains([]string{"", ClientAuto, ClientNpm, ClientPnpm, ClientYarn}, r.Client) {
-		err = errors.Join(err, oneOf("registries.npm.client", r.Client, ClientAuto, ClientNpm, ClientPnpm, ClientYarn))
+		err = errors.Join(err, notOneOfError("registries.npm.client", r.Client, ClientAuto, ClientNpm, ClientPnpm, ClientYarn))
 	}
 	return err
 }

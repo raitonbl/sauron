@@ -9,7 +9,7 @@ The rules of the `cli` module, by the pillars of the root [CONSTITUTION](../CONS
 - **One mask per command:** `app.Execute` builds it, every output masks with it and it masks the error `Execute` returns; no other code outside the tests calls `config.NewSecretMask`, since a second instance would miss the secrets added to the first (forbidigo `config.NewSecretMask`).
 - **`newMaskedPublish` is the run's one masking stage,** and nothing else masks an event (`TestNewMaskedPublishMasks`).
 - **What a plugin says about itself and its settings leave `integration/plugin` only as `service.PluginService`:** a sensitive setting is listed by key with no value, whatever the consumer (`TestServerGraphNoSecretReachesTheAPI`; review).
-- **A sensitive value never leaves through a result:** `newEntry` is the only way a configuration entry or a plugin setting is built, and it drops the value of a sensitive one (`TestServerGraphNoSecretReachesTheAPI`; review).
+- **A sensitive value never leaves through a result:** `newSettingEntry` is the only way a configuration entry or a plugin setting is built, and it drops the value of a sensitive one (`TestServerGraphNoSecretReachesTheAPI`; review).
 - **File values are decoded strictly; only text is parsed.** The file's `spec` is decoded with no weak typing (`checkSpec`), so every value has the YAML/JSON type of its field; only environment and `--set` text goes through the weak decode that parses text to the field's type (review).
 - **`os/exec`** is imported only by `builtin/process` and the plugin launcher (`plugin/launcher.go`): every scenario's program starts through its `Runner` (depguard `exec`).
 
@@ -23,13 +23,13 @@ The rules of the `cli` module, by the pillars of the root [CONSTITUTION](../CONS
 
 - **One pool.** The process has one pond pool, the app pool (`appPondPool`, built by `newAppPondPool` in `internal/app`), unbounded and with no panic recovery, built once in the base graph; nothing but `newAppPondPool` calls `pond.NewPool` (forbidigo `pond.NewPool`).
 - **Every other pool is a subpool of `appPondPool`,** added only when a kind of work needs a bound or a name of its own (review).
-- **`scenarioPondPool` holds slots and nothing else,** so `config.MaxConcurrency()` bounds every running scenario of the process. A scenario runs only while it holds a slot of its execution's subpool; nothing else submits to `scenarioPondPool` or to a subpool of it, and pond is the only place slots are counted (review).
+- **`scenarioPondPool` holds slots and nothing else,** so `config.MachineConcurrencyLimit()` bounds every running scenario of the process. A scenario runs only while it holds a slot of its execution's subpool; nothing else submits to `scenarioPondPool` or to a subpool of it, and pond is the only place slots are counted (review).
 - **Work that must wait for its tasks always submits them through a group** (`pool.NewGroup()`) (review).
 - **Each suite of a run is a task of its own, not of a group,** since a group starts no task once one failed (review).
 - **`suitePondPool` is unbounded,** because a suite keeps its worker for as long as its scenarios run and must never wait for a worker or take a slot (review).
 - **`appPondPool` itself runs every long-lived task of a graph** (review).
 - **The deadlock rule:** a task never waits on a task of the same bounded pool or of a bounded pool above it (`scenarioPondPool`, a run's slots, `pluginPondPool`); waiters live on the unbounded `appPondPool` (review).
-- **Only `appPondPool` has a stop hook,** and it is built first, so it stops last, within the graph's 15 s (`stopTimeout`); its stop waits for every task of the tree (`TestServerGraphStopsTheRunsBeforeThePools`; review).
+- **Only `appPondPool` has a stop hook,** and it is built first, so it stops last, within the graph's 15 s (`stopTimeout`); its stop waits for every task of the tree (`TestServerGraphStopsTheRunsBeforeThePools`, `TestInvokeBoundsTheStop`; review).
 - **A subpool has no stop hook,** and nothing submits to a subpool once the graph is stopping (review).
 - **An execution's graph receives the server's tree** (`app.WithPondPools`), so every limit is the process's, and builds and stops no pool (review).
 - **No bare `go` in a graph:** any goroutine of a graph is a task of `appPondPool`. Three `go` statements remain, each for its reason: `escalate` (`cmd/signals.go`) runs before any graph exists and for the life of the process; `extensionClient.serveTraceRelay` (`internal/integration/plugin/extension_client.go`) runs the plugin library's accept loop, which ends with the plugin's broker; `Server.start` (`internal/web/server.go`) runs the standard library's accept loop, which the server's stop waits for (review).
@@ -92,7 +92,7 @@ Review.
 - **`service/runner/report`** writes the report from the run's events alone: outside its tests it imports only the standard library, yaml, `internal/service`, `internal/app/config`, `cli/pkg/event` and `cli/pkg/fs` (depguard `runnerreport`). Only `service/runner` imports it (review).
 - **The event bus** (`pkg/event`) imports only the standard library and `github.com/oklog/ulid/v2`: any layer may import it, and it imports nothing of Sauron (depguard `pkgevent`).
 - **`pkg/fs`** imports only the standard library: any layer may import it, and it imports nothing of Sauron (depguard `pkgfs`).
-- **Integration:** nothing under `internal/integration` imports cobra, `internal/cmd` or `internal/usecase` (depguard `integration`), and only the integration root and `integration/plugin`'s `descriptor.go` and `fx.go` import `internal/service` (depguard `integrationcontracts`).
+- **Integration:** nothing under `internal/integration` imports cobra, `internal/cmd` or `internal/usecase` (depguard `integration`), and only the integration root and `integration/plugin`'s `registry_list.go` and `fx.go` import `internal/service` (depguard `integrationcontracts`).
 - **godog** may be imported only by the service contracts (the scenario initializer and its mock), `service/runner`, the integration root (step registration), `integration/runtime` and `integration/plugin` (depguard `godog`).
 - **`service/**`** (the contracts and their building blocks, `lifecycle`, `expect` and `workspace`) never imports the integration root, `builtin`, `plugin` or `runtime`: a service sees shared values only through the roles declared in `service` (depguard `service`).
 - **`builtin/**`** never imports the integration root or `plugin`, and, outside its tests, never imports `runtime` (depguard `builtin`, `builtinruntime`).
@@ -107,7 +107,7 @@ Review.
 
 #### Wiring
 
-- **`cmd` is the only composition root.** Every package that provides to a graph exposes one `NewFxOption`, which takes options only where its graph has variants; `usecase`'s provides its own products only, the use cases and the API event encoder, and `cmd` adds every other package's option. The event encoder is always provided (`TestGraphs` proves a graph builds only what its command uses) (depguard `serviceimplementations`; `TestGraphs`; review).
+- **`cmd` is the only composition root.** Every package that provides to a graph exposes one `NewFxOption`, which takes options only where its graph has variants; `usecase`'s provides its own products only, the use cases and the API event encoder, and `cmd` adds every other package's option. The event encoder is always provided (`TestGraphs` proves a graph builds only what its command uses) (depguard `serviceimplementations`; `TestGraphs`; `TestNewFxOptionResolvesLazily`; review).
 - **Outside a package's `fx.go` and `internal/cmd`, production code uses fx only to declare `fx.In` params structs;** every lifecycle hook is appended in `fx.go` by an unexported provider (`newHooked<X>`) that builds the value with its plain constructor, appends a named hook and returns it (forbidigo).
 - **A package whose graph has variants takes them as options of its one entry point, `NewFxOption(opts ...Option) fx.Option`** (the options pattern: `plugin.WithConfigure()`, `plugin.WithoutSettings()`, `telemetry.WithTracing()`); no type exists to switch behaviour through the graph: no typed flag is supplied to the graph and read as an optional field. `app.Execute` takes `app.WithTracing()` and `app.WithPondPools(…)` the same way, and the error output's `zapcore.WriteSyncer` carries a name tag (review).
 - **Tracing is switched on where a scenario run is executed** (`run`'s `app.Execute` and `executionRunner.Run`, with `app.WithTracing()`), never in a graph (review).
@@ -128,10 +128,10 @@ Review.
 
 #### Configuration
 
-- **The host's paths are resolved once, at load,** into `config.Host`, and each tool's constructor takes only its own paths. A tool never looks a path up in the environment; what a missing file means is the tool's to say (review).
+- **The host's paths are resolved once, at load,** into `config.HostFiles`, and each tool's constructor takes only its own paths. A tool never looks a path up in the environment; what a missing file means is the tool's to say (review).
 - **`Load` validates the structure only; what a command needs beyond it is a `config.Requirement`.** A credential check never goes in `Load` or in a `validate` of the configuration's shape (review).
 - **A command declares its requirements when it loads the configuration** (`configFlags.load`), and `Configuration.Require` checks only those, so a command that calls no service needs no credentials (review).
-- **Custom types come only from the configuration** (`spec.types`) and are resolved at the host by `runtime.NewTypes`, when the sources declare their sentences; a plugin never defines one (review).
+- **Custom types come only from the configuration** (`spec.types`) and are resolved at the host by `runtime.NewParameterTypes`, when the sources declare their sentences; a plugin never defines one (review).
 
 #### Commands and use cases
 
@@ -145,7 +145,7 @@ Review.
 - **godog stays out of every contract** (depguard `godog`, partly). `step.Table` and `step.DocString` are the only block models a bound function takes (review).
 - **The contracts stay apart.** `integration/service` exposes `Repository` and `Engine` separately, for providers. Only `integration/builtin` combines them (`builtin.Driver`) (review).
 - **The vocabulary stays in the integration root.** Only Sauron binds its sentences; providers implement methods and never see the vocabulary (review).
-- **Anything else that needs the sentences reads them through `integration.Catalog`,** never a list of its own (review).
+- **Anything else that needs the sentences reads them through `integration.SentenceCatalog`,** never a list of its own (review).
 - **Sentences are declared, not written as regular expressions.** Every sentence, Sauron's or a plugin's, is a `step/expression` declaration. godog receives only what it converts itself (strings and the block); typed values come from the binder (review).
 - **Core sentences use built-in placeholders only** (`TestSentenceDeclarations` declares them against the built-in types alone, so a core sentence with a custom type does not declare).
 - **No step interception.** Each bound method gets the scenario's ctx as it is. The only layer between godog and a method is the scenario's `runtime.Binder`; it neither wraps the ctx nor adds other behaviour (review).
@@ -153,8 +153,8 @@ Review.
 - **Dynamic values are filled before the method, never by it.** No method or provider renders a template; it receives the filled, decoded value (review).
 - **One table entry per sentence, carrying its own bind.** A closure in the integration root only maps arguments, never logic; there is no step-type abstraction and no `sc.Step` line of a sentence's own (review).
 - **An optional table makes a second sentence bound to the same method.** The form without the table goes through a closure that passes nil, never an adapter or a hook (review).
-- **Git-only sentences are always bound,** whatever the engine, and never left undefined; they are entries of `core` like the rest, with `gitOnly: true`, never a list of their own (review).
-- **`validate` checks literal values only through `Catalog.Check`,** for every placeholder type, never by matching sentences itself (review).
+- **Git-only sentences are always bound,** whatever the engine, and never left undefined; they are entries of `coreSentences` like the rest, with `needsGitEngine: true`, never a list of their own (review).
+- **`validate` checks literal values only through `SentenceCatalog.Check`,** for every placeholder type, never by matching sentences itself (review).
 
 #### Providers
 
@@ -188,13 +188,16 @@ Review.
 
 ### Mandatory
 
-- **One client.** Every outbound call uses the graph's one `*http.Client` (`internal/app`), so every request is traced and logged (forbidigo `http.DefaultClient`, `http.DefaultTransport`, `http.Get`, `http.Post`, `http.Head`, `http.PostForm`).
+- **One client.** Every outbound call uses the graph's one `*http.Client` (`internal/app`), so every request is traced and logged, and the graph's stop closes its idle connections (forbidigo `http.DefaultClient`, `http.DefaultTransport`, `http.Get`, `http.Post`, `http.Head`, `http.PostForm`; `TestNewHTTPClientClosesIdleConnectionsOnStop`).
 - **No global tracer in Sauron.** Spans come from the graph's `trace.TracerProvider`. A component that only records spans takes the graph's one `trace.Tracer`, which `internal/app/telemetry` provides; no other package names or builds a tracer; only what instruments a transport (HTTP, gRPC) takes the provider itself; nothing calls `otel.Tracer` or sets OpenTelemetry's globals (forbidigo `otel.Tracer`, `otel.SetTracerProvider`, `otel.GetTracerProvider`, `otel.SetTextMapPropagator`).
 - **A span ends with `telemetry.End(span, err)`** (review).
 - **Only the graphs that run scenarios trace;** the other graphs keep the no-op tracer (`TestGraphs`).
-- **Only `cmd/exit.go` exits, and only `cmd/main.go` builds the root context** (forbidigo `os.Exit`, `context.Background`, `context.TODO`, tests included). `exit` kills the steps' process groups before `os.Exit`, so no path out of the process leaves a step running. A test takes `t.Context()` (forbidigo `context.Background`, `context.TODO`).
+- **Only `cmd/exit.go` exits, and only `cmd/main.go` builds the root context** (forbidigo `os.Exit`, `context.Background`, `context.TODO`, tests included). `killStepGroupsAndExit` kills the steps' process groups before `os.Exit`, so no path out of the process leaves a step running (`TestForcedExitKillsStepGroups`). A test takes `t.Context()` (forbidigo `context.Background`, `context.TODO`).
+- **The scheduler's stop hook is the backstop:** at its graph's stop the scheduler stops every execution and waits for the runs a cut-short stop cancelled; in the server's graph the plugin processes are closed before that wait (`TestNewFxOptionStopsTheExecutions`, `TestServerGraphStopWaitsForCancelledExecutions`, `TestServerGraphStopsThePluginsBeforeWaitingForTheRuns`).
+- **The server stops once,** and prints one message on its second signal (`TestServeTwoSignalsMessage`).
+- **One owner of the signals:** the command publishes one state, what it is doing now, and the signal handler alone reads it to decide what a signal does (`TestEscalatingSignals`).
 - **A load failure is the command's own error,** so it prints one line and no event log of the graph's (review).
-- **Handlers never write an error:** they call `fail`; one middleware, `rest.Errors`, writes every error body, masked (forbidigo, gin's JSON renders; review).
+- **Handlers never write an error:** they call `fail`; one middleware, `rest.WriteErrors`, writes every error body, masked (forbidigo, gin's JSON renders; review).
 - **A refused submit is an error the submitter handles** (review).
 - **A panic in a task of any pool of the tree crashes the process,** as a goroutine's would (review).
 - **A slot is taken before `ScenarioStartedEvent` and given back after the scenario's cleanup** (review).
@@ -207,13 +210,13 @@ Review.
 - **One state per scenario.** A provider value belongs to one scenario; scenarios never share state (review).
 - **The State changes only while a step runs.** Nothing writes to it from a goroutine that outlives its step (`go test -race`, indirectly; review).
 - **A plugin changes the State only through the changes its response carries,** values and files, applied before the step ends (review).
-- **Undo at creation.** A provider pushes an undo onto its own `lifecycle.Undo` the moment it creates something (review).
+- **Undo at creation.** A provider pushes an undo onto its own `lifecycle.UndoStack` the moment it creates something (review).
 - **Runs are cancelled or stopped, never deleted;** an undo never rewrites the history of an existing branch. There are no shared resource kinds (review).
 - **Sentences return the context they were given,** because godog refuses a nil one (review).
 
 ### Exceptions
 
-- Against **A panic in a task of any pool of the tree crashes the process** (this file): two task bodies recover their own and return it as the task's error (`recovered`, written once in each package), a suite's (`runSuites`) and a plugin start's (the registry's `launch`), so either fails its run with an error. No other task recovers.
+- Against **A panic in a task of any pool of the tree crashes the process** (this file): two task bodies recover their own and return it as the task's error (`panicAsError`, written once in each package), a suite's (`runSuites`) and a plugin start's (the registry's `launchAll`), so either fails its run with an error. No other task recovers.
 - Against **No global tracer in Sauron** (this file): a plugin process, which has no graph, uses the globals.
 - Against **Timeouts belong to the scenario** (this file): the stall timeouts of a download that is retried (`http.download.connect_timeout`, `read_timeout`), each bounding one attempt, never the step, and `registries.<x>.pull_wait`, which bounds the wait of `should exist` and `is downloaded as` ([Configuration reference](https://raitonbl.github.io/sauron/use/configuration/#configuration)); in each, the scenario's ctx still wins.
 
@@ -229,7 +232,7 @@ Review.
 - **Every core sentence's example matches no other sentence,** a plugin's included (`TestSentenceExampleMatchesOneSentence`).
 - **Files in tests are real.** A test writes the files it needs under `t.TempDir()` and passes their paths; a tool's test never sets the environment to name a path. A failure is produced as the OS produces it (a missing file, a file where a folder should be); a permission failure is made with `chmod 0o000`, and the test skips where that fails nothing (as root, or on a filesystem that ignores modes) (review).
 - **The vocabulary document is guarded** by its JSON Schema (`api/vocabulary/<version>/`), which the use case's output is validated against, and by the golden `internal/usecase/testdata/vocabulary.yaml`; a change to the format changes both (`TestGetVocabularyUseCaseExecuteFollowsTheSchema`, `TestVocabularySchemaRefusesAnotherDocument`, `TestGetVocabularyUseCaseExecuteMatchesTheSample`).
-- **The vocabulary is tested whole:** each sentence case names the method and the exact typed arguments it must receive, every method of the contracts has a sentence, and an invalid table or status never reaches the method (`internal/integration/vocabulary_test.go`: `TestCoreBinds`, `TestSentenceCoversEveryMethod`, `TestCoreRejectsBeforeTheMethod`).
+- **The vocabulary is tested whole:** each sentence case names the method and the exact typed arguments it must receive, every method of the contracts has a sentence, and an invalid table or status never reaches the method (`internal/integration/vocabulary_test.go`: `TestCoreSentencesBind`, `TestSentenceCoversEveryMethod`, `TestCoreSentencesRejectBeforeTheMethod`).
 
 ### Recommended
 

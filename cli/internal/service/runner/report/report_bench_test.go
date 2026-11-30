@@ -47,14 +47,14 @@ func BenchmarkWriterOverview(b *testing.B) {
 			require.NoError(b, err)
 			w.apply(run)
 			for b.Loop() {
-				w.keep(w.writeYAML(filepath.Join(w.dirs.root, "overview.yaml"), w.executionReportOf(&w.state, w.settings)))
+				w.keepFirstError(w.writeYAML(filepath.Join(w.dirs.root, "overview.yaml"), w.executionReportOf(&w.state, w.settings)))
 			}
 			require.NoError(b, w.Err())
 		})
 	}
 }
 
-// runOfScenarios is the events of a run of scenarios scenarios, in files of five scenarios of ten steps each.
+// Files of five scenarios of ten steps each.
 func runOfScenarios(tb testing.TB, scenarios int) []service.Event {
 	tb.Helper()
 	at := func(s int) time.Time {
@@ -75,12 +75,12 @@ func runOfScenarios(tb testing.TB, scenarios int) []service.Event {
 		path := fmt.Sprintf("features/f%03d.feature", f)
 		features = append(features, plannedFeature(tb, path, content.String(), fmt.Sprintf("F%03d", f), ids...))
 	}
-	plannedFeatures, planned := plannedOf(features)
+	plannedFeatures, planned := featuresAndScenariosOf(features)
 	events := []service.Event{service.RunStartedEvent{RunID: "run", Name: "bench", Path: "features", At: at(0), Features: plannedFeatures, Scenarios: planned}}
 	tick := 1
 	for _, f := range features {
 		for _, p := range f.Pickles {
-			s := service.Pickle{Source: f.Source, Pickle: p}
+			s := service.SourcedPickle{Source: f.Source, Pickle: p}
 			events = append(events, service.ScenarioStartedEvent{Scenario: s, TraceID: "trace", At: at(tick)})
 			for i := range 10 {
 				events = append(events,
@@ -89,7 +89,7 @@ func runOfScenarios(tb testing.TB, scenarios int) []service.Event {
 				)
 			}
 			events = append(events, service.ScenarioFinishedEvent{
-				Result: service.ScenarioResult{Scenario: s, Outcome: service.OutcomePassed, Step: 10, StepStatus: service.StepStatusPassed, Duration: 10 * time.Second},
+				Result: service.ScenarioResult{Scenario: s, Outcome: service.OutcomePassed, LastStepNumber: 10, LastStepStatus: service.StepStatusPassed, Duration: 10 * time.Second},
 				At:     at(tick + 2),
 			})
 			tick += 3

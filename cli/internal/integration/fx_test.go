@@ -17,12 +17,12 @@ import (
 func TestNewFxOption(t *testing.T) {
 	// Arrange
 	plugin := sourceOf(t, declared(t, typesOf(t, gitCI), "deployer", nil, "the service is up"), nil)
-	var c Catalog
+	var c SentenceCatalog
 	app := fxtest.New(t,
 		fx.NopLogger,
 		fx.Supply(gitCI),
 		NewFxOption(),
-		AsSource(func() *MockBasedSource { return plugin }),
+		AsSentenceSource(func() *MockBasedSentenceSource { return plugin }),
 		fx.Populate(&c),
 	)
 
@@ -32,11 +32,11 @@ func TestNewFxOption(t *testing.T) {
 
 	// Assert
 	got := c.Definitions()
-	require.Len(t, got, len(core)+1)
-	assert.Equal(t, "deployer", got[len(core)].Source)
+	require.Len(t, got, len(coreSentences)+1)
+	assert.Equal(t, "deployer", got[len(coreSentences)].Source)
 }
 
-func TestNewTypes(t *testing.T) {
+func TestNewParameterTypes(t *testing.T) {
 	tests := []struct {
 		name    string
 		text    string
@@ -52,7 +52,7 @@ func TestNewTypes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			types, err := newTypes(config.Configuration{Types: replicas})
+			types, err := newParameterTypes(config.Configuration{Types: replicas})
 			require.NoError(t, err)
 			d, err := runtime.Declare(expression.MustParse(tt.text), types)
 			require.NoError(t, err)
@@ -73,9 +73,9 @@ func TestNewTypes(t *testing.T) {
 	}
 }
 
-func TestNewTypesStatusSchema(t *testing.T) {
+func TestNewParameterTypesStatusSchema(t *testing.T) {
 	// Act
-	types, err := newTypes(config.Configuration{})
+	types, err := newParameterTypes(config.Configuration{})
 
 	// Assert
 	require.NoError(t, err)
@@ -92,9 +92,9 @@ func TestNewTypesStatusSchema(t *testing.T) {
 	t.Fatal("no {status} type")
 }
 
-func TestNewTypesRefuses(t *testing.T) {
+func TestNewParameterTypesRefuses(t *testing.T) {
 	// Act
-	_, err := newTypes(config.Configuration{Types: map[string]config.Type{"pause": {Type: "duration"}}})
+	_, err := newParameterTypes(config.Configuration{Types: map[string]config.Type{"pause": {Type: "duration"}}})
 
 	// Assert
 	assert.EqualError(t, err, `runtime: type "pause": "duration" is not string, integer, number or boolean`)

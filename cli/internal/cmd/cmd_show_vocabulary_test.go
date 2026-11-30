@@ -27,7 +27,6 @@ var sampleVocabulary = &usecase.GetVocabularyResult{
 	},
 }
 
-// encodedSample is sampleVocabulary as Encode writes it in format.
 func encodedSample(t *testing.T, format string) string {
 	t.Helper()
 	var b bytes.Buffer
@@ -35,7 +34,6 @@ func encodedSample(t *testing.T, format string) string {
 	return b.String()
 }
 
-// newVocabularyUseCase answers the sample, or err.
 func newVocabularyUseCase(err error) *usecasemock.MockBasedUseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult] {
 	uc := &usecasemock.MockBasedUseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult]{}
 	doc := sampleVocabulary
@@ -46,7 +44,6 @@ func newVocabularyUseCase(err error) *usecasemock.MockBasedUseCase[usecase.GetVo
 	return uc
 }
 
-// TestNewShowVocabularyCmd drives the command from its flags to its output, through the real graph.
 func TestNewShowVocabularyCmd(t *testing.T) {
 	cfg := writeConfig(t, specTwoEngines)
 	missing := filepath.Join(t.TempDir(), "missing.yaml")
@@ -113,7 +110,7 @@ func TestNewShowVocabularyCmd(t *testing.T) {
 			c.SilenceUsage = true
 
 			// Act
-			r := executeWithErr(t, c, tt.args...)
+			r := executeWithErrOut(t, c, tt.args...)
 
 			// Assert
 			if tt.wantMsg != "" {
@@ -130,8 +127,6 @@ func TestNewShowVocabularyCmd(t *testing.T) {
 	}
 }
 
-// TestNewShowVocabularyCmdConfiguration checks the command declares no requirement, so a
-// repository with no token is fine, and a bad configuration is one error line.
 func TestNewShowVocabularyCmdConfiguration(t *testing.T) {
 	noToken := newTokenlessConfig(t)
 	t.Run("no repository token", func(t *testing.T) {
@@ -151,7 +146,7 @@ func TestNewShowVocabularyCmdConfiguration(t *testing.T) {
 		c.SilenceUsage = true
 
 		// Act
-		r := executeWithErr(t, c, "--set", "no-equals")
+		r := executeWithErrOut(t, c, "--set", "no-equals")
 
 		// Assert
 		assertOneLineError(t, r.errOut, r.err, `config: override "no-equals" is not key=value`)
@@ -171,7 +166,7 @@ func TestShowVocabularyFlags(t *testing.T) {
 	assert.Equal(t, "json", c.Flags().Lookup("format").DefValue)
 }
 
-func TestVocabularyWith(t *testing.T) {
+func TestShowVocabularyWith(t *testing.T) {
 	tests := []struct {
 		name     string
 		format   string
@@ -194,7 +189,7 @@ func TestVocabularyWith(t *testing.T) {
 			out, written := newWriter(t, tt.writeErr)
 
 			// Act
-			err := vocabularyWith(t.Context(), out, uc, tt.format)
+			err := showVocabularyWith(t.Context(), out, uc, tt.format)
 
 			// Assert
 			uc.AssertNumberOfCalls(t, "Execute", 1)

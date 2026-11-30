@@ -21,7 +21,7 @@ role = "Every built-in sentence, declared once in the core table with its expres
 id = "cmp.int.catalog"
 name = "Catalog"
 type = "Component"
-details = "Go. Package `internal/integration`. `Catalog.Bind` binds every definition of a scenario with its `Scope{Driver, Tools, Shared}`; `Catalog.Check` and `Catalog.Definitions` serve validate and vocabulary. Its sources are `coreSource` and the plugins' registry, core first, then plugins by name."
+details = "Go. Package `internal/integration`. `SentenceCatalog.Bind` binds every definition of a scenario with its `ScenarioScope{Driver, Tools, State}`; `SentenceCatalog.Check` and `SentenceCatalog.Definitions` serve validate and vocabulary. Its sources are `coreSource` and the plugins' registry, core first, then plugins by name."
 role = "The one catalog of sentences, core and plugins', read by run, validate and vocabulary. Compiles each definition against the run's types, rejects a text declared twice, marks what the engine cannot carry out, checks a step's literal values and binds every definition for a scenario."
 
 [[extra.elements]]
@@ -35,7 +35,7 @@ role = "Implements the binding contract of the service layer. Gives each scenari
 id = "cmp.int.runtime"
 name = "Runtime"
 type = "Component"
-details = "Go. Package `internal/integration/runtime`. `runtime.Types` is the registry of placeholder types, `runtime.Declare` compiles a sentence's declaration against it, and the binder's `Invoker` calls a `runtime.Method` of the driver or the toolkit."
+details = "Go. Package `internal/integration/runtime`. `runtime.ParameterTypes` is the registry of placeholder types, `runtime.Declare` compiles a sentence's declaration against it, and the binder's `Invoker` calls a `runtime.Method` of the driver or the toolkit."
 role = "How a step runs, with nothing service-specific: the registry of placeholder types, a sentence's compiled declaration, the binder that fills, converts and invokes, the dynamic values' resolver and the scenario's State."
 
 [[extra.elements]]
@@ -49,7 +49,7 @@ role = "What a provider and a tool implement: Repository, Engine, GitEngine and 
 id = "cmp.int.lifecycle"
 name = "Service building blocks"
 type = "Component"
-details = "Go. Packages `internal/integration/service/lifecycle` and `internal/integration/service/expect`. `lifecycle.Worktree`, `lifecycle.Runs` and `lifecycle.Undo` are the worktree, the workflow runs and the undo stack; `expect.Expectations` holds the workflow and job expectations."
+details = "Go. Packages `internal/integration/service/lifecycle` and `internal/integration/service/expect`. `lifecycle.Worktree`, `lifecycle.RunTracker` and `lifecycle.UndoStack` are the worktree, the workflow runs and the undo stack; `expect.Expectations` holds the workflow and job expectations."
 role = "The rules every built-in provider shares: the worktree behind the repository sentences, locating the workflow run a step refers to, a scenario's undo stack, and every workflow and job expectation."
 
 [[extra.elements]]

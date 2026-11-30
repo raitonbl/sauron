@@ -12,14 +12,13 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
 )
 
-// GitHub ties artifacts to runs, not to jobs.
-var errJobArtifacts = fmt.Errorf("%w: artifacts belong to the workflow on GitHub: check them with `the workflow should have an artifact …`", errUnsupported)
+var errNoJobArtifacts = fmt.Errorf("%w: artifacts belong to the workflow on GitHub: check them with `the workflow should have an artifact …`", errUnsupported)
 
 func (e *CI) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts []string) error {
-	return e.AwaitArtifacts(ctx, artifacts, e.artifacts)
+	return e.AwaitWorkflowArtifacts(ctx, artifacts, e.artifactNames)
 }
 
-func (e *CI) artifacts(ctx context.Context, run int64) ([]string, error) {
+func (e *CI) artifactNames(ctx context.Context, run int64) ([]string, error) {
 	list, err := e.listArtifacts(ctx, run)
 	return e.namesOf(list), err
 }
@@ -41,15 +40,15 @@ func (e *CI) listArtifacts(ctx context.Context, run int64) ([]*gh.Artifact, erro
 }
 
 func (*CI) JobShouldHaveTheArtifacts(context.Context, string, []string) error {
-	return errJobArtifacts
+	return errNoJobArtifacts
 }
 
-// WorkflowArtifact is the artifact name of the run the scenario follows, once the run
-// has finished: the newest of that name that has not expired.
+// Returns the artifact called name of the run the scenario follows, once the run has finished: the
+// newest of that name that has not expired.
 func (e *CI) WorkflowArtifact(ctx context.Context, name string) (service.Artifact, error) {
 	var run int64
 	var list []*gh.Artifact
-	err := e.AwaitArtifacts(ctx, []string{name}, func(ctx context.Context, id int64) ([]string, error) {
+	err := e.AwaitWorkflowArtifacts(ctx, []string{name}, func(ctx context.Context, id int64) ([]string, error) {
 		var err error
 		run = id
 		list, err = e.listArtifacts(ctx, id)
@@ -77,9 +76,8 @@ func (e *CI) WorkflowArtifact(ctx context.Context, name string) (service.Artifac
 	}, nil
 }
 
-// fetchArtifact streams artifact id into w from the URL GitHub signs for it, asked anew on
-// each attempt since it expires. The signed URL is fetched with the plain client: the
-// token must not reach the storage.
+// The signed URL is asked anew on each attempt, since it expires, and fetched with the plain client:
+// the token must not reach the storage.
 func (e *CI) fetchArtifact(ctx context.Context, id int64, w io.Writer) error {
 	signed, resp, err := e.client.Actions.DownloadArtifact(ctx, e.state.owner, e.state.name, id, 1)
 	if err != nil {
@@ -87,19 +85,19 @@ func (e *CI) fetchArtifact(ctx context.Context, id int64, w io.Writer) error {
 		if resp == nil || resp.Response == nil {
 			return workspace.Retryable(err)
 		}
-		return workspace.StatusError(resp.StatusCode, err)
+		return workspace.ClassifyStatus(resp.StatusCode, err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, signed.String(), nil)
 	if err != nil {
 		return fmt.Errorf(providerName+": artifact %d: %w", id, workspace.Redact(err))
 	}
-	blob, err := e.downloads.Do(req)
+	blob, err := e.signedURLClient.Do(req)
 	if err != nil {
 		return workspace.Retryable(fmt.Errorf(providerName+": artifact %d: %w", id, workspace.Redact(err)))
 	}
 	defer func() { _ = blob.Body.Close() }()
 	if blob.StatusCode != http.StatusOK {
-		return workspace.StatusError(blob.StatusCode, fmt.Errorf(providerName+": artifact %d: the storage answered %s", id, blob.Status))
+		return workspace.ClassifyStatus(blob.StatusCode, fmt.Errorf(providerName+": artifact %d: the storage answered %s", id, blob.Status))
 	}
 	if _, err := io.Copy(w, workspace.RetryableReads(blob.Body)); err != nil {
 		return fmt.Errorf(providerName+": artifact %d: %w", id, err)
@@ -108,9 +106,9 @@ func (e *CI) fetchArtifact(ctx context.Context, id int64, w io.Writer) error {
 }
 
 func (*CI) JobArtifact(context.Context, string, string) ([]service.Artifact, error) {
-	return nil, errJobArtifacts
+	return nil, errNoJobArtifacts
 }
 
 func (*CI) JobArtifacts(context.Context, string) ([]service.Artifact, error) {
-	return nil, errJobArtifacts
+	return nil, errNoJobArtifacts
 }

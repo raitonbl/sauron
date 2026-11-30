@@ -17,6 +17,8 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
+
+	builtinmock "github.com/raitonbl/sauron/cli/internal/integration/builtin/mock"
 )
 
 const (
@@ -29,12 +31,11 @@ var (
 	errBoom     = errors.New("boom")
 )
 
-// mockedGitLab is a client whose service fields are testify mocks, each checked at the
-// test's end for the calls it expects exactly once; rt answers the client's own HTTP
-// requests, of which no test here expects any.
+// Each service mock is checked at the test's end for the calls it expects exactly once; rt answers
+// the client's own HTTP requests, of which no test here expects any.
 type mockedGitLab struct {
 	client          *gl.Client
-	rt              *MockBasedRoundTripper
+	rt              *builtinmock.MockBasedRoundTripper
 	pipelines       *MockBasedPipelinesService
 	jobs            *MockBasedJobsService
 	commits         *MockBasedCommitsService
@@ -47,9 +48,9 @@ type mockedGitLab struct {
 
 func newMockedGitLab(t *testing.T) *mockedGitLab {
 	t.Helper()
-	rt := &MockBasedRoundTripper{}
+	rt := &builtinmock.MockBasedRoundTripper{}
 	rt.Test(t)
-	c, err := gl.NewClient("token", gl.WithBaseURL("https://gitlab.test/api/v4"), gl.WithHTTPClient(NewHTTPClient(&http.Client{Transport: rt})))
+	c, err := gl.NewClient("token", gl.WithBaseURL("https://gitlab.test/api/v4"), gl.WithHTTPClient(NewTokenSafeHTTPClient(&http.Client{Transport: rt})))
 	require.NoError(t, err)
 	m := &mockedGitLab{
 		client:          c,
@@ -75,12 +76,7 @@ func newMockedGitLab(t *testing.T) *mockedGitLab {
 	return m
 }
 
-type failingWriter struct{}
-
-func (failingWriter) Write([]byte) (int, error) { return 0, errBoom }
-
-// inBubble runs f on a fake clock, with a ctx that ends after a minute, so watches
-// finish at once.
+// A fake clock and a ctx that ends after a minute, so watches finish at once.
 func inBubble(t *testing.T, f func(t *testing.T, ctx context.Context)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
@@ -121,15 +117,15 @@ func newEngineOn(t *testing.T, s *runtime.State) (*CI, *mockedGitLab) {
 
 func newWorkflowEngine(t *testing.T) (*CI, *mockedGitLab) {
 	api, tc := newEngine(t)
-	started(t, api)
+	startTestPipeline(t, api)
 	return api, tc
 }
 
-// started is as if an earlier test step had created testPipeline: nothing to undo.
-func started(t *testing.T, api *CI) {
+// Acts as if an earlier test step had created testPipeline: nothing to undo.
+func startTestPipeline(t *testing.T, api *CI) {
 	t.Helper()
-	require.NoError(t, api.Started(testPipeline, "", ""))
-	api.state.undo = lifecycle.Undo{}
+	require.NoError(t, api.RunStarted(testPipeline, "", ""))
+	api.state.undo = lifecycle.UndoStack{}
 }
 
 func expectCanceled(tc *mockedGitLab) {
@@ -139,13 +135,12 @@ func expectCanceled(tc *mockedGitLab) {
 
 func pipelineOf(t *testing.T, api *CI) int64 {
 	t.Helper()
-	id, known := api.Known()
+	id, known := api.KnownRun()
 	require.True(t, known, "the engine knows its pipeline")
 	return id
 }
 
-// expectJobs makes each listing of testPipeline's jobs return the next poll, then the
-// last one again.
+// Each listing of testPipeline's jobs returns the next poll, then the last one again.
 func expectJobs(tc *mockedGitLab, polls ...[]*gl.Job) {
 	for i, jobs := range polls {
 		call := tc.jobs.On("ListPipelineJobs", testProject.ID, testPipeline, mock.Anything, mock.Anything).
@@ -157,8 +152,7 @@ func expectJobs(tc *mockedGitLab, polls ...[]*gl.Job) {
 	}
 }
 
-// expectPipeline makes each read of testPipeline return the next poll, then the last
-// one again.
+// Each read of testPipeline returns the next poll, then the last one again.
 func expectPipeline(tc *mockedGitLab, polls ...*gl.Pipeline) {
 	for i, p := range polls {
 		call := tc.pipelines.On("GetPipeline", testProject.ID, testPipeline, mock.Anything).
@@ -170,8 +164,7 @@ func expectPipeline(tc *mockedGitLab, polls ...*gl.Pipeline) {
 	}
 }
 
-// request matches a request by method and target: a path ("/api/v4/…"), or host and path
-// ("storage.other/blob"). The query is ignored, as http.ServeMux ignored it.
+// target is a path ("/api/v4/…") or host and path ("storage.other/blob"); the query is ignored.
 func request(method, target string) any {
 	return mock.MatchedBy(func(r *http.Request) bool {
 		if r.Method != method {
@@ -184,7 +177,6 @@ func request(method, target string) any {
 	})
 }
 
-// response answers status with header and body, built anew per call.
 func response(status int, header http.Header, body string) func(*http.Request) (*http.Response, error) {
 	return func(r *http.Request) (*http.Response, error) {
 		reader := io.NopCloser(strings.NewReader(body))
@@ -206,15 +198,14 @@ func response(status int, header http.Header, body string) func(*http.Request) (
 	}
 }
 
-// chunks is a response body read in parts, then ending with end (io.EOF for a whole body,
-// io.ErrUnexpectedEOF for one cut short, as the transport reports a connection closed
-// before Content-Length).
-type chunks struct {
+// A response body read in parts, then ending with end (io.EOF for a whole body, io.ErrUnexpectedEOF
+// for one cut short, as the transport reports a connection closed before Content-Length).
+type chunkedBody struct {
 	parts []string
 	end   error
 }
 
-func (c *chunks) Read(p []byte) (int, error) {
+func (c *chunkedBody) Read(p []byte) (int, error) {
 	if len(c.parts) == 0 {
 		return 0, c.end
 	}
@@ -226,4 +217,4 @@ func (c *chunks) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func (c *chunks) Close() error { return nil }
+func (c *chunkedBody) Close() error { return nil }

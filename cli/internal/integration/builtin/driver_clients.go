@@ -18,7 +18,7 @@ var (
 )
 
 func newGitlabClient(cfg config.Configuration, hc *http.Client) (*gl.Client, error) {
-	opts := []gl.ClientOptionFunc{gl.WithHTTPClient(gitlab.NewHTTPClient(hc))}
+	opts := []gl.ClientOptionFunc{gl.WithHTTPClient(gitlab.NewTokenSafeHTTPClient(hc))}
 	if cfg.Repository.URL != "" {
 		opts = append(opts, gl.WithBaseURL(cfg.Repository.URL))
 	}

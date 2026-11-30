@@ -73,7 +73,7 @@ func TestStatusOf(t *testing.T) {
 	}
 }
 
-func TestErrors(t *testing.T) {
+func TestWriteErrors(t *testing.T) {
 	validation := &usecase.ValidateResult{
 		State: "INVALID",
 		Feature: []usecase.ValidateFeature{
@@ -142,7 +142,7 @@ func TestErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			engine := gin.New()
-			engine.Use(Errors(mask))
+			engine.Use(WriteErrors(mask))
 			engine.GET("/", func(c *gin.Context) { fail(c, tt.err) })
 			w := httptest.NewRecorder()
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
@@ -159,7 +159,7 @@ func TestErrors(t *testing.T) {
 	}
 }
 
-func TestErrorsWritesNothing(t *testing.T) {
+func TestWriteErrorsWritesNothing(t *testing.T) {
 	gone := func(t *testing.T) context.Context {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
@@ -219,7 +219,7 @@ func TestErrorsWritesNothing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			engine := gin.New()
-			engine.Use(Errors(func(s string) string { return s }))
+			engine.Use(WriteErrors(func(s string) string { return s }))
 			engine.GET("/", tt.handler)
 			w := httptest.NewRecorder()
 			r := httptest.NewRequestWithContext(tt.ctx(t), http.MethodGet, "/", nil)

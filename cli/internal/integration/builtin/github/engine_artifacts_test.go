@@ -16,6 +16,8 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
 	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
+
+	builtinmock "github.com/raitonbl/sauron/cli/internal/integration/builtin/mock"
 )
 
 func TestEngineWorkflowShouldHaveTheArtifacts(t *testing.T) {
@@ -166,9 +168,8 @@ func TestEngineWorkflowArtifact(t *testing.T) {
 	}
 }
 
-// signArtifact serves artifact 2's zip as a redirect to a signed URL, and the URL as
-// blob. The API client carries a token and the downloads go through another client, as
-// in production, so a token reaching the storage shows.
+// Serves artifact 2's zip as a redirect to a signed URL. The API client carries a token and the
+// downloads go through another client, as in production, so a token reaching the storage shows.
 func signArtifact(t *testing.T, e *CI, f *mockedGitHub, zipStatus, blobStatus int) {
 	t.Helper()
 	f.on("GET", "/actions/runs/901", http.StatusOK, map[string]any{"id": testRun, "status": "completed", "conclusion": "success"})
@@ -176,7 +177,7 @@ func signArtifact(t *testing.T, e *CI, f *mockedGitHub, zipStatus, blobStatus in
 	tokened, err := gh.NewClient(gh.WithHTTPClient(&http.Client{Transport: f.rt}), gh.WithURLs(new("https://github.test/"), nil), gh.WithAuthToken("s3cret"))
 	require.NoError(t, err)
 	e.client = tokened
-	e.downloads = &http.Client{Transport: f.rt}
+	e.signedURLClient = &http.Client{Transport: f.rt}
 	f.respond("GET", "/actions/artifacts/2/zip", func(r *http.Request) (*http.Response, error) {
 		assert.Equal(t, "Bearer s3cret", r.Header.Get("Authorization"), "the API gets the token")
 		return redirectTo(zipStatus, "https://blob.test/signed/2?sig=SIGNATURE")(r)
@@ -255,8 +256,8 @@ func TestEngineWorkflowArtifactFetchFails(t *testing.T) {
 }
 
 func resetsTheConnection(t *testing.T, e *CI) {
-	rt := &MockBasedRoundTripper{}
+	rt := &builtinmock.MockBasedRoundTripper{}
 	rt.Test(t)
 	rt.On("RoundTrip", mock.Anything).Return(func(*http.Request) (*http.Response, error) { return nil, errBoom })
-	e.downloads = &http.Client{Transport: rt}
+	e.signedURLClient = &http.Client{Transport: rt}
 }

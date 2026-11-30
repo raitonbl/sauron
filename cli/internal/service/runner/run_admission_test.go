@@ -17,13 +17,11 @@ func TestRunAdmissionAdmit(t *testing.T) {
 	nothing := func(func(), func()) {}
 	tests := []struct {
 		name string
-		// before runs before admit, during once it returned; each closes the drain and cancels
-		// the run's context as it likes.
-		before, during func(closeDrain, cancel func())
-		// wantEndedAtOnce is whether the admission has ended when admit returns.
+		// Run in turn: before ahead of admit, during once it returned.
+		before, during  func(closeDrain, cancel func())
 		wantEndedAtOnce bool
 		wantEvents      []string
-		// wantCause is the admission's cause before stopAdmitting.
+		// The admission's cause before stopAdmitting.
 		wantCause error
 	}{
 		{
@@ -76,7 +74,7 @@ func TestRunAdmissionAdmit(t *testing.T) {
 				drain := make(chan struct{})
 				closeDrain := sync.OnceFunc(func() { close(drain) })
 				a := &runAdmission{
-					submit: newAppPondPool().Go,
+					submitToAppPondPool: newAppPondPool().Go,
 					publish: func(e service.Event) {
 						mu.Lock()
 						defer mu.Unlock()
@@ -87,7 +85,7 @@ func TestRunAdmissionAdmit(t *testing.T) {
 				tt.before(closeDrain, cancel)
 
 				// Act
-				admission, stopAdmitting, err := a.admit(ctx)
+				admission, err := a.admit(ctx)
 				require.NoError(t, err)
 				endedAtOnce := admission.Err() != nil
 				// Holding mu blocks the watcher in publish, before it stops the admission, until
@@ -97,7 +95,7 @@ func TestRunAdmissionAdmit(t *testing.T) {
 				mu.Unlock()
 				synctest.Wait()
 				announced, cause := events(), context.Cause(admission)
-				stopAdmitting()
+				a.stopAdmitting()
 				stopped := events()
 				closeDrain()
 				cancel()
@@ -120,19 +118,19 @@ func TestRunAdmissionAdmitRefused(t *testing.T) {
 		// Arrange
 		var got []service.Event
 		a := &runAdmission{
-			submit:  func(func()) error { return pond.ErrPoolStopped },
-			publish: func(e service.Event) { got = append(got, e) },
-			drain:   make(chan struct{}),
+			submitToAppPondPool: func(func()) error { return pond.ErrPoolStopped },
+			publish:             func(e service.Event) { got = append(got, e) },
+			drain:               make(chan struct{}),
 		}
 
 		// Act
-		admission, stopAdmitting, err := a.admit(t.Context())
+		admission, err := a.admit(t.Context())
+		a.stopAdmitting()
 		synctest.Wait()
 
 		// Assert
 		require.ErrorIs(t, err, pond.ErrPoolStopped)
 		require.Error(t, admission.Err(), "a refused watcher ends the admission")
-		assert.Nil(t, stopAdmitting)
 		assert.Empty(t, got)
 	})
 }
