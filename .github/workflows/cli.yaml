@@ -58,7 +58,11 @@ jobs:
   test:
     needs: lint
     runs-on: [self-hosted, Linux, X64]
-    container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
+    # --init: an init as PID 1 reaps the orphans the process tests kill; the default PID 1 never
+    # does, so they stay zombies and the tests read them as still alive.
+    container:
+      image: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
+      options: --init
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
