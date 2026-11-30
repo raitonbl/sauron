@@ -1,0 +1,17 @@
+{#- A glossary term, written in a page that does not define it: text, linked to the page that defines the term (its
+    `page` in data/glossary.toml), else to its row on the Glossary page, with the term's short meaning as the link's
+    plain-text title. No script. An unknown id fails the build. -#}
+{% component term(id, text) -%}
+{%- set data = load_data(path="data/glossary.toml") -%}
+{%- set found = [t for t in data.terms if t.id == id] -%}
+{%- if not found %}{{ throw(message="term: " ~ id ~ " is not a term of data/glossary.toml") }}{% endif -%}
+{%- set t = found | first -%}
+{%- if t.page | default(value="") -%}
+{%- set target = t.page | split(pat="#") -%}
+{%- set href = get_url(path=target | first) -%}
+{%- if target | length > 1 %}{% set href = href ~ "#" ~ (target | last | escape_html) %}{% endif -%}
+{%- else -%}
+{%- set href = get_url(path="@/reference/glossary.md") ~ "#" ~ (id | escape_html) -%}
+{%- endif -%}
+<a class="term" href="{{ href | safe }}" title="{{ t.short | markdown(inline=true) | striptags | trim | replace(from='"', to="&quot;") | safe }}">{{ text | escape_html }}</a>
+{%- endcomponent term %}
