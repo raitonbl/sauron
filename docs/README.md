@@ -15,11 +15,12 @@ docs/
 │                         internal/alias.html (the redirect page, see Redirects);
 │                         Tera components: macros.html (the templates'),
 │                         shortcodes/{ref,diagram,vocabulary}.html (content's)
-├── sass/site.scss        the styles of the site's own templates and components, after DevLab's
+├── sass/site.scss        the web app's tokens mapped onto DevLab's properties, the fonts, then the styles of the site's own templates and components
 ├── content/              the pages (see Content)
 ├── diagrams/             model.puml, style.puml and one <view>.puml per diagram
 ├── adr/                  unpublished engineering records, indexed by the root DECISIONS.md; Zola never reads them
 ├── static/diagrams/      the rendered SVGs, committed
+├── static/fonts/         the seven latin faces and their licences; static/logo.png, static/favicon.png: the mark and the favicon
 ├── static/api/           the CLI's JSON Schemas, copied from cli/api/ so each is served at its $id, generated (see Commands)
 ├── vocabulary/           gitlab.yaml, github.yaml: credential-free configurations for `sauron export vocabulary`
 ├── data/vocabulary/      the four vocabulary documents the Language reference is built from, generated (see Vocabulary)
@@ -43,7 +44,7 @@ make docs/api          # clears static/api/, then copies cli/api/ into it as it 
 
 `build`, `serve` and `check` run `vocabulary` first, because the Language reference loads the vocabulary documents and Zola fails without them; so the three need Go as well, to build the CLI. They run `api` too: Zola copies `static/` to the site's root, so each schema under `cli/api/` is served at its `$id`, and the Language reference links it. They refuse any Zola but the pinned one. `ZOLA` names the binary when the pinned one is not `zola` on the `PATH`: `make docs/build ZOLA=/path/to/zola-0.23.6`.
 
-`python3 docs/scripts/check.py` runs rules R1 to R18 and takes `--only R5,R6` (those rules only), `--list-ids` (every defined ID, one per line: records, criteria, features and elements) and `--complete` (adds R4: every functional requirement is linked from a feature, every non-functional requirement from a feature, control or ADR). `make docs/check` passes `--complete`, so a requirement nothing delivers fails it. R4 runs only with `--complete`, so its rules are named as `--complete --only R4,R7`. R18 reads files outside `content/`: every link to `base_url` in the READMEs, the CONSTITUTION files, `AGENTS.md`, `ARCHITECTURE.md` and `DECISIONS.md` (this file and `docs/CONSTITUTION.md` included) must name a page or a section of `content/`, and its fragment an explicit heading id, a record or criterion anchor or an element ID of that page. The checker's tests run alone from `docs/`: `python3 -m unittest scripts/check_test.py`.
+`python3 docs/scripts/check.py` runs rules R1 to R19 and takes `--only R5,R6` (those rules only), `--list-ids` (every defined ID, one per line: records, criteria, features and elements) and `--complete` (adds R4: every functional requirement is linked from a feature, every non-functional requirement from a feature, control or ADR). `make docs/check` passes `--complete`, so a requirement nothing delivers fails it. R4 runs only with `--complete`, so its rules are named as `--complete --only R4,R7`. R18 reads files outside `content/`: every link to `base_url` in the READMEs, the CONSTITUTION files, `AGENTS.md`, `ARCHITECTURE.md` and `DECISIONS.md` (this file and `docs/CONSTITUTION.md` included) must name a page or a section of `content/`, and its fragment an explicit heading id, a record or criterion anchor or an element ID of that page. R19 reads `webapp/src/styles/tokens.css`, and each custom property of the `app-dark`, `app-light` and `app-base` mixins of `sass/site.scss` must have that block's value. The checker's tests run alone from `docs/`: `python3 -m unittest scripts/check_test.py`.
 
 ## Pinned versions
 
@@ -55,6 +56,7 @@ make docs/api          # clears static/api/, then copies cli/api/ into it as it 
 | C4-PlantUML | `2.14.0`, the standard library bundled in that image (each view's `!include <C4/…>`) | every view |
 | Python | 3.11 or later, standard library only (`tomllib`) | `check` |
 | Go | the version `cli/go.mod` names (in CI, the `golang:1.27-trixie` container, pinned by digest, of the `check` and `build` jobs: bump it with `cli/go.mod`) | `vocabulary`, and so `build`, `serve` and `check` |
+| Fonts | `@fontsource/inter`, `space-grotesk` and `jetbrains-mono` `5.3.0` (the web app's pins in `webapp/package.json`), latin woff2 only, copied into `static/fonts/` with their OFL licences | every page |
 
 The actions in `.github/workflows/docs.yaml` are pinned by SHA there, and its container images by digest.
 
@@ -67,15 +69,15 @@ The actions in `.github/workflows/docs.yaml` are pinned by SHA there, and its co
 # e1d121ba9a769fae8a23ad347f48f735e5df2c9fc3126806c6ca9f5b871b3b37
 ```
 
-An upgrade removes the directory, copies the six paths whole from the newer tag's archive, re-derives `doc-page.html` and `docs.html` (below), runs `make docs/check docs/build`, and writes the new version, tag, commit and digest here.
+An upgrade removes the directory, copies the six paths whole from the newer tag's archive, re-derives `doc-page.html` and `docs.html` (below), runs `make docs/check docs/build`, and writes the new version, tag, commit and digest here. It also checks that every DevLab property `site.scss` sets still exists in the new tag's `sass/`.
 
-`config.toml` sets `theme = "devlab-theme"`, the two code colour themes (`light_theme` and `dark_theme` under `[markdown.highlighting]`: DevLab colours code inline), the footer (`[extra.devlab.footer]`: its `note`, and a link to the repository) and the navigation and collections below. Every other option of DevLab keeps the default of its `theme.toml`.
+`config.toml` sets `theme = "devlab-theme"`, the two code colour themes (`light_theme` and `dark_theme` under `[markdown.highlighting]`: DevLab colours code inline), the footer (`[extra.devlab.footer]`: its `note`, and a link to the repository), the brand (`[extra.devlab.brand]`: the mark `logo.png`, the wordmark "sauron") and the navigation and collections below. Every other option of DevLab keeps the default of its `theme.toml`.
 
 `templates/` holds ten files:
 
 | File in `templates/` | What it does |
 |---|---|
-| `base.html` | Extends DevLab's `base.html`; its one block, `extra_styles`, links `site.css` after the theme's styles |
+| `base.html` | Extends DevLab's `base.html`; its two blocks are `head_extra` (the PNG favicon) and `extra_styles` (links `site.css` after the theme's styles) |
 | `doc-page.html` | The layout of a page. DevLab's file of the same name with one line replaced: where DevLab prints `page.content`, it prints `partials/site/body.html` for the page, and sets `devlab_enhancement_content` to that body, so DevLab loads its table and copy scripts for a generated table too |
 | `docs.html` | The layout of a section. DevLab's file of the same name with one region replaced (its two blocks that print `section.content`, and the cards between them): a section with a body prints `partials/site/body.html` for the section, in the same way; one without prints DevLab's cards (`partials/docs-overview.html`) |
 | `partials/site/body.html` | The body of a page of the site: a record page's records (the `record_page` component), else its content; then a view's element table, or the table a page's `listing` names |
@@ -84,7 +86,9 @@ An upgrade removes the directory, copies the six paths whole from the newer tag'
 | `shortcodes/ref.html`, `shortcodes/diagram.html`, `shortcodes/vocabulary.html` | The site's content components (see [Components in content](#components-in-content)) |
 | `internal/alias.html` | Replaces Zola's redirect page, written at every old URL a page lists in `aliases` (see [Redirects](#redirects)) |
 
-`doc-page.html` and `docs.html` are derived from DevLab's files of the same name at the pinned tag and differ from them only by that line and that region; an upgrade of the theme re-derives both. The root page uses DevLab's `index.html`. Kept as DevLab ships them: the header, the sidebar, the on-page contents, the breadcrumbs and previous and next of a page, search (`search_index.en.js`, elasticlunr), the light, dark and system colour modes and their toggle, the code blocks with their language label and copy button, and the footer.
+`doc-page.html` and `docs.html` are derived from DevLab's files of the same name at the pinned tag and differ from them only by that line and that region; an upgrade of the theme re-derives both. The root page uses DevLab's `index.html`. Kept as DevLab ships them: the header, the sidebar, the on-page contents, the breadcrumbs and previous and next of a page, search (`search_index.en.js`, elasticlunr), the light, dark and system colour modes and their toggle (DevLab's behaviour, but not its colours, fonts or brand), the code blocks with their language label and copy button, and the footer.
+
+**Colours and fonts.** Four points. (1) `site.scss` copies the app's tokens and maps them onto DevLab's properties under DevLab's three mode selectors, with a print block last. (2) Callout and badge text stays the text colour, and the state colours go on edges and borders. (3) The fonts are self-hosted, with relative URLs because `base_url` has a path. (4) `logo.png` and `favicon.png` are `sips -z` exports of `webapp/src/assets/logo.png`.
 
 **Navigation.** A top-level directory of `content/` is a collection, and there are three: `introduction`, `use`, `architecture`. `config.toml` registers each and links it in the top bar, after Home:
 
