@@ -23,19 +23,18 @@ var workflows = map[string]any{"total_count": 3, "workflows": []map[string]any{
 }}
 
 // expectDispatch answers the dispatch with no run when run is 0.
-func expectDispatch(t *testing.T, f *fakeGitHub, ref string, inputs map[string]any, run int64) {
+func expectDispatch(t *testing.T, f *mockedGitHub, ref string, inputs map[string]any, run int64) {
 	f.on("GET", "/actions/workflows", http.StatusOK, workflows)
-	f.handle("POST", "/actions/workflows/7/dispatches", func(w http.ResponseWriter, r *http.Request) {
+	f.respond("POST", "/actions/workflows/7/dispatches", func(r *http.Request) (*http.Response, error) {
 		var body gh.CreateWorkflowDispatchEventRequest
 		decode(t, r, &body)
 		assert.Equal(t, ref, body.Ref)
 		assert.Equal(t, inputs, body.Inputs)
 		assert.True(t, body.GetReturnRunDetails())
 		if run == 0 {
-			reply(w, http.StatusNoContent, nil)
-			return
+			return jsonResponse(http.StatusNoContent, nil)(r)
 		}
-		reply(w, http.StatusOK, map[string]any{"workflow_run_id": run})
+		return jsonResponse(http.StatusOK, map[string]any{"workflow_run_id": run})(r)
 	})
 }
 
@@ -89,8 +88,8 @@ func TestEngineWorkflowIsStartedOnBranchReadsEveryPageOfWorkflows(t *testing.T) 
 		[]map[string]any{{"id": 7, "name": "ci", "state": "active"}},
 		[]map[string]any{{"id": 8, "name": "release", "state": "active"}},
 	)
-	f.handle("POST", "/actions/workflows/8/dispatches", func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, http.StatusOK, map[string]any{"workflow_run_id": testRun})
+	f.respond("POST", "/actions/workflows/8/dispatches", func(r *http.Request) (*http.Response, error) {
+		return jsonResponse(http.StatusOK, map[string]any{"workflow_run_id": testRun})(r)
 	})
 
 	// Act
@@ -107,13 +106,13 @@ func TestEngineWorkflowIsStartedOnBranchWithoutTheRun(t *testing.T) {
 	using(t, e, "ci")
 	expectDispatch(t, f, "main", nil, 0)
 
-	f.handle("GET", "/actions/runs", func(w http.ResponseWriter, r *http.Request) {
+	f.respond("GET", "/actions/runs", func(r *http.Request) (*http.Response, error) {
 		assert.Equal(t, eventDispatch, r.URL.Query().Get("event"))
 		assert.Equal(t, "main", r.URL.Query().Get("branch"))
-		reply(w, http.StatusOK, map[string]any{"workflow_runs": []map[string]any{
+		return jsonResponse(http.StatusOK, map[string]any{"workflow_runs": []map[string]any{
 			{"id": 1, "name": "ci", "workflow_id": 8, "created_at": time.Now()},
 			{"id": testRun, "name": "ci", "workflow_id": 7, "created_at": time.Now()},
-		}})
+		}})(r)
 	})
 
 	// Act
@@ -132,16 +131,16 @@ func TestEngineWorkflowIsStartedOnBranchRejections(t *testing.T) {
 	tests := []struct {
 		name      string
 		using     string
-		setup     func(*CI, *fakeGitHub)
+		setup     func(*CI, *mockedGitHub)
 		variables []service.Variable
 		wantErr   error
 	}{
-		{name: "more than one workflow", setup: func(_ *CI, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: lifecycle.ErrAmbiguousWorkflow},
-		{name: "no workflow", using: "deploy", setup: func(_ *CI, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: lifecycle.ErrNoWorkflowMatches},
-		{name: "a disabled workflow", using: "nightly", setup: func(_ *CI, f *fakeGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: lifecycle.ErrNoWorkflowMatches},
+		{name: "more than one workflow", setup: func(_ *CI, f *mockedGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: lifecycle.ErrAmbiguousWorkflow},
+		{name: "no workflow", using: "deploy", setup: func(_ *CI, f *mockedGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: lifecycle.ErrNoWorkflowMatches},
+		{name: "a disabled workflow", using: "nightly", setup: func(_ *CI, f *mockedGitHub) { f.on("GET", "/actions/workflows", http.StatusOK, workflows) }, wantErr: lifecycle.ErrNoWorkflowMatches},
 		{
 			name:    "a new branch not yet created",
-			setup:   func(e *CI, _ *fakeGitHub) { _, _ = e.NewBranch(t.Context(), "x", "main") },
+			setup:   func(e *CI, _ *mockedGitHub) { _, _ = e.NewBranch(t.Context(), "x", "main") },
 			wantErr: lifecycle.ErrBranchNotCreated,
 		},
 	}
@@ -269,12 +268,12 @@ func TestEngineUserTriggersJob(t *testing.T) {
 					f.on("GET", "/actions/runs/901/pending_deployments", http.StatusOK, tt.pending)
 				}
 				if tt.wantEnvs != nil {
-					f.handle("POST", "/actions/runs/901/pending_deployments", func(w http.ResponseWriter, r *http.Request) {
+					f.respond("POST", "/actions/runs/901/pending_deployments", func(r *http.Request) (*http.Response, error) {
 						var body gh.PendingDeploymentsRequest
 						decode(t, r, &body)
 						assert.Equal(t, tt.wantEnvs, body.EnvironmentIDs)
 						assert.Equal(t, "approved", body.State)
-						reply(w, http.StatusOK, []any{})
+						return jsonResponse(http.StatusOK, []any{})(r)
 					})
 				}
 

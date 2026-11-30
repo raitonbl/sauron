@@ -26,9 +26,9 @@ func at(seconds int) time.Time {
 	return t0.Add(time.Duration(seconds) * time.Second)
 }
 
-func plannedScenario(id, featureID, path string, line int64, steps ...string) PlannedScenario {
+func plannedScenario(id, featureID, path string, line int64, steps ...string) Scenario {
 	pickle := &messages.Pickle{Id: id, Name: id, Location: &messages.Location{Line: line}, Tags: []*messages.PickleTag{{Name: "@smoke"}}}
-	p := PlannedScenario{Scenario: Scenario{Source: Source{Path: path}, Pickle: pickle}, FeatureID: featureID}
+	p := Scenario{Pickle: Pickle{Source: Source{Path: path}, Pickle: pickle}, FeatureID: featureID}
 	for i, text := range steps {
 		pickle.Steps = append(pickle.Steps, &messages.PickleStep{Text: text})
 		p.Keywords = append(p.Keywords, "Given")
@@ -46,32 +46,32 @@ var (
 func runStarted() RunStartedEvent {
 	return RunStartedEvent{
 		RunID: runULID, Name: "nightly", Path: "/c", At: at(0),
-		Features: []PlannedFeature{
+		Features: []Feature{
 			{ID: f1ULID, Name: "F1", Source: Source{Path: "/c/f1.feature"}},
 			{ID: f2ULID, Name: "F2", Source: Source{Path: "/c/f2.feature"}},
 		},
-		Scenarios: []PlannedScenario{planA, planB, planC},
+		Scenarios: []Scenario{planA, planB, planC},
 	}
 }
 
 // foreign is the scenario as godog sees it: the same location under another pickle id.
-func foreign(p PlannedScenario) Scenario {
-	return Scenario{Source: p.Scenario.Source, Pickle: &messages.Pickle{Id: "7", Location: &messages.Location{Line: p.Scenario.Line()}}}
+func foreign(p Scenario) Pickle {
+	return Pickle{Source: p.Pickle.Source, Pickle: &messages.Pickle{Id: "7", Location: &messages.Location{Line: p.Pickle.Line()}}}
 }
 
-func started(p PlannedScenario, s int) ScenarioStartedEvent {
-	return ScenarioStartedEvent{Scenario: foreign(p), TraceID: "trace-" + p.Scenario.Id, At: at(s)}
+func started(p Scenario, s int) ScenarioStartedEvent {
+	return ScenarioStartedEvent{Scenario: foreign(p), TraceID: "trace-" + p.Pickle.Id, At: at(s)}
 }
 
-func stepStarted(p PlannedScenario, i, s int) StepStartedEvent {
+func stepStarted(p Scenario, i, s int) StepStartedEvent {
 	return StepStartedEvent{Scenario: foreign(p), Index: i, SpanID: "span", At: at(s)}
 }
 
-func stepFinished(p PlannedScenario, i int, status StepStatus, err error, s int) StepFinishedEvent {
+func stepFinished(p Scenario, i int, status StepStatus, err error, s int) StepFinishedEvent {
 	return StepFinishedEvent{Scenario: foreign(p), Index: i, Status: status, Err: err, At: at(s)}
 }
 
-func finished(p PlannedScenario, o Outcome, err error, s int) ScenarioFinishedEvent {
+func finished(p Scenario, o Outcome, err error, s int) ScenarioFinishedEvent {
 	return ScenarioFinishedEvent{Result: ScenarioResult{Scenario: foreign(p), Outcome: o, Err: err, Duration: time.Second}, At: at(s)}
 }
 
@@ -85,9 +85,9 @@ type changeShape struct {
 }
 
 func shapeOf(c RunChange) changeShape {
-	s := changeShape{Execution: c.Execution, Counts: c.Counts, ScenarioState: c.ScenarioState, Activity: c.Activity, Step: -1}
+	s := changeShape{Execution: c.Run, Counts: c.Counts, ScenarioState: c.ScenarioState, Activity: c.Activity, Step: -1}
 	for _, sc := range c.Scenarios {
-		s.Scenarios = append(s.Scenarios, sc.Scenario.Id)
+		s.Scenarios = append(s.Scenarios, sc.Pickle.Id)
 	}
 	if c.Step != nil {
 		s.Step = c.Step.Index
@@ -462,10 +462,10 @@ func TestRunStateApply(t *testing.T) {
 		{
 			name:  "an event carrying a foreign pickle id resolves to the plan's id",
 			given: []Event{runStarted()},
-			when:  ScenarioStartedEvent{Scenario: Scenario{Source: planA.Scenario.Source, Pickle: &messages.Pickle{Id: "7", Location: &messages.Location{Line: 3}}}, At: at(1)},
+			when:  ScenarioStartedEvent{Scenario: Pickle{Source: planA.Pickle.Source, Pickle: &messages.Pickle{Id: "7", Location: &messages.Location{Line: 3}}}, At: at(1)},
 			want:  changeShape{Counts: true, ScenarioState: true, Scenarios: []string{aULID}, Step: -1},
 			assert: func(t *testing.T, s *RunState) {
-				assert.Equal(t, aULID, s.Features[0].Scenarios[0].Scenario.Id)
+				assert.Equal(t, aULID, s.Features[0].Scenarios[0].Pickle.Id)
 			},
 		},
 		{
@@ -573,7 +573,7 @@ func TestRunStateLookups(t *testing.T) {
 	assert.Nil(t, s.Feature("missing"))
 	var ids []string
 	for sc := range s.Scenarios() {
-		ids = append(ids, sc.Scenario.Id)
+		ids = append(ids, sc.Pickle.Id)
 	}
 	assert.Equal(t, []string{aULID, bULID, cULID}, ids)
 	assert.False(t, s.Draining())
@@ -776,7 +776,7 @@ func idOf(sc *ScenarioState) string {
 	if sc == nil {
 		return ""
 	}
-	return sc.Scenario.Id
+	return sc.Pickle.Id
 }
 
 func TestRunStateScenario(t *testing.T) {
@@ -813,7 +813,7 @@ func TestRunStateScenarioIsTheFoldsOwn(t *testing.T) {
 	s.Apply(runStarted())
 	var want *ScenarioState
 	for sc := range s.Scenarios() {
-		if sc.Scenario.Id == bULID {
+		if sc.Pickle.Id == bULID {
 			want = sc
 		}
 	}

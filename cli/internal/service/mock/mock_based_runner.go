@@ -12,8 +12,6 @@ type MockBasedRunner struct {
 	mock.Mock
 }
 
-func (m *MockBasedRunner) Run(ctx context.Context, plan service.ExecutionPlan) (*service.ExecutionResult, error) {
-	args := m.Called(ctx, plan)
-	result, _ := args.Get(0).(*service.ExecutionResult)
-	return result, args.Error(1)
+func (m *MockBasedRunner) Run(ctx context.Context, plan service.RunPlan) error {
+	return m.Called(ctx, plan).Error(0)
 }

@@ -6,9 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +15,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
@@ -121,7 +120,7 @@ func TestNewToolkitFactory(t *testing.T) {
 	ws := workspace.New(s, workspace.Options{})
 
 	// Act
-	factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, zap.NewNop())
+	factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, new(process.Groups), zap.NewNop())
 	require.NoError(t, err)
 	tk, ok := factory(ws, s, s, source).(*toolkit)
 	require.True(t, ok)
@@ -164,7 +163,7 @@ func TestNewToolkitFactoryUnusableMavenSettingsFailOnlyMaven(t *testing.T) {
 	s := openState(t)
 
 	// Act
-	factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, zap.NewNop())
+	factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, new(process.Groups), zap.NewNop())
 	require.NoError(t, err)
 	tk, ok := factory(workspace.New(s, workspace.Options{}), s, s, &servicemock.MockBasedArtifactSource{}).(*toolkit)
 	require.True(t, ok)
@@ -180,7 +179,7 @@ func TestNewToolkitFactoryRefusesAPlatformThatDoesNotParse(t *testing.T) {
 	cfg := config.Configuration{Registries: config.Registries{Container: config.ContainerRegistry{Platform: "linux"}}}
 
 	// Act
-	_, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, zap.NewNop())
+	_, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, new(process.Groups), zap.NewNop())
 
 	// Assert
 	assert.EqualError(t, err, `image: platform "linux": want os/arch[/variant]`)
@@ -291,24 +290,25 @@ func helloClass() []byte {
 	return b.Bytes()
 }
 
-func mavenRepository(t *testing.T, jar []byte) *httptest.Server {
+func mavenRepository(t *testing.T, jar []byte) (*http.Client, string) {
 	t.Helper()
 	const path = "/org/example/hello/1.0.0/hello-1.0.0.jar"
 	sum := sha256.Sum256(jar)
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(jar) })
-	mux.HandleFunc("GET "+path+".sha256", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, hex.EncodeToString(sum[:])+"  hello-1.0.0.jar\n")
+	rt := &MockBasedRoundTripper{}
+	rt.Test(t)
+	rt.On("RoundTrip", request(http.MethodGet, path)).Return(func(r *http.Request) (*http.Response, error) {
+		return bodyResponse(http.StatusOK, "", string(jar))(r)
 	})
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
+	rt.On("RoundTrip", request(http.MethodGet, path+".sha256")).Return(
+		bodyResponse(http.StatusOK, "", hex.EncodeToString(sum[:])+"  hello-1.0.0.jar\n"))
+	rt.On("RoundTrip", mock.Anything).Return(bodyResponse(http.StatusNotFound, "", ""))
+	return &http.Client{Transport: rt}, "https://maven.test"
 }
 
 // requireJava skips the test unless a java on PATH runs, as macOS's stub does not without a JDK.
 func requireJava(t *testing.T, cfg config.Commands) {
 	t.Helper()
-	res, err := process.New(cfg, "SAURON").Run(t.Context(), service.Command{Path: "java", Args: []string{"-version"}})
+	res, err := process.New(cfg, "SAURON", new(process.Groups)).Run(t.Context(), service.Command{Path: "java", Args: []string{"-version"}})
 	if err != nil || res.ExitCode != 0 {
 		t.Skip("no java runs on this host")
 	}
@@ -356,13 +356,13 @@ func TestToolkitEndToEnd(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			srv := mavenRepository(t, jar)
+			client, repoURL := mavenRepository(t, jar)
 			cfg := config.Configuration{
-				HTTP:       config.HTTP{Servers: map[string]config.Server{"repo": {URL: srv.URL, Security: config.Security{Type: config.SecurityBearer, Token: "t"}}}},
+				HTTP:       config.HTTP{Servers: map[string]config.Server{"repo": {URL: repoURL, Security: config.Security{Type: config.SecurityBearer, Token: "t"}}}},
 				Registries: config.Registries{Maven: config.Registry{Server: "repo"}, Container: config.ContainerRegistry{Provider: config.ProviderDocker}},
 				Execution:  config.Execution{Commands: commands},
 			}
-			factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, srv.Client(), zap.NewNop())
+			factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, client, new(process.Groups), zap.NewNop())
 			require.NoError(t, err)
 			s := openState(t)
 			s.WithDir(t.TempDir())

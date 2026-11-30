@@ -8,7 +8,7 @@ How to build a plugin, from a minimal one to describing, quoting and custom plac
 
 ## Packages
 
-Laid out by context:
+Laid out by context, with no binary: no `cmd/` and no root package.
 
 - `api/sauron/extension/v1/` (with `buf.yaml`, `buf.gen.yaml` at the module root) is the wire spec;
 - `extension`, `step`, `step/expression` and `protocol` (with the generated `protocol/extensionpb`) are public;

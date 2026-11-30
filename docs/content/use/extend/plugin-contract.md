@@ -76,15 +76,15 @@ Sauron checks the settings an operator gave it against the schema before it send
 
 Sauron reports every failure at once, before it reads any feature file: the variables' first, then each plugin's settings, by dotted path. A diagnostic names paths, types and variables, such as `auth.tokn: unknown attribute` or `auth.url: is required`.
 
-`run` and `validate` run this check. `run` then configures each plugin with the checked settings; `validate` configures none, so there a required sensitive setting may be absent. `sauron vocabulary` checks no setting and reads no variable. Every rule of `plugins` is in [Configuration](@/use/configuration.md#configuration).
+`run` and `validate` run this check. `run` then configures each plugin with the checked settings; `validate` configures none, so there a required sensitive setting may be absent. `sauron show vocabulary` and `sauron export vocabulary` check no setting and read no variable. Every rule of `plugins` is in [Configuration](@/use/configuration.md#configuration).
 
 ## Protocol {#protocol}
 
-- **`plugin-sdk/protocol`** is what Sauron and a plugin agree on: `Handshake` (protocol version 5), `Kind`, `Propagator`, the generated `extensionpb`, and the host's half of the codec (`EncodeRequest`, `DecodeResponse`, `DecodeSchema`).
-  - Version 3 moved the sentences before `Configure`; version 4 renamed the proto package to `sauron.extension.v1`, which changes every gRPC method path; version 5 adds the settings schema to the `Capabilities` response (`Factory.Schema`). A host of another version is refused at the handshake (`incompatible API version … Plugin version: 5, Client versions: [2]`).
+- **`plugin-sdk/protocol`** is what Sauron and a plugin agree on: `Handshake` (protocol version 1), `Kind`, `Propagator`, the generated `extensionpb`, and the host's half of the codec (`EncodeRequest`, `DecodeResponse`, `DecodeSchema`).
+  - A host of another version is refused at the handshake (`incompatible API version … Plugin version: 1, Client versions: [2]`).
   - Arguments travel as the typed `Argument` message (a `oneof` per parameter type, `google.protobuf.Duration`/`Timestamp`, `Table` as header plus rows, `DocString` with its media type, any `encoding.TextMarshaler` as text); `Request.Arguments` holds them decoded, a list as `[]any`.
 - **The order of the calls**, as Terraform reads a provider's schema before it configures it:
-  1. after the handshake, Sauron calls `Capabilities`, which `Serve` answers from the `Factory` (the sentences and the schema), with no settings; every command that needs the sentences (`run`, `validate`, `vocabulary`) does this;
+  1. after the handshake, Sauron calls `Capabilities`, which `Serve` answers from the `Factory` (the sentences and the schema), with no settings; every command that needs the sentences (`run`, `validate`, `show vocabulary`, `export vocabulary`) does this;
   2. Sauron checks the plugin's settings against the schema, with no call to the plugin (the CLI's [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md) says which commands do);
   3. only to run scenarios, Sauron calls `Configure` once with the checked settings and the trace broker ID, which calls the `Factory`'s `New`; settings it rejects come back as diagnostics;
   4. the operations answer `FailedPrecondition` until `Configure` has succeeded.
@@ -113,10 +113,10 @@ The plugin SDK has a version of its own, and a plugin chooses the version it bui
 
 - The SDK's version is the `version` in `plugin-sdk/package.json`.
 - A release is the Git tag `plugin-sdk/vX.Y.Z` of that version: Go finds a module in a subdirectory by tags prefixed with its path, so a plugin requires `github.com/raitonbl/sauron/plugin-sdk vX.Y.Z`.
-- A change of the protocol version (`protocol.Handshake`, version 5 today) is a new major version of the SDK; while the SDK is at 0.x, a new minor version. A plugin built with one SDK version speaks one protocol version.
+- A change of the protocol version (`protocol.Handshake`, version 1 today) is a new major version of the SDK; while the SDK is at 0.x, a new minor version. A plugin built with one SDK version speaks one protocol version.
 - No release workflow exists: tags are made by hand.
 
-The SDK's version and the protocol's are not the same number. The protocol is at version 5, and its version is in the handshake: when Sauron and your plugin speak different versions, the handshake fails before Sauron reads a sentence, with an error such as `incompatible API version … Plugin version: 5, Client versions: [2]`. The protocol's versions so far, and what each changed, are under [Protocol](@/use/extend/plugin-contract.md#protocol).
+The SDK's version and the protocol's are not the same number. The protocol is at version 1, and its version is in the handshake: when Sauron and your plugin speak different versions, the handshake fails before Sauron reads a sentence, with an error such as `incompatible API version … Plugin version: 1, Client versions: [2]`.
 
 ## What you get
 

@@ -16,7 +16,7 @@ import (
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 )
 
-func TestNewFxOptions(t *testing.T) {
+func TestNewFxOption(t *testing.T) {
 	// Arrange
 	var graph struct {
 		fx.In
@@ -37,7 +37,7 @@ func TestNewFxOptions(t *testing.T) {
 			fx.Annotate(newGlobal, fx.ResultTags(`name:"global"`)),
 		),
 		telemetry.WithTracing(),
-		NewFxOptions(),
+		NewFxOption(),
 		fx.Populate(&graph),
 	)
 

@@ -14,14 +14,14 @@ import (
 	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
-func TestNewFxOptions(t *testing.T) {
+func TestNewFxOption(t *testing.T) {
 	// Arrange
 	plugin := sourceOf(t, declared(t, typesOf(t, gitCI), "deployer", nil, "the service is up"), nil)
 	var c Catalog
 	app := fxtest.New(t,
 		fx.NopLogger,
 		fx.Supply(gitCI),
-		NewFxOptions(),
+		NewFxOption(),
 		AsSource(func() *MockBasedSource { return plugin }),
 		fx.Populate(&c),
 	)

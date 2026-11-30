@@ -28,9 +28,8 @@ type execution struct {
 	drain     chan struct{}
 	drainOnce sync.Once
 	// done is closed after the final state and its change were published.
-	done   chan struct{}
-	result *service.ExecutionResult
-	err    error
+	done chan struct{}
+	err  error
 	// publish is called under mu.
 	publish func(service.ExecutionChange)
 	lastID  func() string
@@ -145,7 +144,7 @@ func (e *execution) requestDrain() {
 
 // finish sets the final state once the run has returned and its events are folded, then closes
 // done; a second call changes nothing.
-func (e *execution) finish(result *service.ExecutionResult, err error) {
+func (e *execution) finish(err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.snapshot.State.Finished() {
@@ -159,13 +158,15 @@ func (e *execution) finish(result *service.ExecutionResult, err error) {
 		if err != nil {
 			e.snapshot.Error = e.cut(err.Error(), maxErrorBytes)
 		}
-	case result != nil && !result.Passed():
-		e.snapshot.State = service.StateFailed
+	case e.state.State.Finished():
+		// The fold says PASSED or FAILED here: its ERRORED comes with a run error, its CANCELLED with a cancel.
+		e.snapshot.State = e.state.State
 	default:
-		e.snapshot.State = service.StatePassed
+		// The run returned without telling its end.
+		e.snapshot.State = service.StateErrored
 	}
 	e.snapshot.CompletionDate = e.now().UTC()
-	e.result, e.err = result, err
+	e.err = err
 	e.publish(service.ExecutionChange{Kind: service.ExecutionStateChanged, Execution: e.current()})
 	close(e.done)
 }

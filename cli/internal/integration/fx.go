@@ -9,9 +9,9 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
-func NewFxOptions() fx.Option {
+func NewFxOption() fx.Option {
 	return fx.Options(
-		builtin.NewFxOptions(),
+		builtin.NewFxOption(),
 		AsSource(func() coreSource { return coreSource{} }),
 		fx.Provide(
 			newTypes,
@@ -20,6 +20,10 @@ func NewFxOptions() fx.Option {
 			runtime.NewRunContext,
 		),
 	)
+}
+
+func AsSource(constructor any) fx.Option {
+	return fx.Provide(fx.Annotate(constructor, fx.As(new(source)), fx.ResultTags(`group:"sources"`)))
 }
 
 func newTypes(cfg config.Configuration) (runtime.Types, error) {

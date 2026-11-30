@@ -4,10 +4,10 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 
 ## Which source wins
 
-- **On a user-facing fact the site is the only home,** and the READMEs and CONSTITUTION files link its page. Configuration, the language, commands and flags, the report, telemetry and the plugin contract are such facts.
-- **On an engineering fact the README wins and the site is corrected.** Build, layout, architecture and development commands live in a README; a page that retells one is wrong when they disagree.
-- **On a requirement, the reasoning of a decision or a threat, `docs/` is the only home.** No README or CONSTITUTION gains them; they link here. A reason a README or CONSTITUTION already gives with its fact or rule stays there too; the record states it in its own words and never links it.
-- **On a rule the CONSTITUTION wins and the record is corrected.** An ADR states the rule it sets in its own words and never links the CONSTITUTION that holds it. This is the site's exception to the root's "link, never copy": the site is self-sufficient, and where the record and the CONSTITUTION differ, the CONSTITUTION wins.
+- **On a user-facing fact the site is the only home,** and the READMEs, the CONSTITUTION files, `ARCHITECTURE.md` and `DECISIONS.md` link its page. Configuration, the language, commands and flags, the report, telemetry and the plugin contract are such facts.
+- **On an engineering fact the README wins and the site is corrected.** Build, layout and development commands live in a README; the system's architecture in the root `ARCHITECTURE.md`, a module's inside in its README; a page that retells one is wrong when they disagree.
+- **On a requirement, the reasoning of a decision or a threat, `docs/` is the only home: the site for a product or system decision, `adr/` for an engineering one.** No README or CONSTITUTION gains them; they link here. A reason a README or CONSTITUTION already gives with its fact or rule stays there too; the record states it in its own words and never links it, the site's exception to the root's **A fact or a rule lives in exactly one file**.
+- **On a rule the CONSTITUTION wins and the record is corrected.** An ADR states the rule it sets in its own words and never links the CONSTITUTION that holds it. This is the site's exception to the root's **A fact or a rule lives in exactly one file** ("link, never copy"): the site is self-sufficient, and where the record and the CONSTITUTION differ, the CONSTITUTION wins.
 - **The glossary is the page Concepts.** Pages use its words, one word per concept, and link to it.
 
 ## A release
@@ -26,7 +26,7 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 
 ## No pointers to the repository
 
-- **Outside fenced blocks, a page links and names no README and no CONSTITUTION,** in its body, a `devlab.details` block or its front matter, in any case. It states the fact, or links the page of the site that holds it.
+- **Outside fenced blocks, a page links and names no README, CONSTITUTION, `ARCHITECTURE.md`, `DECISIONS.md` or `AGENTS.md`,** in its body, a `devlab.details` block or its front matter, in any case. It states the fact, or links the page of the site that holds it.
 - **Two repository links stay:** The plugin contract's to the `.proto` contract, and Reporting's to GitHub's advisory form, where a report is filed. A page links no Go file, test file, package directory, fixture, workflow or Makefile.
 - **Outside fenced blocks and outside `content/use/extend/`, a page names no Go file (`<name>.go`) and no test function (`Test<Name>`).** Packages and types may be named where [Writing](#writing) allows them. A behaviour is shown by naming the component (`ref`) or the type.
 - **A page names no line of Sauron's source and quotes none of its code.** No `<file>:<line>` or `#L<line>` reference, and no `go` or `proto` code block outside `content/use/extend/`.
@@ -42,7 +42,7 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 
 ## IDs
 
-- **An ID is assigned once and never reused or renumbered once the user has reviewed its record.** The requirements were renumbered once, before that review; from it on, their IDs are frozen like every other. A removed requirement, criterion, feature, threat or control leaves a gap in its scheme; a replaced ADR keeps its record with status `superseded` or `deprecated` and is named in the `supersedes` of the new one. An ID never changes with the page its record sits on.
+- **IDs are frozen from the first release.** Before it, a removed acceptance criterion's later siblings are renumbered in place, with no gap, and every reference follows; an outdated ADR is rewritten in place, or replaced under its number; no record is marked superseded or deprecated. From the first release, an ID is assigned once and never reused or renumbered, and a removed record leaves a gap. An ID never changes with the page its record sits on. Every ADR number, on the site or under `adr/`, is taken in `DECISIONS.md`: one sequence.
 - **IDs are flat** and follow the schemes in the [README](README.md#content); a requirement's area is a front matter field, so re-filing never renumbers.
 - **A record is a section of its page, its anchor is its ID in lower case, and its title is its heading** (`## <title> {#<id>}`). A feature is a record of Features: its heading is its title (`## Run a feature {#feat-01}`), its anchor is `#feat-nn`, and its section ends with the heading `### Acceptance {#feat-nn-acceptance}`, under which the templates list its acceptance criteria.
 - **An element is defined once,** in `[[extra.elements]]` of the view at its own level and as one procedure in `diagrams/model.puml`, with the same ID.
@@ -70,11 +70,12 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 - **A requirement links to nothing.** Its record has no hand-written link list.
 - **An ID in prose is written with `ref`,** and only an ID some page or element defines.
 - **A link to the repository is one of the two kept kinds,** written with the repository's own address: on The plugin contract, a `.proto` file that exists on `main`, by `blob/main/` and its repository-relative path; on Reporting, the advisory form.
-- **A page links another page with `@/<path>`, optionally with `#<anchor>`, and a repository file with the repository URL,** never with a relative path; a relative link reaches only a file of `static/`. A README or CONSTITUTION outside `docs/` links a page by its address under `base_url`.
+- **A page links another page with `@/<path>`, optionally with `#<anchor>`, and a repository file with the repository URL,** never with a relative path; a relative link reaches only a file of `static/`. A README, CONSTITUTION, `ARCHITECTURE.md` or `DECISIONS.md` outside `docs/` links a page by its address under `base_url`.
 
 ## Writing
 
 - **Tone.** Plain, direct, present tense, second person in guides. Short sentences, one idea per paragraph. Say what something is before what it is made of; package and type names only in `devlab.details` blocks, C3 views, ADRs, reference pages and the glossary, and in the guides under `content/use/extend/`, whose readers code against the SDK's packages and types. No marketing adjectives: a claim is followed by its example or evidence. English only.
+- **A page names no framework or library Sauron is built with,** in its body, a `devlab.details` block, an ADR or its front matter: it states the behaviour as Sauron's, and a sentence that exists only to describe one goes. Sauron's own packages and the standards and tools a user meets are not such libraries.
 - **Audience, level and lead live in the front matter,** never typed in the body. There are seven audiences, listed in the [README](README.md#front-matter); the operator audience includes whoever writes scenarios.
 - **Skeleton and length:**
 
@@ -123,6 +124,8 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 
 **An ADR records a decision that changes a container, a component, a contract or a quality trade-off.** A convention inside packages stays in its module's CONSTITUTION and is not published.
 
+**`adr/` holds unpublished engineering records,** `NNNN-<slug>.md`: a convention inside packages, a framework choice, or a record still Proposed. The page rules of this file do not apply to them; they may name frameworks, packages and files. A record under `adr/` of a decision already taken before it was written has `## Decision`, `## Reason`, `## Consequences` and no alternatives; any other `adr/` record gets the four headings of the ADR template, at level 2, its alternatives supplied by the user. `DECISIONS.md` indexes both homes.
+
 **Where a record lives.** A decision that shapes the system (a product contract, a container boundary, a system-wide rule) is a record of Decisions; one that shapes how one container works inside is a record of that container's Design decisions page, and a container gets that page with its first such decision.
 
 ### ADR template
@@ -130,7 +133,7 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 `### Context`, `### Decision`, `### Alternatives considered`, `### Consequences`, at level 3 under the record's heading, each with text before the record is published.
 
 - **The title names the decision, not the mechanism.** The lead gives the decision and its why, and names no library, tool, package or type. The mechanism sits in the Decision's details or in a `devlab.details` block "For engineers".
-- **Context, Decision and Consequences are prepared from the code and the READMEs.** "Decision" opens with the decision, is short, states the rule it sets in its own words and links the pages of the site that state the outcome; it links no repository file.
+- **Context, Decision and Consequences are prepared from the code, the READMEs and `ARCHITECTURE.md`.** "Decision" opens with the decision, is short, states the rule it sets in its own words and links the pages of the site that state the outcome; it links no repository file.
 - **The alternatives are supplied by the user:** the options considered and why each was not taken. Until the user gives them, the record is not written.
 
 ### Features

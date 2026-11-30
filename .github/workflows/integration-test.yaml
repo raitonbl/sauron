@@ -27,6 +27,9 @@ permissions:
 
 env:
   VERSION_SUFFIX: ${{ inputs.version-suffix }}
+  # The commit stamped into the binary: a pull request's head, never GitHub's merge commit.
+  # Given here so the Makefile never falls back to `none`.
+  APP_HASH: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   test:

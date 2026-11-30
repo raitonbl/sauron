@@ -11,12 +11,12 @@ import (
 func TestScenarioLine(t *testing.T) {
 	tests := []struct {
 		name     string
-		scenario Scenario
+		scenario Pickle
 		want     int64
 	}{
-		{name: "no pickle", scenario: Scenario{}, want: 0},
-		{name: "no location", scenario: Scenario{Pickle: &messages.Pickle{}}, want: 0},
-		{name: "its location's line", scenario: Scenario{Pickle: &messages.Pickle{Location: &messages.Location{Line: 7}}}, want: 7},
+		{name: "no pickle", scenario: Pickle{}, want: 0},
+		{name: "no location", scenario: Pickle{Pickle: &messages.Pickle{}}, want: 0},
+		{name: "its location's line", scenario: Pickle{Pickle: &messages.Pickle{Location: &messages.Location{Line: 7}}}, want: 7},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -32,11 +32,11 @@ func TestScenarioLine(t *testing.T) {
 func TestScenarioLocation(t *testing.T) {
 	tests := []struct {
 		name     string
-		scenario Scenario
+		scenario Pickle
 		want     string
 	}{
-		{name: "no pickle", scenario: Scenario{Source: Source{Path: "a.feature"}}, want: "a.feature:0"},
-		{name: "its path and line", scenario: Scenario{Source: Source{Path: "collections/b/a.feature"}, Pickle: &messages.Pickle{Location: &messages.Location{Line: 7}}}, want: "collections/b/a.feature:7"},
+		{name: "no pickle", scenario: Pickle{Source: Source{Path: "a.feature"}}, want: "a.feature:0"},
+		{name: "its path and line", scenario: Pickle{Source: Source{Path: "collections/b/a.feature"}, Pickle: &messages.Pickle{Location: &messages.Location{Line: 7}}}, want: "collections/b/a.feature:7"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -53,13 +53,13 @@ func TestFeatureGroupOf(t *testing.T) {
 	grouped, ungrouped := &messages.Pickle{Id: "1"}, &messages.Pickle{Id: "2"}
 	tests := []struct {
 		name    string
-		feature Feature
+		feature FeatureFile
 		pickle  *messages.Pickle
 		want    string
 	}{
-		{name: "a grouped pickle", feature: Feature{Groups: map[string]string{"1": "g"}}, pickle: grouped, want: "g"},
-		{name: "a pickle in no group", feature: Feature{Groups: map[string]string{"1": "g"}}, pickle: ungrouped, want: ""},
-		{name: "a feature with no group", feature: Feature{}, pickle: grouped, want: ""},
+		{name: "a grouped pickle", feature: FeatureFile{Groups: map[string]string{"1": "g"}}, pickle: grouped, want: "g"},
+		{name: "a pickle in no group", feature: FeatureFile{Groups: map[string]string{"1": "g"}}, pickle: ungrouped, want: ""},
+		{name: "a feature with no group", feature: FeatureFile{}, pickle: grouped, want: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

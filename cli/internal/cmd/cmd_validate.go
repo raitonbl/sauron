@@ -11,12 +11,11 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/cmd/components"
-	"github.com/raitonbl/sauron/cli/internal/service/discovery"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
 
 var (
-	// errInvalidFeatures makes the command exit non-zero once the report is printed.
+	// errInvalidFeatures makes the command exit 1 once the report is printed.
 	errInvalidFeatures = errors.New("one or more feature files are invalid")
 )
 
@@ -44,10 +43,9 @@ func newValidateCmd(build config.BuildInfo) *cobra.Command {
 }
 
 func validate(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.ValidateRequest, opts ...fx.Option) error {
-	opts = append(opts, usecase.NewValidateFxOptions(), discovery.NewFxOptions())
-	return app.Execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult]) error {
+	return ran(app.Execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult]) error {
 		return validateWith(ctx, out, uc, req)
-	}, opts...)
+	}, validateGraph(), fx.Options(opts...)))
 }
 
 func validateWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult], req usecase.ValidateRequest) error {

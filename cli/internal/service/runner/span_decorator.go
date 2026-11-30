@@ -11,6 +11,9 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
+// stepIndexAttribute is the step span's attribute holding the step's 0-based index.
+const stepIndexAttribute = "sauron.step.index"
+
 // spanDecorator gives each scenario a trace of its own, linked to the run's span, and each
 // of its steps a span under the scenario's: what the integration records in a step, and in
 // the cleanup, nests under them. Its After hook is registered after next's, so the span ends
@@ -58,7 +61,7 @@ func (s *scenarioSpans) startStep(ctx context.Context, st *godog.Step) context.C
 		return ctx
 	}
 	ctx, s.step = s.tracer.Start(trace.ContextWithSpan(ctx, s.scenario), "step "+st.Text,
-		trace.WithAttributes(attribute.Int(service.StepIndexAttribute, stepIndexOf(s.pickle, st))))
+		trace.WithAttributes(attribute.Int(stepIndexAttribute, stepIndexOf(s.pickle, st))))
 	return ctx
 }
 

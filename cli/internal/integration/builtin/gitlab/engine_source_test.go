@@ -9,10 +9,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	gl "gitlab.com/gitlab-org/api/client-go"
-	gltest "gitlab.com/gitlab-org/api/client-go/testing"
-	"go.uber.org/mock/gomock"
 
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
@@ -97,11 +96,8 @@ func TestToJobKeepsAStatusWithNoEquivalent(t *testing.T) {
 
 func TestSourceLog(t *testing.T) {
 	// Arrange
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v4/projects/7/jobs/1/trace", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("built ok\n"))
-	})
-	api, _ := newStreamingEngine(t, mux)
+	api, tc := newWorkflowEngine(t)
+	tc.rt.On("RoundTrip", request(http.MethodGet, "/api/v4/projects/7/jobs/1/trace")).Return(response(http.StatusOK, nil, "built ok\n"))
 	var got bytes.Buffer
 
 	// Act
@@ -125,12 +121,8 @@ func TestSourceLogFails(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			mux := http.NewServeMux()
-			mux.HandleFunc("GET /api/v4/projects/7/jobs/1/trace", func(w http.ResponseWriter, _ *http.Request) {
-				w.WriteHeader(tt.status)
-				_, _ = w.Write([]byte("built ok\n"))
-			})
-			api, _ := newStreamingEngine(t, mux)
+			api, tc := newWorkflowEngine(t)
+			tc.rt.On("RoundTrip", request(http.MethodGet, "/api/v4/projects/7/jobs/1/trace")).Return(response(tt.status, nil, "built ok\n"))
 
 			// Act
 			err := source{api}.Log(t.Context(), testPipeline, expect.Job{ID: 1, Name: "build"}, tt.w)
@@ -145,7 +137,7 @@ func TestSourceLogFails(t *testing.T) {
 func TestSourceFailsToRead(t *testing.T) {
 	tests := []struct {
 		name    string
-		setup   func(*gltest.TestClient)
+		setup   func(*mockedGitLab)
 		read    func(context.Context, source) error
 		wantMsg string
 	}{
@@ -157,15 +149,15 @@ func TestSourceFailsToRead(t *testing.T) {
 		},
 		{
 			name: "the jobs",
-			setup: func(tc *gltest.TestClient) {
-				tc.MockJobs.EXPECT().ListPipelineJobs(testProject.ID, testPipeline, gomock.Any(), gomock.Any()).Return(nil, &gl.Response{}, errBoom)
+			setup: func(tc *mockedGitLab) {
+				tc.jobs.On("ListPipelineJobs", testProject.ID, testPipeline, mock.Anything, mock.Anything).Return(nil, &gl.Response{}, errBoom).Once()
 			},
 			read:    func(ctx context.Context, s source) error { _, err := s.Jobs(ctx, testPipeline, false); return err },
 			wantMsg: "gitlab: jobs of pipeline 901",
 		},
 		{
 			name: "the pipeline read for the jobs start",
-			setup: func(tc *gltest.TestClient) {
+			setup: func(tc *mockedGitLab) {
 				expectJobs(tc, []*gl.Job{{ID: 1, Name: "build"}})
 				failPipeline(tc)
 			},
@@ -189,14 +181,14 @@ func TestSourceFailsToRead(t *testing.T) {
 	}
 }
 
-func failPipeline(tc *gltest.TestClient) {
-	tc.MockPipelines.EXPECT().GetPipeline(testProject.ID, testPipeline, gomock.Any()).Return(nil, &gl.Response{}, errBoom)
+func failPipeline(tc *mockedGitLab) {
+	tc.pipelines.On("GetPipeline", testProject.ID, testPipeline, mock.Anything).Return(nil, &gl.Response{}, errBoom).Once()
 }
 
 func TestSourceTriggerFailsToPlay(t *testing.T) {
 	// Arrange
 	api, tc := newWorkflowEngine(t)
-	tc.MockJobs.EXPECT().PlayJob(testProject.ID, int64(5), gomock.Any(), gomock.Any()).Return(nil, &gl.Response{}, errBoom)
+	tc.jobs.On("PlayJob", testProject.ID, int64(5), mock.Anything, mock.Anything).Return(nil, &gl.Response{}, errBoom).Once()
 
 	// Act
 	err := source{api}.Trigger(t.Context(), testPipeline, []expect.Job{{ID: 5, Name: "deploy"}}, nil)
@@ -352,13 +344,11 @@ func TestEngineListJobsReadsEveryPage(t *testing.T) {
 	// Arrange
 	api, tc := newWorkflowEngine(t)
 	build, test := &gl.Job{ID: 1, Name: "build"}, &gl.Job{ID: 2, Name: "test"}
-	gomock.InOrder(
-		tc.MockJobs.EXPECT().
-			ListPipelineJobs(testProject.ID, testPipeline, &gl.ListJobsOptions{PerPage: 100, IncludeRetried: new(false)}, gomock.Any()).
-			Return([]*gl.Job{build}, &gl.Response{NextPage: 2}, nil),
-		tc.MockJobs.EXPECT().
-			ListPipelineJobs(testProject.ID, testPipeline, gomock.Any(), gomock.Any()).
-			Return([]*gl.Job{test}, &gl.Response{}, nil),
+	mock.InOrder(
+		tc.jobs.On("ListPipelineJobs", testProject.ID, testPipeline, &gl.ListJobsOptions{PerPage: 100, IncludeRetried: new(false)}, mock.Anything).
+			Return([]*gl.Job{build}, &gl.Response{NextPage: 2}, nil).Once(),
+		tc.jobs.On("ListPipelineJobs", testProject.ID, testPipeline, mock.Anything, mock.Anything).
+			Return([]*gl.Job{test}, &gl.Response{}, nil).Once(),
 	)
 
 	// Act

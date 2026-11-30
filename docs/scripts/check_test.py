@@ -1236,6 +1236,8 @@ class TestRules(unittest.TestCase):
             ("the word written with an entity", story, "- one point", "- one point, the READ&#77;E file"),
             ("the word split by a tag", story, "- one point", "- one point, the READ<span></span>ME file"),
             ("the word split by a soft hyphen", story, "- one point", "- one point, the CONSTI&shy;TUTION says"),
+            ("DECISIONS.md named", story, "- one point", "- one point, see DECISIONS.md"),
+            ("ARCHITECTURE.md named", story, "- one point", "- one point, see ARCHITECTURE.md"),
         ]
         self.assertCases("R15", [(name, file, old, named, new) for name, file, old, new in words])
         passes = [
@@ -1247,6 +1249,7 @@ class TestRules(unittest.TestCase):
             ("the words in a tilde fence of a language", "- one point\n\n~~~yaml\nreadme: true\n~~~\n"),
             ("the address of the site, which is no repository", "- [x](https://example.github.io/sauron/use/)"),
             ("a link to a page of the site", "- [x](@/use/commands.md)"),
+            ("Decisions and architecture said in prose", "- the Decisions page records the architecture"),
         ]
         for name, text in passes:
             with self.subTest(name):
@@ -1464,8 +1467,8 @@ class TestRules(unittest.TestCase):
                 self.setUp()
                 self.tree.write(f"../{name}", f"# T\n\n[x]({SITE}/nowhere/)\n")
                 self.assertFires("R18", name, "names no page of content/")
-        self.assertEqual(len(check.SITE_LINKERS), 11)
-        with self.subTest("a file that is not one of the eleven is not read"):
+        self.assertEqual(len(check.SITE_LINKERS), 13)
+        with self.subTest("a file that is not one of the thirteen is not read"):
             self.setUp()
             self.tree.write("../NOTES.md", f"[x]({SITE}/nowhere/)\n")
             self.tree.write("../docs/content-notes.md", f"[x]({SITE}/nowhere/)\n")

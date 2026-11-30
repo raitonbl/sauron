@@ -12,8 +12,8 @@ type MockBasedFeatureParser struct {
 	mock.Mock
 }
 
-func (m *MockBasedFeatureParser) Parse(ctx context.Context, src service.Source) (service.Feature, error) {
+func (m *MockBasedFeatureParser) Parse(ctx context.Context, src service.Source) (service.FeatureFile, error) {
 	args := m.Called(ctx, src)
-	feature, _ := args.Get(0).(service.Feature)
+	feature, _ := args.Get(0).(service.FeatureFile)
 	return feature, args.Error(1)
 }

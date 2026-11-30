@@ -80,7 +80,7 @@ date = "2026-11-22"
 dated_by = "commit"
 supersedes = []
 requirements = ["REQ-F-012"]
-elements = ["ctr.vocabulary", "cmp.run.cmd", "cmp.run.usecase"]
+elements = ["ctr.webapp", "cmp.run.cmd", "cmp.run.usecase"]
 
 [[extra.records]]
 id = "ADR-0019"
@@ -135,7 +135,7 @@ A sentence is declared as an expression: words and typed placeholders, such as `
 
 ### Decision
 
-The vocabulary is closed. A step is one of the sentences Sauron declares in its core table or one that a declared plugin declares ({{ <ref id="ADR-0004" /> }}), and nothing else: a scenario's author adds no sentence and writes no step definition. Each sentence is declared once, and only Sauron binds it. Every core sentence carries a keyword, a description and an example; a plugin's sentence may come without a description or an example, and then shows empty in `sauron vocabulary`, and Sauron gives it the keyword `Then`.
+The vocabulary is closed. A step is one of the sentences Sauron declares in its core table or one that a declared plugin declares ({{ <ref id="ADR-0004" /> }}), and nothing else: a scenario's author adds no sentence and writes no step definition. Each sentence is declared once, and only Sauron binds it. Every core sentence carries a keyword, a description and an example; a plugin's sentence may come without a description or an example, and then shows empty in `sauron show vocabulary`, and Sauron gives it the keyword `Then`.
 
 A sentence is declared, never written as a regular expression. Concepts states the outcome in its [Glossary](@/introduction/concepts.md#glossary), and Writing scenarios under [The language](@/use/writing-scenarios.md#the-language).
 
@@ -145,10 +145,10 @@ A sentence is declared, never written as a regular expression. Concepts states t
 
 ### Consequences
 
-- `sauron vocabulary` lists every sentence a scenario can use with the configured repository, engine and plugins, Sauron's own each with its example ({{ <ref id="FEAT-04" /> }}) ({{ <ref id="REQ-F-012.1" /> }}).
-- A step that no sentence matches errors its scenario as not implemented: the scenario's status is `Undefined` and the command fails ({{ <ref id="REQ-F-001.1" /> }}). `sauron validate` does not report such a step.
+- `sauron show vocabulary` and the web app list every sentence a scenario can use with the configured repository, engine and plugins, Sauron's own each with its example ({{ <ref id="FEAT-04" /> }}) ({{ <ref id="REQ-F-012.1" /> }}).
+- A step that no sentence matches errors its scenario as not implemented: the scenario's status is `Undefined` and the command fails ({{ <ref id="REQ-F-001.1" /> }}). `sauron validate` reports it beforehand as `UNDEFINED-STEP`.
 - A value is checked against its placeholder's type before the step acts, and a value that is not valid fails the step, naming its placeholder ({{ <ref id="REQ-F-001.2" /> }}).
-- The {{ <ref id="cmp.int.catalog" /> }} is the one list of sentences that `run`, `validate` and `vocabulary` read: the core table first, then each plugin's sentences. A text declared twice, by the core and a plugin, is rejected, naming both sources.
+- The {{ <ref id="cmp.int.catalog" /> }} is the one list of sentences that `run`, `validate` and the vocabulary commands read: the core table first, then each plugin's sentences. A text declared twice, by the core and a plugin, is rejected, naming both sources.
 - A scenario never names its engine or its repository: the same step is bound to whatever the configuration selects ({{ <ref id="ADR-0003" /> }}).
 - Sauron's own sentences use built-in placeholders only; a type the configuration defines serves a plugin's sentences ({{ <ref id="ADR-0019" /> }}).
 - Each core sentence's example must parse as that sentence, bind and convert, and match no other sentence, a plugin's included. The CLI's tests enforce it.
@@ -259,22 +259,22 @@ A plugin declares its sentences and the schema of its settings before it gets an
 
 ### Context
 
-Three commands launch every declared plugin: `run`, `validate` and `vocabulary` ({{ <ref id="FEAT-05" /> }}). Each needs the plugins' sentences. Only `run` executes scenarios; `validate` and `vocabulary` call no Git host or engine and need no credentials ({{ <ref id="ADR-0021" /> }}).
+`run`, `validate`, the vocabulary commands, `sauron` when the web app starts and every execution of the web app launch every declared plugin ({{ <ref id="FEAT-05" /> }}). Each needs the plugins' sentences. Only a run executes scenarios, whether `run` starts it or an execution of the web app does; `validate` and the vocabulary commands call no Git host or engine and need no credentials ({{ <ref id="ADR-0021" /> }}).
 
 A plugin's settings come from the configuration and from `SAURON_PLUGIN_<NAME>_<PATH>` variables. A sensitive setting comes only from its variable, and its value is added to the command's mask.
 
 ### Decision
 
-After the handshake Sauron reads a plugin's sentences and the schema of its settings, sending none. The run and validate commands check the settings against that schema; only a run configures the plugin.
+After the handshake Sauron reads a plugin's sentences and the schema of its settings, sending none. The commands that run scenarios, `validate` and the web app's start check the settings against that schema; only a run configures the plugin.
 
 The calls follow one order, as Terraform reads a provider's schema before it configures it:
 
-1. After the handshake, Sauron calls `Capabilities`, which returns the sentences and the schema with no settings sent. `run`, `validate` and `vocabulary` all do this.
-2. Once every plugin has launched, `run` and `validate` check each plugin's settings against its schema, with no call to the plugin. `vocabulary` checks none.
-3. Only `run` calls `Configure`, once per plugin and before any scenario, with the checked settings and the trace broker ID.
+1. After the handshake, Sauron calls `Capabilities`, which returns the sentences and the schema with no settings sent. Every command that launches the plugins does this.
+2. Once every plugin has launched, `run`, `validate`, the web app's start and every execution of the web app check each plugin's settings against its schema, with no call to the plugin. The vocabulary commands check none.
+3. Only a run calls `Configure`, once per plugin and before any scenario, with the checked settings and the trace broker ID.
 
 {% <devlab.details summary="For engineers: the calls of the protocol"> %}
-A plugin's `Factory` declares its sentences (`Capabilities`) and the schema of its settings (`Schema`), both static, and builds the extension from the settings (`New`). The protocol has moved these calls before: version 3 moved the sentences before `Configure`, and version 5, the current one, added the schema to the `Capabilities` response.
+A plugin's `Factory` declares its sentences (`Capabilities`) and the schema of its settings (`Schema`), both static, and builds the extension from the settings (`New`). The sentences are asked before `Configure`, and the schema is part of the `Capabilities` response.
 {% </devlab.details> %}
 
 The plugin contract states the order under [Protocol](@/use/extend/plugin-contract.md#protocol), and Configuration reference what each command does under [Configuration](@/use/configuration.md#configuration) (`plugins`). Building a plugin gives the reason for the first step under [A minimal plugin](@/use/extend/building-a-plugin.md#a-minimal-plugin): the sentences are static, the same whatever the settings, so Sauron reads them before it sends any.
@@ -283,25 +283,25 @@ The plugin contract states the order under [Protocol](@/use/extend/plugin-contra
 
 **Each plugin validates its own settings inside `Configure`:** `validate` could not check settings without configuring the plugin, and errors would come late and differ from plugin to plugin.
 
-`vocabulary` checks no settings so that it works without them.
+The vocabulary commands check no settings so that they work without them.
 
 ### Consequences
 
 - A plugin's sentences never depend on its settings. `New` receives the settings only when Sauron runs scenarios.
 - A wrong setting fails the start before any feature file is read, and every failure is reported, naming paths, types and variables but never a value. A key the schema does not declare fails `sauron validate` with `plugin "vault": settings: auth.tokn: unknown attribute` ({{ <ref id="REQ-F-007.4" /> }}).
 - `validate` checks the settings without credentials: a required sensitive setting may be absent there, and every other check is `run`'s. It launches every declared plugin to read its sentences and the schema of its settings, so the plugin binaries must be there. It never calls `Configure`, so no plugin builds its extension.
-- `vocabulary` reads no `SAURON_PLUGIN_*` variable, adds nothing to the mask and sends no settings, so a setting a plugin would refuse, or a stale variable, does not stop it.
+- The vocabulary commands read no `SAURON_PLUGIN_*` variable, add nothing to the mask and send no settings, so a setting a plugin would refuse, or a stale variable, does not stop them.
 - A plugin that refuses its settings in `Configure` fails `run` at once, naming the plugin, before any scenario runs ({{ <ref id="REQ-F-007.6" /> }}).
 - A plugin's operations answer `FailedPrecondition` until `Configure` has succeeded, and a plugin sends no spans before it: its launch is not traced by the plugin.
-- A schema that breaks the SDK's rules fails the launch in every command, `vocabulary` included, naming the plugin.
+- A schema that breaks the SDK's rules fails the launch in every command, the vocabulary commands included, naming the plugin.
 
 ## Results for scripts in a versioned report directory {#adr-0011}
 
-Every run writes a report directory of versioned files for programs to read, because the printed table changes with the terminal and is for people, while versioned files evolve without breaking scripts.
+Every run writes a report directory of versioned files for programs to read, because the printed lines are for people and may change, while versioned files evolve without breaking scripts.
 
 ### Context
 
-`sauron run` ({{ <ref id="FEAT-01" /> }}) shows its progress as a table on the error output and, at the end, prints the table of every scenario that finished, the failures and the totals. The progress changes with `--progress` and with the terminal: one mode redraws the table in place, another appends rows to it.
+`sauron run` ({{ <ref id="FEAT-01" /> }}) says how it goes on the error output, one plain line at a time, and, at the end, prints the totals on the output.
 
 Scenarios in no group run in parallel, each with its own trace, and a signal can drain or cancel a run, or kill the process, before the run ends.
 
@@ -313,12 +313,12 @@ Report and telemetry states the outcome under [Report directory](@/use/report-an
 
 ### Alternatives considered
 
-**Scripts parse the printed output:** the table changes with the terminal and the progress mode and is written for people, whereas versioned files (`apiVersion` and `kind`) can evolve without breaking scripts.
+**Scripts parse the printed output:** the lines are written for people and may change, whereas versioned files (`apiVersion` and `kind`) can evolve without breaking scripts.
 
 ### Consequences
 
 - A script reads one file. The run's `overview.yaml` holds the status, the verdict and every scenario with its outcome.
-- What `run` prints is for people and never has colour ({{ <ref id="REQ-F-008.6" /> }}): a table, the failures and the totals, then `Report: <report-dir>`.
+- What `run` prints is for people and never has colour ({{ <ref id="REQ-F-008.6" /> }}): one line per finished scenario on the error output, then the totals and `Report: <report-dir>`.
 - The files are rewritten as the run goes, so a run that stops leaves what it reached. The run's `status` is `running` until the run ends, then `finished`.
 - Each scenario's evidence is in a folder of its own: its overview, its steps as written, its logs and its traces.
 - Every run needs a folder it can write to. `run` refuses an empty `<report-dir>` and a folder that is not empty.
@@ -362,27 +362,25 @@ Report and telemetry states the outcome under [Telemetry](@/use/report-and-telem
 - Once the plugin serves, Sauron discards anything else the plugin writes to its error output: only `extension.Logger` still reaches Sauron.
 - The lines of a plugin's start-up come before the run, so they reach only the error output.
 
-## A discoverable vocabulary: a versioned document and a self-contained page {#adr-0018}
+## A discoverable vocabulary: a versioned document and a page of the web app {#adr-0018}
 
-The vocabulary is a versioned document with a schema, for editors and other tools, and one page that holds that document, so it works offline and as a CI artifact.
+The vocabulary is a versioned document with a schema, for editors and other tools, and the web app shows the same document on its vocabulary pages.
 
 ### Context
 
-What a scenario can say depends on the configuration. The Git-only sentences are left out when the engine is not the repository's own CI, every declared plugin adds its sentences, and the configuration defines custom placeholder types. `sauron vocabulary` shows the result: the sentences, every placeholder type and the dynamic values ({{ <ref id="FEAT-04" /> }}).
+What a scenario can say depends on the configuration. The Git-only sentences are left out when the engine is not the repository's own CI, every declared plugin adds its sentences, and the configuration defines custom placeholder types. `sauron show vocabulary` and `sauron export vocabulary` show the result: the sentences, every placeholder type and the dynamic values ({{ <ref id="FEAT-04" /> }}). The web app shows it on its vocabulary pages.
 
 The documentation site generates its four vocabulary documents with the command.
 
 ### Decision
 
-The vocabulary is one document in two forms. The `Vocabulary` document, in JSON or YAML, declares an `apiVersion` and a `kind`, and each `apiVersion` has its JSON Schema in a directory of its own. The page is one HTML file with its CSS, its script and the document inside, and it loads nothing from anywhere else.
+The vocabulary is one document. The `Vocabulary` document, in JSON or YAML, declares an `apiVersion` and a `kind`, and each `apiVersion` has its JSON Schema in a directory of its own. The commands print or write it, and the web app draws it on its vocabulary pages, which load nothing from another host.
 
-The page's renderer takes the document as data. Commands reference states the outcome under [The vocabulary](@/use/commands.md#the-vocabulary), and Language reference under [The vocabulary document](@/use/language-reference.md#the-vocabulary-document).
+Commands reference states the outcome under [The vocabulary](@/use/commands.md#the-vocabulary) and [The web app](@/use/commands.md#the-web-app), and Language reference under [The vocabulary document](@/use/language-reference.md#the-vocabulary-document).
 
 ### Alternatives considered
 
 **Documentation pages only:** editors and other tools need a machine-readable form with a schema.
-
-**A page that loads the document from a server:** the page must work offline and as a CI artifact, so it embeds the document.
 
 ### Consequences
 
@@ -390,9 +388,7 @@ The page's renderer takes the document as data. Commands reference states the ou
 - The document's order is fixed: types by name, dynamic values by path, sentences by keyword, then text, then source. Every key is always written, except a sentence's `block` and a plugin table's `columns`.
 - The dynamic values are generated from the template data a scenario has, not written by hand.
 - The document names the CLI's version and commit, the repository's kind and the engine. The documentation site commits none of what it generates, because the documents carry the commit hash.
-- The page works with nothing but the file: no CDN and no web fonts. It follows the system's light or dark theme, shows a notice without JavaScript, and offers the document as `vocabulary.json` and `vocabulary.yaml`, generated in the page. A test checks the page holds no external reference.
-- Without a file, the page is served on `--addr`, by default on the loopback interface and a free port; the server answers only `GET /`.
-- The command calls no Git host or engine and needs no credentials. It launches the plugins only to read their sentences, so it checks no setting.
+- The commands call no Git host or engine and need no credentials. They launch the plugins only to read their sentences, so they check no setting.
 
 ## Custom types belong to the configuration {#adr-0019}
 
@@ -434,17 +430,17 @@ The configuration file declares its version and is decoded strictly, so a typo f
 
 ### Context
 
-The operator writes the configuration file. `run`, `validate` and `vocabulary` each load the configuration once, before anything else starts, from that file (`--config`), the `SAURON_` environment variables and `--set`; `version` loads none.
+The operator writes the configuration file. `sauron`, `run`, `validate` and the vocabulary commands each load the configuration once, before anything else starts, from that file (`--config`), the `SAURON_` environment variables and `--set`; `version` loads none.
 
 Environment variables and `--set` values are text by nature, while the file is YAML, whose values have types of their own.
 
-Only `run` calls a Git host or an engine. `validate` checks feature files and `vocabulary` lists sentences; neither calls a service. The credentials are the repository's token and the secrets of the `http.servers` entries; an engine's token is optional.
+Only a run, started by `run` or by the web app, calls a Git host or an engine. `validate` checks feature files and the vocabulary commands list sentences; none calls a service. The credentials are the repository's token and the secrets of the `http.servers` entries; an engine's token is optional.
 
 ### Decision
 
 - **The file is versioned.** It opens with `apiVersion: sauron.raitonbl.github.io/v1alpha1` and `kind: Configuration`, and every setting goes under `spec`.
 - **File values are decoded strictly; only text is parsed.** A value in the file must have the YAML type its key declares, and nothing is converted. Environment and `--set` text is parsed to the key's type.
-- **Loading checks the structure only.** What a command needs beyond it is a requirement the command declares when it loads the configuration: `run` declares the credentials, `validate` and `vocabulary` none.
+- **Loading checks the structure only.** What a command needs beyond it is a requirement the command declares when it loads the configuration: `sauron` and `run` declare the credentials, `validate` and the vocabulary commands none.
 
 The reason for the last rule: a command that calls no service needs no credentials. Configuration reference gives the file, the types of values and the requirements per command under [Configuration](@/use/configuration.md#configuration).
 
@@ -457,10 +453,10 @@ The reason for the last rule: a command that calls no service needs no credentia
 ### Consequences
 
 - A missing or other `apiVersion` or `kind` fails the load, naming the expected value, and so does a top-level key other than `apiVersion`, `kind` and `spec`.
-- `concurrency: "2"` under `execution` in the file fails, naming `execution.concurrency` and the expected type ({{ <ref id="REQ-F-013.3" /> }}), while `--set execution.concurrency=2` is the number 2.
+- `scenario_timeout: 3` under `execution` in the file fails, naming `execution.scenario_timeout` and the expected type ({{ <ref id="REQ-F-013.3" /> }}), while `--set execution.scenario_timeout=45m` is text parsed to the key's type.
 - An unknown key fails the load by its path, from the file or from `--set` ({{ <ref id="REQ-F-013.4" /> }}). An environment variable that names no key is never read.
 - A plugin's settings are the exception: they follow the plugin's schema ({{ <ref id="ADR-0005" /> }}), and text is parsed there, from every source.
-- A repository with no token loads ({{ <ref id="FEAT-03" /> }}). `sauron validate` checks the files ({{ <ref id="REQ-F-011.3" /> }}) and `sauron vocabulary` lists the vocabulary ({{ <ref id="REQ-F-012.3" /> }}); `sauron run` fails at once, naming the three ways to set the token ({{ <ref id="REQ-F-013.5" /> }}).
+- A repository with no token loads ({{ <ref id="FEAT-03" /> }}). `sauron validate` checks the files ({{ <ref id="REQ-F-011.3" /> }}) and `sauron show vocabulary` lists the vocabulary ({{ <ref id="REQ-F-012.3" /> }}); `sauron run` fails at once, naming the three ways to set the token ({{ <ref id="REQ-F-013.5" /> }}).
 - An engine's token stays optional; the code gives the reason: the engine's server may not ask for one.
 - A configuration that fails to load or to meet its command's requirements is one error line on the standard error, printed before the application's graph exists, with no event log of it.
 - No credential check goes into the load or into the check of the configuration's shape.
@@ -477,9 +473,9 @@ The CLI is one Go binary. It holds the tokens of the Git host and the engine ({{
 
 The build is pinned, static and scanned:
 
-- **Pinned tools and actions.** golangci-lint is pinned to 2.14.0 and trivy to 0.76.2, and the targets that use them refuse another version. GitHub Actions are pinned by SHA. Each CI job is one Make target.
-- **Static binaries.** Every binary is built with no cgo, for macOS and Linux on amd64 and arm64, cross-compiled on Ubuntu.
-- **SBOM and vulnerability gate.** Each binary gets a CycloneDX SBOM made by trivy, and trivy scans it: a known HIGH or CRITICAL vulnerability fails the job.
+- **Pinned tools and actions.** golangci-lint is pinned to 2.14.0 and trivy to 0.76.2, and the targets that use them refuse another version. GitHub Actions are pinned by SHA and container images by digest. Each CI job is one Make target.
+- **Static binaries.** Every binary is built with no cgo, for macOS and Linux on amd64 and arm64, cross-compiled in Debian containers on Linux.
+- **SBOM and vulnerability gate.** Each binary gets a CycloneDX SBOM made by trivy, and trivy scans it: a known HIGH or CRITICAL vulnerability fails the job. The packages the web app's bundle ships get a second SBOM, read from the web app's lock file, under the same gate. An SBOM that lists nothing fails, an exception to the gate is an entry with an expiry at most 90 days away, and no SBOM is merged or attested yet.
 - **A stamped version.** The build sets the binary's name, version and commit, which `sauron version` prints.
 
 ### Alternatives considered
@@ -493,10 +489,10 @@ The build is pinned, static and scanned:
 ### Consequences
 
 - There is one static binary for each of macOS and Linux on amd64 and arm64 ({{ <ref id="NFR-PRT-001.1" /> }}); a Linux binary runs on any distribution of its architecture.
-- The tests run on Ubuntu and on macOS ({{ <ref id="NFR-PRT-001.2" /> }}), and only code that passed lint and the tests is built.
+- The tests run on Linux, in Debian containers; the macOS binaries are built and scanned, never run by CI ({{ <ref id="NFR-PRT-001.2" /> }}), and only code that passed lint and the tests is built.
 - Each binary has its SBOM ({{ <ref id="NFR-SUP-001.1" /> }}): the Go modules compiled into it, read from the build information Go embeds. The SBOM is kept whether the scan passes or not.
-- A dependency with a known HIGH or CRITICAL vulnerability fails the build ({{ <ref id="NFR-SUP-001.2" /> }}).
-- A failure reproduces locally with `make cli/<target>`: `make cli/dist`, `make cli/sbom` and `make cli/scan` build, describe and scan the binary of one platform.
+- A dependency with a known HIGH or CRITICAL vulnerability fails the build ({{ <ref id="NFR-SUP-001.2" /> }}), in a binary or in the web app's packages, unless an entry that has not expired excepts it.
+- A failure reproduces locally with `make cli/<target>`: `make cli/dist`, `make cli/sbom` and `make cli/scan` build, describe and scan the binary of one platform, and `make webapp/sbom` and `make webapp/scan` the web app's packages.
 - `sauron version` prints `<name> <version> (<commit>)` ({{ <ref id="NFR-SUP-001.3" /> }}). The version is the `package.json` version and a suffix CI passes (`RELEASE`, `PRE-RELEASE.<n>` or `SNAPSHOT.<n>`); a local build is a `SNAPSHOT`, and a build without ldflags is `dev` (`none`).
 - A run's `overview.yaml` holds the CLI's version and commit, so a report names the build that wrote it.
 - The integration tests run on the `linux_amd64` binary that was built and scanned.
@@ -518,7 +514,7 @@ A scenario is a Gherkin feature file. Given/When/Then reads as plain language, i
 
 {% <devlab.details summary="For engineers: the parser and the runner"> %}
 - The CLI parses a `.feature` file, recording each scenario's group and each step's keyword as written, `And` and `But` included, and runs a suite on the scenario runner.
-- The scenario runner may be imported only by the service contracts (the initializer port and its mock), `service/runner`, the integration root (step registration), `integration/runtime` and `integration/plugin`. A lint rule enforces it in `cli`.
+- The scenario runner may be imported only by the service contracts (the scenario initializer contract and its mock), `service/runner`, the integration root (step registration), `integration/runtime` and `integration/plugin`. A lint rule enforces it in `cli`.
 - The scenario runner receives only what it converts itself (strings and the block); typed values come from the binder.
 {% </devlab.details> %}
 

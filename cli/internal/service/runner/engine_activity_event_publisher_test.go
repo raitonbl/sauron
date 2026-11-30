@@ -104,7 +104,7 @@ func TestEngineActivityEventPublisher(t *testing.T) {
 				s.Concurrency = max(tt.concurrency, 1)
 				planned := map[string]string{}
 				for _, p := range feature.Pickles {
-					planned[p.Name] = service.Scenario{Source: feature.Source, Pickle: p}.Location()
+					planned[p.Name] = service.Pickle{Source: feature.Source, Pickle: p}.Location()
 				}
 
 				// Act

@@ -55,28 +55,27 @@ func newReadScenarioTraceUseCase(executions service.ExecutionService) UseCase[Re
 	return &readScenarioTraceUseCase{executions: executions}
 }
 
-func (u *readScenarioTraceUseCase) Execute(_ context.Context, req ReadScenarioTraceRequest) (*ReadScenarioTraceResult, error) {
-	lines, scenario, err := scenarioFile(u.executions, req.ExecutionID, req.ScenarioID, "traces.jsonl")
-	if err != nil {
-		return nil, err
-	}
-	trace, stepOfSpan := u.traceSkeletonOf(scenario)
+func (u *readScenarioTraceUseCase) Execute(ctx context.Context, req ReadScenarioTraceRequest) (*ReadScenarioTraceResult, error) {
 	parent := map[string]string{}
 	type located struct {
 		parentSpanID string
 		request      TraceHTTPRequest
 	}
 	var requests []located
-	for _, line := range lines {
+	scenario, err := scenarioFile(ctx, u.executions, req.ExecutionID, req.ScenarioID, "traces.jsonl", func(line []byte) {
 		span, ok := u.decodeSpan(line)
 		if !ok {
-			continue
+			return
 		}
 		parent[span.SpanID] = span.ParentSpanID
 		if r, ok := span.request(); ok {
 			requests = append(requests, located{parentSpanID: span.ParentSpanID, request: r})
 		}
+	})
+	if err != nil {
+		return nil, err
 	}
+	trace, stepOfSpan := u.traceSkeletonOf(scenario)
 	for _, r := range requests {
 		if i, ok := u.owningStep(r.parentSpanID, parent, stepOfSpan); ok {
 			trace.Step[i].Request = append(trace.Step[i].Request, r.request)

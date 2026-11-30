@@ -15,7 +15,7 @@ func baseNames(s suiteSpec) []string {
 	return fileNames(s.Features)
 }
 
-func fileNames(features []service.Feature) []string {
+func fileNames(features []service.FeatureFile) []string {
 	var out []string
 	for _, f := range features {
 		out = append(out, filepath.Base(f.Source.Path))
@@ -57,7 +57,7 @@ func assertPlanHolds(t *testing.T, got suitePlan, wantScenarios map[string]map[s
 }
 
 // parseAll writes the [name, content] files under one folder and parses them in order.
-func parseAll(t *testing.T, files [][2]string) []service.Feature {
+func parseAll(t *testing.T, files [][2]string) []service.FeatureFile {
 	t.Helper()
 	contents := map[string]string{}
 	for _, f := range files {
@@ -65,7 +65,7 @@ func parseAll(t *testing.T, files [][2]string) []service.Feature {
 	}
 	dir := writeFiles(t, contents)
 	_, parser := realDiscovery()
-	var features []service.Feature
+	var features []service.FeatureFile
 	for _, f := range files {
 		feature, err := parser.Parse(t.Context(), service.Source{Path: filepath.Join(dir, f[0])})
 		require.NoError(t, err)

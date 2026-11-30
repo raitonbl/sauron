@@ -33,17 +33,20 @@ func newReadScenarioLogUseCase(executions service.ExecutionService) UseCase[Read
 	return &readScenarioLogUseCase{executions: executions}
 }
 
-func (u *readScenarioLogUseCase) Execute(_ context.Context, req ReadScenarioLogRequest) (*ReadScenarioLogResult, error) {
-	lines, _, err := scenarioFile(u.executions, req.ExecutionID, req.ScenarioID, "logs.jsonl")
+func (u *readScenarioLogUseCase) Execute(ctx context.Context, req ReadScenarioLogRequest) (*ReadScenarioLogResult, error) {
+	start := max(req.Offset, 0)
+	items := []LogEntry{}
+	total := 0
+	_, err := scenarioFile(ctx, u.executions, req.ExecutionID, req.ScenarioID, "logs.jsonl", func(line []byte) {
+		if total >= start && (req.Limit <= 0 || total < start+req.Limit) {
+			items = append(items, u.logEntryOf(line))
+		}
+		total++
+	})
 	if err != nil {
 		return nil, err
 	}
-	p := newPage(lines, req.PageRequest, "")
-	items := make([]LogEntry, 0, len(p.Items))
-	for _, line := range p.Items {
-		items = append(items, u.logEntryOf(line))
-	}
-	return &ReadScenarioLogResult{Items: items, Total: p.Total}, nil
+	return &ReadScenarioLogResult{Items: items, Total: total}, nil
 }
 
 // logEntryOf keeps a line that is not a JSON object as its message, so offsets never shift.

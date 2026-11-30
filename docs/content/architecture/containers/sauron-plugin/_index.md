@@ -31,14 +31,14 @@ The plugin author builds the plugin, and the operator declares it in the configu
 
 - **Declared by name.** Every plugin is declared under `plugins.<name>` in the configuration, with a `file`, absolute or relative to `<home>/plugin/`, that must exist and be executable, or every command that launches the plugins fails, naming the plugin. Plugin names and setting keys reach the plugin in lower case.
 - **None of Sauron's environment.** The CLI starts the binary with none of its own environment, `OTEL_*` included. The plugin has its own network and gets neither Sauron's HTTP client nor anything under `http` or `archive`: what it needs, an address or a token, reaches it only as a setting.
-- **A handshake.** The two sides agree on protocol version 5 before anything else; a host of another version is refused there.
-- **Its lifetime.** The plugins launch concurrently when a command's application starts, at most `execution.concurrency` at once, and every launched plugin is closed when the application stops, configured or not.
+- **A handshake.** The two sides agree on protocol version 1 before anything else; a host of another version is refused there.
+- **Its lifetime.** The plugins launch concurrently when a command's application starts, at most one plugin per logical CPU at once in the whole process, and every launched plugin is closed when the application stops, configured or not.
 
 ## Sentences and the settings schema
 
 A plugin declares its sentences and the schema of its settings before it gets any setting, and both are the same whatever the settings.
 
-- **A sentence** is an expression, with a description and an example that `sauron vocabulary` shows, and the full gRPC path of the operation that carries it out. A plugin's sentence is always listed with the keyword `Then`, and a table it takes lists no columns.
+- **A sentence** is an expression, with a description and an example that `sauron show vocabulary` shows, and the full gRPC path of the operation that carries it out. A plugin's sentence is always listed with the keyword `Then`, and a table it takes lists no columns.
 - **Its values** are checked against their types, dynamic values filled first, before the plugin is called. A sentence may name a custom type the configuration defines under `types`; one that names a type the configuration does not define fails every command that launches the plugins, naming the plugin and the sentence. The plugin receives the base value: a string, an int64, a float64 or a bool.
 - **The schema** gives each setting its type (string, number, bool, list of strings, or object with its own attributes), whether it is required, whether it is sensitive, and a description. Only a string, a number or a bool may be sensitive. A schema that breaks the SDK's rules fails the launch, naming the plugin, in every command.
 
@@ -59,10 +59,12 @@ Every diagnostic is in [Configuration](@/use/configuration.md#configuration) (`p
 |---|---|---|---|---|
 | `run` | yes | yes | yes, before any scenario | for each step a plugin's sentence matches |
 | `validate` | yes | yes, but a required sensitive setting may be absent | no | no |
-| `vocabulary` | yes | no | no | no |
+| `sauron`, when the web app starts | yes | yes | no | no |
+| each execution of the web app | yes | yes | yes, before any scenario | for each step a plugin's sentence matches |
+| `show vocabulary`, `export vocabulary` | yes | no | no | no |
 | `version` | no | no | no | no |
 
-`validate` also checks each literal value of a plugin's sentence against its type. Because `run` configures every plugin before any scenario, a plugin that refuses its settings fails the run at once; because `vocabulary` checks nothing, a setting a plugin would refuse, or a stale variable, does not stop it.
+`validate` also checks each literal value of a plugin's sentence against its type. Because `run` configures every plugin before any scenario, a plugin that refuses its settings fails the run at once; because the vocabulary commands check nothing, a setting a plugin would refuse, or a stale variable, does not stop them.
 
 ## Spans and log lines back
 

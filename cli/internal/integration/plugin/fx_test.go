@@ -16,7 +16,7 @@ import (
 	"github.com/raitonbl/sauron/plugin-sdk/extension"
 )
 
-func TestNewFxOptions(t *testing.T) {
+func TestNewFxOption(t *testing.T) {
 	// Arrange
 	var plugins service.PluginService
 

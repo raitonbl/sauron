@@ -35,7 +35,7 @@ func withoutErr(e service.Event) (service.Event, error) {
 func TestNewMaskedPublishMasks(t *testing.T) {
 	const secret = "s3cr3t-token"
 	leaked := fmt.Errorf("gitlab: token %s refused, again %s: %w", secret, secret, errBoom)
-	scenario := service.Scenario{Source: service.Source{Path: "a.feature"}}
+	scenario := service.Pickle{Source: service.Source{Path: "a.feature"}}
 	tests := []struct {
 		name    string
 		event   service.Event
@@ -82,8 +82,8 @@ func TestNewMaskedPublishMasks(t *testing.T) {
 			name: "the run's start passes unchanged",
 			event: service.RunStartedEvent{
 				RunID: "01JDZ8K3V7Q2M4N6P8R0S2T4V6", Name: "Release check", Path: "/c/smoke",
-				Features:  []service.PlannedFeature{{ID: "01JDZ8K3V7Q2M4N6P8R0S2T4V7", Name: "Smoke", Source: scenario.Source}},
-				Scenarios: []service.PlannedScenario{{Scenario: scenario, FeatureID: "01JDZ8K3V7Q2M4N6P8R0S2T4V7", Lines: []int64{3}, Directory: "a/s"}},
+				Features:  []service.Feature{{ID: "01JDZ8K3V7Q2M4N6P8R0S2T4V7", Name: "Smoke", Source: scenario.Source}},
+				Scenarios: []service.Scenario{{Pickle: scenario, FeatureID: "01JDZ8K3V7Q2M4N6P8R0S2T4V7", Lines: []int64{3}, Directory: "a/s"}},
 			},
 		},
 		{

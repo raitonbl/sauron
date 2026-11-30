@@ -121,7 +121,7 @@ func assertScenarioSpans(t *testing.T, exported exportedSpans, monitor *endedAtF
 // spanDecorator, publishing its events to publish.
 func runSpannedSuite(t *testing.T, ctx context.Context, tracer trace.Tracer, feature string, publish func(service.Event)) {
 	t.Helper()
-	features := []service.Feature{newFeature(t, "f.feature", feature)}
+	features := []service.FeatureFile{newFeature(t, "f.feature", feature)}
 	in, err := newGodogSuiteInput(suiteOf(t, features...))
 	require.NoError(t, err)
 	scenarios := &scenarioEventPublisher{
@@ -310,7 +310,7 @@ func TestStepSpanIndexAndID(t *testing.T) {
 				wantID := ""
 				if ok {
 					wantID = span.SpanContext.SpanID().String()
-					assert.Contains(t, span.Attributes, attribute.Int(service.StepIndexAttribute, i), "step %d: its index", i)
+					assert.Contains(t, span.Attributes, attribute.Int(stepIndexAttribute, i), "step %d: its index", i)
 				}
 				assert.Equal(t, wantID, spanIDs[i], "step %d: StepStartedEvent carries its span's id", i)
 			}

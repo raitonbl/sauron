@@ -168,8 +168,8 @@ func (w *Writer) executionReportOf(s *service.RunState, settings reportSettings)
 		feature := reportFeature{ID: f.ID, Name: f.Name, Path: f.Source.RelativePath(), State: f.State}
 		for _, sc := range f.Scenarios {
 			line := reportIndexScenario{
-				ID: sc.Scenario.Id, Line: sc.Scenario.Line(), State: sc.State, Reason: sc.Reason,
-				Name: sc.Scenario.Name, Directory: sc.Directory, ExecutionGroup: sc.Group,
+				ID: sc.Pickle.Id, Line: sc.Pickle.Line(), State: sc.State, Reason: sc.Reason,
+				Name: sc.Pickle.Name, Directory: sc.Directory, ExecutionGroup: sc.Group,
 			}
 			if w.finishedNotPassed(sc) {
 				line.FailedStep, line.Error = w.failedStepOf(sc), w.indexErrorOf(sc)
@@ -185,12 +185,12 @@ func (w *Writer) scenarioReportOf(s *service.RunState, sc *service.ScenarioState
 	report := scenarioReport{
 		APIVersion:     reportAPIVersion,
 		Kind:           "ScenarioReport",
-		ID:             sc.Scenario.Id,
+		ID:             sc.Pickle.Id,
 		ExecutionID:    s.ID,
 		FeatureID:      sc.FeatureID,
-		Name:           sc.Scenario.Name,
-		Path:           sc.Scenario.Source.RelativePath(),
-		Line:           sc.Scenario.Line(),
+		Name:           sc.Pickle.Name,
+		Path:           sc.Pickle.Source.RelativePath(),
+		Line:           sc.Pickle.Line(),
 		Tag:            sc.Tags(),
 		ExecutionGroup: sc.Group,
 		State:          sc.State,
@@ -291,11 +291,11 @@ func (w *Writer) milliseconds(d time.Duration) *int64 {
 // under the step it failed at, and the outcome.
 func (w *Writer) bddOf(sc *service.ScenarioState) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# %s\n", sc.Scenario.Location())
+	fmt.Fprintf(&b, "# %s\n", sc.Pickle.Location())
 	if tags := sc.Tags(); len(tags) > 0 {
 		_, _ = b.WriteString(strings.Join(tags, " ") + "\n")
 	}
-	_, _ = b.WriteString("Scenario: " + sc.Scenario.Name + "\n")
+	_, _ = b.WriteString("Scenario: " + sc.Pickle.Name + "\n")
 	if sc.SetupFailed() {
 		b.WriteString("  Setup  # " + string(service.StateFailed) + "\n")
 		w.writeBDDError(&b, sc.Err)
@@ -341,7 +341,7 @@ func (w *Writer) writeBDDError(b *strings.Builder, err error) {
 
 // writeBDDArgument writes step i's doc string or data table.
 func (w *Writer) writeBDDArgument(b *strings.Builder, sc *service.ScenarioState, i int) {
-	arg := sc.Scenario.Steps[i].Argument
+	arg := sc.Pickle.Steps[i].Argument
 	switch {
 	case arg == nil:
 	case arg.DocString != nil:

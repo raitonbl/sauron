@@ -33,11 +33,6 @@ type grpcRegistry struct {
 	launched      []launchedPlugin
 }
 
-type (
-	configureOnStart    bool
-	skipSettingsOnStart bool
-)
-
 func newGrpcRegistry(in struct {
 	fx.In
 	Lifecycle    fx.Lifecycle

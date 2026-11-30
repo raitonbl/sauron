@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -15,13 +16,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -127,31 +127,34 @@ func feedPipe(path, content string, reads int, opened func()) {
 
 // TestNewWithDrain runs a feature file that is a named pipe, read first by the validation and
 // then by the run, and closes the drain once the run opens it to parse it: while the run's use
-// case runs.
+// case runs, which is when the state is read.
 func TestNewWithDrain(t *testing.T) {
 	tests := []struct {
 		name         string
-		opts         func(drain <-chan struct{}) []Option
+		opts         func(drain <-chan struct{}, state *State) []Option
 		wantErrOut   []string
 		wantNoErrOut []string
 		wantOut      string
 		// wantDrainings is how many DRAINING lines are written: one at most, whatever the heartbeat.
 		wantDrainings int
+		wantDuring    Activity
 	}{
 		{
-			name:          "the option's drain reaches the run, which skips its scenarios as drained",
-			opts:          func(d <-chan struct{}) []Option { return []Option{WithDrain(d, nil)} },
+			name:          "the option's drain reaches the run, which is Running and skips its scenarios as drained",
+			opts:          func(d <-chan struct{}, s *State) []Option { return []Option{WithDrain(d, s)} },
 			wantErrOut:    []string{"sauron: DRAINING", "SKIPPED"},
 			wantNoErrOut:  []string{"FAILED"},
 			wantOut:       "1 skipped",
 			wantDrainings: 1,
+			wantDuring:    Running,
 		},
 		{
 			name:         "without the option the run never drains",
-			opts:         func(<-chan struct{}) []Option { return nil },
+			opts:         func(<-chan struct{}, *State) []Option { return nil },
 			wantErrOut:   []string{"FAILED"},
 			wantNoErrOut: []string{"DRAINING"},
 			wantOut:      "1 failed",
+			wantDuring:   Idle,
 		},
 	}
 	for _, tt := range tests {
@@ -160,8 +163,13 @@ func TestNewWithDrain(t *testing.T) {
 			w := newWorkspace(t)
 			feature := filepath.Join(t.TempDir(), "deploy.feature")
 			drain := make(chan struct{})
-			wait := feedOnOpen(t, feature, "Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n", 2, func() { close(drain) })
-			root := New(build.Name, build.Version, build.Hash, tt.opts(drain)...)
+			var state State
+			var during Activity
+			wait := feedOnOpen(t, feature, "Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n", 2, func() {
+				during = state.Load()
+				close(drain)
+			})
+			root := New(build.Name, build.Version, build.Hash, tt.opts(drain, &state)...)
 
 			// Act
 			r := executeWithErr(t, root, "run", "--config", w.cfg, feature, filepath.Join(t.TempDir(), "report"))
@@ -169,6 +177,8 @@ func TestNewWithDrain(t *testing.T) {
 
 			// Assert
 			require.ErrorIs(t, r.err, errScenariosFailed)
+			assert.Equal(t, tt.wantDuring, during)
+			assert.Equal(t, Idle, state.Load())
 			for _, want := range tt.wantErrOut {
 				assert.Contains(t, r.errOut, want)
 			}
@@ -177,56 +187,6 @@ func TestNewWithDrain(t *testing.T) {
 			}
 			assert.Equal(t, tt.wantDrainings, strings.Count(r.errOut, "sauron: DRAINING"))
 			assert.Contains(t, r.out, tt.wantOut)
-		})
-	}
-}
-
-// TestNewWithDrainOutsideARun runs a command of the test's own, which closes the drain and
-// waits for its ctx, an hour at most, in a bubble.
-func TestNewWithDrainOutsideARun(t *testing.T) {
-	tests := []struct {
-		name    string
-		opts    func(drain <-chan struct{}) []Option
-		wantErr error
-	}{
-		{
-			name:    "a drain closed outside a run cancels the command",
-			opts:    func(d <-chan struct{}) []Option { return []Option{WithDrain(d, nil)} },
-			wantErr: context.Canceled,
-		},
-		{
-			name: "without the option nothing cancels the command",
-			opts: func(<-chan struct{}) []Option { return nil },
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				// Arrange
-				drain := make(chan struct{})
-				root := New(build.Name, build.Version, build.Hash, tt.opts(drain)...)
-				root.AddCommand(&cobra.Command{
-					Use: "wait",
-					RunE: func(c *cobra.Command, _ []string) error {
-						close(drain)
-						select {
-						case <-c.Context().Done():
-							return context.Cause(c.Context())
-						case <-time.After(time.Hour):
-							return nil
-						}
-					},
-				})
-				root.SetArgs([]string{"wait"})
-				root.SetOut(io.Discard)
-				root.SetErr(io.Discard)
-
-				// Act
-				err := root.ExecuteContext(t.Context())
-
-				// Assert
-				assert.Equal(t, tt.wantErr, err)
-			})
 		})
 	}
 }
@@ -425,9 +385,13 @@ func TestServeWith(t *testing.T) {
 	stopsEnded := func(m *servicemock.MockBasedExecutionService) {
 		m.On("Stop", ended).Return(errors.New("wait for execution X: context canceled")).Once()
 	}
+	// waitsForCtx is the scheduler's Stop: it waits for the executions until its ctx ends.
 	waitsForCtx := func(m *servicemock.MockBasedExecutionService) {
-		m.On("Stop", live).Run(func(args mock.Arguments) { <-args.Get(0).(context.Context).Done() }).Return(context.Canceled).Once()
+		m.On("Stop", live).Run(func(args mock.Arguments) { <-args.Get(0).(context.Context).Done() }).
+			Return(fmt.Errorf("wait for execution X: %w", context.Canceled)).Once()
 	}
+	stopsOnce := func(m *servicemock.MockBasedExecutionService) { m.On("Stop", mock.Anything).Return(nil).Once() }
+	nothingBefore := func(chan struct{}, context.CancelFunc) {}
 	newStop := func() chan struct{} { return make(chan struct{}) }
 	noStop := func() chan struct{} { return nil }
 	tests := []struct {
@@ -435,6 +399,7 @@ func TestServeWith(t *testing.T) {
 		writeErr error
 		newStop  func() chan struct{}
 		setup    func(*servicemock.MockBasedExecutionService)
+		before   func(stop chan struct{}, cancel context.CancelFunc)
 		signal   func(stop chan struct{}, cancel context.CancelFunc)
 		wantErr  error
 		wantMsg  string
@@ -443,31 +408,47 @@ func TestServeWith(t *testing.T) {
 			name:    "a first Ctrl+C stops the executions with the live ctx",
 			newStop: newStop,
 			setup:   stopsWith(nil),
+			before:  nothingBefore,
 			signal:  func(stop chan struct{}, _ context.CancelFunc) { close(stop) },
 		},
 		{
 			name:    "a second Ctrl+C ends the wait for the executions",
 			newStop: newStop,
 			setup:   waitsForCtx,
+			before:  nothingBefore,
 			signal: func(stop chan struct{}, cancel context.CancelFunc) {
 				close(stop)
 				synctest.Wait()
 				cancel()
 			},
 			wantErr: context.Canceled,
-			wantMsg: "shut down: context canceled",
+			wantMsg: "serve: context canceled",
+		},
+		{
+			name:    "a stop and an ended ctx both ready end with the ctx's error",
+			newStop: newStop,
+			setup:   stopsOnce,
+			before: func(stop chan struct{}, cancel context.CancelFunc) {
+				close(stop)
+				cancel()
+			},
+			signal:  func(chan struct{}, context.CancelFunc) {},
+			wantErr: context.Canceled,
+			wantMsg: "serve: context canceled",
 		},
 		{
 			// The signal handler closes the same channel for a SIGTERM while the server runs.
 			name:    "a SIGTERM turned into a drain stops like a first Ctrl+C",
 			newStop: newStop,
 			setup:   stopsWith(nil),
+			before:  nothingBefore,
 			signal:  func(stop chan struct{}, _ context.CancelFunc) { close(stop) },
 		},
 		{
 			name:    "a ctx that ends with no stop stops the executions with the ended ctx",
 			newStop: newStop,
 			setup:   stopsEnded,
+			before:  nothingBefore,
 			signal:  func(_ chan struct{}, cancel context.CancelFunc) { cancel() },
 			wantErr: context.Canceled,
 			wantMsg: "serve: context canceled",
@@ -476,6 +457,7 @@ func TestServeWith(t *testing.T) {
 			name:    "no drain given stops the executions once the ctx ends",
 			newStop: noStop,
 			setup:   stopsEnded,
+			before:  nothingBefore,
 			signal:  func(_ chan struct{}, cancel context.CancelFunc) { cancel() },
 			wantErr: context.Canceled,
 			wantMsg: "serve: context canceled",
@@ -484,6 +466,7 @@ func TestServeWith(t *testing.T) {
 			name:    "a failed shutdown is returned",
 			newStop: newStop,
 			setup:   stopsWith(errBoom),
+			before:  nothingBefore,
 			signal:  func(stop chan struct{}, _ context.CancelFunc) { close(stop) },
 			wantErr: errBoom,
 			wantMsg: "shut down: boom",
@@ -493,6 +476,7 @@ func TestServeWith(t *testing.T) {
 			writeErr: errWrite,
 			newStop:  newStop,
 			setup:    neverStopped,
+			before:   nothingBefore,
 			signal:   func(chan struct{}, context.CancelFunc) {},
 			wantErr:  errWrite,
 			wantMsg:  "print address: broken pipe",
@@ -508,6 +492,7 @@ func TestServeWith(t *testing.T) {
 				stop := tt.newStop()
 				executions := &servicemock.MockBasedExecutionService{}
 				tt.setup(executions)
+				tt.before(stop, cancel)
 				done := make(chan error, 1)
 				go func() { done <- serveWith(ctx, out, url, stop, executions) }()
 				synctest.Wait()
@@ -585,8 +570,8 @@ func TestServe(t *testing.T) {
 	t.Setenv("SAURON_LOG_LEVEL", "error")
 	cfg := writeConfig(t, specLocalRepository)
 	stop := make(chan struct{})
-	var termDrains atomic.Bool
-	root := New(build.Name, build.Version, build.Hash, WithDrain(stop, &termDrains))
+	var state State
+	root := New(build.Name, build.Version, build.Hash, WithDrain(stop, &state))
 	root.SetErr(io.Discard)
 	root.SetArgs([]string{"--config", cfg})
 	srv := startServing(t, func(out io.Writer) error {
@@ -599,7 +584,7 @@ func TestServe(t *testing.T) {
 	pageStatus, _ := get(t, withJar, srv.url)
 	infoStatus, infoBody := get(t, withJar, srv.base+"/api/v1/info")
 	anonymousStatus, _ := get(t, newClient(t, false), srv.base+"/api/v1/info")
-	drainsWhileServing := termDrains.Load()
+	activityWhileServing := state.Load()
 
 	// Assert
 	assert.Equal(t, http.StatusOK, pageStatus)
@@ -612,7 +597,7 @@ func TestServe(t *testing.T) {
 	assert.Equal(t, "ci", info.Engine.Name)
 	assert.Equal(t, runtime.GOMAXPROCS(0), info.MaximumConcurrency)
 	assert.Equal(t, http.StatusUnauthorized, anonymousStatus)
-	assert.True(t, drainsWhileServing, "a SIGTERM drains while the server runs")
+	assert.Equal(t, Serving, activityWhileServing)
 	t.Run("a first interrupt stops cleanly instead of cancelling", func(t *testing.T) {
 		// Act
 		close(stop)
@@ -622,11 +607,76 @@ func TestServe(t *testing.T) {
 		require.NoError(t, err)
 		_, dialErr := net.Dial("tcp", strings.TrimPrefix(srv.base, "http://"))
 		assert.Error(t, dialErr, "the port refuses connections")
-		assert.False(t, termDrains.Load(), "a SIGTERM cancels again once the server stopped")
+		assert.Equal(t, Idle, state.Load(), "a first signal cancels again once the server stopped")
 	})
 }
 
-func TestNewTermDrainsOnlyWhileServing(t *testing.T) {
+// TestServeTwoSignalsMessage is what the operator reads after two signals while the server serves: the
+// first stops the executions and waits for them, the second ends that wait. The execution's feature file is
+// a named pipe, read once by the validation and then by the run, which holds the run past its cancel until
+// the second signal.
+func TestServeTwoSignalsMessage(t *testing.T) {
+	// Arrange
+	t.Setenv("SAURON_LOG_LEVEL", "error")
+	cfg := writeConfig(t, specLocalRepository)
+	dir := t.TempDir()
+	feature := filepath.Join(dir, "deploy.feature")
+	reading, release := make(chan struct{}), make(chan struct{})
+	releaseOnce := sync.OnceFunc(func() { close(release) })
+	wait := feedOnOpen(t, feature, "Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n", 2, func() {
+		close(reading)
+		<-release
+	})
+	t.Cleanup(wait)
+	t.Cleanup(releaseOnce)
+	stop := make(chan struct{})
+	root := New(build.Name, build.Version, build.Hash, WithDrain(stop, nil))
+	root.SetErr(io.Discard)
+	root.SetArgs([]string{"--config", cfg})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	srv := startServing(t, func(out io.Writer) error {
+		root.SetOut(out)
+		return root.ExecuteContext(ctx)
+	})
+	client := newClient(t, true)
+	get(t, client, srv.url)
+	id := createExecution(t, client, srv.base, `{"name":"Release check","path":"`+feature+`","reportDirectory":"`+filepath.Join(dir, "report")+`"}`)
+	<-reading
+	close(stop)
+	require.Eventually(t, func() bool {
+		_, body := get(t, client, srv.base+"/api/v1/execution/"+id)
+		var got struct{ State string }
+		return json.Unmarshal([]byte(body), &got) == nil && got.State == "CANCELLING"
+	}, 10*time.Second, 10*time.Millisecond)
+
+	// Act
+	cancel()
+	releaseOnce()
+	err := <-srv.done
+
+	// Assert
+	require.EqualError(t, err, "serve: context canceled")
+}
+
+// createExecution posts body to the execution collection and returns the created execution's id.
+func createExecution(t *testing.T, c *http.Client, base, body string) string {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+"/api/v1/execution", strings.NewReader(body))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	var created struct{ ID string }
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&created))
+	return created.ID
+}
+
+// TestNewServesWhileServing: only the server is Serving, and every command ends Idle; TestServe reads the
+// server's state while it serves.
+func TestNewServesWhileServing(t *testing.T) {
 	tests := []struct {
 		name string
 		args func(cfg, dir string) []string
@@ -642,15 +692,15 @@ func TestNewTermDrainsOnlyWhileServing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			cfg := writeConfig(t, specLocalRepository)
-			var termDrains atomic.Bool
-			root := New(build.Name, build.Version, build.Hash, WithDrain(make(chan struct{}), &termDrains))
+			var state State
+			root := New(build.Name, build.Version, build.Hash, WithDrain(make(chan struct{}), &state))
 
 			// Act
 			_, err := execute(t, root, tt.args(cfg, t.TempDir())...)
 
 			// Assert
 			require.Error(t, err)
-			assert.False(t, termDrains.Load())
+			assert.Equal(t, Idle, state.Load())
 		})
 	}
 }
@@ -667,7 +717,7 @@ func TestServeHidesTheRepositoryToken(t *testing.T) {
 	defer cancel()
 	var errOut lockedBuffer
 	srv := startServing(t, func(out io.Writer) error {
-		return serve(ctx, out, build, cfg, nil, fx.Decorate(func() zapcore.WriteSyncer { return zapcore.AddSync(&errOut) }))
+		return serve(ctx, out, build, cfg, nil, fx.Decorate(fx.Annotate(func() zapcore.WriteSyncer { return zapcore.AddSync(&errOut) }, fx.ResultTags(`name:"stderr"`))))
 	})
 	client := newClient(t, true)
 	get(t, client, srv.url)

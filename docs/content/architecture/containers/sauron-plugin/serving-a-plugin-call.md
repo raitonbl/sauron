@@ -35,8 +35,8 @@ role = "How a sentence is written: Parse and MustParse, Expression with its word
 id = "cmp.sdk.protocol"
 name = "protocol"
 type = "Component"
-details = "Go, gRPC. Package `plugin-sdk/protocol`. A host of another protocol version is refused at the handshake. Version 5 carries the settings schema in the `Capabilities` response; version 4 renamed the proto package to `sauron.extension.v1`, which changes every gRPC method path."
-role = "What Sauron and a plugin agree on: Handshake at protocol version 5, Kind, Propagator, the generated extensionpb, and the host's half of the codec (EncodeRequest, DecodeResponse, DecodeSchema)."
+details = "Go, gRPC. Package `plugin-sdk/protocol`. A host of another protocol version is refused at the handshake. The settings schema is part of the `Capabilities` response, and the proto package is `sauron.extension.v1`."
+role = "What Sauron and a plugin agree on: Handshake at protocol version 1, Kind, Propagator, the generated extensionpb, and the host's half of the codec (EncodeRequest, DecodeResponse, DecodeSchema)."
 page = "use/extend/plugin-contract.md#protocol"
 
 [[extra.elements]]

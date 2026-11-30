@@ -4,18 +4,14 @@ package service
 
 import (
 	"context"
-	"errors"
 
 	"github.com/cucumber/godog"
 )
 
-var ErrNotImplemented = errors.New("executor: step not implemented")
-
-// Runner runs a plan: the ungrouped scenarios in parallel, each group's one at a
-// time in the order written, and never more than the run's limit at once; results keep
-// the order written. A run that fails after scenarios ran returns what ran with its error.
+// Runner runs a plan: the ungrouped scenarios in parallel, each group's one at a time in the order
+// written, never more than the run's limit at once. What ran is told on the plan's Events.
 type Runner interface {
-	Run(ctx context.Context, plan ExecutionPlan) (*ExecutionResult, error)
+	Run(ctx context.Context, plan RunPlan) error
 }
 
 // PluginService lists the started plugins, in alias order: nothing before they start or after they stop.
@@ -41,7 +37,7 @@ type PluginSetting struct {
 // FeatureParser reads a feature file. Parse returns the feature together with a group
 // error, so a caller can still check its steps; any other error comes with no feature.
 type FeatureParser interface {
-	Parse(ctx context.Context, src Source) (Feature, error)
+	Parse(ctx context.Context, src Source) (FeatureFile, error)
 }
 
 type DiscoveryService interface {

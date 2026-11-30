@@ -11,7 +11,7 @@ import (
 
 func TestRepositoryProject(t *testing.T) {
 	// Arrange
-	f := newFake(t)
+	f := newMockedGitHub(t)
 	f.on("GET", "", http.StatusOK, map[string]any{"default_branch": "main"})
 	r := NewRepository(f.client, openState(t))
 	ctx := t.Context()
@@ -29,7 +29,7 @@ func TestRepositoryProject(t *testing.T) {
 
 func TestRepositoryProjectNotFound(t *testing.T) {
 	// Arrange
-	f := newFake(t)
+	f := newMockedGitHub(t)
 	f.on("GET", "", http.StatusNotFound, notFound)
 	r := NewRepository(f.client, openState(t))
 	ctx := t.Context()
@@ -56,7 +56,7 @@ func TestRepositoryProjectRejectsAnInvalidName(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			// No route is set: the name is refused before calling GitHub.
-			r := NewRepository(newFake(t).client, openState(t))
+			r := NewRepository(newMockedGitHub(t).client, openState(t))
 			ctx := t.Context()
 
 			// Act

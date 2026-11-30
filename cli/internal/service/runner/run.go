@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/alitto/pond/v2"
-	"github.com/oklog/ulid/v2"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
@@ -19,7 +18,7 @@ import (
 )
 
 // run is one Run of the service, never reused: it owns the run's folder, slots and
-// publish, the suites' results and the report.
+// publish, and the report.
 type run struct {
 	id   string
 	name string
@@ -27,8 +26,8 @@ type run struct {
 	path      string
 	suitePlan suitePlan
 	// features and planned are every feature and scenario of the plan, in the order written.
-	features []service.PlannedFeature
-	planned  []service.PlannedScenario
+	features []service.Feature
+	planned  []service.Scenario
 	runner   suiteRunner
 	// slots is the run's subpool of the scenarios pool: a scenario runs only while it holds one of its
 	// workers. It is not stopped, since pond stops a pool on a goroutine of its process-wide
@@ -41,14 +40,13 @@ type run struct {
 	// dir holds a folder per feature file of each suite, which holds a folder per
 	// scenario: the files the scenarios share with their plugins.
 	dir string
-	// bus is the plan's, or the run's own: the run closes it once it has published its end.
+	// bus is the plan's: the run closes it once it has published its end.
 	bus *event.Bus[service.Event]
 	// publish masks an event's error, then publishes it on bus.
 	publish          func(service.Event)
 	featurePublisher *featureEventPublisher
 	// timeout bounds each scenario; zero means no deadline.
 	timeout time.Duration
-	results *scenarioResultCollector
 	// report is nil when the plan asks for none.
 	report *report.Writer
 	// files is nil when the plan asks for no report.
@@ -57,7 +55,7 @@ type run struct {
 	admission    *runAdmission
 }
 
-func newRun(suites suitePlan, plan service.ExecutionPlan, plugins []service.Plugin, runner suiteRunner, build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, traceFiles traceFileRouter, scenarios, suitePool pond.Pool, submit func(task func()) error) (*run, error) {
+func newRun(suites suitePlan, plan service.RunPlan, plugins []service.Plugin, runner suiteRunner, build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, traceFiles traceFileRouter, scenarios, suitePool pond.Pool, submit func(task func()) error) (*run, error) {
 	// A subpool of 0 would be the scenarios pool's whole size, and one above it panics: it was
 	// sized when the process started, and GOMAXPROCS may have grown since.
 	size := max(cfg.Concurrency, 1)
@@ -70,20 +68,16 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, plugins []service.Plug
 		return nil, fmt.Errorf("execution: plan path: %w", err)
 	}
 	id := plan.ID
-	if id == "" {
-		id = ulid.Make().String()
-	}
-	results := newScenarioResultCollector(planned)
 	var (
 		writer *report.Writer
 		files  *telemetryFiles
 	)
-	if plan.ReportDir != "" {
+	if plan.ReportDirectory != "" {
 		var err error
-		if writer, err = report.NewWriter(plan.ReportDir, planned, plugins, build, cfg); err != nil {
+		if writer, err = report.NewWriter(plan.ReportDirectory, planned, plugins, build, cfg); err != nil {
 			return nil, err
 		}
-		files = newTelemetryFiles(traceFiles, plan.ReportDir, planned)
+		files = newTelemetryFiles(traceFiles, plan.ReportDirectory, planned)
 	}
 	dir, err := os.MkdirTemp("", "sauron-*")
 	if err != nil {
@@ -92,14 +86,8 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, plugins []service.Plug
 	slotsCtx, stopSlots := context.WithCancel(scenarios.Context())
 	// Nothing above may attach a subscriber: a run refused there leaves the bus as it found it.
 	bus := plan.Events
-	if bus == nil {
-		bus = event.New[service.Event]()
-	}
-	first, err := bus.Attach(submit, results.consume)
-	if err == nil && writer != nil {
-		if _, err = bus.Attach(submit, writer.Consume); err != nil {
-			first.Close()
-		}
+	if writer != nil {
+		_, err = bus.Attach(submit, writer.Consume)
 	}
 	if err != nil {
 		stopSlots()
@@ -125,7 +113,6 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, plugins []service.Plug
 		bus:          bus,
 		publish:      publish,
 		timeout:      cfg.Execution.ScenarioTimeout,
-		results:      results,
 		report:       writer,
 		files:        files,
 		runPublisher: &runEventPublisher{publish: publish, files: files},
@@ -136,7 +123,7 @@ func newRun(suites suitePlan, plan service.ExecutionPlan, plugins []service.Plug
 }
 
 // start publishes the run's start and end, around its suites, then closes the bus and waits
-// for its subscribers: the results and the report are whole once it returns.
+// for its subscribers: every one has read the run, and the report is whole, once it returns.
 func (r *run) start(ctx context.Context) error {
 	r.runPublisher.started(service.RunStartedEvent{
 		RunID: r.id, Name: r.name, Path: r.path, At: time.Now(), Features: r.features, Scenarios: r.planned,
@@ -214,11 +201,11 @@ func (r *run) close() error {
 
 // plannedOf is every feature of features and their scenarios, by feature file, in the order
 // written.
-func plannedOf(features []service.Feature) ([]service.PlannedFeature, []service.PlannedScenario) {
-	plannedFeatures := make([]service.PlannedFeature, 0, len(features))
-	var planned []service.PlannedScenario
+func plannedOf(features []service.FeatureFile) ([]service.Feature, []service.Scenario) {
+	plannedFeatures := make([]service.Feature, 0, len(features))
+	var planned []service.Scenario
 	for _, f := range features {
-		plannedFeatures = append(plannedFeatures, service.PlannedFeature{ID: f.ID, Name: f.Name, Description: f.Description, Source: f.Source})
+		plannedFeatures = append(plannedFeatures, service.Feature{ID: f.ID, Name: f.Name, Description: f.Description, Source: f.Source})
 		for _, p := range f.Pickles {
 			keywords := make([]string, 0, len(p.Steps))
 			lines := make([]int64, 0, len(p.Steps))
@@ -226,15 +213,15 @@ func plannedOf(features []service.Feature) ([]service.PlannedFeature, []service.
 				keywords = append(keywords, f.KeywordOf(step))
 				lines = append(lines, f.LineOf(step))
 			}
-			planned = append(planned, service.PlannedScenario{
-				Scenario: service.Scenario{Source: f.Source, Pickle: p}, FeatureID: f.ID, Group: f.GroupOf(p), Keywords: keywords, Lines: lines,
+			planned = append(planned, service.Scenario{
+				Pickle: service.Pickle{Source: f.Source, Pickle: p}, FeatureID: f.ID, Group: f.GroupOf(p), Keywords: keywords, Lines: lines,
 			})
 		}
 	}
 	// the report writer's folders are made by the same function, so they are these.
 	dirs := report.NewDirectories("", planned)
 	for i := range planned {
-		planned[i].Directory = dirs.RelativeOf(planned[i].Scenario)
+		planned[i].Directory = dirs.RelativeOf(planned[i].Pickle)
 	}
 	return plannedFeatures, planned
 }

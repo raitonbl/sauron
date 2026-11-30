@@ -5,19 +5,22 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
+	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
@@ -26,8 +29,15 @@ import (
 )
 
 const (
+	repoHost = "repo.test"
+	repoURL  = "https://" + repoHost
+
+	originURL = "https://origin.test"
+	otherURL  = "https://other.test"
+	closedURL = "https://closed.test"
+
 	netrcName = "netrc"
-	netrcData = "machine 127.0.0.1 login ann password one\n"
+	netrcData = "machine repo.test login ann password one\n"
 
 	settingsName = "settings.xml"
 	repoToken    = "repo-token"
@@ -106,15 +116,19 @@ func (r *recorder) last() http.Header {
 	return r.header
 }
 
-func newRecorder(t *testing.T, handler http.HandlerFunc) (*recorder, *httptest.Server) {
+// newRecorder answers every request through respond and records those to repoURL.
+func newRecorder(t *testing.T, respond responder) (*recorder, *http.Client) {
 	t.Helper()
 	rec := &recorder{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		rec.record(req)
-		handler(w, req)
-	}))
-	t.Cleanup(srv.Close)
-	return rec, srv
+	rt := newRoundTripper(t)
+	rt.On("RoundTrip", mock.Anything).Return(func(r *http.Request) (*http.Response, error) {
+		connected(r)
+		if r.URL.Host == repoHost {
+			rec.record(r)
+		}
+		return respond(r)
+	})
+	return rec, &http.Client{Transport: rt}
 }
 
 type failingWriter struct{}
@@ -303,11 +317,11 @@ func TestMavenRepository(t *testing.T) {
 
 func TestDownloadMirrorCredentials(t *testing.T) {
 	// Arrange
-	rec, srv := newRecorder(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "jar") })
-	data := `<settings><mirrors><mirror><id>m</id><mirrorOf>*</mirrorOf><url>` + srv.URL + `/maven</url></mirror></mirrors>` +
+	rec, client := newRecorder(t, response(http.StatusOK, "jar"))
+	data := `<settings><mirrors><mirror><id>m</id><mirrorOf>*</mirrorOf><url>` + repoURL + `/maven</url></mirror></mirrors>` +
 		`<servers><server><id>m</id><username>ann</username><password>one</password></server></servers></settings>`
 	dir := writeFiles(t, map[string]string{settingsName: data})
-	d, err := newFrom(newConfig(), srv.Client(), filepath.Join(dir, netrcName), filepath.Join(dir, settingsName))
+	d, err := newFrom(newConfig(), client, filepath.Join(dir, netrcName), filepath.Join(dir, settingsName))
 	require.NoError(t, err)
 	repository, err := d.MavenRepository()
 	require.NoError(t, err)
@@ -323,19 +337,19 @@ func TestDownloadMirrorCredentials(t *testing.T) {
 func TestDownload(t *testing.T) {
 	tests := []struct {
 		name       string
-		handler    http.HandlerFunc
+		respond    responder
 		headers    []service.Header
 		wantBody   string
 		wantHeader http.Header
 	}{
 		{
 			name:     "streams the body",
-			handler:  func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "hello") },
+			respond:  response(http.StatusOK, "hello"),
 			wantBody: "hello",
 		},
 		{
 			name:       "sends the step's headers",
-			handler:    func(http.ResponseWriter, *http.Request) {},
+			respond:    response(http.StatusOK, ""),
 			headers:    []service.Header{{Name: "accept", Value: "application/zip"}, {Name: "X-Trace", Value: "1"}},
 			wantHeader: http.Header{"Accept": {"application/zip"}, "X-Trace": {"1"}},
 		},
@@ -343,13 +357,13 @@ func TestDownload(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			rec, srv := newRecorder(t, tt.handler)
-			d, err := newFrom(newConfig(), srv.Client(), noFile, noFile)
+			rec, client := newRecorder(t, tt.respond)
+			d, err := newFrom(newConfig(), client, noFile, noFile)
 			require.NoError(t, err)
 			var buf bytes.Buffer
 
 			// Act
-			err = d.Download(t.Context(), srv.URL+"/releases/app.zip", tt.headers, &buf)
+			err = d.Download(t.Context(), repoURL+"/releases/app.zip", tt.headers, &buf)
 
 			// Assert
 			require.NoError(t, err)
@@ -363,7 +377,7 @@ func TestDownload(t *testing.T) {
 func TestDownloadFailuresAreNotRetried(t *testing.T) {
 	tests := []struct {
 		name     string
-		handler  http.HandlerFunc
+		respond  responder
 		security config.Security
 		w        io.Writer
 		wantErr  error
@@ -371,24 +385,24 @@ func TestDownloadFailuresAreNotRetried(t *testing.T) {
 	}{
 		{
 			name:    "a 404 is not found",
-			handler: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) },
+			respond: response(http.StatusNotFound, ""),
 			wantErr: service.ErrNotFound,
 			wantMsg: "/releases/app.zip: 404 Not Found",
 		},
 		{
 			name:     "a 401 names the server",
-			handler:  func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) },
+			respond:  response(http.StatusUnauthorized, ""),
 			security: config.Security{Type: config.SecurityBearer, Token: secretWord},
 			wantMsg:  `(server "nexus"): 401 Unauthorized`,
 		},
 		{
 			name:    "a 403",
-			handler: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) },
+			respond: response(http.StatusForbidden, ""),
 			wantMsg: "403 Forbidden",
 		},
 		{
 			name:    "a write error",
-			handler: func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "hello") },
+			respond: response(http.StatusOK, "hello"),
 			w:       failingWriter{},
 			wantErr: errDisk,
 			wantMsg: "disk full",
@@ -397,12 +411,12 @@ func TestDownloadFailuresAreNotRetried(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			rec, srv := newRecorder(t, tt.handler)
+			rec, client := newRecorder(t, tt.respond)
 			opts := []func(*config.Configuration){}
 			if tt.security.Type != "" {
-				opts = append(opts, withServer("nexus", srv.URL+"/releases", tt.security))
+				opts = append(opts, withServer("nexus", repoURL+"/releases", tt.security))
 			}
-			d, err := newFrom(newConfig(opts...), srv.Client(), noFile, noFile)
+			d, err := newFrom(newConfig(opts...), client, noFile, noFile)
 			require.NoError(t, err)
 			var w io.Writer = &bytes.Buffer{}
 			if tt.w != nil {
@@ -410,7 +424,7 @@ func TestDownloadFailuresAreNotRetried(t *testing.T) {
 			}
 
 			// Act
-			err = d.Download(t.Context(), srv.URL+"/releases/app.zip", nil, w)
+			err = d.Download(t.Context(), repoURL+"/releases/app.zip", nil, w)
 
 			// Assert
 			require.ErrorContains(t, err, tt.wantMsg)
@@ -427,7 +441,7 @@ func TestDownloadFailuresAreNotRetried(t *testing.T) {
 func TestDownloadMarksTransientFailuresRetryable(t *testing.T) {
 	tests := []struct {
 		name     string
-		handler  http.HandlerFunc
+		respond  responder
 		url      func(base string) string
 		wantBody string
 		wantMsg  string
@@ -435,26 +449,23 @@ func TestDownloadMarksTransientFailuresRetryable(t *testing.T) {
 	}{
 		{
 			name:     "a 503",
-			handler:  func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) },
+			respond:  response(http.StatusServiceUnavailable, ""),
 			wantMsg:  "503 Service Unavailable",
 			wantHits: 1,
 		},
 		{
 			name:     "a 429",
-			handler:  func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTooManyRequests) },
+			respond:  response(http.StatusTooManyRequests, ""),
 			wantMsg:  "429 Too Many Requests",
 			wantHits: 1,
 		},
 		{
 			name: "a truncated body",
-			handler: func(w http.ResponseWriter, _ *http.Request) {
-				conn, buf, err := w.(http.Hijacker).Hijack()
-				if err != nil {
-					return
-				}
-				_, _ = buf.WriteString("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc")
-				_ = buf.Flush()
-				_ = conn.Close()
+			respond: func(r *http.Request) (*http.Response, error) {
+				res, _ := response(http.StatusOK, "")(r)
+				res.ContentLength = 10
+				res.Body = &chunks{parts: []string{"abc"}, end: io.ErrUnexpectedEOF}
+				return res, nil
 			},
 			wantBody: "abc",
 			wantMsg:  "unexpected EOF",
@@ -462,24 +473,20 @@ func TestDownloadMarksTransientFailuresRetryable(t *testing.T) {
 		},
 		{
 			name:    "a refused connection",
-			handler: func(http.ResponseWriter, *http.Request) {},
-			url: func(string) string {
-				closed := httptest.NewServer(http.NotFoundHandler())
-				closed.Close()
-				return closed.URL + "/app.zip"
-			},
+			respond: fails(errRefused),
+			url:     func(string) string { return closedURL + "/app.zip" },
 			wantMsg: "http: GET ",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			rec, srv := newRecorder(t, tt.handler)
-			d, err := newFrom(newConfig(), srv.Client(), noFile, noFile)
+			rec, client := newRecorder(t, tt.respond)
+			d, err := newFrom(newConfig(), client, noFile, noFile)
 			require.NoError(t, err)
-			url := srv.URL + "/releases/app.zip"
+			url := repoURL + "/releases/app.zip"
 			if tt.url != nil {
-				url = tt.url(srv.URL)
+				url = tt.url(repoURL)
 			}
 			var buf bytes.Buffer
 
@@ -500,27 +507,24 @@ func TestDownloadRedactsTheURLInEveryMessage(t *testing.T) {
 	const query = "?token=" + secretWord
 	tests := []struct {
 		name    string
-		handler http.HandlerFunc
+		respond responder
 		url     func(base string) string
 		wantMsg string
 	}{
 		{
 			name:    "a 404",
-			handler: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) },
+			respond: response(http.StatusNotFound, ""),
 			wantMsg: "/releases/app.zip: 404 Not Found",
 		},
 		{
 			name:    "a 503",
-			handler: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) },
+			respond: response(http.StatusServiceUnavailable, ""),
 			wantMsg: "/releases/app.zip: 503 Service Unavailable",
 		},
 		{
-			name: "a refused connection",
-			url: func(string) string {
-				closed := httptest.NewServer(http.NotFoundHandler())
-				closed.Close()
-				return closed.URL + "/app.zip" + query
-			},
+			name:    "a refused connection",
+			respond: fails(errRefused),
+			url:     func(string) string { return closedURL + "/app.zip" + query },
 			wantMsg: "/app.zip: ",
 		},
 		{
@@ -531,7 +535,7 @@ func TestDownloadRedactsTheURLInEveryMessage(t *testing.T) {
 		{
 			name: "a URL with user info",
 			url: func(base string) string {
-				return strings.Replace(base, "http://", "http://ann:"+secretWord+"@", 1) + "/releases/app.zip" + query
+				return strings.Replace(base, "https://", "https://ann:"+secretWord+"@", 1) + "/releases/app.zip" + query
 			},
 			wantMsg: "http: the URL holds credentials",
 		},
@@ -539,16 +543,16 @@ func TestDownloadRedactsTheURLInEveryMessage(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			handler := tt.handler
-			if handler == nil {
-				handler = func(http.ResponseWriter, *http.Request) {}
+			respond := tt.respond
+			if respond == nil {
+				respond = response(http.StatusOK, "")
 			}
-			_, srv := newRecorder(t, handler)
-			d, err := newFrom(newConfig(), srv.Client(), noFile, noFile)
+			_, client := newRecorder(t, respond)
+			d, err := newFrom(newConfig(), client, noFile, noFile)
 			require.NoError(t, err)
-			url := srv.URL + "/releases/app.zip" + query
+			url := repoURL + "/releases/app.zip" + query
 			if tt.url != nil {
-				url = tt.url(srv.URL)
+				url = tt.url(repoURL)
 			}
 
 			// Act
@@ -573,7 +577,7 @@ func TestDownloadRefuses(t *testing.T) {
 		{
 			name: "a URL with user info",
 			url: func(base string) string {
-				return strings.Replace(base, "http://", "http://ann:"+secretWord+"@", 1) + "/releases/app.zip"
+				return strings.Replace(base, "https://", "https://ann:"+secretWord+"@", 1) + "/releases/app.zip"
 			},
 			wantMsg: "http: the URL holds credentials: set them in http.servers",
 		},
@@ -617,16 +621,16 @@ func TestDownloadRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			rec, srv := newRecorder(t, func(http.ResponseWriter, *http.Request) {})
+			rec, client := newRecorder(t, response(http.StatusOK, ""))
 			opts := []func(*config.Configuration){}
 			if tt.security.Type != "" {
-				opts = append(opts, withServer("nexus", srv.URL+"/releases", tt.security))
+				opts = append(opts, withServer("nexus", repoURL+"/releases", tt.security))
 			}
-			d, err := newFrom(newConfig(opts...), srv.Client(), noFile, noFile)
+			d, err := newFrom(newConfig(opts...), client, noFile, noFile)
 			require.NoError(t, err)
-			url := srv.URL + "/releases/app.zip"
+			url := repoURL + "/releases/app.zip"
 			if tt.url != nil {
-				url = tt.url(srv.URL)
+				url = tt.url(repoURL)
 			}
 
 			// Act
@@ -735,7 +739,7 @@ func TestDownloadSecurity(t *testing.T) {
 		{
 			name: "another scheme does not match",
 			servers: func(base string) map[string]config.Server {
-				return map[string]config.Server{"nexus": {URL: strings.Replace(base, "http://", "https://", 1), Security: config.Security{Type: config.SecurityBearer, Token: secretWord}}}
+				return map[string]config.Server{"nexus": {URL: strings.Replace(base, "https://", "http://", 1), Security: config.Security{Type: config.SecurityBearer, Token: secretWord}}}
 			},
 			path:       "/app.zip",
 			wantHeader: "Authorization",
@@ -753,13 +757,13 @@ func TestDownloadSecurity(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			dir := writeFiles(t, map[string]string{netrcName: netrcData})
-			rec, srv := newRecorder(t, func(http.ResponseWriter, *http.Request) {})
-			cfg := newConfig(func(cfg *config.Configuration) { cfg.HTTP.Servers = tt.servers(srv.URL) })
-			d, err := newFrom(cfg, srv.Client(), filepath.Join(dir, netrcName), filepath.Join(dir, settingsName))
+			rec, client := newRecorder(t, response(http.StatusOK, ""))
+			cfg := newConfig(func(cfg *config.Configuration) { cfg.HTTP.Servers = tt.servers(repoURL) })
+			d, err := newFrom(cfg, client, filepath.Join(dir, netrcName), filepath.Join(dir, settingsName))
 			require.NoError(t, err)
 
 			// Act
-			err = d.Download(t.Context(), srv.URL+tt.path, nil, io.Discard)
+			err = d.Download(t.Context(), repoURL+tt.path, nil, io.Discard)
 
 			// Assert
 			require.NoError(t, err)
@@ -805,23 +809,20 @@ func TestDownloadRedirect(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			final, other := newRecorder(t, func(http.ResponseWriter, *http.Request) {})
-			otherURL := strings.Replace(other.URL, "127.0.0.1", "localhost", 1)
-			var location string
-			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				if req.URL.Path == "/repo/start" {
-					http.Redirect(w, req, location, http.StatusFound)
-					return
-				}
-				final.record(req)
-			}))
-			t.Cleanup(origin.Close)
-			location = tt.location(origin.URL, otherURL)
-			d, err := newFrom(newConfig(withServer("nexus", origin.URL+"/repo", tt.security)), http.DefaultClient, noFile, noFile)
+			final := &recorder{}
+			location := tt.location(originURL, otherURL)
+			rt := newRoundTripper(t)
+			rt.On("RoundTrip", request(http.MethodGet, "origin.test/repo/start")).Return(redirect(location))
+			rt.On("RoundTrip", mock.Anything).Return(func(r *http.Request) (*http.Response, error) {
+				connected(r)
+				final.record(r)
+				return response(http.StatusOK, "")(r)
+			})
+			d, err := newFrom(newConfig(withServer("nexus", originURL+"/repo", tt.security)), &http.Client{Transport: rt}, noFile, noFile)
 			require.NoError(t, err)
 
 			// Act
-			err = d.Download(t.Context(), origin.URL+"/repo/start", nil, io.Discard)
+			err = d.Download(t.Context(), originURL+"/repo/start", nil, io.Discard)
 
 			// Assert
 			require.NoError(t, err)
@@ -835,18 +836,14 @@ func TestDownloadRedirect(t *testing.T) {
 // target leaves its query, the signature, out of the error.
 func TestDownloadRedirectFailureIsRedacted(t *testing.T) {
 	// Arrange
-	closed := httptest.NewServer(http.NotFoundHandler())
-	target := closed.URL + "/blob?sig=SIGNATURE"
-	closed.Close()
-	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		http.Redirect(w, req, target, http.StatusFound)
-	}))
-	t.Cleanup(origin.Close)
-	d, err := newFrom(newConfig(), http.DefaultClient, noFile, noFile)
+	rt := newRoundTripper(t)
+	rt.On("RoundTrip", request(http.MethodGet, "origin.test/app.zip")).Return(redirect(closedURL + "/blob?sig=SIGNATURE"))
+	rt.On("RoundTrip", request(http.MethodGet, "closed.test/blob")).Return(fails(errRefused))
+	d, err := newFrom(newConfig(), &http.Client{Transport: rt}, noFile, noFile)
 	require.NoError(t, err)
 
 	// Act
-	err = d.Download(t.Context(), origin.URL+"/app.zip?token=QUERYSECRET", nil, io.Discard)
+	err = d.Download(t.Context(), originURL+"/app.zip?token=QUERYSECRET", nil, io.Discard)
 
 	// Assert
 	require.ErrorContains(t, err, "/blob")
@@ -856,44 +853,40 @@ func TestDownloadRedirectFailureIsRedacted(t *testing.T) {
 
 func TestDownloadStall(t *testing.T) {
 	const short = 50 * time.Millisecond
-	stalled := func(w http.ResponseWriter, req *http.Request) { <-req.Context().Done() }
-	stalledDial := func(*httptest.Server) *http.Client {
-		return &http.Client{Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				<-ctx.Done()
-				return nil, ctx.Err()
-			},
-		}}
-	}
 	tests := []struct {
 		name          string
-		handler       http.HandlerFunc
-		client        func(srv *httptest.Server) *http.Client
+		respond       responder
 		connect, read time.Duration
 		wantBody      string
 		wantErr       error
 	}{
 		{
-			name:    "a stalled connect",
-			handler: stalled,
-			client:  stalledDial,
+			name: "a stalled connect",
+			respond: func(r *http.Request) (*http.Response, error) {
+				httptrace.ContextClientTrace(r.Context()).GetConn(r.URL.Host)
+				return blocked(r)
+			},
 			connect: short,
 			read:    time.Minute,
 			wantErr: errStalledConnect,
 		},
 		{
-			name:    "stalled response headers",
-			handler: stalled,
+			name: "stalled response headers",
+			respond: func(r *http.Request) (*http.Response, error) {
+				connected(r)
+				return blocked(r)
+			},
 			connect: time.Minute,
 			read:    short,
 			wantErr: errStalledRead,
 		},
 		{
 			name: "a stalled body",
-			handler: func(w http.ResponseWriter, req *http.Request) {
-				_, _ = io.WriteString(w, "part")
-				w.(http.Flusher).Flush()
-				<-req.Context().Done()
+			respond: func(r *http.Request) (*http.Response, error) {
+				connected(r)
+				res, _ := response(http.StatusOK, "")(r)
+				res.Body = &chunks{parts: []string{"part"}, ctx: r.Context()}
+				return res, nil
 			},
 			connect:  time.Minute,
 			read:     short,
@@ -904,18 +897,14 @@ func TestDownloadStall(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			srv := httptest.NewServer(tt.handler)
-			t.Cleanup(srv.Close)
-			client := srv.Client()
-			if tt.client != nil {
-				client = tt.client(srv)
-			}
-			d, err := newFrom(newConfig(withTimeouts(tt.connect, tt.read)), client, noFile, noFile)
+			rt := newRoundTripper(t)
+			rt.On("RoundTrip", mock.Anything).Return(tt.respond)
+			d, err := newFrom(newConfig(withTimeouts(tt.connect, tt.read)), &http.Client{Transport: rt}, noFile, noFile)
 			require.NoError(t, err)
 			var buf bytes.Buffer
 
 			// Act
-			err = d.Download(t.Context(), srv.URL+"/app.zip", nil, &buf)
+			err = d.Download(t.Context(), repoURL+"/app.zip", nil, &buf)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -928,19 +917,17 @@ func TestDownloadStall(t *testing.T) {
 func TestDownloadSlowButSteadyBodyIsNoStall(t *testing.T) {
 	// Arrange
 	const short = 50 * time.Millisecond
-	_, srv := newRecorder(t, func(w http.ResponseWriter, _ *http.Request) {
-		for range 4 {
-			_, _ = io.WriteString(w, "x")
-			w.(http.Flusher).Flush()
-			time.Sleep(short / 2)
-		}
+	_, client := newRecorder(t, func(r *http.Request) (*http.Response, error) {
+		res, _ := response(http.StatusOK, "")(r)
+		res.Body = &chunks{parts: []string{"x", "x", "x", "x"}, pause: short / 2, end: io.EOF}
+		return res, nil
 	})
-	d, err := newFrom(newConfig(withTimeouts(time.Minute, 4*short)), srv.Client(), noFile, noFile)
+	d, err := newFrom(newConfig(withTimeouts(time.Minute, 4*short)), client, noFile, noFile)
 	require.NoError(t, err)
 	var buf bytes.Buffer
 
 	// Act
-	err = d.Download(t.Context(), srv.URL+"/app.zip", nil, &buf)
+	err = d.Download(t.Context(), repoURL+"/app.zip", nil, &buf)
 
 	// Assert
 	require.NoError(t, err)
@@ -949,14 +936,14 @@ func TestDownloadSlowButSteadyBodyIsNoStall(t *testing.T) {
 
 func TestDownloadScenarioContextWinsOverAStall(t *testing.T) {
 	// Arrange
-	_, srv := newRecorder(t, func(_ http.ResponseWriter, req *http.Request) { <-req.Context().Done() })
-	d, err := newFrom(newConfig(withTimeouts(time.Minute, time.Minute)), srv.Client(), noFile, noFile)
+	_, client := newRecorder(t, blocked)
+	d, err := newFrom(newConfig(withTimeouts(time.Minute, time.Minute)), client, noFile, noFile)
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 
 	// Act
-	err = d.Download(ctx, srv.URL+"/app.zip", nil, io.Discard)
+	err = d.Download(ctx, repoURL+"/app.zip", nil, io.Discard)
 
 	// Assert
 	require.ErrorIs(t, err, context.DeadlineExceeded)
@@ -977,16 +964,16 @@ func TestDownloadAuthorized(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			rec, srv := newRecorder(t, func(http.ResponseWriter, *http.Request) {})
+			rec, client := newRecorder(t, response(http.StatusOK, ""))
 			cfg := newConfig()
 			if tt.server != nil {
-				cfg = newConfig(withServer("npm", srv.URL, *tt.server))
+				cfg = newConfig(withServer("npm", repoURL, *tt.server))
 			}
-			d, err := newFrom(cfg, srv.Client(), noFile, noFile)
+			d, err := newFrom(cfg, client, noFile, noFile)
 			require.NoError(t, err)
 
 			// Act
-			err = d.DownloadAuthorized(t.Context(), srv.URL+"/tool.tgz", tt.authorization, nil, io.Discard)
+			err = d.DownloadAuthorized(t.Context(), repoURL+"/tool.tgz", tt.authorization, nil, io.Discard)
 
 			// Assert
 			require.NoError(t, err)
@@ -997,15 +984,117 @@ func TestDownloadAuthorized(t *testing.T) {
 
 func TestDownloadAuthorizedRefusesAnInvalidValue(t *testing.T) {
 	// Arrange
-	rec, srv := newRecorder(t, func(http.ResponseWriter, *http.Request) {})
-	d, err := newFrom(newConfig(), srv.Client(), noFile, noFile)
+	rec, client := newRecorder(t, response(http.StatusOK, ""))
+	d, err := newFrom(newConfig(), client, noFile, noFile)
 	require.NoError(t, err)
 
 	// Act
-	err = d.DownloadAuthorized(t.Context(), srv.URL+"/tool.tgz", "Bearer "+secretWord+"\nX: y", nil, io.Discard)
+	err = d.DownloadAuthorized(t.Context(), repoURL+"/tool.tgz", "Bearer "+secretWord+"\nX: y", nil, io.Discard)
 
 	// Assert
 	require.ErrorContains(t, err, "http: ")
 	assert.NotContains(t, err.Error(), secretWord)
 	assert.Zero(t, rec.hits.Load())
 }
+
+type responder = func(*http.Request) (*http.Response, error)
+
+var errRefused = &net.OpError{Op: "dial", Net: "tcp", Err: &os.SyscallError{Syscall: "connect", Err: syscall.ECONNREFUSED}}
+
+func newRoundTripper(t *testing.T) *MockBasedRoundTripper {
+	t.Helper()
+	rt := &MockBasedRoundTripper{}
+	rt.Test(t)
+	return rt
+}
+
+// request matches a request by method and target: a path ("/api/v1/..."), or host and path
+// ("blob.test/signed/2"). The query is ignored.
+func request(method, target string) any {
+	return mock.MatchedBy(func(r *http.Request) bool {
+		if r.Method != method {
+			return false
+		}
+		if strings.HasPrefix(target, "/") {
+			return r.URL.Path == target
+		}
+		return r.URL.Host+r.URL.Path == target
+	})
+}
+
+// response answers status with body, built anew per call.
+func response(status int, body string) responder {
+	return func(r *http.Request) (*http.Response, error) {
+		reader := io.NopCloser(strings.NewReader(body))
+		if body == "" {
+			reader = http.NoBody
+		}
+		return &http.Response{
+			StatusCode:    status,
+			Status:        fmt.Sprintf("%d %s", status, http.StatusText(status)),
+			Proto:         "HTTP/1.1",
+			Header:        http.Header{},
+			Body:          reader,
+			ContentLength: int64(len(body)),
+			Request:       r,
+		}, nil
+	}
+}
+
+// redirect answers 302 to location, which http.Client follows above the transport.
+func redirect(location string) responder {
+	return func(r *http.Request) (*http.Response, error) {
+		res, _ := response(http.StatusFound, "")(r)
+		res.Header.Set("Location", location)
+		return res, nil
+	}
+}
+
+// fails is a transport error: the dial, the connection or the TLS handshake failed.
+func fails(err error) responder {
+	return func(*http.Request) (*http.Response, error) { return nil, err }
+}
+
+// blocked never answers: it waits for the request's context to end.
+func blocked(r *http.Request) (*http.Response, error) {
+	<-r.Context().Done()
+	return nil, r.Context().Err()
+}
+
+// connected fires the trace hooks http.Transport fires around getting a connection,
+// which the downloader's watchdog arms on. The stalled-connect row calls only GetConn.
+func connected(r *http.Request) {
+	trace := httptrace.ContextClientTrace(r.Context())
+	trace.GetConn(r.URL.Host)
+	trace.GotConn(httptrace.GotConnInfo{})
+}
+
+// chunks is a response body read in parts: each Read returns the next part, after pause;
+// then, with ctx set, Read blocks until ctx ends and returns its error (a stalled body);
+// otherwise it returns end (io.EOF for a whole body, io.ErrUnexpectedEOF for one cut short,
+// as the transport reports a connection closed before Content-Length).
+type chunks struct {
+	parts []string
+	pause time.Duration
+	ctx   context.Context
+	end   error
+}
+
+func (c *chunks) Read(p []byte) (int, error) {
+	if len(c.parts) == 0 {
+		if c.ctx != nil {
+			<-c.ctx.Done()
+			return 0, c.ctx.Err()
+		}
+		return 0, c.end
+	}
+	time.Sleep(c.pause)
+	n := copy(p, c.parts[0])
+	c.parts[0] = c.parts[0][n:]
+	if c.parts[0] == "" {
+		c.parts = c.parts[1:]
+	}
+	return n, nil
+}
+
+func (c *chunks) Close() error { return nil }

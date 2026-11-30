@@ -92,7 +92,7 @@ A credential from the configuration, or a sensitive plugin setting, becomes read
 
 {{ <ref id="CTL-001" /> }} replaces each of those secrets with `***` through one mask per command: built from the credentials once the configuration is loaded, it takes each sensitive setting's value when the plugins start, before any plugin is configured and before any diagnostic is printed. It masks the errors, log lines and spans of a command before they are written, a plugin's among them, the error the command returns and `validate`'s lines. It also drops the query of a span's `url.full`.
 
-Two refusals keep secrets out of where the mask cannot reach: a sensitive setting given in the configuration fails the start of `run` and `validate` ({{ <ref id="NFR-SEC-002.3" /> }}), though `vocabulary`, which checks no setting, neither refuses nor masks it, and a credential inside the repository's URL ({{ <ref id="NFR-SEC-002.1" /> }}) or an engine's fails the load before any mask exists. Two more facts, stated under [Report directory](@/use/report-and-telemetry.md#report-directory), limit what the report can hold at all: no run parameter is written, not even its name, and the configuration is written without its tokens, passwords and plugin settings.
+Two refusals keep secrets out of where the mask cannot reach: a sensitive setting given in the configuration fails the start of `run` and `validate` ({{ <ref id="NFR-SEC-002.3" /> }}), though the vocabulary commands, which check no setting, neither refuse nor mask it, and a credential inside the repository's URL ({{ <ref id="NFR-SEC-002.1" /> }}) or an engine's fails the load before any mask exists. Two more facts, stated under [Report directory](@/use/report-and-telemetry.md#report-directory), limit what the report can hold at all: no run parameter is written, not even its name, and the configuration is written without its tokens, passwords and plugin settings.
 
 ### What remains
 
@@ -141,7 +141,7 @@ The threat is partially mitigated, because each refusal covers one form of a cre
 - Only the user and password of a URL are refused. A token in a URL's query, in the configuration or in a download step, is accepted.
 - Only three headers and the matched server's header are refused. A credential in a step's header of any other name is sent as written.
 - A plugin setting its schema does not declare sensitive is read from the configuration like any other, so a secret the plugin author left unmarked may be written in the file.
-- `sauron vocabulary` checks no plugin setting, so it does not refuse a sensitive setting written in the configuration.
+- `sauron show vocabulary` and `sauron export vocabulary` check no plugin setting, so they do not refuse a sensitive setting written in the configuration.
 
 All five are accepted for release 1 as residual risks.
 
@@ -182,7 +182,7 @@ A plugin is a binary Sauron starts as a process of its own; a process that inher
 
 ### How it could happen
 
-`sauron run`, `sauron validate` and `sauron vocabulary` start every declared plugin, the binary its `file` names, as a {{ <ref id="ctr.plugin" /> }} process of its own.
+`sauron run`, `sauron validate`, `sauron show vocabulary`, `sauron export vocabulary` and the web app start every declared plugin, the binary its `file` names, as a {{ <ref id="ctr.plugin" /> }} process of its own.
 
 Sauron's own environment can hold its secrets: `SAURON_REPOSITORY_TOKEN`, `SAURON_HTTP_PROXY_PASSWORD`, a server's `SAURON_HTTP_SERVERS_<NAME>_SECURITY_TOKEN`, and the sensitive settings of every plugin, which come only from their `SAURON_PLUGIN_<NAME>_<PATH>` variables. A plugin that inherited them could read them all, the sensitive settings of the other plugins included.
 
@@ -326,7 +326,7 @@ Each plugin process shares the standard input of the sauron process that started
 
 ### How it could happen
 
-`sauron run`, `sauron validate` and `sauron vocabulary` start every declared plugin, the binary its `file` names, as a {{ <ref id="ctr.plugin" /> }} process of its own, and that process gets the standard input of the process that starts it, whether or not the host's environment is withheld. Sauron itself reads nothing from its standard input, so what reaches it there is left to the plugins: the content piped into a `sauron` command, or the input of the terminal it runs in.
+`sauron run`, `sauron validate`, `sauron show vocabulary`, `sauron export vocabulary` and the web app start every declared plugin, the binary its `file` names, as a {{ <ref id="ctr.plugin" /> }} process of its own, and that process gets the standard input of the process that starts it, whether or not the host's environment is withheld. Sauron itself reads nothing from its standard input, so what reaches it there is left to the plugins: the content piped into a `sauron` command, or the input of the terminal it runs in.
 
 ### What is exposed
 

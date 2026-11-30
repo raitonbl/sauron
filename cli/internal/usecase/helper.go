@@ -3,6 +3,7 @@ package usecase
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -22,8 +23,9 @@ func utc(t time.Time) time.Time {
 	return t.UTC()
 }
 
-// scenarioFile reads name in the scenario's report folder, after the View returned. The state is a copy.
-func scenarioFile(executions service.ExecutionService, executionID, scenarioID, name string) ([][]byte, service.ScenarioState, error) {
+// scenarioFile calls yield with each complete line of name in the scenario's report folder, read
+// after the View returned, and returns a copy of the scenario's state.
+func scenarioFile(ctx context.Context, executions service.ExecutionService, executionID, scenarioID, name string, yield func(line []byte)) (service.ScenarioState, error) {
 	var (
 		scenario service.ScenarioState
 		dir      string
@@ -39,39 +41,48 @@ func scenarioFile(executions service.ExecutionService, executionID, scenarioID, 
 		dir = filepath.Join(snapshot.ReportDirectory, filepath.FromSlash(s.Directory))
 	})
 	if err != nil {
-		return nil, service.ScenarioState{}, schedulerError(executionID, err)
+		return service.ScenarioState{}, schedulerError(executionID, err)
 	}
 	if !found {
-		return nil, service.ScenarioState{}, notFound("scenario", scenarioID)
+		return service.ScenarioState{}, notFound("scenario", scenarioID)
 	}
-	lines, err := readCompleteLines(filepath.Join(dir, name))
-	if err != nil {
-		return nil, service.ScenarioState{}, fmt.Errorf("read scenario: %w", err)
+	if err := eachCompleteLine(ctx, filepath.Join(dir, name), yield); err != nil {
+		return service.ScenarioState{}, fmt.Errorf("read scenario: %w", err)
 	}
-	return lines, scenario, nil
+	return scenario, nil
 }
 
-// readCompleteLines skips a last line still being written; a missing file has no lines. A Scanner
-// is not used because it limits a line's length.
-func readCompleteLines(path string) ([][]byte, error) {
+// eachCompleteLine skips a last line still being written; a missing file has none. It checks ctx
+// before each line. A Scanner is not used because it limits a line's length. The line passed to
+// yield is reused for the next one, so yield must not keep it.
+func eachCompleteLine(ctx context.Context, path string, yield func(line []byte)) error {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", filepath.Base(path), err)
+		return fmt.Errorf("open %s: %w", filepath.Base(path), err)
 	}
 	defer func() { _ = f.Close() }()
-	var lines [][]byte
 	r := bufio.NewReader(f)
+	var buf []byte
 	for {
-		line, err := r.ReadBytes('\n')
+		buf = buf[:0]
+		chunk, err := r.ReadSlice('\n')
+		for errors.Is(err, bufio.ErrBufferFull) {
+			buf = append(buf, chunk...)
+			chunk, err = r.ReadSlice('\n')
+		}
+		buf = append(buf, chunk...)
 		if errors.Is(err, io.EOF) {
-			return lines, nil
+			return nil
+		}
+		if err == nil {
+			err = ctx.Err()
 		}
 		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", filepath.Base(path), err)
+			return fmt.Errorf("read %s: %w", filepath.Base(path), err)
 		}
-		lines = append(lines, bytes.TrimRight(line, "\r\n"))
+		yield(bytes.TrimRight(buf, "\r\n"))
 	}
 }

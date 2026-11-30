@@ -58,7 +58,7 @@ func (l *stepEventPublisher) stepOutcomeOf(index int, st *godog.Step, status god
 	case godog.StepSkipped:
 		return service.StepStatusSkipped, err
 	case godog.StepUndefined:
-		return service.StepStatusErrored, fmt.Errorf("%w: %q", service.ErrNotImplemented, st.Text)
+		return service.StepStatusErrored, fmt.Errorf("%w: %q", errNotImplemented, st.Text)
 	case godog.StepPending:
 		return service.StepStatusErrored, err
 	}

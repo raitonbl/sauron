@@ -23,7 +23,7 @@ var (
 // parseFeature parses content as the feature file at path, as service/discovery does: the
 // feature's name, each scenario in the group of its group tag, each step with its keyword and
 // line as written. Its ids count from 1.
-func parseFeature(t *testing.T, path, content string) service.Feature {
+func parseFeature(t testing.TB, path, content string) service.FeatureFile {
 	t.Helper()
 	var next int
 	newID := func() string {
@@ -45,7 +45,7 @@ func parseFeature(t *testing.T, path, content string) service.Feature {
 			written[s.Id] = s
 		}
 	}
-	feature := service.Feature{
+	feature := service.FeatureFile{
 		Name: doc.Feature.Name, Source: service.Source{Path: path}, Contents: []byte(content), Pickles: gherkin.Pickles(*doc, path, newID),
 		Groups: map[string]string{}, Keywords: map[string]string{}, Lines: map[string]int64{},
 	}
@@ -66,7 +66,7 @@ func parseFeature(t *testing.T, path, content string) service.Feature {
 
 // plannedFeature parses content as the feature file at path, then gives it and its scenarios
 // ids: fixed ULIDs, so the report files can be compared.
-func plannedFeature(t *testing.T, path, content, id string, scenarioIDs ...string) service.Feature {
+func plannedFeature(t testing.TB, path, content, id string, scenarioIDs ...string) service.FeatureFile {
 	t.Helper()
 	f := parseFeature(t, path, content)
 	require.Len(t, f.Pickles, len(scenarioIDs))
@@ -84,11 +84,11 @@ func plannedFeature(t *testing.T, path, content, id string, scenarioIDs ...strin
 
 // plannedOf is every feature of features and their scenarios, in the order written, as the
 // run plans them.
-func plannedOf(features []service.Feature) ([]service.PlannedFeature, []service.PlannedScenario) {
-	plannedFeatures := make([]service.PlannedFeature, 0, len(features))
-	var planned []service.PlannedScenario
+func plannedOf(features []service.FeatureFile) ([]service.Feature, []service.Scenario) {
+	plannedFeatures := make([]service.Feature, 0, len(features))
+	var planned []service.Scenario
 	for _, f := range features {
-		plannedFeatures = append(plannedFeatures, service.PlannedFeature{ID: f.ID, Name: f.Name, Description: f.Description, Source: f.Source})
+		plannedFeatures = append(plannedFeatures, service.Feature{ID: f.ID, Name: f.Name, Description: f.Description, Source: f.Source})
 		for _, p := range f.Pickles {
 			keywords := make([]string, 0, len(p.Steps))
 			lines := make([]int64, 0, len(p.Steps))
@@ -96,19 +96,19 @@ func plannedOf(features []service.Feature) ([]service.PlannedFeature, []service.
 				keywords = append(keywords, f.KeywordOf(step))
 				lines = append(lines, f.LineOf(step))
 			}
-			planned = append(planned, service.PlannedScenario{
-				Scenario: service.Scenario{Source: f.Source, Pickle: p}, FeatureID: f.ID, Group: f.GroupOf(p), Keywords: keywords, Lines: lines,
+			planned = append(planned, service.Scenario{
+				Pickle: service.Pickle{Source: f.Source, Pickle: p}, FeatureID: f.ID, Group: f.GroupOf(p), Keywords: keywords, Lines: lines,
 			})
 		}
 	}
 	dirs := NewDirectories("", planned)
 	for i := range planned {
-		planned[i].Directory = dirs.RelativeOf(planned[i].Scenario)
+		planned[i].Directory = dirs.RelativeOf(planned[i].Pickle)
 	}
 	return plannedFeatures, planned
 }
 
-func plannedScenariosOf(features []service.Feature) []service.PlannedScenario {
+func plannedScenariosOf(features []service.FeatureFile) []service.Scenario {
 	_, planned := plannedOf(features)
 	return planned
 }

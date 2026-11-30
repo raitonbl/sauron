@@ -17,10 +17,10 @@ func fixtureOptions() fx.Option {
 	)
 }
 
-func TestNewFxOptions(t *testing.T) {
+func TestNewFxOption(t *testing.T) {
 	// Arrange
 	var srv *Server
-	app := fx.New(NewFxOptions(), fixtureOptions(), fx.Populate(&srv))
+	app := fx.New(NewFxOption(), fixtureOptions(), fx.Populate(&srv))
 	require.NoError(t, app.Err())
 
 	// Act
@@ -29,7 +29,7 @@ func TestNewFxOptions(t *testing.T) {
 	stopErr := app.Stop(t.Context())
 
 	// Assert
-	assert.NoError(t, fx.ValidateApp(NewFxOptions(), fixtureOptions(), fx.Populate(&srv)))
+	assert.NoError(t, fx.ValidateApp(NewFxOption(), fixtureOptions(), fx.Populate(&srv)))
 	assert.NoError(t, startErr)
 	assert.NotEmpty(t, url)
 	assert.NoError(t, stopErr)

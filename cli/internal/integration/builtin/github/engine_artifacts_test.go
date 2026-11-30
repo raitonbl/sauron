@@ -9,6 +9,7 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
@@ -168,23 +169,21 @@ func TestEngineWorkflowArtifact(t *testing.T) {
 // signArtifact serves artifact 2's zip as a redirect to a signed URL, and the URL as
 // blob. The API client carries a token and the downloads go through another client, as
 // in production, so a token reaching the storage shows.
-func signArtifact(t *testing.T, e *CI, f *fakeGitHub, zipStatus, blobStatus int) {
+func signArtifact(t *testing.T, e *CI, f *mockedGitHub, zipStatus, blobStatus int) {
 	t.Helper()
 	f.on("GET", "/actions/runs/901", http.StatusOK, map[string]any{"id": testRun, "status": "completed", "conclusion": "success"})
 	f.on("GET", "/actions/runs/901/artifacts", http.StatusOK, map[string]any{"artifacts": []map[string]any{artifact(2, "dist", "2026-02-01T00:00:00Z", false)}})
-	tokened, err := gh.NewClient(gh.WithHTTPClient(&http.Client{Transport: inProcess{f.mux}}), gh.WithURLs(new("https://github.test/"), nil), gh.WithAuthToken("s3cret"))
+	tokened, err := gh.NewClient(gh.WithHTTPClient(&http.Client{Transport: f.rt}), gh.WithURLs(new("https://github.test/"), nil), gh.WithAuthToken("s3cret"))
 	require.NoError(t, err)
 	e.client = tokened
-	e.downloads = &http.Client{Transport: inProcess{f.mux}}
-	f.handle("GET", "/actions/artifacts/2/zip", func(w http.ResponseWriter, r *http.Request) {
+	e.downloads = &http.Client{Transport: f.rt}
+	f.respond("GET", "/actions/artifacts/2/zip", func(r *http.Request) (*http.Response, error) {
 		assert.Equal(t, "Bearer s3cret", r.Header.Get("Authorization"), "the API gets the token")
-		w.Header().Set("Location", "https://blob.test/signed/2?sig=SIGNATURE")
-		w.WriteHeader(zipStatus)
+		return redirectTo(zipStatus, "https://blob.test/signed/2?sig=SIGNATURE")(r)
 	})
-	f.mux.HandleFunc("GET blob.test/signed/2", func(w http.ResponseWriter, r *http.Request) {
+	f.rt.On("RoundTrip", request("GET", "blob.test/signed/2")).Return(func(r *http.Request) (*http.Response, error) {
 		assert.Empty(t, r.Header.Get("Authorization"), "the signed URL gets no token")
-		w.WriteHeader(blobStatus)
-		_, _ = w.Write([]byte("PK-dist"))
+		return response(blobStatus, nil, "PK-dist")(r)
 	})
 }
 
@@ -211,7 +210,7 @@ func TestEngineWorkflowArtifactFetchFails(t *testing.T) {
 		name          string
 		zipStatus     int
 		blobStatus    int
-		setup         func(*CI)
+		setup         func(*testing.T, *CI)
 		wantErr       error
 		wantRetryable bool
 	}{
@@ -225,7 +224,7 @@ func TestEngineWorkflowArtifactFetchFails(t *testing.T) {
 		{
 			name:          "the storage resets the connection",
 			zipStatus:     http.StatusFound,
-			setup:         func(e *CI) { e.downloads = &http.Client{Transport: resetting{}} },
+			setup:         resetsTheConnection,
 			wantRetryable: true,
 		},
 	}
@@ -236,7 +235,7 @@ func TestEngineWorkflowArtifactFetchFails(t *testing.T) {
 				e, f := newWorkflowEngine(t)
 				signArtifact(t, e, f, tt.zipStatus, tt.blobStatus)
 				if tt.setup != nil {
-					tt.setup(e)
+					tt.setup(t, e)
 				}
 				a, err := e.WorkflowArtifact(ctx, "dist")
 				require.NoError(t, err)
@@ -255,8 +254,9 @@ func TestEngineWorkflowArtifactFetchFails(t *testing.T) {
 	}
 }
 
-type resetting struct{}
-
-func (resetting) RoundTrip(*http.Request) (*http.Response, error) {
-	return nil, errBoom
+func resetsTheConnection(t *testing.T, e *CI) {
+	rt := &MockBasedRoundTripper{}
+	rt.Test(t)
+	rt.On("RoundTrip", mock.Anything).Return(func(*http.Request) (*http.Response, error) { return nil, errBoom })
+	e.downloads = &http.Client{Transport: rt}
 }

@@ -197,6 +197,7 @@ func TestVocabularyWith(t *testing.T) {
 			err := vocabularyWith(t.Context(), out, uc, tt.format)
 
 			// Assert
+			uc.AssertNumberOfCalls(t, "Execute", 1)
 			if tt.wantErr != nil {
 				assert.ErrorIs(t, err, tt.wantErr)
 				assert.EqualError(t, err, tt.wantMsg)

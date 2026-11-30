@@ -18,6 +18,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
 	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
@@ -335,7 +336,7 @@ func archiveState(t *testing.T, file string, content []byte) *runtime.State {
 
 func archiveFactory(t *testing.T, limits config.Archive) ToolkitFactory {
 	t.Helper()
-	factory, err := newToolkitFactory(config.Configuration{Archive: limits}, config.BuildInfo{Name: "sauron"}, &http.Client{}, zap.NewNop())
+	factory, err := newToolkitFactory(config.Configuration{Archive: limits}, config.BuildInfo{Name: "sauron"}, &http.Client{}, new(process.Groups), zap.NewNop())
 	require.NoError(t, err)
 	return factory
 }

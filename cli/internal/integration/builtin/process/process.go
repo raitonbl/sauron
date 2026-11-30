@@ -30,11 +30,13 @@ type Runner struct {
 	denied    string
 	maxOutput int64
 	grace     time.Duration
+	groups    *Groups
 }
 
-// New passes a run the allowlist and cfg's variables, never one named <envPrefix>_*.
-func New(cfg config.Commands, envPrefix string) *Runner {
-	r := &Runner{denied: strings.ToUpper(envPrefix) + "_", maxOutput: int64(cfg.MaxOutput), grace: grace}
+// New passes a run the allowlist and cfg's variables, never one named <envPrefix>_*. Each run's
+// group is in groups while it runs.
+func New(cfg config.Commands, envPrefix string, groups *Groups) *Runner {
+	r := &Runner{denied: strings.ToUpper(envPrefix) + "_", maxOutput: int64(cfg.MaxOutput), grace: grace, groups: groups}
 	for _, name := range slices.Concat(allowlist, cfg.Environment) {
 		if r.allowed(name) {
 			r.names = append(r.names, name)
@@ -60,9 +62,11 @@ func (r *Runner) Run(ctx context.Context, cmd service.Command) (service.RunResul
 	if err := c.Start(); err != nil {
 		return service.RunResult{}, fmt.Errorf("process: %s: %w", cmd.Path, err)
 	}
+	r.groups.add(c.Process.Pid)
 	err := c.Wait()
 	// What is left of the group, children that outlived the process or ignored SIGTERM.
 	_ = r.signalGroup(c.Process, syscall.SIGKILL)
+	r.groups.remove(c.Process.Pid)
 	if cause := context.Cause(ctx); cause != nil {
 		return service.RunResult{}, fmt.Errorf("process: %s: %w", cmd.Path, cause)
 	}

@@ -33,13 +33,24 @@ func newTracer() *tracer {
 	return &tracer{provider: noop.NewTracerProvider(), off: true}
 }
 
+type recordingTracerParams struct {
+	fx.In
+	Tracer    *tracer
+	Lifecycle fx.Lifecycle
+	Build     config.BuildInfo
+	Mask      *config.SecretMask
+	Stderr    zapcore.WriteSyncer `name:"stderr"`
+	Router    *TraceFileRouter
+}
+
 // newRecordingTracer sends a span, as it ends, to its trace's file through router, and in
 // batches to the console exporter, which writes to stderr, when OTEL_TRACES_EXPORTER is
 // console. Both see the spans masked with mask as it is when each span is exported. The
 // exporters are created when the application starts, with the start's ctx; spans ended before
 // are dropped. It stops by flushing them, then closing router's files. It is never installed as
 // OpenTelemetry's global.
-func newRecordingTracer(_ *tracer, lc fx.Lifecycle, build config.BuildInfo, mask *config.SecretMask, stderr zapcore.WriteSyncer, router *TraceFileRouter) *tracer {
+func newRecordingTracer(in recordingTracerParams) *tracer {
+	build, lc, mask, stderr, router := in.Build, in.Lifecycle, in.Mask, in.Stderr, in.Router
 	provider := newProvider(build.Name, build.Version)
 	t := &tracer{provider: provider}
 	lc.Append(fx.Hook{

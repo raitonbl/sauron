@@ -17,18 +17,23 @@ func newGlobalPool(lc fx.Lifecycle) pond.Pool {
 	return p
 }
 
+type subpoolParams struct {
+	fx.In
+	Global pond.Pool `name:"global"`
+}
+
 // newScenariosPool bounds the scenarios running in the process, one per CPU; each run takes its slots from it.
-func newScenariosPool(global pond.Pool) pond.Pool {
-	return global.NewSubpool(config.MaxConcurrency())
+func newScenariosPool(in subpoolParams) pond.Pool {
+	return in.Global.NewSubpool(config.MaxConcurrency())
 }
 
 // newPluginsPool bounds the plugins starting at once, one per CPU.
-func newPluginsPool(global pond.Pool) pond.Pool {
-	return global.NewSubpool(config.MaxConcurrency())
+func newPluginsPool(in subpoolParams) pond.Pool {
+	return in.Global.NewSubpool(config.MaxConcurrency())
 }
 
 // newSuitesPool runs the suites, each holding its task while its scenarios run; unbounded for now, since the
 // scenarios pool already bounds the work.
-func newSuitesPool(global pond.Pool) pond.Pool {
-	return global.NewSubpool(0)
+func newSuitesPool(in subpoolParams) pond.Pool {
+	return in.Global.NewSubpool(0)
 }

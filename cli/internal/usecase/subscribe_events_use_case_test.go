@@ -135,7 +135,7 @@ func TestSubscribeEventsUseCase(t *testing.T) {
 				t.Cleanup(bus.Close)
 				executions := &servicemock.MockBasedExecutionService{}
 				tt.setup(executions, bus)
-				uc := newSubscribeEventsUseCase(executions, newGlobal())
+				uc := newSubscribeEventsUseCase(subscribeEventsUseCaseParams{Executions: executions, Global: newGlobal()})
 
 				// Act
 				got, err := uc.Execute(t.Context(), tt.req)
@@ -172,7 +172,7 @@ func TestSubscribeEventsUseCaseClose(t *testing.T) {
 	t.Cleanup(bus.Close)
 	executions := &servicemock.MockBasedExecutionService{}
 	expectSubscribe(executions, bus, "")
-	got, err := newSubscribeEventsUseCase(executions, newGlobal()).Execute(t.Context(), SubscribeEventsRequest{})
+	got, err := newSubscribeEventsUseCase(subscribeEventsUseCaseParams{Executions: executions, Global: newGlobal()}).Execute(t.Context(), SubscribeEventsRequest{})
 	require.NoError(t, err)
 
 	// Act
@@ -190,7 +190,7 @@ func TestSubscribeEventsResetCarriesTheLastID(t *testing.T) {
 	t.Cleanup(bus.Close)
 	executions := &servicemock.MockBasedExecutionService{}
 	expectSubscribe(executions, bus, mock.Anything)
-	uc := newSubscribeEventsUseCase(executions, newGlobal())
+	uc := newSubscribeEventsUseCase(subscribeEventsUseCaseParams{Executions: executions, Global: newGlobal()})
 	want := bus.Publish(apiEventOf("X", service.AudienceAll, eventTypeExecutionCreate, struct{}{}))
 
 	// Act
@@ -226,7 +226,7 @@ func TestSubscribeEventsFilterBeforeQueue(t *testing.T) {
 	executions := &servicemock.MockBasedExecutionService{}
 	executions.On("Get", "X").Return(service.ExecutionSnapshot{ID: "X"}, nil)
 	expectSubscribe(executions, bus, mock.Anything)
-	uc := newSubscribeEventsUseCase(executions, newGlobal())
+	uc := newSubscribeEventsUseCase(subscribeEventsUseCaseParams{Executions: executions, Global: newGlobal()})
 	got, err := uc.Execute(t.Context(), SubscribeEventsRequest{ExecutionID: "X"})
 	require.NoError(t, err)
 	t.Cleanup(got.Close)

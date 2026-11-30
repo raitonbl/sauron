@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/pkg/event"
 	pkgfs "github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
@@ -66,7 +68,7 @@ var (
 	errPipeline      = errors.New("gitlab: pipeline 123: failed\njob deploy: exit 1")
 	errUndo          = errors.New("undo: delete branch release/1: 403")
 	errFolder        = errors.New("setup: scenario folder: disk full")
-	errUndefinedStep = fmt.Errorf("%w: %q", service.ErrNotImplemented, `the project "group/x"`)
+	errUndefinedStep = fmt.Errorf("executor: step not implemented: %q", `the project "group/x"`)
 	errSuite         = errors.New("execution: suite db: boom")
 )
 
@@ -118,8 +120,8 @@ const (
 // reportRun is the features of the report tests as the run plans them, and their scenarios as
 // the suite runner reports them: it parses the files again, with ids of its own.
 type reportRun struct {
-	features                 []service.Feature
-	deploy, health, stepless service.Scenario
+	features                 []service.FeatureFile
+	deploy, health, stepless service.Pickle
 }
 
 func newReportRun(t *testing.T) reportRun {
@@ -127,13 +129,13 @@ func newReportRun(t *testing.T) reportRun {
 	deploy := parseFeature(t, "deploy.feature", reportDeployFeature)
 	smoke := parseFeature(t, "smoke.feature", reportSmokeFeature)
 	return reportRun{
-		features: []service.Feature{
+		features: []service.FeatureFile{
 			plannedFeature(t, "deploy.feature", reportDeployFeature, reportDeployID, reportDeployScenario),
 			plannedFeature(t, "smoke.feature", reportSmokeFeature, reportSmokeID, reportHealthScenario, reportStepless),
 		},
-		deploy:   service.Scenario{Source: deploy.Source, Pickle: deploy.Pickles[0]},
-		health:   service.Scenario{Source: smoke.Source, Pickle: smoke.Pickles[0]},
-		stepless: service.Scenario{Source: smoke.Source, Pickle: smoke.Pickles[1]},
+		deploy:   service.Pickle{Source: deploy.Source, Pickle: deploy.Pickles[0]},
+		health:   service.Pickle{Source: smoke.Source, Pickle: smoke.Pickles[0]},
+		stepless: service.Pickle{Source: smoke.Source, Pickle: smoke.Pickles[1]},
 	}
 }
 
@@ -148,7 +150,7 @@ func reportSpanID(index int) string {
 }
 
 // step is the StepStartedEvent of s's step index at start, and its StepFinishedEvent took later.
-func step(s service.Scenario, index int, start, took time.Duration, status service.StepStatus, err error) []service.Event {
+func step(s service.Pickle, index int, start, took time.Duration, status service.StepStatus, err error) []service.Event {
 	return []service.Event{
 		service.StepStartedEvent{Scenario: s, Index: index, SpanID: reportSpanID(index), At: reportAt(start)},
 		service.StepFinishedEvent{Scenario: s, Index: index, Status: status, Err: err, At: reportAt(start + took)},
@@ -157,7 +159,7 @@ func step(s service.Scenario, index int, start, took time.Duration, status servi
 
 // passedSteps are s's steps from first to before last, started from 1s on every 2s, each
 // passing in 1s.
-func passedSteps(s service.Scenario, first, last int) []service.Event {
+func passedSteps(s service.Pickle, first, last int) []service.Event {
 	var events []service.Event
 	for i := first; i < last; i++ {
 		events = append(events, step(s, i, time.Duration(1+2*i)*time.Second, time.Second, service.StepStatusPassed, nil)...)
@@ -165,7 +167,7 @@ func passedSteps(s service.Scenario, first, last int) []service.Event {
 	return events
 }
 
-func finished(s service.Scenario, at time.Duration, result service.ScenarioResult) service.ScenarioFinishedEvent {
+func finished(s service.Pickle, at time.Duration, result service.ScenarioResult) service.ScenarioFinishedEvent {
 	result.Scenario = s
 	return service.ScenarioFinishedEvent{Result: result, At: reportAt(at)}
 }
@@ -384,14 +386,14 @@ func TestWriter(t *testing.T) {
 	deploy := r.deployEvents()
 	sec := time.Second
 	outline := plannedFeature(t, "rows.feature", reportOutlineFeature, reportDeployID, reportDeployScenario, reportHealthScenario)
-	outlineFeatures, outlinePlanned := plannedOf([]service.Feature{outline})
+	outlineFeatures, outlinePlanned := plannedOf([]service.FeatureFile{outline})
 	runnerOutline := parseFeature(t, "rows.feature", reportOutlineFeature)
 	healthRunning := []service.Event{r.started(), service.ScenarioStartedEvent{Scenario: r.health, TraceID: reportTraceID, At: reportAt(sec)}}
 	failedDeploy := finished(r.deploy, 13*sec, service.ScenarioResult{Outcome: service.OutcomeFailed, Step: 5, StepStatus: service.StepStatusFailed, Duration: 12 * sec, Err: errPipeline})
 	tests := []struct {
 		name string
 		// features are the run's, r.features when nil.
-		features []service.Feature
+		features []service.FeatureFile
 		// before are consumed first, then the report's files are read, then when is consumed.
 		before, when []service.Event
 		mkdir        string
@@ -453,10 +455,10 @@ func TestWriter(t *testing.T) {
 		},
 		{
 			name:     "two outline rows with one name",
-			features: []service.Feature{outline},
+			features: []service.FeatureFile{outline},
 			when: []service.Event{
 				service.RunStartedEvent{RunID: reportRunID, At: reportEpoch, Features: outlineFeatures, Scenarios: outlinePlanned},
-				service.ScenarioStartedEvent{Scenario: service.Scenario{Source: runnerOutline.Source, Pickle: runnerOutline.Pickles[1]}, At: reportAt(sec)},
+				service.ScenarioStartedEvent{Scenario: service.Pickle{Source: runnerOutline.Source, Pickle: runnerOutline.Pickles[1]}, At: reportAt(sec)},
 			},
 			assert: func(t *testing.T, dir string, _ map[string]reportFile) {
 				files := reportFiles(t, dir)
@@ -629,6 +631,83 @@ func TestWriterConsume(t *testing.T) {
 
 			// Assert
 			tt.assert(t, dir, w.Err())
+		})
+	}
+}
+
+func TestWriterConsumeOverview(t *testing.T) {
+	r := newReportRun(t)
+	sec := time.Second
+	deployStarted := service.ScenarioStartedEvent{Scenario: r.deploy, TraceID: reportTraceID, At: reportAt(sec)}
+	overviewOf := func(t *testing.T, root string) executionReport {
+		t.Helper()
+		var got executionReport
+		require.NoError(t, yaml.Unmarshal([]byte(readFile(t, filepath.Join(root, "overview.yaml"))), &got))
+		return got
+	}
+	tests := []struct {
+		name   string
+		events []service.Event
+		act    func(t *testing.T, w *Writer, root string, events []service.Event)
+	}{
+		{
+			name:   "a writer behind its events writes the final overview once the stream ends",
+			events: r.reportRunEvents()["failed"],
+			act: func(t *testing.T, w *Writer, root string, events []service.Event) {
+				w.Consume(envelopesOf(events...))
+
+				require.NoError(t, w.Err())
+				assert.Equal(t, readGolden(t, "execution_failed.yaml"), readFile(t, filepath.Join(root, "overview.yaml")))
+			},
+		},
+		{
+			name:   "a writer that has caught up writes after each change",
+			events: []service.Event{r.started(), deployStarted},
+			act: func(t *testing.T, w *Writer, root string, events []service.Event) {
+				synctest.Test(t, func(t *testing.T) {
+					ch := make(chan event.Envelope[service.Event], 1)
+					done := make(chan struct{})
+					go func() {
+						defer close(done)
+						w.Consume(ch)
+					}()
+
+					ch <- event.Envelope[service.Event]{Event: events[0]}
+					synctest.Wait()
+					started := overviewOf(t, root)
+					assert.Equal(t, service.StateRunning, started.State)
+					assert.Equal(t, 0, started.ScenarioCount.Running)
+
+					ch <- event.Envelope[service.Event]{Event: events[1]}
+					synctest.Wait()
+					assert.Equal(t, 1, overviewOf(t, root).ScenarioCount.Running)
+
+					close(ch)
+					<-done
+					require.NoError(t, w.Err())
+				})
+			},
+		},
+		{
+			name:   "a stream closed before RunFinishedEvent writes the last overview",
+			events: []service.Event{r.started(), deployStarted},
+			act: func(t *testing.T, w *Writer, root string, events []service.Event) {
+				w.Consume(envelopesOf(events...))
+
+				require.NoError(t, w.Err())
+				assert.Equal(t, 1, overviewOf(t, root).ScenarioCount.Running)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			root := filepath.Join(t.TempDir(), "out")
+			w, err := NewWriter(root, plannedScenariosOf(r.features), reportPlugins, reportBuildInfo, reportConfig())
+			require.NoError(t, err)
+
+			// Act and assert
+			tt.act(t, w, root, tt.events)
 		})
 	}
 }

@@ -45,18 +45,20 @@ dist: $(WEBAPP)
 	GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO_BUILD) -o bin/$(GOOS)_$(GOARCH)/$(APP_NAME) ./cmd
 
 # The bill of materials of one platform's binary, as CycloneDX JSON: the Go modules
-# compiled into it, read from the build information Go embeds (kept by -s -w).
+# compiled into it, read from the build information Go embeds (kept by -s -w). An SBOM that
+# lists no Go module fails, so the gate never passes on nothing.
 SBOM := sbom/$(APP_NAME)-$(VERSION)-$(GOOS)_$(GOARCH).cdx.json
 
 sbom: dist
 	$(call require,trivy,$(TRIVY_VERSION),trivy --version)
 	@mkdir -p sbom
 	trivy rootfs --quiet --format cyclonedx --output $(SBOM) bin/$(GOOS)_$(GOARCH)/$(APP_NAME)
+	@grep -q '"pkg:golang/' $(SBOM) || { echo '$(SBOM) lists no Go module'; exit 1; }
 	@echo "$(SBOM)"
 
 # Fails on a known HIGH or CRITICAL vulnerability in that platform's SBOM.
 scan: sbom
-	trivy sbom --quiet --severity HIGH,CRITICAL --exit-code 1 $(SBOM)
+	trivy sbom --quiet --severity HIGH,CRITICAL --exit-code 1 --ignorefile ../.trivyignore.yaml $(SBOM)
 
 lint:
 	$(call require,golangci-lint,$(GOLANGCI_LINT_VERSION),golangci-lint version)

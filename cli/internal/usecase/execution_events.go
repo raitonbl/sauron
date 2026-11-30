@@ -78,8 +78,8 @@ func scenarioAttributeValueChangeEventOf(executionID string, sc *service.Scenari
 		ExecutionID: executionID,
 		Scenario:    scenarioProgress{CurrentStep: currentStepOf(sc), FinishedStepCount: sc.FinishedStepCount()},
 	}
-	if sc.Scenario.Pickle != nil {
-		p.Scenario.ID = sc.Scenario.Id
+	if sc.Pickle.Pickle != nil {
+		p.Scenario.ID = sc.Pickle.Id
 	}
 	if step != nil {
 		s := stepOf(*step)

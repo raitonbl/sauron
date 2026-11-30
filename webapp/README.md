@@ -70,7 +70,7 @@ Every page reads `/api/v1`. "Live" means the page holds its state through `watch
 
 ### Look
 
-The boards are in `.agents/artifacts/webapp/design/project`; the tokens of `src/styles/tokens.css` are their colours, one dark and one light value per token. `<html data-theme>` selects the theme: the first visit follows `prefers-color-scheme`, then the toggle's choice is kept in `localStorage` under `sauron.theme`.
+The tokens of `src/styles/tokens.css` are the colours, one dark and one light value per token. `<html data-theme>` selects the theme: the first visit follows `prefers-color-scheme`, then the toggle's choice is kept in `localStorage` under `sauron.theme`.
 
 ## Tests
 
@@ -81,7 +81,7 @@ Tests sit beside the file they test (`x.ts` ⇒ `x.test.ts`) and run with `bun t
 
 ## Commands
 
-Run them from the repo root (the root `Makefile` delegates to `webapp/Makefile`). Each refuses to run with a Bun other than 1.4.5.
+Run them from the repo root (the root `Makefile` delegates to `webapp/Makefile`). Each target that runs Bun refuses a Bun other than 1.4.5, and `sbom` and `scan` refuse a trivy other than 0.76.2.
 
 ```sh
 make webapp/install    # bun install --frozen-lockfile
@@ -91,6 +91,8 @@ make webapp/test       # bun test src dev scripts
 make webapp/dev        # the dev server, proxying /api to a running sauron
 make webapp/fixtures   # the dev server, answering /api from the golden fixtures
 make webapp/preview    # build, then serve dist/ with the golden fixtures
+make webapp/sbom       # CycloneDX SBOM of the packages the bundle ships, read from bun.lock, in webapp/sbom/
+make webapp/scan       # that SBOM scanned by trivy; fails on a HIGH or CRITICAL vulnerability
 ```
 
 ## Developing
@@ -155,10 +157,10 @@ The licences of the runtime packages (the three font families, `react`, `react-d
 
 ## The API contract
 
-The types of `src/api/types.ts` are written by hand from the design's §4 (the REST API, its errors and the event stream). Every response passes a decoder of `src/api/decoders.ts` before the app reads it: a decoder narrows `unknown` into its type, drops keys the type does not name, and throws a `DecodeError` naming the path of a bad value (`execution.scenarioCount.PASSED: expected number`).
+The types of `src/api/types.ts` are written by hand from the REST API the server answers (its resources, its errors and the event stream), as the golden fixtures below show it. Every response passes a decoder of `src/api/decoders.ts` before the app reads it: a decoder narrows `unknown` into its type, drops keys the type does not name, and throws a `DecodeError` naming the path of a bad value (`execution.scenarioCount.PASSED: expected number`).
 
 The golden fixtures, one JSON body per shape, per event type and per error code, live in `cli/internal/web/rest/testdata/golden/`. They are hand-written until the REST handler tests write them. `TestFixturesDecode` decodes every one and expects it back unchanged, so a key the types do not know fails it: it is the drift alarm between the server and the UI. `TestEveryFixtureIsCovered` fails when a fixture file has no row in its table.
 
 ## CI
 
-`.github/workflows/web.yaml` runs three jobs: lint (with `bun.lock` unchanged), test and build. Each installs the Bun that `make -s print-BUN_VERSION` prints.
+`cli.yaml` calls `.github/workflows/webapp.yaml` (see the root [CI](../README.md#ci) for when); it also runs on its own from the Actions tab. It has four jobs, each one Make target: `lint` (with `bun.lock` unchanged), `test`, `build` and `scan`. Each job that runs Bun installs the version `make -s print-BUN_VERSION` prints; `scan` installs only trivy. `build` runs `make webapp/build`, whose `tests/bundle.test.ts` owns the rules the bundle must obey, and uploads the bundle as `webapp-bundle`: `cli.yaml`'s build downloads it into the binaries and never rebuilds it. `scan` reads the SBOM `make webapp/sbom` writes from `bun.lock`, which leaves out dev dependencies and needs no install, and fails on a HIGH or CRITICAL vulnerability; the SBOM is kept as `webapp-sbom` either way. Exceptions to the gate are the root `.trivyignore.yaml`'s.

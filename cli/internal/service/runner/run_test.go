@@ -17,7 +17,6 @@ import (
 
 	"github.com/alitto/pond/v2"
 	"github.com/cucumber/godog"
-	"github.com/oklog/ulid/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -36,7 +35,7 @@ func startAndFinish(traceID string) func(mock.Arguments) {
 		s := args.Get(1).(suite)
 		for _, f := range s.Features {
 			for _, p := range f.Pickles {
-				scenario := service.Scenario{Source: f.Source, Pickle: p}
+				scenario := service.Pickle{Source: f.Source, Pickle: p}
 				s.Publish(service.ScenarioStartedEvent{Scenario: scenario, TraceID: traceID, At: time.Now()})
 				s.Publish(service.ScenarioFinishedEvent{Result: service.ScenarioResult{Scenario: scenario, Outcome: service.OutcomePassed}, At: time.Now()})
 			}
@@ -68,7 +67,7 @@ func TestRunOpensTelemetryFilesOnlyWithAReport(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			features := []service.Feature{godogFeature(t, "deploy.feature", reportDeployFeature)}
+			features := []service.FeatureFile{godogFeature(t, "deploy.feature", reportDeployFeature)}
 			reportDir := tt.reportDir(t.TempDir())
 			router := &MockBasedTraceFileRouter{}
 			router.Test(t)
@@ -80,7 +79,7 @@ func TestRunOpensTelemetryFilesOnlyWithAReport(t *testing.T) {
 				startAndFinish(reportTraceID)(args)
 			}).Return(nil).Once()
 			bus, _ := recordingBus()
-			plan := service.ExecutionPlan{ReportDir: reportDir, Events: bus}
+			plan := service.RunPlan{ReportDirectory: reportDir, Events: bus}
 			global := newGlobal()
 			r, err := newRun((&planRunner{}).planSuites(features), plan, nil, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), router, global.NewSubpool(4), global.NewSubpool(0), global.Go)
 			require.NoError(t, err)
@@ -133,7 +132,7 @@ func TestRunJoinsTheTelemetryFilesError(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			features := []service.Feature{godogFeature(t, "deploy.feature", reportDeployFeature)}
+			features := []service.FeatureFile{godogFeature(t, "deploy.feature", reportDeployFeature)}
 			reportDir := filepath.Join(t.TempDir(), "out")
 			t.Cleanup(func() { _ = os.Chmod(reportDir, 0o700) })
 			router := &MockBasedTraceFileRouter{}
@@ -144,8 +143,8 @@ func TestRunJoinsTheTelemetryFilesError(t *testing.T) {
 				tt.beforeScenario(reportDir)
 				startAndFinish(reportTraceID)(args)
 			}).Return(nil).Once()
-			bus, _ := recordingBus()
-			plan := service.ExecutionPlan{ReportDir: reportDir, Events: bus}
+			bus, events := recordingBus()
+			plan := service.RunPlan{ReportDirectory: reportDir, Events: bus}
 			global := newGlobal()
 			r, err := newRun((&planRunner{}).planSuites(features), plan, nil, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), router, global.NewSubpool(4), global.NewSubpool(0), global.Go)
 			require.NoError(t, err)
@@ -159,7 +158,7 @@ func TestRunJoinsTheTelemetryFilesError(t *testing.T) {
 			require.ErrorIs(t, err, errOpen)
 			require.NoError(t, os.Chmod(reportDir, 0o700))
 			tt.assert(t, err, reportDir)
-			results := r.results.result().Results
+			results := resultsOf(events())
 			require.Len(t, results, 1)
 			assert.Equal(t, service.OutcomePassed, results[0].Outcome)
 			router.AssertExpectations(t)
@@ -169,7 +168,7 @@ func TestRunJoinsTheTelemetryFilesError(t *testing.T) {
 
 // runEvents starts a run of features with plan, whose suites run is called for, and gives
 // the events published on its bus.
-func runEvents(t *testing.T, ctx context.Context, features []service.Feature, plan service.ExecutionPlan, run func(mock.Arguments)) []service.Event {
+func runEvents(t *testing.T, ctx context.Context, features []service.FeatureFile, plan service.RunPlan, run func(mock.Arguments)) []service.Event {
 	t.Helper()
 	exec := &MockBasedSuiteRunner{}
 	exec.On("Run", mock.Anything, mock.Anything).Run(run).Return(nil).Maybe()
@@ -197,7 +196,7 @@ func TestRunSuitesCarryTheGroup(t *testing.T) {
 	)
 
 	// Act
-	runEvents(t, t.Context(), features, service.ExecutionPlan{Path: "collections/smoke"}, func(args mock.Arguments) {
+	runEvents(t, t.Context(), features, newTestPlan("collections/smoke", ""), func(args mock.Arguments) {
 		mu.Lock()
 		defer mu.Unlock()
 		suites = append(suites, args.Get(1).(suite))
@@ -241,7 +240,7 @@ func TestRunSuitesRecoverAPanic(t *testing.T) {
 					ran.Add(1)
 				}).Return(nil).Twice()
 				bus, events := recordingBus()
-				plan := service.ExecutionPlan{Events: bus}
+				plan := service.RunPlan{Events: bus}
 				r, err := newRun((&planRunner{}).planSuites(features), plan, nil, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), &MockBasedTraceFileRouter{}, global.NewSubpool(4), global.NewSubpool(0), global.Go)
 				require.NoError(t, err)
 
@@ -286,7 +285,7 @@ func TestRunSuitesStartTogether(t *testing.T) {
 			<-release
 		}).Return(nil).Times(n)
 		bus, _ := recordingBus()
-		plan := service.ExecutionPlan{Events: bus}
+		plan := service.RunPlan{Events: bus}
 		r, err := newRun((&planRunner{}).planSuites(features), plan, nil, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), &MockBasedTraceFileRouter{}, global.NewSubpool(4), suitePool, global.Go)
 		require.NoError(t, err)
 		done := make(chan error, 1)
@@ -312,11 +311,11 @@ func TestRunSuitesStartTogether(t *testing.T) {
 func TestRunAdmissionRefused(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange
-		features := []service.Feature{newFeature(t, "smoke.feature", minimal)}
+		features := []service.FeatureFile{newFeature(t, "smoke.feature", minimal)}
 		global := pond.NewPool(0, pond.WithoutPanicRecovery())
 		exec := &MockBasedSuiteRunner{}
 		bus, events := recordingBus()
-		plan := service.ExecutionPlan{Events: bus}
+		plan := service.RunPlan{Events: bus}
 		r, err := newRun((&planRunner{}).planSuites(features), plan, nil, exec, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), &MockBasedTraceFileRouter{}, global.NewSubpool(4), global.NewSubpool(0), global.Go)
 		require.NoError(t, err)
 		r.admission.submit = func(func()) error { return pond.ErrPoolStopped }
@@ -352,13 +351,12 @@ func TestRunStartedCarriesThePlan(t *testing.T) {
 	const release = "01JDZ8K3V7Q2M4N6P8R0S2T4V6"
 	tests := []struct {
 		name     string
-		plan     service.ExecutionPlan
+		plan     service.RunPlan
 		wantID   string
 		wantName string
 	}{
-		{name: "no id: the run makes a ULID", plan: service.ExecutionPlan{Path: "collections/smoke"}},
 		{
-			name: "the plan's id and name", plan: service.ExecutionPlan{ID: release, Name: "Release check", Path: "collections/smoke"},
+			name: "the plan's id and name", plan: service.RunPlan{ID: release, Name: "Release check", Path: "collections/smoke", Events: event.New[service.Event]()},
 			wantID: release, wantName: "Release check",
 		},
 	}
@@ -371,30 +369,25 @@ func TestRunStartedCarriesThePlan(t *testing.T) {
 			require.NoError(t, err)
 
 			// Act
-			events := runEvents(t, t.Context(), []service.Feature{deploy, smoke}, tt.plan, func(mock.Arguments) {})
+			events := runEvents(t, t.Context(), []service.FeatureFile{deploy, smoke}, tt.plan, func(mock.Arguments) {})
 
 			// Assert
 			got := runStartedOf(t, events)
-			if tt.wantID == "" {
-				_, err := ulid.ParseStrict(got.RunID)
-				assert.NoError(t, err, "the run id is a ULID")
-			} else {
-				assert.Equal(t, tt.wantID, got.RunID)
-			}
+			assert.Equal(t, tt.wantID, got.RunID)
 			assert.Equal(t, tt.wantName, got.Name)
 			assert.True(t, filepath.IsAbs(got.Path))
 			assert.Equal(t, wantPath, got.Path)
-			assert.Equal(t, []service.PlannedFeature{
+			assert.Equal(t, []service.Feature{
 				{ID: deploy.ID, Name: "Deploy", Description: "Ships the build.", Source: deploy.Source},
 				{ID: smoke.ID, Name: "Smoke", Source: smoke.Source},
 			}, got.Features)
 			require.Len(t, got.Scenarios, 2)
 			assert.Equal(t, deploy.ID, got.Scenarios[0].FeatureID)
-			assert.Equal(t, deploy.Pickles[0].Id, got.Scenarios[0].Scenario.Id)
+			assert.Equal(t, deploy.Pickles[0].Id, got.Scenarios[0].Pickle.Id)
 			assert.Equal(t, []int64{5, 6}, got.Scenarios[0].Lines)
 			assert.Equal(t, "deploy/Deploys-on-tag", got.Scenarios[0].Directory)
 			assert.Equal(t, smoke.ID, got.Scenarios[1].FeatureID)
-			assert.Equal(t, smoke.Pickles[0].Id, got.Scenarios[1].Scenario.Id)
+			assert.Equal(t, smoke.Pickles[0].Id, got.Scenarios[1].Pickle.Id)
 			assert.Equal(t, []int64{4}, got.Scenarios[1].Lines)
 			assert.Equal(t, "smoke/Answers", got.Scenarios[1].Directory)
 		})
@@ -448,7 +441,7 @@ func TestRunAnnouncesCancel(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			features := []service.Feature{newFeature(t, "smoke.feature", "Feature: Smoke\n\n  Scenario: Answers\n    Given it is up\n")}
+			features := []service.FeatureFile{newFeature(t, "smoke.feature", "Feature: Smoke\n\n  Scenario: Answers\n    Given it is up\n")}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			drain := make(chan struct{})
@@ -456,7 +449,7 @@ func TestRunAnnouncesCancel(t *testing.T) {
 			tt.before(cancel, closeDrain)
 
 			// Act
-			events := runEvents(t, ctx, features, service.ExecutionPlan{Drain: drain}, func(mock.Arguments) { tt.during(cancel, closeDrain) })
+			events := runEvents(t, ctx, features, service.RunPlan{Drain: drain}, func(mock.Arguments) { tt.during(cancel, closeDrain) })
 
 			// Assert
 			assert.Equal(t, tt.want, runAnnouncements(events))
@@ -482,7 +475,7 @@ func TestNewRunSlots(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(fmt.Sprintf("concurrency %d", tt.concurrency), func(t *testing.T) {
 			// Arrange
-			features := []service.Feature{
+			features := []service.FeatureFile{
 				newFeature(t, "u.feature", minimal),
 				newFeature(t, "a.feature", "@sauron_group_a\n"+minimal),
 				newFeature(t, "b.feature", "@sauron_group_b\n"+minimal),
@@ -493,7 +486,7 @@ func TestNewRunSlots(t *testing.T) {
 			global := newGlobal()
 
 			// Act
-			r, err := newRun((&planRunner{}).planSuites(features), service.ExecutionPlan{}, nil, &MockBasedSuiteRunner{}, config.BuildInfo{}, cfg, config.NewSecretMask(cfg), &MockBasedTraceFileRouter{}, root, global.NewSubpool(0), global.Go)
+			r, err := newRun((&planRunner{}).planSuites(features), service.RunPlan{Events: event.New[service.Event]()}, nil, &MockBasedSuiteRunner{}, config.BuildInfo{}, cfg, config.NewSecretMask(cfg), &MockBasedTraceFileRouter{}, root, global.NewSubpool(0), global.Go)
 
 			// Assert
 			if tt.wantErr != nil {
@@ -526,7 +519,7 @@ func TestRunCloseEndsSlots(t *testing.T) {
 	root := pond.NewPool(2)
 	defer root.StopAndWait()
 	global := newGlobal()
-	r, err := newRun((&planRunner{}).planSuites([]service.Feature{newFeature(t, "u.feature", minimal)}), service.ExecutionPlan{}, nil, &MockBasedSuiteRunner{}, config.BuildInfo{}, cfg, config.NewSecretMask(cfg), &MockBasedTraceFileRouter{}, root, global.NewSubpool(0), global.Go)
+	r, err := newRun((&planRunner{}).planSuites([]service.FeatureFile{newFeature(t, "u.feature", minimal)}), service.RunPlan{Events: event.New[service.Event]()}, nil, &MockBasedSuiteRunner{}, config.BuildInfo{}, cfg, config.NewSecretMask(cfg), &MockBasedTraceFileRouter{}, root, global.NewSubpool(0), global.Go)
 	require.NoError(t, err)
 	require.NoError(t, r.slots.Context().Err())
 
@@ -578,17 +571,18 @@ func TestRunsShareTheRoot(t *testing.T) {
 			parser: parser, discovery: discovery, runner: newGodogSuiteRunner(zap.NewNop(), noopTracer, blockingSteps(release)),
 			plugins: noPlugins(), cfg: cfg, mask: config.NewSecretMask(cfg), traceFiles: acceptingFiles(), scenarios: root, suites: global.NewSubpool(0), submit: global.Go,
 		}
-		results := make([]*service.ExecutionResult, 2)
+		recorded := make([]func() ([]service.Scenario, []service.ScenarioResult), 2)
 		errs := make([]error, 2)
 		var runs sync.WaitGroup
 
 		// Act
 		for i, collection := range []string{"first", "second"} {
 			// a bus is one run's: each run closes its own.
-			bus := event.New[service.Event]()
-			attachTo(bus, record)
+			var plan service.RunPlan
+			plan, recorded[i] = newRecordingPlan(filepath.Join(dir, collection), "")
+			attachTo(plan.Events, record)
 			runs.Go(func() {
-				results[i], errs[i] = svc.Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, collection), Events: bus})
+				errs[i] = svc.Run(t.Context(), plan)
 			})
 		}
 		synctest.Wait()
@@ -613,10 +607,11 @@ func TestRunsShareTheRoot(t *testing.T) {
 		assert.Equal(t, 1, running, "one scenario started")
 		_, peak := runningIn(events())
 		assert.Equal(t, 1, peak, "each ScenarioStartedEvent after the first follows a ScenarioFinishedEvent")
-		for i := range results {
+		for i := range recorded {
 			require.NoError(t, errs[i])
-			require.Len(t, results[i].Results, 2)
-			for _, result := range results[i].Results {
+			_, results := recorded[i]()
+			require.Len(t, results, 2)
+			for _, result := range results {
 				assert.Equal(t, service.OutcomePassed, result.Outcome)
 			}
 		}
@@ -665,13 +660,15 @@ func TestRunSuitesOverlap(t *testing.T) {
 					})
 				}
 
+				plan, recorded := newRecordingPlan(filepath.Join(dir, "smoke"), "")
+
 				// Act
-				got, err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, initializer), concurrency).
-					Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "smoke")})
+				err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, initializer), concurrency).Run(t.Context(), plan)
 
 				// Assert
 				require.NoError(t, err)
-				require.Len(t, got.Results, 9)
+				_, results := recorded()
+				require.Len(t, results, 9)
 				assert.Equal(t, concurrency, peak, "up to the concurrency at once, never more")
 				inOrder := []string{"start one", "end one", "start two", "end two", "start three", "end three"}
 				assert.Equal(t, map[string][]string{"a": inOrder, "b": inOrder}, groups)
@@ -713,16 +710,18 @@ func TestRunEndsBeforeItStarts(t *testing.T) {
 				tt.end(cancel, drain)
 				var bound atomic.Int32
 				initializer := func(service.FeatureDir, service.ActivityReporter, *godog.ScenarioContext) { bound.Add(1) }
-				bus, events := recordingBus()
+				plan, recorded := newRecordingPlan(filepath.Join(dir, "smoke"), "")
+				plan.Drain = drain
+				events := recordOn(plan.Events)
 
 				// Act
-				got, err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, initializer), 2).
-					Run(ctx, service.ExecutionPlan{Path: filepath.Join(dir, "smoke"), Events: bus, Drain: drain})
+				err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, initializer), 2).Run(ctx, plan)
 
 				// Assert
 				require.NoError(t, err)
-				require.Len(t, got.Results, 3)
-				for _, result := range got.Results {
+				_, results := recorded()
+				require.Len(t, results, 3)
+				for _, result := range results {
 					assert.Equal(t, tt.wantOutcome, result.Outcome)
 					assert.Equal(t, tt.wantReason, result.Reason)
 					assert.ErrorIs(t, result.Err, tt.wantErr)
@@ -753,33 +752,17 @@ func TestRunReturnsAfterItsSubscribers(t *testing.T) {
 		})
 
 		// Act
-		got, err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, passingSteps), 2).
-			Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "smoke"), Events: bus})
+		err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, passingSteps), 2).
+			Run(t.Context(), service.RunPlan{Path: filepath.Join(dir, "smoke"), Events: bus})
 
 		// Assert
 		require.NoError(t, err)
-		require.Len(t, got.Results, 2)
+		require.Len(t, resultsOf(events()), 2)
 		require.NotEmpty(t, slow)
 		assert.IsType(t, service.RunFinishedEvent{}, slow[len(slow)-1])
 		assert.Len(t, slow, len(events()), "the slow subscriber read every event")
 		assert.Empty(t, bus.Publish(service.RunDrainingEvent{}), "the run closed the bus it published on")
 	})
-}
-
-func TestRunMakesItsOwnBus(t *testing.T) {
-	// Arrange
-	dir := writeFiles(t, map[string]string{"deploy.feature": reportDeployFeature})
-	reportDir := filepath.Join(dir, "out")
-	exec := &MockBasedSuiteRunner{}
-	exec.On("Run", mock.Anything, mock.Anything).Run(startAndFinish(reportTraceID)).Return(nil).Once()
-
-	// Act
-	got, err := newReportRunner(exec).Run(t.Context(), service.ExecutionPlan{Path: filepath.Join(dir, "deploy.feature"), ReportDir: reportDir})
-
-	// Assert
-	require.NoError(t, err)
-	require.Len(t, got.Results, 1)
-	assert.Regexp(t, `(?m)^state: PASSED$`, readFile(t, filepath.Join(reportDir, "overview.yaml")))
 }
 
 // TestRunRefusedLeavesNoSubscriber refuses a run in a bubble, which fails when a goroutine is
@@ -819,8 +802,8 @@ func TestRunRefusedLeavesNoSubscriber(t *testing.T) {
 		{name: "the plan's bus is left open for its owner", files: notEmpty, concurrency: 2, bus: openBus, submit: accepting,
 			wantErr: fs.ErrExist, wantMsg: "execution: report: "},
 		{
-			name: "a refused second subscriber releases the first", files: map[string]string{"smoke/a.feature": minimal}, concurrency: 2, bus: openBus,
-			submit:  func(global pond.Pool) func(func()) error { return refusingAfter(1, global.Go) },
+			name: "a refused report subscriber leaves the plan's bus open", files: map[string]string{"smoke/a.feature": minimal}, concurrency: 2, bus: openBus,
+			submit:  func(global pond.Pool) func(func()) error { return refusingAfter(0, global.Go) },
 			wantErr: pond.ErrPoolStopped, wantMsg: "execution: subscribe: ",
 		},
 	}
@@ -833,20 +816,19 @@ func TestRunRefusedLeavesNoSubscriber(t *testing.T) {
 				dir := writeFiles(t, tt.files)
 				exec := &MockBasedSuiteRunner{}
 				bus, assertBus := tt.bus()
-				plan := service.ExecutionPlan{Path: filepath.Join(dir, "smoke"), ReportDir: filepath.Join(dir, "out"), Events: bus}
+				plan := service.RunPlan{Path: filepath.Join(dir, "smoke"), ReportDirectory: filepath.Join(dir, "out"), Events: bus}
 				r, ok := newRunner(exec, tt.concurrency).(*planRunner)
 				require.True(t, ok)
 				submit, running := tracking(tt.submit(newGlobal()))
 				r.submit = submit
 
 				// Act
-				got, err := r.Run(t.Context(), plan)
+				err := r.Run(t.Context(), plan)
 				synctest.Wait()
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)
 				require.ErrorContains(t, err, tt.wantMsg)
-				assert.Nil(t, got)
 				exec.AssertNotCalled(t, "Run", mock.Anything, mock.Anything)
 				assert.Zero(t, running(), "no subscriber of the run is left on the plan's bus")
 				assertBus(t)
@@ -856,4 +838,29 @@ func TestRunRefusedLeavesNoSubscriber(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestPlannedOf(t *testing.T) {
+	// Arrange
+	deploy := godogFeature(t, "deploy.feature", reportDeployFeature)
+	smoke := godogFeature(t, "smoke.feature", reportSmokeFeature)
+	type planned struct {
+		name, group string
+		steps       int
+		keywords    []string
+	}
+
+	// Act
+	_, got := plannedOf([]service.FeatureFile{deploy, smoke})
+
+	// Assert
+	described := make([]planned, 0, len(got))
+	for _, p := range got {
+		described = append(described, planned{name: p.Pickle.Name, group: p.Group, steps: len(p.Pickle.Steps), keywords: p.Keywords})
+	}
+	assert.Equal(t, []planned{
+		{name: "Deploys on tag", group: "db", steps: 6, keywords: []string{"Given", "*", "And", "When", "Then", "But"}},
+		{name: "Answers on /health", steps: 2, keywords: []string{"Given", "Then"}},
+		{name: "Has no steps", keywords: []string{}},
+	}, described, "every scenario, by feature file, in the order written, with its group and its steps' keywords")
 }

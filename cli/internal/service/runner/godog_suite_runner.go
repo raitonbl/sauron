@@ -114,7 +114,7 @@ type godogSuiteInput struct {
 	// expected counts the scenarios godog runs: those with at least one step.
 	expected int
 	// stepless are the scenarios without a step, which godog fails before any hook runs.
-	stepless []service.Scenario
+	stepless []service.Pickle
 }
 
 // newGodogSuiteInput hands godog only the scenarios that have steps: godog calls the
@@ -126,7 +126,7 @@ func newGodogSuiteInput(s suite) (godogSuiteInput, error) {
 		withSteps := 0
 		for _, pickle := range f.Pickles {
 			if len(pickle.Steps) == 0 {
-				in.stepless = append(in.stepless, service.Scenario{Source: f.Source, Pickle: pickle})
+				in.stepless = append(in.stepless, service.Pickle{Source: f.Source, Pickle: pickle})
 				continue
 			}
 			withSteps++
@@ -147,8 +147,8 @@ func newGodogSuiteInput(s suite) (godogSuiteInput, error) {
 // featureSources are a suite's feature files by path, which is each pickle's Uri.
 type featureSources map[string]service.Source
 
-func (s featureSources) scenario(p *godog.Scenario) service.Scenario {
-	return service.Scenario{Source: s[p.Uri], Pickle: p}
+func (s featureSources) scenario(p *godog.Scenario) service.Pickle {
+	return service.Pickle{Source: s[p.Uri], Pickle: p}
 }
 
 // featureWorkDirs makes each feature file's folder in root the first time one of its

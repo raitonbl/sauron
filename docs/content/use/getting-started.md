@@ -44,7 +44,7 @@ spec:
       default: true
 ```
 
-The token is not in the file: `run` reads it from `SAURON_REPOSITORY_TOKEN` or from `--repository-token`. Prefer the variable: the token is then neither in a file that may be committed nor in your shell history, as `--repository-token` puts it. Without it `run` fails with `config: invalid: repository: a token is required: set repository.token, --repository-token or the SAURON_REPOSITORY_TOKEN environment variable`. `validate` and `vocabulary` need none.
+The token is not in the file: `run` reads it from `SAURON_REPOSITORY_TOKEN` or from `--repository-token`. Prefer the variable: the token is then neither in a file that may be committed nor in your shell history, as `--repository-token` puts it. Without it `run` fails with `config: invalid: repository: a token is required: set repository.token, --repository-token or the SAURON_REPOSITORY_TOKEN environment variable`. `validate`, `show vocabulary` and `export vocabulary` need none.
 
 ## Write a feature file
 
@@ -69,10 +69,10 @@ sauron validate --config sauron.yaml merge_request.feature
 ```
 
 ```text
-ok       merge_request.feature (1 scenarios)
+OK
 ```
 
-`validate` prints one verdict per feature file, `ok` or `invalid`, and exits non-zero when a file is `invalid`. It does not report a step that no sentence matches: `run` would error that scenario as not implemented, so check your sentences against the vocabulary.
+`validate` prints `OK` when every feature file is valid. Otherwise it prints `INVALID` and one line per problem, `<path>:<line> <TYPE> <reason>`, such as `merge_request.feature:3 UNDEFINED-STEP no sentence matches "…"`, and exits with status 1: see [Exit status](@/use/commands.md#exit-status). A step that no sentence matches is one of those problems, so check your sentences against the vocabulary (`sauron show vocabulary`).
 
 ## Run it
 
@@ -81,7 +81,7 @@ export SAURON_REPOSITORY_TOKEN=<token>
 sauron run --config sauron.yaml merge_request.feature report
 ```
 
-The report directory is made when it does not exist and refused, before anything runs, when it is not empty. While the run goes, a table of the scenario's progress is shown on the error output. At the end the output holds the table of every scenario that finished, then `Failures:` for each failed scenario, where it stopped and its error, then the totals and `Report: report`. The command exits non-zero when the feature file did not pass.
+The report directory is made when it does not exist and refused, before anything runs, when it is not empty. While the run goes, the error output carries one plain line when it starts (`sauron: RUNNING  1 scenario in 1 feature`) and one for each scenario that finishes, such as `PASSED     A merge request starts a workflow  merge_request.feature:3  1/1  12.4s`. At the end the output holds the totals line, such as `sauron: PASSED  1 passed, 0 failed  12.4s`, then `Report: report`. The command exits with status 1 when the feature file did not pass: see [Exit status](@/use/commands.md#exit-status), and [Commands and flags](@/use/commands.md#commands-and-flags) for the lines.
 
 Whatever the outcome, the scenario cleans up: the branches it created are deleted, and the merge requests it opened are closed unless `execution.post_execution_cleanup.enabled` is `false`.
 

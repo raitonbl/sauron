@@ -50,9 +50,9 @@ func TestStepEventPublisherStepStatuses(t *testing.T) {
 			feature:      "Feature: f\n  Scenario: s\n    Given is not defined\n    Then passes\n",
 			wantStatuses: []service.StepStatus{service.StepStatusErrored, service.StepStatusSkipped},
 			wantStep:     1,
-			wantErr:      service.ErrNotImplemented,
+			wantErr:      errNotImplemented,
 			wantMsg:      `executor: step not implemented: "is not defined"`,
-			wantStepErr:  service.ErrNotImplemented,
+			wantStepErr:  errNotImplemented,
 			wantStepMsg:  `executor: step not implemented: "is not defined"`,
 		},
 		{
@@ -60,9 +60,9 @@ func TestStepEventPublisherStepStatuses(t *testing.T) {
 			feature:      "Feature: f\n  Scenario: s\n    Given the project \"group/x\"\n",
 			wantStatuses: []service.StepStatus{service.StepStatusErrored},
 			wantStep:     1,
-			wantErr:      service.ErrNotImplemented,
+			wantErr:      errNotImplemented,
 			wantMsg:      `executor: step not implemented: "the project \"group/x\""`,
-			wantStepErr:  service.ErrNotImplemented,
+			wantStepErr:  errNotImplemented,
 			wantStepMsg:  `executor: step not implemented: "the project \"group/x\""`,
 		},
 		{

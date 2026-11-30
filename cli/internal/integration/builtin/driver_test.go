@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -100,37 +99,24 @@ func TestNewDriverFactory(t *testing.T) {
 	}
 }
 
-// inProcess serves requests with a handler in the test's goroutine, so it works inside a
-// synctest bubble.
-type inProcess struct {
-	h http.Handler
-}
-
-func (p inProcess) RoundTrip(r *http.Request) (*http.Response, error) {
-	rec := httptest.NewRecorder()
-	p.h.ServeHTTP(rec, r)
-	return rec.Result(), nil
-}
-
 func TestNewDriverFactoryCapsJobLogs(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
-		mux := http.NewServeMux()
-		mux.HandleFunc("GET /api/v1/workflows/ci/ci-1", func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = fmt.Fprint(w, `{"metadata":{"name":"ci-1"},"status":{"phase":"Succeeded","nodes":{"b":{"id":"b","name":"ci-1.build","displayName":"build","type":"Pod","phase":"Succeeded","templateName":"build"}}}}`)
-		})
-		mux.HandleFunc("GET /api/v1/workflows/ci/ci-1/log", func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = fmt.Fprint(w, `{"result":{"content":"built ok"}}`+"\n")
-		})
+		rt := &MockBasedRoundTripper{}
+		rt.Test(t)
+		rt.On("RoundTrip", request(http.MethodGet, "/api/v1/workflows/ci/ci-1")).Return(
+			bodyResponse(http.StatusOK, "", `{"metadata":{"name":"ci-1"},"status":{"phase":"Succeeded","nodes":{"b":{"id":"b","name":"ci-1.build","displayName":"build","type":"Pod","phase":"Succeeded","templateName":"build"}}}}`))
+		rt.On("RoundTrip", request(http.MethodGet, "/api/v1/workflows/ci/ci-1/log")).Return(
+			bodyResponse(http.StatusOK, "", `{"result":{"content":"built ok"}}`+"\n"))
 		cfg := config.Configuration{
 			Repository: config.Repository{Kind: config.KindGitHub, Token: "t"},
 			Engines:    map[string]config.Engine{"argo": argoEngine},
 			EngineName: "argo",
 			Execution:  config.Execution{Logs: config.Logs{MaxSize: 4}},
 		}
-		factory, err := newDriverFactory(cfg, &http.Client{Transport: inProcess{mux}})
+		factory, err := newDriverFactory(cfg, &http.Client{Transport: rt})
 		require.NoError(t, err)
 		s := openState(t)
 		s.WithDir(t.TempDir())
@@ -154,14 +140,15 @@ func TestNewDriverFactoryPollsOnTheConfiguredSchedule(t *testing.T) {
 		defer cancel()
 		start := time.Now()
 		var reads []time.Duration
-		mux := http.NewServeMux()
-		mux.HandleFunc("GET /api/v1/workflows/ci/ci-1", func(w http.ResponseWriter, _ *http.Request) {
+		rt := &MockBasedRoundTripper{}
+		rt.Test(t)
+		rt.On("RoundTrip", request(http.MethodGet, "/api/v1/workflows/ci/ci-1")).Return(func(r *http.Request) (*http.Response, error) {
 			reads = append(reads, time.Since(start))
 			phase := "Running"
 			if len(reads) == 4 {
 				phase = "Succeeded"
 			}
-			_, _ = fmt.Fprintf(w, `{"metadata":{"name":"ci-1"},"status":{"phase":%q}}`, phase)
+			return bodyResponse(http.StatusOK, "", fmt.Sprintf(`{"metadata":{"name":"ci-1"},"status":{"phase":%q}}`, phase))(r)
 		})
 		cfg := config.Configuration{
 			Repository: config.Repository{Kind: config.KindGitHub, Token: "t"},
@@ -169,7 +156,7 @@ func TestNewDriverFactoryPollsOnTheConfiguredSchedule(t *testing.T) {
 			EngineName: "argo",
 			Execution:  config.Execution{Poll: config.Poll{Initial: time.Second, Max: 5 * time.Second}},
 		}
-		factory, err := newDriverFactory(cfg, &http.Client{Transport: inProcess{mux}})
+		factory, err := newDriverFactory(cfg, &http.Client{Transport: rt})
 		require.NoError(t, err)
 		s := openState(t)
 		s.WithDir(t.TempDir())

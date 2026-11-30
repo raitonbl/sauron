@@ -123,14 +123,13 @@ func TestToRun(t *testing.T) {
 func TestSourceJobsReadsEveryPage(t *testing.T) {
 	// Arrange
 	e, f := newWorkflowEngine(t)
-	f.handle("GET", "/actions/runs/901/jobs", func(w http.ResponseWriter, r *http.Request) {
+	f.respond("GET", "/actions/runs/901/jobs", func(r *http.Request) (*http.Response, error) {
 		assert.Equal(t, "latest", r.URL.Query().Get("filter"))
 		if r.URL.Query().Get("page") == "2" {
-			reply(w, http.StatusOK, map[string]any{"jobs": []map[string]any{{"name": "b", "status": "queued"}}})
-			return
+			return jsonResponse(http.StatusOK, map[string]any{"jobs": []map[string]any{{"name": "b", "status": "queued"}}})(r)
 		}
-		w.Header().Set("Link", `<https://github.test`+repoPath+`/actions/runs/901/jobs?page=2>; rel="next"`)
-		reply(w, http.StatusOK, map[string]any{"jobs": []map[string]any{{"name": "a", "status": "queued"}}})
+		link := http.Header{"Link": {`<https://github.test` + repoPath + `/actions/runs/901/jobs?page=2>; rel="next"`}}
+		return jsonResponseWith(link, http.StatusOK, map[string]any{"jobs": []map[string]any{{"name": "a", "status": "queued"}}})(r)
 	})
 
 	// Act
@@ -154,16 +153,13 @@ func TestSourceLog(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			e, f := newWorkflowEngine(t)
-			f.handle("GET", "/actions/jobs/5/logs", func(w http.ResponseWriter, r *http.Request) {
+			f.respond("GET", "/actions/jobs/5/logs", func(r *http.Request) (*http.Response, error) {
 				if tt.status == http.StatusFound {
-					http.Redirect(w, r, "https://logs.github.test/5", http.StatusFound)
-					return
+					return redirectTo(http.StatusFound, "https://logs.github.test/5")(r)
 				}
-				reply(w, tt.status, notFound)
+				return jsonResponse(tt.status, notFound)(r)
 			})
-			f.mux.HandleFunc("GET logs.github.test/5", func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = w.Write([]byte("built ok\n"))
-			})
+			f.rt.On("RoundTrip", request("GET", "logs.github.test/5")).Return(response(http.StatusOK, nil, "built ok\n"))
 
 			var got bytes.Buffer
 
@@ -184,24 +180,20 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errBoom }
 func TestSourceLogFails(t *testing.T) {
 	tests := []struct {
 		name    string
-		setup   func(*fakeGitHub)
+		setup   func(*mockedGitHub)
 		w       io.Writer
 		wantErr error
 	}{
 		{
 			name:  "the server fails",
-			setup: func(f *fakeGitHub) { f.on("GET", "/actions/jobs/5/logs", http.StatusInternalServerError, failure) },
+			setup: func(f *mockedGitHub) { f.on("GET", "/actions/jobs/5/logs", http.StatusInternalServerError, failure) },
 			w:     &bytes.Buffer{},
 		},
 		{
 			name: "the write fails",
-			setup: func(f *fakeGitHub) {
-				f.handle("GET", "/actions/jobs/5/logs", func(w http.ResponseWriter, r *http.Request) {
-					http.Redirect(w, r, "https://logs.github.test/5", http.StatusFound)
-				})
-				f.mux.HandleFunc("GET logs.github.test/5", func(w http.ResponseWriter, _ *http.Request) {
-					_, _ = w.Write([]byte("built ok\n"))
-				})
+			setup: func(f *mockedGitHub) {
+				f.respond("GET", "/actions/jobs/5/logs", redirectTo(http.StatusFound, "https://logs.github.test/5"))
+				f.rt.On("RoundTrip", request("GET", "logs.github.test/5")).Return(response(http.StatusOK, nil, "built ok\n"))
 			},
 			w:       failingWriter{},
 			wantErr: errBoom,
@@ -225,28 +217,14 @@ func TestSourceLogFails(t *testing.T) {
 	}
 }
 
-// logStorageDown fails the requests to the log storage and serves the API.
-type logStorageDown struct{ api http.RoundTripper }
-
-func (d logStorageDown) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.URL.Host == "logs.github.test" {
-		return nil, errBoom
-	}
-	return d.api.RoundTrip(r)
-}
-
 func TestSourceLogKeepsTheSignedURLOutOfTheError(t *testing.T) {
 	// Arrange
 	e, f := newWorkflowEngine(t)
-	f.handle("GET", "/actions/jobs/5/logs", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "https://logs.github.test/5?urlSignature=SIGNATURE", http.StatusFound)
-	})
-	c, err := gh.NewClient(gh.WithHTTPClient(&http.Client{Transport: logStorageDown{inProcess{f.mux}}}), gh.WithURLs(new("https://github.test/"), nil))
-	require.NoError(t, err)
-	e.client = c
+	f.respond("GET", "/actions/jobs/5/logs", redirectTo(http.StatusFound, "https://logs.github.test/5?urlSignature=SIGNATURE"))
+	f.rt.On("RoundTrip", request("GET", "logs.github.test/5")).Return(fails(errBoom))
 
 	// Act
-	err = source{e}.Log(t.Context(), testRun, expect.Job{ID: 5, Name: "build"}, io.Discard)
+	err := source{e}.Log(t.Context(), testRun, expect.Job{ID: 5, Name: "build"}, io.Discard)
 
 	// Assert
 	require.ErrorIs(t, err, errBoom)

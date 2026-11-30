@@ -54,19 +54,18 @@ func newPlanRunner(in struct {
 	}
 }
 
-func (s *planRunner) Run(ctx context.Context, plan service.ExecutionPlan) (_ *service.ExecutionResult, err error) {
+func (s *planRunner) Run(ctx context.Context, plan service.RunPlan) (err error) {
 	suites, err := s.parse(ctx, plan.Path)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	// The plugins are read on each run: they are listed only once they have started.
 	r, err := newRun(suites, plan, s.plugins.List(), s.runner, s.build, s.cfg, s.mask, s.traceFiles, s.scenarios, s.suites, s.submit)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { err = errors.Join(err, r.close()) }()
-	err = r.start(ctx)
-	return r.results.result(), err
+	return r.start(ctx)
 }
 
 // parse reads every feature file, and plans the suites, before anything runs. A file that
@@ -76,7 +75,7 @@ func (s *planRunner) parse(ctx context.Context, path string) (suitePlan, error) 
 	if err != nil {
 		return suitePlan{}, fmt.Errorf("execution: %w", err)
 	}
-	features := make([]service.Feature, 0, len(sources))
+	features := make([]service.FeatureFile, 0, len(sources))
 	var groupErr error
 	for _, src := range sources {
 		feature, err := s.parser.Parse(ctx, src)

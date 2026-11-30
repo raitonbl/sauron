@@ -22,14 +22,14 @@ func run(id int64, name string, created time.Time) map[string]any {
 
 // expectRuns makes each listing of the runs of event on testSHA return the next poll,
 // then the last one again.
-func expectRuns(t *testing.T, f *fakeGitHub, event string, polls ...[]map[string]any) {
+func expectRuns(t *testing.T, f *mockedGitHub, event string, polls ...[]map[string]any) {
 	n := 0
-	f.handle("GET", "/actions/runs", func(w http.ResponseWriter, r *http.Request) {
+	f.respond("GET", "/actions/runs", func(r *http.Request) (*http.Response, error) {
 		assert.Equal(t, event, r.URL.Query().Get("event"))
 		assert.Equal(t, testSHA, r.URL.Query().Get("head_sha"))
 		p := polls[min(n, len(polls)-1)]
 		n++
-		reply(w, http.StatusOK, map[string]any{"total_count": len(p), "workflow_runs": p})
+		return jsonResponse(http.StatusOK, map[string]any{"total_count": len(p), "workflow_runs": p})(r)
 	})
 }
 
@@ -125,24 +125,24 @@ func TestFinderRecordUndoesTheRunningRun(t *testing.T) {
 	run := "/actions/runs/901"
 	tests := []struct {
 		name    string
-		setup   func(f *fakeGitHub)
+		setup   func(f *mockedGitHub)
 		wantMsg string
 	}{
 		{name: "a run in progress is canceled", setup: expectCanceled},
 		{
 			name: "a completed run is left alone",
-			setup: func(f *fakeGitHub) {
+			setup: func(f *mockedGitHub) {
 				f.on("GET", run, http.StatusOK, map[string]any{"id": testRun, "status": "completed", "conclusion": "success"})
 			},
 		},
 		{
 			name:    "the run cannot be read",
-			setup:   func(f *fakeGitHub) { f.on("GET", run, http.StatusInternalServerError, failure) },
+			setup:   func(f *mockedGitHub) { f.on("GET", run, http.StatusInternalServerError, failure) },
 			wantMsg: "github: cancel run 901",
 		},
 		{
 			name: "the run cannot be canceled",
-			setup: func(f *fakeGitHub) {
+			setup: func(f *mockedGitHub) {
 				f.on("GET", run, http.StatusOK, map[string]any{"id": testRun, "status": "queued"})
 				f.on("POST", run+"/cancel", http.StatusInternalServerError, failure)
 			},

@@ -14,21 +14,21 @@ import (
 
 // runnerScenarios is every scenario of features as the suite runner reports it: it parses the files
 // again, so its pickle ids differ from the plan's.
-func runnerScenarios(features []service.Feature) []service.Scenario {
-	var scenarios []service.Scenario
+func runnerScenarios(features []service.FeatureFile) []service.Pickle {
+	var scenarios []service.Pickle
 	for _, f := range features {
 		for _, p := range f.Pickles {
 			runners := *p
 			runners.Id = "runner-" + p.Id
-			scenarios = append(scenarios, service.Scenario{Source: f.Source, Pickle: &runners})
+			scenarios = append(scenarios, service.Pickle{Source: f.Source, Pickle: &runners})
 		}
 	}
 	return scenarios
 }
 
 func TestScenarioDirectories(t *testing.T) {
-	feature := func(collection, path string, names ...string) service.Feature {
-		f := service.Feature{Source: service.Source{Path: path, Collection: collection}}
+	feature := func(collection, path string, names ...string) service.FeatureFile {
+		f := service.FeatureFile{Source: service.Source{Path: path, Collection: collection}}
 		for i, name := range names {
 			f.Pickles = append(f.Pickles, &messages.Pickle{Id: path + name, Name: name, Location: &messages.Location{Line: int64(2 * (i + 1))}})
 		}
@@ -37,52 +37,52 @@ func TestScenarioDirectories(t *testing.T) {
 	long := strings.Repeat("a", 300)
 	tests := []struct {
 		name     string
-		features []service.Feature
+		features []service.FeatureFile
 		want     []string
 	}{
 		{
 			name:     "a feature given directly",
-			features: []service.Feature{feature("", "deploy.feature", "Deploy waits")},
+			features: []service.FeatureFile{feature("", "deploy.feature", "Deploy waits")},
 			want:     []string{"deploy/Deploy-waits"},
 		},
 		{
 			name:     "a collection's feature files",
-			features: []service.Feature{feature("smoke", "collections/smoke/a.feature", "Deploy"), feature("smoke", "collections/smoke/b.feature", "Deploy")},
+			features: []service.FeatureFile{feature("smoke", "collections/smoke/a.feature", "Deploy"), feature("smoke", "collections/smoke/b.feature", "Deploy")},
 			want:     []string{"smoke/a/Deploy", "smoke/b/Deploy"},
 		},
 		{
 			name:     "a second scenario of the same name is numbered in the order written",
-			features: []service.Feature{feature("", "deploy.feature", "Deploy waits", "Deploy waits", "Deploy waits")},
+			features: []service.FeatureFile{feature("", "deploy.feature", "Deploy waits", "Deploy waits", "Deploy waits")},
 			want:     []string{"deploy/Deploy-waits", "deploy/Deploy-waits[2]", "deploy/Deploy-waits[3]"},
 		},
 		{
 			name:     "names that differ only by case are numbered, each keeping its case",
-			features: []service.Feature{feature("", "deploy.feature", "Deploy", "deploy", "DEPLOY")},
+			features: []service.FeatureFile{feature("", "deploy.feature", "Deploy", "deploy", "DEPLOY")},
 			want:     []string{"deploy/Deploy", "deploy/deploy[2]", "deploy/DEPLOY[3]"},
 		},
 		{
 			name:     "feature files that differ only by case are numbered by their scenarios",
-			features: []service.Feature{feature("smoke", "collections/smoke/A.feature", "Deploy"), feature("smoke", "collections/smoke/a.feature", "Deploy")},
+			features: []service.FeatureFile{feature("smoke", "collections/smoke/A.feature", "Deploy"), feature("smoke", "collections/smoke/a.feature", "Deploy")},
 			want:     []string{"smoke/A/Deploy", "smoke/a/Deploy[2]"},
 		},
 		{
 			name:     "a long name is cut to 100 bytes",
-			features: []service.Feature{feature("", "deploy.feature", long)},
+			features: []service.FeatureFile{feature("", "deploy.feature", long)},
 			want:     []string{"deploy/" + strings.Repeat("a", 100)},
 		},
 		{
 			name:     "long names that are the same once cut are numbered",
-			features: []service.Feature{feature("", "deploy.feature", long+"x", long+"y")},
+			features: []service.FeatureFile{feature("", "deploy.feature", long+"x", long+"y")},
 			want:     []string{"deploy/" + strings.Repeat("a", 100), "deploy/" + strings.Repeat("a", 100) + "[2]"},
 		},
 		{
 			name:     "a long name is cut on a character",
-			features: []service.Feature{feature("", "deploy.feature", strings.Repeat("é", 300))},
+			features: []service.FeatureFile{feature("", "deploy.feature", strings.Repeat("é", 300))},
 			want:     []string{"deploy/" + strings.Repeat("é", 50)},
 		},
 		{
 			name:     "path separators and punctuation",
-			features: []service.Feature{feature("", "deploy.feature", "a/b: c?", "///")},
+			features: []service.FeatureFile{feature("", "deploy.feature", "a/b: c?", "///")},
 			want:     []string{"deploy/a-b-c", "deploy/scenario"},
 		},
 	}

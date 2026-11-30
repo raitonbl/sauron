@@ -104,7 +104,7 @@ func (l *scenarioEventPublisher) cancelledAtCleanup(s *scenarioHookState) bool {
 // stepless finishes a scenario without steps, which godog fails before any hook runs. Once
 // the run's admission has ended, it is skipped with the cause, like the scenarios that have
 // steps.
-func (l *scenarioEventPublisher) stepless(s service.Scenario, admission context.Context) {
+func (l *scenarioEventPublisher) stepless(s service.Pickle, admission context.Context) {
 	result := service.ScenarioResult{
 		Outcome: service.OutcomeErrored,
 		Reason:  service.OutcomeReasonNoSteps,
@@ -129,7 +129,7 @@ func (l *scenarioEventPublisher) classifyOutcome(err error, undefined string, ti
 	case errors.Is(err, errSkipped), cancelled:
 		return service.ScenarioResult{Outcome: service.OutcomeCancelled, Err: err}
 	case errors.Is(err, godog.ErrUndefined) && undefined != "":
-		notImplemented := fmt.Errorf("%w: %q", service.ErrNotImplemented, undefined)
+		notImplemented := fmt.Errorf("%w: %q", errNotImplemented, undefined)
 		// godog wraps the undefined step's error once; anything else joined it.
 		if errors.Unwrap(err) != godog.ErrUndefined { //nolint:errorlint // the bare error, not one wrapping it
 			notImplemented = errors.Join(notImplemented, err)

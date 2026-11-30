@@ -5,18 +5,21 @@ import (
 	"encoding/pem"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.uber.org/fx/fxtest"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -50,7 +53,7 @@ func TestNewHTTPClient(t *testing.T) {
 			core, logs := observer.New(zapcore.DebugLevel)
 
 			// Act
-			c, err := newHTTPClient(tt.cfg, zap.New(core), tp)
+			c, err := newHTTPClient(fxtest.NewLifecycle(t), tt.cfg, zap.New(core), tp)
 
 			// Assert
 			if tt.wantErr != nil {
@@ -212,4 +215,36 @@ func get(t *testing.T, transport http.RoundTripper, url string) error {
 	defer func() { _ = res.Body.Close() }()
 	assert.Equal(t, http.StatusOK, res.StatusCode)
 	return nil
+}
+
+func TestNewHTTPClientClosesIdleConnectionsOnStop(t *testing.T) {
+	// Arrange
+	closed := make(chan struct{})
+	var once sync.Once
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed {
+			once.Do(func() { close(closed) })
+		}
+	}
+	server.Start()
+	t.Cleanup(server.Close)
+	lc := fxtest.NewLifecycle(t)
+	c, err := newHTTPClient(lc, config.Configuration{}, zap.NewNop(), sdktrace.NewTracerProvider())
+	require.NoError(t, err)
+	resp, err := c.Get(server.URL)
+	require.NoError(t, err)
+	_, _ = io.Copy(io.Discard, resp.Body)
+	require.NoError(t, resp.Body.Close())
+
+	// Act
+	lc.RequireStart()
+	lc.RequireStop()
+
+	// Assert
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the idle connection stayed open after the stop")
+	}
 }

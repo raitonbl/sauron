@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"go.opentelemetry.io/otel/trace"
+	"go.uber.org/fx"
 	"go.uber.org/zap"
 	"golang.org/x/net/http/httpproxy"
 
@@ -17,11 +18,12 @@ import (
 )
 
 // newHTTPClient has no timeout of its own: each request's ctx bounds it.
-func newHTTPClient(cfg config.Configuration, logger *zap.Logger, tp trace.TracerProvider) (*http.Client, error) {
+func newHTTPClient(lc fx.Lifecycle, cfg config.Configuration, logger *zap.Logger, tp trace.TracerProvider) (*http.Client, error) {
 	transport, err := newTransport(cfg.HTTP, logger)
 	if err != nil {
 		return nil, err
 	}
+	lc.Append(fx.StopHook(transport.CloseIdleConnections))
 	return &http.Client{Transport: telemetry.HTTPTransport(transport, logger, tp)}, nil
 }
 

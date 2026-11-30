@@ -5,9 +5,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -193,4 +196,40 @@ func zipOf(t *testing.T, members ...member) []byte {
 	}
 	require.NoError(t, w.Close())
 	return b.Bytes()
+}
+
+// request matches a request by method and target: a path ("/api/v1/…"), or host and path
+// ("blob.test/signed/2"). The query is ignored, as http.ServeMux ignored it.
+func request(method, target string) any {
+	return mock.MatchedBy(func(r *http.Request) bool {
+		got := r.URL.Path
+		if !strings.HasPrefix(target, "/") {
+			got = r.URL.Host + got
+		}
+		return r.Method == method && got == target
+	})
+}
+
+func bodyResponse(status int, contentType, body string) func(*http.Request) (*http.Response, error) {
+	return func(r *http.Request) (*http.Response, error) {
+		reader := io.NopCloser(strings.NewReader(body))
+		if body == "" {
+			reader = http.NoBody
+		}
+		h := http.Header{}
+		if contentType != "" {
+			h.Set("Content-Type", contentType)
+		}
+		return &http.Response{
+			StatusCode:    status,
+			Status:        fmt.Sprintf("%d %s", status, http.StatusText(status)),
+			Proto:         "HTTP/1.1",
+			ProtoMajor:    1,
+			ProtoMinor:    1,
+			Header:        h,
+			Body:          reader,
+			ContentLength: int64(len(body)),
+			Request:       r,
+		}, nil
+	}
 }

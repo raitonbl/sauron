@@ -38,11 +38,11 @@ elements = ["cmp.run.execution", "cmp.run.discovery"]
 [[extra.records]]
 id = "ADR-0010"
 status = "accepted"
-date = "2026-11-25"
+date = "2026-11-29"
 dated_by = "commit"
 supersedes = []
 requirements = ["REQ-F-009"]
-elements = ["cmp.run.execution"]
+elements = ["cmp.run.execution", "cmp.run.app", "cmp.host.registry"]
 
 [[extra.records]]
 id = "ADR-0012"
@@ -155,38 +155,38 @@ Repository and Engine are separate so that one repository can pair with a differ
 - A plugin is not a provider. `plugin` never imports `service` or `builtin`, and a plugin adds sentences ({{ <ref id="ADR-0004" /> }}).
 - The built-in tools and the providers never import each other; the tools reach an engine's artifacts only through `service.ArtifactSource`, which the driver embeds.
 
-## A layered CLI with the integration behind a port {#adr-0008}
+## A layered CLI whose service layer binds scenarios through one contract {#adr-0008}
 
-The CLI is layered as commands, use cases, a service layer and the integration, with one port between the last two, so engine and Git-host details stay out of the run logic and the service can be tested with fakes.
+The CLI is layered as commands, use cases, a service layer and the integration, with one contract between the last two, so engine and Git-host details stay out of the run logic and the service can be tested with fakes.
 
 ### Context
 
-The CLI has three commands that load a configuration and do work, `run`, `validate` and `vocabulary`, and `version`, which loads none. Each of the three loads its configuration before anything starts and runs on the base graph that every invocation shares (the build, the configuration, its secret mask, telemetry, the HTTP client and the application's one pool), plus the options of its use case.
+The CLI has the web server (`sauron` with no command), `run`, `validate`, `show vocabulary` and `export vocabulary`, which load a configuration and do work, and `version`, which loads none. Each of them loads its configuration before anything starts and runs on the base graph that every invocation shares (the build, the configuration, its secret mask, telemetry, the HTTP client and the process's tree of pools, see {{ <ref id="ADR-0010" /> }}), plus what its use cases need.
 
 A run discovers and parses feature files, plans suites and runs them on the scenario runner. Each scenario's steps need what knows the language: the sentences, the binder, the State, the providers, the tools and the plugins.
 
 ### Decision
 
-The CLI is commands, use cases, a service layer and the integration, in that order. The service layer runs scenarios through one port that the integration implements.
+The CLI is commands, use cases, a service layer and the integration, in that order. The service layer runs scenarios through one contract that the integration implements.
 
 {% <devlab.details summary="For engineers"> %}
-The CLI is layered: `internal/cmd`, the commands; `internal/usecase`, one use case per command behind the one contract `usecase.UseCase[R, O]`; `internal/service`, the service layer's contracts, implemented by `service/discovery` and `service/runner`; and `internal/integration`, the language and its binding. `internal/app` is the base graph, and only `internal/cmd` imports it. The service layer never imports the integration: the integration root implements the service layer's one port, `service.ScenarioInitializer`, with which the execution service binds every scenario's steps. The service layer imports neither the commands nor the use cases, and nothing under the integration imports them. A lint rule enforces the order.
+The CLI is layered: `internal/cmd`, the commands; `internal/usecase`, the use cases behind the one contract `usecase.UseCase[R, O]`; `internal/service`, the service layer's contracts, implemented by `service/discovery` and `service/runner`; and `internal/integration`, the language and its binding. `internal/app` is the base graph, and only `internal/cmd` imports it. The service layer never imports the integration: the integration root implements the service layer's one binding contract, `service.ScenarioInitializer`, with which the execution service binds every scenario's steps. The service layer imports neither the commands nor the use cases, and nothing under the integration imports them. A lint rule enforces the order.
 {% </devlab.details> %}
 
 ### Alternatives considered
 
-**One flat package:** engine and Git-host details would leak into the run logic, and testing the service with fakes needs a port.
+**One flat package:** engine and Git-host details would leak into the run logic, and testing the service with fakes needs a contract to fake.
 
-`validate` and `vocabulary` reading the integration's Catalog directly is accepted because they only read it.
+The validate and vocabulary use cases reading the integration's Catalog directly is accepted because they only read it.
 
 ### Consequences
 
 - The {{ <ref id="cmp.run.execution" /> }} runs suites without knowing a sentence, a provider or a plugin: the injected {{ <ref id="cmp.int.initializer" /> }} binds each scenario. The engine facts come back through the `ActivityReporter` the suite runner passes in, which returns nothing, so a report never fails a scenario.
-- The integration root is the only part of `internal/integration` that imports `internal/service`, and only for the port and its two function types, `FeatureDir` and `ActivityReporter`.
-- The port is the service layer's, not the only way in: the validate and vocabulary use cases read the integration's `Catalog` directly, and `internal/usecase` is the only importer of the integration root outside it.
-- A command adds the service scopes its use case needs beside the use case's options, `discovery` and `runner` for `run`, `discovery` for `validate`, so `internal/usecase` sees the service contracts only.
+- Only the integration root and the plugin registry import `internal/service`: the root for `ScenarioInitializer`, its function types and the engine-activity values it reports, the registry for `PluginService` and the plugin descriptors.
+- The binding contract is the service layer's, not the only way in: the validate and vocabulary use cases read the integration's `Catalog` directly, and `internal/usecase` is the only importer of the integration root outside it.
+- A command adds the service packages its use cases need to its graph, so `internal/usecase` sees the service contracts only.
 - Use cases never import the command line's libraries or `internal/cmd`. The application's core never imports the command line's libraries, `internal/cmd`, `internal/usecase`, `internal/service` or `internal/integration`. A lint rule enforces each rule.
-- The scenario runner is confined: only the port and its mock, `service/runner`, the integration root, `integration/runtime` and `integration/plugin` import it.
+- The scenario runner is confined: only the binding contract and its mock, `service/runner`, the integration root, `integration/runtime` and `integration/plugin` import it.
 - A command is tested through its sub-function with a mocked use case.
 
 ## Parallel execution with ordered groups {#adr-0009}
@@ -202,7 +202,7 @@ A run plans its scenarios into suites: one per group, run one scenario at a time
 A run plans its scenarios into suites before any of them runs: one suite for the scenarios in no group, and one per group. A group's suite runs one scenario at a time, in the order written; the suite of the scenarios in no group runs them in parallel. Several suites run at once in one process.
 
 {% <devlab.details summary="For engineers"> %}
-The {{ <ref id="cmp.run.execution" /> }} parses every feature file before anything runs, then plans the suites: one suite for the scenarios in no group, and one per group, each feature file holding only the suite's scenarios. Each suite runs on the scenario runner: a group's at concurrency 1, so its scenarios run in the order written; the suite of the scenarios in no group at max(N - G, 1), N being the run's permits and G the number of groups.
+The {{ <ref id="cmp.run.execution" /> }} parses every feature file before anything runs, then plans the suites: one suite for the scenarios in no group, and one per group, each feature file holding only the suite's scenarios. Each suite runs on the scenario runner: a group's at concurrency 1, so its scenarios run in the order written; the suite of the scenarios in no group at the run's concurrency N. All the suites draw their scenarios' slots from the run's N slots ({{ <ref id="ADR-0010" /> }}).
 {% </devlab.details> %}
 
 Writing scenarios states the outcome under [Units of test](@/use/writing-scenarios.md#units-of-test).
@@ -215,76 +215,77 @@ Writing scenarios states the outcome under [Units of test](@/use/writing-scenari
 
 ### Consequences
 
-- A scenario in two different groups, or a group name with a `,`, a `~` or a `&&`, is a `group:` error found while parsing: `run` fails before any scenario runs ({{ <ref id="REQ-F-009.4" /> }}), and `validate` reports it for its file.
+- A scenario in two different groups, or a group name with a `,`, a `~` or a `&&`, is a `group:` error found while parsing: `run` fails before any scenario runs ({{ <ref id="REQ-F-009.3" /> }}), and `validate` reports it for its file.
 - The suite of the scenarios in no group exists only when one such scenario does.
 - A group spans feature files: its suite holds each feature file that has one of its scenarios, the files in path order.
-- Every suite is a task of the application pool's part for suites, and the suite of the scenarios in no group runs them on the scenario runner's own goroutines. The scenario runner must share no state between suites, and a test run with the race detector guards it.
-- The suite runner knows nothing of books. It returns only the suite's error and tells the run's monitor of every scenario it reached; a suite's error does not stop the suites behind it, and the run's error is that of the first admitted suite that failed.
-- The plan, a suite, the report and the progress table find a scenario by its location, `path:line`.
+- Every suite is a task of the process's pool for suites ({{ <ref id="ADR-0010" /> }}), and the suite of the scenarios in no group runs them on the scenario runner's own goroutines. The scenario runner must share no state between suites, and a test run with the race detector guards it.
+- The suite runner knows nothing of books. It returns only the suite's error and publishes an event for every scenario it reached; a suite's error does not stop the other suites, and the run's error is that of the first suite that failed, the groups by name, then the scenarios in no group.
+- The plan, a suite, the report and the run's lines on the error output find a scenario by its location, `path:line`.
 - A scenario with no steps is finished by the suite runner itself, and the count of finished scenarios is its check that the scenario runner ran every one.
 - The suite runner makes a folder per feature file of a suite, with a random suffix, so every suite and every attempt has folders of its own.
 
-## Bounded concurrency, groups admitted first {#adr-0010}
+## Scenarios bounded per process and per run, groups in order {#adr-0010}
 
-A run's permits admit whole suites, never a scenario, so a group's scenarios keep their order; the groups go first, sorted by name, so the run's order is deterministic.
+A process runs no more scenarios at once than the machine has CPUs, however many executions it holds; a run takes N slots from that bound, its groups run one scenario at a time, and all its suites share its N slots.
 
 ### Context
 
-A run has N permits: `execution.concurrency`, lowered to the selected engine's `concurrency` when that key is set ({{ <ref id="REQ-F-009.1" /> }}, {{ <ref id="REQ-F-009.2" /> }}). Its scenarios run as suites, one per group at concurrency 1 and one for the scenarios in no group at max(N - G, 1), G being the number of groups ({{ <ref id="ADR-0009" /> }}). A suite's concurrency is fixed for the run, and a suite keeps its worker for as long as its scenarios run.
+A run runs at most N scenarios at once: `run --concurrency`, or the maximum concurrency of the execution made in the web app, 1 by default and at most the machine's logical CPUs ({{ <ref id="REQ-F-009.1" /> }}). Its scenarios run as suites, one per group at concurrency 1 and one for the scenarios in no group at N ({{ <ref id="ADR-0009" /> }}). A suite keeps its task for as long as its scenarios run. The web app holds several executions in one process, and each starts the plugins it needs.
 
 ### Decision
 
-The permits admit whole suites, never a scenario. They are a weighted semaphore of N, made per run, and a suite holds as many permits as its concurrency. The run asks for each suite's permits in turn, all at once: the groups first, in the order of their names, then the suite of the scenarios in no group. It gives them back when the suite ends, whatever ends it. Each admitted suite runs as a task of the application pool's part for suites, which has no limit, so a suite waits only for its permits, never for a worker.
+The process has one pool with no limit, and every other pool is a part of it: one limits the scenarios running at once in the whole process to the machine's logical CPUs, one limits plugin starts to the same number, and one runs the suites, with no limit. A run takes N slots from the scenario limit. Its groups' suites each run one scenario at a time, and the suite of the scenarios in no group runs up to N at once, all of them drawing on those N slots, so a run never runs more than N scenarios at once. Every suite starts at once and keeps its task while its scenarios run, so a suite never waits for a worker; only a scenario waits, for a slot.
 
-The application has one pool with no limit, and three parts of it: one that limits the scenarios running at once in the whole process, one that limits plugin starts, and one, without a limit, for the suites of every run. What only waits (an execution's run, the readers of its events, an open event stream, a run's drain and cancel watcher) runs on the one pool directly, so it never waits for a worker; the application's stop waits for all of it. The web server starts every execution at once; only their scenarios wait for each other. Writing scenarios states the outcome under [Units of test](@/use/writing-scenarios.md#units-of-test).
+What only waits (an execution's run, the readers of its events, an open event stream, a run's drain and cancel watcher) runs on the pool with no limit directly, so no task waits for a task of the same limited pool or of a limited pool above it. Every limit belongs to the process, so executions share it: the web server starts every execution at once, and only their scenarios, and their plugin starts, wait for each other. The application's stop waits for every task, for at most 15 seconds. Writing scenarios states the outcome under [Units of test](@/use/writing-scenarios.md#units-of-test).
+
+{% <devlab.details summary="For engineers"> %}
+`internal/app` builds the tree: the process's pool, the scenarios' and the plugins' parts at `config.MaxConcurrency()` each, and the suites' part with no limit. Its stop hook is the pool's own and is the last to stop, after everything that submits to its parts. The pool does not recover a panic, since a recovered panic in a task someone waits for would hang whoever waits; a suite's task and a plugin's start recover theirs into the task's error, so a panic still fails the run with an error. `internal/service/runner` takes the run's N slots from the scenarios' part, and refuses an N above it with `config: invalid: concurrency N: at most M`.
+{% </devlab.details> %}
 
 ### Alternatives considered
 
-**Admitting single scenarios:** a group's scenarios must run in order on one worker, and interleaving them with others would break that order.
-
-Groups go first, sorted by name, so a run's order is deterministic.
+No alternative has a reason written in a source.
 
 ### Consequences
 
-- A group holds one permit for its whole life, and its permit is not lent to the scenarios in no group once the group has ended. The scenarios in no group hold their permits from when they get them until the last of them ends.
-- A group's scenarios run one after another in the order written, across the run's feature files ({{ <ref id="REQ-F-009.3" /> }}).
-- While a suite waits for its permits, its scenarios and those of the suites behind it show `Waiting`; the run sends `ScenarioWaiting` once for each.
-- When the run is drained or cancelled before a suite has its permits, the scenarios of that suite and of the suites behind it are skipped, as drained or cancelled, without calling the scenario runner: no hook runs and no folder is made.
-- A suite's wait is outside its scenarios' timeouts and durations.
-- The suites run on a part of the application's pool of their own, without a limit, not on the part that limits the scenarios, because a suite keeps its worker for as long as its scenarios run and must never wait for a worker or take one from the scenarios. The permits, not a pool, bound the scenarios' concurrency.
-- A suite's error does not stop the suites behind it: their permits are still asked for, in the same order.
+- A group's scenarios run one after another in the order written, across the run's feature files ({{ <ref id="REQ-F-009.2" /> }}).
+- A scenario takes one of the run's slots before it binds its steps, and gives it back after its cleanup. A scenario that has not taken one shows `WAITING`, and its wait is outside its timeout and its duration.
+- When the run is drained or cancelled, a scenario that has not taken a slot is skipped, as drained or cancelled, without calling the scenario runner: no hook runs and no folder is made. The ones that run finish, or fail, as {{ <ref id="ADR-0016" /> }} says.
+- `run --concurrency` above the machine's logical CPUs is refused before anything starts.
+- Plugins start at most one per logical CPU in the whole process, so one execution may wait for another's plugins to start.
+- A suite's error does not stop the other suites.
 
 ## Event-driven run reporting {#adr-0012}
 
-A run tells what happens as events to monitors, such as the progress table, the report and the result, so a new output does not change the run's code and masking and serialized delivery are written once.
+A run tells what happens as events on a bus that its outputs subscribe to, such as the lines on the error output and the report, so a new output does not change the run's code and masking and ordered delivery are written once.
 
 ### Context
 
-`sauron run` shows its progress as a table on the error output while it runs, chosen with `--progress` ({{ <ref id="REQ-F-008" /> }}) ({{ <ref id="FEAT-02" /> }}). It writes its report to the report directory as it goes, and prints the final table and sets its exit code from what ran. Its scenarios run on several suites at once, some of them on the scenario runner's own goroutines, and a step learns facts of the engine, such as a workflow run's URL, while it still waits. No output may hold a secret ({{ <ref id="ADR-0014" /> }}).
+`sauron run` says how it goes with one plain line per event that matters on the error output while it runs, and a closing line on the output when it ends ({{ <ref id="REQ-F-008" /> }}) ({{ <ref id="FEAT-02" /> }}). It writes its report to the report directory as it goes, and sets its exit status from what ran. Its scenarios run on several suites at once, some of them on the scenario runner's own goroutines, and a step learns facts of the engine, such as a workflow run's URL, while it still waits. No output may hold a secret ({{ <ref id="ADR-0014" /> }}).
 
 ### Decision
 
-The execution service tells what happens in a run as events to monitors. The progress table, the report directory and the run's result are each one of them.
+The execution service tells what happens in a run as events on a bus. The lines on the error output and the report directory each subscribe to it.
 
 {% <devlab.details summary="For engineers"> %}
-The {{ <ref id="cmp.run.execution" /> }} tells what happens as events to a `Monitor`, a contract of the {{ <ref id="cmp.run.service" /> }}: `RunStartedEvent`, `ScenarioWaiting`, `ScenarioStartedEvent`, `StepStartedEvent`, `StepFinishedEvent`, `ScenarioEngineActivityChangedEvent`, `ScenarioFinishedEvent`, `RunDrainingEvent` and `RunFinishedEvent`. Each run notifies one monitor, which passes every event to the result collector, to the plan's monitor, which `run` sets to its progress table, and to the report writer, through two decorators: one delivers one event at a time, the other masks the secrets.
+The {{ <ref id="cmp.run.execution" /> }} publishes what happens as events on the plan's bus: `RunStartedEvent`, `GroupStartedEvent`, `FeatureStartedEvent`, `ScenarioStartedEvent`, `StepStartedEvent`, `ScenarioEngineActivityChangedEvent`, `StepFinishedEvent`, `ScenarioFinishedEvent`, `FeatureFinishedEvent`, `GroupFinishedEvent`, `RunDrainingEvent`, `RunCancellingEvent` and `RunFinishedEvent`. The bus delivers each event to every subscriber, in one global order: the execution's own subscriber, the observers its request lists, one of which `run` sets to the printer of its lines, and the report writer. The run's publish masks the secrets in an event's error before the bus delivers it.
 {% </devlab.details> %}
 
 The Commands reference states the outcome under [Commands and flags](@/use/commands.md#commands-and-flags).
 
 ### Alternatives considered
 
-**The execution service calls the result collector, the progress table and the report writer directly:** every new output would change the run's code, and masking and serialized delivery would be repeated for each output.
+**The execution service calls the printer of the lines and the report writer directly:** every new output would change the run's code, and masking and ordered delivery would be repeated for each output.
 
 ### Consequences
 
-- Events reach the monitors one at a time, in one global order, so a monitor needs no lock.
+- Events reach the subscribers one at a time, in one global order, so a subscriber needs no lock.
 - The errors an event carries are masked with the command's secret mask as it holds them at that event, and still wrap the original error.
-- The progress table is a monitor, and `--progress` picks how it is drawn: redrawn in place, appended, or not at all. Under `--progress auto` with `CI` set, it is appended ({{ <ref id="REQ-F-008.5" /> }}).
-- The report writer is a monitor: it rewrites the files each event changes, so a run that stops leaves what it reached ({{ <ref id="ADR-0011" /> }}).
-- The run's result is built from the `ScenarioFinishedEvent` events, and the final table from the result alone, not from the progress table.
-- A step's engine facts reach the monitors as `ScenarioEngineActivityChangedEvent`, which only the report writer handles: a workflow run's URL is in the scenario's `overview.yaml` while the step that found it still waits on it.
-- The plan's monitor is optional: a nil monitor is skipped.
+- The lines on the error output are a subscriber: a line for each event that matters, and a heartbeat after `--refresh` of silence ({{ <ref id="REQ-F-008.5" /> }}).
+- The report writer is a subscriber: it rewrites the files each event changes, so a run that stops leaves what it reached ({{ <ref id="ADR-0011" /> }}).
+- The execution's final state is folded from the run's events, and the closing line from the printer's own count of the `ScenarioFinishedEvent` events.
+- A step's engine facts reach the subscribers as `ScenarioEngineActivityChangedEvent`, which only the report writer handles: a workflow run's URL is in the scenario's `overview.yaml` while the step that found it still waits on it.
+- The observers are optional: the request lists none or more, and the other subscribers are always attached.
 - Every planned scenario ends with one `ScenarioFinishedEvent`, a skipped one included, and the suite runner counts them to check that the scenario runner ran every scenario.
 
 ## A per-scenario report with its own traces and logs {#adr-0013}
@@ -293,7 +294,7 @@ A run records one trace per scenario and files every span and log line by its tr
 
 ### Context
 
-Only `sauron run` records traces, with OpenTelemetry; `validate` and `vocabulary` record none. Its log lines are ECS JSON on the error output, and it writes the report directory with one folder per scenario ({{ <ref id="ADR-0011" /> }}).
+Only `sauron run` records traces, with OpenTelemetry; `validate` and the vocabulary commands record none. Its log lines are ECS JSON on the error output, and it writes the report directory with one folder per scenario ({{ <ref id="ADR-0011" /> }}).
 
 Scenarios in no group run in parallel, and several suites run at once in one process. A scenario's steps make HTTP requests and gRPC calls to plugins, and its cleanup runs after its last step. Before any scenario starts, the command has already parsed the feature files and started the plugins.
 
@@ -327,11 +328,11 @@ Each command masks its secrets with one mask at every output, its log lines, spa
 
 A command holds the credentials of the configuration: the repository's token, the proxy's password, each engine's token, and each `http.servers` password, token and header value. In `run` and `validate` it also holds the value of each plugin setting the plugin's schema declares sensitive, which it learns only when the plugins start.
 
-A command writes to several outputs: log lines on the error output and in the report's `logs.jsonl`, spans in `traces.jsonl` and on the console, the events that the report and the progress table read, the error it prints and, in `validate`, a line per feature file.
+A command writes to several outputs: log lines on the error output and in the report's `logs.jsonl`, spans in `traces.jsonl` and on the console, the events that the report and the lines on the error output read, the error it prints and, in `validate`, a line per feature file.
 
 ### Decision
 
-Each command has one mask. `app.Execute` builds the command's `SecretMask` from the configuration's credentials. The log lines, the spans, the errors the events carry and, in `validate`, each file's path and error mask with it, writing `***` in a secret's place, and it masks the error `Execute` returns. The rest of an event is not masked: a step's text and a scenario's facts reach the report and the progress table as they are. Secrets are added to it while the command runs: the plugin registry adds each sensitive setting's value when the plugins start, before any plugin is configured and before any diagnostic is printed. No other code outside the tests builds a mask: a second instance would miss the secrets added to the first.
+Each command has one mask. `app.Execute` builds the command's `SecretMask` from the configuration's credentials. The log lines, the spans, the errors the events carry and, in `validate`, each file's path and error mask with it, writing `***` in a secret's place, and it masks the error `Execute` returns. The rest of an event is not masked: a step's text and a scenario's facts reach the report as they are; each line on the error output is masked as a whole. Secrets are added to it while the command runs: the plugin registry adds each sensitive setting's value when the plugins start, before any plugin is configured and before any diagnostic is printed. No other code outside the tests builds a mask: a second instance would miss the secrets added to the first.
 
 What may be secret is not written to the report at all: no parameter, and the configuration without its tokens, passwords or plugin settings. A sensitive setting comes only from its variable.
 
@@ -351,22 +352,22 @@ Report and telemetry states the outcome under [Telemetry](@/use/report-and-telem
 - No report file holds a parameter's name or value ({{ <ref id="NFR-SEC-001.3" /> }}), nor the configuration's token or plugin settings ({{ <ref id="NFR-SEC-001.4" /> }}). Templates see only the configuration's public view.
 - A sensitive setting in the file, in `--set` or in `SAURON_PLUGINS_*` is refused ({{ <ref id="NFR-SEC-002.3" /> }}), and its value is still added to the mask. A settings diagnostic names paths, types and variables, never a value.
 - The mask applies once the configuration is loaded. A `repository.url` with credentials fails the load without quoting the URL, since the load fails before anything masks it.
-- `vocabulary` reads no `SAURON_PLUGIN_*` variable and adds nothing to the mask.
+- The vocabulary commands read no `SAURON_PLUGIN_*` variable and adds nothing to the mask.
 
 ## Graceful interruption: drain, cancel, kill {#adr-0016}
 
-The first SIGINT drains a run, the second SIGINT or any SIGTERM cancels it, and the next SIGINT kills the process, so scenarios still clean up and a long drain can be hurried without a kill that skips cleanup.
+The first SIGINT drains a run, the second SIGINT or any SIGTERM cancels it, and the next signal ends the process, so scenarios still clean up and a long drain can be hurried without a kill that skips cleanup.
 
 ### Context
 
-A run changes real repositories and starts workflow runs, and each scenario undoes what it created when it ends: it deletes its new branches and cancels or stops the workflow runs that have not finished ({{ <ref id="REQ-F-010" /> }}). A run's scenarios may be running, waiting for their permits or not yet started when a signal arrives, and a command also starts and stops: it launches and configures the plugins before the run and closes them after ({{ <ref id="FEAT-02" /> }}).
+A run changes real repositories and starts workflow runs, and each scenario undoes what it created when it ends: it deletes its new branches and cancels or stops the workflow runs that have not finished ({{ <ref id="REQ-F-010" /> }}). A run's scenarios may be running, waiting for a slot or not yet started when a signal arrives, and a command also starts and stops: it launches and configures the plugins before the run and closes them after ({{ <ref id="FEAT-02" /> }}).
 
 ### Decision
 
-The first SIGINT drains a run, the second SIGINT or any SIGTERM cancels it, and the next SIGINT kills the process. Every scenario that ran still cleans up after a drain or a cancel.
+The first SIGINT drains a run, the second SIGINT or any SIGTERM cancels it, and the next signal ends the process. Every scenario that ran still cleans up after a drain or a cancel.
 
 {% <devlab.details summary="For engineers"> %}
-The {{ <ref id="cmp.run.main" /> }} builds the root context and turns SIGINT and SIGTERM into it: the first SIGINT closes a drain channel, the second SIGINT or any SIGTERM cancels the context, and the default handling is then restored, so a further SIGINT kills the process. The root command hands the drain to every run.
+The {{ <ref id="cmp.run.main" /> }} builds the root context and turns SIGINT and SIGTERM into it: the first SIGINT closes a drain channel, the second SIGINT or any SIGTERM cancels the context, and the next signal ends the process. Before it exits, every step's program still running, with every program it started, is killed, and the exit status is 130 for any signal, SIGTERM included. The root command hands the drain to every run. While the web app serves, a first SIGTERM acts like a first SIGINT: it refuses new executions and cancels the unfinished ones, with no drain, as [Signals](@/use/commands.md#signals) says.
 {% </devlab.details> %}
 
 The Commands reference states the outcome under [Commands and flags](@/use/commands.md#commands-and-flags) (Signals). [Drain and cancel](@/architecture/containers/sauron-cli/drain-and-cancel.md) shows the states.
@@ -380,12 +381,12 @@ The Commands reference states the outcome under [Commands and flags](@/use/comma
 ### Consequences
 
 - A drain lets the running scenarios finish: no further scenario starts, those waiting or not yet started are skipped with the reason `drained`, and the running ones finish their steps and clean up ({{ <ref id="REQ-F-015.1" /> }}). The run's admission ends, while the steps and the cleanup keep the run's context.
-- Only a run's scenarios drain. A first SIGINT in `validate` or `vocabulary`, or while `run` starts and configures its plugins or stops, cancels the command.
+- Only a run's scenarios drain. A first SIGINT in `validate` or a vocabulary command, or while `run` starts and configures its plugins or stops, cancels the command.
 - A cancel interrupts the scenarios: those not started are skipped with the reason `cancelled`, or `drained` when a drain reached them first, and the step running in each scenario fails ({{ <ref id="REQ-F-015.2" /> }}, {{ <ref id="REQ-F-015.3" /> }}).
 - The {{ <ref id="cmp.int.initializer" /> }} runs each scenario's cleanup on a context cut from the cancellation, so a cancelled scenario still undoes what it created.
 - A program a cancelled step started gets SIGTERM, then SIGKILL after 5s.
 - The application stops on a context the cancel does not end, so every plugin is closed after a cancel too.
-- A drained run records `drained` and `drainedAt` in its `overview.yaml`, and the appended progress table writes its footer when the run starts draining.
+- A drained run records `drained` and `drainedAt` in its `overview.yaml`, and the run's lines on the error output say it is draining.
 - The report is rewritten as the run goes, so a run that is drained, cancelled or killed leaves what it reached.
 
 ## Scenario files on disk, one folder per scenario {#adr-0017}
@@ -430,10 +431,10 @@ A scenario's steps change the repository and follow the engine: they push a bran
 
 ### Decision
 
-A scenario's engine facts are reported as soon as a step changes them. Through the `ActivityReporter` of the initializer port, the integration tells the execution service everything known so far while or after a step changed it; the run sends a `ScenarioEngineActivityChangedEvent` event, and the report writer rewrites that scenario's `overview.yaml`. It writes them again when the step ends.
+A scenario's engine facts are reported as soon as a step changes them. Through the `ActivityReporter` of the binding contract, the integration tells the execution service everything known so far while or after a step changed it; the run sends a `ScenarioEngineActivityChangedEvent` event, and the report writer rewrites that scenario's `overview.yaml`. It writes them again when the step ends.
 
 {% <devlab.details summary="For engineers"> %}
-The integration binds a scenario's steps through the service layer's initializer port, which it implements; the execution service runs the scenarios and writes the report.
+The integration binds a scenario's steps through the service layer's binding contract, which it implements; the execution service runs the scenarios and writes the report.
 {% </devlab.details> %}
 
 Report and telemetry states the outcome under [Report directory](@/use/report-and-telemetry.md#report-directory).
@@ -448,7 +449,7 @@ Report and telemetry states the outcome under [Report directory](@/use/report-an
 - Each fact is left out until a step learns it: `branch`, `commit`, `mergeRequest` (`id`, `url`), `gitEvent` (`push` or `merge_request`) and `gitEventAt`, and `workflows`, every workflow run the scenario started or found, in order, each with its `id` and `url`.
 - The `ActivityReporter` returns nothing, so a report never fails a scenario.
 - The event rewrites only the scenario's `overview.yaml`: not its `bdd.txt`, nor the run's `overview.yaml`.
-- No other monitor reads the event, so the progress table shows none of these facts.
+- No other subscriber reads the event, so the lines on the error output show none of these facts.
 
 ## Telemetry stays local: no network export {#adr-0024}
 
@@ -473,9 +474,9 @@ Report and telemetry states the outcome under [Telemetry](@/use/report-and-telem
 - Sauron reads none of OpenTelemetry's exporter endpoint, header or protocol variables.
 - Any other value of `OTEL_TRACES_EXPORTER` (`otlp`, `none`, an unknown name) is ignored, with no error and no warning: the spans go to the files only.
 - Every span is recorded: `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` are ignored.
-- `validate` and `vocabulary` record no span and read no `OTEL_*` variable.
+- `validate` and the vocabulary commands record no span and read no `OTEL_*` variable.
 - Plugins get none of Sauron's environment, `OTEL_*` included; their spans come back to Sauron and go where Sauron's go ({{ <ref id="ADR-0015" /> }}).
-- With `console`, each span is one OTLP JSON line on the error output, masked as in the files and written as log lines are, so above the live table.
+- With `console`, each span is one OTLP JSON line on the error output, masked as in the files and written as log lines are.
 - The `traces.jsonl` files are OTLP JSON Lines, one span per line with its resource and scope, ids in hex, as a collector reads them. Sauron sends them nowhere.
 
 ## The host's registry configuration reused; no package clients run {#adr-0025}

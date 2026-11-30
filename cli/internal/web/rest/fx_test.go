@@ -10,12 +10,12 @@ import (
 	"go.uber.org/fx"
 )
 
-// TestNewFxOptions fails when a controller is left out of the group: nothing else enumerates it.
-func TestNewFxOptions(t *testing.T) {
+// TestNewFxOption fails when a controller is left out of the group: nothing else enumerates it.
+func TestNewFxOption(t *testing.T) {
 	// Arrange
 	m := newFixtureMocks()
 	var api *API
-	app := fx.New(fx.NopLogger, NewFxOptions(), m.options(), fx.Populate(&api))
+	app := fx.New(fx.NopLogger, NewFxOption(), m.options(), fx.Populate(&api))
 	require.NoError(t, app.Err())
 	engine := gin.New()
 
@@ -46,5 +46,5 @@ func TestNewFxOptions(t *testing.T) {
 		"POST /api/v1/execution",
 		"POST /api/v1/validation",
 	}, got)
-	assert.NoError(t, fx.ValidateApp(fx.NopLogger, NewFxOptions(), m.options(), fx.Populate(&api)))
+	assert.NoError(t, fx.ValidateApp(fx.NopLogger, NewFxOption(), m.options(), fx.Populate(&api)))
 }

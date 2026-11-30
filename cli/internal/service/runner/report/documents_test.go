@@ -31,7 +31,7 @@ func foldOf(events []service.Event) *service.RunState {
 func scenarioOf(t *testing.T, s *service.RunState, id string) *service.ScenarioState {
 	t.Helper()
 	for sc := range s.Scenarios() {
-		if sc.Scenario.Id == id {
+		if sc.Pickle.Id == id {
 			return sc
 		}
 	}

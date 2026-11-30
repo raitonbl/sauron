@@ -97,7 +97,7 @@ func getVocabularyUseCaseOf(t *testing.T, cfg config.Configuration, plugins []pl
 	)
 	app := fxtest.New(t,
 		baseGraph(cfg),
-		integration.NewFxOptions(),
+		integration.NewFxOption(),
 		integration.AsSource(func() *integrationmock.MockBasedSource { return source }),
 		fx.Populate(&c, &ts),
 	)

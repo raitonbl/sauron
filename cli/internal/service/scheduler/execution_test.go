@@ -94,16 +94,16 @@ func TestExecutionConsumeChangeContent(t *testing.T) {
 	assert.Equal(t, "id-0", first.EventID, "the id before its own publish")
 	assert.Equal(t, "id-1", afterStart[1].Execution.EventID)
 	require.NotNil(t, afterStart[1].Scenario)
-	assert.Equal(t, a.Id, afterStart[1].Scenario.Scenario.Id)
+	assert.Equal(t, a.Id, afterStart[1].Scenario.Pickle.Id)
 	assert.Same(t, &e.state, afterStart[1].Run)
-	assert.Equal(t, sc[1].Id, afterStart[2].Scenario.Scenario.Id)
+	assert.Equal(t, sc[1].Id, afterStart[2].Scenario.Pickle.Id)
 
 	require.Len(t, *changes, 1)
 	step := (*changes)[0]
 	require.NotNil(t, step.Step)
 	assert.Equal(t, 0, step.Step.Index)
 	assert.False(t, step.Activity)
-	assert.Equal(t, a.Id, step.Scenario.Scenario.Id)
+	assert.Equal(t, a.Id, step.Scenario.Pickle.Id)
 	assert.Equal(t, 1, step.Execution.Count.Running)
 }
 
@@ -185,13 +185,18 @@ func TestExecutionCurrentClonesParameters(t *testing.T) {
 
 func TestExecutionFinish(t *testing.T) {
 	started, sc := runEvents()
-	passing := &service.ExecutionResult{Results: []service.ScenarioResult{{Scenario: sc[0], Outcome: service.OutcomePassed}}}
-	failing := &service.ExecutionResult{Results: []service.ScenarioResult{{Scenario: sc[0], Outcome: service.OutcomeFailed}}}
+	finishBoth := func(a, b service.Outcome) []service.Event {
+		return []service.Event{
+			started,
+			scenarioStarted(sc[0], 1), scenarioFinished(sc[0], a, nil, 2),
+			scenarioStarted(sc[1], 3), scenarioFinished(sc[1], b, nil, 4),
+		}
+	}
+	runFinished := service.RunFinishedEvent{At: atSecond(5)}
 	type finishCase struct {
 		name    string
 		events  []service.Event
 		cancel  bool
-		result  *service.ExecutionResult
 		err     error
 		want    service.State
 		wantErr string
@@ -206,10 +211,13 @@ func TestExecutionFinish(t *testing.T) {
 		{name: "fails before it started", err: errBoom, want: service.StateErrored, wantErr: "boom"},
 		{name: "refused without an error before it started", want: service.StateErrored},
 		{name: "cancelled before it started", cancel: true, err: context.Canceled, want: service.StateCancelled},
-		{name: "cancelled while failing", events: []service.Event{started}, cancel: true, result: failing, want: service.StateCancelled},
-		{name: "run error", events: []service.Event{started}, result: passing, err: errBoom, want: service.StateErrored, wantErr: "boom"},
-		{name: "a scenario failed", events: []service.Event{started}, result: failing, want: service.StateFailed},
-		{name: "passed", events: []service.Event{started}, result: passing, want: service.StatePassed},
+		{name: "cancelled while failing", events: []service.Event{started, scenarioStarted(sc[0], 1), scenarioFinished(sc[0], service.OutcomeFailed, nil, 2)},
+			cancel: true, want: service.StateCancelled},
+		{name: "the fold's failed", events: append(finishBoth(service.OutcomeFailed, service.OutcomePassed), runFinished), want: service.StateFailed},
+		{name: "the fold's passed", events: append(finishBoth(service.OutcomePassed, service.OutcomePassed), runFinished), want: service.StatePassed},
+		{name: "a report error after a passing fold ends errored", events: append(finishBoth(service.OutcomePassed, service.OutcomePassed), runFinished),
+			err: errBoom, want: service.StateErrored, wantErr: "boom"},
+		{name: "a run that never told its end ends errored", events: finishBoth(service.OutcomePassed, service.OutcomePassed), want: service.StateErrored},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -218,9 +226,9 @@ func TestExecutionFinish(t *testing.T) {
 			arrange(e, tt)
 
 			// Act
-			e.finish(tt.result, tt.err)
+			e.finish(tt.err)
 			recorded := len(*changes)
-			e.finish(passing, nil)
+			e.finish(nil)
 
 			// Assert
 			got := e.get()
@@ -228,7 +236,6 @@ func TestExecutionFinish(t *testing.T) {
 			assert.Equal(t, tt.wantErr, got.Error)
 			assert.Equal(t, testNow, got.CompletionDate)
 			assert.True(t, closed(e.done))
-			assert.Same(t, tt.result, e.result)
 			assert.Equal(t, tt.err, e.err)
 			require.Len(t, *changes, recorded, "a second finish records nothing")
 			last := (*changes)[recorded-1]
@@ -244,7 +251,7 @@ func TestExecutionFinishCutsALongError(t *testing.T) {
 	e, _ := newTestExecution(t)
 
 	// Act
-	e.finish(nil, errors.New(strings.Repeat("x", maxErrorBytes+100)))
+	e.finish(errors.New(strings.Repeat("x", maxErrorBytes+100)))
 
 	// Assert
 	assert.Len(t, e.get().Error, maxErrorBytes)
@@ -263,7 +270,7 @@ func TestExecutionRequestCancel(t *testing.T) {
 	first, firstErr := e.requestCancel()
 	second, secondErr := e.requestCancel()
 	recorded := slices.Clone(*changes)
-	e.finish(nil, nil)
+	e.finish(nil)
 	last, lastErr := e.requestCancel()
 
 	// Assert

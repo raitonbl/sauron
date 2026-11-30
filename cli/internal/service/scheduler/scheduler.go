@@ -1,4 +1,4 @@
-// Package scheduler holds many executions in memory and runs each through the RunnerFactory it is given.
+// Package scheduler holds many executions in memory and runs each through the Runner it is given.
 package scheduler
 
 import (
@@ -14,7 +14,6 @@ import (
 	"github.com/oklog/ulid/v2"
 	"go.uber.org/fx"
 
-	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/pkg/event"
 	"github.com/raitonbl/sauron/cli/pkg/fs"
@@ -30,40 +29,40 @@ type scheduler struct {
 	mu         sync.RWMutex
 	executions map[string]*execution
 	stopping   bool
-	cfg        config.Configuration
-	factory    service.RunnerFactory
+	runner     service.Runner
 	encode     service.EventEncoder
 	level2     *event.Bus[service.APIEvent]
 	now        func() time.Time
 	submit     func(task func()) error
 }
 
-type params struct {
+type schedulerParams struct {
 	fx.In
-	Cfg     config.Configuration
-	Factory service.RunnerFactory
-	// Encode nil: nothing is published at level 2.
-	Encode service.EventEncoder `optional:"true"`
+	Lifecycle fx.Lifecycle
+	Runner    service.Runner
+	Encode    service.EventEncoder
 	// Global runs each execution's run; it never queues, so the scheduler has no bound of its own.
 	Global pond.Pool `name:"global"`
 }
 
-func newScheduler(in params) service.ExecutionService {
-	return &scheduler{
+func newScheduler(in schedulerParams) service.ExecutionService {
+	s := &scheduler{
 		executions: map[string]*execution{},
-		cfg:        in.Cfg,
-		factory:    in.Factory,
+		runner:     in.Runner,
 		encode:     in.Encode,
 		level2:     event.New[service.APIEvent](event.WithReplay(replaySize)),
 		now:        time.Now,
 		submit:     in.Global.Go,
 	}
+	// A backstop for every path whose Stop did not see the runs end. It is appended after global's hook (the
+	// scheduler takes global), so it runs before the pool waits for the runs, while a cancelled run can still
+	// submit to its subpools.
+	in.Lifecycle.Append(fx.StopHook(s.Stop))
+	return s
 }
 
 func (s *scheduler) publish(c service.ExecutionChange) {
-	if s.encode != nil {
-		s.level2.Publish(s.encode(c))
-	}
+	s.level2.Publish(s.encode(c))
 }
 
 // Schedule's run outlives ctx: only Cancel and Stop end it.
@@ -97,20 +96,19 @@ func (s *scheduler) Schedule(ctx context.Context, spec service.ExecutionSpec) (s
 	}
 	s.executions[e.snapshot.ID] = e
 	created := e.announce()
+	// The run reads spec after Schedule returned.
+	spec.Parameters = maps.Clone(spec.Parameters)
 	// Refused only while the graph stops: the execution is announced, so it ends errored.
 	if err := s.submit(func() { s.run(runCtx, e, spec) }); err != nil {
 		cancel()
-		e.finish(nil, fmt.Errorf("scheduler: start: %w", err))
+		e.finish(fmt.Errorf("scheduler: start: %w", err))
 	}
 	return created, nil
 }
 
 func (s *scheduler) run(ctx context.Context, e *execution, spec service.ExecutionSpec) {
 	bus := event.New[service.Event]()
-	var (
-		result *service.ExecutionResult
-		err    error
-	)
+	var err error
 	for _, consume := range append([]service.Observer{e.consume}, spec.Observers...) {
 		if _, err = bus.Attach(s.submit, consume); err != nil {
 			err = fmt.Errorf("scheduler: start: %w", err)
@@ -118,23 +116,22 @@ func (s *scheduler) run(ctx context.Context, e *execution, spec service.Executio
 		}
 	}
 	if err == nil {
-		cfg := s.cfg
-		cfg.Parameters = maps.Clone(spec.Parameters)
-		cfg.Concurrency = spec.MaximumConcurrency
-		result, err = s.factory(ctx, cfg, service.ExecutionPlan{
-			ID:        e.snapshot.ID,
-			Name:      spec.Name,
-			Path:      spec.Path,
-			ReportDir: spec.ReportDirectory,
-			Events:    bus,
-			Drain:     e.drain,
+		err = s.runner.Run(ctx, service.RunPlan{
+			ID:                 e.snapshot.ID,
+			Name:               spec.Name,
+			Path:               spec.Path,
+			ReportDirectory:    spec.ReportDirectory,
+			Events:             bus,
+			Drain:              e.drain,
+			Parameters:         spec.Parameters,
+			MaximumConcurrency: spec.MaximumConcurrency,
 		})
 	}
 	// A run refused before it published anything, or never started, never closed the bus.
 	bus.Close()
 	bus.Wait()
 	e.cancel()
-	e.finish(result, err)
+	e.finish(err)
 }
 
 func (s *scheduler) Conflicts(name, reportDirectory string) ([]error, error) {
@@ -247,27 +244,31 @@ func (s *scheduler) View(id string, read func(service.ExecutionSnapshot, *servic
 	return nil
 }
 
-func (s *scheduler) Wait(ctx context.Context, id string) (*service.ExecutionResult, error) {
+func (s *scheduler) Wait(ctx context.Context, id string) (service.ExecutionSnapshot, error) {
 	e, err := s.find(id)
 	if err != nil {
-		return nil, err
+		return service.ExecutionSnapshot{}, err
 	}
 	select {
 	case <-e.done:
-		return e.result, e.err
+		return e.get(), e.err
 	case <-ctx.Done():
-		return nil, ctx.Err() //nolint:wrapcheck // the caller's own context ended: its error as it is
+		return service.ExecutionSnapshot{}, ctx.Err() //nolint:wrapcheck // the caller's own context ended: its error as it is
 	}
 }
 
-// Stop refuses every later Schedule, cancels the unfinished executions and waits for them; level 2
-// is closed even when ctx ends first.
+// Stop refuses every later Schedule, cancels the unfinished executions and waits for them. Each call
+// waits again, so a later Stop waits for the runs an earlier one, cut short by its ctx, left running.
+// The first call closes level 2, even when its ctx ends first.
 func (s *scheduler) Stop(ctx context.Context) error {
 	s.mu.Lock()
+	first := !s.stopping
 	s.stopping = true
 	executions := slices.Collect(maps.Values(s.executions))
 	s.mu.Unlock()
-	defer s.level2.Close()
+	if first {
+		defer s.level2.Close()
+	}
 	for _, e := range executions {
 		_, _ = e.requestCancel()
 	}

@@ -263,20 +263,20 @@ func TestParserKeepsStepKeywords(t *testing.T) {
 }
 
 func TestFeatureParser(t *testing.T) {
-	parse := func(t *testing.T, content string) (service.Feature, string, error) {
+	parse := func(t *testing.T, content string) (service.FeatureFile, string, error) {
 		t.Helper()
 		path := filepath.Join(writeFiles(t, map[string]string{"a.feature": content}), "a.feature")
 		got, err := newFeatureParser(noop.NewTracerProvider().Tracer("")).Parse(t.Context(), service.Source{Path: path})
 		return got, path, err
 	}
-	stepLines := func(f service.Feature, p *messages.Pickle) []int64 {
+	stepLines := func(f service.FeatureFile, p *messages.Pickle) []int64 {
 		var lines []int64
 		for _, s := range p.Steps {
 			lines = append(lines, f.LineOf(s))
 		}
 		return lines
 	}
-	ids := func(f service.Feature) []string {
+	ids := func(f service.FeatureFile) []string {
 		got := []string{f.ID}
 		for _, p := range f.Pickles {
 			got = append(got, p.Id)

@@ -13,14 +13,14 @@ level = "detail"
 A scenario is written in Gherkin, and every step is one sentence of a closed vocabulary: the sentences Sauron declares and those of the plugins you declare, with no step code of yours ({{ <ref id="ADR-0001" /> }}). A scenario never names its engine or its repository: the configuration owns where and how it runs ({{ <ref id="ADR-0003" /> }}). There is no `within`: a scenario asserts how long a workflow or a job may take with `should take at most`.
 
 {% <devlab.callout type="tip" title="Takeaways"> %}
-- Every step is a sentence that `sauron vocabulary` lists for your configuration; the sentence decides whether a value is quoted, and its placeholder's type decides which values it takes.
+- Every step is a sentence that `sauron show vocabulary` lists for your configuration; the sentence decides whether a value is quoted, and its placeholder's type decides which values it takes.
 - A value may hold a dynamic value, filled when the step runs. Three sentences need the repository's own CI as the engine, and one of them GitLab's.
-- A book is a directory of feature files, each with its own verdict. Scenarios in no group overlap up to the concurrency you configure; a scenario tagged `@sauron_group_<name>` runs one at a time with its group, in the order written.
+- A book is a directory of feature files, each with its own verdict. Scenarios in no group overlap up to the concurrency you give `run`; a scenario tagged `@sauron_group_<name>` runs one at a time with its group, in the order written.
 {% </devlab.callout> %}
 
 ## What you need
 
-A configuration that names your repository, your engine and your plugins ([Configuration reference](@/use/configuration.md)), as in [Getting started](@/use/getting-started.md). `sauron vocabulary` lists the sentences you may use with it, and needs no token ([Language reference](@/use/language-reference.md)). To run feature files together, a directory that holds them.
+A configuration that names your repository, your engine and your plugins ([Configuration reference](@/use/configuration.md)), as in [Getting started](@/use/getting-started.md). `sauron show vocabulary` lists the sentences you may use with it, and needs no token ([Language reference](@/use/language-reference.md)). To run feature files together, a directory that holds them.
 
 ## The sentences
 
@@ -73,7 +73,7 @@ What a template may read and call is under [The language](@/use/writing-scenario
 
 ## Collections and groups {#collections-and-groups}
 
-Run every feature file of a directory with one command, let scenarios overlap up to the concurrency you set, and put the ones that must not overlap in a group.
+Run every feature file of a directory with one command, let scenarios overlap up to the concurrency you give `run`, and put the ones that must not overlap in a group.
 
 ### Run a book
 
@@ -84,36 +84,20 @@ sauron validate --config sauron.yaml smoke
 ```
 
 ```text
-ok       smoke/merge_request.feature (1 scenarios)
-ok       smoke/release.feature (1 scenarios)
+OK
 ```
 
 Each feature file is a unit of its own with its own verdict: it passes when every one of its scenarios passes, and the run passes when every feature file does. The report has a folder per scenario, `<report-dir>/<book>/<feature>/<scenario>/`, and the results keep the order written. {{ <ref id="FEAT-02" /> }} runs this book.
 
 ### Choose how many scenarios overlap
 
-The scenarios in no group may overlap. `execution.concurrency` is the run's number of permits, N. It is 1 by default, and one per CPU when it is 0 or below:
+The scenarios in no group may overlap. `run --concurrency <n>` is the run's number of slots, N: the most scenarios that run at once. It is 1 by default, and at most the machine's logical CPUs (see [Commands and flags](@/use/commands.md#commands-and-flags)). The web app's execution gives it as its maximum concurrency. It is not a configuration key.
 
-```yaml
-spec:
-  execution:
-    concurrency: 2
+```sh
+sauron run --config sauron.yaml --concurrency 2 smoke report
 ```
 
-An engine may set a `concurrency` of its own, at least 1. When it is the selected engine, it lowers the run's number, so no more scenarios than that run at once. Here the Argo engine of the Configuration reference runs one scenario at a time:
-
-```yaml
-spec:
-  engines:
-    argo:
-      kind: argo-workflows
-      url: https://argo.example.com
-      namespace: ci
-      refParameter: revision
-      concurrency: 1
-```
-
-While a scenario waits for its turn it shows `Waiting`. No order is guaranteed, and the scenarios of one feature file may overlap, so a scenario may not assume an order or rely on what another leaves behind. Each row of a Scenario Outline is a scenario of its own.
+While a scenario waits for its turn it shows `WAITING`. No order is guaranteed, and the scenarios of one feature file may overlap, so a scenario may not assume an order or rely on what another leaves behind. Each row of a Scenario Outline is a scenario of its own.
 
 ### Put scenarios in a group
 
@@ -134,7 +118,7 @@ Scenario: Release publishes the version from the commit
 
 - The tag may be on the Feature, a Rule, the Scenario or Outline, or an Examples table.
 - A group's scenarios run one after another in the order written, across the feature files of the run, taken in path order.
-- A group holds one of the run's permits for its whole life. Groups get their permits first, in the order of their names, then the scenarios in no group, which run at most N minus the number of groups at once, and never fewer than one.
+- A group runs one scenario at a time, and the groups and the scenarios in no group share the run's N slots: a scenario runs only while it holds one, and the scenarios in no group run up to N at once.
 - A scenario in two different groups is an error, and so is a group name with a `,`, a `~` or a `&&`. `run` fails before any scenario runs, and `validate` reports it for its file.
 
 The steps read {% raw %}`{{ .Parameters.project }}`{% endraw %} and {% raw %}`{{ .Parameters.version }}`{% endraw %}: values of the run, which you give with the repeatable `--parameter name=value` or with `SAURON_PARAMETER_<NAME>`, never in the configuration file. A missing value fails the step, naming it; there is no default. `validate` checks no dynamic value and takes no `--parameter`; `run` takes them:
@@ -147,7 +131,7 @@ sauron run --config sauron.yaml --parameter project=group/x --parameter version=
 
 Steps from your configuration's vocabulary, their values checked before they act. A verdict for each feature file, the progress of the whole run on the error output, and one report directory with a folder per scenario. When you press Ctrl-C once, the run drains: the scenarios still waiting are skipped, and the ones running finish and clean up.
 
-The commands, their flags and the signals are in [Commands reference](@/use/commands.md). The keys execution.concurrency and an engine's concurrency are set in [Configuration reference](@/use/configuration.md). What each folder and file of a book's report holds is in [Report and telemetry](@/use/report-and-telemetry.md).
+The commands, their flags and the signals are in [Commands reference](@/use/commands.md). The run's concurrency is a flag of `run`, in the same page; the settings are in [Configuration reference](@/use/configuration.md). What each folder and file of a book's report holds is in [Report and telemetry](@/use/report-and-telemetry.md).
 
 ## Units of test {#units-of-test}
 
@@ -156,14 +140,14 @@ The commands, their flags and the signals are in [Commands reference](@/use/comm
 - **A feature file** must end in `.feature`; any other file is an error. Its scenarios' reports go to `<report-dir>/<feature>/<scenario>/`.
 - **A book** is a directory of tests: the `.feature` files directly inside it. Its subdirectories and other files are ignored, and a book with no feature file is an error. Its scenarios' reports go to `<report-dir>/<book>/<feature>/<scenario>/`.
 - **Each feature file is a unit of its own** with its own verdict: it passes when every one of its scenarios passes, and the run passes when every feature file does.
-- **Scenarios in no group run in parallel**, at most max(N - G, 1) at once, N being `execution.concurrency` lowered to the selected engine's `concurrency` when set and G the number of groups in the run: they ask for that many of the N permits after the groups, and hold them from when they get them until the last of them ends, and a group's permit is not lent to them once the group ended. While they wait their scenarios show `Waiting`, and when the run is drained or cancelled before they have their permits, they are skipped without running. Each row of a Scenario Outline is a scenario of its own. No order is guaranteed, and scenarios of one feature file may overlap, so they may not assume an order or share what one leaves behind.
-- **A group runs one scenario at a time.** A scenario tagged `@sauron_group_<name>`, on its Feature, a Rule, the Scenario or Outline, or an Examples table, belongs to the group `<name>`. A group's scenarios run one after another in the order written, across the feature files of the run (the files in path order), and the group holds one of the N permits for its whole life. The permits are asked for first come, first served, the groups first, in the order of their names, then the scenarios in no group: while a group waits its scenarios show `Waiting`, and when the run is drained or cancelled before the group has its permit, its scenarios are skipped without running. A scenario in two different groups is an error, and so is a group name with a `,`, a `~` or a `&&` (the tag filter would read it as an expression): `run` fails before any scenario runs, and `validate` reports it for its file.
+- **Scenarios in no group run in parallel**, at most N at once, N being the run's `--concurrency` (or the maximum concurrency of an execution made in the web app). Each takes one of the run's N slots when it starts and gives it back when it ends, and the groups draw on the same N slots: while a scenario waits for a slot it shows `WAITING`, and when the run is drained or cancelled before it has one, it is skipped without running. Each row of a Scenario Outline is a scenario of its own. No order is guaranteed, and scenarios of one feature file may overlap, so they may not assume an order or share what one leaves behind.
+- **A group runs one scenario at a time.** A scenario tagged `@sauron_group_<name>`, on its Feature, a Rule, the Scenario or Outline, or an Examples table, belongs to the group `<name>`. A group's scenarios run one after another in the order written, across the feature files of the run (the files in path order), and it takes one of the run's N slots for each scenario while it runs. The groups and the scenarios in no group all draw on the same N slots: while a group's scenario waits for a slot it shows `WAITING`, and when the run is drained or cancelled before it has one, it is skipped without running. A scenario in two different groups is an error, and so is a group name with a `,`, a `~` or a `&&` (the tag filter would read it as an expression): `run` fails before any scenario runs, and `validate` reports it for its file.
 - **Results and the report keep the order written**, groups or not.
 
 ## The language {#the-language}
 
 {% raw %}
-Every sentence, with what it does, an example, its placeholders and their types, is listed by [`sauron vocabulary`](@/use/commands.md#the-vocabulary) for the configured repository, engine and plugins.
+Every sentence, with what it does, an example, its placeholders and their types, is listed by [`sauron show vocabulary`](@/use/commands.md#the-vocabulary) for the configured repository, engine and plugins.
 
 **Engines and timing**
 - A scenario never names its engine or repository: the configuration does.
@@ -218,7 +202,7 @@ Every sentence, with what it does, an example, its placeholders and their types,
   - **The last result:** every run replaces one result (exit code, output, error output) that belongs to the scenario. `the exit code should be {int}`, and `the output` and `the error output` `should contain`, `should not contain`, `should match` and `should not match` read it; with no run yet, or after a run that failed, they fail saying nothing has run.
 - **Containers:** `container "{string}" is run from the image "{string}"` (with an optional `with the arguments ["…"]`) is `run --rm --pull=always --quiet`, to completion, and its result is the last result. `container "{string}" is started from the image "{string}"` is `run -d --pull=always --quiet`, labelled `sauron.scenario=<id>` and named `sauron-<id>-<alias>`; `container "{string}" runs ["…"]` is `exec` in a started container, and an alias that was not started fails, naming it. A container gets none of the host's environment; the provider's CLI gets the engine variables the host sets (`DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH`, `CONTAINER_HOST`, `CONTAINER_CONNECTION`, `XDG_RUNTIME_DIR`, `REGISTRY_AUTH_FILE`) beside the allowlist, and `--quiet` keeps the pull's progress out of the error output. Every started container is removed (`rm -f -v`) when the scenario ends, passed or failed.
 
-**Git-only sentences:** `the workflow is started on the merge request`, `a workflow should be triggered` and `no workflow should be triggered` need the repository's own CI as the engine (`$ref: repository`). With another engine they fail when they run. `sauron validate` reports each of them beforehand (`validate: line N: scenario "…": "…": integration: …`) when the engine is not the repository's own CI: the default engine (`default: true`), or the one `--engine` names, as in `run`; an unknown name is an error. `the workflow is started on the merge request` also needs that CI to be GitLab's: GitHub cannot start a run on a pull request, so with GitHub's own CI the sentence fails when it runs, `sauron validate` reports it beforehand and `sauron vocabulary` does not list it. Push a commit to the pull request instead. With no default and no `--engine`, the repository's own CI runs, and only that sentence on GitHub is reported.
+**Git-only sentences:** `the workflow is started on the merge request`, `a workflow should be triggered` and `no workflow should be triggered` need the repository's own CI as the engine (`$ref: repository`). With another engine they fail when they run. `sauron validate` reports each of them beforehand, as an `UNSUPPORTED-STEP` problem, when the engine is not the repository's own CI: the one `--engine` names, else the default (`default: true`), else the only engine configured, as in `run`; an unknown name is an error. `the workflow is started on the merge request` also needs that CI to be GitLab's: GitHub cannot start a run on a pull request, so with GitHub's own CI the sentence fails when it runs, `sauron validate` reports it beforehand and `sauron show vocabulary` does not list it. Push a commit to the pull request instead.
 
 **What each provider does not support**:
 - GitHub: no stage, no job artifacts, no start on a pull request, approvals without variables.

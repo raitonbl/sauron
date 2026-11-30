@@ -10,18 +10,19 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
 )
 
 func newApp(cfg config.Configuration, opts ...fx.Option) *fx.App {
 	return fx.New(append([]fx.Option{
 		fx.NopLogger,
-		fx.Supply(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, zap.NewNop()),
-		NewFxOptions(),
+		fx.Supply(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, new(process.Groups), zap.NewNop()),
+		NewFxOption(),
 	}, opts...)...)
 }
 
-func TestNewFxOptionsProvidesTheFactories(t *testing.T) {
+func TestNewFxOptionProvidesTheFactories(t *testing.T) {
 	// Arrange
 	var drivers DriverFactory
 	var tools ToolkitFactory
@@ -38,7 +39,7 @@ func TestNewFxOptionsProvidesTheFactories(t *testing.T) {
 	assert.IsType(t, &toolkit{}, tools(workspace.New(s, workspace.Options{}), s, s, d))
 }
 
-func TestNewFxOptionsFailsWhenTheDriverCannotBeBuilt(t *testing.T) {
+func TestNewFxOptionFailsWhenTheDriverCannotBeBuilt(t *testing.T) {
 	// Arrange
 	var drivers DriverFactory
 	cfg := config.Configuration{}

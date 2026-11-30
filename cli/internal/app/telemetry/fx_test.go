@@ -14,7 +14,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
-func TestNewFxOptions(t *testing.T) {
+func TestNewFxOption(t *testing.T) {
 	tests := []struct {
 		name    string
 		level   string
@@ -30,7 +30,7 @@ func TestNewFxOptions(t *testing.T) {
 				logger *zap.Logger
 				tracer trace.Tracer
 			)
-			app := fx.New(fx.Supply(build, newConfiguration(tt.level), new(config.SecretMask)), NewFxOptions(), fx.Populate(&logger, &tracer))
+			app := fx.New(fx.Supply(build, newConfiguration(tt.level), new(config.SecretMask)), NewFxOption(), fx.Populate(&logger, &tracer))
 
 			// Act
 			err := app.Err()
@@ -56,7 +56,7 @@ func TestWithTracing(t *testing.T) {
 			Provider trace.TracerProvider
 			Relay    Relay
 		}
-		app := fx.New(fx.Supply(build, newConfiguration("error"), new(config.SecretMask)), NewFxOptions(), fx.Populate(&graph))
+		app := fx.New(fx.Supply(build, newConfiguration("error"), new(config.SecretMask)), NewFxOption(), fx.Populate(&graph))
 
 		// Act
 		err := app.Start(t.Context())
@@ -89,7 +89,7 @@ func TestWithTracing(t *testing.T) {
 				Relay  Relay
 				Router *TraceFileRouter
 			}
-			app := fx.New(fx.Supply(build, newConfiguration("error"), new(config.SecretMask)), NewFxOptions(), WithTracing(), fx.Populate(&graph))
+			app := fx.New(fx.Supply(build, newConfiguration("error"), new(config.SecretMask)), NewFxOption(), WithTracing(), fx.Populate(&graph))
 			require.NoError(t, app.Err())
 
 			// Act

@@ -35,7 +35,7 @@ type GroupState struct {
 }
 
 type FeatureState struct {
-	PlannedFeature
+	Feature
 	State State
 	// StartDate is its first scenario's.
 	StartDate time.Time
@@ -46,7 +46,7 @@ type FeatureState struct {
 }
 
 type ScenarioState struct {
-	PlannedScenario
+	Scenario
 	State  State
 	Reason OutcomeReason
 	// Err is an error no step holds (setup, cleanup, no steps); nil when FailedStep's says it all.
@@ -75,8 +75,8 @@ type StepState struct {
 // RunChange names what an event changed. Its pointers are into the state and are valid until
 // the next Apply.
 type RunChange struct {
-	// Execution is the execution's state, dates or error.
-	Execution bool
+	// Run is the run's state, dates or error.
+	Run bool
 	// Counts are the execution's and a feature's scenario counts.
 	Counts bool
 	// Scenarios is every scenario on RunStartedEvent, else the one the event is about.
@@ -164,27 +164,27 @@ func (s *RunState) start(e RunStartedEvent) RunChange {
 	s.byLocation = make(map[string]*ScenarioState, len(e.Scenarios))
 	s.byID = make(map[string]*ScenarioState, len(e.Scenarios))
 	for _, f := range e.Features {
-		fs := &FeatureState{PlannedFeature: f, State: StateWaiting}
+		fs := &FeatureState{Feature: f, State: StateWaiting}
 		s.Features = append(s.Features, fs)
 		s.features[f.ID] = fs
 	}
 	for _, p := range e.Scenarios {
-		sc := &ScenarioState{PlannedScenario: p, FailedStep: -1, WaitingDate: e.At, Steps: p.plannedSteps()}
+		sc := &ScenarioState{Scenario: p, FailedStep: -1, WaitingDate: e.At, Steps: p.plannedSteps()}
 		if f := s.features[p.FeatureID]; f != nil {
 			f.Scenarios = append(f.Scenarios, sc)
 		}
 		s.scenarios = append(s.scenarios, sc)
-		s.byLocation[p.Scenario.Location()] = sc
-		if p.Scenario.Pickle != nil {
-			s.byID[p.Scenario.Id] = sc
+		s.byLocation[p.Pickle.Location()] = sc
+		if p.Pickle.Pickle != nil {
+			s.byID[p.Pickle.Id] = sc
 		}
 		s.move(sc, StateWaiting)
 	}
 	s.planGroups(e.Scenarios)
-	return RunChange{Execution: true, Counts: true, ScenarioState: true, Scenarios: s.scenarios}
+	return RunChange{Run: true, Counts: true, ScenarioState: true, Scenarios: s.scenarios}
 }
 
-func (s *RunState) planGroups(planned []PlannedScenario) {
+func (s *RunState) planGroups(planned []Scenario) {
 	s.groups = make(map[string]*GroupState)
 	for _, p := range planned {
 		if s.groups[p.Group] == nil {
@@ -229,7 +229,7 @@ func (s *RunState) draining(e RunDrainingEvent) RunChange {
 		return RunChange{}
 	}
 	s.DrainDate = e.At
-	return RunChange{Execution: true}
+	return RunChange{Run: true}
 }
 
 func (s *RunState) cancelling() RunChange {
@@ -237,7 +237,7 @@ func (s *RunState) cancelling() RunChange {
 		return RunChange{}
 	}
 	s.State = StateCancelling
-	return RunChange{Execution: true}
+	return RunChange{Run: true}
 }
 
 func (s *RunState) stepStarted(e StepStartedEvent) RunChange {
@@ -305,7 +305,7 @@ func (s *RunState) runFinished(e RunFinishedEvent) RunChange {
 	default:
 		s.State = StateFailed
 	}
-	return RunChange{Execution: true}
+	return RunChange{Run: true}
 }
 
 func (s *RunState) groupStarted(e GroupStartedEvent) RunChange {
@@ -331,11 +331,11 @@ func (s *RunState) finished() bool {
 }
 
 // scenarioAt finds the plan's scenario by location: godog's pickle ids are not the plan's.
-func (s *RunState) scenarioAt(sc Scenario) *ScenarioState {
+func (s *RunState) scenarioAt(sc Pickle) *ScenarioState {
 	return s.byLocation[sc.Location()]
 }
 
-func (s *RunState) stepAt(sc Scenario, index int) (*ScenarioState, *StepState) {
+func (s *RunState) stepAt(sc Pickle, index int) (*ScenarioState, *StepState) {
 	state := s.scenarioAt(sc)
 	if state == nil || index < 0 || index >= len(state.Steps) {
 		return nil, nil
@@ -376,11 +376,11 @@ func (s *ScenarioState) stoppedAtStep() bool {
 }
 
 func (s *ScenarioState) Tags() []string {
-	if s.Scenario.Pickle == nil || len(s.Scenario.Tags) == 0 {
+	if s.Pickle.Pickle == nil || len(s.Pickle.Tags) == 0 {
 		return nil
 	}
-	tags := make([]string, 0, len(s.Scenario.Tags))
-	for _, t := range s.Scenario.Tags {
+	tags := make([]string, 0, len(s.Pickle.Tags))
+	for _, t := range s.Pickle.Tags {
 		tags = append(tags, t.Name)
 	}
 	return tags

@@ -24,7 +24,7 @@ then = "there is one static binary for each of macOS and Linux on amd64 and arm6
 id = "NFR-PRT-001.2"
 given = "a change to the CLI"
 when = "its CI runs"
-then = "the tests run on Ubuntu and on macOS"
+then = "the tests run on Linux, in a Debian container"
 
 [[extra.records]]
 id = "NFR-SUP-001"
@@ -54,7 +54,7 @@ Each section below is one constraint: its title, the requirement in one sentence
 
 ## Static binaries for macOS and Linux {#nfr-prt-001}
 
-The CLI shall ship as static binaries for macOS and Linux on amd64 and arm64, tested on Ubuntu and macOS.
+The CLI shall ship as static binaries for macOS and Linux on amd64 and arm64, tested on Linux in Debian containers; the macOS binaries are built and not tested.
 
 Operating it: Sauron runs where CI runs, on a developer machine or a runner, by copying one file.
 
@@ -64,7 +64,7 @@ The exact values are in {{ <ref id="ADR-0022" /> }}.
 
 ## An SBOM, a vulnerability gate and a version for each binary {#nfr-sup-001}
 
-The CLI's build shall produce a CycloneDX SBOM for each binary, fail when trivy finds a known HIGH or CRITICAL vulnerability in it, and stamp each binary with the version and the commit that `sauron version` prints.
+The CLI's build shall produce a CycloneDX SBOM for each binary and the web app's packages, fail on a known HIGH or CRITICAL vulnerability in any, and stamp each binary with its version and commit.
 
 Operating safely: the binary holds the tokens of the Git host and the engine, so what it is made of must be known and scanned, and a verdict must be traceable to the build that gave it.
 

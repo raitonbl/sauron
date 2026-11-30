@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -42,17 +43,19 @@ func TestReadScenarioLogUseCase(t *testing.T) {
 		file         *string
 		directory    string
 		scenarioID   string
+		ctx          func(t *testing.T) context.Context
+		assertErr    func(t *testing.T, err error)
 		offset       int
 		limit        int
 		wantMessages []string
 		wantTotal    int
-		wantKind     ErrorKind
-		wantReason   string
 		assert       func(t *testing.T, items []LogEntry)
 	}{
-		{name: "no file", view: expectView, wantMessages: []string{}},
+		{name: "no file", ctx: (*testing.T).Context, assertErr: noError, view: expectView, wantMessages: []string{}},
 		{
 			name:         "three lines",
+			ctx:          (*testing.T).Context,
+			assertErr:    noError,
 			view:         expectView,
 			file:         new(ecsLine(1, "http request") + ecsLine(2, "line 2") + ecsLine(3, "line 3")),
 			wantMessages: []string{"http request", "line 2", "line 3"},
@@ -71,11 +74,13 @@ func TestReadScenarioLogUseCase(t *testing.T) {
 				assert.JSONEq(t, `{"time":"2026-11-28T10:00:01Z","level":"INFO","message":"http request","field":{"http.request.method":"GET","n":1}}`, string(data))
 			},
 		},
-		{name: "offset and limit", view: expectView, file: new(ecsLines(5)), offset: 1, limit: 2, wantMessages: []string{"line 2", "line 3"}, wantTotal: 5},
-		{name: "offset past the end", view: expectView, file: new(ecsLines(3)), offset: 9, wantMessages: []string{}, wantTotal: 3},
-		{name: "half-written last line", view: expectView, file: new(ecsLines(2) + `{"@timestamp":"20`), wantMessages: []string{"line 1", "line 2"}, wantTotal: 2},
+		{name: "offset and limit", ctx: (*testing.T).Context, assertErr: noError, view: expectView, file: new(ecsLines(5)), offset: 1, limit: 2, wantMessages: []string{"line 2", "line 3"}, wantTotal: 5},
+		{name: "offset past the end", ctx: (*testing.T).Context, assertErr: noError, view: expectView, file: new(ecsLines(3)), offset: 9, wantMessages: []string{}, wantTotal: 3},
+		{name: "half-written last line", ctx: (*testing.T).Context, assertErr: noError, view: expectView, file: new(ecsLines(2) + `{"@timestamp":"20`), wantMessages: []string{"line 1", "line 2"}, wantTotal: 2},
 		{
 			name:         "a line over 64 KiB",
+			ctx:          (*testing.T).Context,
+			assertErr:    noError,
 			view:         expectView,
 			file:         new(fmt.Sprintf(`{"message":%q}`+"\n", long)),
 			wantMessages: []string{long},
@@ -83,6 +88,8 @@ func TestReadScenarioLogUseCase(t *testing.T) {
 		},
 		{
 			name:         "not JSON",
+			ctx:          (*testing.T).Context,
+			assertErr:    noError,
 			view:         expectView,
 			file:         new("plain text\n"),
 			wantMessages: []string{"plain text"},
@@ -95,14 +102,18 @@ func TestReadScenarioLogUseCase(t *testing.T) {
 		},
 		{
 			name:         "the scenario's own directory",
+			ctx:          (*testing.T).Context,
+			assertErr:    noError,
 			view:         expectView,
 			file:         new(ecsLines(1)),
 			directory:    "deploy/merge-request-pipelines",
 			wantMessages: []string{"line 1"},
 			wantTotal:    1,
 		},
-		{name: "unknown execution", view: expectNoExecution, wantKind: ErrorKindNotFound, wantReason: "no such execution"},
-		{name: "unknown scenario", view: expectView, scenarioID: unknownID, wantKind: ErrorKindNotFound, wantReason: "no such scenario"},
+		{name: "a negative offset pages from the first line", ctx: (*testing.T).Context, assertErr: noError, view: expectView, file: new(ecsLines(5)), offset: -1, limit: 2, wantMessages: []string{"line 1", "line 2"}, wantTotal: 5},
+		{name: "a cancelled context", view: expectView, file: new(ecsLines(3)), ctx: cancelledContext, assertErr: isError(context.Canceled)},
+		{name: "unknown execution", ctx: (*testing.T).Context, view: expectNoExecution, assertErr: refusedBecause(ErrorKindNotFound, "no such execution")},
+		{name: "unknown scenario", ctx: (*testing.T).Context, view: expectView, scenarioID: unknownID, assertErr: refusedBecause(ErrorKindNotFound, "no such scenario")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -121,16 +132,14 @@ func TestReadScenarioLogUseCase(t *testing.T) {
 			uc := newReadScenarioLogUseCase(executions)
 
 			// Act
-			got, err := uc.Execute(t.Context(), req)
+			got, err := uc.Execute(tt.ctx(t), req)
 
 			// Assert
 			assertOnlyViewed(t, executions, 1)
-			if tt.wantKind != 0 {
-				_, reason, _ := refusal(t, err, tt.wantKind)
-				assert.Equal(t, tt.wantReason, reason)
+			tt.assertErr(t, err)
+			if err != nil {
 				return
 			}
-			require.NoError(t, err)
 			require.NotNil(t, got.Items)
 			assert.Equal(t, tt.wantMessages, logMessages(got.Items))
 			assert.Equal(t, tt.wantTotal, got.Total)

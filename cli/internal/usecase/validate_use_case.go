@@ -56,7 +56,7 @@ type validateUseCase struct {
 	mask      *config.SecretMask
 }
 
-func NewValidateUseCase(parser service.FeatureParser, discovery service.DiscoveryService, catalog integration.Catalog, mask *config.SecretMask) UseCase[ValidateRequest, *ValidateResult] {
+func newValidateUseCase(parser service.FeatureParser, discovery service.DiscoveryService, catalog integration.Catalog, mask *config.SecretMask) UseCase[ValidateRequest, *ValidateResult] {
 	return &validateUseCase{parser: parser, discovery: discovery, catalog: catalog, mask: mask}
 }
 
@@ -115,7 +115,7 @@ func (u *validateUseCase) parseProblems(err error) []ValidateProblem {
 	return problems
 }
 
-func (u *validateUseCase) stepProblems(feature service.Feature) []ValidateProblem {
+func (u *validateUseCase) stepProblems(feature service.FeatureFile) []ValidateProblem {
 	var problems []ValidateProblem
 	for _, p := range feature.Pickles {
 		for _, s := range p.Steps {

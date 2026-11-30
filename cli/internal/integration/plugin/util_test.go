@@ -218,7 +218,7 @@ func graph(cfg config.Configuration, opts ...fx.Option) fx.Option {
 			lc.Append(fx.StopHook(p.StopAndWait))
 			return p
 		}, fx.ResultTags(`name:"plugins"`))),
-		NewFxOptions(),
+		NewFxOption(),
 		fx.Options(opts...),
 	)
 }

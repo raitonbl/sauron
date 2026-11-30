@@ -15,7 +15,7 @@ type featureEventPublisher struct {
 	turn chan struct{}
 }
 
-func newFeatureEventPublisher(publish func(service.Event), planned []service.PlannedScenario) *featureEventPublisher {
+func newFeatureEventPublisher(publish func(service.Event), planned []service.Scenario) *featureEventPublisher {
 	l := &featureEventPublisher{
 		publish: publish,
 		feature: make(map[string]string, len(planned)),
@@ -24,7 +24,7 @@ func newFeatureEventPublisher(publish func(service.Event), planned []service.Pla
 		turn:    make(chan struct{}, 1),
 	}
 	for _, p := range planned {
-		l.feature[p.Scenario.Location()] = p.FeatureID
+		l.feature[p.Pickle.Location()] = p.FeatureID
 		l.left[p.FeatureID]++
 	}
 	return l

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/alitto/pond/v2"
+	"go.uber.org/fx"
 
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/pkg/event"
@@ -30,18 +31,24 @@ type SubscribeEventsRequest struct {
 
 type SubscribeEventsResult = EventSubscription
 
+type subscribeEventsUseCaseParams struct {
+	fx.In
+	Executions service.ExecutionService
+	Global     pond.Pool `name:"global"`
+}
+
 // newSubscribeEventsUseCase refuses an unknown executionId as a bad request: the id is a query value, not the path.
 // Each stream's stage is a task of global.
-func newSubscribeEventsUseCase(executions service.ExecutionService, global pond.Pool) UseCase[SubscribeEventsRequest, *SubscribeEventsResult] {
+func newSubscribeEventsUseCase(in subscribeEventsUseCaseParams) UseCase[SubscribeEventsRequest, *SubscribeEventsResult] {
 	return useCaseFunc[SubscribeEventsRequest, *SubscribeEventsResult](
 		func(ctx context.Context, req SubscribeEventsRequest) (*SubscribeEventsResult, error) {
 			if req.ExecutionID != "" {
-				if _, err := executions.Get(req.ExecutionID); err != nil {
+				if _, err := in.Executions.Get(req.ExecutionID); err != nil {
 					return nil, invalidRequest("the stream cannot be opened",
 						[]FieldError{{Field: "executionId", Code: CodeNotFound, Reason: "no such execution"}}, nil)
 				}
 			}
-			sub, err := streamOf(ctx, global.Go, executions.Subscribe(req.LastEventID, acceptFor(req.ExecutionID)))
+			sub, err := streamOf(ctx, in.Global.Go, in.Executions.Subscribe(req.LastEventID, acceptFor(req.ExecutionID)))
 			if err != nil {
 				return nil, schedulerError("", err)
 			}

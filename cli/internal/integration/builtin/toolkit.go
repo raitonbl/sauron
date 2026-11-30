@@ -97,7 +97,7 @@ type containers interface {
 
 // newToolkitFactory builds the tools once; each scenario's Toolkit shares them, and has
 // containers and an archiver of its own, as the archiver remembers what it checked.
-func newToolkitFactory(cfg config.Configuration, build config.BuildInfo, hc *nethttp.Client, log *zap.Logger) (ToolkitFactory, error) {
+func newToolkitFactory(cfg config.Configuration, build config.BuildInfo, hc *nethttp.Client, groups *process.Groups, log *zap.Logger) (ToolkitFactory, error) {
 	host := cfg.Host
 	d, err := http.New(cfg.HTTP, cfg.Repository.Token, cfg.Registries.Maven.Server, hc, host.Netrc, host.MavenSettings)
 	if err != nil {
@@ -124,7 +124,7 @@ func newToolkitFactory(cfg config.Configuration, build config.BuildInfo, hc *net
 	}
 	poll := []watch.Option{watch.WithInterval(cfg.Execution.Poll.Initial, cfg.Execution.Poll.Max)}
 	h, formats := checksum.New(), archiveFormats()
-	r := process.New(cfg.Execution.Commands, build.EnvPrefix())
+	r := process.New(cfg.Execution.Commands, build.EnvPrefix(), groups)
 	provider, imageWait, java := cfg.Registries.Container.Provider, cfg.Registries.Container.PullWait, javaOf(cfg.Execution.Commands)
 	return func(ws *workspace.Workspace, files service.FileState, values service.ValueState, source service.ArtifactSource) Toolkit {
 		t := &toolkit{

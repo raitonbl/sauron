@@ -18,18 +18,18 @@ import (
 var featurePublisherStart = time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
 
 // scenarioIn is the scenario at line of the feature file whose path is its feature's id.
-func scenarioIn(feature string, line int64) service.Scenario {
-	return service.Scenario{
+func scenarioIn(feature string, line int64) service.Pickle {
+	return service.Pickle{
 		Source: service.Source{Path: feature},
 		Pickle: &messages.Pickle{Location: &messages.Location{Line: line}},
 	}
 }
 
 // plannedIn plans count scenarios of feature, at lines 1 to count.
-func plannedIn(feature string, count int64) []service.PlannedScenario {
-	planned := make([]service.PlannedScenario, 0, count)
+func plannedIn(feature string, count int64) []service.Scenario {
+	planned := make([]service.Scenario, 0, count)
 	for line := int64(1); line <= count; line++ {
-		planned = append(planned, service.PlannedScenario{Scenario: scenarioIn(feature, line), FeatureID: feature})
+		planned = append(planned, service.Scenario{Pickle: scenarioIn(feature, line), FeatureID: feature})
 	}
 	return planned
 }
@@ -149,7 +149,7 @@ func TestFeatureEventPublisherDates(t *testing.T) {
 	state := &service.RunState{}
 	state.Apply(service.RunStartedEvent{
 		RunID: "r", At: at,
-		Features:  []service.PlannedFeature{{ID: "a"}, {ID: "b"}},
+		Features:  []service.Feature{{ID: "a"}, {ID: "b"}},
 		Scenarios: planned,
 	})
 

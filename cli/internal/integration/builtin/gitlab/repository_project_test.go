@@ -4,10 +4,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	gl "gitlab.com/gitlab-org/api/client-go"
-	gltest "gitlab.com/gitlab-org/api/client-go/testing"
-	"go.uber.org/mock/gomock"
 )
 
 func TestRepositoryProject(t *testing.T) {
@@ -25,9 +24,9 @@ func TestRepositoryProject(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			tc := gltest.NewTestClient(t)
-			tc.MockProjects.EXPECT().GetProject("group/x", nil, gomock.Any()).Return(tt.project, &gl.Response{}, tt.err)
-			api := NewRepository(tc.Client, openState(t))
+			tc := newMockedGitLab(t)
+			tc.projects.On("GetProject", "group/x", (*gl.GetProjectOptions)(nil), mock.Anything).Return(tt.project, &gl.Response{}, tt.err).Once()
+			api := NewRepository(tc.client, openState(t))
 			ctx := t.Context()
 
 			// Act

@@ -44,7 +44,7 @@ priority = "could"
 
 [[extra.records.criteria]]
 id = "NFR-PRF-001.1"
-given = "`execution.concurrency` 1 and two plugins"
+given = "one logical CPU and two plugins"
 when = "they launch"
 then = "one starts after the other and both are listed in name order"
 
@@ -209,11 +209,11 @@ Operating it: a run inside a pipeline is diagnosed from its logs, and a script m
 The exact values are in [Telemetry](@/use/report-and-telemetry.md#telemetry).
 {% </devlab.details> %}
 
-## Plugin launches bounded by the concurrency {#nfr-prf-001}
+## Plugin launches bounded by the machine's CPUs {#nfr-prf-001}
 
-The CLI shall launch the declared plugins concurrently, at most `execution.concurrency` at once, and list them in name order whatever order they finish in.
+The CLI shall launch the declared plugins concurrently, at most one per logical CPU of the machine at once, counted for the whole process, and list them in name order whatever order they finish in.
 
-Operating it: every command but `version` launches every plugin, so many plugins must not cost a start per plugin in sequence nor exceed the concurrency the operator set.
+Operating it: every command but `version` launches every plugin, so many plugins must not cost a start per plugin in sequence, nor start more at once than the machine has CPUs, whatever the number of executions the process runs.
 
 {% <devlab.details summary="Source"> %}
 The exact values are in [Hosting plugins](@/architecture/containers/sauron-cli/hosting-plugins.md).

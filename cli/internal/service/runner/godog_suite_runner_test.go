@@ -31,7 +31,7 @@ import (
 )
 
 // only keeps of f the scenarios named names.
-func only(f service.Feature, names ...string) service.Feature {
+func only(f service.FeatureFile, names ...string) service.FeatureFile {
 	f.Pickles = slices.DeleteFunc(slices.Clone(f.Pickles), func(p *messages.Pickle) bool { return !slices.Contains(names, p.Name) })
 	return f
 }
@@ -85,7 +85,7 @@ func TestSuiteRunnerRun(t *testing.T) {
 	unrun := newFeature(t, "a.feature", "Feature: a\n  Scenario: one\n    Given a\n")
 	unrun.Pickles = append(unrun.Pickles, unrun.Pickles[0])
 
-	undefinedA := want{name: "one", outcome: service.OutcomeErrored, errs: []error{service.ErrNotImplemented}, contains: []string{`executor: step not implemented: "a"`}}
+	undefinedA := want{name: "one", outcome: service.OutcomeErrored, errs: []error{errNotImplemented}, contains: []string{`executor: step not implemented: "a"`}}
 	afterUndefinedA := func(contains string) []want {
 		w := undefinedA
 		w.contains = append([]string{contains}, w.contains...)
@@ -94,7 +94,7 @@ func TestSuiteRunnerRun(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		feature service.Feature
+		feature service.FeatureFile
 		timeout time.Duration
 		setup   func(hooks *servicemock.MockBasedScenarioInitializer)
 		want    []want
@@ -109,7 +109,7 @@ func TestSuiteRunnerRun(t *testing.T) {
 			feature: a,
 			want: []want{
 				undefinedA,
-				{name: "two", outcome: service.OutcomeErrored, errs: []error{service.ErrNotImplemented}, contains: []string{`executor: step not implemented: "b"`}},
+				{name: "two", outcome: service.OutcomeErrored, errs: []error{errNotImplemented}, contains: []string{`executor: step not implemented: "b"`}},
 			},
 		},
 		{
@@ -168,7 +168,7 @@ func TestSuiteRunnerRun(t *testing.T) {
 			want: []want{
 				undefinedA,
 				{name: "empty", outcome: service.OutcomeErrored, errs: []error{errNoSteps}},
-				{name: "two", outcome: service.OutcomeErrored, errs: []error{service.ErrNotImplemented}},
+				{name: "two", outcome: service.OutcomeErrored, errs: []error{errNotImplemented}},
 			},
 		},
 		{
@@ -295,27 +295,27 @@ func TestSuiteRunnerRunSuite(t *testing.T) {
 	grouped := newFeature(t, "g.feature", "Feature: g\n  @sauron_group_g\n  Scenario: three\n    Given c\n  Scenario: four\n    Given d\n")
 	tests := []struct {
 		name      string
-		features  []service.Feature
+		features  []service.FeatureFile
 		tags      string
 		want      []want
 		wantPaths []string
 	}{
 		{
 			name:     "the scenarios of every feature file, by file, each in the order written",
-			features: []service.Feature{a, b},
+			features: []service.FeatureFile{a, b},
 			want: []want{
-				{name: "two", outcome: service.OutcomeErrored, errs: []error{service.ErrNotImplemented}},
+				{name: "two", outcome: service.OutcomeErrored, errs: []error{errNotImplemented}},
 				{name: "empty", outcome: service.OutcomeErrored, errs: []error{errNoSteps}},
-				{name: "one", outcome: service.OutcomeErrored, errs: []error{service.ErrNotImplemented}},
+				{name: "one", outcome: service.OutcomeErrored, errs: []error{errNotImplemented}},
 				{name: "none", outcome: service.OutcomeErrored, errs: []error{errNoSteps}},
 			},
 			wantPaths: []string{a.Source.Path, a.Source.Path, b.Source.Path, b.Source.Path},
 		},
 		{
 			name:      "the tag filter keeps the suite's scenarios",
-			features:  []service.Feature{only(grouped, "three")},
+			features:  []service.FeatureFile{only(grouped, "three")},
 			tags:      "@sauron_group_g",
-			want:      []want{{name: "three", outcome: service.OutcomeErrored, errs: []error{service.ErrNotImplemented}}},
+			want:      []want{{name: "three", outcome: service.OutcomeErrored, errs: []error{errNotImplemented}}},
 			wantPaths: []string{grouped.Source.Path},
 		},
 	}
@@ -713,7 +713,7 @@ func TestSuiteRunnerRunGroupEvents(t *testing.T) {
 	tests := []struct {
 		name    string
 		group   string
-		feature service.Feature
+		feature service.FeatureFile
 		want    []string
 		wantErr string
 	}{
@@ -883,7 +883,7 @@ func TestSuiteRunnerRunHookOrder(t *testing.T) {
 			router := &MockBasedTraceFileRouter{}
 			router.Test(t)
 			tt.setup(router, h, root)
-			files := newTelemetryFiles(router, root, plannedScenariosOf([]service.Feature{feature}))
+			files := newTelemetryFiles(router, root, plannedScenariosOf([]service.FeatureFile{feature}))
 			s := suiteOn(t, publish, feature)
 			s.Admission, s.TelemetryFiles = tt.admission(t), tt.files(files)
 			initializer := func(_ service.FeatureDir, _ service.ActivityReporter, sc *godog.ScenarioContext) {

@@ -59,7 +59,7 @@ It sits on every path to an output:
 
 | What is masked | Before it reaches |
 |---|---|
-| The errors of a step, of a scenario and of the run, carried by the run's events | The report's `overview.yaml` and `bdd.txt`, the progress table and the result |
+| The errors of a step, of a scenario and of the run, carried by the run's events | The report's `overview.yaml` and `bdd.txt`, the lines on the error output and the result |
 | The error a command returns, once the configuration is loaded | The error output |
 | Each file's path and error in `validate` | The standard output, as the `ok` and `invalid` lines |
 | Each log line, in its message and its fields, a plugin's lines included | The error output and the report's `logs.jsonl` |
@@ -118,13 +118,13 @@ A credential that is in its place is sent only where it was set for. A server's 
 - Only the user and password of a URL are refused; a token in a URL's query is accepted, in the configuration and in a step.
 - Only three headers and the matched server's are refused; a credential in a step's header of another name is sent.
 - The configuration's own credential keys, the repository's `token`, an engine's `token`, `http.proxy.password` and a server's secrets, take a value written in the file. The control keeps a credential out of URLs, steps and plugin settings, not out of the file.
-- Only a setting the plugin's schema declares sensitive is refused in the configuration, and only by `sauron run` and `sauron validate`: `sauron vocabulary` checks no setting.
+- Only a setting the plugin's schema declares sensitive is refused in the configuration, and only by `sauron run`, `sauron validate` and the web app: the vocabulary commands check no setting.
 - The Argo Server's token, and an npm registry's credential read from the host's files when no server matches, have no redirect policy of Sauron's own. Go's rule keeps their `Authorization` header on a redirect to the same host name, on any scheme or port, or to one of its subdomains.
 
 {{ <ref id="THR-002" /> }} and {{ <ref id="THR-003" /> }} say what these limits leave open.
 
 {% <devlab.details summary="For engineers: where the checks sit"> %}
-- The validation of `config.Configuration`, in {{ <ref id="cmp.run.config" /> }}, refuses a URL with a user: the repository's and each engine's without quoting it, because the load runs before the command's mask exists; the proxy's and each server's together with their scheme. `config.Credentials`, the requirement `sauron run` adds, asks for each server's secrets, so `validate` and `vocabulary` need none.
+- The validation of `config.Configuration`, in {{ <ref id="cmp.run.config" /> }}, refuses a URL with a user: the repository's and each engine's without quoting it, because the load runs before the command's mask exists; the proxy's and each server's together with their scheme. `config.Credentials`, the requirement `sauron run` adds, asks for each server's secrets, so `validate` and the vocabulary commands need none.
 - The settings stage of {{ <ref id="cmp.host.registry" /> }} runs `pluginSettings.resolve`, which reports a sensitive setting found in the configuration as an `extension.SettingError`; the stage adds every sensitive value it meets, a refused one included, to the mask before it returns, so before any diagnostic is printed.
 - The `Downloader` of `builtin/http`, part of {{ <ref id="cmp.int.toolkit" /> }}, refuses a URL with a user and the credential headers before a request is made, then sets the matched server's credential, else the authorization an npm registry read from the host's files. Each request gets a copy of the graph's client whose redirect policy deletes the server's header wherever the server does not match, because Go drops `Authorization` on a redirect to another domain but not a custom header.
 - `gitlab.NewHTTPClient`, of {{ <ref id="cmp.int.providers" /> }}, gives the GitLab client a copy of the graph's client whose redirect policy deletes `Private-Token`, `Job-Token`, `Authorization` and `Referer` off the scheme and host of the first request. The GitHub `CI` fetches an artifact's signed URL with the graph's plain client; the Argo client sets its bearer token on each request of the graph's client.
@@ -142,7 +142,7 @@ Every process Sauron starts gets an environment built for it, never Sauron's own
 
 | Process | Its environment |
 |---|---|
-| A plugin, started in `run`, `validate` and `vocabulary` | None of Sauron's. A value reaches a plugin only as a setting, sent with `Configure` |
+| A plugin, started in `run`, `validate`, the vocabulary commands and the web app | None of Sauron's. A value reaches a plugin only as a setting, sent with `Configure` |
 | A program, `file "{string}" is run` or `jar "{string}" is run` | `PATH`, `HOME`, `TMPDIR`, `LANG` and `LC_ALL` when the host sets them, and the variables `execution.commands.environment` lists; never a variable that starts with `SAURON_` |
 | The container runtime's CLI, `docker` or `podman` | The program's variables, and the engine variables the host sets: `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH`, `CONTAINER_HOST`, `CONTAINER_CONNECTION`, `XDG_RUNTIME_DIR` and `REGISTRY_AUTH_FILE` |
 | A container, run or started from an image | None of the host's: Sauron passes it no variable and no volume |

@@ -187,6 +187,9 @@ func TestGRPCPluginClose(t *testing.T) {
 func TestGrpcServerConfigure(t *testing.T) {
 	settings, err := structpb.NewStruct(map[string]any{"url": "https://nexus.local"})
 	require.NoError(t, err)
+	// nowhere is a connection gRPC opens lazily, so it is never dialled.
+	nowhere, err := grpc.NewClient("passthrough:///nowhere", grpc.WithTransportCredentials(insecure.NewCredentials()))
+	require.NoError(t, err)
 	tests := []struct {
 		name      string
 		setup     func(*MockBasedFactory)
@@ -233,7 +236,7 @@ func TestGrpcServerConfigure(t *testing.T) {
 				f.On("New", mock.Anything, mock.Anything).Return(&registry{}, nil)
 			},
 			brokerID:  3,
-			broker:    fakeDialer{},
+			broker:    dialing(t, nowhere, nil),
 			want:      []*extensionpb.Diagnostic{},
 			wantRelay: true,
 		},
@@ -247,7 +250,7 @@ func TestGrpcServerConfigure(t *testing.T) {
 			name:     "a broker that cannot dial",
 			setup:    func(*MockBasedFactory) {},
 			brokerID: 3,
-			broker:   fakeDialer{err: errBoom},
+			broker:   dialing(t, nil, errBoom),
 			wantCode: codes.Unavailable,
 		},
 		{
@@ -528,12 +531,11 @@ func TestGrpcServerClose(t *testing.T) {
 
 var errBoom = errors.New("boom")
 
-// fakeDialer dials a connection to nowhere, which gRPC opens lazily, or fails with err.
-type fakeDialer struct{ err error }
-
-func (d fakeDialer) Dial(uint32) (*grpc.ClientConn, error) {
-	if d.err != nil {
-		return nil, d.err
-	}
-	return grpc.NewClient("passthrough:///nowhere", grpc.WithTransportCredentials(insecure.NewCredentials()))
+// dialing is a broker whose Dial of id 3 gives conn and err, checked at the test's end.
+func dialing(t *testing.T, conn *grpc.ClientConn, err error) *MockBasedDialer {
+	t.Helper()
+	d := &MockBasedDialer{}
+	d.On("Dial", uint32(3)).Return(conn, err).Once()
+	t.Cleanup(func() { d.AssertExpectations(t) })
+	return d
 }

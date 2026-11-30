@@ -2,11 +2,17 @@ package argo
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
@@ -92,4 +98,53 @@ func wf(phase string, nodes ...Node) *Workflow {
 
 func pod(id, name, phase string) Node {
 	return Node{ID: id, Name: testWorkflow + "." + name, DisplayName: name, Type: nodePod, Phase: phase, TemplateName: name}
+}
+
+// request matches a request by method and path. The query is ignored.
+func request(method, path string) any {
+	return mock.MatchedBy(func(r *http.Request) bool { return r.Method == method && r.URL.Path == path })
+}
+
+// bodyResponse answers status with body, built anew per call.
+func bodyResponse(status int, contentType, body string) func(*http.Request) (*http.Response, error) {
+	return func(r *http.Request) (*http.Response, error) {
+		reader := io.NopCloser(strings.NewReader(body))
+		if body == "" {
+			reader = http.NoBody
+		}
+		h := http.Header{}
+		if contentType != "" {
+			h.Set("Content-Type", contentType)
+		}
+		return &http.Response{
+			StatusCode:    status,
+			Status:        fmt.Sprintf("%d %s", status, http.StatusText(status)),
+			Proto:         "HTTP/1.1",
+			ProtoMajor:    1,
+			ProtoMinor:    1,
+			Header:        h,
+			Body:          reader,
+			ContentLength: int64(len(body)),
+			Request:       r,
+		}, nil
+	}
+}
+
+// jsonResponse answers status with body encoded as JSON, built anew per call.
+func jsonResponse(status int, body any) func(*http.Request) (*http.Response, error) {
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		panic(err)
+	}
+	return bodyResponse(status, "application/json", string(encoded)+"\n")
+}
+
+// newArgoClient returns a client of a mocked Argo Server; a request no expectation answers
+// fails the test.
+func newArgoClient(t *testing.T) (*HTTPClient, *MockBasedRoundTripper) {
+	rt := &MockBasedRoundTripper{}
+	rt.Test(t)
+	c, err := NewHTTPClient("https://argo.test/", testNamespace, "s3cr3t", &http.Client{Transport: rt})
+	require.NoError(t, err)
+	return c, rt
 }

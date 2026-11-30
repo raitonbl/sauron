@@ -42,20 +42,20 @@ func (b *lockedBuffer) take() string {
 	return s
 }
 
-func printerScenario(line int64, name string) service.PlannedScenario {
+func printerScenario(line int64, name string) service.Scenario {
 	p := tableScenario("books/smoke/a.feature", line, name, "", "Given a")
 	p.FeatureID = "f1"
 	return p
 }
 
-func printerRunStarted(planned ...service.PlannedScenario) service.RunStartedEvent {
+func printerRunStarted(planned ...service.Scenario) service.RunStartedEvent {
 	e := evRunStarted(planned...)
-	e.Features = []service.PlannedFeature{{ID: "f1", Name: "A"}}
+	e.Features = []service.Feature{{ID: "f1", Name: "A"}}
 	return e
 }
 
-func printerFinished(p service.PlannedScenario, o service.Outcome, d time.Duration) service.ScenarioFinishedEvent {
-	return evFinished(service.ScenarioResult{Scenario: p.Scenario, Outcome: o, Duration: d}, d)
+func printerFinished(p service.Scenario, o service.Outcome, d time.Duration) service.ScenarioFinishedEvent {
+	return evFinished(service.ScenarioResult{Scenario: p.Pickle, Outcome: o, Duration: d}, d)
 }
 
 func notifyAll(p *runPrinter, events ...service.Event) {
@@ -113,7 +113,7 @@ func TestRunPrinterLines(t *testing.T) {
 			events: []service.Event{
 				printerRunStarted(a), evStarted(a, 0), evStepStarted(a, 0, 0),
 				evStepFinished(a, 0, service.StepStatusPassed, nil, time.Second),
-				service.ScenarioEngineActivityChangedEvent{Scenario: a.Scenario, At: epoch},
+				service.ScenarioEngineActivityChangedEvent{Scenario: a.Pickle, At: epoch},
 			},
 			want: "sauron: RUNNING  1 scenario in 1 feature\n",
 		},
@@ -446,7 +446,7 @@ func TestRunPrinterPlainText(t *testing.T) {
 
 func TestRunPrinterConcurrent(t *testing.T) {
 	// Arrange
-	planned := make([]service.PlannedScenario, 20)
+	planned := make([]service.Scenario, 20)
 	for i := range planned {
 		planned[i] = printerScenario(int64(i+1), "s")
 	}

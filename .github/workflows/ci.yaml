@@ -12,7 +12,7 @@ permissions:
 jobs:
   guard:
     runs-on: [self-hosted, Linux, X64]
-    container: debian:trixie-slim
+    container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     permissions:
       contents: read
       pull-requests: read
@@ -21,7 +21,6 @@ jobs:
       version-suffix: ${{ steps.version.outputs.suffix }}
       cli: ${{ steps.changes.outputs.cli }}
       plugin-sdk: ${{ steps.changes.outputs.plugin-sdk }}
-      webapp: ${{ steps.changes.outputs.webapp }}
       docs: ${{ steps.changes.outputs.docs }}
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git gh
@@ -64,9 +63,11 @@ jobs:
       - if: steps.covered.outputs.run == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The CLI builds against plugin-sdk and embeds the web app's bundle, and the integration
-      # tests run the binary cli.yaml builds, so a plugin-sdk change checks all three, a webapp/
-      # change checks the web app and the CLI that embeds it, then the integration tests, and
-      # a CLI or integration-test change checks the CLI and then the tests.
+      # tests run the binary cli.yaml builds, so a plugin-sdk change checks all three. A webapp/
+      # or CLI change runs cli.yaml, which runs the web app's checks first, then the integration
+      # tests. The root Makefile's delegate rules are what the jobs call, so a change to it
+      # checks plugin-sdk and the CLI. .trivyignore.yaml is the policy the CLI and web app
+      # scans read, so editing it runs them.
       # A file counts when it matches a pattern and no negated one, so documentation
       # (**/*.md) checks no component. The site is the exception: its pages link to files
       # anywhere in the tree (the READMEs, the code, the tests), so every change checks it.
@@ -79,18 +80,16 @@ jobs:
             plugin-sdk:
               - 'plugin-sdk/**'
               - '.github/**'
-              - '!**/*.md'
-            webapp:
-              - 'webapp/**'
-              - 'cli/internal/web/rest/testdata/golden/**'
-              - '.github/**'
+              - 'Makefile'
               - '!**/*.md'
             cli:
               - 'cli/**'
               - 'plugin-sdk/**'
               - 'webapp/**'
               - 'integration-test/**'
+              - '.trivyignore.yaml'
               - '.github/**'
+              - 'Makefile'
               - '!**/*.md'
             docs:
               - '**'
@@ -104,14 +103,6 @@ jobs:
       group: ci-plugin-sdk-${{ github.ref_name == 'main' && github.run_id || github.head_ref || github.ref_name }}
       cancel-in-progress: ${{ github.ref_name != 'main' }}
     uses: ./.github/workflows/plugin-sdk.yaml
-
-  webapp:
-    needs: guard
-    if: needs.guard.outputs.run == 'true' && needs.guard.outputs.webapp == 'true'
-    concurrency:
-      group: ci-web-${{ github.ref_name == 'main' && github.run_id || github.head_ref || github.ref_name }}
-      cancel-in-progress: ${{ github.ref_name != 'main' }}
-    uses: ./.github/workflows/webapp.yaml
 
   cli:
     needs: guard
@@ -151,3 +142,25 @@ jobs:
     uses: ./.github/workflows/docs.yaml
     with:
       deploy: ${{ github.ref_name == 'main' }}
+
+  # The one required check, as `gate (pull_request)`. It runs whatever happened above, and fails
+  # when a job it needs failed or was cancelled; a job skipped on purpose (path filter, covered
+  # push) passes. The name carries the event because a covered push's run skips everything and
+  # passes at once: under one name it would meet the requirement before the pull request's run ends.
+  # always() belongs here only: anywhere else it would run a job whose upstream failed.
+  gate:
+    name: gate (${{ github.event_name }})
+    if: always()
+    needs: [guard, plugin-sdk, cli, integration-test, docs]
+    runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) echo "A job this run needs ended $result: $RESULTS"; exit 1 ;;
+            esac
+          done

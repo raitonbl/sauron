@@ -19,13 +19,17 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 	"github.com/raitonbl/sauron/cli/internal/service"
-	"github.com/raitonbl/sauron/cli/internal/service/discovery"
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
-	servicerunner "github.com/raitonbl/sauron/cli/internal/service/runner"
-	"github.com/raitonbl/sauron/cli/internal/service/scheduler"
 )
 
 var errBoom = errors.New("boom")
+
+// runFunc is a service.Runner made of one function.
+type runFunc func(ctx context.Context, plan service.RunPlan) error
+
+func (f runFunc) Run(ctx context.Context, plan service.RunPlan) error {
+	return f(ctx, plan)
+}
 
 // baseGraph is what the application gives every use case: cfg and its mask, a silent logger, a no-op
 // tracer provider and its tracer, no relay, an HTTP client and the pool tree. extra adds what one use case needs on top.
@@ -65,42 +69,6 @@ func newGlobal() pond.Pool {
 	return pond.NewPool(0, pond.WithoutPanicRecovery())
 }
 
-// writeFiles writes files, by slash-separated path, under a new temporary directory and
-// returns it.
-func writeFiles(t *testing.T, files map[string]string) string {
-	t.Helper()
-	dir := t.TempDir()
-	for name, content := range files {
-		path := filepath.Join(dir, filepath.FromSlash(name))
-		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
-	}
-	return dir
-}
-
-// runServices and validateServices are the service layer the commands wire beside each use case.
-func runServices() fx.Option {
-	return fx.Options(discovery.NewFxOptions(), servicerunner.NewFxOptions())
-}
-
-// runGraph is what run's command wires beside its use case: the services, and the scheduler over the graph's own runner.
-func runGraph() fx.Option {
-	return fx.Options(runServices(), scheduler.NewFxOptions(), fx.Provide(func(r service.Runner) service.RunnerFactory {
-		return func(ctx context.Context, _ config.Configuration, p service.ExecutionPlan) (*service.ExecutionResult, error) {
-			return r.Run(ctx, p)
-		}
-	}))
-}
-
-func validateServices() fx.Option {
-	return discovery.NewFxOptions()
-}
-
-// serverServices is what the server's command wires beside the use cases: discovery and the scheduler over factory.
-func serverServices(factory service.RunnerFactory) fx.Option {
-	return fx.Options(validateServices(), scheduler.NewFxOptions(), fx.Supply(factory))
-}
-
 // testViewEventID is the event id of every snapshot a mocked View hands to read.
 const testViewEventID = "01JDZ8VVVVVVVVVVVVVVVVVVVV"
 
@@ -128,7 +96,7 @@ func expectNoExecution(executions *servicemock.MockBasedExecutionService, id str
 }
 
 // writeScenarioFile writes content, when given, as name in the scenario's report folder.
-func writeScenarioFile(t *testing.T, reportDirectory, directory, name string, content *string) {
+func writeScenarioFile(t testing.TB, reportDirectory, directory, name string, content *string) {
 	t.Helper()
 	if content == nil {
 		return
@@ -136,4 +104,11 @@ func writeScenarioFile(t *testing.T, reportDirectory, directory, name string, co
 	dir := filepath.Join(reportDirectory, filepath.FromSlash(directory))
 	require.NoError(t, os.MkdirAll(dir, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(*content), 0o600))
+}
+
+func cancelledContext(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	return ctx
 }

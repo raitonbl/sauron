@@ -10,7 +10,7 @@ import (
 
 func TestContracts(t *testing.T) {
 	// Arrange
-	client := newFake(t).client
+	client := newMockedGitHub(t).client
 
 	// Act
 	r, c := NewRepository(client, openState(t)), NewCI(client, client.Client(), openState(t))

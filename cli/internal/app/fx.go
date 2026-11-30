@@ -18,17 +18,17 @@ import (
 // stopTimeout bounds a graph's stop: a task that never ends fails the command instead of hanging it.
 const stopTimeout = 15 * time.Second
 
-func newFxOptions(build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, opts ...fx.Option) fx.Option {
+func newFxOption(build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, opts ...fx.Option) fx.Option {
 	return fx.Options(
 		fx.Supply(build, cfg, mask),
 		fx.Provide(
 			newHTTPClient,
 			fx.Annotate(newGlobalPool, fx.ResultTags(`name:"global"`)),
-			fx.Annotate(newScenariosPool, fx.ParamTags(`name:"global"`), fx.ResultTags(`name:"scenarios"`)),
-			fx.Annotate(newPluginsPool, fx.ParamTags(`name:"global"`), fx.ResultTags(`name:"plugins"`)),
-			fx.Annotate(newSuitesPool, fx.ParamTags(`name:"global"`), fx.ResultTags(`name:"suites"`)),
+			fx.Annotate(newScenariosPool, fx.ResultTags(`name:"scenarios"`)),
+			fx.Annotate(newPluginsPool, fx.ResultTags(`name:"plugins"`)),
+			fx.Annotate(newSuitesPool, fx.ResultTags(`name:"suites"`)),
 		),
-		telemetry.NewFxOptions(),
+		telemetry.NewFxOption(),
 		fx.Options(opts...),
 	)
 }
@@ -50,7 +50,7 @@ func WithGlobalPool(global, scenarios, plugins, suites pond.Pool) fx.Option {
 // takes the secrets the graph learns, also masks the error returned.
 func Execute[T any](ctx context.Context, build config.BuildInfo, cfg config.Configuration, fn func(context.Context, T) error, opts ...fx.Option) error {
 	mask := config.NewSecretMask(cfg)
-	return mask.MaskError(invoke(ctx, newFxOptions(build, cfg, mask, opts...), fn))
+	return mask.MaskError(invoke(ctx, newFxOption(build, cfg, mask, opts...), fn))
 }
 
 func invoke[T any](ctx context.Context, graph fx.Option, fn func(context.Context, T) error) error {

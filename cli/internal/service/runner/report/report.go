@@ -18,20 +18,21 @@ import (
 )
 
 // Writer is the subscriber that writes the run's report as its events arrive: it
-// applies each event to its service.RunState and rewrites whole the files the RunChange names,
-// the run's overview.yaml, and each changed scenario's scenario.yaml and bdd.txt. A file that
-// cannot be written fails the run, never a scenario: the first error is kept for Err, and
-// the writing goes on.
+// applies each event to its service.RunState and rewrites whole the files the RunChange names:
+// each changed scenario's scenario.yaml and bdd.txt, and the run's overview.yaml once the writer
+// has caught up with its events and at the run's end. A file that cannot be written fails the
+// run, never a scenario: the first error is kept for Err, and the writing goes on.
 type Writer struct {
-	dirs     Directories
-	state    service.RunState
-	settings reportSettings
-	err      error
+	dirs        Directories
+	state       service.RunState
+	settings    reportSettings
+	overviewDue bool
+	err         error
 }
 
 // NewWriter makes path, with its parents, or takes it when it is empty: a run
 // never mixes its report with another's.
-func NewWriter(path string, planned []service.PlannedScenario, plugins []service.Plugin, build config.BuildInfo, cfg config.Configuration) (*Writer, error) {
+func NewWriter(path string, planned []service.Scenario, plugins []service.Plugin, build config.BuildInfo, cfg config.Configuration) (*Writer, error) {
 	if err := pkgfs.CheckEmptyDir(path); err != nil {
 		if errors.Is(err, pkgfs.ErrDirNotEmpty) {
 			return nil, fmt.Errorf("execution: report: %s is not empty: %w", path, fs.ErrExist)
@@ -61,6 +62,14 @@ func NewWriter(path string, planned []service.PlannedScenario, plugins []service
 func (w *Writer) Consume(events <-chan event.Envelope[service.Event]) {
 	for env := range events {
 		w.apply(env.Event)
+		// While events are queued the writer is behind, and a rewrite then would be overwritten
+		// before anyone reads it: the file is current whenever the writer has caught up, and exact at the end.
+		if w.overviewDue && len(events) == 0 {
+			w.writeOverview()
+		}
+	}
+	if w.overviewDue {
+		w.writeOverview()
 	}
 }
 
@@ -77,17 +86,25 @@ func (w *Writer) apply(e service.Event) {
 		e = finished
 	}
 	change := w.state.Apply(e)
-	if change.Execution || change.Counts || change.ScenarioState {
-		w.keep(w.writeYAML(filepath.Join(w.dirs.root, "overview.yaml"), w.executionReportOf(&w.state, w.settings)))
+	if change.Run || change.Counts || change.ScenarioState {
+		w.overviewDue = true
+	}
+	if _, ok := e.(service.RunFinishedEvent); ok && w.overviewDue {
+		w.writeOverview()
 	}
 	for _, sc := range change.Scenarios {
-		folder := w.dirs.Of(sc.Scenario)
+		folder := w.dirs.Of(sc.Pickle)
 		w.keep(w.writeYAML(filepath.Join(folder, "scenario.yaml"), w.scenarioReportOf(&w.state, sc)))
 		if change.Activity {
 			continue
 		}
 		w.keep(w.writeFile(filepath.Join(folder, "bdd.txt"), []byte(w.bddOf(sc))))
 	}
+}
+
+func (w *Writer) writeOverview() {
+	w.overviewDue = false
+	w.keep(w.writeYAML(filepath.Join(w.dirs.root, "overview.yaml"), w.executionReportOf(&w.state, w.settings)))
 }
 
 func (w *Writer) keep(err error) {

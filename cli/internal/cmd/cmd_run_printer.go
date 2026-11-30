@@ -18,12 +18,12 @@ const draining = "DRAINING"
 // runPrinter is the run's subscriber for the terminal: one plain line per event that
 // matters, and a heartbeat after refresh of silence. Writes are best effort.
 type runPrinter struct {
-	mu      sync.Mutex
 	w       io.Writer
+	mu      sync.Mutex
+	timer   *time.Timer
+	refresh time.Duration
 	state   service.RunState
 	mask    *config.SecretMask
-	refresh time.Duration
-	timer   *time.Timer
 	// began is taken at RunStartedEvent, ended at RunFinishedEvent; lastLine is the last write.
 	began, ended, lastLine time.Time
 	// stopped is set by RunFinishedEvent or Close: no line and no heartbeat after it.
@@ -50,7 +50,7 @@ func (p *runPrinter) notify(e service.Event) {
 	change := p.state.Apply(e)
 	switch e := e.(type) {
 	case service.RunStartedEvent:
-		if !change.Execution {
+		if !change.Run {
 			return
 		}
 		p.began = time.Now()
@@ -69,15 +69,15 @@ func (p *runPrinter) notify(e service.Event) {
 		p.writeLine(fmt.Sprintf("%-9s  %s  %s  %d/%d  %s", r.Outcome, name, r.Scenario.Location(),
 			p.finishedCount(), p.state.Count.Total(), p.formatElapsed(r.Duration)))
 	case service.RunDrainingEvent:
-		if change.Execution {
+		if change.Run {
 			p.writeLine(p.progress(draining))
 		}
 	case service.RunCancellingEvent:
-		if change.Execution {
+		if change.Run {
 			p.writeLine(p.progress(string(service.StateCancelling)))
 		}
 	case service.RunFinishedEvent:
-		if change.Execution {
+		if change.Run {
 			p.ended = time.Now()
 			p.stop()
 		}

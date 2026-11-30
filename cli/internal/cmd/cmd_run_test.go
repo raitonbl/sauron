@@ -20,7 +20,6 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
-	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 	usecasemock "github.com/raitonbl/sauron/cli/internal/usecase/mock"
 	"github.com/raitonbl/sauron/cli/pkg/event"
@@ -339,9 +338,9 @@ func TestNewRunCmdConcurrency(t *testing.T) {
 
 func TestRunWith(t *testing.T) {
 	a := printerScenario(3, "deploys")
-	planned := []service.PlannedScenario{a}
-	passed := resultOf(planned, service.ScenarioResult{Scenario: a.Scenario, Outcome: service.OutcomePassed, Duration: 48 * time.Second})
-	failed := resultOf(planned, service.ScenarioResult{Scenario: a.Scenario, Outcome: service.OutcomeFailed, Duration: 48 * time.Second})
+	passed := usecase.RunResult{State: service.StatePassed}
+	failed := usecase.RunResult{State: service.StateFailed}
+	errored := usecase.RunResult{State: service.StateErrored}
 	ok := &usecase.ValidateResult{State: "OK"}
 	invalid := &usecase.ValidateResult{State: "INVALID", Feature: []usecase.ValidateFeature{
 		{Path: "books/smoke/a.feature", Problem: []usecase.ValidateProblem{{Type: "UNDEFINED-STEP", Line: 4, Reason: "no sentence matches"}}},
@@ -365,7 +364,7 @@ func TestRunWith(t *testing.T) {
 		validation  *usecase.ValidateResult
 		validateErr error
 		events      func(publish func(service.Event))
-		result      *usecase.RunResult
+		result      usecase.RunResult
 		runErr      error
 		noRun       bool
 		writeErr    error
@@ -381,8 +380,15 @@ func TestRunWith(t *testing.T) {
 			wantErrOut: startLine + "PASSED     deploys  books/smoke/a.feature:3  1/1  48s\n",
 		},
 		{
-			name:       "a failed scenario fails the command",
+			name:       "a failed execution fails the command",
 			validation: ok, events: finish(service.OutcomeFailed), result: failed,
+			wantOut:    "sauron: FAILED  0 passed, 1 failed  48s\nReport: out\n",
+			wantErrOut: startLine + "FAILED     deploys  books/smoke/a.feature:3  1/1  48s\n",
+			wantErr:    errScenariosFailed,
+		},
+		{
+			name:       "an errored execution with no error fails the command",
+			validation: ok, events: finish(service.OutcomeFailed), result: errored,
 			wantOut:    "sauron: FAILED  0 passed, 1 failed  48s\nReport: out\n",
 			wantErrOut: startLine + "FAILED     deploys  books/smoke/a.feature:3  1/1  48s\n",
 			wantErr:    errScenariosFailed,
@@ -429,10 +435,10 @@ func TestRunWith(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Arrange
-				req := usecase.RunRequest{Path: "books/smoke", ReportDir: "out"}
+				req := usecase.RunRequest{Path: "books/smoke", ReportDirectory: "out"}
 				validate := &usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]{}
 				validate.On("Execute", mock.Anything, usecase.ValidateRequest{Path: req.Path}).Return(tt.validation, tt.validateErr).Once()
-				run := &usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult]{}
+				run := &usecasemock.MockBasedUseCase[usecase.RunRequest, usecase.RunResult]{}
 				if !tt.noRun {
 					expectRun(run, req, tt.wantDrain, tt.events).Return(tt.result, tt.runErr).Once()
 				}
@@ -461,9 +467,9 @@ func TestRunWith(t *testing.T) {
 
 // expectRun expects a run of a request that carries one observer and the drain channel, and feeds
 // the observer the events.
-func expectRun(run *usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult], req usecase.RunRequest, drain <-chan struct{}, events func(publish func(service.Event))) *mock.Call {
+func expectRun(run *usecasemock.MockBasedUseCase[usecase.RunRequest, usecase.RunResult], req usecase.RunRequest, drain <-chan struct{}, events func(publish func(service.Event))) *mock.Call {
 	carriesTheObserver := mock.MatchedBy(func(r usecase.RunRequest) bool {
-		return len(r.Observers) == 1 && r.Path == req.Path && r.ReportDir == req.ReportDir && r.Drain == drain
+		return len(r.Observers) == 1 && r.Path == req.Path && r.ReportDirectory == req.ReportDirectory && r.Drain == drain
 	})
 	return run.On("Execute", mock.Anything, carriesTheObserver).Run(func(args mock.Arguments) {
 		if events != nil {
@@ -506,7 +512,7 @@ func TestRunWithHeartbeatEndsWithTheRun(t *testing.T) {
 		a := printerScenario(3, "deploys")
 		validate := &usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]{}
 		validate.On("Execute", mock.Anything, mock.Anything).Return(&usecase.ValidateResult{State: "OK"}, nil)
-		run := &usecasemock.MockBasedUseCase[usecase.RunRequest, *usecase.RunResult]{}
+		run := &usecasemock.MockBasedUseCase[usecase.RunRequest, usecase.RunResult]{}
 		run.On("Execute", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 			feed(args.Get(1).(usecase.RunRequest).Observers, func(publish func(service.Event)) {
 				publish(printerRunStarted(a))
@@ -515,44 +521,16 @@ func TestRunWithHeartbeatEndsWithTheRun(t *testing.T) {
 				publish(printerFinished(a, service.OutcomePassed, 90*time.Second))
 				publish(service.RunFinishedEvent{})
 			})
-		}).Return(resultOf([]service.PlannedScenario{a}, service.ScenarioResult{Scenario: a.Scenario, Outcome: service.OutcomePassed}), nil)
+		}).Return(usecase.RunResult{State: service.StatePassed}, nil)
 		deps := runDeps{Validate: validate, Run: run, Mask: config.NewSecretMask(config.Configuration{})}
 		var out, errOut lockedBuffer
 
 		// Act
-		err := runWith(t.Context(), &out, &errOut, deps, usecase.RunRequest{Path: "p", ReportDir: "out"}, time.Minute, nil)
+		err := runWith(t.Context(), &out, &errOut, deps, usecase.RunRequest{Path: "p", ReportDirectory: "out"}, time.Minute, nil)
 		time.Sleep(10 * time.Minute)
 
 		// Assert
 		require.NoError(t, err)
 		assert.Len(t, heartbeat.FindAllString(errOut.String(), -1), 1, errOut.String())
 	})
-}
-
-func TestGraphRunner(t *testing.T) {
-	plan := service.ExecutionPlan{Path: "books/smoke", ReportDir: "out"}
-	result := &service.ExecutionResult{}
-	tests := []struct {
-		name   string
-		result *service.ExecutionResult
-		err    error
-	}{
-		{name: "hands the plan to the graph's runner", result: result},
-		{name: "returns the runner's error unwrapped", err: errBoom},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			r := &servicemock.MockBasedRunner{}
-			r.On("Run", mock.Anything, plan).Return(tt.result, tt.err).Once()
-
-			// Act
-			got, err := graphRunner(r)(t.Context(), config.Configuration{Concurrency: 7}, plan)
-
-			// Assert
-			r.AssertExpectations(t)
-			assert.Same(t, tt.result, got)
-			assert.Equal(t, tt.err, err)
-		})
-	}
 }

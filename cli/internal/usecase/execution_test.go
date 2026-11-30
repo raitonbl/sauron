@@ -27,7 +27,7 @@ func atSecond(s int) time.Time {
 	return testNow.Add(time.Duration(s) * time.Second)
 }
 
-func testPlannedScenario(id string, line int64) service.PlannedScenario {
+func newTestScenario(id string, line int64) service.Scenario {
 	src := service.Source{Path: "/home/dev/features/gitlab/merge_request.feature", Collection: "gitlab"}
 	pickle := &messages.Pickle{
 		Id:       id,
@@ -36,8 +36,8 @@ func testPlannedScenario(id string, line int64) service.PlannedScenario {
 		Tags:     []*messages.PickleTag{{Name: "@gitlab"}, {Name: "@slow"}},
 		Steps:    []*messages.PickleStep{{Text: "a commit is pushed"}, {Text: "the pipeline passes"}},
 	}
-	return service.PlannedScenario{
-		Scenario:  service.Scenario{Source: src, Pickle: pickle},
+	return service.Scenario{
+		Pickle:    service.Pickle{Source: src, Pickle: pickle},
 		FeatureID: testFeatureID,
 		Group:     "gitlab",
 		Keywords:  []string{"When", "Then"},
@@ -47,23 +47,23 @@ func testPlannedScenario(id string, line int64) service.PlannedScenario {
 }
 
 // runEvents is one feature of two scenarios of two steps each.
-func runEvents(t *testing.T) (service.RunStartedEvent, []service.Scenario) {
+func runEvents(t *testing.T) (service.RunStartedEvent, []service.Pickle) {
 	t.Helper()
-	a, b := testPlannedScenario(testScenarioA, 3), testPlannedScenario(testScenarioB, 9)
+	a, b := newTestScenario(testScenarioA, 3), newTestScenario(testScenarioB, 9)
 	started := service.RunStartedEvent{
 		RunID: testExecutionID,
 		Name:  "Release check",
 		Path:  "/home/dev/features",
 		At:    testNow,
-		Features: []service.PlannedFeature{{
+		Features: []service.Feature{{
 			ID:          testFeatureID,
 			Name:        "Merge request pipelines",
 			Description: "Pipelines for merge requests",
-			Source:      a.Scenario.Source,
+			Source:      a.Pickle.Source,
 		}},
-		Scenarios: []service.PlannedScenario{a, b},
+		Scenarios: []service.Scenario{a, b},
 	}
-	return started, []service.Scenario{a.Scenario, b.Scenario}
+	return started, []service.Pickle{a.Pickle, b.Pickle}
 }
 
 func testActivity() service.EngineActivity {
@@ -146,23 +146,23 @@ func TestExecutionJSON(t *testing.T) {
 }
 
 func TestScenarioOf(t *testing.T) {
-	planned := testPlannedScenario(testScenarioA, 3)
+	planned := newTestScenario(testScenarioA, 3)
 	failed := &service.ScenarioState{
-		PlannedScenario: planned,
-		State:           service.StateFailed,
-		FailedStep:      0,
-		WaitingDate:     testNow, StartDate: atSecond(1), CompletionDate: atSecond(3),
+		Scenario:    planned,
+		State:       service.StateFailed,
+		FailedStep:  0,
+		WaitingDate: testNow, StartDate: atSecond(1), CompletionDate: atSecond(3),
 		Activity: testActivity(),
 		Steps: []service.StepState{
 			{Index: 0, Keyword: "When", Text: "a commit is pushed", State: service.StateFailed, StartDate: atSecond(1), Duration: 1500 * time.Millisecond, Err: errors.New("rejected")},
 			{Index: 1, Keyword: "Then", Text: "the pipeline passes", State: service.StateSkipped},
 		},
 	}
-	setup := &service.ScenarioState{PlannedScenario: planned, State: service.StateErrored, FailedStep: -1, Err: errors.New("setup failed"),
+	setup := &service.ScenarioState{Scenario: planned, State: service.StateErrored, FailedStep: -1, Err: errors.New("setup failed"),
 		Steps: []service.StepState{{Index: 0}, {Index: 1}}}
-	waiting := &service.ScenarioState{PlannedScenario: planned, State: service.StateWaiting, FailedStep: -1, WaitingDate: testNow,
+	waiting := &service.ScenarioState{Scenario: planned, State: service.StateWaiting, FailedStep: -1, WaitingDate: testNow,
 		Steps: []service.StepState{{Index: 0}, {Index: 1}}}
-	noMergeRequest := &service.ScenarioState{PlannedScenario: planned, State: service.StateRunning, FailedStep: -1,
+	noMergeRequest := &service.ScenarioState{Scenario: planned, State: service.StateRunning, FailedStep: -1,
 		Activity: service.EngineActivity{Branch: "b", MergeRequestURL: "u"}}
 
 	tests := []struct {
@@ -241,7 +241,7 @@ func TestScenarioOf(t *testing.T) {
 
 func TestScenarioOfCopiesItsSlices(t *testing.T) {
 	// Arrange
-	sc := &service.ScenarioState{PlannedScenario: testPlannedScenario(testScenarioA, 3), FailedStep: -1,
+	sc := &service.ScenarioState{Scenario: newTestScenario(testScenarioA, 3), FailedStep: -1,
 		Steps: []service.StepState{{Index: 0, Text: "x"}}}
 	got := scenarioOf(sc, true)
 

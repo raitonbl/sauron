@@ -7,8 +7,13 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
+type (
+	configureOnStart    bool
+	skipSettingsOnStart bool
+)
+
 // No settings are sent.
-func NewFxOptions() fx.Option {
+func NewFxOption() fx.Option {
 	return fx.Options(
 		fx.Provide(
 			newHCLogger,

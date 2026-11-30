@@ -1,6 +1,8 @@
 package usecase
 
 import (
+	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,6 +12,33 @@ import (
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 )
 
+func noError(t *testing.T, err error) {
+	t.Helper()
+	require.NoError(t, err)
+}
+
+func isError(target error) func(*testing.T, error) {
+	return func(t *testing.T, err error) {
+		t.Helper()
+		require.ErrorIs(t, err, target)
+	}
+}
+
+func refusedAs(kind ErrorKind) func(*testing.T, error) {
+	return func(t *testing.T, err error) {
+		t.Helper()
+		refusal(t, err, kind)
+	}
+}
+
+func refusedBecause(kind ErrorKind, reason string) func(*testing.T, error) {
+	return func(t *testing.T, err error) {
+		t.Helper()
+		_, got, _ := refusal(t, err, kind)
+		assert.Equal(t, reason, got)
+	}
+}
+
 func TestScenarioFile(t *testing.T) {
 	started, _ := runEvents(t)
 	tests := []struct {
@@ -18,13 +47,15 @@ func TestScenarioFile(t *testing.T) {
 		scenarioID string
 		write      *string
 		wantLines  []string
-		wantKind   ErrorKind
-		wantReason string
+		ctx        func(t *testing.T) context.Context
+		assertErr  func(t *testing.T, err error)
 	}{
-		{name: "the lines of the file", view: expectView, scenarioID: testScenarioA, write: new("one\ntwo\n{\"half"), wantLines: []string{"one", "two"}},
-		{name: "a missing file has no lines", view: expectView, scenarioID: testScenarioA, wantLines: []string{}},
-		{name: "unknown execution", view: expectNoExecution, scenarioID: testScenarioA, wantKind: ErrorKindNotFound, wantReason: "no such execution"},
-		{name: "unknown scenario", view: expectView, scenarioID: unknownID, wantKind: ErrorKindNotFound, wantReason: "no such scenario"},
+		{name: "the lines of the file", ctx: (*testing.T).Context, assertErr: noError, view: expectView, scenarioID: testScenarioA, write: new("one\ntwo\n{\"half"), wantLines: []string{"one", "two"}},
+		{name: "a line longer than the read buffer is whole", ctx: (*testing.T).Context, assertErr: noError, view: expectView, scenarioID: testScenarioA, write: new(strings.Repeat("a", 10000) + "\r\nb\n" + strings.Repeat("c", 5000)), wantLines: []string{strings.Repeat("a", 10000), "b"}},
+		{name: "a missing file has no lines", ctx: (*testing.T).Context, assertErr: noError, view: expectView, scenarioID: testScenarioA, wantLines: []string{}},
+		{name: "a cancelled context reads no line", view: expectView, scenarioID: testScenarioA, write: new("one\ntwo\n"), ctx: cancelledContext, wantLines: []string{}, assertErr: isError(context.Canceled)},
+		{name: "unknown execution", ctx: (*testing.T).Context, view: expectNoExecution, scenarioID: testScenarioA, wantLines: []string{}, assertErr: refusedBecause(ErrorKindNotFound, "no such execution")},
+		{name: "unknown scenario", ctx: (*testing.T).Context, view: expectView, scenarioID: unknownID, wantLines: []string{}, assertErr: refusedBecause(ErrorKindNotFound, "no such scenario")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -35,36 +66,31 @@ func TestScenarioFile(t *testing.T) {
 			tt.view(executions, testExecutionID, viewedSnapshot(reportDirectory), started)
 
 			// Act
-			lines, state, err := scenarioFile(executions, testExecutionID, tt.scenarioID, "logs.jsonl")
+			got := []string{}
+			state, err := scenarioFile(tt.ctx(t), executions, testExecutionID, tt.scenarioID, "logs.jsonl", func(line []byte) { got = append(got, string(line)) })
 
 			// Assert
 			assertOnlyViewed(t, executions, 1)
-			if tt.wantKind != 0 {
-				_, reason, _ := refusal(t, err, tt.wantKind)
-				assert.Equal(t, tt.wantReason, reason)
+			tt.assertErr(t, err)
+			assert.Equal(t, tt.wantLines, got)
+			if err != nil {
 				return
 			}
-			require.NoError(t, err)
-			got := make([]string, 0, len(lines))
-			for _, line := range lines {
-				got = append(got, string(line))
-			}
-			assert.Equal(t, tt.wantLines, got)
-			assert.Equal(t, testScenarioA, state.Scenario.Id)
+			assert.Equal(t, testScenarioA, state.Pickle.Id)
 		})
 	}
 	t.Run("the state is a copy", func(t *testing.T) {
 		// Arrange
 		executions := &servicemock.MockBasedExecutionService{}
 		expectView(executions, testExecutionID, viewedSnapshot(t.TempDir()), append([]service.Event{started}, scenarioWithTwoSteps(t)...)...)
-		_, s, err := scenarioFile(executions, testExecutionID, testScenarioA, "logs.jsonl")
+		s, err := scenarioFile(t.Context(), executions, testExecutionID, testScenarioA, "logs.jsonl", func([]byte) {})
 		require.NoError(t, err)
 		require.NotEmpty(t, s.Steps)
 		want := s.Steps[0].Text
 
 		// Act
 		s.Steps[0].Text = "changed"
-		_, again, err := scenarioFile(executions, testExecutionID, testScenarioA, "logs.jsonl")
+		again, err := scenarioFile(t.Context(), executions, testExecutionID, testScenarioA, "logs.jsonl", func([]byte) {})
 
 		// Assert
 		require.NoError(t, err)

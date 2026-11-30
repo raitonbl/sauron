@@ -25,7 +25,7 @@ type suite struct {
 	Group string
 	// Features are the suite's feature files, in path order, each holding only the
 	// suite's pickles; Tags makes godog keep the same ones.
-	Features []service.Feature
+	Features []service.FeatureFile
 	Tags     string
 	// Concurrency is godog's: how many of the suite's scenarios may wait for a slot at once.
 	Concurrency int
@@ -51,12 +51,12 @@ type suiteSpec struct {
 	// Group is "" for the ungrouped suite.
 	Group    string
 	Tags     string
-	Features []service.Feature
+	Features []service.FeatureFile
 }
 
 // suitePlan is the suites to run, and every feature file of the run.
 type suitePlan struct {
-	Features []service.Feature
+	Features []service.FeatureFile
 	// Ungrouped is nil when every scenario is in a group.
 	Ungrouped *suiteSpec
 	// Groups is sorted by group name.
@@ -66,11 +66,11 @@ type suitePlan struct {
 // planSuites splits features into the ungrouped suite and one suite per group; a file
 // is in every suite that holds one of its scenarios, in path order, with only that
 // suite's scenarios.
-func (s *planRunner) planSuites(features []service.Feature) suitePlan {
-	sorted := slices.SortedFunc(slices.Values(features), func(a, b service.Feature) int {
+func (s *planRunner) planSuites(features []service.FeatureFile) suitePlan {
+	sorted := slices.SortedFunc(slices.Values(features), func(a, b service.FeatureFile) int {
 		return strings.Compare(a.Source.Path, b.Source.Path)
 	})
-	byGroup := map[string][]service.Feature{}
+	byGroup := map[string][]service.FeatureFile{}
 	for _, f := range sorted {
 		for _, g := range s.groupsIn(f) {
 			byGroup[g] = append(byGroup[g], s.inGroup(f, g))
@@ -91,7 +91,7 @@ func (s *planRunner) planSuites(features []service.Feature) suitePlan {
 }
 
 // groupsIn lists the distinct groups of f's scenarios, "" standing for the ungrouped.
-func (s *planRunner) groupsIn(f service.Feature) []string {
+func (s *planRunner) groupsIn(f service.FeatureFile) []string {
 	var groups []string
 	for _, p := range f.Pickles {
 		if g := f.GroupOf(p); !slices.Contains(groups, g) {
@@ -101,7 +101,7 @@ func (s *planRunner) groupsIn(f service.Feature) []string {
 	return groups
 }
 
-func (s *planRunner) inGroup(f service.Feature, group string) service.Feature {
+func (s *planRunner) inGroup(f service.FeatureFile, group string) service.FeatureFile {
 	f.Pickles = slices.DeleteFunc(slices.Clone(f.Pickles), func(p *messages.Pickle) bool { return f.GroupOf(p) != group })
 	return f
 }

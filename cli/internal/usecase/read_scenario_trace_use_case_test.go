@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -131,15 +132,18 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 		view       viewArrangement
 		file       *string
 		scenarioID string
+		ctx        func(t *testing.T) context.Context
+		assertErr  func(t *testing.T, err error)
 		wantStep   []int // the number of requests under each step
 		wantTop    []string
-		wantKind   ErrorKind
 		assert     func(t *testing.T, got *Trace)
 	}{
 		{
-			name:     "no file",
-			view:     expectView,
-			wantStep: []int{0, 0},
+			name:      "no file",
+			ctx:       (*testing.T).Context,
+			assertErr: noError,
+			view:      expectView,
+			wantStep:  []int{0, 0},
 			assert: func(t *testing.T, got *Trace) {
 				assert.Equal(t, testTraceID, got.TraceID)
 				assert.Equal(t, atSecond(1), got.StartDate)
@@ -153,10 +157,12 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 			},
 		},
 		{
-			name:     "request under its step",
-			view:     expectView,
-			file:     new(httpSpan(testHTTPSpan, testStepSpan, testHTTPURL, 0, 404)),
-			wantStep: []int{0, 1},
+			name:      "request under its step",
+			ctx:       (*testing.T).Context,
+			assertErr: noError,
+			view:      expectView,
+			file:      new(httpSpan(testHTTPSpan, testStepSpan, testHTTPURL, 0, 404)),
+			wantStep:  []int{0, 1},
 			assert: func(t *testing.T, got *Trace) {
 				want := TraceHTTPRequest{Method: "GET", URL: testHTTPURL, Status: 404, StartDate: atSecond(2), Duration: 445}
 				assert.Equal(t, want, got.Step[1].Request[0])
@@ -164,30 +170,38 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 			},
 		},
 		{
-			name:     "request under a nested span",
-			view:     expectView,
-			file:     new(httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200) + plainSpan(testMidSpan, testStepSpan)),
-			wantStep: []int{0, 1},
+			name:      "request under a nested span",
+			ctx:       (*testing.T).Context,
+			assertErr: noError,
+			view:      expectView,
+			file:      new(httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200) + plainSpan(testMidSpan, testStepSpan)),
+			wantStep:  []int{0, 1},
 		},
 		{
-			name:     "ancestor not written yet",
-			view:     expectView,
-			file:     new(httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200)),
-			wantStep: []int{0, 0},
-			wantTop:  []string{testHTTPURL},
+			name:      "ancestor not written yet",
+			ctx:       (*testing.T).Context,
+			assertErr: noError,
+			view:      expectView,
+			file:      new(httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200)),
+			wantStep:  []int{0, 0},
+			wantTop:   []string{testHTTPURL},
 		},
 		{
-			name:     "request outside any step",
-			view:     expectView,
-			file:     new(plainSpan(testRootSpan, "") + httpSpan(testHTTPSpan, testRootSpan, testHTTPURL, 0, 200)),
-			wantStep: []int{0, 0},
-			wantTop:  []string{testHTTPURL},
+			name:      "request outside any step",
+			ctx:       (*testing.T).Context,
+			assertErr: noError,
+			view:      expectView,
+			file:      new(plainSpan(testRootSpan, "") + httpSpan(testHTTPSpan, testRootSpan, testHTTPURL, 0, 200)),
+			wantStep:  []int{0, 0},
+			wantTop:   []string{testHTTPURL},
 		},
 		{
-			name:     "query string stripped",
-			view:     expectView,
-			file:     new(httpSpan(testHTTPSpan, testStepSpan, "https://x.example/a?token=s3cr3t", 0, 200)),
-			wantStep: []int{0, 1},
+			name:      "query string stripped",
+			ctx:       (*testing.T).Context,
+			assertErr: noError,
+			view:      expectView,
+			file:      new(httpSpan(testHTTPSpan, testStepSpan, "https://x.example/a?token=s3cr3t", 0, 200)),
+			wantStep:  []int{0, 1},
 			assert: func(t *testing.T, got *Trace) {
 				assert.Equal(t, "https://x.example/a", got.Step[1].Request[0].URL)
 				data, err := json.Marshal(got)
@@ -196,10 +210,12 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 			},
 		},
 		{
-			name:     "no status yet",
-			view:     expectView,
-			file:     new(httpSpan(testHTTPSpan, testStepSpan, testHTTPURL, 0, 0)),
-			wantStep: []int{0, 1},
+			name:      "no status yet",
+			ctx:       (*testing.T).Context,
+			assertErr: noError,
+			view:      expectView,
+			file:      new(httpSpan(testHTTPSpan, testStepSpan, testHTTPURL, 0, 0)),
+			wantStep:  []int{0, 1},
 			assert: func(t *testing.T, got *Trace) {
 				request := jsonObject(t, got.Step[1].Request[0])
 				assert.NotContains(t, request, "status")
@@ -207,28 +223,35 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 			},
 		},
 		{
-			name:     "ordered",
-			view:     expectView,
-			file:     new(httpSpan("1111111111111111", "", "https://x.example/late", 300, 200) + httpSpan("2222222222222222", "", "https://x.example/early", 100, 200)),
-			wantStep: []int{0, 0},
-			wantTop:  []string{"https://x.example/early", "https://x.example/late"},
+			name:      "ordered",
+			ctx:       (*testing.T).Context,
+			assertErr: noError,
+			view:      expectView,
+			file:      new(httpSpan("1111111111111111", "", "https://x.example/late", 300, 200) + httpSpan("2222222222222222", "", "https://x.example/early", 100, 200)),
+			wantStep:  []int{0, 0},
+			wantTop:   []string{"https://x.example/early", "https://x.example/late"},
 		},
 		{
-			name:     "garbage and half lines",
-			view:     expectView,
-			file:     new("not json\n" + httpSpan(testHTTPSpan, "", testHTTPURL, 0, 200) + `{"resourceSpans":[`),
-			wantStep: []int{0, 0},
-			wantTop:  []string{testHTTPURL},
+			name:      "garbage and half lines",
+			ctx:       (*testing.T).Context,
+			assertErr: noError,
+			view:      expectView,
+			file:      new("not json\n" + httpSpan(testHTTPSpan, "", testHTTPURL, 0, 200) + `{"resourceSpans":[`),
+			wantStep:  []int{0, 0},
+			wantTop:   []string{testHTTPURL},
 		},
 		{
-			name:     "parent cycle",
-			view:     expectView,
-			file:     new(plainSpan(testMidSpan, testRootSpan) + plainSpan(testRootSpan, testMidSpan) + httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200)),
-			wantStep: []int{0, 0},
-			wantTop:  []string{testHTTPURL},
+			name:      "parent cycle",
+			ctx:       (*testing.T).Context,
+			assertErr: noError,
+			view:      expectView,
+			file:      new(plainSpan(testMidSpan, testRootSpan) + plainSpan(testRootSpan, testMidSpan) + httpSpan(testHTTPSpan, testMidSpan, testHTTPURL, 0, 200)),
+			wantStep:  []int{0, 0},
+			wantTop:   []string{testHTTPURL},
 		},
-		{name: "unknown execution", view: expectNoExecution, wantKind: ErrorKindNotFound},
-		{name: "unknown scenario", view: expectView, scenarioID: unknownID, wantKind: ErrorKindNotFound},
+		{name: "a cancelled context", view: expectView, file: new(plainSpan(testMidSpan, testRootSpan)), ctx: cancelledContext, assertErr: isError(context.Canceled)},
+		{name: "unknown execution", ctx: (*testing.T).Context, view: expectNoExecution, assertErr: refusedAs(ErrorKindNotFound)},
+		{name: "unknown scenario", ctx: (*testing.T).Context, view: expectView, scenarioID: unknownID, assertErr: refusedAs(ErrorKindNotFound)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -246,15 +269,14 @@ func TestReadScenarioTraceUseCase(t *testing.T) {
 			uc := newReadScenarioTraceUseCase(executions)
 
 			// Act
-			got, err := uc.Execute(t.Context(), req)
+			got, err := uc.Execute(tt.ctx(t), req)
 
 			// Assert
 			assertOnlyViewed(t, executions, 1)
-			if tt.wantKind != 0 {
-				refusal(t, err, tt.wantKind)
+			tt.assertErr(t, err)
+			if err != nil {
 				return
 			}
-			require.NoError(t, err)
 			assertTraceRequests(t, got, tt.wantStep, tt.wantTop)
 			if tt.assert != nil {
 				tt.assert(t, got)

@@ -28,7 +28,7 @@ type pools struct {
 
 func newPoolGraph(t *testing.T, cfg config.Configuration, got *pools, opts ...fx.Option) *fxtest.App {
 	t.Helper()
-	return fxtest.New(t, newFxOptions(build, cfg, config.NewSecretMask(cfg), opts...), fx.Populate(got))
+	return fxtest.New(t, newFxOption(build, cfg, config.NewSecretMask(cfg), opts...), fx.Populate(got))
 }
 
 func TestGlobalPool(t *testing.T) {
@@ -104,20 +104,22 @@ func TestGlobalPoolLeavesAPanicToCrash(t *testing.T) {
 		return
 	}
 	// Arrange
-	out, w, err := os.Pipe()
+	r, w, err := os.Pipe()
 	require.NoError(t, err)
-	defer func() { _ = out.Close() }()
-	attr := &os.ProcAttr{Env: append(os.Environ(), env+"=1"), Files: []*os.File{nil, w, w}}
+	t.Cleanup(func() { _ = r.Close() })
+	child, err := os.StartProcess(os.Args[0], []string{os.Args[0], "-test.run=^TestGlobalPoolLeavesAPanicToCrash$"}, &os.ProcAttr{
+		Env: append(os.Environ(), env+"=1"), Files: []*os.File{nil, w, w},
+	})
+	require.NoError(t, w.Close())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = child.Kill() })
 
 	// Act
-	child, err := os.StartProcess(os.Args[0], []string{os.Args[0], "-test.run=^TestGlobalPoolLeavesAPanicToCrash$"}, attr)
-	require.NoError(t, err)
-	require.NoError(t, w.Close())
-	output, err := io.ReadAll(out)
-	require.NoError(t, err)
+	output, readErr := io.ReadAll(r)
 	state, err := child.Wait()
 
 	// Assert
+	require.NoError(t, readErr)
 	require.NoError(t, err)
 	assert.NotZero(t, state.ExitCode(), string(output))
 	assert.Contains(t, string(output), "panic: boom")

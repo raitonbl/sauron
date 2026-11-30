@@ -78,7 +78,7 @@ func reportConfig() config.Configuration {
 
 // godogFeature parses content as the feature file at path, as service/discovery does: each
 // scenario in the group of its group tag, each step with its keyword as written.
-func godogFeature(t *testing.T, path, content string) service.Feature {
+func godogFeature(t *testing.T, path, content string) service.FeatureFile {
 	t.Helper()
 	var next int
 	newID := func() string {
@@ -100,7 +100,7 @@ func godogFeature(t *testing.T, path, content string) service.Feature {
 			written[s.Id] = strings.TrimSpace(s.Keyword)
 		}
 	}
-	feature := service.Feature{
+	feature := service.FeatureFile{
 		Source: service.Source{Path: path}, Contents: []byte(content), Pickles: gherkin.Pickles(*doc, path, newID),
 		Groups: map[string]string{}, Keywords: map[string]string{},
 	}
@@ -168,7 +168,7 @@ func finishAfter(before func(), result service.ScenarioResult) func(mock.Argumen
 		s := args.Get(1).(suite)
 		for _, f := range s.Features {
 			for _, p := range f.Pickles {
-				result.Scenario = service.Scenario{Source: f.Source, Pickle: p}
+				result.Scenario = service.Pickle{Source: f.Source, Pickle: p}
 				s.Publish(service.ScenarioFinishedEvent{Result: result, At: time.Now()})
 			}
 		}
@@ -215,17 +215,16 @@ func TestReportDirectoryWriterRefusesNonEmptyDir(t *testing.T) {
 			tt.setup(exec)
 			bus, events := recordingBus()
 			reportDir := filepath.Join(dir, filepath.FromSlash(tt.reportDir))
-			plan := service.ExecutionPlan{Path: filepath.Join(dir, "deploy.feature"), ReportDir: reportDir, Events: bus}
+			plan := service.RunPlan{Path: filepath.Join(dir, "deploy.feature"), ReportDirectory: reportDir, Events: bus}
 
 			// Act
-			res, err := newReportRunner(exec).Run(t.Context(), plan)
+			err := newReportRunner(exec).Run(t.Context(), plan)
 
 			// Assert
 			exec.AssertExpectations(t)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.ErrorContains(t, err, tt.wantMsg)
-				assert.Nil(t, res)
 				assert.Empty(t, events(), "nothing ran")
 				exec.AssertNotCalled(t, "Run", mock.Anything, mock.Anything)
 				return
@@ -283,22 +282,18 @@ func TestReportDirectoryWriterFailureFailsTheRun(t *testing.T) {
 			exec := &MockBasedSuiteRunner{}
 			exec.On("Run", mock.Anything, mock.Anything).Run(finishAfter(lockReport, tt.result)).Return(nil).Once()
 			bus, events := recordingBus()
-			plan := service.ExecutionPlan{Path: filepath.Join(dir, "deploy.feature"), ReportDir: reportDir, Events: bus}
+			plan := service.RunPlan{Path: filepath.Join(dir, "deploy.feature"), ReportDirectory: reportDir, Events: bus}
 
 			// Act
-			res, err := newReportRunner(exec).Run(t.Context(), plan)
+			err := newReportRunner(exec).Run(t.Context(), plan)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.ErrorContains(t, err, tt.wantMsg)
-			require.NotNil(t, res)
-			require.Len(t, res.Results, 1)
-			got := res.Results[0]
-			assert.Equal(t, tt.result.Outcome, got.Outcome)
-			assert.Equal(t, tt.result.Err, got.Err)
 			notified := resultsOf(events())
 			require.Len(t, notified, 1)
 			assert.Equal(t, tt.result.Outcome, notified[0].Outcome)
+			assert.Equal(t, tt.result.Err, notified[0].Err)
 			if tt.wantState == "" {
 				return
 			}

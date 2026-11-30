@@ -31,6 +31,18 @@ linters:
           msg: bind with rest's jsonBinding or queryBinding (bindBody, bindQuery); gin's stock bindings use encoding/json v1 and its global validator
         - pattern: ^render\.(JSON|IndentedJSON|PureJSON|SecureJSON|AsciiJSON|JsonpJSON)$
           msg: render JSON with rest's encode (encoding/json/v2) and c.Data; gin's renders are encoding/json v1
+        - pattern: ^config\.NewSecretMask$
+          pkg: ^github\.com/raitonbl/sauron/cli/internal/app/config$
+          msg: "one mask per command: app.Execute builds it"
+        - pattern: ^http\.(DefaultClient|DefaultTransport|Get|Post|Head|PostForm)$
+          pkg: ^net/http$
+          msg: use the graph's one *http.Client (internal/app)
+        - pattern: ^otel\.(Tracer|SetTracerProvider|GetTracerProvider|SetTextMapPropagator)$
+          pkg: ^go\.opentelemetry\.io/otel$
+          msg: take the graph's trace.Tracer or TracerProvider; no global tracer
+        - pattern: ^pond\.NewPool$
+          pkg: ^github\.com/alitto/pond/v2$
+          msg: the process has one pool (newGlobalPool); add a subpool
       analyze-types: true
     wrapcheck:
       ignore-package-globs:
@@ -162,9 +174,9 @@ linters:
             - "**/internal/service/scheduler/**"
           deny:
             - pkg: github.com/raitonbl/sauron/cli/internal/service/runner
-              desc: the scheduler runs an execution through the RunnerFactory it is given
+              desc: the scheduler runs an execution through the service.Runner it is given
             - pkg: github.com/raitonbl/sauron/cli/internal/service/discovery
-              desc: the scheduler runs an execution through the RunnerFactory it is given
+              desc: the scheduler runs an execution through the service.Runner it is given
             - pkg: github.com/cucumber/godog
               desc: the scheduler never sees godog
         # The report writes files from the run's events alone: it never sees godog, the pool
@@ -198,10 +210,7 @@ linters:
             - "!**/internal/service/discovery/**"
             - "!**/internal/service/runner/**"
             - "!**/internal/service/scheduler/**"
-            - "!**/internal/cmd/cmd_root.go"
-            - "!**/internal/cmd/cmd_run.go"
-            - "!**/internal/cmd/cmd_validate.go"
-            - "!**/internal/cmd/execution_launcher.go"
+            - "!**/internal/cmd/fx.go"
             - "!**/internal/usecase/*_test.go"
           deny:
             - pkg: github.com/raitonbl/sauron/cli/internal/service/discovery
@@ -408,8 +417,7 @@ linters:
             - pkg: github.com/spf13/viper
               desc: only internal/app/config uses viper; take a decoded config.Configuration
         # Retries are a failsafe-go policy behind one seam: integration/service/workspace
-        # (workspace.Retry). A run's permits are a golang.org/x/sync semaphore in
-        # internal/service/runner, which admits whole suites.
+        # (workspace.Retry).
         failsaferetry:
           files:
             - "$all"
@@ -417,13 +425,6 @@ linters:
           deny:
             - pkg: github.com/failsafe-go/failsafe-go/retrypolicy
               desc: retries go through workspace.Retry
-        semaphore:
-          files:
-            - "$all"
-            - "!**/internal/service/runner/**"
-          deny:
-            - pkg: golang.org/x/sync/semaphore
-              desc: only internal/service/runner holds the run's permits
         failsaferoot:
           files:
             - "$all"
@@ -461,6 +462,23 @@ linters:
               desc: only builtin/process starts a scenario's programs
   exclusions:
     rules:
+      # Tests may use the process-wide defaults; the context and os.Exit bans still apply to them.
+      - path: _test\.go
+        linters:
+          - forbidigo
+        text: NewSecretMask|http\.|otel\.|pond\.NewPool
+      - path: internal/app/fx\.go
+        linters:
+          - forbidigo
+        text: NewSecretMask
+      - path: internal/app/http\.go
+        linters:
+          - forbidigo
+        text: http\.
+      - path: internal/app/fx_pool\.go
+        linters:
+          - forbidigo
+        text: pond\.NewPool
       - path: _test\.go
         linters:
           - wrapcheck

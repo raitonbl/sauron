@@ -281,13 +281,13 @@ then = "the scenarios of both files run"
 id = "REQ-F-008.4"
 given = "a run in which a scenario failed"
 when = "it ends"
-then = "the output holds each finished scenario's row with its status, `Failures:` with each failed scenario's error, and the totals"
+then = "the output holds the totals line with the passed and failed counts and `Report: <report-dir>`"
 
 [[extra.records.criteria]]
 id = "REQ-F-008.5"
 given = "the variable `CI` is set"
-when = "`sauron run` runs with `--progress auto`"
-then = "the progress table is appended on the error output, not redrawn"
+when = "`sauron run` runs"
+then = "the error output holds one line per finished scenario and nothing is redrawn"
 
 [[extra.records.criteria]]
 id = "REQ-F-008.6"
@@ -302,24 +302,18 @@ priority = "should"
 
 [[extra.records.criteria]]
 id = "REQ-F-009.1"
-given = "`execution.concurrency` 2, three scenarios in no group and no engine cap"
+given = "`--concurrency 2` and three scenarios in no group"
 when = "the run starts"
 then = "at most two scenarios run at once"
 
 [[extra.records.criteria]]
 id = "REQ-F-009.2"
-given = "the selected engine's `concurrency` is 1"
-when = "the run starts"
-then = "no more than one scenario runs at once"
-
-[[extra.records.criteria]]
-id = "REQ-F-009.3"
 given = "two scenarios of the group `release` in two feature files"
 when = "the run starts"
 then = "the one written first finishes before the other starts"
 
 [[extra.records.criteria]]
-id = "REQ-F-009.4"
+id = "REQ-F-009.3"
 given = "a scenario tagged with two different groups"
 when = "`sauron run` starts"
 then = "it fails and no scenario runs"
@@ -368,13 +362,13 @@ priority = "should"
 id = "REQ-F-011.1"
 given = "a book or a feature file whose files all parse"
 when = "you run `sauron validate` on it"
-then = "it prints `ok` with the path of each feature file and exits zero"
+then = "it prints `OK` and exits zero"
 
 [[extra.records.criteria]]
 id = "REQ-F-011.2"
 given = "a feature file that does not parse"
 when = "you run `sauron validate` on it"
-then = "it prints `invalid` with its path and exits non-zero"
+then = "it prints `INVALID` and one line with its path, the line and the problem, and exits non-zero"
 
 [[extra.records.criteria]]
 id = "REQ-F-011.3"
@@ -414,37 +408,37 @@ then = "every one of them is listed with its example"
 [[extra.records.criteria]]
 id = "REQ-F-012.2"
 given = "an Argo engine"
-when = "you run `sauron vocabulary`"
+when = "you run `sauron show vocabulary`"
 then = "the Git-only sentences are not listed"
 
 [[extra.records.criteria]]
 id = "REQ-F-012.3"
 given = "a configuration whose repository has no token"
-when = "you run `sauron vocabulary`"
+when = "you run `sauron show vocabulary`"
 then = "it lists the vocabulary"
 
 [[extra.records.criteria]]
 id = "REQ-F-012.4"
-given = "`--format yaml` and a file name"
+given = "`sauron export vocabulary --format yaml` and a path"
 when = "the command ends"
 then = "the file holds the vocabulary document"
 
 [[extra.records.criteria]]
 id = "REQ-F-012.5"
-given = "`--format html` and a file name"
-when = "the command ends"
-then = "the file is one page that requests nothing from another host when it is opened"
+given = "the web app's vocabulary page"
+when = "it is opened"
+then = "it requests nothing from another host"
 
 [[extra.records.criteria]]
 id = "REQ-F-012.6"
-given = "no file and no `--format`"
-when = "you run `sauron vocabulary`"
-then = "it prints `http://<addr>/` and serves the page there until Ctrl-C"
+given = "`sauron` with no command"
+when = "it starts"
+then = "it prints the web app's URL and serves the vocabulary page there until Ctrl-C"
 
 [[extra.records.criteria]]
 id = "REQ-F-012.7"
 given = "GitHub's own CI"
-when = "you run `sauron vocabulary`"
+when = "you run `sauron show vocabulary`"
 then = "`the workflow is started on the merge request` is not listed"
 
 [[extra.records]]
@@ -466,9 +460,9 @@ then = "the timeout is two hours"
 
 [[extra.records.criteria]]
 id = "REQ-F-013.3"
-given = "`concurrency: \"2\"` under `execution` in the file"
+given = "`scenario_timeout: 3` under `execution` in the file"
 when = "a command loads it"
-then = "it fails naming `execution.concurrency` and the expected type"
+then = "it fails naming `execution.scenario_timeout` and the expected type"
 
 [[extra.records.criteria]]
 id = "REQ-F-013.4"
@@ -650,9 +644,9 @@ The exact values are in [Configuration](@/use/configuration.md#configuration), [
 
 ## Run a feature file or a book {#req-f-008}
 
-When `sauron run <path> <report-dir>` is given a feature file or a book, the CLI shall run its scenarios, show their progress and, without colour, their summary, and exit non-zero when a feature file did not pass.
+When `sauron run <path> <report-dir>` is given a feature file or a book, the CLI shall run its scenarios, show their progress and, without colour, the totals, and exit non-zero when a feature file did not pass.
 
-The one command that tests the CI; its exit code lets a pipeline gate on the verdict, and its summary lands in CI logs and files.
+The one command that tests the CI; its exit code lets a pipeline gate on the verdict, and its lines and totals land in CI logs and files.
 
 {% <devlab.details summary="Source"> %}
 The exact values are in [Commands and flags](@/use/commands.md#commands-and-flags) and [Units of test](@/use/writing-scenarios.md#units-of-test).
@@ -660,12 +654,12 @@ The exact values are in [Commands and flags](@/use/commands.md#commands-and-flag
 
 ## Run scenarios concurrently, a group in order {#req-f-009}
 
-The CLI shall run the scenarios in no group in parallel, within the configured concurrency, and the scenarios of a group one at a time in the order written.
+The CLI shall run the scenarios in no group in parallel, within the run's concurrency, and the scenarios of a group one at a time in the order written.
 
 Operating safely: CI tests are slow and share one repository and one engine, so the run must be fast without overloading the engine or letting scenarios that must not overlap collide.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Units of test](@/use/writing-scenarios.md#units-of-test) and [Configuration](@/use/configuration.md#configuration).
+The exact values are in [Units of test](@/use/writing-scenarios.md#units-of-test) and [Commands and flags](@/use/commands.md#commands-and-flags).
 {% </devlab.details> %}
 
 ## Clean up after each scenario {#req-f-010}
@@ -680,7 +674,7 @@ The exact values are in [Configuration](@/use/configuration.md#configuration) an
 
 ## Validate before running {#req-f-011}
 
-When the user runs `sauron validate <path>`, the CLI shall check every feature file of the feature file or book without credentials, give each a verdict, `ok` or `invalid`, and exit non-zero when one is invalid.
+When the user runs `sauron validate <path>`, the CLI shall check every feature file of the feature file or book without credentials, print `OK` or `INVALID` with a line for each problem, and exit non-zero when a file is invalid.
 
 Operating safely: a mistake in a scenario is found before anything reaches the Git host or the engine, by anyone, with no token.
 
@@ -690,7 +684,7 @@ The exact values are in [Commands and flags](@/use/commands.md#commands-and-flag
 
 ## Discover the vocabulary {#req-f-012}
 
-When the user runs `sauron vocabulary`, the CLI shall show every sentence, placeholder type and dynamic value a scenario can use with the configured repository, engine and plugins, as a document for tools or as one self-contained page.
+When the user runs `sauron show vocabulary` or `sauron export vocabulary`, or opens the web app's vocabulary page, the CLI shall show every sentence, placeholder type and dynamic value a scenario can use, as a document for tools or a page.
 
 A closed language is usable only if its author can see every sentence that applies to their repository, engine and plugins, offline or behind a firewall too.
 

@@ -14,7 +14,7 @@ type scenarioHookState struct {
 	// pickle and scenario name the scenario; scenarioEventPublisher.finishedDecorator writes them in the
 	// scenario's first Before hook, so every decorator inside it may read them.
 	pickle   *godog.Scenario
-	scenario service.Scenario
+	scenario service.Pickle
 	// traceID is the scenario's trace, "" when its span has none; spanDecorator writes it in
 	// the scenario's Before hook.
 	traceID string

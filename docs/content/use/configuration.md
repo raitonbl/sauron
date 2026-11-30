@@ -19,9 +19,9 @@ The configuration says where and how your scenarios run, so that no scenario hol
 
 ## What you need
 
-A project on GitLab or GitHub and, for `sauron run`, a token for it. `validate` and `vocabulary` need no token.
+A project on GitLab or GitHub and, for `sauron run` and the web app `sauron` starts, a token for it. `validate`, `show vocabulary` and `export vocabulary` need no token.
 
-With no `--engine` and no engine marked `default: true`, `run` and `validate` use the repository's own CI, and `vocabulary` fails, asking for `--engine`.
+The engine is the one `--engine` names, else the one marked `default: true`, else the only engine configured. With none of these, `run` and `validate` fail (`config: invalid: engine: argo, gitlab-ci are configured and none is default: pass --engine or mark one default: true`, for two engines), and `show vocabulary` and `export vocabulary` fail with `vocabulary: the vocabulary depends on the engine; set --engine`.
 
 ## Configuration {#configuration}
 
@@ -48,7 +48,6 @@ spec:
       namespace: ci
       refParameter: revision
   execution:
-    concurrency: 2
     scenario_timeout: 45m
     post_execution_cleanup:
       enabled: true
@@ -74,17 +73,17 @@ spec:
 **Sources**
 - `--config` names a file, and `--set key=value` overrides single keys, with no `spec.` prefix (`--set execution.scenario_timeout=45m`); the `--repository-*` flags win over `--set`.
 - Environment variables use the `SAURON_` prefix: the binary's name in upper case (`SAURON_EXECUTION_SCENARIO_TIMEOUT`). They override only keys the file or the defaults already have, so they cannot declare a custom type or a plugin by themselves; `--set` can.
-- `run`, `validate` and `vocabulary` each load the configuration once, in the command, before anything else starts; `version` loads none. A bad `--config`, override or value is one error line on the standard error, with no event log of the application's graph.
+- `run`, `validate`, `show vocabulary`, `export vocabulary` and `sauron` itself each load the configuration once, in the command, before anything else starts; `version` loads none. A bad `--config`, override or value is one error line on the standard error, with no event log of the application's graph.
 - An unknown key, in the file or from `--set`, is an error naming its path (`config: invalid: unknown keys execution.timeout, http.servers[nexus].security.realm`). An engine's and a custom type's unknown keys have their own errors (`engine "<name>": unknown keys …`, `type "<name>": unknown keywords …`), a plugin's `settings` are checked against the plugin's schema when the plugins start (see [`plugins`](@/use/configuration.md#configuration)), and `parameters` has its own error (`parameters belong to a run: give them with --parameter or SAURON_PARAMETER_<NAME>`). A variable naming no key is never read, so the environment sets only known keys; the plugins' own `SAURON_PLUGIN_<NAME>_<PATH>` variables are the exception, read and checked as [`plugins`](@/use/configuration.md#configuration) says.
 
 **Requirements per command:** loading checks only the structure (the header, the types of values, the kinds, `$ref`, the proxy and server URLs, the engine selection, the custom types, the plugin declarations, the `http` servers and `ca_file`, the registries, the size and poll limits and `execution.commands.environment`). What a command needs beyond it, it declares, and only that is checked.
-- `run` declares the credentials: the repository's token and the `http.servers` secrets ([`http`](@/use/configuration.md#configuration)). Without the token it fails with `config: invalid: repository: a token is required: set repository.token, --repository-token or the SAURON_REPOSITORY_TOKEN environment variable`. An engine's token stays optional.
-- `validate` and `vocabulary` declare none: a repository with no token loads and runs.
+- `run` and `sauron` declare the credentials: the repository's token and the `http.servers` secrets ([`http`](@/use/configuration.md#configuration)). Without the token it fails with `config: invalid: repository: a token is required: set repository.token, --repository-token or the SAURON_REPOSITORY_TOKEN environment variable`. An engine's token stays optional.
+- `validate`, `show vocabulary` and `export vocabulary` declare none: a repository with no token loads and runs.
 
 **Types of values:** a value in the file must have the YAML/JSON type its key declares; nothing is converted.
-- Refused: a scalar for a list (`enum: dev`), text for a number or a boolean (`concurrency: "2"`, `enabled: "false"`), a number or a boolean for text (`url: 7`, `pattern: true`), a fraction for an integer (`concurrency: 2.5`), a mapping for a list, a list for a mapping (`types: [a]`), a duration written as a number (`scenario_timeout: 20`), and a key with no value (`token:`), except inside a plugin's `settings`, where such a key is dropped without a word and reads as absent. A plugin's `settings` follow its schema instead (see [`plugins`](@/use/configuration.md#configuration)): text is parsed to the declared type there, from every source.
-- The error is the decoder's, naming the key path and the expected type: `config: invalid: <file>: decode: … 'types[x].pattern' expected type 'string', got unconvertible type 'int'`, `'execution.concurrency' 2.5 is not an integer`.
-- Environment variables and `--set` are text by nature and are parsed to the key's type (a number, a boolean, a duration, a list split on commas). Text that does not parse is an error naming the key and the type: `'execution.concurrency' cannot parse value as 'int'`.
+- Refused: a scalar for a list (`enum: dev`), text for a number or a boolean (`max_entries: "2"`, `enabled: "false"`), a number or a boolean for text (`url: 7`, `pattern: true`), a fraction for an integer (`max_entries: 2.5`), a mapping for a list, a list for a mapping (`types: [a]`), a duration written as a number (`scenario_timeout: 20`), and a key with no value (`token:`), except inside a plugin's `settings`, where such a key is dropped without a word and reads as absent. A plugin's `settings` follow its schema instead (see [`plugins`](@/use/configuration.md#configuration)): text is parsed to the declared type there, from every source.
+- The error is the decoder's, naming the key path and the expected type: `config: invalid: <file>: decode: … 'types[x].pattern' expected type 'string', got unconvertible type 'int'`, `'archive.max_entries' 2.5 is not an integer`.
+- Environment variables and `--set` are text by nature and are parsed to the key's type (a number, a boolean, a duration, a list split on commas). Text that does not parse is an error naming the key and the type: `'archive.max_entries' cannot parse value as 'int'`.
 
 **`repository`:** exactly one, with `kind` (`gitlab` or `github`), `url` and `token`; only `run` requires the token ([Requirements per command](@/use/configuration.md#configuration)).
 - Overridden by `--repository-{kind,url,token}` and `SAURON_REPOSITORY_*`.
@@ -96,15 +95,13 @@ spec:
 - `$ref: repository`, the repository's own CI; or
 - `kind: argo-workflows`, with a required `url`, `namespace` and `refParameter` (the template parameter that receives the branch or commit SHA), and an optional `token`. The `url` carries no credentials, as the repository's (`engine "<name>": url: holds credentials: set token`, `engine "<name>": url: not a URL`, the URL never quoted); its scheme and host are not checked.
 
-Any engine may set `concurrency` (optional, at least 1; unset adds no cap): when it is the selected engine, the run's N is lowered to it, so no more scenarios than that run at once (for example `argo: { concurrency: 1 }`).
-
 **Which engine runs:** the scenarios of a command run on one engine.
 - Any engine may say `default: true` (false when absent); at most one may.
-- The engine is the one `--engine <name>` names (it must be configured), else the default. A single engine is not the default unless marked.
-- With neither, the repository's own CI runs.
+- The engine is the one `--engine <name>` names (it must be configured), else the one marked `default: true`, else the only engine configured.
+- With none of these, the command fails: see [What you need](@/use/configuration.md#what-you-need).
 
 **`execution`**
-- `concurrency`: the run's permit count N (default 1; 0 or below means one per CPU, `GOMAXPROCS`), lowered to the selected engine's `concurrency` when that key is set (optional, at least 1). A [group](@/use/writing-scenarios.md#units-of-test) holds one permit for its whole life.
+- There is no `concurrency` key: the scenarios that run at once are the run's own, `run --concurrency` or the maximum concurrency of an execution made in the web app, 1 by default and at most the machine's logical CPUs (see [Commands and flags](@/use/commands.md#commands-and-flags)). A key `concurrency` under `execution`, or under an engine, is an unknown key and fails the load (`config: invalid: engine "argo": unknown keys concurrency`).
 - `logs.max_size` (default 64MiB): the most one job log file may hold; a log over it fails the step with `job <name> log: more than execution.logs.max_size (<n> bytes)`.
 - `poll.initial` and `poll.max` (default 1s and 5s): how often a waiting step probes. The first probe is immediate, the interval doubles up to `max`. It drives the expectation waits and the `pull_wait` waits.
 - `scenario_timeout`: how long a scenario may take (default 30m).
@@ -136,7 +133,7 @@ spec:
 - `file` is required. It must exist and be executable, or every command that launches the plugins fails, naming the plugin.
 - Keys are read in lower case, so plugin names and setting keys reach the plugin in lower case (`authToken` arrives as `authtoken`).
 - **The schema:** each plugin declares the settings it takes, with their types (string, number, bool, list of strings, object), which are required and which are sensitive (the SDK's [Settings schema](@/use/extend/plugin-contract.md#settings-schema)). A plugin whose schema breaks the SDK's rules fails the launch, naming the plugin (`plugin "<p>": plugin: capabilities: schema: attribute "<path>": <reason>`), in every command.
-- **What each command does:** `run` and `validate` launch every declared plugin, read its sentences and its schema, and check its settings, once all have launched; `run` then configures each one with its resolved settings, before any scenario, so a plugin that refuses its settings fails the run at once. `vocabulary` only launches them and reads their sentences: it checks no setting, reads no `SAURON_PLUGIN_*` variable and adds nothing to the mask.
+- **What each command does:** `run` and `validate` launch every declared plugin, read its sentences and its schema, and check its settings, once all have launched; `run` then configures each one with its resolved settings, before any scenario, so a plugin that refuses its settings fails the run at once. `show vocabulary` and `export vocabulary` only launch them and read their sentences: they check no setting, read no `SAURON_PLUGIN_*` variable and add nothing to the mask.
 - **The check:** every failure is reported, and the start fails (`start: …`) before any feature file is read. The variables' failures come first (a variable two settings share, a variable that names no setting), each a line of its own with no plugin prefix; then the settings' failures, by plugin and by dotted path, each as `plugin "<p>": settings: <diagnostic>`. A diagnostic names paths, types and variables, never a value, since a secret under a mistyped key must not be printed:
   - a key the schema does not declare, at any depth: `auth.tokn: unknown attribute`;
   - a value of another type, or text that does not parse to it: `retries: expected a number, got a string`; each item of a list must be a string (`hosts[1]: expected a string, got a number`; an empty item, `hosts: [a, ~]`, is `hosts[1]: expected a string, got no value`). A key with no value (`token:`) is dropped by the configuration's loader before the check, so it is no diagnostic: it reads as absent, and fails only as `is required`;
@@ -146,7 +143,7 @@ spec:
 - **Variables:** a string, number or bool setting may be set by `SAURON_PLUGIN_<NAME>_<PATH>`, the plugin's name and the setting's dotted path in upper case with every character outside `A-Z0-9` read as `_` (`vault`'s `auth.token` is `SAURON_PLUGIN_VAULT_AUTH_TOKEN`). It wins over the configuration, whether the file has the key or not, and creates the objects above it.
   - Text that does not parse: `plugin "vault": settings: SAURON_PLUGIN_VAULT_RETRIES: not a number` (or `not a bool`).
   - A list is set only in the configuration: `plugin "vault": settings: SAURON_PLUGIN_VAULT_HOSTS: hosts is a list: set it in the configuration file`.
-  - Two settings with one variable fail the start, set or not, naming both: `SAURON_PLUGIN_VAULT_AUTH_TOKEN names plugin "vault" attribute auth.token and plugin "vault_auth" attribute token`. A set one is not used, its value is not added to the mask, and neither setting is then also reported as required. When more than two settings share the variable, the line names each of them. Two settings of one plugin's schema that read one variable break the SDK's rules, so that plugin fails the launch, in every command, `vocabulary` included, and this line names settings of different plugins only.
+  - Two settings with one variable fail the start, set or not, naming both: `SAURON_PLUGIN_VAULT_AUTH_TOKEN names plugin "vault" attribute auth.token and plugin "vault_auth" attribute token`. A set one is not used, its value is not added to the mask, and neither setting is then also reported as required. When more than two settings share the variable, the line names each of them. Two settings of one plugin's schema that read one variable break the SDK's rules, so that plugin fails the launch, in every command, `show vocabulary` and `export vocabulary` included, and this line names settings of different plugins only.
   - A set `SAURON_PLUGIN_*` variable that names no setting of a declared plugin fails the start, naming the variable and never its value (`SAURON_PLUGIN_GONE_TOKEN: names no setting of a configured plugin`), so a stale variable of a removed plugin fails `run` and `validate` until it is unset.
   - A plugin process gets none of Sauron's environment: a value reaches it only as a setting, through `Configure`.
 - **Sensitive** settings come only from their variable: the configuration is one map, so one is refused from the file and `--set` alike. Every sensitive value met, one refused because it is in the configuration included, is added to the command's mask before any diagnostic is printed and before any plugin is configured (see [Telemetry](@/use/report-and-telemetry.md#telemetry)). The value of a variable two settings share is not added: it is used by neither.
@@ -222,7 +219,7 @@ spec:
   - `connect_timeout` and `read_timeout` are stall timeouts of one attempt: the first bounds the connection, the second the idle time between two reads of the body. They are not a total deadline; the scenario's own timeout always wins. Sizes are written `512MiB`, `1GiB`.
 - **Servers:** a named URL prefix and the credential its requests carry.
   - A request matches a server when the scheme and host are equal and the path prefix ends on a `/` boundary; the longest prefix wins. With no match the request carries no credential.
-  - The `security.type` and the fields it requires: `basic` (`username`, `password`), `bearer` (`token`), `header` (`header`, `value`), `repository` (the repository's token sent as `Authorization: Bearer`; the repository must be GitLab or GitHub) and `netrc` (the login and password of the server's host, from `$NETRC` or else `~/.netrc`, read once when the run starts: a missing file or machine fails the start), and `maven` (`server`, the `<id>` of a `<server>` in `$MAVEN_SETTINGS` or else `~/.m2/settings.xml`, read once when the run starts, `${env.X}` expanded; a missing file or server, an unset variable or an encrypted `{…}` password fails the start, and the load requires `server`). The load checks the type, the repository and the `header` name; the secrets (`username`, `password`, `token`, `value`) are credentials, required only by `run`, so `validate` and `vocabulary` need none.
+  - The `security.type` and the fields it requires: `basic` (`username`, `password`), `bearer` (`token`), `header` (`header`, `value`), `repository` (the repository's token sent as `Authorization: Bearer`; the repository must be GitLab or GitHub) and `netrc` (the login and password of the server's host, from `$NETRC` or else `~/.netrc`, read once when the run starts: a missing file or machine fails the start), and `maven` (`server`, the `<id>` of a `<server>` in `$MAVEN_SETTINGS` or else `~/.m2/settings.xml`, read once when the run starts, `${env.X}` expanded; a missing file or server, an unset variable or an encrypted `{…}` password fails the start, and the load requires `server`). The load checks the type, the repository and the `header` name; the secrets (`username`, `password`, `token`, `value`) are credentials, required only by `run`, so `validate`, `show vocabulary` and `export vocabulary` need none.
   - A URL with `user:pass@` is refused, here and in a step. Errors name the server, never the secret.
   - The credential is set on the request, so a redirect to another domain drops it.
   - A server must be declared in the file before the environment can fill its secret: `SAURON_HTTP_SERVERS_<NAME>_SECURITY_TOKEN` sets the `token` of a declared server, written or not; it does not create the server.
@@ -267,4 +264,4 @@ spec:
 
 ## Related pages
 
-The credentials of the configuration read `***` in the logs and the traces; see **What is masked** under [Telemetry](@/use/report-and-telemetry.md#telemetry). Sauron checks a plugin's settings against the schema the plugin declares, and a sensitive setting comes only from its SAURON_PLUGIN_ variable: see [Settings](@/use/extend/plugin-contract.md). `execution` sets the run's concurrency; see [Books and groups](@/use/writing-scenarios.md#collections-and-groups) for how a book and its groups use it.
+The credentials of the configuration read `***` in the logs and the traces; see **What is masked** under [Telemetry](@/use/report-and-telemetry.md#telemetry). Sauron checks a plugin's settings against the schema the plugin declares, and a sensitive setting comes only from its SAURON_PLUGIN_ variable: see [Settings](@/use/extend/plugin-contract.md). The run's concurrency is not a setting: see [Books and groups](@/use/writing-scenarios.md#collections-and-groups) for how a book and its groups use it.

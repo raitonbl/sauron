@@ -27,12 +27,13 @@ import (
 func TestRunUseCaseExecute(t *testing.T) {
 	const id = "01JDZ8AAAAAAAAAAAAAAAAAAAA"
 	cfg := config.Configuration{Parameters: map[string]string{"ENV": "staging"}, Concurrency: 2}
-	result := &service.ExecutionResult{Results: []service.ScenarioResult{{Scenario: service.Scenario{Source: service.Source{Path: "collections/smoke/a.feature", Collection: "smoke"}}, Outcome: service.OutcomePassed}}}
+	final := service.ExecutionSnapshot{ID: id, State: service.StatePassed}
+	passed := RunResult{State: service.StatePassed}
 	conflict := &service.ConflictError{Conflicts: []error{fs.ErrDirNotEmpty}}
 	// The execution's own ctx never ends, and the wait outlasts the act.
-	waits := func(m *servicemock.MockBasedExecutionService, result *service.ExecutionResult, err error) {
+	waits := func(m *servicemock.MockBasedExecutionService, final service.ExecutionSnapshot, err error) {
 		m.On("Wait", mock.MatchedBy(func(ctx context.Context) bool { return ctx.Done() == nil }), id).
-			Run(func(mock.Arguments) { time.Sleep(time.Minute) }).Return(result, err).Once()
+			Run(func(mock.Arguments) { time.Sleep(time.Minute) }).Return(final, err).Once()
 	}
 	nothing := func(context.CancelFunc, chan struct{}) {}
 	tests := []struct {
@@ -40,18 +41,18 @@ func TestRunUseCaseExecute(t *testing.T) {
 		scheduleErr error
 		act         func(cancel context.CancelFunc, drain chan struct{})
 		setup       func(m *servicemock.MockBasedExecutionService)
-		want        *RunResult
+		want        RunResult
 		wantErrs    []error
 		wantMsg     string
 	}{
 		{name: "schedules the request with the configuration's parameters and concurrency, and returns what ran",
 			act:   nothing,
-			setup: func(m *servicemock.MockBasedExecutionService) { waits(m, result, nil) },
-			want:  result},
+			setup: func(m *servicemock.MockBasedExecutionService) { waits(m, final, nil) },
+			want:  passed},
 		{name: "returns what ran with the runner's error, wrapped once",
 			act:   nothing,
-			setup: func(m *servicemock.MockBasedExecutionService) { waits(m, result, errBoom) },
-			want:  result, wantErrs: []error{errBoom}, wantMsg: "run: boom"},
+			setup: func(m *servicemock.MockBasedExecutionService) { waits(m, final, errBoom) },
+			want:  passed, wantErrs: []error{errBoom}, wantMsg: "run: boom"},
 		{name: "a conflict refuses the run before anything waits",
 			scheduleErr: conflict,
 			act:         nothing,
@@ -61,16 +62,16 @@ func TestRunUseCaseExecute(t *testing.T) {
 			act: func(_ context.CancelFunc, drain chan struct{}) { close(drain) },
 			setup: func(m *servicemock.MockBasedExecutionService) {
 				m.On("Drain", id).Return(nil).Once()
-				waits(m, result, nil)
+				waits(m, final, nil)
 			},
-			want: result},
+			want: passed},
 		{name: "a cancelled command cancels the execution and still waits for its result",
 			act: func(cancel context.CancelFunc, _ chan struct{}) { cancel() },
 			setup: func(m *servicemock.MockBasedExecutionService) {
 				m.On("Cancel", id).Return(service.ExecutionSnapshot{ID: id, State: service.StateCancelling}, nil).Once()
-				waits(m, result, context.Canceled)
+				waits(m, final, context.Canceled)
 			},
-			want: result, wantErrs: []error{context.Canceled}, wantMsg: "run: context canceled"},
+			want: passed, wantErrs: []error{context.Canceled}, wantMsg: "run: context canceled"},
 		{name: "a drain then a cancel drains once, then cancels",
 			act: func(cancel context.CancelFunc, drain chan struct{}) {
 				close(drain)
@@ -80,9 +81,9 @@ func TestRunUseCaseExecute(t *testing.T) {
 			setup: func(m *servicemock.MockBasedExecutionService) {
 				m.On("Drain", id).Return(nil).Once()
 				m.On("Cancel", id).Return(service.ExecutionSnapshot{ID: id, State: service.StateCancelling}, nil).Once()
-				waits(m, result, context.Canceled)
+				waits(m, final, context.Canceled)
 			},
-			want: result, wantErrs: []error{context.Canceled}, wantMsg: "run: context canceled"},
+			want: passed, wantErrs: []error{context.Canceled}, wantMsg: "run: context canceled"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -102,7 +103,7 @@ func TestRunUseCaseExecute(t *testing.T) {
 				})).Run(func(args mock.Arguments) { spec = args.Get(1).(service.ExecutionSpec) }).
 					Return(service.ExecutionSnapshot{ID: id}, tt.scheduleErr).Once()
 				tt.setup(executions)
-				req := RunRequest{Path: "collections/smoke", ReportDir: "out", Drain: drain, Observers: []service.Observer{observer}}
+				req := RunRequest{Path: "collections/smoke", ReportDirectory: "out", Drain: drain, Observers: []service.Observer{observer}}
 				acted := make(chan struct{})
 				go func() {
 					defer close(acted)
@@ -111,12 +112,12 @@ func TestRunUseCaseExecute(t *testing.T) {
 				}()
 
 				// Act
-				got, err := newRunUseCase(executions, cfg, newGlobal()).Execute(ctx, req)
+				got, err := newRunUseCase(runUseCaseParams{Executions: executions, Cfg: cfg, Global: newGlobal()}).Execute(ctx, req)
 				<-acted
 
 				// Assert
 				executions.AssertExpectations(t)
-				assert.Same(t, tt.want, got)
+				assert.Equal(t, tt.want, got)
 				require.Len(t, spec.Observers, 1)
 				closed := make(chan event.Envelope[service.Event])
 				close(closed)
@@ -140,12 +141,13 @@ func TestRunUseCaseForwardRefused(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange
 		const id = "01JDZ8AAAAAAAAAAAAAAAAAAAA"
-		result := &service.ExecutionResult{}
+		final := service.ExecutionSnapshot{ID: id, State: service.StateCancelled}
 		executions := &servicemock.MockBasedExecutionService{}
 		executions.On("Schedule", mock.Anything, mock.Anything).Return(service.ExecutionSnapshot{ID: id}, nil).Once()
-		executions.On("Cancel", id).Return(service.ExecutionSnapshot{ID: id, State: service.StateCancelling}, nil).Once()
-		executions.On("Wait", mock.MatchedBy(func(ctx context.Context) bool { return ctx.Done() == nil }), id).
-			Return(result, context.Canceled).Once()
+		cancelCall := executions.On("Cancel", id).Return(service.ExecutionSnapshot{ID: id, State: service.StateCancelling}, nil).Once()
+		waitCall := executions.On("Wait", mock.MatchedBy(func(ctx context.Context) bool { return ctx.Done() == nil }), id).
+			Return(final, context.Canceled).Once()
+		mock.InOrder(cancelCall, waitCall)
 		uc := &runUseCase{executions: executions, submit: func(func()) error { return pond.ErrPoolStopped }}
 
 		// Act
@@ -153,7 +155,7 @@ func TestRunUseCaseForwardRefused(t *testing.T) {
 
 		// Assert
 		executions.AssertExpectations(t)
-		assert.Same(t, result, got)
+		assert.Equal(t, RunResult{State: service.StateCancelled}, got)
 		assert.ErrorIs(t, err, pond.ErrPoolStopped)
 		assert.ErrorContains(t, err, "run: ")
 	})
@@ -162,22 +164,21 @@ func TestRunUseCaseForwardRefused(t *testing.T) {
 // The composition the mocks cannot see: the drain and the cancel reach the runner, and Execute
 // returns only after the runner returned and the observers read the closed bus.
 func TestRunUseCaseThroughTheScheduler(t *testing.T) {
-	drained := &service.ExecutionResult{Results: []service.ScenarioResult{{Scenario: service.Scenario{Source: service.Source{Path: "collections/smoke/a.feature", Collection: "smoke"}}, Outcome: service.OutcomeSkipped}}}
 	tests := []struct {
 		name    string
 		act     func(cancel context.CancelFunc, drain chan struct{})
-		want    *RunResult
+		want    RunResult
 		wantErr error
 	}{
 		{name: "the drain reaches the runner's plan",
 			act:  func(_ context.CancelFunc, drain chan struct{}) { close(drain) },
-			want: drained},
+			want: RunResult{State: service.StatePassed}},
 		{name: "the cancel reaches the runner, and Execute returns after it",
-			act:     func(cancel context.CancelFunc, _ chan struct{}) { cancel() },
-			wantErr: context.Canceled},
+			act:  func(cancel context.CancelFunc, _ chan struct{}) { cancel() },
+			want: RunResult{State: service.StateCancelled}, wantErr: context.Canceled},
 		{name: "the observers have read the closed bus when Execute returns",
 			act:  func(_ context.CancelFunc, drain chan struct{}) { close(drain) },
-			want: drained},
+			want: RunResult{State: service.StatePassed}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -186,28 +187,31 @@ func TestRunUseCaseThroughTheScheduler(t *testing.T) {
 			defer cancel()
 			drain, started := make(chan struct{}), make(chan struct{})
 			var returned, readToClose atomic.Bool
-			factory := func(ctx context.Context, _ config.Configuration, plan service.ExecutionPlan) (*service.ExecutionResult, error) {
+			runner := runFunc(func(ctx context.Context, plan service.RunPlan) error {
 				defer returned.Store(true)
 				close(started)
 				select {
 				case <-plan.Drain:
-					return drained, nil
+					plan.Events.Publish(service.RunStartedEvent{RunID: plan.ID})
+					plan.Events.Publish(service.RunFinishedEvent{})
+					plan.Events.Close()
+					return nil
 				case <-ctx.Done():
-					return nil, ctx.Err()
+					return ctx.Err()
 				}
-			}
+			})
 			observer := func(events <-chan event.Envelope[service.Event]) {
 				for range events {
 				}
 				readToClose.Store(true)
 			}
-			var uc UseCase[RunRequest, *RunResult]
-			app := fxtest.New(t, baseGraph(config.Configuration{Concurrency: 1}), scheduler.NewFxOptions(),
-				fx.Supply(service.RunnerFactory(factory)),
-				fx.Provide(fx.Annotate(newRunUseCase, fx.ParamTags(``, ``, `name:"global"`))), fx.Populate(&uc))
+			var uc UseCase[RunRequest, RunResult]
+			app := fxtest.New(t, baseGraph(config.Configuration{Concurrency: 1}), scheduler.NewFxOption(),
+				fx.Supply(fx.Annotate(runner, fx.As(new(service.Runner))), service.EventEncoder(encodeExecutionChange)),
+				fx.Provide(newRunUseCase), fx.Populate(&uc))
 			app.RequireStart()
 			defer app.RequireStop()
-			req := RunRequest{Path: "collections/smoke", ReportDir: filepath.Join(t.TempDir(), "report"), Drain: drain, Observers: []service.Observer{observer}}
+			req := RunRequest{Path: "collections/smoke", ReportDirectory: filepath.Join(t.TempDir(), "report"), Drain: drain, Observers: []service.Observer{observer}}
 			acted := make(chan struct{})
 			go func() {
 				defer close(acted)
@@ -223,7 +227,7 @@ func TestRunUseCaseThroughTheScheduler(t *testing.T) {
 			// Assert
 			assert.True(t, ended, "Execute returned before the runner")
 			assert.True(t, read, "Execute returned before the observer read the closed bus")
-			assert.Same(t, tt.want, got)
+			assert.Equal(t, tt.want, got)
 			if tt.wantErr != nil {
 				assert.ErrorIs(t, err, tt.wantErr)
 				return

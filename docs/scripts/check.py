@@ -46,8 +46,8 @@ CONTRACT_PAGE, CONTRACT_SUFFIX = "use/extend/plugin-contract.md", ".proto"
 ADVISORY_PAGE, ADVISORY_PATH = "architecture/security/reporting.md", "security/advisories/"
 # the one prefix of content/ where code may be quoted and Go files named (R12, R15)
 CODE_PREFIX = "use/extend/"
-# a page names neither (R15)
-REPOSITORY_FILES = re.compile(r"README|CONSTITUTION", re.I)
+# a page names none of them (R15): the new names only as file names, in capitals
+REPOSITORY_FILES = re.compile(r"(?i:README|CONSTITUTION)|\b(?:ARCHITECTURE|DECISIONS|AGENTS)\.md\b")
 # what renders as nothing between two letters: a tag, a comment, a soft hyphen or a zero-width character (R15)
 INVISIBLE = re.compile(r"<!--.*?-->|<[^<>\n]*>|[\u00ad\u200b-\u200d\u2060\ufeff]")
 GO_FILE = re.compile(r"\b[A-Za-z0-9_]+\.go\b")
@@ -96,7 +96,7 @@ ELEMENT_FILES = {
 SITE_LINKERS = (
     "README.md", "cli/README.md", "plugin-sdk/README.md", "integration-test/README.md",
     "CONSTITUTION.md", "cli/CONSTITUTION.md", "plugin-sdk/CONSTITUTION.md", "integration-test/CONSTITUTION.md",
-    "AGENTS.md", "docs/README.md", "docs/CONSTITUTION.md",
+    "AGENTS.md", "docs/README.md", "docs/CONSTITUTION.md", "ARCHITECTURE.md", "DECISIONS.md",
 )
 
 FRONT = re.compile(r"\A\+\+\+\r?\n(.*?)\r?\n\+\+\+[ \t]*(?:\r?\n(.*))?\Z", re.S)
@@ -1277,7 +1277,7 @@ def kept_link(p: Page, own: bool, link: str) -> bool:
 
 def r15(site: Site) -> Iterator[Finding]:
     """A page points at no file of the repository: outside fenced blocks it says neither README nor CONSTITUTION, in
-    any case, in its body or in a front matter string, and it links the repository, on any GitHub host, only for the
+    any case, nor ARCHITECTURE.md, DECISIONS.md or AGENTS.md, in its body or in a front matter string, and it links the repository, on any GitHub host, only for the
     .proto contract on main from the plugin contract page and the advisory form on Reporting. Outside fenced blocks and content/use/extend/ it names no
     Go file and no test function."""
     for p in site.pages:

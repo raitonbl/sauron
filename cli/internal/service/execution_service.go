@@ -5,15 +5,11 @@ import (
 	"errors"
 	"time"
 
-	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
 // Observer reads an execution's events until the channel closes.
 type Observer func(events <-chan event.Envelope[Event])
-
-// RunnerFactory runs one execution's plan to its end under cfg, the execution's own configuration.
-type RunnerFactory func(ctx context.Context, cfg config.Configuration, plan ExecutionPlan) (*ExecutionResult, error)
 
 type ExecutionSpec struct {
 	Name, Path, ReportDirectory string
@@ -49,7 +45,8 @@ type ExecutionService interface {
 	// View calls read with the execution's snapshot and state, both valid only during the call. read runs under the
 	// execution's read lock, so it must not call the ExecutionService.
 	View(id string, read func(ExecutionSnapshot, *RunState)) error
-	Wait(ctx context.Context, id string) (*ExecutionResult, error)
+	// Wait returns the final snapshot and the run's error once the execution has finished.
+	Wait(ctx context.Context, id string) (ExecutionSnapshot, error)
 	Stop(ctx context.Context) error
 	Subscribe(from string, accept func(APIEvent) bool) *event.Subscription[APIEvent]
 }

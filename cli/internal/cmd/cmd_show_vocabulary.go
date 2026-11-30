@@ -53,8 +53,7 @@ func vocabulary(ctx context.Context, out io.Writer, build config.BuildInfo, cfg 
 }
 
 func executeVocabulary(ctx context.Context, build config.BuildInfo, cfg config.Configuration, fn func(context.Context, usecase.UseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult]) error, opts ...fx.Option) error {
-	opts = append(opts, usecase.NewGetVocabularyFxOptions())
-	return app.Execute(ctx, build, cfg, fn, opts...)
+	return ran(app.Execute(ctx, build, cfg, fn, vocabularyGraph(), fx.Options(opts...)))
 }
 
 // vocabularyWith encodes the whole document before writing it, so a failed encode writes nothing.
@@ -70,9 +69,6 @@ func vocabularyWith(ctx context.Context, out io.Writer, uc usecase.UseCase[useca
 }
 
 func encodeVocabulary(ctx context.Context, uc usecase.UseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult], format string) ([]byte, error) {
-	if err := usecase.CheckVocabularyFormat(format); err != nil {
-		return nil, err
-	}
 	doc, err := uc.Execute(ctx, usecase.GetVocabularyRequest{})
 	if err != nil {
 		return nil, err

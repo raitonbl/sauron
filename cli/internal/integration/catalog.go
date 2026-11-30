@@ -54,10 +54,6 @@ func newCatalog(in struct {
 	return c
 }
 
-func AsSource(constructor any) fx.Option {
-	return fx.Provide(fx.Annotate(constructor, fx.As(new(source)), fx.ResultTags(`group:"sources"`)))
-}
-
 func (c *catalog) load(ctx context.Context, cfg config.Configuration, types runtime.Types, sources []source) error {
 	var all []Definition
 	for _, s := range sources {

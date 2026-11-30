@@ -137,7 +137,7 @@ func TestScenarioEventPublisherEvents(t *testing.T) {
 				"3s finished s ERRORED",
 			},
 			wantResult: wantResult{outcome: service.OutcomeErrored, reason: service.OutcomeReasonUndefined, step: 2, stepStatus: service.StepStatusErrored, duration: 3 * time.Second},
-			wantErr:    service.ErrNotImplemented,
+			wantErr:    errNotImplemented,
 			wantMsg:    `executor: step not implemented: "is not defined"`,
 		},
 		{
@@ -292,7 +292,7 @@ func TestClassifyOutcome(t *testing.T) {
 			undefined:   "a",
 			wantOutcome: service.OutcomeErrored,
 			wantReason:  service.OutcomeReasonUndefined,
-			wantErr:     service.ErrNotImplemented,
+			wantErr:     errNotImplemented,
 			wantMsg:     `executor: step not implemented: "a"`,
 		},
 		{
@@ -569,14 +569,14 @@ func TestScenarioEventPublisherStepless(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			feature := newFeature(t, "f.feature", "Feature: f\n  Scenario: Empty\n")
-			features := []service.Feature{feature}
+			features := []service.FeatureFile{feature}
 			_, planned := plannedOf(features)
 			publish, events := recordEvents()
 			l := &scenarioEventPublisher{features: newFeatureEventPublisher(publish, planned), runCtx: t.Context()}
 			admission, cancel := context.WithCancelCause(t.Context())
 			defer cancel(nil)
 			tt.end(cancel)
-			scenario := service.Scenario{Source: feature.Source, Pickle: feature.Pickles[0]}
+			scenario := service.Pickle{Source: feature.Source, Pickle: feature.Pickles[0]}
 
 			// Act
 			l.stepless(scenario, admission)

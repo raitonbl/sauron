@@ -3,20 +3,30 @@ package cmd
 import (
 	"bytes"
 	"errors"
+	"flag"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/alitto/pond/v2"
 	messages "github.com/cucumber/messages/go/v34"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
+	tracenoop "go.opentelemetry.io/otel/trace/noop"
+	"go.uber.org/fx"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
@@ -62,7 +72,13 @@ const (
 
 // TestMain gives the tests an empty home, so a command that loads the configuration reads none of
 // the developer's host files (~/.m2/settings.xml, ~/.npmrc, ...). A test that needs one sets HOME.
+// It also makes the test binary its own plugin: started by Sauron, it finds go-plugin's magic cookie
+// and runs only TestServePlugin, so the plugin serves on a test's ctx.
 func TestMain(m *testing.M) {
+	if servingPlugin() {
+		flag.Parse()
+		_ = flag.Set("test.run", "^TestServePlugin$")
+	}
 	home, err := os.MkdirTemp("", "sauron-cmd-home-")
 	if err != nil {
 		panic(err)
@@ -168,36 +184,32 @@ func epochPlus(d time.Duration) time.Time { return epoch.Add(d) }
 
 // tableScenario is a planned scenario of the feature file path at line, in group when it is not
 // empty, with one step per "<keyword> <text>".
-func tableScenario(path string, line int64, name, group string, steps ...string) service.PlannedScenario {
+func tableScenario(path string, line int64, name, group string, steps ...string) service.Scenario {
 	pickle := &messages.Pickle{Id: fmt.Sprintf("%s:%d", path, line), Name: name, Location: &messages.Location{Line: line}}
-	planned := service.PlannedScenario{Group: group, Keywords: make([]string, 0, len(steps))}
+	planned := service.Scenario{Group: group, Keywords: make([]string, 0, len(steps))}
 	for i, step := range steps {
 		keyword, text, _ := strings.Cut(step, " ")
 		planned.Keywords = append(planned.Keywords, keyword)
 		pickle.Steps = append(pickle.Steps, &messages.PickleStep{Id: fmt.Sprintf("%s.%d", pickle.Id, i), Text: text})
 	}
-	planned.Scenario = service.Scenario{Source: service.Source{Path: path}, Pickle: pickle}
+	planned.Pickle = service.Pickle{Source: service.Source{Path: path}, Pickle: pickle}
 	return planned
 }
 
-func resultOf(planned []service.PlannedScenario, results ...service.ScenarioResult) *service.ExecutionResult {
-	return &service.ExecutionResult{Planned: planned, Results: results}
-}
-
-func evRunStarted(planned ...service.PlannedScenario) service.RunStartedEvent {
+func evRunStarted(planned ...service.Scenario) service.RunStartedEvent {
 	return service.RunStartedEvent{RunID: "run-1", At: epoch, Scenarios: planned}
 }
 
-func evStarted(p service.PlannedScenario, at time.Duration) service.ScenarioStartedEvent {
-	return service.ScenarioStartedEvent{Scenario: p.Scenario, TraceID: "trace-1", At: epochPlus(at)}
+func evStarted(p service.Scenario, at time.Duration) service.ScenarioStartedEvent {
+	return service.ScenarioStartedEvent{Scenario: p.Pickle, TraceID: "trace-1", At: epochPlus(at)}
 }
 
-func evStepStarted(p service.PlannedScenario, index int, at time.Duration) service.StepStartedEvent {
-	return service.StepStartedEvent{Scenario: p.Scenario, Index: index, At: epochPlus(at)}
+func evStepStarted(p service.Scenario, index int, at time.Duration) service.StepStartedEvent {
+	return service.StepStartedEvent{Scenario: p.Pickle, Index: index, At: epochPlus(at)}
 }
 
-func evStepFinished(p service.PlannedScenario, index int, status service.StepStatus, err error, at time.Duration) service.StepFinishedEvent {
-	return service.StepFinishedEvent{Scenario: p.Scenario, Index: index, Status: status, Err: err, At: epochPlus(at)}
+func evStepFinished(p service.Scenario, index int, status service.StepStatus, err error, at time.Duration) service.StepFinishedEvent {
+	return service.StepFinishedEvent{Scenario: p.Pickle, Index: index, Status: status, Err: err, At: epochPlus(at)}
 }
 
 func evFinished(result service.ScenarioResult, at time.Duration) service.ScenarioFinishedEvent {
@@ -206,4 +218,58 @@ func evFinished(result service.ScenarioResult, at time.Duration) service.Scenari
 
 func evDraining(at time.Duration) service.RunDrainingEvent {
 	return service.RunDrainingEvent{At: epochPlus(at)}
+}
+
+// repository is what run needs to build its providers.
+var repository = config.Repository{Kind: config.KindGitHub, Token: "t"}
+
+// baseGraph is what the application gives every graph: cfg and its mask, a silent logger and error output, a
+// no-op tracer provider and its tracer, no relay, an HTTP client and the pool tree. extra adds what one test needs on top.
+func baseGraph(cfg config.Configuration, extra ...fx.Option) fx.Option {
+	return fx.Options(
+		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
+		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider().Tracer(""), fx.As(new(trace.Tracer)))),
+		fx.Supply(cfg, config.NewSecretMask(cfg), zap.NewNop(), &http.Client{}),
+		fx.Provide(fx.Annotate(func() zapcore.WriteSyncer { return zapcore.AddSync(io.Discard) }, fx.ResultTags(`name:"stderr"`))),
+		fx.Provide(func() telemetry.Relay { return nil }),
+		pools(),
+		fx.Options(extra...),
+	)
+}
+
+// pools provides the graph's pool tree, as the application builds it: an unbounded global, the only one with a
+// stop hook, and its scenarios, plugins and suites subpools, the first two of two workers.
+func pools() fx.Option {
+	newStoppedGlobal := func(lc fx.Lifecycle) pond.Pool {
+		p := newGlobal()
+		lc.Append(fx.StopHook(p.StopAndWait))
+		return p
+	}
+	newSubpool := func(size int) func(pond.Pool) pond.Pool {
+		return func(global pond.Pool) pond.Pool { return global.NewSubpool(size) }
+	}
+	return fx.Provide(
+		fx.Annotate(newStoppedGlobal, fx.ResultTags(`name:"global"`)),
+		fx.Annotate(newSubpool(2), fx.ParamTags(`name:"global"`), fx.ResultTags(`name:"scenarios"`)),
+		fx.Annotate(newSubpool(2), fx.ParamTags(`name:"global"`), fx.ResultTags(`name:"plugins"`)),
+		fx.Annotate(newSubpool(0), fx.ParamTags(`name:"global"`), fx.ResultTags(`name:"suites"`)),
+	)
+}
+
+// newGlobal is the global pool as the graph builds it: unbounded, with no panic recovery.
+func newGlobal() pond.Pool {
+	return pond.NewPool(0, pond.WithoutPanicRecovery())
+}
+
+// writeFiles writes files, by slash-separated path, under a new temporary directory and
+// returns it.
+func writeFiles(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	}
+	return dir
 }

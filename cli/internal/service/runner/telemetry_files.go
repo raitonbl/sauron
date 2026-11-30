@@ -31,10 +31,10 @@ type telemetryFiles struct {
 	first     error
 }
 
-func newTelemetryFiles(traceFiles traceFileRouter, root string, planned []service.PlannedScenario) *telemetryFiles {
+func newTelemetryFiles(traceFiles traceFileRouter, root string, planned []service.Scenario) *telemetryFiles {
 	directory := make(map[string]string, len(planned))
 	for _, p := range planned {
-		directory[p.Scenario.Location()] = filepath.Join(root, filepath.FromSlash(p.Directory))
+		directory[p.Pickle.Location()] = filepath.Join(root, filepath.FromSlash(p.Directory))
 	}
 	return &telemetryFiles{traceFiles: traceFiles, root: root, directory: directory}
 }

@@ -28,7 +28,7 @@ func (s Source) RelativePath() string {
 	return s.Collection + "/" + filepath.Base(s.Path)
 }
 
-type Feature struct {
+type FeatureFile struct {
 	// ID is a ULID, new at each parse.
 	ID   string
 	Name string
@@ -47,15 +47,15 @@ type Feature struct {
 }
 
 // GroupOf is "" for a pickle in no group.
-func (f Feature) GroupOf(p *messages.Pickle) string {
+func (f FeatureFile) GroupOf(p *messages.Pickle) string {
 	return f.Groups[p.Id]
 }
 
-func (f Feature) KeywordOf(s *messages.PickleStep) string {
+func (f FeatureFile) KeywordOf(s *messages.PickleStep) string {
 	return f.Keywords[s.Id]
 }
 
-func (f Feature) LineOf(s *messages.PickleStep) int64 {
+func (f FeatureFile) LineOf(s *messages.PickleStep) int64 {
 	return f.Lines[s.Id]
 }
 
@@ -73,12 +73,12 @@ func (e *LineError) Unwrap() error {
 	return e.Err
 }
 
-type Scenario struct {
+type Pickle struct {
 	Source Source
 	*messages.Pickle
 }
 
-func (s Scenario) Line() int64 {
+func (s Pickle) Line() int64 {
 	if s.Pickle == nil || s.Pickle.Location == nil {
 		return 0
 	}
@@ -87,6 +87,6 @@ func (s Scenario) Line() int64 {
 
 // Location is the scenario's "path:line". It is also what finds the same scenario in the plan
 // and in a suite: godog parses the files again, so their pickle ids differ.
-func (s Scenario) Location() string {
+func (s Pickle) Location() string {
 	return fmt.Sprintf("%s:%d", s.Source.Path, s.Line())
 }

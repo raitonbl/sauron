@@ -31,8 +31,8 @@ type testScenario struct {
 }
 
 // featureOf is a parsed feature of src: one pickle per scenario, each step at its line.
-func parsedFeature(src service.Source, name string, scenarios ...testScenario) service.Feature {
-	f := service.Feature{Name: name, Source: src, Lines: map[string]int64{}}
+func parsedFeature(src service.Source, name string, scenarios ...testScenario) service.FeatureFile {
+	f := service.FeatureFile{Name: name, Source: src, Lines: map[string]int64{}}
 	for i, sc := range scenarios {
 		p := &messages.Pickle{Id: "p" + strconv.Itoa(i), Location: &messages.Location{Line: sc.line}}
 		for j, s := range sc.steps {
@@ -46,7 +46,7 @@ func parsedFeature(src service.Source, name string, scenarios ...testScenario) s
 }
 
 // parserOf parses each source into its feature, with its error.
-func parserOf(sources []service.Source, features map[string]service.Feature, errs map[string]error) *servicemock.MockBasedFeatureParser {
+func parserOf(sources []service.Source, features map[string]service.FeatureFile, errs map[string]error) *servicemock.MockBasedFeatureParser {
 	parser := &servicemock.MockBasedFeatureParser{}
 	for _, src := range sources {
 		parser.On("Parse", mock.Anything, src).Return(features[src.Path], errs[src.Path]).Once()
@@ -72,7 +72,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 	approvals := service.Source{Path: "/work/approvals.feature"}
 	deploy := service.Source{Path: "/work/smoke/deploy.feature", Collection: "smoke"}
 	secret := service.Source{Path: "/work/glpat-x/login.feature", Collection: "glpat-x"}
-	fourScenarios := func(moon testStep) service.Feature {
+	fourScenarios := func(moon testStep) service.FeatureFile {
 		return parsedFeature(approvals, "Manual approvals",
 			testScenario{line: 3, steps: []testStep{{text: "a pipeline", line: 4}}},
 			testScenario{line: 6, steps: []testStep{{text: "a pipeline", line: 7}}},
@@ -83,7 +83,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 	tests := []struct {
 		name     string
 		sources  []service.Source
-		features map[string]service.Feature
+		features map[string]service.FeatureFile
 		parseErr map[string]error
 		checks   map[string]error
 		mask     *config.SecretMask
@@ -96,7 +96,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 		{
 			name:    "a valid collection",
 			sources: []service.Source{approvals, deploy},
-			features: map[string]service.Feature{
+			features: map[string]service.FeatureFile{
 				approvals.Path: fourScenarios(testStep{text: "the moon is full", line: 14}),
 				deploy.Path:    parsedFeature(deploy, "Deploy", testScenario{line: 2, steps: []testStep{{text: "a pipeline", line: 3}}}),
 			},
@@ -108,7 +108,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 		{
 			name:     "an undefined step",
 			sources:  []service.Source{approvals},
-			features: map[string]service.Feature{approvals.Path: fourScenarios(testStep{text: "the moon is full", line: 14})},
+			features: map[string]service.FeatureFile{approvals.Path: fourScenarios(testStep{text: "the moon is full", line: 14})},
 			checks:   map[string]error{"the moon is full": integration.ErrUndefinedStep},
 			want: &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{{
 				Path: "approvals.feature", Name: "Manual approvals", NumberOfScenarios: 4,
@@ -119,7 +119,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 		{
 			name:     "an unsupported step",
 			sources:  []service.Source{deploy},
-			features: map[string]service.Feature{deploy.Path: parsedFeature(deploy, "Deploy", testScenario{line: 2, steps: []testStep{{text: "a workflow should be triggered", line: 3}}})},
+			features: map[string]service.FeatureFile{deploy.Path: parsedFeature(deploy, "Deploy", testScenario{line: 2, steps: []testStep{{text: "a workflow should be triggered", line: 3}}})},
 			checks:   map[string]error{"a workflow should be triggered": integration.ErrNotGitEngine},
 			want: &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{{
 				Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 1,
@@ -129,7 +129,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 		{
 			name:     "a start on a merge request the engine cannot carry out is unsupported",
 			sources:  []service.Source{deploy},
-			features: map[string]service.Feature{deploy.Path: parsedFeature(deploy, "Deploy", testScenario{line: 2, steps: []testStep{{text: "the workflow is started on the merge request", line: 3}}})},
+			features: map[string]service.FeatureFile{deploy.Path: parsedFeature(deploy, "Deploy", testScenario{line: 2, steps: []testStep{{text: "the workflow is started on the merge request", line: 3}}})},
 			checks:   map[string]error{"the workflow is started on the merge request": integration.ErrNoMergeRequestStart},
 			want: &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{{
 				Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 1,
@@ -139,7 +139,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 		{
 			name:     "a refused value",
 			sources:  []service.Source{deploy},
-			features: map[string]service.Feature{deploy.Path: parsedFeature(deploy, "Deploy", testScenario{line: 2, steps: []testStep{{text: `deploy to "Prod"`, line: 3}}})},
+			features: map[string]service.FeatureFile{deploy.Path: parsedFeature(deploy, "Deploy", testScenario{line: 2, steps: []testStep{{text: `deploy to "Prod"`, line: 3}}})},
 			checks:   map[string]error{`deploy to "Prod"`: errRefused},
 			want: &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{{
 				Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 1,
@@ -167,7 +167,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 		{
 			name:    "a group conflict keeps the step problems",
 			sources: []service.Source{deploy},
-			features: map[string]service.Feature{deploy.Path: parsedFeature(deploy, "Deploy",
+			features: map[string]service.FeatureFile{deploy.Path: parsedFeature(deploy, "Deploy",
 				testScenario{line: 3, steps: []testStep{{text: "an unknown step", line: 4}}},
 				testScenario{line: 6, steps: []testStep{{text: "a pipeline", line: 7}}},
 			)},
@@ -184,7 +184,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 		{
 			name:    "an outline's rows report a step once",
 			sources: []service.Source{deploy},
-			features: map[string]service.Feature{deploy.Path: parsedFeature(deploy, "Deploy",
+			features: map[string]service.FeatureFile{deploy.Path: parsedFeature(deploy, "Deploy",
 				testScenario{line: 7, steps: []testStep{{text: "the moon is full", line: 3}}},
 				testScenario{line: 8, steps: []testStep{{text: "the moon is full", line: 3}}},
 			)},
@@ -197,7 +197,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 		{
 			name:     "path and reasons are masked",
 			sources:  []service.Source{secret},
-			features: map[string]service.Feature{secret.Path: parsedFeature(secret, "Login", testScenario{line: 2, steps: []testStep{{text: `the token "glpat-x"`, line: 3}}})},
+			features: map[string]service.FeatureFile{secret.Path: parsedFeature(secret, "Login", testScenario{line: 2, steps: []testStep{{text: `the token "glpat-x"`, line: 3}}})},
 			checks:   map[string]error{`the token "glpat-x"`: errSecret},
 			mask:     config.NewSecretMask(config.Configuration{Repository: config.Repository{Token: "glpat-x"}}),
 			want: &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{{
@@ -226,7 +226,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			}
 
 			// Act
-			got, err := NewValidateUseCase(parser, discovery, catalog, mask).Execute(t.Context(), ValidateRequest{Path: "collection"})
+			got, err := newValidateUseCase(parser, discovery, catalog, mask).Execute(t.Context(), ValidateRequest{Path: "collection"})
 
 			// Assert
 			discovery.AssertExpectations(t)
@@ -287,7 +287,7 @@ func TestValidateUseCaseEndedContextIsNoPathError(t *testing.T) {
 			// Arrange
 			discovery := &servicemock.MockBasedDiscoveryService{}
 			discovery.On("Discover", mock.Anything, "collection").Return(nil, fmt.Errorf("discovery: %w", tt.cause)).Once()
-			uc := NewValidateUseCase(parserOf(nil, nil, nil), discovery, catalogOf(nil), new(config.SecretMask))
+			uc := newValidateUseCase(parserOf(nil, nil, nil), discovery, catalogOf(nil), new(config.SecretMask))
 
 			// Act
 			got, err := uc.Execute(t.Context(), ValidateRequest{Path: "collection"})

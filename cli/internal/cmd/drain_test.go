@@ -1,150 +1,106 @@
 package cmd
 
 import (
-	"context"
 	"errors"
-	"sync/atomic"
 	"testing"
-	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDrainWhileRunning(t *testing.T) {
-	isRunning := func(d *drain) bool { return d != nil && d.running.Load() }
-	withFlag := func(closed <-chan struct{}, flag *atomic.Bool) *drain {
-		return &drain{closed: closed, termDrains: flag}
-	}
+	withState := func(closed <-chan struct{}, state *State) *drain { return &drain{closed: closed, state: state} }
 	closedStop := func(closed <-chan struct{}) <-chan struct{} { return closed }
 	tests := []struct {
-		name              string
-		newDrain          func(closed <-chan struct{}, flag *atomic.Bool) *drain
-		sigterm           bool
-		runErr            error
-		wantStop          func(closed <-chan struct{}) <-chan struct{}
-		wantFlagDuring    bool
-		wantRunningDuring bool
+		name           string
+		newDrain       func(closed <-chan struct{}, state *State) *drain
+		activity       Activity
+		runErr         error
+		wantStop       func(closed <-chan struct{}) <-chan struct{}
+		wantActivityIn Activity
 	}{
 		{
-			name:     "no drain",
-			newDrain: func(<-chan struct{}, *atomic.Bool) *drain { return nil },
-			sigterm:  true,
+			name:     "no drain hands a nil channel and stores nothing",
+			newDrain: func(<-chan struct{}, *State) *drain { return nil },
+			activity: Serving,
 			wantStop: func(<-chan struct{}) <-chan struct{} { return nil },
 		},
 		{
-			name:              "sigterm sets the flag only during run",
-			newDrain:          withFlag,
-			sigterm:           true,
-			wantStop:          closedStop,
-			wantFlagDuring:    true,
-			wantRunningDuring: true,
+			name:           "a run is Running while it runs",
+			newDrain:       withState,
+			activity:       Running,
+			wantStop:       closedStop,
+			wantActivityIn: Running,
 		},
 		{
-			name:              "run never sets the flag",
-			newDrain:          withFlag,
-			wantStop:          closedStop,
-			wantRunningDuring: true,
+			name:           "the server is Serving while it runs",
+			newDrain:       withState,
+			activity:       Serving,
+			wantStop:       closedStop,
+			wantActivityIn: Serving,
 		},
 		{
-			name:              "a nil flag with sigterm",
-			newDrain:          func(closed <-chan struct{}, _ *atomic.Bool) *drain { return &drain{closed: closed} },
-			sigterm:           true,
-			wantStop:          closedStop,
-			wantRunningDuring: true,
+			name:     "a nil state stores nothing",
+			newDrain: func(closed <-chan struct{}, _ *State) *drain { return &drain{closed: closed} },
+			activity: Serving,
+			wantStop: closedStop,
 		},
 		{
-			name:              "the run's error is returned",
-			newDrain:          withFlag,
-			runErr:            errors.New("boom"),
-			wantStop:          closedStop,
-			wantRunningDuring: true,
+			name:           "the run's error is returned",
+			newDrain:       withState,
+			activity:       Running,
+			runErr:         errors.New("boom"),
+			wantStop:       closedStop,
+			wantActivityIn: Running,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			closed := make(chan struct{})
-			var flag atomic.Bool
-			d := tt.newDrain(closed, &flag)
+			var state State
+			d := tt.newDrain(closed, &state)
 			var gotStop <-chan struct{}
-			var gotFlag, gotRunning bool
+			var gotActivity Activity
 			run := func(stop <-chan struct{}) error {
-				gotStop, gotFlag, gotRunning = stop, flag.Load(), isRunning(d)
+				gotStop, gotActivity = stop, state.Load()
 				return tt.runErr
 			}
 
 			// Act
-			err := d.whileRunning(tt.sigterm, run)
+			err := d.whileRunning(tt.activity, run)
 
 			// Assert
 			assert.Equal(t, tt.runErr, err)
 			assert.Equal(t, tt.wantStop(closed), gotStop)
-			assert.Equal(t, tt.wantFlagDuring, gotFlag)
-			assert.Equal(t, tt.wantRunningDuring, gotRunning)
-			assert.False(t, flag.Load())
-			assert.False(t, isRunning(d))
+			assert.Equal(t, tt.wantActivityIn, gotActivity)
+			assert.Equal(t, Idle, state.Load())
 		})
 	}
 }
 
-func TestDrainCancelOutsideRuns(t *testing.T) {
-	withDrain := func(closed <-chan struct{}) *drain { return &drain{closed: closed} }
+func TestDrainGroups(t *testing.T) {
 	tests := []struct {
 		name      string
-		newDrain  func(closed <-chan struct{}) *drain
-		act       func(d *drain, closeDrain func(), cancel context.CancelFunc)
-		wantCause error
+		newDrain  func(state *State) *drain
+		wantState bool
 	}{
-		{
-			name:      "no drain: the ctx ends only with its parent",
-			newDrain:  func(<-chan struct{}) *drain { return nil },
-			act:       func(_ *drain, _ func(), cancel context.CancelFunc) { cancel() },
-			wantCause: context.Canceled,
-		},
-		{
-			name:     "a drain closed outside a run cancels",
-			newDrain: withDrain,
-			act: func(_ *drain, closeDrain func(), _ context.CancelFunc) {
-				closeDrain()
-				synctest.Wait()
-			},
-			wantCause: context.Canceled,
-		},
-		{
-			name:     "a drain closed during a run does not cancel",
-			newDrain: withDrain,
-			act: func(d *drain, closeDrain func(), _ context.CancelFunc) {
-				d.running.Store(true)
-				closeDrain()
-				synctest.Wait()
-			},
-		},
-		{
-			name:     "the watcher ends with the ctx",
-			newDrain: withDrain,
-			act: func(_ *drain, _ func(), cancel context.CancelFunc) {
-				cancel()
-				synctest.Wait()
-			},
-			wantCause: context.Canceled,
-		},
+		{name: "no drain hands a fresh value", newDrain: func(*State) *drain { return nil }},
+		{name: "a drain without a state hands a fresh value", newDrain: func(*State) *drain { return &drain{} }},
+		{name: "a drain hands its state's value", newDrain: func(state *State) *drain { return &drain{state: state} }, wantState: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				// Arrange
-				closed := make(chan struct{})
-				d := tt.newDrain(closed)
-				parent, cancel := context.WithCancel(t.Context())
-				defer cancel()
-				got := d.cancelOutsideRuns(parent)
+			// Arrange
+			var state State
+			d := tt.newDrain(&state)
 
-				// Act
-				tt.act(d, func() { close(closed) }, cancel)
+			// Act
+			got := d.groups()
 
-				// Assert
-				assert.Equal(t, tt.wantCause, context.Cause(got))
-			})
+			// Assert
+			require.NotNil(t, got)
+			assert.Equal(t, tt.wantState, got == state.Groups())
 		})
 	}
 }

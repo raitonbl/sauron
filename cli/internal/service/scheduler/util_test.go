@@ -13,8 +13,8 @@ import (
 	"github.com/alitto/pond/v2"
 	messages "github.com/cucumber/messages/go/v34"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/fx/fxtest"
 
-	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
@@ -35,7 +35,7 @@ func atSecond(s int) time.Time {
 	return testNow.Add(time.Duration(s) * time.Second)
 }
 
-func testPlannedScenario(id string, line int64) service.PlannedScenario {
+func newTestScenario(id string, line int64) service.Scenario {
 	src := service.Source{Path: "/home/dev/features/gitlab/merge_request.feature", Collection: "gitlab"}
 	pickle := &messages.Pickle{
 		Id:       id,
@@ -43,8 +43,8 @@ func testPlannedScenario(id string, line int64) service.PlannedScenario {
 		Location: &messages.Location{Line: line},
 		Steps:    []*messages.PickleStep{{Text: "a commit is pushed"}, {Text: "the pipeline passes"}},
 	}
-	return service.PlannedScenario{
-		Scenario:  service.Scenario{Source: src, Pickle: pickle},
+	return service.Scenario{
+		Pickle:    service.Pickle{Source: src, Pickle: pickle},
 		FeatureID: testFeatureID,
 		Group:     "gitlab",
 		Keywords:  []string{"When", "Then"},
@@ -54,24 +54,24 @@ func testPlannedScenario(id string, line int64) service.PlannedScenario {
 }
 
 // runEvents is one feature of two scenarios, a and b, of two steps each.
-func runEvents() (service.RunStartedEvent, []service.Scenario) {
-	a, b := testPlannedScenario(testScenarioA, 3), testPlannedScenario(testScenarioB, 9)
+func runEvents() (service.RunStartedEvent, []service.Pickle) {
+	a, b := newTestScenario(testScenarioA, 3), newTestScenario(testScenarioB, 9)
 	started := service.RunStartedEvent{
 		RunID:     testExecutionID,
 		Name:      "Release check",
 		Path:      "/home/dev/features",
 		At:        testNow,
-		Features:  []service.PlannedFeature{{ID: testFeatureID, Name: "Merge request pipelines", Source: a.Scenario.Source}},
-		Scenarios: []service.PlannedScenario{a, b},
+		Features:  []service.Feature{{ID: testFeatureID, Name: "Merge request pipelines", Source: a.Pickle.Source}},
+		Scenarios: []service.Scenario{a, b},
 	}
-	return started, []service.Scenario{a.Scenario, b.Scenario}
+	return started, []service.Pickle{a.Pickle, b.Pickle}
 }
 
-func scenarioStarted(sc service.Scenario, s int) service.ScenarioStartedEvent {
+func scenarioStarted(sc service.Pickle, s int) service.ScenarioStartedEvent {
 	return service.ScenarioStartedEvent{Scenario: sc, TraceID: "trace-" + sc.Id, At: atSecond(s)}
 }
 
-func scenarioFinished(sc service.Scenario, outcome service.Outcome, err error, s int) service.ScenarioFinishedEvent {
+func scenarioFinished(sc service.Pickle, outcome service.Outcome, err error, s int) service.ScenarioFinishedEvent {
 	return service.ScenarioFinishedEvent{
 		Result: service.ScenarioResult{Scenario: sc, Outcome: outcome, Err: err, Duration: time.Second},
 		At:     atSecond(s),
@@ -79,7 +79,7 @@ func scenarioFinished(sc service.Scenario, outcome service.Outcome, err error, s
 }
 
 // newTestExecution's recorder holds every change published; lastID is "id-" and how many there are.
-func newTestExecution(t *testing.T) (*execution, *[]service.ExecutionChange) {
+func newTestExecution(t testing.TB) (*execution, *[]service.ExecutionChange) {
 	t.Helper()
 	changes := &[]service.ExecutionChange{}
 	e := &execution{
@@ -160,25 +160,27 @@ func cancelledContext(t *testing.T) context.Context {
 
 // newTestScheduler's scheduler is stopped, without waiting for its executions, when the test ends; its
 // pool is built where it is called, so inside a bubble for a bubble test, and never stopped.
-func newTestScheduler(t *testing.T, factory service.RunnerFactory) (*scheduler, *recorder) {
+func newTestScheduler(t *testing.T, runner service.Runner) (*scheduler, *recorder) {
 	t.Helper()
 	rec := &recorder{}
-	return newTestSchedulerEncoding(t, factory, rec.encode), rec
-}
-
-func newTestSchedulerEncoding(t *testing.T, factory service.RunnerFactory, encode service.EventEncoder) *scheduler {
-	t.Helper()
-	s, ok := newScheduler(params{
-		Cfg:     config.Configuration{},
-		Factory: factory,
-		Encode:  encode,
-		Global:  pond.NewPool(0, pond.WithoutPanicRecovery()),
+	s, ok := newScheduler(schedulerParams{
+		Lifecycle: fxtest.NewLifecycle(t),
+		Runner:    runner,
+		Encode:    rec.encode,
+		Global:    pond.NewPool(0, pond.WithoutPanicRecovery()),
 	}).(*scheduler)
 	if !ok {
 		t.Fatal("newScheduler did not return a *scheduler")
 	}
 	t.Cleanup(func() { _ = s.Stop(cancelledContext(t)) })
-	return s
+	return s, rec
+}
+
+// runFunc is a service.Runner made of one function.
+type runFunc func(ctx context.Context, plan service.RunPlan) error
+
+func (f runFunc) Run(ctx context.Context, plan service.RunPlan) error {
+	return f(ctx, plan)
 }
 
 // refusingAfter hands the first n tasks to submit, then refuses every later one as a stopped pool does.
@@ -193,30 +195,30 @@ func refusingAfter(n int, submit func(func()) error) func(func()) error {
 }
 
 // blocking runs until its context ends.
-func blocking(calls *atomic.Int32) service.RunnerFactory {
-	return func(ctx context.Context, _ config.Configuration, plan service.ExecutionPlan) (*service.ExecutionResult, error) {
+func blocking(calls *atomic.Int32) service.Runner {
+	return runFunc(func(ctx context.Context, plan service.RunPlan) error {
 		calls.Add(1)
 		<-ctx.Done()
 		plan.Events.Close()
-		return nil, ctx.Err()
-	}
+		return ctx.Err()
+	})
 }
 
-func replaying(result *service.ExecutionResult, err error, events ...service.Event) service.RunnerFactory {
-	return func(_ context.Context, _ config.Configuration, plan service.ExecutionPlan) (*service.ExecutionResult, error) {
+func replaying(err error, events ...service.Event) service.Runner {
+	return runFunc(func(_ context.Context, plan service.RunPlan) error {
 		for _, ev := range events {
 			plan.Events.Publish(ev)
 		}
 		plan.Events.Close()
-		return result, err
-	}
+		return err
+	})
 }
 
 // refusing returns at once and never closes the plan's bus.
-func refusing(err error) service.RunnerFactory {
-	return func(context.Context, config.Configuration, service.ExecutionPlan) (*service.ExecutionResult, error) {
-		return nil, err
-	}
+func refusing(err error) service.Runner {
+	return runFunc(func(context.Context, service.RunPlan) error {
+		return err
+	})
 }
 
 func spec(t *testing.T, name string) service.ExecutionSpec {
@@ -236,19 +238,19 @@ func (r *recorder) last() recordedChange {
 	return r.changes[len(r.changes)-1]
 }
 
-// heldRun's factory publishes its events, waits for its context to end, closes cancelled and
+// heldRun's runner publishes its events, waits for its context to end, closes cancelled and
 // returns once release is called.
 type heldRun struct {
 	cancelled chan struct{}
 	release   func()
-	factory   service.RunnerFactory
+	runner    service.Runner
 }
 
 func newHeldRun(t *testing.T, events ...service.Event) *heldRun {
 	t.Helper()
 	cancelled, released := make(chan struct{}), make(chan struct{})
 	run := &heldRun{cancelled: cancelled, release: sync.OnceFunc(func() { close(released) })}
-	run.factory = func(ctx context.Context, _ config.Configuration, plan service.ExecutionPlan) (*service.ExecutionResult, error) {
+	run.runner = runFunc(func(ctx context.Context, plan service.RunPlan) error {
 		for _, ev := range events {
 			plan.Events.Publish(ev)
 		}
@@ -256,23 +258,23 @@ func newHeldRun(t *testing.T, events ...service.Event) *heldRun {
 		close(cancelled)
 		<-released
 		plan.Events.Close()
-		return nil, ctx.Err()
-	}
+		return ctx.Err()
+	})
 	t.Cleanup(run.release)
 	return run
 }
 
 // draining hands over the plan's Drain channel and runs until it closes or its context ends.
-func draining(drains chan<- (<-chan struct{})) service.RunnerFactory {
-	return func(ctx context.Context, _ config.Configuration, plan service.ExecutionPlan) (*service.ExecutionResult, error) {
+func draining(drains chan<- (<-chan struct{})) service.Runner {
+	return runFunc(func(ctx context.Context, plan service.RunPlan) error {
 		drains <- plan.Drain
 		select {
 		case <-plan.Drain:
 		case <-ctx.Done():
 		}
 		plan.Events.Close()
-		return nil, nil
-	}
+		return nil
+	})
 }
 
 func schedule(t *testing.T, s *scheduler, name string) service.ExecutionSnapshot {
@@ -292,9 +294,9 @@ func requireState(t *testing.T, s *scheduler, id string, want service.State) {
 
 // flooding closes publishing once the run started, publishes 1 000 activity changes of scenario a
 // without yielding and then runs until its context ends.
-func flooding(publishing chan<- struct{}) service.RunnerFactory {
+func flooding(publishing chan<- struct{}) service.Runner {
 	started, sc := runEvents()
-	return func(ctx context.Context, _ config.Configuration, plan service.ExecutionPlan) (*service.ExecutionResult, error) {
+	return runFunc(func(ctx context.Context, plan service.RunPlan) error {
 		plan.Events.Publish(started)
 		close(publishing)
 		for range 1000 {
@@ -306,8 +308,8 @@ func flooding(publishing chan<- struct{}) service.RunnerFactory {
 		}
 		<-ctx.Done()
 		plan.Events.Close()
-		return nil, ctx.Err()
-	}
+		return ctx.Err()
+	})
 }
 
 // received is what the subscription holds now, without waiting; open is false once its channel

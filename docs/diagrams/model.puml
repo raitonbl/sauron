@@ -38,15 +38,15 @@ System_Ext(ctx_external, "External system", "Any system a plugin lets Sauron che
 
 ' C2: the containers of the Sauron system
 !procedure $ctr_cli()
-Container(ctr_cli, "Sauron CLI", "Go", "The sauron binary: runs, validates and lists the sentences of scenarios, drives the Git repository, the engine and the tools, writes the report")
+Container(ctr_cli, "Sauron CLI", "Go", "The sauron binary: serves the web app, runs, validates and lists the sentences of scenarios, drives the Git repository, the engine and the tools, writes the report")
 !endprocedure
 
 !procedure $ctr_plugin()
 Container(ctr_plugin, "Sauron plugin", "Go, plugin-sdk, gRPC", "A plugin process the CLI starts as a child process; serves the sentences it declares")
 !endprocedure
 
-!procedure $ctr_vocabulary()
-Container(ctr_vocabulary, "Vocabulary page", "HTML, JavaScript", "One self-contained page holding the vocabulary document; loads nothing from anywhere else")
+!procedure $ctr_webapp()
+Container(ctr_webapp, "Web app", "TypeScript, HTML, CSS", "The pages the CLI serves on loopback: the executions, their scenarios, logs and traces, the vocabulary, the configuration and the plugins; loads nothing from another host")
 !endprocedure
 
 !procedure $ctr_report()
@@ -79,11 +79,11 @@ Component(cmp_run_telemetry, "Telemetry", "internal/app/telemetry", "Logger and 
 !endprocedure
 
 !procedure $cmp_run_usecase()
-Component(cmp_run_usecase, "Use cases", "internal/usecase", "One use case per command: run, validate, vocabulary")
+Component(cmp_run_usecase, "Use cases", "internal/usecase", "One use case for each thing a command or a page of the web app asks for: run, validate, the vocabulary, the executions, the configuration, the plugins")
 !endprocedure
 
 !procedure $cmp_run_service()
-Component(cmp_run_service, "Service contracts", "internal/service", "The ports, the plan, the result, the events and Monitor")
+Component(cmp_run_service, "Service contracts", "internal/service", "The contracts of the runner, discovery, the parser and the step binding; the plan, the result, the discovered model and the events")
 !endprocedure
 
 !procedure $cmp_run_discovery()
@@ -91,7 +91,7 @@ Component(cmp_run_discovery, "Discovery and parser", "internal/service/discovery
 !endprocedure
 
 !procedure $cmp_run_execution()
-Component(cmp_run_execution, "Plan runner", "internal/service/runner", "Admits suites, runs them, sends the events, writes the report")
+Component(cmp_run_execution, "Plan runner", "internal/service/runner", "Runs the suites, sends the events, writes the report")
 !endprocedure
 
 ' C3: the CLI integration

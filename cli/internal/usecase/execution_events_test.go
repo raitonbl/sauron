@@ -246,20 +246,20 @@ func goldenAt(clock string) time.Time {
 	return time.Date(2026, 11, 28, at.Hour(), at.Minute(), at.Second(), 0, time.UTC)
 }
 
-func goldenScenario(id, featureID string, src service.Source, line int64, steps ...string) service.PlannedScenario {
+func goldenScenario(id, featureID string, src service.Source, line int64, steps ...string) service.Scenario {
 	pickle := &messages.Pickle{Id: id, Name: "scenario " + id, Location: &messages.Location{Line: line}}
 	keywords := make([]string, len(steps))
 	for i, text := range steps {
 		pickle.Steps = append(pickle.Steps, &messages.PickleStep{Text: text})
 		keywords[i] = "Given"
 	}
-	return service.PlannedScenario{Scenario: service.Scenario{Source: src, Pickle: pickle}, FeatureID: featureID, Keywords: keywords}
+	return service.Scenario{Pickle: service.Pickle{Source: src, Pickle: pickle}, FeatureID: featureID, Keywords: keywords}
 }
 
 // goldenFillers plans, for each state, that many scenarios of the feature, and the events that put them there:
 // started at startAt, finished at startAt plus a second.
-func goldenFillers(featureID string, src service.Source, firstLine int64, startAt time.Time, count map[service.State]int) ([]service.PlannedScenario, []service.Event) {
-	var planned []service.PlannedScenario
+func goldenFillers(featureID string, src service.Source, firstLine int64, startAt time.Time, count map[service.State]int) ([]service.Scenario, []service.Event) {
+	var planned []service.Scenario
 	var events []service.Event
 	line := firstLine
 	for _, state := range []service.State{
@@ -274,11 +274,11 @@ func goldenFillers(featureID string, src service.Source, firstLine int64, startA
 				continue
 			}
 			if state != service.StateSkipped {
-				events = append(events, service.ScenarioStartedEvent{Scenario: p.Scenario, At: startAt})
+				events = append(events, service.ScenarioStartedEvent{Scenario: p.Pickle, At: startAt})
 			}
 			if state != service.StateRunning {
 				events = append(events, service.ScenarioFinishedEvent{
-					Result: service.ScenarioResult{Scenario: p.Scenario, Outcome: service.Outcome(state)},
+					Result: service.ScenarioResult{Scenario: p.Pickle, Outcome: service.Outcome(state)},
 					At:     startAt.Add(time.Second),
 				})
 			}
@@ -293,8 +293,8 @@ func goldenRun() *service.RunState {
 	other := service.Source{Path: "/home/dev/cli/features/github/push.feature", Collection: "github"}
 	sc := goldenScenario(goldenScenarioID, goldenFeatureID, src, 33,
 		"a merge request is open", "its pipeline is running", "a commit is pushed", "a second commit is pushed", "the old pipeline is cancelled")
-	sc.Scenario.Name = "New push cancels the old pipeline"
-	sc.Scenario.Tags = []*messages.PickleTag{{Name: "@gitlab"}, {Name: "@slow"}}
+	sc.Pickle.Name = "New push cancels the old pipeline"
+	sc.Pickle.Tags = []*messages.PickleTag{{Name: "@gitlab"}, {Name: "@slow"}}
 	sc.Group = "gitlab"
 	sc.Keywords = []string{"Given", "And", "When", "And", "Then"}
 	fillers, fillerEvents := goldenFillers(goldenFeatureID, src, 100, goldenAt("09:00:22"), map[service.State]int{
@@ -306,24 +306,24 @@ func goldenRun() *service.RunState {
 	})
 	events := []service.Event{service.RunStartedEvent{
 		RunID: goldenExecutionID, Name: "Release check", Path: "/home/dev/cli/features", At: goldenAt("09:00:00"),
-		Features: []service.PlannedFeature{
+		Features: []service.Feature{
 			{ID: goldenFeatureID, Name: "Merge request pipelines", Description: "Pipelines for merge requests", Source: src},
 			{ID: "01M8GP3VQ0OTHERFEATURE0000", Name: "Push pipelines", Source: other},
 		},
-		Scenarios: append(append([]service.PlannedScenario{sc}, fillers...), others...),
+		Scenarios: append(append([]service.Scenario{sc}, fillers...), others...),
 	}}
 	events = append(events, otherEvents...)
 	events = append(events, fillerEvents...)
-	events = append(events, service.ScenarioStartedEvent{Scenario: sc.Scenario, At: goldenAt("09:01:22")})
+	events = append(events, service.ScenarioStartedEvent{Scenario: sc.Pickle, At: goldenAt("09:01:22")})
 	for i := range 3 {
 		events = append(events,
-			service.StepStartedEvent{Scenario: sc.Scenario, Index: i, At: goldenAt("09:01:22")},
-			service.StepFinishedEvent{Scenario: sc.Scenario, Index: i, Status: service.StepStatusPassed, At: goldenAt("09:01:24")},
+			service.StepStartedEvent{Scenario: sc.Pickle, Index: i, At: goldenAt("09:01:22")},
+			service.StepFinishedEvent{Scenario: sc.Pickle, Index: i, Status: service.StepStatusPassed, At: goldenAt("09:01:24")},
 		)
 	}
 	events = append(events,
-		service.StepStartedEvent{Scenario: sc.Scenario, Index: 3, At: goldenAt("09:01:28")},
-		service.ScenarioEngineActivityChangedEvent{Scenario: sc.Scenario, At: goldenAt("09:01:29"), Activity: service.EngineActivity{
+		service.StepStartedEvent{Scenario: sc.Pickle, Index: 3, At: goldenAt("09:01:28")},
+		service.ScenarioEngineActivityChangedEvent{Scenario: sc.Pickle, At: goldenAt("09:01:29"), Activity: service.EngineActivity{
 			Branch: "sauron/cancel-old-91c2d0", Commit: "a17c3e9",
 			MergeRequestID: 483, MergeRequestURL: "https://gitlab.example/acme/app/-/merge_requests/483",
 			GitEvent: "push", GitEventAt: goldenAt("09:00:30"),

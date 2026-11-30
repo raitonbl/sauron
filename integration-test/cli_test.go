@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -61,10 +62,10 @@ func TestVersion(t *testing.T) {
 
 func TestValidate(t *testing.T) {
 	tests := []struct {
-		name    string
-		args    []string
-		want    []string
-		wantErr bool
+		name     string
+		args     []string
+		want     []string
+		wantCode int
 	}{
 		{
 			name: "a collection: each of its feature files",
@@ -77,32 +78,28 @@ func TestValidate(t *testing.T) {
 			want: []string{"OK\n"},
 		},
 		{
-			name:    "singleton feature with a syntax error",
-			args:    []string{"validate", "--config", unreachable, singletonBroken},
-			want:    []string{"INVALID\nbroken.feature:5 SYNTAX "},
-			wantErr: true,
+			name:     "singleton feature with a syntax error",
+			args:     []string{"validate", "--config", unreachable, singletonBroken},
+			want:     []string{"INVALID\nbroken.feature:5 SYNTAX "},
+			wantCode: 1,
 		},
 		{
-			name:    "a step no sentence matches",
-			args:    []string{"validate", "--config", unreachable, singletonUndefined},
-			want:    []string{"INVALID\nundefined.feature:4 UNDEFINED-STEP "},
-			wantErr: true,
+			name:     "a step no sentence matches",
+			args:     []string{"validate", "--config", unreachable, singletonUndefined},
+			want:     []string{"INVALID\nundefined.feature:4 UNDEFINED-STEP "},
+			wantCode: 1,
 		},
 		{
-			name:    "one path only",
-			args:    []string{"validate", collectionSmoke, singletonBroken},
-			want:    []string{"accepts 1 arg(s), received 2"},
-			wantErr: true,
+			name:     "one path only",
+			args:     []string{"validate", collectionSmoke, singletonBroken},
+			want:     []string{"accepts 1 arg(s), received 2"},
+			wantCode: 2,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			out, err := sauron(t, tt.args...)
-			if tt.wantErr {
-				require.Error(t, err, out)
-			} else {
-				require.NoError(t, err, out)
-			}
+			require.Equal(t, tt.wantCode, exitCode(err), out)
 			for _, w := range tt.want {
 				assert.Contains(t, out, w)
 			}
@@ -123,7 +120,7 @@ func TestRunWritesReport(t *testing.T) {
 
 	// Assert
 	// The repository is unreachable, so every scenario fails.
-	require.Error(t, err, out)
+	require.Equal(t, 1, exitCode(err), out)
 	assert.Contains(t, out, "sauron: FAILED  0 passed, 2 failed")
 	assert.Contains(t, out, "Report: "+report)
 	assert.Regexp(t, finishedLine(collectionSmoke+"/merge_request.feature", 3, "FAILED"), out)
@@ -150,7 +147,7 @@ func TestRunRefusesAnInvalidFeature(t *testing.T) {
 	out, err := sauron(t, "run", "--config", unreachable, singletonUndefined, report)
 
 	// Assert
-	require.Error(t, err, out)
+	require.Equal(t, 1, exitCode(err), out)
 	assert.Contains(t, out, "INVALID\n")
 	assert.Contains(t, out, "UNDEFINED-STEP")
 	assert.NotRegexp(t, `(?m)^FAILED `, out)
@@ -286,6 +283,18 @@ func TestExportVocabularyWithoutAPathPrintsTheDocument(t *testing.T) {
 
 func TestVocabularyCommandIsGone(t *testing.T) {
 	out, err := sauron(t, "vocabulary", "--config", unreachable)
-	require.Error(t, err, out)
+	require.Equal(t, 2, exitCode(err), out)
 	assert.Contains(t, out, "unknown command")
+}
+
+// exitCode is the exit status of the process that returned err: 0 for nil, -1 when it did not exit.
+func exitCode(err error) int {
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return exitErr.ExitCode()
+	}
+	if err != nil {
+		return -1
+	}
+	return 0
 }

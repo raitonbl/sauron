@@ -102,7 +102,7 @@ func TestTelemetryFiles(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			features := []service.Feature{godogFeature(t, "deploy.feature", reportDeployFeature)}
+			features := []service.FeatureFile{godogFeature(t, "deploy.feature", reportDeployFeature)}
 			root := t.TempDir()
 			router := &MockBasedTraceFileRouter{}
 			router.Test(t)
@@ -133,7 +133,7 @@ func TestTelemetryFiles(t *testing.T) {
 
 func TestTelemetryFilesDirectories(t *testing.T) {
 	// Arrange
-	features := []service.Feature{
+	features := []service.FeatureFile{
 		newFeature(t, "deploy.feature", "Feature: Deploy\n  Scenario: Deploys on tag\n    Given a\n  Scenario: Rolls back\n    Given a\n"),
 		newFeature(t, "rows.feature", "Feature: Rows\n  Scenario Outline: Row\n    Given <v>\n    Examples:\n      | v |\n      | a |\n      | b |\n"),
 	}
@@ -142,7 +142,7 @@ func TestTelemetryFilesDirectories(t *testing.T) {
 	want := map[string]string{}
 	dirs := report.NewDirectories(root, planned)
 	for _, p := range planned {
-		want[p.Scenario.Location()] = dirs.Of(p.Scenario)
+		want[p.Pickle.Location()] = dirs.Of(p.Pickle)
 	}
 
 	// Act

@@ -1,146 +1,255 @@
 # CLI constitution
 
-The rules of the `cli` module. They add to the root [CONSTITUTION](../CONSTITUTION.md) and, within `cli`, win on conflict. What the code does and how it is laid out is in [README.md](README.md).
+The rules of the `cli` module, by the pillars of the root [CONSTITUTION](../CONSTITUTION.md), which they add to and, within `cli`, win over. What the code does and how it is laid out is in [README.md](README.md).
 
-## Layering and dependencies
+## I. Security
 
-depguard enforces these in `cli`:
+### Mandatory
 
-- **viper** lives only in `internal/app/config`; no other package imports it.
-- **afero** is imported by no package: it stays in the module only as viper's own dependency.
-- **The application's core** (`internal/app/...`) never imports cobra, `internal/cmd`, `internal/usecase`, `internal/service` or `internal/integration`. Only `internal/cmd` imports `internal/app` itself; everything else takes what it provides by injection.
-- **Use cases** (`internal/usecase/...`) never import cobra, pflag or `internal/cmd`.
-- **The HTTP server** (`internal/web/...`): `web` owns the gin engine and its middleware and imports gin, `github.com/gin-contrib/secure` (the headers and CSP), zap, fx, `internal/usecase` and its two sub-packages; `web/rest` imports gin (with gin's validator), fx and `internal/usecase` only, and renders and binds JSON with `encoding/json/v2` and its own validator (forbidigo bans gin's own JSON and binding methods, its stock bindings, its global validator and its JSON renders); `web/app` imports gin and the standard library only. Neither sub-package imports `web` or the other, and no other package imports gin or the validator. `internal/cmd` imports `web` only for `web.NewFxOptions()` (added to the server's graph), `web.Mask` (the mask it supplies to that graph) and `*web.Server` (whose `URL()` it prints).
-- **The service layer** (`internal/service/...`) never imports cobra, `internal/cmd`, `internal/usecase` or `internal/integration`. `internal/service` holds the contracts, the events and their fold, a file per subject (`types.go`, `feature.go`, `execution_plan.go`, `execution_result.go`, `execution_service.go`, `events.go`, `run_state.go`, `api_event.go`, `mock/`): what `cmd` and `usecase` use, and the scenario initializer. The fold (`RunState`) does no I/O, takes no lock and reads no clock; every reader of a run's state (the report, the commands, the API) folds with it and none keeps a fold of its own. `service/discovery`, `service/runner` and `service/scheduler` implement them, export only their `NewFxOptions`, and never import each other; `service/scheduler` never imports godog; the contracts never import them. Only the files that wire them import them (`cmd_run.go`, `cmd_validate.go`, `cmd_root.go`, `execution_launcher.go`), beside the use case's options: `usecase` sees the contracts only, its tests excepted, and `runner`'s tests may import `discovery` to parse real files.
-- **`service/runner/report`** writes the report from the run's events alone: outside its tests it imports only the standard library, yaml, `internal/service`, `internal/app/config`, `cli/pkg/event` and `cli/pkg/fs`, and its tests build the events by hand, so neither imports godog, pond or tracing. Only `service/runner` imports it.
-- **The event bus** (`pkg/event`) imports only the standard library and `github.com/oklog/ulid/v2` (depguard `pkgevent`): any layer may import it, and it imports nothing of Sauron.
-- **`pkg/fs`** imports only the standard library (depguard `pkgfs`): any layer may import it, and it imports nothing of Sauron.
-- **Integration:** nothing under `internal/integration` imports cobra, `internal/cmd` or `internal/usecase`, and only the integration root and `integration/plugin`'s `descriptor.go` and `fx.go` import `internal/service`: the root for the scenario initializer it implements (`service.ScenarioInitializer`, `service.FeatureDir`, `service.ActivityReporter`), the second for `service.PluginService`, which the plugins' registry implements.
-- **godog** may be imported only by the service contracts (the scenario initializer and its mock), `service/runner`, the integration root (step registration), `integration/runtime` and `integration/plugin`.
-- **`service/**`** (the contracts and their building blocks, `lifecycle`, `expect` and `workspace`) never imports the integration root, `builtin`, `plugin` or `runtime`: a service sees shared values only through the roles declared in `service`.
-- **`builtin/**`** never imports the integration root or `plugin`, and, outside its tests, never imports `runtime`.
-- **The built-in tools and the providers never see each other.** The tools (`builtin/http`, `builtin/checksum`, `builtin/archive/**`, `builtin/maven`, `builtin/npm`, `builtin/image`, `builtin/process`, `builtin/container`) never import a provider (`builtin/github`, `gitlab`, `argo`), nor a provider a tool: they meet only in `builtin/toolkit.go`, the providers through `service.ArtifactSource`.
-- **`github.com/mholt/archives`**, and the decoders it is configured with (`github.com/klauspost/compress`, `github.com/mikelolasagasti/xz`, `github.com/ulikunitz/xz`), are imported only by `builtin/archive/codecs`: every call to them stays behind its `Codec`s.
-- **`os/exec`** is imported only by `builtin/process` and the plugin launcher (`plugin/launcher.go`): every scenario's program starts through its `Runner`.
-- **`github.com/google/go-containerregistry`** is imported only by `builtin/image`: every call to it stays behind its `Reader`.
-- **`github.com/failsafe-go/failsafe-go`** is confined to where it is used: `retrypolicy` and the root package only in `integration/service/workspace` (the one retry helper, which the toolkit's registry retries and the downloads call).
-- **`plugin/**`** never imports `service` or `builtin`: extensions are not providers.
-- **`runtime/**`** never imports the integration root, `service`, `builtin` or `plugin`. What is service-specific (the decoders, the resolver, the step scope) is injected by the initializer.
-- **testify** only in `_test.go` files and `**/mock/**`.
+- **One mask per command:** `app.Execute` builds it, every output masks with it and it masks the error `Execute` returns; no other code outside the tests calls `config.NewSecretMask`, since a second instance would miss the secrets added to the first (forbidigo `config.NewSecretMask`).
+- **`newMaskedPublish` is the run's one masking stage,** and nothing else masks an event (`TestNewMaskedPublishMasks`).
+- **What a plugin says about itself and its settings leave `integration/plugin` only as `service.PluginService`:** a sensitive setting is listed by key with no value, whatever the consumer (`TestServerGraphNoSecretReachesTheAPI`; review).
+- **A sensitive value never leaves through a result:** `newEntry` is the only way a configuration entry or a plugin setting is built, and it drops the value of a sensitive one (`TestServerGraphNoSecretReachesTheAPI`; review).
+- **File values are decoded strictly; only text is parsed.** The file's `spec` is decoded with no weak typing (`checkSpec`), so every value has the YAML/JSON type of its field; only environment and `--set` text goes through the weak decode that parses text to the field's type (review).
+- **`os/exec`** is imported only by `builtin/process` and the plugin launcher (`plugin/launcher.go`): every scenario's program starts through its `Runner` (depguard `exec`).
 
-These are not enforced by a tool, but are rules all the same:
+### Verification
 
-- **What a plugin says about itself and its settings leave `integration/plugin` only as `service.PluginService`:** a sensitive setting is listed by key with no value, whatever the consumer.
-- **The web app loads nothing from outside:** the bundle embedded from `internal/web/app/static` holds every script, style, font and image, and the server answers every response with a content security policy of `default-src 'self'`. `internal/web/app`'s bundle test enforces the first (no absolute or protocol-relative `src`, `href`, `url()` or `@import`, no inline `<script>` or `<style>` in the built bundle); `web`'s security test the second.
-- **A producer publishes and forgets; a subscriber folds its own `RunState`.** In `service/runner`, the event publishers hold the run's `publish` and their state in fields (a scenario's in its `scenarioHookState`, never in a ctx key) and never read an event back; `newMaskedPublish` is the run's one masking stage, and nothing else masks an event. Each reader of a run's events is a blocking subscriber of the run's bus and never publishes on it; one that needs the run's state applies the events to a `RunState` of its own (the report, the printer, the scheduler's execution).
-- **godog stays out of every contract.** `step.Table` and `step.DocString` are the only block models a bound function takes.
-- **One owner prefix per message,** added once, at the exported boundary. `service:`, `workspace:`, `runtime:` and `config:` prefix with their package; a provider or a tool prefixes with its own name (`gitlab:`, `archive:`); a building block (`lifecycle`, `expect`) prefixes with the provider's name it was built with, taken as a positional `prefix` first argument, and its sentinels carry none. A provider keeps its name in one `providerName` constant.
-- **Files are read and written with `os`; no filesystem is injected; a path is an input** (a flag, the configuration, the environment).
-- **The host's paths are resolved once, at load.** `config.Load` resolves the files the host's own tools keep (`$NETRC`, `$MAVEN_SETTINGS`, `$NPM_CONFIG_USERCONFIG`, `$XDG_CONFIG_HOME`, the home directory) into `config.Host`, and each tool's constructor takes only its own paths (`http.New(…, netrc, mavenSettings)`, `npm.New(…, npmrc, pnpmrc, yarnrc, yarnrcYML)`). A tool never looks a path up in the environment; what a missing file means is the tool's to say.
-- **The contracts stay apart.** `integration/service` exposes `Repository` and `Engine` separately, for providers. Only `integration/builtin` combines them (`builtin.Driver`).
-- **The vocabulary stays in the integration root.** Only Sauron binds its sentences (`internal/integration/vocabulary.go`, with the sentences in `vocabulary_repository.go`, `vocabulary_engine.go` and `vocabulary_toolkit.go`); providers implement methods and never see the vocabulary. Anything else that needs the sentences reads them through `integration.Catalog` (`catalog.go`: `Definitions()`, `Check`, `Bind`), never a list of its own.
-- **The integration root never imports `plugin`; `plugin` imports the root.** The plugins' registry is a `source` of the root's catalog, so a graph that needs plugins adds `plugin.NewFxOptions()` beside `integration.NewFxOptions()`. No depguard rule says so; the compiler's import-cycle rule does.
-- **An exported name has a caller outside its package:** a name used only by other packages' tests or reached only through an exported signature or field stays exported; any other is unexported.
+`make cli/lint` runs depguard and forbidigo, in `cli.yaml`'s `lint` job; `make cli/test` runs the tests, in its `test` job (`make cover`). The rest is checked in review.
 
-## Imports
+## III. Resource utilization
 
-- **Two imports with one package name:** the standard library's package, or the package nearer the module root, keeps its name; the other takes its parent folder's name joined to its own: `pkgfs` for `pkg/fs` beside `io/fs`, `webapp` for `internal/web/app` beside `internal/app`. A file that imports only one of them uses no alias.
+### Mandatory
 
-## Configuration
+- **One pool.** The process has one pond pool, `global` (`newGlobalPool`, `internal/app`), unbounded and with no panic recovery, built once in the base graph; nothing but `newGlobalPool` calls `pond.NewPool` (forbidigo `pond.NewPool`).
+- **Every other pool is a subpool of `global`,** added only when a kind of work needs a bound or a name of its own (review).
+- **`scenarios` holds slots and nothing else,** so `config.MaxConcurrency()` bounds every running scenario of the process. A scenario runs only while it holds a slot of its execution's subpool; nothing else submits to `scenarios` or to a subpool of it, and pond is the only place slots are counted (review).
+- **Work that must wait for its tasks always submits them through a group** (`pool.NewGroup()`) (review).
+- **Each suite of a run is a task of its own, not of a group,** since a group starts no task once one failed (review).
+- **`suites` is unbounded,** because a suite keeps its worker for as long as its scenarios run and must never wait for a worker or take a slot (review).
+- **`global` itself runs every long-lived task of a graph** (review).
+- **The deadlock rule:** a task never waits on a task of the same bounded pool or of a bounded pool above it (`scenarios`, a run's slots, `plugins`); waiters live on the unbounded `global` (review).
+- **Only `global` has a stop hook,** and it is built first, so it stops last, within the graph's 15 s (`stopTimeout`); its stop waits for every task of the tree (`TestServerGraphStopsTheRunsBeforeThePools`; review).
+- **A subpool has no stop hook,** and nothing submits to a subpool once the graph is stopping (review).
+- **An execution's graph receives the server's tree** (`app.WithGlobalPool`), so every limit is the process's, and builds and stops no pool (review).
+- **No bare `go` in a graph:** any goroutine of a graph is a task of `global`. Three `go` statements remain, each for its reason: `escalate` (`cmd/signals.go`) runs before any graph exists and for the life of the process; `extensionClient.serveTraceRelay` (`internal/integration/plugin/extension_client.go`) runs the plugin library's accept loop, which ends with the plugin's broker; `Server.start` (`internal/web/server.go`) runs the standard library's accept loop, which the server's stop waits for (review).
+- **One stateful component, in `service/scheduler`; events through `pkg/event`:** the scheduler holds every execution behind `service.ExecutionService`, and the use cases reach it only through that contract (review).
+- **Locks are taken scheduler, then execution, then level 2's turn** (review; `go test -race`).
+- **The scheduler runs each execution as one task of `global`,** which lives as long as the execution, with no bound on their number (review).
+- **Each folder has one owner, which makes and removes it.** A scenario's files never outlive it (review).
 
-- **The file is versioned.** It opens with `apiVersion` and `kind`, checked in `Load`, and holds every setting under `spec`; the environment and `--set` address the same keys without that level, and the file's `spec` is merged under them.
-- **File values are decoded strictly; only text is parsed.** The file's `spec` is decoded with no weak typing (`checkSpec`), so every value has the YAML/JSON type of its field; only environment and `--set` text goes through the weak decode that parses text to the field's type.
-- **`Load` validates the structure only; what a command needs beyond it is a `config.Requirement`.** A command declares its requirements when it loads the configuration (`configFlags.load`), and `Configuration.Require` checks only those: `run` and the root command (the server) declare `config.Credentials` (the repository's token, the HTTP servers' secrets) and `config.EngineSelected`, `validate` declares `config.EngineSelected`, `show vocabulary` and `export vocabulary` none, so a command that calls no service needs no credentials. A credential check never goes in `Load` or in a `validate` of the configuration's shape.
-- **Custom types come only from the configuration** (`spec.types`) and are resolved at the host by `runtime.NewTypes`, when the sources declare their sentences; a plugin never defines one.
+### Verification
 
-## Wiring
+`make cli/lint` runs forbidigo, in `cli.yaml`'s `lint` job; `make cli/test` runs the tests with the race detector, in its `test` job (`make cover`). The rest is checked in review.
 
-- **One fx option per scope.** Every scope package exposes `NewFxOptions(...) fx.Option` (`app/telemetry`, `service/discovery`, `service/runner`, `service/scheduler`, `integration` and its `builtin`/`plugin`). The `usecase` package exposes one per use case instead, `New<Name>FxOptions`; the command adds the service scopes its use case needs beside it: `discovery` and `runner` for `run` and for each execution of the server, `discovery` for `validate`, `discovery` and `scheduler` for the server's options. `internal/app` has none: it is the base graph, run with `app.Execute`; `app/config` has none either: the configuration is loaded by the command, before the graph. Two options are extra, and only the graphs that run scenarios have them (through `NewRunnerFxOptions`: `run`'s and each execution's): `telemetry.WithTracing()`, which the next rule covers, and `plugin.WithConfigure()`. `plugin.WithConfigure()` makes a graph configure the plugins, not only launch them. It requires `plugin.NewFxOptions()` in the same graph, and it builds the registry itself, since nothing else in that graph needs it. A third, `plugin.WithoutSettings()`, only the vocabulary commands' graph has (through `NewGetVocabularyFxOptions`): the plugins launch and give their sentences, and their settings are neither checked, read from the environment nor added to the mask. One option carries several use cases: `NewServerFxOptions`, the web server's, with every use case the API calls; its graph launches the plugins once, with their settings checked, and never configures them (neither `plugin.WithConfigure()` nor `plugin.WithoutSettings()`).
-- **Only per-invocation input enters the graph from outside:** `config.BuildInfo`, the loaded `config.Configuration` and its `*config.SecretMask`, which `app.Execute` supplies. No graph loads the configuration. **One mask per command:** `app.Execute` builds it, every output masks with it and it masks the error `Execute` returns; no other code outside the tests calls `config.NewSecretMask`, since a second instance would miss the secrets added to the first. The other extra options of `app.Execute` are a use case's options or test decorations, never values. fx builds everything else. Only the graphs that run scenarios trace: `usecase.NewRunnerFxOptions` adds `telemetry.WithTracing()`, and the other graphs keep the no-op tracer.
-- **Two providers in `builtin`, one per kind of per-scenario value:**
-  - `newDriverFactory(cfg, hc)`, the drivers: one switch on the repository kind, one on the engine kind, clients built inside it, none in the graph and none nil;
-  - `newToolkitFactory(cfg, build, hc, log)`, the built-in tools (`builtin/toolkit.go`): built once, shared by every scenario's `Toolkit`, except the archiver, which each scenario has its own because it remembers the archives it checked, and which the initializer builds on the scenario's `workspace` and its driver.
-- **Registries are retried only in the toolkit** (`builtin/toolkit_retry.go` over `workspace.Retry`, from `registries.<x>.max_attempts` and `backoff`); `image.Reader` makes a single attempt.
-- **One client.** Every outbound call uses the graph's one `*http.Client` (`internal/app`), so every request is traced and logged.
-- **One pool.** The process has one pond pool, `global` (`newGlobalPool`, `internal/app`), unbounded and with no panic recovery, built once in the base graph; every other pool is a subpool of it, added only when a kind of work needs a bound or a name of its own, and nothing but `newGlobalPool` calls `pond.NewPool`:
-  ```
-  global          unbounded, no panic recovery    name:"global"     what only waits runs here directly
-   ├── scenarios  config.MaxConcurrency()         name:"scenarios"  every running scenario of the process
-   │     └── slots  run concurrency                                 per run (scenarios.NewSubpool)
-   ├── plugins    config.MaxConcurrency()         name:"plugins"    plugin starts
-   └── suites     unbounded                       name:"suites"     the suites of every run
-  ```
-  - **`scenarios`** holds slots and nothing else, so `config.MaxConcurrency()` bounds every running scenario of the process. A scenario runs only while it holds a slot of its execution's subpool (`scenarios.NewSubpool(cfg.Concurrency)`, `internal/service/runner/slot_decorator.go`); nothing else submits to `scenarios` or to a subpool of it, and pond is the only place slots are counted. A slot is taken before `ScenarioStartedEvent` and given back after the scenario's cleanup.
-  - **`plugins`** holds the plugin starts, submitted through a group (`pool.NewGroup()`), since the registry waits for them; work that must wait for its tasks always submits them through a group. The limit is the process's, shared by every execution of the server.
-  - **`suites`** holds each suite of a run as a task of its own, not of a group, since a group starts no task once one failed. It is unbounded for now, because a suite keeps its worker for as long as its scenarios run and must never wait for a worker or take a slot.
-  - **`global` itself** runs every long-lived task of a graph: the scheduler's run of an execution (the scheduler has no bound), the subscribers of a bus (`Attach`), a `Pipe` stage, a run's admission watcher and the run use case's drain and cancel watcher. A component takes the pool from the graph and keeps its `Go`; `pkg/event` takes it as an argument (`submit func(task func()) error`) and imports no pool. A refused submit is an error the submitter handles.
-  - **The deadlock rule:** a task never waits on a task of the same bounded pool or of a bounded pool above it (`scenarios`, a run's slots, `plugins`); waiters live on the unbounded `global`.
-  - **The stop:** only `global` has a stop hook, and it is built first, so it stops last, within the graph's 15 s (`stopTimeout`); its stop waits for every task of the tree. A subpool has no stop hook, and nothing submits to a subpool once the graph is stopping. An execution's graph receives the server's tree (`app.WithGlobalPool`), so every limit is the process's, and builds and stops no pool.
-  - **A panic** in a task of any pool of the tree crashes the process, as a goroutine's would, but for two task bodies that recover their own and return it as the task's error (`recovered`, written once in each package): a suite's (`runSuites`) and a plugin start's (the registry's `launch`), so either fails its run with an error. No other task recovers.
-  - **Four `go` statements remain,** each for its reason: `escalate` (`cmd/signals.go`) runs before any graph exists and for the life of the process; `drain.cancelOutsideRuns` (`internal/cmd/drain.go`) wraps the command's ctx before its graph is built; `extensionClient.serveTraceRelay` (`internal/integration/plugin/extension_client.go`) runs the plugin library's accept loop, which ends with the plugin's broker; `Server.start` (`internal/web/server.go`) runs the standard library's accept loop, which the server's stop waits for. Any other goroutine of a graph is a task of `global`; no check enforces it, review does. Two goroutines are not `go` statements of ours: the run printer's heartbeat (`internal/cmd/cmd_run_printer.go`), a `time.AfterFunc` that restarts with each line written and stops with the printer, and the standard library's goroutine for each HTTP request.
-- **No global tracer in Sauron.** Spans come from the graph's `trace.TracerProvider`. A component that only records spans takes the graph's one `trace.Tracer`, which `internal/app/telemetry` provides; no other package names or builds a tracer; only what instruments a transport (HTTP, gRPC) takes the provider itself; nothing calls `otel.Tracer` or sets OpenTelemetry's globals. A span ends with `telemetry.End(span, err)`. Only a plugin process, which has no graph, uses the globals.
-- **Anonymous fx structs.** `fx.In`/`fx.Out` parameter and result types are anonymous structs, never named types.
-- **Graph-level tests** swap dependencies with `fx.Decorate`, such as the logger's `zapcore.WriteSyncer`. The use cases share one test plugin (`plugin_test.go`, the package's one `TestMain`), which refuses the settings it is sent under `refuse`: validate's tests send it, so its graph fails if it ever configures, and run's tests check it is configured.
-- **One graph per execution.** The server's graph runs no scenario. Each execution runs in an application graph of its own, built by the `service.RunnerFactory` that `cmd` supplies: its configuration is the server's plus the execution's parameters and concurrency, and it has its own mask, plugins, tracer and report. Only the pool tree and the locked error-output writer are shared. `run`'s graph holds one execution and its factory is the graph's own `service.Runner`, so its plugins launch once.
-- **`plugin.NewFxOptions()` enters a graph once.** `integration.NewFxOptions()` does not include it: the run, validate and vocabulary use cases and the server's options each add it, and a graph that would include two of them drops one inclusion (`TestNewValidateCmd` fails otherwise).
+## IV. Readability and maintainability
 
-## Commands and use cases
+### Mandatory
 
-- **A file's name says what it is about, and a file holds one subject, not one type.** Types that only make sense together share a file (a component's state, its subscriber and its output: `cmd_run_printer.go`, the printer and its grammar). In a package that serves several concerns, the name leads with the concern: `telemetry`'s `tracing_*.go` and `logging_*.go`, `http_client.go`, `grpc_client.go`; a file shared by concerns is named after its type (`trace_file_router.go`). Its test file follows it.
-- **A function one type calls is its method, the functions its tests call too; a function about an argument of a type of its package is a method of that type, in the file that declares it.** A function stays free when a constructor, a closure (a `UseCaseFunc`) or a package variable calls it, when it has type parameters, or when it builds a value (`new<Name>`, the `*Error` constructors). A free function never sits above or between a file's methods: it goes below the last one. One that several files of a package share lives in the file that declares what it is about, else in `helper.go` (`helper_<subject>.go` when a package's helpers have several subjects); its tests are in `helper_test.go`.
-- **One cobra file per command, named so it reads as one:** `cmd_<command>.go`, or `cmd_<command>_<subcommand>.go` for a nested command (`cmd_root.go` for the root), with a builder named `New<Command>Cmd`; a command that reads the root's options is built by `New` with them, already resolved, and its builder is unexported (`newRunCmd(build, o)`). A flag type shared by commands lives in `flags_<name>.go` (`flags_config.go`, `flags_vocabulary.go`); one that belongs to a single command sits at the bottom of that command's file. A component a command displays lives in `cmd_<command>_<component>.go` when one command shows it (`cmd_run_printer.go`), and in the `internal/cmd/components` package once several do (`internal/cmd/components/validation.go`, which `validate` and `run` both print).
-- **A command has only the flags it reads.** One `configFlags` bundle holds every flag that shapes the configuration, and a command binds only its own through the bind methods: `bindSource` (`--config`, `--set`) on every command that reads the configuration, `bindEngine`, `bindRepositoryKind`, `bindRepository` (`--repository-{kind,url,token}`; the root binds it with `bindEngine` and without `--parameter`, on its local flags) and `bindTarget` (what the scenarios run against: `bindRepository`, `bindEngine` and `--parameter`) only on the commands that run them. Each flag is defined once, in the bundle, never copied.
-- **Every command loads its configuration through `configFlags.load`,** before any graph, and passes it to its handler; the requirements it declares are its `needs`. A failure is the command's own error, so it prints one line and no event log of the graph's. `version` loads none.
-- **A handler and a sub-function per command:**
-  - the handler (`run`, `validate`, `vocabulary`, `exportVocabulary`, `serve`) receives the build and the loaded configuration, and calls `app.Execute` with the sub-function, adding its use case's options, which bring the service layer it needs;
-  - the sub-function (`runWith`, `validateWith`, `vocabularyWith`, `exportVocabularyWith`) receives the use case and prints its result; `serveWith` receives the server's URL and the `service.ExecutionService`, prints the URL and calls its `Stop` on the first signal.
-- **One use-case contract:** `usecase.UseCase[R, O any]` with `Execute(ctx, R) (O, error)`. `internal/usecase` is one flat package, with files by subject, not by role (the rule above): `use_case.go` the contract, `fx.go` every `New<Name>FxOptions`, `<name>_use_case.go` each use case, its `<Name>Request`/`<Name>Result` and its implementation with its `New<Name>UseCase` returning `UseCase[<Name>Request, *<Name>Result]`, and `vocabulary_document.go` the vocabulary document's types; tests mirror them. Read-only use cases of one subject share a file (`execution_read_use_cases.go`). Every name carries its use case's prefix.
-- **One stateful component, in `service/scheduler`; events through `pkg/event`:** the scheduler holds every execution, each with its `service.RunState` under its own lock, and level 2 (the last 4096 API events and the subscribers), behind `service.ExecutionService`; it is built once in each graph that holds it (the server's, `run`'s), and the use cases reach it only through that contract. Locks are taken scheduler, then execution, then level 2's turn. Level 2 never waits for a subscriber: every subscription of the event stream is a drop one. The scheduler runs each execution as one task of the global pool, which lives as long as the execution, with no bound on their number.
-- **Handlers never write an error:** they call `fail`; one middleware, `rest.Errors`, writes every error body, masked.
-- **Names say the role.** In `rest`, a struct a route decodes is `<operation>Request` and a body `rest` builds is `<resource>Response`, unexported and declared in `types.go`, the one file of the package named for a role (an exception to "a file holds one subject"); an operation that decodes nothing, or writes a `usecase` result as is, has no type of its own. A controller attaches its routes in `Bind`. A struct that is the body of an event carries the event's name and ends in `Event`; a type that is never published does not.
-- **A sensitive value never leaves through a result:** `newEntry` is the only way a configuration entry or a plugin setting is built, and it drops the value of a sensitive one.
-- **A result shown by both adapters is declared once, in `usecase`:** `cmd` and `rest` print or encode the same struct; `rest` adds only `href`.
-- **Only `cmd/main.go` exits**, and only it builds the root context (forbidigo bans `os.Exit`, `context.Background` and `context.TODO` everywhere else, tests included). Everything below takes the caller's ctx, down to the libraries that accept one; a test takes `t.Context()`. A test binary that serves as a plugin does so from a test too: its `TestMain` runs only `TestServePlugin` when it finds go-plugin's magic cookie, and that test serves on its `t.Context()`.
+- **An `fx.In` struct sits beside its consumer, anonymous unless a test or a second function names it;** a named, grouped or optional dependency always comes through an `fx.In` struct (review).
+- **A function one type calls is its method, the functions its tests call too; a function about an argument of a type of its package is a method of that type, in the file that declares it** (review).
+- **A free function never sits above or between a file's methods:** it goes below the last one (review).
+- **A function that several files of a package share** lives in the file that declares what it is about, else in `helper.go` (`helper_<subject>.go` when a package's helpers have several subjects); its tests are in `helper_test.go` (review).
+- **One cobra file per command, named so it reads as one:** `cmd_<command>.go`, or `cmd_<command>_<subcommand>.go` for a nested command (`cmd_root.go` for the root), with a builder named `New<Command>Cmd`; a command that reads the root's options is built by `New` with them, already resolved, and its builder is unexported (`newRunCmd(build, o)`) (review).
+- **A flag type shared by commands lives in `flags_<name>.go`;** one that belongs to a single command sits at the bottom of that command's file (review).
+- **A component a command displays lives in `cmd_<command>_<component>.go`** when one command shows it, and in the `internal/cmd/components` package once several do (review).
+- **Every name of a use case carries its prefix:** its `<Name>Request` and `<Name>Result` (review).
+- **In `rest`, a struct a route decodes is `<operation>Request` and a body `rest` builds is `<resource>Response`,** unexported and declared in `types.go` (review).
+- **An operation that decodes nothing, or writes a `usecase` result as is, has no type of its own** (review).
+- **A controller attaches its routes in `Bind`** (review).
+- **A struct that is the body of an event carries the event's name and ends in `Event`;** a type that is never published does not (review).
 
-## Language and binding
+### Recommended
 
-- **Sentences are declared, not written as regular expressions.** Every sentence, Sauron's or a plugin's, is a `step/expression` declaration. godog receives only what it converts itself (strings and the block); typed values come from the binder.
-- **Every core sentence carries a keyword, a description and an example** that parses as its own sentence, binds and decodes through the binder; `TestSentenceDeclarations` enforces it. The example matches no other sentence, a plugin's included; `TestSentenceExampleMatchesOneSentence` enforces it.
-- **Core sentences use built-in placeholders only.** `TestSentenceDeclarations` declares them against the built-in types alone, so a core sentence with a custom type does not declare.
-- **No step interception.** Each bound method gets the scenario's ctx as it is. The only layer between godog and a method is the scenario's `runtime.Binder`: it fills each value's dynamic values through its resolver, decodes or converts the value to the method's parameter type, and runs the call inside the State's step scope. It neither wraps the ctx nor adds other behaviour. The one thing in that ctx the binder did not put there is the suite runner's span: the scenario's, and for each step the step's, so what a method calls nests under it.
-- **The binder delivers the type.** Methods build nothing from raw text: `{glob}` arrives as `step.Glob`, `{regexp}` as `*regexp.Regexp`, `{status}` as `service.Status`, and each table as typed rows (`[]service.Variable`, `[]service.JobRow`, `[]string`). Tables are decoded through `runtime.WithDecoder`, with the decoders registered from the integration root (`vocabulary.go`); `runtime` never imports `service`. A `{status}` needs no decoder: `service.Status` implements `UnmarshalText`, which `step.Convert` calls. A value goes to a defined type other than its own (a named string, a named int) only through a decoder or `UnmarshalText`, never by kind. An invalid value fails before the method runs. A custom placeholder's value is checked against its type the same way, before the plugin is called, and delivered as its base value.
-- **Dynamic values are filled before the method, never by it.** No method or provider renders a template; it receives the filled, decoded value.
-- **Timeouts belong to the scenario.** A method waits for as long as the scenario's ctx allows and sets no deadline of its own; the language and the configuration offer none either ([the language](https://raitonbl.github.io/sauron/use/writing-scenarios/#the-language)). The exceptions are the stall timeouts of a download that is retried (`http.download.connect_timeout`, `read_timeout`), each bounding one attempt, never the step, and `registries.<x>.pull_wait`, which bounds the wait of `should exist` and `is downloaded as` ([Configuration reference](https://raitonbl.github.io/sauron/use/configuration/#configuration)); in each, the scenario's ctx still wins.
-- **Contracts are shaped by behaviour, not by sentence** (`VersionIsStaged(ctx, eco, path, version)`, `WorkflowIsStartedOnBranch(ctx, variables)`).
-- **Negation is explicit.** Each negated sentence has its own method (`NoJobShouldExist`, `JobLogShouldNotContain`, `JobLogShouldNotMatch`, `NoWorkflowShouldBeTriggered`); there is no negating wrapper.
-- **One table entry per sentence, carrying its own bind:** each entry of `core` (`vocabulary.go`) holds the sentence and `bind`, `func(Scope) runtime.Invoker`, which is `runtime.Method(fn)`. `fn` is a contract method, or a closure in the integration root that only maps arguments (`omit0`, `versionIsStaged`), never logic. `Catalog.Bind` binds every definition, Sauron's and the plugins', through the one path, `Binder.StepFunc(declaration, invoker)`; there is no step-type abstraction and no `sc.Step` line of a sentence's own.
-- **godog's argument rule:** godog calls a step function with only as many arguments as the step has, so an optional table makes a second sentence bound to the same method ([README](README.md#integration-internalintegration), `vocabulary_engine.go`, `vocabulary_toolkit.go`). The form without the table goes through a closure that passes nil, never an adapter or a hook.
-- **Git-only sentences are always bound,** whatever the engine, and never left undefined; what they do with an engine that cannot serve them is in [the language](https://raitonbl.github.io/sauron/use/writing-scenarios/#the-language). They are entries of `core` like the rest, with `gitOnly: true` (`Definition.gitOnly`), never a list of their own; the one that starts a workflow on a merge request also carries `mergeRequestStart: true` and needs a `service.MergeRequestStarter`; `validate` recognises them only through `Catalog.Check`, and the vocabulary only through `Catalog.Definitions()` (`Unsupported`).
-- **`validate` checks literal values only through `Catalog.Check`,** for every placeholder type, never by matching sentences itself.
-- **An unknown kind fails loudly.** A repository or engine kind that no switch knows is an error naming it, never a fallback to another kind.
+- **One owner prefix per message,** added once, at the exported boundary. `service:`, `workspace:`, `runtime:` and `config:` prefix with their package; a provider or a tool prefixes with its own name (`gitlab:`, `archive:`); a building block (`lifecycle`, `expect`) prefixes with the provider's name it was built with, taken as a positional `prefix` first argument, and its sentinels carry none. A provider keeps its name in one `providerName` constant (review).
+- **Two imports with one package name:** the standard library's package, or the package nearer the module root, keeps its name; the other takes its parent folder's name joined to its own: `pkgfs` for `pkg/fs` beside `io/fs`, `webapp` for `internal/web/app` beside `internal/app`. A file that imports only one of them uses no alias (review).
+- **A file's name says what it is about, and a file holds one subject, not one type.** Types that only make sense together share a file (a component's state, its subscriber and its output: `cmd_run_printer.go`, the printer and its grammar). In a package that serves several concerns, the name leads with the concern: `telemetry`'s `tracing_*.go` and `logging_*.go`, `http_client.go`, `grpc_client.go`; a file shared by concerns is named after its type (`trace_file_router.go`). Its test file follows it (review).
+- **Contracts are shaped by behaviour, not by sentence** (`VersionIsStaged(ctx, eco, path, version)`, `WorkflowIsStartedOnBranch(ctx, variables)`) (review).
+- **A provider's files are named by role,** without the package prefix; `<provider>.go` is the entry file. Git providers split into `repository_*.go` (the `Repository`) and `engine_*.go` (the `CI`) (review).
 
-## Providers
+### Exceptions
 
-- **Files are named by role,** without the package prefix; `<provider>.go` is the entry file. Git providers split into `repository_*.go` (the `Repository`) and `engine_*.go` (the `CI`).
-- **Shared rules live in the building blocks** (`service/lifecycle`, `service/expect`); a provider implements only the calls to its service (`lifecycle.WorktreeHost`, `lifecycle.RunRecorder`/`RunFinder`, `expect.Source`).
-- **Unsupported is an error.** What a provider cannot do returns its `errUnsupported`, matching the list under "What each provider does not support" in [the language](https://raitonbl.github.io/sauron/use/writing-scenarios/#the-language). What a provider has no method for is refused by the catalog, never returned as its `errUnsupported`: the start on a pull request, on GitHub (`ErrNoMergeRequestStart`).
-- **One state per scenario.** A provider value belongs to one scenario; scenarios never share state. A Git provider's sentences call `requireProject()`; `host`, `finder` and `source` run after the building block's `Require()` and read the state's project directly.
-- **The State changes only while a step runs.** Nothing writes to it from a goroutine that outlives its step. A plugin changes it only through the changes its response carries, values and files, applied before the step ends.
-- **Each folder has one owner, which makes and removes it.** Each `run` of the plan runner owns its folder, the suite runner one folder per feature file of each suite it runs (made on first use, removed when the suite ends), the integration's initializer each scenario's. A scenario's files never outlive it.
-- **Each role sees only its part of the State:** a repository gets `service.RepositoryState` (only it records the `GitRef`), an engine `service.EngineState` (only it records the `Workflow`), the repository's own CI `service.CIState`. Its one implementation is `runtime.State`. The engine's `service.EngineState` also gives the scenario's folder (`service.Folder`), where it writes the job logs it reads; the folder's owner is still the initializer. Providers hand the role to the building block that needs it and keep no reference of their own.
-- **Undo at creation.** A provider pushes an undo onto its own `lifecycle.Undo` the moment it creates something ([README](README.md#service-building-blocks-internalintegrationservicelifecycle-serviceexpect), `lifecycle.Undo`). Runs are cancelled or stopped, never deleted; an undo never rewrites the history of an existing branch. There are no shared resource kinds.
-- **Sentences return the context they were given,** because godog refuses a nil one.
+- Against **A function one type calls is its method** (this file): a function stays free when a constructor, a closure (a `useCaseFunc`) or a package variable calls it, when it has type parameters, or when it builds a value (`new<Name>`, the `*Error` constructors).
+- Against **A file's name says what it is about** (this file): `rest`'s `types.go` is the one file of the package named for a role.
+- Against the root's **Names say what the thing is**: a body `rest` builds is named for its resource, `<resource>Response` (`executionResponse`, `scenarioResponse`), not for an operation.
 
-## Tests
+### Verification
 
-- **The mocks:**
-  - `<pkg>/mock`: `usecasemock.MockBasedUseCase`, `servicemock.MockBased{Runner,DiscoveryService,FeatureParser,ScenarioInitializer,PluginService,ExecutionService}` (`internal/service/mock`; `MockBasedExecutionService` is the many-execution contract), `integrationmock.MockBased{Catalog,Source}`, `servicemock.MockBased{Repository,Engine,GitEngine,MergeRequestStarter,RepositoryState,EngineState,FileState,Downloader,Checksum,Archive,Artifacts,ArtifactSource,Packages,Files,Images,Commands,Containers}` (`internal/integration/service/mock`) (`MockBasedGitEngine` embeds `MockBasedEngine`), `builtinmock.MockBasedToolkit` (`internal/integration/builtin/mock`), which embeds the nine contract mocks and answers `Cleanup` itself;
-  - `_test.go`: `runner.MockBasedTraceFileRouter` (beside `traceFileRouter`), `telemetry.MockBasedClient` (`otlptrace.Client`), `runner.MockBasedSuiteRunner` (beside `suiteRunner`; the plan runner builds the godog one, so a test sets the mock on the plan runner; it returns only the suite's error, and a test publishes the events of the scenarios it ran through `suite.Publish` with `.Run`), `cmd.MockBasedWriter`, `plugin.MockBased{Extension,Factory}`, `integration.MockBased{Cleaner,Source}` (`integration`'s own tests cannot import `integration/mock`: an import cycle), `builtin.MockBasedCleanable{Repository,Engine}`, `builtin.MockBased{Downloader,Hasher,Archiver,Resolver,ImageReader,Runner,Containers}` (the toolkit's view of each tool), `container.MockBasedRunner`, `npm.MockBasedDownloader`, `argo.MockBasedClient`, `lifecycle.MockBased{WorktreeHost,WorktreeStater,RunFinder,PendingBranch,RunRecorder}`, `expect.MockBased{Source,TriggerSource,Locator}`.
-- **Commands** are tested through their sub-function, with `usecasemock.MockBasedUseCase`; `serveWith` with `servicemock.MockBasedExecutionService`.
-- **Files in tests are real.** A test writes the files it needs under `t.TempDir()` and passes their paths; a tool's test never sets the environment to name a path. A failure is produced as the OS produces it (a missing file, a file where a folder should be); a permission failure is made with `chmod 0o000`, and the test skips where that fails nothing (as root, or on a filesystem that ignores modes).
-- **The vocabulary document is guarded** by its JSON Schema (`api/vocabulary/<version>/`), which the use case's output is validated against, and by the golden `internal/usecase/testdata/vocabulary.yaml`; a change to the format changes both.
-- **The vocabulary is tested whole:** each sentence case names the method and the exact typed arguments it must receive, every method of the contracts has a sentence, and an invalid table or status never reaches the method.
-- **Cleanup** is tested by behaviour: call `Cleanup` and check the calls to the service.
-- **Clients without interfaces of our own:**
-  - **GitLab** tests use client-go's generated gomock mocks (`gltest.NewTestClient(t)`, expectations on `tc.Mock<Service>`). Only tests import them, so gomock (`go.uber.org/mock`, a direct dependency) is not linked into the binary. What no service method covers, the artifacts streamed with `client.NewRequest` and `client.Do`, is tested on a real client served in-process by an `http.ServeMux`, with the mocked services set on it (`newStreamingEngine`).
-  - **GitHub and the Argo `HTTPClient`** tests serve a fake from an `http.ServeMux` through an in-process `RoundTripper` (GitHub: `newFake(t)`, routes with `f.on`/`f.handle`). There is no socket and no leftover goroutine, so it works in `synctest` bubbles, and a request no route answers fails the test.
+Review.
+
+## V. Architecture and dependency management
+
+### Mandatory
+
+#### Layering (depguard)
+
+- **viper** lives only in `internal/app/config`; no other package imports it (depguard `viper`).
+- **afero** is imported by no package: it stays in the module only as viper's own dependency (depguard `afero`).
+- **The application's core** (`internal/app/...`) never imports cobra, `internal/cmd`, `internal/usecase`, `internal/service` or `internal/integration` (depguard `app`). Only `internal/cmd` imports `internal/app` itself; everything else takes what it provides by injection (depguard `apprun`).
+- **Use cases** (`internal/usecase/...`) never import cobra, pflag or `internal/cmd` (depguard `usecase`).
+- **The HTTP server** (`internal/web/...`): `web` owns the gin engine and its middleware and imports gin, `github.com/gin-contrib/secure` (the headers and CSP), zap, fx, `internal/usecase` and its two sub-packages (depguard `web`); `web/rest` imports gin (with gin's validator), fx and `internal/usecase` only, and renders and binds JSON with `encoding/json/v2` and its own validator (depguard `webrest`; forbidigo bans gin's own JSON and binding methods, its stock bindings, its global validator and its JSON renders); `web/app` imports gin and the standard library only (depguard `webapp`). Neither sub-package imports `web` or the other, and no other package imports gin or the validator (depguard `gin`, `webrest`, `webapp`).
+- **The service layer** (`internal/service/...`) never imports cobra, `internal/cmd`, `internal/usecase` or `internal/integration` (depguard `servicelayer`). `service/discovery`, `service/runner` and `service/scheduler` export only their `NewFxOption`, and never import each other (depguard `servicediscovery`, `servicerunner`, `servicescheduler`); `service/scheduler` never imports godog (depguard `servicescheduler`); the contracts never import them (depguard `servicecontracts`). Only the composition root, `internal/cmd/fx.go`, imports them (depguard `serviceimplementations`).
+- **`service/runner/report`** writes the report from the run's events alone: outside its tests it imports only the standard library, yaml, `internal/service`, `internal/app/config`, `cli/pkg/event` and `cli/pkg/fs` (depguard `runnerreport`). Only `service/runner` imports it (review).
+- **The event bus** (`pkg/event`) imports only the standard library and `github.com/oklog/ulid/v2`: any layer may import it, and it imports nothing of Sauron (depguard `pkgevent`).
+- **`pkg/fs`** imports only the standard library: any layer may import it, and it imports nothing of Sauron (depguard `pkgfs`).
+- **Integration:** nothing under `internal/integration` imports cobra, `internal/cmd` or `internal/usecase` (depguard `integration`), and only the integration root and `integration/plugin`'s `descriptor.go` and `fx.go` import `internal/service` (depguard `integrationcontracts`).
+- **godog** may be imported only by the service contracts (the scenario initializer and its mock), `service/runner`, the integration root (step registration), `integration/runtime` and `integration/plugin` (depguard `godog`).
+- **`service/**`** (the contracts and their building blocks, `lifecycle`, `expect` and `workspace`) never imports the integration root, `builtin`, `plugin` or `runtime`: a service sees shared values only through the roles declared in `service` (depguard `service`).
+- **`builtin/**`** never imports the integration root or `plugin`, and, outside its tests, never imports `runtime` (depguard `builtin`, `builtinruntime`).
+- **The built-in tools and the providers never see each other.** The tools (`builtin/http`, `builtin/checksum`, `builtin/archive/**`, `builtin/maven`, `builtin/npm`, `builtin/image`, `builtin/process`, `builtin/container`) never import a provider (`builtin/github`, `gitlab`, `argo`), nor a provider a tool: they meet only in `builtin/toolkit.go`, the providers through `service.ArtifactSource` (depguard `tools`, `providers`).
+- **`github.com/mholt/archives`**, and the decoders it is configured with (`github.com/klauspost/compress`, `github.com/mikelolasagasti/xz`, `github.com/ulikunitz/xz`), are imported only by `builtin/archive/codecs`: every call to them stays behind its `Codec`s (depguard `archives`).
+- **`github.com/google/go-containerregistry`** is imported only by `builtin/image`: every call to it stays behind its `Reader` (depguard `images`).
+- **`github.com/failsafe-go/failsafe-go`** is confined to where it is used: `retrypolicy` and the root package only in `integration/service/workspace` (the one retry helper) (depguard `failsaferetry`, `failsaferoot`).
+- **`plugin/**`** never imports `service` or `builtin`: extensions are not providers (depguard `plugin`).
+- **`runtime/**`** never imports the integration root, `service`, `builtin` or `plugin` (depguard `runtime`).
+- **testify:** the root's testify rule (depguard `testonly`).
+- **The integration root never imports `plugin`; `plugin` imports the root** (the compiler's import-cycle rule).
+
+#### Wiring
+
+- **`cmd` is the only composition root.** Every package that provides to a graph exposes one `NewFxOption() fx.Option`; `usecase`'s provides its own products only, the use cases and the API event encoder, and `cmd` adds every other package's option. The `With…` options are the closed list of exceptions: `telemetry.WithTracing()`, `plugin.WithConfigure()`, `plugin.WithoutSettings()` and `app.WithGlobalPool(…)`. A package's `NewFxOption` supplies no optional key; each optional key has one exported `With…`, added only by `cmd`; the error output's `zapcore.WriteSyncer` carries a name tag. The event encoder is always provided (`TestGraphs` proves a graph builds only what its command uses) (depguard `serviceimplementations`; `TestGraphs`; review).
+- **`plugin.WithConfigure()` requires `plugin.NewFxOption()` in the same graph** (fx refuses the graph otherwise; `TestGraphs`).
+- **`plugin.WithConfigure()` is added only to the graphs that run scenarios, and `plugin.WithoutSettings()` only to the vocabulary commands' graph** (`TestRunGraphConfiguresThePlugins`, `TestValidateGraphStartsThePlugins`, `TestVocabularyGraphStartsThePlugins`; review).
+- **The server's graph launches the plugins once, with their settings checked, and never configures them** (`TestServerGraph`; review).
+- **`plugin.NewFxOption()` enters a graph once** (fx refuses a second provide; `TestGraphs`).
+- **Only per-invocation input enters the graph from outside:** `config.BuildInfo`, the loaded `config.Configuration` and its `*config.SecretMask`, which `app.Execute` supplies. No graph loads the configuration (review).
+- **The other extra options of `app.Execute` are graph options or test decorations, never values;** fx builds everything else (review).
+- **One graph per execution.** The server's graph runs no scenario. Each execution runs in an application graph of its own, with its own mask, plugins, tracer and report: a plugin process belongs to one execution's graph and is never shared across executions (`TestGraphs`; review).
+- **A component takes the pool from the graph and keeps its `Go`;** `pkg/event` takes it as an argument (`submit func(task func()) error`) and imports no pool (review).
+
+#### The service layer and its events
+
+- **The fold (`RunState`) does no I/O, takes no lock and reads no clock** (review).
+- **Every reader of a run's state folds with `RunState`** (the report, the commands, the API), and none keeps a fold of its own (review).
+- **A producer publishes and forgets.** In `service/runner`, the event publishers hold the run's `publish` and their state in fields (a scenario's in its `scenarioHookState`, never in a ctx key) and never read an event back (review).
+- **A subscriber folds its own `RunState`.** Each reader of a run's events is a blocking subscriber of the run's bus and never publishes on it; one that needs the run's state applies the events to a `RunState` of its own (review).
+
+#### Configuration
+
+- **The host's paths are resolved once, at load,** into `config.Host`, and each tool's constructor takes only its own paths. A tool never looks a path up in the environment; what a missing file means is the tool's to say (review).
+- **`Load` validates the structure only; what a command needs beyond it is a `config.Requirement`.** A credential check never goes in `Load` or in a `validate` of the configuration's shape (review).
+- **A command declares its requirements when it loads the configuration** (`configFlags.load`), and `Configuration.Require` checks only those, so a command that calls no service needs no credentials (review).
+- **Custom types come only from the configuration** (`spec.types`) and are resolved at the host by `runtime.NewTypes`, when the sources declare their sentences; a plugin never defines one (review).
+
+#### Commands and use cases
+
+- **Every command loads its configuration through `configFlags.load`,** before any graph, and passes it to its handler; the requirements it declares are its `needs` (review).
+- **A handler and a sub-function per command:** the handler receives the build and the loaded configuration and calls `app.Execute` with the sub-function, which receives what the graph built and prints its result (review).
+- **One use-case contract:** `usecase.UseCase[R, O any]` with `Execute(ctx, R) (O, error)` (review).
+- **`internal/usecase` is one flat package,** with files by subject, not by role (review).
+
+#### Language and binding
+
+- **godog stays out of every contract** (depguard `godog`, partly). `step.Table` and `step.DocString` are the only block models a bound function takes (review).
+- **The contracts stay apart.** `integration/service` exposes `Repository` and `Engine` separately, for providers. Only `integration/builtin` combines them (`builtin.Driver`) (review).
+- **The vocabulary stays in the integration root.** Only Sauron binds its sentences; providers implement methods and never see the vocabulary (review).
+- **Anything else that needs the sentences reads them through `integration.Catalog`,** never a list of its own (review).
+- **Sentences are declared, not written as regular expressions.** Every sentence, Sauron's or a plugin's, is a `step/expression` declaration. godog receives only what it converts itself (strings and the block); typed values come from the binder (review).
+- **Core sentences use built-in placeholders only** (`TestSentenceDeclarations` declares them against the built-in types alone, so a core sentence with a custom type does not declare).
+- **No step interception.** Each bound method gets the scenario's ctx as it is. The only layer between godog and a method is the scenario's `runtime.Binder`; it neither wraps the ctx nor adds other behaviour (review).
+- **The binder delivers the type.** Methods build nothing from raw text. A value goes to a defined type other than its own (a named string, a named int) only through a decoder or `UnmarshalText`, never by kind. An invalid value fails before the method runs (review).
+- **Dynamic values are filled before the method, never by it.** No method or provider renders a template; it receives the filled, decoded value (review).
+- **One table entry per sentence, carrying its own bind.** A closure in the integration root only maps arguments, never logic; there is no step-type abstraction and no `sc.Step` line of a sentence's own (review).
+- **An optional table makes a second sentence bound to the same method.** The form without the table goes through a closure that passes nil, never an adapter or a hook (review).
+- **Git-only sentences are always bound,** whatever the engine, and never left undefined; they are entries of `core` like the rest, with `gitOnly: true`, never a list of their own (review).
+- **`validate` checks literal values only through `Catalog.Check`,** for every placeholder type, never by matching sentences itself (review).
+
+#### Providers
+
+- **Each role sees only its part of the State;** providers hand the role to the building block that needs it and keep no reference of their own (the type system).
+- **A provider's client is built inside the driver factory:** none is provided to a graph and none is nil (review).
+
+### Exceptions
+
+- Against the last sentence of **The service layer** (this file): `usecase`'s tests may import the implementations, and `runner`'s tests may import `discovery` to parse real files.
+- Against **Every command loads its configuration through `configFlags.load`** (this file): `version` loads none.
+
+### Verification
+
+`make cli/lint` runs depguard and forbidigo, in `cli.yaml`'s `lint` job; `go build` refuses an import cycle. `make cli/test` runs `TestGraphs`, `TestServerGraph`, the three plugin tests of the run, validate and vocabulary graphs, and `TestSentenceDeclarations`, in `cli.yaml`'s `test` job (`make cover`). The rest is checked in review.
+
+## VI. Simplicity and engineering discipline
+
+### Mandatory
+
+- **Files are read and written with `os`; no filesystem is injected; a path is an input** (a flag, the configuration, the environment) (depguard `afero`, partly; review).
+- **A command has only the flags it reads.** One `configFlags` bundle holds every flag that shapes the configuration, and a command binds only its own through the bind methods. Each flag is defined once, in the bundle, never copied (review).
+- **A result shown by both adapters is declared once, in `usecase`:** `cmd` and `rest` print or encode the same struct; `rest` adds only `href` (review).
+- **Negation is explicit.** Each negated sentence has its own method (`NoJobShouldExist`, `JobLogShouldNotContain`, `JobLogShouldNotMatch`, `NoWorkflowShouldBeTriggered`); there is no negating wrapper (review).
+- **Shared rules live in the building blocks** (`service/lifecycle`, `service/expect`); a provider implements only the calls to its service (review).
+
+### Verification
+
+Review.
+
+## VII. Reliability and observability
+
+### Mandatory
+
+- **One client.** Every outbound call uses the graph's one `*http.Client` (`internal/app`), so every request is traced and logged (forbidigo `http.DefaultClient`, `http.DefaultTransport`, `http.Get`, `http.Post`, `http.Head`, `http.PostForm`).
+- **No global tracer in Sauron.** Spans come from the graph's `trace.TracerProvider`. A component that only records spans takes the graph's one `trace.Tracer`, which `internal/app/telemetry` provides; no other package names or builds a tracer; only what instruments a transport (HTTP, gRPC) takes the provider itself; nothing calls `otel.Tracer` or sets OpenTelemetry's globals (forbidigo `otel.Tracer`, `otel.SetTracerProvider`, `otel.GetTracerProvider`, `otel.SetTextMapPropagator`).
+- **A span ends with `telemetry.End(span, err)`** (review).
+- **Only the graphs that run scenarios trace;** the other graphs keep the no-op tracer (`TestGraphs`).
+- **Only `cmd/main.go` exits, and only it builds the root context** (forbidigo `os.Exit`, `context.Background`, `context.TODO`, tests included). A test takes `t.Context()` (forbidigo `context.Background`, `context.TODO`).
+- **A load failure is the command's own error,** so it prints one line and no event log of the graph's (review).
+- **Handlers never write an error:** they call `fail`; one middleware, `rest.Errors`, writes every error body, masked (forbidigo, gin's JSON renders; review).
+- **A refused submit is an error the submitter handles** (review).
+- **A panic in a task of any pool of the tree crashes the process,** as a goroutine's would (review).
+- **A slot is taken before `ScenarioStartedEvent` and given back after the scenario's cleanup** (review).
+- **Level 2 never waits for a subscriber:** every subscription of the event stream is a drop one (review).
+- **Registries are retried only in the toolkit;** `image.Reader` makes a single attempt (depguard `failsaferetry`, partly; review).
+- **Timeouts belong to the scenario.** A method waits for as long as the scenario's ctx allows and sets no deadline of its own; the language and the configuration offer none either ([the language](https://raitonbl.github.io/sauron/use/writing-scenarios/#the-language)) (review).
+- **An unknown kind fails loudly.** A repository or engine kind that no switch knows is an error naming it, never a fallback to another kind (review).
+- **Unsupported is an error.** What a provider cannot do returns its `errUnsupported`, matching the list under "What each provider does not support" in [the language](https://raitonbl.github.io/sauron/use/writing-scenarios/#the-language) (review).
+- **What a provider has no method for is refused by the catalog,** never returned as its `errUnsupported`: the start on a pull request, on GitHub (`ErrNoMergeRequestStart`) (review).
+- **One state per scenario.** A provider value belongs to one scenario; scenarios never share state (review).
+- **The State changes only while a step runs.** Nothing writes to it from a goroutine that outlives its step (`go test -race`, indirectly; review).
+- **A plugin changes the State only through the changes its response carries,** values and files, applied before the step ends (review).
+- **Undo at creation.** A provider pushes an undo onto its own `lifecycle.Undo` the moment it creates something (review).
+- **Runs are cancelled or stopped, never deleted;** an undo never rewrites the history of an existing branch. There are no shared resource kinds (review).
+- **Sentences return the context they were given,** because godog refuses a nil one (review).
+
+### Exceptions
+
+- Against **A panic in a task of any pool of the tree crashes the process** (this file): two task bodies recover their own and return it as the task's error (`recovered`, written once in each package), a suite's (`runSuites`) and a plugin start's (the registry's `launch`), so either fails its run with an error. No other task recovers.
+- Against **No global tracer in Sauron** (this file): a plugin process, which has no graph, uses the globals.
+- Against **Timeouts belong to the scenario** (this file): the stall timeouts of a download that is retried (`http.download.connect_timeout`, `read_timeout`), each bounding one attempt, never the step, and `registries.<x>.pull_wait`, which bounds the wait of `should exist` and `is downloaded as` ([Configuration reference](https://raitonbl.github.io/sauron/use/configuration/#configuration)); in each, the scenario's ctx still wins.
+
+### Verification
+
+`make cli/lint` runs forbidigo and depguard, in `cli.yaml`'s `lint` job; `make cli/test` runs `TestGraphs` and every test with the race detector, in its `test` job (`make cover`). The rest is checked in review.
+
+## VIII. Testing and quality
+
+### Mandatory
+
+- **`service/runner/report`'s tests build the events by hand,** so they import neither godog, pond nor tracing (depguard `runnerreporttests`).
+- **Every core sentence's example matches no other sentence,** a plugin's included (`TestSentenceExampleMatchesOneSentence`).
+- **Files in tests are real.** A test writes the files it needs under `t.TempDir()` and passes their paths; a tool's test never sets the environment to name a path. A failure is produced as the OS produces it (a missing file, a file where a folder should be); a permission failure is made with `chmod 0o000`, and the test skips where that fails nothing (as root, or on a filesystem that ignores modes) (review).
+- **The vocabulary document is guarded** by its JSON Schema (`api/vocabulary/<version>/`), which the use case's output is validated against, and by the golden `internal/usecase/testdata/vocabulary.yaml`; a change to the format changes both (`TestGetVocabularyUseCaseExecuteFollowsTheSchema`, `TestVocabularySchemaRefusesAnotherDocument`, `TestGetVocabularyUseCaseExecuteMatchesTheSample`).
+- **The vocabulary is tested whole:** each sentence case names the method and the exact typed arguments it must receive, every method of the contracts has a sentence, and an invalid table or status never reaches the method (`internal/integration/vocabulary_test.go`: `TestCoreBinds`, `TestSentenceCoversEveryMethod`, `TestCoreRejectsBeforeTheMethod`).
+
+### Recommended
+
+- **Graph-level tests swap dependencies with `fx.Decorate`,** such as the logger's `zapcore.WriteSyncer` (review).
+- **The graph tests share one test plugin** (review).
+- **Commands are tested through their sub-function,** with `usecasemock.MockBasedUseCase`; `serveWith` with `servicemock.MockBasedExecutionService` (review).
+- **Cleanup is tested by behaviour:** call `Cleanup` and check the calls to the service (review).
+
+### Exceptions
+
+- Against **A test takes `t.Context()`** (this file): a test binary that serves as a plugin does so from a test too: its `TestMain` runs only `TestServePlugin` when it finds go-plugin's magic cookie, and that test serves on its `t.Context()`.
+
+### Verification
+
+`make cli/test` runs the tests, in `cli.yaml`'s `test` job (`make cover`); `make cli/lint` runs depguard, in its `lint` job. The rest is checked in review.
+
+## X. Documentation and decision traceability
+
+### Mandatory
+
+- **Every core sentence carries a keyword, a description and an example** that parses as its own sentence, binds and decodes through the binder (`TestSentenceDeclarations`).
+
+### Verification
+
+`make cli/test` runs `TestSentenceDeclarations`, in `cli.yaml`'s `test` job (`make cover`).

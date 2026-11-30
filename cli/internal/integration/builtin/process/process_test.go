@@ -23,7 +23,7 @@ import (
 
 // newRunner is a Runner with a grace short enough for a test to wait it out.
 func newRunner(cfg config.Commands) *Runner {
-	r := New(cfg, "SAURON")
+	r := New(cfg, "SAURON", new(Groups))
 	r.grace = 100 * time.Millisecond
 	return r
 }
@@ -279,6 +279,37 @@ func TestRunnerRunContextEnd(t *testing.T) {
 			assert.Eventually(t, gone(pidIn(t, pidFile)), 2*time.Second, 10*time.Millisecond)
 		})
 	}
+}
+
+func TestRunnerRegistersItsGroup(t *testing.T) {
+	// Arrange
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	groups := new(Groups)
+	r := New(config.Commands{MaxOutput: 1024}, "SAURON", groups)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	registered := make(chan bool, 1)
+	go func() {
+		defer cancel()
+		for !strings.HasSuffix(readFile(pidFile), "\n") && ctx.Err() == nil {
+			time.Sleep(10 * time.Millisecond)
+		}
+		pid, _ := strconv.Atoi(strings.TrimSpace(readFile(pidFile)))
+		registered <- groups.has(pid)
+	}()
+
+	// Act
+	_, err := r.Run(ctx, service.Command{Path: script(t, `echo $$ > "$1"; exec sleep 60`), Args: []string{pidFile}})
+
+	// Assert
+	require.ErrorIs(t, err, context.Canceled)
+	assert.True(t, <-registered, "registered while it runs")
+	assert.False(t, groups.has(pidIn(t, pidFile)), "registered once it returned")
+}
+
+func readFile(path string) string {
+	b, _ := os.ReadFile(path)
+	return string(b)
 }
 
 func TestRunnerRunCannotStart(t *testing.T) {

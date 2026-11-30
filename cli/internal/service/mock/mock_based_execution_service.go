@@ -56,10 +56,10 @@ func (m *MockBasedExecutionService) View(id string, read func(service.ExecutionS
 	return m.Called(id, read).Error(0)
 }
 
-func (m *MockBasedExecutionService) Wait(ctx context.Context, id string) (*service.ExecutionResult, error) {
+func (m *MockBasedExecutionService) Wait(ctx context.Context, id string) (service.ExecutionSnapshot, error) {
 	args := m.Called(ctx, id)
-	result, _ := args.Get(0).(*service.ExecutionResult)
-	return result, args.Error(1)
+	snapshot, _ := args.Get(0).(service.ExecutionSnapshot)
+	return snapshot, args.Error(1)
 }
 
 func (m *MockBasedExecutionService) Stop(ctx context.Context) error {

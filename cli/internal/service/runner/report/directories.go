@@ -23,11 +23,11 @@ type Directories struct {
 	rel map[string]string
 }
 
-func NewDirectories(root string, planned []service.PlannedScenario) Directories {
+func NewDirectories(root string, planned []service.Scenario) Directories {
 	seen := map[string]int{}
 	rel := map[string]string{}
 	for _, p := range planned {
-		s := p.Scenario
+		s := p.Pickle
 		dir := filepath.Join(s.Source.Collection, FeatureName(s.Source.Path), slug(s.Name))
 		folded := strings.ToLower(dir)
 		seen[folded]++
@@ -39,12 +39,12 @@ func NewDirectories(root string, planned []service.PlannedScenario) Directories 
 	return Directories{root: root, rel: rel}
 }
 
-func (d Directories) Of(s service.Scenario) string {
+func (d Directories) Of(s service.Pickle) string {
 	return filepath.Join(d.root, d.rel[s.Location()])
 }
 
 // RelativeOf is s's folder relative to the root, '/' separated, as the run's overview lists it.
-func (d Directories) RelativeOf(s service.Scenario) string {
+func (d Directories) RelativeOf(s service.Pickle) string {
 	return filepath.ToSlash(d.rel[s.Location()])
 }
 

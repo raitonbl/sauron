@@ -15,11 +15,11 @@ hide empty description
 title Drain and cancel: sauron run under signals
 
 state Starting : the application starts;\nthe plugins launch and are configured
-state Running : the run's use case runs;\nsuites are admitted as permits free
+state Running : the run's use case runs;\nthe run's suites run
 state Draining : no further scenario starts;\nrunning scenarios finish their steps and clean up
 state Cancelled : scenarios not started are skipped;\nthe running step fails; cleanup still runs
 state Stopping : the application stops;\nthe plugins are closed
-state Killed : the process is killed
+state Killed : the step programs still running are killed;\nthe process exits with status 130
 
 [*] --> Starting
 Starting --> Running
@@ -28,9 +28,11 @@ Running --> Draining : first SIGINT
 Running --> Cancelled : SIGTERM
 Draining --> Cancelled : second SIGINT or SIGTERM
 Running --> Stopping : every suite finished
-Draining --> Stopping : every admitted suite finished
+Draining --> Stopping : every suite finished
 Cancelled --> Stopping : every suite returned
-Cancelled --> Killed : a further SIGINT:\nits default handling is restored
+Starting --> Killed : a second signal
+Stopping --> Killed : a second signal
+Cancelled --> Killed : a further signal
 Stopping --> [*]
 Killed --> [*]
 @enduml

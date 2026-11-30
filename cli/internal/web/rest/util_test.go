@@ -165,12 +165,12 @@ func newFixtureMocks() *fixtureMocks {
 	}
 }
 
-// newFixture builds the API the way the server's graph does: through NewFxOptions.
+// newFixture builds the API the way the server's graph does: through NewFxOption.
 func newFixture(t *testing.T) (*API, *fixtureMocks) {
 	t.Helper()
 	m := newFixtureMocks()
 	var api *API
-	app := fx.New(fx.NopLogger, NewFxOptions(), m.options(), fx.Populate(&api))
+	app := fx.New(fx.NopLogger, NewFxOption(), m.options(), fx.Populate(&api))
 	require.NoError(t, app.Err())
 	return api, m
 }

@@ -12,9 +12,6 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
-	"github.com/raitonbl/sauron/cli/internal/service/discovery"
-	"github.com/raitonbl/sauron/cli/internal/service/scheduler"
-	"github.com/raitonbl/sauron/cli/internal/usecase"
 	"github.com/raitonbl/sauron/cli/internal/web"
 )
 
@@ -28,7 +25,7 @@ func New(appName, appVersion, appHash string, opts ...Option) *cobra.Command {
 		Long:         "Test CI/CD workflows with scenarios written in a closed Gherkin vocabulary.\n\nWith no command, starts the web app on a local address and prints its URL.",
 		SilenceUsage: true,
 		PersistentPreRun: func(c *cobra.Command, _ []string) {
-			c.SetContext(o.drain.cancelOutsideRuns(app.WithCommand(c.Context(), c.CommandPath())))
+			c.SetContext(app.WithCommand(c.Context(), c.CommandPath()))
 		},
 		RunE: func(c *cobra.Command, _ []string) error {
 			cfg, err := serverConfig(build, flags)
@@ -58,44 +55,38 @@ func serverConfig(build config.BuildInfo, f configFlags) (config.Configuration, 
 	return cfg, nil
 }
 
-// serve: the first signal reaches serveWith instead of cancelling, and a first SIGTERM does the same while it runs.
-func serve(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, d *drain, opts ...fx.Option) error {
-	opts = append([]fx.Option{
-		usecase.NewServerFxOptions(),
-		discovery.NewFxOptions(),
-		scheduler.NewFxOptions(),
-		fx.Provide(newRunnerFactory),
-		fx.Provide(func(m *config.SecretMask) web.Mask { return m.Mask }),
-		web.NewFxOptions(),
-	}, opts...)
-	return app.Execute(ctx, build, cfg, func(ctx context.Context, in struct {
-		fx.In
-		Server     *web.Server
-		Executions service.ExecutionService
-	},
-	) error {
-		return d.whileRunning(true, func(stop <-chan struct{}) error {
-			return serveWith(ctx, out, in.Server.URL(), stop, in.Executions)
-		})
-	}, opts...)
+type serveDeps struct {
+	fx.In
+	Server     *web.Server
+	Executions service.ExecutionService
 }
 
-// serveWith prints url and waits. On stop it stops the executions and returns nil once they have
-// finished; a ctx that ends first (a second signal) cancels them and returns its error.
+// serve: while it serves, a first SIGINT or SIGTERM reaches serveWith instead of cancelling.
+func serve(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, d *drain, opts ...fx.Option) error {
+	return ran(app.Execute(ctx, build, cfg, func(ctx context.Context, in serveDeps) error {
+		return d.whileRunning(Serving, func(stop <-chan struct{}) error {
+			return serveWith(ctx, out, in.Server.URL(), stop, in.Executions)
+		})
+	}, serverGraph(d.groups()), fx.Options(opts...)))
+}
+
+// serveWith prints url, waits for stop or the end of ctx, then stops the executions once. It returns
+// ctx's error when ctx has ended (a second signal, or a stop and an ended ctx both ready), else Stop's
+// error, else nil.
 func serveWith(ctx context.Context, out io.Writer, url string, stop <-chan struct{}, executions service.ExecutionService) error {
 	if _, err := io.WriteString(out, url+"\n"); err != nil {
 		return fmt.Errorf("print address: %w", err)
 	}
 	select {
 	case <-stop:
-		if err := executions.Stop(ctx); err != nil {
-			return fmt.Errorf("shut down: %w", err)
-		}
-		return nil
 	case <-ctx.Done():
-		// The ended ctx makes Stop cancel every execution and return at once; the graph's stop waits
-		// for them, within its deadline.
-		_ = executions.Stop(ctx)
-		return fmt.Errorf("serve: %w", ctx.Err())
 	}
+	stopErr := executions.Stop(ctx)
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("serve: %w", err)
+	}
+	if stopErr != nil {
+		return fmt.Errorf("shut down: %w", stopErr)
+	}
+	return nil
 }

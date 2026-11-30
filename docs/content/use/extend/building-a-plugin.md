@@ -30,15 +30,15 @@ A plugin lets a scenario check something Sauron does not know about: an external
 
 A plugin adds sentences, and nothing else. A sentence is written as the scenario writes it, with placeholders for its values, such as `the greeting "{string}" should be polite`. Each one names the operation that checks it, and gives a description and an example.
 
-- **Its sentences read `Then`.** A plugin checks, it does not act, so `sauron vocabulary` always lists a plugin's sentences with the keyword `Then`, and the plugin's name as their source.
+- **Its sentences read `Then`.** A plugin checks, it does not act, so `sauron show vocabulary` always lists a plugin's sentences with the keyword `Then`, and the plugin's name as their source.
 - **It is not a provider.** {{ <ref id="ADR-0004" /> }} records that a plugin runs out of process over gRPC and adds sentences.
 - **It is not declared by the environment.** Only the configuration, or `--set`, declares a plugin.
 
 ## How Sauron starts and calls it
 
 1. The operator declares the plugin under `plugins` in the configuration, with the `file` that holds your binary and, optionally, its `settings`.
-2. When `run`, `validate` or `vocabulary` starts, Sauron launches every declared plugin and reads its sentences and the schema of its settings. It sends no setting yet.
-3. `run` and `validate` check the settings against the schema; `vocabulary` checks none. {{ <ref id="ADR-0005" /> }} records this order.
+2. When `run`, `validate`, `show vocabulary`, `export vocabulary` or a web app execution starts, Sauron launches every declared plugin and reads its sentences and the schema of its settings. It sends no setting yet.
+3. `run` and `validate` check the settings against the schema; the vocabulary commands check none. {{ <ref id="ADR-0005" /> }} records this order.
 4. Only `run` then configures the plugin, once, with the settings that passed. `validate` never configures one.
 5. When a step matches one of your sentences, Sauron checks each value against its placeholder's type and calls the operation with the values, a snapshot of the scenario's values, its files by path and, when recorded, its Git ref and workflow run.
 6. The operation answers with a response. An error in it fails the step; the changes to values, then to files, are applied in order before the step ends, so a later step reads what an earlier one set.
@@ -52,7 +52,7 @@ A plugin gets none of Sauron's environment: a value reaches it only as a setting
   - A plugin's `main` calls `extension.Serve(ctx, …)` with its `extension.Factory` and one `WithService` per service. `NewGRPCPlugin` serves in process, for tests.
   - The `Factory` declares the sentences (`Capabilities() []Capability`, static), the schema of its settings (`Schema() Schema`, static, required: an empty `Schema` takes no settings; [Settings schema](@/use/extend/plugin-contract.md#settings-schema)) and builds the `Extension` from the settings (`New`). The `Extension` holds the operations and `Close`, and no `Capabilities`.
   - Every operation has one signature, `extension.Operation`: a `Request` in, a `Response` out.
-  - A `Capability`, returned by the `Factory`, declares a sentence (`Expression: expression.MustParse("…")`) and names its operation by its full gRPC path, so Sauron invokes that path and gRPC routes it. Its `Description` and `Example` are what `sauron vocabulary` shows for the sentence ([Describing a sentence](@/use/extend/building-a-plugin.md#describing-a-sentence)).
+  - A `Capability`, returned by the `Factory`, declares a sentence (`Expression: expression.MustParse("…")`) and names its operation by its full gRPC path, so Sauron invokes that path and gRPC routes it. Its `Description` and `Example` are what `sauron show vocabulary` shows for the sentence ([Describing a sentence](@/use/extend/building-a-plugin.md#describing-a-sentence)).
   - `WithService` serves a Go type's operation methods by reflection. An operation is `func(ctx, Request) (Response, error)`, optionally with the sentence's values as parameters after the `Request`, converted by `step.Convert` (a text becomes a `Glob` or a `*regexp.Regexp` through the `TextUnmarshaler` rule). A parameter of a defined type takes a value of another type only from a string, and only when it or its pointer implements `encoding.TextUnmarshaler`; a basic type takes one of the same kind (`int64` to `int`). `Serve` refuses a sentence whose operation's parameters can't take its values (`expression.Accepts`), when the plugin starts, naming the sentence.
   - `Request.Input` carries the scenario's values as `*extension.Values` (a snapshot), the `GitRef` and the `Workflow`. An operation's `Set`/`Unset` on them, then its `Response.Changes`, travel back in order as changes; there is no other way to change Sauron's values.
   - `Request.Input.Files` (`*extension.Files`, a `step.Files`) carries the scenario's files by path, never their content, and its folder (`Dir`). An operation reads a file at its path, and writes one in `Dir` before naming it with `SetFile` (a path absolute or relative to `Dir`, and inside it); its `SetFile`/`UnsetFile`, then its `Response.FileChanges`, travel back in order, after the values' changes. Sauron removes the folder, and every file in it, once the scenario ends.
@@ -164,7 +164,7 @@ Feature: Greetings
 
 ### Check it
 
-`sauron vocabulary --format yaml` lists the sentence with the description and the example you gave it, the plugin's name as its source, and its placeholder as a parameter. This is its entry under `spec.sentences`:
+`sauron show vocabulary --format yaml` lists the sentence with the description and the example you gave it, the plugin's name as its source, and its placeholder as a parameter. This is its entry under `spec.sentences`:
 
 ```yaml
     - keyword: Then
@@ -180,7 +180,7 @@ Feature: Greetings
 `sauron validate greeting.feature` launches the plugin, checks its settings against the schema and gives the file its verdict:
 
 ```
-ok       greeting.feature (1 scenarios)
+OK
 ```
 
 Without `salutation` under `settings`, it fails before it reads any feature file:
@@ -199,7 +199,7 @@ The settings a plugin takes, their types, sensitive settings, the `SAURON_PLUGIN
 
 - `Description` says what the sentence checks, in a sentence or two.
 - `Example` is a step that matches the sentence, as written in a scenario without its keyword; a block sentence's example ends with the colon, and its block follows on the next lines, indented by two spaces.
-- Both are optional on the wire (fields 3 and 4 of the proto `Expression`), but without them the sentence shows empty in `sauron vocabulary`.
+- Both are optional on the wire (fields 3 and 4 of the proto `Expression`), but without them the sentence shows empty in `sauron show vocabulary`.
 - A plugin's sentences are always listed with the keyword `Then`: a plugin checks, it does not act.
 
 ## Quoting {#quoting}
@@ -251,6 +251,6 @@ A scenario then writes `Then the service is deployed to staging`. {{ <ref id="AD
 
 ## What you get
 
-A binary that you build once, and that an operator declares under `plugins`. Its sentences are in `sauron vocabulary`, and a scenario uses them like any other. [Sauron plugin](@/architecture/containers/sauron-plugin/_index.md) shows the plugin in the architecture, and [Serving a plugin call](@/architecture/containers/sauron-plugin/serving-a-plugin-call.md) follows one operation from the matching step to the applied response.
+A binary that you build once, and that an operator declares under `plugins`. Its sentences are in `sauron show vocabulary`, and a scenario uses them like any other. [Sauron plugin](@/architecture/containers/sauron-plugin/_index.md) shows the plugin in the architecture, and [Serving a plugin call](@/architecture/containers/sauron-plugin/serving-a-plugin-call.md) follows one operation from the matching step to the applied response.
 
 The schema of a plugin's settings, the protocol call by call and how the SDK is versioned are on [The plugin contract](@/use/extend/plugin-contract.md).

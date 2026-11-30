@@ -63,7 +63,7 @@ func useCaseOptions() fx.Option {
 func newFixture(t *testing.T) *rest.API {
 	t.Helper()
 	var api *rest.API
-	app := fx.New(fx.NopLogger, rest.NewFxOptions(), useCaseOptions(), fx.Populate(&api))
+	app := fx.New(fx.NopLogger, rest.NewFxOption(), useCaseOptions(), fx.Populate(&api))
 	require.NoError(t, app.Err())
 	return api
 }

@@ -161,7 +161,7 @@ func featureOf(f *service.FeatureState) Feature {
 func scenarioOf(s *service.ScenarioState, full bool) Scenario {
 	out := Scenario{
 		FeatureID:         s.FeatureID,
-		Line:              s.Scenario.Line(),
+		Line:              s.Pickle.Line(),
 		ExecutionGroup:    s.Group,
 		State:             s.State,
 		Reason:            s.Reason,
@@ -174,8 +174,8 @@ func scenarioOf(s *service.ScenarioState, full bool) Scenario {
 		CurrentStep:       currentStepOf(s),
 		Tag:               s.Tags(),
 	}
-	if s.Scenario.Pickle != nil {
-		out.ID, out.Name = s.Scenario.Id, s.Scenario.Name
+	if s.Pickle.Pickle != nil {
+		out.ID, out.Name = s.Pickle.Id, s.Pickle.Name
 	}
 	if !full {
 		return out

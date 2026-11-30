@@ -9,9 +9,6 @@ type Event interface {
 	event()
 }
 
-// StepIndexAttribute is the step span's attribute holding the step's 0-based index.
-const StepIndexAttribute = "sauron.step.index"
-
 // RunStartedEvent's Path is the plan's path made absolute; Features and Scenarios are in the order
 // written.
 type RunStartedEvent struct {
@@ -19,12 +16,12 @@ type RunStartedEvent struct {
 	Name      string
 	Path      string
 	At        time.Time
-	Features  []PlannedFeature
-	Scenarios []PlannedScenario
+	Features  []Feature
+	Scenarios []Scenario
 }
 
 type ScenarioStartedEvent struct {
-	Scenario Scenario
+	Scenario Pickle
 	TraceID  string
 	At       time.Time
 }
@@ -33,14 +30,14 @@ type ScenarioStartedEvent struct {
 // skipped after a failure included. Index is 0-based. SpanID is the step span's hex id, "" without
 // a span.
 type StepStartedEvent struct {
-	Scenario Scenario
+	Scenario Pickle
 	Index    int
 	SpanID   string
 	At       time.Time
 }
 
 type StepFinishedEvent struct {
-	Scenario Scenario
+	Scenario Pickle
 	Index    int
 	Status   StepStatus
 	Err      error
@@ -51,7 +48,7 @@ type StepFinishedEvent struct {
 // StepFinishedEvent when the step changed the scenario's EngineActivity. Activity is all that
 // is known so far, never a delta.
 type ScenarioEngineActivityChangedEvent struct {
-	Scenario Scenario
+	Scenario Pickle
 	Activity EngineActivity
 	At       time.Time
 }

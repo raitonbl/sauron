@@ -39,29 +39,29 @@ func newFeatureParser(tracer trace.Tracer) service.FeatureParser {
 }
 
 // Parse names the file in a syntax error; the closed vocabulary is not checked yet.
-func (p *featureParser) Parse(ctx context.Context, src service.Source) (service.Feature, error) {
+func (p *featureParser) Parse(ctx context.Context, src service.Source) (service.FeatureFile, error) {
 	feature, err := p.parse(ctx, src)
 	if err != nil {
-		return service.Feature{}, err
+		return service.FeatureFile{}, err
 	}
 	feature.Groups, err = p.groupsOf(feature.Pickles)
 	return feature, err
 }
 
-func (p *featureParser) parse(ctx context.Context, src service.Source) (feature service.Feature, err error) {
+func (p *featureParser) parse(ctx context.Context, src service.Source) (feature service.FeatureFile, err error) {
 	_, span := p.tracer.Start(ctx, "parse", trace.WithAttributes(attribute.String("sauron.feature.path", src.Path)))
 	defer func() { telemetry.End(span, err) }()
 	content, err := os.ReadFile(src.Path)
 	if err != nil {
-		return service.Feature{}, fmt.Errorf("parser: %w", err)
+		return service.FeatureFile{}, fmt.Errorf("parser: %w", err)
 	}
 	newID := func() string { return ulid.Make().String() }
 	doc, err := gherkin.ParseGherkinDocument(bytes.NewReader(content), newID)
 	if err != nil {
-		return service.Feature{}, p.syntaxError(src.Path, err)
+		return service.FeatureFile{}, p.syntaxError(src.Path, err)
 	}
 	pickles := gherkin.Pickles(*doc, src.Path, newID)
-	feature = service.Feature{ID: newID(), Source: src, Contents: content, Pickles: pickles}
+	feature = service.FeatureFile{ID: newID(), Source: src, Contents: content, Pickles: pickles}
 	if doc.Feature != nil {
 		feature.Name = doc.Feature.Name
 		feature.Description = p.descriptionOf(doc.Feature.Description)
@@ -154,7 +154,7 @@ func (fp *featureParser) groupsOf(pickles []*messages.Pickle) (map[string]string
 	for _, p := range pickles {
 		g, err := fp.groupOf(p)
 		if err != nil {
-			errs = append(errs, &service.LineError{Line: service.Scenario{Pickle: p}.Line(), Err: err})
+			errs = append(errs, &service.LineError{Line: service.Pickle{Pickle: p}.Line(), Err: err})
 			continue
 		}
 		if g != "" {
@@ -174,7 +174,7 @@ func (*featureParser) groupOf(p *messages.Pickle) (string, error) {
 			continue
 		}
 		if strings.ContainsAny(name, ",~") || strings.Contains(name, "&&") {
-			return "", fmt.Errorf("%w: %s:%d: %s: no ',', '~' or '&&'", errGroupName, p.Uri, service.Scenario{Pickle: p}.Line(), t.Name)
+			return "", fmt.Errorf("%w: %s:%d: %s: no ',', '~' or '&&'", errGroupName, p.Uri, service.Pickle{Pickle: p}.Line(), t.Name)
 		}
 		if !slices.Contains(groups, name) {
 			groups = append(groups, name)
@@ -190,5 +190,5 @@ func (*featureParser) groupOf(p *messages.Pickle) (string, error) {
 	for i, g := range groups {
 		tags[i] = service.GroupTagPrefix + g
 	}
-	return "", fmt.Errorf("%w: %s:%d: %s", errGroupConflict, p.Uri, service.Scenario{Pickle: p}.Line(), strings.Join(tags, " and "))
+	return "", fmt.Errorf("%w: %s:%d: %s", errGroupConflict, p.Uri, service.Pickle{Pickle: p}.Line(), strings.Join(tags, " and "))
 }

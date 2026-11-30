@@ -5,20 +5,25 @@ import (
 	"fmt"
 
 	"github.com/alitto/pond/v2"
+	"go.uber.org/fx"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 type RunRequest struct {
-	Path      string
-	ReportDir string
+	Path            string
+	ReportDirectory string
 	// Drain may be nil: the run never drains.
 	Drain     <-chan struct{}
 	Observers []service.Observer
 }
 
-type RunResult = service.ExecutionResult
+// RunResult is how the execution ended.
+type RunResult struct {
+	// State is the execution's final state.
+	State service.State
+}
 
 type runUseCase struct {
 	executions service.ExecutionService
@@ -26,42 +31,49 @@ type runUseCase struct {
 	submit     func(task func()) error
 }
 
-// newRunUseCase runs each execution's drain and cancel watcher as a task of global.
-func newRunUseCase(executions service.ExecutionService, cfg config.Configuration, global pond.Pool) UseCase[RunRequest, *RunResult] {
-	return &runUseCase{executions: executions, cfg: cfg, submit: global.Go}
+type runUseCaseParams struct {
+	fx.In
+	Executions service.ExecutionService
+	Cfg        config.Configuration
+	Global     pond.Pool `name:"global"`
 }
 
-// Execute returns what ran together with the run's error. It returns only once the execution has ended, even
+// newRunUseCase runs each execution's drain and cancel watcher as a task of global.
+func newRunUseCase(in runUseCaseParams) UseCase[RunRequest, RunResult] {
+	return &runUseCase{executions: in.Executions, cfg: in.Cfg, submit: in.Global.Go}
+}
+
+// Execute returns how the execution ended together with the run's error. It returns only once the execution has ended, even
 // when ctx ends first: ctx cancels the execution, it does not abandon it.
-func (u *runUseCase) Execute(ctx context.Context, req RunRequest) (*RunResult, error) {
+func (u *runUseCase) Execute(ctx context.Context, req RunRequest) (RunResult, error) {
 	snapshot, err := u.executions.Schedule(ctx, service.ExecutionSpec{
 		Path:               req.Path,
-		ReportDirectory:    req.ReportDir,
+		ReportDirectory:    req.ReportDirectory,
 		Parameters:         u.cfg.Parameters,
 		MaximumConcurrency: u.cfg.Concurrency,
 		Observers:          req.Observers,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("run: %w", err)
+		return RunResult{}, fmt.Errorf("run: %w", err)
 	}
 	done, watched := make(chan struct{}), make(chan struct{})
 	if err := u.submit(func() {
 		defer close(watched)
 		u.forward(ctx, snapshot.ID, req.Drain, done)
 	}); err != nil {
-		// Nothing would forward the cancel: the execution is cancelled now, and Wait still reports what ran.
+		// Nothing would forward the cancel: the execution is cancelled now, and Wait still reports how it ended.
 		_, _ = u.executions.Cancel(snapshot.ID)
-		result, _ := u.executions.Wait(context.WithoutCancel(ctx), snapshot.ID)
-		return result, fmt.Errorf("run: %w", err)
+		final, _ := u.executions.Wait(context.WithoutCancel(ctx), snapshot.ID)
+		return RunResult{State: final.State}, fmt.Errorf("run: %w", err)
 	}
-	result, err := u.executions.Wait(context.WithoutCancel(ctx), snapshot.ID)
+	final, err := u.executions.Wait(context.WithoutCancel(ctx), snapshot.ID)
 	close(done)
 	// No Drain or Cancel may follow Execute.
 	<-watched
 	if err != nil {
-		return result, fmt.Errorf("run: %w", err)
+		return RunResult{State: final.State}, fmt.Errorf("run: %w", err)
 	}
-	return result, nil
+	return RunResult{State: final.State}, nil
 }
 
 // forward hands the drain and the command's cancel to execution id until done closes.
