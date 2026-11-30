@@ -1,0 +1,84 @@
++++
+title = "Plugin contract"
+description = "What Sauron and a plugin agree on: the schema of its settings, the protocol with its handshake and the order of its calls, and how the SDK is versioned and released."
+weight = 90
+
+[extra]
+kind = "reference"
+audience = ["plugin-author", "developer"]
++++
+
+Sauron starts a plugin as a separate process and talks to it over gRPC. With the SDK you never write this part: `Serve` does. This page tells you what happens, in what order, for a plugin written in Go or in any other language.
+
+## Settings schema {#settings-schema}
+
+A plugin declares every setting it takes, and Sauron checks the plugin's settings against it before it sends them (the configuration's `plugins.<name>.settings` and the environment variables that set them: the CLI's [configuration](@/use/configuration.md#configuration)).
+
+```go
+func (factory) Schema() extension.Schema {
+	return extension.Schema{
+		"url":     {Type: extension.TypeString, Required: true, Description: "The registry."},
+		"retries": {Type: extension.TypeNumber},
+		"hosts":   {Type: extension.TypeStringList},
+		"auth": {Type: extension.TypeObject, Attributes: extension.Schema{
+			"user":  {Type: extension.TypeString, Required: true},
+			"token": {Type: extension.TypeString, Required: true, Sensitive: true},
+		}},
+	}
+}
+```
+
+- **A `Schema`** maps each attribute's name to its `Attribute` (`Type`, `Required`, `Sensitive`, `Description`, and `Attributes` for an object), at every level. A name is `[a-z][a-z0-9_]*`, because Sauron reads the keys of `settings` in lower case and splits them on dots. A setting's dotted path (`auth.token`) is the `Key` of a `SettingError` that names a setting. Sauron's diagnostics use it too, except for a list item, keyed by its index (`hosts[1]`), and a variable's value that does not parse or sets a list, keyed by the variable (`SAURON_PLUGIN_VAULT_RETRIES`).
+- **The types and what `New` receives** in `Configuration.Settings`: `TypeString` a `string`, `TypeNumber` a `float64`, `TypeBool` a `bool`, `TypeStringList` a `[]any` of strings, `TypeObject` a `map[string]any`. An absent optional attribute is absent from the map; there are no defaults.
+- **`Required`** means present, not non-empty: an empty string or list is present, so a check for an empty value is `New`'s. It is checked when the object holding the attribute is present: the settings themselves always are, and so is a required object, whose members are checked whether any is set or not and which `New` receives empty when none is. So an optional object may have required members, and a required object whose members are all sensitive passes `sauron validate` without credentials.
+- **`Sensitive`** marks a secret, which Sauron takes only from the environment and masks in its outputs. Only a string, a number or a bool may be sensitive.
+- **`Serve` refuses**, when the plugin starts, a schema with an attribute that has no type or one it does not know, a name that breaks the rule, a sensitive list or object, an object with no attributes, or attributes on anything but an object, and two settings that read one environment variable, which Sauron would refuse at every start. Each fault is one line: every fault of each attribute, in the order of the paths, such as `schema: attribute "hosts": a list of strings cannot be sensitive`, then each shared variable, such as `schema: attributes "auth.token" and "auth_token" read one variable, SAURON_PLUGIN_<NAME>_AUTH_TOKEN`. Sauron refuses the same schema from a plugin written in another language (`protocol.DecodeSchema`).
+- **`New` may still refuse** settings the schema allows, with a `SettingError`: a URL that does not parse, two settings that exclude each other.
+- **On the wire** the schema is `CapabilitiesResponse.schema`, a map of the proto `Attribute`, read once after the handshake with the sentences.
+
+## Protocol {#protocol}
+
+- **`plugin-sdk/protocol`** is what Sauron and a plugin agree on: `Handshake` (protocol version 1), `Kind`, `Propagator`, the generated `extensionpb`, and the host's half of the codec (`EncodeRequest`, `DecodeResponse`, `DecodeSchema`).
+  - A host of another version is refused at the handshake (`incompatible API version … Plugin version: 1, Client versions: [2]`).
+  - Arguments travel as the typed `Argument` message (a `oneof` per parameter type, `google.protobuf.Duration`/`Timestamp`, `Table` as header plus rows, `DocString` with its media type, any `encoding.TextMarshaler` as text); `Request.Arguments` holds them decoded, a list as `[]any`.
+- **The order of the calls**, as Terraform reads a provider's schema before it configures it:
+  1. after the handshake, Sauron calls `Capabilities`, which `Serve` answers from the `Factory` (the sentences and the schema), with no settings; every command that needs the sentences (`run`, `validate`, `show vocabulary`, `export vocabulary`) does this;
+  2. Sauron checks the plugin's settings against the schema, with no call to the plugin (the CLI's [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md) says which commands do);
+  3. only to run scenarios, Sauron calls `Configure` once with the checked settings and the trace broker ID, which calls the `Factory`'s `New`; settings it rejects come back as diagnostics;
+  4. the operations answer `FailedPrecondition` until `Configure` has succeeded.
+- **Plugin traces are relayed through Sauron** (Sauron's half is in the CLI's [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md)):
+  - On the plugin side, `Configure` dials the broker ID Sauron sent (`ConfigureRequest.trace_broker_id`) and installs the relay (`internal/relay`). Its exporter sends each span as it ends, with no retries.
+
+### An operation
+
+An operation is any RPC with the signature `rpc Name(sauron.extension.v1.OperationRequest) returns (sauron.extension.v1.OperationResponse)`, in a service of its own. A sentence names its operation by its full path, such as `/acme.registry.v1.RegistryService/ImageShouldExist`, and Sauron invokes that path. The request carries the scenario's values, its Git ref, its workflow run and its files; the response carries an error, empty when the check held, and the changes the operation made to values and files, applied in order before the step ends. How the SDK serves a call is on [Serving a plugin call](@/concepts/architecture/sauron-plugin/serving-a-plugin-call.md).
+
+### Spans and log lines
+
+Sauron serves the OTLP trace service on a broker and sends its ID in `Configure`; the plugin sends each span there as it ends, with no retries, and Sauron ends it on its own span processors. A broker ID of 0 means Sauron records no traces.
+
+A plugin logs with `extension.Logger`, and Sauron's logger writes the lines, so a line carrying a trace id lands in its scenario's `logs.jsonl`. Why a plugin gets none of Sauron's environment is in {{ <ref id="ADR-0015" /> }}.
+
+{% <devlab.details summary="For engineers: the contract"> %}
+The SDK's `protocol` package holds the handshake, and its `api/` folder the contract, in [extension.proto](https://github.com/raitonbl/sauron/blob/main/plugin-sdk/api/sauron/extension/v1/extension.proto). The contract's package is `sauron.extension.v1`.
+
+[extension.proto](https://github.com/raitonbl/sauron/blob/main/plugin-sdk/api/sauron/extension/v1/extension.proto) holds every message and field.
+{% </devlab.details> %}
+
+## Versioning and releases {#versioning-and-releases}
+
+The plugin SDK has a version of its own, and a plugin chooses the version it builds against. Two things carry a version: the SDK, and the protocol between Sauron and a plugin.
+
+- The SDK's version is the `version` in `plugin-sdk/package.json`.
+- A release is the Git tag `plugin-sdk/vX.Y.Z` of that version: Go finds a module in a subdirectory by tags prefixed with its path, so a plugin requires `github.com/raitonbl/sauron/plugin-sdk vX.Y.Z`.
+- A change of the protocol version (`protocol.Handshake`, version 1 today) is a new major version of the SDK; while the SDK is at 0.x, a new minor version. A plugin built with one SDK version speaks one protocol version.
+- No release workflow exists: tags are made by hand.
+
+The SDK's version and the protocol's are not the same number. The protocol is at version 1, and its version is in the handshake: when Sauron and your plugin speak different versions, the handshake fails before Sauron reads a sentence, with an error such as `incompatible API version … Plugin version: 1, Client versions: [2]`.
+
+## What's next
+
+- [Build a plugin](@/tutorials/build-a-plugin.md) writes a plugin with a `Factory`, as this page assumes.
+- {{ <ref id="ADR-0005" /> }} gives the reasons for reading the schema before any setting is sent.
+- [Plugin SDK](@/reference/plugin-sdk.md), the SDK's packages.
+- [Plugins](@/concepts/plugins.md), how Sauron starts a plugin and calls it.

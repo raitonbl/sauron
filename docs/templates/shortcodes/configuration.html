@@ -1,0 +1,14 @@
+{#- The Configuration reference's key table, from data/reference/configuration.yaml (make docs/reference writes it; the
+    build fails without it): one row per key, sorted by path, with its type, its default and its environment variable.
+    A secret key shows a "secret" badge and never a default. The environment column's header links the rule of which
+    keys a variable may set. Every value is escaped, and the output holds no blank line, so Markdown keeps it one HTML
+    block. -#}
+{% component configuration() -%}
+{%- set doc = load_data(path="data/reference/configuration.yaml") -%}
+<div class="table-scroll"><table class="reference-table"><thead><tr><th>Key</th><th>Type</th><th>Default</th><th><a href="{{ get_url(path="@/concepts/configuration.md") | safe }}#sources-and-precedence">Environment variable</a></th></tr></thead><tbody>
+{%- for k in doc.spec.keys -%}
+{%- set secret = k.secret | default(value=false) -%}
+<tr><td><code>{{ k.path | escape_html }}</code>{% if secret %} {{ <devlab.badge text="secret" tone="warning" /> }}{% endif %}</td><td>{{ k.type | escape_html }}</td><td>{% if not secret and "default" in k %}<code>{{ (k.default ~ "") | escape_html }}</code>{% endif %}</td><td>{% if k.env | default(value="") %}<code>{{ k.env | escape_html }}</code>{% endif %}</td></tr>
+{%- endfor -%}
+</tbody></table></div>
+{%- endcomponent configuration %}

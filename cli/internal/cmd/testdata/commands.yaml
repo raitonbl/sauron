@@ -1,0 +1,277 @@
+apiVersion: sauron.raitonbl.github.io/v1alpha1
+kind: Commands
+metadata:
+  cli:
+    version: 0.0.1-SNAPSHOT
+    hash: abc
+spec:
+  commands:
+    - path: sauron
+      synopsis: sauron [flags]
+      short: Test CI/CD workflows with scenarios written in a closed Gherkin vocabulary
+      long: |-
+        Test CI/CD workflows with scenarios written in a closed Gherkin vocabulary.
+
+        With no command, starts the web app on a local address and prints its URL.
+      flags:
+        - name: config
+          type: string
+          usage: configuration file (YAML); environment variables SAURON_* override it
+        - name: engine
+          type: string
+          usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: repository-kind
+          type: string
+          usage: repository kind (gitlab or github), over the configuration
+        - name: repository-token
+          type: string
+          usage: repository token, over the configuration; prefer SAURON_REPOSITORY_TOKEN, which stays out of shell history
+        - name: repository-url
+          type: string
+          usage: repository URL, over the configuration
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+      inheritedFlags: []
+    - path: sauron completion
+      synopsis: sauron completion [flags]
+      short: Generate the autocompletion script for the specified shell
+      long: |
+        Generate the autocompletion script for sauron for the specified shell.
+        See each sub-command's help for details on how to use the generated script.
+      flags: []
+      inheritedFlags: []
+    - path: sauron completion bash
+      synopsis: sauron completion bash
+      short: Generate the autocompletion script for bash
+      long: |
+        Generate the autocompletion script for the bash shell.
+
+        This script depends on the 'bash-completion' package.
+        If it is not installed already, you can install it via your OS's package manager.
+
+        To load completions in your current shell session:
+
+        	source <(sauron completion bash)
+
+        To load completions for every new session, execute once:
+
+        #### Linux:
+
+        	sauron completion bash > /etc/bash_completion.d/sauron
+
+        #### macOS:
+
+        	sauron completion bash > $(brew --prefix)/etc/bash_completion.d/sauron
+
+        You will need to start a new shell for this setup to take effect.
+      flags:
+        - name: no-descriptions
+          type: bool
+          default: "false"
+          usage: disable completion descriptions
+      inheritedFlags: []
+    - path: sauron completion fish
+      synopsis: sauron completion fish [flags]
+      short: Generate the autocompletion script for fish
+      long: |
+        Generate the autocompletion script for the fish shell.
+
+        To load completions in your current shell session:
+
+        	sauron completion fish | source
+
+        To load completions for every new session, execute once:
+
+        	sauron completion fish > ~/.config/fish/completions/sauron.fish
+
+        You will need to start a new shell for this setup to take effect.
+      flags:
+        - name: no-descriptions
+          type: bool
+          default: "false"
+          usage: disable completion descriptions
+      inheritedFlags: []
+    - path: sauron completion powershell
+      synopsis: sauron completion powershell [flags]
+      short: Generate the autocompletion script for powershell
+      long: |
+        Generate the autocompletion script for powershell.
+
+        To load completions in your current shell session:
+
+        	sauron completion powershell | Out-String | Invoke-Expression
+
+        To load completions for every new session, add the output of the above command
+        to your powershell profile.
+      flags:
+        - name: no-descriptions
+          type: bool
+          default: "false"
+          usage: disable completion descriptions
+      inheritedFlags: []
+    - path: sauron completion zsh
+      synopsis: sauron completion zsh [flags]
+      short: Generate the autocompletion script for zsh
+      long: |
+        Generate the autocompletion script for the zsh shell.
+
+        If shell completion is not already enabled in your environment you will need
+        to enable it.  You can execute the following once:
+
+        	echo "autoload -U compinit; compinit" >> ~/.zshrc
+
+        To load completions in your current shell session:
+
+        	source <(sauron completion zsh)
+
+        To load completions for every new session, execute once:
+
+        #### Linux:
+
+        	sauron completion zsh > "${fpath[1]}/_sauron"
+
+        #### macOS:
+
+        	sauron completion zsh > $(brew --prefix)/share/zsh/site-functions/_sauron
+
+        You will need to start a new shell for this setup to take effect.
+      flags:
+        - name: no-descriptions
+          type: bool
+          default: "false"
+          usage: disable completion descriptions
+      inheritedFlags: []
+    - path: sauron export
+      synopsis: sauron export [flags]
+      short: Write a document to a file, or to the standard output without one
+      flags: []
+      inheritedFlags: []
+    - path: sauron export commands
+      synopsis: sauron export commands [path] [flags]
+      short: Write every command, with its synopsis, help and flags, as JSON or YAML
+      long: |-
+        Write every command the help lists, with its synopsis, help and flags, to path, or to the
+        standard output when no path is given. A missing folder is not created.
+      flags:
+        - name: format
+          type: string
+          default: json
+          usage: 'format of the document: json or yaml'
+      inheritedFlags: []
+    - path: sauron export configuration
+      synopsis: sauron export configuration [path] [flags]
+      short: Write every configuration key, with its type, default and environment variable, as JSON or YAML
+      long: |-
+        Write every configuration key, with its type, default and environment variable, to path, or to
+        the standard output when no path is given. A missing folder is not created. It reads no configuration,
+        and a secret key never has a default.
+      flags:
+        - name: format
+          type: string
+          default: json
+          usage: 'format of the document: json or yaml'
+      inheritedFlags: []
+    - path: sauron export vocabulary
+      synopsis: sauron export vocabulary [path] [flags]
+      short: Write the sentences, placeholder types and dynamic values scenarios may use, as JSON or YAML
+      long: |-
+        Write what scenarios can be written with the configured repository, engine and extensions
+        to path, or to the standard output when no path is given. A missing folder is not created.
+      flags:
+        - name: config
+          type: string
+          usage: configuration file (YAML); environment variables SAURON_* override it
+        - name: engine
+          type: string
+          usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: format
+          type: string
+          default: json
+          usage: 'format of the document: json or yaml'
+        - name: repository-kind
+          type: string
+          usage: repository kind (gitlab or github), over the configuration
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+      inheritedFlags: []
+    - path: sauron run
+      synopsis: sauron run <path> <report-dir> [flags]
+      short: Run the scenarios of a feature file (.feature) or of the feature files of a collection (a folder), and write their report to <report-dir>
+      flags:
+        - name: concurrency
+          type: int
+          default: "1"
+          usage: the most scenarios that run at once, at most the machine's logical CPUs
+        - name: config
+          type: string
+          usage: configuration file (YAML); environment variables SAURON_* override it
+        - name: engine
+          type: string
+          usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: parameter
+          type: stringArray
+          usage: test parameter name=value, repeatable, read as {{ .Parameters.name }}; over SAURON_PARAMETER_<NAME>
+        - name: refresh
+          type: duration
+          default: 1m0s
+          usage: the longest silence on the error output before a line saying how the run is doing
+        - name: repository-kind
+          type: string
+          usage: repository kind (gitlab or github), over the configuration
+        - name: repository-token
+          type: string
+          usage: repository token, over the configuration; prefer SAURON_REPOSITORY_TOKEN, which stays out of shell history
+        - name: repository-url
+          type: string
+          usage: repository URL, over the configuration
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+      inheritedFlags: []
+    - path: sauron show
+      synopsis: sauron show [flags]
+      short: Print a document to the standard output
+      flags: []
+      inheritedFlags: []
+    - path: sauron show vocabulary
+      synopsis: sauron show vocabulary [flags]
+      short: Print the sentences, placeholder types and dynamic values scenarios may use, as JSON or YAML
+      flags:
+        - name: config
+          type: string
+          usage: configuration file (YAML); environment variables SAURON_* override it
+        - name: engine
+          type: string
+          usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: format
+          type: string
+          default: json
+          usage: 'format of the document: json or yaml'
+        - name: repository-kind
+          type: string
+          usage: repository kind (gitlab or github), over the configuration
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+      inheritedFlags: []
+    - path: sauron validate
+      synopsis: sauron validate <path> [flags]
+      short: Check a feature file (.feature) or the feature files of a collection (a folder) without running them
+      flags:
+        - name: config
+          type: string
+          usage: configuration file (YAML); environment variables SAURON_* override it
+        - name: engine
+          type: string
+          usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+      inheritedFlags: []
+    - path: sauron version
+      synopsis: sauron version [flags]
+      short: Print the version and the commit the binary was built from
+      flags: []
+      inheritedFlags: []
