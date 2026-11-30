@@ -14,8 +14,8 @@ The configuration says where and how your scenarios run, so that no scenario hol
 ## Sources and precedence {#sources-and-precedence}
 
 - `--config` names a file, and `--set key=value` overrides single keys, with no `spec.` prefix (`--set execution.scenario_timeout=45m`); the `--repository-*` flags win over `--set`.
-- Environment variables use the `SAURON_` prefix: the binary's name in upper case (`SAURON_EXECUTION_SCENARIO_TIMEOUT`). They override only keys the file or the defaults already have, so they cannot declare a custom type or a plugin by themselves; `--set` can.
-- `run`, `validate`, `show vocabulary`, `export vocabulary` and `sauron` itself each load the configuration once, in the command, before anything else starts; `version` loads none. A bad `--config`, override or value is one error line on the standard error, with no event log of the application's graph.
+- Environment variables use the `SAURON_` prefix: the binary's name in upper case (`SAURON_EXECUTION_SCENARIO_TIMEOUT`). They override only keys the file or the defaults already have, so they cannot declare a custom type or a plugin by themselves; `--set` can. Prefer variables for credentials.
+- `run`, `validate`, `show vocabulary`, `export vocabulary` and `sauron` itself each load the configuration once, in the command, before anything else starts; `version`, `export commands`, `export configuration`, `completion` and `help` load none. A bad `--config`, override or value is one error line on the standard error, with no event log of the application's graph, and the command exits with status 2 (see [Exit status](@/reference/commands.md#exit-status)).
 - An unknown key, in the file or from `--set`, is an error naming its path (`config: invalid: unknown keys execution.timeout, http.servers[nexus].security.realm`). An engine's and a custom type's unknown keys have their own errors (`engine "<name>": unknown keys …`, `type "<name>": unknown keywords …`), a plugin's `settings` are checked against the plugin's schema when the plugins start (see [`plugins`](@/reference/configuration.md#plugins)), and `parameters` has its own error (`parameters belong to a run: give them with --parameter or SAURON_PARAMETER_<NAME>`). A variable naming no key is never read, so the environment sets only known keys; the plugins' own `SAURON_PLUGIN_<NAME>_<PATH>` variables are the exception, read and checked as [`plugins`](@/reference/configuration.md#plugins) says.
 
 ## Types of values {#types-of-values}
@@ -28,22 +28,20 @@ A value in the file must have the YAML/JSON type its key declares; nothing is co
 
 ## What a command needs {#what-a-command-needs}
 
-A project on GitLab or GitHub and, for `sauron run` and the web app `sauron` starts, a token for it. `validate`, `show vocabulary` and `export vocabulary` need no token.
+A project on GitLab or GitHub and, for `sauron run` and the web app `sauron` starts, a token for it.
 
-The engine is the one `--engine` names, else the one marked `default: true`, else the only engine configured. With none of these, `run` and `validate` fail (`config: invalid: engine: argo, gitlab-ci are configured and none is default: pass --engine or mark one default: true`, for two engines), and `show vocabulary` and `export vocabulary` fail with `vocabulary: the vocabulary depends on the engine; set --engine`.
-
-Every command but `version` loads the configuration once, before anything else starts. When you give a bad `--config`, override or value, you get one error line on the standard error, and the command exits with status 2 (see [Exit status](@/reference/commands.md#exit-status)).
+Each command that loads the configuration needs an engine: see [Which engine runs](@/concepts/configuration.md#which-engine-runs).
 
 Loading checks only the structure (the header, the types of values, the kinds, `$ref`, the proxy and server URLs, the engine selection, the custom types, the plugin declarations, the `http` servers and `ca_file`, the registries, the size and poll limits and `execution.commands.environment`). What a command needs beyond it, it declares, and only that is checked.
 - `run` and `sauron` declare the credentials: the repository's token and the `http.servers` secrets ([`http`](@/reference/configuration.md#http)). Without the token it fails with `config: invalid: repository: a token is required: set repository.token, --repository-token or the SAURON_REPOSITORY_TOKEN environment variable`. An engine's token stays optional.
-- `validate`, `show vocabulary` and `export vocabulary` declare none: a repository with no token loads and runs.
+- `validate`, `show vocabulary` and `export vocabulary` declare none, so they need no token: a repository with no token loads and runs.
 
 ## Which engine runs {#which-engine-runs}
 
 The scenarios of a command run on one engine.
 - Any engine may say `default: true` (false when absent); at most one may.
 - The engine is the one `--engine <name>` names (it must be configured), else the one marked `default: true`, else the only engine configured.
-- With none of these, the command fails: see [What a command needs](@/concepts/configuration.md#what-a-command-needs).
+- With none of these, `run` and `validate` fail (`config: invalid: engine: argo, gitlab-ci are configured and none is default: pass --engine or mark one default: true`, for two engines), and `show vocabulary` and `export vocabulary` fail with `vocabulary: the vocabulary depends on the engine; set --engine`.
 
 ## Parameters {#parameters}
 

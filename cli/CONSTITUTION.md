@@ -203,9 +203,9 @@ Review.
 - **A slot is taken before `ScenarioStartedEvent` and given back after the scenario's cleanup** (review).
 - **Level 2 never waits for a subscriber:** every subscription of the event stream is a drop one (review).
 - **Registries are retried only in the toolkit;** `image.Reader` makes a single attempt (depguard `failsaferetry`, partly; review).
-- **Timeouts belong to the scenario.** A method waits for as long as the scenario's ctx allows and sets no deadline of its own; the language and the configuration offer none either ([the language](https://raitonbl.github.io/sauron/use/writing-scenarios/#the-language)) (review).
+- **Timeouts belong to the scenario.** A method waits for as long as the scenario's ctx allows and sets no deadline of its own; the language and the configuration offer none either ([the language](https://raitonbl.github.io/sauron/reference/language/#the-language)) (review).
 - **An unknown kind fails loudly.** A repository or engine kind that no switch knows is an error naming it, never a fallback to another kind (review).
-- **Unsupported is an error.** What a provider cannot do returns its `errUnsupported`, matching the list under "What each provider does not support" in [the language](https://raitonbl.github.io/sauron/use/writing-scenarios/#the-language) (review).
+- **Unsupported is an error.** What a provider cannot do returns its `errUnsupported`, matching the list under "What each built-in integration does not support" in [the language](https://raitonbl.github.io/sauron/reference/language/#the-language) (review).
 - **What a provider has no method for is refused by the catalog,** never returned as its `errUnsupported`: the start on a pull request, on GitHub (`ErrNoMergeRequestStart`) (review).
 - **One state per scenario.** A provider value belongs to one scenario; scenarios never share state (review).
 - **The State changes only while a step runs.** Nothing writes to it from a goroutine that outlives its step (`go test -race`, indirectly; review).
@@ -218,7 +218,7 @@ Review.
 
 - Against **A panic in a task of any pool of the tree crashes the process** (this file): two task bodies recover their own and return it as the task's error (`panicAsError`, written once in each package), a suite's (`runSuites`) and a plugin start's (the registry's `launchAll`), so either fails its run with an error. No other task recovers.
 - Against **No global tracer in Sauron** (this file): a plugin process, which has no graph, uses the globals.
-- Against **Timeouts belong to the scenario** (this file): the stall timeouts of a download that is retried (`http.download.connect_timeout`, `read_timeout`), each bounding one attempt, never the step, and `registries.<x>.pull_wait`, which bounds the wait of `should exist` and `is downloaded as` ([Configuration reference](https://raitonbl.github.io/sauron/use/configuration/#configuration)); in each, the scenario's ctx still wins.
+- Against **Timeouts belong to the scenario** (this file): the stall timeouts of a download that is retried (`http.download.connect_timeout`, `read_timeout`), each bounding one attempt, never the step, and `registries.<x>.pull_wait`, which bounds the wait of `should exist` and `is downloaded as` ([Configuration](https://raitonbl.github.io/sauron/reference/configuration/#configuration)); in each, the scenario's ctx still wins.
 
 ### Verification
 

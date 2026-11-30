@@ -11,7 +11,7 @@
   "creationDate": "2026-11-28T08:59:55Z",
   "startDate": "2026-11-28T09:00:00Z",
   "scenarioCount": {
-    "WAITING": 8,
+    "PENDING": 8,
     "RUNNING": 3,
     "PASSED": 11,
     "FAILED": 2,

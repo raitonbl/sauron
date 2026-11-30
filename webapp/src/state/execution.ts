@@ -20,11 +20,13 @@ export interface ExecutionView {
 }
 
 const FINISHED: ReadonlySet<ExecutionState | ScenarioState> = new Set([
+  "COMPLETE",
   "PASSED",
   "FAILED",
   "ERRORED",
   "SKIPPED",
   "CANCELLED",
+  "STOPPED",
 ]);
 
 export function isFinished(state: ExecutionState | ScenarioState): boolean {

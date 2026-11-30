@@ -7,7 +7,7 @@ name: Answers on /health
 path: smoke.feature
 line: 3
 state: RUNNING
-waitingDate: 2026-11-24T10:00:00Z
+pendingDate: 2026-11-24T10:00:00Z
 startDate: 2026-11-24T10:00:03Z
 traceId: 4bf92f3577b34da6a3ce929d0e0e4736
 engine:

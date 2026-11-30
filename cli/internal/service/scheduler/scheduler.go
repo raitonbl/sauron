@@ -79,7 +79,7 @@ func (s *scheduler) Schedule(ctx context.Context, spec service.ExecutionSpec) (s
 			ReportDirectory:    spec.ReportDirectory,
 			Parameters:         maps.Clone(spec.Parameters),
 			MaximumConcurrency: spec.MaximumConcurrency,
-			State:              service.StateStarting,
+			State:              service.ExecutionStateStarting,
 			CreationDate:       s.now().UTC(),
 		},
 		cancel:         cancel,

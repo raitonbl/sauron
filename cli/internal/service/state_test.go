@@ -13,10 +13,15 @@ func TestStateWords(t *testing.T) {
 		got  string
 		want string
 	}{
-		{got: string(StateStarting), want: "STARTING"},
+		{got: string(ExecutionStateStarting), want: "STARTING"},
+		{got: string(ExecutionStateRunning), want: "RUNNING"},
+		{got: string(ExecutionStateCancelling), want: "CANCELLING"},
+		{got: string(ExecutionStateComplete), want: "COMPLETE"},
+		{got: string(ExecutionStateFailed), want: "FAILED"},
+		{got: string(ExecutionStateErrored), want: "ERRORED"},
+		{got: string(ExecutionStateStopped), want: "STOPPED"},
+		{got: string(StatePending), want: "PENDING"},
 		{got: string(StateRunning), want: "RUNNING"},
-		{got: string(StateCancelling), want: "CANCELLING"},
-		{got: string(StateWaiting), want: "WAITING"},
 		{got: string(StatePassed), want: "PASSED"},
 		{got: string(StateFailed), want: "FAILED"},
 		{got: string(StateErrored), want: "ERRORED"},
@@ -54,18 +59,18 @@ func TestScenarioCountMove(t *testing.T) {
 		wantYAML  string
 	}{
 		{
-			name:      "two waiting, one runs and is cancelled",
-			moves:     [][2]State{{"", StateWaiting}, {"", StateWaiting}, {StateWaiting, StateRunning}, {StateRunning, StateCancelled}},
-			want:      ScenarioCount{Waiting: 1, Cancelled: 1},
+			name:      "two pending, one runs and is cancelled",
+			moves:     [][2]State{{"", StatePending}, {"", StatePending}, {StatePending, StateRunning}, {StateRunning, StateCancelled}},
+			want:      ScenarioCount{Pending: 1, Cancelled: 1},
 			wantTotal: 2,
-			wantYAML:  "WAITING: 1\nRUNNING: 0\nPASSED: 0\nFAILED: 0\nERRORED: 0\nSKIPPED: 0\nCANCELLED: 1\n",
+			wantYAML:  "PENDING: 1\nRUNNING: 0\nPASSED: 0\nFAILED: 0\nERRORED: 0\nSKIPPED: 0\nCANCELLED: 1\n",
 		},
 		{
 			name:      "a word no scenario holds is ignored",
-			moves:     [][2]State{{"", StateStarting}, {"", StatePassed}, {StateCancelling, StateFailed}},
+			moves:     [][2]State{{"", State("STARTING")}, {"", StatePassed}, {State("CANCELLING"), StateFailed}},
 			want:      ScenarioCount{Passed: 1, Failed: 1},
 			wantTotal: 2,
-			wantYAML:  "WAITING: 0\nRUNNING: 0\nPASSED: 1\nFAILED: 1\nERRORED: 0\nSKIPPED: 0\nCANCELLED: 0\n",
+			wantYAML:  "PENDING: 0\nRUNNING: 0\nPASSED: 1\nFAILED: 1\nERRORED: 0\nSKIPPED: 0\nCANCELLED: 0\n",
 		},
 	}
 	for _, tt := range tests {
@@ -90,19 +95,17 @@ func TestScenarioCountMove(t *testing.T) {
 
 func TestStateFinished(t *testing.T) {
 	tests := []struct {
-		state State
+		state ExecutionState
 		want  bool
 	}{
 		{state: ""},
-		{state: StateStarting},
-		{state: StateRunning},
-		{state: StateCancelling},
-		{state: StateWaiting},
-		{state: StatePassed, want: true},
-		{state: StateFailed, want: true},
-		{state: StateErrored, want: true},
-		{state: StateSkipped},
-		{state: StateCancelled, want: true},
+		{state: ExecutionStateStarting},
+		{state: ExecutionStateRunning},
+		{state: ExecutionStateCancelling},
+		{state: ExecutionStateComplete, want: true},
+		{state: ExecutionStateFailed, want: true},
+		{state: ExecutionStateErrored, want: true},
+		{state: ExecutionStateStopped, want: true},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.state), func(t *testing.T) {
@@ -117,6 +120,6 @@ func TestStateFinished(t *testing.T) {
 
 func TestStateLists(t *testing.T) {
 	// Assert
-	assert.Equal(t, []State{StateStarting, StateRunning, StateCancelling, StatePassed, StateFailed, StateErrored, StateCancelled}, ExecutionStates)
-	assert.Equal(t, []State{StateWaiting, StateRunning, StatePassed, StateFailed, StateErrored, StateSkipped, StateCancelled}, ScenarioStates)
+	assert.Equal(t, []ExecutionState{ExecutionStateStarting, ExecutionStateRunning, ExecutionStateCancelling, ExecutionStateComplete, ExecutionStateFailed, ExecutionStateErrored, ExecutionStateStopped}, ExecutionStates)
+	assert.Equal(t, []State{StatePending, StateRunning, StatePassed, StateFailed, StateErrored, StateSkipped, StateCancelled}, ScenarioStates)
 }

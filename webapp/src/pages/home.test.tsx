@@ -98,7 +98,7 @@ describe("TestHome", () => {
   test.each<[string, string, string[], string | undefined]>([
     ["RUNNING: Open and Stop", "Release check", ["Open", "Stop"], undefined],
     ["CANCELLING: Open only", "Hotfix 0.0.9", ["Open"], "1 still running"],
-    ["PASSED: Open and Remove", "Release 0.0.8", ["Open", "Remove"], undefined],
+    ["COMPLETE: Open and Remove", "Release 0.0.8", ["Open", "Remove"], undefined],
     ["FAILED: Open and Remove", "Merge request checks", ["Open", "Remove"], undefined],
   ])("%s", async (_, name, expected, text) => {
     // Arrange
@@ -109,7 +109,7 @@ describe("TestHome", () => {
     expect(await screen.findByRole("heading", { name: "3 executions running" })).toBeDefined();
     expect(screen.getByText("6 in total. Open one to watch it live.")).toBeDefined();
     expect(screen.getAllByRole("article")).toHaveLength(6);
-    expect(screen.queryByText(/DRAINING|COMPLETE|STOPPED|PENDING/i)).toBeNull();
+    expect(screen.queryByText(/DRAINING/i)).toBeNull();
     expect(source().url).toBe("/api/v1/event");
     expect(actions(name)).toEqual(expected);
     if (text !== undefined) {

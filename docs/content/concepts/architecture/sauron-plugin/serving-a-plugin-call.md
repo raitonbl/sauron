@@ -36,7 +36,7 @@ name = "protocol"
 type = "Component"
 details = "Go, gRPC. Package `plugin-sdk/protocol`. A host of another protocol version is refused at the handshake. The settings schema is part of the `Capabilities` response, and the proto package is `sauron.extension.v1`."
 role = "What Sauron and a plugin agree on: Handshake at protocol version 1, Kind, Propagator, the generated extensionpb, and the host's half of the codec (EncodeRequest, DecodeResponse, DecodeSchema)."
-page = "use/extend/plugin-contract.md#protocol"
+page = "reference/plugin-contract.md#protocol"
 
 [[extra.elements]]
 id = "cmp.sdk.api"
@@ -44,7 +44,7 @@ name = "Wire spec"
 type = "Component"
 details = "Protocol Buffers, buf. Module `plugin-sdk/api`. `make plugin-sdk/proto` generates `protocol/extensionpb`."
 role = "The protobuf contract, one buf module laid out by package under api/sauron/extension/v1. The gRPC code is generated where its go_package says, protocol/extensionpb."
-page = "use/extend/plugin-contract.md#protocol"
+page = "reference/plugin-contract.md#protocol"
 
 [[extra.elements]]
 id = "cmp.sdk.wire"
@@ -59,7 +59,7 @@ name = "internal/relay"
 type = "Component"
 details = "Go, OTLP. Package `plugin-sdk/internal/relay`, not for plugin authors."
 role = "The plugin side of the trace relay. Configure dials the broker ID Sauron sent and installs it; its exporter sends each span as it ends, with no retries."
-page = "use/extend/plugin-contract.md#protocol"
+page = "reference/plugin-contract.md#protocol"
 
 [[extra.elements]]
 id = "cmp.sdk.watch"
@@ -69,7 +69,7 @@ details = "Go. Package `plugin-sdk/pkg/watch`. The CLI imports it too: its expec
 role = "A general-purpose library with no Sauron concept in it: Until polls a probe until it returns a value, fails or the ctx deadline passes; Await, Check and NotYet build on it."
 +++
 
-Serving a plugin call starts when a step matches a plugin's sentence and ends when the CLI has applied the plugin's response. It runs inside the [Sauron plugin](@/concepts/architecture/sauron-plugin/_index.md), on the packages of [plugin-sdk](@/use/extend/building-a-plugin.md#packages), once [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md) has launched and configured the plugin; the step that calls the sentence is in [Executing a step](@/concepts/architecture/sauron-cli/executing-a-step.md). A plugin author imports `extension`; it serves the plugin and holds the operations' one signature. `protocol` is the contract both sides share, and `step/expression` the one lexer both read sentences with. The SDK's internals, `internal/wire` and `internal/relay`, are not for plugin authors.
+Serving a plugin call starts when a step matches a plugin's sentence and ends when the CLI has applied the plugin's response. It runs inside the [Sauron plugin](@/concepts/architecture/sauron-plugin/_index.md), on the packages of [plugin-sdk](@/reference/plugin-sdk.md#packages), once [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md) has launched and configured the plugin; the step that calls the sentence is in [Executing a step](@/concepts/architecture/sauron-cli/executing-a-step.md). A plugin author imports `extension`; it serves the plugin and holds the operations' one signature. `protocol` is the contract both sides share, and `step/expression` the one lexer both read sentences with. The SDK's internals, `internal/wire` and `internal/relay`, are not for plugin authors.
 
 The boxes in the "Sauron plugin" boundary are the packages of plugin-sdk as a plugin binary, the {{ <ref id="ctr.plugin" /> }}, holds them. The boxes in the "Sauron CLI" boundary are the CLI components that meet them, from [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md) and [Executing a step](@/concepts/architecture/sauron-cli/executing-a-step.md).
 
@@ -88,11 +88,11 @@ On the CLI side, the {{ <ref id="cmp.host.client" /> }} calls `Capabilities`, `C
 3. **The request.** `extension` decodes it with {{ <ref id="cmp.sdk.wire" /> }}: the scenario's values, its files by path with their folder, the Git ref, the workflow run and the sentence's values. When the operation takes the sentence's values as parameters, {{ <ref id="cmp.sdk.step" /> }} converts each to its parameter's type.
 4. **The operation** runs on what `Configure` built from the settings. A value that does not convert, or an error the operation returns, comes back as an error status: the step fails and nothing is applied.
 5. **Spans.** When Sauron sent a broker ID, {{ <ref id="cmp.sdk.relay" /> }} sends each span as it ends to {{ <ref id="cmp.host.relay" /> }}, which ends it on Sauron's span processors.
-6. **The response.** `internal/wire` encodes the changes the operation made through the request's values, then those of its response; then the file changes, in the same order; then its error, as text.
+6. **The response.** `internal/wire` encodes the changes the operation made through the request's values, then those of its response; then the file changes, in the same order; then its error, as text, with what it expected and what it found when it is a `step.MismatchError`.
 7. **Applied.** The changes are applied, values then files, before the step ends; then the error, if any, fails the step.
 
 {% <devlab.details summary="For engineers: the types of a plugin call"> %}
-Every operation takes an `OperationRequest` and returns an `OperationResponse`. The plugin's half of the codec is `internal/wire`'s `DecodeRequest` and `EncodeResponse`; the host's is `protocol.EncodeRequest` and `protocol.DecodeResponse`. An error the operation returns, or a value `step.Convert` refuses, is the gRPC status `Unknown`; the error in an `OperationResponse` is the check that failed. An operation logs with `extension.Logger(ctx)`.
+Every operation takes an `OperationRequest` and returns an `OperationResponse`. The plugin's half of the codec is `internal/wire`'s `DecodeRequest` and `EncodeResponse`; the host's is `protocol.EncodeRequest` and `protocol.DecodeResponse`. An error the operation returns, or a value `step.Convert` refuses, is the gRPC status `Unknown`; the error in an `OperationResponse` is the check that failed, and its `expected` and `actual`, when set, are the mismatch `protocol.DecodeResponse` turns back into a `step.MismatchError`. An operation logs with `extension.Logger(ctx)`.
 {% </devlab.details> %}
 
 ## Before the first operation

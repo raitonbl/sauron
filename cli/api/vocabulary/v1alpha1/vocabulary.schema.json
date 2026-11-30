@@ -42,11 +42,12 @@
     "type": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "description", "schema", "builtin"],
+      "required": ["name", "description", "schema", "examples", "builtin"],
       "properties": {
         "name": {"type": "string", "minLength": 1},
         "description": {"type": "string"},
         "schema": {"type": "object", "description": "A JSON Schema of the type's value."},
+        "examples": {"type": "array", "items": {"type": "string"}, "description": "Values as a step writes them."},
         "builtin": {"type": "boolean", "description": "False for a custom type the configuration defines."}
       }
     },

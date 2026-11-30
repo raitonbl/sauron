@@ -50,7 +50,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 	started := service.ExecutionSnapshot{
 		ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", ReportDirectory: "/home/dev/report",
 		Parameters: map[string]string{"version": "0.1.0"}, MaximumConcurrency: 1,
-		State: service.StateStarting, CreationDate: testNow, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",
+		State: service.ExecutionStateStarting, CreationDate: testNow, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",
 	}
 	created := executionOf(started)
 	schedules := func(snapshot service.ExecutionSnapshot, err error) func(*testing.T, CreateExecutionRequest, *servicemock.MockBasedExecutionService, *validateMock) {

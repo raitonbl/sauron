@@ -32,7 +32,7 @@ The rules of the `plugin-sdk` module, by the pillars of the root [CONSTITUTION](
 
 ### Mandatory
 
-- **From the first release on, a change to a contract under `api/` that breaks a plugin raises `protocol.Handshake.ProtocolVersion`**, and the versions list on [The plugin contract](https://raitonbl.github.io/sauron/use/extend/plugin-contract/#protocol) gets a line. Until that release, the root's **Until the first release, nothing is superseded** holds (review).
+- **From the first release on, a change to a contract under `api/` that breaks a plugin raises `protocol.Handshake.ProtocolVersion`**, and the versions list on [The plugin contract](https://raitonbl.github.io/sauron/reference/plugin-contract/#protocol) gets a line. Until that release, the root's **Until the first release, nothing is superseded** holds (review).
 
 ### Verification
 

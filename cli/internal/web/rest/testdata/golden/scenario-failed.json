@@ -8,7 +8,7 @@
   "line": 24,
   "executionGroup": "gitlab",
   "state": "FAILED",
-  "waitingDate": "2026-11-28T09:00:00Z",
+  "pendingDate": "2026-11-28T09:00:00Z",
   "startDate": "2026-11-28T09:01:02Z",
   "completionDate": "2026-11-28T09:02:23Z",
   "stepCount": 6,
@@ -56,12 +56,14 @@
     },
     {
       "index": 3,
-      "keyword": "And",
-      "text": "a second commit is pushed",
+      "keyword": "Then",
+      "text": "job \"deploy\" status should be SUCCEEDED",
       "state": "FAILED",
       "startDate": "2026-11-28T09:01:11Z",
       "duration": 1650,
-      "error": "the push was rejected: \"main\" is protected\nremote: you are not allowed to push to a protected branch"
+      "error": "gitlab: job deploy: unexpected status: ended FAILED, expected SUCCEEDED",
+      "expected": "SUCCEEDED",
+      "actual": "FAILED"
     },
     {
       "index": 4,

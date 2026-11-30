@@ -136,7 +136,7 @@ func TestNewToolkitFactory(t *testing.T) {
 	assert.NotNil(t, tk.hasher)
 	assert.NotNil(t, tk.archiver)
 	assert.Equal(t, int64(1<<20), tk.maxSavedEntrySize)
-	assert.Len(t, tk.poll, 1)
+	assert.Len(t, tk.poll, 2, "the interval and the progress")
 	mavenResolver, ok := tk.registries[service.PackageEcosystemMaven].resolver.(retryingResolver)
 	require.True(t, ok)
 	assert.IsType(t, &maven.Resolver{}, mavenResolver.resolver)

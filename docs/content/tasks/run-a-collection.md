@@ -12,11 +12,11 @@ Run every feature file of a directory with one command, let scenarios overlap up
 
 ## Before you begin
 
-A configuration that names your repository, your engine and your plugins ([Configuration reference](@/use/configuration.md)), as in [Getting started](@/use/getting-started.md). `sauron show vocabulary` lists the sentences you may use with it, and needs no token ([Language](@/reference/language.md)). To run feature files together, a directory that holds them.
+A configuration that names your repository, your engine and your plugins ([Configuration](@/reference/configuration.md)), as in [First run](@/tutorials/first-run.md). `sauron show vocabulary` lists the sentences you may use with it, and needs no token ([Language](@/reference/language.md)). To run feature files together, a directory that holds them.
 
 ## Run a collection {#collections-and-groups}
 
-A collection is the `.feature` files directly inside a directory. Its subdirectories and other files are ignored, and a directory with no feature file is an error. `run` and `validate` take the collection as their path:
+`run` and `validate` take the {{ <term id="collection" text="collection" /> }} as their path:
 
 1. Check the collection:
 
@@ -28,11 +28,11 @@ A collection is the `.feature` files directly inside a directory. Its subdirecto
    OK
    ```
 
-Each feature file is a unit of its own with its own verdict: it passes when every one of its scenarios passes, and the run passes when every feature file does. The report has a folder per scenario, `<report-dir>/<collection>/<feature>/<scenario>/`, and the results keep the order written. {{ <ref id="FEAT-02" /> }} runs this collection.
+How the run judges each feature file, and where its report puts each scenario, is in [Units of test](@/concepts/units-of-test.md#units-of-test). {{ <ref id="FEAT-02" /> }} runs this collection.
 
 ## Choose how many scenarios overlap
 
-The scenarios in no group may overlap. `run --concurrency <n>` is the run's number of slots, N: the most scenarios that run at once. It is 1 by default, and at most the machine's logical CPUs (see [Commands and flags](@/use/commands.md#commands-and-flags)). The web app's execution gives it as its maximum concurrency. It is not a configuration key.
+The scenarios in no group may overlap, up to the run's number of slots, N, which you set with `run --concurrency <n>`: [`sauron run`](@/reference/commands.md#sauron-run) gives its default and its range.
 
 1. Run the collection with its number of slots:
 
@@ -40,7 +40,7 @@ The scenarios in no group may overlap. `run --concurrency <n>` is the run's numb
    sauron run --config sauron.yaml --concurrency 2 smoke report
    ```
 
-While a scenario waits for its turn it shows `WAITING`. No order is guaranteed, and the scenarios of one feature file may overlap, so a scenario may not assume an order or rely on what another leaves behind. Each row of a Scenario Outline is a scenario of its own.
+How the scenarios share the slots, and what they may not assume of each other, is in [Units of test](@/concepts/units-of-test.md#units-of-test).
 
 ## The result
 
@@ -48,7 +48,7 @@ Steps from your configuration's vocabulary, their values checked before they act
 
 ## What's next
 
-- [Commands reference](@/use/commands.md): the commands, their flags and the signals; the run's concurrency is a flag of `run`.
-- [Configuration reference](@/use/configuration.md): the settings.
-- [Report and telemetry](@/use/report-and-telemetry.md): what each folder and file of a collection's report holds.
+- [Commands](@/reference/commands.md): the commands, their flags and the signals; the run's concurrency is a flag of `run`.
+- [Configuration](@/reference/configuration.md): the settings.
+- [Report directory](@/reference/report-directory.md): what each folder and file of a collection's report holds.
 - [Run scenarios in order](@/tasks/run-scenarios-in-order.md): the scenarios that must not overlap.

@@ -105,7 +105,7 @@ func TestTelemetryFiles(t *testing.T) {
 			router := &MockBasedTraceFileRouter{}
 			router.Test(t)
 			tt.setup(router, root)
-			f := newTelemetryFiles(router, root, plannedScenariosOf(features))
+			f := newTelemetryFiles(router, nil, root, plannedScenariosOf(features))
 			in, err := newGodogSuiteInput(suiteOf(t, features...))
 			require.NoError(t, err)
 			scenario := func(traceID string) {
@@ -129,6 +129,30 @@ func TestTelemetryFiles(t *testing.T) {
 	}
 }
 
+func TestTelemetryFilesPublishTheScenarioProgress(t *testing.T) {
+	// Arrange
+	features := []service.FeatureFile{godogFeature(t, "deploy.feature", reportDeployFeature)}
+	router := &MockBasedTraceFileRouter{}
+	router.On("Open", reportTraceID, mock.Anything).Return(nil).Once()
+	router.On("Close", reportTraceID).Return(nil).Once()
+	var published []service.Event
+	f := newTelemetryFiles(router, func(e service.Event) { published = append(published, e) }, t.TempDir(), plannedScenariosOf(features))
+	in, err := newGodogSuiteInput(suiteOf(t, features...))
+	require.NoError(t, err)
+	noHooks := func(service.FeatureWorkDirFunc, service.ActivityReporter, *godog.ScenarioContext) {}
+	runChained(t, t.Context(), in, (&godogSuiteRunner{}).decorateInitializer(noHooks, f.closeDecorator(), tracedAs(in.sources, reportTraceID), f.openDecorator()))
+
+	// Act
+	router.progress[reportTraceID]("Waiting for gitlab: no workflow found yet", 3)
+
+	// Assert
+	require.Len(t, published, 1)
+	progressed, ok := published[0].(service.StepProgressedEvent)
+	require.True(t, ok)
+	assert.Equal(t, service.StepProgress{Message: "Waiting for gitlab: no workflow found yet", Attempt: 3}, progressed.Progress)
+	assert.Equal(t, "Deploys on tag", progressed.Scenario.Name)
+}
+
 func TestTelemetryFilesDirectories(t *testing.T) {
 	// Arrange
 	features := []service.FeatureFile{
@@ -144,7 +168,7 @@ func TestTelemetryFilesDirectories(t *testing.T) {
 	}
 
 	// Act
-	f := newTelemetryFiles(&MockBasedTraceFileRouter{}, root, planned)
+	f := newTelemetryFiles(&MockBasedTraceFileRouter{}, nil, root, planned)
 
 	// Assert
 	require.Len(t, want, 4)

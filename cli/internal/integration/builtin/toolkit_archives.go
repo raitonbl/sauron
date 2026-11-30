@@ -9,6 +9,7 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 func (t *toolkit) ArchiveShouldContainEntry(ctx context.Context, archive, entry string) error {
@@ -33,7 +34,7 @@ func (t *toolkit) ArchiveShouldNotContain(ctx context.Context, archive string, e
 
 func (t *toolkit) onArchiveEntryText(ctx context.Context, archive, entry string, check textCheck) error {
 	return t.onFile(archive, func(p string) error {
-		var failure string
+		var failure *step.MismatchError
 		if err := t.archiver.Read(ctx, p, entry, func(content io.Reader) (err error) {
 			failure, err = check(content)
 			return err

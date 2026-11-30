@@ -22,9 +22,18 @@ export function NewExecutionFiles({ path, validation }: NewExecutionFilesProps):
   return (
     <div className="wizard-body">
       <p className="wizard-lead">
-        The feature files in <strong className="wizard-path">{path}</strong> that will run.
+        The feature files in{" "}
+        <strong className="wizard-path wizard-lead-path" title={path}>
+          <bdi>{path}</bdi>
+        </strong>{" "}
+        that will run.
       </p>
-      <FilterInput label="Filter files" value={query} onChange={setQuery} />
+      <FilterInput
+        label="Filter files"
+        value={query}
+        onChange={setQuery}
+        placeholder="release.feature"
+      />
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be reachable by keyboard. */}
       <section className="wizard-files" aria-label="Files that will run" tabIndex={0}>
         <ul>

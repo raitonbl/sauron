@@ -5,6 +5,7 @@ interface FilterInputProps {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  grow?: boolean;
 }
 
 export function FilterInput({
@@ -12,10 +13,11 @@ export function FilterInput({
   value,
   onChange,
   placeholder,
+  grow = false,
 }: FilterInputProps): JSX.Element {
   const id = useId();
   return (
-    <div className="field">
+    <div className={grow ? "field field-grow" : "field"}>
       <label htmlFor={id} className="field-label">
         {label}
       </label>

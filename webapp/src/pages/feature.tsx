@@ -15,6 +15,7 @@ import { isFinished } from "../state/execution";
 import { ExecutionRemoved } from "./execution-removed";
 import { NotFound } from "./not-found";
 import { ScenarioRow } from "./scenario-row";
+import { ScenarioSquares } from "./scenario-squares";
 
 interface FeaturePageProps {
   client: ApiClient;
@@ -61,15 +62,20 @@ export function FeaturePage({ client, executionId, featureId }: FeaturePageProps
       />
       <section className="feature-hero">
         <div className="feature-hero-title">
-          <h1 className="page-title">{featureName(feature)}</h1>
+          <h1 className="page-title page-title-m">{featureName(feature)}</h1>
           <StateBadge state={feature.state} />
         </div>
-        {feature.description !== undefined && <p className="home-lead">{feature.description}</p>}
+        {feature.description !== undefined && <p className="page-lead">{feature.description}</p>}
         <p className="execution-card-path">{feature.path}</p>
-        <p className="feature-hero-facts">
+        <div className="feature-hero-facts">
+          <ScenarioSquares
+            scenarios={scenarios}
+            label={`Scenarios: ${countsLabel(feature.scenarioCount)}`}
+            className="squares-l"
+          />
           <span className="muted">{countsLabel(feature.scenarioCount)}</span>
           <span className="execution-clock">{took === undefined ? "" : clock(took, "ms")}</span>
-        </p>
+        </div>
       </section>
       <section className="live-section" aria-labelledby="feature-scenarios-title">
         <h2 id="feature-scenarios-title" className="visually-hidden">

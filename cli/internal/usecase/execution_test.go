@@ -104,7 +104,7 @@ func valueAtPath(m map[string]any, path string) any {
 func TestExecutionJSON(t *testing.T) {
 	failed := Execution{
 		ID: testExecutionID, Name: "Release check", Path: "/p", Parameters: map[string]string{"version": "1"},
-		MaximumConcurrency: 2, ReportDirectory: "/r", State: service.StateFailed, Error: "boom",
+		MaximumConcurrency: 2, ReportDirectory: "/r", State: service.ExecutionStateFailed, Error: "boom",
 		CreationDate: testNow, StartDate: atSecond(1), CompletionDate: atSecond(2),
 	}
 	tests := []struct {
@@ -115,7 +115,7 @@ func TestExecutionJSON(t *testing.T) {
 	}{
 		{
 			name:    "starting",
-			given:   Execution{ID: testExecutionID, Name: "Release check", State: service.StateStarting, CreationDate: testNow},
+			given:   Execution{ID: testExecutionID, Name: "Release check", State: service.ExecutionStateStarting, CreationDate: testNow},
 			present: []string{"id", "name", "path", "maximumConcurrency", "reportDirectory", "state", "creationDate", "scenarioCount"},
 			absent:  []string{"startDate", "completionDate", "error", "parameters"},
 		},
@@ -149,7 +149,7 @@ func TestScenarioOf(t *testing.T) {
 		Scenario:        planned,
 		State:           service.StateFailed,
 		FailedStepIndex: 0,
-		WaitingDate:     testNow, StartDate: atSecond(1), CompletionDate: atSecond(3),
+		PendingDate:     testNow, StartDate: atSecond(1), CompletionDate: atSecond(3),
 		Activity: testActivity(),
 		Steps: []service.StepState{
 			{Index: 0, Keyword: "When", Text: "a commit is pushed", State: service.StateFailed, StartDate: atSecond(1), Duration: 1500 * time.Millisecond, Err: errors.New("rejected")},
@@ -158,7 +158,7 @@ func TestScenarioOf(t *testing.T) {
 	}
 	setup := &service.ScenarioState{Scenario: planned, State: service.StateErrored, FailedStepIndex: -1, Err: errors.New("setup failed"),
 		Steps: []service.StepState{{Index: 0}, {Index: 1}}}
-	waiting := &service.ScenarioState{Scenario: planned, State: service.StateWaiting, FailedStepIndex: -1, WaitingDate: testNow,
+	pending := &service.ScenarioState{Scenario: planned, State: service.StatePending, FailedStepIndex: -1, PendingDate: testNow,
 		Steps: []service.StepState{{Index: 0}, {Index: 1}}}
 	noMergeRequest := &service.ScenarioState{Scenario: planned, State: service.StateRunning, FailedStepIndex: -1,
 		Activity: service.EngineActivity{Branch: "b", MergeRequestURL: "u"}}
@@ -205,12 +205,12 @@ func TestScenarioOf(t *testing.T) {
 			},
 		},
 		{
-			name: "waiting", given: waiting, scenarioOf: fullScenarioOf,
+			name: "pending", given: pending, scenarioOf: fullScenarioOf,
 			assert: func(t *testing.T, got map[string]any) {
 				for _, key := range []string{"startDate", "completionDate", "reason", "error", "currentStep", "engine"} {
 					assert.NotContains(t, got, key)
 				}
-				assert.Equal(t, "2026-11-28T10:00:00Z", got["waitingDate"])
+				assert.Equal(t, "2026-11-28T10:00:00Z", got["pendingDate"])
 				for _, s := range got["step"].([]any) {
 					assert.NotContains(t, s, "state")
 				}
@@ -278,14 +278,14 @@ func TestExecutionOf(t *testing.T) {
 			in: service.ExecutionSnapshot{
 				ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", ReportDirectory: "/home/dev/report",
 				Parameters: map[string]string{"version": "1"}, MaximumConcurrency: 2,
-				State: service.StateFailed, Error: "run: boom",
+				State: service.ExecutionStateFailed, Error: "run: boom",
 				CreationDate: testNow, StartDate: testNow.Add(time.Second), CompletionDate: testNow.Add(time.Minute),
 				Count: service.ScenarioCount{Passed: 1, Failed: 1}, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",
 			},
 			want: Execution{
 				ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", ReportDirectory: "/home/dev/report",
 				Parameters: map[string]string{"version": "1"}, MaximumConcurrency: 2,
-				State: service.StateFailed, Error: "run: boom",
+				State: service.ExecutionStateFailed, Error: "run: boom",
 				CreationDate: testNow, StartDate: testNow.Add(time.Second), CompletionDate: testNow.Add(time.Minute),
 				ScenarioCount: service.ScenarioCount{Passed: 1, Failed: 1}, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",
 			},

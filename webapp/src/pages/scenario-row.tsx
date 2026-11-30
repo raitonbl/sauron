@@ -20,7 +20,7 @@ export function ScenarioRow({ executionId, scenario, now }: ScenarioRowProps): J
       <div className="scenario-row-main">
         <Link
           to={{ page: "scenario", executionId, scenarioId: scenario.id }}
-          className="scenario-row-name"
+          className="scenario-row-name card-link"
         >
           {scenario.name}
         </Link>

@@ -577,7 +577,7 @@ The CLI shall bind every step of a scenario to one sentence of its closed vocabu
 This is the "single language": what a scenario may say is fixed, typed and the same whatever the provider; nobody writes step code.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [The language](@/use/writing-scenarios.md#the-language) and [Configuration](@/use/configuration.md#configuration).
+The exact values are in [The language](@/reference/language.md#the-language) and [Configuration](@/reference/configuration.md#configuration).
 {% </devlab.details> %}
 
 ## Trigger CI by changing the repository {#req-f-002}
@@ -587,7 +587,7 @@ When a step changes the repository, the CLI shall make the change in the configu
 A CI reacts to Git events, so a scenario must cause the event whose effect it then asserts.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [The language](@/use/writing-scenarios.md#the-language) and [Report directory](@/use/report-and-telemetry.md#report-directory).
+The exact values are in [The language](@/reference/language.md#the-language) and [Report directory](@/reference/report-directory.md).
 {% </devlab.details> %}
 
 ## Follow a workflow and assert its jobs, logs and artifacts {#req-f-003}
@@ -597,7 +597,7 @@ While a step waits on a workflow, the CLI shall follow the workflow a Git event 
 The heart of the problem: find the workflow the change caused, wait on it with no sleep and no `within`, and assert how the CI behaved (order, start mode, logs, what it kept), not only whether a job ran.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [The language](@/use/writing-scenarios.md#the-language) and [Configuration](@/use/configuration.md#configuration).
+The exact values are in [The language](@/reference/language.md#the-language) and [Configuration](@/reference/configuration.md#configuration).
 {% </devlab.details> %}
 
 ## Assert on any engine {#req-f-004}
@@ -607,7 +607,7 @@ The CLI shall run a command's scenarios against the one repository, on GitLab or
 "Regardless of the provider": the same feature file runs on GitLab CI, GitHub Actions or Argo Workflows, which is where a standard way of testing pays off.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Configuration](@/use/configuration.md#configuration) and [The language](@/use/writing-scenarios.md#the-language).
+The exact values are in [Configuration](@/reference/configuration.md#configuration) and [The language](@/reference/language.md#the-language).
 {% </devlab.details> %}
 
 ## Check what CI published {#req-f-005}
@@ -617,7 +617,7 @@ The CLI shall offer sentences that fetch and check what a pipeline published: a 
 A pipeline's behaviour includes what it leaves behind; asserting "the job passed" is not enough.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [The language](@/use/writing-scenarios.md#the-language), [Configuration](@/use/configuration.md#configuration) and [Executing a step](@/concepts/architecture/sauron-cli/executing-a-step.md).
+The exact values are in [The language](@/reference/language.md#the-language), [Configuration](@/reference/configuration.md#configuration) and [Executing a step](@/concepts/architecture/sauron-cli/executing-a-step.md).
 {% </devlab.details> %}
 
 ## Check with programs and containers {#req-f-006}
@@ -627,7 +627,7 @@ The CLI shall offer sentences that run a scenario's file, a jar or a container a
 Some behaviour shows only when what the pipeline built is run: the scenario runs it and asserts the result, in the same language.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [The language](@/use/writing-scenarios.md#the-language) and [Configuration](@/use/configuration.md#configuration).
+The exact values are in [The language](@/reference/language.md#the-language) and [Configuration](@/reference/configuration.md#configuration).
 {% </devlab.details> %}
 
 ## Extend the vocabulary with plugins {#req-f-007}
@@ -637,7 +637,7 @@ Where the configuration declares a plugin, the CLI shall add its sentences to th
 No closed vocabulary covers every team's CI; a plugin adds the checks of one domain without opening the language to step code, and a wrong setting stops the run at its start, never halfway through a scenario that already changed the repository.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Configuration](@/use/configuration.md#configuration), [The language](@/use/writing-scenarios.md#the-language), [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md), [Settings schema](@/use/extend/plugin-contract.md#settings-schema) and [Protocol](@/use/extend/plugin-contract.md#protocol).
+The exact values are in [Configuration](@/reference/configuration.md#configuration), [The language](@/reference/language.md#the-language), [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md), [Settings schema](@/reference/plugin-contract.md#settings-schema) and [Protocol](@/reference/plugin-contract.md#protocol).
 {% </devlab.details> %}
 
 ## Run a feature file or a collection {#req-f-008}
@@ -647,7 +647,7 @@ When `sauron run <path> <report-dir>` is given a feature file or a collection, t
 The one command that tests the CI; its exit code lets a pipeline gate on the verdict, and its lines and totals land in CI logs and files.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Commands and flags](@/use/commands.md#commands-and-flags) and [Units of test](@/use/writing-scenarios.md#units-of-test).
+The exact values are in [`sauron run`](@/reference/commands.md#sauron-run) and [Units of test](@/concepts/units-of-test.md).
 {% </devlab.details> %}
 
 ## Run scenarios concurrently, a group in order {#req-f-009}
@@ -657,7 +657,7 @@ The CLI shall run the scenarios in no group in parallel, within the run's concur
 Operating safely: CI tests are slow and share one repository and one engine, so the run must be fast without overloading the engine or letting scenarios that must not overlap collide.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Units of test](@/use/writing-scenarios.md#units-of-test) and [Commands and flags](@/use/commands.md#commands-and-flags).
+The exact values are in [Units of test](@/concepts/units-of-test.md) and [`sauron run`](@/reference/commands.md#sauron-run).
 {% </devlab.details> %}
 
 ## Clean up after each scenario {#req-f-010}
@@ -667,7 +667,7 @@ When a scenario ends, whatever its outcome, the CLI shall undo what the scenario
 Operating safely: a test that triggers real CI must leave no branch, merge request, running pipeline or file behind, even when it fails, times out or is interrupted.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Configuration](@/use/configuration.md#configuration) and [The language](@/use/writing-scenarios.md#the-language).
+The exact values are in [Configuration](@/reference/configuration.md#configuration) and [The language](@/reference/language.md#the-language).
 {% </devlab.details> %}
 
 ## Validate before running {#req-f-011}
@@ -677,7 +677,7 @@ When the user runs `sauron validate <path>`, the CLI shall check every feature f
 Operating safely: a mistake in a scenario is found before anything reaches the Git host or the engine, by anyone, with no token.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Commands and flags](@/use/commands.md#commands-and-flags), [Units of test](@/use/writing-scenarios.md#units-of-test) and [The language](@/use/writing-scenarios.md#the-language).
+The exact values are in [`sauron validate`](@/reference/commands.md#sauron-validate), [Units of test](@/concepts/units-of-test.md) and [The language](@/reference/language.md#the-language).
 {% </devlab.details> %}
 
 ## Discover the vocabulary {#req-f-012}
@@ -687,7 +687,7 @@ When the user runs `sauron show vocabulary` or `sauron export vocabulary`, or op
 A closed language is usable only if its author can see every sentence that applies to their repository, engine and plugins, offline or behind a firewall too.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [The vocabulary](@/use/commands.md#the-vocabulary) and [The vocabulary document](@/use/language-reference.md#the-vocabulary-document).
+The exact values are in [The vocabulary](@/reference/commands.md#the-vocabulary) and [The vocabulary document](@/reference/vocabulary-document.md).
 {% </devlab.details> %}
 
 ## Configure once: file, environment, flags {#req-f-013}
@@ -697,7 +697,7 @@ The CLI shall read its settings from one configuration file, a `SAURON_` environ
 The configuration, never the scenario, says where and how; that is what lets one feature file serve several engines and keeps secrets out of files.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Configuration](@/use/configuration.md#configuration).
+The exact values are in [Configuration](@/reference/configuration.md#configuration).
 {% </devlab.details> %}
 
 ## A report for people and scripts {#req-f-014}
@@ -707,7 +707,7 @@ The CLI shall write a run's result to the report directory: the run's overview f
 A verdict on CI behaviour needs evidence a pipeline can gate on and a person can read: what ran where, which step failed and why.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Report directory](@/use/report-and-telemetry.md#report-directory) and [Units of test](@/use/writing-scenarios.md#units-of-test).
+The exact values are in [Report directory](@/reference/report-directory.md) and [Units of test](@/concepts/units-of-test.md).
 {% </devlab.details> %}
 
 ## Stop gracefully {#req-f-015}
@@ -717,7 +717,7 @@ When a signal arrives during a run, the CLI shall stop the run by degrees: a fir
 Operating safely: stopping a run, by hand or from a CI job that is cancelled, must not leave branches, merge requests or pipelines behind.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Commands and flags](@/use/commands.md#commands-and-flags).
+The exact values are in [Signals](@/reference/commands.md#signals).
 {% </devlab.details> %}
 
 ## Trace a run {#req-f-016}
@@ -727,5 +727,5 @@ The CLI shall record one trace per scenario of a run and write every span to the
 CI tests wait on outside systems; when one is slow or fails, the trace shows which step, which request and which plugin call.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Telemetry](@/use/report-and-telemetry.md#telemetry) and [Report directory](@/use/report-and-telemetry.md#report-directory).
+The exact values are in [Telemetry](@/reference/telemetry.md) and [Report directory](@/reference/report-directory.md).
 {% </devlab.details> %}

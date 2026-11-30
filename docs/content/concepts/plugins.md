@@ -1,7 +1,7 @@
 +++
 title = "Plugins"
 description = "What a plugin is, what it adds to the language, and how Sauron starts it, checks its settings, calls its operations and closes it."
-weight = 80
+weight = 50
 
 [extra]
 kind = "concept"
@@ -12,12 +12,12 @@ A plugin is a binary you build with the plugin SDK. It adds sentences that check
 
 A plugin lets a scenario check something Sauron does not know about: an external system that a CI workflow acted on. You write the plugin in Go with the plugin SDK, the operator declares the binary in the configuration, and the sentences it adds join Sauron's language. {{ <ref id="FEAT-05" /> }} shows what the operator sees.
 
-## What a plugin adds
+## What a plugin adds {#what-a-plugin-adds}
 
 A plugin adds sentences, and nothing else. A sentence is written as the scenario writes it, with placeholders for its values, such as `the greeting "{string}" should be polite`. Each one names the operation that checks it, and gives a description and an example.
 
 - **Its sentences read `Then`.** A plugin checks, it does not act, so `sauron show vocabulary` always lists a plugin's sentences with the keyword `Then`, and the plugin's name as their source.
-- **It is not a provider.** {{ <ref id="ADR-0004" /> }} records that a plugin runs out of process over gRPC and adds sentences.
+- **It is not a built-in integration.** Sauron's integrations with GitLab, GitHub and Argo Workflows are built in; {{ <ref id="ADR-0004" /> }} records that a plugin runs out of process over gRPC and adds sentences.
 - **It is not declared by the environment.** Only the configuration, or `--set`, declares a plugin.
 
 ## How Sauron starts and calls it

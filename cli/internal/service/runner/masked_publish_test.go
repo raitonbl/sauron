@@ -38,6 +38,8 @@ func TestNewMaskedPublishMasks(t *testing.T) {
 	tests := []struct {
 		name    string
 		event   service.Event
+		// The event published, when more than its error changes.
+		want    service.Event
 		wantErr error
 		wantMsg string
 	}{
@@ -58,6 +60,11 @@ func TestNewMaskedPublishMasks(t *testing.T) {
 			event:   service.RunFinishedEvent{Err: leaked},
 			wantErr: errBoom,
 			wantMsg: "gitlab: token *** refused, again ***: boom",
+		},
+		{
+			name:  "a step's progress",
+			event: service.StepProgressedEvent{Scenario: scenario, Progress: service.StepProgress{Message: "Waiting for gitlab: token " + secret, Attempt: 2}},
+			want:  service.StepProgressedEvent{Scenario: scenario, Progress: service.StepProgress{Message: "Waiting for gitlab: token ***", Attempt: 2}},
 		},
 		{
 			name:    "an error without a secret is kept as it is",
@@ -113,7 +120,10 @@ func TestNewMaskedPublishMasks(t *testing.T) {
 			require.Len(t, got, 1)
 			gotEvent, gotErr := withoutErr(got[0])
 			wantEvent, original := withoutErr(tt.event)
-			assert.Equal(t, wantEvent, gotEvent, "only the error changes")
+			if tt.want != nil {
+				wantEvent = tt.want
+			}
+			assert.Equal(t, wantEvent, gotEvent, "only the error or the progress changes")
 			if tt.wantErr == nil {
 				assert.NoError(t, gotErr)
 				return

@@ -47,6 +47,9 @@ func EncodeResponse(req Request, resp Response) (*extensionpb.OperationResponse,
 	if resp.Error != nil {
 		out.Error = resp.Error.Error()
 	}
+	if mismatch, ok := errors.AsType[*step.MismatchError](resp.Error); ok {
+		out.Expected, out.Actual = mismatch.Expected, mismatch.Actual
+	}
 	for i, c := range slices.Concat(req.Values.changes(), resp.Changes) {
 		change := &extensionpb.ValueChange{Key: c.Key}
 		switch c.Action {
@@ -83,6 +86,9 @@ func DecodeResponse(resp *extensionpb.OperationResponse) (Response, error) {
 	var out Response
 	if resp.GetError() != "" {
 		out.Error = errors.New(resp.GetError())
+	}
+	if resp.GetExpected() != "" || resp.GetActual() != "" {
+		out.Error = &step.MismatchError{Expected: resp.GetExpected(), Actual: resp.GetActual(), Err: out.Error}
 	}
 	for i, c := range resp.GetChanges() {
 		change := Change{Key: c.GetKey()}

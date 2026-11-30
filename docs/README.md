@@ -1,6 +1,6 @@
 # Sauron documentation site
 
-`docs/` is a [Zola](https://www.getzola.org/) website and release 1 of Sauron's documentation: what Sauron is, what it must do, what it offers, how it is built and why, how it is secured, and how to use and extend it, for seven audiences. Its address is <https://raitonbl.github.io/sauron>, where the `deploy` job publishes it from `main` once GitHub Pages is enabled in the repository settings (source: GitHub Actions); until then that address serves nothing. The rules every page follows are in [CONSTITUTION.md](CONSTITUTION.md); the vocabulary the pages use is the glossary of the site's own page [Concepts](https://raitonbl.github.io/sauron/introduction/concepts/#glossary) (`content/introduction/concepts.md`). The site is also the one home of the user-facing facts: [User-facing facts](#user-facing-facts) names the page that holds each.
+`docs/` is a [Zola](https://www.getzola.org/) website and release 1 of Sauron's documentation: what Sauron is, what it must do, what it offers, how it is built and why, how it is secured, and how to use and extend it, for seven audiences. Its address is <https://raitonbl.github.io/sauron>, where the `deploy` job publishes it from `main` once GitHub Pages is enabled in the repository settings (source: GitHub Actions); until then that address serves nothing. The rules every page follows are in [CONSTITUTION.md](CONSTITUTION.md); the vocabulary the pages use is the site's own page [Glossary](https://raitonbl.github.io/sauron/reference/glossary/) (`content/reference/glossary.md`). The site is also the one home of the user-facing facts: [User-facing facts](#user-facing-facts) names the page that holds each.
 
 ## Layout
 
@@ -13,7 +13,7 @@ docs/
 ├── templates/            base.html (extends DevLab's), doc-page.html and docs.html (derived from DevLab's),
 │                         partials/site/body.html, partials/page-heading-extra.html;
 │                         Tera components: macros.html (the templates'),
-│                         shortcodes/{ref,diagram,vocabulary}.html (content's)
+│                         shortcodes/{ref,diagram,vocabulary,commands,configuration,glossary,term}.html (content's)
 ├── sass/site.scss        the web app's tokens mapped onto DevLab's properties, the fonts, then the styles of the site's own templates and components
 ├── content/              the pages (see Content)
 ├── diagrams/             model.puml, style.puml and one <view>.puml per diagram
@@ -22,28 +22,32 @@ docs/
 ├── static/fonts/         the seven latin faces and their licences; static/logo.png, static/favicon.png: the mark and the favicon
 ├── static/api/           the CLI's JSON Schemas, copied from cli/api/ so each is served at its $id, generated (see Commands)
 ├── vocabulary/           gitlab.yaml, github.yaml: credential-free configurations for `sauron export vocabulary`
+├── data/glossary.toml    the glossary's terms, which the glossary and term components render (see Components in content)
 ├── data/vocabulary/      the four vocabulary documents the Language reference is built from, generated (see Vocabulary)
+├── data/reference/       commands.yaml and configuration.yaml, which the Commands and Configuration references are built
+│                         from, generated (see Commands and configuration)
 └── scripts/              check.py (the checker) and check_test.py
 ```
 
-Generated and git-ignored: `public/` (the built site), `data/vocabulary/` (the vocabulary documents), `static/api/` (the CLI's schemas) and `scripts/__pycache__/` (the bytecode Python writes for the checker's tests).
+Generated and git-ignored: `public/` (the built site), `data/vocabulary/` (the vocabulary documents), `data/reference/` (the commands and configuration documents), `static/api/` (the CLI's schemas) and `scripts/__pycache__/` (the bytecode Python writes for the checker's tests).
 
 ## Commands
 
 Run them from the repo root (see the root README's [Commands](../README.md#commands)).
 
 ```sh
-make docs/build        # the vocabulary documents and the schemas, then the site into docs/public/, drafts left out
-make docs/serve        # the vocabulary documents and the schemas, then the site on a local server with the drafts, rebuilt on each change
-make docs/check        # the vocabulary documents and the schemas, then check_test.py, check.py --complete and zola check
+make docs/build        # the generated documents and the schemas, then the site into docs/public/, drafts left out
+make docs/serve        # the generated documents and the schemas, then the site on a local server with the drafts, rebuilt on each change
+make docs/check        # the generated documents and the schemas, then check_test.py, check.py --complete and zola check
 make docs/diagrams     # every view in diagrams/ to static/diagrams/<view>.svg (needs Docker)
 make docs/vocabulary   # builds the CLI with `make cli/compile` (no web app), then the four vocabulary documents
+make docs/reference    # builds the CLI the same way, then the commands and the configuration documents
 make docs/api          # clears static/api/, then copies cli/api/ into it as it is
 ```
 
-`build`, `serve` and `check` run `vocabulary` first, because the Language reference loads the vocabulary documents and Zola fails without them; so the three need Go as well, to build the CLI. They run `api` too: Zola copies `static/` to the site's root, so each schema under `cli/api/` is served at its `$id`, and the Language reference links it. They refuse any Zola but the pinned one. `ZOLA` names the binary when the pinned one is not `zola` on the `PATH`: `make docs/build ZOLA=/path/to/zola-0.23.6`.
+`build`, `serve` and `check` run `vocabulary` and `reference` first, because the Language reference loads the vocabulary documents, the Commands and Configuration references load the reference documents, and Zola fails without them; so the three need Go as well, to build the CLI. They run `api` too: Zola copies `static/` to the site's root, so each schema under `cli/api/` is served at its `$id`, and the Vocabulary document and Commands references link them. They refuse any Zola but the pinned one. `ZOLA` names the binary when the pinned one is not `zola` on the `PATH`: `make docs/build ZOLA=/path/to/zola-0.23.6`.
 
-`python3 docs/scripts/check.py` runs rules R1 to R19 and takes `--only R5,R6` (those rules only), `--list-ids` (every defined ID, one per line: records, criteria, features and elements) and `--complete` (adds R4: every functional requirement is linked from a feature, every non-functional requirement from a feature, control or ADR). `make docs/check` passes `--complete`, so a requirement nothing delivers fails it. R4 runs only with `--complete`, so its rules are named as `--complete --only R4,R7`. R18 reads files outside `content/`: every link to `base_url` in the READMEs, the CONSTITUTION files, `AGENTS.md`, `ARCHITECTURE.md`, `DECISIONS.md` and `docs/adr/*.md` (this file and `docs/CONSTITUTION.md` included) must name a page or a section of `content/`, and its fragment an explicit heading id, a record or criterion anchor or an element ID of that page. R19 reads `webapp/src/styles/tokens.css`, and each custom property of the `app-dark`, `app-light` and `app-base` mixins of `sass/site.scss` must have that block's value. The checker's tests run alone from `docs/`: `python3 -m unittest scripts/check_test.py`.
+`python3 docs/scripts/check.py` runs rules R1 to R19 and takes `--only R5,R6` (those rules only), `--list-ids` (every defined ID, one per line: records, criteria, features and elements) and `--complete` (adds R4: every functional requirement is linked from a feature, every non-functional requirement from a feature, control or ADR). `make docs/check` passes `--complete`, so a requirement nothing delivers fails it. R4 runs only with `--complete`, so its rules are named as `--complete --only R4,R7`. R18 reads files outside `content/`: every link to `base_url` in the READMEs, the CONSTITUTION files, `AGENTS.md`, `ARCHITECTURE.md`, `DECISIONS.md` and `docs/adr/*.md` (this file and `docs/CONSTITUTION.md` included) must name a page or a section of `content/`, and its fragment an explicit heading id, a record or criterion anchor or an element ID of that page. R1, R11 and R15 also read `data/glossary.toml`: each term has a unique `id` (`[a-z0-9-]+`), a `term` and a `short`, and only an optional `page` besides, an `@/` path to a page whose `#anchor`, when given, is an explicit id of that page; its terms and shorts hold no placeholder and point at no file of the repository. R19 reads `webapp/src/styles/tokens.css`, and each custom property of the `app-dark`, `app-light` and `app-base` mixins of `sass/site.scss` must have that block's value. The checker's tests run alone from `docs/`: `python3 -m unittest scripts/check_test.py`.
 
 ## Pinned versions
 
@@ -54,7 +58,7 @@ make docs/api          # clears static/api/, then copies cli/api/ into it as it 
 | PlantUML | `plantuml/plantuml:1.2026.10@sha256:2cf2f097652701319e29b9e6a809e68d4ddb06fbeeb696705c097da8fa6d0507` (`PLANTUML_IMAGE` in `docs/Makefile`, and the `diagrams` job's container in `.github/workflows/docs.yaml`: bump both) | `diagrams`: one image renders the same bytes on every machine |
 | C4-PlantUML | `2.14.0`, the standard library bundled in that image (each view's `!include <C4/…>`) | every view |
 | Python | 3.11 or later, standard library only (`tomllib`) | `check` |
-| Go | the version `cli/go.mod` names (in CI, the `golang:1.27-trixie` container, pinned by digest, of the `check` and `build` jobs: bump it with `cli/go.mod`) | `vocabulary`, and so `build`, `serve` and `check` |
+| Go | the version `cli/go.mod` names (in CI, the `golang:1.27-trixie` container, pinned by digest, of the `check` and `build` jobs: bump it with `cli/go.mod`) | `vocabulary` and `reference`, and so `build`, `serve` and `check` |
 | Fonts | `@fontsource/inter`, `space-grotesk` and `jetbrains-mono` `5.3.0` (the web app's pins in `webapp/package.json`), latin woff2 only, copied into `static/fonts/` with their OFL licences | every page |
 
 The actions in `.github/workflows/docs.yaml` are pinned by SHA there, and its container images by digest.
@@ -72,7 +76,7 @@ An upgrade removes the directory, copies the six paths whole from the newer tag'
 
 `config.toml` sets `theme = "devlab-theme"`, the two code colour themes (`light_theme` and `dark_theme` under `[markdown.highlighting]`: DevLab colours code inline), the footer (`[extra.devlab.footer]`: its `note`, and a link to the repository), the brand (`[extra.devlab.brand]`: the mark `logo.png`, the wordmark "sauron") and the navigation and collections below. Every other option of DevLab keeps the default of its `theme.toml`.
 
-`templates/` holds ten files:
+`templates/` holds eleven files:
 
 | File in `templates/` | What it does |
 |---|---|
@@ -82,75 +86,72 @@ An upgrade removes the directory, copies the six paths whole from the newer tag'
 | `partials/site/body.html` | The body of a page of the site: a record page's records (the `record_page` component), else its content; then a view's element table, or the table a page's `listing` names |
 | `partials/page-heading-extra.html` | A slot DevLab includes under a page's description: the chips (its audiences) of a page that has a `kind` |
 | `macros.html` | The templates' components: the records, their chips, related boxes and criteria, the element table, the generated tables and links |
-| `shortcodes/ref.html`, `shortcodes/diagram.html`, `shortcodes/vocabulary.html` | The site's content components (see [Components in content](#components-in-content)) |
+| `shortcodes/ref.html`, `shortcodes/diagram.html`, `shortcodes/vocabulary.html`, `shortcodes/commands.html`, `shortcodes/configuration.html`, `shortcodes/glossary.html`, `shortcodes/term.html` | The site's content components (see [Components in content](#components-in-content)) |
 
 `doc-page.html` and `docs.html` are derived from DevLab's files of the same name at the pinned tag and differ from them only by that line and that region; an upgrade of the theme re-derives both. The root page uses DevLab's `index.html`. Kept as DevLab ships them: the header, the sidebar, the on-page contents, the breadcrumbs and previous and next of a page, search (`search_index.en.js`, elasticlunr), the light, dark and system colour modes and their toggle (DevLab's behaviour, but not its colours, fonts or brand), the code blocks with their language label and copy button, and the footer.
 
 **Colours and fonts.** Four points. (1) `site.scss` copies the app's tokens and maps them onto DevLab's properties under DevLab's three mode selectors, with a print block last. (2) Callout and badge text stays the text colour, and the state colours go on edges and borders. (3) The fonts are self-hosted, with relative URLs because `base_url` has a path. (4) `logo.png` and `favicon.png` are `sips -z` exports of `webapp/src/assets/logo.png`.
 
-**Navigation.** A top-level directory of `content/` is a collection, and there are eight: `introduction`, `use`, `concepts`, `specification`, `getting-started`, `tasks`, `tutorials`, `reference`. `config.toml` registers each and links it in the top bar, after Home:
+**Navigation.** A top-level directory of `content/` is a collection, and there are six: `getting-started`, `concepts`, `tasks`, `tutorials`, `reference`, `specification`. `config.toml` registers each and links it in the top bar, after Home:
 
 ```toml
 [extra.devlab.navigation]
 links = [
   { name = "Home", path = "/" },
-  { collection = "introduction" },
-  { collection = "use" },
-  { collection = "concepts" },
-  { collection = "specification" },
   { collection = "getting-started" },
+  { collection = "concepts" },
   { collection = "tasks" },
   { collection = "tutorials" },
   { collection = "reference" },
+  { collection = "specification" },
 ]
 
-[extra.devlab.collections.introduction]
-section = "introduction/_index.md"
+[extra.devlab.collections.getting-started]
+section = "getting-started/_index.md"
 ```
 
-The top bar shows nine links, Home and the eight collections in that order (Home, Introduction, Use, Concepts, Specification, Getting started, Tasks, Tutorials, Reference), the current page's collection marked; a collection's link opens its cards page. Every page of a collection shows the collection's sidebar, headed by the collection's title: the section's pages in `weight` order, then its sub-sections in `weight` order. A sub-section with children is a group: its title opens the sub-section's own page and its children are nested beneath it, three levels at most (Concepts > Architecture > Sauron CLI). A sub-section with no child is a plain link, after the pages. The four collections that hold pages have these sidebars; Getting started, Tasks, Tutorials and Reference hold their cards page only:
+The top bar shows seven links, Home and the six collections in that order (Home, Getting started, Concepts, Tasks, Tutorials, Reference, Specification), the current page's collection marked; a collection's link opens its root, a cards page except Getting started, which is a page of the site. Every page of a collection shows the collection's sidebar, headed by the collection's title: the section's pages in `weight` order, then its sub-sections in `weight` order. A sub-section with children is a group: its title opens the sub-section's own page and its children are nested beneath it, three levels at most (Concepts > Architecture > Sauron CLI). A sub-section with no child is a plain link, after the pages. The five collections that hold pages have these sidebars; Getting started holds its own page only:
 
 | Collection | Its sidebar, in order | Links | Groups |
 |---|---|---|---|
-| Introduction | Overview, Concepts, Features, then the group Requirements (Functional requirements, Quality attributes, Constraints) | 7 | 1 |
-| Use | Getting started, Writing scenarios, Language reference, Configuration reference, Commands reference, Report and telemetry, then the group Extend (Building a plugin, The plugin contract) | 9 | 1 |
-| Concepts | Threat model, then the group Architecture (System context, Containers, and the groups Sauron CLI and Sauron plugin with their pages) | 8 | 3 |
+| Concepts | Overview, Units of test, The language, Configuration, Plugins, Web app, Threat model, then the group Architecture (System context, Containers, and the groups Sauron CLI and Sauron plugin with their pages) | 14 | 3 |
+| Tasks | Run a collection, Run scenarios in order, Find a scenario's outcome, Set a plugin's settings | 4 | 0 |
+| Tutorials | First run, Build a plugin | 2 | 0 |
+| Reference | Glossary, Commands, Configuration, Language, Vocabulary document, Report directory, Telemetry, Plugin SDK, Plugin contract | 9 | 0 |
 | Specification | Features, then the groups Requirements (Functional requirements, Quality attributes, Constraints), Decisions (the system decisions, Sauron CLI) and Security (Threats, Controls, Known gaps, Reporting a vulnerability) | 10 | 3 |
 
-A record has no entry: it is a section of its page, and the on-page contents lists it by its title, its `###` headings beneath it. A page shows breadcrumbs and previous and next within its collection, across its sub-sections (the breadcrumbs of a page of a sub-section have three levels: Use, Extend, the page); a section's page shows neither. The home page has no sidebar. `check.py` (R13) refuses a top-level directory that is not registered and linked once, and a registered collection with no directory.
+A record has no entry: it is a section of its page, and the on-page contents lists it by its title, its `###` headings beneath it. A page shows breadcrumbs and previous and next within its collection, across its sub-sections (the breadcrumbs of a page of a sub-section have three levels: Concepts, Architecture, the page); a section's page shows neither. The home page has no sidebar. `check.py` (R13) refuses a top-level directory that is not registered and linked once, and a registered collection with no directory.
 
 **A section is one of two shapes.** Every section sorts by weight, and a `.md` file never shares its path with a section directory (`sauron-cli.md` beside `sauron-cli/`): the two would show twice in the sidebar.
 
-A cards page has exactly these keys, a description of 20 to 240 characters, no body and no `[extra]`; DevLab draws its title, its description and one card per child (the child's title and description). There are eleven: the eight collection roots, `concepts/architecture/_index.md` (Architecture), `use/extend/_index.md` (Extend) and `specification/security/_index.md` (Security):
+A cards page has exactly these keys, a description of 20 to 240 characters, no body and no `[extra]`; DevLab draws its title, its description and one card per child (the child's title and description). There are seven: the roots of Concepts, Tasks, Tutorials, Reference and Specification, `concepts/architecture/_index.md` (Architecture) and `specification/security/_index.md` (Security):
 
 ```toml
 +++
 title = "Concepts"
 description = "The ideas behind Sauron: how it is built, where its threats lie, and how the units it runs fit together."
-weight = 3
+weight = 20
 sort_by = "weight"
 template = "docs.html"                   # without it a section renders no sidebar
 page_template = "doc-page.html"          # on a collection root only: the layout of every page beneath it
 +++
 ```
 
-A page of the site has the same keys, then `[extra]` and a body as any page of its kind (see [Front matter](#front-matter)); its URL is the section's. There are four: `specification/requirements/_index.md` (Requirements, a reference page that ends with the table of every requirement), `specification/decisions/_index.md` (Decisions, a record page) and the two container pages, `concepts/architecture/sauron-cli/_index.md` and `concepts/architecture/sauron-plugin/_index.md` (views), which hold their workflow pages; Decisions also holds the Sauron CLI's decisions page.
+A page of the site has the same keys, then `[extra]` and a body as any page of its kind (see [Front matter](#front-matter)); its URL is the section's. There are five: `getting-started/_index.md` (Getting started, a task page and the root of its collection, so it also has `page_template`), `specification/requirements/_index.md` (Requirements, a reference page that ends with the table of every requirement), `specification/decisions/_index.md` (Decisions, a record page) and the two container pages, `concepts/architecture/sauron-cli/_index.md` and `concepts/architecture/sauron-plugin/_index.md` (views), which hold their workflow pages; Decisions also holds the Sauron CLI's decisions page.
 
 ## Content
 
-The release-1 layout: 39 files, 12 of them `_index.md`. A file exists once its page is written.
+The release-1 layout: 51 files, 13 of them `_index.md`. A file exists once its page is written.
 
 ```
 content/
-├── _index.md            the landing page: one line and five cards
-├── introduction/        _index.md (cards); overview.md (the problem, what Sauron does, one run end to end, and per
-│                        audience where to start); concepts.md (Concepts: one diagram, the concepts and the glossary)
-├── use/                 _index.md (cards); for operators: getting-started.md, writing-scenarios.md,
-│                        language-reference.md (generated from the vocabulary documents, see Vocabulary),
-│                        configuration.md, commands.md, report-and-telemetry.md;
-│                        extend/ _index.md (cards); for plugin authors: building-a-plugin.md, plugin-contract.md
-├── concepts/            _index.md (cards); threat-model.md (assumptions and scope, the trust boundaries, every
-│                        threat in one table);
+├── _index.md            the landing page: one line and seven cards (Understand, Install, Try, Do, Look up, What it
+│                        must do, Run safely)
+├── getting-started/     _index.md (a task page: build and check the binary, and per audience where to start)
+├── concepts/            _index.md (cards); overview.md (the problem, what Sauron does, one run end to end),
+│                        units-of-test.md (one diagram: collections, feature files, groups), the-language.md,
+│                        configuration.md, plugins.md, web-app.md, threat-model.md (assumptions and scope, the
+│                        trust boundaries, every threat in one table);
 │                        architecture/ _index.md (cards), system-context.md (System context, C1), containers.md
 │                        (C2: the table of the operator and the foreign systems with the roles each provides, then
 │                        a section for each of the web app, the report directory and the container runtime);
@@ -158,6 +159,14 @@ content/
 │                        running-a-collection.md, executing-a-step.md, hosting-plugins.md, drain-and-cancel.md;
 │                        architecture/sauron-plugin/ _index.md (the container page), its workflow (C3):
 │                        serving-a-plugin-call.md
+├── tasks/               _index.md (cards); run-a-collection.md, run-scenarios-in-order.md,
+│                        find-a-scenarios-outcome.md, set-a-plugins-settings.md
+├── tutorials/           _index.md (cards); first-run.md, build-a-plugin.md
+├── reference/           _index.md (cards); glossary.md (its terms from data/glossary.toml), commands.md and
+│                        configuration.md (their generated parts from the binary, see Commands and
+│                        configuration), language.md (generated from the
+│                        vocabulary documents, see Vocabulary), vocabulary-document.md, report-directory.md,
+│                        telemetry.md, plugin-sdk.md, plugin-contract.md
 └── specification/       _index.md (cards); features.md (a record page: the five features);
                          requirements/ _index.md (Requirements: every requirement in one table), then the record
                          pages: functional.md, quality-attributes.md, constraints.md;
@@ -187,19 +196,21 @@ A user-facing fact lives on one page of the site and in no README (the root [CON
 
 | Fact | Page | File |
 |---|---|---|
-| The glossary | [Concepts](https://raitonbl.github.io/sauron/introduction/concepts/#glossary) | `content/introduction/concepts.md` |
-| Commands and flags, with signals | [Commands reference](https://raitonbl.github.io/sauron/use/commands/#commands-and-flags) | `content/use/commands.md` |
-| The `show vocabulary` and `export vocabulary` commands | [Commands reference](https://raitonbl.github.io/sauron/use/commands/#the-vocabulary) | `content/use/commands.md` |
-| Exit statuses | [Commands reference](https://raitonbl.github.io/sauron/use/commands/#exit-status) | `content/use/commands.md` |
-| The web app the root command serves | [Commands reference](https://raitonbl.github.io/sauron/use/commands/#the-web-app) | `content/use/commands.md` |
-| Units of test | [Writing scenarios](https://raitonbl.github.io/sauron/use/writing-scenarios/#units-of-test) | `content/use/writing-scenarios.md` |
-| The language, with custom placeholders | [Writing scenarios](https://raitonbl.github.io/sauron/use/writing-scenarios/#the-language) | `content/use/writing-scenarios.md` |
-| The sentences, placeholder types and dynamic values; the vocabulary document | [Language reference](https://raitonbl.github.io/sauron/use/language-reference/#the-vocabulary-document) | `content/use/language-reference.md` |
-| Configuration | [Configuration reference](https://raitonbl.github.io/sauron/use/configuration/#configuration) | `content/use/configuration.md` |
-| The report directory | [Report and telemetry](https://raitonbl.github.io/sauron/use/report-and-telemetry/#report-directory) | `content/use/report-and-telemetry.md` |
-| Telemetry | [Report and telemetry](https://raitonbl.github.io/sauron/use/report-and-telemetry/#telemetry) | `content/use/report-and-telemetry.md` |
-| What the SDK's packages offer a plugin author, a minimal plugin, describing a sentence, quoting | [Building a plugin](https://raitonbl.github.io/sauron/use/extend/building-a-plugin/#packages) | `content/use/extend/building-a-plugin.md` |
-| The plugin contract: settings schema, protocol, versioning and releases | [The plugin contract](https://raitonbl.github.io/sauron/use/extend/plugin-contract/#settings-schema) | `content/use/extend/plugin-contract.md` |
+| The glossary | [Glossary](https://raitonbl.github.io/sauron/reference/glossary/) | `content/reference/glossary.md`, its terms in `data/glossary.toml` |
+| Commands and flags, with signals | [Commands](https://raitonbl.github.io/sauron/reference/commands/) | `content/reference/commands.md`, its options generated from the binary |
+| The `show vocabulary` and `export vocabulary` commands | [Commands](https://raitonbl.github.io/sauron/reference/commands/#the-vocabulary) | `content/reference/commands.md` |
+| Exit statuses | [Commands](https://raitonbl.github.io/sauron/reference/commands/#exit-status) | `content/reference/commands.md` |
+| The web app the root command serves | [Web app](https://raitonbl.github.io/sauron/concepts/web-app/) | `content/concepts/web-app.md` |
+| Units of test | [Units of test](https://raitonbl.github.io/sauron/concepts/units-of-test/) | `content/concepts/units-of-test.md` |
+| The language, with custom placeholders | [The language](https://raitonbl.github.io/sauron/reference/language/#the-language) | `content/reference/language.md` |
+| The sentences, placeholder types and dynamic values | [Language](https://raitonbl.github.io/sauron/reference/language/) | `content/reference/language.md`, generated from the vocabulary documents |
+| The vocabulary document | [Vocabulary document](https://raitonbl.github.io/sauron/reference/vocabulary-document/) | `content/reference/vocabulary-document.md` |
+| Configuration | [Configuration](https://raitonbl.github.io/sauron/reference/configuration/#configuration) | `content/reference/configuration.md`, its keys generated from the binary |
+| The report directory | [Report directory](https://raitonbl.github.io/sauron/reference/report-directory/) | `content/reference/report-directory.md` |
+| Telemetry | [Telemetry](https://raitonbl.github.io/sauron/reference/telemetry/) | `content/reference/telemetry.md` |
+| What the SDK's packages offer a plugin author, describing a sentence, quoting | [Plugin SDK](https://raitonbl.github.io/sauron/reference/plugin-sdk/#packages) | `content/reference/plugin-sdk.md` |
+| A minimal plugin | [Build a plugin](https://raitonbl.github.io/sauron/tutorials/build-a-plugin/) | `content/tutorials/build-a-plugin.md` |
+| The plugin contract: settings schema, protocol, versioning and releases | [The plugin contract](https://raitonbl.github.io/sauron/reference/plugin-contract/#settings-schema) | `content/reference/plugin-contract.md` |
 
 A section that moved from a README keeps its README anchor as an explicit heading id on its page (`## Configuration {#configuration}`), which is what the links above name.
 
@@ -219,7 +230,7 @@ A page of kind `requirement`, `feature`, `adr`, `threat` or `control` is a recor
 |---|---|---|
 | concept, reference | `listing`, the table generated under the body: `requirements` on `specification/requirements/_index.md`, `threats` on `concepts/threat-model.md` | none |
 | task, tutorial | nothing | none |
-| view | `view` (c1, c2, c3, sequence, state, dfd), `diagram`; on a view that defines elements (System context, Architecture > Containers, the four workflow pages with a C3 view), `[[extra.elements]]` tables with `id`, `name`, `type`, `role`, and optionally `details` (inline Markdown, the technology first) and `page` (the content path of the page that covers the element, optionally with the `#<anchor>` of a section of it: `concepts/architecture/containers.md#report-directory`, `use/configuration.md#configuration`; a container page by its section's file, `concepts/architecture/sauron-cli/_index.md`). In the generated element table an element's name links its `page`; without one it is plain text | none |
+| view | `view` (c1, c2, c3, sequence, state, dfd), `diagram`; on a view that defines elements (System context, Architecture > Containers, the four workflow pages with a C3 view), `[[extra.elements]]` tables with `id`, `name`, `type`, `role`, and optionally `details` (inline Markdown, the technology first) and `page` (the content path of the page that covers the element, optionally with the `#<anchor>` of a section of it: `concepts/architecture/containers.md#report-directory`, `reference/configuration.md#configuration`; a container page by its section's file, `concepts/architecture/sauron-cli/_index.md`). In the generated element table an element's name links its `page`; without one it is plain text | none |
 
 | Kind | Each `[[extra.records]]` table has | The links written in the record |
 |---|---|---|
@@ -274,7 +285,7 @@ The rest of the record's section.
 
 ## Components in content
 
-Zola 0.23 has no shortcodes: a page calls Tera components. DevLab's come first, by their `devlab.` name; the site's own are the three of `templates/shortcodes/`. A page calls these five only; the rule on adding one is in [CONSTITUTION.md](CONSTITUTION.md#the-site).
+Zola 0.23 has no shortcodes: a page calls Tera components. DevLab's come first, by their `devlab.` name; the site's own are the seven of `templates/shortcodes/`. A page calls these nine only; the rule on adding one is in [CONSTITUTION.md](CONSTITUTION.md#the-site).
 
 | DevLab's call | Renders |
 |---|---|
@@ -286,7 +297,11 @@ Zola 0.23 has no shortcodes: a page calls Tera components. DevLab's come first, 
 |---|---|
 | `{{ <ref id="ADR-0011" /> }}` | A name, linked: a record's title, to its anchor on its page (`#adr-0011`, `#feat-03`); for a criterion (`REQ-F-008.2`), "<requirement title>, criterion <n>" linked to `#<id>` on its requirement's page; an element's name, to its `page` when it has one, else to its defining view at `#<id>`. The ID is not printed; an unknown ID, or a criterion its requirement does not define, fails the build. A content component cannot load a page, so `ref` reads the file that holds the ID as plain text: a record's name is its heading line, the one that ends with `{#<id in lower case>}` |
 | `{{ <diagram src="c1-context" alt="…" /> }}` | `static/diagrams/<src>.svg` inlined, with an "Open full size" link |
-| `{{ <vocabulary part="common" /> }}` | One part of the Language reference, from the four vocabulary documents (see [Vocabulary](#vocabulary)); `part` is one of `common`, `gitlab`, `github`, `ci`, `gitlab-ci`, `argo`, `types`, `values`. Only `use/language-reference.md` calls it |
+| `{{ <vocabulary part="common" /> }}` | One part of the Language reference, from the four vocabulary documents (see [Vocabulary](#vocabulary)); `part` is one of `common`, `gitlab`, `github`, `ci`, `gitlab-ci`, `argo`, `types`, `values`. Only `reference/language.md` calls it |
+| `{{ <commands part="index" /> }}`, `{{ <commands path="sauron run" /> }}` | A generated part of the Commands reference, from `data/reference/commands.yaml` (see [Commands and configuration](#commands-and-configuration)): `part="index"`, one table of every command with its short help; `path`, that command's synopsis, its help, its options, then the options its parents pass down. An unknown path, or neither argument, fails the build. Only `reference/commands.md` calls it |
+| `{{ <configuration /> }}` | The key table of the Configuration reference, from `data/reference/configuration.yaml`: each key with its type, its default and its environment variable; a secret key shows a "secret" badge and no default. Only `reference/configuration.md` calls it |
+| `{{ <glossary /> }}` | The table of the Glossary, from `data/glossary.toml`: one row per term, sorted by term and anchored at its `id`, the term linked to its `page` when it has one, and its `short` meaning as inline Markdown. Only `reference/glossary.md` calls it |
+| `{{ <term id="collection" text="collections" /> }}` | `text`, linked to the `page` that defines the term, else to its row of the Glossary (`#<id>`), with the term's `short` meaning as the link's plain-text title; no script. An unknown id fails the build. A page that uses a term it does not define calls it, or links the defining page; it cannot be called inside a `{% raw %}` block |
 
 A `ref` renders inside the body of a `devlab.details` or `devlab.callout` block. A fenced code block needs no call: DevLab adds its language label and its copy button. The templates print every chip through `devlab.badge` (in `macros.html`). `check.py` (R11) refuses the three calls the site no longer has: `<deep`, `<takeaways` and `<callout`.
 
@@ -303,10 +318,10 @@ A page: copy the exemplar of its kind. A record: add its `[[extra.records]]` tab
 | adr (a record) | the first record of `specification/decisions/_index.md` | Choose its page by [CONSTITUTION.md](CONSTITUTION.md#adr-or-not). Date it from the introducing commit (`git log --reverse --date=short --format='%ad' -S'<symbol>' -- <path> \| head -1`, `dated_by = "commit"`), otherwise the writing date (`dated_by = "writing"`); write it once the user has given its alternatives. Its Decision states the rule it sets in its own words and links pages of the site only, never a repository file ([CONSTITUTION.md](CONSTITUTION.md#adr-template)). A container's first such record also needs the page: `specification/decisions/<container>.md`, kind `adr`, and its path added to the three lists of ADR pages in `templates/macros.html` (in `home`, and in `linkers` for the kinds `adr` and `any`) |
 | threat (a record) | the first record of `specification/security/threats.md` | Name the boundary and the elements; with no control, `status = "accepted-gap"` and a line on `specification/security/known-gaps.md` |
 | control (a record) | the first record of `specification/security/controls.md` | List the threats it mitigates (1+) and the components that implement it in `elements` (1+) |
-| concept | `introduction/overview.md` | Kind `concept`; the sections of [CONSTITUTION.md](CONSTITUTION.md#writing), no Takeaways callout |
-| task | none yet | Kind `task`; Before you begin, one `##` per step with a numbered list, then What's next |
-| tutorial | none yet | Kind `tutorial`; Objectives, Before you begin, one `##` per lesson, then What's next |
-| reference | `use/commands.md` | Kind `reference`; tables first, one `##` per item |
+| concept | `concepts/overview.md` | Kind `concept`; the sections of [CONSTITUTION.md](CONSTITUTION.md#writing), no Takeaways callout |
+| task | `tasks/run-a-collection.md` | Kind `task`; Before you begin, one `##` per step with a numbered list, then What's next |
+| tutorial | `tutorials/first-run.md` | Kind `tutorial`; Objectives, Before you begin, one `##` per lesson, then What's next |
+| reference | `reference/report-directory.md` | Kind `reference`; tables first, one `##` per item |
 
 A new sub-section needs its `_index.md` in one of the two shapes of [The theme](#the-theme), with `template = "docs.html"` and no `page_template`. A new collection needs three things: its top-level directory with a cards `_index.md` (`page_template = "doc-page.html"` included), its table in `config.toml` (`[extra.devlab.collections.<id>]` with `section = "<id>/_index.md"`, `<id>` the directory's name) and its link in the navigation (`{ collection = "<id>" }` in `links` of `[extra.devlab.navigation]`, at its place in the top bar). A new ID scheme also needs a branch in the `home` component of `templates/macros.html`, which maps an ID to the file that holds it, and its entries in `SCHEMES` and `RECORD_PAGES` of `scripts/check.py` (an element prefix: `ELEMENT_ID`, `ELEMENT_FILES`, the page that defines it, and `ELEMENT_TEXT`, which finds an element ID typed in prose; a link key: `LINK_KEYS` and `LINK_PREFIX`). A new element prefix is also added to the `<view>` list of the Element row of the ID table in [Content](#content).
 
@@ -318,23 +333,23 @@ A new sub-section needs its `_index.md` in one of the two shapes of [The theme](
 |---|---|---|
 | `c1-context` | Sauron and the people and systems around it | Architecture > System context |
 | `c2-containers` | Sauron opened into its five containers, inside its boundary, with the operator and the three foreign systems the CLI reaches (the Git Repository Server, the CI Workflow Engine, Artifactory), each drawn whole | Architecture > Containers |
-| `c2-sauron-cli`, `c2-sauron-plugin` | one container Sauron owns and what it relates to | the container's page under Containers (Sauron CLI, Sauron plugin) |
+| `c2-sauron-cli`, `c2-sauron-plugin` | one container Sauron owns and what it relates to | the container's page under Architecture (Sauron CLI, Sauron plugin) |
 | `c2-web-app`, `c2-report-directory`, `c2-container-runtime` | one container Sauron owns and what it relates to | the container's section of Architecture > Containers |
 | `c3-cli-run-pipeline`, `seq-run` | the components of a run and a run end to end | Sauron CLI > Running a collection |
 | `c3-cli-integration`, `seq-step` | the components of a step and one step | Sauron CLI > Executing a step |
 | `c3-plugin-host`, `seq-plugin-start` | the components that host plugins; launch, settings, configure and close | Sauron CLI > Hosting plugins |
 | `state-drain` | drain and cancel | Sauron CLI > Drain and cancel |
 | `c3-plugin-sdk`, `seq-plugin-call` | the components of the SDK; one operation, from the matching step to the applied response | Sauron plugin > Serving a plugin call |
-| `sec-trust-boundaries` | the five trust boundaries and what crosses each | Architecture > Security > Threat model |
-| `concepts` | the concepts the other pages use | Introduction > Concepts |
+| `sec-trust-boundaries` | the five trust boundaries and what crosses each | Concepts > Threat model |
+| `concepts` | the concepts the other pages use | Concepts > Units of test |
 
 `make docs/diagrams` renders every `.puml` except `model.puml` and `style.puml` with `-tsvg -nometadata` into `static/diagrams/`, and the SVGs are committed beside their sources. A page shows a view with the `diagram` component, scaled to the column's width with its proportions kept, reduced or enlarged; "Open full size" opens the SVG itself, at its own size.
 
 ## Vocabulary
 
-`make docs/vocabulary` builds `cli/bin/sauron`, then runs `sauron export vocabulary --format yaml` for each configuration in `vocabulary/` (`gitlab`, `github`) and each engine (`ci`, `argo`), into `data/vocabulary/<repository>-<engine>.yaml`: four vocabulary documents. The configurations hold no token and no plugin; what the command does is on the site's [Commands reference](https://raitonbl.github.io/sauron/use/commands/#the-vocabulary), and the document's format on its [Language reference](https://raitonbl.github.io/sauron/use/language-reference/#the-vocabulary-document). Nothing generated is committed, because the documents carry the commit hash.
+`make docs/vocabulary` builds `cli/bin/sauron`, then runs `sauron export vocabulary --format yaml` for each configuration in `vocabulary/` (`gitlab`, `github`) and each engine (`ci`, `argo`), into `data/vocabulary/<repository>-<engine>.yaml`: four vocabulary documents. The configurations hold no token and no plugin; what the command does is on the site's [Commands](https://raitonbl.github.io/sauron/reference/commands/#the-vocabulary), and the document's format on its [Vocabulary document](https://raitonbl.github.io/sauron/reference/vocabulary-document/). Nothing generated is committed, because the documents carry the commit hash.
 
-Zola builds `content/use/language-reference.md` from the four documents: under each of its headings the page calls the `vocabulary` component (`templates/shortcodes/vocabulary.html`), which loads them with `load_data`, so `zola build` and `zola check` fail without them. A sentence is keyed by its keyword and text, and its part is the documents that hold it:
+Zola builds `content/reference/language.md` from the four documents: under each of its headings the page calls the `vocabulary` component (`templates/shortcodes/vocabulary.html`), which loads them with `load_data`, so `zola build` and `zola check` fail without them. A sentence is keyed by its keyword and text, and its part is the documents that hold it:
 
 | `part` | Prints |
 |---|---|
@@ -346,8 +361,14 @@ Zola builds `content/use/language-reference.md` from the four documents: under e
 
 Every value the component prints is escaped (the descriptions hold `{{ … }}` and `<alias>`). The site hosts no vocabulary page.
 
+## Commands and configuration
+
+`make docs/reference` builds `cli/bin/sauron`, then runs `sauron export commands --format yaml` and `sauron export configuration --format yaml` into `data/reference/commands.yaml` and `data/reference/configuration.yaml`. Neither export reads a configuration, so neither document holds a credential; what the two commands do is on the site's Commands page, under [`sauron export commands`](https://raitonbl.github.io/sauron/reference/commands/#sauron-export-commands) and [`sauron export configuration`](https://raitonbl.github.io/sauron/reference/commands/#sauron-export-configuration). Nothing generated is committed.
+
+Zola builds `content/reference/commands.md` and `content/reference/configuration.md` from the two documents. The first calls the `commands` component once for the index of every command and once under each command's heading; the second calls the `configuration` component once, for the table of every key. Both components load their document with `load_data`, so `zola build` and `zola check` fail without it, and both escape every value they print. The text around each generated part, such as what a command needs and its examples, is written on the page.
+
 ## Workflow
 
 1. Change pages, templates or views; render the diagrams after a `.puml` change and commit the SVGs with it.
 2. `make docs/serve` to read the result, drafts included; `make docs/check` before committing.
-3. CI: when `ci.yaml` calls `docs.yaml` is in the root README's [CI](../README.md#ci). Its jobs: `check` (installs Zola in the Go container, then `make docs/check`, which generates the vocabulary documents first), `diagrams` (in the pinned PlantUML image, `make docs/diagrams` with `PLANTUML` set to the image's own command, then `git status --porcelain docs/static/diagrams` must print nothing, so a stale or uncommitted SVG fails; an SVG with no `.puml` fails R9 of `check`), `build` (the same container and Zola, then `make docs/vocabulary docs/build`, uploaded as the Pages artifact) and, on `main` only, `deploy` to the `github-pages` environment, one deployment at a time (concurrency group `pages`). The deploy fails until GitHub Pages is enabled in the repository settings with GitHub Actions as its source, which is the repository owner's step.
+3. CI: when `ci.yaml` calls `docs.yaml` is in the root README's [CI](../README.md#ci). Its jobs: `check` (installs Zola in the Go container, then `make docs/check`, which generates the vocabulary and reference documents first), `diagrams` (in the pinned PlantUML image, `make docs/diagrams` with `PLANTUML` set to the image's own command, then `git status --porcelain docs/static/diagrams` must print nothing, so a stale or uncommitted SVG fails; an SVG with no `.puml` fails R9 of `check`), `build` (the same container and Zola, then `make docs/vocabulary docs/build`, uploaded as the Pages artifact) and, on `main` only, `deploy` to the `github-pages` environment, one deployment at a time (concurrency group `pages`). The deploy fails until GitHub Pages is enabled in the repository settings with GitHub Actions as its source, which is the repository owner's step.

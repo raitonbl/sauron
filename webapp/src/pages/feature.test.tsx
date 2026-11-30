@@ -105,14 +105,16 @@ describe("TestFeature", () => {
       },
     ],
     [
-      "a running row shows its step bar, a waiting row no progress",
+      "a running row shows its step bar, a pending row an empty one",
       () => {},
       () => {
         const running = row("New push cancels the old pipeline");
         expect(within(running).getByRole("img", { name: "Step 4 of 5" })).toBeDefined();
-        const waiting = row("Merge trains run in order");
-        expect(waiting.textContent).not.toContain("steps");
-        expect(within(waiting).queryByRole("img")).toBeNull();
+        const pending = row("Merge trains run in order");
+        expect(pending.textContent).not.toContain("steps");
+        expect(within(pending).queryByRole("img")).toBeNull();
+        expect(pending.querySelector(".step-bar")).not.toBeNull();
+        expect(pending.querySelector(".step-bar-done, .step-bar-current")).toBeNull();
       },
     ],
   ])("%s", async (_, act_, check) => {

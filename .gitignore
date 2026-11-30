@@ -264,3 +264,4 @@ docs/static/api/
 # The bytecode Python writes for the checker's tests (make docs/check).
 docs/scripts/__pycache__/
 /.local/
+.claude/

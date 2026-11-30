@@ -9,7 +9,7 @@
   "line": 33,
   "executionGroup": "gitlab",
   "state": "RUNNING",
-  "waitingDate": "2026-11-28T09:00:00Z",
+  "pendingDate": "2026-11-28T09:00:00Z",
   "startDate": "2026-11-28T09:01:22Z",
   "stepCount": 5,
   "finishedStepCount": 3,
@@ -68,7 +68,11 @@
       "keyword": "And",
       "text": "a second commit is pushed",
       "state": "RUNNING",
-      "startDate": "2026-11-28T09:01:28Z"
+      "startDate": "2026-11-28T09:01:28Z",
+      "progress": {
+        "message": "Waiting for gitlab: no workflow found yet",
+        "attempt": 7
+      }
     },
     {
       "index": 4,

@@ -194,7 +194,7 @@ The SDK's CI shall fail when the generated plugin gRPC code differs from the pro
 Extending the vocabulary is safe only while Sauron and a plugin agree on the wire.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Protocol](@/use/extend/plugin-contract.md#protocol) and {{ <ref id="ADR-0004" /> }}.
+The exact values are in [Protocol](@/reference/plugin-contract.md#protocol) and {{ <ref id="ADR-0004" /> }}.
 {% </devlab.details> %}
 
 ## Structured logs, Sauron's and its plugins' {#nfr-obs-001}
@@ -204,7 +204,7 @@ The CLI shall write its log lines and its plugins' as ECS JSON on the error outp
 Operating it: a run inside a pipeline is diagnosed from its logs, and a script must read the output without filtering them out.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Telemetry](@/use/report-and-telemetry.md#telemetry).
+The exact values are in [Telemetry](@/reference/telemetry.md).
 {% </devlab.details> %}
 
 ## Plugin launches bounded by the machine's CPUs {#nfr-prf-001}
@@ -224,7 +224,7 @@ When a download or a registry request fails transiently, the CLI shall retry it 
 Operating safely: a verdict on the CI must not flip because a file server hiccuped.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Configuration](@/use/configuration.md#configuration).
+The exact values are in [Configuration](@/reference/configuration.md#configuration).
 {% </devlab.details> %}
 
 ## Secrets masked in every output {#nfr-sec-001}
@@ -234,7 +234,7 @@ The CLI shall write `***` in place of each credential of the configuration and e
 Operating safely: a run holds tokens for the Git host and the engine, and its report and logs are kept and shared.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Telemetry](@/use/report-and-telemetry.md#telemetry) and [Report directory](@/use/report-and-telemetry.md#report-directory).
+The exact values are in [Telemetry](@/reference/telemetry.md) and [Report directory](@/reference/report-directory.md).
 {% </devlab.details> %}
 
 ## Each credential in its one place {#nfr-sec-002}
@@ -244,7 +244,7 @@ The CLI shall keep each credential in its one place: it refuses one written in a
 Operating safely: a secret in a URL, a feature file or a committed configuration is printed, recorded and shared.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Configuration](@/use/configuration.md#configuration).
+The exact values are in [Configuration](@/reference/configuration.md#configuration).
 {% </devlab.details> %}
 
 ## Plugins, programs and containers get none of Sauron's secrets {#nfr-sec-003}
@@ -254,7 +254,7 @@ The CLI shall give a plugin and a container none of its environment, and a progr
 Operating safely: a scenario runs code Sauron did not write (a plugin, the pipeline's own build) beside the tokens Sauron holds.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Configuration](@/use/configuration.md#configuration) and [The language](@/use/writing-scenarios.md#the-language).
+The exact values are in [Configuration](@/reference/configuration.md#configuration) and [The language](@/reference/language.md#the-language).
 {% </devlab.details> %}
 
 ## Archives read safely {#nfr-sec-004}
@@ -264,7 +264,7 @@ If an archive holds an unsafe entry or expands beyond `archive.max_extracted_siz
 Operating safely: the archive under test is the output of the pipeline under test, so it is untrusted input.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Configuration](@/use/configuration.md#configuration).
+The exact values are in [Configuration](@/reference/configuration.md#configuration).
 {% </devlab.details> %}
 
 ## Downloaded packages checked for integrity {#nfr-sec-005}
@@ -274,5 +274,5 @@ If a downloaded package does not match the checksum its registry publishes, then
 Operating safely: an assertion on a package means nothing if the bytes checked are not the bytes published.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [The language](@/use/writing-scenarios.md#the-language).
+The exact values are in [The language](@/reference/language.md#the-language).
 {% </devlab.details> %}

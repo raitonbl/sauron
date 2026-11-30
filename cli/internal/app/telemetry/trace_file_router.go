@@ -17,8 +17,12 @@ const (
 // while that trace is open, else of the run's, which the trace id "" opens. A file and its folder
 // are made with their first line. Spans that end before the run's folder opens are held; a log line
 // of that time is dropped. A failed write is returned by the next Open, Close or stop, so it fails
-// the run instead of being printed by the logger.
+// the run instead of being printed by the logger. A trace's progress lines go to the report
+// OnProgress gave it, until the trace closes.
 type TraceFileRouter struct {
+	// Apart from mu, so a report that waits on its reader never holds up the log files.
+	progressMu      sync.RWMutex
+	progress        map[string]func(message string, attempt int)
 	mu              sync.Mutex
 	dirs            map[string]string
 	traceFiles      map[string]*os.File
@@ -28,7 +32,9 @@ type TraceFileRouter struct {
 }
 
 func newTraceFileRouter() *TraceFileRouter {
-	return &TraceFileRouter{dirs: map[string]string{}, traceFiles: map[string]*os.File{}, logFiles: map[string]*os.File{}}
+	return &TraceFileRouter{
+		progress: map[string]func(string, int){}, dirs: map[string]string{}, traceFiles: map[string]*os.File{}, logFiles: map[string]*os.File{},
+	}
 }
 
 // Routes traceID's lines to dir, closing the files of its earlier folder.
@@ -46,8 +52,26 @@ func (r *TraceFileRouter) Open(traceID, dir string) error {
 	return errors.Join(append(errs, r.takeWriteErr())...)
 }
 
-// Closes traceID's files; its later spans and log lines go to the run's.
+func (r *TraceFileRouter) OnProgress(traceID string, report func(message string, attempt int)) {
+	r.progressMu.Lock()
+	defer r.progressMu.Unlock()
+	r.progress[traceID] = report
+}
+
+func (r *TraceFileRouter) reportProgress(traceID, message string, attempt int) {
+	r.progressMu.RLock()
+	defer r.progressMu.RUnlock()
+	if report, ok := r.progress[traceID]; ok {
+		report(message, attempt)
+	}
+}
+
+// Closes traceID's files; its later spans and log lines go to the run's, and its progress nowhere.
+// It returns once no report of traceID's is running.
 func (r *TraceFileRouter) Close(traceID string) error {
+	r.progressMu.Lock()
+	delete(r.progress, traceID)
+	r.progressMu.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return errors.Join(r.takeWriteErr(), r.closeFolder(traceID))
@@ -115,6 +139,9 @@ func (r *TraceFileRouter) writeTo(files map[string]*os.File, name, id string, li
 }
 
 func (r *TraceFileRouter) closeAll() error {
+	r.progressMu.Lock()
+	clear(r.progress)
+	r.progressMu.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	clear(r.dirs)

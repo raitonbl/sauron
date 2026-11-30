@@ -12,7 +12,7 @@ Sauron starts a plugin as a separate process and talks to it over gRPC. With the
 
 ## Settings schema {#settings-schema}
 
-A plugin declares every setting it takes, and Sauron checks the plugin's settings against it before it sends them (the configuration's `plugins.<name>.settings` and the environment variables that set them: the CLI's [configuration](@/use/configuration.md#configuration)).
+A plugin declares every setting it takes, and Sauron checks the plugin's settings against it before it sends them (the configuration's `plugins.<name>.settings` and the environment variables that set them: the CLI's [configuration](@/reference/configuration.md#plugins)).
 
 ```go
 func (factory) Schema() extension.Schema {
@@ -42,7 +42,7 @@ func (factory) Schema() extension.Schema {
   - A host of another version is refused at the handshake (`incompatible API version … Plugin version: 1, Client versions: [2]`).
   - Arguments travel as the typed `Argument` message (a `oneof` per parameter type, `google.protobuf.Duration`/`Timestamp`, `Table` as header plus rows, `DocString` with its media type, any `encoding.TextMarshaler` as text); `Request.Arguments` holds them decoded, a list as `[]any`.
 - **The order of the calls**, as Terraform reads a provider's schema before it configures it:
-  1. after the handshake, Sauron calls `Capabilities`, which `Serve` answers from the `Factory` (the sentences and the schema), with no settings; every command that needs the sentences (`run`, `validate`, `show vocabulary`, `export vocabulary`) does this;
+  1. after the handshake, Sauron calls `Capabilities`, which `Serve` answers from the `Factory` (the sentences, the schema and the metadata), with no settings; every command that needs the sentences (`run`, `validate`, `show vocabulary`, `export vocabulary`) does this;
   2. Sauron checks the plugin's settings against the schema, with no call to the plugin (the CLI's [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md) says which commands do);
   3. only to run scenarios, Sauron calls `Configure` once with the checked settings and the trace broker ID, which calls the `Factory`'s `New`; settings it rejects come back as diagnostics;
   4. the operations answer `FailedPrecondition` until `Configure` has succeeded.
@@ -51,13 +51,15 @@ func (factory) Schema() extension.Schema {
 
 ### An operation
 
-An operation is any RPC with the signature `rpc Name(sauron.extension.v1.OperationRequest) returns (sauron.extension.v1.OperationResponse)`, in a service of its own. A sentence names its operation by its full path, such as `/acme.registry.v1.RegistryService/ImageShouldExist`, and Sauron invokes that path. The request carries the scenario's values, its Git ref, its workflow run and its files; the response carries an error, empty when the check held, and the changes the operation made to values and files, applied in order before the step ends. How the SDK serves a call is on [Serving a plugin call](@/concepts/architecture/sauron-plugin/serving-a-plugin-call.md).
+An operation is any RPC with the signature `rpc Name(sauron.extension.v1.OperationRequest) returns (sauron.extension.v1.OperationResponse)`, in a service of its own. A sentence names its operation by its full path, such as `/acme.registry.v1.RegistryService/ImageShouldExist`, and Sauron invokes that path. The request carries the scenario's values, its Git ref, its workflow run and its files; the response carries an error, empty when the check held, and the changes the operation made to values and files, applied in order before the step ends. A check that failed because what it found differs from what it expected also fills `expected` and `actual` beside the error, as text; Sauron shows them side by side and writes them in the report. A failure that is not a mismatch, such as a timeout or a transport error, leaves them empty. How the SDK serves a call is on [Serving a plugin call](@/concepts/architecture/sauron-plugin/serving-a-plugin-call.md).
 
 ### Spans and log lines
 
 Sauron serves the OTLP trace service on a broker and sends its ID in `Configure`; the plugin sends each span there as it ends, with no retries, and Sauron ends it on its own span processors. A broker ID of 0 means Sauron records no traces.
 
 A plugin logs with `extension.Logger`, and Sauron's logger writes the lines, so a line carrying a trace id lands in its scenario's `logs.jsonl`. Why a plugin gets none of Sauron's environment is in {{ <ref id="ADR-0015" /> }}.
+
+A line that carries a trace id and two attributes, `progress`, a sentence, and `attempt`, a number, is the progress of the step that is running in that trace's scenario. Sauron reads it at any level, whatever its `log.level`, and keeps the latest as that step's progress while it runs: the web app's API gives it on the step as `progress`, with `message`, such as `Waiting for gitlab: no workflow found yet`, and `attempt`, how many times it has checked. A line missing either attribute is an ordinary line; one that comes once the step finished is not shown. `extension.ProgressKey` and `extension.AttemptKey` name the two attributes, and `extension.WatchProgress` writes such a line, at debug, at each check of a wait that keeps waiting.
 
 {% <devlab.details summary="For engineers: the contract"> %}
 The SDK's `protocol` package holds the handshake, and its `api/` folder the contract, in [extension.proto](https://github.com/raitonbl/sauron/blob/main/plugin-sdk/api/sauron/extension/v1/extension.proto). The contract's package is `sauron.extension.v1`.

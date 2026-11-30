@@ -15,6 +15,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 var errNoWorkflowArtifacts = fmt.Errorf("%w: artifacts belong to jobs on GitLab: check them with `job … should have an artifact …`", errUnsupported)
@@ -32,7 +33,7 @@ func (e *CI) JobShouldHaveTheArtifacts(ctx context.Context, job string, paths []
 				_, _, err := e.client.Jobs.DownloadSingleArtifactsFile(e.state.project.ID, j.ID, p, gl.WithContext(ctx))
 				switch {
 				case errors.Is(err, gl.ErrNotFound):
-					missing = append(missing, fmt.Errorf("%w: job %s has no artifact %q", expect.ErrNotMet, j.Name, p))
+					missing = append(missing, &step.MismatchError{Expected: fmt.Sprintf("artifact %q", p), Actual: "no such artifact", Err: fmt.Errorf("%w: job %s has no artifact %q", expect.ErrNotMet, j.Name, p)})
 				case err != nil:
 					return fmt.Errorf(providerName+": artifact %q of job %s: %w", p, j.Name, err)
 				}

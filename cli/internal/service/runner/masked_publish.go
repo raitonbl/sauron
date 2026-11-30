@@ -16,6 +16,9 @@ func maskEvent(mask *config.SecretMask, e service.Event) service.Event {
 	case service.StepFinishedEvent:
 		e.Err = mask.MaskError(e.Err)
 		return e
+	case service.StepProgressedEvent:
+		e.Progress.Message = mask.Mask(e.Progress.Message)
+		return e
 	case service.ScenarioFinishedEvent:
 		e.Result.Err = mask.MaskError(e.Result.Err)
 		return e

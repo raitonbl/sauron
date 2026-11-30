@@ -9,7 +9,7 @@ export interface ScenarioLive {
   live: Live<ExecutionView>;
   view?: ExecutionView;
   scenario?: Scenario;
-  // The scenario is waiting or running and the stream is live: logs and traces keep reading.
+  // The scenario is pending or running and the stream is live: logs and traces keep reading.
   following: boolean;
   now: number;
 }
@@ -26,7 +26,7 @@ export function useScenario(
   const following =
     live.status === "live" &&
     scenario !== undefined &&
-    (scenario.state === "WAITING" || scenario.state === "RUNNING");
+    (scenario.state === "PENDING" || scenario.state === "RUNNING");
   const now = useNow(following);
   return {
     live,

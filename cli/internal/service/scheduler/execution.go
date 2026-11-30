@@ -50,8 +50,8 @@ func (e *execution) apply(ev service.Event) {
 	if runStarted && !e.runStarted && e.runState.State != "" {
 		e.runStarted = true
 		e.snapshot.StartDate = e.runState.StartDate.UTC()
-		if e.snapshot.State != service.StateCancelling {
-			e.snapshot.State = service.StateRunning
+		if e.snapshot.State != service.ExecutionStateCancelling {
+			e.snapshot.State = service.ExecutionStateRunning
 		}
 		e.publish(service.ExecutionChange{Kind: service.ExecutionStateChanged, Execution: e.currentSnapshot()})
 	}
@@ -128,7 +128,7 @@ func (e *execution) requestCancel() (service.ExecutionSnapshot, error) {
 		return e.currentSnapshot(), nil
 	}
 	e.cancelRequested = true
-	e.snapshot.State = service.StateCancelling
+	e.snapshot.State = service.ExecutionStateCancelling
 	e.cancel()
 	e.publish(service.ExecutionChange{Kind: service.ExecutionStateChanged, Execution: e.currentSnapshot()})
 	return e.currentSnapshot(), nil
@@ -147,18 +147,18 @@ func (e *execution) finish(err error) {
 	}
 	switch {
 	case e.cancelRequested:
-		e.snapshot.State = service.StateCancelled
+		e.snapshot.State = service.ExecutionStateStopped
 	case !e.runStarted || err != nil:
-		e.snapshot.State = service.StateErrored
+		e.snapshot.State = service.ExecutionStateErrored
 		if err != nil {
 			e.snapshot.Error = e.truncateOnRune(err.Error(), maxErrorBytes)
 		}
 	case e.runState.State.Finished():
-		// The run state says PASSED or FAILED here: its ERRORED comes with a run error, its CANCELLED with a cancel.
+		// The run state says COMPLETE or FAILED here: its ERRORED comes with a run error, its STOPPED with a cancel.
 		e.snapshot.State = e.runState.State
 	default:
 		// The run returned without telling its end.
-		e.snapshot.State = service.StateErrored
+		e.snapshot.State = service.ExecutionStateErrored
 	}
 	e.snapshot.CompletionDate = e.now().UTC()
 	e.err = err

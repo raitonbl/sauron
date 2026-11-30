@@ -75,18 +75,18 @@ describe("TestApplyExecutionEvent", () => {
 
   test.each<Row>([
     {
-      name: "scenario WAITING to RUNNING: list item, counts and feature are the event's",
+      name: "scenario PENDING to RUNNING: list item, counts and feature are the event's",
       view: () => {
         const { scenario: s, feature: f } = eventOf("ScenarioStateChangeEvent").event;
         return {
           ...baseView(),
           scenarios: scenarios.map((x) =>
             x.id === s.id
-              ? { ...x, state: "WAITING", finishedStepCount: 0, currentStep: undefined }
+              ? { ...x, state: "PENDING", finishedStepCount: 0, currentStep: undefined }
               : x,
           ),
           features: features.map((x) =>
-            x.id === f.id ? { ...x, state: "WAITING", startDate: undefined } : x,
+            x.id === f.id ? { ...x, state: "PENDING", startDate: undefined } : x,
           ),
         };
       },
@@ -125,7 +125,7 @@ describe("TestApplyExecutionEvent", () => {
           ...e.event.feature.scenarioCount,
           RUNNING: 0,
           FAILED: 0,
-          WAITING: 1,
+          PENDING: 1,
           PASSED: 3,
         };
         return {
@@ -137,7 +137,7 @@ describe("TestApplyExecutionEvent", () => {
         const f = byId(got.features, eventOf("ScenarioStateChangeEvent").event.feature.id);
         expect(f.state).toBe("RUNNING");
         expect(f.scenarioCount.PASSED).toBe(3);
-        expect(f.scenarioCount.WAITING).toBe(1);
+        expect(f.scenarioCount.PENDING).toBe(1);
       },
     },
     {
@@ -273,15 +273,17 @@ describe("TestApplyExecutionEvent", () => {
 
 describe("TestIsFinished", () => {
   test.each<{ state: ExecutionState | ScenarioState; want: boolean }>([
+    { state: "COMPLETE", want: true },
     { state: "PASSED", want: true },
     { state: "FAILED", want: true },
     { state: "ERRORED", want: true },
     { state: "SKIPPED", want: true },
     { state: "CANCELLED", want: true },
+    { state: "STOPPED", want: true },
     { state: "STARTING", want: false },
     { state: "RUNNING", want: false },
     { state: "CANCELLING", want: false },
-    { state: "WAITING", want: false },
+    { state: "PENDING", want: false },
   ])("$state", ({ state, want }) => {
     // Arrange (in the row)
 

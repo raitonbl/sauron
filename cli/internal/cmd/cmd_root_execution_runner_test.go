@@ -231,7 +231,7 @@ func sseFrames(t *testing.T, body io.Reader) []string {
 			EventType string `json:"eventType"`
 			Event     struct {
 				Execution struct {
-					State service.State `json:"state"`
+					State service.ExecutionState `json:"state"`
 				} `json:"execution"`
 			} `json:"event"`
 		}

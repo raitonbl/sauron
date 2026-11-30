@@ -2,7 +2,7 @@
 
 Sauron is a CLI that tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary. The product specification is the documentation site, https://raitonbl.github.io/sauron, built from [docs/](docs/README.md). Until GitHub Pages is enabled for the repository that address serves nothing: read the pages with `make docs/serve`, or in their source, `docs/content/<path>.md`.
 
-The terms the documentation uses are in its [Concepts](https://raitonbl.github.io/sauron/introduction/concepts/#glossary).
+The terms the documentation uses are in its [Glossary](https://raitonbl.github.io/sauron/reference/glossary/).
 
 ## Modules
 

@@ -1,7 +1,7 @@
 +++
 title = "Web app"
 description = "The web app sauron serves with no command: where it listens, how its token admits only you, what it needs, how it stops, and the pages it shows."
-weight = 90
+weight = 60
 
 [extra]
 kind = "concept"

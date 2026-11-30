@@ -86,7 +86,7 @@ The operator starts `sauron` with no command. The CLI prints an address on the l
 | {{ <ref id="ctr.webapp" /> }} | Container | Shows the executions, the vocabulary, the configuration and the plugins | TypeScript, HTML, CSS; served on loopback, loads nothing from another host |
 | {{ <ref id="ctr.report" /> }} | Container (folder) | Holds each execution's overview and a folder per scenario | YAML, text, OTLP JSON Lines, ECS JSON Lines |
 
-The address, the token, who may ask and how it stops are in [The web app](@/use/commands.md#the-web-app); the document its vocabulary pages draw is [The vocabulary document](@/use/language-reference.md#the-vocabulary-document).
+The address, the token, who may ask and how it stops are in [The web app](@/concepts/web-app.md); the document its vocabulary pages draw is [The vocabulary document](@/reference/vocabulary-document.md).
 
 ## Report directory {#report-directory}
 
@@ -102,7 +102,7 @@ The operator runs `sauron run <path> <report-dir>` on the CLI. The CLI writes th
 | {{ <ref id="ctr.cli" /> }} | Container | Writes the report of a run as it goes | Go; `run` and each execution of the web app write a report |
 | {{ <ref id="ctr.report" /> }} | Container (folder) | Holds the run's overview and a folder per scenario | YAML, text, OTLP JSON Lines, ECS JSON Lines |
 
-Its files and folders, when they are written, which folder a run accepts and what is never written are in [Report directory](@/use/report-and-telemetry.md#report-directory).
+Its files and folders, when they are written, which folder a run accepts and what is never written are in [Report directory](@/reference/report-directory.md).
 
 ## Container runtime {#container-runtime}
 
@@ -118,4 +118,4 @@ The CLI runs, starts, execs in and removes containers with the runtime's own CLI
 | {{ <ref id="ctr.containerruntime" /> }} | Container | Runs the containers a scenario names | Docker or Podman |
 | {{ <ref id="ctx.artifactory" /> }} | External system | Its container registry hosts the images | HTTP; the credentials are the host's |
 
-`registries.container.provider` names the CLI the containers run with: `docker`, the default, or `podman`, as [Configuration](@/use/configuration.md#configuration) says. Docker and Podman take the same arguments, so the provider is only the binary's name. What each container sentence does, which engine variables the provider's CLI gets, and what a container gets and leaves behind are in [The language](@/use/writing-scenarios.md#the-language).
+`registries.container.provider` names the CLI the containers run with: `docker`, the default, or `podman`, as [Configuration](@/reference/configuration.md#configuration) says. Docker and Podman take the same arguments, so the provider is only the binary's name. What each container sentence does, which engine variables the provider's CLI gets, and what a container gets and leaves behind are in [The language](@/reference/language.md#the-language).

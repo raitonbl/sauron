@@ -1,18 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import type { Execution, ExecutionState, ScenarioCount, ScenarioState } from "../api/types";
+import type { Execution, ExecutionState, ScenarioCount } from "../api/types";
 import {
   displayName,
   type ExecutionAction,
   executionActions,
   executionCountsText,
   homeHeading,
-  liveCounters,
   liveHeading,
   totalOf,
 } from "./execution";
 
 const NONE: ScenarioCount = {
-  WAITING: 0,
+  PENDING: 0,
   RUNNING: 0,
   PASSED: 0,
   FAILED: 0,
@@ -54,10 +53,10 @@ describe("TestExecutionActions", () => {
     ["STARTING", ["stop"]],
     ["RUNNING", ["stop"]],
     ["CANCELLING", []],
-    ["PASSED", ["remove"]],
+    ["COMPLETE", ["remove"]],
     ["FAILED", ["remove"]],
     ["ERRORED", ["remove"]],
-    ["CANCELLED", ["remove"]],
+    ["STOPPED", ["remove"]],
   ])("%s", (state, expected) => {
     // Arrange
     // Act
@@ -69,11 +68,11 @@ describe("TestExecutionActions", () => {
 
 describe("TestExecutionCountsText", () => {
   test.each<[string, ExecutionState, string]>([
-    ["running: counts", "RUNNING", "1 running, 2 waiting, 3 passed"],
-    ["cancelling: what happens next", "CANCELLING", "1 still running, 2 will be cancelled"],
+    ["running: counts", "RUNNING", "1 running, 2 pending, 3 passed"],
+    ["cancelling: what happens next", "CANCELLING", "1 still running, 2 will be skipped"],
   ])("%s", (_, state, expected) => {
     // Arrange
-    const e = execution(state, { scenarioCount: { ...NONE, RUNNING: 1, WAITING: 2, PASSED: 3 } });
+    const e = execution(state, { scenarioCount: { ...NONE, RUNNING: 1, PENDING: 2, PASSED: 3 } });
     // Act
     const got = executionCountsText(e);
     // Assert
@@ -84,7 +83,12 @@ describe("TestExecutionCountsText", () => {
 describe("TestHomeHeading", () => {
   test.each<[string, ExecutionState[], string, string]>([
     ["none", [], "No executions running", "Nothing has run yet. Start one with New."],
-    ["none running", ["PASSED"], "No executions running", "1 in total. Open one to watch it live."],
+    [
+      "none running",
+      ["COMPLETE"],
+      "No executions running",
+      "1 in total. Open one to watch it live.",
+    ],
     [
       "one",
       ["STARTING", "FAILED"],
@@ -93,7 +97,7 @@ describe("TestHomeHeading", () => {
     ],
     [
       "cancelling counts as running",
-      ["RUNNING", "CANCELLING", "CANCELLED"],
+      ["RUNNING", "CANCELLING", "STOPPED"],
       "2 executions running",
       "3 in total. Open one to watch it live.",
     ],
@@ -114,7 +118,7 @@ describe("TestTotalOf", () => {
       "every state",
       {
         ...NONE,
-        WAITING: 8,
+        PENDING: 8,
         RUNNING: 3,
         PASSED: 11,
         FAILED: 2,
@@ -136,11 +140,11 @@ describe("TestTotalOf", () => {
 describe("TestLiveHeading", () => {
   test.each<[string, ExecutionState, ScenarioCount, string, string]>([
     [
-      "running with waiting scenarios",
+      "running with pending scenarios",
       "RUNNING",
       {
         ...NONE,
-        WAITING: 8,
+        PENDING: 8,
         RUNNING: 3,
         PASSED: 11,
         FAILED: 2,
@@ -149,17 +153,17 @@ describe("TestLiveHeading", () => {
         CANCELLED: 1,
       },
       "Watching 3 scenarios",
-      "16 of 27 finished. 8 more are waiting their turn.",
+      "16 of 27 finished. 8 more are pending.",
     ],
     [
-      "one running, one waiting",
+      "one running, one pending",
       "RUNNING",
-      { ...NONE, WAITING: 1, RUNNING: 1, PASSED: 2 },
+      { ...NONE, PENDING: 1, RUNNING: 1, PASSED: 2 },
       "Watching 1 scenario",
-      "2 of 4 finished. 1 more is waiting their turn.",
+      "2 of 4 finished. 1 more is pending.",
     ],
     [
-      "nothing waiting: second sentence left out",
+      "nothing pending: second sentence left out",
       "CANCELLING",
       { ...NONE, RUNNING: 2, PASSED: 3 },
       "Watching 2 scenarios",
@@ -167,9 +171,9 @@ describe("TestLiveHeading", () => {
     ],
     [
       "finished: the state word",
-      "CANCELLED",
+      "STOPPED",
       { ...NONE, PASSED: 3, CANCELLED: 2 },
-      "CANCELLED",
+      "STOPPED",
       "5 of 5 finished.",
     ],
   ])("%s", (_, state, scenarioCount, title, line) => {
@@ -179,22 +183,5 @@ describe("TestLiveHeading", () => {
     const heading = liveHeading(subject);
     // Assert
     expect(heading).toEqual({ title, line });
-  });
-});
-
-describe("TestLiveCounters", () => {
-  test.each<[string, ScenarioCount, ScenarioState[]]>([
-    ["the four always", NONE, ["RUNNING", "WAITING", "PASSED", "FAILED"]],
-    [
-      "the others above zero",
-      { ...NONE, ERRORED: 1, CANCELLED: 2 },
-      ["RUNNING", "WAITING", "PASSED", "FAILED", "ERRORED", "CANCELLED"],
-    ],
-  ])("%s", (_, count, expected) => {
-    // Arrange
-    // Act
-    const counters = liveCounters(count);
-    // Assert
-    expect(counters).toEqual(expected);
   });
 });

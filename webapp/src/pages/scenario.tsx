@@ -27,8 +27,8 @@ export function stepSummary(scenario: Scenario): string {
       return `Step ${stepPosition(scenario)} of ${n} is running. This page updates as each step finishes.`;
     case "PASSED":
       return n === 1 ? "The step passed." : `All ${n} steps passed.`;
-    case "WAITING":
-      return "Waiting for its turn.";
+    case "PENDING":
+      return "Pending.";
     case "CANCELLED":
       return "Cancelled.";
     case "SKIPPED":

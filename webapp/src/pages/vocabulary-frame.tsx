@@ -11,6 +11,7 @@ type Format = "json" | "yaml";
 interface VocabularyFrameProps {
   client: ApiClient;
   tab: "sentences" | "types";
+  filters: (vocabulary: Vocabulary) => ReactNode;
   render: (vocabulary: Vocabulary) => ReactNode;
 }
 
@@ -26,7 +27,12 @@ function saveText(name: string, text: string, type: string): void {
   URL.revokeObjectURL(url);
 }
 
-export function VocabularyFrame({ client, tab, render }: VocabularyFrameProps): JSX.Element {
+export function VocabularyFrame({
+  client,
+  tab,
+  filters,
+  render,
+}: VocabularyFrameProps): JSX.Element {
   const vocabulary = useResource("vocabulary", () => client.getVocabulary());
   const [downloadError, setDownloadError] = useState<unknown>();
 
@@ -41,19 +47,19 @@ export function VocabularyFrame({ client, tab, render }: VocabularyFrameProps): 
   };
 
   return (
-    <section className="vocabulary">
+    <div className="vocabulary">
       <header className="vocabulary-header">
         <div className="vocabulary-heading">
           <h1 className="page-title">Vocabulary</h1>
-          <p className="muted">
+          <p className="page-lead">
             Every sentence a scenario can use, and the values that fit in them.
           </p>
           {vocabulary.status === "ready" && (
-            <p className="vocabulary-pills">
-              <span className="pill">{vocabulary.value.metadata.cli.version}</span>
-              <span className="pill">repository: {vocabulary.value.metadata.repository}</span>
-              <span className="pill">engine: {vocabulary.value.metadata.engine}</span>
-            </p>
+            <ul className="vocabulary-pills" aria-label="What this vocabulary is for">
+              <li className="pill">{vocabulary.value.metadata.cli.version}</li>
+              <li className="pill">repository: {vocabulary.value.metadata.repository}</li>
+              <li className="pill">engine: {vocabulary.value.metadata.engine}</li>
+            </ul>
           )}
         </div>
         <div className="vocabulary-downloads">
@@ -67,21 +73,30 @@ export function VocabularyFrame({ client, tab, render }: VocabularyFrameProps): 
           </button>
         </div>
       </header>
-      {downloadError !== undefined && <ErrorNotice error={downloadError} />}
-      <nav className="vocabulary-tabs" aria-label="Vocabulary">
-        <Link to={{ page: "vocabulary" }} className="vocabulary-tab" current={tab === "sentences"}>
-          Sentences
-        </Link>
-        <Link
-          to={{ page: "vocabulary-types" }}
-          className="vocabulary-tab"
-          current={tab === "types"}
-        >
-          Types and values
-        </Link>
-      </nav>
-      {vocabulary.status === "failed" && <ErrorNotice error={vocabulary.error} />}
-      {vocabulary.status === "ready" && render(vocabulary.value)}
-    </section>
+      <section className="vocabulary-body">
+        {downloadError !== undefined && <ErrorNotice error={downloadError} />}
+        <div className="vocabulary-toolbar">
+          <nav className="vocabulary-tabs" aria-label="Vocabulary">
+            <Link
+              to={{ page: "vocabulary" }}
+              className="vocabulary-tab"
+              current={tab === "sentences"}
+            >
+              Sentences
+            </Link>
+            <Link
+              to={{ page: "vocabulary-types" }}
+              className="vocabulary-tab"
+              current={tab === "types"}
+            >
+              Types and values
+            </Link>
+          </nav>
+          {vocabulary.status === "ready" && filters(vocabulary.value)}
+        </div>
+        {vocabulary.status === "failed" && <ErrorNotice error={vocabulary.error} />}
+        {vocabulary.status === "ready" && render(vocabulary.value)}
+      </section>
+    </div>
   );
 }

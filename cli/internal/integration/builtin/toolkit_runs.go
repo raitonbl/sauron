@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 var errNoRun = errors.New("builtin: nothing has run yet")
@@ -90,7 +92,7 @@ func (t *toolkit) ExitCodeShouldBe(_ context.Context, code int) error {
 		return err
 	}
 	if res.ExitCode != code {
-		return fmt.Errorf("%w: the exit code is %d, not %d", expect.ErrNotMet, res.ExitCode, code)
+		return &step.MismatchError{Expected: strconv.Itoa(code), Actual: strconv.Itoa(res.ExitCode), Err: fmt.Errorf("%w: the exit code is %d, not %d", expect.ErrNotMet, res.ExitCode, code)}
 	}
 	return nil
 }

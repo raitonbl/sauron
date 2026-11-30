@@ -10,6 +10,7 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 func (s *openedArchive) buildCatalogue(ctx context.Context, rows []service.EntryRow) (*catalogue, error) {
@@ -91,7 +92,7 @@ func (c *catalogue) shouldContain(entries []service.EntryRow) error {
 	var errs []error
 	for _, e := range entries {
 		if c.matching(e) == nil {
-			errs = append(errs, fmt.Errorf("%w: no file entry matches %s", expect.ErrNotMet, c.describe(e)))
+			errs = append(errs, &step.MismatchError{Expected: "a file entry that matches " + c.describe(e), Actual: "none", Err: fmt.Errorf("%w: no file entry matches %s", expect.ErrNotMet, c.describe(e))})
 		}
 	}
 	return errors.Join(errs...)
@@ -101,7 +102,7 @@ func (c *catalogue) shouldNotContain(entries []service.EntryRow) error {
 	var errs []error
 	for _, e := range entries {
 		if f := c.matching(e); f != nil {
-			errs = append(errs, fmt.Errorf("%w: the file entry %q matches %s", expect.ErrNotMet, f.name, c.describe(e)))
+			errs = append(errs, &step.MismatchError{Expected: "no file entry that matches " + c.describe(e), Actual: fmt.Sprintf("%q", f.name), Err: fmt.Errorf("%w: the file entry %q matches %s", expect.ErrNotMet, f.name, c.describe(e))})
 		}
 	}
 	return errors.Join(errs...)
@@ -111,7 +112,7 @@ func (c *catalogue) everyFileMatched(entries []service.EntryRow) error {
 	var errs []error
 	for _, f := range c.files {
 		if !slices.ContainsFunc(entries, func(e service.EntryRow) bool { return c.matches(e, f) }) {
-			errs = append(errs, fmt.Errorf("%w: the file entry %q matches no row", expect.ErrNotMet, f.name))
+			errs = append(errs, &step.MismatchError{Expected: "only the file entries the table matches", Actual: fmt.Sprintf("%q", f.name), Err: fmt.Errorf("%w: the file entry %q matches no row", expect.ErrNotMet, f.name)})
 		}
 	}
 	return errors.Join(errs...)

@@ -20,7 +20,7 @@ func newCancelExecutionUseCase(executions service.ExecutionService) UseCase[Canc
 			if _, err := executions.Get(req.ID); err != nil {
 				return nil, executionErrorOf(req.ID, err)
 			}
-			if req.State != service.StateCancelling {
+			if req.State != service.ExecutionStateCancelling {
 				return nil, invalidRequest("the execution cannot be changed",
 					[]FieldError{{Field: "state", Code: CodeInvalidStateTransition, Reason: "only CANCELLING can be set"}}, nil)
 			}

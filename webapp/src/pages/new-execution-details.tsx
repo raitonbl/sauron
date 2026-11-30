@@ -33,6 +33,7 @@ export function NewExecutionDetails({ state, dispatch }: NewExecutionDetailsProp
         <NewExecutionField
           label="Collection"
           hint="The collection or feature intended to execute"
+          boxed
           errors={state.fieldErrors.path}
           input={(props) => (
             <input
@@ -41,6 +42,7 @@ export function NewExecutionDetails({ state, dispatch }: NewExecutionDetailsProp
               className="input input-mono"
               required
               autoComplete="off"
+              title={state.path}
               value={state.path}
               onChange={(e) => dispatch({ type: "edit", field: "path", value: e.target.value })}
             />
@@ -49,6 +51,7 @@ export function NewExecutionDetails({ state, dispatch }: NewExecutionDetailsProp
         <NewExecutionField
           label="Report"
           hint="The directory where report is written"
+          boxed
           errors={state.fieldErrors.reportDirectory}
           input={(props) => (
             <input
@@ -57,6 +60,7 @@ export function NewExecutionDetails({ state, dispatch }: NewExecutionDetailsProp
               className="input input-mono"
               required
               autoComplete="off"
+              title={state.reportDirectory}
               value={state.reportDirectory}
               onChange={(e) =>
                 dispatch({ type: "edit", field: "reportDirectory", value: e.target.value })
@@ -67,12 +71,10 @@ export function NewExecutionDetails({ state, dispatch }: NewExecutionDetailsProp
       </div>
       <fieldset className="wizard-parameters">
         <legend className="wizard-legend">Parameters</legend>
-        {state.parameters.length > 0 && (
-          <div className="wizard-parameter-head" aria-hidden="true">
-            <span>Key</span>
-            <span>Value</span>
-          </div>
-        )}
+        <div className="wizard-parameter-head" aria-hidden="true">
+          <span>Key</span>
+          <span>Value</span>
+        </div>
         {state.parameters.map((parameter, index) => (
           // Rows have no identity of their own; their order is the identity.
           // biome-ignore lint/suspicious/noArrayIndexKey: see above.

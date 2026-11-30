@@ -135,7 +135,7 @@ A sentence is declared as an expression: words and typed placeholders, such as `
 
 The vocabulary is closed. A step is one of the sentences Sauron declares in its core table or one that a declared plugin declares ({{ <ref id="ADR-0004" /> }}), and nothing else: a scenario's author adds no sentence and writes no step definition. Each sentence is declared once, and only Sauron binds it. Every core sentence carries a keyword, a description and an example; a plugin's sentence may come without a description or an example, and then shows empty in `sauron show vocabulary`, and Sauron gives it the keyword `Then`.
 
-A sentence is declared, never written as a regular expression. Concepts states the outcome in its [Glossary](@/introduction/concepts.md#glossary), and Writing scenarios under [The language](@/use/writing-scenarios.md#the-language).
+A sentence is declared, never written as a regular expression. [Glossary](@/reference/glossary.md) states the outcome, and Language under [The language](@/reference/language.md#the-language).
 
 ### Alternatives considered
 
@@ -198,7 +198,7 @@ The configuration says where and how a scenario runs; the scenario says only wha
 
 There is no `within`. How long a workflow or a job may take is the scenario's to assert, with `should take at most`.
 
-Configuration reference states the outcome under [Configuration](@/use/configuration.md#configuration), and Writing scenarios under [The language](@/use/writing-scenarios.md#the-language) (Engines and timing).
+Configuration reference states the outcome under [Configuration](@/reference/configuration.md#configuration), and Language under [The language](@/reference/language.md#the-language) (Engines and timing).
 
 ### Alternatives considered
 
@@ -231,7 +231,7 @@ Sauron is three Go modules. `cli` builds the `sauron` binary and depends on `plu
 The protocol, the generated gRPC code and the codec live in `plugin-sdk`; Sauron's client stays in the CLI.
 {% </devlab.details> %}
 
-Concepts states the outcome in its [Glossary](@/introduction/concepts.md#glossary), and The plugin contract under [Protocol](@/use/extend/plugin-contract.md#protocol).
+[Glossary](@/reference/glossary.md) states the outcome, and The plugin contract under [Protocol](@/reference/plugin-contract.md#protocol).
 
 ### Alternatives considered
 
@@ -247,7 +247,7 @@ gRPC to a child process gives a language-neutral contract, process isolation and
 - A plugin's sentences appear in the vocabulary with the keyword `Then` and the plugin's name as their source ({{ <ref id="REQ-F-007.1" /> }}): a plugin checks, it does not act.
 - A matching step calls the operation by its full gRPC path, with each value converted to its type, the scenario's values and files, and its Git ref and workflow run when recorded ({{ <ref id="REQ-F-007.2" /> }}). A plugin changes the scenario's values and files only through the changes its response carries, applied before the step ends ({{ <ref id="REQ-F-007.3" /> }}). Files travel by path, never by content.
 - A plugin process gets none of Sauron's environment and none of its HTTP transport: it has its own network and whatever its settings give it.
-- The wire is the protobuf contract of the SDK, which The plugin contract links under [Protocol](@/use/extend/plugin-contract.md#protocol). A plugin of another protocol version is refused at the handshake, and Sauron refuses the same settings schema from a plugin written in another language as the SDK would.
+- The wire is the protobuf contract of the SDK, which The plugin contract links under [Protocol](@/reference/plugin-contract.md#protocol). A plugin of another protocol version is refused at the handshake, and Sauron refuses the same settings schema from a plugin written in another language as the SDK would.
 - The generated gRPC code is committed; the SDK's CI generates it again and fails on any difference ({{ <ref id="NFR-MNT-001.1" /> }}).
 - The plugin host never imports the providers' contracts or `builtin`, which holds the providers and the built-in tools. The CLI's lint rules enforce it: extensions are not providers.
 
@@ -275,7 +275,7 @@ The calls follow one order, as Terraform reads a provider's schema before it con
 A plugin's `Factory` declares its sentences (`Capabilities`) and the schema of its settings (`Schema`), both static, and builds the extension from the settings (`New`). The sentences are asked before `Configure`, and the schema is part of the `Capabilities` response.
 {% </devlab.details> %}
 
-The plugin contract states the order under [Protocol](@/use/extend/plugin-contract.md#protocol), and Configuration reference what each command does under [Configuration](@/use/configuration.md#configuration) (`plugins`). Building a plugin gives the reason for the first step under [A minimal plugin](@/use/extend/building-a-plugin.md#a-minimal-plugin): the sentences are static, the same whatever the settings, so Sauron reads them before it sends any.
+The plugin contract states the order under [Protocol](@/reference/plugin-contract.md#protocol), and Configuration reference what each command does under [Configuration](@/reference/configuration.md#configuration) (`plugins`). [Build a plugin](@/tutorials/build-a-plugin.md) gives the reason for the first step: the sentences are static, the same whatever the settings, so Sauron reads them before it sends any.
 
 ### Alternatives considered
 
@@ -307,7 +307,7 @@ Scenarios in no group run in parallel, each with its own trace, and a signal can
 
 The report directory is what a program reads, and every run writes one: `<report-dir>` is a required argument of `run`. Its overviews declare an `apiVersion` and a `kind`. What the command prints is for people; scripts read the report's `overview.yaml`.
 
-Report and telemetry states the outcome under [Report directory](@/use/report-and-telemetry.md#report-directory), and Commands reference under [Commands and flags](@/use/commands.md#commands-and-flags).
+[Report directory](@/reference/report-directory.md) states the outcome, and the Commands reference under [`sauron run`](@/reference/commands.md#sauron-run).
 
 ### Alternatives considered
 
@@ -342,7 +342,7 @@ A plugin's telemetry comes back through Sauron.
 In `Configure`, Sauron serves the OTLP `TraceService` on a broker ID and sends that ID; the plugin continues the trace from each call's `traceparent` and sends its spans there, and Sauron ends each on its own span processors, as if it had ended in Sauron. The lines the plugin host parses from the plugin's stderr are written as entries of Sauron's logger.
 {% </devlab.details> %}
 
-Report and telemetry states the outcome under [Telemetry](@/use/report-and-telemetry.md#telemetry), and The plugin contract the plugin's half under [Protocol](@/use/extend/plugin-contract.md#protocol).
+[Telemetry](@/reference/telemetry.md) states the outcome, and The plugin contract the plugin's half under [Protocol](@/reference/plugin-contract.md#protocol).
 
 ### Alternatives considered
 
@@ -360,33 +360,38 @@ Report and telemetry states the outcome under [Telemetry](@/use/report-and-telem
 - Once the plugin serves, Sauron discards anything else the plugin writes to its error output: only `extension.Logger` still reaches Sauron.
 - The lines of a plugin's start-up come before the run, so they reach only the error output.
 
-## A discoverable vocabulary: a versioned document and a page of the web app {#adr-0018}
+## Versioned documents from the binary: the vocabulary, the commands and the configuration keys {#adr-0018}
 
-The vocabulary is a versioned document with a schema, for editors and other tools, and the web app shows the same document on its vocabulary pages.
+The vocabulary, the commands and the configuration keys are versioned documents with schemas that the binary exports; the web app shows the vocabulary, and the site generates its references from all three.
 
 ### Context
 
 What a scenario can say depends on the configuration. The Git-only sentences are left out when the engine is not the repository's own CI, every declared plugin adds its sentences, and the configuration defines custom placeholder types. `sauron show vocabulary` and `sauron export vocabulary` show the result: the sentences, every placeholder type and the dynamic values ({{ <ref id="FEAT-04" /> }}). The web app shows it on its vocabulary pages.
 
-The documentation site generates its four vocabulary documents with the command.
+The commands with their flags, and the configuration's keys with their types, defaults and environment variables, are defined in the binary as well. Written by hand, each was a second copy of what the binary defines.
+
+The documentation site generates its language, commands and configuration references from these documents.
 
 ### Decision
 
-The vocabulary is one document. The `Vocabulary` document, in JSON or YAML, declares an `apiVersion` and a `kind`, and each `apiVersion` has its JSON Schema in a directory of its own. The commands print or write it, and the web app draws it on its vocabulary pages, which load nothing from another host.
+The vocabulary, the commands and the configuration keys are each one document. The `Vocabulary`, `Commands` and `ConfigurationKeys` documents, in JSON or YAML, each declare an `apiVersion` and a `kind`, and each `apiVersion` of a kind has its JSON Schema in a directory of its own. `sauron show vocabulary` prints the vocabulary and `sauron export vocabulary` writes it; `sauron export commands` writes every command with its synopsis, its help and its flags, and `sauron export configuration` writes every key with its type, its default and its environment variable. The web app draws the vocabulary on its vocabulary pages, which load nothing from another host.
 
-Commands reference states the outcome under [The vocabulary](@/use/commands.md#the-vocabulary) and [The web app](@/use/commands.md#the-web-app), and Language reference under [The vocabulary document](@/use/language-reference.md#the-vocabulary-document).
+Commands reference states the outcome under [The vocabulary](@/reference/commands.md#the-vocabulary), [sauron export commands](@/reference/commands.md#sauron-export-commands) and [sauron export configuration](@/reference/commands.md#sauron-export-configuration); [The web app](@/concepts/web-app.md) shows the vocabulary pages, [The vocabulary document](@/reference/vocabulary-document.md) the vocabulary's format, and [Configuration](@/reference/configuration.md#configuration) the generated keys.
 
 ### Alternatives considered
 
-**Documentation pages only:** editors and other tools need a machine-readable form with a schema.
+**Documentation pages only, for the vocabulary:** editors and other tools need a machine-readable form with a schema.
+
+For the `Commands` and `ConfigurationKeys` documents, no alternative was written down when they were decided.
 
 ### Consequences
 
-- A new format gets a new `apiVersion` and directory. The tests validate the command's output against the schema, which allows no extra keys, and a golden sample guards it; a change to the format changes both.
-- The document's order is fixed: types by name, dynamic values by path, sentences by keyword, then text, then source. Every key is always written, except a sentence's `block` and a plugin table's `columns`.
+- A new format gets a new `apiVersion` and directory. The tests validate each command's output against its schema, which allows no extra keys, and a golden sample guards it; a change to a format changes both.
+- Each document's order is fixed. The vocabulary's: types by name, dynamic values by path, sentences by keyword, then text, then source; every key is always written, except a sentence's `block` and a plugin table's `columns`. The commands come in the order the help lists them, each before its sub-commands, and the keys by path.
 - The dynamic values are generated from the template data a scenario has, not written by hand.
-- The document names the CLI's version and commit, the repository's kind and the engine. The documentation site commits none of what it generates, because the documents carry the commit hash.
-- The commands call no Git host or engine and need no credentials. They launch the plugins only to read their sentences, so they check no setting.
+- Each document names the CLI's version and commit, and the vocabulary also the repository's kind and the engine. The documentation site commits none of what it generates, because the documents carry the commit hash.
+- The vocabulary commands call no Git host or engine and need no credentials. They launch the plugins only to read their sentences, so they check no setting.
+- `export commands` and `export configuration` read no configuration, so their documents hold no credential: a secret key is marked secret and never has a default. A default that depends on the machine is written as its rule (`linux/<host arch>`), so the generated pages are the same on every machine.
 
 ## Custom types belong to the configuration {#adr-0019}
 
@@ -406,7 +411,7 @@ A type is a subset of JSON Schema for one simple type. `type` is `string`, `inte
 Sauron and the plugins read sentences with the same lexer, {{ <ref id="cmp.sdk.expression" /> }}: an unknown lowercase identifier in a declaration, such as `{environment}`, parses as a custom placeholder whose Go type is not known.
 {% </devlab.details> %}
 
-Configuration reference gives the keywords under [Configuration](@/use/configuration.md#configuration) (`types`), and Building a plugin what a plugin author writes under [Custom placeholders](@/use/extend/building-a-plugin.md#custom-placeholders).
+Configuration reference gives the keywords under [Configuration](@/reference/configuration.md#configuration) (`types`), and Plugin SDK what a plugin author writes under [Custom placeholders](@/reference/plugin-sdk.md#custom-placeholders).
 
 ### Alternatives considered
 
@@ -440,7 +445,7 @@ Only a run, started by `run` or by the web app, calls a Git host or an engine. `
 - **File values are decoded strictly; only text is parsed.** A value in the file must have the YAML type its key declares, and nothing is converted. Environment and `--set` text is parsed to the key's type.
 - **Loading checks the structure only.** What a command needs beyond it is a requirement the command declares when it loads the configuration: `sauron` and `run` declare the credentials, `validate` and the vocabulary commands none.
 
-The reason for the last rule: a command that calls no service needs no credentials. Configuration reference gives the file, the types of values and the requirements per command under [Configuration](@/use/configuration.md#configuration).
+The reason for the last rule: a command that calls no service needs no credentials. Configuration reference gives the file, the types of values and the requirements per command under [Configuration](@/reference/configuration.md#configuration).
 
 ### Alternatives considered
 
@@ -504,7 +509,7 @@ A scenario is a Gherkin feature file, because Given/When/Then reads as plain lan
 
 The {{ <ref id="ctx.scenarioauthor" /> }} writes the feature files: the scenarios Sauron runs, in its closed vocabulary ({{ <ref id="ADR-0001" /> }}).
 
-A feature file is a Gherkin file (`*.feature`), and a scenario is one test in it. A feature file is a unit of its own, with its own verdict. A collection is a directory of tests: the feature files directly inside it. `run` and `validate` take one path, a feature file or a collection (see [Units of test](@/use/writing-scenarios.md#units-of-test)).
+A feature file is a Gherkin file (`*.feature`), and a scenario is one test in it. A feature file is a unit of its own, with its own verdict. A collection is a directory of tests: the feature files directly inside it. `run` and `validate` take one path, a feature file or a collection (see [Units of test](@/concepts/units-of-test.md)).
 
 ### Decision
 
@@ -524,8 +529,8 @@ A scenario is a Gherkin feature file. Given/When/Then reads as plain language, i
 
 ### Consequences
 
-- A group is a tag: a scenario tagged `@sauron_group_<name>`, on its Feature, a Rule, the Scenario or Outline, or an Examples table, belongs to the group `<name>` (see [Units of test](@/use/writing-scenarios.md#units-of-test)).
-- A step's keyword is kept as written, `And` and `But` included: the report and the printed failures show each step with its keyword as written (see [Report directory](@/use/report-and-telemetry.md#report-directory)).
-- A sentence's `keyword` in the vocabulary is the usual Gherkin keyword; plugins' sentences are always `Then` (see [The vocabulary document](@/use/language-reference.md#the-vocabulary-document)).
+- A group is a tag: a scenario tagged `@sauron_group_<name>`, on its Feature, a Rule, the Scenario or Outline, or an Examples table, belongs to the group `<name>` (see [Units of test](@/concepts/units-of-test.md)).
+- A step's keyword is kept as written, `And` and `But` included: the report and the printed failures show each step with its keyword as written (see [Report directory](@/reference/report-directory.md)).
+- A sentence's `keyword` in the vocabulary is the usual Gherkin keyword; plugins' sentences are always `Then` (see [The vocabulary document](@/reference/vocabulary-document.md)).
 - The scenario runner stays out of every contract: `step.Table` and `step.DocString` are the only block models a bound function takes. It is never linked into a plugin binary; a lint rule enforces it in `cli` and `plugin-sdk`.
 - The vocabulary ({{ <ref id="ADR-0001" /> }}) and the suites ({{ <ref id="ADR-0009" /> }}) build on it.

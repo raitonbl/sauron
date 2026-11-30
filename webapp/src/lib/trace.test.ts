@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { golden } from "../../tests/live";
 import { decodeTrace } from "../api/decoders";
 import type { Trace, TraceRequest } from "../api/types";
-import { offsetPercent, requestsSummary, traceSummary } from "./trace";
+import { offsetPercent, requestLabel, requestsSummary, traceSummary } from "./trace";
 
 const trace = async (): Promise<Trace> => decodeTrace(await golden("trace.json"));
 
@@ -29,18 +29,26 @@ describe("TestTraceSummary", () => {
 });
 
 describe("TestRequestsSummary", () => {
-  test.each<[string, (t: Trace) => TraceRequest[], string]>([
-    ["the step with three requests", (t) => t.step?.[2]?.request ?? [], "3 requests, 2 failed"],
-    ["one request, none failed", () => [request(200)], "1 request"],
-    ["no status counts as failed", () => [request(200), request()], "2 requests, 1 failed"],
-    ["none", () => [], "No requests"],
+  test.each<[string, (t: Trace) => TraceRequest[], { all: string; failed: number }]>([
+    [
+      "the step with three requests",
+      (t) => t.step?.[2]?.request ?? [],
+      { all: "3 requests", failed: 2 },
+    ],
+    ["one request, none failed", () => [request(200)], { all: "1 request", failed: 0 }],
+    [
+      "no status counts as failed",
+      () => [request(200), request()],
+      { all: "2 requests", failed: 1 },
+    ],
+    ["none", () => [], { all: "No requests", failed: 0 }],
   ])("%s", async (_, given, want) => {
     // Arrange
     const requests = given(await trace());
     // Act
     const got = requestsSummary(requests);
     // Assert
-    expect(got).toBe(want);
+    expect(got).toEqual(want);
   });
 });
 
@@ -57,5 +65,18 @@ describe("TestOffsetPercent", () => {
     const got = offsetPercent(given, start, duration);
     // Assert
     expect(got).toEqual(want);
+  });
+});
+
+describe("TestRequestLabel", () => {
+  test.each<[string, TraceRequest, string]>([
+    ["with a URL", { ...request(200), url: "https://x/y" }, "HTTP GET https://x/y"],
+    ["without a URL", request(200), "HTTP GET"],
+  ])("%s", (_, given, want) => {
+    // Arrange
+    // Act
+    const got = requestLabel(given);
+    // Assert
+    expect(got).toBe(want);
   });
 });

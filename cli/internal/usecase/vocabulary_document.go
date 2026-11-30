@@ -41,6 +41,7 @@ type VocabularyType struct {
 	Name        string         `json:"name"        yaml:"name"`
 	Description string         `json:"description" yaml:"description"`
 	Schema      map[string]any `json:"schema"      yaml:"schema"`
+	Examples    []string       `json:"examples"    yaml:"examples"`
 	Builtin     bool           `json:"builtin"     yaml:"builtin"`
 }
 

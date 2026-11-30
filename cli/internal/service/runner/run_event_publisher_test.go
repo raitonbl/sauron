@@ -26,7 +26,7 @@ func TestRunEventPublisherStarted(t *testing.T) {
 			name: "a report: the run's files open first",
 			files: func(router *MockBasedTraceFileRouter, root string, calls *[]string) *telemetryFiles {
 				router.On("Open", "", root).Run(func(mock.Arguments) { *calls = append(*calls, "open") }).Return(nil).Once()
-				return newTelemetryFiles(router, root, nil)
+				return newTelemetryFiles(router, nil, root, nil)
 			},
 			want: []string{"open", "RunStartedEvent"},
 		},

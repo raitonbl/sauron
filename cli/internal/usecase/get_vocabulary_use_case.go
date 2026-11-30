@@ -106,7 +106,7 @@ func (u *getVocabularyUseCase) vocabularyTypesOf(ts runtime.ParameterTypes) []Vo
 	all := ts.All()
 	out := make([]VocabularyType, len(all))
 	for i, t := range all {
-		out[i] = VocabularyType{Name: t.Name, Description: t.Description, Schema: t.Schema, Builtin: t.Builtin}
+		out[i] = VocabularyType{Name: t.Name, Description: t.Description, Schema: t.Schema, Examples: t.Examples, Builtin: t.Builtin}
 	}
 	return out
 }

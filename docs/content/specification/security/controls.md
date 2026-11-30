@@ -1,7 +1,7 @@
 +++
 title = "Controls"
 description = "The security controls of Sauron: what each one does, the threats it answers and where it stops."
-weight = 30
+weight = 20
 
 [extra]
 kind = "control"
@@ -84,7 +84,7 @@ A number whose digits, written in full, hold a secret is written as its masked t
 - `secretMaskingWriteSyncer` masks the lines of the error output, and `traceFileLogCore` those of `logs.jsonl`; both are part of {{ <ref id="cmp.run.telemetry" /> }}. Both mask each JSON string as it reads unescaped, so a secret the encoder escaped is still found. The log sink of {{ <ref id="cmp.host.logger" /> }} masks the numbers of a plugin's log lines.
 - `secretMaskingTraceClient`, of {{ <ref id="cmp.run.telemetry" /> }}, wraps the client of each span output: the files' and the console's.
 
-[Telemetry](@/use/report-and-telemetry.md#telemetry) and [The secret mask](@/concepts/architecture/sauron-cli/_index.md#the-secret-mask) describe the same paths. The single mask per command is {{ <ref id="ADR-0014" /> }}.
+[Telemetry](@/reference/telemetry.md) and [The secret mask](@/concepts/architecture/sauron-cli/_index.md#the-secret-mask) describe the same paths. The single mask per command is {{ <ref id="ADR-0014" /> }}.
 {% </devlab.details> %}
 
 ## Credentials refused out of place and kept to their host {#ctl-002}
@@ -127,7 +127,7 @@ A credential that is in its place is sent only where it was set for. A server's 
 - The `Downloader` of `builtin/http`, part of {{ <ref id="cmp.int.toolkit" /> }}, refuses a URL with a user and the credential headers before a request is made, then sets the matched server's credential, else the authorization an npm registry read from the host's files. Each request gets a copy of the graph's client whose redirect policy deletes the server's header wherever the server does not match, because Go drops `Authorization` on a redirect to another domain but not a custom header.
 - `gitlab.NewTokenSafeHTTPClient`, of {{ <ref id="cmp.int.providers" /> }}, gives the GitLab client a copy of the graph's client whose redirect policy deletes `Private-Token`, `Job-Token`, `Authorization` and `Referer` off the scheme and host of the first request. The GitHub `CI` fetches an artifact's signed URL with the graph's plain client; the Argo client sets its bearer token on each request of the graph's client.
 
-[Configuration](@/use/configuration.md#configuration) describes the same checks.
+[Configuration](@/reference/configuration.md#configuration) describes the same checks.
 {% </devlab.details> %}
 
 ## Environment isolation of plugins, programs and containers {#ctl-003}
@@ -162,7 +162,7 @@ A name in `execution.commands.environment` that starts with `SAURON_`, the binar
 - `builtin/container`, part of {{ <ref id="cmp.int.toolkit" /> }}, builds the CLI's arguments, `run --rm --pull=always --quiet`, `run -d` and `exec`, with no variable or volume for the container. It hands the engine variables to the same `process.Runner` in the command's own variables, so they reach the CLI and never a program.
 - The validation of `config.Commands`, in {{ <ref id="cmp.run.config" /> }}, refuses a listed name with the binary's prefix when the configuration loads.
 
-[Configuration](@/use/configuration.md#configuration), [The language](@/use/writing-scenarios.md#the-language) and [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md) describe the same environments. The plugin's environment, spans and stderr are {{ <ref id="ADR-0015" /> }}.
+[Configuration](@/reference/configuration.md#configuration), [The language](@/reference/language.md#the-language) and [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md) describe the same environments. The plugin's environment, spans and stderr are {{ <ref id="ADR-0015" /> }}.
 {% </devlab.details> %}
 
 ## Archive checks before any entry is read {#ctl-004}
@@ -187,7 +187,7 @@ The expansion is counted on the bytes actually read, never on the sizes the arch
 ### Limits
 
 - The two limits are the operator's configuration, under `archive`; the defaults above apply when it sets none.
-- A `max_extracted_size` or `max_entries` of 0 or less means no limit, as [Configuration](@/use/configuration.md#configuration) says: that check is then off.
+- A `max_extracted_size` or `max_entries` of 0 or less means no limit, as [Configuration](@/reference/configuration.md#configuration) says: that check is then off.
 - The budget belongs to one sentence: the limit is not shared by the sentences of a scenario.
 - A text check on an entry has no size limit of its own, and what it reads is still bounded by `archive.max_extracted_size`. An entry saved as a value is bounded by `archive.max_saved_entry_size`, 1MiB by default.
 - Only the zstd and xz decoders have a memory cap.
@@ -201,7 +201,7 @@ The expansion is counted on the bytes actually read, never on the sizes the arch
 - The cap of a zstd window and of an xz dictionary is enforced by the decoders, which fail with an error that names the cap.
 - {{ <ref id="cmp.run.config" /> }} loads the limits as `Archive`, with `max_extracted_size`, `max_entries` and `max_saved_entry_size`.
 
-[Configuration](@/use/configuration.md#configuration) describes the limits.
+[Configuration](@/reference/configuration.md#configuration) describes the limits.
 {% </devlab.details> %}
 
 ## Package checksums verified while downloading {#ctl-005}
@@ -234,5 +234,5 @@ The bytes go to the file in the scenario's folder and to a hash at the same time
 - {{ <ref id="cmp.int.toolkit" /> }} holds one resolver per ecosystem, chosen by the `maven` or `npm` value of the sentence. A resolver returns a `ResolvedPackage` whose `Verify` starts the hash of one attempt, or is empty when the registry published no checksum.
 - `Verify` is used while `Workspace.Fetch` writes the file, through one function that serves a package's checksum and a CI artifact's published sha256 digest alike; a mismatch is an `integrity` error. The download goes to a temporary file that is renamed only when it succeeds.
 
-[The language](@/use/writing-scenarios.md#the-language) describes the check.
+[The language](@/reference/language.md#the-language) describes the check.
 {% </devlab.details> %}

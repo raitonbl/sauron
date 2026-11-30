@@ -38,7 +38,7 @@ func TestNewFxOption(t *testing.T) {
 	// Assert
 	require.NoError(t, waitErr)
 	require.NoError(t, getErr)
-	assert.Equal(t, service.StateErrored, snapshot.State)
+	assert.Equal(t, service.ExecutionStateErrored, snapshot.State)
 	assert.NotEmpty(t, snapshot.EventID)
 }
 
@@ -81,7 +81,7 @@ func TestServerGraphStopWaitsForCancelledExecutions(t *testing.T) {
 	assert.True(t, returned.Load(), "the graph's stop returned before the cancelled run")
 	got, err := executions.Get(created.ID)
 	require.NoError(t, err)
-	assert.Equal(t, service.StateCancelled, got.State)
+	assert.Equal(t, service.ExecutionStateStopped, got.State)
 }
 
 // Outside a bubble: it stops the pool.
@@ -121,6 +121,6 @@ func TestNewFxOptionStopsTheExecutions(t *testing.T) {
 	}
 	got, err := executions.Get(created.ID)
 	require.NoError(t, err)
-	assert.Equal(t, service.StateCancelled, got.State)
+	assert.Equal(t, service.ExecutionStateStopped, got.State)
 	assert.True(t, appPondPool.Stopped())
 }

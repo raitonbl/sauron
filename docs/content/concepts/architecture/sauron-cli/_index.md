@@ -41,7 +41,7 @@ The operator runs `sauron`, `sauron run`, `validate`, `show vocabulary`, `export
 | `sauron export vocabulary [path]` | Writes the same document to a file, or to the standard output | none | the plugins only (launched; sentences read) |
 | `sauron version` | Prints the name, the version and the commit | none | nothing; loads no configuration |
 
-`validate` reports a file that does not parse, each Git-only step when the engine is not the repository's own CI, each step `the workflow is started on the merge request` when it is GitHub's own CI, and each literal value its placeholder's type refuses, and each step no sentence matches. The vocabulary commands and `validate` need an engine, from `--engine`, else the configuration's `default: true`, else the only engine configured. Only `sauron` and `run` take `--repository-url` and `--repository-token`; only `run` takes `--parameter`, `--concurrency` and `--refresh`; only the vocabulary commands take `--format`. The flags of each command are in [Commands and flags](@/use/commands.md#commands-and-flags).
+`validate` reports a file that does not parse, each Git-only step when the engine is not the repository's own CI, each step `the workflow is started on the merge request` when it is GitHub's own CI, and each literal value its placeholder's type refuses, and each step no sentence matches. The vocabulary commands and `validate` need an engine, from `--engine`, else the configuration's `default: true`, else the only engine configured. Only `sauron` and `run` take `--repository-url` and `--repository-token`; only `run` takes `--parameter`, `--concurrency` and `--refresh`; only the vocabulary commands take `--format`. The flags of each command are in [Commands](@/reference/commands.md).
 
 ## Configuration
 
@@ -53,14 +53,14 @@ The operator writes one file. It opens with `apiVersion: sauron.raitonbl.github.
 - **What a command needs.** Loading checks the structure. The web server and `run` then require the credentials: without the repository's token they fail, naming `repository.token`, `--repository-token` and `SAURON_REPOSITORY_TOKEN`. `validate` and the vocabulary commands require none.
 - **The engine.** A command's scenarios run on one engine: the one `--engine` names, else the one marked `default: true`, else the only engine configured.
 
-Every key, default and error is in [Configuration](@/use/configuration.md#configuration).
+Every key, default and error is in [Configuration](@/reference/configuration.md#configuration).
 
 ## Outputs
 
 - **The output** is the command's result, for people, and never has colour. `run` prints, when it ends, the closing line with the run's state and the totals, then `Report: <report-dir>`. `validate` prints its state word, `OK` or `INVALID`, then a line per problem. The vocabulary commands print or write their document, and `sauron` prints the address of the web app.
 - **The error output** carries the log lines, the error a command fails with (`Error: …`) and, in `run`, one plain line when the run starts, after each finished scenario, when it drains or is cancelled, and after `--refresh` of silence.
 - **The report** is what a script reads: the run's `overview.yaml`, with its status and verdict, and a folder per scenario. See [Report directory](@/concepts/architecture/containers.md#report-directory).
-- **The exit status** is 0 on success, 1 when the command ran and failed (a scenario failed, a file is invalid), 2 when its command line or configuration was refused, and 130 when a signal ended it: see [Exit status](@/use/commands.md#exit-status).
+- **The exit status** is 0 on success, 1 when the command ran and failed (a scenario failed, a file is invalid), 2 when its command line or configuration was refused, and 130 when a signal ended it: see [Exit status](@/reference/commands.md#exit-status).
 
 ## The secret mask
 

@@ -376,7 +376,7 @@ func TestRunGraphGroupErrorMessage(t *testing.T) {
 			got, err := uc.Execute(t.Context(), usecase.RunRequest{Path: collection, ReportDirectory: filepath.Join(t.TempDir(), "report")})
 
 			// Assert
-			assert.Equal(t, usecase.RunResult{FinalState: service.StateErrored}, got)
+			assert.Equal(t, usecase.RunResult{FinalState: service.ExecutionStateErrored}, got)
 			assert.EqualError(t, err, fmt.Sprintf(tt.wantMsg, collection))
 		})
 	}
@@ -814,7 +814,7 @@ func TestServerGraphNoSecretReachesTheAPI(t *testing.T) {
 	require.NoError(t, err)
 
 	// Assert
-	assert.Equal(t, service.StateFailed, final.State)
+	assert.Equal(t, service.ExecutionStateFailed, final.State)
 	require.NotEmpty(t, scenario.Step)
 	stepErr := scenario.Step[0].Error
 	assert.Contains(t, stepErr, "***")
@@ -877,7 +877,7 @@ func TestServerGraphStopsTheRunsBeforeThePools(t *testing.T) {
 	assert.True(t, returned.Load(), "the graph's stop returned before the cancelled run")
 	got, err := executions.Get(created.ID)
 	require.NoError(t, err)
-	assert.Equal(t, service.StateCancelled, got.State)
+	assert.Equal(t, service.ExecutionStateStopped, got.State)
 }
 
 func stopHookIndex(t *testing.T, logger *MockBasedLogger, part string) int {

@@ -15,7 +15,7 @@
       "line": 33,
       "executionGroup": "gitlab",
       "state": "RUNNING",
-      "waitingDate": "2026-11-28T09:00:00Z",
+      "pendingDate": "2026-11-28T09:00:00Z",
       "startDate": "2026-11-28T09:01:22Z",
       "stepCount": 5,
       "finishedStepCount": 3,
@@ -33,7 +33,7 @@
       "state": "RUNNING",
       "startDate": "2026-11-28T09:00:22Z",
       "scenarioCount": {
-        "WAITING": 2,
+        "PENDING": 2,
         "RUNNING": 2,
         "PASSED": 2,
         "FAILED": 1,
@@ -43,7 +43,7 @@
       }
     },
     "executionCount": {
-      "WAITING": 8,
+      "PENDING": 8,
       "RUNNING": 3,
       "PASSED": 11,
       "FAILED": 2,

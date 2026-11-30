@@ -14,6 +14,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
 	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 var ErrNotMet = errors.New("expectation not met")
@@ -75,7 +76,12 @@ func WithLogLimit(limit int64) Option {
 
 // Sets how a wait probes: after initial, then doubling up to max.
 func WithPoll(initial, max time.Duration) Option {
-	return func(o *options) { o.poll = []watch.Option{watch.WithInterval(initial, max)} }
+	return WithWatch(watch.WithInterval(initial, max))
+}
+
+// Every wait also takes opts, such as how it reports its progress.
+func WithWatch(opts ...watch.Option) Option {
+	return func(o *options) { o.poll = append(o.poll, opts...) }
 }
 
 // Every error carries the provider's prefix.
@@ -168,7 +174,7 @@ func (x Expectations[ID]) workflowShouldBeTriggered(ctx context.Context, want bo
 	}
 	err := watch.Await(ctx, x.locator.CurrentRun, func(id ID) error {
 		if !want {
-			return fmt.Errorf("%w: run %v was triggered", ErrNotMet, id)
+			return &step.MismatchError{Expected: "no workflow", Actual: fmt.Sprintf("run %v", id), Err: fmt.Errorf("%w: run %v was triggered", ErrNotMet, id)}
 		}
 		return nil
 	}, x.opts.poll...)
@@ -236,7 +242,7 @@ func (x Expectations[ID]) JobShouldExist(ctx context.Context, job string) error 
 func (x Expectations[ID]) NoJobShouldExist(ctx context.Context, job string) error {
 	return x.awaitAllJobs(ctx, false, func(_ ID, jobs []Job) error {
 		if named := x.selectJobs(jobs, job, x.src.Match); len(named) > 0 {
-			return fmt.Errorf("%w: job %q exists", ErrNotMet, named[0].Name)
+			return &step.MismatchError{Expected: "no job", Actual: fmt.Sprintf("job %q", named[0].Name), Err: fmt.Errorf("%w: job %q exists", ErrNotMet, named[0].Name)}
 		}
 		return nil
 	})
@@ -307,9 +313,9 @@ func (x Expectations[ID]) jobLogShould(ctx context.Context, job, what string, wa
 			case err != nil:
 				return err
 			case ok && !want:
-				return fmt.Errorf("%w: job %s log should not %s", ErrNotMet, j.Name, what)
+				return &step.MismatchError{Expected: "log does not " + what, Actual: "log does " + what, Err: fmt.Errorf("%w: job %s log should not %s", ErrNotMet, j.Name, what)}
 			case !ok && want:
-				return fmt.Errorf("%w: job %s finished and its log does not %s", ErrNotMet, j.Name, what)
+				return &step.MismatchError{Expected: "log does " + what, Actual: "log does not " + what, Err: fmt.Errorf("%w: job %s finished and its log does not %s", ErrNotMet, j.Name, what)}
 			}
 		}
 		return nil

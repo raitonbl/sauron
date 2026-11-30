@@ -31,7 +31,7 @@ Product and system records are on the documentation site, linked from their rows
 | ADR-0017 | normal | Accepted | 2026-11-23 | Scenario files on disk, one folder per scenario | [ADR-0017 on the site](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0017) |
 | ADR-0021 | normal | Accepted | 2026-11-22 | A versioned, strict configuration | [ADR-0021 on the site](https://raitonbl.github.io/sauron/specification/decisions/#adr-0021) |
 | ADR-0019 | normal | Accepted | 2026-11-22 | Custom types belong to the configuration | [ADR-0019 on the site](https://raitonbl.github.io/sauron/specification/decisions/#adr-0019) |
-| ADR-0018 | normal | Accepted | 2026-11-22 | A discoverable vocabulary: a versioned document and a page of the web app | [ADR-0018 on the site](https://raitonbl.github.io/sauron/specification/decisions/#adr-0018) |
+| ADR-0018 | normal | Accepted | 2026-11-22 | Versioned documents from the binary: the vocabulary, the commands and the configuration keys | [ADR-0018 on the site](https://raitonbl.github.io/sauron/specification/decisions/#adr-0018) |
 | ADR-0015 | CRITICAL | Accepted | 2026-11-22 | Plugins are isolated from Sauron's secrets | [ADR-0015 on the site](https://raitonbl.github.io/sauron/specification/decisions/#adr-0015) |
 | ADR-0008 | CRITICAL | Accepted | 2026-11-22 | A layered CLI whose service layer binds scenarios through one contract | [ADR-0008 on the site](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0008) |
 | ADR-0006 | normal | Accepted | 2026-11-22 | Built-in capabilities | [ADR-0006 on the site](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0006) |

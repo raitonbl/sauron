@@ -53,7 +53,7 @@ func TestListFeaturesUseCase(t *testing.T) {
 				assert.Equal(t, "gitlab/merge_request.feature", f.Path)
 				assert.Equal(t, service.StateRunning, f.State)
 				assert.Equal(t, 1, f.ScenarioCount.Running)
-				assert.Equal(t, 1, f.ScenarioCount.Waiting)
+				assert.Equal(t, 1, f.ScenarioCount.Pending)
 			}
 		})
 	}

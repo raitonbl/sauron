@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,7 +62,35 @@ func TestNewParameterTypesHasEveryBuiltin(t *testing.T) {
 			assert.Regexp(t, d.Regexp, sample)
 			assert.Regexp(t, d.Regexp, "x{{ .Values.y }}z", "any value may hold a dynamic value")
 			assert.Equal(t, expression.Quotable(name), pt.quotable)
+			assert.NotEmpty(t, pt.Examples)
 		})
+	}
+}
+
+func TestBuiltinExamplesAreValues(t *testing.T) {
+	types := builtinTypes(t)
+	for _, name := range expression.Names() {
+		for _, example := range types.byName[name].Examples {
+			t.Run(name+" "+example, func(t *testing.T) {
+				// Arrange
+				decl := placeholderOf(name)
+				if name == "enum" {
+					decl = "{enum:AUTO,MANUAL}"
+				}
+				if strings.HasPrefix(example, `"`) {
+					decl = `"` + decl + `"`
+				}
+				d := declare(t, decl, types)
+
+				// Act
+				match := regexp.MustCompile(d.Regexp).FindStringSubmatch(example)
+
+				// Assert
+				require.NotNil(t, match, "%q does not match %q", example, d.Regexp)
+				_, err := d.values(t.Context(), match[1:], nil, nil)
+				assert.NoError(t, err)
+			})
+		}
 	}
 }
 
@@ -78,20 +107,22 @@ func TestNewParameterTypesHasTheBlocks(t *testing.T) {
 			assert.NotEmpty(t, pt.Description)
 			assert.NotEmpty(t, pt.Schema)
 			assert.Nil(t, pt.literalPattern, "a block captures nothing")
+			assert.NotEmpty(t, pt.Examples)
 		})
 	}
 }
 
 func TestNewParameterTypesCustom(t *testing.T) {
 	tests := []struct {
-		name       string
-		typ        config.Type
-		decl       string
-		text       string
-		want       any
-		refused    string
-		wantMsg    string
-		wantSchema map[string]any
+		name         string
+		typ          config.Type
+		decl         string
+		text         string
+		want         any
+		refused      string
+		wantMsg      string
+		wantSchema   map[string]any
+		wantExamples []string
 	}{
 		{
 			name: "a string, quoted, checked by its type", typ: config.Type{Type: config.TypeString, MaxLength: new(3), Description: "A service."},
@@ -106,12 +137,12 @@ func TestNewParameterTypesCustom(t *testing.T) {
 		{
 			name: "a string with an enum, by its values", typ: config.Type{Type: config.TypeString, Enum: []any{"dev", "prod"}},
 			text: "dev", want: "dev", refused: "qa",
-			wantSchema: map[string]any{"type": "string", "enum": []any{"dev", "prod"}},
+			wantSchema: map[string]any{"type": "string", "enum": []any{"dev", "prod"}}, wantExamples: []string{"dev", "prod"},
 		},
 		{
-			name: "an integer", typ: config.Type{Type: config.TypeInteger, Maximum: new(5.0)},
+			name: "an integer", typ: config.Type{Type: config.TypeInteger, Maximum: new(5.0), Examples: []any{3}},
 			text: "5", want: int64(5), refused: "6", wantMsg: `{custom} "6": greater than 5`,
-			wantSchema: map[string]any{"type": "integer", "maximum": 5.0},
+			wantSchema: map[string]any{"type": "integer", "maximum": 5.0, "examples": []any{3}}, wantExamples: []string{"3"},
 		},
 		{
 			name: "a number", typ: config.Type{Type: config.TypeNumber, Minimum: new(0.5)},
@@ -121,7 +152,7 @@ func TestNewParameterTypesCustom(t *testing.T) {
 		{
 			name: "a boolean", typ: config.Type{Type: config.TypeBoolean, Enum: []any{true}},
 			text: "true", want: true, refused: "false", wantMsg: `{custom} "false": not one of true`,
-			wantSchema: map[string]any{"type": "boolean", "enum": []any{true}},
+			wantSchema: map[string]any{"type": "boolean", "enum": []any{true}}, wantExamples: []string{"true"},
 		},
 	}
 	for _, tt := range tests {
@@ -140,7 +171,7 @@ func TestNewParameterTypesCustom(t *testing.T) {
 
 			// Assert
 			pt := d.types[0]
-			assert.Equal(t, ParameterType{Name: "custom", Description: tt.typ.Description, Schema: tt.wantSchema}, ParameterType{Name: pt.Name, Description: pt.Description, Schema: pt.Schema, Builtin: pt.Builtin})
+			assert.Equal(t, ParameterType{Name: "custom", Description: tt.typ.Description, Schema: tt.wantSchema, Examples: append([]string{}, tt.wantExamples...)}, ParameterType{Name: pt.Name, Description: pt.Description, Schema: pt.Schema, Examples: pt.Examples, Builtin: pt.Builtin})
 			re := regexp.MustCompile(d.Regexp)
 			match := re.FindStringSubmatch(tt.text)
 			require.NotNil(t, match, "%q does not match %q", tt.text, d.Regexp)

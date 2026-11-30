@@ -2,6 +2,7 @@ import { type JSX, useId, useState } from "react";
 import { isApiError } from "../api/client";
 import type { Execution } from "../api/types";
 import { ErrorNotice } from "../components/error-notice";
+import { Icon } from "../components/icon";
 import { Modal } from "../components/modal";
 import { displayName } from "../lib/execution";
 
@@ -19,7 +20,7 @@ export function StopDialog({ execution, onClose, onStop }: StopDialogProps): JSX
   const hintId = useId();
   const [typed, setTyped] = useState("");
   const [attempt, setAttempt] = useState<Attempt>({ status: "idle" });
-  const { RUNNING: running, WAITING: waiting } = execution.scenarioCount;
+  const { RUNNING: running, PENDING: pending } = execution.scenarioCount;
 
   const stop = async (): Promise<void> => {
     setAttempt({ status: "busy" });
@@ -37,14 +38,23 @@ export function StopDialog({ execution, onClose, onStop }: StopDialogProps): JSX
   };
 
   return (
-    <Modal title={`Stop ${name}?`} open={true} onClose={onClose}>
+    <Modal
+      title={
+        <>
+          Stop <span className="stop-title-name">{name}</span>?
+        </>
+      }
+      open={true}
+      onClose={onClose}
+      className="stop-dialog"
+    >
       <p className="stop-text">
-        Stopping cancels the execution. The{" "}
-        <strong className="stop-running">{running} running</strong> and the{" "}
-        <strong>{waiting} waiting</strong> scenarios will be cancelled.
+        Stopping cancels the execution. In the{" "}
+        <strong className="stop-running">{running} running</strong> scenarios the current step fails
+        and its cleanup runs, and the <strong>{pending} pending</strong> ones are skipped.
       </p>
       <div className="field">
-        <label htmlFor={inputId} className="field-label">
+        <label htmlFor={inputId} className="stop-label">
           Type <strong className="stop-name">{name}</strong> to confirm
         </label>
         <input
@@ -55,10 +65,10 @@ export function StopDialog({ execution, onClose, onStop }: StopDialogProps): JSX
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
         />
-        <p id={hintId} className="stop-hint">
-          The button unlocks when the name matches.
-        </p>
       </div>
+      <p id={hintId} className="stop-hint">
+        The button unlocks when the name matches.
+      </p>
       {attempt.status === "failed" && <ErrorNotice error={attempt.error} />}
       <div className="stop-actions">
         <button type="button" className="button" onClick={onClose}>
@@ -70,6 +80,7 @@ export function StopDialog({ execution, onClose, onStop }: StopDialogProps): JSX
           disabled={typed !== name || attempt.status === "busy"}
           onClick={stop}
         >
+          <Icon name="stop" />
           Stop
         </button>
       </div>

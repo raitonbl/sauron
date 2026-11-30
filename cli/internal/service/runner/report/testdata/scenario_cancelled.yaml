@@ -10,7 +10,7 @@ tag: ['@sauron_group_db', '@slow']
 executionGroup: db
 state: CANCELLED
 failedStep: 2
-waitingDate: 2026-11-24T10:00:00Z
+pendingDate: 2026-11-24T10:00:00Z
 startDate: 2026-11-24T10:00:01Z
 completionDate: 2026-11-24T10:00:07Z
 duration: 6000

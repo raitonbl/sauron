@@ -12,37 +12,45 @@ export function PluginCard({ plugin }: PluginCardProps): JSX.Element {
   const settingsId = useId();
   const settings = plugin.setting ?? [];
   const masked = settings.some((s) => s.sensitive === true);
-  const toggle = `${open ? "Hide" : "Show"} settings of ${plugin.name}`;
 
   return (
-    <li className="plugin-card">
+    <li className={open ? "plugin-card card-open" : "plugin-card"}>
       <div className="plugin-card-head">
-        <h2 className="plugin-card-name">{plugin.name}</h2>
-        <span className="pill">{plugin.version}</span>
-        {plugin.id !== plugin.name && <code className="plugin-card-id muted">{plugin.id}</code>}
+        <span className="plugin-card-icon" aria-hidden="true">
+          <Icon name="plug" size={22} />
+        </span>
+        <div className="plugin-card-body">
+          <div className="plugin-card-title">
+            <h2 className="plugin-card-name">{plugin.name}</h2>
+            <span className="pill">{plugin.version}</span>
+            {plugin.kind !== undefined && <span className="pill">{plugin.kind}</span>}
+            {plugin.id !== plugin.name && <code className="plugin-card-id muted">{plugin.id}</code>}
+          </div>
+          {plugin.description !== undefined && (
+            <p className="plugin-card-description">{plugin.description}</p>
+          )}
+        </div>
         <button
           type="button"
-          className="button plugin-card-toggle"
+          className="plugin-card-toggle"
+          aria-label={`Show settings of ${plugin.name}`}
           aria-expanded={open}
           aria-controls={settingsId}
           onClick={() => setOpen((o) => !o)}
         >
           <Icon name="chevron" />
-          {toggle}
         </button>
       </div>
-      {plugin.description !== undefined && <p className="muted">{plugin.description}</p>}
       {open && (
         <div id={settingsId} className="plugin-card-settings">
+          <h3 className="plugin-card-settings-title">SETTINGS</h3>
           {settings.length === 0 ? (
             <p className="muted">No settings.</p>
           ) : (
             <dl className="configuration-rows">
               {settings.map((s) => (
                 <div key={s.key} className="configuration-row">
-                  <dt>
-                    <code>{s.key}</code>
-                  </dt>
+                  <dt>{s.key}</dt>
                   <dd>
                     <EntryValue entry={s} />
                   </dd>
@@ -51,7 +59,7 @@ export function PluginCard({ plugin }: PluginCardProps): JSX.Element {
             </dl>
           )}
           {masked && (
-            <p className="configuration-note muted">
+            <p className="configuration-note">
               Sensitive settings are masked and cannot be revealed here.
             </p>
           )}

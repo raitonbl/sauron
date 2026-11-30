@@ -20,50 +20,53 @@ export function TraceRow({
   expanded,
   onToggle,
 }: TraceRowProps): JSX.Element {
+  const summary = requestsSummary(requests);
   return (
-    <>
-      <tr className="trace-row">
-        <td>
-          <button type="button" className="trace-step" aria-expanded={expanded} onClick={onToggle}>
-            {label}
-          </button>
-        </td>
-        <td className="trace-when">
+    <li>
+      <div className={expanded ? "trace-row trace-row-open" : "trace-row"}>
+        <button
+          type="button"
+          className="trace-step"
+          title={label}
+          aria-expanded={expanded}
+          onClick={onToggle}
+        >
+          {label}
+        </button>
+        <span className="trace-track">
           {bar !== undefined && (
-            <span className="trace-track">
-              <span
-                className="trace-bar"
-                style={{ left: `${bar.left}%`, width: `${bar.width}%` }}
-              />
-            </span>
+            <span
+              className="trace-bar"
+              style={{ marginLeft: `${bar.left}%`, width: `${bar.width}%` }}
+            />
           )}
-        </td>
-        <td className="trace-duration">{duration === undefined ? "" : span(duration)}</td>
-      </tr>
+        </span>
+        <span className="trace-duration">{duration === undefined ? "" : span(duration)}</span>
+      </div>
       {expanded && (
-        <tr className="trace-requests">
-          <td colSpan={3}>
-            <p className="muted">{requestsSummary(requests)}</p>
-            {requests.length > 0 && (
-              <ul className="trace-request-list">
-                {requests.map((r, i) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: a trace's requests never move.
-                  <li key={i} className="trace-request">
-                    <span className="trace-method">{r.method}</span>
-                    <span
-                      className={isFailedRequest(r) ? "trace-status trace-failed" : "trace-status"}
-                    >
-                      {r.status === undefined ? "—" : r.status}
-                    </span>
-                    <span className="trace-duration">{span(r.duration)}</span>
-                    <span className="trace-url">{r.url ?? ""}</span>
-                  </li>
-                ))}
-              </ul>
+        <div className="trace-requests">
+          <p className="trace-requests-summary">
+            {summary.all}
+            {summary.failed > 0 && (
+              <>
+                {", "}
+                <strong className="trace-requests-failed">{`${summary.failed} failed`}</strong>
+              </>
             )}
-          </td>
-        </tr>
+          </p>
+          {requests.map((r, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a trace's requests never move.
+            <div key={i} className="trace-request">
+              <span className="trace-method">{r.method}</span>
+              <span className={isFailedRequest(r) ? "trace-status trace-failed" : "trace-status"}>
+                {r.status === undefined ? "—" : r.status}
+              </span>
+              <span className="trace-request-duration">{span(r.duration)}</span>
+              <span className="trace-url">{r.url ?? ""}</span>
+            </div>
+          ))}
+        </div>
       )}
-    </>
+    </li>
   );
 }

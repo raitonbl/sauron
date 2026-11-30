@@ -1,17 +1,20 @@
 package service
 
 import (
+	"errors"
 	"iter"
 	"maps"
 	"slices"
 	"time"
+
+	sdkstep "github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 // The zero value is a run that has not started. Apply is not safe for concurrent use.
 type RunState struct {
 	ID, Name, Path string
 	// Empty until RunStartedEvent.
-	State                                State
+	State                                ExecutionState
 	Err                                  error
 	StartDate, DrainDate, CompletionDate time.Time
 	Count                                ScenarioCount
@@ -51,7 +54,7 @@ type ScenarioState struct {
 	Err error
 	// The first FAILED, ERRORED or CANCELLED step; -1 when none.
 	FailedStepIndex                        int
-	WaitingDate, StartDate, CompletionDate time.Time
+	PendingDate, StartDate, CompletionDate time.Time
 	Duration                               time.Duration
 	TraceID                                string
 	Activity                               EngineActivity
@@ -68,6 +71,11 @@ type StepState struct {
 	Duration  time.Duration
 	SpanID    string
 	Err       error
+	// What a check that failed on a mismatch expected and found; empty for any other
+	// error.
+	Expected, Actual string
+	// The latest while it runs; nil once it finished, or when it never waited.
+	Progress *StepProgress
 }
 
 // Its pointers are into the RunState and valid until the next Apply.
@@ -99,6 +107,8 @@ func (s *RunState) Apply(e Event) RunChange {
 		return s.stepStarted(e)
 	case StepFinishedEvent:
 		return s.stepFinished(e)
+	case StepProgressedEvent:
+		return s.stepProgressed(e)
 	case ScenarioEngineActivityChangedEvent:
 		return s.activityChanged(e)
 	case ScenarioFinishedEvent:
@@ -149,18 +159,18 @@ func (s *RunState) runStarted(e RunStartedEvent) RunChange {
 		return RunChange{}
 	}
 	s.ID, s.Name, s.Path = e.RunID, e.Name, e.Path
-	s.State = StateRunning
+	s.State = ExecutionStateRunning
 	s.StartDate = e.At
 	s.featuresByID = make(map[string]*FeatureState, len(e.Features))
 	s.scenariosByLocation = make(map[string]*ScenarioState, len(e.Scenarios))
 	s.scenariosByID = make(map[string]*ScenarioState, len(e.Scenarios))
 	for _, f := range e.Features {
-		fs := &FeatureState{Feature: f, State: StateWaiting}
+		fs := &FeatureState{Feature: f, State: StatePending}
 		s.Features = append(s.Features, fs)
 		s.featuresByID[f.ID] = fs
 	}
 	for _, p := range e.Scenarios {
-		sc := &ScenarioState{Scenario: p, FailedStepIndex: -1, WaitingDate: e.At, Steps: p.plannedSteps()}
+		sc := &ScenarioState{Scenario: p, FailedStepIndex: -1, PendingDate: e.At, Steps: p.plannedSteps()}
 		if f := s.featuresByID[p.FeatureID]; f != nil {
 			f.Scenarios = append(f.Scenarios, sc)
 		}
@@ -169,7 +179,7 @@ func (s *RunState) runStarted(e RunStartedEvent) RunChange {
 		if p.Pickle.Pickle != nil {
 			s.scenariosByID[p.Pickle.Id] = sc
 		}
-		s.setScenarioState(sc, StateWaiting)
+		s.setScenarioState(sc, StatePending)
 	}
 	s.planGroups(e.Scenarios)
 	return RunChange{RunChanged: true, CountsChanged: true, ScenarioStatesChanged: true, Scenarios: s.scenarios}
@@ -224,10 +234,10 @@ func (s *RunState) runDraining(e RunDrainingEvent) RunChange {
 }
 
 func (s *RunState) runCancelling() RunChange {
-	if s.State != StateRunning {
+	if s.State != ExecutionStateRunning {
 		return RunChange{}
 	}
-	s.State = StateCancelling
+	s.State = ExecutionStateCancelling
 	return RunChange{RunChanged: true}
 }
 
@@ -243,6 +253,22 @@ func (s *RunState) stepStarted(e StepStartedEvent) RunChange {
 	return RunChange{Scenarios: []*ScenarioState{sc}, Step: step}
 }
 
+// A plugin's progress may arrive once its step finished: only a running step takes it.
+func (s *RunState) stepProgressed(e StepProgressedEvent) RunChange {
+	sc := s.scenarioAt(e.Scenario)
+	if sc == nil {
+		return RunChange{}
+	}
+	for i := range sc.Steps {
+		if step := &sc.Steps[i]; step.State == StateRunning {
+			progress := e.Progress
+			step.Progress = &progress
+			return RunChange{Scenarios: []*ScenarioState{sc}, Step: step}
+		}
+	}
+	return RunChange{}
+}
+
 func (s *RunState) stepFinished(e StepFinishedEvent) RunChange {
 	sc, step := s.stepAt(e.Scenario, e.Index)
 	if step == nil {
@@ -250,6 +276,10 @@ func (s *RunState) stepFinished(e StepFinishedEvent) RunChange {
 	}
 	step.State = State(e.Status)
 	step.Err = e.Err
+	step.Progress = nil
+	if mismatch, ok := errors.AsType[*sdkstep.MismatchError](e.Err); ok {
+		step.Expected, step.Actual = mismatch.Expected, mismatch.Actual
+	}
 	switch {
 	case step.State == StateSkipped:
 		step.StartDate, step.Duration, step.SpanID = time.Time{}, 0, ""
@@ -287,14 +317,14 @@ func (s *RunState) runFinished(e RunFinishedEvent) RunChange {
 	s.CompletionDate = e.At
 	s.Err = e.Err
 	switch {
-	case s.State == StateCancelling:
-		s.State = StateCancelled
+	case s.State == ExecutionStateCancelling:
+		s.State = ExecutionStateStopped
 	case e.Err != nil:
-		s.State = StateErrored
+		s.State = ExecutionStateErrored
 	case s.Count.Passed == s.Count.Total():
-		s.State = StatePassed
+		s.State = ExecutionStateComplete
 	default:
-		s.State = StateFailed
+		s.State = ExecutionStateFailed
 	}
 	return RunChange{RunChanged: true}
 }
@@ -318,7 +348,7 @@ func (s *RunState) groupFinished(e GroupFinishedEvent) RunChange {
 }
 
 func (s *RunState) finished() bool {
-	return s.State != StateRunning && s.State != StateCancelling
+	return s.State != ExecutionStateRunning && s.State != ExecutionStateCancelling
 }
 
 // Finds the plan's scenario by location: godog's pickle ids are not the plan's.
@@ -346,7 +376,7 @@ func (s *RunState) setScenarioState(sc *ScenarioState, to State) {
 	f.Count.move(from, to)
 	f.State = f.Count.featureState()
 	f.CompletionDate = time.Time{}
-	if f.Count.Waiting == 0 && f.Count.Running == 0 {
+	if f.Count.Pending == 0 && f.Count.Running == 0 {
 		f.CompletionDate = sc.CompletionDate
 	}
 }

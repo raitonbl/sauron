@@ -7,6 +7,7 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 func (x Expectations[ID]) readsStart(rows []service.JobRow) bool {
@@ -76,7 +77,7 @@ func (x Expectations[ID]) checkJobRow(r service.JobRow, jobs []Job, match jobRef
 
 func (x Expectations[ID]) checkStage(r service.JobRow, j Job) (string, error) {
 	if r.Stage != "" && j.Stage != r.Stage {
-		return "", fmt.Errorf("%w: %s is in stage %q, expected %q", ErrNotMet, j.Name, j.Stage, r.Stage)
+		return "", &step.MismatchError{Expected: fmt.Sprintf("stage %q", r.Stage), Actual: fmt.Sprintf("stage %q", j.Stage), Err: fmt.Errorf("%w: %s is in stage %q, expected %q", ErrNotMet, j.Name, j.Stage, r.Stage)}
 	}
 	return "", nil
 }
@@ -88,7 +89,7 @@ func (x Expectations[ID]) checkStart(r service.JobRow, j Job) (string, error) {
 	case j.Start == "":
 		return fmt.Sprintf("the start of job %q is not known yet", j.Name), nil
 	case j.Start != r.Start:
-		return "", fmt.Errorf("%w: %s starts %s, expected %s", ErrNotMet, j.Name, j.Start, r.Start)
+		return "", &step.MismatchError{Expected: string(r.Start), Actual: string(j.Start), Err: fmt.Errorf("%w: %s starts %s, expected %s", ErrNotMet, j.Name, j.Start, r.Start)}
 	default:
 		return "", nil
 	}
@@ -128,7 +129,7 @@ func (x Expectations[ID]) checkRunsAfter(r service.JobRow, j Job, jobs []Job, ma
 			case j.StartedAt == nil:
 				continue
 			case !st.IsFinal() || (d.FinishedAt != nil && d.FinishedAt.After(*j.StartedAt)):
-				return "", fmt.Errorf("%w: %s started before %s completed", ErrNotMet, j.Name, d.Name)
+				return "", &step.MismatchError{Expected: "starts after " + d.Name + " completed", Actual: "started before " + d.Name + " completed", Err: fmt.Errorf("%w: %s started before %s completed", ErrNotMet, j.Name, d.Name)}
 			}
 		}
 	}
@@ -143,7 +144,7 @@ func (x Expectations[ID]) unlistedJobs(rows []service.JobRow, jobs []Job, match 
 			listed = listed || match(r.Name, j.Name)
 		}
 		if !listed {
-			out = append(out, fmt.Errorf("%w: job %s is not in the table", ErrNotMet, j.Name))
+			out = append(out, &step.MismatchError{Expected: "only the jobs in the table", Actual: "job " + j.Name, Err: fmt.Errorf("%w: job %s is not in the table", ErrNotMet, j.Name)})
 		}
 	}
 	return out

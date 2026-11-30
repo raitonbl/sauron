@@ -1,13 +1,14 @@
 import type { JSX } from "react";
 import { Breadcrumb } from "../components/breadcrumb";
 import { CountsBar } from "../components/counts-bar";
+import { Icon } from "../components/icon";
 import { Logo } from "../components/logo";
 import { StateBadge } from "../components/state-badge";
 import {
   displayName,
   executionActions,
   featureName,
-  liveCounters,
+  LIVE_COUNTERS,
   liveHeading,
 } from "../lib/execution";
 import { clock, countsLabel, elapsed } from "../lib/format";
@@ -57,13 +58,14 @@ export function ExecutionOverview({ view, now, onStop }: ExecutionOverviewProps)
           {executionActions(execution.state).includes("stop") && (
             <div className="live-actions">
               <button type="button" className="button button-danger" onClick={onStop}>
+                <Icon name="stop" />
                 Stop
               </button>
             </div>
           )}
         </div>
         <dl className="live-counters" aria-label="Scenario counts">
-          {liveCounters(count).map((state) => (
+          {LIVE_COUNTERS.map((state) => (
             <div key={state} className="live-counter">
               <dt className="live-counter-label">{state}</dt>
               <dd className={`live-counter-value live-counter-${state.toLowerCase()}`}>

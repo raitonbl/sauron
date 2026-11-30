@@ -8,7 +8,7 @@ interface StateBadgeProps {
 export function StateBadge({ state }: StateBadgeProps): JSX.Element {
   return (
     <span className={`badge badge-${state.toLowerCase()}`}>
-      {state === "RUNNING" && <span aria-hidden="true" className="badge-dot" />}
+      <span aria-hidden="true" className="badge-dot" />
       {state}
     </span>
   );

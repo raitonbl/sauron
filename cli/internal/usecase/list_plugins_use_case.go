@@ -13,6 +13,7 @@ type Plugin struct {
 	Name        string         `json:"name,omitempty"`
 	Description string         `json:"description,omitempty"`
 	Version     string         `json:"version,omitempty"`
+	Kind        string         `json:"kind,omitempty"`
 	Setting     []SettingEntry `json:"setting,omitempty"`
 }
 
@@ -27,7 +28,7 @@ func newListPluginsUseCase(plugins service.PluginService) UseCase[ListPluginsReq
 		descriptors := plugins.List()
 		all := make([]Plugin, 0, len(descriptors))
 		for _, d := range descriptors {
-			p := Plugin{ID: d.Alias, Name: d.Name, Description: d.Description, Version: d.Version}
+			p := Plugin{ID: d.Alias, Name: d.Name, Description: d.Description, Version: d.Version, Kind: d.Kind}
 			for _, s := range d.Settings {
 				p.Setting = append(p.Setting, newSettingEntry(s.Key, s.Value, s.Sensitive))
 			}

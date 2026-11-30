@@ -32,7 +32,7 @@ The run's `overview.yaml` (`apiVersion: sauron.raitonbl.github.io/v1alpha1`, `ki
 
 ## A scenario's overview.yaml {#scenario-overview}
 
-A scenario's `overview.yaml` (`kind: ScenarioReport`) holds its name, feature file and line, tags, group, `status` (`pending`, `waiting`, `running`, `finished`), outcome, reason (`undefined`, `timed-out`, `no-steps`, `cancelled`, `drained`; an undefined or pending step, or a setup error, errors the scenario), error (when it failed or errored), when it waited, started and finished, its duration and trace id, where it ran in the engine, and each step with its keyword as written, its text, status, duration and error.
+A scenario's `overview.yaml` (`kind: ScenarioReport`) holds its name, feature file and line, tags, group, `status` (`pending`, `waiting`, `running`, `finished`), outcome, reason (`undefined`, `timed-out`, `no-steps`, `cancelled`, `drained`; an undefined or pending step, or a setup error, errors the scenario), error (when it failed or errored), when it waited, started and finished, its duration and trace id, where it ran in the engine, and each step with its keyword as written, its text, status, duration and error, and, when the step failed on a mismatch, what the check expected and what it found (`expected`, `actual`), masked as errors are.
 
 Where it ran is each key left out until a step learns it: `branch`, `commit`, `mergeRequest` (`id`, `url`), `gitEvent` (`push` or `merge_request`) and `gitEventAt`, and `workflows:`, every run the scenario started or found, in order, each `{id, url}`. They are written as soon as a step changes them, and again when it ends, so a run's URL is there while the step that found it still waits on it. Times are UTC.
 

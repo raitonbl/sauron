@@ -5,19 +5,19 @@ export type ExecutionState =
   | "STARTING"
   | "RUNNING"
   | "CANCELLING"
-  | "PASSED"
+  | "COMPLETE"
   | "FAILED"
   | "ERRORED"
-  | "CANCELLED";
+  | "STOPPED";
 export type ScenarioState =
-  | "WAITING"
+  | "PENDING"
   | "RUNNING"
   | "PASSED"
   | "FAILED"
   | "ERRORED"
   | "SKIPPED"
   | "CANCELLED";
-export type StepState = Exclude<ScenarioState, "WAITING">;
+export type StepState = Exclude<ScenarioState, "PENDING">;
 export type ScenarioReason = "UNDEFINED" | "TIMED-OUT" | "NO-STEPS" | "DRAINED";
 export type ProblemType =
   | "SYNTAX"
@@ -43,6 +43,7 @@ export interface Plugin {
   name: string;
   description?: string;
   version: string;
+  kind?: string;
   setting?: Entry[];
 }
 export interface Problem {
@@ -108,7 +109,7 @@ export interface ScenarioSummary {
   state: ScenarioState;
   reason?: ScenarioReason;
   error?: string;
-  waitingDate?: string;
+  pendingDate?: string;
   startDate?: string;
   completionDate?: string;
   stepCount: number;
@@ -123,6 +124,14 @@ export interface Step {
   startDate?: string;
   duration?: number;
   error?: string;
+  expected?: string;
+  actual?: string;
+  /** Only while the step runs and waits on an outside service. */
+  progress?: StepProgress;
+}
+export interface StepProgress {
+  message: string;
+  attempt: number;
 }
 export interface EngineActivity {
   branch?: string;
@@ -200,6 +209,7 @@ export interface VocabularyType {
   name: string;
   description: string;
   schema: Record<string, unknown>;
+  examples: string[];
   builtin: boolean;
 }
 export interface VocabularyDynamicValue {

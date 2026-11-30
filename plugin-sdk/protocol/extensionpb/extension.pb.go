@@ -464,7 +464,10 @@ type Metadata struct {
 	// Optional: what the plugin checks, in a sentence or two.
 	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
 	// Required: the plugin's version, free text, such as "1.4.0".
-	Version       string `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
+	Version string `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
+	// Optional: what kind of plugin it is, free text, such as "package", "image" or
+	// "notification".
+	Kind          string `protobuf:"bytes,4,opt,name=kind,proto3" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -516,6 +519,13 @@ func (x *Metadata) GetDescription() string {
 func (x *Metadata) GetVersion() string {
 	if x != nil {
 		return x.Version
+	}
+	return ""
+}
+
+func (x *Metadata) GetKind() string {
+	if x != nil {
+		return x.Kind
 	}
 	return ""
 }
@@ -1236,7 +1246,11 @@ type OperationResponse struct {
 	Changes []*ValueChange `protobuf:"bytes,3,rep,name=changes,proto3" json:"changes,omitempty"`
 	// What the operation did to the scenario's files, in order. Sauron applies them after
 	// the value changes, before the step ends.
-	FileChanges   []*FileChange `protobuf:"bytes,4,rep,name=file_changes,json=fileChanges,proto3" json:"file_changes,omitempty"`
+	FileChanges []*FileChange `protobuf:"bytes,4,rep,name=file_changes,json=fileChanges,proto3" json:"file_changes,omitempty"`
+	// What the check expected and what it found, when it failed on a mismatch; empty
+	// otherwise, as for a timeout or a transport error. error still says why.
+	Expected      string `protobuf:"bytes,5,opt,name=expected,proto3" json:"expected,omitempty"`
+	Actual        string `protobuf:"bytes,6,opt,name=actual,proto3" json:"actual,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1290,6 +1304,20 @@ func (x *OperationResponse) GetFileChanges() []*FileChange {
 		return x.FileChanges
 	}
 	return nil
+}
+
+func (x *OperationResponse) GetExpected() string {
+	if x != nil {
+		return x.Expected
+	}
+	return ""
+}
+
+func (x *OperationResponse) GetActual() string {
+	if x != nil {
+		return x.Actual
+	}
+	return ""
 }
 
 // ValueChange is one change an operation made to the scenario's shared values.
@@ -1706,11 +1734,12 @@ const file_sauron_extension_v1_extension_proto_rawDesc = "" +
 	"\bmetadata\x18\x03 \x01(\v2\x1d.sauron.extension.v1.MetadataR\bmetadata\x1aY\n" +
 	"\vSchemaEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x124\n" +
-	"\x05value\x18\x02 \x01(\v2\x1e.sauron.extension.v1.AttributeR\x05value:\x028\x01\"Z\n" +
+	"\x05value\x18\x02 \x01(\v2\x1e.sauron.extension.v1.AttributeR\x05value:\x028\x01\"n\n" +
 	"\bMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x18\n" +
-	"\aversion\x18\x03 \x01(\tR\aversion\"\xc5\x03\n" +
+	"\aversion\x18\x03 \x01(\tR\aversion\x12\x12\n" +
+	"\x04kind\x18\x04 \x01(\tR\x04kind\"\xc5\x03\n" +
 	"\tAttribute\x127\n" +
 	"\x04type\x18\x01 \x01(\x0e2#.sauron.extension.v1.Attribute.TypeR\x04type\x12\x1a\n" +
 	"\brequired\x18\x02 \x01(\bR\brequired\x12\x1c\n" +
@@ -1767,11 +1796,13 @@ const file_sauron_extension_v1_extension_proto_rawDesc = "" +
 	"\tDocString\x12\x18\n" +
 	"\acontent\x18\x01 \x01(\tR\acontent\x12\x1d\n" +
 	"\n" +
-	"media_type\x18\x02 \x01(\tR\tmediaType\"\xb6\x01\n" +
+	"media_type\x18\x02 \x01(\tR\tmediaType\"\xea\x01\n" +
 	"\x11OperationResponse\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\x12:\n" +
 	"\achanges\x18\x03 \x03(\v2 .sauron.extension.v1.ValueChangeR\achanges\x12B\n" +
-	"\ffile_changes\x18\x04 \x03(\v2\x1f.sauron.extension.v1.FileChangeR\vfileChangesJ\x04\b\x01\x10\x02R\x05input\"\xd9\x01\n" +
+	"\ffile_changes\x18\x04 \x03(\v2\x1f.sauron.extension.v1.FileChangeR\vfileChanges\x12\x1a\n" +
+	"\bexpected\x18\x05 \x01(\tR\bexpected\x12\x16\n" +
+	"\x06actual\x18\x06 \x01(\tR\x06actualJ\x04\b\x01\x10\x02R\x05input\"\xd9\x01\n" +
 	"\vValueChange\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x123\n" +
 	"\x05value\x18\x02 \x01(\v2\x1d.sauron.extension.v1.ArgumentR\x05value\x12?\n" +

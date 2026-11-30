@@ -78,10 +78,18 @@ describe("TestVocabulary", () => {
     expect(row.querySelector(".sentence-example")?.textContent).toBe(
       `${sentence.keyword} ${sentence.example}`,
     );
-    const types = within(row)
-      .getAllByRole("link")
-      .map((a) => a.textContent);
-    expect(types).toEqual(sentence.parameters.map((p) => p.type));
+    const lines = [...row.querySelectorAll(".sentence-parameters dd")].map((d) => d.textContent);
+    expect(lines).toEqual(
+      sentence.parameters.map(
+        (p) =>
+          `${value.spec.types.find((t) => t.name === p.type)?.description} See Types and values.`,
+      ),
+    );
+    expect(
+      within(row)
+        .getAllByRole("link")
+        .map((a) => a.textContent),
+    ).toEqual(sentence.parameters.map(() => "Types and values"));
     expect(screen.queryByText("The name of the job.")).toBeNull();
   });
 
@@ -131,15 +139,15 @@ describe("TestVocabulary", () => {
   });
 
   test.each<[string, string]>([
-    ["source chip auditor keeps only auditor's", "auditor"],
-    ["source chip core keeps only core's", "core"],
+    ["source auditor keeps only auditor's", "auditor"],
+    ["source core keeps only core's", "core"],
   ])("%s", async (_, source) => {
     // Arrange
     const value = await opened();
     const want = value.spec.sentences.filter((s) => s.source === source).length;
     // Act
     act(() => {
-      fireEvent.click(screen.getByRole("button", { name: source }));
+      fireEvent.change(screen.getByLabelText("Source"), { target: { value: source } });
     });
     // Assert
     expect(screen.getByText(`${want} ${want === 1 ? "sentence" : "sentences"}`)).toBeDefined();

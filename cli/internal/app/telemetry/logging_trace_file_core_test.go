@@ -16,6 +16,7 @@ import (
 	"go.uber.org/zap/zapcore"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/plugin-sdk/extension"
 )
 
 const (
@@ -175,6 +176,80 @@ func TestTraceFileLogCore(t *testing.T) {
 				assert.NotContains(t, fmt.Sprint(e), knownSecret)
 				assert.NotContains(t, fmt.Sprint(e), quotedSecret)
 			}
+		})
+	}
+}
+
+func TestTraceFileLogCoreReportsProgress(t *testing.T) {
+	type progress struct {
+		message string
+		attempt int
+	}
+	const sentence = "Waiting for gitlab: no workflow found yet"
+	tests := []struct {
+		name string
+		act  func(logger *zap.Logger, router *TraceFileRouter)
+		want []progress
+		// The messages of the scenario's logs.jsonl.
+		wantLogged []string
+	}{
+		{
+			name: "a core line below the file's level is reported, not written",
+			act: func(logger *zap.Logger, _ *TraceFileRouter) {
+				logger.With(zap.String("trace.id", scenarioTraceID)).Debug(sentence,
+					zap.String(extension.ProgressKey, sentence), zap.Int(extension.AttemptKey, 7))
+			},
+			want: []progress{{sentence, 7}},
+		},
+		{
+			name: "a plugin's line, its attempt a float64 and its trace.id a field, is reported",
+			act: func(logger *zap.Logger, _ *TraceFileRouter) {
+				logger.Info(sentence, zap.String("trace.id", scenarioTraceID),
+					zap.String(extension.ProgressKey, sentence), zap.Any(extension.AttemptKey, float64(2)))
+			},
+			want:       []progress{{sentence, 2}},
+			wantLogged: []string{sentence},
+		},
+		{
+			name: "a line without an attempt is no progress",
+			act: func(logger *zap.Logger, _ *TraceFileRouter) {
+				logger.With(zap.String("trace.id", scenarioTraceID)).Info(sentence, zap.String(extension.ProgressKey, sentence))
+			},
+			wantLogged: []string{sentence},
+		},
+		{
+			name: "another trace's progress is not reported",
+			act: func(logger *zap.Logger, _ *TraceFileRouter) {
+				logger.With(zap.String("trace.id", otherTraceID)).Debug(sentence,
+					zap.String(extension.ProgressKey, sentence), zap.Int(extension.AttemptKey, 1))
+			},
+		},
+		{
+			name: "a closed trace's progress is not reported",
+			act: func(logger *zap.Logger, router *TraceFileRouter) {
+				_ = router.Close(scenarioTraceID)
+				logger.With(zap.String("trace.id", scenarioTraceID)).Debug(sentence,
+					zap.String(extension.ProgressKey, sentence), zap.Int(extension.AttemptKey, 1))
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			root := t.TempDir()
+			router := newTraceFileRouter()
+			t.Cleanup(func() { assert.NoError(t, router.closeAll()) })
+			require.NoError(t, router.Open(scenarioTraceID, root))
+			var got []progress
+			router.OnProgress(scenarioTraceID, func(message string, attempt int) { got = append(got, progress{message, attempt}) })
+			logger := zap.New(newTraceFileLogCore(router, zapcore.InfoLevel, config.NewSecretMask(config.Configuration{})))
+
+			// Act
+			tt.act(logger, router)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.wantLogged, logMessagesIn(t, root))
 		})
 	}
 }

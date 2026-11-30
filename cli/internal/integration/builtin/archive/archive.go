@@ -16,6 +16,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 const HeadSize = 512
@@ -131,7 +132,7 @@ func (a *Archiver) ShouldNotContain(ctx context.Context, path string, entries []
 func (a *Archiver) ShouldContainEntry(ctx context.Context, path, entry string) error {
 	return a.withCatalogue(ctx, path, nil, func(c *catalogue) error {
 		if _, ok := c.positionByName[entry]; !ok {
-			return fmt.Errorf("%w: no entry %q", expect.ErrNotMet, entry)
+			return &step.MismatchError{Expected: fmt.Sprintf("entry %q", entry), Actual: "no such entry", Err: fmt.Errorf("%w: no entry %q", expect.ErrNotMet, entry)}
 		}
 		return nil
 	})
@@ -140,7 +141,7 @@ func (a *Archiver) ShouldContainEntry(ctx context.Context, path, entry string) e
 func (a *Archiver) ShouldNotContainEntry(ctx context.Context, path, entry string) error {
 	return a.withCatalogue(ctx, path, nil, func(c *catalogue) error {
 		if _, ok := c.positionByName[entry]; ok {
-			return fmt.Errorf("%w: has the entry %q", expect.ErrNotMet, entry)
+			return &step.MismatchError{Expected: fmt.Sprintf("no entry %q", entry), Actual: fmt.Sprintf("entry %q", entry), Err: fmt.Errorf("%w: has the entry %q", expect.ErrNotMet, entry)}
 		}
 		return nil
 	})

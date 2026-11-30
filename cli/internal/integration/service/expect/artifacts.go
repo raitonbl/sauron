@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 // It waits until the workflow has finished, since artifacts are uploaded while it runs.
@@ -17,7 +19,7 @@ func (x Expectations[ID]) AwaitWorkflowArtifacts(ctx context.Context, names []st
 		var missing []error
 		for _, n := range names {
 			if !slices.Contains(have, n) {
-				missing = append(missing, fmt.Errorf("%w: the workflow has no artifact %q", ErrNotMet, n))
+				missing = append(missing, &step.MismatchError{Expected: fmt.Sprintf("artifact %q", n), Actual: "no such artifact", Err: fmt.Errorf("%w: the workflow has no artifact %q", ErrNotMet, n)})
 			}
 		}
 		return errors.Join(missing...)

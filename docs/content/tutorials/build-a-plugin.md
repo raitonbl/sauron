@@ -154,7 +154,7 @@ Error: start: plugin "greeter": settings: salutation: is required
 
 `sauron run greeting.feature <report-dir>` configures the plugin with `salutation` and calls the operation for the step. A greeting that does not start with `Good morning` fails the step with the error the operation returns.
 
-The settings a plugin takes, their types, sensitive settings, the `SAURON_PLUGIN_*` variables and the check Sauron makes on them are under [Settings schema](@/reference/plugin-contract.md#settings-schema).
+The settings a plugin takes, their types, sensitive settings, the `SAURON_PLUGIN_*` variables and the check Sauron makes on them are under [Set a plugin's settings](@/tasks/set-a-plugins-settings.md).
 
 ## What's next
 

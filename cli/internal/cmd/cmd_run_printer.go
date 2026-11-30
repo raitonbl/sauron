@@ -72,7 +72,7 @@ func (p *runPrinter) notify(e service.Event) {
 		}
 	case service.RunCancellingEvent:
 		if change.RunChanged {
-			p.writeLine(p.progress(string(service.StateCancelling)))
+			p.writeLine(p.progress(string(service.ExecutionStateCancelling)))
 		}
 	case service.RunFinishedEvent:
 		if change.RunChanged {
@@ -122,14 +122,9 @@ func (p *runPrinter) printHeartbeat() {
 	if p.silenced || time.Since(p.lastLineAt) < p.refresh {
 		return
 	}
-	word := string(service.StateWaiting)
-	switch {
-	case p.state.State == service.StateCancelling:
-		word = string(service.StateCancelling)
-	case p.state.Draining():
+	word := string(p.state.State)
+	if p.state.State != service.ExecutionStateCancelling && p.state.Draining() {
 		word = drainingLabel
-	case p.state.Count.Running > 0:
-		word = string(service.StateRunning)
 	}
 	p.writeLine(p.progress(word))
 }
@@ -141,7 +136,7 @@ func (p *runPrinter) progress(word string) string {
 
 func (p *runPrinter) finishedCount() int {
 	c := p.state.Count
-	return c.Total() - c.Waiting - c.Running
+	return c.Total() - c.Pending - c.Running
 }
 
 // Must be called with mu held; it restarts the heartbeat.

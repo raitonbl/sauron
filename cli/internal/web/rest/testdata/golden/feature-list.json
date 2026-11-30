@@ -7,7 +7,7 @@
     "state": "RUNNING",
     "startDate": "2026-11-28T09:00:22Z",
     "scenarioCount": {
-      "WAITING": 2,
+      "PENDING": 2,
       "RUNNING": 2,
       "PASSED": 2,
       "FAILED": 1,
@@ -24,7 +24,7 @@
     "startDate": "2026-11-28T09:02:42Z",
     "completionDate": "2026-11-28T09:05:59Z",
     "scenarioCount": {
-      "WAITING": 0,
+      "PENDING": 0,
       "RUNNING": 0,
       "PASSED": 2,
       "FAILED": 1,
@@ -42,7 +42,7 @@
     "startDate": "2026-11-28T09:04:02Z",
     "completionDate": "2026-11-28T09:08:41Z",
     "scenarioCount": {
-      "WAITING": 0,
+      "PENDING": 0,
       "RUNNING": 0,
       "PASSED": 4,
       "FAILED": 0,
@@ -58,7 +58,7 @@
     "state": "RUNNING",
     "startDate": "2026-11-28T09:06:02Z",
     "scenarioCount": {
-      "WAITING": 1,
+      "PENDING": 1,
       "RUNNING": 1,
       "PASSED": 3,
       "FAILED": 0,
@@ -72,9 +72,9 @@
     "name": "Package publishing",
     "description": "Packages reach the registry",
     "path": "packages/publish.feature",
-    "state": "WAITING",
+    "state": "PENDING",
     "scenarioCount": {
-      "WAITING": 5,
+      "PENDING": 5,
       "RUNNING": 0,
       "PASSED": 0,
       "FAILED": 0,

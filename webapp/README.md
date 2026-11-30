@@ -58,7 +58,7 @@ Every page reads `/api/v1`. "Live" means the page holds its state through `watch
 | execution live | `src/pages/execution-live.tsx` | live: `GET /event?executionId=<id>`, `GET /execution/{id}`, `GET /execution/{id}/feature`, `GET /execution/{id}/scenario`; `PATCH /execution/{id}` |
 | feature | `src/pages/feature.tsx` | as execution live |
 | scenario | `src/pages/scenario.tsx` | as execution live, plus `GET /execution/{id}/scenario/{sid}` |
-| logs | `src/pages/logs.tsx` | as scenario, plus `GET /execution/{id}/scenario/{sid}/log?offset=<n>&limit=1000` every 2 s while the scenario is `WAITING` or `RUNNING`, then once more |
+| logs | `src/pages/logs.tsx` | as scenario, plus `GET /execution/{id}/scenario/{sid}/log?offset=<n>&limit=1000` every 2 s while the scenario is `PENDING` or `RUNNING`, then once more |
 | traces | `src/pages/traces.tsx` | as scenario, plus `GET /execution/{id}/scenario/{sid}/trace` every 5 s under the same condition |
 | vocabulary | `src/pages/vocabulary.tsx` (header and tabs: `vocabulary-frame.tsx`) | `GET /vocabulary` (JSON; the downloads ask `Accept: application/json` or `application/yaml`) |
 | vocabulary types | `src/pages/vocabulary-types.tsx` | as vocabulary |

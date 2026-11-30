@@ -12,7 +12,7 @@ import (
 
 func TestGetExecutionUseCase(t *testing.T) {
 	found := viewedSnapshot("/home/dev/reports/release-check")
-	found.Count = service.ScenarioCount{Waiting: 2}
+	found.Count = service.ScenarioCount{Pending: 2}
 	tests := []struct {
 		name     string
 		setup    func(executions *servicemock.MockBasedExecutionService)
@@ -45,11 +45,11 @@ func TestGetExecutionUseCase(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, testExecutionID, got.ID)
-			assert.Equal(t, service.StateRunning, got.State)
+			assert.Equal(t, service.ExecutionStateRunning, got.State)
 			assert.Equal(t, testViewEventID, got.EventID)
 			counts := jsonObject(t, got)["scenarioCount"].(map[string]any)
 			assert.Len(t, counts, 7)
-			assert.Equal(t, 2.0, counts["WAITING"])
+			assert.Equal(t, 2.0, counts["PENDING"])
 		})
 	}
 }

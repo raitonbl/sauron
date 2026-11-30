@@ -12,7 +12,7 @@ view = "c2"
 diagram = "c2-sauron-plugin"
 +++
 
-A Sauron plugin is a binary built with plugin-sdk that adds sentences to Sauron's language, so a scenario can check an external system a CI workflow acted on. This page shows what a plugin relates to, then goes through its process, its sentences and settings, what each command does with it, what it sends back and the protocol. [A minimal plugin](@/use/extend/building-a-plugin.md#a-minimal-plugin) shows how to write one. How the CLI launches and configures a plugin, and how a plugin serves one call with the packages of plugin-sdk, are its two workflows, under [Workflows](#workflows).
+A Sauron plugin is a binary built with plugin-sdk that adds sentences to Sauron's language, so a scenario can check an external system a CI workflow acted on. This page shows what a plugin relates to, then goes through its process, its sentences and settings, what each command does with it, what it sends back and the protocol. [Build a plugin](@/tutorials/build-a-plugin.md) shows how to write one. How the CLI launches and configures a plugin, and how a plugin serves one call with the packages of plugin-sdk, are its two workflows, under [Workflows](#workflows).
 
 {{ <diagram src="c2-sauron-plugin" alt="The plugin author builds the Sauron plugin with Go and plugin-sdk. Inside the Sauron boundary, the Sauron CLI starts, configures and calls the plugin over gRPC, and the plugin returns its results and sends its spans and log lines back. The CLI starts and follows workflows on the CI Workflow Engine, whose workflows act on an external system; the plugin reads, with its own client, what its sentences check on that external system." /> }}
 
@@ -41,7 +41,7 @@ A plugin declares its sentences and the schema of its settings before it gets an
 - **Its values** are checked against their types, dynamic values filled first, before the plugin is called. A sentence may name a custom type the configuration defines under `types`; one that names a type the configuration does not define fails every command that launches the plugins, naming the plugin and the sentence. The plugin receives the base value: a string, an int64, a float64 or a bool.
 - **The schema** gives each setting its type (string, number, bool, list of strings, or object with its own attributes), whether it is required, whether it is sensitive, and a description. Only a string, a number or a bool may be sensitive. A schema that breaks the SDK's rules fails the launch, naming the plugin, in every command.
 
-The rules are in [Settings schema](@/use/extend/plugin-contract.md#settings-schema) and [Describing a sentence](@/use/extend/building-a-plugin.md#describing-a-sentence).
+The rules are in [Settings schema](@/reference/plugin-contract.md#settings-schema) and [Describing a sentence](@/reference/plugin-sdk.md#describing-a-sentence).
 
 ## Settings
 
@@ -50,7 +50,7 @@ The rules are in [Settings schema](@/use/extend/plugin-contract.md#settings-sche
 - **Sensitive** settings come only from their variable, and their values are masked in every output. One found in the configuration is refused, and its value is masked all the same.
 - **The check** reports every failure, then fails the start before any feature file is read: first each variable two settings share or that names no setting of a declared plugin, then, by plugin and path, each unknown attribute, value of another type, sensitive setting in the configuration and absent required setting. No diagnostic prints a value.
 
-Every diagnostic is in [Configuration](@/use/configuration.md#configuration) (`plugins`).
+Every diagnostic is in [Configuration](@/reference/configuration.md#configuration) (`plugins`).
 
 ## What each command does
 
@@ -73,14 +73,14 @@ Every diagnostic is in [Configuration](@/use/configuration.md#configuration) (`p
 
 ## The protocol
 
-The contract is one gRPC service, `sauron.extension.v1.ExtensionService`; [The plugin contract](@/use/extend/plugin-contract.md#protocol) links the file that declares it, under Protocol. The calls come in the order Terraform reads a provider's schema before it configures it:
+The contract is one gRPC service, `sauron.extension.v1.ExtensionService`; [The plugin contract](@/reference/plugin-contract.md#protocol) links the file that declares it, under Protocol. The calls come in the order Terraform reads a provider's schema before it configures it:
 
 1. After the handshake, `Capabilities` returns the sentences and the settings schema, with no settings. Every command that needs the sentences makes this call.
 2. Sauron checks the settings against the schema, with no call to the plugin.
 3. Only to run scenarios, `Configure` sends the checked settings once, with where to send spans; the settings the plugin rejects come back as diagnostics, and the first plugin that refuses its settings fails the start.
 4. Each operation is an RPC of the plugin's own service that the sentence names by its full path. It receives the step's values, a snapshot of the scenario's values, its files by path with their folder, and the last Git ref and workflow run when known. It returns the changes to the values, then to the files, which Sauron applies in order before the step ends, and an error, which fails the step. Until `Configure` succeeds, the operations answer `FAILED_PRECONDITION`.
 
-An operation sees the scenario only by snapshot and path, and changes it only through its response. The protocol's versions are in [Protocol](@/use/extend/plugin-contract.md#protocol).
+An operation sees the scenario only by snapshot and path, and changes it only through its response. The protocol's versions are in [Protocol](@/reference/plugin-contract.md#protocol).
 
 ## Workflows
 

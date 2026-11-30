@@ -18,29 +18,40 @@ type ScenarioResult struct {
 	Err      error
 }
 
+type ExecutionState string
+
+const (
+	ExecutionStateStarting   ExecutionState = "STARTING"
+	ExecutionStateRunning    ExecutionState = "RUNNING"
+	ExecutionStateCancelling ExecutionState = "CANCELLING"
+	ExecutionStateComplete   ExecutionState = "COMPLETE"
+	ExecutionStateFailed     ExecutionState = "FAILED"
+	ExecutionStateErrored    ExecutionState = "ERRORED"
+	ExecutionStateStopped    ExecutionState = "STOPPED"
+)
+
+// A scenario's state, which its feature and its steps also hold; a step is never PENDING.
 type State string
 
 const (
-	StateStarting   State = "STARTING"
-	StateRunning    State = "RUNNING"
-	StateCancelling State = "CANCELLING"
-	StateWaiting    State = "WAITING"
-	StatePassed     State = "PASSED"
-	StateFailed     State = "FAILED"
-	StateErrored    State = "ERRORED"
-	StateSkipped    State = "SKIPPED"
-	StateCancelled  State = "CANCELLED"
+	StatePending   State = "PENDING"
+	StateRunning   State = "RUNNING"
+	StatePassed    State = "PASSED"
+	StateFailed    State = "FAILED"
+	StateErrored   State = "ERRORED"
+	StateSkipped   State = "SKIPPED"
+	StateCancelled State = "CANCELLED"
 )
 
 var (
-	ExecutionStates = []State{StateStarting, StateRunning, StateCancelling, StatePassed, StateFailed, StateErrored, StateCancelled}
-	ScenarioStates  = []State{StateWaiting, StateRunning, StatePassed, StateFailed, StateErrored, StateSkipped, StateCancelled}
+	ExecutionStates = []ExecutionState{ExecutionStateStarting, ExecutionStateRunning, ExecutionStateCancelling, ExecutionStateComplete, ExecutionStateFailed, ExecutionStateErrored, ExecutionStateStopped}
+	ScenarioStates  = []State{StatePending, StateRunning, StatePassed, StateFailed, StateErrored, StateSkipped, StateCancelled}
 )
 
-// Reports an execution's end: PASSED, FAILED, ERRORED or CANCELLED. A scenario's SKIPPED is not one of them.
-func (s State) Finished() bool {
+// Reports an execution's end: COMPLETE, FAILED, ERRORED or STOPPED.
+func (s ExecutionState) Finished() bool {
 	switch s {
-	case StatePassed, StateFailed, StateErrored, StateCancelled:
+	case ExecutionStateComplete, ExecutionStateFailed, ExecutionStateErrored, ExecutionStateStopped:
 		return true
 	default:
 		return false
@@ -83,7 +94,7 @@ const (
 
 // Always lists all seven states a scenario can hold.
 type ScenarioCount struct {
-	Waiting   int `yaml:"WAITING" json:"WAITING"`
+	Pending   int `yaml:"PENDING" json:"PENDING"`
 	Running   int `yaml:"RUNNING" json:"RUNNING"`
 	Passed    int `yaml:"PASSED" json:"PASSED"`
 	Failed    int `yaml:"FAILED" json:"FAILED"`
@@ -93,7 +104,7 @@ type ScenarioCount struct {
 }
 
 func (c ScenarioCount) Total() int {
-	return c.Waiting + c.Running + c.Passed + c.Failed + c.Errored + c.Skipped + c.Cancelled
+	return c.Pending + c.Running + c.Passed + c.Failed + c.Errored + c.Skipped + c.Cancelled
 }
 
 // An empty from only adds; a state no scenario holds is ignored.
@@ -108,8 +119,8 @@ func (c *ScenarioCount) move(from, to State) {
 
 func (c *ScenarioCount) counterOf(s State) *int {
 	switch s {
-	case StateWaiting:
-		return &c.Waiting
+	case StatePending:
+		return &c.Pending
 	case StateRunning:
 		return &c.Running
 	case StatePassed:
@@ -131,9 +142,9 @@ func (c ScenarioCount) featureState() State {
 	switch {
 	case c.Running > 0:
 		return StateRunning
-	case c.Waiting == c.Total():
-		return StateWaiting
-	case c.Waiting > 0:
+	case c.Pending == c.Total():
+		return StatePending
+	case c.Pending > 0:
 		return StateRunning
 	case c.Failed > 0:
 		return StateFailed

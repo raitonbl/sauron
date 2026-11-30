@@ -23,6 +23,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/pkg/event"
 	pkgfs "github.com/raitonbl/sauron/cli/pkg/fs"
+	sdkstep "github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 const (
@@ -64,7 +65,7 @@ var (
 	reportBuildInfo = config.BuildInfo{Name: "sauron", Version: "1.4.0", Hash: "abc1234"}
 	reportEpoch     = time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
 
-	errPipeline      = errors.New("gitlab: pipeline 123: failed\njob deploy: exit 1")
+	errPipeline      = &sdkstep.MismatchError{Expected: "SUCCEEDED", Actual: "FAILED", Err: errors.New("gitlab: pipeline 123: failed\njob deploy: exit 1")}
 	errUndo          = errors.New("undo: delete branch release/1: 403")
 	errFolder        = errors.New("setup: scenario folder: disk full")
 	errUndefinedStep = fmt.Errorf("runner: step not implemented: %q", `the project "group/x"`)
@@ -425,10 +426,10 @@ func TestWriter(t *testing.T) {
 			assert: func(t *testing.T, dir string, before map[string]reportFile) {
 				was := before["overview.yaml"].content
 				assert.Contains(t, overviewLineOf(t, was, reportDeployScenario), "state: RUNNING")
-				assert.Contains(t, was, "scenarioCount: {WAITING: 2, RUNNING: 1, PASSED: 0, FAILED: 0,")
+				assert.Contains(t, was, "scenarioCount: {PENDING: 2, RUNNING: 1, PASSED: 0, FAILED: 0,")
 				now := readFile(t, filepath.Join(dir, "overview.yaml"))
 				assert.Contains(t, overviewLineOf(t, now, reportDeployScenario), "state: FAILED")
-				assert.Contains(t, now, "scenarioCount: {WAITING: 2, RUNNING: 0, PASSED: 0, FAILED: 1,")
+				assert.Contains(t, now, "scenarioCount: {PENDING: 2, RUNNING: 0, PASSED: 0, FAILED: 1,")
 			},
 		},
 		{
@@ -454,7 +455,7 @@ func TestWriter(t *testing.T) {
 				assert.Contains(t, files, "rows/Row[2]/scenario.yaml")
 				overview := files["overview.yaml"].content
 				first, second := overviewLineOf(t, overview, reportDeployScenario), overviewLineOf(t, overview, reportHealthScenario)
-				assert.Contains(t, first, "line: 8, state: WAITING")
+				assert.Contains(t, first, "line: 8, state: PENDING")
 				assert.Contains(t, first, "directory: rows/Row}")
 				assert.Contains(t, second, "line: 9, state: RUNNING")
 				assert.Contains(t, second, "directory: 'rows/Row[2]'}")
@@ -475,7 +476,7 @@ func TestWriter(t *testing.T) {
 			when:   []service.Event{service.RunFinishedEvent{At: reportAt(2 * sec)}},
 			assert: func(t *testing.T, dir string, before map[string]reportFile) {
 				assert.Regexp(t, `(?m)^state: CANCELLING$`, before["overview.yaml"].content)
-				assert.Regexp(t, `(?m)^state: CANCELLED$`, readFile(t, filepath.Join(dir, "overview.yaml")))
+				assert.Regexp(t, `(?m)^state: STOPPED$`, readFile(t, filepath.Join(dir, "overview.yaml")))
 			},
 		},
 		{
@@ -663,7 +664,7 @@ func TestWriterConsumeOverview(t *testing.T) {
 					ch <- event.Envelope[service.Event]{Event: events[0]}
 					synctest.Wait()
 					started := overviewOf(t, root)
-					assert.Equal(t, service.StateRunning, started.State)
+					assert.Equal(t, service.ExecutionStateRunning, started.State)
 					assert.Equal(t, 0, started.ScenarioCount.Running)
 
 					ch <- event.Envelope[service.Event]{Event: events[1]}

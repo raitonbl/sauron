@@ -14,6 +14,8 @@ spec:
         items:
           type: boolean
         type: array
+      examples:
+        - true, false
       builtin: true
     - name: '[]float'
       description: Numbers separated by commas, always bare, such as 0.5, 1.
@@ -21,6 +23,8 @@ spec:
         items:
           type: number
         type: array
+      examples:
+        - 0.5, 1
       builtin: true
     - name: '[]int'
       description: Whole numbers separated by commas, always bare, such as 1, 2.
@@ -28,6 +32,8 @@ spec:
         items:
           type: integer
         type: array
+      examples:
+        - 1, 2
       builtin: true
     - name: '[]string'
       description: 'Texts separated by commas: bare, such as a, b, each with no whitespace, quote or comma; or quoted, where the sentence writes "{[]string}", each item between its own quotes, such as "a", "b".'
@@ -35,33 +41,49 @@ spec:
         items:
           type: string
         type: array
+      examples:
+        - a, b
+        - '"a", "b"'
       builtin: true
     - name: bool
       description: true or false, always bare.
       schema:
         type: boolean
+      examples:
+        - "true"
+        - "false"
       builtin: true
     - name: date
       description: A calendar date, always bare, such as 2026-11-22.
       schema:
         format: date
         type: string
+      examples:
+        - "2026-11-22"
       builtin: true
     - name: docstring
       description: A doc string under the step, between """ lines, with an optional content type after the opening one.
       schema:
         type: string
+      examples:
+        - '"""json'
       builtin: true
     - name: duration
       description: A length of time, always bare, in Go's notation, such as 90s or 1h30m.
       schema:
         format: duration
         type: string
+      examples:
+        - 90s
+        - 1h30m
       builtin: true
     - name: enum
       description: 'One of the words listed after enum:, always bare: {enum:AUTO,MANUAL} takes AUTO or MANUAL.'
       schema:
         type: string
+      examples:
+        - AUTO
+        - MANUAL
       builtin: true
     - name: environment
       description: A deployment environment.
@@ -72,34 +94,51 @@ spec:
           - staging
           - prod
         type: string
+      examples:
+        - dev
+        - staging
+        - prod
       builtin: false
     - name: float
       description: A number, always bare, with an optional fraction, such as 0.75.
       schema:
         type: number
+      examples:
+        - "0.75"
+        - "2"
       builtin: true
     - name: glob
       description: 'A glob: * matches any run of characters, / included, and ? one character; [, ] and \ are refused. Bare or quoted, as the sentence writes it.'
       schema:
         pattern: ^[^\[\]\\]*$
         type: string
+      examples:
+        - dist/*.tar.gz
       builtin: true
     - name: int
       description: A whole number, always bare, such as 128.
       schema:
         type: integer
+      examples:
+        - "8"
+        - "128"
       builtin: true
     - name: regexp
       description: A regular expression in Go's syntax, which must compile. Bare or quoted, as the sentence writes it.
       schema:
         format: regex
         type: string
+      examples:
+        - ^v[0-9]+$
       builtin: true
     - name: size
       description: 'A size, always bare, with its unit: B, KB, MB, GB, TB, KiB, MiB, GiB or TiB, such as 512MiB.'
       schema:
         pattern: ^\d+(\.\d+)?(B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)$
         type: string
+      examples:
+        - 512MiB
+        - 1.5GB
       builtin: true
     - name: status
       description: The status of a workflow or a job, always bare, the same on every service.
@@ -113,11 +152,17 @@ spec:
           - CANCELED
           - SKIPPED
         type: string
+      examples:
+        - SUCCEEDED
+        - FAILED
       builtin: true
     - name: string
       description: Text. Bare, it holds no whitespace and no quote, such as main; quoted, where the sentence writes "{string}", any text, a quote inside written \".
       schema:
         type: string
+      examples:
+        - main
+        - '"integration-tests"'
       builtin: true
     - name: table
       description: A table under the step, its header first; it says what each column holds, in any order.
@@ -127,18 +172,24 @@ spec:
             type: string
           type: object
         type: array
+      examples:
+        - '| name | status |'
       builtin: true
     - name: timestamp
       description: An instant in RFC 3339, always bare, such as 2026-11-22T10:00:00Z.
       schema:
         format: date-time
         type: string
+      examples:
+        - "2026-11-22T10:00:00Z"
       builtin: true
     - name: url
       description: An absolute URL, such as https://nexus.local; bare or quoted, as the sentence writes it.
       schema:
         format: uri
         type: string
+      examples:
+        - https://nexus.local
       builtin: true
   dynamicValues:
     - path: .Config.engines.<name>.$ref

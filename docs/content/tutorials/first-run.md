@@ -40,11 +40,11 @@ spec:
       default: true
 ```
 
-The token is not in the file: `run` reads it from `SAURON_REPOSITORY_TOKEN` or from `--repository-token`. Prefer the variable: the token is then neither in a file that may be committed nor in your shell history, as `--repository-token` puts it. Without it `run` fails with `config: invalid: repository: a token is required: set repository.token, --repository-token or the SAURON_REPOSITORY_TOKEN environment variable`. `validate`, `show vocabulary` and `export vocabulary` need none.
+The token is not in the file: `run` reads it from `SAURON_REPOSITORY_TOKEN` or from `--repository-token`. Prefer the variable: the token is then neither in a file that may be committed nor in your shell history, as `--repository-token` puts it. Without it `run` fails with `config: invalid: repository: a token is required: set repository.token, --repository-token or the SAURON_REPOSITORY_TOKEN environment variable`. [What a command needs](@/concepts/configuration.md#what-a-command-needs) lists the commands that need no token.
 
 ## Write a feature file
 
-A feature file ends in `.feature`. Each step is a sentence of Sauron's vocabulary: [Language reference](@/use/language-reference.md) lists them for your repository and engine. This scenario opens a merge request and expects the repository's CI to start a workflow:
+A feature file ends in `.feature`. Each step is a sentence of Sauron's vocabulary: [Language](@/reference/language.md) lists them for your repository and engine. This scenario opens a merge request and expects the repository's CI to start a workflow:
 
 ```gherkin
 Feature: Merge request pipeline
@@ -56,7 +56,7 @@ Feature: Merge request pipeline
     Then a workflow should be triggered
 ```
 
-Replace the project and the branches with your own. The scenario never names the Git host or the engine: the configuration does.
+Replace the project and the branches with your own. What else the scenario leaves to the configuration is in [Units of test](@/concepts/units-of-test.md).
 
 ## Validate it
 
@@ -68,7 +68,7 @@ sauron validate --config sauron.yaml merge_request.feature
 OK
 ```
 
-`validate` prints `OK` when every feature file is valid. Otherwise it prints `INVALID` and one line per problem, `<path>:<line> <TYPE> <reason>`, such as `merge_request.feature:3 UNDEFINED-STEP no sentence matches "…"`, and exits with status 1: see [Exit status](@/use/commands.md#exit-status). A step that no sentence matches is one of those problems, so check your sentences against the vocabulary (`sauron show vocabulary`).
+`validate` prints `OK` when every feature file is valid. Otherwise it prints `INVALID` and one line per problem, `<path>:<line> <TYPE> <reason>`, such as `merge_request.feature:3 UNDEFINED-STEP no sentence matches "…"`, and exits with status 1: see [Exit status](@/reference/commands.md#exit-status). A step that no sentence matches is one of those problems, so check your sentences against the vocabulary (`sauron show vocabulary`).
 
 ## Run it
 
@@ -77,7 +77,7 @@ export SAURON_REPOSITORY_TOKEN=<token>
 sauron run --config sauron.yaml merge_request.feature report
 ```
 
-The report directory is made when it does not exist and refused, before anything runs, when it is not empty. While the run goes, the error output carries one plain line when it starts (`sauron: RUNNING  1 scenario in 1 feature`) and one for each scenario that finishes, such as `PASSED     A merge request starts a workflow  merge_request.feature:3  1/1  12.4s`. At the end the output holds the totals line, such as `sauron: PASSED  1 passed, 0 failed  12.4s`, then `Report: report`. The command exits with status 1 when the feature file did not pass: see [Exit status](@/use/commands.md#exit-status), and [Commands and flags](@/use/commands.md#commands-and-flags) for the lines.
+The report directory is made when it does not exist and refused, before anything runs, when it is not empty. While the run goes, the error output carries one plain line when it starts (`sauron: RUNNING  1 scenario in 1 feature`) and one for each scenario that finishes, such as `PASSED     A merge request starts a workflow  merge_request.feature:3  1/1  12.4s`. At the end the output holds the totals line, such as `sauron: COMPLETE  1 passed, 0 failed  12.4s`, then `Report: report`. The command exits with status 1 when the feature file did not pass: see [Exit status](@/reference/commands.md#exit-status), and [`sauron run`](@/reference/commands.md#sauron-run) for the lines.
 
 Whatever the outcome, the scenario cleans up: the branches it created are deleted, and the merge requests it opened are closed unless `execution.post_execution_cleanup.enabled` is `false`.
 
@@ -97,12 +97,12 @@ report/
     └── logs.jsonl
 ```
 
-The output is for people; a script reads the run's `overview.yaml`, whose `verdict` is `passed` or `failed` once the run has finished.
+The output is for people; a script reads the report, and [Report directory](@/reference/report-directory.md) says what each file of the tree holds.
 
 ## What's next
 
 - {{ <ref id="FEAT-01" /> }}: the same steps, with a feature file of your own; {{ <ref id="FEAT-03" /> }}: the check before it.
-- [Collections and groups](@/use/writing-scenarios.md#collections-and-groups): run several feature files in one command.
-- [Configuration reference](@/use/configuration.md): change more than the repository and the engine.
+- [Run a collection](@/tasks/run-a-collection.md): run several feature files in one command.
+- [Configuration](@/reference/configuration.md): change more than the repository and the engine.
 - [Report directory](@/reference/report-directory.md): the files of the report, and how a script reads them.
-- [Writing scenarios](@/use/writing-scenarios.md): write more than one step, with the sentence groups, placeholders and dynamic values.
+- [The language](@/concepts/the-language.md): write more than one step, with the sentence groups, placeholders and dynamic values.

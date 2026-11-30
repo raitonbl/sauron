@@ -112,7 +112,7 @@ func (c *extensionClient) Capabilities(ctx context.Context) (pluginCapabilities,
 // A plugin built with another SDK, or a stale one, may answer no name or version;
 // Serve refuses to serve one, and so does the host.
 func (c *extensionClient) decodeMetadata(m *extensionpb.Metadata) (extension.Metadata, error) {
-	out := extension.Metadata{Name: m.GetName(), Description: m.GetDescription(), Version: m.GetVersion()}
+	out := extension.Metadata{Name: m.GetName(), Description: m.GetDescription(), Version: m.GetVersion(), Kind: m.GetKind()}
 	if out.Name == "" {
 		return extension.Metadata{}, errors.New("plugin: capabilities: metadata: name is required")
 	}

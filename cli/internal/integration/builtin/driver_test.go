@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/integration/builtin/argo"
@@ -92,7 +93,7 @@ func TestNewDriverFactory(t *testing.T) {
 			cfg := tt.cfg
 
 			// Act
-			factory, err := newDriverFactory(cfg, &http.Client{})
+			factory, err := newDriverFactory(cfg, &http.Client{}, zap.NewNop())
 
 			// Assert
 			require.NoError(t, err)
@@ -118,7 +119,7 @@ func TestNewDriverFactoryCapsJobLogs(t *testing.T) {
 			EngineName: "argo",
 			Execution:  config.Execution{Logs: config.JobLogs{MaxSize: 4}},
 		}
-		factory, err := newDriverFactory(cfg, &http.Client{Transport: rt})
+		factory, err := newDriverFactory(cfg, &http.Client{Transport: rt}, zap.NewNop())
 		require.NoError(t, err)
 		s := openState(t)
 		s.SetDir(t.TempDir())
@@ -158,7 +159,7 @@ func TestNewDriverFactoryPollsOnTheConfiguredSchedule(t *testing.T) {
 			EngineName: "argo",
 			Execution:  config.Execution{Poll: config.Poll{Initial: time.Second, Max: 5 * time.Second}},
 		}
-		factory, err := newDriverFactory(cfg, &http.Client{Transport: rt})
+		factory, err := newDriverFactory(cfg, &http.Client{Transport: rt}, zap.NewNop())
 		require.NoError(t, err)
 		s := openState(t)
 		s.SetDir(t.TempDir())
@@ -224,7 +225,7 @@ func TestNewDriverFactoryRejections(t *testing.T) {
 			cfg := tt.cfg
 
 			// Act
-			_, err := newDriverFactory(cfg, &http.Client{})
+			_, err := newDriverFactory(cfg, &http.Client{}, zap.NewNop())
 
 			// Assert
 			require.ErrorContains(t, err, tt.wantMsg)

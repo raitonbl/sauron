@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 var (
@@ -61,9 +63,9 @@ func Reached(got, want Status) (bool, error) {
 	case got == want:
 		return true, nil
 	case got.IsFinal():
-		return false, fmt.Errorf("%w: ended %s, expected %s", ErrUnexpectedStatus, got, want)
+		return false, &step.MismatchError{Expected: string(want), Actual: string(got), Err: fmt.Errorf("%w: ended %s, expected %s", ErrUnexpectedStatus, got, want)}
 	case got == StatusWaiting:
-		return false, fmt.Errorf("%w: %s, waiting for a user, expected %s", ErrUnexpectedStatus, got, want)
+		return false, &step.MismatchError{Expected: string(want), Actual: string(got), Err: fmt.Errorf("%w: %s, waiting for a user, expected %s", ErrUnexpectedStatus, got, want)}
 	default:
 		return false, nil
 	}

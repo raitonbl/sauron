@@ -20,6 +20,9 @@
           },
           "type": "array"
         },
+        "examples": [
+          "true, false"
+        ],
         "builtin": true
       },
       {
@@ -31,6 +34,9 @@
           },
           "type": "array"
         },
+        "examples": [
+          "0.5, 1"
+        ],
         "builtin": true
       },
       {
@@ -42,6 +48,9 @@
           },
           "type": "array"
         },
+        "examples": [
+          "1, 2"
+        ],
         "builtin": true
       },
       {
@@ -53,6 +62,10 @@
           },
           "type": "array"
         },
+        "examples": [
+          "a, b",
+          "\"a\", \"b\""
+        ],
         "builtin": true
       },
       {
@@ -61,6 +74,10 @@
         "schema": {
           "type": "boolean"
         },
+        "examples": [
+          "true",
+          "false"
+        ],
         "builtin": true
       },
       {
@@ -70,6 +87,9 @@
           "format": "date",
           "type": "string"
         },
+        "examples": [
+          "2026-11-22"
+        ],
         "builtin": true
       },
       {
@@ -78,6 +98,9 @@
         "schema": {
           "type": "string"
         },
+        "examples": [
+          "\"\"\"json"
+        ],
         "builtin": true
       },
       {
@@ -87,6 +110,10 @@
           "format": "duration",
           "type": "string"
         },
+        "examples": [
+          "90s",
+          "1h30m"
+        ],
         "builtin": true
       },
       {
@@ -95,6 +122,10 @@
         "schema": {
           "type": "string"
         },
+        "examples": [
+          "AUTO",
+          "MANUAL"
+        ],
         "builtin": true
       },
       {
@@ -109,6 +140,11 @@
           ],
           "type": "string"
         },
+        "examples": [
+          "dev",
+          "staging",
+          "prod"
+        ],
         "builtin": false
       },
       {
@@ -117,6 +153,10 @@
         "schema": {
           "type": "number"
         },
+        "examples": [
+          "0.75",
+          "2"
+        ],
         "builtin": true
       },
       {
@@ -126,6 +166,9 @@
           "pattern": "^[^\\[\\]\\\\]*$",
           "type": "string"
         },
+        "examples": [
+          "dist/*.tar.gz"
+        ],
         "builtin": true
       },
       {
@@ -134,6 +177,10 @@
         "schema": {
           "type": "integer"
         },
+        "examples": [
+          "8",
+          "128"
+        ],
         "builtin": true
       },
       {
@@ -143,6 +190,9 @@
           "format": "regex",
           "type": "string"
         },
+        "examples": [
+          "^v[0-9]+$"
+        ],
         "builtin": true
       },
       {
@@ -152,6 +202,10 @@
           "pattern": "^\\d+(\\.\\d+)?(B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)$",
           "type": "string"
         },
+        "examples": [
+          "512MiB",
+          "1.5GB"
+        ],
         "builtin": true
       },
       {
@@ -169,6 +223,10 @@
           ],
           "type": "string"
         },
+        "examples": [
+          "SUCCEEDED",
+          "FAILED"
+        ],
         "builtin": true
       },
       {
@@ -177,6 +235,10 @@
         "schema": {
           "type": "string"
         },
+        "examples": [
+          "main",
+          "\"integration-tests\""
+        ],
         "builtin": true
       },
       {
@@ -191,6 +253,9 @@
           },
           "type": "array"
         },
+        "examples": [
+          "| name | status |"
+        ],
         "builtin": true
       },
       {
@@ -200,6 +265,9 @@
           "format": "date-time",
           "type": "string"
         },
+        "examples": [
+          "2026-11-22T10:00:00Z"
+        ],
         "builtin": true
       },
       {
@@ -209,6 +277,9 @@
           "format": "uri",
           "type": "string"
         },
+        "examples": [
+          "https://nexus.local"
+        ],
         "builtin": true
       }
     ],

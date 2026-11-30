@@ -27,5 +27,5 @@ Status: Accepted · Date: 2026-11-29 · Importance: normal
 ## Consequences
 
 - Every rule names its enforcer: a linter, a test, a Make target or review. Four CLI rules moved from review to forbidigo.
-- Published: [Commands reference](https://raitonbl.github.io/sauron/use/commands/#commands-and-flags), [Exit status](https://raitonbl.github.io/sauron/use/commands/#exit-status) and [Signals](https://raitonbl.github.io/sauron/use/commands/#signals).
+- Published: [Commands](https://raitonbl.github.io/sauron/reference/commands/), [Exit status](https://raitonbl.github.io/sauron/reference/commands/#exit-status) and [Signals](https://raitonbl.github.io/sauron/reference/commands/#signals).
 - Related: ADR-0037 (the decision records' own rules).

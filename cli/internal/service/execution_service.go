@@ -23,7 +23,7 @@ type ExecutionSnapshot struct {
 	ID, Name, Path, ReportDirectory string
 	Parameters                      map[string]string
 	MaximumConcurrency              int
-	State                           State
+	State                           ExecutionState
 	// Cut to 8 KiB.
 	Error                                   string
 	CreationDate, StartDate, CompletionDate time.Time

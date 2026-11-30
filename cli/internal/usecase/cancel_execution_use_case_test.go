@@ -11,14 +11,14 @@ import (
 )
 
 func TestCancelExecutionUseCase(t *testing.T) {
-	snapshot := func(state service.State) service.ExecutionSnapshot {
+	snapshot := func(state service.ExecutionState) service.ExecutionSnapshot {
 		return service.ExecutionSnapshot{
 			ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", ReportDirectory: "/home/dev/report",
 			MaximumConcurrency: 1, State: state, CreationDate: testNow, StartDate: testNow,
 		}
 	}
 	none := service.ExecutionSnapshot{}
-	cancelling := executionOf(snapshot(service.StateCancelling))
+	cancelling := executionOf(snapshot(service.ExecutionStateCancelling))
 	tests := []struct {
 		name        string
 		state       ExecutionState
@@ -32,7 +32,7 @@ func TestCancelExecutionUseCase(t *testing.T) {
 	}{
 		{
 			name:  "unknown id",
-			state: service.StateCancelling,
+			state: service.ExecutionStateCancelling,
 			setup: func(executions *servicemock.MockBasedExecutionService) {
 				executions.On("Get", testExecutionID).Return(none, service.ErrExecutionNotFound).Once()
 			},
@@ -43,9 +43,9 @@ func TestCancelExecutionUseCase(t *testing.T) {
 		},
 		{
 			name:  "a state other than CANCELLING",
-			state: service.StatePassed,
+			state: service.ExecutionStateComplete,
 			setup: func(executions *servicemock.MockBasedExecutionService) {
-				executions.On("Get", testExecutionID).Return(snapshot(service.StateRunning), nil).Once()
+				executions.On("Get", testExecutionID).Return(snapshot(service.ExecutionStateRunning), nil).Once()
 			},
 			neverCalled: []string{"Cancel"},
 			wantKind:    ErrorKindInvalid,
@@ -55,18 +55,18 @@ func TestCancelExecutionUseCase(t *testing.T) {
 		},
 		{
 			name:  "running",
-			state: service.StateCancelling,
+			state: service.ExecutionStateCancelling,
 			setup: func(executions *servicemock.MockBasedExecutionService) {
-				executions.On("Get", testExecutionID).Return(snapshot(service.StateRunning), nil).Once()
-				executions.On("Cancel", testExecutionID).Return(snapshot(service.StateCancelling), nil).Once()
+				executions.On("Get", testExecutionID).Return(snapshot(service.ExecutionStateRunning), nil).Once()
+				executions.On("Cancel", testExecutionID).Return(snapshot(service.ExecutionStateCancelling), nil).Once()
 			},
 			want: &cancelling,
 		},
 		{
 			name:  "finished",
-			state: service.StateCancelling,
+			state: service.ExecutionStateCancelling,
 			setup: func(executions *servicemock.MockBasedExecutionService) {
-				executions.On("Get", testExecutionID).Return(snapshot(service.StatePassed), nil).Once()
+				executions.On("Get", testExecutionID).Return(snapshot(service.ExecutionStateComplete), nil).Once()
 				executions.On("Cancel", testExecutionID).Return(none, service.ErrExecutionAlreadyFinished).Once()
 			},
 			wantKind:   ErrorKindConflict,
@@ -75,9 +75,9 @@ func TestCancelExecutionUseCase(t *testing.T) {
 		},
 		{
 			name:  "removed meanwhile",
-			state: service.StateCancelling,
+			state: service.ExecutionStateCancelling,
 			setup: func(executions *servicemock.MockBasedExecutionService) {
-				executions.On("Get", testExecutionID).Return(snapshot(service.StateRunning), nil).Once()
+				executions.On("Get", testExecutionID).Return(snapshot(service.ExecutionStateRunning), nil).Once()
 				executions.On("Cancel", testExecutionID).Return(none, service.ErrExecutionNotFound).Once()
 			},
 			wantKind:   ErrorKindNotFound,

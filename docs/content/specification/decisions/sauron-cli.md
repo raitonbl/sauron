@@ -147,7 +147,7 @@ Repository and Engine are separate so that one repository can pair with a differ
 - Each scenario gets one driver ({{ <ref id="cmp.int.providers" /> }}): the Git provider's CI when the engine is `$ref: repository` or none is selected; otherwise the Git provider's `Repository` paired with Argo, whose cleanup undoes the engine's workflow runs, then the repository's.
 - Argo Workflows is a plain `Engine`, not a `GitEngine`. The three Git-only sentences are bound all the same and fail with `integration.ErrNotGitEngine` when they run ({{ <ref id="REQ-F-004.3" /> }}); `sauron validate` reports them beforehand, and the vocabulary leaves them out. GitHub's CI is a `GitEngine` but no `MergeRequestStarter`: there the start on the merge request fails with `integration.ErrNoMergeRequestStart`, and is reported and left out the same way.
 - The driver factory has one switch on the repository kind and one on the engine kind. An unknown kind fails, naming it, and no kind falls back to another. Building a driver needs a repository, so `run` fails without one.
-- A provider implements only the calls to its service; the rules every provider shares are in the building blocks `lifecycle` and `expect` ({{ <ref id="cmp.int.lifecycle" /> }}). What a provider cannot do returns its `errUnsupported`, matching the list under "What each provider does not support" in [The language](@/use/writing-scenarios.md#the-language), but the start on a pull request: GitHub's CI has no method for it, and the sentence is refused before a provider is called.
+- A provider implements only the calls to its service; the rules every provider shares are in the building blocks `lifecycle` and `expect` ({{ <ref id="cmp.int.lifecycle" /> }}). What a provider cannot do returns its `errUnsupported`, matching the list under "What each built-in integration does not support" in [The language](@/reference/language.md#the-language), but the start on a pull request: GitHub's CI has no method for it, and the sentence is refused before a provider is called.
 - A provider value belongs to one scenario and pushes an undo the moment it creates something; workflow runs are cancelled or stopped, never deleted.
 - Providers implement methods and never see the vocabulary: only the integration root binds the sentences.
 - A plugin is not a provider. `plugin` never imports `service` or `builtin`, and a plugin adds sentences ({{ <ref id="ADR-0004" /> }}).
@@ -203,7 +203,7 @@ A run plans its scenarios into suites before any of them runs: one suite for the
 The {{ <ref id="cmp.run.execution" /> }} parses every feature file before anything runs, then plans the suites: one suite for the scenarios in no group, and one per group, each feature file holding only the suite's scenarios. Each suite runs on the scenario runner: a group's at concurrency 1, so its scenarios run in the order written; the suite of the scenarios in no group at the run's concurrency N. All the suites draw their scenarios' slots from the run's N slots ({{ <ref id="ADR-0010" /> }}).
 {% </devlab.details> %}
 
-Writing scenarios states the outcome under [Units of test](@/use/writing-scenarios.md#units-of-test).
+[Units of test](@/concepts/units-of-test.md) states the outcome.
 
 ### Alternatives considered
 
@@ -234,7 +234,7 @@ A run runs at most N scenarios at once: `run --concurrency`, or the maximum conc
 
 The process has one pool with no limit, and every other pool is a part of it: one limits the scenarios running at once in the whole process to the machine's logical CPUs, one limits plugin starts to the same number, and one runs the suites, with no limit. A run takes N slots from the scenario limit. Its groups' suites each run one scenario at a time, and the suite of the scenarios in no group runs up to N at once, all of them drawing on those N slots, so a run never runs more than N scenarios at once. Every suite starts at once and keeps its task while its scenarios run, so a suite never waits for a worker; only a scenario waits, for a slot.
 
-What only waits (an execution's run, the readers of its events, an open event stream, a run's drain and cancel watcher) runs on the pool with no limit directly, so no task waits for a task of the same limited pool or of a limited pool above it. Every limit belongs to the process, so executions share it: the web server starts every execution at once, and only their scenarios, and their plugin starts, wait for each other. The application's stop waits for every task, for at most 15 seconds. Writing scenarios states the outcome under [Units of test](@/use/writing-scenarios.md#units-of-test).
+What only waits (an execution's run, the readers of its events, an open event stream, a run's drain and cancel watcher) runs on the pool with no limit directly, so no task waits for a task of the same limited pool or of a limited pool above it. Every limit belongs to the process, so executions share it: the web server starts every execution at once, and only their scenarios, and their plugin starts, wait for each other. The application's stop waits for every task, for at most 15 seconds. [Units of test](@/concepts/units-of-test.md) states the outcome.
 
 {% <devlab.details summary="For engineers"> %}
 `internal/app` builds the tree: the process's pool, the scenarios' and the plugins' parts at `config.MachineConcurrencyLimit()` each, and the suites' part with no limit. Its stop hook is the pool's own and is the last to stop, after everything that submits to its parts. The pool does not recover a panic, since a recovered panic in a task someone waits for would hang whoever waits; a suite's task and a plugin's start recover theirs into the task's error, so a panic still fails the run with an error. `internal/service/runner` takes the run's N slots from the scenarios' part, and refuses an N above it with `config: invalid: concurrency N: at most M`.
@@ -247,7 +247,7 @@ No alternative has a reason written in a source.
 ### Consequences
 
 - A group's scenarios run one after another in the order written, across the run's feature files ({{ <ref id="REQ-F-009.2" /> }}).
-- A scenario takes one of the run's slots before it binds its steps, and gives it back after its cleanup. A scenario that has not taken one shows `WAITING`, and its wait is outside its timeout and its duration.
+- A scenario takes one of the run's slots before it binds its steps, and gives it back after its cleanup. A scenario that has not taken one shows `PENDING`, and its wait is outside its timeout and its duration.
 - When the run is drained or cancelled, a scenario that has not taken a slot is skipped, as drained or cancelled, without calling the scenario runner: no hook runs and no folder is made. The ones that run finish, or fail, as {{ <ref id="ADR-0016" /> }} says.
 - `run --concurrency` above the machine's logical CPUs is refused before anything starts.
 - Plugins start at most one per logical CPU in the whole process, so one execution may wait for another's plugins to start.
@@ -266,10 +266,10 @@ A run tells what happens as events on a bus that its outputs subscribe to, such 
 The execution service tells what happens in a run as events on a bus. The lines on the error output and the report directory each subscribe to it.
 
 {% <devlab.details summary="For engineers"> %}
-The {{ <ref id="cmp.run.execution" /> }} publishes what happens as events on the plan's bus: `RunStartedEvent`, `GroupStartedEvent`, `FeatureStartedEvent`, `ScenarioStartedEvent`, `StepStartedEvent`, `ScenarioEngineActivityChangedEvent`, `StepFinishedEvent`, `ScenarioFinishedEvent`, `FeatureFinishedEvent`, `GroupFinishedEvent`, `RunDrainingEvent`, `RunCancellingEvent` and `RunFinishedEvent`. The bus delivers each event to every subscriber, in one global order: the execution's own subscriber, the observers its request lists, one of which `run` sets to the printer of its lines, and the report writer. The run's publish masks the secrets in an event's error before the bus delivers it.
+The {{ <ref id="cmp.run.execution" /> }} publishes what happens as events on the plan's bus: `RunStartedEvent`, `GroupStartedEvent`, `FeatureStartedEvent`, `ScenarioStartedEvent`, `StepStartedEvent`, `StepProgressedEvent`, `ScenarioEngineActivityChangedEvent`, `StepFinishedEvent`, `ScenarioFinishedEvent`, `FeatureFinishedEvent`, `GroupFinishedEvent`, `RunDrainingEvent`, `RunCancellingEvent` and `RunFinishedEvent`. The bus delivers each event to every subscriber, in one global order: the execution's own subscriber, the observers its request lists, one of which `run` sets to the printer of its lines, and the report writer. The run's publish masks the secrets in an event's error before the bus delivers it.
 {% </devlab.details> %}
 
-The Commands reference states the outcome under [Commands and flags](@/use/commands.md#commands-and-flags).
+The Commands reference states the outcome under [`sauron run`](@/reference/commands.md#sauron-run).
 
 ### Alternatives considered
 
@@ -302,7 +302,7 @@ Scenarios in no group run in parallel, and several suites run at once in one pro
 
 Every span and every log line is filed by its trace id. The `TraceFileRouter` maps a trace id to the `traces.jsonl` and `logs.jsonl` of a scenario's folder; a span or a line of no open trace goes to the files at the report's root.
 
-Report and telemetry states the outcome under [Telemetry](@/use/report-and-telemetry.md#telemetry) and [Report directory](@/use/report-and-telemetry.md#report-directory).
+[Telemetry](@/reference/telemetry.md) and [Report directory](@/reference/report-directory.md) state the outcome.
 
 ### Alternatives considered
 
@@ -334,7 +334,7 @@ Each command has one mask. The application's base graph builds the command's `Se
 
 What may be secret is not written to the report at all: no parameter, and the configuration without its tokens, passwords or plugin settings. A sensitive setting comes only from its variable.
 
-Report and telemetry states the outcome under [Telemetry](@/use/report-and-telemetry.md#telemetry) and [Report directory](@/use/report-and-telemetry.md#report-directory).
+[Telemetry](@/reference/telemetry.md) and [Report directory](@/reference/report-directory.md) state the outcome.
 
 ### Alternatives considered
 
@@ -365,10 +365,10 @@ A run changes real repositories and starts workflow runs, and each scenario undo
 The first SIGINT drains a run, the second SIGINT or any SIGTERM cancels it, and the next signal ends the process. Every scenario that ran still cleans up after a drain or a cancel.
 
 {% <devlab.details summary="For engineers"> %}
-The {{ <ref id="cmp.run.main" /> }} builds the root context and turns SIGINT and SIGTERM into it: the first SIGINT closes a drain channel, the second SIGINT or any SIGTERM cancels the context, and the next signal ends the process. Before it exits, every step's program still running, with every program it started, is killed, and the exit status is 130 for any signal, SIGTERM included. The root command hands the drain to every run. While the web app serves, a first SIGTERM acts like a first SIGINT: it refuses new executions and cancels the unfinished ones, with no drain, as [Signals](@/use/commands.md#signals) says.
+The {{ <ref id="cmp.run.main" /> }} builds the root context and turns SIGINT and SIGTERM into it: the first SIGINT closes a drain channel, the second SIGINT or any SIGTERM cancels the context, and the next signal ends the process. Before it exits, every step's program still running, with every program it started, is killed, and the exit status is 130 for any signal, SIGTERM included. The root command hands the drain to every run. While the web app serves, a first SIGTERM acts like a first SIGINT: it refuses new executions and cancels the unfinished ones, with no drain, as [Signals](@/reference/commands.md#signals) says.
 {% </devlab.details> %}
 
-The Commands reference states the outcome under [Commands and flags](@/use/commands.md#commands-and-flags) (Signals). [Drain and cancel](@/concepts/architecture/sauron-cli/drain-and-cancel.md) shows the states.
+The Commands reference states the outcome under [Signals](@/reference/commands.md#signals). [Drain and cancel](@/concepts/architecture/sauron-cli/drain-and-cancel.md) shows the states.
 
 ### Alternatives considered
 
@@ -399,7 +399,7 @@ A scenario's steps download files, packages and CI artifacts, and later steps ch
 
 A scenario's files are real files in a folder of its own, and steps and plugins share each one by its name, as its path. Each folder has one owner, which makes and removes it: each run makes its own temporary folder; the suite runner makes one in it per feature file of a suite; the {{ <ref id="cmp.int.initializer" /> }} makes each scenario's folder in its feature file's, and removes it, with every file in it, after the scenario's cleanup, whatever its outcome. The scenario's State ({{ <ref id="cmp.int.runtime" /> }}) names the files in the folder.
 
-The [Glossary](@/introduction/concepts.md#glossary) defines the scenario file.
+The [Glossary](@/reference/glossary.md) defines the scenario file.
 
 ### Alternatives considered
 
@@ -435,7 +435,7 @@ A scenario's engine facts are reported as soon as a step changes them. Through t
 The integration binds a scenario's steps through the service layer's binding contract, which it implements; the execution service runs the scenarios and writes the report.
 {% </devlab.details> %}
 
-Report and telemetry states the outcome under [Report directory](@/use/report-and-telemetry.md#report-directory).
+[Report directory](@/reference/report-directory.md) states the outcome.
 
 ### Alternatives considered
 
@@ -461,7 +461,7 @@ A run writes its spans only to the report's files, and to the error output on re
 
 Sauron exports no span over the network. `run` writes every span to the report's `traces.jsonl` files, and also to the error output when `OTEL_TRACES_EXPORTER` is `console`. No network exporter exists in the CLI.
 
-Report and telemetry states the outcome under [Telemetry](@/use/report-and-telemetry.md#telemetry).
+[Telemetry](@/reference/telemetry.md) states the outcome.
 
 ### Alternatives considered
 
@@ -495,7 +495,7 @@ Sauron takes a registry and its credentials from the configuration's `http.serve
 - With no server, Maven is Maven Central, or the mirror of Central that the host's `settings.xml` sets, and npm reads the host's npm, pnpm or Yarn configuration, as `registries.npm.client` chooses. Sauron never runs the client.
 - Image credentials are the host's: Docker's `config.json` and credential helpers, Podman's `auth.json`. `http.servers` does not apply to images.
 
-The Configuration reference states the outcome under [Configuration](@/use/configuration.md#configuration) (`registries` and `http`): authentication is what the host already has, and Sauron stores no new secret. Of the host's paths, each tool receives only its own, and what a missing file means is the tool's to say.
+The Configuration reference states the outcome under [Configuration](@/reference/configuration.md#configuration) (`registries` and `http`): authentication is what the host already has, and Sauron stores no new secret. Of the host's paths, each tool receives only its own, and what a missing file means is the tool's to say.
 
 ### Alternatives considered
 

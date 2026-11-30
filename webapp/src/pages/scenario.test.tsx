@@ -60,7 +60,7 @@ describe("TestStepSummary", () => {
       (_, f) => ({ ...f, step: f.step?.map((x) => ({ ...x, state: "PASSED" })) }),
       "Failed outside its steps.",
     ],
-    ["waiting", (s) => ({ ...s, state: "WAITING" }), "Waiting for its turn."],
+    ["pending", (s) => ({ ...s, state: "PENDING" }), "Pending."],
     ["cancelled", (s) => ({ ...s, state: "CANCELLED" }), "Cancelled."],
     ["skipped", (s) => ({ ...s, state: "SKIPPED" }), "Skipped."],
   ])("%s", async (_, given, want) => {
@@ -82,7 +82,9 @@ describe("TestScenario", () => {
     // Assert
     expect(stepItems().at(-1)?.textContent).toContain("Not started");
     expect(stepItems()[0]?.textContent).toContain("Passed · 00:01");
-    expect(document.body.textContent).not.toContain("Checked");
+    expect(stepItems()[3]?.textContent).toContain(
+      "Waiting for gitlab: no workflow found yet. Checked 7 times so far.",
+    );
     expect(screen.getByText("gitlab-ci")).toBeDefined();
     const mergeRequest = screen.getByRole("link", { name: "!483" });
     expect(mergeRequest.getAttribute("href")).toBe(
@@ -132,18 +134,24 @@ describe("TestScenario", () => {
     expect(stepItems()[3]?.textContent).toContain("Passed · 00:01");
   });
 
-  test.each<[string]>([["scenario-failed.json"]])("%s", async (name) => {
+  test.each<[string, (f: Scenario) => Scenario, string]>([
+    ["scenario-failed.json: expected and got", (f) => f, "expectedSUCCEEDEDgotFAILED"],
+    [
+      "no expected or got: the error",
+      (f) => ({
+        ...f,
+        step: f.step?.map(({ expected: _e, actual: _a, ...rest }) => rest),
+      }),
+      "gitlab: job deploy: unexpected status: ended FAILED, expected SUCCEEDED",
+    ],
+  ])("%s", async (_, given, want) => {
     // Arrange
-    const value = await scenario(name);
+    const value = given(await scenario("scenario-failed.json"));
     // Act
     await opened(value);
     // Assert
-    const pre = document.querySelector(".scenario-step-failed pre");
-    expect(pre?.textContent).toBe(
-      'the push was rejected: "main" is protected\nremote: you are not allowed to push to a protected branch',
-    );
-    expect(document.body.textContent).not.toMatch(/\bexpected\b/i);
-    expect(document.body.textContent).not.toMatch(/\bgot\b/i);
+    const failed = document.querySelector(".step-failed .step-body > :last-child");
+    expect(failed?.textContent).toBe(want);
     expect(screen.getByText("Step 4 of 6 failed. The last 2 steps were skipped.")).toBeDefined();
   });
 });

@@ -2,10 +2,13 @@ package config
 
 import (
 	"cmp"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 // Replaces the configuration's credentials, and the secrets added since, with "***". Safe for concurrent use:
@@ -62,12 +65,19 @@ func (m *SecretMask) Mask(text string) string {
 }
 
 // Returns err itself when it holds no secret; the masked error still wraps err,
-// so errors.Is and errors.As hold.
+// so errors.Is and errors.As hold. A mismatch's expected and actual values are masked
+// too: errors.As finds the masked mismatch before err's own.
 func (m *SecretMask) MaskError(err error) error {
 	if err == nil {
 		return nil
 	}
 	text := m.Mask(err.Error())
+	if mismatch, ok := errors.AsType[*step.MismatchError](err); ok {
+		expected, actual := m.Mask(mismatch.Expected), m.Mask(mismatch.Actual)
+		if expected != mismatch.Expected || actual != mismatch.Actual {
+			err = &step.MismatchError{Expected: expected, Actual: actual, Err: err}
+		}
+	}
 	if text == err.Error() {
 		return err
 	}

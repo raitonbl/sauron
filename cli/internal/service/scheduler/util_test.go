@@ -90,7 +90,7 @@ func newTestExecution(t testing.TB) (*execution, *[]service.ExecutionChange) {
 			ReportDirectory:    "/home/dev/reports/release-check",
 			Parameters:         map[string]string{"version": "1"},
 			MaximumConcurrency: 1,
-			State:              service.StateStarting,
+			State:              service.ExecutionStateStarting,
 			CreationDate:       testNow,
 		},
 		cancel:         func() {},
@@ -123,7 +123,7 @@ func closed(ch <-chan struct{}) bool {
 type recordedChange struct {
 	Kind  service.ExecutionChangeKind
 	ID    string
-	State service.State
+	State service.ExecutionState
 }
 
 type recorder struct {
@@ -138,10 +138,10 @@ func (r *recorder) encode(c service.ExecutionChange) service.APIEvent {
 	return service.APIEvent{ExecutionID: c.Execution.ID, Type: strconv.Itoa(int(c.Kind))}
 }
 
-func (r *recorder) states(id string) []service.State {
+func (r *recorder) states(id string) []service.ExecutionState {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var out []service.State
+	var out []service.ExecutionState
 	for _, c := range r.changes {
 		if c.ID == id && (c.Kind == service.ExecutionCreated || c.Kind == service.ExecutionStateChanged) {
 			out = append(out, c.State)
@@ -274,7 +274,7 @@ func schedule(t *testing.T, s *scheduler, name string) service.ExecutionSnapshot
 	return got
 }
 
-func requireState(t *testing.T, s *scheduler, id string, want service.State) {
+func requireState(t *testing.T, s *scheduler, id string, want service.ExecutionState) {
 	t.Helper()
 	require.Eventually(t, func() bool {
 		got, err := s.Get(id)
@@ -354,7 +354,7 @@ func eventKinds(envelopes []event.Envelope[service.APIEvent]) []string {
 	return out
 }
 
-func stateOf(t *testing.T, s *scheduler, id string) service.State {
+func stateOf(t *testing.T, s *scheduler, id string) service.ExecutionState {
 	t.Helper()
 	got, err := s.Get(id)
 	require.NoError(t, err)

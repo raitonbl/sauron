@@ -108,7 +108,7 @@ func TestRunJoinsTheTelemetryFilesError(t *testing.T) {
 			assert: func(t *testing.T, err error, reportDir string) {
 				assert.EqualError(t, err, "runner: report: permission denied")
 				overview := readFile(t, filepath.Join(reportDir, "overview.yaml"))
-				assert.Regexp(t, `(?m)^state: PASSED$`, overview)
+				assert.Regexp(t, `(?m)^state: COMPLETE$`, overview)
 				assert.NotContains(t, overview, "permission denied")
 			},
 		},

@@ -16,15 +16,15 @@ const (
 )
 
 func TestListExecutionsUseCase(t *testing.T) {
-	snapshot := func(id, name string, state service.State) service.ExecutionSnapshot {
+	snapshot := func(id, name string, state service.ExecutionState) service.ExecutionSnapshot {
 		s := viewedSnapshot("/home/dev/reports/" + name)
 		s.ID, s.Name, s.State, s.EventID = id, name, state, testListEventID
 		return s
 	}
 	three := []service.ExecutionSnapshot{
-		snapshot("01JDZ8AAAAAAAAAAAAAAAAAAAA", "First", service.StateRunning),
-		snapshot("01JDZ8BBBBBBBBBBBBBBBBBBBB", "Second", service.StateRunning),
-		snapshot("01JDZ8CCCCCCCCCCCCCCCCCCCC", idleName, service.StateStarting),
+		snapshot("01JDZ8AAAAAAAAAAAAAAAAAAAA", "First", service.ExecutionStateRunning),
+		snapshot("01JDZ8BBBBBBBBBBBBBBBBBBBB", "Second", service.ExecutionStateRunning),
+		snapshot("01JDZ8CCCCCCCCCCCCCCCCCCCC", idleName, service.ExecutionStateStarting),
 	}
 	lists := func(all []service.ExecutionSnapshot) func(*servicemock.MockBasedExecutionService) {
 		return func(executions *servicemock.MockBasedExecutionService) {
@@ -40,7 +40,7 @@ func TestListExecutionsUseCase(t *testing.T) {
 		wantKind  ErrorKind
 	}{
 		{name: "no filter", setup: lists(three), wantNames: []string{"First", "Second", idleName}, wantTotal: 3},
-		{name: "running", setup: lists(three), req: ListExecutionsRequest{State: service.StateRunning}, wantNames: []string{"First", "Second"}, wantTotal: 2},
+		{name: "running", setup: lists(three), req: ListExecutionsRequest{State: service.ExecutionStateRunning}, wantNames: []string{"First", "Second"}, wantTotal: 2},
 		{name: "offset and limit", setup: lists(three), req: ListExecutionsRequest{PageRequest: PageRequest{Offset: 1, Limit: 1}}, wantNames: []string{"Second"}, wantTotal: 3},
 		{name: "not a state", setup: func(*servicemock.MockBasedExecutionService) {}, req: ListExecutionsRequest{State: "NOPE"}, wantKind: ErrorKindInvalid},
 		{name: "empty", setup: lists(nil), wantNames: []string{}, wantTotal: 0},

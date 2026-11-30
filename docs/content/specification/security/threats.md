@@ -1,7 +1,7 @@
 +++
 title = "Threats"
 description = "The threats to Sauron: how each could happen, what it exposes, how it is mitigated and what remains."
-weight = 20
+weight = 10
 
 [extra]
 kind = "threat"
@@ -84,13 +84,13 @@ A credential from the configuration, or a sensitive plugin setting, becomes read
 ### What is exposed
 
 - **The secrets:** the repository's token, each engine's token, the proxy's password, each HTTP server's password, token or header value, and the value of each plugin setting the plugin's schema declares sensitive, which comes only from its `SAURON_PLUGIN_<NAME>_<PATH>` variable.
-- **The outputs:** the files of the [report directory](@/use/report-and-telemetry.md#report-directory), the log lines and spans on the error output, the error a command prints, and `validate`'s lines on the standard output.
+- **The outputs:** the files of the [report directory](@/reference/report-directory.md), the log lines and spans on the error output, the error a command prints, and `validate`'s lines on the standard output.
 
 ### Mitigation
 
 {{ <ref id="CTL-001" /> }} replaces each of those secrets with `***` through one mask per command: built from the credentials once the configuration is loaded, it takes each sensitive setting's value when the plugins start, before any plugin is configured and before any diagnostic is printed. It masks the errors, log lines and spans of a command before they are written, a plugin's among them, the error the command returns and `validate`'s lines. It also drops the query of a span's `url.full`.
 
-Two refusals keep secrets out of where the mask cannot reach: a sensitive setting given in the configuration fails the start of `run` and `validate` ({{ <ref id="NFR-SEC-002.3" /> }}), though the vocabulary commands, which check no setting, neither refuse nor mask it, and a credential inside the repository's URL ({{ <ref id="NFR-SEC-002.1" /> }}) or an engine's fails the load before any mask exists. Two more facts, stated under [Report directory](@/use/report-and-telemetry.md#report-directory), limit what the report can hold at all: no run parameter is written, not even its name, and the configuration is written without its tokens, passwords and plugin settings.
+Two refusals keep secrets out of where the mask cannot reach: a sensitive setting given in the configuration fails the start of `run` and `validate` ({{ <ref id="NFR-SEC-002.3" /> }}), though the vocabulary commands, which check no setting, neither refuse nor mask it, and a credential inside the repository's URL ({{ <ref id="NFR-SEC-002.1" /> }}) or an engine's fails the load before any mask exists. Two more facts, stated under [Report directory](@/reference/report-directory.md), limit what the report can hold at all: no run parameter is written, not even its name, and the configuration is written without its tokens, passwords and plugin settings.
 
 ### What remains
 
@@ -98,8 +98,8 @@ The threat is partially mitigated, because of what the mask leaves out:
 
 - A sensitive number is masked as the text its variable gave. A plugin that prints it in another form, such as `4200000` for a variable set to `4.2e6`, prints it unmasked.
 - Only the credentials and the sensitive settings are masked. A plugin setting its schema does not declare sensitive is written as it is, so a secret the plugin author left unmarked is not masked.
-- Credentials that Sauron reads from the host's own files are not part of the configuration, so they are not among the secrets: the login and password of a `netrc` file, the credentials of a server in Maven's `settings.xml`, those in an npm client's configuration files, and the image credentials Docker and Podman keep. [Configuration](@/use/configuration.md#configuration) names those files.
-- An error raised before the configuration is loaded is not masked, because the mask is built from the loaded configuration. [Telemetry](@/use/report-and-telemetry.md#telemetry) says so.
+- Credentials that Sauron reads from the host's own files are not part of the configuration, so they are not among the secrets: the login and password of a `netrc` file, the credentials of a server in Maven's `settings.xml`, those in an npm client's configuration files, and the image credentials Docker and Podman keep. [Configuration](@/reference/configuration.md#configuration) names those files.
+- An error raised before the configuration is loaded is not masked, because the mask is built from the loaded configuration. [Telemetry](@/reference/telemetry.md) says so.
 - A secret is matched only as Sauron holds it, so an encoded form of it, such as base64 or URL encoding, is not recognised.
 
 All five are accepted for release 1 as residual risks.
@@ -135,7 +135,7 @@ A secret in a URL, a feature file or a committed configuration is printed, recor
 
 The threat is partially mitigated, because each refusal covers one form of a credential and not the others:
 
-- The configuration file still takes each credential in its own key: the repository's `token`, an engine's `token`, `http.proxy.password` and a server's `password`, `token` or `value`. The examples under [Configuration](@/use/configuration.md#configuration) write the repository's token, the proxy's password and a server's token with the variable to prefer, but a file that holds them loads.
+- The configuration file still takes each credential in its own key: the repository's `token`, an engine's `token`, `http.proxy.password` and a server's `password`, `token` or `value`. The examples under [Configuration](@/reference/configuration.md#configuration) write the repository's token, the proxy's password and a server's token with the variable to prefer, but a file that holds them loads.
 - Only the user and password of a URL are refused. A token in a URL's query, in the configuration or in a download step, is accepted.
 - Only three headers and the matched server's header are refused. A credential in a step's header of any other name is sent as written.
 - A plugin setting its schema does not declare sensitive is read from the configuration like any other, so a secret the plugin author left unmarked may be written in the file.
@@ -224,7 +224,7 @@ Sauron's environment can hold its secrets as `SAURON_` variables, the repository
 - A program gets `PATH`, `HOME`, `TMPDIR`, `LANG` and `LC_ALL` when the host sets them, the variables `execution.commands.environment` lists, and no variable that starts with `SAURON_`: such a name is refused when the configuration loads and never passed, even listed ({{ <ref id="NFR-SEC-003.2" /> }}). It runs in a new empty folder under the scenario's, with stdin closed.
 - A container gets none of the host's environment: Sauron passes it no variable and no volume ({{ <ref id="NFR-SEC-003.3" /> }}). The engine variables the host sets reach the container runtime's CLI only, never a container and never a program.
 
-[The language](@/use/writing-scenarios.md#the-language) states both.
+[The language](@/reference/language.md#the-language) states both.
 
 ### What remains
 
@@ -232,7 +232,7 @@ The threat is partially mitigated, because the environment is all that is withhe
 
 - A variable `execution.commands.environment` lists reaches every program, whatever it holds, unless its name starts with `SAURON_`. A credential the host keeps under another name, once listed, is given to the programs.
 - A program runs on the operator's host as Sauron's own user. Sauron gives it its own environment, folder and process group, and no other isolation, so the files that user can read are not hidden from it: the configuration file, with any credential written in it, and the host's files Sauron reads credentials from.
-- A container runs on the container engine that the host's variables name (`DOCKER_HOST`, `DOCKER_CONTEXT`, `CONTAINER_HOST`, `CONTAINER_CONNECTION` and the others [The language](@/use/writing-scenarios.md#the-language) lists), on the host they name. Sauron passes those variables on as they are and checks neither that engine nor the transport to it.
+- A container runs on the container engine that the host's variables name (`DOCKER_HOST`, `DOCKER_CONTEXT`, `CONTAINER_HOST`, `CONTAINER_CONNECTION` and the others [The language](@/reference/language.md#the-language) lists), on the host they name. Sauron passes those variables on as they are and checks neither that engine nor the transport to it.
 
 All three are accepted for release 1 as residual risks.
 
@@ -260,7 +260,7 @@ The threat is partially mitigated, because of what the checks leave out:
 - An archive within the limits is read as it is. By default a sentence may read or extract up to 2GiB and 100000 entries, and the limit is drawn by each sentence, not by the scenario, so several sentences of one scenario may each extract that much.
 - Only the zstd and xz decoders have their memory capped by Sauron, at a window of 128MiB and a dictionary of 64MiB.
 - A plugin's sentence that opens an archive is not covered: the `archive` limits and checks belong to Sauron's built-in sentences, and nothing under `archive` reaches a plugin.
-- An `archive.max_extracted_size` or `archive.max_entries` of 0 or less means no limit, as [Configuration](@/use/configuration.md#configuration) says, so that check then bounds nothing.
+- An `archive.max_extracted_size` or `archive.max_entries` of 0 or less means no limit, as [Configuration](@/reference/configuration.md#configuration) says, so that check then bounds nothing.
 
 These four are accepted for release 1 as residual risks.
 
@@ -299,7 +299,7 @@ An image or container sentence reaches the registry a scenario names with the cr
 
 ### How it could happen
 
-The image sentences, such as `the image "{string}" should exist` and `the image "{string}" should have the labels {table}`, read an image's manifest and config from the container registry its reference names. The scenario author writes that reference, so a scenario can name any registry. The {{ <ref id="cmp.int.toolkit" /> }} reads it with the host's default keychain, which gives each request the credential the host keeps for that registry: Docker's `config.json` and credential helpers, or Podman's `auth.json`. `http.servers` does not apply to images, as [Configuration](@/use/configuration.md#configuration) says, so Sauron sets no rule of its own on where that credential goes.
+The image sentences, such as `the image "{string}" should exist` and `the image "{string}" should have the labels {table}`, read an image's manifest and config from the container registry its reference names. The scenario author writes that reference, so a scenario can name any registry. The {{ <ref id="cmp.int.toolkit" /> }} reads it with the host's default keychain, which gives each request the credential the host keeps for that registry: Docker's `config.json` and credential helpers, or Podman's `auth.json`. `http.servers` does not apply to images, as [Configuration](@/reference/configuration.md#configuration) says, so Sauron sets no rule of its own on where that credential goes.
 
 The container sentences, such as `container "{string}" is run from the image "{string}"`, reach the same credential by a second path. The toolkit runs the docker or podman CLI with `--pull=always`, so the {{ <ref id="ctr.containerruntime" /> }} pulls the image the scenario names. That CLI gets `HOME` from the allowlisted environment and, when the host sets them, `DOCKER_CONFIG`, `XDG_RUNTIME_DIR` and `REGISTRY_AUTH_FILE`, so it pulls with the credential the host keeps for that image's registry, in Docker's `config.json`, a credential helper or Podman's `auth.json`. Sauron sets no rule of its own on where that credential goes.
 

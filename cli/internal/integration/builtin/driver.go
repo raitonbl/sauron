@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 
+	"go.uber.org/zap"
+
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/integration/builtin/argo"
 	"github.com/raitonbl/sauron/cli/internal/integration/builtin/github"
@@ -49,9 +51,10 @@ func (d externalEngineDriver) Cleanup(ctx context.Context, opts lifecycle.UndoOp
 	return errors.Join(d.cleanableEngine.Cleanup(ctx, opts), d.cleanableRepository.Cleanup(ctx, opts))
 }
 
-func newDriverFactory(cfg config.Configuration, hc *http.Client) (DriverFactory, error) {
+func newDriverFactory(cfg config.Configuration, hc *http.Client, log *zap.Logger) (DriverFactory, error) {
 	logs := expect.WithLogLimit(int64(cfg.Execution.Logs.MaxSize))
 	poll := expect.WithPoll(cfg.Execution.Poll.Initial, cfg.Execution.Poll.Max)
+	ciProgress := expect.WithWatch(watchProgress(log, cfg.Repository.Kind))
 	var repository func(service.CIState) cleanableRepository
 	var ci func(service.CIState) Driver
 	switch cfg.Repository.Kind {
@@ -61,14 +64,14 @@ func newDriverFactory(cfg config.Configuration, hc *http.Client) (DriverFactory,
 			return nil, err
 		}
 		repository = func(s service.CIState) cleanableRepository { return gitlab.NewRepository(client, s) }
-		ci = func(s service.CIState) Driver { return gitlab.NewCI(client, s, logs, poll) }
+		ci = func(s service.CIState) Driver { return gitlab.NewCI(client, s, logs, poll, ciProgress) }
 	case config.KindGitHub:
 		client, err := newGithubClient(cfg, hc)
 		if err != nil {
 			return nil, err
 		}
 		repository = func(s service.CIState) cleanableRepository { return github.NewRepository(client, s) }
-		ci = func(s service.CIState) Driver { return github.NewCI(client, hc, s, logs, poll) }
+		ci = func(s service.CIState) Driver { return github.NewCI(client, hc, s, logs, poll, ciProgress) }
 	case "":
 		return nil, errNoRepository
 	default:
@@ -87,10 +90,11 @@ func newDriverFactory(cfg config.Configuration, hc *http.Client) (DriverFactory,
 			return nil, fmt.Errorf("builtin: engine %q: %w", cfg.EngineName, err)
 		}
 		workflowsURL := argo.WorkflowsURL(e.URL, e.Namespace)
+		engineProgress := expect.WithWatch(watchProgress(log, e.Kind))
 		return func(s service.CIState) Driver {
 			return externalEngineDriver{
 				cleanableRepository: repository(s),
-				cleanableEngine:     argo.NewEngine(client, s, e.GitRefParameter, workflowsURL, logs, poll),
+				cleanableEngine:     argo.NewEngine(client, s, e.GitRefParameter, workflowsURL, logs, poll, engineProgress),
 			}
 		}, nil
 	default:

@@ -17,4 +17,4 @@ Status: Accepted · Date: 2026-11-29 · Importance: normal
 ## Consequences
 
 - Every outcome maps to one status in one place; a unit test checks each status, and the integration tests check the statuses the binary exits with.
-- Published: [Exit status](https://raitonbl.github.io/sauron/use/commands/#exit-status).
+- Published: [Exit status](https://raitonbl.github.io/sauron/reference/commands/#exit-status).

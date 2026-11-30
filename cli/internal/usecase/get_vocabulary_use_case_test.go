@@ -247,7 +247,7 @@ func TestGetVocabularyUseCaseExecuteOrder(t *testing.T) {
 		names = append(names, ty.Name)
 	}
 	assert.True(t, slices.IsSorted(names), names)
-	assert.Contains(t, got.Spec.Types, VocabularyType{Name: "environment", Description: "A deployment environment.", Schema: map[string]any{"type": "string", "enum": []any{"dev", "staging", "prod"}, "description": "A deployment environment."}})
+	assert.Contains(t, got.Spec.Types, VocabularyType{Name: "environment", Description: "A deployment environment.", Schema: map[string]any{"type": "string", "enum": []any{"dev", "staging", "prod"}, "description": "A deployment environment."}, Examples: []string{"dev", "staging", "prod"}})
 	sorted := slices.IsSortedFunc(got.Spec.Sentences, func(a, b VocabularySentence) int {
 		if a.Keyword != b.Keyword {
 			return vocabularyKeywordOrder[a.Keyword] - vocabularyKeywordOrder[b.Keyword]
@@ -359,8 +359,8 @@ func TestVocabularyTypesOf(t *testing.T) {
 	// Assert
 	require.Len(t, got, len(ts.All()))
 	for i, want := range ts.All() {
-		assert.Equal(t, VocabularyType{Name: want.Name, Description: want.Description, Schema: want.Schema, Builtin: want.Builtin}, got[i])
+		assert.Equal(t, VocabularyType{Name: want.Name, Description: want.Description, Schema: want.Schema, Examples: want.Examples, Builtin: want.Builtin}, got[i])
 	}
-	assert.Contains(t, got, VocabularyType{Name: "environment", Description: "Where.", Schema: map[string]any{"type": "string", "enum": []any{"dev"}, "description": "Where."}})
-	assert.Contains(t, got, VocabularyType{Name: "duration", Description: "A length of time, always bare, in Go's notation, such as 90s or 1h30m.", Schema: map[string]any{"type": "string", "format": "duration"}, Builtin: true})
+	assert.Contains(t, got, VocabularyType{Name: "environment", Description: "Where.", Schema: map[string]any{"type": "string", "enum": []any{"dev"}, "description": "Where."}, Examples: []string{"dev"}})
+	assert.Contains(t, got, VocabularyType{Name: "duration", Description: "A length of time, always bare, in Go's notation, such as 90s or 1h30m.", Schema: map[string]any{"type": "string", "format": "duration"}, Examples: []string{"90s", "1h30m"}, Builtin: true})
 }

@@ -328,9 +328,9 @@ func TestNewRunCmdConcurrency(t *testing.T) {
 
 func TestRunWith(t *testing.T) {
 	a := printerScenario(3, "deploys")
-	passed := usecase.RunResult{FinalState: service.StatePassed}
-	failed := usecase.RunResult{FinalState: service.StateFailed}
-	errored := usecase.RunResult{FinalState: service.StateErrored}
+	passed := usecase.RunResult{FinalState: service.ExecutionStateComplete}
+	failed := usecase.RunResult{FinalState: service.ExecutionStateFailed}
+	errored := usecase.RunResult{FinalState: service.ExecutionStateErrored}
 	ok := &usecase.ValidateResult{State: "OK"}
 	invalid := &usecase.ValidateResult{State: "INVALID", Feature: []usecase.ValidateFeature{
 		{Path: "books/smoke/a.feature", Problem: []usecase.ValidateProblem{{Type: "UNDEFINED-STEP", Line: 4, Reason: "no sentence matches"}}},
@@ -365,7 +365,7 @@ func TestRunWith(t *testing.T) {
 		{
 			name:       "every scenario passed",
 			validation: ok, events: finish(service.OutcomePassed), result: passed,
-			wantOut:    "sauron: PASSED  1 passed, 0 failed  48s\nReport: out\n",
+			wantOut:    "sauron: COMPLETE  1 passed, 0 failed  48s\nReport: out\n",
 			wantErrOut: startLine + "PASSED     deploys  books/smoke/a.feature:3  1/1  48s\n",
 		},
 		{
@@ -411,7 +411,7 @@ func TestRunWith(t *testing.T) {
 			drain:      &drain{drainRequested: closed},
 			wantDrain:  closed,
 			validation: ok, events: finish(service.OutcomePassed), result: passed,
-			wantOut:    "sauron: PASSED  1 passed, 0 failed  48s\nReport: out\n",
+			wantOut:    "sauron: COMPLETE  1 passed, 0 failed  48s\nReport: out\n",
 			wantErrOut: startLine + "PASSED     deploys  books/smoke/a.feature:3  1/1  48s\n",
 		},
 		{
@@ -488,7 +488,7 @@ func assertErr(t *testing.T, err, wantErr error, wantMsg string) {
 	assert.ErrorContains(t, err, wantMsg)
 }
 
-var heartbeatLine = regexp.MustCompile(`(?m)^sauron: (RUNNING|WAITING)  \d+ running`)
+var heartbeatLine = regexp.MustCompile(`(?m)^sauron: RUNNING  \d+ running`)
 
 func TestRunWithHeartbeatEndsWithTheRun(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -505,7 +505,7 @@ func TestRunWithHeartbeatEndsWithTheRun(t *testing.T) {
 				publish(printerScenarioFinished(a, service.OutcomePassed, 90*time.Second))
 				publish(service.RunFinishedEvent{})
 			})
-		}).Return(usecase.RunResult{FinalState: service.StatePassed}, nil)
+		}).Return(usecase.RunResult{FinalState: service.ExecutionStateComplete}, nil)
 		deps := runDeps{Validate: validate, Run: run, Mask: config.NewSecretMask(config.Configuration{})}
 		var out, errOut lockedBuffer
 

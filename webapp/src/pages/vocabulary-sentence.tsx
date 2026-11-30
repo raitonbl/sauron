@@ -1,14 +1,18 @@
 import { type JSX, useId, useState } from "react";
-import type { VocabularySentence } from "../api/types";
+import type { VocabularySentence, VocabularyType } from "../api/types";
 import { Icon } from "../components/icon";
 import { Link } from "../components/link";
 import { splitSentence } from "../lib/sentence";
 
 interface VocabularySentenceRowProps {
   sentence: VocabularySentence;
+  types: readonly VocabularyType[];
 }
 
-export function VocabularySentenceRow({ sentence }: VocabularySentenceRowProps): JSX.Element {
+export function VocabularySentenceRow({
+  sentence,
+  types,
+}: VocabularySentenceRowProps): JSX.Element {
   const [open, setOpen] = useState(false);
   const detailsId = useId();
   const parts = splitSentence(sentence.text);
@@ -17,7 +21,7 @@ export function VocabularySentenceRow({ sentence }: VocabularySentenceRowProps):
   };
 
   return (
-    <li className="sentence">
+    <li className={open ? "sentence card-open" : "sentence"}>
       <div className="sentence-line">
         <span className="sentence-keyword">{sentence.keyword}</span>
         <span className="sentence-text">
@@ -27,43 +31,50 @@ export function VocabularySentenceRow({ sentence }: VocabularySentenceRowProps):
               <span key={i}>{p.value}</span>
             ) : (
               // biome-ignore lint/suspicious/noArrayIndexKey: parts have no identity but their place.
-              <span key={i} className="sentence-placeholder">{`{${p.name}}`}</span>
+              <code key={i} className="sentence-placeholder">{`{${p.name}}`}</code>
             ),
           )}
         </span>
-        <span className="pill">{sentence.source}</span>
-        <button
-          type="button"
-          className="icon-button"
-          aria-expanded={open}
-          aria-controls={detailsId}
-          aria-label={open ? "Hide details" : "Show details"}
-          onClick={() => setOpen((o) => !o)}
-        >
-          <Icon name="chevron" />
-        </button>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="Copy this sentence"
-          onClick={copy}
-        >
-          <Icon name="copy" />
-        </button>
+        <span className="sentence-actions">
+          <span className="pill">{sentence.source}</span>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Copy this sentence"
+            onClick={copy}
+          >
+            <Icon name="copy" />
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            aria-expanded={open}
+            aria-controls={detailsId}
+            aria-label={open ? "Hide details" : "Show details"}
+            onClick={() => setOpen((o) => !o)}
+          >
+            <Icon name={open ? "chevron-up" : "chevron"} />
+          </button>
+        </span>
       </div>
       {open && (
         <div id={detailsId} className="sentence-details">
-          <p>{sentence.description}</p>
+          <p className="sentence-description">{sentence.description}</p>
           {sentence.parameters.length > 0 && (
-            <ul className="sentence-parameters">
+            <dl className="sentence-parameters">
               {sentence.parameters.map((p, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: two parameters may share a name.
-                <li key={i}>
-                  <code className="sentence-placeholder">{`{${p.name}}`}</code>{" "}
-                  <Link to={{ page: "vocabulary-types" }}>{p.type}</Link>
-                </li>
+                <div key={i}>
+                  <dt>
+                    <code className="sentence-placeholder">{`{${p.name}}`}</code>
+                  </dt>
+                  <dd>
+                    {types.find((t) => t.name === p.type)?.description ?? p.type} See{" "}
+                    <Link to={{ page: "vocabulary-types" }}>Types and values</Link>.
+                  </dd>
+                </div>
               ))}
-            </ul>
+            </dl>
           )}
           {sentence.block?.columns !== undefined && (
             <table className="sentence-columns">
@@ -87,8 +98,10 @@ export function VocabularySentenceRow({ sentence }: VocabularySentenceRowProps):
               </tbody>
             </table>
           )}
-          <p className="sentence-example-label">EXAMPLE</p>
-          <pre className="sentence-example">{`${sentence.keyword} ${sentence.example}`}</pre>
+          <div className="sentence-example-block">
+            <span className="field-label">Example</span>
+            <pre className="sentence-example">{`${sentence.keyword} ${sentence.example}`}</pre>
+          </div>
         </div>
       )}
     </li>

@@ -13,6 +13,7 @@ type Metadata struct {
 	Name        string // required
 	Description string // optional
 	Version     string // required
+	Kind        string // optional: free text, such as "package", "image" or "notification"
 }
 
 // check reports every missing field at once.
@@ -28,5 +29,5 @@ func (m Metadata) check() error {
 }
 
 func (m Metadata) encode() *extensionpb.Metadata {
-	return &extensionpb.Metadata{Name: m.Name, Description: m.Description, Version: m.Version}
+	return &extensionpb.Metadata{Name: m.Name, Description: m.Description, Version: m.Version, Kind: m.Kind}
 }

@@ -84,7 +84,7 @@ func TestRunPrinterConsume(t *testing.T) {
 
 		// Assert
 		assert.Equal(t, "sauron: RUNNING  1 scenario in 1 feature\nPASSED     deploys  books/smoke/a.feature:3  1/1  48s\n", w.String())
-		assert.True(t, strings.HasPrefix(p.ClosingLine(), "sauron: PASSED  1 passed, 0 failed"), p.ClosingLine())
+		assert.True(t, strings.HasPrefix(p.ClosingLine(), "sauron: COMPLETE  1 passed, 0 failed"), p.ClosingLine())
 	})
 }
 
@@ -223,14 +223,14 @@ func TestRunPrinterHeartbeat(t *testing.T) {
 		p.notify(printerRunStarted(a, b, c))
 		assert.Equal(t, "sauron: RUNNING  3 scenarios in 1 feature\n", out.readAndReset())
 		assert.Empty(t, after(59*time.Second))
-		assert.Equal(t, "sauron: WAITING  0 running, 0/3 finished, 1m0s\n", after(time.Second))
+		assert.Equal(t, "sauron: RUNNING  0 running, 0/3 finished, 1m0s\n", after(time.Second))
 
 		// A line written restarts the timer.
 		assert.Empty(t, after(10*time.Second))
 		notifyAll(p, scenarioStartedEvent(a, 0), printerScenarioFinished(a, service.OutcomePassed, time.Second))
 		assert.Equal(t, "PASSED     deploys  books/smoke/a.feature:3  1/3  1s\n", out.readAndReset())
 		assert.Empty(t, after(59*time.Second))
-		assert.Equal(t, "sauron: WAITING  0 running, 1/3 finished, 2m10s\n", after(time.Second))
+		assert.Equal(t, "sauron: RUNNING  0 running, 1/3 finished, 2m10s\n", after(time.Second))
 
 		p.notify(scenarioStartedEvent(b, 0))
 		assert.Equal(t, "sauron: RUNNING  1 running, 1/3 finished, 3m10s\n", after(time.Minute))
@@ -343,7 +343,7 @@ func TestRunPrinterClosingLine(t *testing.T) {
 				printerScenarioFinished(c, service.OutcomePassed, 0), service.RunFinishedEvent{At: epoch},
 			},
 			elapsed: 3 * time.Second,
-			want:    "sauron: PASSED  3 passed, 0 failed  3s",
+			want:    "sauron: COMPLETE  3 passed, 0 failed  3s",
 		},
 		{
 			name: "every outcome is counted",
@@ -364,7 +364,7 @@ func TestRunPrinterClosingLine(t *testing.T) {
 				service.RunFinishedEvent{At: epoch},
 			},
 			elapsed: time.Second,
-			want:    "sauron: CANCELLED  1 passed, 0 failed, 1 cancelled  1s",
+			want:    "sauron: STOPPED  1 passed, 0 failed, 1 cancelled  1s",
 		},
 	}
 	for _, tt := range tests {
@@ -467,5 +467,5 @@ func TestRunPrinterConcurrent(t *testing.T) {
 
 	// Assert
 	assert.Equal(t, 20, strings.Count(out.String(), "PASSED "))
-	assert.True(t, strings.HasPrefix(p.ClosingLine(), "sauron: PASSED  20 passed, 0 failed  "))
+	assert.True(t, strings.HasPrefix(p.ClosingLine(), "sauron: COMPLETE  20 passed, 0 failed  "))
 }

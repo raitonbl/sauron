@@ -857,7 +857,7 @@ func TestSuiteRunnerRunHookOrder(t *testing.T) {
 			router := &MockBasedTraceFileRouter{}
 			router.Test(t)
 			tt.setup(router, h, root)
-			files := newTelemetryFiles(router, root, plannedScenariosOf([]service.FeatureFile{feature}))
+			files := newTelemetryFiles(router, nil, root, plannedScenariosOf([]service.FeatureFile{feature}))
 			s := suiteOn(t, publish, feature)
 			s.Admission, s.TelemetryFiles = tt.admission(t), tt.files(files)
 			initializer := func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {

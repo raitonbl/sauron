@@ -20,7 +20,9 @@ type ParameterType struct {
 	Name        string
 	Description string
 	Schema      map[string]any
-	Builtin     bool
+	// Values as a step writes them.
+	Examples []string
+	Builtin  bool
 	// nil for a block, which captures nothing.
 	literalPattern func(p expression.Parameter) string
 	list           bool
@@ -218,10 +220,16 @@ func customType(name string, t config.Type, builtins map[string]ParameterType) (
 		param.Name = "enum:" + strings.Join(param.Choices, ",")
 	}
 	base := builtins[param.Type]
+	// The configuration's examples, else its enum: a base example may break its constraints.
+	examples := t.Examples
+	if len(examples) == 0 {
+		examples = t.Enum
+	}
 	return ParameterType{
 		Name:           name,
 		Description:    t.Description,
 		Schema:         customSchema(t),
+		Examples:       textsOf(examples),
 		literalPattern: func(expression.Parameter) string { return base.literalPattern(param) },
 		quotable:       base.quotable,
 		convert:        base.convert,
@@ -252,6 +260,14 @@ func customSchema(t config.Type) map[string]any {
 	return s
 }
 
+func textsOf(values []any) []string {
+	out := make([]string, 0, len(values)) // [], not null, in the document
+	for _, v := range values {
+		out = append(out, fmt.Sprint(v))
+	}
+	return out
+}
+
 func deref[T any](p *T) any {
 	if p == nil {
 		return nil
@@ -277,81 +293,81 @@ func arraySchema(item string) map[string]any {
 func builtins() []ParameterType {
 	return []ParameterType{
 		{
-			Name: "string", Description: "Text. Bare, it holds no whitespace and no quote, such as main; quoted, where the sentence writes \"{string}\", any text, a quote inside written \\\".",
+			Name: "string", Examples: []string{"main", `"integration-tests"`}, Description: "Text. Bare, it holds no whitespace and no quote, such as main; quoted, where the sentence writes \"{string}\", any text, a quote inside written \\\".",
 			Schema: stringSchema(nil), literalPattern: bareText, quotable: true, convert: textOf,
 		},
 		{
-			Name: "int", Description: "A whole number, always bare, such as 128.", Schema: map[string]any{"type": "integer"},
+			Name: "int", Examples: []string{"8", "128"}, Description: "A whole number, always bare, such as 128.", Schema: map[string]any{"type": "integer"},
 			literalPattern: fixedLiteral(`-?\d+`), convert: intOf,
 		},
 		{
-			Name: "float", Description: "A number, always bare, with an optional fraction, such as 0.75.", Schema: map[string]any{"type": "number"},
+			Name: "float", Examples: []string{"0.75", "2"}, Description: "A number, always bare, with an optional fraction, such as 0.75.", Schema: map[string]any{"type": "number"},
 			literalPattern: fixedLiteral(`-?\d+(?:\.\d+)?`), convert: floatOf,
 		},
 		{
-			Name: "bool", Description: "true or false, always bare.", Schema: map[string]any{"type": "boolean"},
+			Name: "bool", Examples: []string{"true", "false"}, Description: "true or false, always bare.", Schema: map[string]any{"type": "boolean"},
 			literalPattern: fixedLiteral(`true|false`), convert: boolOf,
 		},
 		{
-			Name: "url", Description: "An absolute URL, such as https://nexus.local; bare or quoted, as the sentence writes it.", Schema: stringSchema(map[string]any{"format": "uri"}),
+			Name: "url", Examples: []string{"https://nexus.local"}, Description: "An absolute URL, such as https://nexus.local; bare or quoted, as the sentence writes it.", Schema: stringSchema(map[string]any{"format": "uri"}),
 			literalPattern: bareText, quotable: true, convert: urlOf,
 		},
 		{
-			Name: "status", Description: "The status of a workflow or a job, always bare, the same on every service.", Schema: stringSchema(nil),
+			Name: "status", Examples: []string{"SUCCEEDED", "FAILED"}, Description: "The status of a workflow or a job, always bare, the same on every service.", Schema: stringSchema(nil),
 			literalPattern: fixedLiteral(`[A-Z_]+`), convert: textOf,
 		},
 		{
-			Name: "glob", Description: "A glob: * matches any run of characters, / included, and ? one character; [, ] and \\ are refused. Bare or quoted, as the sentence writes it.",
+			Name: "glob", Examples: []string{"dist/*.tar.gz"}, Description: "A glob: * matches any run of characters, / included, and ? one character; [, ] and \\ are refused. Bare or quoted, as the sentence writes it.",
 			Schema:         stringSchema(map[string]any{"pattern": `^[^\[\]\\]*$`}),
 			literalPattern: bareText, quotable: true, convert: globOf,
 		},
 		{
-			Name: "regexp", Description: "A regular expression in Go's syntax, which must compile. Bare or quoted, as the sentence writes it.", Schema: stringSchema(map[string]any{"format": "regex"}),
+			Name: "regexp", Examples: []string{"^v[0-9]+$"}, Description: "A regular expression in Go's syntax, which must compile. Bare or quoted, as the sentence writes it.", Schema: stringSchema(map[string]any{"format": "regex"}),
 			literalPattern: bareText, quotable: true, convert: regexpOf,
 		},
 		{
-			Name: "duration", Description: "A length of time, always bare, in Go's notation, such as 90s or 1h30m.", Schema: stringSchema(map[string]any{"format": "duration"}),
+			Name: "duration", Examples: []string{"90s", "1h30m"}, Description: "A length of time, always bare, in Go's notation, such as 90s or 1h30m.", Schema: stringSchema(map[string]any{"format": "duration"}),
 			literalPattern: fixedLiteral(`(?:\d+(?:\.\d+)?(?:ns|us|µs|ms|s|m|h))+`), convert: durationOf,
 		},
 		{
-			Name: "date", Description: "A calendar date, always bare, such as 2026-11-22.", Schema: stringSchema(map[string]any{"format": "date"}),
+			Name: "date", Examples: []string{"2026-11-22"}, Description: "A calendar date, always bare, such as 2026-11-22.", Schema: stringSchema(map[string]any{"format": "date"}),
 			literalPattern: fixedLiteral(`\d{4}-\d{2}-\d{2}`), convert: dateOf,
 		},
 		{
-			Name: "timestamp", Description: "An instant in RFC 3339, always bare, such as 2026-11-22T10:00:00Z.", Schema: stringSchema(map[string]any{"format": "date-time"}),
+			Name: "timestamp", Examples: []string{"2026-11-22T10:00:00Z"}, Description: "An instant in RFC 3339, always bare, such as 2026-11-22T10:00:00Z.", Schema: stringSchema(map[string]any{"format": "date-time"}),
 			literalPattern: fixedLiteral(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})`), convert: timestampOf,
 		},
 		{
-			Name: "size", Description: "A size, always bare, with its unit: B, KB, MB, GB, TB, KiB, MiB, GiB or TiB, such as 512MiB.",
+			Name: "size", Examples: []string{"512MiB", "1.5GB"}, Description: "A size, always bare, with its unit: B, KB, MB, GB, TB, KiB, MiB, GiB or TiB, such as 512MiB.",
 			Schema:         stringSchema(map[string]any{"pattern": `^\d+(\.\d+)?(B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)$`}),
 			literalPattern: fixedLiteral(`\d+(?:\.\d+)?(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)`), convert: sizeOf,
 		},
 		{
-			Name: "enum", Description: "One of the words listed after enum:, always bare: {enum:AUTO,MANUAL} takes AUTO or MANUAL.", Schema: stringSchema(nil),
+			Name: "enum", Examples: []string{"AUTO", "MANUAL"}, Description: "One of the words listed after enum:, always bare: {enum:AUTO,MANUAL} takes AUTO or MANUAL.", Schema: stringSchema(nil),
 			literalPattern: choices, convert: textOf,
 		},
 		{
-			Name: "[]string", Description: "Texts separated by commas: bare, such as a, b, each with no whitespace, quote or comma; or quoted, where the sentence writes \"{[]string}\", each item between its own quotes, such as \"a\", \"b\".", Schema: arraySchema("string"),
+			Name: "[]string", Examples: []string{"a, b", `"a", "b"`}, Description: "Texts separated by commas: bare, such as a, b, each with no whitespace, quote or comma; or quoted, where the sentence writes \"{[]string}\", each item between its own quotes, such as \"a\", \"b\".", Schema: arraySchema("string"),
 			literalPattern: bareItem, list: true, quotable: true, convert: listOf[string](textOf),
 		},
 		{
-			Name: "[]int", Description: "Whole numbers separated by commas, always bare, such as 1, 2.", Schema: arraySchema("integer"),
+			Name: "[]int", Examples: []string{"1, 2"}, Description: "Whole numbers separated by commas, always bare, such as 1, 2.", Schema: arraySchema("integer"),
 			literalPattern: fixedLiteral(`-?\d+`), list: true, convert: listOf[int64](intOf),
 		},
 		{
-			Name: "[]float", Description: "Numbers separated by commas, always bare, such as 0.5, 1.", Schema: arraySchema("number"),
+			Name: "[]float", Examples: []string{"0.5, 1"}, Description: "Numbers separated by commas, always bare, such as 0.5, 1.", Schema: arraySchema("number"),
 			literalPattern: fixedLiteral(`-?\d+(?:\.\d+)?`), list: true, convert: listOf[float64](floatOf),
 		},
 		{
-			Name: "[]bool", Description: "true or false separated by commas, always bare.", Schema: arraySchema("boolean"),
+			Name: "[]bool", Examples: []string{"true, false"}, Description: "true or false separated by commas, always bare.", Schema: arraySchema("boolean"),
 			literalPattern: fixedLiteral(`true|false`), list: true, convert: listOf[bool](boolOf),
 		},
 		{
-			Name: "table", Description: "A table under the step, its header first; it says what each column holds, in any order.",
+			Name: "table", Examples: []string{"| name | status |"}, Description: "A table under the step, its header first; it says what each column holds, in any order.",
 			Schema: map[string]any{"type": "array", "items": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}}},
 		},
 		{
-			Name: "docstring", Description: "A doc string under the step, between \"\"\" lines, with an optional content type after the opening one.",
+			Name: "docstring", Examples: []string{`"""json`}, Description: "A doc string under the step, between \"\"\" lines, with an optional content type after the opening one.",
 			Schema: stringSchema(nil),
 		},
 	}

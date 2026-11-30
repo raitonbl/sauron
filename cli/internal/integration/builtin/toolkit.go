@@ -28,6 +28,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
 	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 // The tools and the providers never see each other: they meet only here, the providers
@@ -120,7 +121,7 @@ func newToolkitFactory(cfg config.Configuration, build config.BuildInfo, hc *net
 		service.PackageEcosystemMaven: {resolver: retryingResolver{mavenRegistry, cfg.Registries.Maven.Retry}, pullWait: cfg.Registries.Maven.PullWait},
 		service.PackageEcosystemNPM:   {resolver: retryingResolver{npmRegistry, cfg.Registries.Npm.Retry}, pullWait: cfg.Registries.Npm.PullWait},
 	}
-	poll := []watch.Option{watch.WithInterval(cfg.Execution.Poll.Initial, cfg.Execution.Poll.Max)}
+	poll := []watch.Option{watch.WithInterval(cfg.Execution.Poll.Initial, cfg.Execution.Poll.Max), watchProgress(log, "the registry")}
 	h, formats := checksum.New(), archiveFormats()
 	r := process.New(cfg.Execution.Commands, build.EnvPrefix(), groups)
 	provider, imageWait, java := cfg.Registries.Container.Provider, cfg.Registries.Container.PullWait, javaBinaryFor(cfg.Execution.Commands)
@@ -215,6 +216,6 @@ func expectNotFound[T any](found T, err error, describeFound func(T) string) err
 	case err != nil:
 		return err
 	default:
-		return fmt.Errorf("%w: %s", expect.ErrNotMet, describeFound(found))
+		return &step.MismatchError{Expected: "absent", Actual: "present", Err: fmt.Errorf("%w: %s", expect.ErrNotMet, describeFound(found))}
 	}
 }

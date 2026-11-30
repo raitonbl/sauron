@@ -8,6 +8,7 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 // Artifacts are checked by name: the workflow's are its global outputs, a step's its
@@ -28,7 +29,7 @@ func (e *Engine) JobShouldHaveTheArtifacts(ctx context.Context, job string, name
 			have := wf.Status.Nodes[j.Key].Outputs.artifactNames()
 			for _, n := range names {
 				if !slices.Contains(have, n) {
-					missing = append(missing, fmt.Errorf("%w: job %s has no artifact %q", expect.ErrNotMet, j.Name, n))
+					missing = append(missing, &step.MismatchError{Expected: fmt.Sprintf("artifact %q", n), Actual: "no such artifact", Err: fmt.Errorf("%w: job %s has no artifact %q", expect.ErrNotMet, j.Name, n)})
 				}
 			}
 		}

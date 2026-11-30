@@ -1,10 +1,13 @@
 package service
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 func TestStatusIsFinal(t *testing.T) {
@@ -99,16 +102,18 @@ func TestReached(t *testing.T) {
 		want     Status
 		wantDone bool
 		wantErr  error
+		// Set for a mismatch: what was expected, then what was found.
+		wantMismatch []string
 	}{
-		{"the final status expected", StatusSucceeded, StatusSucceeded, true, nil},
-		{"a status that is not final, once seen", StatusRunning, StatusRunning, true, nil},
-		{"WAITING, once seen", StatusWaiting, StatusWaiting, true, nil},
-		{"still on the way to a final status", StatusRunning, StatusSucceeded, false, nil},
-		{"still on the way to RUNNING", StatusPending, StatusRunning, false, nil},
-		{"another final status", StatusFailed, StatusSucceeded, false, ErrUnexpectedStatus},
-		{"a final status when RUNNING was expected", StatusSucceeded, StatusRunning, false, ErrUnexpectedStatus},
-		{"WAITING when a final status was expected", StatusWaiting, StatusSucceeded, false, ErrUnexpectedStatus},
-		{"WAITING when RUNNING was expected", StatusWaiting, StatusRunning, false, ErrUnexpectedStatus},
+		{"the final status expected", StatusSucceeded, StatusSucceeded, true, nil, nil},
+		{"a status that is not final, once seen", StatusRunning, StatusRunning, true, nil, nil},
+		{"WAITING, once seen", StatusWaiting, StatusWaiting, true, nil, nil},
+		{"still on the way to a final status", StatusRunning, StatusSucceeded, false, nil, nil},
+		{"still on the way to RUNNING", StatusPending, StatusRunning, false, nil, nil},
+		{"another final status", StatusFailed, StatusSucceeded, false, ErrUnexpectedStatus, []string{"SUCCEEDED", "FAILED"}},
+		{"a final status when RUNNING was expected", StatusSucceeded, StatusRunning, false, ErrUnexpectedStatus, []string{"RUNNING", "SUCCEEDED"}},
+		{"WAITING when a final status was expected", StatusWaiting, StatusSucceeded, false, ErrUnexpectedStatus, []string{"SUCCEEDED", "WAITING"}},
+		{"WAITING when RUNNING was expected", StatusWaiting, StatusRunning, false, ErrUnexpectedStatus, []string{"RUNNING", "WAITING"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -121,6 +126,11 @@ func TestReached(t *testing.T) {
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, tt.wantDone, done)
+			if tt.wantMismatch != nil {
+				mismatch, ok := errors.AsType[*step.MismatchError](err)
+				require.True(t, ok)
+				assert.Equal(t, tt.wantMismatch, []string{mismatch.Expected, mismatch.Actual})
+			}
 		})
 	}
 }

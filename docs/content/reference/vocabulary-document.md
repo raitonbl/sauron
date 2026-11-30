@@ -21,8 +21,8 @@ metadata:
   engine: gitlab-ci       # the engine's name in the configuration
 spec:
   types:
-    - {name: duration, description: …, schema: {type: string, format: duration}, builtin: true}
-    - {name: environment, description: …, schema: {type: string, enum: [dev, staging, prod]}, builtin: false}
+    - {name: duration, description: …, schema: {type: string, format: duration}, examples: [90s, 1h30m], builtin: true}
+    - {name: environment, description: …, schema: {type: string, enum: [dev, staging, prod]}, examples: [dev, staging, prod], builtin: false}
   dynamicValues:
     - {path: .Git.Branch, description: …}
     - {path: .Parameters.<name>, description: …}
@@ -49,6 +49,8 @@ Types by name; dynamic values by path; sentences by keyword (Given, When, Then),
 ## `types`
 
 The built-ins are `string`, `int`, `float`, `bool`, their lists `[]string`, `[]int`, `[]float`, `[]bool`, `url`, `status`, `glob`, `regexp`, `duration`, `date`, `timestamp`, `size`, `enum`, and the blocks `table` and `docstring`. Each has a description and a JSON Schema (`duration` is `{type: string, format: duration}`, `status` an `enum` of the statuses). A custom type's schema is the keywords the configuration sets.
+
+Each type also lists `examples`, values as a step writes them: `SUCCEEDED` and `FAILED` for `status`, `| name | status |` for `table`. A custom type's are the configuration's `examples`, else its `enum`; with neither, the list is empty.
 
 ## `dynamicValues`
 

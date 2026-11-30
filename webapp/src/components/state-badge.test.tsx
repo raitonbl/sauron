@@ -10,11 +10,13 @@ describe("TestStateBadge", () => {
     ["STARTING", "badge badge-starting"],
     ["RUNNING", "badge badge-running"],
     ["CANCELLING", "badge badge-cancelling"],
+    ["COMPLETE", "badge badge-complete"],
+    ["STOPPED", "badge badge-stopped"],
     ["PASSED", "badge badge-passed"],
     ["FAILED", "badge badge-failed"],
     ["ERRORED", "badge badge-errored"],
     ["CANCELLED", "badge badge-cancelled"],
-    ["WAITING", "badge badge-waiting"],
+    ["PENDING", "badge badge-pending"],
     ["SKIPPED", "badge badge-skipped"],
   ])("%s", (state, className) => {
     // Arrange

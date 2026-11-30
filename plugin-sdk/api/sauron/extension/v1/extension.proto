@@ -79,6 +79,9 @@ message Metadata {
   string description = 2;
   // Required: the plugin's version, free text, such as "1.4.0".
   string version = 3;
+  // Optional: what kind of plugin it is, free text, such as "package", "image" or
+  // "notification".
+  string kind = 4;
 }
 
 // Attribute is one setting of a plugin's schema. A name is [a-z][a-z0-9_]*, and no two
@@ -193,6 +196,10 @@ message OperationResponse {
   // What the operation did to the scenario's files, in order. Sauron applies them after
   // the value changes, before the step ends.
   repeated FileChange file_changes = 4;
+  // What the check expected and what it found, when it failed on a mismatch; empty
+  // otherwise, as for a timeout or a transport error. error still says why.
+  string expected = 5;
+  string actual = 6;
 }
 
 // ValueChange is one change an operation made to the scenario's shared values.

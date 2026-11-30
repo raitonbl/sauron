@@ -81,7 +81,14 @@ export function NewExecutionDialog({
                 : step === state.step
                   ? "current"
                   : "todo";
-            return (
+            return [
+              index > 0 && (
+                <li
+                  key={`${step}-connector`}
+                  className="wizard-step-connector"
+                  aria-hidden="true"
+                />
+              ),
               <li
                 key={step}
                 className={`wizard-step wizard-step-${marker}`}
@@ -99,8 +106,8 @@ export function NewExecutionDialog({
                 </span>
                 {STEP_LABEL[step]}
                 {failing && <span className="visually-hidden"> (has problems)</span>}
-              </li>
-            );
+              </li>,
+            ];
           })}
         </ol>
         {state.step === "details" && <NewExecutionDetails state={state} dispatch={dispatch} />}
@@ -138,6 +145,7 @@ export function NewExecutionDialog({
                 disabled={!canStart(state)}
                 onClick={start}
               >
+                <Icon name="play" />
                 Start
               </button>
             ) : (

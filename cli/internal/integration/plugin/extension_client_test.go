@@ -196,8 +196,8 @@ func TestDecodeMetadata(t *testing.T) {
 	}{
 		{
 			name: "full",
-			in:   &extensionpb.Metadata{Name: "npm", Description: "Sentences for npm", Version: "0.3.1"},
-			want: extension.Metadata{Name: "npm", Description: "Sentences for npm", Version: "0.3.1"},
+			in:   &extensionpb.Metadata{Name: "npm", Description: "Sentences for npm", Version: "0.3.1", Kind: "package"},
+			want: extension.Metadata{Name: "npm", Description: "Sentences for npm", Version: "0.3.1", Kind: "package"},
 		},
 		{
 			name: "no description",
@@ -323,6 +323,15 @@ func TestExtensionClientExecute(t *testing.T) {
 				e.On("ImageShouldExist", mock.Anything, mock.Anything).Return(extension.Response{Error: errors.New("no such image")}, nil)
 			},
 			want: extension.Response{Error: errors.New("no such image")},
+		},
+		{
+			name: "a check that fails on a mismatch keeps what it expected and found",
+			req:  extension.Request{Method: imagePath},
+			setup: func(e *MockBasedImageExtension) {
+				e.On("ImageShouldExist", mock.Anything, mock.Anything).
+					Return(extension.Response{Error: &step.MismatchError{Expected: "1.0", Actual: "0.9", Err: errors.New("the image is 0.9")}}, nil)
+			},
+			want: extension.Response{Error: &step.MismatchError{Expected: "1.0", Actual: "0.9", Err: errors.New("the image is 0.9")}},
 		},
 		{
 			name: "the operation errs",

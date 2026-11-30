@@ -48,8 +48,8 @@ func TestMetadataEncode(t *testing.T) {
 		in   Metadata
 		want *extensionpb.Metadata
 	}{
-		{name: "every field", in: Metadata{Name: "acme-registry", Description: "Checks images.", Version: "1.4.0"},
-			want: &extensionpb.Metadata{Name: "acme-registry", Description: "Checks images.", Version: "1.4.0"}},
+		{name: "every field", in: Metadata{Name: "acme-registry", Description: "Checks images.", Version: "1.4.0", Kind: "image"},
+			want: &extensionpb.Metadata{Name: "acme-registry", Description: "Checks images.", Version: "1.4.0", Kind: "image"}},
 		{name: "no description", in: Metadata{Name: "acme-registry", Version: "1.4.0"},
 			want: &extensionpb.Metadata{Name: "acme-registry", Version: "1.4.0"}},
 	}
@@ -78,6 +78,7 @@ func TestMetadataWire(t *testing.T) {
 		{name: "Metadata.name", got: number(meta, "name"), want: 1},
 		{name: "Metadata.description", got: number(meta, "description"), want: 2},
 		{name: "Metadata.version", got: number(meta, "version"), want: 3},
+		{name: "Metadata.kind", got: number(meta, "kind"), want: 4},
 		{name: "CapabilitiesResponse.metadata", got: number((&extensionpb.CapabilitiesResponse{}).ProtoReflect().Descriptor(), "metadata"), want: 3},
 	}
 	for _, tt := range tests {

@@ -132,7 +132,7 @@ func TestExecutionReportFailed(t *testing.T) {
 		"id: " + reportRunID,
 		"name: Release check",
 		"state: FAILED",
-		"scenarioCount: {WAITING: 0, RUNNING: 0, PASSED: 1, FAILED: 1, ERRORED: 1, SKIPPED: 0, CANCELLED: 0}",
+		"scenarioCount: {PENDING: 0, RUNNING: 0, PASSED: 1, FAILED: 1, ERRORED: 1, SKIPPED: 0, CANCELLED: 0}",
 	}, lines[:6])
 	var failed []string
 	for _, line := range lines {
@@ -180,7 +180,7 @@ func TestExecutionReportStarted(t *testing.T) {
 		assert.NotContains(t, got, key)
 	}
 	for _, id := range []string{reportDeployScenario, reportHealthScenario, reportStepless} {
-		assert.Contains(t, overviewLineOf(t, got, id), "state: WAITING")
+		assert.Contains(t, overviewLineOf(t, got, id), "state: PENDING")
 	}
 }
 
@@ -270,7 +270,7 @@ func TestScenarioReport(t *testing.T) {
 		id     string
 		golden string
 	}{
-		{name: "waiting from the run's start, with every step", events: []service.Event{r.started()}, id: reportDeployScenario, golden: "scenario_waiting.yaml"},
+		{name: "pending from the run's start, with every step", events: []service.Event{r.started()}, id: reportDeployScenario, golden: "scenario_pending.yaml"},
 		{name: "running: the running step has a start and no duration", events: running, id: reportHealthScenario, golden: "scenario_running.yaml"},
 		{
 			name: "the engine's activity; a workflow without a URL is its id", events: append(slices.Clone(running), activityChanged(withoutURL)),
@@ -323,7 +323,7 @@ func TestScenarioReportFailed(t *testing.T) {
 	}
 	assert.Equal(t, []string{
 		"apiVersion", "kind", "id", "executionId", "featureId", "name", "path", "line", "tag", "executionGroup",
-		"state", "failedStep", "waitingDate", "startDate", "completionDate", "duration", "traceId", "step",
+		"state", "failedStep", "pendingDate", "startDate", "completionDate", "duration", "traceId", "step",
 	}, keys)
 	for _, want := range []string{
 		"kind: ScenarioReport\n", "executionId: " + reportRunID + "\n", "featureId: " + reportDeployID + "\n",

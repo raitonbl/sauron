@@ -104,6 +104,7 @@ describe("TestSelectTypes", () => {
     name,
     description,
     schema: {},
+    examples: [],
     builtin: true,
   });
   const TYPES = [

@@ -16,7 +16,7 @@ var sampleVocabulary = &Vocabulary{
 	Kind:       "Vocabulary",
 	Metadata:   VocabularyMetadata{CLI: VocabularyCLI{Version: "0.0.1-SNAPSHOT", Hash: "abc"}, Repository: "gitlab", Engine: "ci"},
 	Spec: VocabularySpec{
-		Types:         []VocabularyType{{Name: "string", Description: "Quoted text", Schema: map[string]any{"type": "string"}, Builtin: true}},
+		Types:         []VocabularyType{{Name: "string", Description: "Quoted text", Schema: map[string]any{"type": "string"}, Examples: []string{"main"}, Builtin: true}},
 		DynamicValues: []VocabularyDynamicValue{{Path: ".Git.Branch", Description: "the branch"}},
 		Sentences:     []VocabularySentence{{Keyword: "Given", Text: "a <branch> & more", Source: "core", Parameters: []VocabularyParameter{}}},
 	},

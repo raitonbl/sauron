@@ -51,27 +51,26 @@ describe("TestExecutionLive", () => {
     await opened();
     // Assert
     expect(source().url).toBe(`/api/v1/event?executionId=${EXECUTION_ID}`);
-    expect(screen.getByText("16 of 27 finished. 8 more are waiting their turn.")).toBeDefined();
+    expect(screen.getByText("16 of 27 finished. 8 more are pending.")).toBeDefined();
     expect(screen.getByText("LIVE")).toBeDefined();
     expect(screen.getByRole("button", { name: "Stop" })).toBeDefined();
     expect([...document.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual([
       "RUNNING",
-      "WAITING",
+      "PENDING",
       "PASSED",
       "FAILED",
       "ERRORED",
       "SKIPPED",
       "CANCELLED",
     ]);
-    expect(counter("WAITING")).toBe("8");
-    expect(screen.queryByText(/PENDING/)).toBeNull();
+    expect(counter("PENDING")).toBe("8");
     const running = within(region("Running now")).getAllByRole("article");
     expect(running).toHaveLength(3);
     for (const card of running) {
       expect(card.textContent).toContain("Now:");
     }
     expect(within(region("Features")).getAllByRole("article")).toHaveLength(5);
-    expect(within(region("Features")).getAllByRole("link", { name: /, [A-Z]+$/ })).toHaveLength(27);
+    expect(within(region("Features")).getAllByText(/, [A-Z]+$/)).toHaveLength(27);
     expect(screen.getByRole("img", { name: /^Progress: 11 passed/ })).toBeDefined();
   });
 
@@ -92,15 +91,15 @@ describe("TestExecutionLive", () => {
         });
       },
       () => {
-        expect(screen.getByRole("link", { name: `${PUSHED}, PASSED` })).toBeDefined();
-        expect(screen.queryByRole("link", { name: `${PUSHED}, RUNNING` })).toBeNull();
+        expect(screen.getByText(`${PUSHED}, PASSED`)).toBeDefined();
+        expect(screen.queryByText(`${PUSHED}, RUNNING`)).toBeNull();
         expect(counter("RUNNING")).toBe("2");
         expect(counter("PASSED")).toBe("12");
         expect(within(region("Running now")).getAllByRole("article")).toHaveLength(2);
       },
     ],
     [
-      "ExecutionStateChangeEvent CANCELLED: no Stop, no LIVE, the state shown",
+      "ExecutionStateChangeEvent STOPPED: no Stop, no LIVE, the state shown",
       async () => {
         const change = await envelope("ExecutionStateChangeEvent");
         source().emit("ExecutionStateChangeEvent", {
@@ -108,7 +107,7 @@ describe("TestExecutionLive", () => {
           event: {
             execution: {
               ...(change.event.execution as Record<string, unknown>),
-              state: "CANCELLED",
+              state: "STOPPED",
               completionDate: "2026-11-28T09:20:00Z",
             },
           },
@@ -117,8 +116,8 @@ describe("TestExecutionLive", () => {
       () => {
         expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
         expect(screen.queryByText("LIVE")).toBeNull();
-        expect(screen.getByRole("heading", { level: 1, name: "CANCELLED" })).toBeDefined();
-        expect(document.querySelector(".live-status .badge")?.textContent).toBe("CANCELLED");
+        expect(screen.getByRole("heading", { level: 1, name: "STOPPED" })).toBeDefined();
+        expect(document.querySelector(".live-status .badge")?.textContent).toBe("STOPPED");
       },
     ],
     [

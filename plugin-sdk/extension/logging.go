@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
 )
 
 // timeFormatJSON is hclog's TimeFormatJSON, the layout go-plugin parses @timestamp with.
@@ -25,6 +27,26 @@ var stderrHandler = newHCLogHandler(os.Stderr)
 // drops the lines below its own log level.
 func Logger(ctx context.Context) *slog.Logger {
 	return newLogger(ctx, stderrHandler)
+}
+
+// A log line that carries ProgressKey, a sentence, and AttemptKey, a number, is a step's
+// progress: Sauron shows the latest on the step that logged it, at any log level.
+const (
+	ProgressKey = "progress"
+	AttemptKey  = "attempt"
+)
+
+// WatchProgress logs, at debug, each probe that keeps a watch waiting as a progress line:
+// "Waiting for <waitingFor>: <what the probe still waits for>".
+func WatchProgress(waitingFor string) watch.Option {
+	return watchProgress(waitingFor, Logger)
+}
+
+func watchProgress(waitingFor string, logger func(context.Context) *slog.Logger) watch.Option {
+	return watch.WithProgress(func(ctx context.Context, attempt int, pending string) {
+		sentence := "Waiting for " + waitingFor + ": " + pending
+		logger(ctx).DebugContext(ctx, sentence, ProgressKey, sentence, AttemptKey, attempt)
+	})
 }
 
 // newLogger binds the ids of ctx's span; the ctx a line is later logged with is not read.

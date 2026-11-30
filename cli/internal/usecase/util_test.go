@@ -52,7 +52,7 @@ const testViewEventID = "01JDZ8VVVVVVVVVVVVVVVVVVVV"
 func viewedSnapshot(reportDirectory string) service.ExecutionSnapshot {
 	return service.ExecutionSnapshot{
 		ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", ReportDirectory: reportDirectory,
-		MaximumConcurrency: 1, State: service.StateRunning, CreationDate: testNow, StartDate: testNow, EventID: testViewEventID,
+		MaximumConcurrency: 1, State: service.ExecutionStateRunning, CreationDate: testNow, StartDate: testNow, EventID: testViewEventID,
 	}
 }
 

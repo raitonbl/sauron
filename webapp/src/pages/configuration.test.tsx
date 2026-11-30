@@ -28,13 +28,16 @@ describe("TestConfiguration", () => {
       // Assert
       expect(screen.getAllByRole("img", { name: "Hidden value" })).toHaveLength(sensitive.length);
       for (const masked of screen.getAllByRole("img", { name: "Hidden value" })) {
-        expect(masked.textContent).toBe("****");
+        expect(masked.textContent).toBe("*****");
       }
       expect(screen.getByText("Most scenarios at once")).toBeDefined();
-      expect(screen.getByText("10, the limit for this machine")).toBeDefined();
+      expect(screen.getByText("10").nextSibling?.textContent).toBe(", the limit for this machine");
       expect(screen.getByText("Names only. Their values are never shown.")).toBeDefined();
-      expect(screen.getByText("PATH, HOME")).toBeDefined();
+      const chips = [...document.querySelectorAll(".entry-chip")].map((c) => c.textContent);
+      expect(chips).toEqual(["PATH", "HOME"]);
       expect(screen.getByText("Cleanup after a scenario")).toBeDefined();
+      expect(screen.getByText("ON")).toBeDefined();
+      expect(screen.getByText("64 KiB")).toBeDefined();
     },
   );
 
@@ -59,5 +62,32 @@ describe("TestConfiguration", () => {
     // Assert
     expect(screen.getByRole("heading", { name: "Other" })).toBeDefined();
     expect(screen.getByText("Something new")).toBeDefined();
+  });
+
+  test.each<[string]>([["kinds and the engine's name come from info"]])("%s", async () => {
+    // Arrange
+    const body = [{ key: "repository.url", value: "https://gitlab.example/acme/app" }];
+    // Act
+    await opened(body);
+    // Assert
+    const rows = [...document.querySelectorAll(".configuration-row")].map((r) => r.textContent);
+    expect(rows.slice(0, 2)).toEqual(["Kindgitlab", "URLhttps://gitlab.example/acme/app"]);
+    expect(rows).toContain("Namegitlab-ci");
+  });
+
+  test.each<[string]>([["registries are their own section, one card each"]])("%s", async () => {
+    // Arrange
+    const body = [
+      { key: "registries.maven.server", value: "https://repo.maven.apache.org" },
+      { key: "registries.npm.pull_wait", value: "30s" },
+    ];
+    // Act
+    await opened(body);
+    // Assert
+    expect(screen.getByRole("heading", { level: 2, name: "Package registries" })).toBeDefined();
+    const cards = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(cards).toEqual(["Maven", "npm"]);
+    expect(screen.getByText("Server")).toBeDefined();
+    expect(screen.getByText("Pull wait")).toBeDefined();
   });
 });

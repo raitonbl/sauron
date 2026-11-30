@@ -7,21 +7,21 @@ import (
 )
 
 // An alias so that rest names it without importing service.
-type ExecutionState = service.State
+type ExecutionState = service.ExecutionState
 
 type Execution struct {
-	ID                 string                `json:"id"`
-	Name               string                `json:"name"`
-	Path               string                `json:"path"`
-	Parameters         map[string]string     `json:"parameters,omitempty"`
-	MaximumConcurrency int                   `json:"maximumConcurrency"`
-	ReportDirectory    string                `json:"reportDirectory"`
-	State              service.State         `json:"state"`
-	Error              string                `json:"error,omitempty"`
-	CreationDate       time.Time             `json:"creationDate"`
-	StartDate          time.Time             `json:"startDate,omitzero"`
-	CompletionDate     time.Time             `json:"completionDate,omitzero"`
-	ScenarioCount      service.ScenarioCount `json:"scenarioCount"`
+	ID                 string                 `json:"id"`
+	Name               string                 `json:"name"`
+	Path               string                 `json:"path"`
+	Parameters         map[string]string      `json:"parameters,omitempty"`
+	MaximumConcurrency int                    `json:"maximumConcurrency"`
+	ReportDirectory    string                 `json:"reportDirectory"`
+	State              service.ExecutionState `json:"state"`
+	Error              string                 `json:"error,omitempty"`
+	CreationDate       time.Time              `json:"creationDate"`
+	StartDate          time.Time              `json:"startDate,omitzero"`
+	CompletionDate     time.Time              `json:"completionDate,omitzero"`
+	ScenarioCount      service.ScenarioCount  `json:"scenarioCount"`
 	// The last event this copy reflects.
 	EventID string `json:"-"`
 }
@@ -48,7 +48,7 @@ type Scenario struct {
 	Reason         service.OutcomeReason `json:"reason,omitempty"`
 	// An error no step holds.
 	Error             string       `json:"error,omitempty"`
-	WaitingDate       time.Time    `json:"waitingDate,omitzero"`
+	PendingDate       time.Time    `json:"pendingDate,omitzero"`
 	StartDate         time.Time    `json:"startDate,omitzero"`
 	CompletionDate    time.Time    `json:"completionDate,omitzero"`
 	StepCount         int          `json:"stepCount"`
@@ -76,6 +76,16 @@ type Step struct {
 	// nil until it finished, and for a skipped step.
 	DurationMillis *int64 `json:"duration,omitempty"`
 	Error          string `json:"error,omitempty"`
+	// Set when the step failed on a mismatch.
+	Expected string `json:"expected,omitempty"`
+	Actual   string `json:"actual,omitempty"`
+	// Only while it runs and waits on an outside service.
+	Progress *StepProgress `json:"progress,omitempty"`
+}
+
+type StepProgress struct {
+	Message string `json:"message"`
+	Attempt int    `json:"attempt"`
 }
 
 type Engine struct {
@@ -139,7 +149,7 @@ func listedScenarioOf(s *service.ScenarioState) Scenario {
 		State:             s.State,
 		Reason:            s.Reason,
 		Error:             errorText(s.Err),
-		WaitingDate:       utc(s.WaitingDate),
+		PendingDate:       utc(s.PendingDate),
 		StartDate:         utc(s.StartDate),
 		CompletionDate:    utc(s.CompletionDate),
 		StepCount:         len(s.Steps),
@@ -181,6 +191,11 @@ func stepOf(s service.StepState) Step {
 		State:     s.State,
 		StartDate: utc(s.StartDate),
 		Error:     errorText(s.Err),
+		Expected:  s.Expected,
+		Actual:    s.Actual,
+	}
+	if s.Progress != nil {
+		out.Progress = &StepProgress{Message: s.Progress.Message, Attempt: s.Progress.Attempt}
 	}
 	if s.State != "" && s.State != service.StateRunning && s.State != service.StateSkipped {
 		ms := s.Duration.Milliseconds()

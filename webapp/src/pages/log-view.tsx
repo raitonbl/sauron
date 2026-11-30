@@ -30,22 +30,24 @@ export function LogView({
 }: LogViewProps): JSX.Element {
   return (
     <>
-      <section className="feature-hero">
-        <h1 className="page-title">Logs</h1>
-        <p className="home-lead">{scenarioName}</p>
+      <section className="record-hero">
+        <h1 className="page-title page-title-s">Logs</h1>
+        <p className="page-lead page-lead-s">{scenarioName}</p>
       </section>
       <section className="live-section" aria-label="Log">
         <div className="feature-filters">
-          <div className="chips">
-            {chips.map((chip) => (
-              <Chip
-                key={chip.label}
-                label={chip.label}
-                count={chip.count}
-                pressed={chip.level === level}
-                onPress={() => onLevel(chip.level)}
-              />
-            ))}
+          <div className="log-filters">
+            <div className="chips">
+              {chips.map((chip) => (
+                <Chip
+                  key={chip.label}
+                  label={chip.label}
+                  count={chip.count}
+                  pressed={chip.level === level}
+                  onPress={() => onLevel(chip.level)}
+                />
+              ))}
+            </div>
             {following && (
               <p role="status" className="log-following">
                 <span aria-hidden="true" className="live-dot" />
@@ -53,7 +55,12 @@ export function LogView({
               </p>
             )}
           </div>
-          <FilterInput label="Search the log" value={query} onChange={onQuery} />
+          <FilterInput
+            label="Search the log"
+            value={query}
+            onChange={onQuery}
+            placeholder="pipeline"
+          />
         </div>
         {held === 0 && <p className="muted">No lines yet.</p>}
         {held > 0 && lines.length === 0 && <p className="muted">No line matches.</p>}

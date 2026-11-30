@@ -1,31 +1,30 @@
 import type { JSX } from "react";
-import type { ScenarioCount, ScenarioState } from "../api/types";
+import type { ScenarioCount } from "../api/types";
 
 interface CountsBarProps {
   count: ScenarioCount;
   label: string;
 }
 
-const ORDER: readonly ScenarioState[] = [
-  "PASSED",
-  "FAILED",
-  "ERRORED",
-  "CANCELLED",
-  "SKIPPED",
-  "RUNNING",
-  "WAITING",
-];
-
 export function CountsBar({ count, label }: CountsBarProps): JSX.Element {
+  // The boards draw four segments: errored counts as failed, skipped and cancelled as pending.
+  const parts = [
+    ["passed", count.PASSED],
+    ["failed", count.FAILED + count.ERRORED],
+    ["running", count.RUNNING],
+    ["pending", count.PENDING + count.SKIPPED + count.CANCELLED],
+  ] as const;
   return (
     <div role="img" aria-label={label} className="counts-bar">
-      {ORDER.filter((state) => count[state] > 0).map((state) => (
-        <div
-          key={state}
-          className={`counts-bar-part counts-bar-${state.toLowerCase()}`}
-          style={{ flexGrow: count[state] }}
-        />
-      ))}
+      {parts
+        .filter(([, n]) => n > 0)
+        .map(([name, n]) => (
+          <div
+            key={name}
+            className={`counts-bar-part counts-bar-${name}`}
+            style={{ flexGrow: n }}
+          />
+        ))}
     </div>
   );
 }

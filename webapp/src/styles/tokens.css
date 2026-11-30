@@ -24,6 +24,8 @@
   --failed-bg: #2a1513;
   --failed-border: #5a2622;
   --warn: #f08a4b;
+  --trace-row-open: #241f14;
+  --trace-panel: #1d1a12;
   --scrim: rgba(0, 0, 0, 0.62);
 }
 
@@ -51,6 +53,8 @@
   --failed-bg: #fbe9e7;
   --failed-border: #f0b4ae;
   --warn: #b45309;
+  --trace-row-open: #faf5e8;
+  --trace-panel: #f4efe3;
   --scrim: rgba(0, 0, 0, 0.62);
 }
 

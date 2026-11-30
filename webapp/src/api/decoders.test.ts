@@ -93,6 +93,35 @@ describe("TestEveryFixtureIsCovered", () => {
   });
 });
 
+describe("TestDecodeScenarioStep", () => {
+  test("a failed step keeps what was expected and found", async () => {
+    // Arrange
+    const json = await fixture("scenario-failed.json");
+
+    // Act
+    const failed = decodeScenario(json).step?.find((s) => s.state === "FAILED");
+
+    // Assert
+    expect(failed).toMatchObject({ expected: "SUCCEEDED", actual: "FAILED" });
+    expect(failed?.error).toBeString();
+  });
+
+  test.each([
+    { name: "a non-string expected throws", field: "expected" },
+    { name: "a non-string actual throws", field: "actual" },
+  ])("$name", async ({ field }) => {
+    // Arrange
+    const json = (await fixture("scenario-failed.json")) as { step: Record<string, unknown>[] };
+    json.step[3] = { ...json.step[3], [field]: 1 };
+
+    // Act
+    const act = (): unknown => decodeScenario(json);
+
+    // Assert
+    expect(act).toThrow();
+  });
+});
+
 describe("TestDecodeEntry", () => {
   test.each([
     {
@@ -220,7 +249,7 @@ describe("TestDecodeExecution", () => {
     {
       name: "a state outside the design throws",
       change: (e: Record<string, unknown>): void => {
-        e.state = "COMPLETE";
+        e.state = "PASSED";
       },
       want: "execution.state: expected one of",
     },
@@ -238,6 +267,32 @@ describe("TestDecodeExecution", () => {
 
     // Act
     const act = (): unknown => decodeExecution(json, "execution");
+
+    // Assert
+    expect(act).toThrow(want);
+  });
+});
+
+describe("TestDecodeStepProgress", () => {
+  test.each([
+    {
+      name: "a progress without an attempt throws",
+      progress: { message: "Waiting for gitlab: no workflow found yet" },
+      want: "scenario.step[3].progress.attempt: expected number",
+    },
+    {
+      name: "a progress whose message is not text throws",
+      progress: { message: 7, attempt: 7 },
+      want: "scenario.step[3].progress.message: expected string",
+    },
+  ])("$name", async ({ progress, want }) => {
+    // Arrange
+    const json = (await fixture("scenario.json")) as { step: Record<string, unknown>[] };
+    const running = json.step[3] as Record<string, unknown>;
+    running.progress = progress;
+
+    // Act
+    const act = (): unknown => decodeScenario(json, "scenario");
 
     // Assert
     expect(act).toThrow(want);

@@ -148,6 +148,9 @@
   height: 7px;
   border-radius: 50%;
   background: currentColor;
+}
+
+.badge-running .badge-dot {
   animation: pulse 1.4s ease-in-out infinite;
 }
 
@@ -157,7 +160,8 @@
   background: var(--running-bg);
 }
 
-.badge-passed {
+.badge-passed,
+.badge-complete {
   color: var(--passed);
   background: var(--passed-bg);
 }
@@ -177,13 +181,11 @@
 .counts-bar {
   display: flex;
   gap: 3px;
-  height: 8px;
-  border-radius: var(--radius-xs);
-  background: var(--border-strong);
+  height: 10px;
 }
 
 .counts-bar-part {
-  border-radius: var(--radius-xs);
+  border-radius: 5px;
   background: var(--border-strong);
 }
 
@@ -191,14 +193,8 @@
   background: var(--passed);
 }
 
-.counts-bar-failed,
-.counts-bar-errored {
+.counts-bar-failed {
   background: var(--failed);
-}
-
-.counts-bar-cancelled,
-.counts-bar-skipped {
-  background: var(--muted);
 }
 
 .counts-bar-running {
@@ -277,7 +273,7 @@
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.3em;
   min-height: 44px;
   padding: 0 16px;
   border-radius: var(--radius-pill);
@@ -296,8 +292,7 @@
 }
 
 .chip-count {
-  font-family: var(--font-mono);
-  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Fields */
@@ -315,6 +310,11 @@
   color: var(--muted);
 }
 
+.field-grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .input {
   min-height: 44px;
   padding: 0 14px;
@@ -326,9 +326,11 @@
 }
 
 /* Modal */
+/* Pinned near the top, as the boards draw it, not centred. */
 .modal {
-  width: calc(100% - 32px);
+  width: calc(100% - 40px);
   max-width: 520px;
+  margin: 70px auto 40px;
   padding: 28px;
   color: var(--text);
   background: var(--surface);
@@ -353,9 +355,31 @@
 
 /* Values and notices */
 .masked {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-family: var(--font-mono);
+  font-size: 14px;
   color: var(--muted);
-  letter-spacing: 0.1em;
+  letter-spacing: 0.12em;
+}
+
+.read-only-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  background: var(--surface-3);
+}
+
+/* A card the user expanded. */
+.card-open {
+  border-color: var(--accent);
 }
 
 .notice {

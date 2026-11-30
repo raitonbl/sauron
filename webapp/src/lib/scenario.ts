@@ -10,7 +10,7 @@ export interface FilterChip {
   count: number;
 }
 
-const ALWAYS_SHOWN: readonly ScenarioFilter[] = ["ALL", "FAILED", "RUNNING", "WAITING", "PASSED"];
+const ALWAYS_SHOWN: readonly ScenarioFilter[] = ["ALL", "FAILED", "RUNNING", "PENDING", "PASSED"];
 const SHOWN_ABOVE_ZERO: readonly ScenarioState[] = ["ERRORED", "SKIPPED", "CANCELLED"];
 const TAGS_SHOWN = 4;
 
@@ -69,21 +69,50 @@ const STEP_WORDS: Readonly<Record<StepState, string>> = {
   CANCELLED: "Cancelled",
 };
 
+export interface StepStatus {
+  word: string;
+  time?: string;
+}
+
 // A running step's clock ticks from its start; a skipped or cancelled one never ran, so no clock.
-export function stepStatus(step: Step, now: number): string {
+export function stepStatus(step: Step, now: number): StepStatus {
   if (step.state === undefined) {
-    return "Not started";
+    return { word: "Not started" };
   }
   const word = STEP_WORDS[step.state];
   if (step.state === "SKIPPED" || step.state === "CANCELLED") {
-    return word;
+    return { word };
   }
   const took =
     step.duration ??
     (step.state === "RUNNING" && step.startDate !== undefined
       ? now - Date.parse(step.startDate)
       : undefined);
-  return took === undefined ? word : `${word} · ${clock(took, "ms")}`;
+  return took === undefined ? { word } : { word, time: clock(took, "ms") };
+}
+
+export type StepMarker = "passed" | "running" | "failed" | "idle";
+
+export function stepMarker(step: Step): StepMarker {
+  switch (step.state) {
+    case "PASSED":
+      return "passed";
+    case "RUNNING":
+      return "running";
+    case "FAILED":
+    case "ERRORED":
+      return "failed";
+    default:
+      return "idle";
+  }
+}
+
+export function stepProgress(step: Step): string | undefined {
+  if (step.state !== "RUNNING" || step.progress === undefined) {
+    return undefined;
+  }
+  const { message, attempt } = step.progress;
+  return `${message}. Checked ${attempt === 1 ? "once" : `${attempt} times`} so far.`;
 }
 
 export interface Detail {

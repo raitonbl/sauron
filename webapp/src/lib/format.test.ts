@@ -12,7 +12,7 @@ import {
 } from "./format";
 
 const ZERO: ScenarioCount = {
-  WAITING: 0,
+  PENDING: 0,
   RUNNING: 0,
   PASSED: 0,
   FAILED: 0,
@@ -58,7 +58,7 @@ describe("TestSpan", () => {
 });
 
 describe("TestCountsText", () => {
-  const mixed: ScenarioCount = { ...ZERO, RUNNING: 3, WAITING: 8, PASSED: 14, FAILED: 2 };
+  const mixed: ScenarioCount = { ...ZERO, RUNNING: 3, PENDING: 8, PASSED: 14, FAILED: 2 };
 
   test.each<{
     name: string;
@@ -70,31 +70,31 @@ describe("TestCountsText", () => {
       name: "countsText: running first",
       format: countsText,
       count: mixed,
-      want: "3 running, 8 waiting, 14 passed, 2 failed",
+      want: "3 running, 8 pending, 14 passed, 2 failed",
     },
     {
       name: "countsLabel: passed first",
       format: countsLabel,
       count: mixed,
-      want: "14 passed, 2 failed, 3 running, 8 waiting",
+      want: "14 passed, 2 failed, 3 running, 8 pending",
     },
     {
       name: "countsLabel: every state in order",
       format: countsLabel,
-      count: { WAITING: 7, RUNNING: 6, PASSED: 1, FAILED: 2, ERRORED: 3, SKIPPED: 5, CANCELLED: 4 },
-      want: "1 passed, 2 failed, 3 errored, 4 cancelled, 5 skipped, 6 running, 7 waiting",
+      count: { PENDING: 7, RUNNING: 6, PASSED: 1, FAILED: 2, ERRORED: 3, SKIPPED: 5, CANCELLED: 4 },
+      want: "1 passed, 2 failed, 3 errored, 4 cancelled, 5 skipped, 6 running, 7 pending",
     },
     {
       name: "cancellingText",
       format: cancellingText,
-      count: { ...ZERO, RUNNING: 1, WAITING: 3, PASSED: 4 },
-      want: "1 still running, 3 will be cancelled",
+      count: { ...ZERO, RUNNING: 1, PENDING: 3, PASSED: 4 },
+      want: "1 still running, 3 will be skipped",
     },
     {
       name: "cancellingText: nothing running",
       format: cancellingText,
-      count: { ...ZERO, WAITING: 3 },
-      want: "3 will be cancelled",
+      count: { ...ZERO, PENDING: 3 },
+      want: "3 will be skipped",
     },
     { name: "countsText: all zero", format: countsText, count: ZERO, want: "" },
     { name: "countsLabel: all zero", format: countsLabel, count: ZERO, want: "" },

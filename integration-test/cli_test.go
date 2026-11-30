@@ -196,7 +196,7 @@ func TestRunDownloadsAndChecksAFile(t *testing.T) {
 				sum := sha256.Sum256(archive)
 				return hex.EncodeToString(sum[:]) + "  app.zip\n"
 			},
-			want: []string{finishedLine(singletonDownload, 3, "PASSED"), `sauron: PASSED  1 passed, 0 failed`},
+			want: []string{finishedLine(singletonDownload, 3, "PASSED"), `sauron: COMPLETE  1 passed, 0 failed`},
 		},
 		{
 			name:       "the archive does not match its checksum file",

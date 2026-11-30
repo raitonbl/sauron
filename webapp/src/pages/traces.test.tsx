@@ -41,13 +41,13 @@ describe("TestTraces", () => {
     const value = await trace();
     // Act
     await opened(async () => value);
-    await screen.findByRole("table");
+    await screen.findByRole("list", { name: "Steps and requests" });
     // Assert
     expect(rows().map((r) => r.textContent)).toEqual([
       'Given the project "acme/app"',
       'And the branch "main"',
       "When a commit is pushed",
-      "Outside any step",
+      "HTTP POST https://gitlab.example/api/v4/projects/12/repository/branches",
     ]);
     expect(rows().every((r) => r.getAttribute("aria-expanded") === "false")).toBe(true);
     expect(
@@ -59,7 +59,7 @@ describe("TestTraces", () => {
     // Arrange
     const value = await trace();
     await opened(async () => value);
-    await screen.findByRole("table");
+    await screen.findByRole("list", { name: "Steps and requests" });
     const step = screen.getByRole("button", { name: "When a commit is pushed" });
     // Act
     act(() => {
@@ -67,7 +67,9 @@ describe("TestTraces", () => {
     });
     // Assert
     expect(step.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText("3 requests, 2 failed")).toBeDefined();
+    expect(document.querySelector(".trace-requests-summary")?.textContent).toBe(
+      "3 requests, 2 failed",
+    );
     const requests = [...document.querySelectorAll(".trace-request")];
     expect(requests).toHaveLength(3);
     expect(document.querySelectorAll(".trace-failed")).toHaveLength(2);
@@ -86,6 +88,6 @@ describe("TestTraces", () => {
     await opened(() => new Promise<Trace>(() => {}));
     // Assert
     expect(screen.getByText("No trace yet.")).toBeDefined();
-    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("list", { name: "Steps and requests" })).toBeNull();
   });
 });

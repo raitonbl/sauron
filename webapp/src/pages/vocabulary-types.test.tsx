@@ -23,13 +23,13 @@ describe("TestVocabularyTypes", () => {
     const value = await opened();
     // Assert
     expect(screen.getByText(`${value.spec.types.length} types`)).toBeDefined();
-    const descriptions = [...document.querySelectorAll(".vocabulary-type dd")].map(
+    const descriptions = [...document.querySelectorAll(".vocabulary-type-description")].map(
       (d) => d.textContent,
     );
     for (const t of value.spec.types) {
       expect(descriptions).toContain(t.description);
     }
-    const paths = [...document.querySelectorAll(".vocabulary-type dt code")].map(
+    const paths = [...document.querySelectorAll(".vocabulary-dynamic-values dt code")].map(
       (c) => c.textContent,
     );
     expect(paths).toEqual(value.spec.dynamicValues.map((d) => d.path));
@@ -38,18 +38,14 @@ describe("TestVocabularyTypes", () => {
     ).toBe("page");
   });
 
-  test.each<[string, string]>([
-    ["no board example value: integration-tests", "integration-tests"],
-    ["no board example value: SUCCEEDED", "SUCCEEDED"],
-  ])("%s", async (_, example) => {
+  test.each<[string]>([["vocabulary.json: each type shows its examples"]])("%s", async () => {
     // Arrange
-    const value = await opened();
-    const inDescriptions = [...value.spec.types, ...value.spec.dynamicValues].some((x) =>
-      x.description.includes(example),
-    );
     // Act
-    const text = document.body.textContent ?? "";
+    const value = await opened();
     // Assert
-    expect(text.includes(example)).toBe(inDescriptions);
+    const shown = [...document.querySelectorAll(".vocabulary-type")].map((li) =>
+      [...li.querySelectorAll(".vocabulary-example")].map((c) => c.textContent),
+    );
+    expect(shown).toEqual(value.spec.types.map((t) => t.examples));
   });
 });

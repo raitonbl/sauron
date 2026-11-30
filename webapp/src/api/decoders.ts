@@ -19,6 +19,7 @@ import {
   type ScenarioState,
   type ScenarioSummary,
   type Step,
+  type StepProgress,
   type Trace,
   type TraceRequest,
   type TraceStep,
@@ -31,13 +32,13 @@ const executionState = oneOf<ExecutionState>(
   "STARTING",
   "RUNNING",
   "CANCELLING",
-  "PASSED",
+  "COMPLETE",
   "FAILED",
   "ERRORED",
-  "CANCELLED",
+  "STOPPED",
 );
 const scenarioState = oneOf<ScenarioState>(
-  "WAITING",
+  "PENDING",
   "RUNNING",
   "PASSED",
   "FAILED",
@@ -48,7 +49,7 @@ const scenarioState = oneOf<ScenarioState>(
 const stepState = oneOf("RUNNING", "PASSED", "FAILED", "ERRORED", "SKIPPED", "CANCELLED");
 
 const scenarioCount: Decoder<ScenarioCount> = obj<ScenarioCount>({
-  WAITING: num,
+  PENDING: num,
   RUNNING: num,
   PASSED: num,
   FAILED: num,
@@ -89,6 +90,7 @@ export const decodePlugin: Decoder<Plugin> = obj<Plugin>({
   name: str,
   description: opt(str),
   version: str,
+  kind: opt(str),
   setting: opt(arr(decodeEntry)),
 });
 
@@ -167,7 +169,7 @@ const scenarioSummaryShape: Shape<ScenarioSummary> = {
   state: scenarioState,
   reason: opt(oneOf("UNDEFINED", "TIMED-OUT", "NO-STEPS", "DRAINED")),
   error: opt(str),
-  waitingDate: opt(str),
+  pendingDate: opt(str),
   startDate: opt(str),
   completionDate: opt(str),
   stepCount: num,
@@ -189,6 +191,9 @@ const step: Decoder<Step> = obj<Step>({
   startDate: opt(str),
   duration: opt(num),
   error: opt(str),
+  expected: opt(str),
+  actual: opt(str),
+  progress: opt(obj<StepProgress>({ message: str, attempt: num })),
 });
 
 const engineActivity: Decoder<EngineActivity> = obj<EngineActivity>({
@@ -245,7 +250,9 @@ export const decodeVocabulary: Decoder<Vocabulary> = obj<Vocabulary>({
   kind: str,
   metadata: obj({ cli: obj({ version: str, hash: str }), repository: str, engine: str }),
   spec: obj({
-    types: arr(obj({ name: str, description: str, schema: rec(raw), builtin: bool })),
+    types: arr(
+      obj({ name: str, description: str, schema: rec(raw), examples: arr(str), builtin: bool }),
+    ),
     dynamicValues: arr(obj({ path: str, description: str })),
     sentences: arr(
       obj({

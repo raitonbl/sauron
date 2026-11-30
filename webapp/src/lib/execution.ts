@@ -65,18 +65,22 @@ export function liveHeading(execution: Execution): { title: string; line: string
       ? execution.state
       : `Watching ${plural(count.RUNNING, "scenario", "scenarios")}`,
     line:
-      count.WAITING === 0
+      count.PENDING === 0
         ? progress
-        : `${progress} ${count.WAITING} more ${count.WAITING === 1 ? "is" : "are"} waiting their turn.`,
+        : `${progress} ${count.PENDING} more ${count.PENDING === 1 ? "is" : "are"} pending.`,
   };
 }
 
-const ALWAYS_COUNTED: readonly ScenarioState[] = ["RUNNING", "WAITING", "PASSED", "FAILED"];
-const COUNTED_ABOVE_ZERO: readonly ScenarioState[] = ["ERRORED", "SKIPPED", "CANCELLED"];
-
-export function liveCounters(count: ScenarioCount): readonly ScenarioState[] {
-  return [...ALWAYS_COUNTED, ...COUNTED_ABOVE_ZERO.filter((state) => count[state] > 0)];
-}
+// Every state, zeros included, so no counter appears mid-run and shifts the layout.
+export const LIVE_COUNTERS: readonly ScenarioState[] = [
+  "RUNNING",
+  "PENDING",
+  "PASSED",
+  "FAILED",
+  "ERRORED",
+  "SKIPPED",
+  "CANCELLED",
+];
 
 export function featureName(feature: Feature): string {
   return feature.name ?? feature.path;

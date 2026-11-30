@@ -20,7 +20,7 @@ How the parts of the repository fit together. How one module works inside is in 
 
   webapp ──builds into──► cli/internal/web/app/static ──go:embed──► cli
 
-  docs ──runs the built cli (sauron export vocabulary)──► cli
+  docs ──runs the built cli (sauron export vocabulary, commands, configuration)──► cli
 ```
 
 - `cli` builds against the sibling `plugin-sdk` through the `replace` in `cli/go.mod`.
@@ -30,7 +30,7 @@ How the parts of the repository fit together. How one module works inside is in 
 
 ## Modules and dependency direction
 
-`cli` depends on `plugin-sdk`, never the reverse; a plugin depends on `plugin-sdk` only and reaches `cli` over the protocol, at run time. The SDK ships the shared wire and the plugin's server; Sauron's client to a plugin and its factory live in `cli`. `integration-test` depends on no other module: it runs the binary. `webapp` is not a Go module: it talks to `cli` only through the HTTP API the binary serves, and reaches it at build time as the embedded bundle. `docs` builds the site with the CLI built from the tree: every Zola target first compiles `sauron` and writes the vocabulary documents with `sauron export vocabulary`. What may import what is a rule: [CONSTITUTION.md, pillar V](CONSTITUTION.md#v-architecture-and-dependency-management).
+`cli` depends on `plugin-sdk`, never the reverse; a plugin depends on `plugin-sdk` only and reaches `cli` over the protocol, at run time. The SDK ships the shared wire and the plugin's server; Sauron's client to a plugin and its factory live in `cli`. `integration-test` depends on no other module: it runs the binary. `webapp` is not a Go module: it talks to `cli` only through the HTTP API the binary serves, and reaches it at build time as the embedded bundle. `docs` builds the site with the CLI built from the tree: every Zola target first compiles `sauron`, then writes the vocabulary documents with `sauron export vocabulary` and the commands and configuration documents with `sauron export commands` and `sauron export configuration`. What may import what is a rule: [CONSTITUTION.md, pillar V](CONSTITUTION.md#v-architecture-and-dependency-management).
 
 ## Inside the CLI
 
@@ -74,9 +74,9 @@ The site's sequences: [Running a collection](https://raitonbl.github.io/sauron/c
   ```
 
   Where a task may wait is a rule: [cli/CONSTITUTION.md, pillar III](cli/CONSTITUTION.md#iii-resource-utilization).
-- **Drain, cancel, kill.** Signals drain or cancel what runs, and the last one ends the process; a forced exit first kills the steps' process groups. Which signal does what: [Signals](https://raitonbl.github.io/sauron/use/commands/#signals) and [Drain and cancel](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/drain-and-cancel/).
+- **Drain, cancel, kill.** Signals drain or cancel what runs, and the last one ends the process; a forced exit first kills the steps' process groups. Which signal does what: [Signals](https://raitonbl.github.io/sauron/reference/commands/#signals) and [Drain and cancel](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/drain-and-cancel/).
 - **Stopping a graph.** The scheduler's stop hook stops the executions a shorter stop left running; in the server's graph the scheduler is built first, so the plugin processes are closed before that wait, which may outlast the deadline. The HTTP client's idle connections are closed, and the app pool (`appPondPool`), built first, stops last and waits for every task. Every graph's stop is bounded by 15 seconds ([ADR-0030](DECISIONS.md)).
-- **Exit statuses** 0, 1, 2 and 130, decided by one function ([ADR-0033](DECISIONS.md)): [Exit status](https://raitonbl.github.io/sauron/use/commands/#exit-status).
+- **Exit statuses** 0, 1, 2 and 130, decided by one function ([ADR-0033](DECISIONS.md)): [Exit status](https://raitonbl.github.io/sauron/reference/commands/#exit-status).
 
 ## Component map
 

@@ -27,7 +27,9 @@ export function RunningCard({
         <span className="running-clock">{time}</span>
       </p>
       <h3 id={titleId} className="running-card-title">
-        <Link to={{ page: "scenario", executionId, scenarioId: scenario.id }}>{scenario.name}</Link>
+        <Link to={{ page: "scenario", executionId, scenarioId: scenario.id }} className="card-link">
+          {scenario.name}
+        </Link>
       </h3>
       <StepBar position={stepPosition(scenario)} stepCount={scenario.stepCount} />
       {scenario.currentStep !== undefined && (

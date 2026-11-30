@@ -84,30 +84,30 @@ The integration tests run this scenario against a local server that serves `app.
 
 **You give a feature file and a report directory.** `sauron run <path> <report-dir>` takes both, and both are required. A file must end in `.feature`; any other file is an error. A directory is read as a collection. The report directory is made when it does not exist and refused, before anything runs, when it is not empty.
 
-**The configuration says where.** It names exactly one repository, of kind `gitlab` or `github`, and the engines, each either the repository's own CI or Argo Workflows. The scenarios of a command run on one engine: the one `--engine` names, else the one marked `default: true`, else the repository's own CI. A scenario never names its Git host or its engine. `run` needs the repository's token, from the configuration, `--repository-token` or `SAURON_REPOSITORY_TOKEN`, and fails without it.
+**The configuration says where.** It names exactly one repository, of kind `gitlab` or `github`, and the engines, each either the repository's own CI or Argo Workflows. The scenarios of a command run on one engine, chosen as [Which engine runs](@/concepts/configuration.md#which-engine-runs) says, and [Units of test](@/concepts/units-of-test.md) says what names the Git host and the engine. `run` needs the repository's token ([What a command needs](@/concepts/configuration.md#what-a-command-needs)).
 
-**A run has parameters.** `--parameter name=value`, repeatable, gives the run its own values, which a scenario reads as {% raw %}`{{ .Parameters.<name> }}`{% endraw %}. They are never in the configuration file.
+**A run has parameters,** which a scenario reads as {% raw %}`{{ .Parameters.<name> }}`{% endraw %}: see [Parameters](@/concepts/configuration.md#parameters).
 
-**Every step is a sentence.** Sauron reads the feature file before anything runs, then binds each step to a sentence of its vocabulary: [The vocabulary](@/use/language-reference.md) lists them for each repository and engine. A step that no sentence matches errors its scenario as not implemented. A value is checked against the type of its placeholder before the step acts, and a value the type refuses fails the step, naming the placeholder. A dynamic value such as {% raw %}`{{ .Values.version }}`{% endraw %} is filled when its step runs, and a missing one fails the step.
+**Every step is a sentence.** Sauron reads the feature file before anything runs, then binds each step to a sentence of its vocabulary: [The vocabulary](@/reference/language.md) lists them for each repository and engine. A step that no sentence matches errors its scenario as not implemented. A value is checked against the type of its placeholder before the step acts, and a value the type refuses fails the step, naming the placeholder. A dynamic value such as {% raw %}`{{ .Values.version }}`{% endraw %} is filled when its step runs, and a missing one fails the step.
 
 **A scenario has a time limit.** A sentence that waits, for a workflow or a job, waits up to `execution.scenario_timeout`, 30 minutes by default. A scenario that runs out of time still cleans up.
 
-**Scenarios do not wait for each other.** The scenarios of a feature file that are in no group may overlap and no order is guaranteed, so one may not rely on what another leaves behind. Each row of a Scenario Outline is a scenario of its own.
+**Scenarios do not wait for each other.** How the scenarios of a feature file overlap, and what they may not assume of each other, is in [Units of test](@/concepts/units-of-test.md#units-of-test).
 
 **Each scenario cleans up.** Passed or failed, timed out or interrupted, the branches the scenario created are deleted, and its unfinished pipelines, workflow runs and Argo workflows are cancelled or stopped. The merge requests it opened are closed unless `execution.post_execution_cleanup.enabled` is `false`. A commit on an existing branch is never undone.
 
-**The file gets one verdict.** While the run goes, the error output carries one plain line when it starts and one for each scenario that finishes, with its outcome in capitals. At the end the output holds the totals line, with the passed and failed counts, then `Report: <report-dir>`. The feature file passes when every one of its scenarios passes, and the command exits with status 1 when it does not ([Exit status](@/use/commands.md#exit-status)). What is printed is for people; a script reads the report's `overview.yaml`.
+**The file gets one verdict.** While the run goes, the error output carries one plain line when it starts and one for each scenario that finishes, with its outcome in capitals. At the end the output holds the totals line, with the passed and failed counts, then `Report: <report-dir>`. The feature file passes when every one of its scenarios passes, and the command exits with status 1 when it does not ([Exit status](@/reference/commands.md#exit-status)). What is printed is for people; a script reads the report's `overview.yaml`.
 
 **Each scenario leaves its evidence.** Its report is in a folder of its own, `<report-dir>/<feature>/<scenario>/` ({{ <ref id="REQ-F-014.2" /> }}). No parameter is written to the report, and the configuration's credentials and the values of sensitive plugin settings read `***` in it ({{ <ref id="NFR-SEC-001" /> }}).
 
 {% <devlab.details summary="Exact rules: flags, keys and defaults"> %}
 The rules are on these pages:
 
-- [Commands and flags](@/use/commands.md#commands-and-flags): the arguments and flags of `run`, what it prints, and its signals.
-- [Units of test](@/use/writing-scenarios.md#units-of-test): what a feature file is and how its scenarios run.
-- [Configuration](@/use/configuration.md#configuration): the repository, the engines, which engine runs, `execution` and the parameters.
-- [The language](@/use/writing-scenarios.md#the-language): timing, quoting, typed values, dynamic values and the Git-only sentences.
-- [Report directory](@/use/report-and-telemetry.md#report-directory): every file of the report.
+- [`sauron run`](@/reference/commands.md#sauron-run) and [Signals](@/reference/commands.md#signals): the arguments and flags of `run`, what it prints, and its signals.
+- [Units of test](@/concepts/units-of-test.md): what a feature file is and how its scenarios run.
+- [Configuration](@/reference/configuration.md#configuration): the repository, the engines, which engine runs, `execution` and the parameters.
+- [The language](@/reference/language.md#the-language): timing, quoting, typed values, dynamic values and the Git-only sentences.
+- [Report directory](@/reference/report-directory.md): every file of the report.
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where a run happens"> %}
@@ -187,17 +187,17 @@ report/
 
 ### Behaviour
 
-**A collection is the feature files directly inside a directory.** `sauron run <path> <report-dir>` takes a feature file or a collection. A collection's subdirectories and other files are ignored, and a collection with no feature file is an error. Each feature file is a unit of its own with its own verdict: it passes when every one of its scenarios passes, and the run passes when every feature file does. The command exits non-zero when a feature file did not pass, and the scenarios of every feature file of a collection run: in a collection of two feature files, the scenarios of both run ({{ <ref id="REQ-F-008.3" /> }}). A single feature file is the subject of {{ <ref id="FEAT-01" /> }}.
+**`sauron run <path> <report-dir>` takes a feature file or a {{ <term id="collection" text="collection" /> }}.** How it judges each feature file, and the run, is in [Units of test](@/concepts/units-of-test.md#units-of-test). The command exits non-zero when a feature file did not pass, and the scenarios of every feature file of a collection run: in a collection of two feature files, the scenarios of both run ({{ <ref id="REQ-F-008.3" /> }}). A single feature file is the subject of {{ <ref id="FEAT-01" /> }}.
 
-**Scenarios in no group run in parallel.** `run --concurrency <n>` is the number of slots of the run, N: 1 by default, at least 1 and at most the machine's logical CPUs; an execution made in the web app gives its own. No configuration key sets it. Each scenario takes one of the N slots when it starts and gives it back when it ends, so at most N run at once. With a concurrency of 2 and three scenarios in no group, at most two run at once ({{ <ref id="REQ-F-009.1" /> }}). While a scenario waits for a slot it shows `WAITING`. No order is guaranteed, and the scenarios of one feature file may overlap, so a scenario may not assume an order or share what another leaves behind. Each row of a Scenario Outline is a scenario of its own.
+**Scenarios in no group run in parallel,** up to the run's N slots, which `run --concurrency <n>` sets ([`sauron run`](@/reference/commands.md#sauron-run)). With a concurrency of 2 and three scenarios in no group, at most two run at once ({{ <ref id="REQ-F-009.1" /> }}). How the scenarios share the slots, and what they may not assume of each other, is in [Units of test](@/concepts/units-of-test.md#units-of-test).
 
-**A group runs one scenario at a time.** A scenario tagged `@sauron_group_<name>`, on its Feature, a Rule, the Scenario or Outline, or an Examples table, belongs to the group `<name>`. A group's scenarios run one after another in the order written, across the feature files of the run taken in path order, and the group takes one of the run's N slots for each scenario while it runs. When two scenarios of the group `release` are in two feature files, the one written first, in the file that comes first by path, finishes before the other starts ({{ <ref id="REQ-F-009.2" /> }}). The groups and the scenarios in no group draw on the same N slots. A scenario in two different groups is an error, and so is a group name with a `,`, a `~` or a `&&`: `run` fails before any scenario runs.
+**A group runs one scenario at a time,** in the order written, across the feature files of the run; [Units of test](@/concepts/units-of-test.md#units-of-test) says how a scenario joins a group and how a group shares the run's slots. When two scenarios of the group `release` are in two feature files, the one written first, in the file that comes first by path, finishes before the other starts ({{ <ref id="REQ-F-009.2" /> }}).
 
-**You watch the run on the error output.** It carries one plain line, with no colour and no table: one when the run starts, one for each scenario that finishes, with its outcome, name, location, how many have finished out of how many there are and how long it took, and one when the run starts draining and when it is cancelled. After `--refresh` of silence (1 minute by default, greater than zero) a line of the same form says how the run is doing, so a long wait never leaves the log silent. At the end the output holds the totals line, `sauron: <STATE>  <passed> passed, <failed> failed  <duration>`, where the state is `PASSED`, `FAILED`, `ERRORED` or `CANCELLED`, then `Report: <report-dir>`. The lines are in [Commands and flags](@/use/commands.md#commands-and-flags).
+**You watch the run on the error output.** It carries one plain line, with no colour and no table: one when the run starts, one for each scenario that finishes, with its outcome, name, location, how many have finished out of how many there are and how long it took, and one when the run starts draining and when it is cancelled. After `--refresh` of silence (1 minute by default, greater than zero) a line of the same form says how the run is doing, so a long wait never leaves the log silent. At the end the output holds the totals line, `sauron: <STATE>  <passed> passed, <failed> failed  <duration>`, where the state is `COMPLETE`, `FAILED`, `ERRORED` or `STOPPED`, then `Report: <report-dir>`. The lines are in [`sauron run`](@/reference/commands.md#sauron-run).
 
-**A signal stops the run by degrees.** The first SIGINT drains the run: no further scenario starts, the scenarios that are waiting or not yet started are skipped with the reason drained, and the running ones finish their steps and clean up. With one scenario running and two waiting, one Ctrl-C skips the two and lets the one finish ({{ <ref id="REQ-F-015.1" /> }}). A SIGTERM, or a second SIGINT, cancels the run: scenarios that have not started are skipped, and the step running in each scenario fails, which still runs its cleanup. The next signal ends the process. A run ended by any signal exits with status 130, even when every scenario that finished passed ([Signals](@/use/commands.md#signals)). Only a run's scenarios drain: a first signal during `validate` or a vocabulary command, or while `run` starts and configures its plugins or stops, cancels the command, and the second ends the process.
+**A signal stops the run by degrees.** The first SIGINT drains the run: no further scenario starts, the scenarios that are waiting or not yet started are skipped with the reason drained, and the running ones finish their steps and clean up. With one scenario running and two waiting, one Ctrl-C skips the two and lets the one finish ({{ <ref id="REQ-F-015.1" /> }}). A SIGTERM, or a second SIGINT, cancels the run: scenarios that have not started are skipped, and the step running in each scenario fails, which still runs its cleanup. The next signal ends the process. A run ended by any signal exits with status 130, even when every scenario that finished passed ([Signals](@/reference/commands.md#signals)). Only a run's scenarios drain: a first signal during `validate` or a vocabulary command, or while `run` starts and configures its plugins or stops, cancels the command, and the second ends the process.
 
-**The report directory is the evidence.** It is made, with its parents, when it does not exist, and refused, before anything runs, when it is not empty. The files are rewritten as the run goes, so a run that stops leaves what it reached. The run's `overview.yaml` is the file a script reads: its `kind` is `RunReport`, its `status` is `running` until the run ends and then `finished`, and its `verdict` is `failed` or `passed` ({{ <ref id="REQ-F-014.1" /> }}). Each scenario has a folder, `<report-dir>/<collection>/<feature>/<scenario>/`, with its own `overview.yaml` (kind `ScenarioReport`: its outcome, its steps and where it ran in the engine) and its `bdd.txt` (the scenario as written, each step with its status and duration). The folder's name is the feature file's without `.feature` and the scenario's with every run of characters other than letters, digits, `-`, `_` and `.` turned into one `-`.
+**The report directory is the evidence.** It is made, with its parents, when it does not exist, and refused, before anything runs, when it is not empty. The files are rewritten as the run goes, so a run that stops leaves what it reached. The run's `overview.yaml` is the file a script reads: its `kind` is `RunReport`, its `status` is `running` until the run ends and then `finished`, and its `verdict` is `failed` or `passed` ({{ <ref id="REQ-F-014.1" /> }}). Each scenario has a folder of its own, and [Report directory](@/reference/report-directory.md) says what every file of the tree holds and how the folders are named.
 
 **Each scenario is traced.** `run` records one trace per scenario: a span `scenario <name>` with a span `step <text>` for each step, none nested in another, and the HTTP requests and gRPC calls of a step under it. The scenario's overview holds its trace id. Every span is written to a `traces.jsonl`, as OTLP JSON Lines, in the folder of the scenario whose trace it carries; the run's own `traces.jsonl` holds the others, such as the command's span and the discovery and parsing of the files. With `OTEL_TRACES_EXPORTER=console` the spans are also written to the error output. Sauron exports no span over the network, and `validate` and the vocabulary commands record none.
 
@@ -206,11 +206,11 @@ report/
 {% <devlab.details summary="Exact rules: flags, keys and defaults"> %}
 The rules are on these pages:
 
-- [Commands and flags](@/use/commands.md#commands-and-flags): the arguments and flags of `run`, `--refresh` and `--concurrency`, what the command prints, its exit status and the signals.
-- [Units of test](@/use/writing-scenarios.md#units-of-test): a collection, a feature file, how many scenarios run at once and how a group runs.
-- [Configuration](@/use/configuration.md#configuration): `execution` (`scenario_timeout`) and `engines`.
-- [Report directory](@/use/report-and-telemetry.md#report-directory): every file of the report, the folder names and what is never written.
-- [Telemetry](@/use/report-and-telemetry.md#telemetry): the logs, what is masked, the traces and the spans.
+- [`sauron run`](@/reference/commands.md#sauron-run), [Exit status](@/reference/commands.md#exit-status) and [Signals](@/reference/commands.md#signals): the arguments and flags of `run`, `--refresh` and `--concurrency`, what the command prints, its exit status and the signals.
+- [Units of test](@/concepts/units-of-test.md): a collection, a feature file, how many scenarios run at once and how a group runs.
+- [Configuration](@/reference/configuration.md#configuration): `execution` (`scenario_timeout`) and `engines`.
+- [Report directory](@/reference/report-directory.md): every file of the report, the folder names and what is never written.
+- [Telemetry](@/reference/telemetry.md): the logs, what is masked, the traces and the spans.
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where a collection runs"> %}
@@ -274,10 +274,10 @@ merge_request.feature:3 UNDEFINED-STEP no sentence matches "something nobody def
 {% <devlab.details summary="Exact rules"> %}
 The rules are on these pages:
 
-- [Commands and flags](@/use/commands.md#commands-and-flags): the arguments and flags of `validate`, what it reports and its exit status.
-- [Units of test](@/use/writing-scenarios.md#units-of-test): what a feature file and a collection are.
-- [The language](@/use/writing-scenarios.md#the-language): the Git-only sentences, typed values and custom placeholders.
-- [Configuration](@/use/configuration.md#configuration): the repository, the engines, `plugins` and `types`.
+- [`sauron validate`](@/reference/commands.md#sauron-validate) and [Exit status](@/reference/commands.md#exit-status): the arguments and flags of `validate`, what it reports and its exit status.
+- [Units of test](@/concepts/units-of-test.md): what a feature file and a collection are.
+- [The language](@/reference/language.md#the-language): the Git-only sentences, typed values and custom placeholders.
+- [Configuration](@/reference/configuration.md#configuration): the repository, the engines, `plugins` and `types`.
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where a check happens"> %}
@@ -325,15 +325,15 @@ The command prints the vocabulary document, and the Vocabulary page of the web a
 
 **The web app shows it too.** Its Vocabulary page lists the sentences, and its Types page the placeholder types and the dynamic values. Each offers the document for download, as JSON or YAML. The pages load nothing from another host ({{ <ref id="REQ-F-012.5" /> }}).
 
-**The web app is served by `sauron`.** With no command, `sauron` starts the web app on the loopback address and a free port, prints `http://127.0.0.1:<port>/?token=<token>` and serves the pages there until a signal ({{ <ref id="REQ-F-012.6" /> }}). [The web app](@/use/commands.md#the-web-app) says who may open it.
+**The web app is served by `sauron`.** With no command, `sauron` starts the web app on the loopback address and a free port, prints `http://127.0.0.1:<port>/?token=<token>` and serves the pages there until a signal ({{ <ref id="REQ-F-012.6" /> }}). [The web app](@/concepts/web-app.md) says who may open it.
 
 {% <devlab.details summary="Exact rules"> %}
 The rules are on these pages:
 
-- [The vocabulary](@/use/commands.md#the-vocabulary): what it holds and its outputs.
-- [The web app](@/use/commands.md#the-web-app): how it starts, who may open it and its pages.
-- [The vocabulary document](@/use/language-reference.md#the-vocabulary-document): every key of the document and its order.
-- [Commands and flags](@/use/commands.md#commands-and-flags): the flags of `show vocabulary` and `export vocabulary`.
+- [The vocabulary](@/reference/commands.md#the-vocabulary): what it holds and its outputs.
+- [The web app](@/concepts/web-app.md): how it starts, who may open it and its pages.
+- [The vocabulary document](@/reference/vocabulary-document.md): every key of the document and its order.
+- [`sauron show vocabulary`](@/reference/commands.md#sauron-show-vocabulary) and [`sauron export vocabulary`](@/reference/commands.md#sauron-export-vocabulary): the flags of `show vocabulary` and `export vocabulary`.
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where the vocabulary comes from"> %}
@@ -370,7 +370,7 @@ Feature: Greetings
     Then the greeting "Good morning, Ada" should be polite
 ```
 
-The plugin is [A minimal plugin](@/use/extend/building-a-plugin.md#a-minimal-plugin): one sentence and one required setting, `salutation`.
+The plugin is [Build a plugin](@/tutorials/build-a-plugin.md): one sentence and one required setting, `salutation`.
 
 {% <devlab.callout type="tip" title="Takeaways"> %}
 - A plugin is a binary you declare by name in the configuration; its sentences join the vocabulary.
@@ -401,10 +401,10 @@ The plugin is [A minimal plugin](@/use/extend/building-a-plugin.md#a-minimal-plu
 {% <devlab.details summary="Exact rules: keys, variables and diagnostics"> %}
 The rules are on these pages:
 
-- [Configuration](@/use/configuration.md#configuration): `plugins`, the schema, what each command does, the check, the types and the variables, and `types`.
-- [The language](@/use/writing-scenarios.md#the-language): custom placeholders.
+- [Configuration](@/reference/configuration.md#configuration): `plugins`, the schema, what each command does, the check, the types and the variables, and `types`.
+- [The language](@/reference/language.md#the-language): custom placeholders.
 - [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md): how Sauron launches, checks and configures them.
-- [Settings schema](@/use/extend/plugin-contract.md#settings-schema), [Describing a sentence](@/use/extend/building-a-plugin.md#describing-a-sentence) and [Protocol](@/use/extend/plugin-contract.md#protocol): what a plugin author declares and what the two sides agree on.
+- [Settings schema](@/reference/plugin-contract.md#settings-schema), [Describing a sentence](@/reference/plugin-sdk.md#describing-a-sentence) and [Protocol](@/reference/plugin-contract.md#protocol): what a plugin author declares and what the two sides agree on.
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where plugins live"> %}

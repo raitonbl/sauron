@@ -8,43 +8,8 @@ kind = "reference"
 audience = ["non-technical", "product-manager", "product-owner", "operator", "developer", "plugin-author", "security"]
 +++
 
-The pages of this site use these terms, one word per concept. Each row gives a term and its meaning.
+The pages of this site use these terms, one word per concept. Each row gives a term and its meaning, and a term that another page defines links that page.
 
 ## Terms {#glossary}
 
-{% raw %}
-| Term | Meaning |
-|---|---|
-| Feature / Scenario | A Gherkin file (`*.feature`), and one test in it. A feature file is a unit of its own, with its own verdict; scenarios in no group run in parallel, a group's one after another (see [Units of test](@/use/writing-scenarios.md#units-of-test)). |
-| Collection | A directory of tests: the feature files directly inside it. `run` and `validate` take one path, a feature file or a collection. |
-| Run | `sauron run <path> <report-dir>` runs the scenarios of one feature file or collection (see [Units of test](@/use/writing-scenarios.md#units-of-test)) and writes their report to `<report-dir>` (see [Report directory](@/reference/report-directory.md)). Not a *Workflow (run)*, which is the engine's. |
-| Report | What `run` writes to `<report-dir>`: an overview of the run and, for each scenario, a folder with its overview, its steps as written, its logs and its traces (see [Report directory](@/reference/report-directory.md)). |
-| Step | One sentence of a scenario, with its block (a table or a doc string). The SDK's `step` package holds what a step works with: the value types and the run so far. |
-| Sentence | A step of the closed language, declared as an expression. |
-| Expression | How a sentence is written: words and typed placeholders, such as `job "{string}" should take at most {duration}` (`step/expression`). Quotes around a text placeholder make its value quoted in a step; without them it is bare. |
-| Parameter type | A placeholder's type (`string`, `glob`, `regexp`, `status`, `duration`…), which names the one Go type its value delivers; `{table}` and `{docstring}` are blocks, not parameters. |
-| Custom type | A placeholder type the configuration defines (`spec.types.<name>`, a JSON Schema of one simple type), which a plugin's sentence names as `{<name>}`; Sauron resolves it (`runtime.ParameterTypes`) and checks it, and the plugin receives the base value. |
-| Vocabulary | The sentences a scenario may use with the configured repository, engine and plugins, every placeholder type and the dynamic values; `sauron show vocabulary` and `sauron export vocabulary` give it as the versioned `Vocabulary` document in JSON or YAML, and the web app shows it on its Vocabulary pages. |
-| Runtime | How a step runs: the binder, the dynamic values and the State (`integration/runtime`). Generic: what is service-specific is injected. |
-| Binder | What turns a step's text into a typed call: it captures each value, fills its dynamic values, decodes or converts it, and calls what the sentence is bound to, a Sauron method or a plugin's operation (`runtime.Binder`, `runtime.Invoker`). |
-| Repository | The Git host project a scenario changes: branches, staged files, commits, merge requests. |
-| Engine | What runs workflows and is asserted on: jobs, logs, artifacts, status. |
-| CI | An engine that is the repository's own (GitLab CI, GitHub Actions); it reacts to Git events. |
-| GitEngine | The contract of an engine that follows Git events. |
-| MergeRequestStarter | The contract of an engine that starts a workflow on a merge request: GitLab's CI has it, GitHub's does not. |
-| Service | An outside system a scenario drives (GitLab, GitHub, Argo Workflows): its contracts in `integration/service`, with their building blocks `lifecycle`, `expect` and `workspace`, and the built-in implementations in `builtin/*` (`gitlab`, `github`, `argo`). A built-in implementation is also called a provider. |
-| Lifecycle | What a service keeps for one scenario: the worktree it edits, the runs it follows and what it must undo (`service/lifecycle`). |
-| Driver | One scenario's repository and engine combined, as the vocabulary binds them; it also cleans up after the scenario. |
-| State | One scenario's shared memory: values, files, the Git ref and the Workflow. Writable only while a step runs. |
-| Scenario file | A file a scenario's steps and plugins share by name (its alias), as its path (`GetFile`/`SetFile`); a built-in step's download is one, and so is a file a plugin makes. It lives in the scenario's folder, inside its feature file's folder, inside the run's, and is removed when the scenario ends. |
-| Toolkit | A scenario's built-in tool steps (downloads, checksums, archives, CI artifacts, files, packages, images, commands, containers), built on its Workspace, State and driver (`builtin.Toolkit`). They are not plugins. |
-| Workspace | The building block that fetches a scenario's files into its folder: each source once, retried, size-capped (`integration/service/workspace`). |
-| Role | The part of the State a component may touch (`RepositoryState`, `EngineState`, `CIState`, `FileState`, `ValueState`). |
-| Git ref | The `GitRef` type: what the repository last produced: branch, SHA, event, merge request. |
-| Workflow (run) | The pipeline or workflow execution the engine started or found. |
-| Dynamic value | A `{{ … }}` template in a step, filled from the run context and the State before the method runs. |
-| Run context | Read-only facts of the run: parameters, public configuration, repository, engine. |
-| Extension | An out-of-process plugin adding sentences over gRPC, built with `plugin-sdk`. |
-| Plugin | The process hosting an extension. |
-| Protocol | What Sauron and a plugin agree on: the handshake, the generated gRPC code, the codec and trace propagation (`plugin-sdk/protocol`). |
-{% endraw %}
+{{ <glossary /> }}

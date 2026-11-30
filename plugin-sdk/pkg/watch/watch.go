@@ -28,9 +28,11 @@ var (
 // Option changes how a watch waits between probes.
 type Option func(*schedule)
 
-// schedule is the wait after the first probe, and the most a wait grows to.
+// schedule is the wait after the first probe, the most a wait grows to, and who hears of
+// each probe that keeps the watch waiting.
 type schedule struct {
 	initial, max time.Duration
+	progress     []func(ctx context.Context, attempt int, pending string)
 }
 
 // WithInterval waits initial after the first probe, then doubles the wait up to max.
@@ -42,6 +44,12 @@ func WithInterval(initial, max time.Duration) Option {
 			s.initial, s.max = initial, max
 		}
 	}
+}
+
+// WithProgress calls report after each probe that keeps the watch waiting, with the
+// probe's number, from 1, and the text of its ErrNotYet error.
+func WithProgress(report func(ctx context.Context, attempt int, pending string)) Option {
+	return func(s *schedule) { s.progress = append(s.progress, report) }
 }
 
 // Probe looks at the watched thing once. A nil error ends the watch with v, an error
@@ -65,7 +73,7 @@ func Until[T any](ctx context.Context, probe Probe[T], opts ...Option) (T, error
 		opt(&s)
 	}
 	wait := s.initial
-	for {
+	for attempt := 1; ; attempt++ {
 		v, err := probe(ctx)
 		if ctx.Err() != nil {
 			return last, ended(ctx)
@@ -74,6 +82,9 @@ func Until[T any](ctx context.Context, probe Probe[T], opts ...Option) (T, error
 			return v, err
 		}
 		last = v
+		for _, report := range s.progress {
+			report(ctx, attempt, err.Error())
+		}
 		select {
 		case <-ctx.Done():
 			return last, ended(ctx)

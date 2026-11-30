@@ -76,7 +76,7 @@ Named. Each engine is either:
 
 ## execution {#execution}
 
-- There is no `concurrency` key: the scenarios that run at once are the run's own, `run --concurrency` or the maximum concurrency of an execution made in the web app, 1 by default and at most the machine's logical CPUs (see [Commands](@/reference/commands.md#commands-and-flags)). A key `concurrency` under `execution`, or under an engine, is an unknown key and fails the load (`config: invalid: engine "argo": unknown keys concurrency`).
+- There is no `concurrency` key: the scenarios that run at once are the run's own, `run --concurrency` or the maximum concurrency of an execution made in the web app, 1 by default and at most the machine's logical CPUs (see [`sauron run`](@/reference/commands.md#sauron-run)). A key `concurrency` under `execution`, or under an engine, is an unknown key and fails the load (`config: invalid: engine "argo": unknown keys concurrency`).
 - `logs.max_size`: the most one job log file may hold; a log over it fails the step with `job <name> log: more than execution.logs.max_size (<n> bytes)`.
 - `poll.initial` and `poll.max`: how often a waiting step probes. The first probe is immediate, the interval doubles up to `max`. It drives the expectation waits and the `pull_wait` waits.
 - `scenario_timeout`: how long a scenario may take.
@@ -88,30 +88,12 @@ Named. Each engine is either:
 
 ## plugins {#plugins}
 
-Every plugin must be declared, by name:
+Every plugin must be declared, by name, under `plugins.<name>`: [Set a plugin's settings](@/tasks/set-a-plugins-settings.md) declares one.
 
-```yaml
-apiVersion: sauron.raitonbl.github.io/v1alpha1
-kind: Configuration
-spec:
-  plugins:
-    vault:
-      file: vault.plugin   # absolute, or relative to <home>/plugin/
-      settings:            # optional; checked against the plugin's schema
-        url: https://vault.local
-        retries: 3
-        hosts: [a.local, b.local]
-```
-
-- `file` is required. It must exist and be executable, or every command that launches the plugins fails, naming the plugin.
+- `file` is required: an absolute path, or one relative to `<home>/plugin/`. It must exist and be executable, or every command that launches the plugins fails, naming the plugin.
+- `settings` is optional, and checked against the plugin's schema.
 - Keys are read in lower case, so plugin names and setting keys reach the plugin in lower case (`authToken` arrives as `authtoken`).
 - **The schema:** each plugin declares the settings it takes, with their types (string, number, bool, list of strings, object), which are required and which are sensitive (the SDK's [Settings schema](@/reference/plugin-contract.md#settings-schema)). A plugin whose schema breaks the SDK's rules fails the launch, naming the plugin (`plugin "<p>": plugin: capabilities: schema: attribute "<path>": <reason>`), in every command.
-- **What each command does:** `run` and `validate` launch every declared plugin, read its sentences and its schema, and check its settings, once all have launched; `run` then configures each one with its resolved settings, before any scenario, so a plugin that refuses its settings fails the run at once. `show vocabulary` and `export vocabulary` only launch them and read their sentences: they check no setting, read no `SAURON_PLUGIN_*` variable and add nothing to the mask.
-- **The check:** every failure is reported, and the start fails (`start: …`) before any feature file is read. The variables' failures come first (a variable two settings share, a variable that names no setting), each a line of its own with no plugin prefix; then the settings' failures, by plugin and by dotted path, each as `plugin "<p>": settings: <diagnostic>`. A diagnostic names paths, types and variables, never a value, since a secret under a mistyped key must not be printed:
-  - a key the schema does not declare, at any depth: `auth.tokn: unknown attribute`;
-  - a value of another type, or text that does not parse to it: `retries: expected a number, got a string`; each item of a list must be a string (`hosts[1]: expected a string, got a number`; an empty item, `hosts: [a, ~]`, is `hosts[1]: expected a string, got no value`). A key with no value (`token:`) is dropped by the configuration's loader before the check, so it is no diagnostic: it reads as absent, and fails only as `is required`;
-  - a sensitive setting in the configuration: `auth.token: is sensitive: set SAURON_PLUGIN_VAULT_AUTH_TOKEN`;
-  - a required setting absent once the variables are applied: `auth.url: is required`. Required means present: an empty string or list passes. A required setting is checked only when the object holding it is present: the settings themselves always are, and so is a required object, whose members are checked whether any is set or not and which the plugin receives empty when none is (the configuration cannot hold an empty object: `auth: {}` reads as no `auth`). `validate` configures no plugin, so there a required sensitive setting may be absent, a required object's included; every other check is the same.
 - **Types:** text is parsed to the declared type, whatever its source. A number is any YAML number, or text written as one (`3`, `-2.5`, `1e3`); a bool is a YAML bool, or the text `1`, `t`, `T`, `true`, `True`, `TRUE`, or `0`, `f`, `F`, `false`, `False`, `FALSE`. So `--set plugins.vault.settings.retries=3` and `retries: "3"` in the file are both the number 3. A list or an object is never parsed from text. The plugin receives a number as a float64; an absent optional setting stays absent, and nothing has a default.
 - **Variables:** a string, number or bool setting may be set by `SAURON_PLUGIN_<NAME>_<PATH>`, the plugin's name and the setting's dotted path in upper case with every character outside `A-Z0-9` read as `_` (`vault`'s `auth.token` is `SAURON_PLUGIN_VAULT_AUTH_TOKEN`). It wins over the configuration, whether the file has the key or not, and creates the objects above it.
   - Text that does not parse: `plugin "vault": settings: SAURON_PLUGIN_VAULT_RETRIES: not a number` (or `not a bool`).
@@ -124,11 +106,14 @@ spec:
 
 ### What the check says {#what-the-check-says}
 
-Sauron checks the settings an operator gave it against the schema before it sends them, so most mistakes fail at the start of a command, with a message that names the setting and never its value.
+Sauron checks the settings an operator gave it against the schema before it sends them.
 
-Sauron reports every failure at once, before it reads any feature file: the variables' first, then each plugin's settings, by dotted path. A diagnostic names paths, types and variables, such as `auth.tokn: unknown attribute` or `auth.url: is required`.
-
-`run` and `validate` run this check. `run` then configures each plugin with the checked settings; `validate` configures none, so there a required sensitive setting may be absent. `sauron show vocabulary` and `sauron export vocabulary` check no setting and read no variable.
+- **What each command does:** `run` and `validate` launch every declared plugin, read its sentences and its schema, and check its settings, once all have launched; `run` then configures each one with its resolved settings, before any scenario, so a plugin that refuses its settings fails the run at once. `show vocabulary` and `export vocabulary` only launch them and read their sentences: they check no setting, read no `SAURON_PLUGIN_*` variable and add nothing to the mask.
+- **The check:** every failure is reported, and the start fails (`start: …`) before any feature file is read. The variables' failures come first (a variable two settings share, a variable that names no setting), each a line of its own with no plugin prefix; then the settings' failures, by plugin and by dotted path, each as `plugin "<p>": settings: <diagnostic>`. A diagnostic names paths, types and variables, never a value, since a secret under a mistyped key must not be printed:
+  - a key the schema does not declare, at any depth: `auth.tokn: unknown attribute`;
+  - a value of another type, or text that does not parse to it: `retries: expected a number, got a string`; each item of a list must be a string (`hosts[1]: expected a string, got a number`; an empty item, `hosts: [a, ~]`, is `hosts[1]: expected a string, got no value`). A key with no value (`token:`) is dropped by the configuration's loader before the check, so it is no diagnostic: it reads as absent, and fails only as `is required`;
+  - a sensitive setting in the configuration: `auth.token: is sensitive: set SAURON_PLUGIN_VAULT_AUTH_TOKEN`;
+  - a required setting absent once the variables are applied: `auth.url: is required`. Required means present: an empty string or list passes. A required setting is checked only when the object holding it is present: the settings themselves always are, and so is a required object, whose members are checked whether any is set or not and which the plugin receives empty when none is (the configuration cannot hold an empty object: `auth: {}` reads as no `auth`). `validate` configures no plugin, so there a required sensitive setting may be absent, a required object's included; every other check is the same.
 
 ## types {#types}
 
@@ -204,7 +189,7 @@ spec:
   - `connect_timeout` and `read_timeout` are stall timeouts of one attempt: the first bounds the connection, the second the idle time between two reads of the body. They are not a total deadline; the scenario's own timeout always wins. Sizes are written `512MiB`, `1GiB`.
 - **Servers:** a named URL prefix and the credential its requests carry.
   - A request matches a server when the scheme and host are equal and the path prefix ends on a `/` boundary; the longest prefix wins. With no match the request carries no credential.
-  - The `security.type` and the fields it requires: `basic` (`username`, `password`), `bearer` (`token`), `header` (`header`, `value`), `repository` (the repository's token sent as `Authorization: Bearer`; the repository must be GitLab or GitHub) and `netrc` (the login and password of the server's host, from `$NETRC` or else `~/.netrc`, read once when the run starts: a missing file or machine fails the start), and `maven` (`server`, the `<id>` of a `<server>` in `$MAVEN_SETTINGS` or else `~/.m2/settings.xml`, read once when the run starts, `${env.X}` expanded; a missing file or server, an unset variable or an encrypted `{…}` password fails the start, and the load requires `server`). The load checks the type, the repository and the `header` name; the secrets (`username`, `password`, `token`, `value`) are credentials, required only by `run`, so `validate`, `show vocabulary` and `export vocabulary` need none.
+  - The `security.type` and the fields it requires: `basic` (`username`, `password`), `bearer` (`token`), `header` (`header`, `value`), `repository` (the repository's token sent as `Authorization: Bearer`; the repository must be GitLab or GitHub) and `netrc` (the login and password of the server's host, from `$NETRC` or else `~/.netrc`, read once when the run starts: a missing file or machine fails the start), and `maven` (`server`, the `<id>` of a `<server>` in `$MAVEN_SETTINGS` or else `~/.m2/settings.xml`, read once when the run starts, `${env.X}` expanded; a missing file or server, an unset variable or an encrypted `{…}` password fails the start, and the load requires `server`). The load checks the type, the repository and the `header` name; the secrets (`username`, `password`, `token`, `value`) are credentials, required only by `run` (see [What a command needs](@/concepts/configuration.md#what-a-command-needs)).
   - A URL with `user:pass@` is refused, here and in a step. Errors name the server, never the secret.
   - The credential is set on the request, so a redirect to another domain drops it.
   - A server must be declared in the file before the environment can fill its secret: `SAURON_HTTP_SERVERS_<NAME>_SECURITY_TOKEN` sets the `token` of a declared server, written or not; it does not create the server.
@@ -217,7 +202,7 @@ What an archive may expand to, checked on the bytes actually read, never on the 
 
 ## registries {#registries}
 
-Where the package and image sentences look. It holds no secret, so it is in the configuration's public view.
+Where the package and image sentences look. It holds no secret, so it is in the configuration's public view. Sauron reads a registry's credentials from the configuration or from the host's tool files itself, and runs no package client for any registry ({{ <ref id="ADR-0025" /> }}).
 
 ```yaml
 apiVersion: sauron.raitonbl.github.io/v1alpha1

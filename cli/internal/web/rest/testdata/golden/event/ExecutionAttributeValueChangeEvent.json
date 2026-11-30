@@ -6,7 +6,7 @@
     "execution": {
       "id": "01M8GP3TQRW088ZJQAN1ZWNZ86",
       "scenarioCount": {
-        "WAITING": 8,
+        "PENDING": 8,
         "RUNNING": 3,
         "PASSED": 11,
         "FAILED": 2,

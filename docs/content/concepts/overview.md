@@ -38,7 +38,7 @@ Sauron addresses how to run such CI tests through a single language, whatever th
 
 Sauron is a CLI that tests CI/CD workflows on GitHub, GitLab and Argo Workflows with scenarios written in a closed Gherkin vocabulary. Every step of the scenario above is a sentence of that vocabulary; a step that no sentence matches errors its scenario as not implemented.
 
-The scenario names a project and a branch. The configuration, never the scenario, names the Git host and the engine.
+The scenario names a project and a branch; [Units of test](@/concepts/units-of-test.md) says what names the Git host and the engine.
 
 ## One run, start to report
 

@@ -2,6 +2,7 @@ import { type JSX, useState } from "react";
 import type { ApiClient } from "../api/client";
 import { ErrorNotice } from "../components/error-notice";
 import { FilterInput } from "../components/filter-input";
+import { ReadOnlyBadge } from "../components/read-only-badge";
 import { useResource } from "../hooks/use-resource";
 import { selectPlugins } from "../lib/configuration";
 import { plural } from "../lib/format";
@@ -21,27 +22,32 @@ export function PluginsPage({ client }: PluginsPageProps): JSX.Element {
       <header className="read-only-heading">
         <div className="read-only-title">
           <h1 className="page-title">Plugins</h1>
-          <span className="read-only-badge">READ ONLY</span>
+          <ReadOnlyBadge />
         </div>
-        <p className="muted">
+        <p className="page-lead read-only-lead">
           The plugins this Sauron loaded when it started. Open one to see its settings.
         </p>
       </header>
       {plugins.status === "failed" && <ErrorNotice error={plugins.error} />}
       {plugins.status === "ready" && (
-        <>
+        <div className="plugins-body">
           <div className="plugins-toolbar">
             <p className="plugins-count muted" aria-live="polite">
               {plural(shown.length, "plugin", "plugins")}
             </p>
-            <FilterInput label="Filter plugins" value={query} onChange={setQuery} />
+            <FilterInput
+              label="Filter plugins"
+              value={query}
+              onChange={setQuery}
+              placeholder="npm, package"
+            />
           </div>
           <ul className="plugin-list">
             {shown.map((p) => (
               <PluginCard key={p.id} plugin={p} />
             ))}
           </ul>
-        </>
+        </div>
       )}
     </section>
   );

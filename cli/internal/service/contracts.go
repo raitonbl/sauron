@@ -20,8 +20,13 @@ type PluginService interface {
 
 // File is the configuration's plugin file as written; Settings are nil when the graph does not resolve them.
 type Plugin struct {
-	Alias, Name, Description, Version, File string
-	Settings                                []PluginSetting
+	Alias       string
+	Name        string
+	Description string
+	Version     string
+	Kind        string
+	File        string
+	Settings    []PluginSetting
 }
 
 // One schema leaf that has a value, by its dotted Key. Value is a string, a float64, a

@@ -20,13 +20,14 @@ export function isFailedRequest(request: TraceRequest): boolean {
   return request.status === undefined || request.status >= 400;
 }
 
-export function requestsSummary(requests: readonly TraceRequest[]): string {
-  if (requests.length === 0) {
-    return "No requests";
-  }
-  const failed = requests.filter(isFailedRequest).length;
-  const all = plural(requests.length, "request", "requests");
-  return failed === 0 ? all : `${all}, ${failed} failed`;
+export function requestsSummary(requests: readonly TraceRequest[]): {
+  all: string;
+  failed: number;
+} {
+  return {
+    all: requests.length === 0 ? "No requests" : plural(requests.length, "request", "requests"),
+    failed: requests.filter(isFailedRequest).length,
+  };
 }
 
 const clamp = (n: number): number => Math.min(100, Math.max(0, n));
@@ -50,4 +51,8 @@ export function stepLabel(step: TraceStep): string {
   return step.text === undefined
     ? `Step ${step.index + 1}`
     : `${step.keyword ?? ""} ${step.text}`.trim();
+}
+
+export function requestLabel(request: TraceRequest): string {
+  return `HTTP ${request.method} ${request.url ?? ""}`.trim();
 }

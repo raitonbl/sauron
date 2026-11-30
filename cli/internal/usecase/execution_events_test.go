@@ -154,11 +154,11 @@ func TestEncodeExecutionChange(t *testing.T) {
 	created := service.ExecutionSnapshot{
 		ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", ReportDirectory: "/home/dev/report",
 		Parameters: map[string]string{"version": "1"}, MaximumConcurrency: 2,
-		State: service.StateStarting, CreationDate: testNow, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",
+		State: service.ExecutionStateStarting, CreationDate: testNow, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",
 	}
 	counted := created
-	counted.Count = service.ScenarioCount{Waiting: 1, Running: 1}
-	createdData := `{"execution":{"id":"` + testExecutionID + `","name":"Release check","path":"/home/dev/features","parameters":{"version":"1"},"maximumConcurrency":2,"reportDirectory":"/home/dev/report","state":"STARTING","creationDate":"` + testNow.UTC().Format(time.RFC3339Nano) + `","scenarioCount":{"WAITING":0,"RUNNING":0,"PASSED":0,"FAILED":0,"ERRORED":0,"SKIPPED":0,"CANCELLED":0}}}`
+	counted.Count = service.ScenarioCount{Pending: 1, Running: 1}
+	createdData := `{"execution":{"id":"` + testExecutionID + `","name":"Release check","path":"/home/dev/features","parameters":{"version":"1"},"maximumConcurrency":2,"reportDirectory":"/home/dev/report","state":"STARTING","creationDate":"` + testNow.UTC().Format(time.RFC3339Nano) + `","scenarioCount":{"PENDING":0,"RUNNING":0,"PASSED":0,"FAILED":0,"ERRORED":0,"SKIPPED":0,"CANCELLED":0}}}`
 
 	tests := []struct {
 		name         string
@@ -183,7 +183,7 @@ func TestEncodeExecutionChange(t *testing.T) {
 			name:     "counts",
 			given:    service.ExecutionChange{Kind: service.ExecutionCountsChanged, Execution: counted},
 			wantType: "ExecutionAttributeValueChangeEvent", wantAudience: service.AudienceOverview,
-			wantData: `{"execution":{"id":"` + testExecutionID + `","scenarioCount":{"WAITING":1,"RUNNING":1,"PASSED":0,"FAILED":0,"ERRORED":0,"SKIPPED":0,"CANCELLED":0}}}`,
+			wantData: `{"execution":{"id":"` + testExecutionID + `","scenarioCount":{"PENDING":1,"RUNNING":1,"PASSED":0,"FAILED":0,"ERRORED":0,"SKIPPED":0,"CANCELLED":0}}}`,
 		},
 		{
 			name:     "deleted",
@@ -261,14 +261,14 @@ func scenariosInStates(featureID string, src service.FeatureSource, firstLine in
 	var events []service.Event
 	line := firstLine
 	for _, state := range []service.State{
-		service.StateWaiting, service.StateRunning, service.StatePassed, service.StateFailed,
+		service.StatePending, service.StateRunning, service.StatePassed, service.StateFailed,
 		service.StateErrored, service.StateSkipped, service.StateCancelled,
 	} {
 		for range count[state] {
 			p := goldenScenario(fmt.Sprintf("%s-%d", featureID, line), featureID, src, line)
 			line++
 			planned = append(planned, p)
-			if state == service.StateWaiting {
+			if state == service.StatePending {
 				continue
 			}
 			if state != service.StateSkipped {
@@ -295,10 +295,10 @@ func goldenRun() *service.RunState {
 	sc.Group = "gitlab"
 	sc.StepKeywords = []string{"Given", "And", "When", "And", "Then"}
 	fillers, fillerEvents := scenariosInStates(goldenFeatureID, src, 100, goldenAt("09:00:22"), map[service.State]int{
-		service.StateWaiting: 2, service.StateRunning: 1, service.StatePassed: 2, service.StateFailed: 1,
+		service.StatePending: 2, service.StateRunning: 1, service.StatePassed: 2, service.StateFailed: 1,
 	})
 	others, otherEvents := scenariosInStates("01M8GP3VQ0OTHERFEATURE0000", other, 1, goldenAt("09:00:05"), map[service.State]int{
-		service.StateWaiting: 6, service.StateRunning: 1, service.StatePassed: 9, service.StateFailed: 1,
+		service.StatePending: 6, service.StateRunning: 1, service.StatePassed: 9, service.StateFailed: 1,
 		service.StateErrored: 1, service.StateSkipped: 1, service.StateCancelled: 1,
 	})
 	events := []service.Event{service.RunStartedEvent{
@@ -329,6 +329,7 @@ func goldenRun() *service.RunState {
 				{ID: "91852", URL: "https://gitlab.example/acme/app/-/pipelines/91852"},
 			},
 		}},
+		service.StepProgressedEvent{Scenario: sc.Pickle, Progress: service.StepProgress{Message: "Waiting for gitlab: no workflow found yet", Attempt: 7}},
 	)
 	state := &service.RunState{}
 	for _, e := range events {
@@ -344,10 +345,10 @@ func TestEncodeExecutionChangeMatchesTheGoldenFixtures(t *testing.T) {
 	starting := service.ExecutionSnapshot{
 		ID: goldenExecutionID, Name: "Release check", Path: "/home/dev/cli/features",
 		ReportDirectory: "/home/dev/cli/reports/release-check", Parameters: map[string]string{"version": "0.1.0"},
-		MaximumConcurrency: 4, State: service.StateStarting, CreationDate: goldenAt("08:59:55"), EventID: "01M8GP57N8D72FM5VP5V1KK7QG",
+		MaximumConcurrency: 4, State: service.ExecutionStateStarting, CreationDate: goldenAt("08:59:55"), EventID: "01M8GP57N8D72FM5VP5V1KK7QG",
 	}
 	running := starting
-	running.State, running.StartDate, running.Count = service.StateRunning, goldenAt("09:00:00"), run.Count
+	running.State, running.StartDate, running.Count = service.ExecutionStateRunning, goldenAt("09:00:00"), run.Count
 	deleted := starting
 	deleted.ID = "01M8BAETC07QT5WZKGV0WAVGKE"
 

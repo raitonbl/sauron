@@ -15,7 +15,7 @@ import (
 	"github.com/raitonbl/sauron/plugin-sdk/extension"
 )
 
-var vaultMetadata = extension.Metadata{Name: "vault", Description: "Reads secrets", Version: "0.3.1"}
+var vaultMetadata = extension.Metadata{Name: "vault", Description: "Reads secrets", Version: "0.3.1", Kind: "secret"}
 
 func vaultExtension(metadata extension.Metadata) *MockBasedPluginExtension {
 	ext := &MockBasedPluginExtension{}
@@ -67,7 +67,7 @@ func TestRegistryList(t *testing.T) {
 			settings:    map[string]map[string]any{"vault": vaultSettings},
 			environment: vaultSecrets,
 			want: []service.Plugin{{
-				Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1", File: "vault",
+				Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1", Kind: "secret", File: "vault",
 				Settings: []service.PluginSetting{
 					{Key: "auth.pin", Sensitive: true},
 					{Key: "auth.token", Sensitive: true},
@@ -81,7 +81,7 @@ func TestRegistryList(t *testing.T) {
 		{
 			name:     "unset settings are not listed",
 			settings: map[string]map[string]any{"vault": nil},
-			want:     []service.Plugin{{Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1", File: "vault"}},
+			want:     []service.Plugin{{Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1", Kind: "secret", File: "vault"}},
 		},
 		{
 			name: "a registered secret inside a non-sensitive value is masked",
@@ -91,7 +91,7 @@ func TestRegistryList(t *testing.T) {
 			}},
 			environment: map[string]string{"SAURON_PLUGIN_VAULT_AUTH_TOKEN": "s3cret-token"},
 			want: []service.Plugin{{
-				Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1", File: "vault",
+				Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1", Kind: "secret", File: "vault",
 				Settings: []service.PluginSetting{
 					{Key: "auth.token", Sensitive: true},
 					{Key: "auth.url", Value: "https://vault.local"},
@@ -103,14 +103,14 @@ func TestRegistryList(t *testing.T) {
 		{
 			name:     "file is the configuration's value as written",
 			settings: map[string]map[string]any{"vault": nil},
-			want:     []service.Plugin{{Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1", File: "vault"}},
+			want:     []service.Plugin{{Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1", Kind: "secret", File: "vault"}},
 		},
 		{
 			name:     "two aliases, one binary",
 			settings: map[string]map[string]any{"b": {"retries": 2}, "a": {"retries": 1}},
 			want: []service.Plugin{
-				{Alias: "a", Name: "vault", Description: "Reads secrets", Version: "0.3.1", File: "a", Settings: []service.PluginSetting{{Key: "retries", Value: float64(1)}}},
-				{Alias: "b", Name: "vault", Description: "Reads secrets", Version: "0.3.1", File: "b", Settings: []service.PluginSetting{{Key: "retries", Value: float64(2)}}},
+				{Alias: "a", Name: "vault", Description: "Reads secrets", Version: "0.3.1", Kind: "secret", File: "a", Settings: []service.PluginSetting{{Key: "retries", Value: float64(1)}}},
+				{Alias: "b", Name: "vault", Description: "Reads secrets", Version: "0.3.1", Kind: "secret", File: "b", Settings: []service.PluginSetting{{Key: "retries", Value: float64(2)}}},
 			},
 		},
 		{
@@ -118,7 +118,7 @@ func TestRegistryList(t *testing.T) {
 			settings:    map[string]map[string]any{"vault": vaultSettings},
 			environment: vaultSecrets,
 			opts:        []Option{WithoutSettings()},
-			want:        []service.Plugin{{Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1", File: "vault"}},
+			want:        []service.Plugin{{Alias: "vault", Name: "vault", Description: "Reads secrets", Version: "0.3.1", Kind: "secret", File: "vault"}},
 		},
 	}
 	for _, tt := range tests {

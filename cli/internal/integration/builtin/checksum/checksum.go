@@ -16,6 +16,7 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 var (
@@ -66,7 +67,7 @@ func (h *Hasher) Verify(path string, alg service.Algorithm, digest string) error
 		return err
 	}
 	if got != want {
-		return fmt.Errorf("checksum: %w: %s has the %s checksum %s, not %s", expect.ErrNotMet, filepath.Base(path), alg, got, want)
+		return &step.MismatchError{Expected: want, Actual: got, Err: fmt.Errorf("checksum: %w: %s has the %s checksum %s, not %s", expect.ErrNotMet, filepath.Base(path), alg, got, want)}
 	}
 	return nil
 }

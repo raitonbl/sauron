@@ -26,24 +26,24 @@ A plugin takes the settings its schema declares, such as the address of the serv
    spec:
      plugins:
        vault:
-         file: vault.plugin   # absolute, or relative to <home>/plugin/
-         settings:            # optional; checked against the plugin's schema
+         file: vault.plugin
+         settings:
            url: https://vault.local
            retries: 3
            hosts: [a.local, b.local]
    ```
 
+   What `file` and `settings` take is under [plugins](@/reference/configuration.md#plugins).
+
 ## Set a setting from a variable
 
-1. Set a string, a number or a bool setting with `SAURON_PLUGIN_<NAME>_<PATH>`: the plugin's name and the setting's dotted path in upper case, so `vault`'s `auth.token` is `SAURON_PLUGIN_VAULT_AUTH_TOKEN`.
-
-The variable wins over the file. A list is set only in the configuration.
+1. Set a string, number or bool setting with its `SAURON_PLUGIN_<NAME>_<PATH>` variable. **Variables** under [plugins](@/reference/configuration.md#plugins) says how the variable's name is formed and which value wins over the file.
 
 ## Set a sensitive setting
 
-1. Set a sensitive setting only with its variable: a sensitive setting is the exception to the file, and one found in the configuration is refused.
+1. Set a sensitive setting with its variable, and nowhere else: see **Sensitive** under [plugins](@/reference/configuration.md#plugins).
 
-Sauron adds every sensitive value it meets to its mask, so it reads `***` in its outputs.
+[What is masked](@/reference/telemetry.md#what-is-masked) says how Sauron keeps its value out of its outputs.
 
 ## Check the settings
 

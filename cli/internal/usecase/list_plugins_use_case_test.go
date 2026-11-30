@@ -13,13 +13,13 @@ import (
 
 func TestListPluginsUseCase(t *testing.T) {
 	npm := service.Plugin{
-		Alias: "npm", Name: "npm", Description: "Sentences for npm packages", Version: "0.3.1",
+		Alias: "npm", Name: "npm", Description: "Sentences for npm packages", Version: "0.3.1", Kind: "package",
 		Settings: []service.PluginSetting{{Key: "token", Sensitive: true}, {Key: "registry", Value: "https://registry.npmjs.org"}},
 	}
 	leaky := npm
 	leaky.Settings = []service.PluginSetting{{Key: "token", Value: "s3cr3t", Sensitive: true}, {Key: "registry", Value: "https://registry.npmjs.org"}}
 	zeta := service.Plugin{Alias: "zeta"}
-	npmJSON := `{"id":"npm","name":"npm","description":"Sentences for npm packages","version":"0.3.1",` +
+	npmJSON := `{"id":"npm","name":"npm","description":"Sentences for npm packages","version":"0.3.1","kind":"package",` +
 		`"setting":[{"key":"registry","value":"https://registry.npmjs.org"},{"key":"token","sensitive":true}]}`
 	tests := []struct {
 		name    string

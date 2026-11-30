@@ -46,7 +46,7 @@ function countList(count: ScenarioCount, order: readonly ScenarioState[]): strin
 
 const TEXT_ORDER: readonly ScenarioState[] = [
   "RUNNING",
-  "WAITING",
+  "PENDING",
   "PASSED",
   "FAILED",
   "ERRORED",
@@ -60,7 +60,7 @@ const LABEL_ORDER: readonly ScenarioState[] = [
   "CANCELLED",
   "SKIPPED",
   "RUNNING",
-  "WAITING",
+  "PENDING",
 ];
 
 export function countsText(count: ScenarioCount): string {
@@ -76,8 +76,8 @@ export function cancellingText(count: ScenarioCount): string {
   if (count.RUNNING > 0) {
     parts.push(`${count.RUNNING} still running`);
   }
-  if (count.WAITING > 0) {
-    parts.push(`${count.WAITING} will be cancelled`);
+  if (count.PENDING > 0) {
+    parts.push(`${count.PENDING} will be skipped`);
   }
   return parts.join(", ");
 }

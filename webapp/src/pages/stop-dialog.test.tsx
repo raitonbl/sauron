@@ -48,7 +48,7 @@ describe("TestStopDialog", () => {
     expect(stopButton().disabled).toBe(disabled);
   });
 
-  test.each<[string]>([["the text says cancel, never drain or skip"]])("%s", async () => {
+  test.each<[string]>([["the text says cancel, never drain"]])("%s", async () => {
     // Arrange
     const execution = await releaseCheck();
     // Act
@@ -57,10 +57,10 @@ describe("TestStopDialog", () => {
     const text = document.querySelector("dialog")?.textContent ?? "";
     expect(text).toContain("Stop Release check?");
     expect(text).toContain(
-      "Stopping cancels the execution. The 3 running and the 8 waiting scenarios will be cancelled.",
+      "Stopping cancels the execution. In the 3 running scenarios the current step fails and its cleanup runs, and the 8 pending ones are skipped.",
     );
     expect(text).toContain("The button unlocks when the name matches.");
-    expect(text).not.toMatch(/drain|skipped/i);
+    expect(text).not.toMatch(/drain/i);
     expect(screen.getByRole("button", { name: "Keep running", hidden: true })).toBeDefined();
   });
 

@@ -1,13 +1,14 @@
 import { type JSX, type ReactNode, type SyntheticEvent, useEffect, useId, useRef } from "react";
 
 interface ModalProps {
-  title: string;
+  title: ReactNode;
   open: boolean;
+  className?: string;
   onClose: () => void;
   children: ReactNode;
 }
 
-export function Modal({ title, open, onClose, children }: ModalProps): JSX.Element {
+export function Modal({ title, open, className, onClose, children }: ModalProps): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -27,7 +28,12 @@ export function Modal({ title, open, onClose, children }: ModalProps): JSX.Eleme
     onClose();
   };
   return (
-    <dialog ref={ref} className="modal" aria-labelledby={titleId} onCancel={onCancel}>
+    <dialog
+      ref={ref}
+      className={className === undefined ? "modal" : `modal ${className}`}
+      aria-labelledby={titleId}
+      onCancel={onCancel}
+    >
       <h2 id={titleId} className="modal-title">
         {title}
       </h2>

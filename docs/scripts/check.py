@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The docs checker: rules R1 to R19 of the plan, over content/, config.toml, diagrams/ and the links the READMEs and rule files make into the site (never the build output).
+"""The docs checker: rules R1 to R19 of the plan, over content/, data/glossary.toml, config.toml, diagrams/ and the links the READMEs and rule files make into the site (never the build output).
 
 Prints "R<n> <file>: <message>" per violation and exits 1 on any; --list-ids prints every defined ID.
 Python 3.11+, standard library only.
@@ -39,10 +39,10 @@ ADR_HEADINGS = ("Context", "Decision", "Alternatives considered", "Consequences"
 MIN_BODY_WORDS = 20
 SOURCE_EXTENSIONS = "go|proto|mod|puml|py|scss|html|toml|yaml|yml|json|md"
 # the only links into the repository a page keeps (R15): the plugin contract's .proto files and Reporting's advisory form
-CONTRACT_PAGE, CONTRACT_SUFFIX = "use/extend/plugin-contract.md", ".proto"
+CONTRACT_PAGE, CONTRACT_SUFFIX = "reference/plugin-contract.md", ".proto"
 ADVISORY_PAGE, ADVISORY_PATH = "specification/security/reporting.md", "security/advisories/"
-# the one prefix of content/ where code may be quoted and Go files named (R12, R15)
-CODE_PREFIX = "use/extend/"
+# the pages of content/ where code may be quoted and Go files named (R12, R15)
+CODE_PAGES = ("tutorials/build-a-plugin.md", "reference/plugin-sdk.md", CONTRACT_PAGE)
 # a page names none of them (R15): the new names only as file names, in capitals
 REPOSITORY_FILES = re.compile(r"(?i:README|CONSTITUTION)|\b(?:ARCHITECTURE|DECISIONS|AGENTS)\.md\b")
 # what renders as nothing between two letters: a tag, a comment, a soft hyphen or a zero-width character (R15)
@@ -96,6 +96,10 @@ SITE_LINKERS = (
     "AGENTS.md", "docs/README.md", "docs/CONSTITUTION.md", "ARCHITECTURE.md", "DECISIONS.md", "docs/adr/*.md",
 )
 
+# the glossary's terms, data the glossary and term components render (R1, R11, R15)
+GLOSSARY = "data/glossary.toml"
+TERM_ID = re.compile(r"^[a-z0-9-]+$")
+TERM_KEYS = ("id", "term", "short", "page")
 FRONT = re.compile(r"\A\+\+\+\r?\n(.*?)\r?\n\+\+\+[ \t]*(?:\r?\n(.*))?\Z", re.S)
 REF_CALL = re.compile(r"""<ref\s+id\s*=\s*["']([^"']+)["']""")
 DIAGRAM_CALL = re.compile(r"""<diagram\s+src\s*=\s*["']([^"']+)["']""")
@@ -209,6 +213,8 @@ class Site:
     navigation: list[object] = field(default_factory=list)  # [extra.devlab.navigation] links of config.toml
     svgs: list[str] = field(default_factory=list)  # static/diagrams/*.svg by name
     static_dirs: set[str] = field(default_factory=set)  # the top-level directories of static/
+    glossary: object = None  # data/glossary.toml, parsed; None when the file does not exist
+    glossary_error: str = ""  # why data/glossary.toml could not be parsed
 
     @property
     def repo_root(self) -> Path:
@@ -251,6 +257,12 @@ def load(root: Path) -> Site:
     collections = devlab.get("collections", {})
     links = devlab.get("navigation", {}).get("links", [])
     static = root / "static"
+    glossary, glossary_error = None, ""
+    if (terms := root / GLOSSARY).is_file():
+        try:
+            glossary = tomllib.loads(terms.read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError as e:
+            glossary_error = f"not valid TOML: {e}"
     return Site(
         root=root,
         pages=pages,
@@ -268,6 +280,8 @@ def load(root: Path) -> Site:
         navigation=links if isinstance(links, list) else [],
         svgs=sorted(p.stem for p in (static / "diagrams").glob("*.svg")),
         static_dirs={p.name for p in static.iterdir() if p.is_dir()} if static.is_dir() else set(),
+        glossary=glossary,
+        glossary_error=glossary_error,
     )
 
 
@@ -371,7 +385,7 @@ def page_anchors(p: Page) -> set[str]:
     return found
 
 
-# --- R1: front matter --------------------------------------------------------------------------
+# --- R1: front matter, and the glossary's terms -----------------------------------------------------
 
 
 def one_of(*values: str) -> Callable[[object], str | None]:
@@ -481,6 +495,61 @@ def r1(site: Site) -> Iterator[Finding]:
             yield p.file, p.error
             continue
         yield from front_matter(site, p)
+    yield from glossary_terms(site)
+
+
+def terms_of(site: Site) -> list[dict]:
+    terms = site.glossary.get("terms") if isinstance(site.glossary, dict) else None
+    return [t for t in terms if isinstance(t, dict)] if isinstance(terms, list) else []
+
+
+def glossary_terms(site: Site) -> Iterator[Finding]:
+    """Each [[terms]] table of data/glossary.toml has a unique id ([a-z0-9-]+), a term and a short, and only an optional
+    page besides: an @/ path that names a page of content/, its #anchor an explicit id of that page."""
+    if site.glossary_error:
+        yield GLOSSARY, site.glossary_error
+        return
+    if site.glossary is None:
+        return
+    terms = site.glossary.get("terms")
+    if set(site.glossary) != {"terms"} or not isinstance(terms, list) or not all(isinstance(t, dict) for t in terms):
+        yield GLOSSARY, "terms must be a list of [[terms]] tables, and the file holds nothing else"
+        return
+    pages = {p.path: p for p in site.pages}
+    seen = set()
+    for n, t in enumerate(terms, start=1):
+        ident = t.get("id")
+        if not (isinstance(ident, str) and TERM_ID.match(ident)):
+            yield GLOSSARY, f"term {n}: id must match [a-z0-9-]+"
+            name = f"term {n}"
+        else:
+            name = f"term '{ident}'"
+            if ident in seen:
+                yield GLOSSARY, f"term id '{ident}' is defined twice"
+            seen.add(ident)
+        for key in t:
+            if key not in TERM_KEYS:
+                yield GLOSSARY, f"{name}: unknown key '{key}'"
+        for key in ("term", "short"):
+            if text(t.get(key)):
+                yield GLOSSARY, f"{name}: {key} must be a non-empty string"
+        if "page" not in t:
+            continue
+        page = t["page"]
+        if not (isinstance(page, str) and page.startswith("@/")):
+            yield GLOSSARY, f"{name}: page must be an @/ path to a page of content/"
+            continue
+        path, _, anchor = page.removeprefix("@/").partition("#")
+        target = pages.get(path)
+        if target is None:
+            yield GLOSSARY, f"{name}: page {page} names no page"
+        elif anchor and anchor not in page_anchors(target):
+            yield GLOSSARY, f"{name}: page {path} has no anchor #{anchor} (an explicit id)"
+
+
+def glossary_strings(site: Site) -> list[str]:
+    """The text a reader sees of each term: its term and its short."""
+    return [v for t in terms_of(site) for v in (t.get("term"), t.get("short")) if isinstance(v, str)]
 
 
 def front_matter(site: Site, p: Page) -> Iterator[Finding]:
@@ -1007,6 +1076,12 @@ def r11(site: Site) -> Iterator[Finding]:
             if match := GONE_CALL.search(plain):
                 yield p.file, f"calls '{match.group(0)}', a component that is gone: use devlab.details or devlab.callout"
                 break
+    for chunk in glossary_strings(site):
+        plain = CODE.sub("", chunk)
+        if match := PLACEHOLDER.search(plain):
+            yield GLOSSARY, f"contains the placeholder '{match.group(0)}'"
+        elif match := RETIRED.search(plain):
+            yield GLOSSARY, f"contains '{match.group(0)}', which a release page never says"
 
 
 # --- R12: no references to source lines (V7) ---------------------------------------------------
@@ -1041,10 +1116,10 @@ def r12(site: Site) -> Iterator[Finding]:
             if match := SOURCE_LINE.search(chunk):
                 yield p.file, f"'{match.group(0)}' refers to a line of source: name the file or the symbol, never a line"
                 break
-        if not p.path.startswith(CODE_PREFIX):
+        if p.path not in CODE_PAGES:
             for fence in FENCE.finditer(p.body):
                 if language := SOURCE_LANGUAGES.get(fence_language(fence.group(2))):
-                    yield p.file, f"a fenced {language} block is only allowed under content/{CODE_PREFIX}"
+                    yield p.file, f"a fenced {language} block is only allowed on the code pages {', '.join(CODE_PAGES)}"
                     break
 
 
@@ -1240,7 +1315,7 @@ def kept_link(p: Page, own: bool, link: str) -> bool:
 def r15(site: Site) -> Iterator[Finding]:
     """A page points at no file of the repository: outside fenced blocks it says neither README nor CONSTITUTION, in
     any case, nor ARCHITECTURE.md, DECISIONS.md or AGENTS.md, in its body or in a front matter string, and it links the repository, on any GitHub host, only for the
-    .proto contract on main from the plugin contract page and the advisory form on Reporting. Outside fenced blocks and content/use/extend/ it names no
+    .proto contract on main from the plugin contract page and the advisory form on Reporting. Outside fenced blocks and the code pages it names no
     Go file and no test function."""
     for p in site.pages:
         for chunk in (*front_matter_strings(p.fm), p.body):
@@ -1260,13 +1335,22 @@ def r15(site: Site) -> Iterator[Finding]:
                         f"{link or site.repository} is a link into the repository: only the .proto contract on the plugin "
                         "contract page and the advisory form on Reporting stay"
                     )
-        if p.path.startswith(CODE_PREFIX):
+        if p.path in CODE_PAGES:
             continue
         for chunk in prose_strings(p):
             open_text = FENCE.sub("", chunk)
             if match := GO_FILE.search(open_text) or TEST_FUNCTION.search(open_text):
                 yield p.file, f"'{match.group(0)}' names code: name the component or the type, never a Go file or a test function"
                 break
+    for chunk in glossary_strings(site):
+        for text in (INVISIBLE.sub("", html.unescape(chunk)), chunk):
+            if match := REPOSITORY_FILES.search(text):
+                yield GLOSSARY, f"'{match.group(0)}' names a file of the repository: state the fact or link the page of the site that holds it"
+                break
+        for own, link in repository_links(html.unescape(chunk), site.repository):
+            yield GLOSSARY, f"{link or site.repository} is a link into the repository: a term links a page of the site"
+        if match := GO_FILE.search(chunk) or TEST_FUNCTION.search(chunk):
+            yield GLOSSARY, f"'{match.group(0)}' names code: name the component or the type, never a Go file or a test function"
 
 
 # --- R16: acceptance criteria (S4) -------------------------------------------------------------

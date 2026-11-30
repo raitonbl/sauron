@@ -1,14 +1,12 @@
 import { type JSX, useState } from "react";
 import type { Trace } from "../api/types";
-import { offsetPercent, stepLabel, traceSummary } from "../lib/trace";
+import { offsetPercent, requestLabel, stepLabel, traceSummary } from "../lib/trace";
 import { TraceRow } from "./trace-row";
 
 interface TraceViewProps {
   scenarioName: string;
   trace: Trace | undefined;
 }
-
-const OUTSIDE = -1;
 
 export function TraceView({ scenarioName, trace }: TraceViewProps): JSX.Element {
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
@@ -23,48 +21,55 @@ export function TraceView({ scenarioName, trace }: TraceViewProps): JSX.Element 
   const outside = trace?.request ?? [];
   return (
     <>
-      <section className="feature-hero">
-        <h1 className="page-title">Traces</h1>
-        <p className="home-lead">{scenarioName}</p>
+      <section className="record-hero">
+        <h1 className="page-title page-title-s">Traces</h1>
+        <p className="page-lead page-lead-s">{scenarioName}</p>
         {trace !== undefined && (
-          <p className="muted">{`${traceSummary(trace)} Select a step to see its requests.`}</p>
+          <p className="trace-summary">{`${traceSummary(trace)} Select a step to see its requests.`}</p>
         )}
       </section>
       {trace === undefined ? (
         <p className="muted">No trace yet.</p>
       ) : (
-        <table className="trace-table">
-          <thead>
-            <tr>
-              <th scope="col">STEP</th>
-              <th scope="col">WHEN IT RAN</th>
-              <th scope="col">DURATION</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(trace.step ?? []).map((step) => (
-              <TraceRow
-                key={step.index}
-                label={stepLabel(step)}
-                {...(step.startDate === undefined || step.duration === undefined
-                  ? {}
-                  : { bar: offsetPercent(trace, step.startDate, step.duration) })}
-                {...(step.duration === undefined ? {} : { duration: step.duration })}
-                requests={step.request ?? []}
-                expanded={open.has(step.index)}
-                onToggle={() => toggle(step.index)}
-              />
-            ))}
-            {outside.length > 0 && (
-              <TraceRow
-                label="Outside any step"
-                requests={outside}
-                expanded={open.has(OUTSIDE)}
-                onToggle={() => toggle(OUTSIDE)}
-              />
-            )}
-          </tbody>
-        </table>
+        <div className="trace-card">
+          <div className="trace-grid">
+            <div className="trace-head" aria-hidden="true">
+              <span>STEP</span>
+              <span>WHEN IT RAN</span>
+              <span>DURATION</span>
+            </div>
+            <ol className="trace-rows" aria-label="Steps and requests">
+              {(trace.step ?? []).map((step) => (
+                <TraceRow
+                  key={step.index}
+                  label={stepLabel(step)}
+                  {...(step.startDate === undefined || step.duration === undefined
+                    ? {}
+                    : { bar: offsetPercent(trace, step.startDate, step.duration) })}
+                  {...(step.duration === undefined ? {} : { duration: step.duration })}
+                  requests={step.request ?? []}
+                  expanded={open.has(step.index)}
+                  onToggle={() => toggle(step.index)}
+                />
+              ))}
+              {/* A request outside every step is its own timed row, keyed below the step indexes. */}
+              {outside.map((request, i) => (
+                <TraceRow
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a trace's requests never move.
+                  key={`outside-${i}`}
+                  label={requestLabel(request)}
+                  {...(request.startDate === undefined
+                    ? {}
+                    : { bar: offsetPercent(trace, request.startDate, request.duration) })}
+                  duration={request.duration}
+                  requests={[request]}
+                  expanded={open.has(-1 - i)}
+                  onToggle={() => toggle(-1 - i)}
+                />
+              ))}
+            </ol>
+          </div>
+        </div>
       )}
     </>
   );

@@ -6,8 +6,12 @@ import {
   filterChips,
   filterScenarios,
   type ScenarioFilter,
+  type StepMarker,
+  type StepStatus,
   scenarioDetails,
+  stepMarker,
   stepPosition,
+  stepProgress,
   stepStatus,
   visibleTags,
 } from "./scenario";
@@ -33,7 +37,7 @@ const SCENARIOS: readonly ScenarioSummary[] = [
   scenario("A merge request starts a pipeline", "PASSED", { tag: ["@gitlab", "@smoke"] }),
   scenario("A failed job blocks the merge", "FAILED", { tag: ["@gitlab", "@Deploy"] }),
   scenario("New push cancels the old pipeline", "RUNNING"),
-  scenario("Merge trains run in order", "WAITING", { tag: ["@smoke"] }),
+  scenario("Merge trains run in order", "PENDING", { tag: ["@smoke"] }),
 ];
 
 describe("TestFilterChips", () => {
@@ -45,7 +49,7 @@ describe("TestFilterChips", () => {
         { filter: "ALL", label: "All", count: 4 },
         { filter: "FAILED", label: "Failed", count: 1 },
         { filter: "RUNNING", label: "Running", count: 1 },
-        { filter: "WAITING", label: "Waiting", count: 1 },
+        { filter: "PENDING", label: "Pending", count: 1 },
         { filter: "PASSED", label: "Passed", count: 1 },
       ],
     ],
@@ -56,7 +60,7 @@ describe("TestFilterChips", () => {
         { filter: "ALL", label: "All", count: 2 },
         { filter: "FAILED", label: "Failed", count: 0 },
         { filter: "RUNNING", label: "Running", count: 0 },
-        { filter: "WAITING", label: "Waiting", count: 0 },
+        { filter: "PENDING", label: "Pending", count: 0 },
         { filter: "PASSED", label: "Passed", count: 0 },
         { filter: "ERRORED", label: "Errored", count: 1 },
         { filter: "CANCELLED", label: "Cancelled", count: 1 },
@@ -82,7 +86,7 @@ describe("TestFilterScenarios", () => {
       ["A merge request starts a pipeline", "New push cancels the old pipeline"],
     ],
     ["by tag, any case", "ALL", "@deploy", ["A failed job blocks the merge"]],
-    ["state and query together", "WAITING", "@smoke", ["Merge trains run in order"]],
+    ["state and query together", "PENDING", "@smoke", ["Merge trains run in order"]],
     ["nothing matches", "PASSED", "@deploy", []],
   ])("%s", (_, filter, query, expected) => {
     // Arrange
@@ -134,22 +138,63 @@ describe("TestStepStatus", () => {
     text: "x",
     ...overrides,
   });
-  test.each<[string, Step, string]>([
-    ["not started", step({}), "Not started"],
-    ["passed", step({ state: "PASSED", duration: 1012 }), "Passed · 00:01"],
+  test.each<[string, Step, StepStatus]>([
+    ["not started", step({}), { word: "Not started" }],
+    ["passed", step({ state: "PASSED", duration: 1012 }), { word: "Passed", time: "00:01" }],
     [
       "running ticks from its start",
       step({ state: "RUNNING", startDate: "2026-11-28T09:01:28Z" }),
-      "Running · 00:41",
+      { word: "Running", time: "00:41" },
     ],
-    ["failed", step({ state: "FAILED", duration: 167_000 }), "Failed · 02:47"],
-    ["errored without a duration", step({ state: "ERRORED" }), "Errored"],
-    ["skipped", step({ state: "SKIPPED" }), "Skipped"],
-    ["cancelled", step({ state: "CANCELLED", duration: 5 }), "Cancelled"],
+    ["failed", step({ state: "FAILED", duration: 167_000 }), { word: "Failed", time: "02:47" }],
+    ["errored without a duration", step({ state: "ERRORED" }), { word: "Errored" }],
+    ["skipped", step({ state: "SKIPPED" }), { word: "Skipped" }],
+    ["cancelled", step({ state: "CANCELLED", duration: 5 }), { word: "Cancelled" }],
   ])("%s", (_, given, want) => {
     // Arrange
     // Act
     const got = stepStatus(given, now);
+    // Assert
+    expect(got).toEqual(want);
+  });
+});
+
+describe("TestStepMarker", () => {
+  test.each<[string, Step["state"], StepMarker]>([
+    ["passed", "PASSED", "passed"],
+    ["running", "RUNNING", "running"],
+    ["failed", "FAILED", "failed"],
+    ["errored", "ERRORED", "failed"],
+    ["skipped", "SKIPPED", "idle"],
+    ["cancelled", "CANCELLED", "idle"],
+    ["not started", undefined, "idle"],
+  ])("%s", (_, state, want) => {
+    // Arrange
+    const given: Step = { index: 0, keyword: "Given", text: "x", ...(state ? { state } : {}) };
+    // Act
+    const got = stepMarker(given);
+    // Assert
+    expect(got).toBe(want);
+  });
+});
+
+describe("TestStepProgress", () => {
+  const running = (attempt?: number): Step => ({
+    index: 0,
+    keyword: "When",
+    text: "x",
+    state: "RUNNING",
+    ...(attempt === undefined ? {} : { progress: { message: "Waiting for gitlab", attempt } }),
+  });
+  test.each<[string, Step, string | undefined]>([
+    ["seven checks", running(7), "Waiting for gitlab. Checked 7 times so far."],
+    ["one check", running(1), "Waiting for gitlab. Checked once so far."],
+    ["no progress", running(), undefined],
+    ["finished step", { ...running(7), state: "PASSED" }, undefined],
+  ])("%s", (_, given, want) => {
+    // Arrange
+    // Act
+    const got = stepProgress(given);
     // Assert
     expect(got).toBe(want);
   });

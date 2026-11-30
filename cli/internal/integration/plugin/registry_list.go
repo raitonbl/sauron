@@ -15,7 +15,7 @@ func (r *grpcRegistry) List() []service.Plugin {
 	var out []service.Plugin
 	for _, p := range r.launched {
 		out = append(out, service.Plugin{
-			Alias: p.alias, Name: p.metadata.Name, Description: p.metadata.Description, Version: p.metadata.Version,
+			Alias: p.alias, Name: p.metadata.Name, Description: p.metadata.Description, Version: p.metadata.Version, Kind: p.metadata.Kind,
 			File:     r.plugins[p.alias].configuredFile,
 			Settings: p.describeSettings(r.mask),
 		})

@@ -61,6 +61,7 @@ func newRun(suites suitePlan, plan service.RunPlan, plugins []service.Plugin, ru
 		return nil, fmt.Errorf("runner: plan path: %w", err)
 	}
 	id := plan.ID
+	publish := newMaskedPublish(mask, plan.Events)
 	var (
 		writer *report.Writer
 		files  *telemetryFiles
@@ -70,7 +71,7 @@ func newRun(suites suitePlan, plan service.RunPlan, plugins []service.Plugin, ru
 		if writer, err = report.NewWriter(plan.ReportDirectory, planned, plugins, build, cfg); err != nil {
 			return nil, err
 		}
-		files = newTelemetryFiles(traceFiles, plan.ReportDirectory, planned)
+		files = newTelemetryFiles(traceFiles, publish, plan.ReportDirectory, planned)
 	}
 	dir, err := os.MkdirTemp("", "sauron-*")
 	if err != nil {
@@ -90,7 +91,6 @@ func newRun(suites suitePlan, plan service.RunPlan, plugins []service.Plugin, ru
 		}
 		return nil, err
 	}
-	publish := newMaskedPublish(mask, bus)
 	return &run{
 		id:              id,
 		name:            plan.Name,

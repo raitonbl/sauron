@@ -40,9 +40,9 @@ describe("TestPlugins", () => {
     fireEvent.click(toggle);
     // Assert
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(toggle.textContent).toBe("Hide settings of npm");
+    expect(toggle.closest(".plugin-card")?.classList.contains("card-open")).toBe(true);
     expect(screen.getByText("https://registry.npmjs.org")).toBeDefined();
-    expect(screen.getByRole("img", { name: "Hidden value" }).textContent).toBe("****");
+    expect(screen.getByRole("img", { name: "Hidden value" }).textContent).toBe("*****");
     expect(
       screen.getByText("Sensitive settings are masked and cannot be revealed here."),
     ).toBeDefined();
@@ -50,7 +50,7 @@ describe("TestPlugins", () => {
 
   test.each<[string, string, string]>([
     ["helm has no settings", "helm", "No settings."],
-    ["slack's list joined", "slack-notify", "#releases, #ci"],
+    ["slack's list as chips", "slack-notify", "#releases"],
   ])("%s", async (_, name, text) => {
     // Arrange
     await opened();
@@ -63,7 +63,7 @@ describe("TestPlugins", () => {
     );
   });
 
-  test.each<[string]>([["the alias id shows only when it differs, and no kind pill"]])(
+  test.each<[string]>([["the alias id shows only when it differs, the kind after the version"]])(
     "%s",
     async () => {
       // Arrange
@@ -72,10 +72,16 @@ describe("TestPlugins", () => {
       // Assert
       expect(screen.getByText("slack")).toBeDefined();
       const pills = [...document.querySelectorAll(".pill")].map((p) => p.textContent);
-      for (const kind of ["package", "image", "notification"]) {
-        expect(pills).not.toContain(kind);
-      }
-      expect(pills).toEqual(["1.2.0", "0.4.0", "0.3.1", "2.0.1"]);
+      expect(pills).toEqual([
+        "1.2.0",
+        "package",
+        "0.4.0",
+        "package",
+        "0.3.1",
+        "package",
+        "2.0.1",
+        "notification",
+      ]);
     },
   );
 });

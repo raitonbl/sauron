@@ -94,6 +94,16 @@ func TestEncodeResponse(t *testing.T) {
 			want: Response{Error: errors.New("no such image")},
 		},
 		{
+			name: "a check that fails on a mismatch",
+			resp: Response{Error: &step.MismatchError{Expected: "SUCCEEDED", Actual: "FAILED", Err: errors.New("job deploy failed")}},
+			want: Response{Error: &step.MismatchError{Expected: "SUCCEEDED", Actual: "FAILED", Err: errors.New("job deploy failed")}},
+		},
+		{
+			name: "a mismatch without a reason",
+			resp: Response{Error: &step.MismatchError{Expected: "SUCCEEDED", Actual: "FAILED"}},
+			want: Response{Error: &step.MismatchError{Expected: "SUCCEEDED", Actual: "FAILED", Err: errors.New("expected SUCCEEDED, got FAILED")}},
+		},
+		{
 			name:   "the changes made through the request's values come first",
 			values: changed(t, NewValues(map[string]any{"tag": "1.0"})),
 			resp:   Response{Changes: []Change{{Key: "limit", Value: time.Minute, Action: ActionSet}}},

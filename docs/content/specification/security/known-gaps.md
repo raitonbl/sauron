@@ -1,7 +1,7 @@
 +++
 title = "Known gaps"
 description = "What the controls leave open, threat by threat, and the threats no control answers: each accepted for release 1 as a residual risk."
-weight = 40
+weight = 30
 
 [extra]
 kind = "reference"
@@ -31,7 +31,7 @@ Each row is one item a threat's section of [Threats](@/specification/security/th
 | {{ <ref id="THR-006" /> }} | An archive within the limits is read as it is: by default a sentence may read or extract up to 2GiB and 100000 entries, and the limit is drawn by each sentence, not by the scenario, so several sentences of one scenario may each extract that much. | Accepted for release 1 |
 | {{ <ref id="THR-006" /> }} | Only the zstd and xz decoders have their memory capped by Sauron. | Accepted for release 1 |
 | {{ <ref id="THR-006" /> }} | A plugin's sentence that opens an archive is not covered: nothing under `archive` reaches a plugin. | Accepted for release 1 |
-| {{ <ref id="THR-006" /> }} | An `archive.max_extracted_size` or `archive.max_entries` of 0 or less means no limit, as [Configuration](@/use/configuration.md#configuration) says, so that check then bounds nothing. | Accepted for release 1 |
+| {{ <ref id="THR-006" /> }} | An `archive.max_extracted_size` or `archive.max_entries` of 0 or less means no limit, as [Configuration](@/reference/configuration.md#configuration) says, so that check then bounds nothing. | Accepted for release 1 |
 | {{ <ref id="THR-007" /> }} | A package whose registry publishes no checksum is not checked. | Accepted for release 1 |
 | {{ <ref id="THR-007" /> }} | An npm `dist.integrity` with no sha512, sha256 or sha1 entry whose digest decodes, such as one that holds only a sha384 entry, is ignored without an error, and with no `dist.shasum` the tarball is not checked. | Accepted for release 1 |
 | {{ <ref id="THR-007" /> }} | A package file is kept by its URL: when the scenario already downloaded that URL, the package sentence reuses that file and no checksum is compared. | Accepted for release 1 |

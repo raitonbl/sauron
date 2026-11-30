@@ -106,7 +106,7 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req useca
 	switch {
 	case err != nil || printErr != nil:
 		return errors.Join(err, printErr)
-	case result.FinalState != service.StatePassed:
+	case result.FinalState != service.ExecutionStateComplete:
 		return errScenariosFailed
 	}
 	return nil

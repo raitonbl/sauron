@@ -11,6 +11,7 @@ interface NewExecutionFieldProps {
   hint?: string;
   errors?: readonly string[];
   input: (props: FieldInputProps) => JSX.Element;
+  boxed?: boolean;
 }
 
 export function NewExecutionField({
@@ -18,6 +19,7 @@ export function NewExecutionField({
   hint,
   errors = [],
   input,
+  boxed = false,
 }: NewExecutionFieldProps): JSX.Element {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -25,20 +27,31 @@ export function NewExecutionField({
   const describedBy = [hint === undefined ? "" : hintId, errors.length === 0 ? "" : errorId]
     .filter((s) => s !== "")
     .join(" ");
+  const control = input({
+    id,
+    ...(describedBy === "" ? {} : { "aria-describedby": describedBy }),
+    ...(errors.length === 0 ? {} : { "aria-invalid": true }),
+  });
+  const hintText = hint !== undefined && (
+    <p id={hintId} className="field-hint">
+      {hint}
+    </p>
+  );
   return (
     <div className="field wizard-field">
       <label htmlFor={id} className="field-label">
         {label}
       </label>
-      {input({
-        id,
-        ...(describedBy === "" ? {} : { "aria-describedby": describedBy }),
-        ...(errors.length === 0 ? {} : { "aria-invalid": true }),
-      })}
-      {hint !== undefined && (
-        <p id={hintId} className="field-hint">
-          {hint}
-        </p>
+      {boxed ? (
+        <div className="wizard-pick">
+          {control}
+          {hintText}
+        </div>
+      ) : (
+        <>
+          {control}
+          {hintText}
+        </>
       )}
       {errors.length > 0 && (
         <ul id={errorId} className="field-errors">

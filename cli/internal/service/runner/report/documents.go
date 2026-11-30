@@ -25,23 +25,23 @@ type reportSettings struct {
 }
 
 type executionReport struct {
-	APIVersion         string                `yaml:"apiVersion"`
-	Kind               string                `yaml:"kind"`
-	ID                 string                `yaml:"id"`
-	Name               string                `yaml:"name,omitempty"`
-	State              service.State         `yaml:"state"`
-	Error              string                `yaml:"error,omitempty"`
-	ScenarioCount      service.ScenarioCount `yaml:"scenarioCount,flow"`
-	StartDate          time.Time             `yaml:"startDate,omitempty"`
-	DrainDate          time.Time             `yaml:"drainDate,omitempty"`
-	CompletionDate     time.Time             `yaml:"completionDate,omitempty"`
-	Feature            []reportFeature       `yaml:"feature,omitempty"`
-	Path               string                `yaml:"path,omitempty"`
-	Parameters         map[string]string     `yaml:"parameters,omitempty,flow"`
-	MaximumConcurrency int                   `yaml:"maximumConcurrency,omitempty"`
-	Sauron             reportBuild           `yaml:"sauron,flow"`
-	Plugin             []reportPlugin        `yaml:"plugin,omitempty"`
-	Configuration      map[string]any        `yaml:"configuration,omitempty"`
+	APIVersion         string                 `yaml:"apiVersion"`
+	Kind               string                 `yaml:"kind"`
+	ID                 string                 `yaml:"id"`
+	Name               string                 `yaml:"name,omitempty"`
+	State              service.ExecutionState `yaml:"state"`
+	Error              string                 `yaml:"error,omitempty"`
+	ScenarioCount      service.ScenarioCount  `yaml:"scenarioCount,flow"`
+	StartDate          time.Time              `yaml:"startDate,omitempty"`
+	DrainDate          time.Time              `yaml:"drainDate,omitempty"`
+	CompletionDate     time.Time              `yaml:"completionDate,omitempty"`
+	Feature            []reportFeature        `yaml:"feature,omitempty"`
+	Path               string                 `yaml:"path,omitempty"`
+	Parameters         map[string]string      `yaml:"parameters,omitempty,flow"`
+	MaximumConcurrency int                    `yaml:"maximumConcurrency,omitempty"`
+	Sauron             reportBuild            `yaml:"sauron,flow"`
+	Plugin             []reportPlugin         `yaml:"plugin,omitempty"`
+	Configuration      map[string]any         `yaml:"configuration,omitempty"`
 }
 
 type reportBuild struct {
@@ -103,7 +103,7 @@ type scenarioReport struct {
 	Reason         service.OutcomeReason `yaml:"reason,omitempty"`
 	FailedStep     *int                  `yaml:"failedStep,omitempty"`
 	Error          string                `yaml:"error,omitempty"`
-	WaitingDate    time.Time             `yaml:"waitingDate,omitempty"`
+	PendingDate    time.Time             `yaml:"pendingDate,omitempty"`
 	StartDate      time.Time             `yaml:"startDate,omitempty"`
 	CompletionDate time.Time             `yaml:"completionDate,omitempty"`
 	Duration       *int64                `yaml:"duration,omitempty"`
@@ -142,6 +142,8 @@ type reportStep struct {
 	Duration *int64 `yaml:"duration,omitempty"`
 	SpanID   string `yaml:"spanId,omitempty"`
 	Error    string `yaml:"error,omitempty"`
+	Expected string `yaml:"expected,omitempty"`
+	Actual   string `yaml:"actual,omitempty"`
 }
 
 func (w *Writer) executionReportOf(s *service.RunState, settings reportSettings) executionReport {
@@ -195,7 +197,7 @@ func (w *Writer) scenarioReportOf(s *service.RunState, sc *service.ScenarioState
 		State:          sc.State,
 		Reason:         sc.Reason,
 		Error:          w.errorText(sc.Err),
-		WaitingDate:    w.reportTime(sc.WaitingDate),
+		PendingDate:    w.reportTime(sc.PendingDate),
 		StartDate:      w.reportTime(sc.StartDate),
 		CompletionDate: w.reportTime(sc.CompletionDate),
 		TraceID:        sc.TraceID,
@@ -211,6 +213,7 @@ func (w *Writer) scenarioReportOf(s *service.RunState, sc *service.ScenarioState
 		got := reportStep{
 			Index: step.Index, Line: step.Line, Keyword: step.Keyword, Text: step.Text, State: step.State,
 			StartDate: w.reportTime(step.StartDate), SpanID: step.SpanID, Error: w.errorText(step.Err),
+			Expected: step.Expected, Actual: step.Actual,
 		}
 		if step.State != "" && step.State != service.StateRunning && step.State != service.StateSkipped {
 			got.Duration = w.milliseconds(step.Duration)
@@ -236,7 +239,7 @@ func (w *Writer) engineOf(activity service.EngineActivity) *reportEngine {
 
 // Only then are its failed step and error written.
 func (w *Writer) finishedNotPassed(sc *service.ScenarioState) bool {
-	return sc.State != service.StatePassed && sc.State != service.StateWaiting && sc.State != service.StateRunning
+	return sc.State != service.StatePassed && sc.State != service.StatePending && sc.State != service.StateRunning
 }
 
 func (w *Writer) failedStepOf(sc *service.ScenarioState) *int {
@@ -311,7 +314,7 @@ func (w *Writer) bddOf(sc *service.ScenarioState) string {
 		b.WriteString("  Cleanup  # " + string(service.StateFailed) + "\n")
 		w.writeBDDError(&b, sc.Err)
 	}
-	if sc.State != service.StateWaiting && sc.State != service.StateRunning {
+	if sc.State != service.StatePending && sc.State != service.StateRunning {
 		_, _ = b.WriteString("Outcome: " + string(sc.State))
 		if sc.Reason != "" {
 			_, _ = b.WriteString(" (" + string(sc.Reason) + ")")

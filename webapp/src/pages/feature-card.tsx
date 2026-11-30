@@ -4,6 +4,7 @@ import { Link } from "../components/link";
 import { StateBadge } from "../components/state-badge";
 import { featureName, totalOf } from "../lib/execution";
 import { clock, countsLabel, elapsed, plural } from "../lib/format";
+import { ScenarioSquares } from "./scenario-squares";
 
 interface FeatureCardProps {
   executionId: string;
@@ -24,7 +25,7 @@ export function FeatureCard({
     <article aria-labelledby={titleId} className="feature-card">
       <div className="execution-card-head">
         <h3 id={titleId} className="feature-card-title">
-          <Link to={{ page: "feature", executionId, featureId: feature.id }}>
+          <Link to={{ page: "feature", executionId, featureId: feature.id }} className="card-link">
             {featureName(feature)}
           </Link>
         </h3>
@@ -33,21 +34,14 @@ export function FeatureCard({
       {feature.description !== undefined && (
         <p className="feature-card-description">{feature.description}</p>
       )}
-      <ul aria-label={`Scenarios: ${countsLabel(feature.scenarioCount)}`} className="squares">
-        {scenarios.map((s) => (
-          <li key={s.id}>
-            <Link
-              to={{ page: "scenario", executionId, scenarioId: s.id }}
-              className={`square square-${s.state.toLowerCase()}`}
-            >
-              <span className="visually-hidden">{`${s.name}, ${s.state}`}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <ScenarioSquares
+        executionId={executionId}
+        scenarios={scenarios}
+        label={`Scenarios: ${countsLabel(feature.scenarioCount)}`}
+      />
       <p className="feature-card-foot">
         <span>{plural(totalOf(feature.scenarioCount), "scenario", "scenarios")}</span>
-        <span className="execution-clock">{took === undefined ? "" : clock(took, "ms")}</span>
+        <span className="feature-card-clock">{took === undefined ? "" : clock(took, "ms")}</span>
       </p>
     </article>
   );

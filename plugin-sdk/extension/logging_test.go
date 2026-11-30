@@ -7,11 +7,14 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
 )
 
 // hclogTimeFormat is hclog's TimeFormatJSON, the layout go-plugin parses @timestamp with.
@@ -209,4 +212,35 @@ func hclogLines(t *testing.T, out string) []map[string]any {
 		lines = append(lines, line)
 	}
 	return lines
+}
+
+func TestWatchProgress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		var buf bytes.Buffer
+		ctx, cancel := context.WithTimeout(withSpan(spanTraceID, spanSpanID)(t.Context()), time.Minute)
+		defer cancel()
+		logger := func(ctx context.Context) *slog.Logger { return newLogger(ctx, newHCLogHandler(&buf)) }
+		probes := 0
+		probe := func(context.Context) (int, error) {
+			if probes++; probes < 3 {
+				return probes, watch.NotYet("the pipeline has not started")
+			}
+			return probes, nil
+		}
+		sentence := "Waiting for gitlab: the pipeline has not started"
+
+		// Act
+		_, err := watch.Until(ctx, probe, watchProgress("gitlab", logger))
+
+		// Assert
+		require.NoError(t, err)
+		line := func(attempt float64) map[string]any {
+			return map[string]any{
+				"@level": "debug", "@message": sentence, ProgressKey: sentence, AttemptKey: attempt,
+				"trace.id": spanTraceID, "span.id": spanSpanID,
+			}
+		}
+		assert.Equal(t, []map[string]any{line(1), line(2)}, hclogLines(t, buf.String()))
+	})
 }

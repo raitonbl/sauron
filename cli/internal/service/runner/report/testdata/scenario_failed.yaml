@@ -10,7 +10,7 @@ tag: ['@sauron_group_db', '@slow']
 executionGroup: db
 state: FAILED
 failedStep: 4
-waitingDate: 2026-11-24T10:00:00Z
+pendingDate: 2026-11-24T10:00:00Z
 startDate: 2026-11-24T10:00:01Z
 completionDate: 2026-11-24T10:00:13Z
 duration: 12000
@@ -59,6 +59,8 @@ step:
     error: |-
       gitlab: pipeline 123: failed
       job deploy: exit 1
+    expected: SUCCEEDED
+    actual: FAILED
   - index: 5
     line: 17
     keyword: But

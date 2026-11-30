@@ -11,7 +11,7 @@ executionGroup: db
 state: FAILED
 reason: TIMED-OUT
 failedStep: 3
-waitingDate: 2026-11-24T10:00:00Z
+pendingDate: 2026-11-24T10:00:00Z
 startDate: 2026-11-24T10:00:01Z
 completionDate: 2026-11-24T10:30:02Z
 duration: 1801000

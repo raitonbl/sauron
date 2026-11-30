@@ -49,6 +49,18 @@ type ScenarioEngineActivityChangedEvent struct {
 	At       time.Time
 }
 
+// Sent while the scenario's running step waits on an outside service, once each time it looks.
+type StepProgressedEvent struct {
+	Scenario SourcedPickle
+	Progress StepProgress
+}
+
+// Message says what the step waits for; Attempt is how many times it has looked, from 1.
+type StepProgress struct {
+	Message string
+	Attempt int
+}
+
 // GitEvent is "push" or "merge_request", "" before the first; MergeRequestID is 0 without a merge request.
 // Workflows holds every run the scenario started or found, once each, in order.
 type EngineActivity struct {
@@ -112,6 +124,7 @@ func (RunStartedEvent) event()                    {}
 func (ScenarioStartedEvent) event()               {}
 func (StepStartedEvent) event()                   {}
 func (StepFinishedEvent) event()                  {}
+func (StepProgressedEvent) event()                {}
 func (ScenarioEngineActivityChangedEvent) event() {}
 func (ScenarioFinishedEvent) event()              {}
 func (RunDrainingEvent) event()                   {}

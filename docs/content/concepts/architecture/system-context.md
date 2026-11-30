@@ -15,7 +15,7 @@ name = "Scenario author"
 type = "Person"
 role = "Writes the feature files: the scenarios Sauron runs, in its closed vocabulary."
 details = "Gherkin."
-page = "use/commands.md#the-vocabulary"
+page = "reference/commands.md#the-vocabulary"
 
 [[extra.elements]]
 id = "ctx.operator"
@@ -23,7 +23,7 @@ name = "Operator"
 type = "Person"
 role = "Writes the configuration file, runs the sauron commands and reads what a run reports."
 details = "The `sauron` CLI."
-page = "use/configuration.md#configuration"
+page = "reference/configuration.md#configuration"
 
 [[extra.elements]]
 id = "ctx.pluginauthor"
@@ -45,7 +45,7 @@ name = "Git Repository Server"
 type = "External system"
 role = "Holds the source code of the projects under CI; also provides CI capabilities, being a CI Workflow Engine itself."
 details = "GitHub, GitLab. The configuration names exactly one repository, of kind `gitlab` or `github`."
-page = "use/configuration.md#configuration"
+page = "reference/configuration.md#configuration"
 
 [[extra.elements]]
 id = "ctx.ciengine"
@@ -53,7 +53,7 @@ name = "CI Workflow Engine"
 type = "External system"
 role = "Executes CI workflows for projects hosted on the Git Repository Server."
 details = "Argo Workflows; GitHub Actions and GitLab CI as the Git Repository Server's own. The scenarios of a command run on one engine: the server's own CI, or Argo Workflows, an engine of its own kind with its own address. Three sentences, the Git-only ones, need the server's own CI as the engine."
-page = "use/configuration.md#configuration"
+page = "reference/configuration.md#configuration"
 
 [[extra.elements]]
 id = "ctx.artifactory"
@@ -61,7 +61,7 @@ name = "Artifactory"
 type = "External system"
 role = "Holds the packages CI produces: npm and Maven packages, container images and files."
 details = "npm, Maven, container images, files. A role, not one product: the file servers and the Maven, npm and container registries a scenario reads are each configured separately. Of an image, only the manifest and the config are read."
-page = "use/configuration.md#configuration"
+page = "reference/configuration.md#configuration"
 
 [[extra.elements]]
 id = "ctx.external"

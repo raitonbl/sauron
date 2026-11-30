@@ -1,9 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { golden } from "../../tests/live";
 import { arr } from "../api/decode";
-import { decodeEntry, decodePlugin } from "../api/decoders";
+import { decodeEntry, decodeInfo, decodePlugin } from "../api/decoders";
 import type { Entry, EntryValue } from "../api/types";
-import { formatValue, groupEntries, labelOf, selectPlugins } from "./configuration";
+import {
+  formatValue,
+  groupEntries,
+  groupRegistries,
+  readableLabel,
+  selectPlugins,
+  withInfo,
+} from "./configuration";
 
 const configuration = async (): Promise<Entry[]> =>
   arr(decodeEntry)(await golden("configuration.json"));
@@ -54,7 +61,8 @@ describe("TestGroupEntries", () => {
     ["engine without a name", "engine.namespace", "Engine", "Namespace"],
     ["scenarios", "execution.scenario_timeout", "Scenarios", "Timeout"],
     ["commands", "execution.commands.max_output", "Commands", "Largest output kept"],
-    ["registries", "registries.npm.url", "Package registries", "Npm URL"],
+    ["engine ref parameter", "engines.gitlab-ci.refParameter", "Engine", "Ref parameter"],
+    ["registries", "registries.npm.server", "Package registries", "Npm server"],
   ])("%s", (_, key, title, label) => {
     // Arrange
     const entries: Entry[] = [{ key, value: "v" }];
@@ -65,49 +73,113 @@ describe("TestGroupEntries", () => {
     expect(sections[0]?.rows[0]?.label).toBe(label);
   });
 
-  test.each<[string]>([["rows keep the API's order"]])("%s", () => {
+  test.each<[string, Entry[], string[]]>([
+    [
+      "known fields follow the design's order",
+      [
+        { key: "repository.token", sensitive: true },
+        { key: "repository.url", value: "u" },
+        { key: "repository.kind", value: "k" },
+      ],
+      ["repository.kind", "repository.url", "repository.token"],
+    ],
+    [
+      "unknown fields follow, in the API's order",
+      [
+        { key: "repository.zeta", value: "z" },
+        { key: "repository.alpha", value: "a" },
+        { key: "repository.url", value: "u" },
+      ],
+      ["repository.url", "repository.zeta", "repository.alpha"],
+    ],
+  ])("%s", (_, entries, want) => {
     // Arrange
-    const entries: Entry[] = [
-      { key: "repository.url", value: "u" },
-      { key: "repository.kind", value: "k" },
-    ];
     // Act
     const rows = groupEntries(entries)[0]?.rows ?? [];
     // Assert
-    expect(rows.map((r) => r.key)).toEqual(["repository.url", "repository.kind"]);
+    expect(rows.map((r) => r.key)).toEqual(want);
   });
 });
 
-describe("TestLabelOf", () => {
-  test.each<[string, string, string]>([
-    ["execution.scenario_timeout", "execution.", "Timeout"],
-    ["execution.post_execution_cleanup.enabled", "execution.", "Cleanup after a scenario"],
-    ["execution.commands.environment", "execution.commands.", "Environment variables passed"],
-    ["execution.commands.max_output", "execution.commands.", "Largest output kept"],
-    ["engines.gitlab-ci.ref_parameter", "engines.gitlab-ci.", "Ref parameter"],
-    ["post_execution_cleanup.enabled", "", "Post execution cleanup enabled"],
-    ["repository.url", "repository.", "URL"],
-  ])("%s without %s → %s", (key, prefix, want) => {
+describe("TestWithInfo", () => {
+  test.each<[string, Entry[], string[]]>([
+    [
+      "adds the kinds and the engine's name",
+      [],
+      ["repository.kind", "engines.gitlab-ci.name", "engines.gitlab-ci.kind"],
+    ],
+    [
+      "keeps the configuration's own kind",
+      [{ key: "repository.kind", value: "github" }],
+      ["repository.kind", "engines.gitlab-ci.name", "engines.gitlab-ci.kind"],
+    ],
+  ])("%s", async (_, entries, want) => {
+    // Arrange
+    const info = decodeInfo(await golden("info.json"));
+    // Act
+    const all = withInfo(entries, info);
+    // Assert
+    expect(all.map((e) => e.key)).toEqual(want);
+    expect(all.find((e) => e.key === "repository.kind")).toEqual(
+      entries[0] ?? { key: "repository.kind", value: "gitlab" },
+    );
+  });
+});
+
+describe("TestGroupRegistries", () => {
+  test.each<[string]>([["grouped by registry, fields in the design's order and labels"]])(
+    "%s",
+    () => {
+      // Arrange
+      const entries: Entry[] = [
+        { key: "registries.container.pull_wait", value: "30s" },
+        { key: "registries.container.provider", value: "docker" },
+        { key: "registries.container.platform", value: "linux/amd64" },
+        { key: "registries.npm.client", value: "npm" },
+        { key: "registries.npm.server", value: "s" },
+        { key: "registries.other.max_attempts", value: 3 },
+      ];
+      const rows = groupEntries(entries)[0]?.rows ?? [];
+      // Act
+      const registries = groupRegistries(rows);
+      // Assert
+      expect(registries.map((r) => [r.title, r.rows.map((row) => row.label)])).toEqual([
+        ["Container", ["Provider", "Platform", "Pull wait"]],
+        ["npm", ["Server", "Client"]],
+        ["Other", ["Max attempts"]],
+      ]);
+    },
+  );
+});
+
+describe("TestReadableLabel", () => {
+  test.each<[string, string]>([
+    ["ref_parameter", "Ref parameter"],
+    ["refParameter", "Ref parameter"],
+    ["post_execution_cleanup.enabled", "Post execution cleanup enabled"],
+    ["url", "URL"],
+  ])("%s → %s", (key, want) => {
     // Arrange
     // Act
-    const label = labelOf(key, prefix);
+    const label = readableLabel(key);
     // Assert
     expect(label).toBe(want);
   });
 });
 
 describe("TestFormatValue", () => {
-  test.each<[string, EntryValue | undefined, string]>([
-    ["true", true, "ON"],
-    ["false", false, "OFF"],
-    ["a list", ["PATH", "HOME"], "PATH, HOME"],
-    ["a number", 20, "20"],
-    ["a string", "5m", "5m"],
-    ["no value", undefined, "—"],
-  ])("%s", (_, value, want) => {
+  test.each<[string, EntryValue | undefined, string, string]>([
+    ["a number", 20, "", "20"],
+    ["a string", "5m", "", "5m"],
+    ["no value", undefined, "", "—"],
+    ["bytes, whole", 1048576, "execution.commands.max_output", "1 MiB"],
+    ["bytes, KiB", 65536, "execution.commands.max_output", "64 KiB"],
+    ["bytes, fraction", 1536, "execution.commands.max_output", "1.5 KiB"],
+    ["bytes, small", 500, "execution.commands.max_output", "500 B"],
+  ])("%s", (_, value, key, want) => {
     // Arrange
     // Act
-    const text = formatValue(value);
+    const text = formatValue(value, key);
     // Assert
     expect(text).toBe(want);
   });
@@ -119,6 +191,7 @@ describe("TestSelectPlugins", () => {
     ["matches the id", "slack", ["slack"]],
     ["matches the name", "NOTIFY", ["slack"]],
     ["matches the description", "artefacts", ["maven"]],
+    ["matches the kind", "notification", ["slack"]],
     ["no match", "nothing", []],
   ])("%s", async (_, query, want) => {
     // Arrange

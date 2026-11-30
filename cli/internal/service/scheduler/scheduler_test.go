@@ -49,7 +49,7 @@ func TestSchedulerSchedule(t *testing.T) {
 		// Assert
 		require.NoError(t, err)
 		assert.Len(t, got.ID, 26)
-		assert.Equal(t, service.StateStarting, got.State)
+		assert.Equal(t, service.ExecutionStateStarting, got.State)
 		assert.False(t, got.CreationDate.IsZero())
 		assert.Equal(t, time.UTC, got.CreationDate.Location())
 		assert.Equal(t, given.Name, got.Name)
@@ -124,16 +124,16 @@ func TestSchedulerSchedule(t *testing.T) {
 
 			// Assert
 			require.NoError(t, err)
-			assert.Equal(t, service.StateStarting, got.State)
+			assert.Equal(t, service.ExecutionStateStarting, got.State)
 			final, waitErr := s.Wait(t.Context(), got.ID)
-			assert.Equal(t, service.StateErrored, final.State)
+			assert.Equal(t, service.ExecutionStateErrored, final.State)
 			require.ErrorIs(t, waitErr, pond.ErrPoolStopped)
 			require.EqualError(t, waitErr, tt.wantErr)
 			snapshot, getErr := s.Get(got.ID)
 			require.NoError(t, getErr)
-			assert.Equal(t, service.StateErrored, snapshot.State)
+			assert.Equal(t, service.ExecutionStateErrored, snapshot.State)
 			assert.Equal(t, tt.wantErr, snapshot.Error)
-			assert.Equal(t, []service.State{service.StateStarting, service.StateErrored}, rec.states(got.ID))
+			assert.Equal(t, []service.ExecutionState{service.ExecutionStateStarting, service.ExecutionStateErrored}, rec.states(got.ID))
 			assert.Zero(t, calls.Load())
 		})
 	}
@@ -160,7 +160,7 @@ func TestSchedulerRunsEveryExecutionAtOnce(t *testing.T) {
 		assert.Equal(t, n, started)
 		require.NoError(t, err)
 		for _, id := range ids {
-			assert.Equal(t, service.StateCancelled, stateOf(t, s, id))
+			assert.Equal(t, service.ExecutionStateStopped, stateOf(t, s, id))
 		}
 	})
 }
@@ -359,17 +359,17 @@ func TestSchedulerLifecycle(t *testing.T) {
 	tests := []struct {
 		name    string
 		runner  service.Runner
-		want    []service.State
+		want    []service.ExecutionState
 		wantErr string
 	}{
 		{name: "refused before it started", runner: refusingRunner(errBoom),
-			want: []service.State{service.StateStarting, service.StateErrored}, wantErr: "boom"},
+			want: []service.ExecutionState{service.ExecutionStateStarting, service.ExecutionStateErrored}, wantErr: "boom"},
 		{name: "runs and passes", runner: replayingRunner(nil, started, finishedA, finishedB, runFinished),
-			want: []service.State{service.StateStarting, service.StateRunning, service.StatePassed}},
+			want: []service.ExecutionState{service.ExecutionStateStarting, service.ExecutionStateRunning, service.ExecutionStateComplete}},
 		{name: "runs and fails", runner: replayingRunner(nil, started, failedA, finishedB, runFinished),
-			want: []service.State{service.StateStarting, service.StateRunning, service.StateFailed}},
+			want: []service.ExecutionState{service.ExecutionStateStarting, service.ExecutionStateRunning, service.ExecutionStateFailed}},
 		{name: "run error", runner: replayingRunner(errBoom, started, runFinished),
-			want: []service.State{service.StateStarting, service.StateRunning, service.StateErrored}, wantErr: "boom"},
+			want: []service.ExecutionState{service.ExecutionStateStarting, service.ExecutionStateRunning, service.ExecutionStateErrored}, wantErr: "boom"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -430,7 +430,7 @@ func TestSchedulerCancel(t *testing.T) {
 			arrange: func(t *testing.T, s *scheduler, _ *heldRun) string {
 				t.Helper()
 				id := schedule(t, s, "Release check").ID
-				requireState(t, s, id, service.StateRunning)
+				requireState(t, s, id, service.ExecutionStateRunning)
 				return id
 			}},
 		{name: "starting",
@@ -469,7 +469,7 @@ func TestSchedulerCancel(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.NoError(t, againErr)
-			assert.Equal(t, service.StateCancelling, got.State)
+			assert.Equal(t, service.ExecutionStateCancelling, got.State)
 			assert.Equal(t, got, again)
 			<-run.cancelled
 			run.release()
@@ -477,15 +477,15 @@ func TestSchedulerCancel(t *testing.T) {
 			require.ErrorIs(t, waitErr, context.Canceled)
 			final, err := s.Get(id)
 			require.NoError(t, err)
-			assert.Equal(t, service.StateCancelled, final.State)
+			assert.Equal(t, service.ExecutionStateStopped, final.State)
 			states := rec.states(id)
-			assert.Equal(t, []service.State{service.StateCancelling, service.StateCancelled}, states[len(states)-2:])
-			assert.Equal(t, 1, countOf(states, service.StateCancelling))
+			assert.Equal(t, []service.ExecutionState{service.ExecutionStateCancelling, service.ExecutionStateStopped}, states[len(states)-2:])
+			assert.Equal(t, 1, countOf(states, service.ExecutionStateCancelling))
 		})
 	}
 }
 
-func countOf(states []service.State, want service.State) int {
+func countOf(states []service.ExecutionState, want service.ExecutionState) int {
 	var n int
 	for _, state := range states {
 		if state == want {
@@ -544,7 +544,7 @@ func TestSchedulerDrain(t *testing.T) {
 			assert.True(t, closed(<-drains))
 			_, waitErr := s.Wait(t.Context(), id)
 			require.NoError(t, waitErr)
-			assert.Zero(t, countOf(rec.states(id), service.StateCancelling))
+			assert.Zero(t, countOf(rec.states(id), service.ExecutionStateCancelling))
 		})
 	}
 }
@@ -601,7 +601,7 @@ func TestSchedulerRemove(t *testing.T) {
 			_, getErr := s.Get(given.ID)
 			require.ErrorIs(t, getErr, service.ErrExecutionNotFound)
 			assert.Equal(t,
-				recordedChange{Kind: service.ExecutionDeleted, ID: given.ID, State: service.StateCancelled},
+				recordedChange{Kind: service.ExecutionDeleted, ID: given.ID, State: service.ExecutionStateStopped},
 				rec.last())
 			assert.DirExists(t, given.ReportDirectory)
 			conflicts, conflictsErr := s.Conflicts(name, filepath.Join(t.TempDir(), otherDir))
@@ -661,7 +661,7 @@ func TestSchedulerView(t *testing.T) {
 			arrange: func(t *testing.T, s *scheduler) string {
 				t.Helper()
 				id := schedule(t, s, "Release check").ID
-				requireState(t, s, id, service.StateRunning)
+				requireState(t, s, id, service.ExecutionStateRunning)
 				return id
 			},
 			wantCalls: 1},
@@ -692,7 +692,7 @@ func TestSchedulerView(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, id, snapshot.ID)
-			assert.Equal(t, 2, snapshot.Count.Waiting)
+			assert.Equal(t, 2, snapshot.Count.Pending)
 			assert.NotNil(t, scenario)
 			assert.Equal(t, s.apiEvents.LastID(), snapshot.EventID)
 		})
@@ -714,14 +714,14 @@ func TestSchedulerWait(t *testing.T) {
 		arrange   func(t *testing.T, s *scheduler) string
 		ctx       func(t *testing.T) context.Context
 		wantID    bool
-		wantState service.State
+		wantState service.ExecutionState
 		wantErr   error
 	}{
 		{name: "unknown id", runner: blockingRunner(&calls),
 			arrange: func(*testing.T, *scheduler) string { return unknownExecutionID },
 			ctx:     (*testing.T).Context, wantErr: service.ErrExecutionNotFound},
 		{name: "the final snapshot and the run's error", runner: replayingRunner(errBoom, started, runFinished),
-			arrange: scheduled, ctx: (*testing.T).Context, wantID: true, wantState: service.StateErrored, wantErr: errBoom},
+			arrange: scheduled, ctx: (*testing.T).Context, wantID: true, wantState: service.ExecutionStateErrored, wantErr: errBoom},
 		{name: "a context that ends first", runner: blockingRunner(&calls),
 			arrange: scheduled, ctx: cancelledContext, wantErr: context.Canceled},
 	}
@@ -755,7 +755,7 @@ func TestSchedulerWait(t *testing.T) {
 		require.NoError(t, getErr)
 		assert.True(t, got.State.Finished())
 		assert.Equal(t,
-			recordedChange{Kind: service.ExecutionStateChanged, ID: id, State: service.StateFailed},
+			recordedChange{Kind: service.ExecutionStateChanged, ID: id, State: service.ExecutionStateFailed},
 			rec.last())
 	})
 }
@@ -790,9 +790,9 @@ func TestSchedulerStop(t *testing.T) {
 
 			// Assert
 			require.NoError(t, err)
-			assert.Equal(t, service.StatePassed, stateOf(t, s, finished))
-			assert.Equal(t, service.StateCancelled, stateOf(t, s, first))
-			assert.Equal(t, service.StateCancelled, stateOf(t, s, second))
+			assert.Equal(t, service.ExecutionStateComplete, stateOf(t, s, finished))
+			assert.Equal(t, service.ExecutionStateStopped, stateOf(t, s, first))
+			assert.Equal(t, service.ExecutionStateStopped, stateOf(t, s, second))
 			_, open := received(sub)
 			assert.False(t, open)
 			require.ErrorIs(t, scheduleErr, service.ErrShuttingDown)
@@ -822,10 +822,10 @@ func TestSchedulerStop(t *testing.T) {
 			require.EqualError(t, err, "wait for execution "+id+": context canceled")
 			_, open := received(sub)
 			assert.False(t, open)
-			assert.Equal(t, service.StateCancelling, stateOf(t, s, id))
+			assert.Equal(t, service.ExecutionStateCancelling, stateOf(t, s, id))
 			run.release()
 			synctest.Wait()
-			assert.Equal(t, service.StateCancelled, stateOf(t, s, id))
+			assert.Equal(t, service.ExecutionStateStopped, stateOf(t, s, id))
 		})
 	})
 
@@ -879,7 +879,7 @@ func TestSchedulerStop(t *testing.T) {
 			require.EqualError(t, firstErr, "wait for execution "+id+": context deadline exceeded")
 			require.NoError(t, err)
 			assert.Equal(t, 50*time.Millisecond, time.Since(start))
-			assert.Equal(t, service.StateCancelled, stateOf(t, s, id))
+			assert.Equal(t, service.ExecutionStateStopped, stateOf(t, s, id))
 		})
 	})
 
@@ -896,7 +896,7 @@ func TestSchedulerStop(t *testing.T) {
 
 			// Assert
 			require.NoError(t, err)
-			assert.Equal(t, service.StateCancelled, stateOf(t, s, id))
+			assert.Equal(t, service.ExecutionStateStopped, stateOf(t, s, id))
 		})
 	})
 }
@@ -926,9 +926,9 @@ func TestSchedulerCancelDuringAPublish(t *testing.T) {
 
 		// Assert
 		require.NoError(t, cancelErr)
-		assert.Equal(t, service.StateCancelling, got.State)
-		assert.Equal(t, service.StateCancelling, held)
-		assert.Equal(t, service.StateCancelled, stateOf(t, s, scheduled.ID))
+		assert.Equal(t, service.ExecutionStateCancelling, got.State)
+		assert.Equal(t, service.ExecutionStateCancelling, held)
+		assert.Equal(t, service.ExecutionStateStopped, stateOf(t, s, scheduled.ID))
 	})
 }
 
@@ -968,7 +968,7 @@ func TestSchedulerSnapshotEventID(t *testing.T) {
 			service.ScenarioStateChanged, service.ScenarioStateChanged), eventKinds(first))
 		assert.Equal(t, lastIDOf(first), afterStarted.EventID)
 		assert.Equal(t, lastIDOf(first), viewed.EventID)
-		assert.Equal(t, 2, viewed.Count.Waiting)
+		assert.Equal(t, 2, viewed.Count.Pending)
 		assert.Equal(t, kindNames(service.ScenarioStateChanged, service.ExecutionCountsChanged), eventKinds(next))
 		assert.Equal(t, lastIDOf(next), afterScenario.EventID)
 		assert.Equal(t, 1, afterScenario.Count.Running)

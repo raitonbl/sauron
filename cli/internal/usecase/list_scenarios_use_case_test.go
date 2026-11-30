@@ -31,7 +31,7 @@ func TestListScenariosUseCase(t *testing.T) {
 		{name: "all", view: expectView, wantViews: 1, wantIDs: []string{testScenarioA, testScenarioB}, wantTotal: 2},
 		{name: "feature", view: expectView, req: ListScenariosRequest{FeatureID: testFeatureID}, wantViews: 1, wantIDs: []string{testScenarioA, testScenarioB}, wantTotal: 2},
 		{name: "unknown feature", view: expectView, req: ListScenariosRequest{FeatureID: unknownID}, wantViews: 1, wantIDs: []string{}, wantTotal: 0},
-		{name: "waiting", view: expectView, req: ListScenariosRequest{State: "WAITING"}, wantViews: 1, wantIDs: []string{testScenarioB}, wantTotal: 1},
+		{name: "pending", view: expectView, req: ListScenariosRequest{State: "PENDING"}, wantViews: 1, wantIDs: []string{testScenarioB}, wantTotal: 1},
 		{name: "not a state", view: notViewed, req: ListScenariosRequest{State: "nope"}, wantKind: ErrorKindInvalid},
 		{name: "offset and limit", view: expectView, req: ListScenariosRequest{PageRequest: PageRequest{Offset: 1, Limit: 1}}, wantViews: 1, wantIDs: []string{testScenarioB}, wantTotal: 2},
 		{name: "unknown execution", view: expectNoExecution, wantViews: 1, wantKind: ErrorKindNotFound},

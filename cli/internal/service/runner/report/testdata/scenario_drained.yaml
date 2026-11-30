@@ -10,7 +10,7 @@ tag: ['@sauron_group_db', '@slow']
 executionGroup: db
 state: SKIPPED
 reason: DRAINED
-waitingDate: 2026-11-24T10:00:00Z
+pendingDate: 2026-11-24T10:00:00Z
 completionDate: 2026-11-24T10:00:10Z
 step:
   - index: 0

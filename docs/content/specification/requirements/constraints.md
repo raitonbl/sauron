@@ -67,5 +67,5 @@ The CLI's build shall produce a CycloneDX SBOM for each binary and the web app's
 Operating safely: the binary holds the tokens of the Git host and the engine, so what it is made of must be known and scanned, and a verdict must be traceable to the build that gave it.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Commands and flags](@/use/commands.md#commands-and-flags).
+The exact values are in [`sauron version`](@/reference/commands.md#sauron-version).
 {% </devlab.details> %}

@@ -7,9 +7,14 @@ interface ScenarioProgressProps {
   scenario: ScenarioSummary;
 }
 
-export function ScenarioProgress({ scenario }: ScenarioProgressProps): JSX.Element | null {
-  if (scenario.state === "WAITING") {
-    return null;
+export function ScenarioProgress({ scenario }: ScenarioProgressProps): JSX.Element {
+  // All steps empty; hidden because "Step 0 of N" says nothing the PENDING badge does not.
+  if (scenario.state === "PENDING") {
+    return (
+      <span aria-hidden="true">
+        <StepBar position={0} stepCount={scenario.stepCount} />
+      </span>
+    );
   }
   if (scenario.state === "RUNNING") {
     return <StepBar position={stepPosition(scenario)} stepCount={scenario.stepCount} />;

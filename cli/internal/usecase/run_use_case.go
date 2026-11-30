@@ -20,7 +20,7 @@ type RunRequest struct {
 }
 
 type RunResult struct {
-	FinalState service.State
+	FinalState service.ExecutionState
 }
 
 type runUseCase struct {

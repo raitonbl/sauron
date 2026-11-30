@@ -87,9 +87,9 @@ func TestExecutionConsumeChangeContent(t *testing.T) {
 	// Assert
 	require.Len(t, afterStart, 3)
 	first := afterStart[0].Execution
-	assert.Equal(t, service.StateRunning, first.State)
+	assert.Equal(t, service.ExecutionStateRunning, first.State)
 	assert.Equal(t, testNow, first.StartDate)
-	assert.Equal(t, 2, first.Count.Waiting)
+	assert.Equal(t, 2, first.Count.Pending)
 	assert.Equal(t, "id-0", first.EventID, "the id before its own publish")
 	assert.Equal(t, "id-1", afterStart[1].Execution.EventID)
 	require.NotNil(t, afterStart[1].Scenario)
@@ -136,7 +136,7 @@ func TestExecutionRunStartedAfterACancelStaysCancelling(t *testing.T) {
 
 	// Assert
 	got := e.readSnapshot()
-	assert.Equal(t, service.StateCancelling, got.State)
+	assert.Equal(t, service.ExecutionStateCancelling, got.State)
 	assert.False(t, got.StartDate.IsZero())
 }
 
@@ -197,7 +197,7 @@ func TestExecutionFinish(t *testing.T) {
 		events  []service.Event
 		cancel  bool
 		err     error
-		want    service.State
+		want    service.ExecutionState
 		wantErr string
 	}
 	arrange := func(e *execution, tt finishCase) {
@@ -207,16 +207,16 @@ func TestExecutionFinish(t *testing.T) {
 		}
 	}
 	tests := []finishCase{
-		{name: "fails before it started", err: errBoom, want: service.StateErrored, wantErr: "boom"},
-		{name: "refused without an error before it started", want: service.StateErrored},
-		{name: "cancelled before it started", cancel: true, err: context.Canceled, want: service.StateCancelled},
+		{name: "fails before it started", err: errBoom, want: service.ExecutionStateErrored, wantErr: "boom"},
+		{name: "refused without an error before it started", want: service.ExecutionStateErrored},
+		{name: "cancelled before it started", cancel: true, err: context.Canceled, want: service.ExecutionStateStopped},
 		{name: "cancelled while failing", events: []service.Event{started, scenarioStarted(sc[0], 1), scenarioFinished(sc[0], service.OutcomeFailed, nil, 2)},
-			cancel: true, want: service.StateCancelled},
-		{name: "the fold's failed", events: append(finishBoth(service.OutcomeFailed, service.OutcomePassed), runFinished), want: service.StateFailed},
-		{name: "the fold's passed", events: append(finishBoth(service.OutcomePassed, service.OutcomePassed), runFinished), want: service.StatePassed},
+			cancel: true, want: service.ExecutionStateStopped},
+		{name: "the fold's failed", events: append(finishBoth(service.OutcomeFailed, service.OutcomePassed), runFinished), want: service.ExecutionStateFailed},
+		{name: "the fold's passed", events: append(finishBoth(service.OutcomePassed, service.OutcomePassed), runFinished), want: service.ExecutionStateComplete},
 		{name: "a report error after a passing fold ends errored", events: append(finishBoth(service.OutcomePassed, service.OutcomePassed), runFinished),
-			err: errBoom, want: service.StateErrored, wantErr: "boom"},
-		{name: "a run that never told its end ends errored", events: finishBoth(service.OutcomePassed, service.OutcomePassed), want: service.StateErrored},
+			err: errBoom, want: service.ExecutionStateErrored, wantErr: "boom"},
+		{name: "a run that never told its end ends errored", events: finishBoth(service.OutcomePassed, service.OutcomePassed), want: service.ExecutionStateErrored},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -274,16 +274,16 @@ func TestExecutionRequestCancel(t *testing.T) {
 
 	// Assert
 	require.NoError(t, firstErr)
-	assert.Equal(t, service.StateCancelling, first.State)
+	assert.Equal(t, service.ExecutionStateCancelling, first.State)
 	assert.Equal(t, "id-1", first.EventID, "taken after its own change")
 	require.ErrorIs(t, ctx.Err(), context.Canceled)
 	require.NoError(t, secondErr)
 	assert.Equal(t, first, second)
 	require.Len(t, recorded, 1)
 	assert.Equal(t, service.ExecutionStateChanged, recorded[0].Kind)
-	assert.Equal(t, service.StateCancelling, recorded[0].Execution.State)
+	assert.Equal(t, service.ExecutionStateCancelling, recorded[0].Execution.State)
 	require.ErrorIs(t, lastErr, service.ErrExecutionAlreadyFinished)
-	assert.Equal(t, service.StateCancelled, last.State)
+	assert.Equal(t, service.ExecutionStateStopped, last.State)
 	assert.Len(t, *changes, 2)
 }
 
