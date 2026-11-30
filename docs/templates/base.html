@@ -1,5 +1,7 @@
-{#- Extends DevLab's base.html: one hook, the site's stylesheet after the theme's. -#}
+{#- Extends DevLab's base.html: two hooks, the PNG favicon and the site's stylesheet after the theme's. -#}
 {% extends "devlab-theme/templates/base.html" %}
+
+{% block head_extra %}<link rel="icon" href="{{ get_url(path='favicon.png') | safe }}" type="image/png">{% endblock head_extra %}
 
 {% block extra_styles %}
 <link rel="stylesheet" href="{{ get_url(path='site.css', cachebust=true) | safe }}">

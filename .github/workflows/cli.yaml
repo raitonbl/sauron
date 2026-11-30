@@ -1,10 +1,10 @@
-# The CLI's checks: the web app's checks first (webapp.yaml, whose bundle every binary embeds),
-# then, each after the previous passes, lint, unit tests on Linux (Debian containers), static
-# binaries for macOS and Linux on amd64 and arm64, cross-compiled on Linux (the macOS ones are
-# built, never run), and one SBOM per binary scanned for vulnerabilities. ci.yaml calls it, then
-# runs the integration tests on the linux_amd64 binary built here; it also runs on its own from
-# the Actions tab. Every job is one Make target, so a failure reproduces with
-# `make cli/<target>`, but for the bundle, which CI downloads (`make -o webapp`).
+# The CLI's checks, each after the previous passes: lint, unit tests on Linux (Debian
+# containers), static binaries for macOS and Linux on amd64 and arm64, cross-compiled on Linux
+# (the macOS ones are built, never run), and one SBOM per binary scanned for vulnerabilities.
+# ci.yaml calls it after webapp.yaml, whose bundle every binary embeds, then runs the integration
+# tests on the linux_amd64 binary built here. It has no manual trigger: its build needs the
+# bundle webapp.yaml uploads to the same run. Every job is one Make target, so a failure
+# reproduces with `make cli/<target>`, but for the bundle, which CI downloads (`make -o webapp`).
 name: cli
 
 on:
@@ -12,12 +12,6 @@ on:
     inputs:
       version-suffix:
         description: RELEASE, PRE-RELEASE.<n> or SNAPSHOT.<n>; ci.yaml derives it from the branch.
-        type: string
-        default: SNAPSHOT
-  workflow_dispatch:
-    inputs:
-      version-suffix:
-        description: RELEASE, PRE-RELEASE.<n> or SNAPSHOT.<n>.
         type: string
         default: SNAPSHOT
 
@@ -36,7 +30,6 @@ defaults:
 
 jobs:
   lint:
-    needs: webapp
     runs-on: [self-hosted, Linux, X64]
     container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
     steps:
@@ -80,14 +73,10 @@ jobs:
       - run: make cover
       - run: echo "Coverage \`$(go tool cover -func=coverage.out | tail -1 | awk '{print $NF}')\`" >> "$GITHUB_STEP_SUMMARY"
 
-  # The web app's lint, tests, bundle and scan: the Go jobs start only once its scan passes.
-  webapp:
-    uses: ./.github/workflows/webapp.yaml
-
-  # Only code that passed the web app's checks, lint and test is built, from the bundle
-  # webapp.yaml uploaded. Every binary is static and cross-compiled here.
+  # Only code that passed lint and test is built, from the bundle webapp.yaml uploaded to this
+  # run. Every binary is static and cross-compiled here.
   build:
-    needs: [test, webapp]
+    needs: test
     strategy:
       fail-fast: false
       matrix:

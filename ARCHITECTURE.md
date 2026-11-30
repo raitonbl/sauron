@@ -25,7 +25,7 @@ How the parts of the repository fit together. How one module works inside is in 
 
 - `cli` builds against the sibling `plugin-sdk` through the `replace` in `cli/go.mod`.
 - A plugin is a separate binary built with `plugin-sdk`; Sauron starts it and talks to it over the protocol `plugin-sdk/protocol` defines.
-- `cli` embeds the web app's bundle. In CI, `cli.yaml` calls `webapp.yaml`, which lints, tests, builds and scans the web app and uploads the bundle as `webapp-bundle`; `cli.yaml`'s build downloads it into `cli/internal/web/app/static` and never rebuilds it. Locally `make webapp/build` writes it, and `make cli/build` runs that first. Without a bundle `sauron` serves a placeholder page.
+- `cli` embeds the web app's bundle. In CI, `ci.yaml` runs `webapp.yaml` before `cli.yaml`; it lints, tests, builds and scans the web app and uploads the bundle as `webapp-bundle`, and `cli.yaml`'s build downloads it into `cli/internal/web/app/static` and never rebuilds it. Locally `make webapp/build` writes it, and `make cli/build` runs that first. Without a bundle `sauron` serves a placeholder page.
 - `integration-test` imports neither: it runs the `sauron` binary `make cli/build` produces.
 
 ## Modules and dependency direction

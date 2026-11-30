@@ -1,6 +1,7 @@
 # The web app's checks, in order, each after the previous passes: lint, unit tests, the bundle the CLI embeds and the SBOM of
 # the packages it ships, scanned for vulnerabilities.
-# `cli.yaml` calls it and builds the binaries from the bundle uploaded here; it also runs on its own from the Actions tab.
+# `ci.yaml` calls it in parallel with plugin-sdk.yaml, and cli.yaml, after it, builds the binaries from the bundle uploaded here;
+# it also runs on its own from the Actions tab.
 # Each job reproduces with `make webapp/<target>`.
 name: webapp
 

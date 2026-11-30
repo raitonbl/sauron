@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The docs checker: rules R1 to R18 of the plan, over content/, config.toml, diagrams/ and the links the READMEs and rule files make into the site (never the build output).
+"""The docs checker: rules R1 to R19 of the plan, over content/, config.toml, diagrams/ and the links the READMEs and rule files make into the site (never the build output).
 
 Prints "R<n> <file>: <message>" per violation and exits 1 on any; --list-ids prints every defined ID.
 Python 3.11+, standard library only.
@@ -1398,9 +1398,49 @@ def r18(site: Site) -> Iterator[Finding]:
                 yield name, f"{site.base_url}{target}: {pages[path].path} has no heading id, record, criterion or element ID {fragment}"
 
 
+# --- R19: the web app's tokens the site copies ---------------------------------------------------------
+
+SITE_STYLES = "sass/site.scss"
+APP_TOKENS = "webapp/src/styles/tokens.css"  # relative to the repository root
+# each copy mixin of site.scss, with the selector of the tokens.css block it copies (whitespace removed)
+TOKEN_BLOCKS = {"app-dark": ':root,[data-theme="dark"]', "app-light": '[data-theme="light"]', "app-base": ":root"}
+CSS_BLOCK = re.compile(r"([^{}]+)\{([^{}]*)\}")
+CSS_DECLARATION = re.compile(r"(--[\w-]+)\s*:\s*([^;]+);")
+TOKEN_MIXIN = re.compile(r"@mixin\s+(app-[a-z]+)\s*\{([^{}]*)\}")
+
+
+def custom_properties(block: str) -> dict[str, str]:
+    return {name: re.sub(r"\s+", "", value).lower() for name, value in CSS_DECLARATION.findall(block)}
+
+
+def r19(site: Site) -> Iterator[Finding]:
+    """Every custom property an @mixin app-dark, app-light or app-base of sass/site.scss declares has the value of the same block of the web app's tokens.css."""
+    styles = site.root / SITE_STYLES
+    if not styles.exists():
+        return
+    tokens = site.repo_root / APP_TOKENS
+    if not tokens.exists():
+        yield SITE_STYLES, f"copies {APP_TOKENS}, which does not exist"
+        return
+    css = re.sub(r"/\*.*?\*/", "", tokens.read_text(encoding="utf-8"), flags=re.S)
+    scss = re.sub(r"/\*.*?\*/", "", styles.read_text(encoding="utf-8"), flags=re.S)
+    scss = re.sub(r"(?m)^[ \t]*//.*$", "", scss)
+    app = {re.sub(r"\s+", "", selector): custom_properties(body) for selector, body in CSS_BLOCK.findall(css)}
+    mixins = {name: custom_properties(body) for name, body in TOKEN_MIXIN.findall(scss)}
+    for name, selector in TOKEN_BLOCKS.items():
+        if name not in mixins:
+            yield SITE_STYLES, f"no @mixin {name} copying the {selector} block of {APP_TOKENS}"
+            continue
+        for prop, value in mixins[name].items():
+            if prop not in app.get(selector, {}):
+                yield SITE_STYLES, f"{prop} of @mixin {name} is not a token of that block of {APP_TOKENS}"
+            elif app[selector][prop] != value:
+                yield SITE_STYLES, f"{prop} of @mixin {name} is {value}, {APP_TOKENS} has {app[selector][prop]}"
+
+
 RULES: dict[str, Callable[..., Iterator[Finding]]] = {
     f"R{i}": rule
-    for i, rule in enumerate((r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, r16, r17, r18), start=1)
+    for i, rule in enumerate((r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, r16, r17, r18, r19), start=1)
 }
 COMPLETE_ONLY = ("R4",)  # features arrive after the requirements they list
 
@@ -1416,7 +1456,7 @@ def run(root: Path, only: list[str] | None = None, complete: bool = False) -> li
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Check docs/content and docs/diagrams against rules R1 to R18.")
+    parser = argparse.ArgumentParser(description="Check docs/content and docs/diagrams against rules R1 to R19.")
     parser.add_argument("--only", help="comma-separated rules to run, e.g. R5,R6")
     parser.add_argument("--list-ids", action="store_true", help="print every defined ID, one per line, and exit")
     parser.add_argument("--complete", action="store_true", help=f"also run {', '.join(COMPLETE_ONLY)}: every requirement is delivered by a feature, control or ADR")

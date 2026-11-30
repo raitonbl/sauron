@@ -326,10 +326,9 @@ The plugin's side, what a plugin author imports, is the `plugin-sdk` module ([pl
 
 ## CI
 
-`ci.yaml` calls `.github/workflows/cli.yaml` (see the root [CI](../README.md#ci) for when). Every job runs in a Debian container (the Go ones in `golang:1.27-trixie`, pinned by digest) and is one Make target, so a failure reproduces with `make cli/<target>`:
+`ci.yaml` calls `.github/workflows/cli.yaml` once `webapp.yaml` ([webapp/README.md](../webapp/README.md#ci)), whose bundle every binary embeds, and `plugin-sdk.yaml` pass (see the root [CI](../README.md#ci) for when); it has no manual trigger, since its build needs the bundle `webapp.yaml` uploads to the same run. Every job runs in a Debian container (the Go ones in `golang:1.27-trixie`, pinned by digest) and is one Make target, so a failure reproduces with `make cli/<target>`:
 
-- `webapp` calls `webapp.yaml` ([webapp/README.md](../webapp/README.md#ci)), whose bundle every binary embeds; it runs first.
-- `lint` starts once `webapp` passes, its scan included, and `test` once `lint` passes: `lint` runs `make cli/lint` and checks that `go.mod` and `go.sum` are tidy; `test` runs `make cli/cover` and prints the coverage.
+- `lint` runs first, and `test` once `lint` passes: `lint` runs `make cli/lint` and checks that `go.mod` and `go.sum` are tidy; `test` runs `make cli/cover` and prints the coverage.
 - `build` runs once `test` passes, for each of `darwin_arm64`, `darwin_amd64`, `linux_amd64` and `linux_arm64`: it downloads the `webapp-bundle` artifact and runs `make -o webapp dist`, so the bundle is never rebuilt and an empty one fails. The binaries are static and cross-compiled on Linux, and the commit stamped into each is the pull request's head, never GitHub's merge commit.
 - `scan` runs `make cli/scan` for the four binaries in one job and keeps their SBOMs as the `cli-sbom` artifact either way; a known HIGH or CRITICAL vulnerability fails it.
 

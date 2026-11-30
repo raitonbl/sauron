@@ -34,6 +34,11 @@ github = "https://github.com/raitonbl/sauron"
 note = "Sauron 0.0.1"
 links = [{ name = "GitHub", path = "https://github.com/raitonbl/sauron", icon = "github" }]
 
+[extra.devlab.brand]
+show_logo_mark = true
+logo_mark_path = "logo.png"
+logo_text = "sauron"
+
 [extra.devlab.navigation]
 links = [
   { name = "Home", path = "/" },

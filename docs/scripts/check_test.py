@@ -176,8 +176,22 @@ CONFIG = (
     + "".join(f'[extra.devlab.collections.{c}]\nsection = "{c}/_index.md"\n' for c in COLLECTIONS)
 )
 EMPTY_NAVIGATION = '[extra.devlab.navigation]\nlinks = [{ name = "Home", path = "/" }]\n'
+SITE_STYLES = (
+    "// the copies\n"
+    "@mixin app-dark { --bg: #0e0d0b; }\n"
+    "@mixin app-light { --bg: #f6f5f2; }\n"
+    '@mixin app-base { --font-mono: "JetBrains Mono", ui-monospace, monospace; }\n'
+)
+APP_TOKENS = (
+    "/* Colours measured from the boards. */\n"
+    ':root,\n[data-theme="dark"] {\n  color-scheme: dark;\n  --bg: #0e0d0b;\n  --surface: #17140f;\n}\n'
+    '[data-theme="light"] {\n  color-scheme: light;\n  --bg: #f6f5f2;\n  --surface: #ffffff;\n}\n'
+    ':root {\n  --font-mono: "JetBrains Mono", ui-monospace, monospace;\n}\n'
+)
 VALID = {
     "config.toml": CONFIG,
+    "sass/site.scss": SITE_STYLES,
+    "../webapp/src/styles/tokens.css": APP_TOKENS,
     "../cli/package.json": '{\n  "name": "sauron",\n  "version": "0.0.1"\n}\n',
     "../README.md": "# Title\n\n## Some heading\n\n```\n# not a heading\n```\n\n## Some heading\n\n"
     f"The [functional requirements]({SITE}/introduction/requirements/functional/#req-f-001) are on the site.\n",
@@ -860,6 +874,30 @@ class TestRules(unittest.TestCase):
             self.setUp()
             self.tree.replace(story, "- one point", '- one point[^1] <a id="mark"></a>\n\n[^1]: a note on it')
             self.assertEqual(self.run_rules(["R10"]), [])
+
+    def test_r19(self):
+        site, tokens = "sass/site.scss", "../webapp/src/styles/tokens.css"
+        has = "webapp/src/styles/tokens.css has"
+        cases = [
+            ("drifted copy", lambda t: t.replace(site, "--bg: #f6f5f2", "--bg: #f6f5f3"), f"--bg of @mixin app-light is #f6f5f3, {has} #f6f5f2"),
+            ("the app changed", lambda t: t.replace(tokens, "--bg: #f6f5f2", "--bg: #f6f5f1"), f"--bg of @mixin app-light is #f6f5f2, {has} #f6f5f1"),
+            ("not a token", lambda t: t.replace(site, "@mixin app-dark { ", "@mixin app-dark { --nope: red; "), "--nope of @mixin app-dark is not a token"),
+            ("mixin missing", lambda t: t.replace(site, "@mixin app-base", "@mixin app-other"), "no @mixin app-base"),
+            ("no tokens.css", lambda t: t.remove(tokens), "which does not exist"),
+        ]
+        for name, mutate, fragment in cases:
+            with self.subTest(name):
+                self.setUp()
+                mutate(self.tree)
+                self.assertFires("R19", site, fragment)
+        with self.subTest("case and spacing differ"):
+            self.setUp()
+            self.tree.replace(site, "--bg: #0e0d0b;", "--bg:#0E0D0B;")
+            self.assertEqual(self.run_rules(["R19"]), [])
+        with self.subTest("the app has a token the site does not copy"):
+            self.setUp()
+            self.tree.replace(tokens, "--surface: #17140f;", "--surface: #17140f;\n  --surface-9: #000;")
+            self.assertEqual(self.run_rules(["R19"]), [])
 
     def test_r11(self):
         story = "content/introduction/overview.md"
@@ -1572,14 +1610,14 @@ class TestCommand(unittest.TestCase):
 
     def test_only_rejects_an_unknown_rule(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
-            self.main("--only", "R19")
+            self.main("--only", "R20")
         self.assertEqual(raised.exception.code, 2)
 
     def test_only_accepts_the_last_rules(self):
-        self.assertEqual(self.main("--only", "R12,R13,R14,R15,R16,R17,R18"), (0, ""))
+        self.assertEqual(self.main("--only", "R12,R13,R14,R15,R16,R17,R18,R19"), (0, ""))
 
-    def test_there_are_eighteen_rules(self):
-        self.assertEqual(list(check.RULES), [f"R{i}" for i in range(1, 19)])
+    def test_there_are_nineteen_rules(self):
+        self.assertEqual(list(check.RULES), [f"R{i}" for i in range(1, 20)])
 
     def test_only_r4_needs_complete(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:

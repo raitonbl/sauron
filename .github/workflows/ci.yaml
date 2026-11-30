@@ -64,8 +64,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The CLI builds against plugin-sdk and embeds the web app's bundle, and the integration
       # tests run the binary cli.yaml builds, so a plugin-sdk change checks all three. A webapp/
-      # or CLI change runs cli.yaml, which runs the web app's checks first, then the integration
-      # tests. The root Makefile's delegate rules are what the jobs call, so a change to it
+      # or CLI change runs webapp.yaml, then cli.yaml, then the integration tests: the web app
+      # runs on the cli filter, since every binary embeds its bundle. The root Makefile's delegate rules are what the jobs call, so a change to it
       # checks plugin-sdk and the CLI. .trivyignore.yaml is the policy the CLI and web app
       # scans read, so editing it runs them.
       # A file counts when it matches a pattern and no negated one, so documentation
@@ -104,11 +104,21 @@ jobs:
       cancel-in-progress: ${{ github.ref_name != 'main' }}
     uses: ./.github/workflows/plugin-sdk.yaml
 
-  # After plugin-sdk.yaml, which the CLI builds against: a red plugin-sdk stops it, a skipped one
-  # (no change to it) does not. !failure() rather than the default success(), which a skipped
-  # ancestor turns false.
+  # The web app's lint, tests, bundle and scan, in parallel with plugin-sdk. It runs whenever cli
+  # does: cli.yaml's build downloads the bundle it uploads to this run.
+  webapp:
+    needs: guard
+    if: needs.guard.outputs.run == 'true' && needs.guard.outputs.cli == 'true'
+    concurrency:
+      group: ci-webapp-${{ github.ref_name == 'main' && github.run_id || github.head_ref || github.ref_name }}
+      cancel-in-progress: ${{ github.ref_name != 'main' }}
+    uses: ./.github/workflows/webapp.yaml
+
+  # After plugin-sdk.yaml, which the CLI builds against, and webapp.yaml, whose bundle it embeds:
+  # a red one stops it, a skipped plugin-sdk (no change to it) does not. !failure() rather than
+  # the default success(), which a skipped ancestor turns false.
   cli:
-    needs: [guard, plugin-sdk]
+    needs: [guard, plugin-sdk, webapp]
     if: ${{ !cancelled() && !failure() && needs.guard.outputs.run == 'true' && needs.guard.outputs.cli == 'true' }}
     concurrency:
       group: ci-cli-${{ github.ref_name == 'main' && github.run_id || github.head_ref || github.ref_name }}
@@ -132,10 +142,13 @@ jobs:
 
   # Publishes to GitHub Pages from main only; elsewhere it checks and builds. On main, runs
   # share one group and are never cancelled once started: a newer push waits, replacing any
-  # run still waiting, so the last deploy is always the newest commit's.
+  # run still waiting, so the last deploy is always the newest commit's. It waits for cli.yaml,
+  # because the site's vocabulary documents come from the CLI built from this tree: a red CLI
+  # skips it, so no site is built or deployed from one; a skipped CLI (documentation-only
+  # change) runs it at once. !failure() for the same reason as cli.
   docs:
-    needs: guard
-    if: needs.guard.outputs.run == 'true' && needs.guard.outputs.docs == 'true'
+    needs: [guard, cli]
+    if: ${{ !cancelled() && !failure() && needs.guard.outputs.run == 'true' && needs.guard.outputs.docs == 'true' }}
     concurrency:
       group: ci-docs-${{ github.head_ref || github.ref_name }}
       cancel-in-progress: ${{ github.ref_name != 'main' }}
@@ -155,7 +168,7 @@ jobs:
   gate:
     name: gate (${{ github.event_name }})
     if: always()
-    needs: [guard, plugin-sdk, cli, integration-test, docs]
+    needs: [guard, plugin-sdk, webapp, cli, integration-test, docs]
     runs-on: [self-hosted, Linux, X64]
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:

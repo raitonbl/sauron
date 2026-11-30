@@ -1,5 +1,168 @@
-// The styles of the site's own templates and components, after the theme's. Colours, spacing, radii and text
-// sizes come only from the theme's custom properties, so its light and dark modes both apply.
+// The web app's look on the site: its tokens (webapp/src/styles/tokens.css, copied under their names; check.py R19
+// fails when a copy drifts) mapped onto the theme's custom properties, in the theme's three mode selectors and in
+// print. The theme itself is never edited. After the theme's, the styles of the site's own templates and components:
+// their colours, spacing, radii and text sizes come only from custom properties, so both modes apply.
+
+@mixin app-dark {
+  --bg: #0e0d0b;
+  --on-accent: #0e0d0b;
+  --surface: #17140f;
+  --surface-3: #211d16;
+  --border: #2c261b;
+  --text: #f1eadb;
+  --muted: #9a917f;
+  --accent: #e0a030;
+  --accent-bg: #2a2010;
+  --passed: #7fc77a;
+  --passed-bg: #1b2a1a;
+  --running: #5fc8d8;
+  --running-bg: #132a2f;
+  --failed: #ff5f56;
+  --failed-bg: #2a1513;
+  --warn: #f08a4b;
+  --scrim: rgba(0, 0, 0, 0.62);
+}
+
+@mixin app-light {
+  --bg: #f6f5f2;
+  --on-accent: #f6f5f2;
+  --surface: #ffffff;
+  --surface-3: #ece8df;
+  --border: #e2ded5;
+  --text: #1c1a16;
+  --muted: #6b6557;
+  --accent: #8f6200;
+  --accent-bg: #f6ecd4;
+  --passed: #2e7d32;
+  --passed-bg: #e3f1e2;
+  --running: #0e7490;
+  --running-bg: #dff1f5;
+  --failed: #c62828;
+  --failed-bg: #fbe9e7;
+  --warn: #b45309;
+  --scrim: rgba(0, 0, 0, 0.62);
+}
+
+@mixin app-base {
+  --font-body: Inter, system-ui, sans-serif;
+  --font-display: "Space Grotesk", Inter, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+// Self-hosted latin faces. The URLs are relative to the stylesheet (/sauron/site.css), because base_url has a path.
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/inter-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("fonts/inter-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("fonts/inter-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("fonts/space-grotesk-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/space-grotesk-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/jetbrains-mono-latin-700-normal.woff2") format("woff2");
+}
+
+// DevLab's properties set to the app's values. Callout and badge text is always the text colour: a state colour goes
+// only on a callout's edge and a badge's border. --shadow-color, radii, spacing, sizes and tracking stay DevLab's.
+:root {
+  @include app-light;
+  @include app-base;
+
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-strong: var(--surface-3);
+  --color-fg: var(--text);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-contrast: var(--on-accent);
+  --color-code-bg: var(--accent-bg);
+  --color-code-fg: var(--text);
+  --color-pre-bg: var(--surface);
+  --color-pre-fg: var(--text);
+  --color-callout-info-bg: var(--running-bg);
+  --color-callout-info-border: var(--running);
+  --color-callout-info-fg: var(--text);
+  --color-callout-tip-bg: var(--passed-bg);
+  --color-callout-tip-border: var(--passed);
+  --color-callout-tip-fg: var(--text);
+  --color-callout-warning-bg: var(--surface-3);
+  --color-callout-warning-border: var(--warn);
+  --color-callout-warning-fg: var(--text);
+  --color-callout-error-bg: var(--failed-bg);
+  --color-callout-error-border: var(--failed);
+  --color-callout-error-fg: var(--text);
+  --font-sans: var(--font-body);
+}
+
+// The theme's three mode selectors (its _variables.scss), so the site follows the same switch.
+@media (prefers-color-scheme: dark) {
+  :root {
+    @include app-dark;
+  }
+}
+
+:root:where([data-theme="light"]) {
+  @include app-light;
+}
+
+:root:where([data-theme="dark"]) {
+  @include app-dark;
+}
+
+h1,
+h2,
+h3,
+.site-logo-text {
+  font-family: var(--font-display);
+}
+
+.site-logo-mark {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.site-menu::backdrop {
+  background: var(--scrim);
+}
 
 // A page's or a record's chips: the theme's badges in a row.
 .chips {
@@ -60,14 +223,16 @@
   }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .diagram__image {
+@media screen {
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .diagram__image {
+      background: var(--color-fg);
+    }
+  }
+
+  :root[data-theme="dark"] .diagram__image {
     background: var(--color-fg);
   }
-}
-
-:root[data-theme="dark"] .diagram__image {
-  background: var(--color-fg);
 }
 
 // The Language reference's tables scroll inside their own box (the records and elements tables use the theme's
@@ -197,5 +362,12 @@ table.elements td:first-child a,
   &__example {
     margin: var(--space-2) 0 0;
     font-size: var(--text-sm);
+  }
+}
+
+// A page printed from dark mode gets the light surfaces.
+@media print {
+  :root {
+    @include app-light;
   }
 }
