@@ -29,6 +29,8 @@ export async function fixtureResponse(request: Request, read: Read): Promise<Res
       return list(await read("configuration.json"), query);
     case "GET plugin":
       return list(await read("plugin.json"), query);
+    case "GET collection":
+      return list(await read("collection-list.json"), query);
     case "GET vocabulary":
       return vocabulary(request, await read("vocabulary.json"));
     case "POST validation":
@@ -172,9 +174,9 @@ async function body(request: Request): Promise<Record<string, unknown> | undefin
 async function validation(request: Request, read: Read): Promise<Response> {
   const sent = await body(request);
   if (sent === undefined) return error(read, 400, "INVALID_BODY");
-  const path = String(sent.path ?? "");
-  if (path.includes("invalid")) return json(await read("validation-invalid.json"));
-  if (path.includes("missing")) return error(read, 400, "PATH_NOT_FOUND");
+  const collection = String(sent.collection ?? "");
+  if (collection.includes("invalid")) return json(await read("validation-invalid.json"));
+  if (collection.includes("missing")) return error(read, 400, "PATH_NOT_FOUND");
   return json(await read("validation-ok.json"));
 }
 

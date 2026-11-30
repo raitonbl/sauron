@@ -82,6 +82,13 @@ describe("TestClientRequests", () => {
       url: "/api/v1/plugin",
     },
     {
+      name: "listCollections",
+      call: (c) => c.listCollections(),
+      answer: ok("collection-list.json"),
+      method: "GET",
+      url: "/api/v1/collection",
+    },
+    {
       name: "getVocabulary",
       call: (c) => c.getVocabulary(),
       answer: ok("vocabulary.json"),
@@ -100,12 +107,12 @@ describe("TestClientRequests", () => {
     },
     {
       name: "validate",
-      call: (c) => c.validate("/x"),
+      call: (c) => c.validate("billing"),
       answer: ok("validation-ok.json"),
       method: "POST",
       url: "/api/v1/validation",
       headers: { "Content-Type": "application/json" },
-      body: '{"path":"/x"}',
+      body: '{"collection":"billing"}',
     },
     {
       name: "listExecutions without limit",
@@ -116,12 +123,12 @@ describe("TestClientRequests", () => {
     },
     {
       name: "createExecution",
-      call: (c) => c.createExecution({ name: "n", path: "/p", reportDirectory: "/r" }),
+      call: (c) => c.createExecution({ name: "n", collection: "billing", reportDirectory: "/r" }),
       answer: async () => ({ status: 201, body: await golden("execution.json") }),
       method: "POST",
       url: "/api/v1/execution",
       headers: { "Content-Type": "application/json" },
-      body: '{"name":"n","path":"/p","reportDirectory":"/r"}',
+      body: '{"name":"n","collection":"billing","reportDirectory":"/r"}',
     },
     {
       name: "getExecution",

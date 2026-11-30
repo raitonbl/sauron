@@ -33,6 +33,7 @@ type Configuration struct {
 	HTTP        HTTP              `mapstructure:"http"`
 	Archive     Archive           `mapstructure:"archive"`
 	Registries  Registries        `mapstructure:"registries"`
+	Web         Web               `mapstructure:"web"`
 }
 
 type Execution struct {
@@ -175,7 +176,7 @@ func (c Configuration) validate(envPrefix string) error {
 		errs = append(errs, fmt.Errorf("engines %s are all default: mark at most one default: true", strings.Join(defaults, ", ")))
 	}
 	errs = append(errs, c.validatePlugins(), c.validateTypes(), c.HTTP.validate(c.Repository),
-		c.Registries.validate(c.HTTP.Servers), c.Execution.validate(), c.Execution.Commands.validate(envPrefix), c.Archive.validate())
+		c.Registries.validate(c.HTTP.Servers), c.Execution.validate(), c.Execution.Commands.validate(envPrefix), c.Archive.validate(), c.Web.validate())
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}

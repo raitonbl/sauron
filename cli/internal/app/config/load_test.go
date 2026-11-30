@@ -362,6 +362,37 @@ func TestLoad(t *testing.T) {
 			},
 		},
 		{
+			name: "the work directory defaults under home",
+			env:  map[string]string{"SAURON_HOME": "/opt/sauron"},
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Equal(t, filepath.Join("/opt/sauron", "collections"), cfg.Web.WorkDirectory)
+			},
+		},
+		{
+			name: "the work directory under a relative home is made absolute",
+			env:  map[string]string{"SAURON_HOME": "state"},
+			want: func(t *testing.T, cfg Configuration) {
+				wd, err := os.Getwd()
+				require.NoError(t, err)
+				assert.Equal(t, filepath.Join(wd, "state", "collections"), cfg.Web.WorkDirectory)
+			},
+		},
+		{
+			name: "the work directory from the environment, ~ expanded",
+			env:  map[string]string{"SAURON_WEB_WORK_DIRECTORY": "~/suites"},
+			want: func(t *testing.T, cfg Configuration) {
+				user, err := os.UserHomeDir()
+				require.NoError(t, err)
+				assert.Equal(t, filepath.Join(user, "suites"), cfg.Web.WorkDirectory)
+			},
+		},
+		{
+			name: "the work directory from an override",
+			opts: []Option{WithOverrides("web.work_directory=/srv/collections")},
+			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, "/srv/collections", cfg.Web.WorkDirectory) },
+		},
+		{name: "a relative work directory", opts: []Option{WithOverrides("web.work_directory=collections")}, wantMsg: `config: invalid: web.work_directory "collections": not an absolute path or one under ~/`},
+		{
 			name: "home from the environment",
 			env:  map[string]string{"SAURON_HOME": "/opt/sauron"},
 			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, "/opt/sauron", cfg.Home) },

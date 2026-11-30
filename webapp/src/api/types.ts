@@ -61,9 +61,12 @@ export interface Validation {
   state: "OK" | "INVALID";
   feature?: ValidationFeature[];
 }
+export interface Collection {
+  name: string;
+}
 export interface ExecutionCreate {
   name: string;
-  path: string;
+  collection: string;
   reportDirectory: string;
   parameters?: Record<string, string>;
   maximumConcurrency?: number;
@@ -74,6 +77,7 @@ export interface Execution {
   id: string;
   name: string;
   path: string;
+  collection: string;
   parameters?: Record<string, string>;
   maximumConcurrency: number;
   reportDirectory: string;

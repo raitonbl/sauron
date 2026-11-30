@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/spf13/cobra"
 	"go.uber.org/fx"
@@ -44,13 +45,16 @@ func New(appName, appVersion, appHash string, opts ...Option) *cobra.Command {
 }
 
 // The parameters read from the environment are cleared: an execution takes its own from its create
-// request only.
+// request only. The work directory is made, so the web app starts with somewhere to list collections from.
 func serverConfig(build config.BuildInfo, f configFlags) (config.Configuration, error) {
 	cfg, err := f.load(build, config.Credentials, config.EngineSelected)
 	if err != nil {
 		return config.Configuration{}, err
 	}
 	cfg.Parameters = nil
+	if err := os.MkdirAll(cfg.Web.WorkDirectory, 0o750); err != nil {
+		return config.Configuration{}, fmt.Errorf("web.work_directory: the work directory cannot be made: %w", err)
+	}
 	return cfg, nil
 }
 

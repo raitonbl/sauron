@@ -44,6 +44,7 @@ func useCaseOptions() fx.Option {
 		useCase(info),
 		useCase(&usecasemock.MockBasedUseCase[usecase.GetConfigurationRequest, *usecase.GetConfigurationResult]{}),
 		useCase(&usecasemock.MockBasedUseCase[usecase.ListPluginsRequest, *usecase.ListPluginsResult]{}),
+		useCase(&usecasemock.MockBasedUseCase[usecase.ListCollectionsRequest, *usecase.ListCollectionsResult]{}),
 		useCase(&usecasemock.MockBasedUseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult]{}),
 		useCase(&usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]{}),
 		useCase(&usecasemock.MockBasedUseCase[usecase.ListExecutionsRequest, *usecase.ListExecutionsResult]{}),

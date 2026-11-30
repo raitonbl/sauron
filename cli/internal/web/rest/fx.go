@@ -7,6 +7,7 @@ func NewFxOption() fx.Option {
 		asController(newInfoController),
 		asController(newConfigurationController),
 		asController(newPluginController),
+		asController(newCollectionController),
 		asController(newVocabularyController),
 		asController(newValidationController),
 		asController(newExecutionController),

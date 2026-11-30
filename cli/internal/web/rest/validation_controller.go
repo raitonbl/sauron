@@ -19,6 +19,6 @@ func newValidationController(validate usecase.UseCase[usecase.ValidateRequest, *
 
 func (ctl *validationController) Bind(g *gin.RouterGroup, v *validator.Validate) {
 	g.POST("/validation", handle(ctl.validate, bindBody(v, func(_ *gin.Context, b validateRequest) usecase.ValidateRequest {
-		return usecase.ValidateRequest(b)
+		return usecase.ValidateRequest{Collection: b.Collection}
 	}), respondJSON[*usecase.ValidateResult](http.StatusOK, nil)))
 }

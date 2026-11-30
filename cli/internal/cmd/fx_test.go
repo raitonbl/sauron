@@ -703,6 +703,7 @@ func TestServerGraph(t *testing.T) {
 				Types:     map[string]config.Type{"environment": {Type: config.TypeString, Pattern: "^[a-z]+$"}},
 			}
 			dir := writeFiles(t, map[string]string{"smoke/a.feature": "Feature: x\n  Scenario: y\n    Then deploy to \"prod\"\n"})
+			cfg.Web.WorkDirectory = dir
 			var graph struct {
 				fx.In
 				Plugins    usecase.UseCase[usecase.ListPluginsRequest, *usecase.ListPluginsResult]
@@ -732,7 +733,7 @@ func TestServerGraph(t *testing.T) {
 
 			sub := graph.Executions.Subscribe("", nil)
 			t.Cleanup(sub.Close)
-			req := usecase.CreateExecutionRequest{Name: "Release check", Path: filepath.Join(dir, "smoke"), ReportDirectory: filepath.Join(dir, "out")}
+			req := usecase.CreateExecutionRequest{Name: "Release check", Collection: "smoke", ReportDirectory: filepath.Join(dir, "out")}
 			created, err := graph.Create.Execute(t.Context(), req)
 			require.NoError(t, err)
 			select {
@@ -766,6 +767,7 @@ func TestServerGraphNoSecretReachesTheAPI(t *testing.T) {
 		Types:             map[string]config.Type{"environment": {Type: config.TypeString}},
 	}
 	dir := writeFiles(t, map[string]string{"smoke/a.feature": "Feature: x\n  Scenario: y\n    Then deploy to \"leak\"\n"})
+	cfg.Web.WorkDirectory = dir
 	var graph struct {
 		fx.In
 		Create    usecase.UseCase[usecase.CreateExecutionRequest, *usecase.CreateExecutionResult]
@@ -780,7 +782,7 @@ func TestServerGraphNoSecretReachesTheAPI(t *testing.T) {
 	defer cancel()
 
 	// Act
-	created, err := graph.Create.Execute(ctx, usecase.CreateExecutionRequest{Name: "Release check", Path: filepath.Join(dir, "smoke"), ReportDirectory: filepath.Join(dir, "out")})
+	created, err := graph.Create.Execute(ctx, usecase.CreateExecutionRequest{Name: "Release check", Collection: "smoke", ReportDirectory: filepath.Join(dir, "out")})
 	require.NoError(t, err)
 	sub, err := graph.Subscribe.Execute(ctx, usecase.SubscribeEventsRequest{LastEventID: created.EventID, ExecutionID: created.ID})
 	require.NoError(t, err)

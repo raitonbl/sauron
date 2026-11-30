@@ -283,7 +283,7 @@ func TestExecutionOf(t *testing.T) {
 				Count: service.ScenarioCount{Passed: 1, Failed: 1}, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",
 			},
 			want: Execution{
-				ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", ReportDirectory: "/home/dev/report",
+				ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", Collection: "features", ReportDirectory: "/home/dev/report",
 				Parameters: map[string]string{"version": "1"}, MaximumConcurrency: 2,
 				State: service.ExecutionStateFailed, Error: "run: boom",
 				CreationDate: testNow, StartDate: testNow.Add(time.Second), CompletionDate: testNow.Add(time.Minute),

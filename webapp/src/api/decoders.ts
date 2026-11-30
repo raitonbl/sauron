@@ -1,6 +1,7 @@
 import { arr, bool, type Decoder, num, obj, oneOf, opt, raw, rec, type Shape, str } from "./decode";
 import {
   type ApiErrorBody,
+  type Collection,
   type CurrentStep,
   type EngineActivity,
   type Entry,
@@ -116,9 +117,11 @@ export const decodeValidation: Decoder<Validation> = obj<Validation>({
   ),
 });
 
+export const decodeCollection: Decoder<Collection> = obj<Collection>({ name: str });
+
 export const decodeExecutionCreate: Decoder<ExecutionCreate> = obj<ExecutionCreate>({
   name: str,
-  path: str,
+  collection: str,
   reportDirectory: str,
   parameters: opt(rec(str)),
   maximumConcurrency: opt(num),
@@ -128,6 +131,7 @@ const executionShape: Shape<Execution> = {
   id: str,
   name: str,
   path: str,
+  collection: str,
   parameters: opt(rec(str)),
   maximumConcurrency: num,
   reportDirectory: str,

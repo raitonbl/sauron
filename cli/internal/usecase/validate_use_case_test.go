@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"testing"
 
@@ -224,7 +225,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			}
 
 			// Act
-			got, err := newValidateUseCase(parser, discovery, catalog, mask).Execute(t.Context(), ValidateRequest{Path: "collection"})
+			got, err := newValidateUseCase(parser, discovery, catalog, mask, config.Configuration{}).Execute(t.Context(), ValidateRequest{Path: "collection"})
 
 			// Assert
 			discovery.AssertExpectations(t)
@@ -285,7 +286,7 @@ func TestValidateUseCaseEndedContextIsNoPathError(t *testing.T) {
 			// Arrange
 			discovery := &servicemock.MockBasedDiscoveryService{}
 			discovery.On("Discover", mock.Anything, "collection").Return(nil, fmt.Errorf("discovery: %w", tt.cause)).Once()
-			uc := newValidateUseCase(parserOf(nil, nil, nil), discovery, catalogOf(nil), new(config.SecretMask))
+			uc := newValidateUseCase(parserOf(nil, nil, nil), discovery, catalogOf(nil), new(config.SecretMask), config.Configuration{})
 
 			// Act
 			got, err := uc.Execute(t.Context(), ValidateRequest{Path: "collection"})
@@ -295,6 +296,48 @@ func TestValidateUseCaseEndedContextIsNoPathError(t *testing.T) {
 			assert.ErrorIs(t, err, tt.cause)
 			var e *Error
 			assert.False(t, errors.As(err, &e))
+		})
+	}
+}
+
+func TestValidateUseCaseResolvesTheCollection(t *testing.T) {
+	tests := []struct {
+		name       string
+		collection string
+		wantPath   string
+		wantDetail []FieldError
+	}{
+		{name: "a collection of the work directory", collection: "features", wantPath: "features"},
+		{name: "a name that leaves the work directory", collection: "..", wantDetail: []FieldError{{Field: "collection", Code: CodeInvalidRequest, Reason: reasonCollectionNotAName}}},
+		{name: "a collection the work directory does not hold", collection: "smoke", wantDetail: []FieldError{{Field: "collection", Code: CodePathNotFound, Reason: reasonCollectionNotFound}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			workDirectory := newWorkDirectory(t)
+			discovery := &servicemock.MockBasedDiscoveryService{}
+			if tt.wantPath != "" {
+				discovery.On("Discover", mock.Anything, filepath.Join(workDirectory, tt.wantPath)).Return(nil, nil).Once()
+			}
+			uc := newValidateUseCase(parserOf(nil, nil, nil), discovery, catalogOf(nil), new(config.SecretMask), config.Configuration{Web: config.Web{WorkDirectory: workDirectory}})
+
+			// Act
+			got, err := uc.Execute(t.Context(), ValidateRequest{Collection: tt.collection})
+
+			// Assert
+			discovery.AssertExpectations(t)
+			if tt.wantDetail == nil {
+				require.NoError(t, err)
+				assert.True(t, got.Valid())
+				return
+			}
+			assert.Nil(t, got)
+			var e *Error
+			require.ErrorAs(t, err, &e)
+			assert.Equal(t, ErrorKindInvalid, e.Kind)
+			assert.Equal(t, CodeInvalidRequest, e.Code)
+			assert.Equal(t, validateRefused, e.Reason)
+			assert.Equal(t, tt.wantDetail, e.Detail)
 		})
 	}
 }

@@ -22,6 +22,7 @@ type Key struct {
 func Keys(envPrefix string) []Key {
 	values := maps.Clone(defaults)
 	values["home"] = homeDefault(envPrefix)
+	values["web.work_directory"] = homeDefault(envPrefix) + "/collections"
 	// The build machine's own would make the keys differ between machines.
 	values["registries.container.platform"] = platformDefault("<host arch>")
 	keys := appendKeys(nil, reflect.TypeFor[Configuration](), "")

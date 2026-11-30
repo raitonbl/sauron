@@ -22,6 +22,7 @@ func TestKeys(t *testing.T) {
 		{name: "a name no variable can carry has no env", want: Key{Path: "engines.<name>.$ref", Type: "string"}},
 		{name: "the platform does not depend on the build machine", want: Key{Path: "registries.container.platform", Type: "string", Default: "linux/<host arch>", Env: "SAURON_REGISTRIES_CONTAINER_PLATFORM"}},
 		{name: "home", want: Key{Path: "home", Type: "string", Default: "~/.sauron", Env: "SAURON_HOME"}},
+		{name: "the work directory, under home", want: Key{Path: "web.work_directory", Type: "string", Default: "~/.sauron/collections", Env: "SAURON_WEB_WORK_DIRECTORY"}},
 		{name: "an empty list has no default", want: Key{Path: "http.proxy.no_proxy", Type: "list", Env: "SAURON_HTTP_PROXY_NO_PROXY"}},
 		{name: "a squashed struct adds no segment", want: Key{Path: "http.download.max_attempts", Type: "integer", Default: 3, Env: "SAURON_HTTP_DOWNLOAD_MAX_ATTEMPTS"}},
 		{name: "a size", want: Key{Path: "http.download.max_size", Type: "size", Default: "1GiB", Env: "SAURON_HTTP_DOWNLOAD_MAX_SIZE"}},

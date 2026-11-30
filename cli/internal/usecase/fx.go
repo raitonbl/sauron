@@ -24,6 +24,7 @@ func NewFxOption() fx.Option {
 		newGetInfoUseCase,
 		newGetConfigurationUseCase,
 		newListPluginsUseCase,
+		newListCollectionsUseCase,
 		func() service.APIEventEncoder { return encodeExecutionChange },
 		newRunUseCase,
 	)

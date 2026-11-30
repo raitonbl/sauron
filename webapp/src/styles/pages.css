@@ -393,6 +393,62 @@
   text-overflow: ellipsis;
 }
 
+.wizard-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.wizard-pick-row > .button {
+  flex-shrink: 0;
+}
+
+.wizard-pick-value {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wizard-collections {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wizard-collections-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 0;
+  min-width: 0;
+}
+
+.wizard-collection {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: var(--radius-m);
+  cursor: pointer;
+}
+
+.wizard-collection:has(input:checked) {
+  background: var(--accent-bg);
+}
+
+.wizard-collections-empty {
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
 .field-hint {
   font-size: 13px;
   line-height: 1.45;

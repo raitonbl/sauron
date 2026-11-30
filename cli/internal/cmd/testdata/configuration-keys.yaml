@@ -246,3 +246,7 @@ spec:
     - path: types.<name>.type
       type: string
       env: SAURON_TYPES_<NAME>_TYPE
+    - path: web.work_directory
+      type: string
+      default: ~/.sauron/collections
+      env: SAURON_WEB_WORK_DIRECTORY

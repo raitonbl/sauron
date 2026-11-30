@@ -52,6 +52,7 @@ func TestGetConfigurationUseCase(t *testing.T) {
 				Commands:             config.Commands{Environment: []string{"HOME"}, MaxOutput: 1024},
 			},
 			HTTP: config.HTTP{Servers: map[string]config.Server{"api": {URL: "https://api.example"}}},
+			Web:  config.Web{WorkDirectory: "/srv/collections"},
 		}
 	}
 	tests := []struct {
@@ -93,6 +94,7 @@ func TestGetConfigurationUseCase(t *testing.T) {
 			assert.Equal(t, false, values["execution.post_execution_cleanup.enabled"])
 			assert.Equal(t, []string{"HOME"}, values["execution.commands.environment"])
 			assert.Equal(t, int64(1024), values["execution.commands.max_output"])
+			assert.Equal(t, "/srv/collections", values["web.work_directory"])
 			assert.Equal(t, len(all.Items), all.Total)
 			body, err := json.Marshal(all.Items)
 			require.NoError(t, err)

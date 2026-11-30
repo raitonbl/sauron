@@ -1,6 +1,7 @@
 import { arr, type Decoder } from "./decode";
 import {
   decodeApiErrorBody,
+  decodeCollection,
   decodeEntry,
   decodeExecution,
   decodeFeature,
@@ -15,6 +16,7 @@ import {
 } from "./decoders";
 import type {
   ApiErrorBody,
+  Collection,
   Entry,
   Execution,
   ExecutionCreate,
@@ -68,7 +70,8 @@ export type ApiClient = {
   listPlugins(): Promise<Listed<Plugin>>;
   getVocabulary(): Promise<Vocabulary>;
   getVocabularyText(format: "json" | "yaml"): Promise<string>;
-  validate(path: string): Promise<Validation>;
+  listCollections(): Promise<Listed<Collection>>;
+  validate(collection: string): Promise<Validation>;
   listExecutions(): Promise<Listed<Execution>>;
   createExecution(body: ExecutionCreate): Promise<Execution>;
   getExecution(id: string): Promise<Snapshot<Execution>>;
@@ -176,8 +179,9 @@ export function createApiClient(fetchFn: FetchFn = fetch): ApiClient {
       });
       return response.text();
     },
-    validate: (path) =>
-      get(`${BASE}/validation`, decodeValidation, { method: "POST", ...jsonBody({ path }) }),
+    listCollections: () => list(`${BASE}/collection`, decodeCollection),
+    validate: (collection) =>
+      get(`${BASE}/validation`, decodeValidation, { method: "POST", ...jsonBody({ collection }) }),
     listExecutions: () => list(`${BASE}/execution`, decodeExecution),
     createExecution: (body) =>
       get(`${BASE}/execution`, decodeExecution, { method: "POST", ...jsonBody(body) }),

@@ -158,7 +158,7 @@ func TestEncodeExecutionChange(t *testing.T) {
 	}
 	counted := created
 	counted.Count = service.ScenarioCount{Pending: 1, Running: 1}
-	createdData := `{"execution":{"id":"` + testExecutionID + `","name":"Release check","path":"/home/dev/features","parameters":{"version":"1"},"maximumConcurrency":2,"reportDirectory":"/home/dev/report","state":"STARTING","creationDate":"` + testNow.UTC().Format(time.RFC3339Nano) + `","scenarioCount":{"PENDING":0,"RUNNING":0,"PASSED":0,"FAILED":0,"ERRORED":0,"SKIPPED":0,"CANCELLED":0}}}`
+	createdData := `{"execution":{"id":"` + testExecutionID + `","name":"Release check","path":"/home/dev/features","collection":"features","parameters":{"version":"1"},"maximumConcurrency":2,"reportDirectory":"/home/dev/report","state":"STARTING","creationDate":"` + testNow.UTC().Format(time.RFC3339Nano) + `","scenarioCount":{"PENDING":0,"RUNNING":0,"PASSED":0,"FAILED":0,"ERRORED":0,"SKIPPED":0,"CANCELLED":0}}}`
 
 	tests := []struct {
 		name         string

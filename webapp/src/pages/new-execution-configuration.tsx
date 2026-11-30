@@ -74,7 +74,7 @@ export function NewExecutionConfiguration({
           </div>
           <div>
             <dt>Collection</dt>
-            <dd className="wizard-mono">{state.path}</dd>
+            <dd className="wizard-mono">{state.collection}</dd>
           </div>
           <div>
             <dt>Report</dt>

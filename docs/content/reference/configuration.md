@@ -86,6 +86,13 @@ Named. Each engine is either:
 
 `home` is Sauron's own directory. A leading `~` is expanded.
 
+## web {#web}
+
+`web.work_directory` is the folder whose direct subdirectories are the collections the web app runs ([The work directory](@/concepts/web-app.md#work-directory)).
+- Empty, it is `<home>/collections`, made absolute.
+- A leading `~` or `~/` is expanded to the user's home. The path must then be absolute, or loading fails with `config: invalid: web.work_directory "<value>": not an absolute path or one under ~/`.
+- Only the web app uses it. `run` and `validate` take their own path and never make the folder.
+
 ## plugins {#plugins}
 
 Every plugin must be declared, by name, under `plugins.<name>`: [Set a plugin's settings](@/tasks/set-a-plugins-settings.md) declares one.

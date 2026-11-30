@@ -15,7 +15,7 @@ import (
 
 type CreateExecutionRequest struct {
 	Name               string            `json:"name"`
-	Path               string            `json:"path"`
+	Collection         string            `json:"collection"`
 	Parameters         map[string]string `json:"parameters"`
 	MaximumConcurrency int               `json:"maximumConcurrency"`
 	ReportDirectory    string            `json:"reportDirectory"`
@@ -27,13 +27,13 @@ const createRefused = "the execution cannot be created"
 
 // Reports every problem at once. A request with a problem of its own is never
 // scheduled, so it reserves no name: its conflicts are only listed.
-func newCreateExecutionUseCase(executions service.ExecutionService, validate UseCase[ValidateRequest, *ValidateResult]) UseCase[CreateExecutionRequest, *CreateExecutionResult] {
+func newCreateExecutionUseCase(executions service.ExecutionService, validate UseCase[ValidateRequest, *ValidateResult], cfg config.Configuration) UseCase[CreateExecutionRequest, *CreateExecutionResult] {
 	return newUseCase(func(ctx context.Context, req CreateExecutionRequest) (*CreateExecutionResult, error) {
 		req, err := normaliseCreateRequest(req)
 		if err != nil {
 			return nil, err
 		}
-		problems, err := createRequestProblems(ctx, validate, req)
+		problems, path, err := createRequestProblems(ctx, validate, cfg.Web.WorkDirectory, req)
 		if err != nil {
 			return nil, err
 		}
@@ -46,7 +46,7 @@ func newCreateExecutionUseCase(executions service.ExecutionService, validate Use
 		}
 		snapshot, err := executions.Schedule(ctx, service.ExecutionSpec{
 			Name:               req.Name,
-			Path:               req.Path,
+			Path:               path,
 			ReportDirectory:    req.ReportDirectory,
 			Parameters:         req.Parameters,
 			MaximumConcurrency: req.MaximumConcurrency,
@@ -64,15 +64,12 @@ func newCreateExecutionUseCase(executions service.ExecutionService, validate Use
 
 func normaliseCreateRequest(req CreateExecutionRequest) (CreateExecutionRequest, error) {
 	req.Name = strings.TrimSpace(req.Name)
-	for _, p := range []*string{&req.Path, &req.ReportDirectory} {
-		if *p == "" {
-			continue
-		}
-		abs, err := filepath.Abs(*p)
+	if req.ReportDirectory != "" {
+		abs, err := filepath.Abs(req.ReportDirectory)
 		if err != nil {
-			return req, fmt.Errorf("resolve %s: %w", *p, err)
+			return req, fmt.Errorf("resolve %s: %w", req.ReportDirectory, err)
 		}
-		*p = abs
+		req.ReportDirectory = abs
 	}
 	if req.MaximumConcurrency == 0 {
 		req.MaximumConcurrency = 1
@@ -80,16 +77,17 @@ func normaliseCreateRequest(req CreateExecutionRequest) (CreateExecutionRequest,
 	return req, nil
 }
 
-// validation is set only when the path holds a collection with problems.
+// validation is set only when the collection has problems.
 type requestProblems struct {
 	detail     []FieldError
 	validation *ValidateResult
 }
 
-// Only a path that cannot be read is the request's problem; any other validation error is returned.
-func createRequestProblems(ctx context.Context, validate UseCase[ValidateRequest, *ValidateResult], req CreateExecutionRequest) (requestProblems, error) {
+// Only a collection that is refused or cannot be read is the request's problem; any other validation error is
+// returned. path is the collection's, set when it resolved.
+func createRequestProblems(ctx context.Context, validate UseCase[ValidateRequest, *ValidateResult], workDirectory string, req CreateExecutionRequest) (requestProblems, string, error) {
 	var details []FieldError
-	for _, f := range []struct{ field, value string }{{"name", req.Name}, {"path", req.Path}, {"reportDirectory", req.ReportDirectory}} {
+	for _, f := range []struct{ field, value string }{{"name", req.Name}, {"reportDirectory", req.ReportDirectory}} {
 		if f.value == "" {
 			details = append(details, FieldError{Field: f.field, Code: CodeInvalidRequest, Reason: "is required"})
 		}
@@ -105,20 +103,21 @@ func createRequestProblems(ctx context.Context, validate UseCase[ValidateRequest
 			details = append(details, FieldError{Field: "parameters." + name, Code: CodeInvalidParameterName, Reason: "letters, digits and underscores only"})
 		}
 	}
-	if req.Path == "" {
-		return requestProblems{detail: details}, nil
+	path, refusal := resolveCollection(workDirectory, req.Collection)
+	if refusal != nil {
+		return requestProblems{detail: append(details, *refusal)}, "", nil
 	}
-	result, err := validate.Execute(ctx, ValidateRequest{Path: req.Path})
-	var refusal *Error
+	result, err := validate.Execute(ctx, ValidateRequest{Path: path})
+	var e *Error
 	switch {
-	case errors.As(err, &refusal) && refusal.Code == CodePathNotFound:
-		return requestProblems{detail: append(details, FieldError{Field: "path", Code: CodePathNotFound, Reason: err.Error()})}, nil
+	case errors.As(err, &e) && e.Code == CodePathNotFound:
+		return requestProblems{detail: append(details, FieldError{Field: "collection", Code: CodePathNotFound, Reason: err.Error()})}, "", nil
 	case err != nil:
-		return requestProblems{}, err
+		return requestProblems{}, "", err
 	case result != nil && !result.Valid():
-		return requestProblems{detail: append(details, FieldError{Field: "path", Code: CodeInvalidCollection, Reason: problemFileCountReason(result)}), validation: result}, nil
+		return requestProblems{detail: append(details, FieldError{Field: "collection", Code: CodeInvalidCollection, Reason: problemFileCountReason(result)}), validation: result}, "", nil
 	}
-	return requestProblems{detail: details}, nil
+	return requestProblems{detail: details}, path, nil
 }
 
 func problemFileCountReason(result *ValidateResult) string {

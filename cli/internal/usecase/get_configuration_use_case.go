@@ -69,6 +69,10 @@ func (u *getConfigurationUseCase) configurationEntries(cfg config.Configuration,
 	}
 	var out []SettingEntry
 	u.flatten("", public, mask, &out)
+	// Only the web app reads it, so it stays out of Public(), which the templates and the report read.
+	if cfg.Web.WorkDirectory != "" {
+		out = append(out, newSettingEntry("web.work_directory", mask.Mask(cfg.Web.WorkDirectory), false))
+	}
 	if cfg.Repository.Token != "" {
 		out = append(out, newSettingEntry("repository.token", nil, true))
 	}

@@ -25,6 +25,7 @@ function execution(state: ExecutionState, overrides: Partial<Execution> = {}): E
     id: "01A",
     name: "Release check",
     path: "/features",
+    collection: "features",
     maximumConcurrency: 1,
     reportDirectory: "/reports",
     state,

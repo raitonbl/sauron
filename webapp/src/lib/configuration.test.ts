@@ -28,6 +28,7 @@ describe("TestGroupEntries", () => {
       "Scenarios",
       "Commands",
       "Package registries",
+      "Web app",
     ]);
   });
 
@@ -63,6 +64,7 @@ describe("TestGroupEntries", () => {
     ["commands", "execution.commands.max_output", "Commands", "Largest output kept"],
     ["engine ref parameter", "engines.gitlab-ci.refParameter", "Engine", "Ref parameter"],
     ["registries", "registries.npm.server", "Package registries", "Npm server"],
+    ["web app", "web.work_directory", "Web app", "Work directory"],
   ])("%s", (_, key, title, label) => {
     // Arrange
     const entries: Entry[] = [{ key, value: "v" }];

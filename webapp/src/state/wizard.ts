@@ -1,5 +1,12 @@
 import { isApiError } from "../api/client";
-import type { ExecutionCreate, Info, Validation, ValidationFeature } from "../api/types";
+import type {
+  Collection,
+  Entry,
+  ExecutionCreate,
+  Info,
+  Validation,
+  ValidationFeature,
+} from "../api/types";
 import { plural } from "../lib/format";
 
 export type WizardStep = "details" | "files" | "configuration";
@@ -10,7 +17,7 @@ export interface Parameter {
 export interface WizardState {
   step: WizardStep;
   name: string;
-  path: string;
+  collection: string;
   reportDirectory: string;
   parameters: readonly Parameter[];
   maximumConcurrency: number;
@@ -20,7 +27,7 @@ export interface WizardState {
   formError?: string;
 }
 export type WizardAction =
-  | { type: "edit"; field: "name" | "path" | "reportDirectory"; value: string }
+  | { type: "edit"; field: "name" | "collection" | "reportDirectory"; value: string }
   | { type: "parameter-add" }
   | { type: "parameter-edit"; index: number; parameter: Parameter }
   | { type: "parameter-remove"; index: number }
@@ -41,7 +48,7 @@ export function initialWizard(_info: Info): WizardState {
   return {
     step: "details",
     name: "",
-    path: "",
+    collection: "",
     reportDirectory: "",
     parameters: [],
     maximumConcurrency: 1,
@@ -67,12 +74,12 @@ const isParameterField = (field: string): boolean =>
 interface Errors {
   fields: Record<string, string[]>;
   form: string[];
-  pathInvalid: boolean;
+  collectionInvalid: boolean;
   validation?: Validation;
 }
 
 function errorsOf(error: unknown): Errors {
-  const errors: Errors = { fields: {}, form: [], pathInvalid: false };
+  const errors: Errors = { fields: {}, form: [], collectionInvalid: false };
   if (!isApiError(error)) {
     errors.form.push(NOT_ANSWERING);
     return errors;
@@ -92,25 +99,27 @@ function errorsOf(error: unknown): Errors {
       continue;
     }
     errors.fields[d.field] = [...(errors.fields[d.field] ?? []), d.reason];
-    if (d.field === "path" && d.code === "INVALID_COLLECTION") {
-      errors.pathInvalid = true;
+    if (d.field === "collection" && d.code === "INVALID_COLLECTION") {
+      errors.collectionInvalid = true;
     }
   }
   return errors;
 }
 
 // Details is the only step that calls validate, so a rejection there is validate's: every message
-// is about the collection path.
+// is about the collection.
 function rejectedValidation(state: WizardState, error: unknown): WizardState {
   const { fields, form } = errorsOf(error);
   const messages = [...Object.values(fields).flat(), ...form];
-  return { ...state, busy: false, fieldErrors: { ...state.fieldErrors, path: messages } };
+  return { ...state, busy: false, fieldErrors: { ...state.fieldErrors, collection: messages } };
 }
 
 function rejectedCreate(state: WizardState, error: unknown): WizardState {
-  const { fields, form, pathInvalid, validation } = errorsOf(error);
+  const { fields, form, collectionInvalid, validation } = errorsOf(error);
   const steps = Object.keys(fields).map((field) =>
-    field === "path" && pathInvalid && validation !== undefined ? "files" : stepOfField(field),
+    field === "collection" && collectionInvalid && validation !== undefined
+      ? "files"
+      : stepOfField(field),
   );
   const earliest = WIZARD_STEPS.find((step) => steps.includes(step));
   return {
@@ -177,13 +186,13 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
         ? { ...state, busy: true, formError: undefined }
         : state;
     case "validated":
-      // A fresh validation answers whatever was said about the path before.
+      // A fresh validation answers whatever was said about the collection before.
       return {
         ...state,
         busy: false,
         step: "files",
         validation: action.validation,
-        fieldErrors: without(state.fieldErrors, (f) => f === "path"),
+        fieldErrors: without(state.fieldErrors, (f) => f === "collection"),
       };
     case "rejected":
       return state.step === "details"
@@ -216,11 +225,26 @@ export function toExecutionCreate(state: WizardState): ExecutionCreate {
   );
   return {
     name: state.name,
-    path: state.path,
+    collection: state.collection,
     reportDirectory: state.reportDirectory,
     ...(Object.keys(parameters).length > 0 ? { parameters } : {}),
     maximumConcurrency: state.maximumConcurrency,
   };
+}
+
+export function filterCollections(
+  collections: readonly Collection[],
+  query: string,
+): readonly Collection[] {
+  const needle = query.trim().toLowerCase();
+  return collections.filter((c) => c.name.toLowerCase().includes(needle));
+}
+
+export function workDirectoryOf(entries: readonly Entry[]): string | undefined {
+  const entry = entries.find((e) => e.key === "web.work_directory");
+  return entry !== undefined && "value" in entry && typeof entry.value === "string"
+    ? entry.value
+    : undefined;
 }
 
 const problemsOf = (f: ValidationFeature): number => f.problem?.length ?? 0;

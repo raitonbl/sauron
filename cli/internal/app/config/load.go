@@ -66,6 +66,9 @@ func complete(cfg Configuration, envPrefix string, o options) (Configuration, er
 		return Configuration{}, err
 	}
 	cfg.Home = home
+	if cfg.Web.WorkDirectory, err = workDirectory(cfg.Web.WorkDirectory, home); err != nil {
+		return Configuration{}, err
+	}
 	cfg.EnvPrefix = envPrefix
 	if err := cfg.validate(envPrefix); err != nil {
 		return Configuration{}, err
@@ -194,6 +197,18 @@ func pluginEnvironment(envPrefix string, environ []string) map[string]string {
 		}
 	}
 	return out
+}
+
+// The default follows home, made absolute so a relative home is no error of a key nobody set.
+func workDirectory(given, home string) (string, error) {
+	if given == "" {
+		dir, err := filepath.Abs(filepath.Join(home, "collections"))
+		if err != nil {
+			return "", fmt.Errorf("config: web.work_directory: %w", err)
+		}
+		return dir, nil
+	}
+	return expandHome(given)
 }
 
 func expandHome(path string) (string, error) {

@@ -6,6 +6,7 @@ import type { ApiErrorBody, Info, Validation } from "../api/types";
 import {
   featureText,
   filesSummary,
+  filterCollections,
   filterFeatures,
   initialWizard,
   problemLines,
@@ -16,6 +17,7 @@ import {
   type WizardState,
   type WizardStep,
   wizardReducer,
+  workDirectoryOf,
 } from "./wizard";
 
 const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/golden");
@@ -53,7 +55,7 @@ function filled(overrides: Partial<WizardState> = {}): WizardState {
   return {
     ...initialWizard(info),
     name: "Release check",
-    path: "/home/dev/cli/features",
+    collection: "features",
     reportDirectory: "/home/dev/cli/reports/release-check",
     ...overrides,
   };
@@ -66,9 +68,9 @@ describe("TestWizardReducer", () => {
   test.each<[string, WizardState, WizardAction, Partial<WizardState>]>([
     [
       "edit clears that field's errors only",
-      filled({ fieldErrors: { name: ["taken"], path: ["missing"] } }),
+      filled({ fieldErrors: { name: ["taken"], collection: ["missing"] } }),
       { type: "edit", field: "name", value: "Other" },
-      { name: "Other", fieldErrors: { path: ["missing"] } },
+      { name: "Other", fieldErrors: { collection: ["missing"] } },
     ],
     [
       "next on details waits for the validation",
@@ -78,7 +80,7 @@ describe("TestWizardReducer", () => {
     ],
     [
       "validated OK moves to files",
-      filled({ busy: true, fieldErrors: { path: ["1 file has problems"], name: ["taken"] } }),
+      filled({ busy: true, fieldErrors: { collection: ["1 file has problems"], name: ["taken"] } }),
       { type: "validated", validation: ok },
       { step: "files", busy: false, validation: ok, fieldErrors: { name: ["taken"] } },
     ],
@@ -101,13 +103,26 @@ describe("TestWizardReducer", () => {
       { step: "configuration" },
     ],
     [
-      "validate rejected with PATH_NOT_FOUND: reason under path, stays on details",
+      "validate rejected with PATH_NOT_FOUND: reason under collection, stays on details",
       filled({ busy: true }),
       { type: "rejected", error: new ApiError(404, pathNotFound) },
-      { step: "details", busy: false, fieldErrors: { path: ["the path does not exist"] } },
+      { step: "details", busy: false, fieldErrors: { collection: ["the path does not exist"] } },
     ],
     [
-      "400 with detail on name, path and maximumConcurrency: all three kept, step moves to the first one",
+      "validate rejected with a collection detail: its reason under collection",
+      filled({ busy: true }),
+      {
+        type: "rejected",
+        error: new ApiError(400, {
+          code: "INVALID_REQUEST",
+          reason: "the collection cannot be validated",
+          detail: [{ field: "collection", code: "PATH_NOT_FOUND", reason: "no such collection" }],
+        }),
+      },
+      { step: "details", busy: false, fieldErrors: { collection: ["no such collection"] } },
+    ],
+    [
+      "400 with detail on name, collection and maximumConcurrency: all three kept, step moves to the first one",
       atConfiguration(),
       { type: "rejected", error: new ApiError(400, invalidRequest) },
       {
@@ -115,7 +130,7 @@ describe("TestWizardReducer", () => {
         busy: false,
         fieldErrors: {
           name: ["used by a live execution"],
-          path: ["1 file has problems"],
+          collection: ["1 file has problems"],
           maximumConcurrency: ["above the limit of 10"],
         },
         formError: undefined,
@@ -132,18 +147,20 @@ describe("TestWizardReducer", () => {
       },
     ],
     [
-      "INVALID_COLLECTION on path with a validation → files",
+      "INVALID_COLLECTION on collection with a validation → files",
       atConfiguration(),
       {
         type: "rejected",
         error: new ApiError(409, {
           code: "INVALID_COLLECTION",
           reason: "1 file has problems",
-          detail: [{ field: "path", code: "INVALID_COLLECTION", reason: "1 file has problems" }],
+          detail: [
+            { field: "collection", code: "INVALID_COLLECTION", reason: "1 file has problems" },
+          ],
           validation: invalid,
         }),
       },
-      { step: "files", validation: invalid, fieldErrors: { path: ["1 file has problems"] } },
+      { step: "files", validation: invalid, fieldErrors: { collection: ["1 file has problems"] } },
     ],
     [
       "detail on maximumConcurrency only → stays on configuration",
@@ -175,7 +192,7 @@ describe("TestWizardReducer", () => {
       {
         step: "details",
         name: "Release check",
-        path: "/home/dev/cli/features",
+        collection: "features",
         reportDirectory: "/home/dev/cli/reports/release-check",
         parameters: [{ key: "version", value: "0.1.0" }],
       },
@@ -240,7 +257,7 @@ describe("TestToExecutionCreate", () => {
       },
       {
         name: "Release check",
-        path: "/home/dev/cli/features",
+        collection: "features",
         reportDirectory: "/home/dev/cli/reports/release-check",
         parameters: { version: "0.1.0" },
         maximumConcurrency: 4,
@@ -251,7 +268,7 @@ describe("TestToExecutionCreate", () => {
       {},
       {
         name: "Release check",
-        path: "/home/dev/cli/features",
+        collection: "features",
         reportDirectory: "/home/dev/cli/reports/release-check",
         maximumConcurrency: 1,
       },
@@ -261,7 +278,7 @@ describe("TestToExecutionCreate", () => {
       { reportDirectory: "" },
       {
         name: "Release check",
-        path: "/home/dev/cli/features",
+        collection: "features",
         reportDirectory: "",
         maximumConcurrency: 1,
       },
@@ -332,6 +349,18 @@ describe("TestValidationTexts", () => {
         { where: "a.feature", reason: "worse" },
       ],
     ],
+    [
+      "filter collections by name, any case",
+      () => filterCollections([{ name: "billing" }, { name: "Deploy" }], " DEP "),
+      [{ name: "Deploy" }],
+    ],
+    [
+      "work directory from the configuration",
+      () =>
+        workDirectoryOf([{ key: "web.work_directory", value: "/home/dev/.sauron/collections" }]),
+      "/home/dev/.sauron/collections",
+    ],
+    ["work directory absent", () => workDirectoryOf([{ key: "other", value: "x" }]), undefined],
     [
       "filter by path, any case",
       () => filterFeatures(invalid, "GITLAB").map((f) => f.path),

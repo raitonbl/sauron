@@ -2,7 +2,14 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ApiClient, ApiError } from "../api/client";
-import { decodeApiErrorBody, decodeExecution, decodeInfo, decodeValidation } from "../api/decoders";
+import { arr } from "../api/decode";
+import {
+  decodeApiErrorBody,
+  decodeCollection,
+  decodeExecution,
+  decodeInfo,
+  decodeValidation,
+} from "../api/decoders";
 import type { ExecutionCreate, Info } from "../api/types";
 import type { Route } from "../lib/route";
 import { NewExecutionDialog } from "./new-execution-dialog";
@@ -13,15 +20,20 @@ const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).
 
 const info: Info = decodeInfo(await golden("info.json"));
 
-// The dialog calls only validate and createExecution.
+// The dialog calls only listCollections, validate and createExecution. smoke is missing on
+// validation, deploy is invalid, billing is valid.
 function fakeClient(): ApiClient {
   return {
-    validate: async (path: string) => {
-      if (path === "/x/missing") {
+    listCollections: async () => {
+      const items = arr(decodeCollection)(await golden("collection-list.json"));
+      return { items, totalCount: items.length, resultCount: items.length };
+    },
+    validate: async (collection: string) => {
+      if (collection === "smoke") {
         throw new ApiError(404, decodeApiErrorBody(await golden("error/PATH_NOT_FOUND.json")));
       }
       return decodeValidation(
-        await golden(path === "/x/invalid" ? "validation-invalid.json" : "validation-ok.json"),
+        await golden(collection === "deploy" ? "validation-invalid.json" : "validation-ok.json"),
       );
     },
     createExecution: async (body: ExecutionCreate) => {
@@ -72,9 +84,13 @@ async function click(name: string): Promise<void> {
   );
 }
 
-async function fillDetails(name: string, path: string): Promise<void> {
+async function fillDetails(name: string, collection: string): Promise<void> {
   type(textbox("Name"), name);
-  type(textbox("Collection"), path);
+  await act(async () => {
+    button("Choose").click();
+  });
+  // listCollections reads a fixture file, which outlasts one act.
+  fireEvent.click(await screen.findByRole("radio", { name: collection, ...hidden }));
   type(textbox("Report"), "/home/dev/cli/reports/release-check");
   await click("Next");
 }
@@ -92,19 +108,16 @@ function renderDialog(navigate: (to: Route) => void = () => {}): void {
 afterEach(cleanup);
 
 describe("TestNewExecutionDialog", () => {
-  test.each<[string]>([["Collection and Report are text inputs, nothing is named Choose"]])(
-    "%s",
-    () => {
-      // Arrange
-      // Act
-      renderDialog();
-      // Assert
-      expect(textbox("Collection")).toBeDefined();
-      expect(textbox("Report")).toBeDefined();
-      expect(screen.queryByRole("button", { name: /choose/i, ...hidden })).toBeNull();
-      expect(currentStep()).toContain("Details");
-    },
-  );
+  test.each<[string]>([["Collection is a Choose button, Report a text input"]])("%s", () => {
+    // Arrange
+    // Act
+    renderDialog();
+    // Assert
+    expect(button("Choose").getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector(".wizard-pick-value")?.textContent).toBe("No collection chosen");
+    expect(textbox("Report")).toBeDefined();
+    expect(currentStep()).toContain("Details");
+  });
 
   test.each<[string]>([["PATH_NOT_FOUND: reason under Collection, stays on Details"]])(
     "%s",
@@ -112,10 +125,10 @@ describe("TestNewExecutionDialog", () => {
       // Arrange
       renderDialog();
       // Act
-      await fillDetails("Release check", "/x/missing");
+      await fillDetails("Release check", "smoke");
       // Assert
-      expect(fieldText(textbox("Collection"))).toContain("the path does not exist");
-      expect(textbox("Collection").getAttribute("aria-invalid")).toBe("true");
+      expect(fieldText(button("Choose"))).toContain("the path does not exist");
+      expect(button("Choose").getAttribute("aria-invalid")).toBe("true");
       expect(currentStep()).toContain("Details");
     },
   );
@@ -126,10 +139,10 @@ describe("TestNewExecutionDialog", () => {
       // Arrange
       renderDialog();
       // Act
-      await fillDetails("Release check", "/x/invalid");
+      await fillDetails("Release check", "deploy");
       // Assert
       const dialog = document.querySelector("dialog")?.textContent ?? "";
-      expect(dialog).toContain("The feature files in /x/invalid that will run.");
+      expect(dialog).toContain("The feature files in deploy that will run.");
       expect(dialog).toContain("approvals.feature:14");
       expect(dialog).toContain('no sentence matches "the approver \\"lead\\" approves the job"');
       expect(dialog).toContain("1 validation error in 1 file");
@@ -144,7 +157,7 @@ describe("TestNewExecutionDialog", () => {
     async () => {
       // Arrange
       renderDialog();
-      await fillDetails("Release check", "/home/dev/cli/features");
+      await fillDetails("Release check", "billing");
       // Act
       await click("Next");
       // Assert
@@ -158,13 +171,14 @@ describe("TestNewExecutionDialog", () => {
       expect(document.querySelector("dialog")?.textContent).toContain(
         "5 files, 27 scenarios. 5 files are valid.",
       );
+      expect(document.querySelector(".wizard-facts")?.textContent).toContain("Collectionbilling");
     },
   );
 
   test.each<[string]>([["name taken: shows every detail at its field"]])("%s", async () => {
     // Arrange
     renderDialog();
-    await fillDetails("taken", "/home/dev/cli/features");
+    await fillDetails("taken", "billing");
     await click("Next");
     // Act
     await click("Start");
@@ -173,7 +187,7 @@ describe("TestNewExecutionDialog", () => {
     expect(stepItem("Details").dataset.error).toBe("true");
     expect(stepItem("Configuration").dataset.error).toBe("true");
     expect(fieldText(textbox("Name"))).toContain("used by a live execution");
-    expect(fieldText(textbox("Collection"))).toContain("1 file has problems");
+    expect(fieldText(button("Choose"))).toContain("1 file has problems");
     await click("Next");
     await click("Next");
     const concurrency = screen.getByRole("spinbutton", { name: "Maximum concurrency", ...hidden });
@@ -184,7 +198,7 @@ describe("TestNewExecutionDialog", () => {
     // Arrange
     const navigate = jest.fn((_to: Route) => {});
     renderDialog(navigate);
-    await fillDetails("Release check", "/home/dev/cli/features");
+    await fillDetails("Release check", "billing");
     await click("Next");
     // Act
     await act(async () => {

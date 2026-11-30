@@ -66,6 +66,13 @@ describe("TestFixtureResponse", () => {
       body: async (r) => expect(await r.json()).toEqual(await read("execution-list.json")),
     },
     {
+      name: "collection list: the fixture, counted",
+      request: () => new Request(`${API}/collection`),
+      status: 200,
+      headers: { "X-Total-Count": "3", "X-Result-Count": "3" },
+      body: async (r) => expect(await r.json()).toEqual(await read("collection-list.json")),
+    },
+    {
       name: "scenario list by state: only that state, counted",
       request: () => new Request(`${API}/execution/${EXECUTION_ID}/scenario?state=RUNNING`),
       status: 200,
@@ -99,29 +106,32 @@ describe("TestFixtureResponse", () => {
       body: async (r) => expect(await r.json()).toEqual(await read("scenario.json")),
     },
     {
-      name: "validation of a path containing invalid: INVALID",
+      name: "validation of a collection named invalid: INVALID",
       request: () =>
         new Request(`${API}/validation`, {
           method: "POST",
-          body: JSON.stringify({ path: "/x/invalid" }),
+          body: JSON.stringify({ collection: "invalid" }),
         }),
       status: 200,
       body: async (r) => expect(((await r.json()) as { state: string }).state).toBe("INVALID"),
     },
     {
-      name: "validation of a path containing missing: PATH_NOT_FOUND",
+      name: "validation of a collection named missing: PATH_NOT_FOUND",
       request: () =>
         new Request(`${API}/validation`, {
           method: "POST",
-          body: JSON.stringify({ path: "/x/missing" }),
+          body: JSON.stringify({ collection: "missing" }),
         }),
       status: 400,
       body: async (r) => expect(await r.json()).toEqual(await read("error/PATH_NOT_FOUND.json")),
     },
     {
-      name: "validation of any other path: VALID",
+      name: "validation of any other collection: VALID",
       request: () =>
-        new Request(`${API}/validation`, { method: "POST", body: JSON.stringify({ path: "/x" }) }),
+        new Request(`${API}/validation`, {
+          method: "POST",
+          body: JSON.stringify({ collection: "x" }),
+        }),
       status: 200,
       body: async (r) => expect(await r.json()).toEqual(await read("validation-ok.json")),
     },
@@ -130,7 +140,7 @@ describe("TestFixtureResponse", () => {
       request: () =>
         new Request(`${API}/execution`, {
           method: "POST",
-          body: JSON.stringify({ name: "taken", path: "/x", reportDirectory: "/r" }),
+          body: JSON.stringify({ name: "taken", collection: "x", reportDirectory: "/r" }),
         }),
       status: 400,
       body: async (r) => expect(((await r.json()) as { detail: unknown[] }).detail).toHaveLength(3),
@@ -140,7 +150,7 @@ describe("TestFixtureResponse", () => {
       request: () =>
         new Request(`${API}/execution`, {
           method: "POST",
-          body: JSON.stringify({ name: "Release check", path: "/x", reportDirectory: "/r" }),
+          body: JSON.stringify({ name: "Release check", collection: "x", reportDirectory: "/r" }),
         }),
       status: 201,
       headers: { Location: `/api/v1/execution/${EXECUTION_ID}` },

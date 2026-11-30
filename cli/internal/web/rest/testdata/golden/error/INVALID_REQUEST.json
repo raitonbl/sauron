@@ -9,7 +9,7 @@
       "reason": "used by a live execution"
     },
     {
-      "field": "path",
+      "field": "collection",
       "code": "INVALID_COLLECTION",
       "reason": "1 file has problems"
     },

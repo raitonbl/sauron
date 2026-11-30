@@ -66,6 +66,7 @@ const SECTIONS: readonly SectionSpec[] = [
     fields: { environment: "Environment variables passed", max_output: "Largest output kept" },
   },
   { title: "Package registries", prefix: startsWith("registries.") },
+  { title: "Web app", prefix: startsWith("web."), fields: { work_directory: "Work directory" } },
   { title: "Other", prefix: () => "" },
 ];
 

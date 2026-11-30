@@ -28,6 +28,7 @@ func validConfiguration() Configuration {
 		HTTP:       HTTP{Download: Download{Retry: Retry{MaxAttempts: 1}}},
 		Execution:  Execution{Logs: JobLogs{MaxSize: 1}, Poll: Poll{Initial: time.Second, Max: time.Second}},
 		Archive:    Archive{MaxSavedEntrySize: 1},
+		Web:        Web{WorkDirectory: "/srv/collections"},
 		Registries: Registries{Maven: Registry{Retry: retry}, Npm: NpmRegistry{Registry: Registry{Retry: retry}}, Container: ContainerRegistry{Provider: ProviderDocker, Retry: retry}},
 	}
 }

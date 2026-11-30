@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"path/filepath"
 	"time"
 
 	"github.com/raitonbl/sauron/cli/internal/service"
@@ -13,6 +14,7 @@ type Execution struct {
 	ID                 string                 `json:"id"`
 	Name               string                 `json:"name"`
 	Path               string                 `json:"path"`
+	Collection         string                 `json:"collection"`
 	Parameters         map[string]string      `json:"parameters,omitempty"`
 	MaximumConcurrency int                    `json:"maximumConcurrency"`
 	ReportDirectory    string                 `json:"reportDirectory"`
@@ -107,11 +109,17 @@ type Workflow struct {
 	URL string `json:"url,omitempty"`
 }
 
+// The collection is the path's last element: create resolves it as the work directory joined with the name.
 func executionOf(s service.ExecutionSnapshot) Execution {
+	var collection string
+	if s.Path != "" {
+		collection = filepath.Base(s.Path)
+	}
 	return Execution{
 		ID:                 s.ID,
 		Name:               s.Name,
 		Path:               s.Path,
+		Collection:         collection,
 		Parameters:         s.Parameters,
 		MaximumConcurrency: s.MaximumConcurrency,
 		ReportDirectory:    s.ReportDirectory,

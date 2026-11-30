@@ -3,6 +3,7 @@
     "id": "01M8GP3TQRW088ZJQAN1ZWNZ86",
     "name": "Release check",
     "path": "/home/dev/cli/features",
+    "collection": "features",
     "parameters": {
       "version": "0.1.0"
     },
@@ -26,6 +27,7 @@
     "id": "01M8GNE0G057CJFQC3GERN9MKP",
     "name": "Nightly smoke",
     "path": "/home/dev/app/features",
+    "collection": "features",
     "parameters": {
       "environment": "staging"
     },
@@ -49,6 +51,7 @@
     "id": "01M8GJP400HWG44PAKJVQDJ7TW",
     "name": "Hotfix 0.0.9",
     "path": "/home/dev/cli/features",
+    "collection": "features",
     "maximumConcurrency": 2,
     "reportDirectory": "/home/dev/cli/reports/hotfix-0.0.9",
     "state": "CANCELLING",
@@ -69,6 +72,7 @@
     "id": "01M8G4YNG0RQB0HP1VJWTAV79T",
     "name": "Merge request checks",
     "path": "/home/dev/app/features",
+    "collection": "features",
     "maximumConcurrency": 2,
     "reportDirectory": "/home/dev/app/reports/merge-request-checks",
     "state": "FAILED",
@@ -90,6 +94,7 @@
     "id": "01M8DWVHC0XHXYXY6YN04Z7NS4",
     "name": "Release 0.0.8",
     "path": "/home/dev/cli/features",
+    "collection": "features",
     "maximumConcurrency": 2,
     "reportDirectory": "/home/dev/cli/reports/release-0.0.8",
     "state": "COMPLETE",
@@ -111,6 +116,7 @@
     "id": "01M8BAETC07QT5WZKGV0WAVGKE",
     "name": "Schedule review",
     "path": "/home/dev/app/features",
+    "collection": "features",
     "maximumConcurrency": 2,
     "reportDirectory": "/home/dev/app/reports/schedule-review",
     "state": "STOPPED",

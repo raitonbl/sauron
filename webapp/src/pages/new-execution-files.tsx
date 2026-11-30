@@ -11,11 +11,11 @@ import {
 } from "../state/wizard";
 
 interface NewExecutionFilesProps {
-  path: string;
+  collection: string;
   validation: Validation;
 }
 
-export function NewExecutionFiles({ path, validation }: NewExecutionFilesProps): JSX.Element {
+export function NewExecutionFiles({ collection, validation }: NewExecutionFilesProps): JSX.Element {
   const [query, setQuery] = useState("");
   const features = filterFeatures(validation, query);
   const problems = problemLines(validation);
@@ -23,8 +23,8 @@ export function NewExecutionFiles({ path, validation }: NewExecutionFilesProps):
     <div className="wizard-body">
       <p className="wizard-lead">
         The feature files in{" "}
-        <strong className="wizard-path wizard-lead-path" title={path}>
-          <bdi>{path}</bdi>
+        <strong className="wizard-path wizard-lead-path" title={collection}>
+          <bdi>{collection}</bdi>
         </strong>{" "}
         that will run.
       </p>

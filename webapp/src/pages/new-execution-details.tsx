@@ -1,14 +1,21 @@
 import type { JSX } from "react";
+import type { ApiClient } from "../api/client";
 import { Icon } from "../components/icon";
 import type { WizardAction, WizardState } from "../state/wizard";
+import { NewExecutionCollection } from "./new-execution-collection";
 import { NewExecutionField } from "./new-execution-field";
 
 interface NewExecutionDetailsProps {
+  client: ApiClient;
   state: WizardState;
   dispatch: (action: WizardAction) => void;
 }
 
-export function NewExecutionDetails({ state, dispatch }: NewExecutionDetailsProps): JSX.Element {
+export function NewExecutionDetails({
+  client,
+  state,
+  dispatch,
+}: NewExecutionDetailsProps): JSX.Element {
   const parameterErrors = Object.entries(state.fieldErrors)
     .filter(([field]) => field === "parameters" || field.startsWith("parameters."))
     .flatMap(([field, reasons]) => reasons.map((reason) => `${field}: ${reason}`));
@@ -30,23 +37,11 @@ export function NewExecutionDetails({ state, dispatch }: NewExecutionDetailsProp
         )}
       />
       <div className="wizard-row">
-        <NewExecutionField
-          label="Collection"
-          hint="The collection or feature intended to execute"
-          boxed
-          errors={state.fieldErrors.path}
-          input={(props) => (
-            <input
-              {...props}
-              type="text"
-              className="input input-mono"
-              required
-              autoComplete="off"
-              title={state.path}
-              value={state.path}
-              onChange={(e) => dispatch({ type: "edit", field: "path", value: e.target.value })}
-            />
-          )}
+        <NewExecutionCollection
+          client={client}
+          collection={state.collection}
+          errors={state.fieldErrors.collection}
+          onChoose={(value) => dispatch({ type: "edit", field: "collection", value })}
         />
         <NewExecutionField
           label="Report"

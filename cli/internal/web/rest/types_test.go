@@ -26,7 +26,7 @@ func TestResponses(t *testing.T) {
 			name:     "execution",
 			response: (&executionController{}).response(c, usecase.Execution{ID: "01JDZ8", State: "RUNNING"}),
 			want: map[string]any{
-				"id": "01JDZ8", "href": "/api/v1/execution/01JDZ8", "name": "", "path": "", "maximumConcurrency": 0.0,
+				"id": "01JDZ8", "href": "/api/v1/execution/01JDZ8", "name": "", "path": "", "collection": "", "maximumConcurrency": 0.0,
 				"reportDirectory": "", "state": "RUNNING", "creationDate": "0001-01-01T00:00:00Z",
 				"scenarioCount": map[string]any{"PENDING": 0.0, "RUNNING": 0.0, "PASSED": 0.0, "FAILED": 0.0, "ERRORED": 0.0, "SKIPPED": 0.0, "CANCELLED": 0.0},
 			},

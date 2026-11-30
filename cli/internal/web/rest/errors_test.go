@@ -47,7 +47,7 @@ func TestStatusOf(t *testing.T) {
 		{
 			name: "a conflict detail among request problems is 400",
 			err: &usecase.Error{Kind: usecase.ErrorKindInvalid, Code: usecase.CodeInvalidRequest, Detail: []usecase.FieldError{
-				{Field: "name", Code: usecase.CodeExecutionNameTaken}, {Field: "path", Code: usecase.CodeInvalidCollection},
+				{Field: "name", Code: usecase.CodeExecutionNameTaken}, {Field: "collection", Code: usecase.CodeInvalidCollection},
 			}},
 			want: http.StatusBadRequest,
 		},
@@ -105,7 +105,7 @@ func TestWriteErrors(t *testing.T) {
 				Reason: "the execution cannot be created", Message: "3 problems in the request",
 				Detail: []usecase.FieldError{
 					{Field: "name", Code: usecase.CodeExecutionNameTaken, Reason: "used by a live execution"},
-					{Field: "path", Code: usecase.CodeInvalidCollection, Reason: "1 file has problems"},
+					{Field: "collection", Code: usecase.CodeInvalidCollection, Reason: "1 file has problems"},
 					{Field: "maximumConcurrency", Code: usecase.CodeConcurrencyAboveLimit, Reason: "above the limit of 10"},
 				},
 				Validation: validation,

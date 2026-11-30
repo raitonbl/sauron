@@ -43,7 +43,7 @@ export function NewExecutionDialog({
   const next = (): void => {
     dispatch({ type: "next" });
     if (state.step === "details") {
-      client.validate(state.path).then(
+      client.validate(state.collection).then(
         (validation) => dispatch({ type: "validated", validation }),
         (error: unknown) => dispatch({ type: "rejected", error }),
       );
@@ -110,9 +110,11 @@ export function NewExecutionDialog({
             ];
           })}
         </ol>
-        {state.step === "details" && <NewExecutionDetails state={state} dispatch={dispatch} />}
+        {state.step === "details" && (
+          <NewExecutionDetails client={client} state={state} dispatch={dispatch} />
+        )}
         {state.step === "files" && state.validation !== undefined && (
-          <NewExecutionFiles path={state.path} validation={state.validation} />
+          <NewExecutionFiles collection={state.collection} validation={state.validation} />
         )}
         {state.step === "configuration" && (
           <NewExecutionConfiguration state={state} info={info} dispatch={dispatch} />

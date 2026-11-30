@@ -6,6 +6,7 @@ Product and system records are on the documentation site, linked from their rows
 
 | ID | Importance | Status | Date | Decision | Record |
 |---|---|---|---|---|---|
+| ADR-0038 | normal | Proposed | 2026-11-30 | The web app runs only the collections of one work directory, chosen by name | unpublished |
 | ADR-0037 | normal | Accepted | 2026-11-29 | One index over two homes of decision records, rewritten in place until the first release | unpublished |
 | ADR-0036 | CRITICAL | Accepted | 2026-11-29 | The web app is an upstream, scanned artifact of the CLI's build, behind one required check | unpublished |
 | ADR-0035 | normal | Accepted | 2026-11-29 | Measure before optimising: a change justified by performance carries its measurement | unpublished |

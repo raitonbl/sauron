@@ -4,6 +4,7 @@ import { Glob } from "bun";
 import { arr, type Decoder } from "./decode";
 import {
   decodeApiErrorBody,
+  decodeCollection,
   decodeEntry,
   decodeEventEnvelope,
   decodeExecution,
@@ -47,6 +48,7 @@ const FIXTURES: [string, Decoder<unknown>][] = [
   ["info.json", decodeInfo],
   ["configuration.json", arr(decodeEntry)],
   ["plugin.json", arr(decodePlugin)],
+  ["collection-list.json", arr(decodeCollection)],
   ["vocabulary.json", decodeVocabulary],
   ["validation-ok.json", decodeValidation],
   ["validation-invalid.json", decodeValidation],

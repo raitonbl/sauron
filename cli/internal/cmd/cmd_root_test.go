@@ -390,6 +390,41 @@ func TestServerConfig(t *testing.T) {
 	}
 }
 
+func TestServerConfigMakesTheWorkDirectory(t *testing.T) {
+	tests := []struct {
+		name    string
+		arrange func(t *testing.T, dir string)
+		wantMsg string
+	}{
+		{name: "a missing work directory is made", arrange: func(*testing.T, string) {}},
+		{
+			name:    "a work directory that is a file",
+			arrange: func(t *testing.T, dir string) { require.NoError(t, os.WriteFile(dir, nil, 0o600)) },
+			wantMsg: "web.work_directory: the work directory cannot be made: mkdir ",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := filepath.Join(t.TempDir(), "collections")
+			tt.arrange(t, dir)
+			flags := configFlags{file: writeConfig(t, specLocalRepository), set: []string{"web.work_directory=" + dir}}
+
+			// Act
+			cfg, err := serverConfig(build, flags)
+
+			// Assert
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, dir, cfg.Web.WorkDirectory)
+			assert.DirExists(t, dir)
+		})
+	}
+}
+
 func TestServeWith(t *testing.T) {
 	const url = "http://127.0.0.1:4242/?token=tok"
 	live := mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() == nil })
@@ -630,7 +665,8 @@ func TestServeTwoSignalsMessage(t *testing.T) {
 	t.Setenv("SAURON_LOG_LEVEL", "error")
 	cfg := writeConfig(t, specLocalRepository)
 	dir := t.TempDir()
-	feature := filepath.Join(dir, "deploy.feature")
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "smoke"), 0o750))
+	feature := filepath.Join(dir, "smoke", "deploy.feature")
 	reading, release := make(chan struct{}), make(chan struct{})
 	releaseOnce := sync.OnceFunc(func() { close(release) })
 	wait := feedOnOpen(t, feature, "Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n", 2, func() {
@@ -642,7 +678,7 @@ func TestServeTwoSignalsMessage(t *testing.T) {
 	stop := make(chan struct{})
 	root := New(build.Name, build.Version, build.Hash, WithDrain(stop, nil))
 	root.SetErr(io.Discard)
-	root.SetArgs([]string{"--config", cfg})
+	root.SetArgs([]string{"--config", cfg, "--set", "web.work_directory=" + dir})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	srv := startServing(t, func(out io.Writer) error {
@@ -651,7 +687,7 @@ func TestServeTwoSignalsMessage(t *testing.T) {
 	})
 	client := newClient(t, true)
 	get(t, client, srv.url)
-	id := createExecution(t, client, srv.base, `{"name":"Release check","path":"`+feature+`","reportDirectory":"`+filepath.Join(dir, "report")+`"}`)
+	id := createExecution(t, client, srv.base, `{"name":"Release check","collection":"smoke","reportDirectory":"`+filepath.Join(dir, "report")+`"}`)
 	<-reading
 	close(stop)
 	require.Eventually(t, func() bool {

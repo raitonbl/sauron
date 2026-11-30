@@ -39,20 +39,20 @@ func executionRouteCases(t *testing.T) []routeCase {
 		},
 		{
 			name: "execution create, shape problems", method: http.MethodPost, target: BasePath + "/execution",
-			body:       `{"path":"/home/dev/cli/features","maximumConcurrency":-1}`,
+			body:       `{"collection":"features","maximumConcurrency":-1}`,
 			arrange:    func(*fixtureMocks) {},
 			wantStatus: http.StatusBadRequest,
 			assertBody: invalidRequest(requiredField("name"), fieldError("maximumConcurrency", usecase.CodeInvalidRequest, "must be at least 0"), requiredField("reportDirectory")),
 		},
 		{
 			name: "execution create, a member in two cases", method: http.MethodPost, target: BasePath + "/execution",
-			body:       `{"name":"a","Name":"b","path":"p","reportDirectory":"r"}`,
+			body:       `{"name":"a","Name":"b","collection":"p","reportDirectory":"r"}`,
 			arrange:    func(*fixtureMocks) {},
 			wantStatus: http.StatusBadRequest, assertBody: errorBody(codeInvalidBody),
 		},
 		{
 			name: "execution create, an unknown member", method: http.MethodPost, target: BasePath + "/execution",
-			body:       `{"name":"a","path":"p","reportDirectory":"r","x":1}`,
+			body:       `{"name":"a","collection":"p","reportDirectory":"r","x":1}`,
 			arrange:    func(*fixtureMocks) {},
 			wantStatus: http.StatusBadRequest, assertBody: errorBody(codeInvalidBody),
 		},

@@ -1,6 +1,6 @@
 {
   "name": "Release check",
-  "path": "/home/dev/cli/features",
+  "collection": "features",
   "parameters": {
     "version": "0.1.0"
   },

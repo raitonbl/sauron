@@ -23,8 +23,10 @@ const (
 	problemInvalidValue    = "INVALID-VALUE"
 )
 
+// Path is the command line's; Collection, a name inside the web app's work directory, is the API's.
 type ValidateRequest struct {
-	Path string
+	Path       string
+	Collection string
 }
 
 type ValidateResult struct {
@@ -54,15 +56,26 @@ type validateUseCase struct {
 	discovery service.DiscoveryService
 	catalog   integration.SentenceCatalog
 	mask      *config.SecretMask
+	cfg       config.Configuration
 }
 
-func newValidateUseCase(parser service.FeatureParser, discovery service.DiscoveryService, catalog integration.SentenceCatalog, mask *config.SecretMask) UseCase[ValidateRequest, *ValidateResult] {
-	return &validateUseCase{parser: parser, discovery: discovery, catalog: catalog, mask: mask}
+func newValidateUseCase(parser service.FeatureParser, discovery service.DiscoveryService, catalog integration.SentenceCatalog, mask *config.SecretMask, cfg config.Configuration) UseCase[ValidateRequest, *ValidateResult] {
+	return &validateUseCase{parser: parser, discovery: discovery, catalog: catalog, mask: mask, cfg: cfg}
 }
 
-// Fails only when the path cannot be resolved (PATH_NOT_FOUND); an invalid feature file is reported in the result.
+const validateRefused = "the collection cannot be validated"
+
+// Fails only when the path cannot be resolved (PATH_NOT_FOUND) or the collection is refused (a field error);
+// an invalid feature file is reported in the result.
 // The error's message and each file's path and reasons are masked: they are printed or sent in a response.
 func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*ValidateResult, error) {
+	if req.Collection != "" {
+		path, refusal := resolveCollection(u.cfg.Web.WorkDirectory, req.Collection)
+		if refusal != nil {
+			return nil, invalidRequest(validateRefused, []FieldError{*refusal}, nil)
+		}
+		req.Path = path
+	}
 	sources, err := u.discovery.Discover(ctx, req.Path)
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return nil, fmt.Errorf("validate: %w", err)

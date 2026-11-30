@@ -22,7 +22,7 @@ func (p pageRequest) asPageRequest() usecase.PageRequest {
 // Converts to usecase.CreateExecutionRequest: same fields, its own tags.
 type createExecutionRequest struct {
 	Name               string            `json:"name"               binding:"required"`
-	Path               string            `json:"path"               binding:"required"`
+	Collection         string            `json:"collection"         binding:"required"`
 	Parameters         map[string]string `json:"parameters"`
 	MaximumConcurrency int               `json:"maximumConcurrency" binding:"min=0"`
 	ReportDirectory    string            `json:"reportDirectory"    binding:"required"`
@@ -44,7 +44,7 @@ type subscribeEventsRequest struct {
 }
 
 type validateRequest struct {
-	Path string `json:"path" binding:"required"`
+	Collection string `json:"collection" binding:"required"`
 }
 
 // The responses embed the use case's type: a MarshalJSON on it would be promoted and drop href.

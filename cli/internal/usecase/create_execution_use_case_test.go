@@ -23,8 +23,15 @@ var validOneFeature = &ValidateResult{State: validationOK, Feature: []ValidateFe
 
 func validCreate(t *testing.T, name string) CreateExecutionRequest {
 	t.Helper()
-	root := t.TempDir()
-	return CreateExecutionRequest{Name: name, Path: filepath.Join(root, "features"), ReportDirectory: filepath.Join(root, "report")}
+	return CreateExecutionRequest{Name: name, Collection: "features", ReportDirectory: filepath.Join(t.TempDir(), "report")}
+}
+
+// A work directory that holds one collection, features.
+func newWorkDirectory(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "features"), 0o750))
+	return dir
 }
 
 type validateMock = usecasemock.MockBasedUseCase[ValidateRequest, *ValidateResult]
@@ -53,14 +60,14 @@ func TestCreateExecutionUseCase(t *testing.T) {
 		State: service.ExecutionStateStarting, CreationDate: testNow, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",
 	}
 	created := executionOf(started)
-	schedules := func(snapshot service.ExecutionSnapshot, err error) func(*testing.T, CreateExecutionRequest, *servicemock.MockBasedExecutionService, *validateMock) {
-		return func(_ *testing.T, _ CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
+	schedules := func(snapshot service.ExecutionSnapshot, err error) func(*testing.T, string, CreateExecutionRequest, *servicemock.MockBasedExecutionService, *validateMock) {
+		return func(_ *testing.T, _ string, _ CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
 			validates(validate, validOneFeature, nil)
 			executions.On("Schedule", mock.Anything, mock.Anything).Return(snapshot, err).Once()
 		}
 	}
-	noConflict := func(result *ValidateResult, err error) func(*testing.T, CreateExecutionRequest, *servicemock.MockBasedExecutionService, *validateMock) {
-		return func(_ *testing.T, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
+	noConflict := func(result *ValidateResult, err error) func(*testing.T, string, CreateExecutionRequest, *servicemock.MockBasedExecutionService, *validateMock) {
+		return func(_ *testing.T, _ string, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
 			validates(validate, result, err)
 			executions.On("Conflicts", req.Name, req.ReportDirectory).Return(nil, nil).Once()
 		}
@@ -69,7 +76,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 	tests := []struct {
 		name           string
 		req            func(t *testing.T) CreateExecutionRequest
-		setup          func(t *testing.T, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock)
+		setup          func(t *testing.T, workDirectory string, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock)
 		neverCalled    []string
 		want           *Execution
 		wantKind       ErrorKind
@@ -83,15 +90,15 @@ func TestCreateExecutionUseCase(t *testing.T) {
 			name: "created",
 			req: func(t *testing.T) CreateExecutionRequest {
 				t.Chdir(t.TempDir())
-				return CreateExecutionRequest{Name: "  Release check ", Path: "features", ReportDirectory: "reports/../reports/release", Parameters: map[string]string{"version": "0.1.0"}}
+				return CreateExecutionRequest{Name: "  Release check ", Collection: "features", ReportDirectory: "reports/../reports/release", Parameters: map[string]string{"version": "0.1.0"}}
 			},
-			setup: func(t *testing.T, _ CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
+			setup: func(t *testing.T, workDirectory string, _ CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
 				wd, err := os.Getwd()
 				require.NoError(t, err)
-				validate.On("Execute", mock.Anything, ValidateRequest{Path: filepath.Join(wd, "features")}).Return(validOneFeature, nil).Once()
+				validate.On("Execute", mock.Anything, ValidateRequest{Path: filepath.Join(workDirectory, "features")}).Return(validOneFeature, nil).Once()
 				executions.On("Schedule", mock.Anything, service.ExecutionSpec{
 					Name:               "Release check",
-					Path:               filepath.Join(wd, "features"),
+					Path:               filepath.Join(workDirectory, "features"),
 					ReportDirectory:    filepath.Join(wd, "reports", "release"),
 					Parameters:         map[string]string{"version": "0.1.0"},
 					MaximumConcurrency: 1,
@@ -103,17 +110,47 @@ func TestCreateExecutionUseCase(t *testing.T) {
 		{
 			name: "everything empty",
 			req:  func(*testing.T) CreateExecutionRequest { return CreateExecutionRequest{} },
-			setup: func(_ *testing.T, _ CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, _ *validateMock) {
+			setup: func(_ *testing.T, _ string, _ CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, _ *validateMock) {
 				executions.On("Conflicts", "", "").Return(nil, nil).Once()
 			},
 			neverCalled: []string{"Schedule"},
 			wantKind:    ErrorKindInvalid, wantCode: CodeInvalidRequest, wantReason: createRefused,
-			wantMessage: "the execution cannot be created: name: is required; path: is required; reportDirectory: is required",
+			wantMessage: "the execution cannot be created: name: is required; reportDirectory: is required; collection: is required",
 			wantDetail: []FieldError{
 				{Field: "name", Code: CodeInvalidRequest, Reason: "is required"},
-				{Field: "path", Code: CodeInvalidRequest, Reason: "is required"},
 				{Field: "reportDirectory", Code: CodeInvalidRequest, Reason: "is required"},
+				{Field: "collection", Code: CodeInvalidRequest, Reason: "is required"},
 			},
+		},
+		{
+			name: "a collection outside the work directory",
+			req: func(t *testing.T) CreateExecutionRequest {
+				req := valid(t)
+				req.Collection = ".."
+				return req
+			},
+			setup: func(_ *testing.T, _ string, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, _ *validateMock) {
+				executions.On("Conflicts", req.Name, req.ReportDirectory).Return(nil, nil).Once()
+			},
+			neverCalled: []string{"Schedule"},
+			wantKind:    ErrorKindInvalid, wantCode: CodeInvalidRequest, wantReason: createRefused,
+			wantMessage: "the execution cannot be created: collection: " + reasonCollectionNotAName,
+			wantDetail:  []FieldError{{Field: "collection", Code: CodeInvalidRequest, Reason: reasonCollectionNotAName}},
+		},
+		{
+			name: "a collection the work directory does not hold",
+			req: func(t *testing.T) CreateExecutionRequest {
+				req := valid(t)
+				req.Collection = "smoke"
+				return req
+			},
+			setup: func(_ *testing.T, _ string, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, _ *validateMock) {
+				executions.On("Conflicts", req.Name, req.ReportDirectory).Return(nil, nil).Once()
+			},
+			neverCalled: []string{"Schedule"},
+			wantKind:    ErrorKindInvalid, wantCode: CodeInvalidRequest, wantReason: createRefused,
+			wantMessage: "the execution cannot be created: collection: " + reasonCollectionNotFound,
+			wantDetail:  []FieldError{{Field: "collection", Code: CodePathNotFound, Reason: reasonCollectionNotFound}},
 		},
 		{
 			name: "concurrency below one",
@@ -158,13 +195,13 @@ func TestCreateExecutionUseCase(t *testing.T) {
 			},
 		},
 		{
-			name:        "path not found",
+			name:        "a collection that cannot be read",
 			req:         valid,
 			setup:       noConflict(nil, &Error{Kind: ErrorKindInvalid, Code: CodePathNotFound, Reason: "the path cannot be read", Message: "boom"}),
 			neverCalled: []string{"Schedule"},
 			wantKind:    ErrorKindInvalid, wantCode: CodeInvalidRequest, wantReason: createRefused,
-			wantMessage: "the execution cannot be created: path: boom",
-			wantDetail:  []FieldError{{Field: "path", Code: CodePathNotFound, Reason: "boom"}},
+			wantMessage: "the execution cannot be created: collection: boom",
+			wantDetail:  []FieldError{{Field: "collection", Code: CodePathNotFound, Reason: "boom"}},
 		},
 		{
 			name:        "invalid collection",
@@ -172,8 +209,8 @@ func TestCreateExecutionUseCase(t *testing.T) {
 			setup:       noConflict(twoBadFiles, nil),
 			neverCalled: []string{"Schedule"},
 			wantKind:    ErrorKindInvalid, wantCode: CodeInvalidRequest, wantReason: createRefused,
-			wantMessage:    "the execution cannot be created: path: 2 files have problems",
-			wantDetail:     []FieldError{{Field: "path", Code: CodeInvalidCollection, Reason: "2 files have problems"}},
+			wantMessage:    "the execution cannot be created: collection: 2 files have problems",
+			wantDetail:     []FieldError{{Field: "collection", Code: CodeInvalidCollection, Reason: "2 files have problems"}},
 			wantValidation: twoBadFiles,
 		},
 		{
@@ -210,14 +247,14 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				req.MaximumConcurrency = limit + 1
 				return req
 			},
-			setup: func(_ *testing.T, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
+			setup: func(_ *testing.T, _ string, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
 				validates(validate, invalidCollection, nil)
 				executions.On("Conflicts", req.Name, req.ReportDirectory).Return([]error{service.ErrNameTaken}, nil).Once()
 			},
 			neverCalled: []string{"Schedule"},
 			wantKind:    ErrorKindInvalid, wantCode: CodeInvalidRequest, wantReason: createRefused,
-			wantMessage:    "the execution cannot be created: maximumConcurrency: more than this machine's limit of " + strconv.Itoa(limit) + "; path: 1 file has problems; name: used by a live execution",
-			wantDetail:     []FieldError{aboveLimit, {Field: "path", Code: CodeInvalidCollection, Reason: "1 file has problems"}, nameTaken},
+			wantMessage:    "the execution cannot be created: maximumConcurrency: more than this machine's limit of " + strconv.Itoa(limit) + "; collection: 1 file has problems; name: used by a live execution",
+			wantDetail:     []FieldError{aboveLimit, {Field: "collection", Code: CodeInvalidCollection, Reason: "1 file has problems"}, nameTaken},
 			wantValidation: invalidCollection,
 		},
 		{
@@ -235,7 +272,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				req.MaximumConcurrency = -1
 				return req
 			},
-			setup: func(_ *testing.T, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
+			setup: func(_ *testing.T, _ string, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
 				validates(validate, validOneFeature, nil)
 				executions.On("Conflicts", req.Name, req.ReportDirectory).Return(nil, service.ErrShuttingDown).Once()
 			},
@@ -249,9 +286,10 @@ func TestCreateExecutionUseCase(t *testing.T) {
 			// Arrange
 			executions := &servicemock.MockBasedExecutionService{}
 			validate := &validateMock{}
+			workDirectory := newWorkDirectory(t)
 			req := tt.req(t)
-			tt.setup(t, req, executions, validate)
-			uc := newCreateExecutionUseCase(executions, validate)
+			tt.setup(t, workDirectory, req, executions, validate)
+			uc := newCreateExecutionUseCase(executions, validate, config.Configuration{Web: config.Web{WorkDirectory: workDirectory}})
 
 			// Act
 			got, err := uc.Execute(t.Context(), req)
@@ -322,7 +360,7 @@ func TestCreateExecutionUseCaseReturnsAnyOtherErrorAsItIs(t *testing.T) {
 			executions := &servicemock.MockBasedExecutionService{}
 			validate := &validateMock{}
 			tt.setup(executions, validate)
-			uc := newCreateExecutionUseCase(executions, validate)
+			uc := newCreateExecutionUseCase(executions, validate, config.Configuration{Web: config.Web{WorkDirectory: newWorkDirectory(t)}})
 
 			// Act
 			got, err := uc.Execute(t.Context(), validCreate(t, "Release check"))

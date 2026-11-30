@@ -292,7 +292,7 @@ func TestServerNoSecretReachesTheAPI(t *testing.T) {
 			require.NoError(t, os.MkdirAll(collection, 0o755))
 			require.NoError(t, os.WriteFile(filepath.Join(collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n"), 0o600))
 			spec := strings.NewReplacer("token: unused", "token: "+token, "http://127.0.0.1:1", tt.arrange(t, dir)).Replace(specLocalRepository)
-			cfg, err := serverConfig(build, configFlags{file: writeConfig(t, spec)})
+			cfg, err := serverConfig(build, configFlags{file: writeConfig(t, spec), set: []string{"web.work_directory=" + dir}})
 			require.NoError(t, err)
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
@@ -302,7 +302,7 @@ func TestServerNoSecretReachesTheAPI(t *testing.T) {
 			streaming := &http.Client{Jar: client.Jar}
 			overview := bufio.NewReader(openStream(ctx, t, streaming, srv.base+"/api/v1/event", ""))
 			req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.base+"/api/v1/execution",
-				strings.NewReader(fmt.Sprintf(`{"name":"Release check","path":%q,"reportDirectory":%q}`, collection, filepath.Join(dir, "out"))))
+				strings.NewReader(fmt.Sprintf(`{"name":"Release check","collection":"smoke","reportDirectory":%q}`, filepath.Join(dir, "out"))))
 			require.NoError(t, err)
 			req.Header.Set("Content-Type", "application/json")
 

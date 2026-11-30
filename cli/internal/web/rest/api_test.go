@@ -39,7 +39,7 @@ func TestAPI(t *testing.T) {
 func allRouteCases(t *testing.T) []routeCase {
 	t.Helper()
 	return slices.Concat(
-		infoRouteCases(t), configurationRouteCases(t), pluginRouteCases(t), vocabularyRouteCases(t), validationRouteCases(t),
+		infoRouteCases(t), configurationRouteCases(t), pluginRouteCases(t), collectionRouteCases(t), vocabularyRouteCases(t), validationRouteCases(t),
 		executionRouteCases(t), featureRouteCases(t), scenarioRouteCases(t), apiRouteCases(t),
 	)
 }

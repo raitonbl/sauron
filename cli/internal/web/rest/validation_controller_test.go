@@ -16,28 +16,28 @@ func validationRouteCases(t *testing.T) []routeCase {
 	invalid := func(code string) error { return sampleError(t, code, usecase.ErrorKindInvalid) }
 	return []routeCase{
 		{
-			name: "validation, a valid collection", method: http.MethodPost, target: BasePath + "/validation", body: `{"path":"/home/dev/cli/features"}`,
+			name: "validation, a valid collection", method: http.MethodPost, target: BasePath + "/validation", body: `{"collection":"features"}`,
 			arrange: func(m *fixtureMocks) {
-				m.Validate.On("Execute", mock.Anything, usecase.ValidateRequest{Path: "/home/dev/cli/features"}).Return(&validationOK, nil).Once()
+				m.Validate.On("Execute", mock.Anything, usecase.ValidateRequest{Collection: "features"}).Return(&validationOK, nil).Once()
 			},
 			wantStatus: http.StatusOK, assertBody: goldenBody("validation-ok.json"),
 		},
 		{
-			name: "validation, an invalid collection", method: http.MethodPost, target: BasePath + "/validation", body: `{"path":"/home/dev/cli/features"}`,
+			name: "validation, an invalid collection", method: http.MethodPost, target: BasePath + "/validation", body: `{"collection":"features"}`,
 			arrange: func(m *fixtureMocks) {
-				m.Validate.On("Execute", mock.Anything, usecase.ValidateRequest{Path: "/home/dev/cli/features"}).Return(&validationInvalid, nil).Once()
+				m.Validate.On("Execute", mock.Anything, usecase.ValidateRequest{Collection: "features"}).Return(&validationInvalid, nil).Once()
 			},
 			wantStatus: http.StatusOK, assertBody: goldenBody("validation-invalid.json"),
 		},
 		{
-			name: "validation, no path", method: http.MethodPost, target: BasePath + "/validation", body: `{}`,
+			name: "validation, no collection", method: http.MethodPost, target: BasePath + "/validation", body: `{}`,
 			arrange:    func(*fixtureMocks) {},
-			wantStatus: http.StatusBadRequest, assertBody: invalidRequest(requiredField("path")),
+			wantStatus: http.StatusBadRequest, assertBody: invalidRequest(requiredField("collection")),
 		},
 		{
-			name: "validation, unknown path", method: http.MethodPost, target: BasePath + "/validation", body: `{"path":"/home/dev/cli/featurs"}`,
+			name: "validation, a collection that cannot be read", method: http.MethodPost, target: BasePath + "/validation", body: `{"collection":"featurs"}`,
 			arrange: func(m *fixtureMocks) {
-				m.Validate.On("Execute", mock.Anything, usecase.ValidateRequest{Path: "/home/dev/cli/featurs"}).
+				m.Validate.On("Execute", mock.Anything, usecase.ValidateRequest{Collection: "featurs"}).
 					Return(nil, invalid(usecase.CodePathNotFound)).Once()
 			},
 			wantStatus: http.StatusBadRequest, assertBody: goldenBody("error/PATH_NOT_FOUND.json"),
